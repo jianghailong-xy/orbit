@@ -77,11 +77,16 @@ import androidx.compose.ui.viewinterop.AndroidView
 import io.orbitd.android.R
 import io.orbitd.android.core.attachments.MonospaceLineIndex
 import io.orbitd.android.core.attachments.ScrubRailGeometry
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.text.MarkdownText
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.ceil
 import kotlin.math.roundToInt
+import java.text.NumberFormat
 
 /** Width of the trailing scrub rail and right text inset that keeps output clear of it (iOS `outputRailWidth`). */
 private val OUTPUT_RAIL_WIDTH = 24.dp
@@ -101,6 +106,7 @@ internal fun MonospaceFileViewerBody(
     open: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val l10n = LocalOrbitL10n.current
     val lineIndex = remember(preview.text) { MonospaceLineIndex(preview.text) }
     var showingSource by rememberSaveable(preview) { mutableStateOf(false) }
     var wrapLines by rememberSaveable(preview) { mutableStateOf(false) }
@@ -160,17 +166,13 @@ internal fun MonospaceFileViewerBody(
     }
 
     val lineLabel = if (showingTextSource) {
-        MonospaceLineIndex.headerLabel(
+        headerLabel(
             lineCount = lineIndex.lineCount,
-            activeLine = effectiveLine,
-            isScrolledOrScrubbing = isScrolledOrScrubbing,
+            activeLine = effectiveLine.takeIf { isScrolledOrScrubbing },
+            l10n = l10n,
         )
     } else {
-        MonospaceLineIndex.headerLabel(
-            lineCount = lineIndex.lineCount,
-            activeLine = null,
-            isScrolledOrScrubbing = false,
-        )
+        headerLabel(lineCount = lineIndex.lineCount, activeLine = null, l10n = l10n)
     }
 
     Column(modifier.fillMaxSize()) {
@@ -379,12 +381,28 @@ private fun MonospaceSubheader(
     }
 }
 
+/** `MonospaceLineIndex.headerLabel` in the reader's language: "Line 248 of 678" while scrolled, else "678 lines". */
+internal fun headerLabel(lineCount: Int, activeLine: Int?, l10n: OrbitL10n): String {
+    val fmt = NumberFormat.getIntegerInstance()
+    if (activeLine != null && lineCount > 0) return l10n.t(Sessions.transcriptLineOf,
+        mapOf("line" to fmt.format(activeLine.coerceIn(1, lineCount)), "total" to fmt.format(lineCount)))
+    return l10n.t(Sessions.transcriptLineCount, mapOf("count" to lineCount, "total" to fmt.format(lineCount)))
+}
+
+/** `MonospaceLineIndex.scrubHUDLabel` in the reader's language: "Line 248 / 678". */
+internal fun scrubHUDLabel(line: Int, lineCount: Int, l10n: OrbitL10n): String {
+    val fmt = NumberFormat.getIntegerInstance()
+    val total = maxOf(1, lineCount)
+    return l10n.t(Sessions.transcriptLineHud, mapOf("line" to fmt.format(line.coerceIn(1, total)), "total" to fmt.format(total)))
+}
+
 /** Compact iOS-style segmented control for Markdown Preview / Source (`maxWidth = 156 dp`). */
 @Composable
 private fun SegmentedMarkdownToggle(
     showingSource: Boolean,
     onShowingSourceChange: (Boolean) -> Unit,
 ) {
+    val l10n = LocalOrbitL10n.current
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (dark) 0.14f else 0.08f)
     val thumbColor = if (dark) Color(0xFF3A3A3C) else Color.White
@@ -395,7 +413,7 @@ private fun SegmentedMarkdownToggle(
             .padding(2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        listOf(false to "Preview", true to "Source").forEach { (isSource, label) ->
+        listOf(false to l10n.t(Common.preview), true to l10n.t(Sessions.transcriptFileSource)).forEach { (isSource, label) ->
             val isSelected = showingSource == isSource
             Box(
                 Modifier
@@ -427,6 +445,7 @@ private fun SegmentedMarkdownToggle(
 
 @Composable
 private fun WrapTogglePill(wrapLines: Boolean, onToggle: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val primary = MaterialTheme.colorScheme.primary
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val fg = if (wrapLines) primary else muted
@@ -439,8 +458,8 @@ private fun WrapTogglePill(wrapLines: Boolean, onToggle: () -> Unit) {
             .border(0.75.dp, stroke, CircleShape)
             .clickable(role = Role.Button, onClick = onToggle)
             .semantics {
-                contentDescription = "Wrap lines"
-                stateDescription = if (wrapLines) "On" else "Off"
+                contentDescription = l10n.t(Sessions.transcriptWrapLines)
+                stateDescription = l10n.t(if (wrapLines) Common.on else Common.off)
             }
             .testTag("attachment-wrap")
             .padding(horizontal = 9.dp, vertical = 4.dp),
@@ -454,7 +473,7 @@ private fun WrapTogglePill(wrapLines: Boolean, onToggle: () -> Unit) {
             tint = fg,
         )
         Text(
-            "Wrap",
+            l10n.t(Sessions.transcriptWrap),
             fontSize = 12.sp,
             lineHeight = 15.sp,
             fontWeight = if (wrapLines) FontWeight.SemiBold else FontWeight.Normal,
@@ -466,6 +485,7 @@ private fun WrapTogglePill(wrapLines: Boolean, onToggle: () -> Unit) {
 
 @Composable
 private fun FindButtonPill(active: Boolean, onToggle: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val primary = MaterialTheme.colorScheme.primary
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val fg = if (active) primary else muted
@@ -479,8 +499,8 @@ private fun FindButtonPill(active: Boolean, onToggle: () -> Unit) {
             .border(0.75.dp, stroke, CircleShape)
             .clickable(role = Role.Button, onClick = onToggle)
             .semantics {
-                contentDescription = "Find in file"
-                stateDescription = if (active) "On" else "Off"
+                contentDescription = l10n.t(Sessions.transcriptFileFind)
+                stateDescription = l10n.t(if (active) Common.on else Common.off)
             }
             .testTag("attachment-find"),
         contentAlignment = Alignment.Center,
@@ -504,6 +524,7 @@ private fun MonospaceFindBar(
     onNext: () -> Unit,
     onClose: () -> Unit,
 ) {
+    val l10n = LocalOrbitL10n.current
     val onSurface = MaterialTheme.colorScheme.onSurface
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val hasMatches = matchCount > 0
@@ -535,7 +556,7 @@ private fun MonospaceFindBar(
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 if (query.isEmpty()) {
                     Text(
-                        "Find in file",
+                        l10n.t(Sessions.transcriptFileFind),
                         style = MaterialTheme.typography.bodySmall,
                         color = muted.copy(alpha = 0.7f),
                         maxLines = 1,
@@ -567,7 +588,7 @@ private fun MonospaceFindBar(
         ) {
             Icon(
                 painterResource(R.drawable.ic_chevron_down),
-                contentDescription = "Previous match",
+                contentDescription = l10n.t(Sessions.transcriptFindPrevious),
                 modifier = Modifier.size(16.dp).rotate(180f),
                 tint = if (hasMatches) onSurface else muted.copy(alpha = 0.35f),
             )
@@ -579,7 +600,7 @@ private fun MonospaceFindBar(
         ) {
             Icon(
                 painterResource(R.drawable.ic_chevron_down),
-                contentDescription = "Next match",
+                contentDescription = l10n.t(Sessions.transcriptFindNext),
                 modifier = Modifier.size(16.dp),
                 tint = if (hasMatches) onSurface else muted.copy(alpha = 0.35f),
             )
@@ -590,7 +611,7 @@ private fun MonospaceFindBar(
         ) {
             Icon(
                 painterResource(R.drawable.ic_close),
-                contentDescription = "Close find",
+                contentDescription = l10n.t(Sessions.transcriptFindClose),
                 modifier = Modifier.size(16.dp),
                 tint = muted,
             )
@@ -852,6 +873,7 @@ private fun ScrubRailOverlay(
     onJumpToEnd: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val l10n = LocalOrbitL10n.current
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -963,7 +985,7 @@ private fun ScrubRailOverlay(
                     .testTag("attachment-scrub-hud"),
             ) {
                 Text(
-                    MonospaceLineIndex.scrubHUDLabel(line = activeLine, lineCount = lineCount),
+                    scrubHUDLabel(line = activeLine, lineCount = lineCount, l10n = l10n),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -997,7 +1019,7 @@ private fun ScrubRailOverlay(
                     .clickable(role = Role.Button) {
                         if (nearBottom) onJumpToTop() else onJumpToEnd()
                     }
-                    .semantics { contentDescription = if (nearBottom) "Jump to top" else "Jump to end" }
+                    .semantics { contentDescription = l10n.t(if (nearBottom) Sessions.transcriptJumpToTop else Sessions.transcriptJumpToEnd) }
                     .testTag("attachment-jump-puck"),
                 contentAlignment = Alignment.Center,
             ) {

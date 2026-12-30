@@ -317,6 +317,9 @@ public struct ProjectSummary: Codable, Equatable, Sendable, Identifiable {
     /// Nil when nobody has decided a line and nothing has integrated yet.
     public let integration: ProjectListIntegration?
     public let coordinatorActivity: ProjectCoordinatorPulse?
+    /// The workspace its coordinator runs in, which lists the project — `GET /projects/sidebar` carries
+    /// it. Nil with no coordinator, and from the index and older servers.
+    public let coordinatorWorkspaceId: String?
     /// Stored task progress from `GET /projects/sidebar`; absent on older servers and the index.
     public let taskCounts: ProjectSidebarTaskCounts?
     /// Who recorded a DONE project done, and the gaps they accepted — what its row says beside the
@@ -339,6 +342,8 @@ public struct ProjectSummary: Codable, Equatable, Sendable, Identifiable {
     public let pausedReason: String?
     /// The daily limit's pause, apart from ``pausedAt``; ``ProjectSidebarFuse/notPaused`` when absent.
     public let fuse: ProjectSidebarFuse
+    /// Who sees it, asked for it and is in charge of it, in a team only.
+    public private(set) var standing: WorkStanding? = nil
 
     /// Whether the project has been started, read off `startedAt` as ``ProjectDocument/started``
     /// is. Nil for a read that did not carry the field, which no condition reads as either answer.
@@ -350,7 +355,7 @@ public struct ProjectSummary: Codable, Equatable, Sendable, Identifiable {
                 createdAt: String = "", updatedAt: String? = nil, taskCount: Int = 0,
                 buckets: ProjectBuckets = ProjectBuckets(), lastActivityAt: String? = nil,
                 attention: ProjectListAttention? = nil, integration: ProjectListIntegration? = nil,
-                coordinatorActivity: ProjectCoordinatorPulse? = nil,
+                coordinatorActivity: ProjectCoordinatorPulse? = nil, coordinatorWorkspaceId: String? = nil,
                 taskCounts: ProjectSidebarTaskCounts? = nil, doneBy: ProjectDoneBy? = nil,
                 acceptedGaps: [AcceptedGap] = [],
                 startedAt: String? = nil, startedAtRead: Bool = false, mainBranch: String? = nil,
@@ -368,6 +373,7 @@ public struct ProjectSummary: Codable, Equatable, Sendable, Identifiable {
         self.attention = attention
         self.integration = integration
         self.coordinatorActivity = coordinatorActivity
+        self.coordinatorWorkspaceId = coordinatorWorkspaceId
         self.taskCounts = taskCounts
         self.doneBy = doneBy
         self.acceptedGaps = acceptedGaps
@@ -385,7 +391,7 @@ public struct ProjectSummary: Codable, Equatable, Sendable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case id, title, status, goal, createdAt, updatedAt, buckets, lastActivityAt, attention,
-             integration, coordinatorActivity, taskCounts, doneBy, acceptedGaps, startedAt, mainBranch,
+             integration, coordinatorActivity, coordinatorWorkspaceId, taskCounts, doneBy, acceptedGaps, startedAt, mainBranch,
              pausedAt, pausedReason, fuse
         case counts = "_count"
     }
@@ -404,6 +410,7 @@ public struct ProjectSummary: Codable, Equatable, Sendable, Identifiable {
         attention = try c.decodeIfPresent(ProjectListAttention.self, forKey: .attention)
         integration = try c.decodeIfPresent(ProjectListIntegration.self, forKey: .integration)
         coordinatorActivity = try c.decodeIfPresent(ProjectCoordinatorPulse.self, forKey: .coordinatorActivity)
+        coordinatorWorkspaceId = try c.decodeIfPresent(String.self, forKey: .coordinatorWorkspaceId)
         taskCounts = try c.decodeIfPresent(ProjectSidebarTaskCounts.self, forKey: .taskCounts)
         doneBy = try? c.decodeIfPresent(ProjectDoneBy.self, forKey: .doneBy)
         acceptedGaps = ((try? c.decodeIfPresent([AcceptedGap].self, forKey: .acceptedGaps)) ?? nil) ?? []
@@ -413,6 +420,7 @@ public struct ProjectSummary: Codable, Equatable, Sendable, Identifiable {
         pausedAt = try? c.decodeIfPresent(String.self, forKey: .pausedAt)
         pausedReason = try? c.decodeIfPresent(String.self, forKey: .pausedReason)
         fuse = ((try? c.decodeIfPresent(ProjectSidebarFuse.self, forKey: .fuse)) ?? nil) ?? .notPaused
+        standing = WorkStanding.beside(decoder)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -429,6 +437,7 @@ public struct ProjectSummary: Codable, Equatable, Sendable, Identifiable {
         try c.encodeIfPresent(attention, forKey: .attention)
         try c.encodeIfPresent(integration, forKey: .integration)
         try c.encodeIfPresent(coordinatorActivity, forKey: .coordinatorActivity)
+        try c.encodeIfPresent(coordinatorWorkspaceId, forKey: .coordinatorWorkspaceId)
         try c.encodeIfPresent(taskCounts, forKey: .taskCounts)
         try c.encodeIfPresent(doneBy, forKey: .doneBy)
         if !acceptedGaps.isEmpty { try c.encode(acceptedGaps, forKey: .acceptedGaps) }
@@ -437,6 +446,7 @@ public struct ProjectSummary: Codable, Equatable, Sendable, Identifiable {
         try c.encodeIfPresent(pausedAt, forKey: .pausedAt)
         try c.encodeIfPresent(pausedReason, forKey: .pausedReason)
         if fuse != .notPaused { try c.encode(fuse, forKey: .fuse) }
+        try standing?.encode(to: encoder)
     }
 
     /// What a DONE project's row says beside its status — who recorded it, and the gaps accepted —

@@ -238,6 +238,11 @@ services:
       # a project's lead session when a task's run parks with nothing to wake it; on (default) keeps it. Takes effect on
       # `docker compose up -d apiserver`. Set it on the host as ORBIT_RUN_STOPPED_WAKE_MODE.
       ORBIT_RUN_STOPPED_WAKE: "${ORBIT_RUN_STOPPED_WAKE_MODE:-on}"
+      # Optional: off stops the background sweep that deletes run_event's stored progress pings
+      # (realtime/run-event-ping-sweep.ts); on (default) keeps it. A value that is neither on nor off
+      # is read as off. Takes effect on `docker compose up -d apiserver`. Set it on the host as
+      # ORBIT_RUN_EVENT_PING_SWEEP_MODE.
+      ORBIT_RUN_EVENT_PING_SWEEP: "${ORBIT_RUN_EVENT_PING_SWEEP_MODE:-on}"
       PORT: "3000"
       # How the apiserver writes its log (src/apiserver/src/common/request-log.ts): json, one object a line carrying the
       # web gateway's request id, which Alloy ships to Loki (docs/self-hosting.md, "Logs"); text, Nest's own lines.
@@ -334,9 +339,6 @@ services:
       # Welcome and HeartbeatAck, assigned from these two manifests as GET /api/runner/release assigns it. Read at most once
       # a minute, for at most 2 s; while it cannot be read, no release is stated and runners ask that route over HTTPS.
       RUNNER_RELEASE_DL_URL: "${RUNNER_RELEASE_DL_URL:-http://web/dl/}"
-      # The GitHub repository (owner/repo) this build was released from: where Help → Still stuck → Report on GitHub
-      # opens a new issue. Empty is Orbit's own.
-      ORBIT_RELEASE_REPOSITORY: "${ORBIT_RELEASE_REPOSITORY:-}"
       # Drive and attachments (docs/drive-design.md §2.10): where their bytes are kept, one copy per content, named by
       # its sha256; Postgres keeps only what describes each file. local (the default) is ./data/files, mounted below.
       # s3 is an S3-compatible bucket, addressed path-style at the endpoint, and needs the bucket and key pair below;
@@ -379,6 +381,15 @@ services:
       ORBIT_MANAGED_RUNNER_BROWSER_ENABLED: "${ORBIT_MANAGED_RUNNER_BROWSER_ENABLED:-false}"
       # Orbit Cloud sandboxes, off unless the host's .env says true (docs/sandbox-design.md §3).
       ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED: "${ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED:-false}"
+      # Orbit Cloud sandbox preview URLs, off unless the host's .env says true (docs/cloud-services-design.md).
+      ORBIT_MANAGED_RUNNER_PREVIEW_ENABLED: "${ORBIT_MANAGED_RUNNER_PREVIEW_ENABLED:-false}"
+      # Orbit Cloud persistent hosted services, off unless the host's .env says true (docs/cloud-services-design.md).
+      ORBIT_MANAGED_RUNNER_SERVICES_ENABLED: "${ORBIT_MANAGED_RUNNER_SERVICES_ENABLED:-false}"
+      ORBIT_SERVICE_BACKUP_S3_ENDPOINT: "${ORBIT_SERVICE_BACKUP_S3_ENDPOINT:-}"
+      ORBIT_SERVICE_BACKUP_S3_BUCKET: "${ORBIT_SERVICE_BACKUP_S3_BUCKET:-}"
+      ORBIT_SERVICE_BACKUP_S3_REGION: "${ORBIT_SERVICE_BACKUP_S3_REGION:-}"
+      ORBIT_SERVICE_BACKUP_S3_ACCESS_KEY_ID: "${ORBIT_SERVICE_BACKUP_S3_ACCESS_KEY_ID:-}"
+      ORBIT_SERVICE_BACKUP_S3_SECRET_ACCESS_KEY: "${ORBIT_SERVICE_BACKUP_S3_SECRET_ACCESS_KEY:-}"
       # The OpenCode free-model trial on Orbit Cloud, off unless the host's .env says true (docs/configuration.md). It stays
       # off until OpenCode approves Orbit Cloud's use of its free models in writing; neither the install nor an upgrade writes it.
       ORBIT_OPENCODE_FREE_TRIAL_CLOUD: "${ORBIT_OPENCODE_FREE_TRIAL_CLOUD:-false}"
@@ -465,6 +476,9 @@ services:
     container_name: orbit-web
     restart: unless-stopped
     logging: *logging
+    # true shows the public homepage to signed-out visitors at /; off, the default, sends them to sign in.
+    environment:
+      ORBIT_HOMEPAGE: "${ORBIT_HOMEPAGE:-false}"
     depends_on:
       apiserver:
         condition: service_healthy
@@ -908,13 +922,15 @@ services:
     container_name: orbit-loki
     restart: unless-stopped
     logging: *logging
-    mem_limit: 512m
+    mem_limit: 1g
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     command: ["-config.file=/etc/loki/loki.yml", "-config.expand-env=true"]
     environment:
       ORBIT_LOKI_RETENTION: "${ORBIT_LOKI_RETENTION:-168h}"
+      # Go frees memory harder as it nears this, short of mem_limit, where the kernel kills it.
+      GOMEMLIMIT: "900MiB"
     volumes:
       - ./deploy/monitoring/loki.yml:/etc/loki/loki.yml:ro
       - loki-data:/loki

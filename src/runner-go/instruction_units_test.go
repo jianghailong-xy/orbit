@@ -384,3 +384,108 @@ func TestAntigravityCLIUnitCarriesBypassSandboxNote(t *testing.T) {
 		}
 	}
 }
+
+// sessionShapeFor a claim with previews or hosted services on serves those tools, and the matching instruction
+// units appear only then.
+func TestPreviewAndServiceInstructionUnitsAreCapabilityGated(t *testing.T) {
+	cli := testOrbitExe
+	shapeOf := func(preview, services bool) SessionShape {
+		job := &ClaimedSession{SessionID: "s-preview", SandboxEnabled: true, PreviewEnabled: preview, ServicesEnabled: services,
+			Agent: AgentExecConfig{Env: map[string]string{}}}
+		return job.sessionShape(cli)
+	}
+
+	on := shapeOf(true, true)
+	if !on.Preview || !on.Services {
+		t.Fatalf("sessionShape did not copy PreviewEnabled/ServicesEnabled: preview=%v services=%v", on.Preview, on.Services)
+	}
+	if !on.Tools["sandbox_expose"] || !on.Tools["sandbox_unexpose"] || !on.Tools["service_create"] || !on.Tools["service_deploy"] {
+		t.Fatalf("sessionShape tools missing preview/service tools: expose=%v unexpose=%v create=%v deploy=%v",
+			on.Tools["sandbox_expose"], on.Tools["sandbox_unexpose"], on.Tools["service_create"], on.Tools["service_deploy"])
+	}
+
+	off := shapeOf(false, false)
+	if off.Preview || off.Services {
+		t.Fatalf("sessionShape kept Preview/Services with the switches off: preview=%v services=%v", off.Preview, off.Services)
+	}
+	if off.Tools["sandbox_expose"] || off.Tools["service_create"] {
+		t.Fatal("sessionShape listed preview or service tools with the switches off")
+	}
+
+	previewOnly := shapeOf(true, false)
+	servicesOnly := shapeOf(false, true)
+	for _, profile := range engineProfiles {
+		gotOn := compose(on, profile).System
+		if !strings.Contains(gotOn, sandboxPreviewInstructionLine) {
+			t.Errorf("%s: PreviewEnabled session is not given sandbox.preview", profile.Engine)
+		}
+		if !strings.Contains(gotOn, serviceHostInstructionLine) {
+			t.Errorf("%s: ServicesEnabled session is not given service.host", profile.Engine)
+		}
+		gotOff := compose(off, profile).System
+		if strings.Contains(gotOff, sandboxPreviewInstructionLine) || strings.Contains(gotOff, "sandbox_expose") {
+			t.Errorf("%s: preview-off session is given sandbox.preview", profile.Engine)
+		}
+		if strings.Contains(gotOff, serviceHostInstructionLine) || strings.Contains(gotOff, "service_create") {
+			t.Errorf("%s: services-off session is given service.host", profile.Engine)
+		}
+		if got := compose(previewOnly, profile).System; !strings.Contains(got, sandboxPreviewInstructionLine) || strings.Contains(got, serviceHostInstructionLine) {
+			t.Errorf("%s: preview-only session gating is wrong", profile.Engine)
+		}
+		if got := compose(servicesOnly, profile).System; strings.Contains(got, sandboxPreviewInstructionLine) || !strings.Contains(got, serviceHostInstructionLine) {
+			t.Errorf("%s: services-only session gating is wrong", profile.Engine)
+		}
+	}
+
+	longest := on
+	longest.ManagedRunner = true
+	longest.Role = roleTaskRun
+	longest.InsideRecordedWork = true
+	longest.Watches = true
+	longest.Wiki = true
+	longest.Workflows = true
+	longest.Sandbox = true
+	text := compose(longest, claudeCodeProfile).System
+	if len(text) > orbitInstructionsMaxBytes {
+		t.Errorf("longest preview+services shape is %d bytes, over %d", len(text), orbitInstructionsMaxBytes)
+	}
+	for _, p := range strings.Split(text, "\n\n") {
+		if len(p) > codexContextValueMaxBytes {
+			t.Errorf("a paragraph of %d bytes does not fit one Codex context value (%d)", len(p), codexContextValueMaxBytes)
+		}
+	}
+}
+
+// Only a session on an Orbit Cloud runner that is served sandbox_expose is told that the user cannot open this
+// machine's localhost: on the user's own computer localhost is the right answer.
+func TestCloudRunnerSessionsAreToldLocalhostIsNotTheUsers(t *testing.T) {
+	system := func(generation string, preview bool, profile EngineProfile) string {
+		t.Setenv(envManagedRunnerGeneration, generation)
+		job := &ClaimedSession{SessionID: "s-cloud", SandboxEnabled: true, PreviewEnabled: preview, Agent: AgentExecConfig{Env: map[string]string{}}}
+		return compose(job.sessionShape(testOrbitExe), profile).System
+	}
+	for _, want := range []string{"cannot open this machine's localhost", "sandbox_expose", previewWhoCanOpen} {
+		if !strings.Contains(cloudLocalhostInstructionLine, want) {
+			t.Errorf("the Cloud runner line does not say %q", want)
+		}
+	}
+	for _, profile := range engineProfiles {
+		cloud := system("3", true, profile)
+		if strings.Count(cloud, cloudLocalhostInstructionLine) != 1 {
+			t.Errorf("%s: a Cloud runner session is not told once that its localhost is out of reach", profile.Engine)
+		}
+		local := system("", true, profile)
+		if strings.Contains(local, "localhost") {
+			t.Errorf("%s: a session on the user's own computer is told about localhost", profile.Engine)
+		}
+		if strings.Replace(cloud, cloudLocalhostInstructionLine+"\n\n", "", 1) != local {
+			t.Errorf("%s: a Cloud runner session differs from a local one by more than the localhost line", profile.Engine)
+		}
+		if got := system("3", false, profile); strings.Contains(got, "localhost") {
+			t.Errorf("%s: a Cloud runner session without sandbox_expose is told to use it", profile.Engine)
+		}
+		if strings.Contains(local, "requires an owner card") {
+			t.Errorf("%s: the preview line still promises public access for an owner card", profile.Engine)
+		}
+	}
+}

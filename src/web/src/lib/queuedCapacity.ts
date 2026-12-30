@@ -1,6 +1,8 @@
-import type { SessionSlotWait } from '@orbit/shared';
+import { t as englishT, type createTranslator, type SessionSlotWait } from '@orbit/shared';
 import type { QueuedGate } from './runnerSlots';
 import { sessionRunStateOf, type SessionStateSource } from './sessionState';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * What a queued message says while a full runner, run or batch holds it (docs/mocks/queued-card-runner-full,
@@ -10,8 +12,8 @@ import { sessionRunStateOf, type SessionStateSource } from './sessionState';
  * background job of its own still runs (src/runner-go/session_pool.go), so a runner can be full with fewer
  * turns than slots: the server reports those slots apart as queuedHeldByJobs.
  *
- * The native clients say the same words (OrbitKit QueuedCapacity, Android QueuedCapacity), held to this
- * file by their parity tests.
+ * The native clients say the same words by the same catalog keys (OrbitKit QueuedCapacity, Android
+ * QueuedCapacity), held to this file by their parity tests.
  */
 
 /** The gate, with the slots background jobs hold and the clock the wait counts from. */
@@ -32,16 +34,29 @@ export interface RunningOverLimit {
   runnerName: string | null;
 }
 
-export const RUN_NOW = 'Run now';
-export const RUN_NOW_FAILED = "Couldn't run now";
+export const RUN_NOW = englishT('sessions.transcriptCapacityRunNow');
+export const RUN_NOW_FAILED = englishT('sessions.transcriptCapacityRunNowFailed');
 
 const ordinalRules = new Intl.PluralRules('en', { type: 'ordinal' });
+const ORDINAL_KEYS = {
+  one: 'sessions.transcriptOrdinalSt',
+  two: 'sessions.transcriptOrdinalNd',
+  few: 'sessions.transcriptOrdinalRd',
+  other: 'sessions.transcriptOrdinalTh',
+} as const;
+
+/** `17th` in English; the bare number where a language writes the ordinal into its sentence. */
+function ordinal(n: number, t: TranslateFn): string {
+  const category = ordinalRules.select(n);
+  return t(ORDINAL_KEYS[category === 'one' || category === 'two' || category === 'few' ? category : 'other'], { count: String(n) });
+}
 
 export function runNowNote(
   gate: CapacityGate,
   machine: string | null | undefined,
   runnerActive?: number,
   runnerLimit?: number,
+  t: TranslateFn = englishT,
 ): string | null {
   if (!isCapacityHeld(gate)) return null;
   if (gate.runNowRefusal) return gate.runNowRefusal;
@@ -49,35 +64,27 @@ export function runNowNote(
   const runnerFull = gate.queuedReason === 'runner_at_capacity';
   const active = runnerFull ? gate.queuedActive ?? runnerActive : runnerActive;
   const limit = runnerFull ? gate.queuedLimit ?? runnerLimit : runnerLimit;
-  if (active == null || limit == null) return 'Starts this turn now. The limit stays the same.';
-  const next = active + 1;
-  const category = ordinalRules.select(next);
-  const suffix = category === 'one' ? 'st' : category === 'two' ? 'nd' : category === 'few' ? 'rd' : 'th';
-  const where = machine?.trim() ? `on ${machine.trim()}` : 'on this runner';
-  return `Starts it as the ${next}${suffix} session ${where}. This turn only; the limit stays ${limit}.`;
+  if (active == null || limit == null) return t('sessions.transcriptCapacityStartsNow');
+  const says = { ordinal: ordinal(active + 1, t), limit: String(limit) };
+  const where = machine?.trim();
+  return where ? t('sessions.transcriptCapacityStartsAsOn', { ...says, machine: where }) : t('sessions.transcriptCapacityStartsAs', says);
 }
 
-export function runningOverLimitTag({ active, limit }: RunningOverLimit): string {
-  return `over limit · ${active}/${limit}`;
+export function runningOverLimitTag({ active, limit }: RunningOverLimit, t: TranslateFn = englishT): string {
+  return t('sessions.transcriptCapacityOverLimit', { active: String(active), limit: String(limit) });
 }
 
-export function runningOverLimitHint({ runnerName }: RunningOverLimit): string {
+export function runningOverLimitHint({ runnerName }: RunningOverLimit, t: TranslateFn = englishT): string {
   const runner = runnerName?.trim();
-  return runner ? `Started over ${runner}'s limit by you` : "Started over the runner's limit by you";
+  return runner ? t('sessions.transcriptCapacityStartedOverOn', { runner }) : t('sessions.transcriptCapacityStartedOver');
 }
 
-export const RUNNER_FULL_TITLE = 'Runner full';
-export const RUNNER_FULL_TAG = 'runner full';
-export const RUN_FULL_TITLE = 'Run full';
-export const RUN_FULL_TAG = 'run full';
-export const BATCH_FULL_TITLE = 'Batch full';
-export const BATCH_FULL_TAG = 'batch full';
 /**
  * The session list's line for any of the three (board session-row-runner-full, owner's pick C): what
  * the row is doing in plain words. The row's own time already counts the wait (lastTurnAt is when it
  * went PENDING), so the line adds no clock; which gate is full is the row's tooltip, where there is one.
  */
-export const CAPACITY_HELD_LINE = 'Waiting for a free slot';
+export const CAPACITY_HELD_LINE = englishT('sessions.subagentWaitingForSlot');
 
 /**
  * Held by a full runner, the one gate a workspace row and a folder row show (board docs/mocks/queue-on-folder-and-workspace,
@@ -86,15 +93,16 @@ export const CAPACITY_HELD_LINE = 'Waiting for a free slot';
 export const heldByFullRunner = (gate?: QueuedGate | null): boolean => gate?.queuedReason === 'runner_at_capacity';
 
 /** The waiting clock's words: `2 sessions waiting for a free slot · orbit-ws01 is full`. */
-export function waitingMarkHint(count: number, machine?: string | null): string {
+export function waitingMarkHint(count: number, machine?: string | null, t: TranslateFn = englishT): string {
   const who = machine?.trim();
-  const sessions = `${count} ${count === 1 ? 'session' : 'sessions'} waiting for a free slot`;
-  return who ? `${sessions} · ${who} is full` : sessions;
+  const sessions = t('sessions.folderHeldByFullRunner', { count });
+  return who ? `${sessions} · ${t('sessions.transcriptCapacityMachineFull', { machine: who })}` : sessions;
 }
 
 /** The list header's chip: `2 waiting`. The board's `Full · ` came off so the workspace's name keeps its room in a
  *  narrow column. */
-export const waitingChipText = (count: number): string => `${count} waiting`;
+export const waitingChipText = (count: number, t: TranslateFn = englishT): string =>
+  t('sessions.transcriptCapacityWaiting', { count: String(count) });
 
 /** What the list header's chip counts in one workspace: every row drawn with the waiting clock. */
 export interface WaitingTally {
@@ -106,9 +114,9 @@ export interface WaitingTally {
   sandboxQueued: number;
 }
 
-export const WAITING_CHIP_TITLE = 'Waiting';
+export const WAITING_CHIP_TITLE = englishT('sessions.transcriptCapacityWaitingTitle');
 /** The chip popover's last line, under a full runner's slot count. */
-export const WAITING_CHIP_SLOT_NOTE = 'Each starts as soon as a slot frees up.';
+export const WAITING_CHIP_SLOT_NOTE = englishT('sessions.transcriptCapacitySlotNote');
 
 /** The chip's count: every queued session and every session whose sandbox waits for room. */
 export const waitingTotal = (t: WaitingTally): number => t.queued + t.sandboxQueued;
@@ -117,19 +125,19 @@ export const waitingTotal = (t: WaitingTally): number => t.queued + t.sandboxQue
  * The chip popover's lines, one a reason, in the words each row says: `2 waiting for a free slot`, `1 queued`,
  * `1 sandbox waiting for room`. A reason with none is left out.
  */
-export function waitingChipLines(t: WaitingTally): string[] {
-  const slot = Math.min(t.capacityHeld, t.queued);
+export function waitingChipLines(tally: WaitingTally, t: TranslateFn = englishT): string[] {
+  const slot = Math.min(tally.capacityHeld, tally.queued);
   const lines: string[] = [];
-  if (slot > 0) lines.push(`${slot} waiting for a free slot`);
-  if (t.queued - slot > 0) lines.push(`${t.queued - slot} queued`);
-  if (t.sandboxQueued > 0) lines.push(`${t.sandboxQueued} sandbox waiting for room`);
+  if (slot > 0) lines.push(t('sessions.transcriptCapacityWaitingSlots', { count: String(slot) }));
+  if (tally.queued - slot > 0) lines.push(t('sessions.displayCountQueued', { count: String(tally.queued - slot) }));
+  if (tally.sandboxQueued > 0) lines.push(t('sessions.transcriptCapacityWaitingSandboxes', { count: String(tally.sandboxQueued) }));
   return lines;
 }
 
 /** The chip's accessible name: `3 sessions waiting: 1 waiting for a free slot, 2 queued`. */
-export function waitingChipHint(t: WaitingTally): string {
-  const total = waitingTotal(t);
-  return `${total} ${total === 1 ? 'session' : 'sessions'} waiting: ${waitingChipLines(t).join(', ')}`;
+export function waitingChipHint(tally: WaitingTally, t: TranslateFn = englishT): string {
+  const lines = waitingChipLines(tally, t).join(t('sessions.transcriptListSeparator'));
+  return t('sessions.transcriptCapacitySessionsWaiting', { count: waitingTotal(tally), lines });
 }
 
 /** A claimed session as the runner keeps it waiting for its slot (enginePhase `waiting_for_slot`). */
@@ -167,30 +175,28 @@ export function isCapacityHeld(gate?: QueuedGate | null): boolean {
 }
 
 /** The popover's title: `Runner full`, `Run full` or `Batch full`. */
-export function capacityHeldTitle(gate: QueuedGate): string {
+export function capacityHeldTitle(gate: QueuedGate, t: TranslateFn = englishT): string {
   switch (gate.queuedReason) {
     case 'tree_at_capacity':
-      return RUN_FULL_TITLE;
+      return t('sessions.transcriptCapacityRunFull');
     case 'batch_at_capacity':
-      return BATCH_FULL_TITLE;
+      return t('sessions.transcriptCapacityBatchFull');
     default:
-      return RUNNER_FULL_TITLE;
+      return t('sessions.transcriptCapacityRunnerFull');
   }
 }
 
 /** The foot-row tag's words: `runner full`, `run full` or `batch full`. */
-export function capacityHeldTag(gate: QueuedGate): string {
+export function capacityHeldTag(gate: QueuedGate, t: TranslateFn = englishT): string {
   switch (gate.queuedReason) {
     case 'tree_at_capacity':
-      return RUN_FULL_TAG;
+      return t('sessions.transcriptCapacityRunFullTag');
     case 'batch_at_capacity':
-      return BATCH_FULL_TAG;
+      return t('sessions.transcriptCapacityBatchFullTag');
     default:
-      return RUNNER_FULL_TAG;
+      return t('sessions.transcriptCapacityRunnerFullTag');
   }
 }
-
-const sessions = (n: number) => (n === 1 ? '1 session' : `${n} sessions`);
 
 /** `(13/13)`, or nothing where the server sent no numbers. */
 function counted(gate: QueuedGate): string {
@@ -205,37 +211,45 @@ function counted(gate: QueuedGate): string {
  * by a job (or from a runner too old to report them): `HPC is running 16 of 16 sessions. This message is
  * sent as soon as one finishes.`
  */
-export function capacityHeldMessageText(gate: CapacityGate, machine?: string | null): string {
-  const { headline, split, when } = capacityHeldWords(gate, machine);
-  return `${headline}${split ? `: ${split}` : ''}. This message is sent ${when}.`;
+export function capacityHeldMessageText(gate: CapacityGate, machine?: string | null, t: TranslateFn = englishT): string {
+  return capacityHeldSentence(gate, machine, (when) => t('sessions.transcriptCapacityMessageSent', { when }), t);
+}
+
+/** Why it waits, then `then`: what happens when a slot frees. */
+function capacityHeldSentence(gate: CapacityGate, machine: string | null | undefined, then: (when: string) => string, t: TranslateFn): string {
+  const { headline, split, when } = capacityHeldWords(gate, machine, t);
+  return split
+    ? t('sessions.transcriptCapacitySentenceSplit', { headline, split, then: then(when) })
+    : t('sessions.transcriptCapacitySentence', { headline, then: then(when) });
 }
 
 /** The sentence's three parts, which the popover lays out apart: `HPC is using all 16 slots`, the split, `as soon as …`. */
-function capacityHeldWords(gate: CapacityGate, machine?: string | null): { headline: string; split: string | null; when: string } {
-  if (gate.queuedReason === 'tree_at_capacity') {
-    return { headline: `This run is already using all its slots${counted(gate)}`, split: null, when: 'as soon as one of its sessions finishes' };
+function capacityHeldWords(
+  gate: CapacityGate,
+  machine: string | null | undefined,
+  t: TranslateFn,
+): { headline: string; split: string | null; when: string } {
+  if (gate.queuedReason === 'tree_at_capacity' || gate.queuedReason === 'batch_at_capacity') {
+    const key = gate.queuedReason === 'tree_at_capacity' ? 'sessions.transcriptCapacityRunSlots' : 'sessions.transcriptCapacityBatchMax';
+    return { headline: t(key, { counts: counted(gate) }), split: null, when: t('sessions.transcriptCapacityWhenSessionFinishes') };
   }
-  if (gate.queuedReason === 'batch_at_capacity') {
-    return { headline: `This batch is running its maximum${counted(gate)}`, split: null, when: 'as soon as one of its sessions finishes' };
-  }
-  const who = machine?.trim() || 'The runner';
+  const who = machine?.trim() || t('sessions.transcriptCapacityTheRunner');
   const active = gate.queuedActive;
   const limit = gate.queuedLimit;
   const held = gate.queuedHeldByJobs ?? 0;
   if (typeof active !== 'number' || typeof limit !== 'number') {
-    return { headline: `${who} is using all its slots`, split: null, when: 'as soon as one frees up' };
+    return { headline: t('sessions.transcriptCapacityAllSlots', { who }), split: null, when: t('sessions.transcriptCapacityWhenFrees') };
   }
+  const runningOf = t('sessions.transcriptCapacityRunningOf', { who, active: String(active), limit });
   if (held > 0) {
-    const turns = Math.max(0, active - held);
-    const running = turns === 1 ? '1 session is running a turn' : `${turns} sessions are running a turn`;
     return {
       // Over the limit after a Run now the slots are no longer all there is to count (docs/mocks/queued-run-now ③).
-      headline: active > limit ? `${who} is running ${active} of ${sessions(limit)}` : `${who} is using all ${limit} slots`,
-      split: `${running} and ${held} ${held === 1 ? 'holds' : 'hold'} a slot with a background job`,
-      when: 'as soon as one frees up',
+      headline: active > limit ? runningOf : t('sessions.transcriptCapacityAllSlotsOf', { who, limit: String(limit) }),
+      split: t('sessions.transcriptCapacitySplit', { turns: Math.max(0, active - held), held }),
+      when: t('sessions.transcriptCapacityWhenFrees'),
     };
   }
-  return { headline: `${who} is running ${active} of ${sessions(limit)}`, split: null, when: 'as soon as one finishes' };
+  return { headline: runningOf, split: null, when: t('sessions.transcriptCapacityWhenFinishes') };
 }
 
 /** The slots a full gate counts, as the popover's meter draws them; one segment a slot, plus one a session over the limit. */
@@ -258,7 +272,7 @@ export interface CapacityHeldPop {
   when: string;
 }
 
-export function capacityHeldPop(gate: CapacityGate, machine?: string | null): CapacityHeldPop {
+export function capacityHeldPop(gate: CapacityGate, machine?: string | null, t: TranslateFn = englishT): CapacityHeldPop {
   const active = gate.queuedActive;
   const limit = gate.queuedLimit;
   const counted = typeof active === 'number' && typeof limit === 'number';
@@ -267,36 +281,39 @@ export function capacityHeldPop(gate: CapacityGate, machine?: string | null): Ca
   const meter = counted && limit > 0 ? { turns: active - held, jobs: held, limit } : null;
   const legend: string[] = [];
   if (meter && held > 0) {
-    legend.push(`${meter.turns} running a turn`, held === 1 ? '1 background job' : `${held} background jobs`);
+    legend.push(t('sessions.transcriptCapacityRunningTurn', { count: String(meter.turns) }), t('sessions.exchangeKindJob', { count: held }));
   }
   if (queuedAgents > 0) {
-    legend.push(queuedAgents === 1 ? '1 agent waiting ahead in FIFO' : `${queuedAgents} agents waiting ahead in FIFO`);
+    legend.push(t('sessions.transcriptCapacityAgentsAhead', { count: queuedAgents }));
   }
-  const { headline, when } = capacityHeldWords(gate, machine);
-  return { headline, meter, legend, when: `Sent ${when}.` };
+  const { headline, when } = capacityHeldWords(gate, machine, t);
+  return { headline, meter, legend, when: t('sessions.transcriptCapacitySent', { when }) };
 }
 
 /** The list row's tooltip: the popover's title, sentence and wait, one per line. */
-export function capacityHeldHint(gate: CapacityGate, machine: string | null | undefined, now: number): string {
-  const waited = capacityHeldWaited(gate, now);
-  return [capacityHeldTitle(gate), capacityHeldMessageText(gate, machine), waited].filter(Boolean).join('\n');
+export function capacityHeldHint(gate: CapacityGate, machine: string | null | undefined, now: number, t: TranslateFn = englishT): string {
+  const waited = capacityHeldWaited(gate, now, t);
+  return [capacityHeldTitle(gate, t), capacityHeldMessageText(gate, machine, t), waited].filter(Boolean).join('\n');
 }
 
 /** `Waiting 15 min`, from when the session went PENDING; null with no clock to read. */
-export function capacityHeldWaited(gate: CapacityGate, now: number): string | null {
+export function capacityHeldWaited(gate: CapacityGate, now: number, t: TranslateFn = englishT): string | null {
   const at = gate.lastTurnAt ? Date.parse(gate.lastTurnAt) : NaN;
   if (!Number.isFinite(at) || at > now) return null;
   const minutes = Math.floor((now - at) / 60_000);
-  if (minutes < 1) return 'Waiting less than a minute';
-  if (minutes < 60) return `Waiting ${minutes} min`;
+  if (minutes < 1) return t('settings.runnerUpdatingWaitingLessThanMinute');
+  if (minutes < 60) return t('settings.runnerUpdatingWaitingMinutes', { minutes: String(minutes) });
   const rest = minutes % 60;
-  return `Waiting ${Math.floor(minutes / 60)} h${rest ? ` ${rest} min` : ''}`;
+  const hours = String(Math.floor(minutes / 60));
+  return rest
+    ? t('settings.runnerUpdatingWaitingHoursMinutes', { hours, minutes: String(rest) })
+    : t('settings.runnerUpdatingWaitingHours', { hours });
 }
 
 /**
  * The popover's sentence said of a scheduled run waiting for its first turn (board scheduled-run-not-started ③):
  * `HPC is running 20 of 20 sessions. The run starts as soon as one finishes.`
  */
-export function capacityHeldRunText(gate: CapacityGate, machine?: string | null): string {
-  return capacityHeldMessageText(gate, machine).replace('This message is sent', 'The run starts');
+export function capacityHeldRunText(gate: CapacityGate, machine?: string | null, t: TranslateFn = englishT): string {
+  return capacityHeldSentence(gate, machine, (when) => t('sessions.transcriptCapacityRunStarts', { when }), t);
 }

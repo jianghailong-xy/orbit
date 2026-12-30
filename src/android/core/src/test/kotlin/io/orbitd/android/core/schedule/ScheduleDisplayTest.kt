@@ -382,8 +382,10 @@ class ScheduleDisplayTest {
         assertEquals("Release 2.0 freeze watch ended itself", ScheduleDisplay.goalReachedPushTitle("Release 2.0 freeze watch"))
         assertEquals("You'll hear about new versions and failures only.", ScheduleDisplay.createNotice("versions"))
         assertEquals("You'll hear about new issues and failures only.", ScheduleDisplay.createNotice("issues"))
-        assertEquals(ScheduleCopy.CreateCard.notice, ScheduleDisplay.createNotice(null))
-        assertEquals(ScheduleCopy.CreateCard.notice, ScheduleDisplay.createNotice("findings"))
+        assertEquals("You'll hear about new findings and failures only.", ScheduleDisplay.createNotice(null))
+        assertEquals(ScheduleDisplay.createNotice(null), ScheduleDisplay.createNotice("findings"))
+        assertEquals(io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.EN).t(ScheduleCopy.CreateCard.notice),
+            ScheduleDisplay.createNotice(null))
     }
 
     /** A long reported summary is one line of at most 120 characters, ending in an ellipsis. */

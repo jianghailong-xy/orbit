@@ -19,7 +19,7 @@ interface Built {
     running?: boolean;
     jobs?: boolean;
   }>;
-  folders: Array<{ folderId: string; rowCount: number; needsYou: number; running: boolean; jobs: boolean; waiting: boolean; queued: boolean }>;
+  folders: Array<{ folderId: string; rowCount: number; needsYou: number; running: boolean; jobs: boolean; waiting: boolean; queued: boolean; projectIds: string[] }>;
 }
 /** What a test hands in of session-listing.ts. */
 export interface ListingRules {
@@ -30,6 +30,7 @@ export interface ListingRules {
 
 interface Row {
   id: string;
+  title?: string | null;
   workspace?: { id?: string | null } | null;
   workspaceId?: string | null;
   folderId?: string | null;
@@ -112,7 +113,7 @@ export function answerListing(
     workspaceId: uuid(workspaceId),
     folderId: uuid(folderId),
     sessions: inScope.map((row) => ({
-      id: uuid(row.id), folderId: uuid(row.folderId), pinnedAt: date(row.pinnedAt), listedAt: date(row.listedAt),
+      id: uuid(row.id), title: row.title, folderId: uuid(row.folderId), pinnedAt: date(row.pinnedAt), listedAt: date(row.listedAt),
       createdAt: date(row.createdAt) ?? new Date(0), lastTurnAt: date(row.lastTurnAt),
       completedAt: date(row.completedAt ?? row.archivedAt), projectId: uuid(row.projectMembership?.projectId),
       // The row's own fields, which place it in Open's attention sections (ListingRowFacts).
@@ -134,7 +135,9 @@ export function answerListing(
   const { page, next } = rules.listingPage(built.entries as never, (restarted ? null : cursor) as never, limit, built.order as never);
   const withFolders = !folderId && (!cursor || restarted);
   return {
-    ...(withFolders ? { folders: built.folders.map((tally) => ({ ...tally, folderId: testId(tally.folderId) })) } : {}),
+    ...(withFolders ? { folders: built.folders.map((tally) => ({
+      ...tally, folderId: testId(tally.folderId), projectIds: tally.projectIds.map(testId),
+    })) } : {}),
     entries: page.map((entry) => entry.kind === 'session'
       ? { kind: 'session' as const, session: byId.get(entry.id) as never }
       : {

@@ -4,6 +4,9 @@ import {
   getTaskDependencyVisualState,
   type TaskDependencyGraphNode,
 } from './taskDependencyGraph';
+import { t as englishT, type createTranslator } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * One task in a project's dependency graph, drawn as itself.
@@ -195,14 +198,14 @@ export function markLiveState(
 }
 
 /** The reason a running task is running, as one short phrase. */
-const RUN_REASON_LABEL: Record<TaskRunReason, string> = {
-  TURN: 'Turn in progress',
-  BACKGROUND_JOB: 'Background job',
-  WAITING: 'Waiting to be woken',
-};
+const RUN_REASON_LABEL = {
+  TURN: 'projects.projectRunReasonTurn',
+  BACKGROUND_JOB: 'projects.projectRunReasonBackground',
+  WAITING: 'projects.projectRunReasonWaiting',
+} as const satisfies Record<TaskRunReason, string>;
 
 /** A running task whose background jobs have said nothing for ten minutes (`runStalled`). */
-export const RUN_STALLED = 'no output 10+ min';
+const runStalled = (t: TranslateFn = englishT) => t('projects.projectRunStalled'); export const RUN_STALLED = runStalled();
 
 /**
  * What a running task says it is doing: "Running · Background job".
@@ -219,10 +222,10 @@ export const RUN_STALLED = 'no output 10+ min';
 export function runningLabel(run: {
   runReason?: TaskRunReason | null;
   runStalled?: boolean;
-}): string | null {
+}, t: TranslateFn = englishT): string | null {
   if (!run.runReason) return null;
-  const label = `Running · ${RUN_REASON_LABEL[run.runReason] ?? run.runReason}`;
-  return run.runStalled ? `${label} · ${RUN_STALLED}` : label;
+  const label = `${t('common.running')} · ${RUN_REASON_LABEL[run.runReason] ? t(RUN_REASON_LABEL[run.runReason]) : run.runReason}`;
+  return run.runStalled ? `${label} · ${runStalled(t)}` : label;
 }
 
 /**
@@ -522,6 +525,44 @@ export function projectGraphOverview(layout: ProjectDependencyLayout): ProjectGr
     },
     unitCount: units.length,
   };
+}
+
+/**
+ * The graph without its scattered tasks: the ones no dependency ties to anything.
+ *
+ * The project page draws this. A task that waits on nothing and that nothing waits on has no place
+ * in an ordering, and the task list below the graph has it. What is judged is the unit the canvas
+ * draws, so a parent's box stays whole when it, or any task in it, is on an edge.
+ *
+ * A fold with no edge can still hold dependencies: a run is a chain by construction, and a motif
+ * holds some when its tasks sit in fewer components than there are tasks. Runs BEFORE
+ * `foldSettledMarks`, whose folds hide the edges inside them. `taskCount` leaves out what is dropped.
+ */
+export function linkedProjectGraph(graph: ProjectDependencyGraphResponse): ProjectDependencyGraphResponse {
+  const byId = new Map(graph.marks.map((mark) => [mark.id, mark]));
+  const parents = new Set<string>();
+  for (const mark of graph.marks) {
+    if (mark.parentTaskId && byId.has(mark.parentTaskId)) parents.add(mark.parentTaskId);
+  }
+  const unitOf = (mark: ProjectGraphMark) => groupIdOf(mark, byId, parents) ?? mark.id;
+  const linked = new Set<string>();
+  for (const edge of graph.edges) {
+    const source = byId.get(edge.sourceMarkId);
+    const target = byId.get(edge.targetMarkId);
+    if (!source || !target) continue;
+    linked.add(unitOf(source));
+    linked.add(unitOf(target));
+  }
+  for (const mark of graph.marks) {
+    if (mark.kind === 'RUN' || (mark.kind === 'MOTIF' && mark.instanceCount < mark.taskCount)) {
+      linked.add(unitOf(mark));
+    }
+  }
+  const marks = graph.marks.filter((mark) => linked.has(unitOf(mark)));
+  const dropped = graph.marks
+    .filter((mark) => !linked.has(unitOf(mark)))
+    .reduce((sum, mark) => sum + markTaskCount(mark), 0);
+  return { ...graph, marks, taskCount: graph.taskCount - dropped };
 }
 
 /** Below this, a fold is bigger than what it replaced. */

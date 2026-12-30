@@ -61,7 +61,7 @@ before(async () => {
     if (failing) return { ok: false, status: 500, body: null } as Response;
     const body = JSON.parse(String(init?.body)) as { messages: Array<{ role: string; content: string }> };
     const [, into] = / into (.+?)\. The message/.exec(body.messages.find((m) => m.role === 'system')!.content)!;
-    const text = body.messages.find((m) => m.role === 'user')!.content;
+    const text = body.messages.find((m) => m.role === 'user')!.content.replace(/^<source_text>\n([\s\S]*)\n<\/source_text>$/, '$1');
     const content = `${TAGS[into]}[${text}]`;
     return { ok: true, json: async () => ({ choices: [{ finish_reason: 'stop', message: { content } }] }) } as Response;
   }) as typeof fetch;
@@ -174,7 +174,7 @@ scenario('a cursor\'d stream connect sends the translations behind its cursor ag
   const realtime = { streamForRun: () => EMPTY, turnPrefix: () => ({ text: '', thinking: '' }) };
   const controller = new SessionsController({} as never, prisma as never, realtime as never, {} as never, {} as never, {} as never);
   const out = await firstValueFrom(
-    (controller.events({ userId: ownerId } as never, sessionId, '5', undefined) as any).pipe(take(4), toArray()),
+    (controller.events({ ownerId: ownerId, actorId: ownerId } as never, sessionId, '5', undefined) as any).pipe(take(4), toArray()),
   ) as Array<{ data: { seq: number; type: string; payload: Record<string, unknown> } }>;
   assert.deepEqual(out.map((m) => [m.data.seq, m.data.type]), [
     [6, RunEventType.ASSISTANT],

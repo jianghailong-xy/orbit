@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.core.schedule.ConditionCopy as CC
 import io.orbitd.android.core.schedule.ConditionDisplay
 import io.orbitd.android.core.schedule.ConditionView
@@ -51,12 +52,13 @@ fun ConditionCommandBox(command: String) {
  * the rule in words — and How it checks — interval and runner, the command, when it was approved. */
 @Composable
 fun ConditionBlocks(condition: ConditionView, timezone: String, now: Instant) {
-    val block = ConditionDisplay.conditionBlock(condition, now)
-    val checks = ConditionDisplay.checksBlock(condition, timezone)
+    val l10n = LocalOrbitL10n.current
+    val block = ConditionDisplay.conditionBlock(condition, now, l10n)
+    val checks = ConditionDisplay.checksBlock(condition, timezone, l10n)
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Box(Modifier.testTag("condition-block")) {
-            Section(CC.conditionSection) {
+            Section(l10n.t(CC.conditionSection)) {
                 Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     block.reading?.let { Text(it, style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold)) }
                     Text(block.checked, Modifier.padding(bottom = 4.dp), style = MaterialTheme.typography.bodyMedium, color = secondary)
@@ -73,7 +75,7 @@ fun ConditionBlocks(condition: ConditionView, timezone: String, now: Instant) {
             }
         }
         Box(Modifier.testTag("condition-how-it-checks")) {
-            Section(CC.howItChecks) {
+            Section(l10n.t(CC.howItChecks)) {
                 Text(checks.every, style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(4.dp))
                 ConditionCommandBox(checks.command)
@@ -128,17 +130,19 @@ private fun StartWhenRow(label: String, value: @Composable ColumnScope.() -> Uni
 /** The task create card's condition lines (board frame 2): Starts when — the condition, how it is checked, the command — Today, and
  * If never. */
 @Composable
-fun StartWhenLines(lines: StartWhenCardLines) {
+fun StartWhenLines(serverLines: StartWhenCardLines) {
+    val l10n = LocalOrbitL10n.current
+    val lines = ConditionDisplay.startWhenLinesWords(serverLines, l10n)
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("start-when-lines"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        StartWhenRow(CC.startsWhen) {
+        StartWhenRow(l10n.t(CC.startsWhen)) {
             Text(lines.startsWhen, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
             Text(lines.checked, style = MaterialTheme.typography.bodyMedium, color = secondary)
             lines.awake?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = secondary) }
             ConditionCommandBox(lines.command)
         }
-        StartWhenRow(CC.today) { Text(lines.today, style = MaterialTheme.typography.bodyMedium) }
-        StartWhenRow(CC.ifNever) { Text(lines.ifNever, style = MaterialTheme.typography.bodyMedium) }
+        StartWhenRow(l10n.t(CC.today)) { Text(lines.today, style = MaterialTheme.typography.bodyMedium) }
+        StartWhenRow(l10n.t(CC.ifNever)) { Text(lines.ifNever, style = MaterialTheme.typography.bodyMedium) }
     }
 }
 
@@ -146,7 +150,7 @@ fun StartWhenLines(lines: StartWhenCardLines) {
  * OSDs are in", and the newest reading. Nothing once it fired or ended. */
 @Composable
 fun TaskWaitingLine(startWhen: TaskStartWhenView?, now: Instant = Instant.now()) {
-    val waiting = ConditionDisplay.taskWaiting(startWhen, now) ?: return
+    val waiting = ConditionDisplay.taskWaiting(startWhen, now, LocalOrbitL10n.current) ?: return
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("task-waiting-line"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(painterResource(R.drawable.ic_gauge), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -168,9 +172,11 @@ fun ConditionWaitingCard(item: ConditionWaitingItem, store: ScheduledStore, open
     val scope = rememberCoroutineScope()
     var busy by remember(item.id) { mutableStateOf(false) }
     var said by remember(item.id) { mutableStateOf<String?>(null) }
+    val l10n = LocalOrbitL10n.current
+    SideEffect { store.l10n = l10n }
     LaunchedEffect(item.id) { item.conditionId?.let(store::loadCondition) }
     val condition = state.condition(item.conditionId)
-    val actions = ConditionDisplay.waitingActions(item, condition?.scheduleId)
+    val actions = ConditionDisplay.waitingActions(item, condition?.scheduleId, l10n)
     val warn = scheduleWarn()
     val zone = store.timezone
     val now = Instant.now()
@@ -180,7 +186,7 @@ fun ConditionWaitingCard(item: ConditionWaitingItem, store: ScheduledStore, open
             said = when {
                 // The 30-day question's answers are its options, by index: Keep waiting (0), Stop (1).
                 item.isStillWaiting -> store.answerCondition(item, index)
-                title == CC.pause && condition?.scheduleId != null -> store.pause(condition.scheduleId!!)
+                title == l10n.t(CC.pause) && condition?.scheduleId != null -> store.pause(condition.scheduleId!!)
                 else -> {
                     condition?.scheduleId?.let(openSchedule) ?: condition?.taskId?.let(openTask)
                     null
@@ -194,8 +200,8 @@ fun ConditionWaitingCard(item: ConditionWaitingItem, store: ScheduledStore, open
     Column(Modifier.fillMaxWidth().clip(shape).background(warn.copy(alpha = 0.03f)).border(1.dp, warn.copy(alpha = 0.45f), shape)
         .testTag("condition-waiting-${item.kind}")) {
         Row(Modifier.fillMaxWidth().background(warn.copy(alpha = 0.10f)).padding(horizontal = 14.dp, vertical = 8.dp)) {
-            Text(CC.waitingKind, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = warn)
-            Text(ScheduleDisplay.parse(item.createdAt)?.let { ScheduleDisplay.whenText(it, now, zone) }.orEmpty(),
+            Text(l10n.t(CC.waitingKind), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = warn)
+            Text(ScheduleDisplay.parse(item.createdAt)?.let { ScheduleDisplay.whenText(it, now, zone, l10n) }.orEmpty(),
                 style = MaterialTheme.typography.bodySmall, color = warn.copy(alpha = 0.8f))
         }
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

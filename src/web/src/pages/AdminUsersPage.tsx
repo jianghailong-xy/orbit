@@ -1,7 +1,14 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { CaretDownOutlined, CaretUpOutlined, MoreOutlined, SearchOutlined } from '@ant-design/icons';
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { SandboxAccountsUsageView, WikiPlanSupportBuildResult, WikiSupportSpace, WikiSupportSpaces } from '@orbit/shared';
+import {
+  formatUiDate,
+  type SandboxAccountsUsageView,
+  type UiLanguage,
+  type WikiPlanSupportBuildResult,
+  type WikiSupportSpace,
+  type WikiSupportSpaces,
+} from '@orbit/shared';
 import { api, fetchUserAvatarDataUrl, listUserAccessTokens, revokeUserAccessToken, startImpersonation, type AccessToken } from '../api';
 import { AccessTokenTable } from '../components/AccessTokenTable';
 import { SettingsHeader } from '../components/settings';
@@ -25,11 +32,13 @@ import { coreHoursLine, coreHoursNumber, monthLabel } from '../lib/sandboxRows';
 import { AdminSandboxUsageDialog, SANDBOX_USAGE } from './AdminSandboxUsageDialog';
 import { attemptTime, emailSettingsQuery } from './AdminEmailPage';
 import { authMethodsQuery } from '../lib/googleLink';
+import { englishTranslator, renderSegments, useLocale, type Translator } from '../lib/locale';
 import { serverCapabilitiesQuery } from '../lib/managedRunner';
 import { meQuery, type SignInMethods } from '../lib/queries';
 import { useToast } from '../lib/toast';
 import { PHONE_QUERY, useMediaQuery } from '../lib/useMediaQuery';
 import { ago } from '../lib/watches';
+import { localizedAgo } from '../lib/cardAgo';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from '../components/ui/Tooltip';
 
 /** An account's Drive quota (docs/mocks/drive-account-quota): what is set, the limit that applies, and the instance default. */
@@ -80,68 +89,73 @@ interface CreateResult {
   generatedPassword?: string;
 }
 
-export const GOOGLE_SIGN_IN_ONLY = 'Google sign-in only';
-export const UNLINK_GOOGLE = 'Unlink Google';
-export const DISABLE_USER = 'Disable';
-export const ENABLE_USER = 'Enable';
-export const DELETE_USER = 'Delete';
-export const RESET_PASSWORD = 'Reset password';
-export const VIEW_AS = 'View as';
+export const GOOGLE_SIGN_IN_ONLY = englishTranslator.t('admin.usersGoogleSignInOnly');
+export const UNLINK_GOOGLE = englishTranslator.t('admin.usersUnlinkGoogle');
+export const DISABLE_USER = englishTranslator.t('admin.usersDisable');
+export const ENABLE_USER = englishTranslator.t('admin.usersEnable');
+export const DELETE_USER = englishTranslator.t('common.delete');
+export const RESET_PASSWORD = englishTranslator.t('admin.usersResetPassword');
+export const VIEW_AS = englishTranslator.t('admin.usersViewAs');
 /** The welcome email (docs/welcome-email-design.md §3.5): the grey line under a failed one's status, and the menu entry. */
-export const WELCOME_EMAIL_FAILED = 'Welcome email failed';
-export const SEND_WELCOME_EMAIL = 'Send welcome email';
-export const EMAIL_NOT_CONFIGURED = 'Email is not configured on this deployment';
+export const WELCOME_EMAIL_FAILED = englishTranslator.t('admin.usersWelcomeEmailFailed');
+export const SEND_WELCOME_EMAIL = englishTranslator.t('admin.usersSendWelcome');
+export const EMAIL_NOT_CONFIGURED = englishTranslator.t('admin.usersEmailNotConfigured');
 /** An account's own Feishu app removed by an administrator (docs/feishu-bot-design.md §4.1): the entry, and what each answer says. */
-export const REMOVE_FEISHU_APP = 'Remove Feishu app';
-export const FEISHU_APP_REMOVED = 'Feishu app removed.';
-export const NO_FEISHU_APP = 'This account has no Feishu app.';
-export const START_VIEWING = 'Start viewing';
+export const REMOVE_FEISHU_APP = englishTranslator.t('admin.usersRemoveFeishu');
+export const FEISHU_APP_REMOVED = englishTranslator.t('admin.usersFeishuRemoved');
+export const NO_FEISHU_APP = englishTranslator.t('admin.usersNoFeishuApp');
+/** The same for its DingTalk app. */
+export const REMOVE_DINGTALK_APP = englishTranslator.t('admin.usersRemoveDingTalk');
+export const DINGTALK_APP_REMOVED = englishTranslator.t('admin.usersDingTalkRemoved');
+export const NO_DINGTALK_APP = englishTranslator.t('admin.usersNoDingTalkApp');
+export const START_VIEWING = englishTranslator.t('admin.usersStartViewing');
 /** An account's Drive quota set by an administrator (docs/mocks/drive-account-quota): the menu's entry, and what saving says. */
-export const DRIVE_QUOTA = 'Drive quota…';
-export const DRIVE_QUOTA_UPDATED = 'Drive quota updated';
+export const DRIVE_QUOTA = englishTranslator.t('admin.usersDriveQuotaMenu');
+export const DRIVE_QUOTA_UPDATED = englishTranslator.t('admin.driveQuotaUpdated');
 /** An account's Cloud Runner size set by an administrator (/admin/users/:id/cloud-runner-size): the menu's entry, and what saving says. */
-export const CLOUD_RUNNER_SIZE = 'Cloud Runner size…';
-export const CLOUD_RUNNER_SIZE_SAVED = 'Cloud Runner size saved';
-export const CLOUD_RUNNER_SIZE_RESET = 'Cloud Runner back to the default size';
-export const RESET_TO_DEFAULT = 'Reset to default';
+export const CLOUD_RUNNER_SIZE = englishTranslator.t('admin.usersCloudRunnerSizeMenu');
+export const CLOUD_RUNNER_SIZE_SAVED = englishTranslator.t('admin.cloudRunnerSizeSaved');
+export const CLOUD_RUNNER_SIZE_RESET = englishTranslator.t('admin.cloudRunnerSizeReset');
+export const RESET_TO_DEFAULT = englishTranslator.t('admin.cloudRunnerResetToDefault');
 /** The heading of the server's notice while the account's Cloud Runner waits for room at its size. */
-export const CLOUD_RUNNER_WAITING_CAPACITY = 'Waiting for capacity.';
+export const CLOUD_RUNNER_WAITING_CAPACITY = englishTranslator.t('admin.cloudRunnerWaitingCapacity');
 /** What any change of size does to the runner, said before it is saved. */
-export const CLOUD_RUNNER_RESTART_NOTE =
-  'A new size restarts this account’s Cloud Runner once its running sessions finish. No running turn is stopped.';
+export const CLOUD_RUNNER_RESTART_NOTE = englishTranslator.t('admin.cloudRunnerRestartNote');
 /** A row's menu of every other action, named for the account it acts on. */
-export const MORE_ACTIONS = 'More actions';
+export const MORE_ACTIONS = englishTranslator.t('admin.usersMoreActions');
 /**
  * An account's wiki documents asked for again, for support (contracts/wiki.contract.json `plan.jobs.rebuild.support`):
  * the menu's entry, and the dialog's button.
  */
-export const UPDATE_WIKI_DOCS = 'Update wiki documents…';
-export const UPDATE_DOCUMENTS = 'Update documents';
+export const UPDATE_WIKI_DOCS = englishTranslator.t('admin.usersUpdateWikiDocsMenu');
+export const UPDATE_DOCUMENTS = englishTranslator.t('admin.wikiDocsUpdateButton');
 /**
  * What the Add-user dialog says under **Google sign-in only** (design §5.2): only a Gmail or Google
  * Workspace address is one Google vouches for, so only that address can be linked by it. Any other
  * address leaves the account without a password and without a way in.
  */
-export const GOOGLE_SIGN_IN_ONLY_HINT =
-  'No password is set: they sign in with the Google account of this email address. That address must be a '
-  + 'Gmail or Google Workspace address — Google has to vouch for it. Any other address leaves this account '
-  + 'with no way to sign in: give them a password instead.';
+export const GOOGLE_SIGN_IN_ONLY_HINT = englishTranslator.t('admin.usersGoogleSignInOnlyHint');
 
-const ACTIVE_VIA: Record<ActiveVia, string> = {
-  web: 'Web',
-  ios: 'iOS app',
-  macos: 'Mac app',
-  android: 'Android app',
-  token: 'Access token',
+const ACTIVE_VIA_KEY: Record<
+  ActiveVia,
+  | 'admin.usersActiveViaWeb'
+  | 'admin.usersActiveViaIos'
+  | 'admin.usersActiveViaMacos'
+  | 'admin.usersActiveViaAndroid'
+  | 'admin.usersActiveViaToken'
+> = {
+  web: 'admin.usersActiveViaWeb',
+  ios: 'admin.usersActiveViaIos',
+  macos: 'admin.usersActiveViaMacos',
+  android: 'admin.usersActiveViaAndroid',
+  token: 'admin.usersActiveViaToken',
 };
 const MONTH = 30 * 24 * 60 * 60 * 1000;
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
 /** The account as the list names it: its name, or the part of its email before the @ while it has none. */
 /** "Dec" for the usage answer's "2026-12" (a calendar month of UTC). */
-const shortMonth = (month: string) =>
-  new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' });
+const shortMonth = (month: string, locale: UiLanguage = 'en') =>
+  formatUiDate(new Date(`${month}-01T00:00:00Z`), locale, { month: 'short', timeZone: 'UTC' });
 
 type SortDir = 'asc' | 'desc';
 /** A column's order: by what, and which way a first click goes (text A–Z, figures and dates largest or newest first). */
@@ -167,6 +181,7 @@ const nameOf = (u: AdminUser) => u.name.trim() || u.email.split('@')[0];
 
 /** The account: its photo (its initial while it has none), its name, a mark for you and for an administrator, and its email. */
 function UserCell({ user, you }: { user: AdminUser; you: boolean }) {
+  const { t } = useLocale();
   // By the version the row names, so a new photo is a new key; nothing is fetched while there is none. Under a
   // key of its own rather than the list's, so refreshing the list does not fetch every photo again.
   const photo = useQuery({
@@ -181,8 +196,8 @@ function UserCell({ user, you }: { user: AdminUser; you: boolean }) {
       <div className="admin-users-who-text">
         <div className="admin-users-name">
           <span className="admin-users-name-text">{nameOf(user)}</span>
-          {you && <Badge tone="blue">You</Badge>}
-          {user.role === 'ADMIN' && <Badge tone="gold">Admin</Badge>}
+          {you && <Badge tone="blue">{t('admin.usersBadgeYou')}</Badge>}
+          {user.role === 'ADMIN' && <Badge tone="gold">{t('admin.usersBadgeAdmin')}</Badge>}
         </div>
         <Tooltip content={user.email} truncatedOnly>
           <div className="admin-users-email">
@@ -205,6 +220,7 @@ function UserCell({ user, you }: { user: AdminUser; you: boolean }) {
  * an administrator set its own, Full in red once it is at or past it. A dash from a server that predates Drive quotas.
  */
 function DriveCell({ user }: { user: AdminUser }) {
+  const { t } = useLocale();
   const quota = user.driveQuota;
   const used = user.driveUsedBytes;
   if (!quota || used === undefined) return <span className="admin-users-quiet">—</span>;
@@ -214,9 +230,11 @@ function DriveCell({ user }: { user: AdminUser }) {
     <div className={`admin-users-drive${full ? ' admin-users-drive-full' : ''}`}>
       <span className="admin-users-drive-nums">
         <span className="admin-users-drive-used">{formatBinarySize(used)}</span>
-        <span className="admin-users-drive-of">{limit === null ? ' · No limit' : ` of ${formatBinarySize(limit)}`}</span>
-        {quota.mode !== 'DEFAULT' && <Badge>Custom</Badge>}
-        {full && <Badge tone="error">Full</Badge>}
+        <span className="admin-users-drive-of">
+          {limit === null ? t('admin.usersDriveNoLimit') : t('admin.usersDriveOf', { limit: formatBinarySize(limit) })}
+        </span>
+        {quota.mode !== 'DEFAULT' && <Badge>{t('admin.usersBadgeCustom')}</Badge>}
+        {full && <Badge tone="error">{t('admin.usersBadgeFull')}</Badge>}
       </span>
       {limit !== null && (
         <span className="admin-users-drive-bar" aria-hidden>
@@ -233,19 +251,20 @@ function DriveCell({ user }: { user: AdminUser }) {
  * without either yet, Google only, waiting for its first Google sign-in to link one.
  */
 function SignInCell({ methods }: { methods?: SignInMethods }) {
+  const { t } = useLocale();
   const { password, google } = methods ?? { password: true, google: null };
   if (!password && !google) {
     return (
-      <Tooltip content="No password: the Google account of this email address is linked at its first Google sign-in" delay={TEXT_TOOLTIP_DELAY_MS}>
+      <Tooltip content={t('admin.usersSignInPendingTooltip')} delay={TEXT_TOOLTIP_DELAY_MS}>
         <span className="admin-users-pending">
-          Google · pending
+          {t('admin.usersSignInPending')}
         </span>
       </Tooltip>
     );
   }
   return (
     <span className="admin-users-signin">
-      {password && 'Password'}
+      {password && t('admin.usersSignInPassword')}
       {password && google && ' · '}
       {google && <Tooltip content={google.email} delay={TEXT_TOOLTIP_DELAY_MS}><span>Google</span></Tooltip>}
     </span>
@@ -253,14 +272,15 @@ function SignInCell({ methods }: { methods?: SignInMethods }) {
 }
 
 function StatusCell({ disabledAt, welcomeEmail }: { disabledAt?: string | null; welcomeEmail?: WelcomeEmail | null }) {
+  const { t, resolved } = useLocale();
   const status = disabledAt ? (
-    <Tooltip content={`Disabled on ${fullDate(disabledAt)}`} delay={TEXT_TOOLTIP_DELAY_MS}>
+    <Tooltip content={t('admin.usersStatusDisabledOn', { date: fullDate(disabledAt, resolved) })} delay={TEXT_TOOLTIP_DELAY_MS}>
       <span className="admin-users-status admin-users-status-off">
-        Disabled
+        {t('admin.usersStatusDisabled')}
       </span>
     </Tooltip>
   ) : (
-    <span className="admin-users-status">Active</span>
+    <span className="admin-users-status">{t('admin.usersStatusActive')}</span>
   );
   if (welcomeEmail?.status !== 'FAILED') return status;
   // Only a failure is said: a sent, waiting or skipped welcome email adds nothing to the row.
@@ -268,9 +288,12 @@ function StatusCell({ disabledAt, welcomeEmail }: { disabledAt?: string | null; 
   return (
     <div className="admin-users-status-stack">
       {status}
-      <Tooltip content={`${welcomeEmail.lastError ?? 'Unknown error'}\nLast attempt ${attemptTime(at)}`} delay={TEXT_TOOLTIP_DELAY_MS}>
+      <Tooltip
+        content={`${welcomeEmail.lastError ?? t('admin.usersUnknownError')}\n${t('admin.usersLastAttempt', { time: attemptTime(at, resolved) })}`}
+        delay={TEXT_TOOLTIP_DELAY_MS}
+      >
         <span className="admin-users-welcome-failed">
-          {WELCOME_EMAIL_FAILED}
+          {t('admin.usersWelcomeEmailFailed')}
         </span>
       </Tooltip>
     </div>
@@ -283,13 +306,16 @@ function StatusCell({ disabledAt, welcomeEmail }: { disabledAt?: string | null; 
  * person using Orbit right now can read as up to an hour ago.
  */
 function LastActiveCell({ last, now }: { last?: AdminUser['lastActive']; now: number }) {
+  const { t, resolved } = useLocale();
   if (last === undefined) return <span className="admin-users-quiet">—</span>;
-  if (last === null) return <span className="admin-users-quiet">Never</span>;
-  const exact = new Date(last.at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
+  if (last === null) return <span className="admin-users-quiet">{t('admin.usersNever')}</span>;
+  const exact = formatUiDate(new Date(last.at), resolved, { dateStyle: 'medium', timeStyle: 'short' });
+  const viaKey = ACTIVE_VIA_KEY[last.via];
+  const via = viaKey ? t(viaKey) : last.via;
   return (
-    <Tooltip content={`${exact} · ${ACTIVE_VIA[last.via] ?? last.via}`} delay={TEXT_TOOLTIP_DELAY_MS}>
+    <Tooltip content={`${exact} · ${via}`} delay={TEXT_TOOLTIP_DELAY_MS}>
       <span className="admin-users-active">
-        {now - Date.parse(last.at) > MONTH ? fullDate(last.at) : ago(last.at, now)}
+        {now - Date.parse(last.at) > MONTH ? fullDate(last.at, resolved) : localizedAgo(ago(last.at, now), t)}
       </span>
     </Tooltip>
   );
@@ -298,6 +324,7 @@ function LastActiveCell({ last, now }: { last?: AdminUser['lastActive']; now: nu
 // Admin-only account management (gated by role on both the account-menu entry and every
 // endpoint). Create/reset return a one-time password shown once in a dialog.
 export function AdminUsersPage() {
+  const { t, resolved } = useLocale();
   const message = useToast();
   const qc = useQueryClient();
   const users = useQuery({
@@ -351,7 +378,7 @@ export function AdminUsersPage() {
         title: label,
         description: (
           <div>
-            Share this one-time password:
+            {t('admin.usersShareOneTimePassword')}
             <br />
             <code style={{ fontSize: 14 }}>{pwd}</code>
           </div>
@@ -372,9 +399,9 @@ export function AdminUsersPage() {
       setEmail('');
       setName('');
       setGoogleOnly(false);
-      announce(`Created ${r.email}`, r.generatedPassword);
+      announce(t('admin.usersCreated', { email: r.email }), r.generatedPassword);
     },
-    onError: (e: Error) => message.error("Couldn't create the user", e.message),
+    onError: (e: Error) => message.error(t('admin.usersCreateError'), e.message),
   });
   /**
    * Reset a password, once confirmed: the new one-time password is shown after the question closes (one
@@ -383,16 +410,16 @@ export function AdminUsersPage() {
   const askReset = async (u: AdminUser) => {
     let reset: CreateResult | undefined;
     const confirmed = await confirm({
-      title: `Reset ${u.email}'s password?`,
-      description: 'A new one-time password is generated and shown once. Their current password stops working.',
-      confirmText: RESET_PASSWORD,
+      title: t('admin.usersResetPasswordTitle', { email: u.email }),
+      description: t('admin.usersResetPasswordDesc'),
+      confirmText: t('admin.usersResetPassword'),
       onConfirm: async () => {
         reset = await api<CreateResult>('/admin/users', { method: 'POST', body: { email: u.email, force: true } });
       },
     });
     if (!confirmed || !reset) return;
     invalidate();
-    announce(`Password reset for ${reset.email}`, reset.generatedPassword);
+    announce(t('admin.usersPasswordResetFor', { email: reset.email }), reset.generatedPassword);
   };
 
   const roleMut = useMutation({
@@ -400,25 +427,24 @@ export function AdminUsersPage() {
       api(`/admin/users/${id}/role`, { method: 'PATCH', body: { role } }),
     onSuccess: () => {
       invalidate();
-      message.success('Role updated');
+      message.success(t('admin.usersRoleUpdated'));
     },
-    onError: (e: Error) => message.error("Couldn't change the role", e.message),
+    onError: (e: Error) => message.error(t('admin.usersRoleError'), e.message),
   });
 
   const deleteMut = useMutation({
     mutationFn: (id: string) => api(`/admin/users/${id}`, { method: 'DELETE' }),
     onSuccess: () => {
       invalidate();
-      message.success('User deleted');
+      message.success(t('admin.usersDeleted'));
     },
   });
   /** Delete, once confirmed; a refusal (an account that still owns things) is said in the question. */
   const askDelete = (u: AdminUser) =>
     void confirm({
-      title: `Delete ${u.email}?`,
-      description:
-        'This cannot be undone. It fails while the account owns runners, workspaces or tasks; disable it instead to keep them out.',
-      confirmText: DELETE_USER,
+      title: t('admin.usersDeleteTitle', { email: u.email }),
+      description: t('admin.usersDeleteDesc'),
+      confirmText: t('common.delete'),
       danger: true,
       onConfirm: () => deleteMut.mutateAsync(u.id),
     });
@@ -427,17 +453,17 @@ export function AdminUsersPage() {
     mutationFn: (u: AdminUser) => api(`/admin/users/${u.id}/identities/google`, { method: 'DELETE' }),
     onSuccess: (_, u) => {
       invalidate();
-      message.success('Google unlinked', u.email);
+      message.success(t('admin.usersGoogleUnlinked'), u.email);
     },
   });
   /** Unlink, once confirmed: an account without a password is told it is left with no way in. */
   const askUnlink = (u: AdminUser) =>
     void confirm({
-      title: `Unlink Google from ${u.email}?`,
+      title: t('admin.usersUnlinkTitle', { email: u.email }),
       description: u.signInMethods?.password
-        ? `Signing in with ${u.signInMethods.google?.email} stops working for this account. They can still sign in with their password, and connect Google again from their profile.`
-        : `This account has no password: once ${u.signInMethods?.google?.email} is unlinked, nobody can sign in to it until you reset its password.`,
-      confirmText: 'Unlink',
+        ? t('admin.usersUnlinkDescWithPassword', { googleEmail: u.signInMethods.google?.email ?? '' })
+        : t('admin.usersUnlinkDescNoPassword', { googleEmail: u.signInMethods?.google?.email ?? '' }),
+      confirmText: t('admin.usersUnlinkConfirm'),
       danger: true,
       onConfirm: () => unlinkMut.mutateAsync(u),
     });
@@ -447,7 +473,7 @@ export function AdminUsersPage() {
       api<AdminUser>(`/admin/users/${user.id}/disabled`, { method: 'PATCH', body: { disabled } }),
     onSuccess: (_, { user, disabled }) => {
       invalidate();
-      message.success(disabled ? 'Account disabled' : 'Account enabled', user.email);
+      message.success(disabled ? t('admin.usersAccountDisabled') : t('admin.usersAccountEnabled'), user.email);
     },
   });
   /**
@@ -456,17 +482,16 @@ export function AdminUsersPage() {
    */
   const askDisable = (u: AdminUser) =>
     void confirm({
-      title: `Disable ${u.email}?`,
-      description:
-        'They are signed out everywhere and cannot sign in. Their access tokens, runners and service tokens stop working until you enable the account again. Nothing they own is deleted.',
-      confirmText: DISABLE_USER,
+      title: t('admin.usersDisableTitle', { email: u.email }),
+      description: t('admin.usersDisableDesc'),
+      confirmText: t('admin.usersDisable'),
       danger: true,
       onConfirm: () => disabledMut.mutateAsync({ user: u, disabled: true }),
     });
   const enable = (u: AdminUser) =>
     disabledMut.mutate(
       { user: u, disabled: false },
-      { onError: (e: Error) => message.error("Couldn't enable the account", e.message) },
+      { onError: (e: Error) => message.error(t('admin.usersEnableError'), e.message) },
     );
 
   /**
@@ -475,15 +500,28 @@ export function AdminUsersPage() {
    */
   const askRemoveFeishu = (u: AdminUser) =>
     void confirm({
-      title: `Remove the Feishu app of ${u.email}?`,
-      description:
-        'Orbit disconnects the Feishu app this account connected and forgets its App ID, App Secret and owner. The app itself stays in their Feishu developer console, and they can connect it again.',
-      confirmText: REMOVE_FEISHU_APP,
+      title: t('admin.usersRemoveFeishuTitle', { email: u.email }),
+      description: t('admin.usersRemoveFeishuDesc'),
+      confirmText: t('admin.usersRemoveFeishu'),
       danger: true,
       onConfirm: async () => {
         const { removed } = await api<{ removed: boolean }>(`/admin/users/${u.id}/feishu`, { method: 'DELETE' });
-        if (removed) message.success(FEISHU_APP_REMOVED, u.email);
-        else message.info(NO_FEISHU_APP, u.email);
+        if (removed) message.success(t('admin.usersFeishuRemoved'), u.email);
+        else message.info(t('admin.usersNoFeishuApp'), u.email);
+      },
+    });
+
+  /** Remove the account's DingTalk app, once confirmed (DELETE /admin/users/:id/dingtalk), as its Feishu app is. */
+  const askRemoveDingTalk = (u: AdminUser) =>
+    void confirm({
+      title: t('admin.usersRemoveDingTalkTitle', { email: u.email }),
+      description: t('admin.usersRemoveDingTalkDesc'),
+      confirmText: t('admin.usersRemoveDingTalk'),
+      danger: true,
+      onConfirm: async () => {
+        const { removed } = await api<{ removed: boolean }>(`/admin/users/${u.id}/dingtalk`, { method: 'DELETE' });
+        if (removed) message.success(t('admin.usersDingTalkRemoved'), u.email);
+        else message.info(t('admin.usersNoDingTalkApp'), u.email);
       },
     });
 
@@ -492,9 +530,9 @@ export function AdminUsersPage() {
     mutationFn: (u: AdminUser) => api(`/admin/users/${u.id}/welcome-email`, { method: 'POST' }),
     onSuccess: (_, u) => {
       invalidate();
-      message.success('Welcome email queued', u.email);
+      message.success(t('admin.usersWelcomeQueued'), u.email);
     },
-    onError: (e: Error, u) => message.error(`Couldn't send the welcome email to ${u.email}`, e.message),
+    onError: (e: Error, u) => message.error(t('admin.usersWelcomeError', { email: u.email }), e.message),
   });
 
   /**
@@ -509,7 +547,7 @@ export function AdminUsersPage() {
       startImpersonation(accessToken);
       location.href = '/';
     },
-    onError: (e: Error, { user }) => message.error(`Couldn't view Orbit as ${user.email}`, e.message),
+    onError: (e: Error, { user }) => message.error(t('admin.usersViewAsError', { email: user.email }), e.message),
   });
   const openViewAs = (u: AdminUser) => {
     setReason('');
@@ -526,48 +564,51 @@ export function AdminUsersPage() {
     const own = you || u.role === 'ADMIN'
       ? null
       : u.disabledAt
-        ? { label: ENABLE_USER, run: () => enable(u), busy: disabledMut.isPending && disabledMut.variables?.user.id === u.id }
-        : { label: VIEW_AS, run: () => openViewAs(u), busy: false };
+        ? { label: t('admin.usersEnable'), run: () => enable(u), busy: disabledMut.isPending && disabledMut.variables?.user.id === u.id }
+        : { label: t('admin.usersViewAs'), run: () => openViewAs(u), busy: false };
+    const sendWelcomeLabel = t('admin.usersSendWelcome');
+    const emailNotConfiguredLabel = t('admin.usersEmailNotConfigured');
     const items: MenuItem[] = [
       ...(phone && own ? [{ key: 'own', label: own.label, onSelect: own.run }, { type: 'separator', key: 'own-end' }] as MenuItem[] : []),
-      { key: 'reset', label: RESET_PASSWORD, onSelect: () => void askReset(u) },
-      { key: 'tokens', label: 'Access tokens', onSelect: () => setTokensOf(u) },
-      ...(u.driveQuota ? [{ key: 'drive-quota', label: DRIVE_QUOTA, onSelect: () => setQuotaOf(u) }] : []),
-      ...(sandboxesOn ? [{ key: 'sandbox-usage', label: SANDBOX_USAGE, onSelect: () => setSandboxOf(u) }] : []),
-      ...(cloudRunnersOn ? [{ key: 'cloud-runner-size', label: CLOUD_RUNNER_SIZE, onSelect: () => setRunnerSizeOf(u) }] : []),
-      { key: 'wiki', label: UPDATE_WIKI_DOCS, onSelect: () => setWikiOf(u) },
-      { key: 'feishu', label: REMOVE_FEISHU_APP, onSelect: () => askRemoveFeishu(u) },
-      ...(u.signInMethods?.google ? [{ key: 'unlink', label: UNLINK_GOOGLE, onSelect: () => askUnlink(u) }] : []),
+      { key: 'reset', label: t('admin.usersResetPassword'), onSelect: () => void askReset(u) },
+      { key: 'tokens', label: t('admin.usersAccessTokens'), onSelect: () => setTokensOf(u) },
+      ...(u.driveQuota ? [{ key: 'drive-quota', label: t('admin.usersDriveQuotaMenu'), onSelect: () => setQuotaOf(u) }] : []),
+      ...(sandboxesOn ? [{ key: 'sandbox-usage', label: t('admin.sandboxUsageMenu'), onSelect: () => setSandboxOf(u) }] : []),
+      ...(cloudRunnersOn ? [{ key: 'cloud-runner-size', label: t('admin.usersCloudRunnerSizeMenu'), onSelect: () => setRunnerSizeOf(u) }] : []),
+      { key: 'wiki', label: t('admin.usersUpdateWikiDocsMenu'), onSelect: () => setWikiOf(u) },
+      { key: 'feishu', label: t('admin.usersRemoveFeishu'), onSelect: () => askRemoveFeishu(u) },
+      { key: 'dingtalk', label: t('admin.usersRemoveDingTalk'), onSelect: () => askRemoveDingTalk(u) },
+      ...(u.signInMethods?.google ? [{ key: 'unlink', label: t('admin.usersUnlinkGoogle'), onSelect: () => askUnlink(u) }] : []),
       ...(u.welcomeEmail?.status === 'FAILED' || u.welcomeEmail?.status === 'SKIPPED'
         ? [
             {
               key: 'welcome',
-              textValue: SEND_WELCOME_EMAIL,
+              textValue: sendWelcomeLabel,
               label: emailOn ? (
-                SEND_WELCOME_EMAIL
+                sendWelcomeLabel
               ) : (
                 <span className="admin-users-menu-two-line">
-                  {SEND_WELCOME_EMAIL}
-                  <span className="admin-users-menu-hint">{EMAIL_NOT_CONFIGURED}</span>
+                  {sendWelcomeLabel}
+                  <span className="admin-users-menu-hint">{emailNotConfiguredLabel}</span>
                 </span>
               ),
               disabled: !emailOn,
-              title: emailOn ? undefined : EMAIL_NOT_CONFIGURED,
+              title: emailOn ? undefined : emailNotConfiguredLabel,
               onSelect: () => welcomeMut.mutate(u),
             },
           ]
         : []),
       {
         key: 'role',
-        label: u.role === 'ADMIN' ? 'Make member' : 'Make admin',
+        label: u.role === 'ADMIN' ? t('admin.usersMakeMember') : t('admin.usersMakeAdmin'),
         onSelect: () => roleMut.mutate({ id: u.id, role: u.role === 'ADMIN' ? 'MEMBER' : 'ADMIN' }),
       },
       ...(you
         ? []
         : ([
             { type: 'separator', key: 'lock-out' },
-            ...(u.disabledAt ? [] : [{ key: 'disable', label: DISABLE_USER, danger: true, onSelect: () => askDisable(u) }]),
-            { key: 'delete', label: DELETE_USER, danger: true, onSelect: () => askDelete(u) },
+            ...(u.disabledAt ? [] : [{ key: 'disable', label: t('admin.usersDisable'), danger: true, onSelect: () => askDisable(u) }]),
+            { key: 'delete', label: t('common.delete'), danger: true, onSelect: () => askDelete(u) },
           ] as MenuItem[])),
     ];
     return (
@@ -580,9 +621,9 @@ export function AdminUsersPage() {
         <Menu
           align="end"
           items={items}
-          tooltip={MORE_ACTIONS}
+          tooltip={t('admin.usersMoreActions')}
           trigger={
-            <Button size="small" variant="text" icon={<MoreOutlined />} aria-label={`${MORE_ACTIONS} for ${u.email}`} />
+            <Button size="small" variant="text" icon={<MoreOutlined />} aria-label={t('admin.usersMoreActionsFor', { email: u.email })} />
           }
         />
       </div>
@@ -591,25 +632,37 @@ export function AdminUsersPage() {
 
   const now = Date.now();
   const columns: { key: string; title: string; className?: string; sort?: ColumnSort; cell: (u: AdminUser) => ReactNode }[] = [
-    { key: 'user', title: 'User', sort: { value: (u) => nameOf(u).toLowerCase(), first: 'asc' }, cell: (u) => <UserCell user={u} you={u.id === meId} /> },
-    { key: 'signIn', title: 'Sign-in', className: 'admin-users-col-signin', cell: (u) => <SignInCell methods={u.signInMethods} /> },
-    { key: 'status', title: 'Status', className: 'admin-users-col-status', sort: { value: (u) => (u.disabledAt ? 1 : 0), first: 'asc' }, cell: (u) => <StatusCell disabledAt={u.disabledAt} welcomeEmail={u.welcomeEmail} /> },
-    { key: 'drive', title: 'Drive', className: 'admin-users-col-drive', sort: { value: (u) => u.driveUsedBytes ?? null, first: 'desc' }, cell: (u) => <DriveCell user={u} /> },
+    { key: 'user', title: t('admin.usersColUser'), sort: { value: (u) => nameOf(u).toLowerCase(), first: 'asc' }, cell: (u) => <UserCell user={u} you={u.id === meId} /> },
+    { key: 'signIn', title: t('admin.usersColSignIn'), className: 'admin-users-col-signin', cell: (u) => <SignInCell methods={u.signInMethods} /> },
+    { key: 'status', title: t('admin.usersColStatus'), className: 'admin-users-col-status', sort: { value: (u) => (u.disabledAt ? 1 : 0), first: 'asc' }, cell: (u) => <StatusCell disabledAt={u.disabledAt} welcomeEmail={u.welcomeEmail} /> },
+    { key: 'drive', title: t('admin.usersColDrive'), className: 'admin-users-col-drive', sort: { value: (u) => u.driveUsedBytes ?? null, first: 'desc' }, cell: (u) => <DriveCell user={u} /> },
     ...(sandboxesOn
       ? [
           {
             key: 'sandbox',
             // The month by name, so the column says which month it counts: "Sandbox (Dec)".
-            title: sandboxUsage.data ? `Sandbox (${shortMonth(sandboxUsage.data.month)})` : 'Sandbox',
+            title: sandboxUsage.data
+              ? t('admin.usersColSandboxMonth', { month: shortMonth(sandboxUsage.data.month, resolved) })
+              : t('admin.usersColSandbox'),
             className: 'admin-users-col-sandbox',
             sort: { value: (u: AdminUser) => (sandboxUsage.data ? (sandboxHours.get(u.id) ?? 0) : null), first: 'desc' as SortDir },
             // This month's core-hours, short ("12.5 core-h") to fit beside Drive; 0 for an account with none. Each
             // opens the account's months.
             cell: (u: AdminUser) =>
               sandboxUsage.data ? (
-                <Tooltip content={`${coreHoursLine(sandboxHours.get(u.id) ?? 0)} in ${monthLabel(sandboxUsage.data.month)}`}>
-                  <button type="button" className="admin-users-sandbox" aria-label={`${SANDBOX_USAGE} for ${u.email}`} onClick={() => setSandboxOf(u)}>
-                    {coreHoursNumber(sandboxHours.get(u.id) ?? 0)} core-h
+                <Tooltip
+                  content={t('admin.usersSandboxTooltip', {
+                    hours: coreHoursLine(sandboxHours.get(u.id) ?? 0, t, resolved),
+                    month: monthLabel(sandboxUsage.data.month, resolved),
+                  })}
+                >
+                  <button
+                    type="button"
+                    className="admin-users-sandbox"
+                    aria-label={t('admin.usersSandboxAriaFor', { email: u.email })}
+                    onClick={() => setSandboxOf(u)}
+                  >
+                    {t('admin.usersSandboxCoreH', { hours: coreHoursNumber(sandboxHours.get(u.id) ?? 0, resolved) })}
                   </button>
                 </Tooltip>
               ) : (
@@ -618,8 +671,8 @@ export function AdminUsersPage() {
           },
         ]
       : []),
-    { key: 'lastActive', title: 'Last active', className: 'admin-users-col-active', sort: { value: (u) => (u.lastActive ? Date.parse(u.lastActive.at) : null), first: 'desc' }, cell: (u) => <LastActiveCell last={u.lastActive} now={now} /> },
-    { key: 'createdAt', title: 'Created', className: 'admin-users-col-created', sort: { value: (u) => Date.parse(u.createdAt), first: 'desc' }, cell: (u) => fullDate(u.createdAt) },
+    { key: 'lastActive', title: t('admin.usersColLastActive'), className: 'admin-users-col-active', sort: { value: (u) => (u.lastActive ? Date.parse(u.lastActive.at) : null), first: 'desc' }, cell: (u) => <LastActiveCell last={u.lastActive} now={now} /> },
+    { key: 'createdAt', title: t('admin.usersColCreated'), className: 'admin-users-col-created', sort: { value: (u) => Date.parse(u.createdAt), first: 'desc' }, cell: (u) => fullDate(u.createdAt, resolved) },
     { key: 'actions', title: '', className: 'admin-users-col-actions', cell: actions },
   ];
   const all = users.data ?? [];
@@ -645,27 +698,27 @@ export function AdminUsersPage() {
   return (
     <div className="settings-page settings-page--wide admin-users-page">
       <SettingsHeader
-        title="Users"
+        title={t('admin.usersTitle')}
         description={
           users.data
             ? [
-                plural(all.length, 'account', 'accounts'),
-                plural(admins, 'administrator', 'administrators'),
-                ...(disabled ? [`${disabled} disabled`] : []),
+                t('admin.usersAccountCount', { count: all.length }),
+                t('admin.usersAdminCount', { count: admins }),
+                ...(disabled ? [t('admin.usersDisabledCount', { count: String(disabled) })] : []),
               ].join(' · ')
             : undefined
         }
         action={
           <Button variant="primary" onClick={() => setCreateOpen(true)}>
-            Add user
+            {t('admin.usersAddUser')}
           </Button>
         }
       />
       <Input
         className="admin-users-search"
         prefix={<SearchOutlined />}
-        placeholder="Search name or email"
-        aria-label="Search users"
+        placeholder={t('admin.usersSearchPlaceholder')}
+        aria-label={t('admin.usersSearchAria')}
         value={query}
         allowClear
         onClear={() => setQuery('')}
@@ -699,7 +752,7 @@ export function AdminUsersPage() {
               wanted && all.length > 0 ? (
                 <tr className="orbit-table-placeholder">
                   <td colSpan={columns.length} className="admin-users-none">
-                    No users match “{query.trim()}”
+                    {t('admin.usersNoMatches', { query: query.trim() })}
                   </td>
                 </tr>
               ) : (
@@ -722,30 +775,30 @@ export function AdminUsersPage() {
 
       <Dialog
         className="admin-user-dialog"
-        title="Add user"
+        title={t('admin.usersAddUser')}
         open={createOpen}
         onClose={() => setCreateOpen(false)}
         footer={
           <>
-            <Button onClick={() => setCreateOpen(false)}>Cancel</Button>
+            <Button onClick={() => setCreateOpen(false)}>{t('common.cancel')}</Button>
             <Button variant="primary" loading={createMut.isPending} onClick={create}>
-              Create
+              {t('admin.usersCreateButton')}
             </Button>
           </>
         }
       >
         <div className="admin-user-form">
-          <Input placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
-          <Input placeholder="Name (optional)" value={name} onChange={(e) => setName(e.target.value)} />
+          <Input placeholder={t('admin.usersFieldEmail')} value={email} onChange={(e) => setEmail(e.target.value)} />
+          <Input placeholder={t('admin.usersFieldNameOptional')} value={name} onChange={(e) => setName(e.target.value)} />
           {googleOn && (
             <Checkbox checked={googleOnly} onCheckedChange={setGoogleOnly}>
-              {GOOGLE_SIGN_IN_ONLY}
+              {t('admin.usersGoogleSignInOnly')}
             </Checkbox>
           )}
           <div style={{ color: 'var(--text-3)', fontSize: 12 }}>
             {googleOn && googleOnly
-              ? GOOGLE_SIGN_IN_ONLY_HINT
-              : 'A one-time password is generated and shown once after creating.'}
+              ? t('admin.usersGoogleSignInOnlyHint')
+              : t('admin.usersOneTimePasswordHint')}
           </div>
         </div>
       </Dialog>
@@ -753,31 +806,30 @@ export function AdminUsersPage() {
 
       <Dialog
         className="admin-user-dialog"
-        title={viewAs ? `View Orbit as ${viewAs.email}?` : VIEW_AS}
+        title={viewAs ? t('admin.usersViewAsDialogTitle', { email: viewAs.email }) : t('admin.usersViewAs')}
         open={viewAs !== null}
         onClose={() => setViewAs(null)}
         footer={
           <>
-            <Button onClick={() => setViewAs(null)}>Cancel</Button>
+            <Button onClick={() => setViewAs(null)}>{t('common.cancel')}</Button>
             <Button
               variant="primary"
               disabled={!reason.trim()}
               loading={viewAsMut.isPending}
               onClick={() => viewAs && viewAsMut.mutate({ user: viewAs, why: reason.trim() })}
             >
-              {START_VIEWING}
+              {t('admin.usersStartViewing')}
             </Button>
           </>
         }
       >
         <div className="admin-user-form">
           <div>
-            You see Orbit as they see it, read-only, for 30 minutes: nothing can be changed. Starting is recorded
-            with your reason.
+            {t('admin.usersViewAsDialogDesc')}
           </div>
           <Textarea
-            aria-label="Reason"
-            placeholder="Reason, e.g. the support request you are looking into"
+            aria-label={t('admin.usersReasonLabel')}
+            placeholder={t('admin.usersViewAsReasonPlaceholder')}
             value={reason}
             maxLength={500}
             autoSize={{ minRows: 2, maxRows: 6 }}
@@ -788,7 +840,7 @@ export function AdminUsersPage() {
 
       <Dialog
         className="admin-user-dialog"
-        title={tokensOf ? `Access tokens — ${tokensOf.email}` : 'Access tokens'}
+        title={tokensOf ? t('admin.usersAccessTokensDialogTitle', { email: tokensOf.email }) : t('admin.usersAccessTokens')}
         open={tokensOf !== null}
         onClose={() => setTokensOf(null)}
         width={1120}
@@ -816,6 +868,7 @@ const UNIT_BYTES: Record<QuotaUnit, number> = { GiB: GIB, TiB: TIB };
  * what the account keeps deletes nothing: the dialog says its Drive writes are refused until it is under.
  */
 function DriveQuotaDialog({ user, onClose }: { user: AdminUser; onClose: () => void }) {
+  const { t, segments } = useLocale();
   const message = useToast();
   const qc = useQueryClient();
   const quota = user.driveQuota!;
@@ -835,22 +888,22 @@ function DriveQuotaDialog({ user, onClose }: { user: AdminUser; onClose: () => v
       }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['admin', 'users'] });
-      message.success(DRIVE_QUOTA_UPDATED, user.email);
+      message.success(t('admin.driveQuotaUpdated'), user.email);
       onClose();
     },
-    onError: (e: Error) => message.error("Couldn't change the Drive quota", e.message),
+    onError: (e: Error) => message.error(t('admin.driveQuotaError'), e.message),
   });
   return (
     <Dialog
       className="admin-user-dialog"
-      title="Drive quota"
+      title={t('admin.driveQuotaTitle')}
       open
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose}>{t('common.cancel')}</Button>
           <Button variant="primary" disabled={mode === 'CUSTOM' && customBytes === null} loading={save.isPending} onClick={() => save.mutate()}>
-            Save
+            {t('common.save')}
           </Button>
         </>
       }
@@ -860,23 +913,27 @@ function DriveQuotaDialog({ user, onClose }: { user: AdminUser; onClose: () => v
           {nameOf(user)} · {user.email}
         </div>
         <div className="admin-drive-quota-use">
-          Uses <strong>{formatBinarySize(used)}</strong> of Drive: files, their older versions and Trash.
+          {renderSegments(segments('admin.driveQuotaUses', { used: formatBinarySize(used) }), {
+            0: (children) => <strong>{children}</strong>,
+          })}
         </div>
-        <RadioGroup<DriveQuota['mode']> aria-label="Drive quota" className="admin-signin-policy" value={mode} onValueChange={setMode}>
+        <RadioGroup<DriveQuota['mode']> aria-label={t('admin.driveQuotaTitle')} className="admin-signin-policy" value={mode} onValueChange={setMode}>
           <Radio value="DEFAULT">
             <span className="admin-signin-choice">
-              Instance default · {quota.defaultBytes === null ? 'No limit' : formatBinarySize(quota.defaultBytes)}
+              {t('admin.driveQuotaDefaultChoice', {
+                limit: quota.defaultBytes === null ? t('admin.sandboxesNoLimit') : formatBinarySize(quota.defaultBytes),
+              })}
             </span>
-            <span className="admin-signin-hint">Follows ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES, and any later change to it.</span>
+            <span className="admin-signin-hint">{t('admin.driveQuotaDefaultHint')}</span>
           </Radio>
           <Radio value="CUSTOM">
-            <span className="admin-signin-choice">Custom</span>
+            <span className="admin-signin-choice">{t('admin.driveQuotaCustomChoice')}</span>
           </Radio>
           {mode === 'CUSTOM' && (
             <div className="admin-drive-quota-size">
-              <NumberInput aria-label="Quota size" value={amount} min={0.01} step={1} onValueChange={setAmount} style={{ width: 120 }} />
+              <NumberInput aria-label={t('admin.driveQuotaSizeAria')} value={amount} min={0.01} step={1} onValueChange={setAmount} style={{ width: 120 }} />
               <Select<QuotaUnit>
-                aria-label="Unit"
+                aria-label={t('admin.driveQuotaUnitAria')}
                 value={unit}
                 onValueChange={(next) => next && setUnit(next)}
                 options={[{ value: 'GiB', label: 'GiB' }, { value: 'TiB', label: 'TiB' }]}
@@ -885,13 +942,16 @@ function DriveQuotaDialog({ user, onClose }: { user: AdminUser; onClose: () => v
             </div>
           )}
           <Radio value="UNLIMITED">
-            <span className="admin-signin-choice">No limit</span>
+            <span className="admin-signin-choice">{t('admin.sandboxesNoLimit')}</span>
           </Radio>
         </RadioGroup>
         {limit !== null && used > limit && (
           <div className="admin-drive-quota-warning">
-            {nameOf(user)} already keeps {formatBinarySize(used)}. Nothing is deleted; new Drive writes are refused until
-            they are under {formatBinarySize(limit)}.
+            {t('admin.driveQuotaOverWarning', {
+              name: nameOf(user),
+              used: formatBinarySize(used),
+              limit: formatBinarySize(limit),
+            })}
           </div>
         )}
       </div>
@@ -926,9 +986,16 @@ const cloudRunnerSizeQuery = (userId: string) =>
   });
 
 /** "4 cores / 8 GiB", "0.5 cores / 1536 MiB": a size as the server's refusals say it. */
-export function runnerSizeText({ cpuMillis, memoryMiB }: RunnerSizeAmounts): string {
-  const cores = cpuMillis / 1000;
-  return `${cores} ${cores === 1 ? 'core' : 'cores'} / ${memoryMiB % 1024 === 0 ? `${memoryMiB / 1024} GiB` : `${memoryMiB} MiB`}`;
+export function runnerSizeText(
+  { cpuMillis, memoryMiB }: RunnerSizeAmounts,
+  t: Translator['t'] = englishTranslator.t,
+): string {
+  const cpu = cpuMillis / 1000;
+  const cores = Number.isInteger(cpu)
+    ? t('admin.sandboxesCoresCount', { count: cpu })
+    : t('admin.sandboxesCoresDecimal', { cores: String(cpu) });
+  const memory = memoryMiB % 1024 === 0 ? `${memoryMiB / 1024} GiB` : `${memoryMiB} MiB`;
+  return t('admin.cloudRunnerSizeFormat', { cores, memory });
 }
 
 /**
@@ -937,6 +1004,7 @@ export function runnerSizeText({ cpuMillis, memoryMiB }: RunnerSizeAmounts): str
  * here as it says it. Any change restarts the runner once its running sessions finish, which the dialog says first.
  */
 function CloudRunnerSizeDialog({ user, onClose }: { user: AdminUser; onClose: () => void }) {
+  const { t, segments } = useLocale();
   const message = useToast();
   const qc = useQueryClient();
   const read = useQuery(cloudRunnerSizeQuery(user.id));
@@ -951,7 +1019,7 @@ function CloudRunnerSizeDialog({ user, onClose }: { user: AdminUser; onClose: ()
       api<CloudRunnerSize>(`/admin/users/${user.id}/cloud-runner-size`, size ? { method: 'PUT', body: size } : { method: 'DELETE' }),
     onSuccess: (saved) => {
       qc.setQueryData(cloudRunnerSizeQuery(user.id).queryKey, saved);
-      message.success(saved.size ? CLOUD_RUNNER_SIZE_SAVED : CLOUD_RUNNER_SIZE_RESET, user.email);
+      message.success(saved.size ? t('admin.cloudRunnerSizeSaved') : t('admin.cloudRunnerSizeReset'), user.email);
       onClose();
     },
   });
@@ -963,19 +1031,19 @@ function CloudRunnerSizeDialog({ user, onClose }: { user: AdminUser; onClose: ()
   return (
     <Dialog
       className="admin-user-dialog"
-      title="Cloud Runner size"
+      title={t('admin.cloudRunnerSizeTitle')}
       open
       onClose={onClose}
       footer={
         <>
           {own && (
             <Button disabled={write.isPending} onClick={() => write.mutate(null)}>
-              {RESET_TO_DEFAULT}
+              {t('admin.cloudRunnerResetToDefault')}
             </Button>
           )}
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose}>{t('common.cancel')}</Button>
           <Button variant="primary" disabled={!canSave} loading={write.isPending && write.variables !== null} onClick={save}>
-            Save
+            {t('common.save')}
           </Button>
         </>
       }
@@ -988,16 +1056,18 @@ function CloudRunnerSizeDialog({ user, onClose }: { user: AdminUser; onClose: ()
           <Spinner />
         ) : read.isError ? (
           <p className="admin-signin-error" role="alert">
-            Couldn’t load the Cloud Runner size: {read.error.message}
+            {t('admin.cloudRunnerLoadError', { error: read.error.message })}
           </p>
         ) : (
           <>
             <div className="admin-drive-quota-use">
-              {read.data.size ? (
-                <>Current size: <strong>{runnerSizeText(read.data.size)}</strong>, set by an administrator.</>
-              ) : (
-                <>Current size: <strong>Default ({runnerSizeText(read.data.default)})</strong>, the server’s profile.</>
-              )}
+              {read.data.size
+                ? renderSegments(segments('admin.cloudRunnerCurrentAdmin', { size: runnerSizeText(read.data.size, t) }), {
+                    0: (children) => <strong>{children}</strong>,
+                  })
+                : renderSegments(segments('admin.cloudRunnerCurrentDefault', { size: runnerSizeText(read.data.default, t) }), {
+                    0: (children) => <strong>{children}</strong>,
+                  })}
             </div>
             {read.data.resize && (
               <div className="admin-signin-hint" role="status">
@@ -1006,30 +1076,33 @@ function CloudRunnerSizeDialog({ user, onClose }: { user: AdminUser; onClose: ()
             )}
             {read.data.waitingForCapacity && (
               <div className="admin-drive-quota-warning" role="status">
-                <strong>{CLOUD_RUNNER_WAITING_CAPACITY}</strong> {read.data.waitingForCapacity.message}
+                <strong>{t('admin.cloudRunnerWaitingCapacity')}</strong> {read.data.waitingForCapacity.message}
               </div>
             )}
             {read.data.hasCloudRunner ? (
               <>
                 <div className="admin-runner-size-fields">
-                  <NumberInput aria-label="CPU (cores)" value={cpu} min={0} placeholder={String(read.data.default.cpuMillis / 1000)} onValueChange={setCpu} style={{ width: 120 }} />
-                  <span className="admin-signin-hint">cores</span>
-                  <NumberInput aria-label="Memory (GiB)" value={memory} min={0} placeholder={String(read.data.default.memoryMiB / 1024)} onValueChange={setMemory} style={{ width: 120 }} />
+                  <NumberInput aria-label={t('admin.cloudRunnerCpuAria')} value={cpu} min={0} placeholder={String(read.data.default.cpuMillis / 1000)} onValueChange={setCpu} style={{ width: 120 }} />
+                  <span className="admin-signin-hint">{t('admin.cloudRunnerCoresUnit')}</span>
+                  <NumberInput aria-label={t('admin.cloudRunnerMemoryAria')} value={memory} min={0} placeholder={String(read.data.default.memoryMiB / 1024)} onValueChange={setMemory} style={{ width: 120 }} />
                   <span className="admin-signin-hint">GiB</span>
                 </div>
                 <span className="admin-signin-hint">
-                  From {runnerSizeText(read.data.minimum)} to {runnerSizeText(read.data.maximum)}.
+                  {t('admin.cloudRunnerRangeHint', {
+                    min: runnerSizeText(read.data.minimum, t),
+                    max: runnerSizeText(read.data.maximum, t),
+                  })}
                 </span>
                 {write.isError && (
                   <p className="admin-signin-error" role="alert">
                     {write.error.message}
                   </p>
                 )}
-                <div className="admin-drive-quota-warning">{CLOUD_RUNNER_RESTART_NOTE}</div>
+                <div className="admin-drive-quota-warning">{t('admin.cloudRunnerRestartNote')}</div>
               </>
             ) : (
               <div className="admin-drive-quota-warning">
-                This account has no Cloud Runner yet. It gets one when it first uses Orbit Cloud, and its size can be set then.
+                {t('admin.cloudRunnerNoneWarning')}
               </div>
             )}
           </>
@@ -1040,10 +1113,14 @@ function CloudRunnerSizeDialog({ user, onClose }: { user: AdminUser; onClose: ()
 }
 
 /** What a space's choice says under its title: its version in force and how far its documents are written. */
-function wikiSpaceState(space: WikiSupportSpace): string {
-  if (space.confirmedVersion === null || !space.docs) return 'No plan in force: nothing to write yet';
-  const written = `v${space.confirmedVersion} in force · ${space.docs.written} of ${plural(space.docs.total, 'document', 'documents')} written`;
-  return space.building ? `${written} · being written now` : written;
+function wikiSpaceState(space: WikiSupportSpace, t: Translator['t'] = englishTranslator.t): string {
+  if (space.confirmedVersion === null || !space.docs) return t('admin.wikiDocsNoPlan');
+  const progress = t('admin.wikiDocsSpaceProgress', {
+    version: String(space.confirmedVersion),
+    written: String(space.docs.written),
+    total: space.docs.total,
+  });
+  return space.building ? t('admin.wikiDocsSpaceBuilding', { progress }) : progress;
 }
 
 /**
@@ -1054,6 +1131,7 @@ function wikiSpaceState(space: WikiSupportSpace): string {
  * picked, and nothing can while the read does not say the server executes the account's wiki.
  */
 function UserWikiDocs({ user, onClose }: { user: AdminUser; onClose: () => void }) {
+  const { t } = useLocale();
   const message = useToast();
   const qc = useQueryClient();
   const [spaceId, setSpaceId] = useState('');
@@ -1069,10 +1147,14 @@ function UserWikiDocs({ user, onClose }: { user: AdminUser; onClose: () => void 
       api<WikiPlanSupportBuildResult>(`/admin/wiki/spaces/${space.id}/plan/build`, { method: 'POST', body: { reason } }),
     onSuccess: (answer, { space }) => {
       void qc.invalidateQueries({ queryKey: key });
-      message.success(answer.created ? `Updating the documents of ${space.title}` : `The documents of ${space.title} are already being written`);
+      message.success(
+        answer.created
+          ? t('admin.wikiDocsUpdatingToast', { title: space.title })
+          : t('admin.wikiDocsAlreadyBuildingToast', { title: space.title }),
+      );
       onClose();
     },
-    onError: (e: Error) => message.error("Couldn't update the documents", e.message),
+    onError: (e: Error) => message.error(t('admin.wikiDocsErrorToast'), e.message),
   });
   const read = spacesQ.data;
   const ready = (space: WikiSupportSpace) => space.confirmedVersion !== null && !space.building;
@@ -1080,50 +1162,49 @@ function UserWikiDocs({ user, onClose }: { user: AdminUser; onClose: () => void 
   return (
     <Dialog
       className="admin-user-dialog"
-      title={`Update wiki documents — ${user.email}`}
+      title={t('admin.wikiDocsDialogTitle', { email: user.email })}
       open
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose}>{t('common.cancel')}</Button>
           <Button
             variant="primary"
             disabled={!picked || !why.trim()}
             loading={build.isPending}
             onClick={() => picked && build.mutate({ space: picked, reason: why.trim() })}
           >
-            {UPDATE_DOCUMENTS}
+            {t('admin.wikiDocsUpdateButton')}
           </Button>
         </>
       }
     >
       <div className="admin-user-form">
         <div>
-          Writes what the space’s plan in force has not written yet, and what went out of date, as its owner’s Update
-          documents does. Asking is recorded with your reason.
+          {t('admin.wikiDocsDialogDesc')}
         </div>
         {spacesQ.isPending ? (
           <Spinner />
         ) : spacesQ.isError ? (
-          <div>Couldn’t load the spaces: {spacesQ.error.message}</div>
+          <div>{t('admin.wikiDocsLoadSpacesError', { error: spacesQ.error.message })}</div>
         ) : !read || read.spaces.length === 0 ? (
-          <div>This account has no wiki spaces.</div>
+          <div>{t('admin.wikiDocsNoSpaces')}</div>
         ) : (
           <>
             {/* The sign-in policy's choices, one under another with their hint (Administration's own look). */}
-            <RadioGroup<string> aria-label="Space" className="admin-signin-policy" value={spaceId} onValueChange={setSpaceId}>
+            <RadioGroup<string> aria-label={t('admin.wikiDocsSpaceAria')} className="admin-signin-policy" value={spaceId} onValueChange={setSpaceId}>
               {read.spaces.map((space) => (
                 <Radio key={space.id} value={space.id} disabled={!read.serverExecutes || !ready(space)}>
                   <span className="admin-signin-choice">{space.title}</span>
-                  <span className="admin-signin-hint">{wikiSpaceState(space)}</span>
+                  <span className="admin-signin-hint">{wikiSpaceState(space, t)}</span>
                 </Radio>
               ))}
             </RadioGroup>
           </>
         )}
         <Textarea
-          aria-label="Reason"
-          placeholder="Reason, e.g. the support request you are answering"
+          aria-label={t('admin.usersReasonLabel')}
+          placeholder={t('admin.wikiDocsReasonPlaceholder')}
           value={why}
           maxLength={500}
           autoSize={{ minRows: 2, maxRows: 6 }}
@@ -1140,6 +1221,7 @@ function UserWikiDocs({ user, onClose }: { user: AdminUser; onClose: () => void 
  * administrator. Never a token itself: Orbit keeps only its hash.
  */
 function UserAccessTokens({ user }: { user: AdminUser }) {
+  const { t } = useLocale();
   const message = useToast();
   const qc = useQueryClient();
   const key = ['admin', 'users', user.id, 'access-tokens'] as const;
@@ -1148,24 +1230,23 @@ function UserAccessTokens({ user }: { user: AdminUser }) {
     mutationFn: (token: AccessToken) => revokeUserAccessToken(user.id, token.id),
     onSuccess: (_, token) => {
       void qc.invalidateQueries({ queryKey: key });
-      message.success('Token revoked', `${user.email}’s “${token.name}” stopped working.`);
+      message.success(t('admin.tokensRevoked'), t('admin.tokensRevokedDetail', { email: user.email, name: token.name }));
     },
-    onError: (e: Error) => message.error("Couldn't revoke the token", e.message),
+    onError: (e: Error) => message.error(t('admin.tokensRevokeError'), e.message),
   });
   if (tokensQ.isPending) return <Spinner />;
-  if (tokensQ.isError) return <div>Couldn’t load the tokens: {tokensQ.error.message}</div>;
+  if (tokensQ.isError) return <div>{t('admin.tokensLoadError', { error: tokensQ.error.message })}</div>;
   return (
     <>
       <p style={{ color: 'var(--text-3)', marginTop: 0 }}>
-        Revoking a token stops it at once and is recorded as revoked by an administrator. The tokens themselves are
-        never shown — Orbit keeps only a hash of each.
+        {t('admin.tokensRevokeHint')}
       </p>
       <AccessTokenTable
         tokens={tokensQ.data.tokens}
         now={Date.now()}
         onRevoke={(token) => revoke.mutate(token)}
         revokingId={revoke.isPending ? revoke.variables?.id : null}
-        emptyText="This user has no access tokens."
+        emptyText={t('admin.tokensEmpty')}
       />
     </>
   );

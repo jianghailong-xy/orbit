@@ -106,7 +106,7 @@ final class ClaudeRegionTests: XCTestCase {
 
     func testTheCardReadsTheCauseOffTheCodeAndThePlaceOffTheRunner() throws {
         let card = try XCTUnwrap(card(session(error: refusal()), region: blocked))
-        XCTAssertEqual(SessionRunStart.title, "This run never started")
+        XCTAssertEqual(SessionRunStart.title(), "This run never started")
         XCTAssertEqual(card.why, "Claude Code can’t use Anthropic on HPC")
         XCTAssertEqual(card.body, "HPC’s connection to Anthropic is in mainland China, where Anthropic doesn’t offer Claude.")
         XCTAssertEqual(card.link, SessionRunStart.Link(label: "Supported regions",
@@ -132,6 +132,13 @@ final class ClaudeRegionTests: XCTestCase {
                                        checkedAt: "2026-10-30T03:58:00Z")
         XCTAssertEqual(try XCTUnwrap(card(session(error: refusal()), region: earlier)).lines.last,
                        "Checked Fri, Oct 30 at 11:58 AM · Claude’s connection: mainland China (no proxy)")
+        // In Simplified Chinese the date is too.
+        let zh = OrbitL10n(.zhHans)
+        let when = try XCTUnwrap(ProviderPools.formatResetTime("2026-10-30T03:58:00Z", now: now, timeZone: shanghai, l10n: zh))
+        XCTAssertFalse(when.contains("Oct") || when.contains("AM"), when)
+        let line = SessionRunStart.card(for: session(error: refusal()), runnerName: "HPC", region: earlier,
+                                        now: now, timeZone: shanghai, l10n: zh)?.lines.last
+        XCTAssertEqual(line, ClaudeRegionCopy.claudeRegionChecked(when: when, region: "mainland China", viaProxy: false, l10n: zh))
     }
 
     func testAnExcludedRegionOfAListedCountryIsNamedByItsOwnCode() throws {
@@ -383,7 +390,7 @@ final class ClaudeRegionTests: XCTestCase {
         XCTAssertEqual(RunnerPageFormat.engineWindows(runner, engine: "claude", now: now), [])
         XCTAssertNil(RunnerPageFormat.engineNextAccount(runner, engine: "claude", now: now))
         XCTAssertFalse(RunnerPageFormat.marksNext(runner, engine: "claude", account: "default", now: now))
-        XCTAssertEqual(RunnerPageFormat.accountWindows(runner, engine: "claude", account: "default"), [])
+        XCTAssertEqual(RunnerPageFormat.accountWindows(runner, engine: "claude", account: "default", now: now), [])
         // No Claude sign-in starts there, so no account is added or signed in again.
         XCTAssertFalse(RunnerPageFormat.canSignIn(runner, engine: "claude"))
         XCTAssertFalse(RunnerPageFormat.canAddAccount(runner, engine: "claude"))
@@ -413,7 +420,7 @@ final class ClaudeRegionTests: XCTestCase {
             XCTAssertEqual(RunnerPageFormat.engineStatus(claude, runner: runner)?.text, "Signed out")
             XCTAssertTrue(RunnerPageFormat.canSignIn(runner, engine: "claude"))
             XCTAssertTrue(RunnerPageFormat.canAddAccount(runner, engine: "claude"))
-            XCTAssertFalse(RunnerPageFormat.accountWindows(runner, engine: "claude", account: "default").isEmpty)
+            XCTAssertFalse(RunnerPageFormat.accountWindows(runner, engine: "claude", account: "default", now: now).isEmpty)
         }
     }
 
@@ -429,7 +436,7 @@ final class ClaudeRegionTests: XCTestCase {
     }
 
     private func errorLines(_ r: TranscriptReducer) -> [String] {
-        r.state.items.compactMap { if case .error(_, let message) = $0 { return message }; return nil }
+        r.state.items.compactMap { if case .error(_, let message, _) = $0 { return message }; return nil }
     }
 
     func testARefusalDrawsNoLineAndItsTurnCountsAsAnswered() {

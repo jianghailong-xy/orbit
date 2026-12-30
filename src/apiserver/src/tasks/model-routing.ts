@@ -408,9 +408,12 @@ export type ModelRoutingOutcome =
 /**
  * Why a failed run is not counted against its task (docs/routing-account-health-design.md §7.4): its failure was the
  * account's or the provider's, not the task's (common/run-not-counted.ts decides it, for routing and the failure
- * budget alike).
+ * budget alike). `harness` is a failure of Orbit's own (a HARNESS failure code), `setup` a machine or workspace that
+ * cannot run the task (a SETUP code: an engine not installed, a source it cannot reach), `policy-gate` a start a project
+ * rule refused (a POLICY_GATE code): none of them is the task's, and none is its model's.
  */
-export type ModelRoutingNotCounted = 'usage-limit' | 'capacity' | 'account' | 'transport' | 'admission';
+export type ModelRoutingNotCounted =
+  | 'check' | 'usage-limit' | 'capacity' | 'account' | 'transport' | 'admission' | 'harness' | 'setup' | 'policy-gate';
 
 /** The arm a run of the draw is recorded in (task_route_decision.trial_arm). */
 export type ModelRoutingTrialArm = 'trial' | 'control' | 'explore';
@@ -1320,10 +1323,14 @@ function notCountedLine(run: ModelRoutingRun): string {
   const n = `Run ${run.ordinal}`;
   if (run.trialOf) return `${n} was a trial of ${run.trialOf}, which refused it — not counted`;
   switch (run.notCounted) {
+    case 'check': return `${n} could not run its acceptance check — not counted`;
     case 'usage-limit': return `${n} hit a usage limit — not counted`;
     case 'capacity': return `${n} found the model at capacity — not counted`;
     case 'account': return `${n} was refused by its account before it started — not counted`;
     case 'transport': return `${n} lost its connection — not counted`;
+    case 'harness': return `${n} failed on a fault of Orbit's own — not counted`;
+    case 'setup': return `${n} could not run on its machine or workspace — not counted`;
+    case 'policy-gate': return `${n} was refused by a project rule before it started — not counted`;
     default: return `${n} failed to start at no cost — not counted`;
   }
 }
@@ -1760,6 +1767,8 @@ export interface SubagentAccount extends SubagentPoolMember {
 /** The parent's runner's word on one engine. An engine absent from `SubagentRoutingInput.engines` was not reported. */
 export interface SubagentEngineReport extends ModelRoutingEngineState {
   installed: boolean;
+  /** Signed out because no login of it there is the requester's (AccountRunner.noLoginFor). */
+  noneOfTheirs?: boolean;
 }
 
 export interface SubagentRoutingInput {
@@ -2623,7 +2632,9 @@ function engineVerdict(input: SubagentRoutingInput, provider: SubagentProvider, 
       const pin = report.pinnedSignedOut;
       return pin
         ? { reason: `This workspace is pinned to ${pin.account}, which is signed out on ${where}. ${pin.alternative} is signed in there; choose it for the workspace.` }
-        : { reason: `${engine} is signed out on ${where}` };
+        : { reason: report.noneOfTheirs
+          ? `whoever asked for this work is not signed in to ${engine} on ${where}`
+          : `${engine} is signed out on ${where}` };
     }
     if (quota && quota.utilization >= ENGINE_QUOTA_LIMIT) {
       return { reason: `The account is at ${quota.utilization}% of its ${quota.window} quota` };

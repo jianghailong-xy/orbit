@@ -124,7 +124,16 @@ private struct TranscriptHost: ViewModifier {
                 promotionReview = PromotionReviewTarget(id: promotionID)
             })
             .sheet(item: $promotionReview) { target in
+                #if os(macOS)
+                PromotionReviewSheet(source: console, promotionID: target.id, askReason: console.promotionAskReason,
+                                     onLetAgentPush: console.projectID.map { id in
+                                         { appModel.openProjectFromConversation(id, overConsole: opensPagesOverConsole) }
+                                     },
+                                     onChat: { console.startPromotionReply($0, item: $1) },
+                                     onSeeException: { console.revealItem($0.itemId) })
+                #else
                 PromotionReviewSheet(source: console, promotionID: target.id)
+                #endif
             }
             .environment(\.openPromotionReceipt, EquatableAction(id: ObjectIdentifier(console)) { promotion in
                 promotionReceipt = PromotionReceiptTarget(promotion: promotion)

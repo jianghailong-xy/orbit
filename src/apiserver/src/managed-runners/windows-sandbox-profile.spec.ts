@@ -25,7 +25,9 @@ test('sandbox.windows: a valid block gives the one curated profile, win11-dev, a
   assert.ok(section.enabled);
   assert.deepEqual(section.canary, { intervalSeconds: 600, deadlineSeconds: 180, bootTimeoutSeconds: 60 });
   assert.deepEqual(Object.keys(section.profiles), ['win11-dev']);
-  assert.deepEqual(section.profiles['win11-dev'], client);
+  assert.deepEqual(section.profiles['win11-dev'], { ...client, cores: [2] }, 'an image from before 4 cores has 2 alone');
+  const both = parse({ ...windows, profiles: { 'win11-dev': { ...client, cores: [2, 4] } } }).windows!;
+  assert.deepEqual(both.enabled && both.profiles['win11-dev'].cores, [2, 4]);
   assert.equal(section.kvmGid, 105);
   assert.deepEqual({ ...section.nodeSelector }, windows.nodeSelector);
   assert.ok(parse({ ...windows, canary: { intervalSeconds: 300, deadlineSeconds: 240, bootTimeoutSeconds: 90 } }).windows!.enabled);
@@ -59,6 +61,7 @@ test('sandbox.windows: an invalid enabled block turns off Windows alone and name
     [{ profiles: { ...windows.profiles, 'win11-dev': { ...client, guestMemoryMiB: undefined } } }, 'profiles.win11-dev.guestMemoryMiB'],
     [{ profiles: { ...windows.profiles, 'win11-dev': { ...client, tpm: false } } }, 'profiles.win11-dev.tpm'],
     [{ profiles: { ...windows.profiles, 'win11-dev': { ...client, secureBoot: undefined } } }, 'profiles.win11-dev.secureBoot'],
+    ...[4, [], [4], [4, 2], [2, 2], [2, 8], [2, 4, 4]].map(cores => [{ profiles: { 'win11-dev': { ...client, cores } } }, 'profiles.win11-dev.cores'] as const),
     [{ canary: { deadlineSeconds: 60 } }, 'canary.deadlineSeconds'],
     [{ canary: { intervalSeconds: 0 } }, 'canary.intervalSeconds'],
     [{ canary: 'often' }, 'canary'],

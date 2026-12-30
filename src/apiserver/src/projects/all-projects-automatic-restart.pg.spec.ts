@@ -485,13 +485,17 @@ async function waitingFor(stack: Stack, w: World): Promise<Array<[string, string
  */
 async function ownerItem(stack: Stack, w: World, label: string): Promise<string> {
   // Detach the coordinator while failing so no turn is queued onto the idle coordinator session,
-  // then re-bind and hand the item over to the owner so the coordinator stays idle.
+  // then re-bind and store the item as `open_item_hand_over` left it, so the coordinator stays idle.
   await stack.db.project.update({ where: { id: w.projectId }, data: { coordinatorSessionId: null } });
   const failed = await failedTask(stack, w, label);
   await stack.db.project.update({ where: { id: w.projectId }, data: { coordinatorSessionId: w.coordinatorSessionId } });
-  await stack.openItems.handOver(w.ownerId, w.projectId, failed, {
-    note: 'Handed to the owner in the Manual era',
-  }, { kind: 'SESSION', sessionId: w.coordinatorSessionId });
+  await stack.db.projectOpenItem.update({
+    where: { id: failed },
+    data: {
+      assignee: 'OWNER', assigneeReason: 'HANDED_OVER', handoverNote: 'Handed to the owner in the Manual era',
+      handedOverAt: new Date(), handedOverBySessionId: w.coordinatorSessionId,
+    },
+  });
   return failed;
 }
 
@@ -705,7 +709,7 @@ function reportsAbout(reports: readonly OrphanReport[], w: World): OrphanReport[
 
 // -------------------------------------------------------------------------------------------------
 
-test('a formerly Manual project across 2210, a restart and one tick of every pass: nothing paused, DONE stays DONE, the owner keeps what was theirs',
+test('a formerly Manual project across 2210, a restart and one tick of every pass: nothing paused, DONE stays DONE, the failure is the coordinator\'s',
   { skip, timeout: 600_000 }, async () => {
     const before = await connect();
     const sql = new Client({ connectionString: URL, connectionTimeoutMillis: 10_000 });
@@ -835,7 +839,10 @@ test('a formerly Manual project across 2210, a restart and one tick of every pas
         'CONTROL: the derivation no longer reads the derived project done');
 
       // ── the owner keeps what was theirs ─────────────────────────────────────────────────────────
-      assert.deepEqual(await itemRow(after.db, itemId), item, 'the owner\'s item changed');
+      // But not the failure: an exception is the coordinator's, whoever it was given to before.
+      const returned = await itemRow(after.db, itemId);
+      assert.deepEqual([returned.assignee, returned.assignee_reason, returned.state], ['COORDINATOR', 'DEFAULT', 'OPEN'],
+        'the failure is still the owner\'s');
       assert.deepEqual(await ownerAsked(after, ended), [ended.taskId], 'the owner lost the ended project\'s card');
       assert.deepEqual(await waitingFor(after, ended), [], 'the ended project\'s revision waits for a coordinator');
       assert.deepEqual(await evidenceWakes(after.db, ended.taskId), evidenceBefore.get(ended.taskId),
@@ -871,9 +878,9 @@ test('a formerly Manual project across 2210, a restart and one tick of every pas
       assert.deepEqual(await ownerAsked(after, running), [], 'the owner is still asked what the coordinator holds');
       assert.deepEqual(await waitingFor(after, running), [], 'the revision handed over still waits');
       const runningTurns = await turnsOf(after.db, running.coordinatorSessionId);
-      assert.equal(runningTurns.length, turnsBefore.get(running.projectId)!.length + 1,
-        'the live coordinator was told other than once');
-      assert.match(runningTurns.at(-1)!.content ?? '', /was recorded without being sent to a coordinator\. It waited for you/);
+      assert.equal(runningTurns.length, turnsBefore.get(running.projectId)!.length + 2,
+        'the live coordinator was told other than once of the revision and once of the failure');
+      assert.match(runningTurns.slice(-2).map((turn) => turn.content ?? '').join('\n'), /was recorded without being sent to a coordinator\. It waited for you/);
       // The live coordinator can move a revision whose standard moved; nobody told it under Manual,
       // so the sweep does, once, and a later pass does not again.
       assert.deepEqual(reportsAbout(swept, restated).map((report) => [report.recipient, report.sessionId, report.taskIds]),

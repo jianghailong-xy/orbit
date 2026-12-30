@@ -473,7 +473,7 @@ func (e *codexEvalEngine) start(s *evalSession) error {
 
 func (e *codexEvalEngine) spawn(s *evalSession) error {
 	plane := NewTransport(s.plane.srv.URL, "eval-runner-token")
-	app, err := startReadyCodexAppServer(s.ctx, e.state, codexConnectionInitTimeout, func() (*codexAppServer, error) {
+	app, _, err := startReadyCodexAppServer(s.ctx, s.job.SessionID, e.state, func() (*codexAppServer, error) {
 		return startCodexAppServer(s.ctx, s.job, s.work, e.state.Dir, e.processEnv, s.rec.emit,
 			func(ctx context.Context, request codexApprovalRequest, params map[string]interface{}) bool {
 				return bridgeCodexApprovalWithContext(ctx, plane, s.job, request, params, codexAutoApprovalContextFor(s.work, e.upDir))

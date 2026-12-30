@@ -34,17 +34,23 @@ final class NotSentBubbleTests: XCTestCase {
     private static let ended = "the session has ended"
 
     func testTheCopyIsTheWebsWordForWord() throws {
-        XCTAssertEqual(UserBubble.notSentLabel, "⚠ Not sent")
-        XCTAssertEqual(UserBubble.retryLabel, "Retry")
-        XCTAssertEqual(UserBubble.putBackLabel, "Put back in the composer")
+        XCTAssertEqual(UserBubble.notSentLabel(), "⚠ Not sent")
+        XCTAssertEqual(UserBubble.retryLabel(), "Retry")
+        XCTAssertEqual(UserBubble.putBackLabel(), "Put back in the composer")
         XCTAssertEqual(UserBubble.answerTimeout, 20)
         let pending = try source("src/web/src/lib/pendingSend.ts")
         XCTAssertTrue(pending.contains("export const SEND_ANSWER_TIMEOUT_MS = 20_000;"))
         XCTAssertTrue(pending.contains(UserBubble.notAnsweredReason), "the timeout's reason is web's own sentence")
         let transcript = try source("src/web/src/components/Transcript.tsx")
-        XCTAssertTrue(transcript.contains("⚠ Not sent"))
-        XCTAssertTrue(transcript.contains("Retry"))
-        XCTAssertTrue(transcript.contains(UserBubble.putBackLabel))
+        // The foot's words are the catalog's, under the keys the web's foot reads.
+        XCTAssertTrue(transcript.contains("⚠ {t('sessions.messageNotSent')}"))
+        XCTAssertTrue(transcript.contains("{t('common.retry')}"))
+        XCTAssertTrue(transcript.contains("{t('sessions.trayPutBack')}"))
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(UserBubble.notSentLabel(zh), "⚠ " + zh.t(OrbitL10n.Sessions.messageNotSent))
+        XCTAssertEqual(UserBubble.retryLabel(zh), zh.t(OrbitL10n.Common.retry))
+        XCTAssertEqual(UserBubble.putBackLabel(zh), zh.t(OrbitL10n.Sessions.trayPutBack))
+        XCTAssertNotEqual(UserBubble.putBackLabel(zh), UserBubble.putBackLabel())
     }
 
     func testARefusalKeepsTheBubbleNotSentWithItsReason() {
@@ -278,13 +284,13 @@ final class NotSentBubbleTests: XCTestCase {
     func testTheBubbleDrawsTheFootWithTheReasonAsATooltipOnTheMacAndALineOnIPhone() throws {
         let bubble = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/MessageBubbles.swift")
         let foot = try section(bubble, from: "private var notSentFoot: some View {", to: "private var notSentWhy: some View {")
-        XCTAssertTrue(foot.contains("Text(UserBubble.notSentLabel)"))
-        XCTAssertTrue(foot.contains("Text(UserBubble.retryLabel)"))
-        XCTAssertTrue(foot.contains("Text(UserBubble.putBackLabel)"))
-        XCTAssertTrue(foot.contains("#if os(macOS)\n        .help(bubble.notSentReason ?? \"\")"), "a hover tooltip on the Mac")
+        XCTAssertTrue(foot.contains("Text(UserBubble.notSentLabel(l10n))"))
+        XCTAssertTrue(foot.contains("Text(UserBubble.retryLabel(l10n))"))
+        XCTAssertTrue(foot.contains("Text(UserBubble.putBackLabel(l10n))"))
+        XCTAssertTrue(foot.contains("#if os(macOS)\n        .help(bubble.notSentReason.map(l10n.storedLine) ?? \"\")"), "a hover tooltip on the Mac")
         let why = try section(bubble, from: "private var notSentWhy: some View {", to: "/// Why a message only the server's receipt")
         XCTAssertTrue(why.contains("#if os(iOS)"))
-        XCTAssertTrue(why.contains("Text(reason).font(.orbitMeta).foregroundStyle(.red)"), "one red line on iPhone")
+        XCTAssertTrue(why.contains("Text(l10n.storedLine(reason)).font(.orbitMeta).foregroundStyle(.red)"), "one red line on iPhone")
         XCTAssertTrue(bubble.contains("if bubble.isNotSent {\n                notSentFoot"))
         let view = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift")
         XCTAssertTrue(view.contains(".environment(\\.notSentActions, NotSentActions("))

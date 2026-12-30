@@ -56,7 +56,7 @@ public final class ListReads {
             self.nudgeTask = nil
             guard !Task.isCancelled else { return }
             if let last = self.lastReadAt, last >= asked { return }
-            self.gate.read(self.key) {
+            self.gate.read(self.key) { [weak self] in
                 Task { @MainActor [weak self] in
                     // Owed and made on the way back: a read that started since the ask answers it too.
                     if let last = self?.lastReadAt, last >= asked { return }

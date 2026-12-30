@@ -249,7 +249,7 @@ interface ShellInspectionStep {
   command: string;           // Executed via ProjectIntegrationJob on candidateCommitSha
   cwd?: string;              // Relative to repo root
   expectedExitCode?: number; // Default 0
-  sandbox?: { image?: string; cpu?: number; tree?: 'copy' | 'mount' }; // §6.4.1; omitted: the runner host
+  sandbox?: { kind?: 'macos' | 'windows' } | { image?: string; cpu?: number; tree?: 'copy' | 'mount' }; // §6.4.1; omitted: the runner host
   why: string;
   fromHardGuardrail?: boolean;
 }
@@ -259,17 +259,19 @@ interface ShellInspectionStep {
 
 ##### 6.4.1 A `SHELL` step in a sandbox
 
-`sandbox` runs the same deterministic command in a Linux Orbit Sandbox instead of on the runner host: for a check the host cannot run (a toolchain, a service or root it lacks). It keeps everything a `SHELL` step is — exit code, live log, idle kill and wall-clock ceiling, `CHECK_MUTATED_TREE`, no extra LLM turn. `ANDROID` emulators stay with `AGENT_CHECK (SANDBOX_SMOKE)`.
+`sandbox` runs the same deterministic command in a Linux Orbit Sandbox instead of on the runner host, or in a macOS or Windows one: for a check the host cannot run (a toolchain, a service or root it lacks). It keeps everything a `SHELL` step is — exit code, live log, idle kill and wall-clock ceiling, `CHECK_MUTATED_TREE`, no extra LLM turn. `ANDROID` emulators stay with `AGENT_CHECK (SANDBOX_SMOKE)`.
 
-- **Plan (Turn 1).** `{}` is the default image and size; `image` must parse as a reference, `cpu` is 0.5–4 in steps of 0.5, and `tree` is `copy` (the default, not stored) or `mount`; nothing else is accepted. The Policy Agent chooses `tree` per step from the prompt's account of both (below). A plan with a sandboxed step is refused `SHELL_STEP_SANDBOX_UNAVAILABLE` when the account cannot have a sandbox now (server without sandboxes, not eligible for managed compute, or the owner's Settings switch off). The planning prompt says which in a short `Where SHELL Steps Run` section.
+- **Plan (Turn 1).** `{}` is the default image and size; `image` must parse as a reference, `cpu` is 0.5–4 in steps of 0.5, and `tree` is `copy` (the default, not stored) or `mount`; nothing else is accepted. The Policy Agent chooses `tree` per step from the prompt's account of both (below). A plan with a sandboxed step is refused `SHELL_STEP_SANDBOX_UNAVAILABLE` when the account cannot have a sandbox now (server without sandboxes, not eligible for managed compute, or the owner's Settings switch off). The planning prompt says which in a short `Where Steps Can Run` section. That section says what each place is and has, not when to choose it, and names the kinds of sandbox (Linux, Android, Windows, macOS) an `AGENT_CHECK` verifier can create.
+- **What the planner is told of the host.** The runner looks for a fixed list of tools in the login shell a step runs in (`host_tools.go`; also Xcode and `ANDROID_HOME`), every 10 minutes, and its heartbeat says of each whether it is there. The server keeps the answers as `tool:<name>` / `no-tool:<name>` beside `os:` in the runner's capabilities, and the prompt states them for the machine this candidate's host steps are queued to. They are facts, with no advice; a runner that has not reported adds nothing.
 - **Trust.** A custom `image` adds a `requiresOwnerNote` (the diff is untrusted text the planner reads). A hard guardrail is satisfied only by a host step. A `REUSED` receipt stands only for a step that ran in the same place (host, or a sandbox of the same image, size and `tree`), Smart Catch-Up included.
 - **Dispatch.** A sandboxed step is claimed only by a runner that declared `landing-step-sandbox/v1`: an older runner would run the command on its host. A `tree: "mount"` step also needs `landing-step-sandbox-mount/v1`: a runner without it would copy the tree in.
 - **Provision, per claim.** The runner asks `POST /runner/integration-jobs/:jobId/sandbox`, fenced on (leaseOwner, claimGeneration) like a progress report; the server reads image and size from the step row and creates a sandbox made by no session and running for none, tagged `[landingStep:<id>]` and with the claim generation in its purpose, TTL 210 min. Its first call deletes any earlier claim's sandbox (takeover, re-hand-out, drain release), so an attempt never meets a dirty `/work` or a still-running command. Not created in the stage launch transaction (lock order with the account's sandbox lock). The runner waits up to 25 min for `RUNNING`; a sandbox that `FAILED` to start gets one `fresh` retry.
 - **Tree, `copy` (default).** The seed is `git archive <candidateCommitSha>` copied into `/work` (tar-in), then committed there. No host overlay, no installed dependencies, no caches: the command installs what it needs. `export-ignore` paths and submodule contents are not in an archive. The image needs `git` and `sh`; the command runs under `bash -lc` (or `sh -c` without bash) in `/work[/cwd]`. The copy is capped at 4 GiB (`SANDBOX_COPY_MAX_BYTES`; 2 GiB until 2026-12-13).
 - **Tree, `mount`.** Nothing is copied. The runner checks `candidateCommitSha` out in the job's scratch worktree and serves it read-write at `/mnt/worktree` over the sandbox's worktree mount (mountfs, the relay's `op=mount` with the runner's credential and no session, allowed only on a landing step's sandbox; never the direct path, whose claim needs a session). The command runs in `/mnt/worktree[/cwd]`. For: a tree over the copy cap, or a check that reads little of a large tree. Against: first reads wait on the link, and gVisor refuses mmap on FUSE files, so binaries, caches and build outputs belong off the mount. `.git` is the mount's read-only view.
+- **macOS and Windows (`kind`).** `kind: "macos"` runs the command under `bash -lc` in `/Users/orbit/work[/cwd]`, and `kind: "windows"` as a PowerShell 7 script in `C:\work[\cwd]`. Image and size are the profile's, so `image`, `cpu` and `mount` are refused. A plan naming a kind the account cannot have here is refused `SHELL_STEP_SANDBOX_UNAVAILABLE`, and the prompt names only the kinds it can. The tree goes in as a git bundle of one commit, checked out by the sandbox's git with line-end conversion off: a tar into Windows drops symbolic links and modes. The checkout must match the commit before the command runs, so a tree with names that differ only in case is `SANDBOX_SEED_FAILED`. The baseline view is the base's bundle read into the same index and tree. Claimed only by a runner that declared `landing-step-sandbox-kinds/v1`.
 - **Limits.** The same 30 min idle kill and 3 h ceiling; every early end kills the command in the sandbox by its id.
 - **`CHECK_MUTATED_TREE`.** After the command, `/work`'s HEAD must still be the seed commit and `git status --porcelain --untracked-files=no` empty. With `mount`, the runner first drains every change the command made back to its checkout (a drain that cannot finish is `SANDBOX_SEED_FAILED`), then reads the same with its own git there.
-- **Teardown.** The sandbox is **deleted** (not stopped, so it never counts toward the account's kept limit) when the step's result is written, and on candidate cancel/supersede.
+- **Teardown.** The sandbox is **deleted** (not stopped, so it never counts toward the account's kept limit) when the step's result is written, on candidate cancel/supersede, and when its job settles after the candidate already ended (nothing is recorded then).
 - **Failure routing.** `SANDBOX_PROVISION_FAILED` / `SANDBOX_SEED_FAILED` mean the command never ran (or, for a mount, that its changes could not be brought back to be checked): the candidate fails `STEP_SANDBOX_FAILED` with an `INTEGRATION_ERROR` item for the Coordinator, never routed to a task author. The step's summary is the runner's `errorDetail.detail`, which says why.
 - **Reach.** A session (any `X-Orbit-Session-Id`) is refused `SANDBOX_LANDING_STEP_LOCKED` on exec, stop, wake, extend and delete of a step's sandbox; the claim's runner and the owner reach it without a session. The sandbox's network is open, as on the host: it is not an isolation boundary.
 
@@ -293,6 +295,7 @@ interface AgentInspectionStep {
   - `SANDBOX_SMOKE` sandboxes are tagged with `landingStepId` and **auto-stopped by the platform** the moment the step finishes, fails, or is cancelled.
   - Runner verifies `git status --porcelain` and `HEAD == candidateCommitSha` after the verifier completes (`CHECK_MUTATED_TREE` → fails step if tracked files were modified).
   - If `expectedEvidence` is declared and the verifier reports `PASS` with `evidenceFileIds.length === 0`, the platform rejects the report and marks the step **`INCONCLUSIVE`** (1 automatic retry; second `INCONCLUSIVE` fails the step or routes to `JUDGING` → `NEEDS_OWNER`).
+  - **Pictures of what landed:** the planner asks for screenshots when the diff is visible on screen, and the verifier puts the three or fewer to show first in `evidenceFileIds`, each with a `label`. A `LANDED` candidate's DTO carries `evidencePictures` (at most 12): files cited by themselves first, then the images of a cited folder. A `REUSED` step brings its original's. When the landed attempt has none, those of the nearest earlier attempt that passed with the same `candidatePatchDigest` are used, never those of a different change.
 
 ### 6.5 Staged Execution & Strict Evidence Reuse
 
@@ -351,17 +354,21 @@ Layer 3 reuses `ProjectIntegrationJob` + `ProjectIntegrationJobLog` for all git 
   │ authority = ASK_OWNER or requiresOwnerReview     │ authority = AUTOMATIC
   │ (or policyRevision changed since PLANNING)       │ & no owner review required
   ▼                                                  ▼
-  AWAITING_OWNER ──(Owner /approve CAS)───────► LANDING ──(GH006/GH013 or requireGithubPr)──► PULL_REQUEST
-                 ──(Owner /decline)──► DECLINED    │  │                                          │
-                                                   │  └──(target moved, attempt < 3)──► SUPERSEDED (spawns child
-                                                   │                                     candidate for Smart Catch-Up, D3)
-                                                   │  └──(target moved, attempt == 3)─► FAILED (TARGET_MOVED_EXHAUSTED)
+  AWAITING_OWNER ──(Owner /approve CAS)───────► QUEUED_TO_LAND
+                 ──(Owner /decline)──► DECLINED    ▼ (first in its line's queue, no other LANDING there: J1)
+                                                LANDING ──(GH006/GH013 or requireGithubPr)──► PULL_REQUEST
+                                                   │  │                                          │
+                                                   │  └──(target moved)──► SUPERSEDED (spawns child
+                                                   │                        candidate for Smart Catch-Up, D3)
+                                                   │  └──(target moved, no catch-up left, §7.4)──► FAILED (TARGET_MOVED_EXHAUSTED)
                                                    ▼ (direct push verified)                      ▼ (PR merged, J-T15)
                                                 LANDED ◄─────────────────────────────────────────┘
 ```
 
+`QUEUED_TO_LAND` is the first-come queue of a serial line ([Parallel Multi-Project Landing](parallel-landing-queue.md) §3.3). Every candidate passes through it, at once when nothing else is landing there.
+
 **Closed-loop guarantees on every non-terminal state:**
-- **Cancellation & supersession (`J-T8`, `M-T6`, `M-T10`):** From any non-terminal state (`PREPARING`, `PLANNING`, `VERIFYING`, `JUDGING`, `AWAITING_OWNER`, `PULL_REQUEST`, and `LANDING` before the synchronous `PUSH` boundary), `task_reopen`, task cancel/delete/move, owner `Cancel`, or a newer candidate superseding the same target transitions the candidate to `CANCELLED` or `SUPERSEDED`, interrupts active `POLICY_GATE`/`VERIFIER` sessions, cancels queued/running `ProjectIntegrationJob` rows, auto-stops any `SANDBOX_SMOKE` sandboxes, and cleans up `refs/heads/orbit/candidate/<candidateId>`.
+- **Cancellation & supersession (`J-T8`, `M-T6`, `M-T10`):** From any non-terminal state (`PREPARING`, `PLANNING`, `VERIFYING`, `JUDGING`, `AWAITING_OWNER`, `QUEUED_TO_LAND`, `PULL_REQUEST`, and `LANDING` before the synchronous `PUSH` boundary), `task_reopen`, task cancel/delete/move, owner `Cancel`, or a newer candidate superseding the same target transitions the candidate to `CANCELLED` or `SUPERSEDED`, interrupts active `POLICY_GATE`/`VERIFIER` sessions, cancels queued/running `ProjectIntegrationJob` rows, auto-stops any `SANDBOX_SMOKE` sandboxes, and cleans up `refs/heads/orbit/candidate/<candidateId>`.
 - **Bounded gate/verifier retries:** Every `POLICY_GATE` and `VERIFIER` session carries a hard `AttemptBudget` (max turns, wall-clock, cost). A crash, reap, or no-tool-call turn retries **once** in a fresh session; a second failure cleanly exits to `FAILED (GATE_SESSION_FAILED)` and opens a `COORDINATOR` (or `OWNER` if coordinator is down) exception item.
 
 ### 7.3 Liveness Monitoring (Read-Derived `QUIET` + Deterministic Idle Kill)
@@ -372,19 +379,20 @@ To eliminate manual `5400s` timeouts **without** violating Contract G3 (no timer
 
 ### 7.4 Smart Catch-Up When `main` Advances (D3 — Child Candidate + Transitive Delta)
 
-1. When `LANDING` (or `PULL_REQUEST` J-T17) observes `upstreamRef` moved from `oldBaseSha` to `newBaseSha` and `catchUpAttempt < 3`:
-   - The standing candidate transitions terminally to **`SUPERSEDED`** (releasing J1 immediately and keeping its receipts 100% immutable), and in the same transaction creates a **child `ProjectLandingCandidate`** (`catchUpFromId = parent.id`, `catchUpAttempt = parent.catchUpAttempt + 1`).
+1. When `LANDING` (or `PULL_REQUEST` J-T17) observes `upstreamRef` moved from `oldBaseSha` to `newBaseSha`:
+   - The standing candidate transitions terminally to **`SUPERSEDED`** (releasing J1 immediately and keeping its receipts 100% immutable), and in the same transaction creates a **child `ProjectLandingCandidate`** (`catchUpFromId = parent.id`, `catchUpAttempt = parent.catchUpAttempt + 1`). The child keeps the parent's place in the landing queue ([Parallel Multi-Project Landing](parallel-landing-queue.md) §1.1).
+   - An open pull request goes to the child in that same transaction: its row moves to the child's landing, and the child pushes to the branch it is already on, so reviewers keep one pull request across cycles.
 2. `prepare_candidate` rebases/merges onto `newBaseSha` → pushes `candidateCommitSha'` to `refs/heads/orbit/candidate/<childId>`.
-3. In `PLANNING`, the Policy Agent receives the parent's green receipts and — for every step being considered for `REUSED` — the **full transitive upstream delta `git diff originalReceiptBaseSha..newBaseSha`** (preventing drift across cycles 1 → 2 → 3).
+3. In `PLANNING`, the Policy Agent receives the parent's green receipts and — for every step being considered for `REUSED` — the **full transitive upstream delta `git diff originalReceiptBaseSha..newBaseSha`** (preventing drift from one cycle to the next).
 4. The child executes its Delta Inspection Plan (`VERIFYING`) and **always** passes through Policy Agent `JUDGING` (D2) before `LANDING`.
 5. **M7 guard on `ASK_OWNER`:** If the parent was owner-approved under `ASK_OWNER`, the child inherits that approval **only** if `riskLevel` did not increase, `requiresOwnerReview` is not set, and `policyRevision` did not change; otherwise it returns to `AWAITING_OWNER`.
-6. Cycle 4 (`catchUpAttempt == 3` moved again) transitions to `FAILED (TARGET_MOVED_EXHAUSTED)` and opens a Coordinator exception item.
+6. A move after three catch-ups in a row that did not come out ready to land, or after 25 in all, transitions to `FAILED (TARGET_MOVED_EXHAUSTED)` and opens a Coordinator exception item. A catch-up that passes again never counts toward the three ([Parallel Multi-Project Landing](parallel-landing-queue.md) §3.5).
 
 ### 7.5 GitHub Protected-Branch Transport (`PULL_REQUEST` State)
 
 Following `docs/design/protected-branch-landing.md`:
 - `land_tree` attempts direct push first (unless `hardGuardrails` sets `requireGithubPr: true` or the landing subject already has an open Orbit PR).
-- On `GH006`/`GH013` refusal (or `requireGithubPr: true`), the runner pushes `candidateCommitSha` to `refs/heads/orbit/land/<landingId>` and transitions the candidate to **`PULL_REQUEST`** (releasing the J1 lock while GitHub CI/reviews wait).
+- On `GH006`/`GH013` refusal (or `requireGithubPr: true`), the runner pushes `candidateCommitSha` to `refs/heads/orbit/land/<landingId>` (a catch-up's child: to the branch of the pull request it took over, §7.4) and transitions the candidate to **`PULL_REQUEST`** (releasing the J1 lock while GitHub CI/reviews wait).
 - GitHub webhooks + slow re-read drive `PULL_REQUEST` → `LANDED` (J-T15, preserving §4.4's recorded post-merge J2 exception), `FAILED` (failing required GitHub check → routed back to author/coordinator), or `SUPERSEDED` (base moved → Smart Catch-Up).
 - This guarantees GitHub PRs and reviewer notifications are **never** created before Policy Agent `JUDGING` and owner `ASK_OWNER` approval.
 

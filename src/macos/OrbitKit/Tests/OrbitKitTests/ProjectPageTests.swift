@@ -249,13 +249,13 @@ final class ProjectPageTests: XCTestCase {
         XCTAssertFalse(ProjectPage.drawsEnding(nil), "a read that has not answered is not an ending")
     }
 
-    func testWaitingLabelCountsDownToTheOwner() {
+    func testWaitingLabelSaysTheWaitWhoeverHasIt() {
         XCTAssertEqual(ProjectPage.waitingLabel(item(.integrationConflict, assignee: .coordinator,
                                                      waited: 18 * 60, escalateIn: 102 * 60), now: Self.now),
-                       "18m · goes to you in 1h 42m")
+                       "waiting 18m")
         XCTAssertEqual(ProjectPage.waitingLabel(item(.integrationConflict, assignee: .coordinator,
                                                      waited: 3 * 3_600, escalateIn: -60), now: Self.now),
-                       "3h · due to come to you")
+                       "waiting 3h")
         XCTAssertEqual(ProjectPage.waitingLabel(item(.coordinatorQuestion, assignee: .owner,
                                                      waited: 35 * 60), now: Self.now),
                        "waiting 35m")

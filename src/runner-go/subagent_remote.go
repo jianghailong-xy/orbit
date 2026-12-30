@@ -134,7 +134,7 @@ func removeAllForce(path string) error {
 		if err == nil || errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
-		logln("remote SubAgent cleanup: could not remove", path+":", err)
+		logln("cleanup: could not remove", path+":", err)
 		return err
 	}
 	err = os.RemoveAll(path)
@@ -164,7 +164,7 @@ func removeAllForce(path string) error {
 			return nil
 		}
 	}
-	logln("remote SubAgent cleanup: could not remove", path+":", err)
+	logln("cleanup: could not remove", path+":", err)
 	return err
 }
 
@@ -270,6 +270,9 @@ func pruneRemoteSubagentDir(dir string, rec remoteSubagentRecord, storage *check
 		name := entry.Name()
 		p := filepath.Join(dir, name)
 		if name == "run.json" {
+			continue
+		}
+		if strings.HasPrefix(name, reclaimingCheckoutPrefix) && worktreeAsyncDeleter.tracks(p) {
 			continue
 		}
 		if name == "scratch" && ownsState && lstatRealDir(p) {
@@ -644,10 +647,14 @@ func gcRemoteSubagentConversations(now time.Time, pressure worktreeGCPressure) {
 		return
 	}
 	pressure = pressure.again()
-	for len(kept) > 0 && pressure.belowFloor() {
+	for len(kept) > 0 && pressure.belowGCWatermark() {
 		g := kept[0]
 		kept = kept[1:]
-		evictRemoteSubagentGroup(g, pressure.storage, "under the free-space floor")
+		reason := "under the free-space floor"
+		if !pressure.belowFloor() {
+			reason = "under the free-space high watermark"
+		}
+		evictRemoteSubagentGroup(g, pressure.storage, reason)
 		pressure = pressure.again()
 	}
 }
@@ -680,6 +687,9 @@ type remoteSubagentClaim struct {
 	ParentPermissionMode string `json:"parentPermissionMode"`
 	// InPlace runs the child read-only in WorkDir itself, which is not a git repository: no worktree is made.
 	InPlace bool `json:"inPlace"`
+	// NoMachineLogin and NoMachineSetup, of this machine, cf. ClaimedSession.
+	NoMachineLogin bool `json:"noMachineLogin"`
+	NoMachineSetup bool `json:"noMachineSetup"`
 }
 
 // remoteSubagentParent is the parent session's claim as far as a remote child needs one, and the child's exec:
@@ -700,7 +710,7 @@ func remoteSubagentParent(claim remoteSubagentClaim, cwd string) (AgentExecConfi
 	}
 	parent := &ClaimedSession{
 		SessionID: claim.SessionID, Provider: childExec.Provider, Agent: childExec, WorkDir: cwd,
-		WatchesDisabled: true, WikiDisabled: true,
+		WatchesDisabled: true, WikiDisabled: true, NoMachineLogin: claim.NoMachineLogin, NoMachineSetup: claim.NoMachineSetup,
 	}
 	parent.Agent.PermissionMode = parentMode
 	return childExec, parent
@@ -1381,18 +1391,13 @@ func reportRemoteSubagentEnd(t *Transport, runID, status, result string, usage *
 	if usage != nil {
 		body["usage"] = usage
 	}
-	for attempt := 1; attempt <= 5; attempt++ {
+	return reportRunEnd("remote SubAgent "+runID, func() error {
 		err := t.do(nil, "PATCH", "/runner/subagent-runs/"+url.PathEscape(runID), body, nil, 15*time.Second)
-		if err == nil || isTransportHTTPStatus(err, http.StatusNotFound) || isTransportHTTPStatus(err, http.StatusConflict) {
-			return true
+		if isTransportHTTPStatus(err, http.StatusNotFound) || isTransportHTTPStatus(err, http.StatusConflict) {
+			return nil
 		}
-		if !isRetryableTransportError(err) || attempt == 5 {
-			logln("could not report the end of remote SubAgent", runID+":", err)
-			return false
-		}
-		time.Sleep(time.Duration(attempt) * time.Second)
-	}
-	return false
+		return err
+	}) == nil
 }
 
 // ── The relay ────────────────────────────────────────────────────────────────────────────────────────────
@@ -1596,10 +1601,11 @@ func (s *bgJobService) followRemoteSubagent(ctx context.Context, run *subagentRu
 	s.subagents.mu.Unlock()
 }
 
-// requestRemoteStop asks the server to stop a remote run; its target stops the child (§10.3).
-func (s *bgJobService) requestRemoteStop(runID string) {
+// requestRemoteStop asks the server to stop a remote run; its target stops the child (§10.3). wake false says the
+// run's end owes the parent no wake.
+func (s *bgJobService) requestRemoteStop(runID string, wake bool) {
 	for attempt := 1; attempt <= 3; attempt++ {
-		err := s.t.do(nil, "POST", "/runner/sessions/"+s.sessionID+"/subagents/"+url.PathEscape(runID)+"/stop", map[string]interface{}{}, nil, 15*time.Second)
+		err := s.t.do(nil, "POST", "/runner/sessions/"+s.sessionID+"/subagents/"+url.PathEscape(runID)+"/stop", map[string]interface{}{"wake": wake}, nil, 15*time.Second)
 		if err == nil || !isRetryableTransportError(err) {
 			if err != nil {
 				logln("could not stop remote SubAgent", runID+":", err)

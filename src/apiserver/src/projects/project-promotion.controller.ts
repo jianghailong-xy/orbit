@@ -5,6 +5,7 @@ import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import { ConfirmPromotionDto } from './dto';
 import { ProjectPromotionService } from './project-promotion.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /**
  * The owner's card for merging a project branch into main
@@ -28,8 +29,9 @@ export class ProjectPromotionController {
   /** What this project is currently asking its owner to merge, or null when it is asking nothing. */
   @PatScope('projects:read', { workspaceConfinable: false })
   @Get('current')
+  @Reads('ownerId')
   current(@CurrentUser() user: AuthUser, @Param('projectId', PublicIdPipe) projectId: string) {
-    return this.promotions.readCurrent(user.userId, projectId);
+    return this.promotions.readCurrent(user.ownerId, projectId);
   }
 
   /**
@@ -42,14 +44,16 @@ export class ProjectPromotionController {
    */
   @PatScope('projects:read', { workspaceConfinable: false })
   @Get('merged')
+  @Reads('ownerId')
   merged(@CurrentUser() user: AuthUser, @Param('projectId', PublicIdPipe) projectId: string) {
-    return this.promotions.readMerged(user.userId, projectId);
+    return this.promotions.readMerged(user.ownerId, projectId);
   }
 
   /** M-T4: merge it. 409 when the candidate is not READY, which includes "its checks did not pass". */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':promotionId/confirm')
   @HttpCode(200)
+  @Reads('actorId', 'ownerId')
   confirm(
     @CurrentUser() user: AuthUser,
     @Param('projectId', PublicIdPipe) projectId: string,
@@ -58,7 +62,7 @@ export class ProjectPromotionController {
     @Body() dto: ConfirmPromotionDto,
   ) {
     return this.promotions.confirm(
-      { userId: user.userId, actingSessionId },
+      { userId: user.ownerId, actorId: user.actorId, actingSessionId },
       projectId,
       promotionId,
       dto?.sourceSha ?? null,
@@ -69,25 +73,27 @@ export class ProjectPromotionController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':promotionId/decline')
   @HttpCode(200)
+  @Reads('actorId', 'ownerId')
   decline(
     @CurrentUser() user: AuthUser,
     @Param('projectId', PublicIdPipe) projectId: string,
     @Param('promotionId', PublicIdPipe) promotionId: string,
     @Headers('x-orbit-session-id') actingSessionId: string | undefined,
   ) {
-    return this.promotions.decline({ userId: user.userId, actingSessionId }, projectId, promotionId);
+    return this.promotions.decline({ userId: user.ownerId, actorId: user.actorId, actingSessionId }, projectId, promotionId);
   }
 
   /** M-T10: call back a confirmed merge, while its job has not reached the push. */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':promotionId/cancel')
   @HttpCode(200)
+  @Reads('actorId', 'ownerId')
   cancel(
     @CurrentUser() user: AuthUser,
     @Param('projectId', PublicIdPipe) projectId: string,
     @Param('promotionId', PublicIdPipe) promotionId: string,
     @Headers('x-orbit-session-id') actingSessionId: string | undefined,
   ) {
-    return this.promotions.cancel({ userId: user.userId, actingSessionId }, projectId, promotionId);
+    return this.promotions.cancel({ userId: user.ownerId, actorId: user.actorId, actingSessionId }, projectId, promotionId);
   }
 }

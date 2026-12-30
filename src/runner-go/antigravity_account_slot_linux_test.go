@@ -290,3 +290,81 @@ func TestAnIdleAntigravitySessionSwitchedAwayReleasesItsAccount(t *testing.T) {
 	switchTo("r2", other.Dir)
 	recorded(other.Dir)
 }
+
+// agy 1.6.4 saves a refreshed sign-in under a second name and reads that one first. Left in the session's
+// directory, it kept every later agy on the account the session had been moved off (production 2026-12-28).
+func TestAntigravityAccountSwitchLeavesNoRefreshedSignInBehind(t *testing.T) {
+	t.Setenv("ORBIT_HOME", t.TempDir())
+	t.Setenv("GEMINI_API_KEY", "")
+	saveGoogleSignIn(t)
+	workToken := []byte(`{"placeholder":"work"}`)
+	work := addAntigravityAccount(t, "Work", workToken)
+	job := &ClaimedSession{SessionID: "s1", Provider: providerAntigravity}
+	scratch := t.TempDir()
+	dir, err := prepareAntigravityGeminiDir(scratch, job, "orbit", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unified, marker := antigravityTokenFile(dir)+"-unified", antigravityTokenFile(dir)+"-unified-session"
+	refresh := func() {
+		t.Helper()
+		for path, body := range map[string]string{unified: "Default, refreshed", marker: ""} {
+			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	requireGone := func(when string) {
+		t.Helper()
+		for _, path := range []string{unified, marker} {
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Fatalf("%s left %s behind: %v", when, filepath.Base(path), err)
+			}
+		}
+	}
+
+	refresh()
+	job.Agent.Env = map[string]string{antigravityAccountDirVar: work.Dir}
+	if _, err := prepareAntigravityGeminiDir(scratch, job, "orbit", true); err != nil {
+		t.Fatal(err)
+	}
+	requireGone("the next spawn")
+	if copied, err := os.ReadFile(antigravityTokenFile(dir)); err != nil || string(copied) != string(workToken) {
+		t.Fatalf("the session's copy is not Work's sign-in: %q %v", copied, err)
+	}
+
+	runGemini := filepath.Join(runDir("s2"), "antigravity")
+	if err := os.MkdirAll(filepath.Join(runGemini, "antigravity-cli"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	unified, marker = antigravityTokenFile(runGemini)+"-unified", antigravityTokenFile(runGemini)+"-unified-session"
+	refresh()
+	pruneAntigravityTokenCopies()
+	requireGone("the runner's start")
+}
+
+// Signing an account in again starts from no sign-in at all, a refreshed one included, and a sign-in that
+// fails puts the newest one back.
+func TestAntigravityGoogleLoginSetsARefreshedSignInAside(t *testing.T) {
+	t.Setenv("ORBIT_HOME", t.TempDir())
+	saveGoogleSignIn(t)
+	path := antigravityGoogleTokenPath()
+	for name, body := range map[string]string{path + "-unified": "refreshed", path + "-unified-session": ""} {
+		if err := os.WriteFile(name, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	finish, err := preserveAntigravityGoogleLogin(antigravityGoogleDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{path, path + "-unified", path + "-unified-session"} {
+		if _, err := os.Stat(name); !os.IsNotExist(err) {
+			t.Fatalf("the new sign-in would find %s: %v", filepath.Base(name), err)
+		}
+	}
+	finish(false)
+	if body, err := os.ReadFile(path); err != nil || string(body) != "refreshed" {
+		t.Fatalf("a failed sign-in restored %q %v", body, err)
+	}
+}

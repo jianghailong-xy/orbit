@@ -167,24 +167,28 @@ public enum RunnerDownloadError: Error, Equatable, LocalizedError {
     /// A verified download that couldn't be unpacked or put in place.
     case unpackFailed(String)
 
-    public var errorDescription: String? {
+    public var errorDescription: String? { description(OrbitL10n(.en)) }
+
+    /// The same sentence in the reader's language.
+    public func description(_ l10n: OrbitL10n) -> String {
         switch self {
         case .unsupportedMachine(let machine):
-            return "Orbit publishes no runner for this Mac's processor (\(machine))."
+            return l10n.t(OrbitL10n.Projects.runnerDownloadUnsupported, ["machine": .text(machine)])
         case .unreachable(let url):
-            return "Couldn't reach \(url.absoluteString) to download the runner. Check the connection, then try again."
+            return l10n.t(OrbitL10n.Projects.runnerDownloadUnreachable, ["url": .text(url.absoluteString)])
         case .http(let url, let status):
-            return "Couldn't download the runner: \(url.absoluteString) answered HTTP \(status)."
+            return l10n.t(OrbitL10n.Projects.runnerDownloadHttp,
+                          ["url": .text(url.absoluteString), "status": .text(String(status))])
         case .unreadableManifest(let url):
-            return "Couldn't download the runner: \(url.absoluteString) isn't a runner release manifest."
+            return l10n.t(OrbitL10n.Projects.runnerDownloadBadManifest, ["url": .text(url.absoluteString)])
         case .noDigest(let url, let platformKey):
-            return "The runner wasn't installed: \(url.absoluteString) publishes no sha256 for \(platformKey), "
-                + "so the download can't be verified. Update the Orbit server, then try again."
+            return l10n.t(OrbitL10n.Projects.runnerDownloadNoDigest,
+                          ["url": .text(url.absoluteString), "platform": .text(platformKey)])
         case .digestMismatch(let asset, let expected, let actual):
-            return "The runner wasn't installed: \(asset) failed verification. Its sha256 is \(actual), "
-                + "but version.json lists \(expected). Try again in a moment."
+            return l10n.t(OrbitL10n.Projects.runnerDownloadMismatch,
+                          ["asset": .text(asset), "actual": .text(actual), "expected": .text(expected)])
         case .unpackFailed(let detail):
-            return "The runner was downloaded but couldn't be installed: \(detail)"
+            return l10n.t(OrbitL10n.Projects.runnerDownloadUnpackFailed, ["detail": .text(detail)])
         }
     }
 }

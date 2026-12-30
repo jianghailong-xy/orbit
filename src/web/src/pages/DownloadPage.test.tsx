@@ -46,7 +46,6 @@ let container: HTMLDivElement;
 let root: Root | null = null;
 let clientsPayload: LatestClientsResponse | null = MANIFEST_ANSWER;
 let requests: string[] = [];
-let currentHostname = 'localhost';
 
 function mountAt(path: string) {
   window.history.replaceState({}, '', path);
@@ -72,13 +71,12 @@ beforeEach(() => {
   localStorage.clear();
   clientsPayload = MANIFEST_ANSWER;
   requests = [];
-  currentHostname = 'localhost';
+  document.documentElement.removeAttribute('data-homepage');
   const realLocation = window.location;
   vi.stubGlobal(
     'location',
     new Proxy({} as Location, {
       get: (_, key) => {
-        if (key === 'hostname') return currentHostname;
         const value: unknown = Reflect.get(realLocation, key, realLocation);
         return typeof value === 'function' ? value.bind(realLocation) : value;
       },
@@ -218,8 +216,8 @@ describe('/download public route and entry points', () => {
     expect(container.textContent).toContain('Coming soon');
   });
 
-  it('shows Pricing link on orbitd.io without a footer and omits the self-hosted note', async () => {
-    currentHostname = 'orbitd.io';
+  it('shows Pricing link with the homepage on without a footer and omits the self-hosted note', async () => {
+    document.documentElement.setAttribute('data-homepage', 'on');
     mountAt('/download');
     await act(async () => {
       await Promise.resolve();
@@ -264,7 +262,7 @@ describe('/download public route and entry points', () => {
 
     act(() => root!.unmount());
     root = null;
-    currentHostname = 'orbitd.io';
+    document.documentElement.setAttribute('data-homepage', 'on');
     mountAt('/login');
     await act(async () => {
       await Promise.resolve();

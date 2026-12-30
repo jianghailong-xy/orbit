@@ -69,7 +69,7 @@ class MainBranchCardTest {
             Box(Modifier.fillMaxSize()) {
                 StartProjectCard(project, "Order service on the new payment gateway", asked = false, askedAgo = null, request = request,
                     criteria = listOf(StartCriterion(1, "Payments settle through the new gateway.")), plan = StartProjectCopy.planView(null, 3),
-                    hasCoordinator = true, escalationSeconds = 7_200, draft = draft, onDraft = { draft = it }, standing = standing, enabled = true,
+                    hasCoordinator = true, draft = draft, onDraft = { draft = it }, standing = standing, enabled = true,
                     starting = false, error = null, tag = tag, startTag = "$tag-confirm", onStart = {}, onViewTasks = {},
                     branches = ProjectMainBranch.branches(view), lastChoice = ProjectMainBranch.lastChoice(view))
             }

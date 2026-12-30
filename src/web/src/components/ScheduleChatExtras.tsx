@@ -5,17 +5,20 @@ import { Button } from './ui/Button';
 import type { TranscriptInsert } from './Transcript';
 import { schedulePath, scheduleRunSessionPath } from '../lib/schedules';
 import { useScheduleChatHost } from '../lib/scheduleChatHost';
+import { useLocale } from '../lib/locale';
 import { pressRunNow, runNowOffers } from '../lib/scheduledChatOffers';
 import { scheduleErrorText } from './ScheduleCards';
 
+/** The offer's words, as catalog keys. */
 export const RUN_NOW_COPY = {
-  button: 'Run now',
-  started: 'Started',
-  openRun: 'open run',
+  button: 'projects.scheduleActionsRunNow',
+  started: 'projects.scheduledChatRunStarted',
+  openRun: 'projects.scheduledChatOpenRun',
 } as const;
 
 /** The Run now button the agent offered (board scheduled-chat 01 ③): pressed by the person, then Started with a link. */
 export function RunNowOffer({ scheduleId }: { scheduleId: string }): JSX.Element | null {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const navigate = useNavigate();
   // The agent's text can echo anything, so the link only names a schedule: the button is drawn for one of this
@@ -38,19 +41,19 @@ export function RunNowOffer({ scheduleId }: { scheduleId: string }): JSX.Element
           disabled={press.isPending || press.isSuccess}
           onClick={() => press.mutate()}
         >
-          {`▶ ${RUN_NOW_COPY.button}`}
+          {`▶ ${t(RUN_NOW_COPY.button)}`}
         </Button>
       </div>
       {run ? (
         <div className="sched-run-now-started" role="status">
           <span aria-hidden="true">✓</span>
-          <span>{RUN_NOW_COPY.started} · </span>
+          <span>{t(RUN_NOW_COPY.started)} · </span>
           <button
             type="button"
             className="sched-link"
             onClick={() => navigate(scheduleRunSessionPath(run) ?? schedulePath(scheduleId))}
           >
-            {RUN_NOW_COPY.openRun}
+            {t(RUN_NOW_COPY.openRun)}
           </button>
         </div>
       ) : null}

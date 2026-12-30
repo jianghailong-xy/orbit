@@ -370,7 +370,10 @@ const rowModelOptions = (row: ConfiguredProvider, modelCatalog?: RunnerModelCata
     const live = offeredOf(row, catalogOptions(nativeEngine(row.runtime), modelCatalog));
     if (live) return live;
   }
-  return row.models.filter((m) => m.value && m.label).map((m) => ({ value: m.value, label: m.label }));
+  // A list taken from an endpoint names each model by its id: a Claude id then reads as its name, a typed label stays.
+  return row.models
+    .filter((m) => m.value && m.label)
+    .map((m) => ({ value: m.value, label: m.label === m.value ? claudeModelName(m.value) : m.label }));
 };
 
 /** The runner catalogue `live` kept to what a Codex pool's accounts can run (`offeredModels`); as it is

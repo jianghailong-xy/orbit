@@ -110,9 +110,8 @@ func TestMalformedChunkedHelloIsAProtocolError(t *testing.T) {
 	if cl.GetCode() != linkpb.CloseCode_CLOSE_CODE_PROTOCOL_ERROR || !strings.HasPrefix(cl.GetMessage(), "chunk: ") {
 		t.Fatalf("close %v %q", cl.GetCode(), cl.GetMessage())
 	}
-	if m := h.g.metrics; m.handshakes.get("protocol_error") != 1 {
-		t.Fatalf("handshakes protocol_error %v", m.handshakes.get("protocol_error"))
-	}
+	// The handshake is counted once its Close is queued, so the runner can see the close first.
+	eventually(t, 5*time.Second, "protocol_error counted", func() bool { return h.g.metrics.handshakes.get("protocol_error") == 1 })
 }
 
 // refusal reads an HTTP refusal of an upgrade.

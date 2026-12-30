@@ -241,6 +241,7 @@ test('project work follows its coordinator, not a person’s one-off Codex conve
       data: {
         slug: `anchor-key-${randomUUID().slice(0, 8)}`, label: 'Anthropic key', runtime: 'claude',
         baseUrl: 'https://api.anthropic.com', apiKeyEnc: encryptSecret('sk-ant-test'), ownerId,
+        models: [{ value: 'test-model', label: 'Test model' }],
       },
     });
     const keyed = randomUUID();

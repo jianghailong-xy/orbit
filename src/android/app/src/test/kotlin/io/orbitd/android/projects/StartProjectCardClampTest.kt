@@ -45,7 +45,7 @@ class StartProjectCardClampTest {
             var draft by remember(request) { mutableStateOf(StartProjectCopy.Draft.of(request.settings)) }
             Box(Modifier.fillMaxSize()) {
                 StartProjectCard("p", "Runner 页整页改版", true, "56m ago", request, criteria.mapIndexed { i, text -> StartCriterion(i + 1, text) },
-                    StartProjectCopy.PlanView(criteria.size, null), true, 7_200, draft, { draft = it }, StartProjectCopy.Standing.LIVE, enabled = true,
+                    StartProjectCopy.PlanView(criteria.size, null), true, draft, { draft = it }, StartProjectCopy.Standing.LIVE, enabled = true,
                     starting = false, error = null, tag = tag, startTag = "$tag-confirm", onStart = {}, onViewTasks = {})
             }
         } } }

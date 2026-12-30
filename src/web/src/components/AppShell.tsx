@@ -1,3 +1,4 @@
+import { useLocale } from '../lib/locale';
 import { SidePanel } from './ui/SidePanel';
 import { PANEL_BREAKPOINT, useSideFit } from '../lib/panelLayout';
 import { createContext, lazy, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -8,6 +9,8 @@ import { Outlet, useLocation } from 'react-router-dom';
  *  coordinator conversation). Null outside `AppShell`. */
 export const MobileNavContext = createContext<(() => void) | null>(null);
 export const useOpenMobileNav = (): (() => void) | null => useContext(MobileNavContext);
+import { useCurrentAccount, useSeveralAccounts } from '../lib/accounts';
+import { AccountChip } from './accounts/AccountMark';
 import { TasksSidePanel } from './TasksSidePanel';
 import { ImpersonationBanner } from './ImpersonationBanner';
 import { WebPushOffer } from './WebPushOffer';
@@ -24,6 +27,7 @@ import {
   useOpenHtmlFile,
   useShellHtmlFilePanelActive,
 } from '../lib/htmlFilePanel';
+import { useOpenLanding } from '../lib/landingPanel';
 import { useIsMobile } from '../lib/useMediaQuery';
 
 // A task open over the page its link was pressed on (lib/taskInPlace). Lazy, like the project
@@ -31,6 +35,12 @@ import { useIsMobile } from '../lib/useMediaQuery';
 const LazyTaskOverPagePanel = lazy(async () => {
   const module = await import('./TaskOverPagePanel');
   return { default: module.TaskOverPagePanel };
+});
+
+// A landing's details, opened from its card (lib/landingPanel).
+const LazyLandingDetailsPanel = lazy(async () => {
+  const module = await import('./LandingDetailsPanel');
+  return { default: module.LandingDetailsPanel };
 });
 
 // Fallback right-hand file preview panel for pages that do not mount their own column (such as
@@ -46,10 +56,13 @@ const LazyHtmlFilePanel = lazy(async () => {
 // viewports the nav collapses into an off-canvas drawer (CSS, below the 768px breakpoint)
 // toggled by the top bar's hamburger; the top bar and backdrop are hidden on desktop.
 export function AppShell() {
+  const { t } = useLocale();
   const shell = useRef<HTMLDivElement>(null);
   const htmlMode = useSideFit(shell, { width: 560, keepMain: 400, dockAt: PANEL_BREAKPOINT.desktop });
   const loc = useLocation();
   const isMobile = useIsMobile();
+  const several = useSeveralAccounts();
+  const account = useCurrentAccount();
   const slot = useRightSlot();
   const [navOpen, setNavOpen] = useState(false);
   const [htmlExpanded, setHtmlExpanded] = useState(false);
@@ -68,12 +81,13 @@ export function AppShell() {
     if (!htmlFile) setHtmlExpanded(false);
   }, [htmlFile]);
   const [previewHost, setPreviewHost] = useState<HTMLDivElement | null>(null);
-  useSlotOccupant('html', shellHtmlActive, closeHtmlFile, 'Preview', previewHost ?? undefined);
+  useSlotOccupant('html', shellHtmlActive, closeHtmlFile, t('common.preview'), previewHost ?? undefined);
   const shellHtmlSuspended = shellHtmlActive && slot.below?.id === 'html';
   const shellHtmlShown = shellHtmlActive && slot.top?.id === 'html';
   useTaskLinksOpenInPlace();
   const taskParam = useTaskOverPage();
   const overPage = taskParam && !isTaskHome(loc.pathname) ? taskParam : null;
+  const landing = useOpenLanding();
   return (
     // ControlPlaneProvider opens the one per-tab control-plane SSE and exposes its liveness, so the
     // session lists below can stop polling while it's connected (see useControlPlane). Mounted here,
@@ -87,12 +101,12 @@ export function AppShell() {
         <button
           type="button"
           className="app-nav-toggle"
-          aria-label="Open menu"
+          aria-label={t('common.openMenu')}
           onClick={() => setNavOpen(true)}
         >
           <MenuOutlined />
         </button>
-        <span className="app-topbar-name">Orbit</span>
+        {several && account ? <AccountChip account={account} /> : <span className="app-topbar-name">Orbit</span>}
       </header>
       <TasksSidePanel open={navOpen} onNavigate={() => setNavOpen(false)} />
       {navOpen && <div className="app-nav-backdrop" onClick={() => setNavOpen(false)} />}
@@ -104,10 +118,10 @@ export function AppShell() {
       </MobileNavContext.Provider>
       {(shellHtmlShown || shellHtmlSuspended) && htmlFile && (
         <SidePanel mode={htmlExpanded ? 'docked' : htmlMode} onClose={shellHtmlShown ? closeHtmlFile : undefined}
-          className={`app-html-column${htmlExpanded ? ' is-expanded' : ''}`}
-          label={htmlFile.name}
+          className={`app-html-column${htmlExpanded ? ' is-expanded' : ''}${shellHtmlSuspended ? ' is-task-host' : ''}`}
+          label={shellHtmlShown ? htmlFile.name : undefined}
         >
-          {shellHtmlSuspended ? <div ref={setPreviewHost} style={{ flex: 1, minHeight: 0 }} /> : <LazyBoundary fallback={null}>
+          {shellHtmlSuspended ? <div className="session-project-task-host" ref={setPreviewHost} /> : <LazyBoundary fallback={null}>
             <LazyHtmlFilePanel
               file={htmlFile}
               onClose={closeHtmlFile}
@@ -124,6 +138,11 @@ export function AppShell() {
       {overPage && (
         <LazyBoundary fallback={null}>
           <LazyTaskOverPagePanel taskId={overPage} />
+        </LazyBoundary>
+      )}
+      {landing && (
+        <LazyBoundary fallback={null}>
+          <LazyLandingDetailsPanel landing={landing} />
         </LazyBoundary>
       )}
     </div>

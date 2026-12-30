@@ -215,7 +215,8 @@ pg spec 用执行计划钉住了这一点。它声明为 IMMUTABLE（里面的 `
   NULL 表示背后没有仓库的 space，这种可以有任意多个。`root_commit_sha` 等 runner 补报后用来区分同一 URL 背后的两个仓库。
 - **新建**（`space.create`，`POST /api/wiki/spaces`）：只属于 owner。带会话头一律 403 `WIKI_OWNER_CHANNEL_ONLY`（带不带 `maintenance` 都一样），
   agent 改发 `request_owner_action`（kind `WIKI_CREATE`）。仓库已有在用的 wiki 时先查、回 409 `WIKI_SPACE_EXISTS`，
-  消息 `This repository already has a wiki.`，什么都不写；并发撞上唯一索引的也回这个，不再 500。回收站里的 wiki 已让出仓库，不算
+  消息 `This repository already has a wiki.`，什么都不写；不带 `repoUrl`、`maintenance.workspaceId` 指向一个没有仓库的 workspace 时，
+  同一事务里把它绑进新 space，它已在别的在用 wiki 里则同样回 409（`This workspace is already in a wiki.`）；并发撞上唯一索引的也回这个，不再 500。回收站里的 wiki 已让出仓库，不算
   （`docs/wiki-explicit-creation-design.md` §3.1、§3.4）。
 - **slug**：`^[a-z0-9]+(?:-[a-z0-9]+)*$`，至多 64 字符，每个 owner 内唯一。主题的 slug 同形，在 space 内唯一。
 - **绑定**：一个 workspace 最多一行，且只能指向自己 owner 的 space（复合外键拒绝别的）。行代表 owner 或会话说过的话，优先于仓库。
@@ -863,7 +864,8 @@ op（owner 自己的、reinforce、审阅模式放行的）和等核实的 op（
   CLI 同名同参：`orbit wiki search | get | propose | note`。**没有**接受、确认、决定、硬删、整页覆盖的工具；确认只存在于 owner 通道。
 - **`wiki_search` 的每条结果都说明条目新旧**（JSON 的 `toolSpecs.wiki_search.hit` 与 `age`，2026-11-06 的 wiki_search 评审）：
   `anchorState: verified` 只说明上次核对时锚点照原样还在，不说明条目内容仍然成立，所以把时间交给读的人自己判断。
-  runner 门和 owner 的 `GET /api/wiki/search` 给的是同一形状；时间是 UTC 的 ISO 8601。
+  两个门的条目是同一形状；时间是 UTC 的 ISO 8601。owner 的 `GET /api/wiki/search` 带 `include=docs` 时另有 `docs`（文档的节，§22.7），
+  runner 门没有，agent 的 `wiki_search` 只返回条目。
   - `recordedAt`：条目写入的时间，即这条 lineage 诞生的时间（`wiki_entry.recorded_at`），amend 不改它；supersede 是新的 lineage。
   - `changedAt`：当前修订写入的时间（当前 revision 的 `created_at`），即内容最后一次改动。锚点核对不写修订，也不改它。
   - `anchorCheckedRef` / `anchorCheckedAt`：锚点最后一次核对的提交和时间（`wiki_entry.anchor_checked_ref` / `anchor_checked_at`）。
@@ -2273,6 +2275,12 @@ P11（2026-10-19）起这条 runner 门路由没有了：写入是 `WikiDocs.wri
     各节空着；plan 里没有的：404。
   - `GET /api/wiki/spaces/:id/doc-index`：A–Z 索引。plan 的全部篇，加上别的篇没有同名的节标题（「总览」「已知的坑」「约定」这类
     篇篇都有的不收），各带所在篇的编号、标题、大类和是否写了，按标题排序（客户端再按拼音分组）。
+  - `GET /api/wiki/search?include=docs`：条目的 `hits` 之外多一个 `docs`（`docs.reads.search`）；不带 `include=docs` 时答案一个字节都不变。
+    命中的是已确认 plan 里写了的节：篇标题、节标题和还在的句子**合起来**含有每个词（不分大小写的子串，`*` 和反引号两边都去掉）。
+    撤下的句子不参与也不显示；tainted、unsourced 的照样参与，因为 owner 在页面上读得到它们。排序：每个词都在篇标题里（只提这一篇最好的一节，
+    其余的节按自己写了什么排，一个词都没有的不出现）→ 都在节标题里 → 一句里有原样的查询 → 一句里有每个词 → 分散在几句里；同级按 plan 的顺序。
+    最多 `limits.docSearchMax`（20）节，`total` 是全部命中数；`snippet` 是含词最多的那一句，围着命中处截断，只有标题命中时为 null。
+    `words` 是实际匹配的词（小写），供客户端高亮。路径，以及不足 3 个字符又不是两个 CJK 字符的查询，不查文档，`searched: false`。
 - **链接数据**（`docs.links`）：
   - turn、event、tool_call 的脚注带**记录 id（`recordId`）和它所在的会话 id（`sessionId`）**——`wiki_source` 只存记录 id，客户端拼深链
     要两个一起：web 用 `sessionRecordHref(sessionId, recordId)`，iOS 用 `SessionRecordLink.url(session:record:)`，服务端的读取是

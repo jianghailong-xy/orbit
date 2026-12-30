@@ -1,0 +1,18 @@
+[
+  {"candidates": [], "expected": "en"},
+  {"candidates": ["en"], "expected": "en"},
+  {"candidates": ["EN-GB", "zh-CN"], "expected": "en"},
+  {"candidates": ["zh"], "expected": "zh-Hans"},
+  {"candidates": ["zh-CN"], "expected": "zh-Hans"},
+  {"candidates": ["zh-SG"], "expected": "zh-Hans"},
+  {"candidates": ["ZH-HANS-CN"], "expected": "zh-Hans"},
+  {"candidates": ["zh-Hans"], "expected": "zh-Hans"},
+  {"candidates": ["zh-TW"], "expected": "en"},
+  {"candidates": ["zh-HK"], "expected": "en"},
+  {"candidates": ["zh-MO"], "expected": "en"},
+  {"candidates": ["zh-Hant"], "expected": "en"},
+  {"candidates": ["zh-Hant-TW", "zh-CN"], "expected": "en"},
+  {"candidates": ["fr-FR", "zh-CN"], "expected": "zh-Hans"},
+  {"candidates": ["zh-Hantish", "fr"], "expected": "en"},
+  {"candidates": ["ja-JP", "de"], "expected": "en"}
+]

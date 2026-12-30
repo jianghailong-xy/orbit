@@ -1,5 +1,5 @@
 import { sessionWorkspaceMachineIdSql } from '../common/session-workspace-machine';
-import { Prisma, TaskStatus } from '@prisma/client';
+import { Prisma, ProjectStatus, TaskStatus } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { INTEGRATION_CLAIM_STALE_MS, type IntegrationCheckBaselineRun, type IntegrationGithubCheck } from '@orbit/shared';
 import { RELEASE_WORK_SELECT, releaseFinishedTheWork } from '../common/session-release';
@@ -24,6 +24,8 @@ import { isCodeTask, projectBranchRef, startOnFirstIntegration } from './project
 import {
   appendIntegrationJobEvent,
   enqueuedText,
+  PROJECT_DONE_CAUSE,
+  stagingEndedReason,
   timedOutText,
   type EnqueueCause,
 } from './project-integration-event';
@@ -44,6 +46,7 @@ import { queueLandingObservationIfPending } from './landing-observation';
 // sets a candidate is written with, and `project-promotion.ts` needs the shape a check reports.
 import type { PromotionSourceKind, PromotionState } from './project-promotion';
 import { IN_FLIGHT_JOB_STATES } from './in-flight-job-states';
+import { answersCandidateItem, resolveCandidateItemsOnMain, taskOnMain } from './settled-staging-scope';
 
 /**
  * Integration jobs: the platform's own git work (`docs/project-integration-line-contract.md` §2).
@@ -459,13 +462,40 @@ export function integrationJobLimitSeconds(
 export const INTEGRATION_JOBS_PER_HEARTBEAT = 2;
 
 /**
- * Maximum concurrent RUNNING integration jobs (LANDING_STEP_SHELL, PREPARE_CANDIDATE, LAND_TASK, etc.)
- * on a runner at once. Each LANDING_STEP_SHELL step has a distinct serial key so parallel steps can run
- * together, but without a runner-level ceiling, 7+ concurrent worktree checkouts and builds can pile onto
- * one 4-core / 8 GiB Cloud Runner and saturate its memory and network-backed XFS volume.
+ * Maximum concurrent RUNNING normal/heavy integration jobs (`LANDING_STEP_SHELL`, `LAND_TASK`,
+ * `CHECK_PROMOTION`, `LAND_PROMOTION`) on a runner at once. Each `LANDING_STEP_SHELL` step has a
+ * distinct serial key so parallel steps can run together, but without a runner-level ceiling, 7+
+ * concurrent worktree checkouts and builds can pile onto one 4-core / 8 GiB Cloud Runner and
+ * saturate its memory and network-backed XFS volume.
  */
 export const MANAGED_RUNNER_MAX_CONCURRENT_INTEGRATION_JOBS = 2;
 export const SELF_HOSTED_MAX_CONCURRENT_INTEGRATION_JOBS = 4;
+
+/**
+ * Lightweight git control job kinds that receive dedicated fast-lane concurrency slots (+2 per
+ * runner) separate from the normal/heavy cap so they never queue behind saturated
+ * `LANDING_STEP_SHELL` verification jobs.
+ */
+export const FAST_LANE_INTEGRATION_JOB_KINDS = [
+  'STAGE_TASK',
+  'PREPARE_CANDIDATE',
+  'LAND_CANDIDATE',
+  'OBSERVE_LANDING',
+] as const satisfies readonly IntegrationJobKind[];
+export type FastLaneIntegrationJobKind = (typeof FAST_LANE_INTEGRATION_JOB_KINDS)[number];
+
+/** Whether an integration job kind runs in the dedicated fast-lane concurrency pool. */
+export function isFastLaneIntegrationJobKind(kind: string): kind is FastLaneIntegrationJobKind {
+  return (FAST_LANE_INTEGRATION_JOB_KINDS as readonly string[]).includes(kind);
+}
+
+/**
+ * Dedicated fast-lane concurrency slots per runner reserved exclusively for
+ * `FAST_LANE_INTEGRATION_JOB_KINDS`. Normal/heavy jobs (`LANDING_STEP_SHELL`, legacy check/land
+ * kinds) can never consume these slots, and simultaneous fast-lane jobs are bounded independently
+ * by this cap.
+ */
+export const FAST_LANE_MAX_CONCURRENT_INTEGRATION_JOBS = 2;
 
 /** The capability a runner declares before it is handed any of this (J-T2). */
 export const INTEGRATION_JOB_CLAIM = 'integration-job/v1';
@@ -1069,7 +1099,8 @@ export function timedOutErrorCode(job: {
 /** Which door ended a timed-out attempt, for the timeline's `TIMED_OUT` fact (§2.9 LS2). The two
  *  the job row cannot tell apart from an ordinary J-T9 end are the candidate's recheck gate and
  *  M-T13's retirement, which today write the same `error_detail` as the retry door. */
-export type TimeoutEndCause = 'RETRY' | 'RECHECK' | 'M13' | 'STOP' | 'SUPERSEDE' | 'TASK_REOPEN' | 'SKIP_CHECK';
+export type TimeoutEndCause = 'RETRY' | 'RECHECK' | 'M13' | 'STOP' | 'SUPERSEDE' | 'TASK_REOPEN' | 'SKIP_CHECK'
+  | typeof PROJECT_DONE_CAUSE;
 
 export async function endTimedOutLanding(
   tx: Prisma.TransactionClient,
@@ -1298,6 +1329,9 @@ export async function queueLandingRetry(
     cause?: EnqueueCause;
     /** Force check-free `STAGE_TASK` (Phase 2 W7 candidate re-entry even if policy confirmation or ref differs). */
     forceStageTask?: boolean;
+    /** The items this generation answers, which the caller marks once it is queued: a failed candidate's fix is staged
+     *  in a DONE project too (`settled-staging-scope.ts`). */
+    answersItemIds?: readonly string[];
   },
 ): Promise<{ jobId: string; generation: number; sourceRef: string; landingSessionId: string } | null> {
   const task = await tx.task.findFirst({
@@ -1322,6 +1356,7 @@ export async function queueLandingRetry(
         session: { id: work.id, branch: work.branch, runnerId: work.assignedRunnerId },
         retry: input.retry,
         cause: input.cause ?? (input.retry ? 'RETRY' : 'DONE'),
+        answersItemIds: input.answersItemIds,
       })
     : await queueLandTask(tx, {
         ownerId: input.ownerId,
@@ -1525,6 +1560,7 @@ async function landAgainAfterLandingFix(
       taskId: input.taskId,
       retry,
       forceStageTask: true,
+      answersItemIds: [held.id],
     });
     if (queued) await markOpenItemsHandling(tx, [held.id], { ...handling, jobId: queued.jobId });
     return true;
@@ -2108,9 +2144,11 @@ export type EnqueueOutcome =
        * WORK_ELSEWHERE — the same empty branch, but a session holds work of its own (a branch past its
        *   base, or a checkout left dirty): `LANDING_UNOBSERVED` (WORK_ELSEWHERE) was opened instead of
        *   a route (§10.5 O-L7).
+       * PROJECT_DONE — the project is DONE and stages under a sealed policy, so nothing is staged
+       *   until it is reopened (`settled-project-staging.ts`).
        */
       reason: 'NOT_A_CODE_TASK' | 'ALREADY_QUEUED' | 'INTEGRATION_REPOSITORY_UNKNOWN' | 'AGENT_PUSH'
-        | 'WORK_MOVING' | 'NOTHING_TO_LAND' | 'WORK_ELSEWHERE';
+        | 'WORK_MOVING' | 'NOTHING_TO_LAND' | 'WORK_ELSEWHERE' | 'PROJECT_DONE';
       projectId: string | null;
     };
 
@@ -2338,7 +2376,11 @@ async function queueForDoneTask(
     // The explicit reopen was already answered by an existing generation; do not let its marker
     // leak into a later, unrelated DONE.
     if (!stopped) await tx.taskReopenIntent.deleteMany({ where: { taskId } });
-    return { enqueued: false, reason: 'ALREADY_QUEUED', projectId };
+    return {
+      enqueued: false,
+      reason: sealedPolicy && await projectIsDone(tx, projectId) ? 'PROJECT_DONE' : 'ALREADY_QUEUED',
+      projectId,
+    };
   }
 
   // A task_reopen followed by DONE is a new landing generation, not a retry of the failed row.
@@ -2793,10 +2835,20 @@ async function resolveStageTaskTargetRef(
   return taskHoldingRef(input.taskId);
 }
 
+async function projectIsDone(tx: Prisma.TransactionClient, projectId: string): Promise<boolean> {
+  const project = await tx.project.findUnique({ where: { id: projectId }, select: { status: true } });
+  return project?.status === ProjectStatus.DONE;
+}
+
 /**
  * Insert one check-free `STAGE_TASK` job for an Agent-First project (agent-first-landing.md §5.1,
  * D4), scheduled on the task session's runner so `delivered_sha` stages in ~2 seconds with zero
  * project checks.
+ *
+ * A DONE project queues none, whichever door asked: null, like every other "nothing queued". The generation is still
+ * recorded, already ended by the project's DONE, so its timeline says why nothing runs and a reopen knows the task
+ * is owed one (`settled-project-staging.ts`). The fix of a failed candidate is queued as in an OPEN project, unless
+ * its work is on main (`settled-staging-scope.ts`).
  */
 async function queueStageTask(
   tx: Prisma.TransactionClient,
@@ -2810,6 +2862,7 @@ async function queueStageTask(
     idempotencyKey?: string;
     retry?: LandingRetryRequest;
     cause?: EnqueueCause;
+    answersItemIds?: readonly string[];
   },
 ): Promise<{ jobId: string; landingSessionId: string } | null> {
   const inflight = await tx.projectIntegrationJob.count({
@@ -2837,18 +2890,26 @@ async function queueStageTask(
   });
   if (alreadyOwed) return null;
 
-  const targetRef = input.targetRef ?? await resolveStageTaskTargetRef(tx, {
+  // The lock the insert's foreign key takes anyway, taken before the status is read: the end of a DONE project's
+  // staging holds the same row FOR UPDATE, so it either sees this job or this reads the DONE.
+  await tx.$queryRaw(Prisma.sql`
+    SELECT "id" FROM "project_codebase" WHERE "id" = ${input.codebase.id}::uuid FOR KEY SHARE`);
+  const projectDone = await projectIsDone(tx, input.projectId);
+  const onMain = projectDone && await taskOnMain(tx, input.taskId);
+  const refused = projectDone && (onMain || !await answersCandidateItem(tx, input.answersItemIds ?? []));
+  const targetRef = input.targetRef ?? (refused ? input.codebase.integrationRef : await resolveStageTaskTargetRef(tx, {
     projectId: input.projectId,
     taskId: input.taskId,
     codebase: input.codebase,
-  });
+  }));
   const delivered = await tx.task.findFirst({
     where: { id: input.taskId, ownerId: input.ownerId },
     select: DELIVERED_WORK_COLUMNS,
   });
   const sourceSha = deliveredCommitOffered(delivered, input.session);
 
-  const landing = await openTaskLanding(tx, {
+  // A refused generation is no attempt: it opens no landing, which nothing would settle.
+  const landing = refused ? null : await openTaskLanding(tx, {
     ownerId: input.ownerId,
     projectId: input.projectId,
     codebaseId: input.codebase.id,
@@ -2856,6 +2917,7 @@ async function queueStageTask(
   });
   const runnerId = await jobRunnerId(tx, input.session.id);
   const jobId = randomUUID();
+  const now = new Date();
   const created = await tx.projectIntegrationJob.createManyAndReturn({
     data: [{
       id: jobId,
@@ -2863,9 +2925,10 @@ async function queueStageTask(
       ownerId: input.ownerId,
       codebaseId: input.codebase.id,
       kind: 'STAGE_TASK' satisfies IntegrationJobKind,
+      ...(refused ? { state: 'CANCELLED', cancelRequestedAt: now, finishedAt: now } : {}),
       generation,
       taskId: input.taskId,
-      landingId: landing.id,
+      landingId: landing?.id ?? null,
       sessionId: input.session.id,
       serialKey: integrationSerialKey({
         kind: 'STAGE_TASK',
@@ -2893,7 +2956,26 @@ async function queueStageTask(
     select: { id: true },
   });
   if (!created[0]?.id) {
-    await discardOpenedLanding(tx, landing);
+    if (landing) await discardOpenedLanding(tx, landing);
+    return null;
+  }
+  if (!landing) {
+    await appendIntegrationJobEvent(tx, {
+      jobId: created[0].id,
+      key: 'cancelled',
+      kind: 'CANCELLED',
+      claim: 0,
+      actor: { type: 'PLATFORM' },
+      reason: stagingEndedReason({
+        mainBranch: shortBranchName(input.codebase.upstreamRef),
+        sourceRef: `refs/heads/${input.session.branch}`,
+        onMain,
+      }),
+      data: { cause: PROJECT_DONE_CAUSE, state: 'CANCELLED' },
+      text: 'Not staged · the project is done',
+      at: now,
+    });
+    if (onMain) await resolveCandidateItemsOnMain(tx, { itemIds: input.answersItemIds ?? [] }, now);
     return null;
   }
   const cause = input.cause ?? 'DONE';

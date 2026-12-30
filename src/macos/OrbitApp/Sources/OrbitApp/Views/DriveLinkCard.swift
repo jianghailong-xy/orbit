@@ -8,6 +8,7 @@ import OrbitKit
 struct DriveLinkCard: View {
     @Environment(AppModel.self) private var app: AppModel?
     @Environment(\.opensPagesOverConsole) private var overConsole
+    @Environment(\.l10n) private var l10n
     let entryID: String
     let label: String
     @State private var read: Read = .loading
@@ -23,17 +24,17 @@ struct DriveLinkCard: View {
             switch read {
             case .found(let entry) where entry.trashedAt == nil:
                 Button { app?.openDriveEntry(entry, overConsole: overConsole) } label: {
-                    card(icon: DriveLogic.systemImage(entry), name: entry.name, line: DriveLogic.cardLine(entry),
+                    card(icon: DriveLogic.systemImage(entry), name: entry.name, line: DriveLogic.cardLine(entry, l10n: l10n),
                          live: true, entry: entry)
                 }
                 .buttonStyle(.plain)
             case .found:
-                card(icon: "doc", name: label, line: DriveLogic.cardGone(trashed: true), live: false)
+                card(icon: "doc", name: label, line: DriveLogic.cardGone(trashed: true, l10n: l10n), live: false)
             case .gone(let trashed):
-                card(icon: "doc", name: label.isEmpty ? "File" : label, line: DriveLogic.cardGone(trashed: trashed),
+                card(icon: "doc", name: label.isEmpty ? l10n.t(OrbitL10n.Drive.file) : label, line: DriveLogic.cardGone(trashed: trashed, l10n: l10n),
                      live: false)
             case .loading:
-                card(icon: "doc", name: label.isEmpty ? "File" : label, line: " ", live: false).redacted(reason: .placeholder)
+                card(icon: "doc", name: label.isEmpty ? l10n.t(OrbitL10n.Drive.file) : label, line: " ", live: false).redacted(reason: .placeholder)
             }
         }
         .task(id: entryID) {

@@ -24,6 +24,7 @@ const { TaskOverPagePanel } = await import('./TaskOverPagePanel');
 const { encodeId } = await import('../lib/idCodec');
 const { TASK_COLUMN_QUERY } = await import('../lib/useMediaQuery');
 const { rightSlot } = await import('../lib/rightSlot');
+const { useOpenTaskOverPage, useShowTaskOverPage, useTaskOverPage } = await import('../lib/taskInPlace');
 
 const TASK = encodeId('0195c0de-0000-7000-8000-0000000000a1');
 const RUN = encodeId('0195c0de-0000-7000-8000-0000000000a2');
@@ -192,7 +193,8 @@ describe('the compact column, in the board order for each state', () => {
     expect(pill(html)).toBe('Needs you · evidence r1');
     const all = text(html);
     expect(all).toContain('Review the evidence');
-    expect(all).toContain('✓npm test');
+    expect(all).toContain('1 cited run');
+    expect(all).not.toContain('npm test');
     expect(all).toContain('Accept');
     expect(all).toContain('Send back');
     expect(all).toContain('After you accept');
@@ -364,6 +366,38 @@ describe('docked beside a conversation from 1640 px, the overlay below that and 
       expect(fold).not.toHaveBeenCalled();
     });
 
+    it('marks a task the reader pressed, which slides in, and not one the page shows by itself', async () => {
+      windowWidth(DOCK_WIDTH);
+      let press!: (id: string) => void;
+      let show!: (id: string) => void;
+      function Page() {
+        press = useOpenTaskOverPage();
+        show = useShowTaskOverPage();
+        const taskId = useTaskOverPage();
+        return taskId ? <TaskOverPagePanel taskId={taskId} /> : null;
+      }
+      container = document.body.appendChild(document.createElement('div'));
+      root = createRoot(container);
+      await act(async () => root!.render(
+        <QueryClientProvider client={client(task())}>
+          <MemoryRouter initialEntries={[`/sessions/${OTHER_SESSION}`]}><Page /></MemoryRouter>
+        </QueryClientProvider>,
+      ));
+      const pressed = () => panel().classList.contains('is-pressed-open');
+
+      await act(async () => show(TASK));
+      expect(pressed()).toBe(false);
+      // Pressing a link to the task that is there already moves nothing.
+      await act(async () => press(TASK));
+      expect(pressed()).toBe(false);
+      await act(async () => back()!.click());
+
+      await act(async () => press(TASK));
+      expect(panel().classList.contains('is-in-column')).toBe(true);
+      expect(pressed()).toBe(true);
+      await act(async () => back()!.click());
+    });
+
     it('✕ closes the task and folds the project column: the right side empties', async () => {
       windowWidth(DOCK_WIDTH);
       await open(`/sessions/${OTHER_SESSION}`);
@@ -405,5 +439,21 @@ describe('docked beside a conversation from 1640 px, the overlay below that and 
     const rule = /\.app-shell \.project-task-panel\.is-docked > \.task-detail-panel \{([^}]*)\}/.exec(css)![1];
     expect(rule).toMatch(/width: 420px;/);
     expect(TASK_COLUMN_QUERY).toBe('(min-width: 1640px)');
+  });
+
+  it('keeps a .project-task-slot host with the shell panel gap when Assistant or Help opens over a docked task', async () => {
+    windowWidth(DOCK_WIDTH);
+    await open(`/sessions/${OTHER_SESSION}`);
+    // Pushing a panel over the docked task swaps the task panel for its slot host, then binds that host.
+    await act(async () => rightSlot.open({ id: 'guide', onEvict: () => {} }, 'push'));
+    const slotEl = container!.querySelector<HTMLElement>('.project-task-slot');
+    expect(slotEl).not.toBeNull();
+    expect(slotEl!.style.width).toBe('420px');
+
+    const css = ['src/index.css', 'src/web/src/index.css']
+      .map((p) => resolve(process.cwd(), p))
+      .map((p) => { try { return readFileSync(p, 'utf8'); } catch { return null; } })
+      .find((c) => c != null)!;
+    expect(css).toContain('.app-shell > .project-task-slot,');
   });
 });

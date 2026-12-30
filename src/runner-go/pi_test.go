@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -442,6 +443,68 @@ func TestPreparePiLaunchArgsAndGate(t *testing.T) {
 	if _, err := preparePiLaunch(piLaunchInput{job: job, cwd: work, root: filepath.Join(work, ".pi-root")}); err == nil ||
 		!strings.Contains(err.Error(), "outside the workspace") {
 		t.Errorf("a root inside the workspace = %v", err)
+	}
+}
+
+// A session moved to another workspace on the same runner: PI is launched in the new working directory on the very
+// same --session file, which is keyed by the session and not by the directory, so the conversation goes on natively.
+func TestPiSameRunnerMoveKeepsTheSessionFileInTheNewCwd(t *testing.T) {
+	piTestHome(t)
+	stubPiRuntime(t)
+	job := &ClaimedSession{SessionID: "pi-moved-session", Agent: AgentExecConfig{Env: map[string]string{piModelsJSONVar: piTestModelsJSON}}}
+	root, err := piSessionRoot(job.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	launch := func() piLaunchSpec {
+		t.Helper()
+		work, err := dshCanonicalDir(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec, err := preparePiLaunch(piLaunchInput{job: job, cwd: work, root: root})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if spec.Cwd != work {
+			t.Fatalf("Pi launches in %q, want the workspace %q", spec.Cwd, work)
+		}
+		return spec
+	}
+	before := launch()
+	entries := `{"type":"message","id":"m1","message":{"role":"user","content":"the code is HERON-42"}}` + "\n" +
+		`{"type":"message","id":"m2","message":{"role":"assistant","content":"Noted."}}` + "\n"
+	header := fmt.Sprintf(`{"type":"session","version":3,"id":"pi-conv","cwd":%q}`, before.Cwd)
+	if err := os.WriteFile(before.SessionFile, []byte(header+"\n"+entries), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	after := launch()
+	if before.Cwd == after.Cwd {
+		t.Fatal("the two workspaces share a directory")
+	}
+	sessionArg := func(spec piLaunchSpec) string {
+		i := slices.Index(spec.Args, "--session")
+		if i < 0 || i+1 >= len(spec.Args) {
+			t.Fatalf("no --session in %q", spec.Args)
+		}
+		return spec.Args[i+1]
+	}
+	if sessionArg(before) != sessionArg(after) || after.SessionFile != filepath.Join(after.Root, "session.jsonl") ||
+		sessionArg(after) != after.SessionFile {
+		t.Errorf("--session %q before the move, %q after it (file %q): want the same file", sessionArg(before), sessionArg(after), after.SessionFile)
+	}
+	// PI works in the cwd its header records, so the header follows the workspace and the conversation is kept.
+	data, err := os.ReadFile(after.SessionFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, rest, _ := strings.Cut(string(data), "\n")
+	var got struct{ Type, ID, Cwd string }
+	if err := json.Unmarshal([]byte(first), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Type != "session" || got.ID != "pi-conv" || got.Cwd != after.Cwd || rest != entries {
+		t.Errorf("after the move the file is %q, want the header in %q and the entries unchanged", data, after.Cwd)
 	}
 }
 
@@ -975,6 +1038,39 @@ func TestPiSteerCoordinator(t *testing.T) {
 	c.wait()
 	if got := completions.of("steer-6"); len(got) != 1 {
 		t.Errorf("a receipt after the turn settled settled the steer again: %+v", got)
+	}
+}
+
+// PI can read a steer before it answers the command, so the claim receipt can come while the steer is still being sent.
+// It is reported written first all the same, and a steer PI has read counts as delivered whatever the answer says.
+func TestPiSteerReceiptBeforeTheAnswerIsReportedInOrder(t *testing.T) {
+	piTestHome(t)
+	for name, answer := range map[string]error{"queued": nil, "no answer in time": context.DeadlineExceeded} {
+		t.Run(name, func(t *testing.T) {
+			var events dshProcessEvents
+			var completions piTestCompletions
+			var c *piSteerCoordinator
+			c = newPiSteerCoordinator(context.Background(), nil, &ClaimedSession{SessionID: "pi-steer-session"}, "pi-runtime",
+				func(_ context.Context, text string) error {
+					c.receipt(text)
+					time.Sleep(50 * time.Millisecond) // an acknowledgement that does not wait is reported by now
+					return answer
+				}, events.emit, completions.complete, func() piSteerState { return piSteerState{activeID: "turn-1"} })
+			c.deliver(&RunInboxResponse{TurnID: "steer-1", Kind: "steer", Content: "change plan", TargetTurnID: "turn-1"})
+			c.wait()
+			var got []string
+			for _, ev := range events.snapshot() {
+				got = append(got, strings.TrimSpace(ev.typ+" "+asString(ev.payload["delivery"])))
+			}
+			want := []string{evUser + " " + string(deliveryWritten), evUserDelivery + " " + string(deliveryWritten),
+				evUserDelivery + " " + string(deliveryAcknowledged)}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("events = %q, want %q", got, want)
+			}
+			if done := completions.of("steer-1"); len(done) != 1 || done[0].Status != stSucceeded {
+				t.Errorf("completions = %+v", done)
+			}
+		})
 	}
 }
 

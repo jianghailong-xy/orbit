@@ -1,5 +1,7 @@
 package io.orbitd.android.core.schedule
 
+import io.orbitd.android.core.teams.CardDecider
+import io.orbitd.android.core.teams.WorkStanding
 import kotlinx.serialization.json.*
 
 // Scheduled tasks (docs/scheduled-tasks-design.md §9.1): the shapes the REST doors answer with
@@ -202,6 +204,8 @@ data class ScheduleView(
     val pausedAt: String? = null,
     /** A WHEN rule's condition and its newest reading; null for a timed schedule. */
     val condition: ScheduleConditionReading? = null,
+    /** In a team: who sees it and who is in charge. */
+    val standing: WorkStanding? = null,
 ) {
     companion object {
         fun parse(json: JsonElement?): ScheduleView? {
@@ -242,6 +246,7 @@ data class ScheduleView(
                 lastRun = ScheduleRunView.parse(o["lastRun"]),
                 pausedAt = o.scheduleText("pausedAt"),
                 condition = ScheduleConditionReading.parse(o["condition"]),
+                standing = WorkStanding.of(o),
             )
         }
     }
@@ -382,13 +387,14 @@ data class ScheduleChangeOpening(
 /** One row of the opening's key/value box. */
 data class ScheduleChangeOpeningRow(val label: String, val text: String)
 
-/** The opening's rows, in order, as label and text. */
-fun scheduleChangeOpeningRows(opening: ScheduleChangeOpening): List<ScheduleChangeOpeningRow> = listOf(
-    ScheduleChangeOpeningRow(ScheduleCopy.ChangeConversation.does, opening.does),
-    ScheduleChangeOpeningRow(ScheduleCopy.ChangeConversation.`when`, opening.`when`),
-    ScheduleChangeOpeningRow(ScheduleCopy.ChangeConversation.runsIn, opening.runsIn),
-    ScheduleChangeOpeningRow(ScheduleCopy.ChangeConversation.may, opening.may),
-    ScheduleChangeOpeningRow(ScheduleCopy.ChangeConversation.costs, opening.costs),
+/** The opening's rows, in order, as label and text: the server's own lines, each it can read in the reader's language. */
+fun scheduleChangeOpeningRows(opening: ScheduleChangeOpening,
+                              l10n: io.orbitd.android.core.i18n.OrbitL10n = ScheduleDisplay.EN): List<ScheduleChangeOpeningRow> = listOf(
+    ScheduleChangeOpeningRow(l10n.t(ScheduleCopy.ChangeConversation.does), opening.does),
+    ScheduleChangeOpeningRow(l10n.t(ScheduleCopy.ChangeConversation.`when`), ScheduleDisplay.whenWords(opening.`when`, l10n)),
+    ScheduleChangeOpeningRow(l10n.t(ScheduleCopy.ChangeConversation.runsIn), ScheduleDisplay.runsInWords(opening.runsIn, l10n)),
+    ScheduleChangeOpeningRow(l10n.t(ScheduleCopy.ChangeConversation.may), ScheduleDisplay.mayWords(opening.may, l10n)),
+    ScheduleChangeOpeningRow(l10n.t(ScheduleCopy.ChangeConversation.costs), ScheduleDisplay.costsWords(opening.costs, l10n)),
 )
 
 /**
@@ -521,6 +527,8 @@ data class ScheduleCard(
     val notice: String? = null,
     val proposed: JsonObject? = null,
     val envelope: ScheduleCardEnvelope? = null,
+    /** In a team, the member the card answers to. */
+    val decider: CardDecider? = null,
 ) {
     val isCreate: Boolean get() = kind == "CREATE"
     val isPending: Boolean get() = state == "PENDING"
@@ -550,6 +558,7 @@ data class ScheduleCard(
                 notice = o.scheduleText("notice"),
                 proposed = o.scheduleObject("proposed"),
                 envelope = ScheduleCardEnvelope.parse(o["envelope"]),
+                decider = CardDecider.of(o),
             )
         }
     }

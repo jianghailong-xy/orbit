@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { sessionOriginTag } from './driveChat';
+import { t as englishT } from './i18n/generated/en';
+import { t as zh } from './i18n/generated/zh-Hans';
 import {
   SCHEDULE_PAGE_CHAT_COPY,
   SCHEDULE_RUN_STATES,
@@ -15,7 +17,11 @@ import {
   scheduleHeldWaiting,
   scheduleNeedsCount,
   scheduleNeedsYou,
+  scheduleMayWords,
+  scheduleNoticeWords,
   schedulePageChatOpening,
+  schedulePastDays,
+  scheduleReasonWords,
   scheduleReportedText,
   scheduleRowCircle,
   scheduleRenamedText,
@@ -26,9 +32,13 @@ import {
   scheduleRunRowLine,
   scheduleRuleRepeats,
   scheduleRuleText,
+  scheduleRunsInWords,
+  scheduleCostsWords,
   scheduleRunStripText,
   scheduleTimeline,
+  scheduleTodayStart,
   scheduleWhenText,
+  scheduleWhenWords,
 } from './schedule';
 
 // The boards' demo day: Friday Nov 14, 12:19 in Asia/Shanghai (UTC+8, no DST).
@@ -95,6 +105,50 @@ function run(s: ScheduleListRow, state: ScheduleRunState, plannedAt: string, ove
 
 const names = (groups: ReturnType<typeof scheduleTimeline>) =>
   groups.map((g) => [g.title, g.subtitle, g.items.map((i) => (i.kind === 'DRAFT' ? i.card.title : i.schedule.title))]);
+
+describe('schedulePastDays', () => {
+  it('lists every ended run of each earlier day, oldest day first and in time order within it', () => {
+    const a = schedule({ title: 'A' });
+    const b = schedule({ title: 'B', state: 'ENDED' });
+    const days = schedulePastDays({
+      schedules: [a, b],
+      runs: [
+        run(a, 'CHANGED', sh('2025-11-14T09:00')), // today: the timeline's
+        run(b, 'NO_CHANGE', sh('2025-11-13T18:00')),
+        run(a, 'FAILED', sh('2025-11-13T09:00')),
+        run(a, 'NO_CHANGE', sh('2025-11-13T10:00')),
+        run(a, 'RUNNING', sh('2025-11-13T11:00')),
+        run(a, 'SKIPPED', sh('2025-11-13T12:00')),
+        run(a, 'NO_CHANGE', sh('2025-11-11T00:30')),
+        run(a, 'NO_CHANGE', sh('2025-11-07T09:00')),
+        run(schedule(), 'NO_CHANGE', sh('2025-11-13T09:00')), // of a schedule the page was not given
+      ],
+      now: NOW,
+      timezone: TZ,
+    });
+    expect(days.map((d) => [d.key, d.title, d.subtitle])).toEqual([
+      ['PAST', 'Fri, Nov 7', null],
+      ['PAST', 'Tuesday', 'Nov 11'],
+      ['PAST', 'Yesterday', 'Thu, Nov 13'],
+    ]);
+    expect(days.map((d) => [d.name, d.runs, d.failed, d.gap])).toEqual([
+      ['Fri, Nov 7', '1 run', null, 'No runs Nov 8 to Nov 10'],
+      ['Tuesday, Nov 11', '1 run', null, 'No runs on Wed, Nov 12'],
+      ['Yesterday, Thu, Nov 13', '3 runs', '1 failed', null],
+    ]);
+    expect(days[2]!.items.map((i) => i.kind === 'RUN' && [i.schedule.title, i.run.state])).toEqual([
+      ['A', 'FAILED'], ['A', 'NO_CHANGE'], ['B', 'NO_CHANGE'],
+    ]);
+  });
+
+  it('today starts at the zone’s own midnight, also on the days its clock changes', () => {
+    const start = (now: string, zone: string) => scheduleTodayStart(new Date(now), zone).toISOString();
+    expect(start('2025-11-14T04:19:33.000Z', TZ)).toBe('2025-11-13T16:00:00.000Z');
+    expect(start('2025-11-13T16:00:00.000Z', TZ)).toBe('2025-11-13T16:00:00.000Z');
+    expect(start('2026-03-08T16:00:00.000Z', 'America/New_York')).toBe('2026-03-08T05:00:00.000Z');
+    expect(start('2025-11-02T17:00:00.000Z', 'America/New_York')).toBe('2025-11-02T04:00:00.000Z');
+  });
+});
 
 describe('scheduleTimeline', () => {
   it('lays out board 1/2 ①: Today, Tomorrow, Monday, Paused — no group of errors (owner 2026-11-19)', () => {
@@ -535,8 +589,8 @@ describe('the Scheduled page chat opening (docs/scheduled-chat-design.md §4.1)'
     });
     expect(opening.summary).toBe('You have 4 scheduled tasks: 2 active, 2 paused, none failing.');
     expect(opening.nextText).toBe('Next: Nightly dependency audit, tomorrow at 06:00 on dev-box.');
-    expect(opening.examples).toEqual([...SCHEDULE_PAGE_CHAT_COPY.examples]);
-    expect(opening.closing).toBe(SCHEDULE_PAGE_CHAT_COPY.envelope);
+    expect(opening.examples).toEqual(SCHEDULE_PAGE_CHAT_COPY.examples.map((key) => englishT(key)));
+    expect(opening.closing).toBe(englishT(SCHEDULE_PAGE_CHAT_COPY.envelope));
   });
 
   it('says one task, none active, a held one, and nothing next', () => {
@@ -569,7 +623,7 @@ describe('the Scheduled page chat opening (docs/scheduled-chat-design.md §4.1)'
   it('on an empty account offers what to say, and says nothing runs until then', () => {
     const opening = schedulePageChatOpening({ counts: counts({}), next: null, now });
     expect(opening.summary).toBe('You have no scheduled tasks yet.');
-    expect(opening.examples).toEqual([...SCHEDULE_PAGE_CHAT_COPY.empty.examples]);
+    expect(opening.examples).toEqual(SCHEDULE_PAGE_CHAT_COPY.empty.examples.map((key) => englishT(key)));
     expect(opening.closing).toBe('Nothing runs until you say something.');
   });
 
@@ -610,5 +664,46 @@ describe('scheduleRunRowLine (docs/mocks/schedule-run-now-covers-slot)', () => {
       .toBe('Every day at 10:00 · orbit-ws02 · Edit and land on main · waiting for the 08:30 run to end');
     expect(scheduleRunCircle(slot, { behind: true }).tag).toEqual({ tone: 'mute', text: 'Waiting' });
     expect(scheduleRunCircle(slot).tag).toBeNull();
+  });
+});
+
+describe('in Chinese', () => {
+  it('words rules, days and rows', () => {
+    expect(scheduleRuleText({ kind: 'DAILY', time: '10:00' }, 'long', zh)).toBe('每天 10:00');
+    expect(scheduleRuleText({ kind: 'WEEKLY', time: '17:00', weekdays: ['FRI'] }, 'long', zh)).toBe('每周五 17:00');
+    expect(scheduleWhenText(new Date(sh('2025-11-15T09:00')), NOW, TZ, zh)).toBe('明天 09:00');
+    expect(scheduleRowLine(schedule({ rule: { kind: 'DAILY', time: '12:00' }, workspaceName: 'web' }), { runningMinutes: 21 }, zh))
+      .toBe('每天 12:00 · web · 仅检查 · 已运行 21 分钟');
+    expect(scheduleTimeline({ schedules: [schedule({ nextDueAt: sh('2025-11-15T09:00') })], now: NOW, timezone: TZ }, zh).map((g) => g.title))
+      .toContain('明天');
+  });
+
+  it('words the failed card', () => {
+    const waiting = scheduleFailedWaiting({
+      title: 'Audit', consecutiveFailures: 3, timezone: TZ,
+      run: { failureReason: 'NO_REPORT', reasonText: null, plannedAt: sh('2025-11-14T02:00') },
+    }, zh);
+    expect(waiting.title).toContain('Audit');
+    for (const words of [waiting.title, waiting.kind, waiting.body, ...waiting.actions]) expect(words).toMatch(/\p{Script=Han}/u);
+    expect(waiting.body).not.toMatch(/run|report/);
+  });
+
+  it('words again what the server wrote in English, and leaves what it does not know as it came', () => {
+    expect(scheduleWhenWords('Every day at 09:00 · Asia/Shanghai', zh)).toBe('每天 09:00 · Asia/Shanghai');
+    expect(scheduleRunsInWords('apiserver · Codex agent', zh)).toBe('apiserver · Codex 智能体');
+    expect(scheduleMayWords('Check only · reads and reports, edits nothing', zh)).toBe('仅检查 · 只读取和汇报，不做任何修改');
+    expect(scheduleCostsWords('Up to 7 runs a week', zh)).toBe('最多每周 7 次');
+    expect(scheduleNoticeWords("You'll hear about new versions and failures only.", zh)).toBe('仅在有新的 versions 或失败时通知你。');
+    for (const words of [scheduleWhenWords, scheduleMayWords, scheduleCostsWords, scheduleNoticeWords, scheduleReasonWords]) {
+      expect(words('Something a later server says', zh)).toBe('Something a later server says');
+    }
+  });
+
+  it('words the page chat opening', () => {
+    const opening = schedulePageChatOpening({
+      counts: { total: 4, active: 2, paused: 2, held: 0, failing: 0 }, next: null, now: NOW,
+    }, zh);
+    expect(opening.summary).toMatch(/4 个定时任务/);
+    expect(opening.summary).not.toMatch(/[a-z]/i);
   });
 });

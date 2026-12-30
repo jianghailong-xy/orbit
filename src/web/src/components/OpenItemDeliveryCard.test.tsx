@@ -152,7 +152,7 @@ describe('an exception item delivered to the coordinator', () => {
     // carry the new distinction.
     expect(el!.querySelector('.oic-kind')?.textContent).toBe('Exception item');
     expect(el!.querySelector('.oic-why')?.textContent).toContain('the coordinator decides');
-    expect(el!.querySelector('.oic-why')?.textContent).toContain('asked only if');
+    expect(el!.querySelector('.oic-why')?.textContent).not.toContain('owner');
     expect([...el!.querySelectorAll('.oic-files li')].map((li) => li.textContent))
       .toEqual(['src/web/src/index.css']);
   });

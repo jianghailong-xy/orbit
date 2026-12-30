@@ -119,24 +119,46 @@ final class OwnerAnswerCopyParityTests: XCTestCase {
 
     // MARK: the line
 
-    /// One line in both clients: what a version handed to its coordinator says, on the receipt clock.
-    func testTheLineIsTheWebLineWordForWord() throws {
-        let line = try flat(Self.webLine)
-        assertBuilt(line, "{sentToCoordinatorLine(card.deliveredAt)}", "the line's words", Self.webLine)
-        assertBuilt(line, "export const OWNER_ANSWER_TOLD = '\(OwnerAnswerCard.told)'", "the heading over the words",
-                    Self.webLine)
-        assertBuilt(line, ">\(OwnerAnswerCard.undelivered)<", "what an unconfirmed answer says", Self.webLine)
+    private static let nativeLine = "src/macos/OrbitKit/Sources/OrbitKit/Transcript/OwnerAnswer.swift"
+    private static let nativeView = "src/macos/OrbitApp/Sources/OrbitApp/Views/OwnerAnswerLineView.swift"
 
-        // And what that function says: this end's line, rendered, with the web's interpolations put back.
-        let evidence = try flat(Self.webEvidence)
-        assertBuilt(evidence, "export const EVIDENCE_DECISION_SENT_TO_COORDINATOR = '\(EvidenceDecisions.sentToCoordinator)'",
-                    "the line's opening words", Self.webEvidence)
-        let rendered = OwnerAnswerCard.line(card)
-        let template = rendered
-            .replacingOccurrences(of: EvidenceDecisions.sentToCoordinator, with: "${EVIDENCE_DECISION_SENT_TO_COORDINATOR}")
-            .replacingOccurrences(of: EvidenceDecisions.receiptTime(card.deliveredAt),
-                                  with: "${decisionReceiptTime(deliveredAt, now)}")
-        assertBuilt(evidence, "`\(template)`", "the line", Self.webEvidence)
+    /// One line in both clients: the same catalog keys, drawn on the receipt clock.
+    func testTheLineIsTheWebLinesKeys() throws {
+        let line = try flat(Self.webLine)
+        let native = try flat(Self.nativeLine) + flat(Self.nativeView)
+        let sharedKeys = ["ownerAnswerSent", "ownerAnswerTold", "ownerAnswerUndelivered"]
+        for key in sharedKeys {
+            assertBuilt(line, "'sessions.\(key)'", "a word of the line", Self.webLine)
+            assertBuilt(native, "OrbitL10n.Sessions.\(key)", "a word of the line", Self.nativeView)
+        }
+        // The receipt time is now formatted in the reader's locale (`dateLocales(resolved)`).
+        assertBuilt(line, "{t('sessions.ownerAnswerSent', { time: decisionReceiptTime(card.deliveredAt, undefined, dateLocales(resolved)) })}",
+                    "the line's words", Self.webLine)
+
+        // The same English as before the catalog, and as the evidence card's own line.
+        XCTAssertEqual(OwnerAnswerCard.told, "What the coordinator was told")
+        XCTAssertEqual(OwnerAnswerCard.undelivered, "The session has not confirmed it received this.")
+        let time = EvidenceDecisions.receiptTime(card.deliveredAt)
+        XCTAssertEqual(OwnerAnswerCard.line(card), "Sent to the coordinator · \(time)")
+        XCTAssertEqual(OwnerAnswerCard.line(card), EvidenceDecisions.sentLine(card.deliveredAt))
+        XCTAssertEqual(OwnerAnswerCard.line(card, l10n: OrbitL10n(.zhHans)), "已发送给协调者 · \(time)")
+        XCTAssertEqual(OrbitL10n(.zhHans).t(OrbitL10n.Sessions.ownerAnswerTold), "协调者收到的内容")
+    }
+
+    /// The question's own record reads from the catalog, in English unless a language is passed.
+    func testTheQuestionRecordSpeaksTheOwnersLanguage() {
+        let zh = OrbitL10n(.zhHans)
+        let answered = ProjectClosedQuestion(itemId: "answered", question: CoordinatorQuestion(question: "Continue?"),
+                                             askedAt: "2026-10-09T00:10:00.000Z", resolvedAt: "2026-10-09T00:20:00.000Z",
+                                             answer: .init(option: nil, text: "Yes"))
+        XCTAssertEqual(CoordinatorQuestions.recordHeading(answered), CoordinatorQuestions.answeredHeading)
+        XCTAssertEqual(CoordinatorQuestions.recordHeading(answered, l10n: zh), "已回答")
+        XCTAssertEqual(CoordinatorQuestions.waitingLine(answered), CoordinatorQuestions.waitingForCoordinator)
+        XCTAssertEqual(CoordinatorQuestions.waitingLine(answered, l10n: zh), "正在等待此项目的下一位协调者")
+        let free = CoordinatorQuestion(question: "Continue?")
+        XCTAssertEqual(CoordinatorQuestions.answerPrompt(question: free, chosen: nil), CoordinatorQuestions.freeAnswerPrompt)
+        XCTAssertEqual(CoordinatorQuestions.answerPrompt(question: free, chosen: nil, l10n: zh),
+                       zh.t(OrbitL10n.Sessions.ownerRequestYourAnswer))
     }
 
     /// The browser draws the line from the card, in the transcript's own dispatch, as this end does.
@@ -162,7 +184,7 @@ final class OwnerAnswerCopyParityTests: XCTestCase {
                     "the record, by the item's one spelling", Self.webLine)
         assertBuilt(line, "if (card.kind === '\(question)' && record) {", "only a question is its card", Self.webLine)
         assertBuilt(line, "queued: Boolean(queued) && !undelivered,", "queued, unless unconfirmed", Self.webLine)
-        assertBuilt(line, "notice: undelivered ? '\(OwnerAnswerCard.undelivered)' : null,",
+        assertBuilt(line, "notice: undelivered ? t('sessions.ownerAnswerUndelivered') : null,",
                     "what an unconfirmed answer's card says", Self.webLine)
 
         let reader = try flat(Self.webReader)

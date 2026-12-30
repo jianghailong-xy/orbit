@@ -15,6 +15,11 @@
  */
 import { toUuid } from './codec';
 import type { TaskStatus } from './enums';
+import { t as englishT } from './i18n/generated/en.js';
+import type { createTranslator } from './i18n/generated/keys.js';
+
+/** A client passes the translator it loaded; left out, the words are English (what the server stores). */
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /** How many rows `items` carries when the request names no `limit`, and the most it may name. */
 export const SESSION_CREATED_TASKS_DEFAULT_LIMIT = 20;
@@ -74,11 +79,11 @@ export const SESSION_CREATED_TASKS_COPY = {
  * its pill, as the Watching row does (`singleNamesTheTask` in the fixture). That is the client's
  * choice to make; this function answers for any count.
  */
-export function createdTasksCountLine(counts: SessionCreatedTaskCounts): string {
+export function createdTasksCountLine(counts: SessionCreatedTaskCounts, t: TranslateFn = englishT): string {
   const parts: string[] = [];
-  if (counts.running > 0) parts.push(`${counts.running} running`);
-  if (counts.failed > 0) parts.push(`${counts.failed} failed`);
-  parts.push(`${counts.done}/${counts.total} done`);
+  if (counts.running > 0) parts.push(t('sessions.displayCountRunning', { count: String(counts.running) }));
+  if (counts.failed > 0) parts.push(t('sessions.displayCountFailed', { count: String(counts.failed) }));
+  parts.push(t('sessions.transcriptTasksDone', { done: String(counts.done), total: String(counts.total) }));
   return parts.join(' · ');
 }
 
@@ -217,7 +222,10 @@ export interface SessionTaskBand {
   row: SessionTaskCardRow;
 }
 
-export function sessionTaskBand(card: SessionTaskCard | null | undefined): SessionTaskBand | null {
+export function sessionTaskBand(
+  card: SessionTaskCard | null | undefined,
+  t: TranslateFn = englishT,
+): SessionTaskBand | null {
   if (!card || card.rows.length === 0 || (card.counts.total === 1 && card.rows.length === 1)) return null;
   const newest = (rows: SessionTaskCardRow[]) =>
     rows.reduce((best, row) => ((row.createdAt ?? '') > (best.createdAt ?? '') ? row : best));
@@ -225,7 +233,7 @@ export function sessionTaskBand(card: SessionTaskCard | null | undefined): Sessi
   const failed = card.counts.failed;
   if (running.length > 0) {
     const row = newest(running);
-    const text = card.counts.running > 1 ? `${card.counts.running} running · ${row.title}` : row.title;
+    const text = card.counts.running > 1 ? `${t('sessions.displayCountRunning', { count: String(card.counts.running) })} · ${row.title}` : row.title;
     return { failed, text, row };
   }
   const row = newest(card.rows);

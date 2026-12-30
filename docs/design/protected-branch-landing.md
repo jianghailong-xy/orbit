@@ -126,6 +126,8 @@ answer on the attempt (`land_via`):
    capability (§9): `PUSH`, as today. A GH006 or GH013 refusal then names which of the two to fix.
 4. The workspace's landing mode is `PUSH_AS_ME` and the owner's GitHub connection is live: `PUSH_AS_ME`. This is a direct
    push with the owner's token, and a pull request when GitHub refuses it.
+   In a team "the owner" is the member the landing answers to, and only once they have allowed that team to push with
+   their connection; until then rule 5 holds (docs/team-design.md §8.2).
 5. Otherwise: `PULL_REQUEST`. This is a direct push with today's credentials, and a pull request when GitHub refuses it.
 
 A landing subject that already has an open Orbit pull request finishes through it, whatever the rules above say now.
@@ -349,11 +351,25 @@ Deliveries are stored by GitHub's delivery id, so a redelivery is a no-op. Orbit
 
 - **Merged.** The server deletes `orbit/land/<id>`, unless GitHub's "delete head branches" setting already did.
 - **The subject settled without the pull request.** This covers a task cancelled, deleted or moved, a round declined or
-  cancelled, and an item handled by a fix task. Orbit closes the pull request with a comment
-  ("Closed by Orbit: <reason>") and deletes the branch.
+  cancelled, an item handled by a fix task, and a landing candidate that failed, conflicted, or was declined, cancelled
+  or replaced. Orbit closes the pull request with a comment ("Closed by Orbit: <reason>") and deletes the branch. GitHub
+  is asked first, so one a person merged meanwhile is recorded as merged. Until GitHub has taken both, the row stays
+  open and the re-read (§4.7) asks again.
+- **A Smart Catch-Up** (`agent-first-landing.md` §7.4) settles the candidate it replaces, but its pull request stays
+  open and goes on with the child.
+- **A session's** is closed once the session is deleted, moves to another repository, or merges into the same branch
+  another way.
+- **Stopped after its push.** An attempt that pushed its landing branch and was then stopped opens no pull request. The
+  branch is deleted, unless an open pull request is on it.
+- **A branch still there.** `github_pull_request.head_branch_deleted_at` records that a merged or closed pull request's
+  branch is gone. The re-read (§4.7) deletes the branches of up to 20 that do not say so each minute, unless an open
+  pull request, a landing in flight or a session's Merge is using the branch. One it cannot delete waits an hour.
+- **A branch nothing tracks.** The first re-read of each server process lists `orbit/land/*` in every repository a
+  workspace was cloned from and deletes the branches none of those three is using. A branch with an open pull request
+  Orbit has no row for stays: another Orbit may land into the same repository.
 - **Title and body.** The title is the task's title, `Merge project/<name> into main: <project title>`, or the session's
   title. The body names the task and the checks Orbit ran, links the landing, and says: "Orbit updates this branch.
-  Make changes on the task's own branch instead."
+  Make changes on the task's own branch instead." Each new head Orbit pushes writes both again.
 
 ## 5. Push as me
 
@@ -394,7 +410,8 @@ The runner's own git push carries the owner's token, and only that command sees 
   - a job is a landing: `LAND_TASK`, `LAND_PROMOTION` or `LAND_CANDIDATE`;
   - for a job, `push_reported_generation` equals its claim generation;
   - the path is the workspace's repository, and the target is the attempt's;
-  - the owner's connection is live;
+  - the owner's connection is live, and in a team the member still allows it: an answer withdrawn since the hand-out is
+    refused before the attempt is taken or any token is read;
   - no owner token has been answered for this claim generation or merge operation before.
 
   The answer is the owner's token, refreshed if it was near expiry (`github-connection.service.ts:352`). It never
@@ -448,8 +465,8 @@ repository with `contents: write` for one hour. The D1 card named this cost.
 6. **Refused** (`GH006`, `GH013`, or the token not accepted): the runner pushes the landing branch and answers
    `PULL_REQUEST` with the refusal. The server opens the pull request (J-T14) and records the refusal as the
    workspace's last one, and the card shows "Push refused · Opened a pull request instead".
-7. **The credential route refused** (no connection, a revoked token, a second request): the same fallback, with
-   Orbit's reason instead of GitHub's.
+7. **The credential route refused** (no connection, a revoked token, an answer withdrawn, a second request): the same
+   fallback, with Orbit's reason instead of GitHub's.
 
 ### 5.5 Saying why
 

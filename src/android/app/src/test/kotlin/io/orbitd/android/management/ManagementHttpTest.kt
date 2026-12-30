@@ -131,7 +131,7 @@ class ManagementHttpTest {
             val listed = server.takeRequest()
             assertEquals("/api/share-links", listed.requestUrl!!.encodedPath)
             assertEquals(setOf("kind"), listed.requestUrl!!.queryParameterNames)
-            assertEquals("SESSION,TASK,PROJECT,WIKI", listed.requestUrl!!.queryParameter("kind"))
+            assertEquals("SESSION,TASK,PROJECT,WIKI,PREVIEW", listed.requestUrl!!.queryParameter("kind"))
             assertEquals(listOf("Wiki"), links.map(ShareCopy::whereLine))
         }
     }

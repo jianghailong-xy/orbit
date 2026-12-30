@@ -55,6 +55,7 @@ function sessionRow(
 function serviceFor(row: ReturnType<typeof sessionRow>) {
   const calls: any[] = [];
   const prisma = {
+    dingTalkThread: { findMany: async () => [] },
     $queryRaw: async (query: unknown) => isSessionPhaseFactsQuery(query) ? sessionPhaseFactsAnswer(query, { [row.id]: row }) : [{
       projectMembership: row.coordinatorForProject ? {
         projectId: row.coordinatorForProject.id,

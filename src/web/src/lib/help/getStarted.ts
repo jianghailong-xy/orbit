@@ -1,3 +1,4 @@
+import { englishTranslator, type Translator } from '../locale';
 import { ENGINE_CLI_NAME } from '../runnerEngines';
 
 /**
@@ -26,45 +27,46 @@ export interface GetStartedStep {
   to: string;
 }
 
-export function getStartedSteps(account: GetStartedAccount): GetStartedStep[] {
+export function getStartedSteps(account: GetStartedAccount, t: Translator['t'] = englishTranslator.t): GetStartedStep[] {
   const online = account.machines.find((m) => m.online);
   let signedIn: string | null = null;
   for (const machine of account.machines) {
     const engine = machine.engines?.find((e) => e.auth === 'yes');
     if (engine) {
-      signedIn = `${ENGINE_CLI_NAME[engine.engine as keyof typeof ENGINE_CLI_NAME] ?? engine.engine} signed in`;
+      const engineName = ENGINE_CLI_NAME[engine.engine as keyof typeof ENGINE_CLI_NAME] ?? engine.engine;
+      signedIn = t('common.helpStepModelSignedIn', { engine: engineName });
       break;
     }
   }
-  const model = signedIn ?? account.keys[0]?.label ?? (account.pools.length > 0 ? 'Account pool' : null);
+  const model = signedIn ?? account.keys[0]?.label ?? (account.pools.length > 0 ? t('common.helpStepModelAccountPool') : null);
   const workspace = account.workspaces[0];
   return [
     {
       key: 'machine',
-      title: 'Add a machine',
+      title: t('common.helpStepMachineTitle'),
       done: !!online,
-      detail: online ? `${online.name} is online` : 'Run one command on a computer.',
+      detail: online ? t('common.helpStepMachineDone', { name: online.name }) : t('common.helpStepMachineTodo'),
       to: '/settings/machines/new',
     },
     {
       key: 'model',
-      title: 'Connect a model',
+      title: t('common.helpStepModelTitle'),
       done: model !== null,
-      detail: model ?? 'Sign an engine in, or add an API key.',
+      detail: model ?? t('common.helpStepModelTodo'),
       to: '/settings/providers/new',
     },
     {
       key: 'workspace',
-      title: 'Open a workspace',
+      title: t('common.helpStepWorkspaceTitle'),
       done: !!workspace,
-      detail: workspace ? workspace.name : 'Point Orbit at a repository.',
+      detail: workspace ? workspace.name : t('common.helpStepWorkspaceTodo'),
       to: '/settings/workspaces/new',
     },
     {
       key: 'task',
-      title: 'Finish a first task',
+      title: t('common.helpStepTaskTitle'),
       done: account.hasDoneTask,
-      detail: account.hasDoneTask ? 'A task is done' : 'From request to merged change.',
+      detail: account.hasDoneTask ? t('common.helpStepTaskDone') : t('common.helpStepTaskTodo'),
       to: '/help/get-started/your-first-task',
     },
   ];

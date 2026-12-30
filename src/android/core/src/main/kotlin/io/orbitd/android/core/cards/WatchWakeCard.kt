@@ -1,5 +1,10 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -10,55 +15,75 @@ import kotlinx.serialization.json.JsonObject
  * of the server's message. No anchor for the sticky bar: it is a line inside an answer, not the head of one.
  */
 object WatchWakeCard {
+    private val EN = OrbitL10n(UiLanguage.EN)
+
     /** How many changed targets the line names before "+N more". */
     const val shownChanges = 5
-    const val details = "Details"
-    const val undelivered = "The session has not confirmed it received this."
-    const val rawSummary = "What the agent received"
+    /** The keys the line and its fold draw (web `WatchWakeCard.tsx`). */
+    const val detailsKey = Sessions.transcriptDetails
+    const val undeliveredKey = Sessions.messageUndelivered
+    const val rawSummaryKey = Projects.watchWakeReceived
+    val details: String get() = EN.t(detailsKey)
+    val undelivered: String get() = EN.t(undeliveredKey)
+    val rawSummary: String get() = EN.t(rawSummaryKey)
+
+    /** The title of each way a wake comes, by the watch's state (web TITLE). */
+    val titles: Map<String, String> = mapOf("MATCHED" to Projects.watchWakeTriggered, "EXPIRED" to Projects.watchWakeExpired,
+        "REVOKED" to Projects.watchWakeRevoked, "UNRESOLVABLE" to Projects.watchWakeUnresolvable)
+    /** Why each of the three ends queued the turn (web WHY). */
+    val whys: Map<String, String> = mapOf("EXPIRED" to Projects.watchWakeWhyExpired, "REVOKED" to Projects.watchWakeWhyRevoked,
+        "UNRESOLVABLE" to Projects.watchWakeWhyUnresolvable)
+    /** A target's status as the wake says it (web STATUS); any other status is shown as it came. */
+    val statuses: Map<String, String> = mapOf("DONE" to Projects.watchWakeStatusDone, "FAILED" to Projects.watchWakeStatusFailed,
+        "CANCELLED" to Projects.watchWakeStatusCancelled, "SUCCEEDED" to Projects.watchWakeStatusSucceeded,
+        "ENDED" to Projects.watchWakeStatusEnded, "INTERRUPTED" to Projects.watchWakeStatusInterrupted,
+        "AWAITING_INPUT" to Projects.watchWakeStatusAwaitingInput, "RUNNING" to Projects.watchWakeStatusRunning,
+        "QUEUED" to Projects.watchWakeStatusQueued, "IN_PROGRESS" to Projects.watchWakeStatusInProgress, "OPEN" to Projects.watchWakeStatusOpen)
+    /** A leaf a Match's reason names, as what its targets did (web LEAF_COPY[leaf].met). */
+    val leafMet: Map<String, String> = mapOf(
+        "SESSION_TURN_SETTLED" to Projects.watchLeafSessionTurnSettledMet, "SESSION_RUN_TERMINAL" to Projects.watchLeafSessionRunTerminalMet,
+        "SESSION_LIFECYCLE_TERMINAL" to Projects.watchLeafSessionLifecycleTerminalMet,
+        "SESSION_NEEDS_ATTENTION" to Projects.watchLeafSessionNeedsAttentionMet, "TASK_TERMINAL" to Projects.watchLeafTaskTerminalMet,
+        "TASK_DONE" to Projects.watchLeafTaskDoneMet, "TASK_FAILED" to Projects.watchLeafTaskFailedMet,
+        "TASK_PROGRESS_AT_LEAST" to Projects.watchLeafTaskProgressAtLeastMet, "TASK_NO_PROGRESS_FOR" to Projects.watchLeafTaskNoProgressForMet,
+        "SESSION_JOB_NO_OUTPUT_FOR" to Projects.watchLeafSessionJobNoOutputForMet, "SESSION_QUIESCENT" to Projects.watchLeafSessionQuiescentMet,
+    )
 
     fun targets(wake: JsonObject): List<JsonObject> = wake.objects("changedTargets").filter { it.text("kind") != null && it.text("id") != null }
 
-    fun title(state: String?): String = when (state) {
-        "MATCHED" -> "Watch triggered"
-        "EXPIRED" -> "Watch expired"
-        "REVOKED" -> "Watch stopped: access lost"
-        else -> "Watch stopped: every target is gone"
-    }
+    fun title(state: String?, l10n: OrbitL10n = EN): String = l10n.t(titles[state] ?: Projects.watchWakeUnresolvable)
 
     /** Why the watch queued this turn: a Match's reason in words, and for each of the three ends the sentence saying it will not
      * wake this session again. */
-    fun why(wake: JsonObject): String = when (wake.text("state")) {
-        "MATCHED" -> wake.text("reason")?.takeIf { it.isNotEmpty() }?.let(::describeReason) ?: "Its condition held."
-        "EXPIRED" -> "Its deadline passed before its condition held. It will not wake this session again."
-        "REVOKED" -> "This account can no longer read one of its targets, so it reports nothing about them."
-        else -> "Every target it watched was deleted, so its condition can never be decided."
+    fun why(wake: JsonObject, l10n: OrbitL10n = EN): String = when (val state = wake.text("state")) {
+        "MATCHED" -> wake.text("reason")?.takeIf { it.isNotEmpty() }?.let { describeReason(it, l10n) } ?: l10n.t(Projects.watchWakeWhyHeld)
+        else -> l10n.t(whys[state] ?: Projects.watchWakeWhyUnresolvable)
     }
 
     /** A Match's `ALL TASK_DONE 2/2` in words: "2 of 2 done · 1 of 7 failed"; a reason in any other shape is returned as it is. */
-    fun describeReason(reason: String): String {
+    fun describeReason(reason: String, l10n: OrbitL10n = EN): String {
         val parts = mutableListOf<String>()
         for (match in Regex("\\b(?:ALL|ANY) ([A-Z_]+) (\\d+)/(\\d+)").findAll(reason)) {
-            val word = when (match.groupValues[1]) {
-                "SESSION_TURN_SETTLED" -> "finished their turn"; "SESSION_RUN_TERMINAL" -> "ended"
-                "SESSION_LIFECYCLE_TERMINAL" -> "filed away"; "SESSION_NEEDS_ATTENTION" -> "asked for approval"
-                "TASK_TERMINAL" -> "finished"; "TASK_DONE" -> "done"; "TASK_FAILED" -> "failed"
-                else -> return reason
-            }
-            parts += "${match.groupValues[2]} of ${match.groupValues[3]} $word"
+            val met = leafMet[match.groupValues[1]] ?: return reason
+            parts += l10n.t(Projects.watchReasonPart, mapOf("held" to match.groupValues[2], "total" to match.groupValues[3], "met" to l10n.t(met)))
         }
         return if (parts.isEmpty()) reason else parts.joinToString(" · ")
     }
 
-    private fun noun(target: JsonObject) = if (target.text("kind") == "SESSION") "Session" else "Task"
+    private fun noun(target: JsonObject, l10n: OrbitL10n) = l10n.t(if (target.text("kind") == "SESSION") Sessions.listSession else Sessions.ownerRequestTask)
 
-    /** The status its evaluation read, when the payload carries one. */
+    /** The status its evaluation read, when the payload carries one: the wire's word, which [statusWord] says. */
     fun status(target: JsonObject): String? = target.obj("observed")?.text("status")?.takeIf { it.isNotEmpty() }
+
+    /** "DONE" as the reader's language says it; a status this build does not know as it came. */
+    fun statusWord(status: String, l10n: OrbitL10n = EN): String = statuses[status]?.let { l10n.t(it) } ?: status
 
     /** One changed target's row: "Task Land the redirect fix is now DONE", by its name, or the last eight of its id where this client
      * holds none — the first eight of a UUIDv7 are its creation time. */
-    fun changedLine(target: JsonObject, name: String? = null): String {
+    fun changedLine(target: JsonObject, name: String? = null, l10n: OrbitL10n = EN): String {
         val shown = name?.takeIf { it.isNotEmpty() } ?: target.text("id").orEmpty().takeLast(8)
-        return status(target)?.let { "${noun(target)} $shown is now $it" } ?: "${noun(target)} $shown"
+        return status(target)?.let { "${noun(target, l10n)} $shown ${l10n.t(Projects.watchWakeIsNow, mapOf("status" to statusWord(it, l10n)))}" }
+            ?: "${noun(target, l10n)} $shown"
     }
 
     /** The targets the fold names, and how many it leaves to "+N more". */
@@ -72,21 +97,23 @@ object WatchWakeCard {
 
     /** What the line names after its title: the one target that moved, by its name or its kind and short id, or how many moved in
      * the noun the Watching strip counts in; null when none did. */
-    fun lineName(wake: JsonObject, name: String? = null): String? {
+    fun lineName(wake: JsonObject, name: String? = null, l10n: OrbitL10n = EN): String? {
         val changed = targets(wake)
-        if (changed.size == 1) return name?.takeIf { it.isNotEmpty() } ?: "${noun(changed.single())} ${changed.single().text("id").orEmpty().takeLast(8)}"
+        if (changed.size == 1) return name?.takeIf { it.isNotEmpty() }
+            ?: "${noun(changed.single(), l10n)} ${changed.single().text("id").orEmpty().takeLast(8)}"
         if (changed.isEmpty()) return null
         val kinds = changed.map { it.text("kind") }.toSet()
-        val counted = if (kinds.size != 1) "target" else if ("TASK" in kinds) "task" else "session"
-        return "${changed.size} ${counted}s"
+        val counted = if (kinds.size != 1) Projects.watchNounTarget else if ("TASK" in kinds) Projects.watchNounTask else Projects.watchNounSession
+        return l10n.t(Projects.watchTargetCount, mapOf("count" to changed.size.toString(), "noun" to l10n.t(counted, mapOf("count" to changed.size))))
     }
 
     /** The word the line closes on: the one target's status, or how many of several failed. */
-    fun lineStatus(wake: JsonObject): String? {
+    fun lineStatus(wake: JsonObject, l10n: OrbitL10n = EN): String? {
         val changed = targets(wake)
-        if (changed.size == 1) status(changed.single())?.let { return it }
+        if (changed.size == 1) status(changed.single())?.let { return statusWord(it, l10n) }
         val failed = changed.filter(::targetFailed)
-        return if (failed.isEmpty()) null else "${failed.size} of ${changed.size} failed"
+        return if (failed.isEmpty()) null else l10n.t(Projects.watchReasonPart, mapOf("held" to failed.size.toString(),
+            "total" to changed.size.toString(), "met" to l10n.t(Projects.watchLeafTaskFailedMet)))
     }
 
     /** The failures that stay out of the fold where several targets moved — a lone one is the line itself. */
@@ -98,21 +125,22 @@ object WatchWakeCard {
     }
 
     /** "+2 more". */
-    fun moreTargets(hidden: Int) = "+$hidden more"
+    fun moreTargets(hidden: Int, l10n: OrbitL10n = EN) = l10n.t(Common.moreCount, mapOf("count" to hidden.toString()))
 
     /** "Queued by a watch, not typed by you · generation 1" — who queued the turn, said in the fold. */
-    fun meta(wake: JsonObject): String = "Queued by a watch, not typed by you" + (wake.number("generation")?.let { " · generation $it" } ?: "")
+    fun meta(wake: JsonObject, l10n: OrbitL10n = EN): String = l10n.t(Projects.watchWakeQueuedBy) +
+        (wake.number("generation")?.let { " · " + l10n.t(Projects.watchWakeGeneration, mapOf("number" to it.toString())) } ?: "")
 }
 
 /**
  * A wake still waiting behind the running turn: the same line, dashed, with the queue's own line under it. Withdrawing it is not
  * Cancel — nobody typed these words, so nothing folds back into the composer, and the server dead-letters the watch's delivery — so
- * it asks first, and [consequence] is what the asking says.
+ * it asks first, and [consequence] is what the asking says. The words are catalog keys (the console's own).
  */
 object WatchWakeQueue {
-    const val status = "Queued for next turn"
-    const val withdraw = "Withdraw wake"
-    const val consequence = "If withdrawn, this session is not woken this time, and the watch won't send it again."
-    const val confirmTitle = "Withdraw this wake?"
-    const val keep = "Keep it queued"
+    const val status = Sessions.trayQueued
+    const val withdraw = Sessions.consoleWithdrawWake
+    const val consequence = Sessions.consoleWithdrawWakeDetail
+    const val confirmTitle = Sessions.consoleWithdrawWakeTitle
+    const val keep = Sessions.consoleKeepQueued
 }

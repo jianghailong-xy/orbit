@@ -6,6 +6,7 @@ import { renderSessionReply } from './cards/feishu-reply-cards';
 import { FeishuAppService } from './feishu-app.service';
 import { feishuBotMessageChainId, registerBotMessage } from './feishu-bot-message';
 import { feishuDerivedUuid } from './feishu-direct.service';
+import { resolveFeishuLocale } from './feishu-locale';
 import { FeishuOutbound, feishuDedupeUuid, type FeishuSendResult } from './feishu-outbound';
 import { credentialsOf } from './feishu-owner.service';
 import { feishuTiming, type FeishuTiming } from './feishu-timing';
@@ -145,9 +146,16 @@ export class FeishuOutboxService implements OnApplicationBootstrap, OnModuleDest
         return;
       }
       // A group's topic is known by its root as well as by its route: the topic a group mention opened has the session
-      // its message derived (feishu-group.service.ts), so a reply after the route was removed still carries no link (§8.3).
-      const group = row.sessionId === feishuDerivedUuid('feishu-group-session', row.appId, row.rootMessageId)
-        || (await this.prisma.feishuChatRoute.count({ where: { appId: row.appId, ownerId: row.ownerId, chatId: row.chatId } })) > 0;
+      // its message derived (feishu-group.service.ts), so it is known for a group's after the route was removed (§8.3).
+      // As in DingTalk, a group switched off or no longer connected is sent nothing: the answer stays in Orbit.
+      const route = await this.prisma.feishuChatRoute.findFirst({
+        where: { appId: row.appId, ownerId: row.ownerId, chatId: row.chatId }, select: { enabled: true },
+      });
+      const group = route !== null || row.sessionId === feishuDerivedUuid('feishu-group-session', row.appId, row.rootMessageId);
+      if (group && !route?.enabled) {
+        await this.settle(row, 'GAVE_UP', { error: 'The group is switched off or no longer connected' });
+        return;
+      }
       // A chain someone other than the owner opened while the bot was open (§14.2, O3) is read by them: the words alone,
       // with no Orbit link whatever Show Orbit in Feishu says (§15.1), as in a group, but as a reply in the direct chat
       // rather than in a topic.
@@ -161,14 +169,15 @@ export class FeishuOutboxService implements OnApplicationBootstrap, OnModuleDest
       // The owner's direct chat carries Open in Orbit, or with Show Orbit in Feishu off the words alone (§15.2).
       const owners = !group && !open;
       const linked = owners && app.showOrbit;
-      const body = renderSessionReply(row.text, linked ? orbitUrl({ sessionId: row.sessionId }) : null, owners && !app.showOrbit);
+      const locale = await resolveFeishuLocale(this.prisma, row.ownerId, app.platform);
+      const body = renderSessionReply(row.text, linked ? orbitUrl({ sessionId: row.sessionId }) : null, owners && !app.showOrbit, locale);
       const result = await this.outbound.reply(credentials, row.rootMessageId, body, {
         replyInThread: inThread,
         uuid: feishuDedupeUuid('session-reply', row.appId, row.id),
       });
       if (result.ok) {
         // Before the row is settled: if this fails the row is tried again, and Feishu names the same message for its uuid.
-        if (!group && result.messageId) await registerBotMessage(this.prisma, row, result.messageId);
+        if (!group && result.messageId) await registerBotMessage(this.prisma, row, result.messageId, row.text);
         await this.settle(row, 'SENT', { messageId: result.messageId });
         await this.rearm(row.appId);
         this.logger.log(`feishu app ${row.appId}: a reply of session ${row.sessionId} went back to its chain`);

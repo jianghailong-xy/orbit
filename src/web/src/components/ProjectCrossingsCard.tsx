@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CheckOutlined, CopyOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { t as englishT, type createTranslator } from '@orbit/shared';
 import { api } from '../api';
 import { copyText } from '../lib/clipboard';
+import { useLocale } from '../lib/locale';
 import { projectCrossingsQuery } from '../lib/queries';
 import {
-  CROSSING_STATE_LABEL,
-  CROSSING_STATE_MEANING,
-  labelFor,
+  CROSSING_STATE_LABEL_KEY,
+  CROSSING_STATE_MEANING_KEY,
+  MOVE_TASK_STATE_MEANING_KEY,
   orderCrossings,
+  wordsFor,
   type CrossingState,
   type ProjectCrossingRow,
 } from '../lib/attribution';
@@ -19,6 +22,8 @@ import { Card } from './ui/Card';
 import { Skeleton } from './ui/Skeleton';
 import { Tooltip } from './ui/Tooltip';
 import './ui/Typography.css';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * Unit L7: the declared crossings this project is an end of, and the one place a person answers
@@ -42,25 +47,25 @@ import './ui/Typography.css';
  * 2026-10-06), so nobody is left to send anything again. Each sentence is one literal, so a client
  * that shows the same request can hold its words to these.
  */
-export const MOVE_TASK_SUBJECT_LABEL = 'Task to move';
-export const MOVE_TASK_REQUESTED_CRITERION_LABEL = 'Target criterion requested';
-export const MOVE_TASK_WITHDRAWN_CRITERION_LABEL = 'Source criterion it serves now';
-export const MOVE_TASK_WITHDRAWN_CRITERION_NOTE = 'Confirming the move withdraws this declaration.';
-export const MOVE_TASK_CRITERION_GONE = 'The target project no longer states this criterion.';
-export const MOVE_TASK_APPROVE_CONSEQUENCE = 'Confirming is the move: the task joins the target project as soon as you answer, and nobody has to send the request again.';
+export const MOVE_TASK_SUBJECT_LABEL = englishT('projects.crossingSubject');
+export const MOVE_TASK_REQUESTED_CRITERION_LABEL = englishT('projects.crossingRequestedCriterion');
+export const MOVE_TASK_WITHDRAWN_CRITERION_LABEL = englishT('projects.crossingWithdrawnCriterion');
+export const MOVE_TASK_WITHDRAWN_CRITERION_NOTE = englishT('projects.crossingWithdrawnNote');
+export const MOVE_TASK_CRITERION_GONE = englishT('projects.crossingCriterionGone');
+export const MOVE_TASK_APPROVE_CONSEQUENCE = englishT('projects.crossingMoveApprove');
 /** A MOVE_TASK with no target takes the task out of its project, filed under none: the "to" end
  *  reads this literal, and confirming it joins no project. */
-export const NO_PROJECT = 'no project';
-export const MOVE_TASK_OUT_APPROVE_CONSEQUENCE = "Confirming takes the task out of this project as soon as you answer; no project's acceptance counts it any more.";
-export const MOVE_TASK_DENY_CONSEQUENCE = 'Refusing is final for this request, and the task stays where it is. If you change your mind, move the task yourself.';
+export const NO_PROJECT = englishT('projects.crossingNoProject');
+export const MOVE_TASK_OUT_APPROVE_CONSEQUENCE = englishT('projects.crossingOutApprove');
+export const MOVE_TASK_DENY_CONSEQUENCE = englishT('projects.crossingMoveDeny');
 
 /** What each state means for a MOVE_TASK, where `CROSSING_STATE_MEANING` speaks for a filing: the
  *  task is already filed, so "not filed anywhere until you answer" would be false of it. */
 export const MOVE_TASK_STATE_MEANING: Readonly<Record<CrossingState, string>> = {
-  PENDING: 'the task stays in its project until you answer, and confirming moves it',
-  APPROVED: 'the task has not moved: this yes was recorded without moving it',
-  DENIED: 'refusing is final for this request, and the task stays where it is',
-  APPLIED: 'the task was moved when this request was confirmed',
+  PENDING: englishT(MOVE_TASK_STATE_MEANING_KEY.PENDING),
+  APPROVED: englishT(MOVE_TASK_STATE_MEANING_KEY.APPROVED),
+  DENIED: englishT(MOVE_TASK_STATE_MEANING_KEY.DENIED),
+  APPLIED: englishT(MOVE_TASK_STATE_MEANING_KEY.APPLIED),
 };
 
 /** What the second press is agreeing to, as data rather than as a sentence built at the call site.
@@ -69,21 +74,22 @@ export const MOVE_TASK_STATE_MEANING: Readonly<Record<CrossingState, string>> = 
 export function crossingConfirmPrompt(
   row: ProjectCrossingRow,
   decision: 'APPROVE' | 'DENY',
+  t: TranslateFn = englishT,
 ): { verb: string; from: string; to: string; subject: string; consequence: string } {
-  const verb = decision === 'APPROVE' ? 'Approve' : 'Refuse';
+  const verb = decision === 'APPROVE' ? t('sessions.approvalApprove') : t('projects.criteriaDecisionRefuse');
   const from = row.fromProject?.title ?? (row.fromProjectPublicId ?? row.fromProjectId);
   const to = row.toProjectId == null
-    ? NO_PROJECT
+    ? t('projects.crossingNoProject')
     : row.toProject?.title ?? (row.toProjectPublicId ?? row.toProjectId);
   if (row.kind === 'MOVE_TASK') {
-    const approve = row.toProjectId == null ? MOVE_TASK_OUT_APPROVE_CONSEQUENCE : MOVE_TASK_APPROVE_CONSEQUENCE;
+    const approve = row.toProjectId == null ? t('projects.crossingOutApprove') : t('projects.crossingMoveApprove');
     return {
       verb,
       from,
       to,
       // The task as it reads now; the row's own title is the one it had when the move was asked.
       subject: row.subjectTask?.title ?? row.title,
-      consequence: decision === 'APPROVE' ? approve : MOVE_TASK_DENY_CONSEQUENCE,
+      consequence: decision === 'APPROVE' ? approve : t('projects.crossingMoveDeny'),
     };
   }
   return {
@@ -93,8 +99,8 @@ export function crossingConfirmPrompt(
     subject: row.title,
     consequence:
       decision === 'APPROVE'
-        ? 'The writer may then file this work under the target project. It is not filed by this answer.'
-        : 'Refusing is final for this crossing. If you change your mind, file the work yourself.',
+        ? t('projects.crossingFileApprove')
+        : t('projects.crossingFileDeny'),
   };
 }
 
@@ -122,6 +128,7 @@ const COPIED_MS = 3000;
 /** An id as code, with the press that copies it: named Copy, said on hover, and a check named Copied
  *  for a few seconds once the id is on the clipboard. */
 function CopyableCode({ text }: { text: string }) {
+  const { t } = useLocale();
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -132,7 +139,7 @@ function CopyableCode({ text }: { text: string }) {
       clearTimeout(timer.current);
       timer.current = setTimeout(() => setCopied(false), COPIED_MS);
     });
-  const label = copied ? 'Copied' : 'Copy';
+  const label = copied ? t('sessions.ownerRequestStepCopied') : t('sessions.ownerRequestStepCopy');
   return (
     <span className="orbit-typography">
       <code>
@@ -187,14 +194,15 @@ function ProjectEnd({
   id: string;
   status: string | undefined;
 }) {
+  const { t } = useLocale();
   return (
     <span>
-      <Text strong>{title ?? 'unnamed project'}</Text>{' '}
+      <Text strong>{title ?? t('projects.crossingUnnamedProject')}</Text>{' '}
       <CopyableCode text={id} />
       {status ? (
         <>
           {' '}
-          <Badge aria-label={`Project status ${status}`}>{status}</Badge>
+          <Badge aria-label={t('projects.taskAttrProjectStatus', { status })}>{status}</Badge>
         </>
       ) : null}
     </span>
@@ -203,10 +211,11 @@ function ProjectEnd({
 
 /** MOVE_TASK: the task that already exists and is asked to move, by title and by id. */
 function MoveSubject({ row }: { row: ProjectCrossingRow }) {
+  const { t } = useLocale();
   const id = row.subjectTaskPublicId ?? row.subjectTaskId;
   return (
     <div style={{ marginTop: 4 }}>
-      <Text muted>{MOVE_TASK_SUBJECT_LABEL}: </Text>
+      <Text muted>{t('projects.crossingLabel', { label: t('projects.crossingSubject') })}</Text>
       <Text strong>{row.subjectTask?.title ?? row.title}</Text>
       {id ? (
         <>
@@ -221,23 +230,24 @@ function MoveSubject({ row }: { row: ProjectCrossingRow }) {
 /** MOVE_TASK: what the task would count towards over there, and what it counts towards here now —
  *  the declaration the move takes back. */
 function MoveCriteria({ row }: { row: ProjectCrossingRow }) {
+  const { t } = useLocale();
   const requested = row.requestedCriterion;
   const withdrawn = row.withdrawnCriterion;
   return (
     <>
       {requested ? (
         <div>
-          <Text muted>{MOVE_TASK_REQUESTED_CRITERION_LABEL}: </Text>
-          <Text>{requested.text ?? MOVE_TASK_CRITERION_GONE}</Text>{' '}
+          <Text muted>{t('projects.crossingLabel', { label: t('projects.crossingRequestedCriterion') })}</Text>
+          <Text>{requested.text ?? t('projects.crossingCriterionGone')}</Text>{' '}
           <Code>{requested.key}</Code>
         </div>
       ) : null}
       {withdrawn ? (
         <div>
-          <Text muted>{MOVE_TASK_WITHDRAWN_CRITERION_LABEL}: </Text>
+          <Text muted>{t('projects.crossingLabel', { label: t('projects.crossingWithdrawnCriterion') })}</Text>
           <Text>{withdrawn.text}</Text>{' '}
           <Code>{withdrawn.key}</Code>{' '}
-          <Text muted>{MOVE_TASK_WITHDRAWN_CRITERION_NOTE}</Text>
+          <Text muted>{t('projects.crossingWithdrawnNote')}</Text>
         </div>
       ) : null}
     </>
@@ -267,7 +277,8 @@ export function CrossingRow({
   onCancel: () => void;
   onAnswer: (decision: 'APPROVE' | 'DENY') => void;
 }) {
-  const prompt = confirming ? crossingConfirmPrompt(row, confirming) : null;
+  const { t } = useLocale();
+  const prompt = confirming ? crossingConfirmPrompt(row, confirming, t) : null;
   const move = row.kind === 'MOVE_TASK';
   return (
     <li
@@ -276,9 +287,9 @@ export function CrossingRow({
       <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
         {/* The state is a WORD before it is anything else (AC5): the tag carries the server's own
             value and the sentence beside it says what follows from it. */}
-        <Badge aria-label={`Crossing ${row.state}`}>{row.state}</Badge>
-        <Text strong>{labelFor(CROSSING_STATE_LABEL, row.state)}</Text>
-        <Badge aria-label={`Crossing kind ${row.kind}`}>{row.kind}</Badge>
+        <Badge aria-label={t('projects.taskAttrCrossingState', { state: row.state })}>{row.state}</Badge>
+        <Text strong>{wordsFor(CROSSING_STATE_LABEL_KEY, row.state, t)}</Text>
+        <Badge aria-label={t('projects.crossingKind', { kind: row.kind })}>{row.kind}</Badge>
       </div>
       {move ? <MoveSubject row={row} /> : <div style={{ marginTop: 4 }}>{row.title}</div>}
       <div style={{ marginTop: 4 }}>
@@ -289,7 +300,7 @@ export function CrossingRow({
         />
         <Text muted> → </Text>
         {row.toProjectId == null ? (
-          <Text strong>{NO_PROJECT}</Text>
+          <Text strong>{t('projects.crossingNoProject')}</Text>
         ) : (
           <ProjectEnd
             title={row.toProject?.title}
@@ -299,19 +310,19 @@ export function CrossingRow({
         )}
       </div>
       <Text muted>
-        {labelFor(move ? MOVE_TASK_STATE_MEANING : CROSSING_STATE_MEANING, row.state)}
+        {wordsFor(move ? MOVE_TASK_STATE_MEANING_KEY : CROSSING_STATE_MEANING_KEY, row.state, t)}
       </Text>
       {move ? <MoveCriteria row={row} /> : null}
       {row.reason ? (
         <div>
-          <Text muted>Reason given: {row.reason}</Text>
+          <Text muted>{t('projects.crossingReasonGiven', { reason: row.reason })}</Text>
         </div>
       ) : null}
       {error ? (
         <Alert
           type="error"
           style={{ marginTop: 8 }}
-          title="That answer was not recorded"
+          title={t('projects.crossingNotRecorded')}
           description={<RefusalReason error={error} />}
         />
       ) : null}
@@ -319,13 +330,17 @@ export function CrossingRow({
       {!isAnswerable(row.state) ? null : prompt ? (
         <div style={{ marginTop: 8 }}>
           <Text strong>
-            {`${prompt.verb} moving “${prompt.subject}” from ${prompt.from} to ${prompt.to}?`}
+            {t(confirming === 'DENY' ? 'projects.crossingAskRefuse' : 'projects.crossingAskApprove', {
+              subject: prompt.subject,
+              from: prompt.from,
+              to: prompt.to,
+            })}
           </Text>
           <div>
             <Text muted>{prompt.consequence}</Text>
           </div>
           <div>
-            <Text muted>Crossing </Text>
+            <Text muted>{t('projects.crossingKeyLabel')}</Text>
             <Code>{row.crossingKey.slice(0, 12)}</Code>
           </div>
           <div style={ACTIONS_STYLE}>
@@ -336,20 +351,20 @@ export function CrossingRow({
               loading={busy}
               onClick={() => onAnswer(confirming!)}
             >
-              {`Yes, ${prompt.verb.toLowerCase()}`}
+              {t(confirming === 'DENY' ? 'projects.crossingYesRefuse' : 'projects.crossingYesApprove')}
             </Button>
             <Button size="small" disabled={busy} onClick={onCancel}>
-              Cancel
+              {t('common.cancel')}
             </Button>
           </div>
         </div>
       ) : (
         <div style={ACTIONS_STYLE}>
           <Button size="small" onClick={() => onAsk('APPROVE')}>
-            Approve…
+            {t('projects.crossingApproveEllipsis')}
           </Button>
           <Button size="small" danger onClick={() => onAsk('DENY')}>
-            Refuse…
+            {t('projects.crossingRefuseEllipsis')}
           </Button>
         </div>
       )}
@@ -381,6 +396,7 @@ export function decideCrossing(
 }
 
 export function ProjectCrossingsCard({ projectId }: { projectId: string }) {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const crossings = useQuery({ ...projectCrossingsQuery(projectId), enabled: Boolean(projectId) });
   const [confirming, setConfirming] = useState<{ id: string; decision: 'APPROVE' | 'DENY' } | null>(
@@ -403,12 +419,12 @@ export function ProjectCrossingsCard({ projectId }: { projectId: string }) {
 
   return (
     <Card
-      title="Cross-project crossings"
+      title={t('projects.crossingsTitle')}
       size="small"
       style={{ marginTop: 16 }}
       extra={
         <span className="orbit-typography" style={{ fontVariantNumeric: 'tabular-nums' }}>
-          {pending} waiting
+          {t('projects.crossingWaiting', { count: String(pending) })}
         </span>
       }
     >
@@ -417,7 +433,7 @@ export function ProjectCrossingsCard({ projectId }: { projectId: string }) {
       ) : crossings.isError ? (
         <Alert
           type="warning"
-          title="Crossings could not be loaded"
+          title={t('projects.crossingsNotLoaded')}
           description={crossings.error instanceof Error ? crossings.error.message : undefined}
         />
       ) : (

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { ProjectListIntegration, SessionProjectMembership } from '@orbit/shared';
+import { createTranslator, type ProjectListIntegration, type SessionProjectMembership } from '@orbit/shared';
+import { messages } from '@orbit/shared/i18n/zh-Hans';
 import type { SidebarProject } from './projectAttention';
 import {
   sessionProjectLandingLine,
@@ -48,6 +49,13 @@ describe('sessionProjectLandingLine', () => {
     }), NOW)).toEqual({ text: 'Landing · checking · 4m · P5：接通 Web、macOS 和 iOS', tone: 'running' });
   });
 
+  it('says the job, its state and its wait in the reader’s language', () => {
+    const zh = createTranslator('zh-Hans', messages).t;
+    const text = sessionProjectLandingLine(integration(), NOW, 'main', zh)!.text;
+    expect(text).toMatch(/ · 13 分钟$/);
+    expect(text).not.toMatch(/Merge|queued|13m/);
+  });
+
   it('names the count instead of one task when several jobs are in flight', () => {
     expect(sessionProjectLandingLine(integration({
       activeJobCount: 2,
@@ -70,6 +78,15 @@ describe('sessionProjectLandingLine', () => {
     expect(sessionProjectLandingLine(integration({
       inFlight: { taskTitle: 'P5', kind: 'LAND_TASK', phase: 'FETCH', state: 'RUNNING', startedAt: ago(4), heartbeatAt: ago(0) },
     }), NOW)?.text).toBe('Landing · fetching · 4m · P5');
+  });
+
+  it('says a queued job held by a merge conflict is blocked, in amber, and any other wait is queued', () => {
+    const held = (code: 'WAITING_MAIN_SYNC' | 'WAITING_RUNNER') => sessionProjectLandingLine(integration({
+      inFlight: { taskTitle: 'P5', kind: 'STAGE_TASK', phase: null, state: 'QUEUED', startedAt: ago(13), heartbeatAt: null,
+        blockingReason: { code, summary: 'Waiting' } },
+    }), NOW);
+    expect(held('WAITING_MAIN_SYNC')).toEqual({ text: 'Staging · blocked by merge conflict · 13m · P5', tone: 'warning' });
+    expect(held('WAITING_RUNNER')).toEqual({ text: 'Staging · queued · 13m · P5', tone: 'queued' });
   });
 
   it('falls back to the count on older servers', () => {
@@ -216,6 +233,14 @@ describe('Agent-First Landing activeCandidate stages, quiet warning, and uncoord
     expect(sessionProjectLandingLine(integration({
       activeCandidate: candidate({ state: 'JUDGING', startedAt: ago(6) }),
     }), NOW)).toEqual({ text: 'Merge check · reviewing results · 6m', tone: 'running' });
+
+    expect(sessionProjectLandingLine(integration({
+      activeCandidate: candidate({ state: 'QUEUED_TO_LAND', queuePosition: 2, queueLength: 3, startedAt: ago(4) }),
+    }), NOW)).toEqual({ text: 'Merge to main · queued (#2) · 4m', tone: 'queued' });
+
+    expect(sessionProjectLandingLine(integration({
+      activeCandidate: candidate({ state: 'QUEUED_TO_LAND', startedAt: ago(4) }),
+    }), NOW)).toEqual({ text: 'Merge to main · queued · 4m', tone: 'queued' });
 
     expect(sessionProjectLandingLine(integration({
       inFlight: { taskTitle: null, kind: 'LAND_CANDIDATE', phase: 'PUSH', state: 'RUNNING', startedAt: ago(1), heartbeatAt: ago(0) },

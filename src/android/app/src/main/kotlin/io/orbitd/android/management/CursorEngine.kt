@@ -18,6 +18,14 @@ import androidx.compose.ui.unit.dp
 import io.orbitd.android.composer.CursorRuntime
 import io.orbitd.android.composer.ProviderEngines
 import io.orbitd.android.navigation.ObjectId
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.Segment
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.core.i18n.generated.Settings
+import io.orbitd.android.i18n.LocalOrbitL10n
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -29,66 +37,84 @@ import kotlin.math.ceil
  * web's (P7a) wherever it has the same thing to say — and what a machine's page and a key's page read off the runner and the key.
  */
 internal object CursorCopy {
+    private val en = OrbitL10n(UiLanguage.EN)
+    private fun cli() = mapOf("cli" to CursorRuntime.CLI)
+
     /** The engine page's footer (iOS 2 ③): the build Orbit pins, and whose plan a session spends. */
-    val ENGINE_FOOTER get() = "Orbit keeps ${CursorRuntime.CLI} on the version it pins, ${CursorRuntime.PINNED_VERSION}. Sign-ins live on this " +
-        "machine — a session spends that account’s Cursor plan."
+    fun engineFooter(l10n: OrbitL10n = en) =
+        l10n.t(Sessions.pickerCursorEngineFooter, mapOf("cli" to CursorRuntime.CLI, "version" to CursorRuntime.PINNED_VERSION))
+    val ENGINE_FOOTER get() = engineFooter()
     /** A machine's Engines footer once it draws Cursor CLI's row (iOS 2 ②): every CLI there is kept current but the one Orbit pins. */
-    val ENGINES_FOOTER get() = "Orbit keeps these CLIs updated every 30 min — ${CursorRuntime.CLI} stays on the version Orbit pins. Sign-ins " +
-        "live on this machine — a session spends that subscription, nothing to paste."
+    fun enginesFooter(l10n: OrbitL10n = en) = l10n.t(Sessions.pickerCursorMachineFooter, cli())
+    val ENGINES_FOOTER get() = enginesFooter()
     /** An account's plan, as Cursor names it: "Free plan". */
-    fun plan(name: String) = "$name plan"
+    fun plan(name: String, l10n: OrbitL10n = en) = l10n.t(Projects.runnerPlanNamed, mapOf("plan" to name))
     /** A signed-in account Cursor reports no usage for, or only 0%, which is no reading (contract §11): never a 0% drawn. */
     const val USAGE_UNAVAILABLE = "Usage unavailable"
     /** Why there is no number, after "Usage unavailable — " (the board's iOS 2 ③, which Android follows; OrbitKit
-     * `CursorRuntime.usageUnavailable`): the Free plan's requests by their own name. */
-    fun usageUnavailable(plan: String?) = when {
-        plan.isNullOrEmpty() -> "Cursor doesn’t report how much of this account’s usage is left."
-        plan == "Free" -> "Cursor doesn’t report how many of the Free plan’s requests are left."
-        else -> "Cursor doesn’t report how much of the $plan plan’s usage is left."
-    }
+     * `CursorRuntime.usageUnavailable`): the Free plan's requests by their own name. Drawn whole by [CursorRuntime.usageUnavailable]. */
+    fun usageUnavailable(plan: String?) = CursorRuntime.usageUnavailable(plan).removePrefix("$USAGE_UNAVAILABLE — ")
     /** An account a turn met Cursor's usage limit on this period: until when, when Cursor said (web statusOf). */
-    fun spent(resets: String?) = if (resets == null) "Spent" else "Spent · resets $resets"
+    fun spent(resets: String?, l10n: OrbitL10n = en) =
+        if (resets == null) l10n.t(Settings.poolStatusSpent) else l10n.t(Settings.poolStatusSpentResets, mapOf("when" to resets))
     /** A build other than the pinned one is put back the way a missing one is put there (iOS 2: the engine page's press). */
-    val REINSTALL get() = "Reinstall ${CursorRuntime.CLI}"
+    fun reinstall(l10n: OrbitL10n = en) = l10n.t(Sessions.pickerCursorReinstallCli, cli())
+    val REINSTALL get() = reinstall()
 
     // The sign-in link (iOS 3; web RunnerSignIn's Cursor card)
 
     /** Cursor's page, in bold inside the lead. */
     const val SITE = "cursor.com"
-    /** The lead over the link: whose account to sign in with there, around [SITE]. */
-    fun signInLead(adding: Boolean, again: Boolean) = when {
-        adding -> "Sign in on $SITE with the account you are adding:"
-        again -> "Sign in on $SITE with this account again:"
-        else -> "Sign in on $SITE with the account this runner should use:"
-    }
-    const val OPEN_SITE = "Open $SITE"
-    const val COPY_LINK = "Copy Sign-In Link"
-    const val LINK_COPIED = "Sign-In Link Copied"
-    const val WAITING = "Waiting for you to sign in…"
+    /** The lead over the link: whose account to sign in with there, [SITE] as its one tag. */
+    fun signInLeadSegments(adding: Boolean, again: Boolean, l10n: OrbitL10n = en) = l10n.segments(when {
+        adding -> Projects.runnerSignInCursorAdding
+        again -> Projects.runnerSignInCursorAgain
+        else -> Projects.runnerSignInCursorThis
+    })
+    fun signInLead(adding: Boolean, again: Boolean, l10n: OrbitL10n = en) =
+        signInLeadSegments(adding, again, l10n).joinToString("") { it.plainText() }
+    fun openSite(l10n: OrbitL10n = en) = l10n.t(Projects.runnerSignInOpenCursor)
+    fun copyLink(l10n: OrbitL10n = en) = l10n.t(Projects.runnerSignInCopyLinkButton)
+    fun linkCopied(l10n: OrbitL10n = en) = l10n.t(Projects.runnerSignInLinkCopiedButton)
+    fun waiting(l10n: OrbitL10n = en) = l10n.t(Projects.runnerSignInWaitingYou)
+    val OPEN_SITE get() = openSite()
+    val COPY_LINK get() = copyLink()
+    val LINK_COPIED get() = linkCopied()
+    val WAITING get() = waiting()
     /** " · link expires in 26 min" — counted down a minute at a time — or that it has. */
-    fun expiry(minutesLeft: Int) = if (minutesLeft > 0) "link expires in $minutesLeft min" else "the link has expired"
+    fun expiry(minutesLeft: Int, l10n: OrbitL10n = en) =
+        if (minutesLeft > 0) l10n.t(Projects.runnerSignInLinkExpires, mapOf("minutes" to minutesLeft)) else l10n.t(Projects.runnerSignInLinkExpired)
     /** A new run of `agent login` hands a new link: what ran out or failed was the link. */
-    const val GET_A_NEW_LINK = "Get a New Link"
+    fun getANewLink(l10n: OrbitL10n = en) = l10n.t(Projects.runnerSignInNewLinkButton)
+    val GET_A_NEW_LINK get() = getANewLink()
     /** Where the runner can't sign Cursor CLI in (no cursor-account-login/v1): the server's own refusal (CURSOR_LOGIN_TOO_OLD). */
-    val SIGN_IN_TOO_OLD get() = "This runner is too old to sign in to ${CursorRuntime.CLI} — update it, then try again."
+    fun signInTooOld(l10n: OrbitL10n = en) = l10n.t(Projects.runnerSignInTooOld, cli())
+    val SIGN_IN_TOO_OLD get() = signInTooOld()
 
     // A Cursor User API Key's page (iOS 4)
 
     /** Under Cursor CLI in Works with: what a session on the key spends. */
-    const val BILLED = "Billed to this key’s Cursor plan"
-    val WORKS_WITH_FOOTER get() = "Pick it for a ${CursorRuntime.CLI} session in the composer’s model menu → Provider. It runs no other engine."
-    const val CHECK = "Check"
-    const val LAST_CHECK = "Last check"
-    const val VALID = "Valid"
-    const val REJECTED = "Rejected"
-    const val COULDNT_CHECK = "Couldn’t check"
-    const val NOT_CHECKED = "Not checked yet"
-    const val CHECK_AGAIN = "Check Again"
-    const val CHECKING = "Checking…"
-    val CHECK_FOOTER get() = "A runner with ${CursorRuntime.CLI} checks the key with Cursor (no request is spent)."
-    const val REJECTED_FOOTER = "Cursor said “The provided API key is invalid.” Paste a new key on the web, then check again."
+    fun billed(l10n: OrbitL10n = en) = l10n.t(Sessions.pickerCursorKeyBilled)
+    fun worksWithFooter(l10n: OrbitL10n = en) = l10n.t(Sessions.pickerCursorKeyRuns, cli())
+    fun check(l10n: OrbitL10n = en) = l10n.t(Projects.projectFactCheck)
+    fun lastCheckLabel(l10n: OrbitL10n = en) = l10n.t(Projects.runnerKeyLastCheck)
+    fun checkAgain(l10n: OrbitL10n = en) = l10n.t(Sessions.composerCheckAgain)
+    fun checking(l10n: OrbitL10n = en) = l10n.t(Projects.mergeRecoveryChecking)
+    fun checkFooterHow(l10n: OrbitL10n = en) = l10n.t(Sessions.pickerCursorCheckHow, cli())
+    val BILLED get() = billed()
+    val WORKS_WITH_FOOTER get() = worksWithFooter()
+    val CHECK get() = check()
+    val LAST_CHECK get() = lastCheckLabel()
+    val VALID get() = en.t(Sessions.pickerCursorKeyValid)
+    val REJECTED get() = en.t(Sessions.pickerCursorKeyRejected)
+    val COULDNT_CHECK get() = en.t(Settings.runnerEngineCouldntCheck)
+    val NOT_CHECKED get() = en.t(Sessions.pickerCursorKeyNotChecked)
+    val CHECK_AGAIN get() = checkAgain()
+    val CHECKING get() = checking()
+    val CHECK_FOOTER get() = checkFooterHow()
+    val REJECTED_FOOTER get() = en.t(Sessions.pickerCursorCheckRejected)
     /** The server's own words for a check that never reached Cursor (UNREACHABLE): the network, never the key. */
-    const val UNREACHABLE_FOOTER = "Couldn’t reach Cursor from the runner that checks keys. The key itself may be fine."
+    val UNREACHABLE_FOOTER get() = en.t(Sessions.pickerCursorCheckUnreachable)
     /** A Cursor key's protocol. */
     const val PROTOCOL = "Cursor API"
     /** Where Cursor's API lives, as a key's page names it when the key's own address says no host (iOS `CursorRuntime.keyEndpoint`). */
@@ -99,20 +125,26 @@ internal object CursorCopy {
     fun isKey(key: JsonObject) = key.str("runtime") == ProviderEngines.CURSOR || key.str("presetSlug") == CursorRuntime.KEY_PRESET
 
     /** The value Last check says: what Cursor answered the key's last check, and how long ago — "Valid · 4m ago". */
-    fun lastCheck(key: JsonObject, nowMs: Long): String {
+    fun lastCheck(key: JsonObject, nowMs: Long, l10n: OrbitL10n = en): String {
         val state = when (key.str("keyCheckState")) {
-            "VALID" -> VALID; "INVALID" -> REJECTED; "UNREACHABLE" -> COULDNT_CHECK; else -> return NOT_CHECKED
+            "VALID" -> l10n.t(Sessions.pickerCursorKeyValid)
+            "INVALID" -> l10n.t(Sessions.pickerCursorKeyRejected)
+            "UNREACHABLE" -> l10n.t(Settings.runnerEngineCouldntCheck)
+            else -> return l10n.t(Sessions.pickerCursorKeyNotChecked)
         }
-        return key.str("keyCheckedAt")?.let { "$state · ${DeepSeekBalance.ago(it, nowMs)}" } ?: state
+        return key.str("keyCheckedAt")?.let { "$state · ${DeepSeekBalance.ago(it, nowMs, l10n)}" } ?: state
     }
 
     /** The footer under Check: what the last answer means and what to do about it. */
-    fun checkFooter(key: JsonObject) = when (key.str("keyCheckState")) {
-        "INVALID" -> REJECTED_FOOTER; "UNREACHABLE" -> UNREACHABLE_FOOTER; else -> CHECK_FOOTER
+    fun checkFooter(key: JsonObject, l10n: OrbitL10n = en) = when (key.str("keyCheckState")) {
+        "INVALID" -> l10n.t(Sessions.pickerCursorCheckRejected)
+        "UNREACHABLE" -> l10n.t(Sessions.pickerCursorCheckUnreachable)
+        else -> checkFooterHow(l10n)
     }
 
     /** What a Cursor key's row in API keys says at its end (iOS 4 ②): Rejected, where the Unavailable of a DeepSeek balance goes. */
-    fun rowValue(key: JsonObject): PoolStatus? = if (key.str("keyCheckState") == "INVALID") PoolStatus(REJECTED, "warning") else null
+    fun rowValue(key: JsonObject, l10n: OrbitL10n = en): PoolStatus? =
+        if (key.str("keyCheckState") == "INVALID") PoolStatus(l10n.t(Sessions.pickerCursorKeyRejected), "warning") else null
 }
 
 /**
@@ -129,25 +161,28 @@ internal fun CursorSignInLink(url: String, expiresAt: String?, adding: Boolean, 
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(url) { while (true) { now = System.currentTimeMillis(); delay(30_000) } }
     val left = isoMs(expiresAt)?.let { ceil((it - now) / 60_000.0).toInt() }
-    val lead = CursorCopy.signInLead(adding, again)
+    val l10n = LocalOrbitL10n.current
+    val lead = CursorCopy.signInLeadSegments(adding, again, l10n)
     Column(Modifier.testTag("cursor-sign-in-link"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(buildAnnotatedString {
-            val at = lead.indexOf(CursorCopy.SITE)
-            append(lead.substring(0, at))
-            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(CursorCopy.SITE) }
-            append(lead.substring(at + CursorCopy.SITE.length))
+            lead.forEach { part ->
+                when (part) {
+                    is Segment.Text -> append(part.value)
+                    is Segment.Tag -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(part.plainText()) }
+                }
+            }
         }, style = MaterialTheme.typography.labelMedium, color = Ink.muted)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button(onClick = { runCatching { uri.openUri(url) } }) { Text(CursorCopy.OPEN_SITE) }
+            Button(onClick = { runCatching { uri.openUri(url) } }) { Text(CursorCopy.openSite(l10n)) }
             OutlinedButton(onClick = { copyText(context, "Sign-in link", url); copied = true }) {
-                Text(if (copied) CursorCopy.LINK_COPIED else CursorCopy.COPY_LINK)
+                Text(if (copied) CursorCopy.linkCopied(l10n) else CursorCopy.copyLink(l10n))
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-            Text(CursorCopy.WAITING + (left?.let { " · " + CursorCopy.expiry(it) } ?: ""), style = MaterialTheme.typography.labelMedium)
+            Text(CursorCopy.waiting(l10n) + (left?.let { " · " + CursorCopy.expiry(it, l10n) } ?: ""), style = MaterialTheme.typography.labelMedium)
         }
-        TextButton(onClick = cancel, enabled = !busy) { Text(AccountCopy.CANCEL) }
+        TextButton(onClick = cancel, enabled = !busy) { Text(l10n.t(Common.cancel)) }
     }
 }
 
@@ -157,6 +192,7 @@ internal fun CursorSignInLink(url: String, expiresAt: String?, adding: Boolean, 
  */
 @Composable
 internal fun CursorKeyPage(api: ManagementApi, revision: Long, providerId: String) {
+    val l10n = LocalOrbitL10n.current
     val scope = rememberCoroutineScope()
     val now = rememberNow(30_000)
     var key by remember(providerId) { mutableStateOf<JsonObject?>(null) }
@@ -193,39 +229,39 @@ internal fun CursorKeyPage(api: ManagementApi, revision: Long, providerId: Strin
     val provider = key
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
         when {
-            gone -> { Text(DeepSeekBalance.KEY_GONE, Modifier.padding(24.dp), color = Ink.muted); return@Column }
-            provider == null -> { Text(failure ?: "Loading…", Modifier.padding(24.dp), color = if (failure != null) Ink.red else Ink.muted); return@Column }
+            gone -> { Text(DeepSeekBalance.keyGone(l10n), Modifier.padding(24.dp), color = Ink.muted); return@Column }
+            provider == null -> { Text(failure ?: l10n.t(Common.loading), Modifier.padding(24.dp), color = if (failure != null) Ink.red else Ink.muted); return@Column }
         }
-        FormSection(DeepSeekBalance.WORKS_WITH, footer = CursorCopy.WORKS_WITH_FOOTER) {
+        FormSection(DeepSeekBalance.worksWith(l10n), footer = CursorCopy.worksWithFooter(l10n)) {
             Column(Modifier.padding(vertical = 8.dp)) {
                 Text(CursorRuntime.CLI)
-                Text(CursorCopy.BILLED, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+                Text(CursorCopy.billed(l10n), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
             }
         }
         val state = provider.str("keyCheckState")
-        FormSection(CursorCopy.CHECK, footerContent = {
-            Text(CursorCopy.checkFooter(provider), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+        FormSection(CursorCopy.check(l10n), footerContent = {
+            Text(CursorCopy.checkFooter(provider, l10n), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
             answer?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.amber) }
         }) {
             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp).testTag("cursor-key-last-check")) {
-                Text(CursorCopy.LAST_CHECK, Modifier.weight(1f))
-                Text(CursorCopy.lastCheck(provider, now), color = if (state == "INVALID") Ink.amber else Ink.muted,
+                Text(CursorCopy.lastCheckLabel(l10n), Modifier.weight(1f))
+                Text(CursorCopy.lastCheck(provider, now, l10n), color = if (state == "INVALID") Ink.amber else Ink.muted,
                     fontWeight = if (state == "INVALID") FontWeight.SemiBold else null)
             }
             if (state != "VALID") {
                 HorizontalDivider()
                 TextButton(onClick = ::checkAgain, enabled = !checking, modifier = Modifier.testTag("cursor-key-check-again")) {
-                    Text(if (checking) CursorCopy.CHECKING else CursorCopy.CHECK_AGAIN)
+                    Text(if (checking) CursorCopy.checking(l10n) else CursorCopy.checkAgain(l10n))
                 }
             }
         }
-        FormSection(KeyEngines.KEY, footer = KeyEngines.footer(listOf(CursorRuntime.CLI))) {
-            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) { Text(KeyEngines.PROTOCOL, Modifier.weight(1f)); Text(CursorCopy.PROTOCOL, color = Ink.muted) }
+        FormSection(KeyEngines.keyHeader(l10n), footer = KeyEngines.footer(listOf(CursorRuntime.CLI), l10n)) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) { Text(KeyEngines.protocolLabel(l10n), Modifier.weight(1f)); Text(CursorCopy.PROTOCOL, color = Ink.muted) }
             HorizontalDivider()
-            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) { Text(DeepSeekBalance.DEFAULT_MODEL, Modifier.weight(1f)); Text(model, color = Ink.muted) }
+            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) { Text(DeepSeekBalance.defaultModel(l10n), Modifier.weight(1f)); Text(model, color = Ink.muted) }
             HorizontalDivider()
             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
-                Text(DeepSeekBalance.ENDPOINT, Modifier.weight(1f)); Text(DeepSeekBalance.endpointHost(provider) ?: CursorCopy.ENDPOINT, color = Ink.muted)
+                Text(DeepSeekBalance.endpoint(l10n), Modifier.weight(1f)); Text(DeepSeekBalance.endpointHost(provider) ?: CursorCopy.ENDPOINT, color = Ink.muted)
             }
         }
         Spacer(Modifier.height(48.dp))

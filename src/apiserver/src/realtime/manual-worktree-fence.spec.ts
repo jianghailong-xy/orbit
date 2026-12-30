@@ -10,8 +10,10 @@ const OLD_OWNER = '33333333-3333-4333-8333-333333333333';
 const NEW_OWNER = '44444444-4444-4444-8444-444444444444';
 const OPERATION_ID = '55555555-5555-4555-8555-555555555555';
 
-function service(prisma: unknown) {
-  return new RealtimeService(prisma as never, {} as never);
+function service(prisma: { $queryRaw?: () => Promise<unknown[]> } & Record<string, unknown>) {
+  // The runner takes the session's work (runners/added-runner.ts sessionsWorkedFor, a tagged template); the checkpoint is the case's.
+  const $queryRaw = async (query: unknown) => (Array.isArray(query) ? [{ id: SESSION_ID }] : prisma.$queryRaw!());
+  return new RealtimeService({ ...prisma, $queryRaw } as never, {} as never);
 }
 
 test('a terminal merge is claimed by the heartbeat owner with an operation CAS', async () => {
@@ -84,6 +86,8 @@ test('a terminal merge is claimed by the heartbeat owner with an operation CAS',
         branch: true,
         baseSha: true,
         mergeTarget: true,
+        mergeTargets: true,
+        mergeRequestedBy: true,
         mergeRecovery: true,
         mergeRecoveryAction: true,
         mergeOperationId: true,
@@ -112,6 +116,26 @@ test('a terminal merge is claimed by the heartbeat owner with an operation CAS',
       data: { mergeOperationOwner: NEW_OWNER, mergeRequestedAt: restampedAt },
     },
   ]);
+});
+
+test("only the owner's merge into a branch the runner has not reported may create it", async () => {
+  const createTarget = async (mergeTarget: string, mergeRequestedBy: string | null) => {
+    const [command] = await service({
+      session: {
+        findMany: async () => [{
+          id: SESSION_ID, branch: 'orbit/session', mergeTarget, mergeTargets: ['main'], mergeRequestedBy,
+          mergeOperationId: OPERATION_ID, finishedAt: new Date(), workspace: { workDir: '/repo' },
+        }],
+        updateMany: async () => ({ count: 1 }),
+      },
+    }).drainMergeRequests(RUNNER_ID, NEW_OWNER);
+    return command.createTarget;
+  };
+  assert.equal(await createTarget('develop', 'USER'), true);
+  assert.equal(await createTarget('main', 'USER'), undefined);
+  assert.equal(await createTarget('develop', 'AGENT'), undefined);
+  assert.equal(await createTarget('develop', null), undefined);
+  assert.equal(await createTarget('project/alpha', 'USER'), undefined);
 });
 
 test('recovery redelivery carries the saved candidate, checks, and the same operation identity', async () => {
@@ -312,7 +336,7 @@ test('commit claim repeats every idle and process-owner guard in its CAS', async
           },
         ],
       },
-      select: { id: true, branch: true, commitOperationId: true, finishedAt: true },
+      select: { id: true, branch: true, commitOperationId: true, commitOperationOwner: true, finishedAt: true },
     },
   ]);
   const restampedAt = (writes[0] as { data: { commitRequestedAt: Date } }).data.commitRequestedAt;

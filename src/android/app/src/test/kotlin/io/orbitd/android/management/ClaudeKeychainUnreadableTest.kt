@@ -34,6 +34,10 @@ class ClaudeKeychainUnreadableTest {
         val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
             .first { File(it, "src/macos/OrbitKit/Sources/OrbitKit").isDirectory }
         val swift = File(root, "src/macos/OrbitKit/Sources/OrbitKit/App/RunnerPageCopy.swift").readText()
-        assertTrue(Regex("static let RUNNER_ENGINE_KEYCHAIN_UNREADABLE_NOTE =\\s*\"${Regex.escape(AccountCopy.KEYCHAIN_UNREADABLE_NOTE)}\"").containsMatchIn(swift))
+        assertTrue(swift.contains("OrbitL10n.Settings.runnerEngineKeychainUnreadableNote"))
+        assertEquals(
+            "The runner couldn’t open this Mac’s login Keychain, where Claude Code keeps this sign-in. Log in at the Mac’s screen to unlock it. The runner checks again every 5 minutes.",
+            AccountCopy.KEYCHAIN_UNREADABLE_NOTE,
+        )
     }
 }

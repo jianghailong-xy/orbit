@@ -32,7 +32,11 @@ public enum StickySummary {
     public static let arrow = "↑ "
 
     /// The label over the person's question — the only turn the bar names.
-    public static let yourQuestion = "\(arrow)Your question"
+    public static let yourQuestion = yourQuestionLabel(OrbitL10n(.en))
+    /// The same label in one UI language.
+    public static func yourQuestionLabel(_ l10n: OrbitL10n) -> String {
+        arrow + l10n.t(OrbitL10n.Sessions.transcriptYourQuestion)
+    }
 
     /// Whether the bar may point back at this turn at all — every turn may but a watch's wake, a
     /// background job's news, a wakeup coming due or the owner's answer handed to the coordinator,
@@ -111,6 +115,37 @@ public struct StickyQuestions {
             above.append(last)
             // A round Orbit opened ends the question's reach without taking the bar (`isOrbits`).
             if case .user(let b) = item, isQuestion(b) { last = StickySummary.isOrbits(b) ? nil : b.id }
+        }
+        above.append(last)
+        self.position = position
+        self.above = above
+    }
+
+    /// Build the lookup over assembled `[TranscriptRow]` so scrolling across non-`.item` content
+    /// rows (`.steps`, `.decisionCard`, `.exchanges`, `.approval`, `.recap`, …) resolves the sticky
+    /// question cleanly instead of missing `state.items` and falling back to `last`.
+    public init(rows: [TranscriptRow], isQuestion: (UserBubble) -> Bool) {
+        var position: [String: Int] = [:]
+        var above: [String?] = []
+        above.reserveCapacity(rows.count + 1)
+        var last: String?
+        for (index, row) in rows.enumerated() {
+            if position[row.id] == nil { position[row.id] = index }
+            above.append(last)
+            switch row {
+            case .item(.user(let b)):
+                if isQuestion(b) { last = StickySummary.isOrbits(b) ? nil : b.id }
+            case .exchanges(let turns):
+                for turn in turns {
+                    for inner in turn.rows {
+                        if case .item(.user(let b)) = inner, isQuestion(b) {
+                            last = StickySummary.isOrbits(b) ? nil : b.id
+                        }
+                    }
+                }
+            default:
+                break
+            }
         }
         above.append(last)
         self.position = position

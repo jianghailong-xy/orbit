@@ -26,6 +26,13 @@ import io.orbitd.android.core.cards.OwnerRequests
 import io.orbitd.android.core.landing.LandingPolicyChangeFacts
 import io.orbitd.android.core.landing.LandingPolicyCopy
 import io.orbitd.android.core.landing.LandingPolicyDiff
+import io.orbitd.android.teams.AnswersToStrip
+import io.orbitd.android.teams.LocalCardAnswerer
+import io.orbitd.android.core.landing.LandingPolicyWords
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.launch
 
@@ -45,35 +52,39 @@ fun LandingPolicyChangeCard(
 ) {
     val tag = "owner-request:${request.id}"
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val l10n = LocalOrbitL10n.current
+    val copy = remember(l10n.language) { LandingPolicyWords(l10n) }
     if (!request.pending) {
         val done = request.state == "DONE"
-        Row(
-            Modifier.fillMaxWidth().testTag("$tag:resolved").padding(vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(
-                painterResource(if (done) R.drawable.ic_check_circle else R.drawable.ic_x_circle),
-                null,
-                Modifier.size(16.dp),
-                tint = if (done) LocalOrbitColors.current.success else secondary,
-            )
-            Text(
-                OwnerRequests.outcomeLine(request, ""),
-                Modifier.testTag("$tag:outcome"),
-                style = MaterialTheme.typography.bodySmall,
-            )
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                Modifier.fillMaxWidth().testTag("$tag:resolved").padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    painterResource(if (done) R.drawable.ic_check_circle else R.drawable.ic_x_circle),
+                    null,
+                    Modifier.size(16.dp),
+                    tint = if (done) LocalOrbitColors.current.success else secondary,
+                )
+                Text(
+                    OwnerRequests.outcomeLine(request, "", l10n),
+                    Modifier.testTag("$tag:outcome"),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            OwnerRequestDetails(tag) { LandingPolicyChangeAsked(request, tag) }
         }
         return
     }
     val scope = rememberCoroutineScope()
-    val facts = remember(request) { LandingPolicyChangeFacts.of(request) }
     var declining by remember(request.id) { mutableStateOf(false) }
     var reason by remember(request.id) { mutableStateOf("") }
     var busy by remember(request.id) { mutableStateOf(false) }
+    val answersHere = LocalCardAnswerer.current == null
     var failure by remember(request.id) { mutableStateOf<String?>(null) }
     val tone = LocalOrbitColors.current.needsYou
-    val accent = MaterialTheme.colorScheme.primary
     val shape = RoundedCornerShape(14.dp)
 
     Column(
@@ -86,13 +97,13 @@ fun LandingPolicyChangeCard(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Box(Modifier.size(8.dp).background(tone, RoundedCornerShape(50)))
             Text(
-                OwnerRequests.waitingOnYou,
+                l10n.t(Sessions.ownerRequestWaitingOnYou),
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = tone,
             )
             Spacer(Modifier.weight(1f))
             Text(
-                LandingPolicyCopy.changeTag,
+                copy.changeTag,
                 Modifier.background(tone.copy(alpha = 0.16f), RoundedCornerShape(50))
                     .padding(horizontal = 8.dp, vertical = 2.dp)
                     .testTag("$tag:kind"),
@@ -101,82 +112,26 @@ fun LandingPolicyChangeCard(
             )
         }
         Text(
-            request.title,
+            OwnerRequests.displayTitle(request, l10n),
             Modifier.testTag("$tag:title"),
             style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
         )
-        val whyText = facts?.reason?.takeIf { it.isNotBlank() } ?: request.why
-        if (facts != null) {
-            PolicyTextChange(facts.previousPolicyText, facts.proposedPolicyText, tag)
-            facts.proposedAuthority?.let { auth ->
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "${LandingPolicyCopy.changeAuthorityLabel}:",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = secondary,
-                    )
-                    Text(
-                        LandingPolicyCopy.authorityLabel(auth),
-                        Modifier.testTag("$tag:authority"),
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = accent,
-                    )
-                }
-            }
-            facts.proposedHardGuardrails?.let { guardrails ->
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.testTag("$tag:guardrails")) {
-                    Text(
-                        LandingPolicyCopy.changeGuardrailsLabel,
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = secondary,
-                    )
-                    if (guardrails.isEmpty()) {
-                        Text(LandingPolicyCopy.changeNone, style = MaterialTheme.typography.bodySmall, color = secondary)
-                    } else {
-                        guardrails.forEach { g ->
-                            val line = if (g.isRequireGithubPr) LandingPolicyCopy.requireGithubPrLabel
-                            else "${g.name.orEmpty()}: ${g.command.orEmpty()}"
-                            Text(
-                                "• $line",
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontFamily = if (g.isShell) FontFamily.Monospace else FontFamily.Default,
-                                ),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        // The change comes first; the coordinator's reason for it follows (docs/mocks/landing-policy-diff).
-        if (whyText.isNotBlank()) {
-            val folds = LandingPolicyCopy.reasonFolds(whyText)
-            var open by remember(request.id) { mutableStateOf(false) }
-            Column {
-                Text(
-                    "${LandingPolicyCopy.changeReasonLead}: “$whyText”",
-                    Modifier.testTag("$tag:why"),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = secondary,
-                    maxLines = if (folds && !open) LandingPolicyCopy.foldedReasonLines else Int.MAX_VALUE,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (folds) FoldButton(open, "$tag:why-fold") { open = !open }
-            }
-        }
+        LandingPolicyChangeAsked(request, tag)
         failure?.let {
             Text(
-                "${OwnerRequests.notRecorded}: $it",
+                l10n.t(Sessions.ownerRequestNotRecordedDetail, mapOf("error" to it)),
                 Modifier.testTag("$tag:error"),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
             )
         }
+        AnswersToStrip()
         if (declining) {
             OutlinedTextField(
                 reason,
                 { reason = it.take(2000) },
                 Modifier.fillMaxWidth().testTag("$tag:reason"),
-                placeholder = { Text(OwnerRequests.declineReason) },
+                placeholder = { Text(l10n.t(Sessions.ownerRequestDeclinePrompt)) },
                 minLines = 2,
                 maxLines = 6,
             )
@@ -187,10 +142,10 @@ fun LandingPolicyChangeCard(
                         scope.launch { failure = store.act { decline(request.id, reason.trim()) }; busy = false }
                     },
                     Modifier.testTag("$tag:decline-send"),
-                    enabled = reason.isNotBlank() && !busy,
-                ) { Text(OwnerRequests.decline) }
+                    enabled = reason.isNotBlank() && !busy && answersHere,
+                ) { Text(l10n.t(Sessions.ownerRequestDecline)) }
                 TextButton(onClick = { declining = false }, Modifier.testTag("$tag:keep")) {
-                    Text(OwnerRequests.keepIt)
+                    Text(l10n.t(Sessions.ownerRequestKeepIt))
                 }
             }
         } else {
@@ -205,23 +160,91 @@ fun LandingPolicyChangeCard(
                         }
                     },
                     Modifier.testTag("$tag:primary"),
-                    enabled = !busy,
-                ) { Text(LandingPolicyCopy.changePrimary) }
+                    enabled = !busy && answersHere,
+                ) { Text(copy.changePrimary) }
                 if (discuss != null) {
                     OutlinedButton(
                         onClick = { discuss(OwnerRequests.chatContext(request) + "\n\n") },
                         Modifier.testTag("$tag:chat"),
-                        enabled = !busy,
-                    ) { Text(OwnerRequests.chatAction) }
+                        enabled = !busy && answersHere,
+                    ) { Text(l10n.t(Sessions.ownerRequestChat)) }
                 }
                 TextButton(
                     onClick = { declining = true },
                     Modifier.testTag("$tag:decline"),
-                    enabled = !busy,
-                ) { Text(OwnerRequests.declineLabel(request.kind)) }
+                        enabled = !busy && answersHere,
+                ) { Text(OwnerRequests.declineLabel(request.kind, l10n)) }
             }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    }
+}
+
+/** What was asked: the policy text's change, the proposed settings, and the coordinator's reason. */
+@Composable
+internal fun LandingPolicyChangeAsked(request: OwnerRequest, tag: String) {
+    val l10n = LocalOrbitL10n.current
+    val copy = remember(l10n.language) { LandingPolicyWords(l10n) }
+    val facts = remember(request) { LandingPolicyChangeFacts.of(request) }
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val accent = MaterialTheme.colorScheme.primary
+    val whyText = facts?.reason?.takeIf { it.isNotBlank() } ?: request.why
+    if (facts != null) {
+        PolicyTextChange(facts.previousPolicyText, facts.proposedPolicyText, tag)
+        facts.proposedAuthority?.let { auth ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    l10n.t(Projects.landingChangeProposedAuthorityLead),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = secondary,
+                )
+                Text(
+                    copy.authorityLabel(auth),
+                    Modifier.testTag("$tag:authority"),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = accent,
+                )
+            }
+        }
+        facts.proposedHardGuardrails?.let { guardrails ->
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.testTag("$tag:guardrails")) {
+                Text(
+                    copy.changeGuardrailsLabel,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = secondary,
+                )
+                if (guardrails.isEmpty()) {
+                    Text(copy.changeNone, style = MaterialTheme.typography.bodySmall, color = secondary)
+                } else {
+                    guardrails.forEach { g ->
+                        val line = if (g.isRequireGithubPr) copy.requireGithubPrLabel
+                        else "${g.name.orEmpty()}: ${g.command.orEmpty()}"
+                        Text(
+                            "• $line",
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = if (g.isShell) FontFamily.Monospace else FontFamily.Default,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+    // The change comes first; the coordinator's reason for it follows (docs/mocks/landing-policy-diff).
+    if (whyText.isNotBlank()) {
+        val folds = copy.reasonFolds(whyText)
+        var open by remember(request.id) { mutableStateOf(false) }
+        Column {
+            Text(
+                l10n.t(Projects.landingChangeReason, mapOf("text" to whyText)),
+                Modifier.testTag("$tag:why"),
+                style = MaterialTheme.typography.bodyMedium,
+                color = secondary,
+                maxLines = if (folds && !open) copy.foldedReasonLines else Int.MAX_VALUE,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (folds) FoldButton(open, "$tag:why-fold") { open = !open }
+        }
     }
 }
 
@@ -234,19 +257,21 @@ private enum class PolicyView { CHANGES, PROPOSED, PREVIOUS }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PolicyTextChange(previous: String, proposed: String, tag: String) {
-    val diff = remember(previous, proposed) { LandingPolicyDiff.of(previous, proposed) }
+    val l10n = LocalOrbitL10n.current
+    val copy = remember(l10n.language) { LandingPolicyWords(l10n) }
+    val diff = remember(previous, proposed, l10n.language) { LandingPolicyDiff.of(previous, proposed, l10n) }
     var view by remember(previous, proposed) { mutableStateOf(PolicyView.CHANGES) }
     var open by remember(previous, proposed) { mutableStateOf(false) }
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     if (diff !is LandingPolicyDiff.Changed) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                if (diff == LandingPolicyDiff.First) LandingPolicyCopy.changeProposedLabel else LandingPolicyCopy.changeTextUnchanged,
+                if (diff == LandingPolicyDiff.First) copy.changeProposedLabel else copy.changeTextUnchanged,
                 Modifier.testTag("$tag:summary"),
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
             )
             if (diff == LandingPolicyDiff.First) {
-                Text(LandingPolicyCopy.changeNoPreviousPolicy, style = MaterialTheme.typography.bodySmall, color = secondary)
+                Text(copy.changeNoPreviousPolicy, style = MaterialTheme.typography.bodySmall, color = secondary)
             }
             FoldingPolicyBox(proposed, highlight = true, open = open, tag = "$tag:proposed") { open = !open }
         }
@@ -259,9 +284,9 @@ private fun PolicyTextChange(previous: String, proposed: String, tag: String) {
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
         )
         val views = listOf(
-            PolicyView.CHANGES to LandingPolicyCopy.changeViewChanges,
-            PolicyView.PROPOSED to LandingPolicyCopy.changeViewProposed,
-            PolicyView.PREVIOUS to LandingPolicyCopy.changeViewPrevious,
+            PolicyView.CHANGES to copy.changeViewChanges,
+            PolicyView.PROPOSED to copy.changeViewProposed,
+            PolicyView.PREVIOUS to copy.changeViewPrevious,
         )
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             views.forEachIndexed { i, (each, label) ->
@@ -325,7 +350,8 @@ private fun FoldingPolicyBox(text: String, highlight: Boolean, open: Boolean, ta
 @Composable
 private fun FoldButton(open: Boolean, tag: String, onToggle: () -> Unit) {
     TextButton(onClick = onToggle, Modifier.testTag(tag), contentPadding = PaddingValues(horizontal = 0.dp)) {
-        Text(if (open) LandingPolicyCopy.changeShowLess else LandingPolicyCopy.changeShowMore)
+        val l10n = LocalOrbitL10n.current
+        Text(l10n.t(if (open) Common.showLess else Projects.landingChangeShowMore))
     }
 }
 

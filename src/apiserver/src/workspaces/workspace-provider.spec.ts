@@ -122,7 +122,7 @@ test("a workspace on a managed runner with no history starts on what its runner 
 test("a workspace on a managed runner whose runner was never ready starts on the owner's own key, or on the floor without one", async () => {
   const { prisma: queried, seen } = prismaStub();
   await lastProviderByWorkspace(queried, ['a1']);
-  assert.match(seen.sql ?? '', /true, m\.owner_id::text\s+FROM a\s+JOIN workspace w ON w\.id = a\.id\s+JOIN managed_runner m ON m\.runner_id = w\.runner_id AND m\.initial_provider IS NULL\s+WHERE NOT EXISTS/);
+  assert.match(seen.sql ?? '', /m\.runner_id::text, m\.owner_id::text\s+FROM a\s+JOIN workspace w ON w\.id = a\.id\s+JOIN managed_runner m ON m\.runner_id = w\.runner_id AND m\.initial_provider IS NULL\s+WHERE NOT EXISTS/);
 
   const keys = [
     // A key named like a built-in runtime is passed over, as READY passes it over.
@@ -132,15 +132,14 @@ test("a workspace on a managed runner whose runner was never ready starts on the
   const owners: unknown[] = [];
   const prisma = {
     $queryRaw: async () => [
-      { workspace_id: 'a1', engine: null, provider: null, provider_builtin: false, owner_id: null, managed_unready: true, managed_owner_id: 'o1' },
-      { workspace_id: 'a2', engine: null, provider: null, provider_builtin: false, owner_id: null, managed_unready: true, managed_owner_id: 'o2' },
+      { workspace_id: 'a1', engine: null, provider: null, provider_builtin: false, owner_id: null, unready_runner_id: 'r1', managed_owner_id: 'o1' },
+      { workspace_id: 'a2', engine: null, provider: null, provider_builtin: false, owner_id: null, unready_runner_id: 'r2', managed_owner_id: 'o2' },
     ],
     modelProvider: {
       findMany: async (args: { where: { ownerId: string; enabled: boolean } }) => (owners.push(args.where), args.where.ownerId === 'o1' ? keys : []),
       findFirst: async () => ({ runtime: 'claude' }),
     },
     // The runner has not reported its engines yet: the managed image's decide.
-    managedRunner: { findUnique: async () => ({ runnerId: 'r1' }) },
     runner: { findUnique: async () => ({ engines: null, defaultRemoved: null, capabilities: [] }) },
   } as never;
   const seeds = await lastProviderByWorkspace(prisma, ['a1', 'a2']);

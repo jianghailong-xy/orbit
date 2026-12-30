@@ -3,10 +3,12 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { SandboxView } from '@orbit/shared';
+import type { SandboxPreviewView, SandboxView } from '@orbit/shared';
 import payloads from '../test/sandboxPayloads.json';
+import previewPayloads from '../test/sandboxPreviewPayloads.json';
 import androidPayloads from '../test/sandboxAndroidPayloads.json';
 import queuePayloads from '../test/sandboxQueuePayloads.json';
+import macosPayloads from '../test/sandboxMacosPayloads.json';
 import windowsPayloads from '../test/sandboxWindowsPayloads.json';
 import { routeId } from '../lib/idCodec';
 import { historyTime, imageName, machineLabel, purposeLine, SANDBOX_REVEAL_EVENT, stateLine, timeLine } from '../lib/sandboxRows';
@@ -22,9 +24,15 @@ vi.mock('../api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api')>()),
   listSandboxes: vi.fn(),
   stopSandbox: vi.fn(),
+  exposeSandbox: vi.fn(),
+  unexposeSandbox: vi.fn(),
+  grantPreview: vi.fn(),
+  wakeSandbox: vi.fn(),
 }));
+vi.mock('../lib/clipboard', () => ({ copyText: vi.fn(async () => true) }));
 vi.mock('../lib/toast', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
-const { listSandboxes, stopSandbox } = await import('../api');
+const { listSandboxes, stopSandbox, exposeSandbox, unexposeSandbox, grantPreview, wakeSandbox } = await import('../api');
+const { copyText } = await import('../lib/clipboard');
 
 const captured = payloads as unknown as {
   sessions: Record<string, string>;
@@ -132,10 +140,10 @@ describe('the Sandboxes row', () => {
     expect(head.querySelector('.sandbox-purpose')!.getAttribute('title')).toBe(running.purpose);
     expect(head.querySelector('.sandbox-image')).toBeNull();
     expect(head.textContent).not.toContain('orbit-sandbox');
-    // Under it: `Linux · orbit-sandbox`, then the disk, when its run started and the time left.
+    // Under it: `Linux · orbit-sandbox`, then its CPU, memory and disk, when its run started and the time left.
     expect(head.querySelector('[data-os="linux"]')).not.toBeNull();
     expect(row.querySelector('.sandbox-facts .sandbox-image')!.textContent).toBe('orbit-sandbox');
-    expect(row.querySelector('.sandbox-facts')!.textContent).toMatch(/^Linux · orbit-sandbox · 1\.2 GB of 10 GB · started \d{1,2}:\d{2} · (\d+h )?\d+m left$/);
+    expect(row.querySelector('.sandbox-facts')!.textContent).toMatch(/^Linux · orbit-sandbox · 1 core · 4 GB memory · 1\.2 GB of 10 GB · started \d{1,2}:\d{2} · (\d+h )?\d+m left$/);
     // Not the registry, and not the digest.
     expect(row.textContent).not.toContain('registry.invalid');
     expect(row.textContent).not.toContain('@');
@@ -150,9 +158,9 @@ describe('the Sandboxes row', () => {
     const head = row.querySelector('.bg-shell-head')!;
     expect(head.querySelector('.bg-shell-cmd')!.textContent).toBe('Linux · postgres:17');
     expect(head.querySelector('.sandbox-purpose')).toBeNull();
-    // The image is said once: the line under it is the disk and how long it is kept alone.
+    // The image is said once: the line under it is its size and how long its disk is kept alone.
     expect(row.querySelector('.sandbox-facts .sandbox-image')).toBeNull();
-    expect(row.querySelector('.sandbox-facts')!.textContent).toMatch(/^4 GB of 20 GB · Disk kept until [A-Z][a-z]{2} \d+, \d{4}$/);
+    expect(row.querySelector('.sandbox-facts')!.textContent).toMatch(/^2 cores · 8 GB memory · 4 GB of 20 GB · Disk kept until [A-Z][a-z]{2} \d+, \d{4}$/);
     expect(row.textContent!.split('postgres:17').length - 1).toBe(1);
     // An apiserver from before the field leaves it out altogether: the same fallback.
     const { purpose: _purpose, ...older } = stopped;
@@ -358,7 +366,7 @@ describe('the Sandboxes row, a sandbox waiting for room', () => {
     const row = rowOf(waiting);
     expect(row.querySelector('.sandbox-state')!.textContent).toBe('Queued');
     expect(row.querySelector('.sandbox-facts')!.textContent).toMatch(
-      new RegExp(`^Linux · postgres:17 · ${waiting.diskGiB} GB disk · Waiting for room · position 2 · since ${since(waiting.queuedAt!)}$`),
+      new RegExp(`^Linux · postgres:17 · 1 core · 4 GB memory · ${waiting.diskGiB} GB disk · Waiting for room · position 2 · since ${since(waiting.queuedAt!)}$`),
     );
     expect(since(waiting.queuedAt!)).toMatch(/^\d\d:\d\d$/);
   });
@@ -484,7 +492,7 @@ describe('Windows sandboxes in the session panel', () => {
     const live = byPurpose(session, 'Run the runner-go tests on Windows');
     const row = rowOf(live);
     expect(row.dataset.sandboxState).toBe('RUNNING');
-    expect(row.querySelector('.sandbox-facts')!.textContent).toMatch(/^Windows · win11-dev · (\d+h )?\d+m left$/);
+    expect(row.querySelector('.sandbox-facts')!.textContent).toMatch(/^Windows · win11-dev · 2 cores · 8 GB memory · (\d+h )?\d+m left$/);
     await act(async () => row.querySelector('button')!.click());
     const popup = document.body.querySelector('.orbit-popconfirm')!;
     expect(popup.textContent).toContain('Stopping this Windows sandbox deletes its files and installed programs.');
@@ -500,7 +508,7 @@ describe('Windows sandboxes in the session panel', () => {
     expect(queued.queuePosition).toBe(2);
     const row = rowOf(queued);
     expect(row.querySelector('.sandbox-state')!.textContent).toBe('Queued');
-    expect(row.querySelector('.sandbox-facts')!.textContent).toMatch(/^Windows · win11-dev · Waiting for room · position 2 · since \d\d:\d\d$/);
+    expect(row.querySelector('.sandbox-facts')!.textContent).toMatch(/^Windows · win11-dev · 2 cores · 8 GB memory · Waiting for room · position 2 · since \d\d:\d\d$/);
     expect(row.querySelector('button')?.textContent).toBe('Stop waiting');
     expect(container.querySelector('.bg-tray-count')?.textContent).toBe('1 running · 1 queued');
   });
@@ -522,9 +530,63 @@ describe('Windows sandboxes in the session panel', () => {
     const owner = rowOf(byPurpose(session, 'Check the Edge WebView2 login page'));
     expect(ttl.querySelector('.sandbox-state')!.textContent).toMatch(/^Stopped: its time ran out · Files deleted \d+(m|h) ago$/);
     expect(owner.querySelector('.sandbox-state')!.textContent).toMatch(/^Stopped: stopped by you · Files deleted \d+(m|h) ago$/);
-    expect(ttl.querySelector('.sandbox-facts')!.textContent).toBe('Windows · win11-dev');
-    expect(owner.querySelector('.sandbox-facts')!.textContent).toBe('Windows · win11-dev');
+    expect(ttl.querySelector('.sandbox-facts')!.textContent).toBe('Windows · win11-dev · 2 cores · 8 GB memory');
+    expect(owner.querySelector('.sandbox-facts')!.textContent).toBe('Windows · win11-dev · 2 cores · 8 GB memory');
     expect([ttl, owner].every((row) => !row.querySelector('button'))).toBe(true);
+  });
+});
+
+/** macOS machines, as the apiserver answered for one session (src/test/sandboxMacosPayloads.json, written by
+ *  macos-sandbox-clients.pg.spec.ts), in the words of docs/mocks/macos-sandbox. */
+describe('macOS sandboxes in the session panel', () => {
+  async function show(scene: Exclude<keyof typeof macosPayloads, 'sessionId'>) {
+    const session = macosPayloads[scene].session as SandboxView[];
+    vi.mocked(listSandboxes).mockResolvedValue(session);
+    vi.setSystemTime(new Date(macosPayloads[scene].usage.asOf));
+    await mount(macosPayloads.sessionId);
+    await open();
+    expect(rows()).toHaveLength(session.length);
+    for (const row of rows()) {
+      expect(row.querySelector('[data-os="macos"]')).not.toBeNull();
+      expect(row.textContent).not.toMatch(/@|GB disk|Disk kept until|Wake|30 days/);
+    }
+    return rows().map((row) => [row.querySelector('.sandbox-purpose')!.textContent, row.querySelector('.sandbox-state')!.textContent,
+      row.querySelector('.sandbox-facts')!.textContent!.replace(/since \d\d:\d\d/, 'since 17:26').replace(/started \d\d:\d\d · /, ''), row.querySelector('button')?.textContent ?? null]);
+  }
+  const M = 'macOS · macos26-dev · 4 cores · 6 GB memory';
+  const QUEUE = 'Reproduce the launchd restart loop on macOS 26';
+  const BUILD = 'Build OrbitKit on macOS 26';
+  const SAFARI = ['Check the Safari login page', 'Stopped: stopped by you · Files deleted 45m ago', M, null];
+  const GONE = [SAFARI, ['Run the runner-go tests on macOS', 'Stopped: its time ran out · Files deleted 1h ago', M, null], ['Try the pkg postinstall script', 'Stopped · Files deleted 2h ago', M, null]];
+
+  it('lists queued, running and discarded ones as the board does, and asks before Stop', async () => {
+    expect(await show('runningAndQueued')).toEqual([
+      [QUEUE, 'Queued', `${M} · Waiting for room · position 2 · since 17:26`, 'Stop waiting'],
+      [BUILD, 'Running', `${M} · 1h 15m left`, 'Stop'],
+      ...GONE,
+    ]);
+    await act(async () => rows()[1].querySelector('button')!.click());
+    expect(document.body.querySelector('.orbit-popconfirm')!.textContent).toContain('Stopping this macOS sandbox deletes its files and installed programs.');
+  });
+
+  it('says Resetting for a reset and Stopping for a stop', async () => {
+    expect((await show('resettingAndStopping')).slice(0, 2)).toEqual([[QUEUE, 'Resetting', M, null], [BUILD, 'Stopping', M, null]]);
+  });
+
+  it('says on a failed one\'s second line why it failed', async () => {
+    expect((await show('locked')).slice(0, 3)).toEqual([
+      [BUILD, 'Running', `${M} · 1h 15m left`, 'Stop'],
+      [QUEUE, 'Failed', `${M} · The Mac that runs macOS sandboxes is locked. Unlock it, then create the sandbox again`, null],
+      SAFARI,
+    ]);
+  });
+
+  it('keeps a failed Windows one to Failed', async () => {
+    const failed = (macosPayloads.locked.session as SandboxView[]).find((row) => row.state === 'FAILED')!;
+    vi.mocked(listSandboxes).mockResolvedValue([{ ...failed, kind: 'WINDOWS', profile: 'win11-dev' }]);
+    await mount(macosPayloads.sessionId);
+    await open();
+    expect(rows()[0].querySelector('.sandbox-facts')!.textContent).toBe('Windows · win11-dev · 4 cores · 6 GB memory');
   });
 });
 
@@ -542,5 +604,155 @@ describe('a payload from an apiserver before kinds', () => {
     expect(container.textContent).not.toMatch(/Windows|Android|Files deleted/);
     await act(async () => first.querySelector('button')!.click());
     expect(document.body.querySelector('.orbit-popconfirm')!.textContent).toContain('Its disk is kept for 30 days');
+  });
+});
+
+describe('sandbox preview rows (captured apiserver payloads)', () => {
+  it('renders owner and public previews with Open, Copy URL, Make public/private, and Remove', async () => {
+    const previewSession = previewPayloads.sessionId;
+    const previewSandbox = previewPayloads.sessionList[0] as unknown as SandboxView;
+    vi.mocked(listSandboxes).mockResolvedValue([previewSandbox]);
+    vi.mocked(grantPreview).mockResolvedValue(previewPayloads.grant);
+    vi.mocked(exposeSandbox).mockResolvedValue(previewPayloads.exposePublic as never);
+    vi.mocked(unexposeSandbox).mockResolvedValue(previewPayloads.unexposeReply as never);
+    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+
+    await mount(previewSession);
+    await open();
+
+    const previewRows = [...container.querySelectorAll<HTMLElement>('.sandbox-preview-row')];
+    expect(previewRows).toHaveLength(2);
+    expect(previewRows[0].querySelector('.sandbox-preview-port')?.textContent).toBe(':3000');
+    expect(previewRows[0].querySelector('.sandbox-preview-chip')?.textContent).toBe('Only you');
+    expect(previewRows[1].querySelector('.sandbox-preview-port')?.textContent).toBe(':8080');
+    expect(previewRows[1].querySelector('.sandbox-preview-chip')?.textContent).toMatch(/^Public until /);
+
+    const btn = (row: HTMLElement, label: string) =>
+      [...row.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === label)!;
+
+    await act(async () => btn(previewRows[0], 'Open').click());
+    await settle();
+    expect(grantPreview).toHaveBeenCalledWith(new URL(previewPayloads.exposeOwner.preview.url).host);
+    expect(openSpy).toHaveBeenCalledWith(previewPayloads.grant.authorizationUrl, '_blank', 'noopener,noreferrer');
+
+    await act(async () => btn(previewRows[0], 'Copy URL').click());
+    await settle();
+    expect(copyText).toHaveBeenCalledWith(previewPayloads.exposeOwner.preview.url);
+
+    await act(async () => btn(previewRows[0], 'Make public').click());
+    await settle();
+    expect(exposeSandbox).toHaveBeenCalledWith(previewSandbox.id, { port: 3000, visibility: 'public' });
+
+    await act(async () => btn(previewRows[1], 'Make private').click());
+    await settle();
+    expect(exposeSandbox).toHaveBeenCalledWith(previewSandbox.id, { port: 8080, visibility: 'owner' });
+
+    await act(async () => btn(previewRows[0], 'Remove').click());
+    await settle();
+    expect(unexposeSandbox).toHaveBeenCalledWith(previewSandbox.id, { port: 3000 });
+    openSpy.mockRestore();
+  });
+});
+
+describe('Start again on a stopped preview', () => {
+  const live = previewPayloads.sessionList[0] as unknown as SandboxView;
+  const COMMAND = 'npx vite preview --port 3000';
+  /** The captured sandbox and its owner-only preview, in the states the apiserver gives them on the way from a stop to live. */
+  const scene = (
+    state: SandboxView['state'], preview: SandboxPreviewView['state'], over: Partial<SandboxPreviewView> = {}, row: Partial<SandboxView> = {},
+  ): SandboxView => ({
+    ...live, state, stopReason: state === 'STOPPED' ? 'IDLE' : null, ...row,
+    previews: [{ ...live.previews![0], state: preview, command: COMMAND, ...over }],
+  });
+  const previewRow = () => container.querySelector<HTMLElement>('.sandbox-preview-row')!;
+  const button = (label: string) => [...previewRow().querySelectorAll('button')].find((b) => b.textContent === label);
+  const show = async (row: SandboxView) => {
+    vi.mocked(listSandboxes).mockResolvedValue([row]);
+    await mount(previewPayloads.sessionId);
+    await open();
+  };
+  beforeEach(() => { vi.mocked(wakeSandbox).mockReset(); });
+
+  it('starts the sandbox again and follows it through the queue and its app\'s start to live', async () => {
+    let answer!: (row: SandboxView) => void;
+    vi.mocked(wakeSandbox).mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    await show(scene('STOPPED', 'STOPPED'));
+    expect(previewRow().querySelector('code')?.textContent).toBe(COMMAND);
+    expect(previewRow().querySelector('.sandbox-preview-progress')).toBeNull();
+    expect(previewRow().textContent).not.toContain('must start its app');
+
+    await act(async () => button('Start again')!.click());
+    await settle();
+    expect(wakeSandbox).toHaveBeenCalledWith(live.id);
+    expect(button('Starting')!.disabled).toBe(true);
+
+    vi.mocked(listSandboxes).mockResolvedValue([scene('QUEUED', 'STARTING', {}, { queuePosition: 1 })]);
+    await act(async () => answer(scene('QUEUED', 'STARTING')));
+    await settle();
+    const progress = () => previewRow().querySelector('[role="status"]')?.textContent?.trim();
+    expect(progress()).toBe('Waiting for room, then it starts');
+    expect(button('Start again')).toBeUndefined();
+
+    // The sandbox runs before its app answers: the row is read again in seconds, not at the settled half minute.
+    act(() => root.unmount());
+    root = createRoot(container);
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
+    vi.mocked(listSandboxes).mockResolvedValue([scene('RUNNING', 'STARTING')]);
+    const flush = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await act(async () => root.render(
+      <QueryClientProvider client={client}><SessionSandboxesStrip sessionId={previewPayloads.sessionId} /></QueryClientProvider>,
+    ));
+    await flush(10);
+    await open();
+    expect(progress()).toBe('Starting');
+    vi.mocked(listSandboxes).mockResolvedValue([scene('RUNNING', 'LIVE')]);
+    await flush(3_100);
+    expect(progress()).toBeUndefined();
+    expect(button('Open')!.disabled).toBe(false);
+    expect(button('Start again')).toBeUndefined();
+    client.clear();
+  });
+
+  it('says why a start was refused, and offers it again', async () => {
+    vi.mocked(wakeSandbox).mockRejectedValue(new Error('Sandboxes are turned off for this account in Settings.'));
+    await show(scene('STOPPED', 'STOPPED'));
+    await act(async () => button('Start again')!.click());
+    await settle();
+    expect(previewRow().querySelector('[role="alert"]')?.textContent).toBe("Couldn't start it again: Sandboxes are turned off for this account in Settings.");
+    expect(button('Start again')!.disabled).toBe(false);
+  });
+
+  it('says why a woken sandbox failed, or its app did', async () => {
+    await show(scene('FAILED', 'STOPPED', {}, { failure: 'WAKING did not finish within its deadline' }));
+    expect(previewRow().querySelector('[role="alert"]')?.textContent).toBe("Couldn't start it again: WAKING did not finish within its deadline");
+    expect(button('Start again')).toBeDefined();
+    act(() => root.unmount());
+    root = createRoot(container);
+    await show(scene('RUNNING', 'FAILED', { failure: 'The app exited with code 1.' }));
+    expect(previewRow().querySelector('.sandbox-preview-failure')?.textContent).toBe('The app exited with code 1.');
+  });
+
+  it('with no saved command, says the agent must start the app', async () => {
+    await show(scene('STOPPED', 'STOPPED', { command: null }));
+    expect(button('Start again')).toBeDefined();
+    expect(previewRow().querySelector('code')).toBeNull();
+    expect(previewRow().textContent).toContain('No start command was saved. Start again wakes the sandbox, but the agent must start its app.');
+  });
+
+  it('in a session that was ended, says how to reopen it instead of offering a start that would be undone', async () => {
+    await show(scene('STOPPED', 'STOPPED', {}, { sessionEnded: true, stopReason: 'SESSION_ENDED' }));
+    expect(button('Start again')).toBeUndefined();
+    expect(previewRow().textContent).toContain('This session was ended, which stops its sandboxes. Send it a message to reopen it, then start the preview again.');
+  });
+
+  it.each([
+    ['a revoked preview', scene('STOPPED', 'REVOKED')],
+    ['a sandbox still stopping', scene('STOPPING', 'STOPPED')],
+    ['a sandbox that failed before it ran', scene('FAILED', 'STOPPED', {}, { runStartedAt: null })],
+    ['a live preview', scene('RUNNING', 'LIVE')],
+  ])('does not offer it on %s', async (_what, row) => {
+    await show(row);
+    expect(button('Start again')).toBeUndefined();
   });
 });

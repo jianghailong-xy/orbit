@@ -99,7 +99,7 @@ test('the owner\'s typed answers reach the agent in the agent language', { skip,
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     if (!String(input).startsWith('https://api.deepseek.com/')) return realFetch(input, init);
     const body = JSON.parse(String(init?.body)) as { messages: Array<{ role: string; content: string }> };
-    const text = body.messages.find((m) => m.role === 'user')!.content;
+    const text = body.messages.find((m) => m.role === 'user')!.content.replace(/^<source_text>\n([\s\S]*)\n<\/source_text>$/, '$1');
     asked.push(text);
     const answer = (choice: unknown) => ({ ok: true, json: async () => ({ choices: [choice] }) }) as Response;
     if (failing) {
@@ -460,7 +460,7 @@ test('the owner\'s typed answers reach the agent in the agent language', { skip,
       internals.registerChain = async () => undefined;
       internals.recordActivity = async () => undefined;
       await begin(which);
-      await internals.reply(app, { credential: null }, `ev-${randomUUID()}`,
+      await internals.reply(app, { ownerId: a.ownerId, actorId: a.ownerId, credential: null }, `ev-${randomUUID()}`,
         { messageId: `om_${randomUUID()}`, chatId: 'oc_chat', rootId: 'om_root', parentId: null, text: WORDS }, WORDS);
       const turns = await turnsOn(target);
       if (which === 'failed') {

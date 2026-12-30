@@ -1,0 +1,91 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Mobile web session list, after iOS</title>
+<style>
+*{box-sizing:border-box;margin:0}
+body{width:1520px;padding:48px 50px;background:#f0f1f4;color:#1f2329;font:16px/1.5 -apple-system,"SF Pro Text",Inter,sans-serif}
+h1{font-size:30px;line-height:1.3}.lead{color:#646a73;margin:6px 0 30px;max-width:1150px}
+.grid{display:grid;grid-template-columns:repeat(3,440px);gap:36px 50px}
+h2{font-size:19px}.cap{color:#646a73;font-size:14.5px;min-height:66px;margin:2px 0 12px}
+.ph{--bg:#fff;--raise:#fff;--t1:#1f2329;--t2:#646a73;--t3:#8f959e;--t4:#a8acb3;--line:#eceef1;--hover:#f5f6f7;--brand:#3370ff;--warn:#c2710c;--wbg:#fff4e6;--shadow:0 2px 14px rgba(0,0,0,.12),0 0 0 .5px rgba(0,0,0,.08);
+position:relative;width:440px;height:956px;border-radius:46px;overflow:hidden;background:var(--bg);color:var(--t1);box-shadow:0 8px 30px rgba(0,0,0,.13)}
+.ph.dark{--bg:#202023;--raise:#343437;--t1:#c9ced5;--t2:#a7adb6;--t3:#9a9fa8;--t4:#858a93;--line:#343437;--hover:#343437;--brand:#5b8cff;--warn:#e0a23b;--wbg:rgba(250,140,22,.15);--shadow:0 2px 14px rgba(0,0,0,.4),0 0 0 .5px rgba(255,255,255,.12)}
+.ph>img{width:440px;display:block}
+.st{position:absolute;top:21px;left:62px;right:46px;display:flex;justify-content:space-between;font-weight:600;font-size:17px;z-index:5}
+.st svg{height:14px}
+.bar{position:absolute;top:58px;left:0;right:0;height:52px;padding:0 8px;display:flex;align-items:center;background:var(--bg);z-index:4}
+.bar.line{border-bottom:1px solid var(--line)}
+.ib{width:44px;height:44px;display:grid;place-items:center;flex:none;border-radius:50%}.ib svg{width:22px;height:22px}
+.ib.on{background:var(--hover)}
+svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.nm{flex:1;min-width:0;padding-left:4px;font-weight:600;font-size:17px;line-height:21px;display:flex;align-items:center;gap:8px}
+.nm small{display:block;font-weight:400;font-size:13px;line-height:16px;color:var(--t2)}
+.on-dot{width:8px;height:8px;border-radius:50%;background:#52a83a;flex:none}
+.list{position:absolute;top:110px;left:0;right:0;padding:0 16px}
+.f{display:flex;align-items:center;gap:13px;height:60px;position:relative}
+.f:after{content:"";position:absolute;left:43px;right:0;bottom:0;height:1px;background:var(--line)}
+.fi{width:30px;height:26px;position:relative;flex:none}.fi>svg{width:30px;height:26px;stroke:none}
+.fi i{position:absolute;right:-3px;bottom:-3px;width:10px;height:10px;border-radius:50%;background:var(--brand);box-shadow:0 0 0 2px var(--bg)}
+.tx{flex:1;min-width:0}.tx b{display:block;font-weight:500;font-size:16px;line-height:21px}
+.pv{display:flex;font-size:13px;line-height:18px;color:var(--t2);white-space:nowrap}.pv span{overflow:hidden;text-overflow:ellipsis}.pv em{font-style:normal;flex:none}
+.pv .w{color:var(--warn);font-weight:500}
+.n{background:var(--wbg);color:var(--warn);font-size:12px;font-weight:600;line-height:20px;padding:0 8px;border-radius:99px}
+.ch{width:7px;height:12px;color:var(--t4)}
+.sec{font-size:15px;font-weight:600;color:var(--t2);padding:18px 0 4px}
+.s{height:64px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;justify-content:center}
+.s .a{display:flex;align-items:center;gap:8px;font-size:16px;line-height:22px}.s .a span{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.s time{font-size:12px;color:var(--t3)}
+.s p{font-size:14px;line-height:19px;color:var(--t2);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.s p.w{color:var(--warn)}.s p.r{color:var(--brand)}
+.d{width:8px;height:8px;border-radius:50%;background:#fa8c16}.sp{width:14px;height:14px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--brand)}
+.q{position:absolute;left:16px;right:16px;top:815px;height:44px;display:flex;align-items:center;gap:10px;padding:0 16px;color:var(--t2);font-size:16px;z-index:4}.q svg{width:20px;height:20px;color:var(--t1)}
+.q:before{content:"";position:absolute;z-index:-1;left:-16px;right:-16px;top:-22px;height:170px;background:linear-gradient(transparent,var(--bg) 34%)}.q:after{content:"";position:absolute;inset:0;z-index:-1;border-radius:22px;background:var(--raise);box-shadow:var(--shadow)}.saf{position:absolute;top:873px;left:33px;right:33px;display:flex;gap:7px;z-index:5}.saf div{height:49px;border-radius:25px;background:var(--raise);box-shadow:var(--shadow);display:grid;place-items:center;font-size:17px;width:49px}.saf .u{flex:1}.saf svg{width:20px;height:20px}
+.menu{position:absolute;top:112px;right:12px;width:250px;background:var(--raise);border-radius:14px;box-shadow:0 10px 40px rgba(0,0,0,.2),0 0 0 .5px rgba(0,0,0,.1);z-index:6;padding:6px 0}
+.menu div{height:44px;display:flex;align-items:center;gap:12px;padding:0 14px;font-size:16px}.menu svg{width:18px;height:18px}.menu hr{border:0;border-top:1px solid var(--line);margin:5px 0}
+.menu .x{margin-left:auto;color:var(--t4)}
+.card{background:#fff;border-radius:18px;padding:24px 28px;margin-top:36px}.two{display:grid;grid-template-columns:1fr 1fr;gap:28px}
+table{width:100%;border-collapse:collapse;font-size:15px;margin-top:10px}td,th{text-align:left;padding:8px 10px 8px 0;border-bottom:1px solid #eceef1;vertical-align:top}th{color:#646a73;font-weight:500}
+li{margin:8px 0}.ask{background:#fff8e8;border:1px solid #f5d998}
+</style>
+<h1>Mobile web: session list, after iOS</h1>
+<p class="lead">Phone width only; desktop keeps its layout. ① is your screenshot. In ②–⑦ the folder names and states come from it; preview lines, sessions and times are sample data.</p>
+<div class="grid" id="g"></div>
+<div class="two"><div class="card"><h2>What changes</h2><table>
+<tr><th>Today</th><th>Proposed</th></tr>
+<tr><td>Two headers: “Orbit”, then the workspace</td><td>One 52px bar: ☰, workspace, filter, new session</td></tr>
+<tr><td>New session is a full-width button</td><td>Compose icon in the bar, 44px target</td></tr>
+<tr><td>Search is fixed above the list</td><td>Pill at the bottom; hides scrolling down, returns scrolling up</td></tr>
+<tr><td>“Open ⌄” text menu</td><td>Filter icon with the same choices; any view but Open is named under the workspace</td></tr>
+<tr><td>Outline folder, name only, 44px</td><td>Filled folder, latest session and its time, 60px. Amber when something needs you, grey when empty</td></tr>
+<tr><td>▸ opens a folder in place</td><td>The whole row opens the folder’s page, with › at the end</td></tr>
+<tr><td>Session rows start with a status icon</td><td>Title first; a spinner or amber dot sits by the time</td></tr>
+</table></div>
+<div class="card"><h2>What differs from iOS, on purpose</h2><ul>
+<li><b>Flat bar buttons</b>, not glass circles. Safari already floats its own glass controls at the bottom.</li>
+<li><b>The online dot stays</b> beside the workspace name, because the web list shows it today and iOS does not.</li>
+<li><b>Web colours</b>: Orbit’s blue and amber, in light and dark.</li>
+<li><b>60px folder rows</b> instead of about 66, to fit more on the shorter Safari page.</li></ul>
+<h2 style="margin-top:22px">The cost</h2><p>The list starts 145px higher, but taller rows use that space. About 11 folders show at once instead of 13 (12 with search hidden), each now saying what is in it.</p></div></div>
+<div class="card ask"><h2>Your call</h2><ol>
+<li><b>Search: ② bottom pill, or ⑦ icon in the bar?</b> I recommend ②, since it matches iOS and is in thumb reach. In Safari it does sit right above the address bar; ⑦ avoids that.</li>
+<li><b>Drop opening a folder in place on phones?</b> I recommend yes, as on iOS. Desktop keeps the ▸.</li></ol></div>
+<script>
+const I={menu:'<path d="M3 6h18M3 12h18M3 18h18"/>',filter:'<path d="M3 7h18M6.5 12h11M10 17h4"/>',pen:'<path d="M12 4H6a2.5 2.5 0 0 0-2.5 2.5v11A2.5 2.5 0 0 0 6 20h11a2.5 2.5 0 0 0 2.5-2.5V12M9.5 14.5l.6-3L18.6 3a1.7 1.7 0 0 1 2.4 2.4l-8.500 8.500z"/>',find:'<circle cx="10.500" cy="10.500" r="6.500"/><path d="m15.500 15.500 5 5"/>',back:'<path d="m15 4-8 8 8 8"/>',check:'<path d="m5 12.500 4.500 4.500L19 7"/>',tag:'<path d="M3 4h8l10 10-7 7L3 11z"/><circle cx="7.500" cy="8" r="1"/>',folder:'<path d="M3 6h6l2 2h10v11H3zM12 11v5M9.500 13.500h5"/>',tabs:'<rect x="8" y="8" width="13" height="13" rx="3"/><path d="M16 8V6a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v7a3 3 0 0 0 3 3h2"/>',more:'<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>'};
+const v=(n)=>`<svg viewBox="0 0 24 24">${I[n]||''}</svg>`,b=(n,c='')=>`<span class="ib ${c}">${v(n)}</span>`;
+const chev='<svg class="ch" viewBox="0 0 7 12"><path d="m1 1 5 5-5 5"/></svg>';
+const col={b:['#5a96ff','#3370ff'],w:['#ffb340','#f59e0b'],e:['#b4b6bb','#94979e']};
+const F=(n,p,t,s='')=>{const c=col[s=='need'?'w':s=='empty'?'e':'b'],id='g'+c[0].slice(1);return `<div class="f"><span class="fi"><svg viewBox="0 0 30 26"><defs><linearGradient id="${id}" x2="0" y2="1"><stop stop-color="${c[0]}"/><stop offset="1" stop-color="${c[1]}"/></linearGradient></defs><path fill="url(#${id})" d="M1 5.500A3.500 3.500 0 0 1 4.500 2h6c1 0 1.800.4 2.400 1.100L14.500 5h11A3.500 3.500 0 0 1 29 8.500v12a3.500 3.500 0 0 1-3.500 3.500h-21A3.500 3.500 0 0 1 1 20.500z"/><path fill="#fff" opacity=".3" d="M1 8.500h28v1H1z"/></svg>${s=='run'?'<i></i>':''}</span><div class="tx"><b>${n}</b><div class="pv">${s=='need'?'<em class="w">Needs you</em><em>&nbsp;·&nbsp;</em>':''}<span>${p}</span>${t?`<em>&nbsp;· ${t}</em>`:''}</div></div>${s=='need'?'<span class="n">1</span>':''}${chev}</div>`};
+const S=(n,p,t,k='')=>`<div class="s"><div class="a"><span>${n}</span>${k=='w'?'<i class="d"></i>':k=='r'?'<i class="sp"></i>':''}<time>${t}</time></div><p class="${k}">${p}</p></div>`;
+const fs=[F('Android','Match the iOS folder row','1d ago'),F('Bot','Reply in group threads','','need'),F('Cloud','Preview URL for a sandbox port','3h ago'),F('Drive','Resume a large upload after a drop','2d ago'),F('Infrastructure','Quiet the Drive latency alert','4m ago','run'),F('iOS','Bottom search keeps its close button','5h ago'),F('Product','No sessions','','empty'),F('Project','Spin a project off from any session','54m ago'),F('Runner','Report free disk with the heartbeat','2m ago','run'),F('Task','Show why a task is waiting','1d ago'),F('Team','Invite by link','3d ago'),F('Web','Session list on a phone','1m ago','run'),F('Wiki','Search inside a page','6h ago')];
+const ss=[S('Upgrade Node on the build image','Which version should production use?','12m ago','w'),S('Rotate the registry token','Waiting for approval','31m ago','w')],td=[S('Speed up the web image build','Running npm run build','2m','r'),S('Fix the flaky login test','The test now waits for the redirect. 40 runs passed.','1h ago'),S('Release notes for this week','Drafted in release-notes/, ready to read.','3h ago'),S('Clean up unused feature flags','Removed six flags and their tests.','5h ago')];
+const st='<div class="st"><span>7:00</span><svg viewBox="0 0 64 14" style="stroke:none;fill:currentColor"><rect y="9" width="3" height="5" rx="1"/><rect x="5" y="6" width="3" height="8" rx="1"/><rect x="10" y="3" width="3" height="11" rx="1"/><rect x="15" width="3" height="14" rx="1"/><rect x="34" y="1" width="26" height="12" rx="4" opacity=".35"/><rect x="34" y="1" width="16" height="12" rx="4"/></svg></div>';
+const saf=`<div class="saf"><div>${v('back')}</div><div class="u">orbitd.io</div><div>${v('tabs')}</div></div>`;
+const q=t=>`<div class="q">${v('find')}${t}</div>`;
+const bar=(o={})=>`<div class="bar ${o.line?'line':''}">${b(o.back?'back':'menu')}<div class="nm">${o.sub?`<span>${o.name}<small>${o.sub}</small></span>`:`${o.name||'orbit-ws01'}<i class="on-dot"></i>`}</div>${o.find?b('find'):''}${b('filter',o.on?'on':'')}${b('pen')}</div>`;
+const P=(t,c,h,d='')=>`<section><h2>${t}</h2><p class="cap">${c}</p><div class="ph ${d}">${h}</div></section>`;
+const L=(r,y=0)=>`<div class="list" style="top:${110-y}px">${r.join('')}</div>`;
+const menu=`<div class="menu"><div>${v('check')}Open</div><div>${v('')}Completed</div><div>${v('')}All</div><div>${v('')}Trash</div><hr><div>${v('tag')}Filter by Tag<span class="x">›</span></div><div>${v('')}Group by Tag</div><hr><div>${v('folder')}New Folder…</div></div>`;
+g.innerHTML=P('① Now','Two headers and two full-width controls come before the first folder, 255px down.','<img src="shots/now.png">')
++P('② Proposed','One bar, then the list. Each folder says what happened last. Search floats at the bottom, as on iOS.',st+bar()+L(fs)+q('Search sessions')+saf)
++P('③ Scrolling down','Search steps away and comes back on the way up. Sessions outside folders follow, as they do today.',st+bar({line:1})+L([...fs.slice(8),'<div class="sec">Needs you</div>',...ss,'<div class="sec">Today</div>',...td])+saf)
++P('④ Filter menu','The choices behind “Open ⌄” today, moved under the filter icon.',st+bar({on:1})+L(fs)+q('Search sessions')+saf+menu)
++P('⑤ Inside a folder','The same bar with a back arrow. Search and new session apply to this folder; its filter menu also holds Pin, Rename… and Delete Folder….',st+bar({back:1,name:'Web',sub:'orbit-ws01'})+L([ '<div class="sec">Today</div>',S('Session list on a phone','Drawing the board','1m','r'),S('Folder rows show one number','Merged to main.','2h ago'),S('Tooltips on the sidebar','Done. The delay is 500 ms everywhere.','6h ago'),'<div class="sec">Yesterday</div>',S('Dark theme for menus','Checked in light and dark.','1d ago'),S('Keyboard focus in the list','Focus now takes the hover tint.','1d ago')])+q('Search in Web')+saf)
++P('⑥ Dark','The same layout on the web’s dark colours.',st+bar()+L(fs)+q('Search sessions')+saf,'dark')
++P('⑦ Alternative for search','Search is a third icon in the bar, so nothing stacks on Safari’s address bar. Further from the thumb, and unlike iOS.',st+bar({find:1})+L(fs)+saf);
+</script></html>

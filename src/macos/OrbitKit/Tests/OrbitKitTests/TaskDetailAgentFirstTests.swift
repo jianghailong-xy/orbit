@@ -36,6 +36,25 @@ final class TaskDetailAgentFirstTests: XCTestCase {
         XCTAssertNil(TaskDetailLogic.runRecipient(idle), "no run going: an ordinary comment")
     }
 
+    /// Between turns while a background job goes on: the task is running, everywhere on its page.
+    func testARunHeldByABackgroundJobIsGoing() {
+        func parked(_ phase: String) -> TaskItem {
+            task("""
+            {"id":"T","title":"t","status":"OPEN","assignee":{"id":"W"},"sessions":[
+              {"id":"S","status":"AWAITING_INPUT","phase":"\(phase)","released":false,"activity":"BACKGROUND_JOB",
+               "createdAt":"2026-11-12T09:42:00.000Z"}]}
+            """)
+        }
+        let going = parked("RUNNING")
+        XCTAssertEqual(TaskRunHandoff.entry(for: going).kind, .openRun)
+        XCTAssertEqual(TaskRunHandoff.entry(for: going).sessionID, "S")
+        XCTAssertEqual(TaskDetailLogic.headPill(going, now: now), TaskPill(kind: .running, label: "Running · 1h 12m"))
+        XCTAssertEqual(TaskDetailLogic.liveRun(going)?.id, "S")
+        XCTAssertFalse(TaskListLogic.canStart(going, assigneeHasRunner: true))
+        XCTAssertEqual(TaskRunHandoff.entry(for: parked("IDLE")).kind, .run)
+        XCTAssertNil(TaskDetailLogic.liveRun(parked("IDLE")))
+    }
+
     func testTheCommentToTheRunMentionsItsWorkspaceOnce() {
         XCTAssertEqual(TaskDetailLogic.mentions(["A"], toRun: "W"), ["A", "W"])
         XCTAssertEqual(TaskDetailLogic.mentions(["W"], toRun: "W"), ["W"])
@@ -79,8 +98,31 @@ final class TaskDetailAgentFirstTests: XCTestCase {
         XCTAssertEqual(TaskDetailLogic.evidenceMeta(rows[0], when: when),
                        "Evidence r1 · sent back by a reviewing agent · Nov 12, 10:31 AM")
         XCTAssertEqual(TaskDetailLogic.evidenceMeta(rows[2], when: when), "Evidence r3 · submitted Nov 12, 10:31 AM")
-        let checks = try XCTUnwrap(rows[1].evidence?.checks).map(TaskDetailLogic.evidenceCheckText)
+        let checks = TaskDetailLogic.evidenceChecks(rows[1], where: { _ in true }).map { TaskDetailLogic.evidenceCheckText(rows[1], at: $0.index) }
         XCTAssertEqual(checks, ["python3 -m unittest", "Commit 7c41e9a01", "File report.json", "Tool call toolu_2"])
+        XCTAssertEqual(TaskDetailLogic.evidenceDecidedLine(rows[1], when: when), "by you · Nov 12, 10:31 AM")
+        XCTAssertEqual(TaskDetailLogic.evidenceDecidedLine(rows[0], when: when), "by a reviewing agent · Nov 12, 10:31 AM")
+        XCTAssertEqual(TaskDetailLogic.evidenceDecidedLine(rows[2], when: when), "submitted Nov 12, 10:31 AM")
+        XCTAssertEqual(TaskDetailLogic.evidenceCounts(rows[1]), "2 cited runs · 1 attachment · 7c41e9a01")
+    }
+
+    func testTheCardLeadsWithTheOutcomeAndNamesWhatItCites() throws {
+        let row = try JSONDecoder().decode(TaskEvidenceRevision.self, from: Data("""
+        {"revision":"3","sourceSessionId":"S","evidence":{"claim":"Whole now.\\n\\nCause: x","gaps":["a","b","c"],"checks":[
+            {"kind":"TOOL_CALL","ref":"bgj_1"},{"kind":"FILE","ref":"1dlNF8"},{"kind":"COMMIT","ref":"cffa5f8fd1"},
+            {"kind":"TOOL_CALL","ref":"bgj_4"},{"kind":"TOOL_CALL","ref":"bgj_5"},{"kind":"TOOL_CALL","ref":"bgj_6"},
+            {"kind":"TOOL_CALL","ref":"bgj_7","succeeded":false}]},
+         "citations":[{"kind":"TOOL_CALL","ref":"bgj_1","resolved":true,"reason":null,"label":"Bash · swift test"},
+            {"kind":"FILE","ref":"1dlNF8","resolved":true,"reason":null,"label":"shot.png · 412 KB"},
+            {"kind":"COMMIT","ref":"cffa5f8fd1","resolved":true,"reason":null,"label":null}]}
+        """.utf8))
+        XCTAssertEqual((0..<4).map { TaskDetailLogic.evidenceCheckText(row, at: $0) },
+                       ["Bash · swift test", "shot.png · 412 KB", "Commit cffa5f8fd", "Tool call bgj_4"])
+        XCTAssertEqual(TaskDetailLogic.evidenceSummary(row), "Whole now.", "the first paragraph, which is the owner's")
+        XCTAssertEqual(TaskDetailLogic.evidenceChecks(row) { $0.succeeded == false }.map(\.index), [6], "a failed check is on the card")
+        XCTAssertFalse(TaskDetailLogic.evidenceGapsFold(["a", "b", "c"]))
+        XCTAssertTrue(TaskDetailLogic.evidenceGapsFold(["a", "b", "c", "d"]))
+        XCTAssertEqual(row.sourceSessionId, "S")
     }
 
     func testThePlanIsOneSentence() {

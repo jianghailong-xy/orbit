@@ -16,11 +16,12 @@ import {
   type ProjectLandingPlanAmendmentDto,
   type ProjectLandingPolicyDto,
   type ShellInspectionStep,
+  SHELL_STEP_SANDBOX_KINDS,
   SHELL_STEP_SANDBOX_TREES,
   type ShellStepSandboxSpec,
   type WikiTrust,
 } from '@orbit/shared';
-import type { Prisma } from '@prisma/client';
+import type { ManagedSandboxKind, Prisma } from '@prisma/client';
 import { parseImageReference, SandboxImageRefused } from '../managed-runners/sandbox-registry';
 import { ANCHOR_ROLE, previousCoordinatorAnchor, type AnchorSeed } from '../workspaces/start-anchor';
 import { agentProviderSeed, type AgentProviderSeed } from '../workspaces/workspace-provider';
@@ -226,14 +227,53 @@ export function extractWikiEntryPaths(entry: { anchors: unknown; fields: unknown
   return [...paths];
 }
 
-/** True when a candidate's changed file path matches a Wiki entry path (exact file or directory prefix). */
-export function wikiPathMatchesChangedPath(entryPath: string, changedPath: string): boolean {
-  const a = entryPath.trim().replace(/^\.?\//u, '').replace(/\/+$/u, '');
-  const b = changedPath.trim().replace(/^\.?\//u, '').replace(/\/+$/u, '');
-  if (!a || !b) return false;
-  if (a === b) return true;
-  if (b.startsWith(`${a}/`)) return true;
-  if (a.startsWith(`${b}/`)) return true;
+/** Same path spelling as the former pairwise matcher: trim, one leading `./` or `/`, trailing slashes. */
+function normalizePolicyGateMatchPath(path: string): string {
+  return path.trim().replace(/^\.?\//u, '').replace(/\/+$/u, '');
+}
+
+/** Every prefix of `path` that ends just before a `/`. */
+function policyGatePathAncestors(path: string): string[] {
+  const ancestors: string[] = [];
+  for (let i = 0; i < path.length; i += 1) {
+    if (path[i] === '/') ancestors.push(path.slice(0, i));
+  }
+  return ancestors;
+}
+
+/**
+ * Index the landing's changed paths once: the normalized files, and every parent directory of those
+ * files. An entry path then matches by lookup instead of by comparing with each changed path.
+ */
+function indexPolicyGateChangedPaths(normalizedChanged: readonly string[]): {
+  files: Set<string>;
+  dirs: Set<string>;
+} {
+  const files = new Set<string>();
+  const dirs = new Set<string>();
+  for (const changedPath of normalizedChanged) {
+    // `normalizedChanged` already trimmed and stripped one leading `./` or `/`; normalize again
+    // so trailing slashes drop the same way the pairwise matcher dropped them.
+    const file = normalizePolicyGateMatchPath(changedPath);
+    if (file.length === 0) continue;
+    files.add(file);
+    for (const dir of policyGatePathAncestors(file)) dirs.add(dir);
+  }
+  return { files, dirs };
+}
+
+/** True when `entryPath` is a changed file, a parent of one, or sits under a changed directory. */
+function wikiPathMatchesChangedIndex(
+  entryPath: string,
+  files: ReadonlySet<string>,
+  dirs: ReadonlySet<string>,
+): boolean {
+  const a = normalizePolicyGateMatchPath(entryPath);
+  if (a.length === 0) return false;
+  if (files.has(a) || dirs.has(a)) return true;
+  for (const dir of policyGatePathAncestors(a)) {
+    if (files.has(dir)) return true;
+  }
   return false;
 }
 
@@ -263,6 +303,7 @@ export function partitionPolicyGateWikiEntries(
   const normalizedChanged = [...new Set(
     changedPaths.map((p) => p.trim().replace(/^\.?\//u, '')).filter((p) => p.length > 0),
   )];
+  const { files: changedFiles, dirs: changedDirs } = indexPolicyGateChangedPaths(normalizedChanged);
   const trustedEntries: PolicyGateWikiEntry[] = [];
   const unverifiedAgentNotes: PolicyGateWikiEntry[] = [];
 
@@ -270,7 +311,7 @@ export function partitionPolicyGateWikiEntries(
     if (entry.status !== 'active' || entry.challenged || entry.unsupported) continue;
     const entryPaths = extractWikiEntryPaths(entry);
     const matchedPaths = entryPaths.filter((ep) =>
-      normalizedChanged.some((cp) => wikiPathMatchesChangedPath(ep, cp)));
+      wikiPathMatchesChangedIndex(ep, changedFiles, changedDirs));
     if (matchedPaths.length === 0) continue;
 
     const mapped: PolicyGateWikiEntry = {
@@ -371,7 +412,9 @@ export interface PolicyGateContextBundle {
    * Whether this account can run a `SHELL` step in a sandbox now (§6.4.1), read when the bundle is built: null when the
    * caller did not read it, and the prompt then says nothing of sandboxes.
    */
-  shellSandbox?: { available: true } | { available: false; reason: string } | null;
+  shellSandbox?: { available: true; kinds: ManagedSandboxKind[] } | { available: false; reason: string } | null;
+  /** The machine a SHELL step without a sandbox runs on, as its runner last reported it; null when none is known. */
+  shellHost?: { os: string | null; tools: { has: string[]; lacks: string[] } | null } | null;
   attemptBudget: Readonly<AttemptBudget>;
   prompt: string;
 }
@@ -580,8 +623,10 @@ function renderPlanningPrompt(
   }
 
   const meta = [
-    ...renderShellPlacementSection(bundle.shellSandbox ?? null),
+    ...renderStepPlacementSection(bundle.shellSandbox ?? null, bundle.shellHost ?? null),
     ...FAILING_STEP_JUDGING_SECTION,
+    ...TARGET_MOVED_SECTION,
+    ...VISIBLE_CHANGE_SECTION,
     '',
     '## Candidate Metadata',
     `baseSha: ${bundle.diff.baseSha ?? '(none)'}`,
@@ -651,7 +696,7 @@ function renderPlanningPrompt(
 
 /**
  * How a failing step is judged (docs/landing-agent-first-design.md §10): fixed lines, never cut, so the planner writes
- * commands and an owner note that hold up when a step fails.
+ * commands and escalation notes that hold up when a step fails.
  */
 export const FAILING_STEP_JUDGING_SECTION: readonly string[] = [
   '',
@@ -659,25 +704,77 @@ export const FAILING_STEP_JUDGING_SECTION: readonly string[] = [
   '- A failing SHELL step is re-run in a baseline view (the base\'s content under the candidate HEAD). If it fails the same way there, the red is already on the base and does not count against this candidate.',
   '- Prefer commands whose failure output names one problem per line (a path, a test name, an error code): the two runs are compared line by line.',
   '- A check meant to ignore pre-existing drift must check the changed lines, not whole files.',
-  '- `requiresOwnerReview` is shown to the owner verbatim as "What changes for you", so write it in their terms: what changes for them if this lands, not how the gate works.',
+  '- Leave `requiresOwnerReview` unset for routine `ASK_OWNER` summaries (use Turn 2 `ownerBrief` for "What changes for you"). Reserve it strictly for fresh-review escalations; write it in the owner\'s terms.',
 ];
 
-/** Where a `SHELL` step can run (§6.4.1): a few fixed lines, never cut, so the planner never guesses at a sandbox. */
-function renderShellPlacementSection(sandbox: PolicyGateContextBundle['shellSandbox'] | null): string[] {
+/**
+ * What becomes of the checks when the target moves (docs/design/parallel-landing-queue.md §3.9): fixed lines, never
+ * cut, so a planner whose checks depend on more than the repository's scopes say can say so.
+ */
+export const TARGET_MOVED_SECTION: readonly string[] = [
+  '',
+  '## If the target moves before this lands',
+  '- A move that touches nothing the changed files depend on, by `.orbit/landing-scopes.json` at the base, does not come back to you: the checked change is carried onto the new target and lands on this plan\'s results.',
+  '- Set `scopeWidenedToAll: true` when what this plan proves depends on more than that file says, such as a check over the whole repository. Every move then sends the candidate through its checks again. It can only add checks, never take one away.',
+];
+
+/** The owner looks at these pictures after the landing (docs/mocks/landed-result-return): fixed lines, never cut. */
+export const VISIBLE_CHANGE_SECTION: readonly string[] = [
+  '',
+  '## If the diff changes what a person sees on screen',
+  '- Plan an AGENT_CHECK whose `expectedEvidence` asks for screenshots of the changed screens; the owner sees them after the landing. If none can be taken, say why in `explicitlySkipped`.',
+];
+
+const SANDBOX_KIND_FACTS: Record<ManagedSandboxKind, string> = {
+  LINUX: 'Linux',
+  ANDROID: 'an Android emulator (phone or tablet)',
+  WINDOWS: 'Windows 11, with its desktop',
+  MACOS: 'macOS, with its desktop',
+};
+
+const HOST_OS_NAMES: Record<string, string> = { linux: 'Linux', darwin: 'macOS', windows: 'Windows' };
+const HOST_TOOL_NAMES: Record<string, string> = { xcode: 'Xcode', 'android-home': 'an Android SDK at ANDROID_HOME' };
+
+/** What the host's runner said of its machine: only what it reported, so an older runner adds nothing. */
+function renderHostFacts(host: PolicyGateContextBundle['shellHost'] | null): string {
+  const named = (tools: string[]) => tools.map((tool) => HOST_TOOL_NAMES[tool] ?? tool).join(', ');
+  return [
+    host?.os ? ` The host runs ${HOST_OS_NAMES[host.os] ?? host.os}.` : '',
+    host?.tools?.has.length ? ` Its login shell has: ${named(host.tools.has)}.` : '',
+    host?.tools?.lacks.length ? ` It does not have: ${named(host.tools.lacks)}.` : '',
+  ].join('');
+}
+
+/**
+ * Where a step can run (§6.4.1): a few fixed lines, never cut, so the planner never guesses at a sandbox.
+ * They say what each place is and has, not when to choose it: that is the planner's call.
+ */
+function renderStepPlacementSection(
+  sandbox: PolicyGateContextBundle['shellSandbox'] | null,
+  host: PolicyGateContextBundle['shellHost'] | null,
+): string[] {
   if (!sandbox) return [];
   return [
     '',
-    '## Where SHELL Steps Run',
-    '- Default: on the runner host, in a scratch checkout of the candidate prepared as the host prepares its worktrees.',
+    '## Where Steps Can Run',
+    '- A SHELL step without `sandbox`: on the runner host, in a scratch checkout of the candidate prepared as the host prepares its worktrees.' + renderHostFacts(host),
     sandbox.available
-      ? '- With `sandbox: {}` (optional `image`, `cpu` 0.5-4, `tree`): in a fresh Linux Orbit Sandbox per attempt, holding only the candidate commit\'s tree. Nothing is installed and no host cache is there: the command installs what it needs. Its network is open, so it is not an isolation boundary. A custom `image` puts the plan before the owner. Use it when the host lacks a toolchain, service or root the check needs; otherwise keep the host. Hard guardrails always run on the host.'
-      : `- Sandboxes are unavailable for this account (${sandbox.reason}): do not give a SHELL step \`sandbox\`.`,
+      ? '- A SHELL step with `sandbox: {}` (optional `image`, `cpu` 0.5-4, `tree`), available for this account: in a fresh Linux Orbit Sandbox per attempt, a separate machine with its own CPU, memory and disk (memory and disk follow `cpu`), where the command runs as root. The default image has Go, Node.js with npm, Python 3, a C/C++ toolchain, git, PostgreSQL and Redis (installed, not started). It holds only the candidate commit\'s tree: the project\'s dependencies and the host\'s caches are not there, and the command can install what it needs. Its network is open, so it is not an isolation boundary. A custom `image` puts the plan before the owner.'
+      : `- Sandboxes are unavailable for this account (${sandbox.reason}): do not give a SHELL step \`sandbox\` or plan an AGENT_CHECK that needs one.`,
     ...(sandbox.available
       ? [
-        '- How the tree reaches /work, `tree` (choose per step):',
-        '  - `"copy"` (default): the tree is copied to /work before the command starts, at most 4 GiB, and the image needs git. Every read is then at local disk speed: best for a small or medium repository, or a check that reads most files many times (builds, full test suites).',
-        '  - `"mount"`: the runner\'s checkout of the candidate is served read-write at /mnt/worktree over a FUSE mount, and the command runs there. Nothing is copied first; each file is fetched the first time it is opened, so first reads are slower. Best for a large repository (several GiB, or over the copy limit) and a check that reads a small part of it. Files on the mount cannot be mapped into memory, so binaries, shared libraries, caches and build outputs belong in $TMPDIR or the home directory, not on the mount; scripts can run from it.',
-        '- Either way the step fails if the command changes a tracked file.',
+        '- How the tree reaches the sandbox, `tree` (per step):',
+        '  - `"copy"` (default): the tree is copied to /work before the command starts, at most 4 GiB, and the image needs git. Every read is then at local disk speed.',
+        '  - `"mount"`: the runner\'s checkout of the candidate is served read-write at /mnt/worktree over a FUSE mount, and the command runs there. Nothing is copied first; each file is fetched the first time it is opened, so first reads are slower. Files on the mount cannot be mapped into memory, so binaries, shared libraries, caches and build outputs belong in $TMPDIR or the home directory, not on the mount; scripts can run from it.',
+        '- Wherever it runs, a step fails if its command changes a tracked file.',
+        ...(sandbox.kinds.includes('MACOS')
+          ? ['- A SHELL step with `sandbox: { "kind": "macos" }`: in a fresh macOS 26 machine on Apple silicon, the command in bash, the tree at /Users/orbit/work. It has the Command Line Tools (Swift, clang and git, but no Xcode, XCTest, iOS SDK or Simulator: `swift build` works, `swift test` of XCTest tests does not), Homebrew, Go, Node.js with npm and Python 3. Its image and size are fixed, and the command does not run as an administrator.']
+          : []),
+        ...(sandbox.kinds.includes('WINDOWS')
+          ? ['- A SHELL step with `sandbox: { "kind": "windows" }`: in a fresh Windows 11 x64 machine, the command as a PowerShell 7 script, the tree at C:\\work. It has git, Go, Node.js with npm, Python 3 and the Visual Studio Build Tools. Its image and size are fixed, and the command runs as an administrator.']
+          : []),
+        ...(sandbox.kinds.includes('MACOS') || sandbox.kinds.includes('WINDOWS') ? ['- There too, the project\'s dependencies and the host\'s caches are not there, and the network is open.'] : []),
+        `- An AGENT_CHECK step\'s verifier can create Orbit Sandboxes itself (\`sandbox_create\`), of these kinds: ${sandbox.kinds.map((kind) => SANDBOX_KIND_FACTS[kind]).join('; ')}.`,
       ]
       : []),
   ];
@@ -838,6 +935,9 @@ function renderCatchUpSection(
     `Parent candidate: ${catchUp.catchUpFromId}`,
     `Upstream move: ${catchUp.parentBaseSha ?? '(unknown)'} -> ${catchUp.newBaseSha ?? '(unknown)'}`,
     `Parent riskLevel: ${catchUp.parentRiskLevel ?? '(none)'} · parentOwnerApproved: ${catchUp.parentOwnerApproved}`,
+    ...(catchUp.parentOwnerApproved
+      ? ['The owner already approved an earlier attempt of this change. Leave `requiresOwnerReview` unset unless a fresh owner decision is genuinely needed (e.g. prompt injection, an unverified-wiki skip, or a new risk/trade-off); put routine "What changes for you" summaries in Turn 2\'s `ownerBrief`.']
+      : []),
     'CRITICAL REUSE RULE: To mark a step REUSED from a prior receipt, you MUST inspect the FULL transitive upstream delta `git diff originalReceiptBaseSha..newBaseSha` (never merely the last hop) and pass the receipt\'s exact `originalReceiptBaseSha`. Re-run the step whenever the transitive delta intersects its blast radius.',
   ];
   if (bounded && linesCost(header) > budget) return [];
@@ -1221,7 +1321,7 @@ function validateShellStep(raw: Record<string, unknown>, path: string): ShellIns
 }
 
 /**
- * A `SHELL` step's `sandbox` (§6.4.1): `{}` for the default image and size, an `image` that parses as a reference, a
+ * A `SHELL` step's `sandbox` (§6.4.1): a `kind` other than Linux alone, or `{}` for Linux's default image and size, an `image` that parses as a reference, a
  * `cpu` from 0.5 to MAX_SHELL_STEP_SANDBOX_CPU in steps of 0.5. Nothing else is accepted, so a field the runner does not
  * read can never look honoured. Whether the image exists is the sandbox's own resolve, at provision.
  */
@@ -1230,9 +1330,18 @@ export function validateShellStepSandbox(raw: unknown, path: string): ShellStepS
     throw new BadRequestException(`${path} must be an object ({} runs the step in the default sandbox)`);
   }
   const obj = raw as Record<string, unknown>;
-  const unknown = Object.keys(obj).filter((k) => k !== 'image' && k !== 'cpu' && k !== 'tree');
-  if (unknown.length > 0) throw new BadRequestException(`${path} accepts only image, cpu and tree, not ${unknown.join(', ')}`);
+  const unknown = Object.keys(obj).filter((k) => k !== 'kind' && k !== 'image' && k !== 'cpu' && k !== 'tree');
+  if (unknown.length > 0) throw new BadRequestException(`${path} accepts only kind, image, cpu and tree, not ${unknown.join(', ')}`);
   const out: ShellStepSandboxSpec = {};
+  // `linux` is the default, so it is not written, as `copy` is not below.
+  if (obj.kind !== undefined && obj.kind !== 'linux') {
+    const kind = SHELL_STEP_SANDBOX_KINDS.find((known) => known === obj.kind);
+    if (!kind) throw new BadRequestException(`${path}.kind must be linux, ${SHELL_STEP_SANDBOX_KINDS.join(' or ')}`);
+    if (obj.image !== undefined || obj.cpu !== undefined || (obj.tree !== undefined && obj.tree !== 'copy')) {
+      throw new BadRequestException(`${path}: a ${kind} sandbox has one image and size and takes the tree by copy, so it accepts no image, cpu or mount`);
+    }
+    return { kind };
+  }
   if (obj.image !== undefined) {
     if (typeof obj.image !== 'string') throw new BadRequestException(`${path}.image must be a string`);
     const image = obj.image.trim();
@@ -1264,7 +1373,7 @@ export function validateShellStepSandbox(raw: unknown, path: string): ShellStepS
 }
 
 /**
- * Whether two `SHELL` steps run in the same place: both on the host, or both in a sandbox of the same image and size
+ * Whether two `SHELL` steps run in the same place: both on the host, or both in a sandbox of the same kind, image and size
  * whose tree arrives the same way.
  */
 export function sameShellStepPlacement(
@@ -1272,7 +1381,7 @@ export function sameShellStepPlacement(
   b: ShellStepSandboxSpec | null | undefined,
 ): boolean {
   if (!a || !b) return !a && !b;
-  return (a.image ?? null) === (b.image ?? null) && (a.cpu ?? null) === (b.cpu ?? null)
+  return (a.kind ?? null) === (b.kind ?? null) && (a.image ?? null) === (b.image ?? null) && (a.cpu ?? null) === (b.cpu ?? null)
     && (a.tree ?? 'copy') === (b.tree ?? 'copy');
 }
 
@@ -1460,6 +1569,10 @@ export function validateSubmittedInspectionPlan(raw: unknown): SubmittedInspecti
     }
   }
 
+  if (obj.scopeWidenedToAll !== undefined && typeof obj.scopeWidenedToAll !== 'boolean') {
+    throw new BadRequestException('scopeWidenedToAll must be true or false');
+  }
+
   let requiresOwnerReview: { reason: string } | undefined;
   if (obj.requiresOwnerReview !== undefined && obj.requiresOwnerReview !== null) {
     if (typeof obj.requiresOwnerReview !== 'object' || Array.isArray(obj.requiresOwnerReview)) {
@@ -1480,6 +1593,7 @@ export function validateSubmittedInspectionPlan(raw: unknown): SubmittedInspecti
     stages,
     explicitlySkipped,
     ...(requiresOwnerReview ? { requiresOwnerReview } : {}),
+    ...(obj.scopeWidenedToAll === true ? { scopeWidenedToAll: true } : {}),
   };
 }
 
@@ -1569,13 +1683,32 @@ export function enforceWikiTrustOnPlanSkips(input: {
     unverifiedCited.length > 0
     && input.verifiedWikiSources.every((w) => !w.verified);
 
-  if (input.authority === 'AUTOMATIC' && existingNote === null && (referencesUnverifiedEntry || onlyUnverifiedWikiCited)) {
-    throw new ConflictException({
-      code: 'UNVERIFIED_WIKI_SKIP_FORBIDDEN',
-      message:
-        'Unreviewed agent Wiki notes cannot justify skipping checks under AUTOMATIC authority (§9.1). '
-        + 'Run the check, justify the skip strictly from verified Repo Wiki or diff analysis, or escalate via requiresOwnerReview.',
-    });
+  if (referencesUnverifiedEntry || onlyUnverifiedWikiCited) {
+    if (input.authority === 'AUTOMATIC' && existingNote === null) {
+      throw new ConflictException({
+        code: 'UNVERIFIED_WIKI_SKIP_FORBIDDEN',
+        message:
+          'Unreviewed agent Wiki notes cannot justify skipping checks under AUTOMATIC authority (§9.1). '
+          + 'Run the check, justify the skip strictly from verified Repo Wiki or diff analysis, or escalate via requiresOwnerReview.',
+      });
+    }
+    if (existingNote === null) {
+      const citedIds = new Set(unverifiedCited.map((w) => w.wikiId));
+      const matchedLabels = [
+        ...unverifiedCited.map((w) => `"${w.title}" (${w.wikiId})`),
+        ...input.unverifiedWikiEntries
+          .filter((w) =>
+            !citedIds.has(w.id)
+            && (skipText.includes(w.id.toLowerCase()) || skipText.includes(w.title.toLowerCase())),
+          )
+          .map((w) => `"${w.title}" (${w.id})`),
+      ];
+      return {
+        requiresOwnerNote: matchedLabels.length > 0
+          ? `Skipped check(s) rely on unreviewed agent Wiki note(s) (${matchedLabels.join(', ')}) and require owner review (§9.1).`
+          : 'Skipped check(s) rely on unreviewed agent Wiki note(s) and require owner review (§9.1).',
+      };
+    }
   }
 
   return { requiresOwnerNote: existingNote };

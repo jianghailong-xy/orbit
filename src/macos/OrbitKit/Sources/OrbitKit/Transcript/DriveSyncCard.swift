@@ -32,10 +32,16 @@ public enum DriveSyncCard {
 
     // MARK: words
 
-    public static let pending = "Syncing to Drive…"
-    public static let background = "Background"
-    public static let openFolder = "Open folder"
-    public static let hide = "Hide"
+    private static let en = OrbitL10n(.en)
+
+    public static func pending(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Drive.syncPending) }
+    public static var pending: String { pending(en) }
+    public static func background(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Drive.syncBackground) }
+    public static var background: String { background(en) }
+    public static func openFolder(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Drive.syncOpenFolder) }
+    public static var openFolder: String { openFolder(en) }
+    public static func hide(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Drive.hide) }
+    public static var hide: String { hide(en) }
 
     /// Whether Hide can fold the card to one line: the sync ended with everything sent.
     public static func folds(_ sync: DriveSync) -> Bool { sync.status == "DONE" && sync.failedCount == 0 }
@@ -49,67 +55,89 @@ public enum DriveSyncCard {
     }
 
     /// The card's heading.
-    public static func title(_ sync: DriveSync) -> String {
-        if sync.running { return "Syncing to Drive" }
+    public static func title(_ sync: DriveSync, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if sync.running { return l10n.t(OrbitL10n.Drive.syncTitleRunning) }
         switch sync.status {
-        case "FAILED": return "Sync failed"
-        case "STOPPED": return "Sync stopped"
+        case "FAILED": return l10n.t(OrbitL10n.Drive.syncTitleFailed)
+        case "STOPPED": return l10n.t(OrbitL10n.Drive.syncTitleStopped)
         default:
-            if folds(sync) && sync.filesDone == 0 { return "Already up to date" }
+            if folds(sync) && sync.filesDone == 0 { return l10n.t(OrbitL10n.Drive.syncAlreadyUpToDate) }
             if sync.failedCount > 0 {
                 let total = sync.filesTotal ?? sync.filesDone + sync.failedCount
-                return "Synced \(sync.filesDone.formatted()) of \(total.formatted()) files"
+                return l10n.t(OrbitL10n.Drive.syncSyncedOfFiles, [
+                    "done": .text(l10n.formatNumber(Double(sync.filesDone))),
+                    "total": .text(l10n.formatNumber(Double(total))),
+                ])
             }
-            return "Synced \(DriveLogic.files(sync.filesDone))"
+            return l10n.t(OrbitL10n.Drive.syncSyncedFiles, ["files": .text(DriveLogic.files(sync.filesDone, l10n: l10n))])
         }
     }
 
     /// " in 14 h 6 min", or "" while it runs: how long an ended sync took.
-    public static func took(_ sync: DriveSync) -> String {
+    public static func took(_ sync: DriveSync, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         guard let ended = sync.endedAt.flatMap(DriveLogic.date), let started = DriveLogic.date(sync.startedAt) else { return "" }
-        return " in \(duration(ended.timeIntervalSince(started)))"
+        return l10n.t(OrbitL10n.Drive.syncInDuration, ["duration": .text(duration(ended.timeIntervalSince(started), l10n: l10n))])
     }
 
     /// "12 s", "3 min 4 s": the web's `durationText`.
-    public static func duration(_ seconds: TimeInterval) -> String {
+    public static func duration(_ seconds: TimeInterval, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let s = max(1, Int(seconds.rounded()))
-        if s < 60 { return "\(s) s" }
-        return "\(s / 60) min \(s % 60) s"
+        if s < 60 { return l10n.t(OrbitL10n.Drive.durationSeconds, ["seconds": .number(s)]) }
+        return l10n.t(OrbitL10n.Drive.durationMinutesSeconds, ["minutes": .number(s / 60), "seconds": .number(s % 60)])
     }
 
     /// The folded line of a clean end: what leads the destination link, and what follows it.
-    public static func foldLine(_ sync: DriveSync) -> (lead: String, rest: String) {
-        let trashed = sync.filesDeleted > 0 ? " · \(sync.filesDeleted.formatted()) moved to Trash" : ""
+    public static func foldLine(_ sync: DriveSync, l10n: OrbitL10n = OrbitL10n(.en)) -> (lead: String, rest: String) {
+        let trashed = sync.filesDeleted > 0
+            ? " · " + l10n.t(OrbitL10n.Drive.syncMovedToTrash, ["count": .text(l10n.formatNumber(Double(sync.filesDeleted)))])
+            : ""
         if sync.filesDone == 0 {
-            return ("Already up to date:", " · \(sync.filesSame.formatted()) files checked\(took(sync))\(trashed)")
+            let checked = l10n.t(OrbitL10n.Drive.syncFilesChecked, ["count": .text(l10n.formatNumber(Double(sync.filesSame)))])
+            return (l10n.t(OrbitL10n.Drive.syncAlreadyUpToDateColon), " · \(checked)\(took(sync, l10n: l10n))\(trashed)")
         }
-        let same = sync.filesSame > 0 ? " · \(sync.filesSame.formatted()) already the same" : ""
-        return ("Synced \(DriveLogic.files(sync.filesDone)) to",
-                " · \(DriveLogic.formatSize(sync.bytesSent))\(took(sync))\(same)\(trashed)")
+        let same = sync.filesSame > 0
+            ? " · " + l10n.t(OrbitL10n.Drive.syncAlreadySame, ["count": .text(l10n.formatNumber(Double(sync.filesSame)))])
+            : ""
+        return (l10n.t(OrbitL10n.Drive.syncSyncedFilesTo, ["files": .text(DriveLogic.files(sync.filesDone, l10n: l10n))]),
+                " · \(DriveLogic.formatSize(sync.bytesSent))\(took(sync, l10n: l10n))\(same)\(trashed)")
     }
 
     /// The stats line under the bar: its bold lead, the rest, and what the right side says.
-    public static func stats(_ sync: DriveSync, rate: Double?) -> (lead: String, rest: String, right: String?) {
+    public static func stats(_ sync: DriveSync, rate: Double?, l10n: OrbitL10n = OrbitL10n(.en)) -> (lead: String, rest: String, right: String?) {
         switch sync.status {
         case "CHECKING":
-            return ("Checking files…", " \(sync.filesSeen.formatted()) so far", nil)
+            return (l10n.t(OrbitL10n.Drive.syncCheckingLead),
+                    l10n.t(OrbitL10n.Drive.syncSoFar, ["seen": .text(l10n.formatNumber(Double(sync.filesSeen)))]), nil)
         case "UPLOADING", "STOPPED":
-            let files = "\(sync.filesDone.formatted()) of \((sync.filesTotal ?? 0).formatted()) files"
-            let bytes = "\(DriveLogic.formatSize(sync.bytesSent)) of \(DriveLogic.formatSize(sync.bytesTotal ?? 0))"
+            let files = l10n.t(OrbitL10n.Drive.syncFilesOf, [
+                "done": .text(l10n.formatNumber(Double(sync.filesDone))),
+                "total": .text(l10n.formatNumber(Double(sync.filesTotal ?? 0))),
+            ])
+            let bytes = l10n.t(OrbitL10n.Drive.bytesOf, [
+                "sent": .text(DriveLogic.formatSize(sync.bytesSent)),
+                "total": .text(DriveLogic.formatSize(sync.bytesTotal ?? 0)),
+            ])
             let stopped = sync.status == "STOPPED"
             let pace = stopped ? nil : rate.map { rate in
-                [DriveLogic.rate(rate), sync.bytesTotal.flatMap { DriveLogic.timeLeft(bytesLeft: $0 - sync.bytesSent, rate: rate) }]
+                [DriveLogic.rate(rate), sync.bytesTotal.flatMap { DriveLogic.timeLeft(bytesLeft: $0 - sync.bytesSent, rate: rate, l10n: l10n) }]
                     .compactMap { $0 }.joined(separator: " · ")
             }
-            return (files, "\(stopped ? " synced" : "") · \(bytes)", pace)
+            return (files, "\(stopped ? l10n.t(OrbitL10n.Drive.syncSyncedWord) : "") · \(bytes)", pace)
         default:
-            let trashed = sync.filesDeleted > 0 ? " · \(sync.filesDeleted.formatted()) moved to Trash" : ""
+            let trashed = sync.filesDeleted > 0
+                ? " · " + l10n.t(OrbitL10n.Drive.syncMovedToTrash, ["count": .text(l10n.formatNumber(Double(sync.filesDeleted)))])
+                : ""
             if folds(sync) && sync.filesDone == 0 {
-                return ("\(sync.filesSame.formatted()) files checked", "\(took(sync))\(trashed)", nil)
+                return (l10n.t(OrbitL10n.Drive.syncFilesChecked, ["count": .text(l10n.formatNumber(Double(sync.filesSame)))]),
+                        "\(took(sync, l10n: l10n))\(trashed)", nil)
             }
-            let lead = sync.failedCount > 0 ? "\(sync.failedCount.formatted()) failed" : DriveLogic.files(sync.filesDone)
-            let same = sync.filesSame > 0 ? "\(sync.filesSame.formatted()) already the same" : nil
-            return (lead, " · \(DriveLogic.formatSize(sync.bytesSent))\(took(sync))\(trashed)", same)
+            let lead = sync.failedCount > 0
+                ? l10n.t(OrbitL10n.Drive.syncFailedCount, ["count": .text(l10n.formatNumber(Double(sync.failedCount)))])
+                : DriveLogic.files(sync.filesDone, l10n: l10n)
+            let same = sync.filesSame > 0
+                ? l10n.t(OrbitL10n.Drive.syncAlreadySame, ["count": .text(l10n.formatNumber(Double(sync.filesSame)))])
+                : nil
+            return (lead, " · \(DriveLogic.formatSize(sync.bytesSent))\(took(sync, l10n: l10n))\(trashed)", same)
         }
     }
 
@@ -120,16 +148,20 @@ public enum DriveSyncCard {
     }
 
     /// "4 already the same", "from out/": the line under a running card's stats.
-    public static func meta(_ sync: DriveSync) -> [String] {
+    public static func meta(_ sync: DriveSync, l10n: OrbitL10n = OrbitL10n(.en)) -> [String] {
         guard sync.running else { return [] }
         var parts: [String] = []
-        if sync.filesSame > 0 { parts.append("\(sync.filesSame.formatted()) already the same") }
-        parts.append("from \(sync.sourceName)/")
+        if sync.filesSame > 0 {
+            parts.append(l10n.t(OrbitL10n.Drive.syncAlreadySame, ["count": .text(l10n.formatNumber(Double(sync.filesSame)))]))
+        }
+        parts.append(l10n.t(OrbitL10n.Drive.syncFromSource, ["source": .text(sync.sourceName)]))
         return parts
     }
 
     /// Failed paths the card shows before "Show all".
     public static let failedShown = 5
 
-    public static func showAll(_ sync: DriveSync) -> String { "Show all \(sync.failedCount.formatted())" }
+    public static func showAll(_ sync: DriveSync, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Drive.syncShowAllCount, ["count": .text(l10n.formatNumber(Double(sync.failedCount)))])
+    }
 }

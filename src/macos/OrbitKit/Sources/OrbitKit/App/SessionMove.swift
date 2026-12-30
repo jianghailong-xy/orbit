@@ -63,43 +63,68 @@ public enum SessionMoveLogic {
 
 /// The Move panel's words, and the toast a move leaves (docs/session-folders-move-design.md §4).
 public enum SessionMoveCopy {
-    public static let title = "Move"
-    public static let done = "Done"
-    public static let noFolder = "No Folder"
-    public static let newFolder = "New Folder…"
+    /// The panel's words in one UI language, read from the shared catalog; the static members below are
+    /// the English ones.
+    public struct Words: Sendable {
+        public let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+
+        public var title: String { l10n.t(OrbitL10n.Sessions.folderMove) }
+        public var done: String { l10n.t(OrbitL10n.Common.done) }
+        public var noFolder: String { l10n.t(OrbitL10n.Sessions.folderNoFolder) }
+        public var newFolder: String { l10n.t(OrbitL10n.Sessions.folderNewFolder) }
+        public var newFolderTitle: String { l10n.t(OrbitL10n.Sessions.folderNewFolderTitle) }
+        public var newFolderMessage: String { l10n.t(OrbitL10n.Sessions.folderNewFolderMovesInto) }
+        public var folderNamePlaceholder: String { l10n.t(OrbitL10n.Sessions.folderNamePlaceholder) }
+        public var create: String { l10n.t(OrbitL10n.Sessions.folderCreate) }
+        public var cancel: String { l10n.t(OrbitL10n.Common.cancel) }
+        public var couldNotCreate: String { l10n.t(OrbitL10n.Sessions.folderCouldNotCreate) }
+        public var ok: String { l10n.t(OrbitL10n.Common.ok) }
+        public var moveFailed: String { l10n.t(OrbitL10n.Sessions.folderMoveFailedShort) }
+    }
+    private static let en = Words(OrbitL10n(.en))
+
+    public static var title: String { en.title }
+    public static var done: String { en.done }
+    public static var noFolder: String { en.noFolder }
+    public static var newFolder: String { en.newFolder }
 
     /// The first group's header: the folders of the workspace the session is in.
-    public static func folderGroup(workspace: String) -> String { "Folder in \(workspace)" }
+    public static func folderGroup(workspace: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.folderFolderIn, ["workspace": .text(workspace)])
+    }
 
     /// New Folder…'s system prompt.
-    public static let newFolderTitle = "New Folder"
-    public static let newFolderMessage = "The session moves into it."
-    public static let folderNamePlaceholder = "Name"
-    public static let create = "Create"
-    public static let cancel = "Cancel"
+    public static var newFolderTitle: String { en.newFolderTitle }
+    public static var newFolderMessage: String { en.newFolderMessage }
+    public static var folderNamePlaceholder: String { en.folderNamePlaceholder }
+    public static var create: String { en.create }
+    public static var cancel: String { en.cancel }
 
     /// The alert New Folder… raises when the folder wasn't created, over `createFailure`.
-    public static let couldNotCreate = "Couldn’t Create Folder"
-    public static let ok = "OK"
+    public static var couldNotCreate: String { en.couldNotCreate }
+    public static var ok: String { en.ok }
 
     /// Why the folder wasn't created, in one sentence. The server refuses a name its workspace
     /// already has with a 409, and that is said in so many words; anything else is the server's
     /// own reason (`APIClient.failureReason`).
-    public static func createFailure(_ error: Error, name: String, workspace: String) -> String {
+    public static func createFailure(_ error: Error, name: String, workspace: String,
+                                     l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         if case APIError.http(let status, _) = error, status == 409 {
-            return "There’s already a folder named “\(name)” in \(workspace). Choose another name."
+            return l10n.t(OrbitL10n.Sessions.folderNameTaken, ["name": .text(name), "workspace": .text(workspace)])
         }
-        return "The folder couldn’t be created: \(APIClient.failureReason(error))."
+        return l10n.t(OrbitL10n.Sessions.folderCreateFailure, ["reason": .text(APIClient.failureReason(error))])
     }
 
     /// The toast once a move has gone through: the folder the session went to — or, moved to No
     /// Folder, the one it left.
-    public static func moved(to destination: SessionFolder?, from origin: SessionFolder?) -> String {
-        if let destination { return "Moved to “\(destination.name)”" }
-        if let origin { return "Moved out of “\(origin.name)”" }
-        return "Moved out of its folder"
+    public static func moved(to destination: SessionFolder?, from origin: SessionFolder?,
+                             l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if let destination { return l10n.t(OrbitL10n.Sessions.folderMovedTo, ["folder": .text(destination.name)]) }
+        if let origin { return l10n.t(OrbitL10n.Sessions.folderMovedOut, ["folder": .text(origin.name)]) }
+        return l10n.t(OrbitL10n.Sessions.folderMovedOutOfFolder)
     }
 
     /// The toast when the server refused a move, which put the row back where it was.
-    public static let moveFailed = "Could not move session"
+    public static var moveFailed: String { en.moveFailed }
 }

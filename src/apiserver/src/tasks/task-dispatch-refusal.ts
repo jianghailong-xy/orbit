@@ -1,7 +1,6 @@
-import { createHash, randomUUID } from 'node:crypto';
-
 import { CreatorType, Prisma } from '@prisma/client';
 import {
+  CHECKOUT_REFUSAL_CODES,
   dispatchRefusalNextStep,
   SOURCE_FIX_ACTIONS,
   SOURCE_REFUSAL_CODES,
@@ -14,6 +13,7 @@ import {
 import { Logger } from '@nestjs/common';
 
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
+import { hiddenFromReaders } from '../auth/work-visibility';
 import type { PrismaService } from '../prisma/prisma.service';
 import { branchName, LANDED_RESULTS } from '../projects/project-criterion-landing';
 import { hasResolvedSource } from '../projects/session-source';
@@ -62,16 +62,12 @@ import { hasResolvedSource } from '../projects/session-source';
  * start is a reader of the task, and two shapes of the same fact is one shape more than anybody
  * needs.
  *
- * THE PROJECT'S OWN ITEM
- * ======================
- * A task record and a coordinator message still leave the PROJECT silent about a line that cannot
- * be resolved — nothing on it says work has stopped until somebody reads a task. So each door, in
- * the transaction that records the refusal, also opens the project's `SOURCE_UNRESOLVED` exception
- * item (`raiseSourceUnresolvedBlocker`), one row per ref and code: SR50's kind, at the single
- * landing place migration 0231 declared for it. Both of them, because §10.3's claim is about the
- * CODE and not about the gate that produced it: a checkout refusal names a line a person has to
- * change exactly as a resolution refusal does, and a project page that counted only one of the two
- * would go on saying nothing about half the ways a start stops.
+ * WHOSE IT IS
+ * ===========
+ * The coordinator's. Both doors used to open a CRITICAL `SOURCE_UNRESOLVED` blocker owned by the
+ * account owner as well, and nothing ever ended one: a start refused on one machine and run on the
+ * next minutes later kept its finished project under Needs you. The coordinator is told, handles it,
+ * and asks the owner when it needs something only they can give (SR50).
  *
  * WHAT THIS DOES NOT DO
  * =====================
@@ -96,11 +92,12 @@ export interface RefusedRunSource {
  * The refusal in a failed run's last words, or null when they are anything else.
  *
  * The runner writes a checkout refusal as `<code>: <reason>` (`runSessionProcess`,
- * src/runner-go/session.go), and a run that got that far has a resolved SOURCE — a Legacy session
- * never reaches `setupSourceWorktree`. Both halves are required, so an engine whose own error
- * happens to begin with an upper-case word is not mistaken for one, and any §10.1 code counts: the
- * table is the one list of what a SOURCE refusal can be called, and a second, narrower list here
- * would be a copy of it free to fall behind.
+ * src/runner-go/session.go). A resolved SOURCE is required for every code but the checkout
+ * gate's two: a Legacy (UNBOUND) session's worktree setup refuses with those as well, and since
+ * it never reaches resolution they are the only codes its error line can carry. Both halves are
+ * required, so an engine whose own error happens to begin with an upper-case word is not mistaken
+ * for one, and any §10.1 code counts: the table is the one list of what a SOURCE refusal can be
+ * called, and a second, narrower list here would be a copy of it free to fall behind.
  *
  * The checkout is the second of the two gates that can refuse and say nothing: the first is
  * resolution, which stops BEFORE a pin exists and reaches this record through the pin door instead
@@ -110,10 +107,21 @@ export function readDispatchRefusal(
   error: string | null | undefined,
   run: Pick<RefusedRunSource, 'sourceState'>,
 ): { code: SourceRefusalCode; reason: string } | null {
-  if (!error || !hasResolvedSource(run.sourceState)) return null;
+  if (!error) return null;
   const said = /^([A-Z][A-Z_]+): ([\s\S]+)$/.exec(error.trim());
   if (!said || !(SOURCE_REFUSAL_CODES as readonly string[]).includes(said[1]!)) return null;
-  return { code: said[1] as SourceRefusalCode, reason: said[2]!.trim() };
+  const code = said[1] as SourceRefusalCode;
+  const reason = said[2]!.trim();
+  if (hasResolvedSource(run.sourceState)) return { code, reason };
+  // A Legacy (UNBOUND) session never reaches resolution, so the only refusal its error line can
+  // carry is the checkout gate's — anything else that merely looks like a code is an engine's
+  // words. And there, WORKTREE_REQUIRED can only be an older runner spelling what a current one
+  // calls CHECKOUT_FAILED: the Legacy path has no isolation gate to trip (a configuration that
+  // cannot isolate DEGRADES to shared rather than refusing), so every checkout refusal it reports
+  // is environmental. Classify it as what it is, so the task's record, its comment and the
+  // coordinator's message all give the checkout fix rather than "enable isolation".
+  if (!(CHECKOUT_REFUSAL_CODES as readonly string[]).includes(code)) return null;
+  return { code: code === 'WORKTREE_REQUIRED' ? 'CHECKOUT_FAILED' : code, reason };
 }
 
 /**
@@ -179,93 +187,6 @@ export async function recordDispatchRefusal(
 }
 
 /**
- * §10.3 / SR50's one kind: every SOURCE refusal routes a person to one conclusion — the code line
- * this run was told to start from cannot be resolved, and no retry will change that.
- *
- * The precise code and its executable next step live in the row's `detail`, because the kind is
- * routing vocabulary (which surface, which button) and a kind per code would mean a database CHECK
- * rewrite per error code (SR50).
- */
-export const SOURCE_UNRESOLVED_BLOCKER_KIND = 'SOURCE_UNRESOLVED';
-
-/** How long a HUMAN-recovery blocker waits before it reads as overdue (BL5's escalation alarm). */
-const HUMAN_BLOCKER_ALARM_MS = 30 * 60 * 1_000;
-
-/**
- * The project's exception item for a refusal this module just recorded on the task.
- *
- * WHY A PROJECT NEEDS IT, WHEN THE TASK ALREADY SAYS IT
- * ====================================================
- * `task.dispatch_refusal` is the task's own record, and the coordinator wake delivers it to the
- * conversation that exists. Neither puts the project itself on the needs-human surface: a project
- * whose integration line does not exist has a task that cannot start, and until this write the
- * project page's blocker count said nothing about it. SR50 named the landing place; this is the
- * write.
- *
- * ONE ROW PER LINE, NOT ONE PER RUN
- * =================================
- * The dedupe key is the project's ref and the refusal code — the two facts a person has to change —
- * under 0125's partial unique index on open rows. Two tasks dispatched from the same missing branch
- * are one thing to fix and one row; a second refusal finds the row already open and writes nothing,
- * so a retried request and a repeated attempt both leave exactly one. `taskIds` names the task this
- * row was opened for: the per-run truth is on each task's own column, which is where a reader of a
- * run looks for it.
- *
- * `subject_type` is PROJECT and not TASK for the same reason: what is unresolved is the project's
- * code binding or the branch it names, and the tasks are what it stops. The readers that ask for a
- * task's blockers by `subjectType = 'TASK'` (integration retries, task attribution) are asking about
- * a task's own problem, which this is not.
- *
- * A task that is in no project has no row to hang this on, and gets none: the refusal is still on
- * the task, which is the only place it can legally be recorded (the column is the same one).
- */
-export async function raiseSourceUnresolvedBlocker(
-  tx: Prisma.TransactionClient,
-  refusal: { taskId: string; code: SourceRefusalCode; run: { sourceRef: string | null } },
-  at: Date,
-): Promise<string | null> {
-  const task = await tx.task.findUnique({
-    where: { id: refusal.taskId },
-    select: { projectId: true },
-  });
-  if (!task?.projectId) return null;
-  const projectId = task.projectId;
-  const fixAction = SOURCE_FIX_ACTIONS[refusal.code];
-  const ref = refusal.run.sourceRef;
-  const detail = { code: refusal.code, fixAction, ref, taskIds: [refusal.taskId] };
-  // §11.3: one open episode per key. The project is the index's other half, and the key is the two
-  // facts the fix changes — `${kind}:<code>:<ref>`, the spelling `<kind>:<subject>:<id>` variants in
-  // this tree use, with the code in the subject's place because a missing ref and an unreachable
-  // authority are different fixes on the same line.
-  const dedupeKey = `${SOURCE_UNRESOLVED_BLOCKER_KIND}:${refusal.code}:${ref ?? ''}`;
-  const conditionVersion = createHash('sha256').update(JSON.stringify(detail)).digest('hex');
-  const rows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-    INSERT INTO "project_blocker" (
-      "id", "project_id", "kind", "owner", "recovery", "severity", "required_action",
-      "next_check_at", "subject_type", "subject_id", "detail", "dedupe_key",
-      "lifecycle_generation", "condition_version", "first_seen_at", "last_seen_at", "updated_at"
-    )
-    SELECT ${randomUUID()}::uuid, ${projectId}::uuid, ${SOURCE_UNRESOLVED_BLOCKER_KIND},
-           'USER'::"project_blocker_owner", 'HUMAN'::"project_blocker_recovery",
-           'CRITICAL'::"project_blocker_severity",
-           -- The same sentence the task's own comment carries: the blocker, the comment and the
-           -- coordinator's message are read by different people and must not disagree about what
-           -- to do. It is a fixAction's executable step, not a restatement of the error (BL0).
-           ${dispatchRefusalNextStep({ fixAction, ref })},
-           ${new Date(at.getTime() + HUMAN_BLOCKER_ALARM_MS)}, 'PROJECT', ${projectId},
-           ${JSON.stringify(detail)}::jsonb, ${dedupeKey},
-           coalesce(max(blocker."lifecycle_generation"), 0) + 1,
-           ${conditionVersion}, ${at}, ${at}, ${at}
-      FROM "project_blocker" blocker
-     WHERE blocker."project_id" = ${projectId}::uuid
-       AND blocker."dedupe_key" = ${dedupeKey}
-    ON CONFLICT ("project_id", "dedupe_key") WHERE "resolved_at" IS NULL DO NOTHING
-    RETURNING "id"
-  `);
-  return rows[0]?.id ?? null;
-}
-
-/**
  * Which prerequisite landed each of these commits, by the receipts the closure was built from.
  *
  * The receipts `prerequisiteLandingCommits` reads (projects/session-source.ts): a MERGED receipt's
@@ -277,14 +198,17 @@ async function prerequisitesThatLanded(
   tx: Prisma.TransactionClient,
   taskId: string,
   shas: readonly string[],
-): Promise<Map<string, { id: string; title: string }>> {
+): Promise<Map<string, { id: string; title: string | null }>> {
   if (shas.length === 0) return new Map();
   const edges = await tx.taskDependency.findMany({
     where: { taskId },
-    select: { dependsOnTask: { select: { id: true, title: true } } },
+    select: { dependsOnTask: { select: { id: true, title: true, ownerId: true } } },
   });
-  const prerequisites = new Map(edges.map((edge) => [edge.dependsOnTask.id, edge.dependsOnTask]));
-  if (prerequisites.size === 0) return new Map();
+  if (edges.length === 0) return new Map();
+  // One that somebody who reads the task does not see is named there by its id alone.
+  const ids = edges.map((edge) => edge.dependsOnTask.id);
+  const hidden = await hiddenFromReaders(tx, edges[0]!.dependsOnTask.ownerId, taskId, ids, 'task');
+  const prerequisites = new Map(edges.map(({ dependsOnTask: { id, title } }) => [id, { id, title: hidden.has(id) ? null : title }]));
   const receipts = await tx.sessionMergeReceipt.findMany({
     where: {
       taskId: { in: [...prerequisites.keys()] },
@@ -294,7 +218,7 @@ async function prerequisitesThatLanded(
     select: { taskId: true, sourceSha: true, targetShaAfter: true },
     orderBy: { createdAt: 'asc' },
   });
-  const landedBy = new Map<string, { id: string; title: string }>();
+  const landedBy = new Map<string, { id: string; title: string | null }>();
   for (const receipt of receipts) {
     const prerequisite = receipt.taskId ? prerequisites.get(receipt.taskId) : undefined;
     if (!prerequisite) continue;
@@ -319,7 +243,7 @@ export { dispatchRefusalNextStep };
 /** The note the refusal leaves on the task's own timeline, in place of the generic failure note. */
 function dispatchRefusalComment(
   refusal: TaskDispatchRefusal,
-  landedBy: ReadonlyMap<string, { id: string; title: string }>,
+  landedBy: ReadonlyMap<string, { id: string; title: string | null }>,
 ): string {
   const base = refusal.baseSha
     ? `${refusal.ref ? `${branchName(refusal.ref)} @ ` : ''}\`${refusal.baseSha}\``
@@ -327,7 +251,7 @@ function dispatchRefusalComment(
   const missing = refusal.missing.map(({ sha }) => {
     const prerequisite = landedBy.get(sha);
     return prerequisite
-      ? `- \`${sha}\`, the landed commit of prerequisite “${prerequisite.title}” (${uuidToBase62(prerequisite.id)})`
+      ? `- \`${sha}\`, the landed commit of prerequisite ${prerequisite.title === null ? '' : `“${prerequisite.title}” `}(${uuidToBase62(prerequisite.id)})`
       : `- \`${sha}\``;
   });
   return (

@@ -26,9 +26,14 @@ func sessionMoveRef(id string) string {
 	return "refs/orbit/session-move/" + publicID(id)
 }
 
-// Keep network operations inside the server's release wait. Do not forward git
-// stderr (which can include remote URLs and credentials) to the move dialog.
-const moveGitTimeout = 30 * time.Second
+// The push has to fit in the server's 45 s release wait. The fetch is part of the
+// new machine's own 10 minutes (moveCheckoutWaitMs) and leaves half of them to
+// the checkout. Do not forward git stderr (which can include remote URLs and
+// credentials) to the move dialog.
+const (
+	movePushTimeout  = 30 * time.Second
+	moveFetchTimeout = 5 * time.Minute
+)
 
 func moveGitError(operation string, err error) string {
 	switch {
@@ -82,7 +87,7 @@ func pushMoveTip(ctx context.Context, wt *Worktree, ref string) (string, string)
 	if refusal := secretPushRefusal(repo, tip, "--remotes=origin"); refusal != "" {
 		return "", refusal
 	}
-	ctx, cancel := context.WithTimeout(ctx, moveGitTimeout)
+	ctx, cancel := context.WithTimeout(ctx, movePushTimeout)
 	defer cancel()
 	// A refused switch may have left a ref. Replace only the version we saw.
 	out, err := networkGitContext(ctx, repo, "ls-remote", "--refs", "origin", ref)
@@ -134,7 +139,7 @@ func setupMovedCheckout(ctx context.Context, job *ClaimedSession, dir string, pr
 		// Never rely on FETCH_HEAD: other sessions can fetch concurrently.
 		local := "refs/orbit/session-move-fetch/" + rand.Text()
 		defer git(repo, "update-ref", "-d", local)
-		fetchCtx, cancel := context.WithTimeout(ctx, moveGitTimeout)
+		fetchCtx, cancel := context.WithTimeout(ctx, moveFetchTimeout)
 		defer cancel()
 		if _, err := networkGitContext(fetchCtx, repo, "fetch", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin", ref+":"+local); err != nil {
 			return "", errors.New(moveGitError("fetch the session branch from origin", err))
@@ -166,6 +171,9 @@ func setupMovedCheckout(ctx context.Context, job *ClaimedSession, dir string, pr
 	}
 	wt.BaseSha = resolveBaseSha(repo, id, branch, base)
 	_, _ = git(repo, "update-ref", "-d", absentRefName(id))
+	if err := recordMachineMove(id, preflight, received); err != nil {
+		return "", errors.New("Could not record the session's move to this machine.")
+	}
 	if !received {
 		if _, err := git(repo, "update-ref", receivedMoveRef(id), sha); err != nil {
 			return "", errors.New("Could not record the moved session's checkout.")

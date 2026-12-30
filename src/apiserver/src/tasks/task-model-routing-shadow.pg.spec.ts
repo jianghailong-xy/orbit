@@ -538,10 +538,10 @@ test('earlier work runs feed the decision; task and session details carry each r
       assert.deepEqual(session.route, summary);
       // The Suggested picker, resolved on the Agent's runner from the router's own tier table.
       assert.deepEqual(detail.modelHintOptions, [
-        { level: 'S', provider: 'claude', model: SONNET, label: 'Sonnet 5.5', effort: 'low' },
-        { level: 'M', provider: 'claude', model: SONNET, label: 'Sonnet 5.5', effort: 'medium' },
-        { level: 'L', provider: 'claude', model: OPUS, label: 'Opus 5.5', effort: 'high' },
-        { level: 'XL', provider: 'claude', model: OPUS, label: 'Opus 5.5', effort: 'max' },
+        { level: 'S', engine: 'claude', provider: 'claude', model: SONNET, label: 'Sonnet 5.5', effort: 'low' },
+        { level: 'M', engine: 'claude', provider: 'claude', model: SONNET, label: 'Sonnet 5.5', effort: 'medium' },
+        { level: 'L', engine: 'claude', provider: 'claude', model: OPUS, label: 'Opus 5.5', effort: 'high' },
+        { level: 'XL', engine: 'claude', provider: 'claude', model: OPUS, label: 'Opus 5.5', effort: 'max' },
       ]);
     } finally {
       await services.db.$disconnect();

@@ -237,6 +237,9 @@ func TestSessionMachineMoveConfirmBeforeReassignment(t *testing.T) {
 	if b.WT == nil {
 		t.Fatal(b.SourceRefusal)
 	}
+	if !arrivedByMachineMove(a.SessionID) {
+		t.Fatal("B does not know the session was switched to it")
+	}
 	settleSessionCheckout(b, dir)
 	checkMovedBranch(t, a, dir, origin)
 

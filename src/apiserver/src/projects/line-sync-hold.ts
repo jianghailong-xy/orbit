@@ -1,11 +1,20 @@
 import { Prisma } from '@prisma/client';
 
+/** What every line-sync item's dedupe key starts with. */
+export const LINE_SYNC_DEDUPE_PREFIX = 'IMS:';
+
 /**
  * docs/design/project-line-upstream-sync.md §4.1: the dedupe key of the line-sync item, one OPEN item per line
  * (the open-dedupe index of 0278). The serial key names the repository and the project branch.
  */
 export function lineSyncDedupeKey(serialKey: string): string {
-  return `IMS:${serialKey}`;
+  return `${LINE_SYNC_DEDUPE_PREFIX}${serialKey}`;
+}
+
+/** The first landing a line-sync item holds, by its task (`payload.heldTaskIds`, append-only), or null. */
+export function firstHeldTaskId(payload: unknown): string | null {
+  const held = (payload as { heldTaskIds?: unknown } | null)?.heldTaskIds;
+  return Array.isArray(held) && typeof held[0] === 'string' ? held[0] : null;
 }
 
 /**

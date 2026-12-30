@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   CheckCircleFilled,
   CloseCircleFilled,
@@ -14,6 +14,7 @@ import { Pre } from './Transcript';
 import type { BgShell, BgShellStatus } from '../lib/backgroundShells';
 import { deriveBackgroundShells, mergeBackgroundShells } from '../lib/backgroundShells';
 import {
+  type createTranslator,
   backgroundRow,
   backgroundRowClearedAt,
   progressTrayLine,
@@ -22,14 +23,22 @@ import {
   type BackgroundRowName,
   type TaskProgress,
 } from '@orbit/shared';
+import { useLocale } from '../lib/locale';
 import { splitRecordedNote } from '../lib/deliveredMessage';
 import { parseWatchWake } from '../lib/watches';
 import { parseSessionMessage } from '../lib/sessionMessage';
 import { EMPTY_LIVE_TASK_PROGRESS, type LiveTaskProgress } from '../lib/liveTaskProgress';
+import { killedByLine, jobState } from '../lib/bgJobCard';
+import { clock, emptyOutput, endedFoot, liveFoot, outputLines, reportedNote } from '../lib/jobOutput';
+import { stripAnsi } from '../lib/ansi';
+import { useJobTail } from './JobCard';
+import { JobOutput, JobOutputFoot } from './JobOutput';
 import { TaskProgressBlock } from './TaskProgressBlock';
 import { stopBackgroundJob } from '../api';
 import { Popconfirm } from './ui/Popconfirm';
 import { Tooltip } from './ui/Tooltip';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /** The Job card a bg_run job's row scrolls to (JobCard marks it), where it is on the page. */
 const jobCardOf = (jobId: string): HTMLElement | null =>
@@ -59,6 +68,7 @@ export function BackgroundShellsTray({
   live,
   serverShells,
   liveProgress = EMPTY_LIVE_TASK_PROGRESS,
+  where,
 }: {
   /** The session the list is of: what a job row's Stop asks to stop it in. */
   sessionId?: string;
@@ -67,7 +77,10 @@ export function BackgroundShellsTray({
   serverShells?: BgShell[];
   /** The live progress frames of the background agents and workflows, by launching call. */
   liveProgress?: LiveTaskProgress;
+  /** Where the session runs: its workspace, named where a job's output is read from. */
+  where?: string | null;
 }) {
+  const { t } = useLocale();
   const shells = useMemo(
     () =>
       mergeBackgroundShells(serverShells ?? [], deriveBackgroundShells(events, { sessionLive: !!live })),
@@ -80,7 +93,7 @@ export function BackgroundShellsTray({
     () => backgroundRowClearedAt(lastUserMessageAt(events), lastAgentTurnStartedAt(events)),
     [events],
   );
-  const row = useMemo(() => backgroundRow(shells, since, !!live), [shells, since, live]);
+  const row = useMemo(() => backgroundRow(shells, since, !!live, t), [shells, since, live, t]);
   const [open, setOpen] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   // Held here rather than in the folded name, so opening the list pauses the names, not resets them.
@@ -88,6 +101,9 @@ export function BackgroundShellsTray({
 
   if (row.hidden) return null;
   const toggle = () => setOpen((o) => !o);
+  const spoken = row.countParts.length > 0
+    ? countLine(row.countParts, t)
+    : row.name.mode === 'rotate' ? row.name.items[0].name : row.name.item.name;
 
   return (
     <div className={`bg-tray${open ? ' bg-open' : ''}`}>
@@ -96,12 +112,12 @@ export function BackgroundShellsTray({
         {open ? (
           // Opened, the head keeps the full name and the count; the names stop rotating.
           <>
-            <span className="bg-tray-title">Background processes</span>
+            <span className="bg-tray-title">{t('sessions.transcriptBackgroundTitle')}</span>
             {row.countParts.length > 0 && <CountLine parts={row.countParts} />}
           </>
         ) : (
           <>
-            <span className="bg-tray-title bg-tray-label">{row.label}</span>
+            <span className="bg-tray-title bg-tray-label">{t('sessions.transcriptToolBackground')}</span>
             <FoldedName name={row.name} rotation={rotation} />
           </>
         )}
@@ -118,7 +134,7 @@ export function BackgroundShellsTray({
             toggle();
           }}
           aria-expanded={open}
-          aria-label={open ? 'Hide background processes' : row.accessibilityLabel}
+          aria-label={open ? t('sessions.transcriptBackgroundHide') : t('sessions.transcriptBackgroundSpoken', { summary: spoken })}
         >
           {open ? '▾' : '▸'}
         </button>
@@ -128,6 +144,8 @@ export function BackgroundShellsTray({
           {shells.map((s) => (
             <BgShellRow
               key={s.shellId}
+              sessionId={sessionId}
+              where={where}
               shell={s}
               progress={liveProgress.get(s.toolUseId) ?? s.progress}
               expanded={expandedId === s.shellId}
@@ -193,8 +211,13 @@ export function lastUserMessageAt(events: RunEvent[]): string | null {
   return null;
 }
 
+/** The row's count in the interface's language, off the number its English text (`2 running`) starts with. */
+const countLine = (parts: BackgroundRowCountPart[], t: TranslateFn): string =>
+  parts.map((part) => t('sessions.displayCountRunning', { count: String(parseInt(part.text, 10)) })).join(' · ');
+
 function CountLine({ parts }: { parts: BackgroundRowCountPart[] }) {
-  return <span className="bg-tray-count">{parts.map((part) => part.text).join(' · ')}</span>;
+  const { t } = useLocale();
+  return <span className="bg-tray-count">{countLine(parts, t)}</span>;
 }
 
 const reducedMotion = (): boolean =>
@@ -292,6 +315,8 @@ function RowName({ item, className }: { item: BackgroundRowItem; className: stri
 }
 
 function BgShellRow({
+  sessionId,
+  where,
   shell,
   progress,
   expanded,
@@ -299,6 +324,8 @@ function BgShellRow({
   onGoToCard,
   onStop,
 }: {
+  sessionId?: string;
+  where?: string | null;
   shell: BgShell;
   progress?: TaskProgress;
   expanded: boolean;
@@ -307,34 +334,40 @@ function BgShellRow({
   /** A running bg_run job its runner can stop (R3); unset for anything else. */
   onStop?: () => Promise<unknown>;
 }) {
+  const { t } = useLocale();
   const title = shell.description || shell.command;
   const task = shell.kind === 'agent' || shell.kind === 'workflow';
   // Where a running workflow is, or what a running agent is on — the second line of its row.
-  const line = task && shell.status === 'running' && progress ? progressTrayLine(progress) : null;
+  const line = task && shell.status === 'running' && progress ? progressTrayLine(progress, t) : null;
   const card = expanded && shell.kind === 'job' ? jobCardOf(shell.shellId) : null;
   return (
     <div className={`bg-shell bg-shell-${shell.status}${expanded ? ' bg-shell-open' : ''}`}>
       <div className="bg-shell-head" onClick={onToggle}>
         <BgStatusIcon status={shell.status} />
-        {task && <span className="bg-shell-kind">{shell.kind === 'workflow' ? 'Workflow' : 'Agent'}</span>}
+        {task && <span className="bg-shell-kind">{t(shell.kind === 'workflow' ? 'sessions.transcriptToolWorkflow' : 'sessions.approvalAgent')}</span>}
         {/* The title's own words, only when cut off (docs/mocks/web-tooltips-c ①, ③); the command is in the details. */}
         <Tooltip content={title} truncatedOnly mono align="start">
           <span className="bg-shell-cmd">
             {title}
           </span>
         </Tooltip>
-        <span className="bg-shell-id">{shell.shellId}</span>
-        {shell.startedTs && <span className="bg-shell-age">{relAge(shell.startedTs)}</span>}
+        {shell.kind === 'job' && shell.status === 'failed' && shell.exitCode != null && (
+          <span className="chat-subagent-end-chip is-failed">{t('sessions.transcriptJobExit', { code: String(shell.exitCode) })}</span>
+        )}
+        {shell.kind === 'job' && shell.status === 'killed' && <span className="chat-subagent-end-chip is-stopped">{t('sessions.transcriptJobKilled')}</span>}
+        {/* On a phone a process's id is with its command, in the details; a task's has no other place. */}
+        <span className={`bg-shell-id${task ? '' : ' is-in-details'}`}>{shell.shellId}</span>
+        {shell.startedTs && <span className="bg-shell-age">{relAge(shell.startedTs, t)}</span>}
         {onStop && (
           <span className="bg-shell-stop" onClick={(event) => event.stopPropagation()}>
             <Popconfirm
-              title="Stop this job?"
-              confirmText="Stop"
+              title={t('sessions.transcriptJobStopTitle')}
+              confirmText={t('sessions.transcriptStop')}
               danger
               onConfirm={onStop}
               trigger={
                 <button type="button" className="chat-subagent-link chat-job-stop-btn">
-                  Stop
+                  {t('sessions.transcriptStop')}
                 </button>
               }
             />
@@ -348,35 +381,97 @@ function BgShellRow({
           {progress ? (
             <TaskProgressBlock progress={progress} />
           ) : (
-            <div className="bg-shell-empty">No progress reported yet.</div>
+            <div className="bg-shell-empty">{t('sessions.transcriptNoProgress')}</div>
           )}
         </div>
       )}
       {expanded && !task && (
-        <div className="bg-shell-detail">
-          {/* When the title is the description, still show the actual command. */}
-          {shell.description && shell.command && <Pre text={shell.command} prompt />}
-          {shell.latestOutput ? (
-            <Pre text={shell.latestOutput} threshold={16} muted />
-          ) : (
-            <div className="bg-shell-empty">
-              No output captured yet — either the process hasn't written any, or the
-              workspace hasn't read its .output file.
-            </div>
-          )}
-          <Tooltip content={shell.outputPath} truncatedOnly mono>
-            <div className="bg-shell-meta">
-              {shell.outputPath || shell.shellId}
-              {shell.latestOutputTs ? ` · updated ${relAge(shell.latestOutputTs)}` : ''}
-            </div>
-          </Tooltip>
-          {card && (
-            <button type="button" className="chat-subagent-link bg-shell-goto" onClick={() => onGoToCard(card)}>
-              Go to card
-            </button>
-          )}
-        </div>
+        <ShellDetail sessionId={sessionId} where={where} shell={shell} onGoToCard={card ? () => onGoToCard(card) : undefined} />
       )}
+    </div>
+  );
+}
+
+/**
+ * An opened row: its command on one line, its newest output, and how fresh that is or how it ended. A bg_run job's
+ * output is on its runner and in no event, so it is read from there as its Job card reads it (useJobTail); a plain
+ * shell's is what the session's events carried.
+ */
+function ShellDetail({ sessionId, where, shell, onGoToCard }: {
+  sessionId?: string;
+  where?: string | null;
+  shell: BgShell;
+  onGoToCard?: () => void;
+}) {
+  const { t } = useLocale();
+  const ref = useRef<HTMLDivElement>(null);
+  const [showCommand, setShowCommand] = useState(false);
+  const job = shell.kind === 'job';
+  // Always wanted: a job that ended answers once, and its answer stops the reading.
+  const { tail, failure, reading, quietMs } = useJobTail(sessionId ?? null, job ? shell.shellId : null, job, ref);
+  const live = shell.status === 'running';
+  const state = jobState({ shell, wakes: [], tail, live });
+  const running = state.phase === 'running';
+  const reported = outputLines(stripAnsi(shell.latestOutput ?? ''));
+  const fromRunner = !!tail && tail.lines.length > 0;
+  const lines = fromRunner ? tail.lines : reported;
+  const ms = (iso: string | null | undefined) => (iso ? Date.parse(iso) : null);
+  const killedBy = state.phase === 'killed' ? killedByLine(state.reason, t) : null;
+  const ended = endedFoot({ phase: state.phase, reason: state.reason, exitCode: state.exitCode, startedAt: ms(shell.startedTs), endedAt: ms(state.endedAt) }, t);
+  const foot = ended
+    ? { text: ended, warn: false }
+    : job
+      ? running ? liveFoot({ read: tail?.readAt ?? null, failure, quietMs, where }, t) : null
+      : shell.latestOutputTs ? { text: t('sessions.jobOutputUpdated', { ago: relAge(shell.latestOutputTs, t) }), warn: false } : null;
+  return (
+    <div className="bg-shell-detail" ref={ref}>
+      {showCommand ? (
+        <div>
+          <Pre text={shell.command} prompt />
+          <div className="chat-job-meta">
+            {[
+              shell.shellId,
+              shell.kind,
+              shell.startedTs ? t('sessions.transcriptJobStarted', { time: clock(shell.startedTs) }) : null,
+              where ? t('sessions.transcriptOnPlace', { place: where }) : null,
+              shell.outputPath || null,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </div>
+          <button type="button" className="chat-subagent-link bg-shell-command-less" onClick={() => setShowCommand(false)}>
+            {t('common.showLess')}
+          </button>
+        </div>
+      ) : (
+        <button type="button" className="bg-shell-command" aria-label={t('sessions.jobOutputWholeCommand')} onClick={() => setShowCommand(true)}>
+          <span className="chat-cmd-prompt">$</span>
+          <span className="bg-shell-command-text">{shell.command}</span>
+          <RightOutlined />
+        </button>
+      )}
+      {/* The foot says who stopped it, but for a reason that takes a sentence (a runner's restart). */}
+      {killedBy && !['requested', 'stopped_by_owner', 'stop'].includes(state.reason ?? '') && (
+        <div className="job-out-why">{killedBy}</div>
+      )}
+      <JobOutput
+        lines={lines}
+        counts={fromRunner ? tail.lineCounts : undefined}
+        empty={
+          job
+            ? emptyOutput({ reading, failure, where, running }, t)
+            : t('sessions.transcriptBackgroundNoOutput')
+        }
+        note={fromRunner ? null : reportedNote(failure, where, t)}
+        earlier={fromRunner && tail.truncated}
+      />
+      <JobOutputFoot text={foot?.text} warn={foot?.warn}>
+        {onGoToCard && (
+          <button type="button" className="chat-subagent-link bg-shell-goto" onClick={onGoToCard}>
+            {t('sessions.transcriptGoToCard')}
+          </button>
+        )}
+      </JobOutputFoot>
     </div>
   );
 }
@@ -393,15 +488,16 @@ function BgStatusIcon({ status }: { status: BgShellStatus }) {
 }
 
 // Short relative age ("just now", "5m ago", "3h ago", "2d ago") for a launch / last-read time.
-function relAge(iso: string): string {
-  const t = new Date(iso).getTime();
-  if (!Number.isFinite(t)) return '';
-  const diff = Date.now() - t;
+function relAge(iso: string, t: TranslateFn): string {
+  const at = new Date(iso).getTime();
+  if (!Number.isFinite(at)) return '';
+  const diff = Date.now() - at;
   const min = 60_000;
   const hour = 60 * min;
   const day = 24 * hour;
-  if (diff < min) return 'just now';
-  if (diff < hour) return `${Math.floor(diff / min)}m ago`;
-  if (diff < day) return `${Math.floor(diff / hour)}h ago`;
-  return `${Math.floor(diff / day)}d ago`;
+  const ago = (span: string) => t('sessions.ownerRequestAgo', { span });
+  if (diff < min) return t('sessions.ownerRequestJustNow');
+  if (diff < hour) return ago(t('sessions.ownerRequestSpanMinutes', { count: String(Math.floor(diff / min)) }));
+  if (diff < day) return ago(t('sessions.ownerRequestSpanHours', { count: String(Math.floor(diff / hour)) }));
+  return ago(t('sessions.ownerRequestSpanDays', { count: String(Math.floor(diff / day)) }));
 }

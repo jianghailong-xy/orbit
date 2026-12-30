@@ -56,6 +56,9 @@ public enum ControlEventType: String, Codable, Sendable {
     /// docs/ux/translation-failure-policy.html frame 6). USER-scoped: a nudge to re-read `GET /users/me`
     /// for `translationUnavailableUntil`. Not sent when the skip simply runs out: the client times that.
     case translationStatusChanged = "translation.status_changed"
+    /// The owner's account preferences (`PATCH /users/me/preferences`) changed on another tab or device.
+    /// USER-scoped: a nudge to re-read `GET /users/me` so preferences like `uiLanguage` and `theme` sync live.
+    case preferencesChanged = "preferences.changed"
     /// One write to the owner's Drive committed (docs/drive-technical-design.md §5.4). USER-scoped: a
     /// nudge to re-read what the Drive page shows.
     case driveChanged = "drive.changed"
@@ -215,6 +218,8 @@ public struct ControlSessionSummary: Codable, Equatable, Sendable {
     /// The session's failure reason. Doubly optional for `retryAt`'s reason: `nil` is an older
     /// control plane that omits the key, `.some(nil)` clears it, and `.some(value)` updates it.
     public let error: String??
+    /// That failure's class (`Session.failureReason`), which moves with `error`. Doubly optional for the same reason.
+    public let failureReason: SessionFailureReason??
     /// Completed engine turns, matching the list row; nil from an older control plane.
     public let numTurns: Int?
     /// The PENDING gate computed by `queuedReasonSql`. Doubly optional for `retryAt`'s reason:
@@ -330,6 +335,9 @@ public struct ControlSessionSummary: Codable, Equatable, Sendable {
             : nil
         error = values.contains(.error)
             ? .some(try? values.decodeIfPresent(String.self, forKey: .error))
+            : nil
+        failureReason = values.contains(.failureReason)
+            ? .some(try? values.decodeIfPresent(SessionFailureReason.self, forKey: .failureReason))
             : nil
         numTurns = try? values.decodeIfPresent(Int.self, forKey: .numTurns)
         queuedReason = values.contains(.queuedReason)

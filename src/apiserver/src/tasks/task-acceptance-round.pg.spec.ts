@@ -172,7 +172,7 @@ test('every EXECUTABLE acceptance round is recorded, and the task detail lists t
   await t.test('(1) a round that exits 1 fails the task and is recorded', async () => {
     failingTurn = await acceptanceTurnOf(firstRun);
     const done = await complete(firstRun, failingTurn, {
-      shellExitCode: 1, shellOutput: FAILING_OUTPUT, branchSha: FAILING_SHA,
+      acceptanceEndReason: 'exited', acceptanceDurationMs: 123, shellExitCode: 1, shellOutput: FAILING_OUTPUT, branchSha: FAILING_SHA,
     });
     assert.equal(done.status, 200, done.text);
     assert.equal(await taskStatus(), 'FAILED', 'exit 1 against an expected 0 is FAILED');
@@ -220,6 +220,10 @@ test('every EXECUTABLE acceptance round is recorded, and the task detail lists t
 
     assert.equal(toUuid(String(failed.turnId)), failingTurn);
     assert.equal(failed.exitCode, 1);
+    assert.equal(failed.endReason, 'exited');
+    assert.equal(failed.durationMs, 123);
+    assert.equal(toUuid(String(failed.runnerId)), runnerId);
+    assert.equal(passed.endReason, null);
     assert.equal(failed.expectedExitCode, 0);
     assert.equal(failed.branchSha, FAILING_SHA);
     const tail = String(failed.outputTail);

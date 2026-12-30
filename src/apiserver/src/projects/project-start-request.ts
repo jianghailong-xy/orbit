@@ -252,7 +252,7 @@ export function startReadiness(
             : 'a main branch is a branch of a repository, and this project names none: its '
             + 'coordination workspace has no recorded remote',
       'Wait for the runner to detect origin, or set Repository URL in the coordination workspace '
-        + 'settings. For a project without a repository, suggest line MAIN with no merge check'
+        + 'settings; a folder that is not a git repository has none. For a project without a repository, suggest line MAIN with no merge check'
         + `${policyNamed ? ', no landingPolicy' : ''}${settings.upstreamRef ? ' and no upstreamRef' : ''}.`);
   }
 
@@ -353,7 +353,8 @@ export async function supersedeStaleStartRequest(
  */
 export async function answerStartRequests(
   tx: Prisma.TransactionClient,
-  answer: { ownerId: string; projectId: string; at: Date },
+  /** `userId` is the person whose answer it is. */
+  answer: { userId: string; projectId: string; at: Date },
 ): Promise<void> {
   await tx.projectOpenItem.updateMany({
     where: { projectId: answer.projectId, kind: START_REQUEST_KIND, state: 'OPEN' },
@@ -362,7 +363,7 @@ export async function answerStartRequests(
       resolution: 'APPROVED',
       resolvedAt: answer.at,
       resolvedBy: 'USER',
-      resolvedByUserId: answer.ownerId,
+      resolvedByUserId: answer.userId,
     },
   });
 }

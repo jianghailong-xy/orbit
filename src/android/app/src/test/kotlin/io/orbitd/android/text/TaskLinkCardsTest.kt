@@ -8,9 +8,12 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import io.orbitd.android.MainActivity
 import io.orbitd.android.TestOrbitApplication
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.net.ApiResponse
 import io.orbitd.android.core.net.HttpMethod
 import io.orbitd.android.core.translation.Translation
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.reader.FakeReaderServer
 import io.orbitd.android.translation.InterleavedReply
@@ -149,8 +152,8 @@ class TaskLinkCardsTest {
         compose.onNodeWithText("2 tasks").assertExists()
         compose.onNodeWithText("orbit", useUnmergedTree = true).assertExists()
         compose.onAllNodesWithText("orbit-ws01 · 1 run · 191 turns", useUnmergedTree = true).assertCountEquals(2)
-        compose.onNodeWithText(TaskLinkCopy.NOT_AVAILABLE, useUnmergedTree = true).assertExists()
-        compose.onNodeWithText(TaskLinkCopy.UNAVAILABLE_REASON, useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Not available", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Deleted, or not in this account.", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("inline", substring = true).assertExists()
         compose.onNodeWithText("First task").performClick()
         assertEquals(listOf("orbit-task:${ObjectId.toPublic(a)}"), opened)
@@ -349,5 +352,51 @@ class TaskLinkCardsTest {
         compose.onNodeWithText("Done 2 / 5 · Open 3 · Running 1", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("Fix login redirect").performClick()
         assertEquals(listOf("orbit-task:${ObjectId.toPublic(a)}"), opened)
+    }
+
+    /** Every word in Simplified Chinese is the catalog's, and a run's own words stay as it said them. */
+    @Test fun theCardsWordsAreTranslated() {
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        fun both(words: (OrbitL10n) -> String) = assertNotEquals(words(OrbitL10n(UiLanguage.EN)), words(zh))
+        both { TaskLinkCopy.runs(0, it) }; both { TaskLinkCopy.runs(2, it) }; both { TaskLinkCopy.turns(3, it) }
+        both { TaskLinkCopy.taskCount(4, it) }; both { TaskLinkCopy.stalled(2, it) }
+        both { TaskLinkCopy.progressLine(ProjectLinkPreview("Ship it", 10, 3, 2, 4, 0, 0, 1, null, null), it) }
+        both { TaskLinkCopy.coordinatorLine("Running", it) }
+        listOf("OPEN", "IN_PROGRESS", "DONE", "FAILED", "CANCELLED").forEach { status -> both { TaskLinkCopy.state(task(status = status), it).word } }
+        val red = TaskLinkCopy.facts(task(status = "FAILED", runs = 1, lastRun = TaskLinkPreview.LastRun("FAILED", 0, null, "merge check red")), zh)
+        assertTrue(red, red.endsWith("merge check red"))
+        assertTrue(TaskLinkCopy.coordinatorLine("SOMETHING_NEW", zh).endsWith("SOMETHING_NEW"))
+    }
+
+    /** A refused Run says why: the server's own words where it gave some, the sentence around them in the reader's language. */
+    @Test fun aRefusedRunIsSaidInTheReadersLanguage() = runBlocking {
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        val a = TaskLinkRef("0192f8a0-0000-7000-8000-000000000001", "orbit-task:a")
+        val refused = TaskLinkCards(fetch = { JsonArray(emptyList()) }, execute = { error("runner offline") })
+        assertEquals("Couldn't start the task — runner offline.", refused.run(a))
+        val said = refused.run(a, zh)!!
+        assertTrue(said, "runner offline" in said && "start" !in said)
+        val silent = TaskLinkCards(fetch = { JsonArray(emptyList()) }, execute = { throw IllegalStateException() })
+        assertEquals("Couldn't start the task — the server refused it.", silent.run(a))
+        assertNotEquals(silent.run(a), silent.run(a, zh))
+    }
+
+    /** The cards are drawn in Simplified Chinese when that is the interface's language. */
+    @Test fun theCardsAreDrawnInTheReadersLanguage() {
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        val ref = TaskLinkRef("0192f8a0-0000-7000-8000-000000000001", "orbit-task:0192f8a0-0000-7000-8000-000000000001")
+        val project = TaskLinkRef("0192f8a0-0000-7000-8000-000000000002", "orbit-project:0192f8a0-0000-7000-8000-000000000002")
+        val cards = TaskLinkCards(fetch = { keys -> buildJsonArray { keys.forEach { key -> addJsonObject {
+            put("kind", key.substringBefore(':')); put("id", key.substringAfter(':')); put("state", "unavailable") } } } })
+        compose.runOnUiThread { compose.activity.setContent { MaterialTheme {
+            CompositionLocalProvider(LocalTaskLinkCards provides cards, LocalOrbitL10n provides zh) {
+                TaskLinkCardsReads(cards, 0L)
+                Column { TaskLinkCard(ref, {}); ProjectLinkCard(project, {}) }
+            }
+        } } }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(TaskLinkCopy.notAvailable(zh), useUnmergedTree = true).fetchSemanticsNodes().size == 2 }
+        compose.onAllNodesWithText(TaskLinkCopy.unavailableReason(zh), useUnmergedTree = true).assertCountEquals(2)
+        compose.onNodeWithText(TaskLinkCopy.project(zh), useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Not available", useUnmergedTree = true).assertDoesNotExist()
     }
 }

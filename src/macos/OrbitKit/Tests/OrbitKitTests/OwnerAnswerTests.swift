@@ -156,13 +156,15 @@ final class OwnerAnswerTests: XCTestCase {
                    ownerAnswer: card, authoredByOrbit: authoredByOrbit)
     }
 
-    private func assistant(_ id: String, _ ts: String) -> TranscriptItem {
-        .assistant(AssistantBubble(id: id, text: "…", streamingText: "", seq: 1, turnId: "t", ts: ts))
+    private func assistant(_ id: String, _ ts: String, seq: Int = 1) -> TranscriptItem {
+        .assistant(AssistantBubble(id: id, text: "…", streamingText: "", seq: seq, turnId: "t", ts: ts))
     }
 
-    private func rows(_ state: TranscriptState, records: [ProjectClosedQuestion]) -> [String] {
+    private func rows(_ state: TranscriptState, records: [ProjectClosedQuestion],
+                      afterSeq: TimelineMarkerPlacement = .seq(1)) -> [String] {
         let cards = records.map {
-            DeliveredDecisionCard(kind: .coordinatorQuestionRecord(record: $0), placement: .at($0.resolvedAt))
+            DeliveredDecisionCard(kind: .coordinatorQuestionRecord(record: $0),
+                                  placement: .afterSeq(afterSeq, at: $0.resolvedAt))
         }
         return TranscriptRows.build(state: state, statusCards: [], canPageOlder: false,
                                     showWorkingIndicator: false, decisionCards: cards).map(\.id)
@@ -215,11 +217,12 @@ final class OwnerAnswerTests: XCTestCase {
     func testTheConversationDoesNotDrawTheRecordASecondTime() {
         let other = record("01a0d6a9-d763-70e1-b4cf-8793e971b5aa", at: "2026-10-09T00:25:00.000Z")
         var state = TranscriptState()
-        state.items = [assistant("asked", "2026-10-09T00:10:00.000Z"), assistant("working", "2026-10-09T00:20:00.000Z"),
+        state.items = [assistant("asked", "2026-10-09T00:10:00.000Z", seq: 1),
+                       assistant("working", "2026-10-09T00:20:00.000Z", seq: 2),
                        .user(turn(answer(item: PublicID.toPublic(answer().itemId)))),
-                       assistant("reply", "2026-10-09T00:30:00.000Z")]
+                       assistant("reply", "2026-10-09T00:30:00.000Z", seq: 4)]
         XCTAssertEqual(OwnerAnswer.handedOver(state), [OwnerAnswer.itemKey(answer().itemId)])
-        XCTAssertEqual(rows(state, records: [record(), other]),
+        XCTAssertEqual(rows(state, records: [record(), other], afterSeq: .seq(2)),
                        ["asked", "working", "question-record-01a0d6a9-d763-70e1-b4cf-8793e971b5aa", "told", "reply",
                         "transcript-bottom"])
     }
@@ -249,10 +252,12 @@ final class OwnerAnswerTests: XCTestCase {
     /// carries no card at all.
     func testANotYetAndAnOrdinaryTurnLeaveTheRecordWhereItEnded() {
         var state = TranscriptState()
-        state.items = [assistant("asked", "2026-10-09T00:10:00.000Z"), .user(turn(answer(.doneRequest))),
-                       .user(turn(nil, id: "plain")), assistant("reply", "2026-10-09T00:40:00.000Z")]
+        state.items = [assistant("asked", "2026-10-09T00:10:00.000Z", seq: 1),
+                       .user(turn(answer(.doneRequest))),
+                       .user(turn(nil, id: "plain")),
+                       assistant("reply", "2026-10-09T00:40:00.000Z", seq: 4)]
         XCTAssertTrue(OwnerAnswer.handedOver(state).isEmpty)
-        XCTAssertEqual(rows(state, records: [record()]),
+        XCTAssertEqual(rows(state, records: [record()], afterSeq: .seq(1)),
                        ["asked", "question-record-01a0d6a9-d763-70e1-b4cf-8793e971b511", "told", "plain", "reply",
                         "transcript-bottom"])
     }

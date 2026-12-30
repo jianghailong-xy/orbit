@@ -1159,7 +1159,7 @@ public struct PlanUsageSnapshot: Codable, Equatable, Sendable {
     /// account id, each as its own windows: this snapshot's windows (or buckets) are Default's (web
     /// `codexAccountSnapshot`).
     public var accounts: [String: PlanUsageSnapshot]? = nil
-    public let buckets: [PlanUsageBucket]?
+    public var buckets: [PlanUsageBucket]?
     /// Antigravity only: why the account's latest `/usage` read gave no buckets (shared
     /// `PlanUsageReadError`). Never beside `buckets`; nil from older runners.
     public var readError: PlanUsageReadError? = nil
@@ -1353,6 +1353,17 @@ public struct PlanUsageDisplayGroup: Equatable, Sendable, Identifiable {
         }
         return groups.enumerated().map { index, group in
             PlanUsageDisplayGroup(id: "\(index)-\(group.header ?? "default")", header: group.header, rows: group.rows)
+        }
+    }
+
+    /// The same groups as one list, for a page that draws a row's `groupLabel` above it: each group's
+    /// header on its first row alone, so the engine page names Antigravity's buckets as the sheet does.
+    public static func headed(_ rows: [PlanUsageRow], provider: String?) -> [PlanUsageRow] {
+        group(rows, provider: provider).flatMap { group in
+            group.rows.enumerated().map { index, row in
+                PlanUsageRow(key: row.key, label: row.label, groupLabel: index == 0 ? group.header : nil,
+                             window: row.window, remaining: row.remaining, headline: row.headline)
+            }
         }
     }
 }

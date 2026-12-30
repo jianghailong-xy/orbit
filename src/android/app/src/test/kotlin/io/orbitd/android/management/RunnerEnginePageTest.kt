@@ -110,8 +110,8 @@ class RunnerEnginePageTest {
         compose.onNodeWithText("Antigravity CLI", useUnmergedTree = true).assertExists()
         // Work's 5 hours are down to 4%: a new session starts on Default, and the row carries Default's binding bucket only.
         await("Next: Default")
-        await("3p-weekly"); await("2%")
-        assertEquals("one window on the Antigravity row", 0, shown("gemini-weekly"))
+        await("Third-party (3P)"); await("2%")
+        assertEquals("one window on the Antigravity row", 0, shown("Gemini"))
         // Claude Code's one account: its weekly window, the one closest to its limit, and not its 5-hour one.
         await("Weekly · all models")
         assertEquals(0, shown("5-hour limit"))
@@ -140,7 +140,7 @@ class RunnerEnginePageTest {
         page("engine:antigravity")
         await("Accounts"); await("Work")
         await("~/.orbit/antigravity-accounts/5c2e91a0")
-        await("gemini-5h"); await("96%")
+        await("Gemini"); await("96%")
         await("Google terms restrict personal account sign-in through third-party tools; your account may be suspended.")
         click(hasText("Google terms") and hasClickAction())
         val opened = shadowOf(compose.activity).nextStartedActivity
@@ -420,7 +420,7 @@ class RunnerEnginePageTest {
         beside("Default")
         // Antigravity: Work's five hours are down to 4%.
         fixture.runnerEngines = "[$twoGoogleAccounts]"
-        page("engine:antigravity"); await("gemini-5h")
+        page("engine:antigravity"); await("Third-party (3P)")
         beside("Default")
         // Codex: Default's five hours are nearly spent, so the second account.
         fixture.runnerEngines = """[{"engine":"codex","installed":true,"version":"codex-cli 0.158.0","auth":"yes","accounts":[{"id":"default","auth":"yes","home":"/root/.codex"},

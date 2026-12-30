@@ -17,8 +17,7 @@ import {
   type SessionFolder,
 } from '../api';
 import {
-  MOVE_COPY,
-  FOLDER_COPY,
+  moveCopy,
   folderNameDraft,
   folderNameFailure,
   foldersByName,
@@ -31,6 +30,7 @@ import {
   movedToFolderToast,
   movedToWorkspaceToast,
 } from '../lib/sessionFolders';
+import { useLocale } from '../lib/locale';
 import { ENGINE_PRESET } from '../lib/sessionProviderChoices';
 import { useToast } from '../lib/toast';
 import { useRefreshSessionLists } from '../lib/useControlPlane';
@@ -55,6 +55,7 @@ export interface MoveDialogSession {
  * the server refuses. Either way the lists are read again afterwards. True once the server has it.
  */
 export function useSessionFolderFiling() {
+  const { t } = useLocale();
   const message = useToast();
   const qc = useQueryClient();
   const refreshSessionLists = useRefreshSessionLists();
@@ -82,11 +83,11 @@ export function useSessionFolderFiling() {
     fileInListings(qc, { id: session.id, from: session.folderId ?? null, to: destination });
     try {
       await moveSession(session.id, { folderId: destination });
-      if (!quiet) message.success(movedToFolderToast(folder, origin));
+      if (!quiet) message.success(movedToFolderToast(folder, origin, t));
       return true;
     } catch (error) {
       previous.forEach(([key, value]) => qc.setQueryData(key, value));
-      message.error("Couldn't move the session", moveFailureText(error));
+      message.error(t('sessions.folderMoveFailed'), moveFailureText(error, t));
       return false;
     } finally {
       refreshAfterSessionMove(session);
@@ -101,15 +102,15 @@ export function useSessionFolderFiling() {
   ): Promise<boolean> => {
     const failure = await moveSession(session.id, { folderId: folder?.id ?? null, workspaceId: target.workspaceId }).then(
       () => null,
-      moveFailureText,
+      (error) => moveFailureText(error, t),
     );
     refreshAfterSessionMove(session);
     void qc.invalidateQueries({ queryKey: ['workspaces'] });
     if (failure) {
-      message.error("Couldn't move the session", failure);
+      message.error(t('sessions.folderMoveFailed'), failure);
       return false;
     }
-    message.success(movedToWorkspaceToast(target.name));
+    message.success(movedToWorkspaceToast(target.name, t));
     return true;
   };
   return { fileInFolder, refreshAfterSessionMove, sendToWorkspace };
@@ -122,6 +123,7 @@ export function useSessionFolderFiling() {
  * there. Returns the function and the confirmation to render.
  */
 export function useSessionWorkspaceDrop() {
+  const { t } = useLocale();
   const message = useToast();
   const qc = useQueryClient();
   const [confirm, confirmation] = useConfirm();
@@ -139,28 +141,28 @@ export function useSessionWorkspaceDrop() {
         staleTime: 0,
       });
     } catch (error) {
-      message.error("Couldn't move the session", moveFailureText(error));
+      message.error(t('sessions.folderMoveFailed'), moveFailureText(error, t));
       return;
     }
     // Read defensively: an older server answers the route with something that isn't this shape.
     if (!answer || !Array.isArray(answer.targets)) return;
-    const target = answer.targets.find((t) => t.workspaceId === workspace.id);
-    const refusal = answer.reason ?? target?.reason ?? (target ? null : `It can't move to ${workspace.name}.`);
+    const target = answer.targets.find((each) => each.workspaceId === workspace.id);
+    const refusal = answer.reason ?? target?.reason ?? (target ? null : t('sessions.folderCannotMoveTo', { workspace: workspace.name }));
     if (refusal || !target) {
-      message.error("Couldn't move the session", refusal ?? undefined);
+      message.error(t('sessions.folderMoveFailed'), refusal ?? undefined);
       return;
     }
     void confirm({
-      title: moveConfirmTitle(target, answer),
+      title: moveConfirmTitle(target, answer, t),
       description: (
         <div className="move-confirm-body">
-          {moveConfirmParagraphs(answer, target, fromWorkspace).map((p) => (
+          {moveConfirmParagraphs(answer, target, fromWorkspace, t).map((p) => (
             <p key={p}>{p}</p>
           ))}
         </div>
       ),
-      confirmText: 'Move',
-      cancelText: 'Cancel',
+      confirmText: t('sessions.folderMove'),
+      cancelText: t('common.cancel'),
       onConfirm: () => {
         void sendToWorkspace(session, target, null);
       },
@@ -203,6 +205,8 @@ export function SessionMoveModal({
   const [confirm, confirmation] = useConfirm();
   // The account's managed runner is named by its shared state (Asleep, Waking up…), never Offline.
   const { managed } = useManagedRunner(open);
+  const { t } = useLocale();
+  const copy = moveCopy(t);
   const message = useToast();
   const qc = useQueryClient();
   const { fileInFolder, refreshAfterSessionMove, sendToWorkspace } = useSessionFolderFiling();
@@ -277,16 +281,16 @@ export function SessionMoveModal({
 
   const confirmMove = (target: SessionMoveTarget, folder: { id: string } | null, current: SessionMoveTargets): void => {
     void confirm({
-      title: moveConfirmTitle(target, current),
+      title: moveConfirmTitle(target, current, t),
       description: (
         <div className="move-confirm-body">
-          {moveConfirmParagraphs(current, target, workspace.name).map((p) => (
+          {moveConfirmParagraphs(current, target, workspace.name, t).map((p) => (
             <p key={p}>{p}</p>
           ))}
         </div>
       ),
-      confirmText: 'Move',
-      cancelText: 'Cancel',
+      confirmText: t('sessions.folderMove'),
+      cancelText: t('common.cancel'),
       // Closes at once: the move's progress and outcome are this dialog's to show, not the question's.
       onConfirm: () => {
         void runMove(target, folder);
@@ -306,7 +310,7 @@ export function SessionMoveModal({
     try {
       folder = await createSessionFolder({ workspaceId: where.id, name });
     } catch (error) {
-      setNaming({ draft: naming.draft, saving: false, error: folderNameFailure(error, name, where.name, 'created') });
+      setNaming({ draft: naming.draft, saving: false, error: folderNameFailure(error, name, where.name, 'created', t) });
       return;
     }
     qc.setQueryData<SessionFolder[]>(['session-folders'], (old) => (old ? [...old, folder] : old));
@@ -330,8 +334,8 @@ export function SessionMoveModal({
           className={`folder-name-input${naming.error ? ' error' : ''}`}
           autoFocus
           maxLength={60}
-          placeholder={FOLDER_COPY.namePlaceholder}
-          aria-label="New folder name"
+          placeholder={t('sessions.folderNamePlaceholder')}
+          aria-label={t('sessions.folderNewFolderName')}
           value={naming.draft}
           readOnly={naming.saving}
           onChange={(e) => setNaming({ ...naming, draft: e.target.value, error: null })}
@@ -354,7 +358,7 @@ export function SessionMoveModal({
     <MoveOption
       className="new"
       icon={<FolderAddOutlined />}
-      label={MOVE_COPY.newFolder}
+      label={copy.newFolder}
       disabled={busy}
       onClick={() => setNaming({ draft: '', error: null, saving: false })}
     />
@@ -362,11 +366,11 @@ export function SessionMoveModal({
 
   const firstStep = (
     <>
-      <div className="move-dialog-group">{MOVE_COPY.folderGroup(workspace.name)}</div>
+      <div className="move-dialog-group">{copy.folderGroup(workspace.name)}</div>
       <div className="move-dialog-list">
         <MoveOption
           icon={<InboxOutlined />}
-          label={MOVE_COPY.noFolder}
+          label={copy.noFolder}
           checked={currentFolderId === null}
           disabled={busy}
           onClick={() => void fileIn(null)}
@@ -388,19 +392,19 @@ export function SessionMoveModal({
       </div>
       {targetsQ.isPending ? (
         <>
-          <div className="move-dialog-group">{MOVE_COPY.anotherWorkspaceGroup}</div>
-          <div className="move-dialog-note">{MOVE_COPY.loadingWorkspaces}</div>
+          <div className="move-dialog-group">{copy.anotherWorkspaceGroup}</div>
+          <div className="move-dialog-note">{copy.loadingWorkspaces}</div>
         </>
       ) : targetsQ.isError ? (
         <>
-          <div className="move-dialog-group">{MOVE_COPY.anotherWorkspaceGroup}</div>
+          <div className="move-dialog-group">{copy.anotherWorkspaceGroup}</div>
           <div className="move-dialog-note">
-            Couldn’t load the other workspaces: {(targetsQ.error as Error).message}.
+            {t('sessions.folderOtherWorkspacesFailed', { reason: (targetsQ.error as Error).message })}
           </div>
         </>
       ) : answer && answer.targets.length > 0 ? (
         <>
-          <div className="move-dialog-group">{MOVE_COPY.anotherWorkspaceGroup}</div>
+          <div className="move-dialog-group">{copy.anotherWorkspaceGroup}</div>
           <div className="move-dialog-list">
             {moveTargetRows(answer, providerName).map((row) => (
               <button
@@ -426,13 +430,13 @@ export function SessionMoveModal({
                   <small>{row.detail}</small>
                 </span>
                 {row.enabled && (() => {
-                  const managedRow = managedRowOf(managed, row.target.runnerId);
+                  const managedRow = managedRowOf(managed, row.target.runnerId, t);
                   if (managedRow) {
                     return managedRow.kind === 'available' ? null : (
                       <span className="move-dialog-pill" data-managed-kind={managedRow.kind}>{managedRow.label}</span>
                     );
                   }
-                  return row.target.runnerOnline ? null : <span className="move-dialog-pill">{MOVE_COPY.runnerOffline}</span>;
+                  return row.target.runnerOnline ? null : <span className="move-dialog-pill">{copy.runnerOffline}</span>;
                 })()}
                 {row.enabled && <RightOutlined className="move-dialog-chev" />}
               </button>
@@ -441,7 +445,7 @@ export function SessionMoveModal({
           {answer.reason ? (
             <div className="move-dialog-note">{answer.reason}</div>
           ) : coordinates ? (
-            <div className="move-dialog-note">{MOVE_COPY.coordinatorMoves}</div>
+            <div className="move-dialog-note">{copy.coordinatorMoves}</div>
           ) : null}
         </>
       ) : null}
@@ -450,11 +454,11 @@ export function SessionMoveModal({
 
   const targetStep = step && (
     <>
-      <div className="move-dialog-group">{MOVE_COPY.folderGroup(step.name)}</div>
+      <div className="move-dialog-group">{copy.folderGroup(step.name)}</div>
       <div className="move-dialog-list">
         <MoveOption
           icon={<InboxOutlined />}
-          label={MOVE_COPY.noFolder}
+          label={copy.noFolder}
           disabled={busy || !answer}
           onClick={() => answer && confirmMove(step, null, answer)}
         />
@@ -472,7 +476,7 @@ export function SessionMoveModal({
         {nameField}
         {newFolderOption}
       </div>
-      <p className="move-dialog-foot">{moveTargetFooter(step)}</p>
+      <p className="move-dialog-foot">{moveTargetFooter(step, t)}</p>
     </>
   );
 
@@ -491,7 +495,7 @@ export function SessionMoveModal({
             <button
               type="button"
               className="move-dialog-back"
-              aria-label="Back"
+              aria-label={t('common.back')}
               disabled={busy}
               onClick={() => {
                 setNaming(null);
@@ -503,19 +507,19 @@ export function SessionMoveModal({
             {step.name}
           </span>
         ) : (
-          MOVE_COPY.title
+          copy.title
         )
       }
     >
       <div className="move-dialog-sub">
-        {session.title || 'Untitled session'}
-        {coordinates ? ` · ${MOVE_COPY.coordinatorOf(coordinates.title)}` : null}
+        {session.title || t('sessions.listUntitled')}
+        {coordinates ? ` · ${copy.coordinatorOf(coordinates.title)}` : null}
       </div>
       {step ? targetStep : firstStep}
       {phase && phase !== 'filing' && (
         <div className="move-dialog-progress" role="status">
           <Spinner size="small" aria-hidden />
-          {MOVE_COPY.moving}
+          {copy.moving}
         </div>
       )}
       {confirmation}

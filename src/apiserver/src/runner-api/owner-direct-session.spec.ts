@@ -9,6 +9,7 @@ interface Fixture {
   turns?: Array<{ id: string; sessionId: string; externalSenderSource?: string | null; senderSessionId?: string | null }>;
   guests?: Array<{ id: string; sessionId: string; removedAt: Date | null }>;
   threads?: Array<{ ownerId: string; appId: string; chatId: string; rootMessageId: string; sessionId: string; openAccessOpenId: string | null }>;
+  dingtalkThreads?: Array<{ ownerId: string; sessionId: string; isGroup: boolean }>;
   chatRoutes?: Array<{ id: string; ownerId: string; chatId: string }>;
 }
 
@@ -35,6 +36,10 @@ function makePrisma(fx: Fixture) {
     feishuThread: {
       findMany: async ({ where }: any) =>
         threads.filter((t) => t.ownerId === where.ownerId && where.sessionId.in.includes(t.sessionId)),
+    },
+    dingTalkThread: {
+      findFirst: async ({ where }: any) =>
+        (fx.dingtalkThreads ?? []).find((t) => t.ownerId === where.app.ownerId && where.sessionId.in.includes(t.sessionId) && t.isGroup === where.isGroup) ?? null,
     },
     feishuChatRoute: {
       findFirst: async ({ where }: any) =>
@@ -114,4 +119,16 @@ test('refuses child sessions spawned via parentSessionId, rootSessionId, or cros
   await assert.rejects(() => assertOwnerDirectSession(prisma, 'u1', 's-child-parent'), expectRefused);
   await assert.rejects(() => assertOwnerDirectSession(prisma, 'u1', 's-child-root'), expectRefused);
   await assert.rejects(() => assertOwnerDirectSession(prisma, 'u1', 's-messaged-target'), expectRefused);
+});
+
+test('refuses a session started in a DingTalk group, by its owner too, and allows one of the owner’s direct chat', async () => {
+  const prisma = makePrisma({
+    sessions: [{ id: 's-direct', ownerId: 'u1' }, { id: 's-group', ownerId: 'u1' }],
+    dingtalkThreads: [
+      { ownerId: 'u1', sessionId: 's-direct', isGroup: false },
+      { ownerId: 'u1', sessionId: 's-group', isGroup: true },
+    ],
+  });
+  await assertOwnerDirectSession(prisma, 'u1', 's-direct');
+  await assert.rejects(() => assertOwnerDirectSession(prisma, 'u1', 's-group'), expectRefused);
 });

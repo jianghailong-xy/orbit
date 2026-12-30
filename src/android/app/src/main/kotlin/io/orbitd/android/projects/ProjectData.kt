@@ -5,13 +5,19 @@ import io.orbitd.android.attachments.decodeAttachmentImage
 import io.orbitd.android.core.auth.AuthSession
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.landing.*
 import io.orbitd.android.core.net.*
 import io.orbitd.android.core.protocol.ProtocolException
 import io.orbitd.android.core.protocol.Wire
+import io.orbitd.android.core.teams.WorkScope
 import io.orbitd.android.taskprojects.FeatureWriteRefused
 import io.orbitd.android.reader.LandingEvidencePicture
 import io.orbitd.android.taskprojects.FeatureWrites
+import io.orbitd.android.tasks.deviceRefusal
 import java.io.ByteArrayInputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -30,7 +36,7 @@ class ProjectApi(private val auth: AuthSession, private val handle: SessionHandl
         Wire.decode(auth.request(handle, ApiRequest(path, query = query)).body, JsonElement.serializer())
     private suspend fun readObject(path: List<String>, query: List<Pair<String, String>> = emptyList()) = read(path, query) as JsonObject
 
-    suspend fun index(): List<JsonObject> = (read(listOf("projects")) as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+    suspend fun index(scope: WorkScope = WorkScope.MINE): List<JsonObject> = (read(listOf("projects"), scope.query) as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
     suspend fun document(id: String) = readObject(listOf("projects", id))
     suspend fun panorama(id: String) = readObject(listOf("projects", id, "panorama"))
     suspend fun integration(id: String) = readObject(listOf("projects", id, "integration"))
@@ -166,9 +172,11 @@ class ProjectApi(private val auth: AuthSession, private val handle: SessionHandl
     /** A landing step's evidence file as a stored picture with its stored name; null when the stored file is not an image. */
     internal suspend fun evidencePicture(attachmentId: String): LandingEvidencePicture? {
         val response = auth.request(handle, ApiRequest(listOf("attachments", attachmentId), maxResponseBytes = 25L * 1024 * 1024)).requireSuccess()
-        if (response.header("content-type")?.trim()?.lowercase()?.startsWith("image/") != true) return null
+        val mime = response.header("content-type")?.substringBefore(';')?.trim()?.lowercase()
+        if (mime?.startsWith("image/") != true) return null
         val bitmap = withContext(Dispatchers.Default) { decodeAttachmentImage({ ByteArrayInputStream(response.body) }, maxDimension = 640) }
-        return LandingEvidencePicture(bitmap.asImageBitmap(), AttachmentHeaders.contentDispositionFileName(response.header("content-disposition")).orEmpty())
+        val name = AttachmentHeaders.contentDispositionFileName(response.header("content-disposition")).orEmpty()
+        return LandingEvidencePicture(bitmap.asImageBitmap(), name, mime, response.body)
     }
     suspend fun updateIntegration(id: String, body: JsonObject, revision: String) = send(revision, listOf("projects", id, "integration"), HttpMethod.PATCH, body)
     suspend fun pause(id: String, paused: Boolean, revision: String) = send(revision, listOf("projects", id, if (paused) "pause" else "resume"))
@@ -219,6 +227,8 @@ class ProjectApi(private val auth: AuthSession, private val handle: SessionHandl
     suspend fun cancelPromotion(id: String, promotionId: String) = send("promotion:cancel:$promotionId",
         listOf("projects", id, "promotions", promotionId, "cancel")) as? JsonObject
     suspend fun delete(id: String) = send("delete", listOf("projects", id), HttpMethod.DELETE)
+    /** The owner's Accept of work that landed without their confirmation (contract §10.8). */
+    suspend fun acceptOpenItem(id: String, itemId: String) = send("accept:$itemId", listOf("projects", id, "open-items", itemId, "accept"))
     suspend fun resumeFuse(id: String, episode: String) = send(episode, listOf("projects", id, "fuse", episode, "resume"))
     suspend fun resolveBlocker(id: String, blocker: String, reason: String) = send(blocker, listOf("projects", id, "blockers", blocker, "resolve"),
         body = buildJsonObject { put("reason", reason) })
@@ -279,13 +289,14 @@ object ProjectLine {
 }
 
 /** `APIClient.failureReason`: the server's own sentence when it wrote one (`ComposerLogic.serverMessage`). */
-fun failureReason(error: Throwable): String = when (error) {
+fun failureReason(error: Throwable, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String = when (error) {
     is ApiError -> when {
-        error.status == 401 -> "you're signed out"
+        error.status == 401 -> l10n.t(Projects.worktreeFileSignedOut)
         error.messages.isNotEmpty() -> error.messages.joinToString("\n")
-        else -> (error.body as? JsonObject)?.text("error")?.takeIf { it.isNotEmpty() } ?: "the server returned ${error.status}"
+        else -> (error.body as? JsonObject)?.text("error")?.takeIf { it.isNotEmpty() } ?: l10n.t(Sessions.approvalPressServerReturned, mapOf("status" to error.status))
     }
     // Android's own fences (FeatureWrites) and other refusals made on this device say so in their own words.
-    is IllegalStateException -> error.message?.takeIf { it.isNotBlank() }?.trimEnd('.') ?: "the connection dropped"
-    else -> "the connection dropped"
+    is IllegalStateException -> error.message?.takeIf { it.isNotBlank() }?.let { deviceRefusal(it, l10n) }?.trimEnd('.', '。')
+        ?: l10n.t(Sessions.composerConnectionDropped)
+    else -> l10n.t(Sessions.composerConnectionDropped)
 }

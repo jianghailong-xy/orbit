@@ -98,11 +98,27 @@ final class AntigravityAccountsTests: XCTestCase {
         // The row carries the one closest to its limit — 3p-weekly, at 2% used — and the engine page
         // all four (accountWindows).
         XCTAssertEqual(RunnerPageFormat.engineWindows(hpc, engine: "antigravity", now: now).map(\.groupLabel), ["3p-weekly"])
-        let rows = RunnerPageFormat.accountWindows(hpc, engine: "antigravity", account: "default")
+        let rows = RunnerPageFormat.accountWindows(hpc, engine: "antigravity", account: "default", now: now)
         XCTAssertEqual(rows.map(\.groupLabel), ["gemini-weekly", "gemini-5h", "3p-weekly", "3p-5h"])
         XCTAssertEqual(rows.map(\.label), ["Weekly", "5-hour", "Weekly", "5-hour"])
         XCTAssertEqual(rows.map(\.percent), [0, 0, 2, 0])
         XCTAssertFalse(rows.contains(where: \.remaining), "the share used, as every other engine's")
+    }
+
+    /// A bucket whose reset passed since the last reading is the fresh one it now is, as the usage sheet
+    /// says: nothing used and no reset to name, rather than "94%, Resets 8:50 PM" at 8:55 PM.
+    func testABucketPastItsResetReadsFreshOnTheEnginePage() throws {
+        let reset = ISO8601DateFormatter().date(from: "2026-12-23T12:50:00Z")!
+        let hpc = try runner(engine(accounts: [("default", nil, "yes")], defaultBuckets: [
+            ["id": "gemini-weekly", "window": "weekly", "remainingFraction": 0.06, "resetTime": "2026-12-23T12:50:00Z"],
+            ["id": "3p-weekly", "window": "weekly", "remainingFraction": 0, "resetTime": "2026-12-24T07:25:00Z"]]))
+        let before = RunnerPageFormat.accountWindows(hpc, engine: "antigravity", account: "default",
+                                                     now: reset.addingTimeInterval(-60))
+        XCTAssertEqual(before.map(\.percent), [94, 100])
+        let after = RunnerPageFormat.accountWindows(hpc, engine: "antigravity", account: "default",
+                                                    now: reset.addingTimeInterval(300))
+        XCTAssertEqual(after.map(\.percent), [0, 100])
+        XCTAssertEqual(after.map { $0.window.resetsAt }, [nil, "2026-12-24T07:25:00Z"])
     }
 
     /// ③ Several read like Claude Code: "2 accounts signed in", and on the row the window closest to its
@@ -117,11 +133,11 @@ final class AntigravityAccountsTests: XCTestCase {
         XCTAssertEqual(RunnerPageFormat.engineNextAccount(hpc, engine: "antigravity", now: now), "Default")
         XCTAssertEqual(RunnerPageFormat.engineWindows(hpc, engine: "antigravity", now: now).map(\.groupLabel),
                        ["3p-weekly"])
-        XCTAssertEqual(RunnerPageFormat.accountWindows(hpc, engine: "antigravity", account: "default").map(\.percent),
+        XCTAssertEqual(RunnerPageFormat.accountWindows(hpc, engine: "antigravity", account: "default", now: now).map(\.percent),
                        [0, 0, 2, 0])
-        XCTAssertEqual(RunnerPageFormat.accountWindows(hpc, engine: "antigravity", account: work).map(\.percent),
+        XCTAssertEqual(RunnerPageFormat.accountWindows(hpc, engine: "antigravity", account: work, now: now).map(\.percent),
                        [39, 96, 0, 0])
-        XCTAssertEqual(RunnerPageFormat.accountWindows(hpc, engine: "antigravity", account: "gone"), [])
+        XCTAssertEqual(RunnerPageFormat.accountWindows(hpc, engine: "antigravity", account: "gone", now: now), [])
     }
 
     /// ④ Any account signed out is the row's to say, and the usual Sign In with it.
@@ -131,7 +147,7 @@ final class AntigravityAccountsTests: XCTestCase {
         XCTAssertEqual(RunnerPageFormat.engineStatus(try agy(hpc), runner: hpc),
                        RunnerPageFormat.Status(text: "Signed out", tone: .warn))
         XCTAssertTrue(RunnerPageFormat.needsSignIn(try agy(hpc)))
-        XCTAssertEqual(RunnerPageFormat.accountWindows(hpc, engine: "antigravity", account: work), [],
+        XCTAssertEqual(RunnerPageFormat.accountWindows(hpc, engine: "antigravity", account: work, now: now), [],
                        "a signed-out account has no quota")
         XCTAssertEqual(RunnerPageFormat.engineNextAccount(hpc, engine: "antigravity", now: now), "Default",
                        "a new session still starts on the one that is in, as web's row says")
@@ -142,8 +158,8 @@ final class AntigravityAccountsTests: XCTestCase {
         let defaultOut = try runner(engine(auth: "no", accounts: [("default", nil, "no"), (work, "Work", "yes")],
                                            others: [work: workBuckets]))
         XCTAssertEqual(RunnerPageFormat.engineStatus(try agy(defaultOut), runner: defaultOut)?.text, "Signed out")
-        XCTAssertEqual(RunnerPageFormat.accountWindows(defaultOut, engine: "antigravity", account: "default"), [])
-        XCTAssertEqual(RunnerPageFormat.accountWindows(defaultOut, engine: "antigravity", account: work).map(\.percent),
+        XCTAssertEqual(RunnerPageFormat.accountWindows(defaultOut, engine: "antigravity", account: "default", now: now), [])
+        XCTAssertEqual(RunnerPageFormat.accountWindows(defaultOut, engine: "antigravity", account: work, now: now).map(\.percent),
                        [39, 96, 0, 0])
         XCTAssertEqual(RunnerPageFormat.engineNextAccount(defaultOut, engine: "antigravity", now: now), "Work")
         XCTAssertEqual(RunnerPageFormat.engineWindows(defaultOut, engine: "antigravity", now: now).map(\.percent), [96])
@@ -257,6 +273,17 @@ final class AntigravityAccountsTests: XCTestCase {
         XCTAssertTrue(CodexAccounts.nearlySpent(try XCTUnwrap(CodexAccounts.snapshot(usage, account: work)), now: now))
     }
 
+    /// A session on a Gemini model is not kept off an account whose third-party week is spent.
+    func testAutomaticWeighsOnlyTheBucketsTheModelSpends() throws {
+        let accounts = [RunnerEngineAccount(id: "default", auth: "yes"), RunnerEngineAccount(id: work, name: "Work", auth: "yes")]
+        let theirs = buckets([0.98, 0.94, 0, 1], weekly: "2026-10-10T00:05:00Z", fiveHour: "2026-10-06T11:40:00Z")
+        let usage = try XCTUnwrap(try agy(try runner(engine(accounts: [("default", nil, "yes"), (work, "Work", "yes")],
+                                                          defaultBuckets: defaultBuckets, others: [work: theirs]))).planUsage)
+        XCTAssertEqual(CodexAccounts.toStartOn(accounts, usage: usage, now: now, model: "gemini-4-neon"), work)
+        XCTAssertEqual(CodexAccounts.toStartOn(accounts, usage: usage, now: now, model: "claude-opus-5-5"), "default")
+        XCTAssertEqual(CodexAccounts.toStartOn(accounts, usage: usage, now: now), "default")
+    }
+
     /// A new session with no account picked starts where quota would go to waste first — but not on
     /// an account whose 5 hours are 80% used, nor on one signed out (shared `accountToStartOn`).
     func testAutomaticWeighsGoogleAccountsAsItWeighsEveryOther() throws {
@@ -333,6 +360,22 @@ final class AntigravityAccountsTests: XCTestCase {
             AccountChoice(id: "default", label: "Default", quota: "env key"),
             AccountChoice(id: work, label: "Work", quota: "gemini-5h 96%", nearLimit: true),
         ], "it runs, on the key: not an account that is signed out")
+    }
+
+    /// A session on a Gemini model is not told of a spent third-party week: each account's row weighs
+    /// only the buckets the model spends.
+    func testThePickerWeighsOnlyTheBucketsTheModelSpends() throws {
+        let spent = buckets([0.98, 0.94, 0, 1], weekly: "2026-10-10T17:31:00Z", fiveHour: "2026-10-06T14:28:00Z")
+        let hpc = try runner(engine(accounts: [("default", nil, "yes"), (work, "Work", "yes")],
+                                    defaultBuckets: spent, others: [work: workBuckets]))
+        let health = try XCTUnwrap(hpc.engines?.first { $0.engine == "antigravity" })
+        let usage = CodexAccounts.usage("antigravity", planUsage: nil, engines: hpc.engines)
+        func quotas(_ model: String?) -> [String?]? {
+            SessionProviderChoices.accountChoices(health, usage: usage, now: now, model: model)?.map(\.quota)
+        }
+        XCTAssertEqual(quotas("gemini-4-neon"), ["gemini-5h 6%", "gemini-5h 96%"])
+        XCTAssertEqual(quotas("claude-opus-5-5"), ["3p-weekly 100%", "3p-weekly 0%"])
+        XCTAssertEqual(quotas(nil), ["3p-weekly 100%", "gemini-5h 96%"])
     }
 
     // MARK: Needs Attention

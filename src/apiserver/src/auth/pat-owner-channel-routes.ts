@@ -26,6 +26,13 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   // The owner's Confirm on a LANDING_POLICY_CHANGE card (docs/design/agent-first-landing.md §9.3, §10.3):
   // writes project_landing_policy; also refuses any acting session, LANDING_POLICY_OWNER_CHANNEL_ONLY.
   'POST /owner-requests/:id/apply-landing-policy',
+  // The owner's Confirm on a PUBLIC_PREVIEW card: the only door that writes PUBLIC and publicUntil.
+  'POST /owner-requests/:id/confirm-public-preview',
+  // Hosted services (docs/cloud-services-design.md §3.2, §3.4, §5.2): public visibility and write-only secrets are the
+  // account owner's interactive LOGIN actions, never a PAT or an acting session.
+  'POST /services/:id/visibility',
+  'PUT /services/:id/secrets/:name',
+  'DELETE /services/:id/secrets/:name',
   // The guide's machine checks (docs/guide-in-ask-design.md §4.4, §6): asking a machine to collect, sending what it
   // collected to the guide's model, and discarding it are the person's own presses. Each also refuses an acting
   // session, GUIDE_OWNER_CHANNEL_ONLY.
@@ -36,6 +43,8 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   // its message, and Dismiss declines it. Both also refuse an acting session, GUIDE_OWNER_CHANNEL_ONLY.
   'POST /help/ask/:id/actions/:actionId/approve',
   'POST /help/ask/:id/actions/:actionId/dismiss',
+  // The Send feedback card (design §4.9): Send is the person's own press, and also refuses an acting session.
+  'POST /help/ask/:id/feedback/:feedbackId',
   'GET /account-secrets',
   'POST /account-secrets',
   'GET /account-secrets/grants',
@@ -45,7 +54,13 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   'POST /tasks/:taskId/owner-confirmation',
   'POST /tasks/:taskId/evidence/decision',
   'POST /tasks/:taskId/evidence/:revision/restart',
+  // A preview's one-time owner code crosses to another origin: only the owner's LOGIN, never a token or acting session.
+  'POST /previews/grant',
   'POST /sessions/:id/approvals/:approvalId/decision',
+  // The same decision on a card named by itself, for whoever answers one asked in a conversation they do not see
+  // (docs/team-design.md §7.3), and the list of those that wait on them.
+  'GET /account/approvals',
+  'POST /account/approvals/:approvalId/decision',
   // Run now (docs/mocks/queued-run-now decision E): starting a queued message over the runner's limit is a person's
   // act, so agents cannot skip the queue for themselves. It also refuses an acting session, RUN_NOW_OWNER_CHANNEL_ONLY.
   'POST /sessions/:id/run-now',
@@ -85,7 +100,6 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   'GET /projects/:id/acceptance/criteria-decisions/pending',
   'POST /projects/:id/fuse/:episodeId/resume',
   'POST /projects/:id/open-items/:itemId/answer',
-  'POST /projects/:id/open-items/:itemId/return-to-coordinator',
   'POST /projects/:id/open-items/:itemId/resolve',
   // §10.8's Accept: work that reached the branch without the owner's confirmation, accepted by them.
   'POST /projects/:id/open-items/:itemId/accept',
@@ -163,11 +177,14 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   'POST /wiki/chat-drafts/:id/undo',
   'POST /wiki/chat-drafts/:id/retry',
   'POST /wiki/chat-drafts/:id/seen',
-  // Connecting a Feishu group, and changing or removing one (docs/feishu-bot-design.md §8.1, §8.3): each lets people in
+  // Connecting a Feishu or DingTalk group, and changing or removing one (docs/feishu-bot-design.md §8.1, §8.3): each lets people in
   // the group start agents on the owner's machines, in the mode the owner chose.
   'POST /integrations/feishu/chats/confirm',
   'PATCH /integrations/feishu/chats/:id',
   'DELETE /integrations/feishu/chats/:id',
+  'POST /integrations/dingtalk/chats/confirm',
+  'PATCH /integrations/dingtalk/chats/:id',
+  'DELETE /integrations/dingtalk/chats/:id',
   // Who can use the Feishu bot (docs/feishu-bot-design.md §14.1): opening it lets everyone the app is available to in
   // Feishu start agents on the owner's machines, in the workspace and mode chosen here.
   'PUT /integrations/feishu/access',
@@ -178,6 +195,11 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   'GET /integrations/feishu/setup-sessions/:userCode',
   'POST /integrations/feishu/setup-sessions/:userCode/approve',
   'POST /integrations/feishu/setup-sessions/:userCode/deny',
+  // And the DingTalk ones (docs/design/dingtalk-bot.md §10).
+  'POST /integrations/dingtalk/agent-setup',
+  'GET /integrations/dingtalk/setup-sessions/:userCode',
+  'POST /integrations/dingtalk/setup-sessions/:userCode/approve',
+  'POST /integrations/dingtalk/setup-sessions/:userCode/deny',
   // A scheduled task's two cards (docs/scheduled-tasks-design.md §4, §9.1): Create on a create card writes the schedule
   // and its envelope, Allow on an envelope card grows what it may do; Not now and Decline answer them. Each also refuses
   // a request carrying an acting session, SCHEDULE_DECISION_OWNER_CHANNEL_ONLY.

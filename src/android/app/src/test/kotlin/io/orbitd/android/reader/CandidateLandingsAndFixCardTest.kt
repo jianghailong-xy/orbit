@@ -4,6 +4,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -12,6 +13,12 @@ import io.orbitd.android.TestOrbitApplication
 import io.orbitd.android.cards.LandingFixCardView
 import io.orbitd.android.core.cards.CardFamily
 import io.orbitd.android.core.cards.InteractionCard
+import io.orbitd.android.core.cards.LandingFixCopy
+import io.orbitd.android.core.cards.LandingFixWords
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.core.landing.*
 import io.orbitd.android.ui.OrbitTheme
 import java.time.Instant
@@ -36,7 +43,7 @@ class CandidateLandingsAndFixCardTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
     private val now = Instant.parse("2026-12-07T14:20:00Z")
 
-    @Test fun upgradedLandingFixCardDisplaysAgentCheckFailureAndScreenshotEvidence() {
+    private fun card(): InteractionCard {
         val fixTurnText = """
             Orbit could not land your work for "Web Settings & Start UI" into main (candidate 35Cand001).
 
@@ -56,7 +63,7 @@ class CandidateLandingsAndFixCardTest {
             If this is not yours to fix, end your turn without committing and say why; the project coordinator will take over.
             The full record: landing 35LandSess1.
         """.trimIndent()
-        val card = InteractionCard(
+        return InteractionCard(
             key = "landing-fix:1",
             family = CardFamily.EXCEPTION,
             title = "Landing fix",
@@ -66,6 +73,10 @@ class CandidateLandingsAndFixCardTest {
             binding = "b1",
         )
 
+    }
+
+    @Test fun upgradedLandingFixCardDisplaysAgentCheckFailureAndScreenshotEvidence() {
+        val card = card()
         compose.runOnUiThread {
             compose.activity.setContent {
                 OrbitTheme(darkTheme = false) {
@@ -80,5 +91,30 @@ class CandidateLandingsAndFixCardTest {
         compose.onNodeWithTag("landing-fix:1:kind").assertTextEquals("Agent check failed")
         compose.onNodeWithTag("landing-fix:1:agent-check:0").assertExists()
         compose.onNodeWithTag("landing-fix:1:evidence:0:name").assertTextEquals("mobile-375px-overflow.png")
+    }
+
+    /** The card's own words in Chinese — eyebrow, chip, title, foot and the evidence caption — with the turn's lines as written. */
+    @Test fun theLandingFixCardReadsInChinese() {
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        val card = card()
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                CompositionLocalProvider(LocalOrbitL10n provides zh) {
+                    OrbitTheme(darkTheme = false) {
+                        Column(Modifier.verticalScroll(rememberScrollState())) { LandingFixCardView(card, event = null) }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("landing-fix:1:head").assertTextEquals(zh.t(Projects.landingFixFromOrbitLanding))
+        compose.onNodeWithTag("landing-fix:1:kind").assertTextEquals(zh.t(Projects.landingFixAgentCheckFailed))
+        compose.onNodeWithTag("landing-fix:1:title").assertTextEquals(LandingFixWords(zh).couldNotLand("main"))
+        compose.onNodeWithTag("landing-fix:1:foot").assertTextEquals(zh.t(Projects.landingFixFoot, mapOf("branch" to "main")))
+        compose.onNodeWithText(zh.t(Projects.landingCardAgentBadge), useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Annotated failing element attached to fix turn · " +
+            zh.t(Projects.landingFixAttachedToFixTurn, mapOf("step" to "Browser visual check · Mobile 375px")), useUnmergedTree = true).assertExists()
+        assertNotEquals("Agent check failed", zh.t(Projects.landingFixAgentCheckFailed))
+        assertNotEquals(LandingFixCopy.couldNotLand("main"), LandingFixWords(zh).couldNotLand("main"))
     }
 }

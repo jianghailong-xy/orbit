@@ -5,6 +5,7 @@ import {
   Delete,
   Get,
   Headers,
+  Inject,
   Logger,
   NotFoundException,
   Optional,
@@ -20,7 +21,9 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { Prisma } from '@prisma/client';
+import { RunEventType } from '@orbit/shared';
 import { PrismaService } from '../prisma/prisma.service';
+import { RealtimeService } from '../realtime/realtime.service';
 import type { UploadedFile } from '../attachments/attachments.media';
 import { AccountClosure } from './account-closure';
 import { AVATAR_MAX_BYTES, readAvatar } from './avatar';
@@ -33,6 +36,10 @@ import { changedByOf, mergePreferences, recordDefaultPermissionModeChange, withC
 import { translationAvailable, translationUnavailableUntil } from '../sessions/translation';
 import { promptOptimizerAvailable } from '../sessions/prompt-optimizer';
 import { SandboxControl } from '../managed-runners/sandbox-control';
+import { Reads } from '../auth/owner-actor-reads.decorator';
+import { TeamRole } from '../auth/team-role';
+import { MANAGED_RUNNER_PREVIEW_GATE, type ManagedRunnerPreviewGate } from '../managed-runners/managed-runner-preview-gate';
+import { MANAGED_RUNNER_SERVICES_GATE, type ManagedRunnerServicesGate } from '../managed-runners/managed-runner-services-gate';
 
 /** What every answer about one's own account reads: the account, when its photo was set, and how
  *  it signs in. */
@@ -84,12 +91,20 @@ export class UsersController {
     // The account's sandbox switch acts here: turning it off stops what runs (docs/sandbox-design.md §3). Optional
     // for the same harnesses; the global ManagedRunnerModule provides it.
     @Optional() private readonly sandboxes?: SandboxControl,
+    // Broadcasts `preferences.changed` to other open tabs and devices after a preferences PATCH commits.
+    // Optional for the same harnesses; the global RealtimeModule provides it.
+    @Optional() private readonly realtime?: RealtimeService,
+    // The preview switch acts here: Settings › Sandboxes lists previews only while it is on
+    // (docs/cloud-services-design.md §6). Optional for the same harnesses; the global preview gate module provides it.
+    @Optional() @Inject(MANAGED_RUNNER_PREVIEW_GATE) private readonly previews?: ManagedRunnerPreviewGate,
+    @Optional() @Inject(MANAGED_RUNNER_SERVICES_GATE) private readonly servicesGate?: ManagedRunnerServicesGate,
   ) {}
 
   @UseGuards(JwtAuthGuard)
   @Get('me')
+  @Reads('actorId')
   async me(@CurrentUser() user: AuthUser) {
-    const account = await this.prisma.user.findUnique({ where: { id: user.userId }, select: ME_SELECT });
+    const account = await this.prisma.user.findUnique({ where: { id: user.actorId }, select: ME_SELECT });
     return account && this.answer(account);
   }
 
@@ -115,7 +130,8 @@ export class UsersController {
       else if (mark.helpAskId) changedByGuide[key] = { askId: mark.helpAskId, at: mark.at, from: mark.from };
     }
     // Whether this server has sandboxes at all: Settings › Sandboxes is a page only where it does.
-    return { ...asMe(account), sandboxesAvailable: this.sandboxes?.available === true, changedBy, changedByGuide };
+    // Whether it serves preview routes: the previews list is drawn only while it does.
+    return { ...asMe(account), sandboxesAvailable: this.sandboxes?.available === true, previewsAvailable: this.previews?.enabled === true, servicesAvailable: this.servicesGate?.enabled === true, changedBy, changedByGuide };
   }
 
   /**
@@ -126,11 +142,12 @@ export class UsersController {
    */
   @UseGuards(JwtAuthGuard)
   @Patch('me')
+  @Reads('actorId')
   async updateProfile(@CurrentUser() user: AuthUser, @Body() dto: UpdateProfileDto) {
     const name = dto.name.trim();
     if (!name) throw new BadRequestException('name must not be empty');
     return this.answer(await this.prisma.user.update({
-      where: { id: user.userId },
+      where: { id: user.actorId },
       data: { name },
       select: ME_SELECT,
     }));
@@ -144,12 +161,13 @@ export class UsersController {
   @UseGuards(JwtAuthGuard)
   @Put('me/avatar')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: AVATAR_MAX_BYTES } }))
+  @Reads('actorId')
   async setAvatar(@CurrentUser() user: AuthUser, @UploadedFileParam() file: UploadedFile | undefined) {
     const { mimeType, data } = readAvatar(file);
     const updatedAt = new Date();
     await this.prisma.userAvatar.upsert({
-      where: { userId: user.userId },
-      create: { userId: user.userId, mimeType, data, updatedAt },
+      where: { userId: user.actorId },
+      create: { userId: user.actorId, mimeType, data, updatedAt },
       update: { mimeType, data, updatedAt },
     });
     return this.me(user);
@@ -164,16 +182,18 @@ export class UsersController {
    */
   @UseGuards(JwtAuthGuard)
   @Delete('me')
+  @Reads('actorId')
   closeAccount(@CurrentUser() user: AuthUser) {
-    return this.closure!.close(user.userId);
+    return this.closure!.close(user.actorId);
   }
 
   /** Remove the current user's profile photo, so every client draws the name's first letter again.
    *  Returns the same shape as `me`. */
   @UseGuards(JwtAuthGuard)
   @Delete('me/avatar')
+  @Reads('actorId')
   async removeAvatar(@CurrentUser() user: AuthUser) {
-    await this.prisma.userAvatar.deleteMany({ where: { userId: user.userId } });
+    await this.prisma.userAvatar.deleteMany({ where: { userId: user.actorId } });
     return this.me(user);
   }
 
@@ -184,9 +204,10 @@ export class UsersController {
    */
   @UseGuards(JwtAuthGuard)
   @Get('me/avatar')
+  @Reads('actorId')
   async avatar(@CurrentUser() user: AuthUser): Promise<StreamableFile> {
     const photo = await this.prisma.userAvatar.findUnique({
-      where: { userId: user.userId },
+      where: { userId: user.actorId },
       select: { mimeType: true, data: true },
     });
     if (!photo) throw new NotFoundException('no profile photo');
@@ -201,6 +222,8 @@ export class UsersController {
    */
   @UseGuards(JwtAuthGuard)
   @Patch('me/preferences')
+  @TeamRole('VIEWER')
+  @Reads('actorId', 'ownerId')
   async updatePreferences(
     @CurrentUser() user: AuthUser,
     @Body() dto: UpdatePreferencesDto,
@@ -211,26 +234,29 @@ export class UsersController {
     if (dto.defaultModels !== undefined) {
       // Keyed by (engine, provider) — `<engine>:<provider>` — and an older client's own keys kept as it
       // wrote them, beside the new key each means (docs/provider-engine-contract.md §6.5).
-      values.defaultModels = await normalizeDefaultModels(this.prisma, user.userId, dto.defaultModels);
+      values.defaultModels = await normalizeDefaultModels(this.prisma, user.ownerId, dto.defaultModels);
     }
     const sender = senderClientColumns(senderClientOfRequest(user.credential, client, device));
     const account = await withTransactionRetry(this.prisma, async (tx) => {
       const [row] = await tx.$queryRaw<Array<{ preferences: Prisma.JsonValue }>>`
-        SELECT "preferences" FROM "user" WHERE "id" = ${user.userId}::uuid FOR NO KEY UPDATE`;
+        SELECT "preferences" FROM "user" WHERE "id" = ${user.actorId}::uuid FOR NO KEY UPDATE`;
       const current = (row?.preferences ?? {}) as Record<string, unknown>;
       const { merged, written } = mergePreferences(current, values);
       // Settings changed directly by the owner lose their conversation-card mark.
       const preferences = withChangedBy(merged, written);
       const updated = await tx.user.update({
-        where: { id: user.userId },
+        where: { id: user.actorId },
         data: { preferences: preferences as Prisma.InputJsonValue },
         select: ME_SELECT,
       });
-      await recordDefaultPermissionModeChange(tx, user.userId, current, preferences, sender);
+      await recordDefaultPermissionModeChange(tx, user.actorId, current, preferences, sender);
       return updated;
     }, loggedRetry(this.logger, 'users.updatePreferences'));
-    // Committed off: every sandbox of the account that runs stops now, its storage kept.
-    if (dto.sandboxesEnabled === false) await this.sandboxes?.accountTurnedOff(user.userId);
+    // Committed off: every sandbox of the person's own account that runs stops now, its storage kept. Never a team's,
+    // whichever account they act in: the switch is theirs.
+    if (dto.sandboxesEnabled === false) await this.sandboxes?.accountTurnedOff(user.actorId);
+    // Notify the owner's other open tabs and devices to re-read `GET /users/me` (`preferences.changed`).
+    this.realtime?.publishForUser(user.actorId, RunEventType.PREFERENCES_CHANGED, user.actorId);
     return this.answer(account);
   }
 }

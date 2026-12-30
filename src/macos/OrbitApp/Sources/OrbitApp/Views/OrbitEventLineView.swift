@@ -31,6 +31,7 @@ struct OrbitEventLineView: View {
     /// How far a turn written into the running turn has got (`BackgroundWakeCard.steerState`).
     var steerState: String?
 
+    @Environment(\.l10n) private var l10n
     @State private var open = false
     @State private var copiedSandbox: String?
     @State private var showingRaw = false
@@ -89,7 +90,7 @@ struct OrbitEventLineView: View {
                 cardShape.strokeBorder(borderStroke, lineWidth: 1)
             }
             if undelivered {
-                Text(BackgroundWakeCard.undelivered)
+                Text(l10n.t(OrbitL10n.Sessions.messageUndelivered))
                     .font(.orbitMeta).foregroundStyle(.orange)
                     .padding(.leading, 12)
             }
@@ -161,7 +162,7 @@ struct OrbitEventLineView: View {
     }
 
     private var titleView: some View {
-        Text(title ?? OrbitEvent.title)
+        Text(title ?? l10n.t(OrbitL10n.Sessions.transcriptFromOrbit))
             .font(.orbitLabel.weight(.semibold))
             .foregroundStyle(titleColor)
             .lineLimit(1)
@@ -169,7 +170,7 @@ struct OrbitEventLineView: View {
     }
 
     private var nameText: some View {
-        Text(name ?? OrbitEvent.name(note))
+        Text(name ?? OrbitEvent.name(note, l10n: l10n))
             .font(.orbitLabel)
             .foregroundStyle(Color.secondary)
     }
@@ -190,9 +191,9 @@ struct OrbitEventLineView: View {
     private var closing: some View {
         HStack(spacing: 6) {
             if let ts, let when = RelativeTime.format(ts) {
-                Text(when).font(.orbitMeta).foregroundStyle(Color.secondary).fixedSize()
+                Text(l10n.agoWords(when)).font(.orbitMeta).foregroundStyle(Color.secondary).fixedSize()
             }
-            Text(OrbitEvent.details)
+            Text(l10n.t(OrbitL10n.Sessions.transcriptDetails))
                 .font(.orbitMeta).foregroundStyle(Color.secondary).fixedSize()
             Image(systemName: "chevron.right")
                 .font(.orbitMeta.weight(.semibold)).foregroundStyle(.tertiary)
@@ -215,10 +216,11 @@ struct OrbitEventLineView: View {
                 .font(.orbitMeta).foregroundStyle(.secondary)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(copiedSandbox == id ? OrbitEvent.copied : OrbitEvent.copySandboxID)
-        .help(OrbitEvent.copySandboxID)
+        .accessibilityLabel(l10n.t(copiedSandbox == id ? OrbitL10n.Sessions.transcriptCopied
+                                                    : OrbitL10n.Sessions.transcriptCopySandboxId))
+        .help(l10n.t(OrbitL10n.Sessions.transcriptCopySandboxId))
         if let reveal = openSandbox?(id) {
-            Button(OrbitEvent.openInSandboxes, action: reveal)
+            Button(l10n.t(OrbitL10n.Sessions.transcriptOpenInSandboxes), action: reveal)
                 .buttonStyle(.plain)
                 .font(.orbitMeta)
                 .foregroundStyle(.tint)
@@ -257,7 +259,7 @@ struct OrbitEventLineView: View {
                         Image(systemName: "chevron.right")
                             .font(.orbitMeta.weight(.semibold)).foregroundStyle(.tertiary)
                             .rotationEffect(.degrees(showingRaw ? 90 : 0))
-                        Text(OrbitEvent.whatTheAgentRead)
+                        Text(l10n.t(OrbitL10n.Sessions.transcriptWhatAgentRead))
                             .font(.orbitMeta)
                             .foregroundStyle(.secondary)
                     }

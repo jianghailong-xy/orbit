@@ -10,6 +10,8 @@ const NOW = new Date('2030-01-01T00:00:00Z');
 const RESUMES = new Date('2030-01-01T01:00:00Z');
 const SESSION = {
   ownerId: OWNER,
+  requestedById: OWNER,
+  responsibleId: OWNER,
   provider: AgentProvider.DSH,
   providerBuiltin: false,
   poolMemberProviderId: 'member-1',

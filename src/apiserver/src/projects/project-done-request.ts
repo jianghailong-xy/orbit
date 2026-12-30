@@ -42,7 +42,6 @@ import {
   taskLanding,
   type CriterionLanding,
 } from './project-criterion-landing';
-import { shownCandidateState } from './landing-owner-review';
 import { readCriterionSatisfaction } from './project-criterion-satisfaction';
 import { START_REQUEST_KIND } from './project-start-request';
 
@@ -189,9 +188,7 @@ export async function readDoneState(
           state: { in: [...IN_FLIGHT_CANDIDATE_STATES] },
         },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-        select: {
-          id: true, landingId: true, state: true, sourceTaskIds: true, ownerApprovalQueuedAt: true, approvalQueuedBy: true,
-        },
+        select: { id: true, landingId: true, state: true, sourceTaskIds: true, queuedBy: true },
       })
     : [];
   const coveredLandingIds = new Set(
@@ -209,7 +206,7 @@ export async function readDoneState(
       .map((candidate) => ({
         integrationJobId: candidate.id,
         kind: 'LAND_CANDIDATE',
-        state: shownCandidateState(candidate),
+        state: candidate.state,
         taskId: null,
       })),
   ];
@@ -735,7 +732,8 @@ export async function projectsReadyToClose(
 export async function answerDoneRequests(
   tx: Prisma.TransactionClient,
   answer: {
-    ownerId: string;
+    /** The person whose answer it is. */
+    userId: string;
     projectId: string;
     requestId: string | null;
     at: Date;
@@ -754,7 +752,7 @@ export async function answerDoneRequests(
       resolution: 'APPROVED',
       resolvedAt: answer.at,
       resolvedBy: 'USER',
-      resolvedByUserId: answer.ownerId,
+      resolvedByUserId: answer.userId,
       answer: answer.acceptedGaps as unknown as Prisma.InputJsonValue,
     },
   });

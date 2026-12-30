@@ -1,16 +1,15 @@
 import '../../pages/DrivePage.css';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { formatUiNumber } from '@orbit/shared';
 import { formatSize } from '../../lib/drive';
+import { useLocale, type Translator } from '../../lib/locale';
 import { useDriveSync, syncRunning, type DriveSync } from '../../lib/driveSyncs';
 import { durationText, rateText, timeLeftText } from '../../lib/driveTransfer';
 import { Tooltip } from '../ui/Tooltip';
 
 /** Failed paths the card shows before "Show all". */
 const FAILED_SHOWN = 5;
-
-const count = (n: number) => n.toLocaleString();
-const files = (n: number) => `${count(n)} ${n === 1 ? 'file' : 'files'}`;
 
 function Bar({ fraction, tone, indeterminate, label }: { fraction: number; tone?: 'ok' | 'off' | 'bad'; indeterminate?: boolean; label: string }) {
   const percent = Math.round(Math.min(1, Math.max(0, fraction)) * 100);
@@ -28,8 +27,8 @@ function Bar({ fraction, tone, indeterminate, label }: { fraction: number; tone?
   );
 }
 
-function took(sync: DriveSync): string {
-  return sync.endedAt ? ` in ${durationText(Date.parse(sync.endedAt) - Date.parse(sync.startedAt))}` : '';
+function took(sync: DriveSync, t: Translator['t']): string {
+  return sync.endedAt ? t('drive.syncInDuration', { duration: durationText(Date.parse(sync.endedAt) - Date.parse(sync.startedAt), t) }) : '';
 }
 
 /**
@@ -38,6 +37,7 @@ function took(sync: DriveSync): string {
  * when the sync ends; Hide folds a clean one to one line.
  */
 export function DriveSyncCard({ syncId }: { syncId: string }) {
+  const { t, resolved } = useLocale();
   const sync = useDriveSync(syncId);
   const navigate = useNavigate();
   const running = sync ? syncRunning(sync) : false;
@@ -45,10 +45,13 @@ export function DriveSyncCard({ syncId }: { syncId: string }) {
   const [open, setOpen] = useState(true);
   const [allFailed, setAllFailed] = useState(false);
 
+  const count = (n: number) => formatUiNumber(n, resolved);
+  const files = (n: number) => t('drive.fileCount', { count: n, formatted: count(n) });
+
   if (!sync) {
     return (
       <div className="drive-xfer-fold">
-        <span className="drive-xfer-muted">Syncing to Drive…</span>
+        <span className="drive-xfer-muted">{t('drive.syncPending')}</span>
       </div>
     );
   }
@@ -69,14 +72,14 @@ export function DriveSyncCard({ syncId }: { syncId: string }) {
           ✓
         </span>
         <button type="button" className="drive-xfer-fold-open" aria-expanded={false} onClick={() => setOpen(true)}>
-          {nothing ? 'Already up to date:' : `Synced ${files(sync.filesDone)} to`}
+          {nothing ? t('drive.syncAlreadyUpToDateColon') : t('drive.syncSyncedFilesTo', { files: files(sync.filesDone) })}
         </button>
         {folderLink}
         <span className="drive-xfer-muted">
           {nothing
-            ? ` · ${count(sync.filesSame)} files checked${took(sync)}`
-            : ` · ${formatSize(sync.bytesSent)}${took(sync)}${sync.filesSame ? ` · ${count(sync.filesSame)} already the same` : ''}`}
-          {sync.filesDeleted ? ` · ${count(sync.filesDeleted)} moved to Trash` : ''}
+            ? ` · ${t('drive.syncFilesChecked', { count: count(sync.filesSame) })}${took(sync, t)}`
+            : ` · ${formatSize(sync.bytesSent)}${took(sync, t)}${sync.filesSame ? ` · ${t('drive.syncAlreadySame', { count: count(sync.filesSame) })}` : ''}`}
+          {sync.filesDeleted ? ` · ${t('drive.syncMovedToTrash', { count: count(sync.filesDeleted) })}` : ''}
         </span>
       </div>
     );
@@ -86,16 +89,19 @@ export function DriveSyncCard({ syncId }: { syncId: string }) {
   const nothing = clean && sync.filesDone === 0;
   const stopped = sync.status === 'STOPPED';
   const title = running
-    ? 'Syncing to Drive'
+    ? t('drive.syncTitleRunning')
     : failed
-      ? 'Sync failed'
+      ? t('drive.syncTitleFailed')
       : stopped
-        ? 'Sync stopped'
+        ? t('drive.syncTitleStopped')
         : nothing
-          ? 'Already up to date'
+          ? t('drive.syncAlreadyUpToDate')
           : sync.failedCount
-          ? `Synced ${count(sync.filesDone)} of ${count(sync.filesTotal ?? sync.filesDone + sync.failedCount)} files`
-          : `Synced ${files(sync.filesDone)}`;
+            ? t('drive.syncSyncedOfFiles', {
+                done: count(sync.filesDone),
+                total: count(sync.filesTotal ?? sync.filesDone + sync.failedCount),
+              })
+            : t('drive.syncSyncedFiles', { files: files(sync.filesDone) });
   const icon = running ? '⟳' : clean ? '✓' : stopped ? '■' : '!';
   const iconTone = running || stopped ? '' : clean ? ' is-ok' : ' is-bad';
   const fraction = sync.bytesTotal ? sync.bytesSent / sync.bytesTotal : 0;
@@ -103,23 +109,23 @@ export function DriveSyncCard({ syncId }: { syncId: string }) {
   const more = sync.failedCount - shown.length;
 
   return (
-    <section className={`drive-xfer drive-sync${sync.failedCount || failed ? ' has-failed' : ''}`} aria-label="Sync to Drive">
+    <section className={`drive-xfer drive-sync${sync.failedCount || failed ? ' has-failed' : ''}`} aria-label={t('drive.syncToDriveAria')}>
       <header className="drive-xfer-head">
         <span className={`drive-xfer-icon${iconTone}`} aria-hidden="true">
           {icon}
         </span>
         <span className="drive-xfer-title">{title}</span>
         <span className="drive-xfer-folder">{sync.destPath}</span>
-        {running && <span className="drive-sync-chip">Background</span>}
+        {running && <span className="drive-sync-chip">{t('drive.syncBackground')}</span>}
         <span className="drive-xfer-actions">
           {openFolder && (
             <button type="button" onClick={openFolder}>
-              Open folder
+              {t('drive.syncOpenFolder')}
             </button>
           )}
           {clean && (
             <button type="button" aria-expanded onClick={() => setOpen(false)}>
-              Hide
+              {t('drive.hide')}
             </button>
           )}
         </span>
@@ -130,10 +136,10 @@ export function DriveSyncCard({ syncId }: { syncId: string }) {
         <div className="drive-xfer-sum">
           {sync.status === 'CHECKING' ? (
             <>
-              <Bar fraction={0} indeterminate label="Checking files" />
+              <Bar fraction={0} indeterminate label={t('drive.syncCheckingLabel')} />
               <div className="drive-xfer-stats">
                 <span>
-                  <b>Checking files…</b> {count(sync.filesSeen)} so far
+                  <b>{t('drive.syncCheckingLead')}</b>{t('drive.syncSoFar', { seen: count(sync.filesSeen) })}
                 </span>
               </div>
             </>
@@ -142,41 +148,41 @@ export function DriveSyncCard({ syncId }: { syncId: string }) {
               <Bar
                 fraction={clean || (!running && !stopped) ? 1 : fraction}
                 tone={clean ? 'ok' : stopped ? 'off' : running ? undefined : 'ok'}
-                label="Synced"
+                label={t('drive.syncSyncedLabel')}
               />
               <div className="drive-xfer-stats">
                 <span>
                   {running || stopped ? (
                     <>
                       <b>
-                        {count(sync.filesDone)} of {count(sync.filesTotal ?? 0)} files
+                        {t('drive.syncFilesOf', { done: count(sync.filesDone), total: count(sync.filesTotal ?? 0) })}
                       </b>
-                      {stopped ? ' synced' : ''} · {formatSize(sync.bytesSent)} of {formatSize(sync.bytesTotal ?? 0)}
+                      {stopped ? t('drive.syncSyncedWord') : ''} · {t('drive.bytesOf', { sent: formatSize(sync.bytesSent), total: formatSize(sync.bytesTotal ?? 0) })}
                     </>
                   ) : nothing ? (
                     <>
-                      <b>{count(sync.filesSame)} files checked</b>
-                      {took(sync)}
+                      <b>{t('drive.syncFilesChecked', { count: count(sync.filesSame) })}</b>
+                      {took(sync, t)}
                     </>
                   ) : (
                     <>
-                      {sync.failedCount ? <b>{count(sync.failedCount)} failed</b> : <b>{files(sync.filesDone)}</b>} ·{' '}
+                      {sync.failedCount ? <b>{t('drive.syncFailedCount', { count: count(sync.failedCount) })}</b> : <b>{files(sync.filesDone)}</b>} ·{' '}
                       {formatSize(sync.bytesSent)}
-                      {took(sync)}
+                      {took(sync, t)}
                     </>
                   )}
-                  {!running && sync.filesDeleted ? ` · ${count(sync.filesDeleted)} moved to Trash` : ''}
+                  {!running && sync.filesDeleted ? ` · ${t('drive.syncMovedToTrash', { count: count(sync.filesDeleted) })}` : ''}
                 </span>
                 {running && sync.rate ? (
                   <span className="drive-xfer-pace">
-                    {[rateText(sync.rate), sync.bytesTotal ? timeLeftText(sync.bytesTotal - sync.bytesSent, sync.rate) : null]
+                    {[rateText(sync.rate), sync.bytesTotal ? timeLeftText(sync.bytesTotal - sync.bytesSent, sync.rate, t) : null]
                       .filter(Boolean)
                       .join(' · ')}
                   </span>
                 ) : (
                   !running &&
                   !nothing &&
-                  sync.filesSame > 0 && <span className="drive-xfer-pace">{count(sync.filesSame)} already the same</span>
+                  sync.filesSame > 0 && <span className="drive-xfer-pace">{t('drive.syncAlreadySame', { count: count(sync.filesSame) })}</span>
                 )}
               </div>
               {running && sync.currentPath && (
@@ -190,11 +196,11 @@ export function DriveSyncCard({ syncId }: { syncId: string }) {
             <div className="drive-sync-meta">
               {sync.filesSame > 0 && (
                 <span>
-                  <b>{count(sync.filesSame)}</b> already the same
+                  <b>{count(sync.filesSame)}</b>{t('drive.syncAlreadySameTail')}
                 </span>
               )}
               <span>
-                from <b>{sync.sourceName}/</b>
+                {t('drive.syncFromLead')}<b>{sync.sourceName}/</b>
               </span>
             </div>
           )}
@@ -216,10 +222,10 @@ export function DriveSyncCard({ syncId }: { syncId: string }) {
           {more > 0 && (
             <li className="drive-xfer-more">
               {allFailed || shown.length === sync.failed.length ? (
-                <span className="drive-xfer-muted">and {count(more)} more</span>
+                <span className="drive-xfer-muted">{t('drive.syncMoreFailures', { count: count(more) })}</span>
               ) : (
                 <button type="button" onClick={() => setAllFailed(true)}>
-                  Show all {count(sync.failedCount)}
+                  {t('drive.syncShowAllCount', { count: count(sync.failedCount) })}
                 </button>
               )}
             </li>

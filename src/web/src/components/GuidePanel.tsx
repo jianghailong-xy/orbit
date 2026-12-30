@@ -1,17 +1,19 @@
 import { guideObjectLabel } from '@orbit/shared';
 import { createPortal } from 'react-dom';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CloseOutlined, HistoryOutlined, LeftOutlined, PlusOutlined } from '@ant-design/icons';
 import { SidePanel } from './ui/SidePanel';
 import { PANEL_BREAKPOINT, useSideFit } from '../lib/panelLayout';
 import { useHelpPanelWidth } from '../lib/helpPanelWidth';
 import { useRightSlot } from '../lib/rightSlot';
+import { useLocale } from '../lib/locale';
 import { useGuide } from '../lib/guide';
 import { useGuideAvailable } from '../lib/guideSwitch';
 import { useHelpDrawer } from '../lib/helpDrawer';
-import { helpAskListQuery } from '../lib/help/helpAsk';
-import { AskConversation, NewAsk } from './help/HelpAsk';
+import { HELP_ASK_QUESTION_CHARS, helpAskListQuery } from '../lib/help/helpAsk';
+import { AskConversation, NewAsk, isCoarsePointer, type ComposerAutoFocus } from './help/HelpAsk';
+import type { ComposerImage } from './WorkspaceView';
 import { QuestionRow } from '../pages/help/HelpQuestionsPage';
 import { Spinner } from './ui/Spinner';
 import { Tooltip } from './ui/Tooltip';
@@ -21,7 +23,7 @@ import './GuidePanel.css';
 /**
  * The guide's own panel (board docs/mocks/guide-in-ask/04 ④): docked at the window's right, 380 wide until dragged, in the same
  * slot and frame as the help drawer — a citation opens the Help center over it, and closing that comes back. The header
- * is the ✦ mark and "Guide", new conversation (＋), past conversations (◷), close; the foot links to the Help center.
+ * is the ✦ mark and "Orbit Assistant", new conversation (＋), past conversations (◷), close.
  * Underneath it is the help center's Ask, unchanged: the same API, read-only.
  * Drawn by each window that has it — the app shell, Settings, Admin and /help — from the state `GuideProvider` keeps.
  */
@@ -30,8 +32,13 @@ export function GuidePanel() {
 }
 
 function OpenGuidePanel() {
+  const { t } = useLocale();
+  const panelElRef = useRef<HTMLElement | null>(null);
   const [row, setRow] = useState<HTMLElement | null>(null);
-  const attach = useCallback((el: HTMLElement | null) => setRow(el?.parentElement ?? null), []);
+  const attach = useCallback((el: HTMLElement | null) => {
+    if (el) panelElRef.current = el;
+    setRow(el?.parentElement ?? null);
+  }, []);
   const mode = useSideFit(row, { width: 380, keepMain: 320, dockAt: PANEL_BREAKPOINT.helpDock });
   const { width, resize } = useHelpPanelWidth();
   const guide = useGuide();
@@ -39,84 +46,203 @@ function OpenGuidePanel() {
   const { top, below, back } = useRightSlot();
   const host = top?.host;
   const failure = guide.failure;
+  const draftKey = guide.askSession ? `ask:${guide.askSession}` : `new:${guide.draft}`;
+  const initialText = guide.askSession ? '' : (guide.query ?? '').slice(0, HELP_ASK_QUESTION_CHARS);
+  const [drafts, setDrafts] = useState<Record<string, GuideAskDraft>>({});
+  const draft = drafts[draftKey] ?? emptyGuideAskDraft(initialText);
+  const draftText = draft.text;
+  const setDraftText = useCallback<Dispatch<SetStateAction<string>>>((next) => {
+    setDrafts((current) => {
+      const previous = current[draftKey] ?? emptyGuideAskDraft(initialText);
+      const text = typeof next === 'function' ? next(previous.text) : next;
+      return {
+        ...current,
+        [draftKey]: {
+          ...previous,
+          text,
+          selectionStart: Math.min(previous.selectionStart, text.length),
+          selectionEnd: Math.min(previous.selectionEnd, text.length),
+        },
+      };
+    });
+  }, [draftKey, initialText]);
+  const setDraftImages = useCallback<Dispatch<SetStateAction<ComposerImage[]>>>((next) => {
+    setDrafts((current) => {
+      const previous = current[draftKey] ?? emptyGuideAskDraft(initialText);
+      return { ...current, [draftKey]: { ...previous, images: typeof next === 'function' ? next(previous.images) : next } };
+    });
+  }, [draftKey, initialText]);
+  const updateDraft = useCallback((update: Partial<GuideAskDraft>) => {
+    setDrafts((current) => ({
+      ...current,
+      [draftKey]: { ...(current[draftKey] ?? emptyGuideAskDraft(initialText)), ...update },
+    }));
+  }, [draftKey, initialText]);
   const openArticle = (slug: string) => help.openHelp({ slug });
+  const panelOwnsFocusRef = useRef(false);
+  const lastOpenSeqRef = useRef<number | null>(null);
+  if (lastOpenSeqRef.current !== guide.openSeq) {
+    lastOpenSeqRef.current = guide.openSeq;
+    const active = typeof document !== 'undefined' ? document.activeElement : null;
+    panelOwnsFocusRef.current =
+      !active ||
+      active === document.body ||
+      active === document.documentElement ||
+      !!panelElRef.current?.contains(active) ||
+      (!(active instanceof HTMLTextAreaElement) &&
+        !(active instanceof HTMLInputElement) &&
+        !(active as HTMLElement).isContentEditable);
+  }
+  useEffect(() => {
+    const onFocusIn = (e: FocusEvent) => {
+      const target = e.target as Node | null;
+      if (!target || target === document.body || target === document.documentElement) return;
+      panelOwnsFocusRef.current = !!panelElRef.current?.contains(target);
+    };
+    const onFocusOut = (e: FocusEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target || !panelElRef.current?.contains(target)) return;
+      queueMicrotask(() => {
+        if (!target.isConnected || (target as HTMLTextAreaElement).disabled) return;
+        const active = document.activeElement;
+        if (!active || !panelElRef.current?.contains(active)) {
+          panelOwnsFocusRef.current = false;
+        }
+      });
+    };
+    document.addEventListener('focusin', onFocusIn, true);
+    document.addEventListener('focusout', onFocusOut, true);
+    return () => {
+      document.removeEventListener('focusin', onFocusIn, true);
+      document.removeEventListener('focusout', onFocusOut, true);
+    };
+  }, []);
+  const syncComposerFocus = useCallback<ComposerAutoFocus>((field, { disabled }) => {
+    if (!field || disabled || !panelOwnsFocusRef.current) return;
+    if (isCoarsePointer()) {
+      panelOwnsFocusRef.current = false;
+      return;
+    }
+    if (field.ownerDocument.activeElement !== field) {
+      field.focus();
+    }
+  }, []);
   const panel = (
-    <SidePanel ref={attach} className="guide-panel" style={host ? { width: '100%', height: '100%' } : undefined} mode={host ? 'docked' : mode} width={!host && mode === 'docked' ? width : undefined} resize={host ? undefined : resize} label="Guide" onClose={guide.closeGuide}>
+    <SidePanel ref={attach} className="guide-panel" style={host ? { width: '100%', height: '100%' } : undefined} mode={host ? 'docked' : mode} width={!host && mode === 'docked' ? width : undefined} resize={host ? undefined : resize} label={t('common.guideTitle')} onClose={guide.closeGuide}>
       <header className="help-drawer-head">
         {below?.backLabel && (
-          <Tooltip content={`Back to ${below.backLabel}`}>
-            <button type="button" className="help-drawer-icon" aria-label={`Back to ${below.backLabel}`} onClick={back}>
+          <Tooltip content={t('common.helpDrawerBackTo', { label: below.backLabel })}>
+            <button type="button" className="help-drawer-icon" aria-label={t('common.helpDrawerBackTo', { label: below.backLabel })} onClick={back}>
               <LeftOutlined />
             </button>
           </Tooltip>
         )}
         <h2 className="help-drawer-title guide-panel-title">
           <span className="guide-mark" aria-hidden>✦</span>
-          Guide
+          {t('common.guideTitle')}
         </h2>
-        <Tooltip content="New conversation">
-          <button type="button" className="help-drawer-icon" aria-label="New conversation" onClick={guide.newConversation}>
+        <Tooltip content={t('common.guideNewConversation')}>
+          <button type="button" className="help-drawer-icon" aria-label={t('common.guideNewConversation')} onClick={guide.newConversation}>
             <PlusOutlined />
           </button>
         </Tooltip>
-        <Tooltip content="Past conversations">
+        <Tooltip content={t('common.guideHistory')}>
           <button
             type="button"
             className="help-drawer-icon"
-            aria-label="Past conversations"
+            aria-label={t('common.guideHistory')}
             aria-pressed={guide.history}
             onClick={() => guide.showHistory(!guide.history)}
           >
             <HistoryOutlined />
           </button>
         </Tooltip>
-        <Tooltip content="Close">
-          <button type="button" className="help-drawer-icon" aria-label="Close guide" onClick={guide.closeGuide}>
+        <Tooltip content={t('common.close')}>
+          <button type="button" className="help-drawer-icon" aria-label={t('common.guideClose')} onClick={guide.closeGuide}>
             <CloseOutlined />
           </button>
         </Tooltip>
       </header>
       <div className="help-drawer-body">
         {guide.history ? (
-          <GuideHistory onPick={guide.setGuideSession} />
+          <GuideHistory onPick={(id) => { panelOwnsFocusRef.current = true; guide.setGuideSession(id); }} />
         ) : guide.askSession ? (
           // ＋ in the header starts a new one, so the conversation needs no way back of its own.
-          <AskConversation key={guide.askSession} onDetach={guide.newConversation} askId={guide.askSession} onOpenArticle={openArticle} />
+          <AskConversation
+            key={guide.askSession}
+            onAutoFocus={syncComposerFocus}
+            onDetach={guide.newConversation}
+            askId={guide.askSession}
+            onOpenArticle={openArticle}
+            draftText={draftText}
+            onDraftTextChange={setDraftText}
+            draftImages={draft.images}
+            onDraftImagesChange={setDraftImages}
+            draftSelection={{ start: draft.selectionStart, end: draft.selectionEnd, direction: draft.selectionDirection }}
+            onDraftSelectionChange={(selection) => updateDraft({ selectionStart: selection.start, selectionEnd: selection.end, selectionDirection: selection.direction })}
+            sending={draft.sending}
+            onSendingChange={(sending) => updateDraft({ sending })}
+          />
         ) : failure ? (
           <div className="help-pane" role="status">
-            <p>{guideObjectLabel(failure)}</p>
+            <p>{guideObjectLabel(failure, t)}</p>
             {guide.failureError ? (
               <>
                 <p>{guide.failureError}</p>
-                <button type="button" onClick={() => guide.explainFailure({ ...failure })}>Try again</button>
+                <button type="button" onClick={() => guide.explainFailure({ ...failure })}>{t('drive.tryAgain')}</button>
               </>
-            ) : 'Reading the help article…'}
+            ) : t('common.guideReadingArticle')}
           </div>
         ) : (
-          <NewAsk key={guide.draft} query={guide.query} article={guide.article} onAsked={guide.setGuideSession} />
+          <NewAsk
+            key={guide.draft}
+            onAutoFocus={syncComposerFocus}
+            query={guide.query}
+            article={guide.article}
+            draftText={draftText}
+            onDraftTextChange={setDraftText}
+            draftImages={draft.images}
+            onDraftImagesChange={setDraftImages}
+            draftSelection={{ start: draft.selectionStart, end: draft.selectionEnd, direction: draft.selectionDirection }}
+            onDraftSelectionChange={(selection) => updateDraft({ selectionStart: selection.start, selectionEnd: selection.end, selectionDirection: selection.direction })}
+            chipRemoved={draft.chipRemoved}
+            onChipRemovedChange={(removed) => updateDraft({ chipRemoved: removed })}
+            sending={draft.sending}
+            onSendingChange={(sending) => updateDraft({ sending })}
+            onAsked={(id) => guide.setGuideSession(id, { openSeq: guide.openSeq, draft: guide.draft })}
+          />
         )}
       </div>
-      <footer className="help-drawer-foot guide-panel-foot">
-        <span>Looking for an article?</span>
-        <button type="button" className="help-drawer-link" onClick={() => help.openHelp()}>
-          Help center ›
-        </button>
-      </footer>
     </SidePanel>
   );
   return host ? createPortal(panel, host) : panel;
 }
 
+interface GuideAskDraft {
+  text: string;
+  images: ComposerImage[];
+  chipRemoved: boolean;
+  selectionStart: number;
+  selectionEnd: number;
+  selectionDirection: 'forward' | 'backward' | 'none';
+  sending: boolean;
+}
+
+function emptyGuideAskDraft(text: string): GuideAskDraft {
+  return { text, images: [], chipRemoved: false, selectionStart: text.length, selectionEnd: text.length, selectionDirection: 'none', sending: false };
+}
+
 /** ◷ past conversations (board 04 ④ ①): the account's earlier ones, newest first; one picked continues in the panel. */
 function GuideHistory({ onPick }: { onPick: (askId: string) => void }) {
+  const { t } = useLocale();
   const list = useQuery(helpAskListQuery());
   const rows = list.data?.questions ?? [];
   return (
-    <section className="help-pane" aria-label="Past conversations" data-guide-history>
+    <section className="help-pane" aria-label={t('common.guideHistory')} data-guide-history>
       {list.isPending ? (
         <Spinner className="help-pane-loading" aria-busy="true" />
       ) : rows.length === 0 ? (
-        <p className="help-pane-empty">No conversations yet.</p>
+        <p className="help-pane-empty">{t('common.guideNoConversations')}</p>
       ) : (
         <div className="help-questions-list guide-history-list">
           {rows.map((row) => (
@@ -133,14 +259,15 @@ function GuideHistory({ onPick }: { onPick: (askId: string) => void }) {
  * holding the article as its context.
  */
 export function AskTheGuideAbout({ slug }: { slug: string }) {
+  const { t } = useLocale();
   const guide = useGuide();
   const available = useGuideAvailable();
   if (!available) return null;
   return (
     <div className="guide-handoff">
-      <span>Still not sure what to do?</span>
+      <span>{t('common.guideStillNotSure')}</span>
       <button type="button" className="guide-pill" onClick={() => guide.openGuide({ article: slug })}>
-        ✦ Ask the guide about this
+        {t('common.guideAskAbout')}
       </button>
     </div>
   );

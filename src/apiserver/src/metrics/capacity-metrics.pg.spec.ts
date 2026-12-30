@@ -185,6 +185,20 @@ test('the capacity gauges read the pools, the sandboxes, the store and the Drive
     const recycled = (await readCapacityGauges(prisma, sources)).sandboxes!;
     assert.equal(recycled.states.cancelled - before.states.cancelled, 1);
     assert.deepEqual(delta(recycled.accountsAtLimit, before.accountsAtLimit), { kept: 1 });
+
+    // The youngest one deleted for room in the last 24 hours: not an older one, one deleted earlier, or one its agent deleted.
+    const HOUR = 3_600_000;
+    const now = Date.now();
+    const youngest = async () => (await readCapacityGauges(prisma, sources)).sandboxes!.recycledYoungestAgeSeconds;
+    await prisma.managedSandbox.updateMany({ where: { purgeReason: 'RECYCLED' }, data: { purgedAt: new Date(now - 25 * HOUR), stoppedAt: new Date(now - 26 * HOUR) } });
+    assert.equal(await youngest(), null, 'none deleted for room in the last 24 hours');
+    const gone = (purgeReason: 'RECYCLED' | 'AGENT', stoppedHours: number) => ({
+      accountId: a, deploymentId: 'capacity-metrics', imageRef: 'orbit-sandbox:latest', pvcName: `sandbox-${randomUUID()}`,
+      cpu: cpuMillis, memoryMiB, diskGiB, state: 'PURGED' as const, hasRun: true, purgeReason,
+      purgedAt: new Date(now - HOUR), stoppedAt: new Date(now - (1 + stoppedHours) * HOUR),
+    });
+    await prisma.managedSandbox.createMany({ data: [gone('RECYCLED', 200), gone('RECYCLED', 100), gone('AGENT', 2)] });
+    assert.equal(await youngest(), 100 * 3600);
   });
 
   await t.test('the sandbox queue: length, oldest wait and demand now; the wait histogram and the endings from its history', async () => {
@@ -305,8 +319,9 @@ test('the capacity gauges read the pools, the sandboxes, the store and the Drive
     const drive = async (bytes: number, quota: { custom?: number; unlimited?: boolean; closed?: boolean } = {}) => {
       const id = await account();
       await sql.query(
-        `UPDATE "user" SET drive_quota_bytes = $2, drive_quota_unlimited = $3, closed_at = CASE WHEN $4 THEN now() END WHERE id = $1`,
-        [id, quota.custom ?? null, quota.unlimited ?? false, quota.closed ?? false]);
+        `UPDATE account SET drive_quota_bytes = $2, drive_quota_unlimited = $3 WHERE id = $1`,
+        [id, quota.custom ?? null, quota.unlimited ?? false]);
+      if (quota.closed) await sql.query(`UPDATE "user" SET closed_at = now() WHERE id = $1`, [id]);
       await sql.query(`INSERT INTO drive_usage (owner_id, drive_bytes, computed_at) VALUES ($1, $2, now())`, [id, bytes]);
     };
     await drive(799); // under 80% of the default

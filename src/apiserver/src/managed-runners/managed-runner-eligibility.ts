@@ -1,5 +1,6 @@
 import { ACCOUNT_DISABLED, MANAGED_RUNNER_NOT_ELIGIBLE, type ManagedRunnerReason } from '@orbit/shared';
 
+import { ACCOUNT_STATE, accountOff } from '../auth/disabled-accounts';
 import type { PrismaService } from '../prisma/prisma.service';
 
 /**
@@ -28,14 +29,13 @@ export const MANAGED_RUNNER_ELIGIBILITY = Symbol('MANAGED_RUNNER_ELIGIBILITY');
 export const EVERY_ACCOUNT: ManagedRunnerEligibility = { eligible: async () => true };
 
 /**
- * Whether an administrator has disabled the account (`User.disabledAt`, docs/google-sign-in-design.md
- * §5.5). Its runner is refused at every door then, so its managed runner is not given, started, woken
+ * Whether the account is off (`accountOff`): an administrator disabled it (docs/google-sign-in-design.md §5.5), its
+ * person closed it, or it is a team that was deleted. Its runner is refused at every door then, so its managed runner is not given, started, woken
  * or kept running (docs/managed-runner-design.md, "Implementation record: disabled accounts"). One
  * read by the primary key; an account that is not there is not a disabled one.
  */
-export async function ownerAccountDisabled(prisma: Pick<PrismaService, 'user'>, ownerId: string): Promise<boolean> {
-  const owner = await prisma.user.findUnique({ where: { id: ownerId }, select: { disabledAt: true } });
-  return !!owner?.disabledAt;
+export async function ownerAccountDisabled(prisma: Pick<PrismaService, 'account'>, ownerId: string): Promise<boolean> {
+  return accountOff(await prisma.account.findUnique({ where: { id: ownerId }, select: ACCOUNT_STATE }));
 }
 
 /**
@@ -43,7 +43,7 @@ export async function ownerAccountDisabled(prisma: Pick<PrismaService, 'user'>, 
  * account is not eligible whatever the rule says, and the rule is not asked about it. `rule` is read
  * at each call, so a rule changed in place applies at once.
  */
-export function enabledAccountsOnly(rule: ManagedRunnerEligibility, prisma: Pick<PrismaService, 'user'>): ManagedRunnerEligibility {
+export function enabledAccountsOnly(rule: ManagedRunnerEligibility, prisma: Pick<PrismaService, 'account'>): ManagedRunnerEligibility {
   return {
     eligible: async (ownerId) => {
       if (await ownerAccountDisabled(prisma, ownerId)) return false;

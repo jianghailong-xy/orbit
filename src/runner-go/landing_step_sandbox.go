@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"path"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -149,6 +151,10 @@ func landingStepShellInSandbox(stop context.Context, cmd IntegrationJobCommand, 
 		workDir = landingStepSandboxWorkDir + "/" + clean
 	}
 
+	guest := step.Sandbox.Kind != "" && step.Sandbox.Kind != "linux"
+	if guest && landingStepGuestWorkDirs[step.Sandbox.Kind] == "" {
+		return infra(sandboxProvisionFailedCode, fmt.Sprintf("this runner does not know the sandbox kind %q", step.Sandbox.Kind))
+	}
 	sb := cmd.stepSandbox
 	if sb == nil {
 		return infra(sandboxProvisionFailedCode, "this runner has no way to reach a sandbox")
@@ -161,12 +167,26 @@ func landingStepShellInSandbox(stop context.Context, cmd IntegrationJobCommand, 
 		return infra(sandboxProvisionFailedCode, failure)
 	}
 
+	if guest {
+		rel := strings.TrimPrefix(strings.TrimPrefix(workDir, landingStepSandboxWorkDir), "/")
+		return landingStepShellInGuest(stop, cmd, repoRoot, sandboxID, rel, result, progress, infra)
+	}
 	if step.Sandbox.Tree == landingStepTreeMount {
 		return landingStepShellOnMount(stop, cmd, repoRoot, scratch, sandboxID, workDir, result, progress, infra)
 	}
 
-	// ── seed: the commit's bare tree, committed in /work so its state after the command can be compared ──────────
-	seedErr := copyLandingStepTree(stop, sb, sandboxID, landingStepSandboxWorkDir, gitArchiveOf(stop, repoRoot, result.TestedSha))
+	// ── seed: the commit's bare tree (sparse-filtered when .orbit/checkout-exclude is present), committed in /work
+	// so its state after the command can be compared ────────────────────────────────────────────────────────────
+	changedPaths := landingStepCandidateChangedPaths(stop, repoRoot, cmd.BaselineSha, result.TestedSha)
+	candArchive, err := prepareLandingStepArchive(stop, repoRoot, result.TestedSha, changedPaths)
+	if stop.Err() != nil {
+		return integrationStoppedResult(stop, "CHECK")
+	}
+	if err != nil {
+		return infra(sandboxSeedFailedCode, "preparing the candidate tree for the sandbox: "+err.Error())
+	}
+	seedErr := copyLandingStepTree(stop, sb, sandboxID, landingStepSandboxWorkDir, candArchive.write)
+	candArchive.cleanup()
 	if stop.Err() != nil {
 		return integrationStoppedResult(stop, "CHECK")
 	}
@@ -261,11 +281,18 @@ func landingStepSandboxBaselineRun(stop context.Context, cmd IntegrationJobComma
 	if !fullSha.MatchString(baseSha) {
 		return notComparable("baselineSha is not an exact 40-hex commit")
 	}
-	baseTree, err := git(repoRoot, "rev-parse", "--verify", "--quiet", baseSha+"^{tree}")
-	if err != nil {
+	if _, err := git(repoRoot, "rev-parse", "--verify", "--quiet", baseSha+"^{tree}"); err != nil {
 		return notComparable("base commit " + baseSha + " is not in this runner's repository")
 	}
-	baseTree = strings.ToLower(strings.TrimSpace(baseTree))
+	changedPaths := landingStepCandidateChangedPaths(stop, repoRoot, baseSha, result.TestedSha)
+	baseArchive, err := prepareLandingStepArchive(stop, repoRoot, baseSha, changedPaths)
+	if stop.Err() != nil {
+		return nil, integrationStoppedResult(stop, "CHECK"), false
+	}
+	if err != nil {
+		return notComparable("preparing the base tree for the sandbox: " + err.Error())
+	}
+	baseTree := baseArchive.treeSha
 	viewDrift := func(script string) (string, bool) {
 		var out, errOut bytes.Buffer
 		code, err := sb.run(stop, sandboxID, []string{"sh", "-c", script}, landingStepSandboxWorkDir, &out, &errOut)
@@ -278,11 +305,13 @@ func landingStepSandboxBaselineRun(stop context.Context, cmd IntegrationJobComma
 		return "", true
 	}
 
-	if err := copyLandingStepTree(stop, sb, sandboxID, landingStepSandboxBaselineDir, gitArchiveOf(stop, repoRoot, baseSha)); err != nil {
+	copyErr := copyLandingStepTree(stop, sb, sandboxID, landingStepSandboxBaselineDir, baseArchive.write)
+	baseArchive.cleanup()
+	if copyErr != nil {
 		if stop.Err() != nil {
 			return nil, integrationStoppedResult(stop, "CHECK"), false
 		}
-		return notComparable("copying the base tree into the sandbox: " + err.Error())
+		return notComparable("copying the base tree into the sandbox: " + copyErr.Error())
 	}
 	if drift, alive := viewDrift(landingStepBaselineStageScript); !alive {
 		return nil, integrationStoppedResult(stop, "CHECK"), false
@@ -322,6 +351,164 @@ func landingStepSandboxBaselineRun(stop context.Context, cmd IntegrationJobComma
 	return baseline, result, true
 }
 
+// landingStepArchive is a commit's tree prepared for copying into a sandbox: either the commit's full tree (when
+// .orbit/checkout-exclude is absent or leaves nothing out at commitSha) or a filtered tree built in a throwaway bare
+// repository that borrows repoRoot's objects via alternates.
+type landingStepArchive struct {
+	treeSha string
+	// repo is the repository that holds treeSha's objects.
+	repo    string
+	write   func(io.Writer) error
+	cleanup func()
+}
+
+// landingStepCandidateChangedPaths returns every path added, modified, deleted, or renamed between baseSha and
+// candidateSha. Passing --no-renames reports both the old and new paths of a rename so the candidate archive keeps the
+// new path and the baseline archive keeps the old path. Returns nil when baseSha is absent, invalid, equal to
+// candidateSha, or not present in repoRoot.
+func landingStepCandidateChangedPaths(ctx context.Context, repoRoot, baseSha, candidateSha string) []string {
+	baseSha = strings.ToLower(strings.TrimSpace(baseSha))
+	candidateSha = strings.ToLower(strings.TrimSpace(candidateSha))
+	if !fullSha.MatchString(baseSha) || !fullSha.MatchString(candidateSha) || baseSha == candidateSha {
+		return nil
+	}
+	cmd := exec.CommandContext(ctx, "git", "-C", repoRoot, "diff", "--name-only", "-z", "--no-renames", baseSha, candidateSha)
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0")
+	out, err := cmd.Output()
+	if err != nil {
+		return nil
+	}
+	trimmed := strings.TrimSuffix(string(out), "\x00")
+	if trimmed == "" {
+		return nil
+	}
+	return strings.Split(trimmed, "\x00")
+}
+
+// prepareLandingStepArchive prepares the tar archive writer and expected git tree SHA for commitSha. When
+// .orbit/checkout-exclude exists at commitSha, paths are filtered with `git sparse-checkout check-rules --no-cone`
+// (honoring all `!` re-inclusion patterns) unioned with extraKeep (candidate changed paths), and a filtered tree
+// object is built in a throwaway bare repo sharing repoRoot's objects via alternates. When .orbit/checkout-exclude is
+// absent (or excludes no paths), the full commit tree is archived unchanged.
+func prepareLandingStepArchive(stop context.Context, repoRoot, commitSha string, extraKeep []string) (*landingStepArchive, error) {
+	fullTree, err := gitCtx(stop, repoRoot, "rev-parse", "--verify", "--quiet", commitSha+"^{tree}")
+	if err != nil {
+		return nil, fmt.Errorf("reading tree of %s: %w", commitSha, err)
+	}
+	fullTree = strings.ToLower(strings.TrimSpace(fullTree))
+	unfiltered := &landingStepArchive{
+		treeSha: fullTree,
+		repo:    repoRoot,
+		write:   gitArchiveOf(stop, repoRoot, commitSha),
+		cleanup: func() {},
+	}
+
+	declared := checkoutExclusions(repoRoot, commitSha)
+	if len(declared) == 0 {
+		return unfiltered, nil
+	}
+
+	listCmd := exec.CommandContext(stop, "git", "-C", repoRoot, "ls-tree", "-r", "-z", "--name-only", commitSha)
+	listCmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0")
+	listOut, err := listCmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("listing tree of %s: %w", commitSha, gitFailure(err))
+	}
+	trimmed := strings.TrimSuffix(string(listOut), "\x00")
+	if trimmed == "" {
+		return unfiltered, nil
+	}
+	allPaths := strings.Split(trimmed, "\x00")
+
+	kept, err := sparseCheckoutKeepsCtx(stop, repoRoot, declared, allPaths)
+	if err != nil {
+		if stop.Err() != nil {
+			return nil, stop.Err()
+		}
+		logln(fmt.Sprintf("landing step: sparse-checkout check-rules failed for %s (%v); archiving full tree", shortSha(commitSha), err))
+		return unfiltered, nil
+	}
+
+	keepSet := make(map[string]struct{}, len(kept)+len(extraKeep))
+	for _, p := range kept {
+		if p != "" {
+			keepSet[p] = struct{}{}
+		}
+	}
+	for _, p := range extraKeep {
+		if p != "" {
+			keepSet[p] = struct{}{}
+		}
+	}
+
+	var removeBuf bytes.Buffer
+	removed := 0
+	for _, p := range allPaths {
+		if _, ok := keepSet[p]; !ok {
+			removeBuf.WriteString(p)
+			removeBuf.WriteByte(0)
+			removed++
+		}
+	}
+	if removed == 0 {
+		return unfiltered, nil
+	}
+
+	objectsDir, err := gitCtx(stop, repoRoot, "rev-parse", "--path-format=absolute", "--git-path", "objects")
+	if err != nil {
+		return nil, fmt.Errorf("locating git objects for %s: %w", commitSha, err)
+	}
+	tmp, err := os.MkdirTemp("", "orbit-landing-sparse-*")
+	if err != nil {
+		return nil, err
+	}
+	cleanup := func() { _ = os.RemoveAll(tmp) }
+	ok := false
+	defer func() {
+		if !ok {
+			cleanup()
+		}
+	}()
+
+	bareRepo := filepath.Join(tmp, "repo")
+	indexFile := filepath.Join(tmp, "index")
+	emptyDir := filepath.Join(tmp, "empty")
+	if err := os.MkdirAll(emptyDir, 0o700); err != nil {
+		return nil, err
+	}
+	if _, err := seedGit(stop, tmp, nil, "-c", "gc.auto=0", "-c", "maintenance.auto=false", "init", "-q", "--bare", bareRepo); err != nil {
+		return nil, fmt.Errorf("initializing sparse tree repo: %w", err)
+	}
+	if err := os.WriteFile(filepath.Join(bareRepo, "objects", "info", "alternates"), []byte(strings.TrimSpace(objectsDir)+"\n"), 0o600); err != nil {
+		return nil, err
+	}
+	indexEnv := []string{"GIT_INDEX_FILE=" + indexFile}
+	if _, err := seedGit(stop, tmp, indexEnv, "--git-dir="+bareRepo, "--work-tree="+emptyDir, "read-tree", commitSha); err != nil {
+		return nil, fmt.Errorf("reading %s into sparse index: %w", commitSha, err)
+	}
+	rmCmd := seedGitCmd(stop, tmp, indexEnv, "--git-dir="+bareRepo, "--work-tree="+emptyDir, "update-index", "--force-remove", "-z", "--stdin")
+	rmCmd.Stdin = &removeBuf
+	if out, err := rmCmd.CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("filtering sparse index for %s: %v: %s", commitSha, err, lastLine(string(out)))
+	}
+	filteredTree, err := seedGit(stop, tmp, indexEnv, "--git-dir="+bareRepo, "--work-tree="+emptyDir, "write-tree")
+	if err != nil {
+		return nil, fmt.Errorf("writing filtered tree for %s: %w", commitSha, err)
+	}
+	filteredTree = strings.ToLower(strings.TrimSpace(filteredTree))
+	if !fullSha.MatchString(filteredTree) {
+		return nil, fmt.Errorf("unexpected filtered tree sha %q for %s", filteredTree, commitSha)
+	}
+
+	ok = true
+	return &landingStepArchive{
+		treeSha: filteredTree,
+		repo:    bareRepo,
+		write:   gitArchiveTreeOf(stop, bareRepo, filteredTree),
+		cleanup: cleanup,
+	}, nil
+}
+
 // gitArchiveOf writes the commit's tree as a tar, as a sandbox is seeded with it.
 func gitArchiveOf(stop context.Context, repoRoot, sha string) func(io.Writer) error {
 	return func(w io.Writer) error {
@@ -330,6 +517,19 @@ func gitArchiveOf(stop context.Context, repoRoot, sha string) func(io.Writer) er
 		archive.Stdout, archive.Stderr = w, &stderr
 		if err := archive.Run(); err != nil {
 			return fmt.Errorf("git archive %s: %v %s", sha, err, strings.TrimSpace(stderr.String()))
+		}
+		return nil
+	}
+}
+
+// gitArchiveTreeOf writes a tree object from gitDir as a tar.
+func gitArchiveTreeOf(stop context.Context, gitDir, treeSha string) func(io.Writer) error {
+	return func(w io.Writer) error {
+		archive := exec.CommandContext(stop, "git", "--git-dir="+gitDir, "archive", "--format=tar", treeSha)
+		var stderr bytes.Buffer
+		archive.Stdout, archive.Stderr = w, &stderr
+		if err := archive.Run(); err != nil {
+			return fmt.Errorf("git archive %s: %v %s", treeSha, err, strings.TrimSpace(stderr.String()))
 		}
 		return nil
 	}
@@ -369,7 +569,7 @@ func runLandingStepCommand(stop context.Context, cmd IntegrationJobCommand, sb l
 		func(ctx context.Context, onStart func(*integrationOutput)) (*integrationOutput, error, error) {
 			out := newIntegrationOutput()
 			onStart(out)
-			code, err := sb.run(ctx, sandboxID, landingStepCommandArgv(step.Command), workDir, out, out)
+			code, err := sb.run(ctx, sandboxID, landingStepCommandArgv(step.Sandbox.Kind, step.Command), workDir, out, out)
 			out.closeSink()
 			exitCode = code
 			switch cause := integrationCauseOutcome(ctx); cause {
@@ -480,11 +680,15 @@ func awaitLandingStepSandbox(stop context.Context, sb landingStepSandbox, poll t
 }
 
 // landingStepSeedScript turns the copied tree into one commit and prints it: the state the step's command must leave
-// as it found it. `add -f`, because a tracked file a .gitignore matches is still the commit's.
+// as it found it. `add -f`, because a tracked file a .gitignore matches is still the commit's. gc.auto=0 and
+// maintenance.auto=false are passed on every git command and persisted in .git/config so neither the seed commit nor
+// later git commands in /work spawn a detached `git gc` / `git repack` alongside the step command.
 const landingStepSeedScript = `set -e
-git init -q .
-git add -A -f .
-git -c user.name=orbit -c user.email=orbit@localhost -c commit.gpgsign=false commit -q --no-verify --allow-empty -m "landing candidate"
+git -c gc.auto=0 -c maintenance.auto=false init -q .
+git config gc.auto 0
+git config maintenance.auto false
+git -c gc.auto=0 -c maintenance.auto=false add -A -f .
+git -c gc.auto=0 -c maintenance.auto=false -c user.name=orbit -c user.email=orbit@localhost -c commit.gpgsign=false commit -q --no-verify --allow-empty -m "landing candidate"
 git rev-parse HEAD`
 
 // landingStepMutationScript prints HEAD, then every tracked file that differs from it.
@@ -492,7 +696,15 @@ const landingStepMutationScript = `set -e
 git rev-parse HEAD
 git status --porcelain --untracked-files=no`
 
-// landingStepCommandArgv runs the command as the host does, under `bash -lc`, or `sh -c` in an image without bash.
-func landingStepCommandArgv(command string) []string {
-	return []string{"sh", "-c", `if command -v bash >/dev/null 2>&1; then exec bash -lc "$1"; else exec sh -c "$1"; fi`, "landing-step", command}
+// landingStepCommandArgv runs the command as the host does, under `bash -lc`, or `sh -c` in an image without bash,
+// with the image's PATH kept over the login profile's (sandboxCommandScript).
+// On macOS it is bash as a login shell, and on Windows PowerShell 7, as bg_run {sandbox} runs a command there.
+func landingStepCommandArgv(kind, command string) []string {
+	switch kind {
+	case landingStepKindMacos:
+		return append(append([]string{}, macosBash...), command)
+	case landingStepKindWindows:
+		return append(append([]string{}, windowsPwsh...), windowsCommandScript(command))
+	}
+	return []string{"sh", "-c", sandboxCommandScript, "landing-step", command}
 }

@@ -100,6 +100,9 @@ final class DriveModel {
 
     /// A toast for the app's one host: the message, a line under it, its tone and an Undo.
     @ObservationIgnored var onToast: ((String, String?, ToastTone, (@MainActor () -> Void)?) -> Void)?
+    /// Current UI localization snapshot from `AppModel`.
+    @ObservationIgnored var l10nProvider: () -> OrbitL10n = { OrbitL10n(.en) }
+    var l10n: OrbitL10n { l10nProvider() }
     /// Open a session (a writer's name, a sync's session).
     @ObservationIgnored var openSession: ((String) -> Void)?
     /// Where Download puts a file, and whether Finder then shows it: the Downloads folder and yes, unless a harness
@@ -236,7 +239,7 @@ final class DriveModel {
     }
 
     /// The folder's own entry, for the title.
-    var folderTitle: String { DriveLogic.folderTitle(listing?.folder) }
+    var folderTitle: String { DriveLogic.folderTitle(listing?.folder, l10n: l10n) }
 
     /// The folder on show's path, `/a/b` (`/` for the root), for the page title; nil until it is known.
     var shownFolderPath: String? {
@@ -316,12 +319,12 @@ final class DriveModel {
 
     /// The list's Last written by cell: "You", an agent glyph and the session's title, "An agent on Orbit Cloud".
     func writerCell(_ writer: DriveWriter) -> (agentGlyph: Bool, text: String) {
-        DriveLogic.writerCell(writer, sessionTitle: writer.sessionId.flatMap { sessionTitles[$0] })
+        DriveLogic.writerCell(writer, sessionTitle: writer.sessionId.flatMap { sessionTitles[$0] }, l10n: l10n)
     }
 
     /// "You", "Agent in <session>", "An agent on Orbit Cloud".
     func writerName(_ writer: DriveWriter) -> String {
-        DriveLogic.writerText(writer, sessionTitle: writer.sessionId.flatMap { sessionTitles[$0] })
+        DriveLogic.writerText(writer, sessionTitle: writer.sessionId.flatMap { sessionTitles[$0] }, l10n: l10n)
     }
 
     // MARK: one file
@@ -438,10 +441,10 @@ final class DriveModel {
     func restoreVersion(_ version: DriveVersion, asCopy: Bool) async {
         do {
             let entry = try await api.driveRestoreVersion(version.id, asCopy: asCopy)
-            toast(asCopy ? DriveLogic.restoredAsCopy : DriveLogic.restoredAsCurrent, entry.name)
+            toast(asCopy ? DriveLogic.restoredAsCopy(l10n) : DriveLogic.restoredAsCurrent(l10n), entry.name)
             await refreshAfterWrite()
         } catch {
-            failed("Couldn't restore the version", error)
+            failed(l10n.t(OrbitL10n.Drive.failedRestoreVersion), error)
         }
     }
 
@@ -459,12 +462,12 @@ final class DriveModel {
     /// A new folder in the folder on screen, named "New folder" (a suffix if taken); answers it, to rename at once.
     func newFolder() async -> DriveEntry? {
         do {
-            let made = try await api.driveCreateFolder(parentID: folderID, name: DriveLogic.newFolderName)
+            let made = try await api.driveCreateFolder(parentID: folderID, name: DriveLogic.newFolderName(l10n))
             await reload()
             selection = [made.id]
             return made
         } catch {
-            failed("Couldn't make the folder", error)
+            failed(l10n.t(OrbitL10n.Drive.failedMakeFolder), error)
             return nil
         }
     }
@@ -472,8 +475,8 @@ final class DriveModel {
     /// A folder named `name` in `parent` (nil: the root), as the phone's New folder alert and Move sheet make it.
     func createFolder(named name: String, in parent: DriveEntry?) async -> DriveEntry? {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let problem = DriveLogic.nameProblem(name) {
-            onToast?("Couldn't make the folder", problem, .error, nil)
+        if let problem = DriveLogic.nameProblem(name, l10n: l10n) {
+            onToast?(l10n.t(OrbitL10n.Drive.failedMakeFolder), problem, .error, nil)
             return nil
         }
         do {
@@ -482,7 +485,7 @@ final class DriveModel {
             changes += 1
             return made
         } catch {
-            failed("Couldn't make the folder", error)
+            failed(l10n.t(OrbitL10n.Drive.failedMakeFolder), error)
             return nil
         }
     }
@@ -490,8 +493,8 @@ final class DriveModel {
     func rename(_ entry: DriveEntry, to name: String) async {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard name != entry.name else { return }
-        if let problem = DriveLogic.nameProblem(name) {
-            onToast?("Couldn't rename \(entry.name)", problem, .error, nil)
+        if let problem = DriveLogic.nameProblem(name, l10n: l10n) {
+            onToast?(l10n.t(OrbitL10n.Drive.failedRename, ["name": .text(entry.name)]), problem, .error, nil)
             return
         }
         do {
@@ -499,7 +502,7 @@ final class DriveModel {
             changes += 1
             await reload()
         } catch {
-            failed("Couldn't rename \(entry.name)", error)
+            failed(l10n.t(OrbitL10n.Drive.failedRename, ["name": .text(entry.name)]), error)
         }
     }
 
@@ -521,13 +524,14 @@ final class DriveModel {
                 _ = try await api.driveMove(id, to: target)
                 moved += 1
             } catch {
-                failed("Couldn't move \(entry?.name ?? "that item")", error)
+                let fallback = l10n.t(OrbitL10n.Drive.failedMoveFallbackThatItem)
+                failed(l10n.t(OrbitL10n.Drive.failedMove, ["name": .text(entry?.name ?? fallback)]), error)
             }
         }
         if moved > 0 {
             let name = ids.compactMap { id in rows.first { $0.id == id }?.name }.first
-            toast(moved == 1 && name != nil ? DriveLogic.moved(name!, to: folderName)
-                                             : "Moved \(DriveLogic.items(moved)) to \(folderName)", nil)
+            toast(moved == 1 && name != nil ? DriveLogic.moved(name!, to: folderName, l10n: l10n)
+                                             : l10n.t(OrbitL10n.Drive.movedItemsTo, ["count": .number(moved), "folder": .text(folderName)]), nil)
         }
         changes += 1
         await reload()
@@ -542,12 +546,13 @@ final class DriveModel {
                 _ = try await api.driveMove(entry.id, to: target)
                 moved += 1
             } catch {
-                failed("Couldn't move \(entry.name)", error)
+                failed(l10n.t(OrbitL10n.Drive.failedMove, ["name": .text(entry.name)]), error)
             }
         }
         if moved > 0 {
-            let name = folder.map { DriveLogic.folderTitle($0) } ?? DriveLogic.title
-            toast(moved == 1 ? DriveLogic.moved(entries[0].name, to: name) : "Moved \(DriveLogic.items(moved)) to \(name)", nil)
+            let name = folder.map { DriveLogic.folderTitle($0, l10n: l10n) } ?? DriveLogic.title(l10n)
+            toast(moved == 1 ? DriveLogic.moved(entries[0].name, to: name, l10n: l10n)
+                             : l10n.t(OrbitL10n.Drive.movedItemsTo, ["count": .number(moved), "folder": .text(name)]), nil)
         }
         changes += 1
         await reload()
@@ -575,15 +580,15 @@ final class DriveModel {
             do {
                 groups.append(try await api.driveMoveToTrash(entry.id).trashGroupId)
             } catch {
-                failed("Couldn't move \(entry.name) to Trash", error)
+                failed(l10n.t(OrbitL10n.Drive.failedMoveToTrash, ["name": .text(entry.name)]), error)
             }
         }
         selection = []
         changes += 1
         await reload()
         guard !groups.isEmpty else { return }
-        let subtitle = entries.count == 1 ? entries[0].name : DriveLogic.items(entries.count)
-        onToast?(DriveLogic.movedToTrash, subtitle, .success, { [weak self] in
+        let subtitle = entries.count == 1 ? entries[0].name : DriveLogic.items(entries.count, l10n: l10n)
+        onToast?(DriveLogic.movedToTrash(l10n), subtitle, .success, { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 for group in groups { _ = try? await self.api.driveRestoreGroup(group) }
@@ -613,9 +618,10 @@ final class DriveModel {
             try FileManager.default.moveItem(at: temporary, to: file)
             try DownloadMark.apply(to: file)
             if showsDownloadsInFinder { NSWorkspace.shared.activateFileViewerSelecting([file]) }
-            toast("Downloaded \(entry.name)", "To \(folder.lastPathComponent)")
+            toast(l10n.t(OrbitL10n.Drive.downloadedName, ["name": .text(entry.name)]),
+                  l10n.t(OrbitL10n.Drive.downloadedTo, ["folder": .text(folder.lastPathComponent)]))
         } catch {
-            failed("Couldn't download \(entry.name)", error)
+            failed(l10n.t(OrbitL10n.Drive.failedDownload, ["name": .text(entry.name)]), error)
         }
         #endif
     }
@@ -639,7 +645,7 @@ final class DriveModel {
             try FileManager.default.moveItem(at: temporary, to: file)
             return file
         } catch {
-            failed("Couldn't download \(entry.name)", error)
+            failed(l10n.t(OrbitL10n.Drive.failedDownload, ["name": .text(entry.name)]), error)
             return nil
         }
     }
@@ -673,9 +679,9 @@ final class DriveModel {
         do {
             try await api.driveStopSharing(link.id)
             await loadShareLinks()
-            toast("Stopped sharing", name)
+            toast(l10n.t(OrbitL10n.Drive.stoppedSharing), name)
         } catch {
-            failed("Couldn't stop sharing", error)
+            failed(l10n.t(OrbitL10n.Drive.failedStopSharing), error)
         }
     }
 
@@ -715,20 +721,20 @@ final class DriveModel {
     func restore(_ group: DriveTrashGroup) async {
         do {
             let answer = try await api.driveRestoreGroup(group.id)
-            toast(DriveLogic.restored(DriveLogic.items(max(answer.entryIds.count, group.itemCount)), group: group), nil)
+            toast(DriveLogic.restored(DriveLogic.items(max(answer.entryIds.count, group.itemCount), l10n: l10n), group: group, l10n: l10n), nil)
             await refreshAfterWrite()
         } catch {
-            failed("Couldn't restore", error)
+            failed(l10n.t(OrbitL10n.Drive.failedRestore), error)
         }
     }
 
     func restore(_ item: DriveEntry, of group: DriveTrashGroup) async {
         do {
             try await api.driveRestoreItem(groupID: group.id, entryID: item.id)
-            toast(DriveLogic.restored(item.name, group: group), nil)
+            toast(DriveLogic.restored(item.name, group: group, l10n: l10n), nil)
             await refreshAfterWrite()
         } catch {
-            failed("Couldn't restore \(item.name)", error)
+            failed(l10n.t(OrbitL10n.Drive.failedRestoreName, ["name": .text(item.name)]), error)
         }
     }
 
@@ -736,10 +742,10 @@ final class DriveModel {
         guard let version = group.version else { return }
         do {
             let entry = try await api.driveRestoreVersion(version.id, asCopy: asCopy)
-            toast(asCopy ? DriveLogic.restoredAsCopy : DriveLogic.restoredAsCurrent, entry.name)
+            toast(asCopy ? DriveLogic.restoredAsCopy(l10n) : DriveLogic.restoredAsCurrent(l10n), entry.name)
             await refreshAfterWrite()
         } catch {
-            failed("Couldn't restore the version", error)
+            failed(l10n.t(OrbitL10n.Drive.failedRestoreVersion), error)
         }
     }
 
@@ -748,7 +754,7 @@ final class DriveModel {
             try await api.driveDeleteGroup(group.id)
             await refreshAfterWrite()
         } catch {
-            failed("Couldn't delete", error)
+            failed(l10n.t(OrbitL10n.Drive.failedDelete), error)
         }
     }
 
@@ -757,7 +763,7 @@ final class DriveModel {
             try await api.driveEmptyTrash()
             await refreshAfterWrite()
         } catch {
-            failed("Couldn't empty Trash", error)
+            failed(l10n.t(OrbitL10n.Drive.failedEmptyTrash), error)
         }
     }
 
@@ -787,7 +793,7 @@ final class DriveModel {
             let dirs = (item.relativePath ?? "").split(separator: "/").dropLast().joined(separator: "/")
             return ((base == "/" ? "" : base) + "/" + dirs, item)
         }
-        return DriveLogic.folderActivity(folderPath: path, syncs: syncs, uploads: sending)
+        return DriveLogic.folderActivity(folderPath: path, syncs: syncs, uploads: sending, l10n: l10n)
     }
 
     /// The sync into the folder at `path` whose failures still need the owner, for its Details.
@@ -831,7 +837,7 @@ final class DriveModel {
     func upload(_ urls: [URL], into folder: DriveEntry? = nil) {
         let target = folder ?? listing?.folder
         let parentID = target.flatMap { $0.parentId == nil ? nil : $0.id }
-        let requests = DriveUploadRequest.expand(urls, parentID: parentID, parentName: DriveLogic.folderTitle(target))
+        let requests = DriveUploadRequest.expand(urls, parentID: parentID, parentName: DriveLogic.folderTitle(target, l10n: l10n))
         queue.add(requests)
     }
 
@@ -870,7 +876,7 @@ final class DriveModel {
                 try FileManager.default.copyItem(at: url, to: copy)
                 staged.append(copy)
             } catch {
-                failed("Couldn't read \(url.lastPathComponent)", error)
+                failed(l10n.t(OrbitL10n.Drive.failedReadFile, ["name": .text(url.lastPathComponent)]), error)
             }
         }
         guard !staged.isEmpty else { return }

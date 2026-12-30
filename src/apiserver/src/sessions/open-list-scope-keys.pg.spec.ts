@@ -177,6 +177,8 @@ const CLASS: Record<string, 'scope' | 'peers' | 'account'> = {
   owner_request: 'account',
   handoff_approval: 'account',
   schedule_change_request: 'account',
+  landing_candidate: 'account',
+  managed_sandbox: 'scope',
 };
 
 test('1. every source in the trigger catalogue is classed, and its bump function keys it as its class says', { skip }, async (t) => {
@@ -200,7 +202,7 @@ test('1. every source in the trigger catalogue is classed, and its bump function
   assert.deepEqual([...new Set(catalogue.map((e) => e.source))].sort(), Object.keys(CLASS).sort(), 'a counter source is not classed in CLASS');
   for (const { source, table, fn } of catalogue) {
     // What the function does with the source, read from which branch serves it.
-    const keyed = fn === 'open_list_bump_session' || fn === 'open_list_bump_via_session' || fn === 'open_list_bump_watch'
+    const keyed = fn === 'open_list_bump_session' || fn === 'open_list_bump_via_session' || fn === 'open_list_bump_watch' || fn === 'open_list_bump_sandbox'
       || (fn === 'open_list_bump_owner' && table === 'workspace')
       || fn in noArgumentSource;
     const peers = fn === 'open_list_bump_owner' && table === 'session_request';
@@ -234,6 +236,14 @@ test('2. one write per class: each source bumps exactly its key', { skip }, asyn
   });
   assert.deepEqual(await moved(f, () => watch(f.b1)), { [w('watch', f.b)]: 1 });
   assert.deepEqual(await moved(f, () => db.workspace.update({ where: { id: f.c }, data: { name: 'olsk-C2' } })), { [w('workspace', f.c)]: 1 });
+  const sandbox = (runsForSessionId: string) => {
+    const id = randomUUID();
+    return db.managedSandbox.create({
+      data: { id, accountId: f.ownerId, runsForSessionId, deploymentId: 'olsk', imageRef: 'ubuntu:24.04', pvcName: `pvc-${id}`, cpu: 1, memoryMiB: 1024, diskGiB: 10, state: 'QUEUED' },
+    });
+  };
+  assert.deepEqual(await moved(f, () => sandbox(f.b1)), { [w('managed_sandbox', f.b)]: 1 });
+  assert.deepEqual(await moved(f, () => sandbox(f.done)), { [c('managed_sandbox', f.a)]: 1 });
   // Account: a task, a project, a tag, a project fact through project_id, an owner item, a landing job.
   const task = await db.task.create({
     data: { ownerId: f.ownerId, title: 'olsk task', creatorType: 'USER', creatorId: f.ownerId, completionCriterion: 'OWNER_CONFIRMED' },

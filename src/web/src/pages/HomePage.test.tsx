@@ -37,6 +37,7 @@ afterEach(() => {
     root = null;
   }
   container.remove();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -50,6 +51,66 @@ function renderHome() {
     );
   });
 }
+
+describe('homepage language and pricing', () => {
+  it('shows Simplified Chinese and RMB in live and prerendered pages only on orbitd.work', () => {
+    vi.stubGlobal('location', new URL('https://orbitd.work/'));
+    renderHome();
+    const { bodyHtml, headHtml } = renderHomeDocument('1.0.0', 'CNY');
+    const doc = new DOMParser().parseFromString(bodyHtml, 'text/html');
+    expect(headHtml).toContain('"priceCurrency":"CNY"');
+    expect(headHtml).toContain('content="zh_CN"');
+    expect(headHtml).toContain('rel="canonical" href="https://orbitd.work/"');
+    expect(headHtml).toContain('"inLanguage":"zh-Hans"');
+    expect(document.title).toContain('编程智能体');
+    for (const page of [container, doc]) {
+      expect(page.querySelector('.home-page')?.getAttribute('lang')).toBe('zh-Hans');
+      expect(page.querySelector('h1')?.textContent).toBe('让多台机器上的智能体协同工作，完成复杂项目。');
+      expect(page.querySelector('nav')?.textContent).toContain('登录');
+      expect(page.querySelector('footer')?.textContent).toContain('隐私政策');
+      expect(page.querySelector('#deploys')?.textContent).toContain('公开预览？');
+      const pricing = page.querySelector('#pricing')!.textContent!;
+      expect(pricing).not.toContain('$');
+      expect(pricing).not.toContain('estimates');
+      expect(pricing).toContain('自有账号 · 加价 ¥0');
+      expect(pricing).toContain('¥1 试用 Pro');
+      expect(pricing).toContain('每月 ¥99 自动续订');
+      expect(pricing).toContain('¥149/ 席位 / 月');
+      expect(pricing).toContain('每核时 ¥0.2');
+    }
+  });
+
+  it('restores the app language when leaving the Chinese homepage', () => {
+    vi.stubGlobal('location', new URL('https://orbitd.work/'));
+    document.documentElement.lang = 'en';
+    renderHome();
+    expect(document.documentElement.lang).toBe('zh-Hans');
+    act(() => root!.unmount());
+    root = null;
+    expect(document.documentElement.lang).toBe('en');
+  });
+
+  it('keeps demo interactions in Chinese on orbitd.work', () => {
+    vi.stubGlobal('location', new URL('https://orbitd.work/'));
+    renderHome();
+    const send = [...container.querySelectorAll('button')].find((button) => button.textContent === '提交答复');
+    act(() => send!.click());
+    expect(container.textContent).toContain('决定已记录');
+    const tabs = container.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    for (const [i, label] of ['云机器', '批准这台机器？', '确认此任务已完成？'].entries()) {
+      act(() => tabs[i + 1].click());
+      expect(container.querySelector('[role="tabpanel"]')?.textContent).toContain(label);
+    }
+  });
+
+  it.each(['orbitd.io', 'orbitd.work.example', 'www.orbitd.work'])('keeps English and USD on %s', (host) => {
+    vi.stubGlobal('location', new URL(`https://${host}/`));
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['zh-CN']);
+    renderHome();
+    expect(container.querySelector('h1')?.textContent).toContain('Distributed machines.');
+    expect(container.querySelector('#pricing')!.textContent).toContain('Try Pro for $1');
+  });
+});
 
 describe('HomePage hero interactive demo', () => {
   it('lets visitors pick a decision option, submit it, and reset the project scene', () => {
@@ -159,6 +220,49 @@ describe('HomePage hero interactive demo', () => {
     });
     expect(container.textContent).toContain('2 need you');
     expect(container.textContent).toContain('Confirmed done');
+  });
+
+  describe('live URLs', () => {
+    const section = () => container.querySelector<HTMLElement>('#deploys')!;
+    const press = (label: string) => {
+      const button = [...section().querySelectorAll('button')].find((b) => b.textContent === label);
+      expect(button, label).toBeTruthy();
+      act(() => button!.click());
+    };
+    const previewTag = () => section().querySelector('.home-tag')?.textContent;
+
+    it('sits between Orbit Cloud and work from anywhere, with both panels and three points', () => {
+      renderHome();
+      expect(section().previousElementSibling?.id).toBe('cloud');
+      expect(section().nextElementSibling?.id).toBe('anywhere');
+      expect(section().querySelectorAll('.home-panel')).toHaveLength(2);
+      expect(section().querySelectorAll('.home-points > p')).toHaveLength(3);
+      expect(section().querySelector('.home-log')?.textContent).toContain('key=[REDACTED]');
+    });
+
+    it('makes the preview public only once confirmed, and resets', () => {
+      renderHome();
+      expect(previewTag()).toBe('Owner-only');
+      expect(section().textContent).toContain('Make preview public?');
+
+      press('Allow public (30m)');
+      expect(previewTag()).toBe('Public · 30m');
+      expect(section().querySelector('.home-card--done')?.textContent).toContain('Preview is public');
+
+      press('Reset');
+      expect(previewTag()).toBe('Owner-only');
+      expect(section().querySelector('.home-card--done')).toBeNull();
+      expect(section().querySelector('.home-demo-reset')).toBeNull();
+    });
+
+    it('keeps the preview owner-only when declined', () => {
+      renderHome();
+      press('Keep owner-only');
+      expect(previewTag()).toBe('Owner-only');
+      expect(section().querySelector('.home-card--done')?.textContent).toContain('Kept owner-only');
+      press('Reset');
+      expect(section().textContent).toContain('Make preview public?');
+    });
   });
 
   describe('work from anywhere', () => {

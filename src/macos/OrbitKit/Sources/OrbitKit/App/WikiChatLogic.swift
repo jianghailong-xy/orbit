@@ -67,34 +67,51 @@ public enum WikiChatLogic {
         return .draft
     }
 
+    private static func kindWord(_ rawKind: String?, l10n: OrbitL10n) -> String {
+        guard let rawKind else { return l10n.t(OrbitL10n.Wiki.entryWord) }
+        if l10n.language == .en { return rawKind }
+        switch rawKind {
+        case "principle":  return l10n.t(OrbitL10n.Wiki.kindPrinciple)
+        case "convention": return l10n.t(OrbitL10n.Wiki.kindConvention)
+        case "decision":   return l10n.t(OrbitL10n.Wiki.kindDecision)
+        case "pitfall":    return l10n.t(OrbitL10n.Wiki.kindPitfall)
+        case "recipe":     return l10n.t(OrbitL10n.Wiki.kindRecipe)
+        case "concept":    return l10n.t(OrbitL10n.Wiki.kindConcept)
+        case "assumption": return l10n.t(OrbitL10n.Wiki.kindAssumption)
+        default:           return rawKind
+        }
+    }
+
     /// The card's name after `Draft · ` (`wikiChatDraftLabel`).
-    public static func draftLabel(_ kind: WikiChatDraftKind, ops: [WikiChatDraftOp] = []) -> String {
-        if kind == .rewrite { return WikiChatCopy.cardRewrite }
-        if kind == .plan { return WikiChatCopy.cardPlan }
-        guard ops.count == 1, let only = ops.first else { return fill(WikiChatCopy.cardChanges, ["n": "\(ops.count)"]) }
+    public static func draftLabel(_ kind: WikiChatDraftKind, ops: [WikiChatDraftOp] = [], l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if kind == .rewrite { return WikiChatCopy.cardRewrite(l10n) }
+        if kind == .plan { return WikiChatCopy.cardPlan(l10n) }
+        guard ops.count == 1, let only = ops.first else {
+            return l10n.t(OrbitL10n.Wiki.chatCardChanges, ["n": .text("\(ops.count)")])
+        }
         switch only.op {
-        case .add:       return fill(WikiChatCopy.cardAddKind, ["kind": only.kind ?? "entry"])
-        case .amend:     return WikiChatCopy.cardAmend
-        case .supersede: return WikiChatCopy.cardSupersede
-        case .retire:    return WikiChatCopy.cardRetire
-        case .reinforce: return WikiChatCopy.cardReinforce
-        case .challenge: return WikiChatCopy.cardChallenge
-        case .unknown:   return fill(WikiChatCopy.cardChanges, ["n": "1"])
+        case .add:       return l10n.t(OrbitL10n.Wiki.chatCardAddKind, ["kind": .text(kindWord(only.kind, l10n: l10n))])
+        case .amend:     return WikiChatCopy.cardAmend(l10n)
+        case .supersede: return WikiChatCopy.cardSupersede(l10n)
+        case .retire:    return WikiChatCopy.cardRetire(l10n)
+        case .reinforce: return WikiChatCopy.cardReinforce(l10n)
+        case .challenge: return WikiChatCopy.cardChallenge(l10n)
+        case .unknown:   return l10n.t(OrbitL10n.Wiki.chatCardChanges, ["n": .text("1")])
         }
     }
 
     /// The card's status line: `Draft · <label>` while it is open, its state after (`wikiChatCardTitle`) — an applied
     /// card still waiting in Review (`appliedInReview`) says so rather than that it is confirmed.
-    public static func cardTitle(_ state: WikiChatDraftState, label: String, inReview: Bool = false) -> String {
+    public static func cardTitle(_ state: WikiChatDraftState, label: String, inReview: Bool = false, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch state {
-        case .draft:      return fill(WikiChatCopy.cardDraft, ["label": label])
-        case .replaced:   return WikiChatCopy.cardReplaced
-        case .changed:    return WikiChatCopy.cardChanged
-        case .applied:    return inReview ? WikiChatCopy.cardAppliedInReview : WikiChatCopy.cardApplied
-        case .rewritten:  return WikiChatCopy.cardRewritten
-        case .discarded:  return WikiChatCopy.cardDiscarded
-        case .notApplied: return WikiChatCopy.cardNotApplied
-        case .undone:     return WikiChatCopy.cardUndone
+        case .draft:      return l10n.t(OrbitL10n.Wiki.chatCardDraft, ["label": .text(label)])
+        case .replaced:   return WikiChatCopy.cardReplaced(l10n)
+        case .changed:    return WikiChatCopy.cardChanged(l10n)
+        case .applied:    return inReview ? WikiChatCopy.cardAppliedInReview(l10n) : WikiChatCopy.cardApplied(l10n)
+        case .rewritten:  return WikiChatCopy.cardRewritten(l10n)
+        case .discarded:  return WikiChatCopy.cardDiscarded(l10n)
+        case .notApplied: return WikiChatCopy.cardNotApplied(l10n)
+        case .undone:     return WikiChatCopy.cardUndone(l10n)
         case .unknown:    return label
         }
     }
@@ -150,17 +167,17 @@ public enum WikiChatLogic {
     /// `chat.drafts.states.applied`, C17): the plan moved on since its press, so Undo is off and Open in Plan is where
     /// the plan changes again. Nil for any other card: an applied plan card is undoable exactly while the plan stands
     /// where its press left it.
-    public static func planMovedNote(_ card: WikiChatCard) -> String? {
-        card.kind == .plan && card.state == .applied && !card.undoable ? WikiChatCopy.cardPlanMovedNote : nil
+    public static func planMovedNote(_ card: WikiChatCard, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        card.kind == .plan && card.state == .applied && !card.undoable ? WikiChatCopy.cardPlanMovedNote(l10n) : nil
     }
 
     /// The line under a rewrite card held for a press (`wikiChatHeldLine`, contract `chat.drafts.auto`): `Apply to
     /// write: …`, or the wait for the other draft that rewrites the same section. Nil for a card that is not held.
-    public static func heldLine(_ held: WikiChatRewriteHeld?) -> String? {
+    public static func heldLine(_ held: WikiChatRewriteHeld?, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         switch held {
-        case .web?:    return WikiChatCopy.cardHeldWeb
-        case .budget?: return WikiChatCopy.cardHeldBudget
-        case .draft?:  return WikiChatCopy.cardHeldDraft
+        case .web?:    return WikiChatCopy.cardHeldWeb(l10n)
+        case .budget?: return WikiChatCopy.cardHeldBudget(l10n)
+        case .draft?:  return WikiChatCopy.cardHeldDraft(l10n)
         default:       return nil
         }
     }
@@ -204,14 +221,13 @@ public enum WikiChatLogic {
     }
 
     /// The button's look and its hover words (`wikiChatFabState`): needs you, then working, then updated, then idle.
-    public static func fabState(_ counts: WikiChatFabCounts) -> (state: WikiChatFabState, label: String) {
+    public static func fabState(_ counts: WikiChatFabCounts, l10n: OrbitL10n = OrbitL10n(.en)) -> (state: WikiChatFabState, label: String) {
         if counts.needsYou > 0 {
-            return (.needsYou, counts.needsYou == 1 ? WikiChatCopy.fabNeedsYouOne
-                        : fill(WikiChatCopy.fabNeedsYouMany, ["n": "\(counts.needsYou)"]))
+            return (.needsYou, WikiChatCopy.fabNeedsYou(counts.needsYou, l10n: l10n))
         }
-        if counts.working { return (.working, WikiChatCopy.fabWorking) }
-        if counts.updated > 0 { return (.updated, WikiChatCopy.fabUpdated) }
-        return (.idle, WikiChatCopy.fabIdle)
+        if counts.working { return (.working, WikiChatCopy.fabWorking(l10n)) }
+        if counts.updated > 0 { return (.updated, WikiChatCopy.fabUpdated(l10n)) }
+        return (.idle, WikiChatCopy.fabIdle(l10n))
     }
 
     /// The button as it is drawn (the web's `wikiChatFab`): its look, its words, and the amber number it carries.
@@ -223,9 +239,9 @@ public enum WikiChatLogic {
     }
 
     /// From the chats read's counts; none read yet, or a server without chats, is at rest.
-    public static func fab(_ counts: WikiChatFabCounts?) -> FabLook {
+    public static func fab(_ counts: WikiChatFabCounts?, l10n: OrbitL10n = OrbitL10n(.en)) -> FabLook {
         let read = counts ?? WikiChatFabCounts()
-        let (state, label) = fabState(read)
+        let (state, label) = fabState(read, l10n: l10n)
         return FabLook(state: state, label: label, count: state == .needsYou ? read.needsYou : 0)
     }
 
@@ -236,9 +252,9 @@ public enum WikiChatLogic {
     }
 
     /// Activity's one amber line for W's chat part (`wikiChatWaitingBanner`), nil with nothing waiting.
-    public static func waitingBanner(_ n: Int) -> String? {
+    public static func waitingBanner(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard n > 0 else { return nil }
-        return n == 1 ? WikiChatCopy.waitingBannerOne : fill(WikiChatCopy.waitingBannerMany, ["n": "\(n)"])
+        return l10n.t(OrbitL10n.Wiki.chatWaitingBanner, ["count": .number(n)])
     }
 
     // MARK: where, and the line under an applied card (contract `chat.drafts.results`)
@@ -249,78 +265,79 @@ public enum WikiChatLogic {
     }
 
     /// "A", "A and B", "A, B and C".
-    static func listed(_ items: [String]) -> String {
+    static func listed(_ items: [String], l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         guard items.count > 1, let last = items.last else { return items.joined() }
-        return items.dropLast().joined(separator: ", ") + " and " + last
+        return l10n.t(OrbitL10n.Wiki.listJoinAnd, [
+            "head": .text(items.dropLast().joined(separator: ", ")),
+            "tail": .text(last),
+        ])
     }
 
     /// The line under an applied card (`wikiChatResultLine`, board 42 ③).
-    public static func resultLine(_ rewrite: WikiChatCardRewrite) -> String {
-        let place = listed(rewrite.sections.map(\.place))
+    public static func resultLine(_ rewrite: WikiChatCardRewrite, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let place = listed(rewrite.sections.map(\.place), l10n: l10n)
         switch rewrite.result {
         case .rewriting:
-            if let sha = rewrite.sha { return fill(WikiChatCopy.resultRewritingFrom, ["where": place, "sha": String(sha.prefix(7))]) }
-            return fill(WikiChatCopy.resultRewriting, ["where": place])
+            if let sha = rewrite.sha {
+                return l10n.t(OrbitL10n.Wiki.chatResultRewritingFrom, ["where": .text(place), "sha": .text(String(sha.prefix(7)))])
+            }
+            return l10n.t(OrbitL10n.Wiki.chatResultRewriting, ["where": .text(place)])
         case .waiting:
-            return fill(WikiChatCopy.resultWaiting, ["reason": rewrite.reason.map(WikiChatCopy.waitingReason) ?? ""])
+            return l10n.t(OrbitL10n.Wiki.chatResultWaiting, ["reason": .text(rewrite.reason.map { WikiChatCopy.waitingReason($0, l10n: l10n) } ?? "")])
         case .failed:
-            return WikiChatCopy.resultFailed
+            return WikiChatCopy.resultFailed(l10n)
         default:
             let parts = rewrite.sections.map { section -> String in
                 switch section.result {
                 case .updated?:
-                    let n = section.changed ?? 0
-                    return n == 1 ? fill(WikiChatCopy.resultSentenceOne, ["where": section.place])
-                        : fill(WikiChatCopy.resultSentenceMany, ["where": section.place, "n": "\(n)"])
+                    return l10n.t(OrbitL10n.Wiki.chatResultSentences, ["where": .text(section.place), "count": .number(section.changed ?? 0)])
                 case .gone?:
-                    return fill(WikiChatCopy.resultGone, ["where": section.place])
+                    return l10n.t(OrbitL10n.Wiki.chatResultGone, ["where": .text(section.place)])
                 default:
-                    return fill(WikiChatCopy.resultSame, ["where": section.place])
+                    return l10n.t(OrbitL10n.Wiki.chatResultSame, ["where": .text(section.place)])
                 }
             }
-            let lead = rewrite.sections.contains { $0.result == .updated } ? [WikiChatCopy.resultUpdatedLead] : []
+            let lead = rewrite.sections.contains { $0.result == .updated } ? [WikiChatCopy.resultUpdatedLead(l10n)] : []
             return (lead + parts).joined(separator: " · ")
         }
     }
 
     /// The line that floats over the page once the chat is folded away and a rewrite came out updated (board 42 ⑤,
     /// third phone): `Wiki updated · 3.1 §3`, naming the sections whose sentences changed.
-    public static func updatedPill(_ rewrite: WikiChatCardRewrite) -> String? {
+    public static func updatedPill(_ rewrite: WikiChatCardRewrite, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard rewrite.result == .updated else { return nil }
         let changed = rewrite.sections.filter { $0.result == .updated }.map(\.place)
         guard !changed.isEmpty else { return nil }
-        return ([WikiChatCopy.resultUpdatedLead] + changed).joined(separator: " · ")
+        return ([WikiChatCopy.resultUpdatedLead(l10n)] + changed).joined(separator: " · ")
     }
 
     // MARK: versions: See changes and the Docs rows (contract `docs.versions`)
 
     /// "after maintenance", "after <title> merged" … (`wikiDocVersionReason`).
-    public static func versionReason(_ reason: WikiDocVersionReason) -> String {
-        let template: String
+    public static func versionReason(_ reason: WikiDocVersionReason, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch reason.kind {
-        case .maintenance: template = WikiChatCopy.reasonMaintenance
-        case .build:       template = WikiChatCopy.reasonBuild
-        case .merge:       template = WikiChatCopy.reasonMerge
-        case .landing:     template = WikiChatCopy.reasonLanding
-        case .chat:        template = WikiChatCopy.reasonChat
-        case .restore:     template = WikiChatCopy.reasonRestore
+        case .maintenance: return l10n.t(OrbitL10n.Wiki.chatReasonMaintenance)
+        case .build:       return l10n.t(OrbitL10n.Wiki.chatReasonBuild, ["version": .text(reason.planVersion.map(String.init) ?? "")])
+        case .merge:       return l10n.t(OrbitL10n.Wiki.chatReasonMerge, ["title": .text(reason.title ?? "")])
+        case .landing:     return l10n.t(OrbitL10n.Wiki.chatReasonLanding, ["title": .text(reason.title ?? "")])
+        case .chat:        return l10n.t(OrbitL10n.Wiki.chatReasonChat, ["title": .text(reason.title ?? "")])
+        case .restore:     return l10n.t(OrbitL10n.Wiki.chatReasonRestore)
         case .unknown:     return ""
         }
-        return fill(template, ["title": reason.title ?? "", "version": reason.planVersion.map(String.init) ?? ""])
     }
 
     /// See changes' heading: the reason with a capital, and the commit when there is one (`wikiDocVersionHeading`).
-    public static func versionHeading(_ reason: WikiDocVersionReason) -> String {
-        let phrase = versionReason(reason)
+    public static func versionHeading(_ reason: WikiDocVersionReason, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let phrase = versionReason(reason, l10n: l10n)
         let head = phrase.prefix(1).uppercased() + phrase.dropFirst()
         guard let sha = reason.sha else { return head }
         return "\(head) · \(sha.prefix(7))"
     }
 
     /// "1 sentence changed", "3 sentences changed", "reads the same" (`wikiDocChanged`).
-    public static func changed(_ n: Int) -> String {
-        if n == 0 { return WikiChatCopy.changedSame }
-        return n == 1 ? WikiChatCopy.changedOne : fill(WikiChatCopy.changedMany, ["n": "\(n)"])
+    public static func changed(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if n == 0 { return WikiChatCopy.changedSame(l10n) }
+        return l10n.t(OrbitL10n.Wiki.chatChangesSentences, ["count": .number(n)])
     }
 
     /// One Docs row of Activity's Recently changed (contract `docs.versions.reads.changes`).
@@ -330,13 +347,19 @@ public enum WikiChatLogic {
     }
 
     /// What a Docs row says (`wikiDocChangeLine`).
-    public static func changeLine(_ change: DocChange) -> String {
+    public static func changeLine(_ change: DocChange, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch change {
         case .left(let n):
-            return n == 1 ? WikiChatCopy.leftOne : fill(WikiChatCopy.leftMany, ["n": "\(n)"])
+            return l10n.t(OrbitL10n.Wiki.chatChangesLeft, ["count": .number(n)])
         case .section(let place, let reason, let n):
-            if reason.kind == .restore { return fill(WikiChatCopy.changesRestored, ["where": place, "changed": changed(n)]) }
-            return fill(WikiChatCopy.changesRewritten, ["where": place, "reason": versionReason(reason), "changed": changed(n)])
+            if reason.kind == .restore {
+                return l10n.t(OrbitL10n.Wiki.chatChangesRestored, ["where": .text(place), "changed": .text(changed(n, l10n: l10n))])
+            }
+            return l10n.t(OrbitL10n.Wiki.chatChangesRewritten, [
+                "where": .text(place),
+                "reason": .text(versionReason(reason, l10n: l10n)),
+                "changed": .text(changed(n, l10n: l10n)),
+            ])
         }
     }
 
@@ -360,34 +383,38 @@ public enum WikiChatLogic {
     ]
 
     /// What a chat note is named as where a note is named (`describeNote`; `wikiChatNoteLabel`, board 42 ②).
-    public static func noteLabel(_ note: Note) -> String {
-        func count(_ n: Int, _ one: String, _ many: String) -> String { n == 1 ? one : fill(many, ["n": "\(n)"]) }
+    public static func noteLabel(_ note: Note, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch note {
         case .chat:
-            return WikiChatCopy.noteChat
+            return WikiChatCopy.noteChat(l10n)
         case .contents:
-            return WikiChatCopy.noteContents
+            return WikiChatCopy.noteContents(l10n)
         case .pageDoc(let doc, let section):
-            return fill(WikiChatCopy.notePageDoc, ["where": place(doc: doc, section: section)])
+            return l10n.t(OrbitL10n.Wiki.chatNotePageDoc, ["where": .text(place(doc: doc, section: section))])
         case .pageEntry(let title):
-            return fill(WikiChatCopy.notePageEntry, ["title": title])
+            return l10n.t(OrbitL10n.Wiki.chatNotePageEntry, ["title": .text(title)])
         case .pagePlan(let doc, let section):
-            return fill(WikiChatCopy.notePagePlan, ["doc": section.map { place(doc: doc, section: $0) } ?? doc])
+            return l10n.t(OrbitL10n.Wiki.chatNotePagePlan, ["doc": .text(section.map { place(doc: doc, section: $0) } ?? doc)])
         case .selection(let doc, let section, let to, let sentences, let sources):
             let at = to.map { $0 != section ? "\(place(doc: doc, section: section))–§\($0)" : place(doc: doc, section: section) }
                 ?? place(doc: doc, section: section)
-            return fill(WikiChatCopy.noteSelection, [
-                "where": at,
-                "sentences": count(sentences, WikiChatCopy.noteSentenceOne, WikiChatCopy.noteSentenceMany),
-                "sources": count(sources, WikiChatCopy.noteSourceOne, WikiChatCopy.noteSourceMany),
+            return l10n.t(OrbitL10n.Wiki.chatNoteSelection, [
+                "where": .text(at),
+                "sentences": .text(l10n.t(OrbitL10n.Wiki.chatNoteSentences, ["count": .number(sentences)])),
+                "sources": .text(l10n.t(OrbitL10n.Wiki.chatNoteSources, ["count": .number(sources)])),
             ])
         case .drafts(let applied, let edited, let discarded, let undone, let rewritten, let settled):
-            let counts = [(applied, WikiChatCopy.noteApplied), (edited, WikiChatCopy.noteEdited),
-                          (discarded, WikiChatCopy.noteDiscarded), (undone, WikiChatCopy.noteUndone),
-                          (rewritten, WikiChatCopy.noteRewritten), (settled, WikiChatCopy.noteSettled)]
+            let counts = [
+                (applied, OrbitL10n.Wiki.chatNoteApplied),
+                (edited, OrbitL10n.Wiki.chatNoteEdited),
+                (discarded, OrbitL10n.Wiki.chatNoteDiscarded),
+                (undone, OrbitL10n.Wiki.chatNoteUndone),
+                (rewritten, OrbitL10n.Wiki.chatNoteRewritten),
+                (settled, OrbitL10n.Wiki.chatNoteSettled),
+            ]
                 .filter { $0.0 > 0 }
-                .map { fill($0.1, ["n": "\($0.0)"]) }
-            return fill(WikiChatCopy.noteDrafts, ["counts": counts.joined(separator: ", ")])
+                .map { l10n.t($0.1, ["n": .text("\($0.0)")]) }
+            return l10n.t(OrbitL10n.Wiki.chatNoteDrafts, ["counts": .text(counts.joined(separator: ", "))])
         }
     }
 
@@ -514,25 +541,24 @@ public enum WikiChatLogic {
     /// working, else how long ago it was spoken in.
     public enum HistoryTone: Equatable, Sendable { case needsYou, working, quiet }
 
-    public static func historyLine(_ row: WikiChatRow, now: Date) -> (tone: HistoryTone, text: String) {
+    public static func historyLine(_ row: WikiChatRow, now: Date, l10n: OrbitL10n = OrbitL10n(.en)) -> (tone: HistoryTone, text: String) {
         if row.needsYou > 0 {
-            return (.needsYou, row.needsYou == 1 ? WikiChatCopy.fabNeedsYouOne
-                        : fill(WikiChatCopy.fabNeedsYouMany, ["n": "\(row.needsYou)"]))
+            return (.needsYou, WikiChatCopy.fabNeedsYou(row.needsYou, l10n: l10n))
         }
-        if row.working { return (.working, WikiChatCopy.fabWorking) }
-        return (.quiet, ago(row.lastActiveAt ?? row.updatedAt ?? "", now: now))
+        if row.working { return (.working, WikiChatCopy.fabWorking(l10n)) }
+        return (.quiet, ago(row.lastActiveAt ?? row.updatedAt ?? "", now: now, l10n: l10n))
     }
 
     /// "Just now", "5m ago", "2h ago", "Yesterday", "3d ago", "2w ago" (the web's `wikiChatAgo`).
-    public static func ago(_ iso: String, now: Date) -> String {
-        guard let at = RelativeTime.parse(iso) else { return "Just now" }
+    public static func ago(_ iso: String, now: Date, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let at = RelativeTime.parse(iso) else { return l10n.t(OrbitL10n.Wiki.agoJustNowCap) }
         let minutes = Int(now.timeIntervalSince(at) / 60)
-        if minutes < 1 { return "Just now" }
-        if minutes < 60 { return "\(minutes)m ago" }
-        if minutes < 24 * 60 { return "\(minutes / 60)h ago" }
-        if minutes < 2 * 24 * 60 { return "Yesterday" }
-        if minutes < 7 * 24 * 60 { return "\(minutes / (24 * 60))d ago" }
-        return "\(minutes / (7 * 24 * 60))w ago"
+        if minutes < 1 { return l10n.t(OrbitL10n.Wiki.agoJustNowCap) }
+        if minutes < 60 { return l10n.t(OrbitL10n.Wiki.agoMinutes, ["n": .text("\(minutes)")]) }
+        if minutes < 24 * 60 { return l10n.t(OrbitL10n.Wiki.agoHours, ["n": .text("\(minutes / 60)")]) }
+        if minutes < 2 * 24 * 60 { return l10n.t(OrbitL10n.Wiki.agoYesterday) }
+        if minutes < 7 * 24 * 60 { return l10n.t(OrbitL10n.Wiki.agoDays, ["n": .text("\(minutes / (24 * 60))")]) }
+        return l10n.t(OrbitL10n.Wiki.agoWeeks, ["n": .text("\(minutes / (7 * 24 * 60))")])
     }
 
     /// Where the panel says a new chat will run (`wikiChatRunsIn`, design §5.1).
@@ -575,10 +601,9 @@ public enum WikiChatLogic {
     }
 
     /// The quote chip's counts, in the attachment line's words: `1 sentence · 2 sources` (`wikiChatQuoteCounts`).
-    public static func quoteCounts(sentences: Int, sources: Int) -> String {
-        func count(_ n: Int, _ one: String, _ many: String) -> String { n == 1 ? one : fill(many, ["n": "\(n)"]) }
-        var parts = [count(sentences, WikiChatCopy.noteSentenceOne, WikiChatCopy.noteSentenceMany)]
-        if sources > 0 { parts.append(count(sources, WikiChatCopy.noteSourceOne, WikiChatCopy.noteSourceMany)) }
+    public static func quoteCounts(sentences: Int, sources: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        var parts = [l10n.t(OrbitL10n.Wiki.chatNoteSentences, ["count": .number(sentences)])]
+        if sources > 0 { parts.append(l10n.t(OrbitL10n.Wiki.chatNoteSources, ["count": .number(sources)])) }
         return parts.joined(separator: " · ")
     }
 
@@ -863,14 +888,14 @@ public enum WikiChatLogic {
     /// The buttons the line under an applied card carries (board 42 ④'s lower row); the card carries the rest.
     static let rewriteLineActions: Set<WikiChatAction> = [.settings, .tryAgain, .seeChanges]
 
-    public static func cardLook(_ card: WikiChatDraftView) -> CardLook {
+    public static func cardLook(_ card: WikiChatDraftView, l10n: OrbitL10n = OrbitL10n(.en)) -> CardLook {
         let inReview = appliedInReview(card)
         let all = cardActions(card.card)
         return CardLook(
-            title: cardTitle(card.state, label: card.label, inReview: inReview),
+            title: cardTitle(card.state, label: card.label, inReview: inReview, l10n: l10n),
             tone: inReview ? .amber : tone(card.state),
             quiet: card.state != .draft && card.state != .changed,
-            note: cardNote(card, inReview: inReview),
+            note: cardNote(card, inReview: inReview, l10n: l10n),
             inReview: inReview,
             actions: all.filter { !rewriteLineActions.contains($0) },
             rewriteActions: all.filter { rewriteLineActions.contains($0) })
@@ -879,12 +904,12 @@ public enum WikiChatLogic {
     /// The line under a card's title a state carries (design §7.3, §8.4; the web's `cardNote`): an undone Rewrite from
     /// main says the next maintenance run writes the section from main again when main has changed its files, and an
     /// applied plan card the plan moved on from says why it can no longer be undone (`planMovedNote`, C17).
-    static func cardNote(_ card: WikiChatDraftView, inReview: Bool) -> String? {
-        if inReview { return WikiChatCopy.cardAppliedInReviewNote }
-        if card.state == .replaced { return WikiChatCopy.cardReplacedNote }
-        if card.state == .undone && card.kind == .rewrite { return WikiChatCopy.cardUndoneRewriteNote }
-        if card.state == .draft, let line = heldLine(card.held) { return line }
-        return planMovedNote(card.card)
+    static func cardNote(_ card: WikiChatDraftView, inReview: Bool, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        if inReview { return WikiChatCopy.cardAppliedInReviewNote(l10n) }
+        if card.state == .replaced { return WikiChatCopy.cardReplacedNote(l10n) }
+        if card.state == .undone && card.kind == .rewrite { return WikiChatCopy.cardUndoneRewriteNote(l10n) }
+        if card.state == .draft, let line = heldLine(card.held, l10n: l10n) { return line }
+        return planMovedNote(card.card, l10n: l10n)
     }
 
     /// The tone of the line under an applied card (`wikiChatResultLook`).
@@ -900,7 +925,7 @@ public enum WikiChatLogic {
         public let waits: Bool
     }
 
-    public static func resultLook(_ card: WikiChatDraftView) -> ResultLook? {
+    public static func resultLook(_ card: WikiChatDraftView, l10n: OrbitL10n = OrbitL10n(.en)) -> ResultLook? {
         guard card.state == .applied || card.state == .rewritten, let rewrite = card.rewrite else { return nil }
         let tone: ResultTone
         switch rewrite.result {
@@ -910,7 +935,7 @@ public enum WikiChatLogic {
         case .failed:          tone = .error
         case .gone, .unknown:  tone = .grey
         }
-        return ResultLook(line: resultLine(rewrite.card), tone: tone, waits: rewriteWaits(card.card))
+        return ResultLook(line: resultLine(rewrite.card, l10n: l10n), tone: tone, waits: rewriteWaits(card.card))
     }
 
     /// The press a settled rewrite the owner has opened makes, once (contract `chat.presses.seen`, `wikiChatNeedsSeen`).
@@ -963,7 +988,16 @@ public enum WikiChatLogic {
     }
 
     /// A field's key as its row's label: `statement` → `Statement`, `whyNot` → `Why not`.
-    static func faceLabel(_ key: String) -> String {
+    static func faceLabel(_ key: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        switch key {
+        case "statement":  return l10n.t(OrbitL10n.Wiki.fieldStatement)
+        case "rule":       return l10n.t(OrbitL10n.Wiki.fieldRule)
+        case "decision":   return l10n.t(OrbitL10n.Wiki.fieldDecision)
+        case "symptom":    return l10n.t(OrbitL10n.Wiki.fieldSymptom)
+        case "steps":      return l10n.t(OrbitL10n.Wiki.fieldSteps)
+        case "definition": return l10n.t(OrbitL10n.Wiki.fieldDefinition)
+        default: break
+        }
         guard let first = key.first else { return key }
         var rest = ""
         for character in key.dropFirst() {
@@ -973,17 +1007,17 @@ public enum WikiChatLogic {
         return first.uppercased() + rest.lowercased()
     }
 
-    public static func cardFace(_ card: WikiChatDraftView) -> CardFace {
+    public static func cardFace(_ card: WikiChatDraftView, l10n: OrbitL10n = OrbitL10n(.en)) -> CardFace {
         var rows: [CardFace.Row] = []
         var diff: [CardFace.DiffLine] = []
         var sources: [String] = []
         var heading: String?
         if card.kind == .plan, let change = card.change {
             // A plan card says what its change does to its documents (`wikiChatPlanFace`, board 42 ④ ③), then why.
-            let plan = planFace(change)
+            let plan = planFace(change, l10n: l10n)
             rows = plan.rows
             if let why = card.rationale?.trimmingCharacters(in: .whitespacesAndNewlines), !why.isEmpty {
-                rows.append(.init(label: WikiChatCopy.faceWhy, value: why))
+                rows.append(.init(label: WikiChatCopy.faceWhy(l10n), value: why))
             }
             return CardFace(heading: plan.heading, rows: rows, diff: [], sources: [])
         }
@@ -1000,9 +1034,9 @@ public enum WikiChatLogic {
             let first = face.flatMap { faceText(draft?["fields"]?[$0]) }
             if op.op == .add || op.op == .supersede {
                 if let face, let first {
-                    rows.append(.init(label: faceLabel(face), value: first))
+                    rows.append(.init(label: faceLabel(face, l10n: l10n), value: first))
                 } else if let summary = faceText(draft?["summary"]) {
-                    rows.append(.init(label: WikiChatCopy.faceSummary, value: summary))
+                    rows.append(.init(label: WikiChatCopy.faceSummary(l10n), value: summary))
                 }
             }
             if op.op == .amend {
@@ -1013,16 +1047,16 @@ public enum WikiChatLogic {
                 }
             }
         } else {
-            for op in card.ops { rows.append(.init(label: faceLabel(op.op.rawValue), value: titleOf(op) ?? "—")) }
+            for op in card.ops { rows.append(.init(label: faceLabel(op.op.rawValue, l10n: l10n), value: titleOf(op) ?? "—")) }
         }
         if let why = card.rationale?.trimmingCharacters(in: .whitespacesAndNewlines), !why.isEmpty {
-            rows.append(.init(label: WikiChatCopy.faceWhy, value: why))
+            rows.append(.init(label: WikiChatCopy.faceWhy(l10n), value: why))
         }
         for op in card.ops {
             guard case .array(let list)? = op.payload?["sources"] else { continue }
             for source in list {
                 guard case .object = source else { continue }
-                let line = sourceLine(source, chat: card.sessionId)
+                let line = sourceLine(source, chat: card.sessionId, l10n: l10n)
                 if !sources.contains(line) { sources.append(line) }
             }
         }
@@ -1036,50 +1070,57 @@ public enum WikiChatLogic {
     /// and one for each section whose covers it writes — where a writing requirement goes (design §6, third row). On a
     /// card of one document a section is `§2 Turn delivery`, as the heading names the document; on a card of several it
     /// is `3.1 §2 Turn delivery`, and a document's row starts with its number.
-    public static func planFace(_ change: WikiChatPlanChange) -> (heading: String, rows: [CardFace.Row]) {
-        func fields(_ names: [String]) -> String { listed(names.map { WikiChatCopy.planFields[$0] ?? $0 }) }
+    public static func planFace(_ change: WikiChatPlanChange, l10n: OrbitL10n = OrbitL10n(.en)) -> (heading: String, rows: [CardFace.Row]) {
+        func fields(_ names: [String]) -> String { listed(names.map { WikiChatCopy.planField($0, l10n: l10n) }, l10n: l10n) }
         let several = change.docs.count > 1
         func named(_ doc: String, _ n: Int, _ title: String) -> String { (several ? "\(doc) " : "") + "§\(n) \(title)" }
         var rows: [CardFace.Row] = []
         if !change.moves.isEmpty {
             let moves = change.moves.map { move -> String in
                 let intoNew = change.docs.first(where: { $0.slug == move.to.doc })?.added == true
-                let into = intoNew ? fill(WikiChatCopy.cardPlanNewDocRef, ["doc": move.to.number]) : move.to.number
-                let moved = fill(WikiChatCopy.cardPlanMove, ["section": "\(move.from.number) §\(move.from.section) \(move.title)", "doc": into])
+                let into = intoNew
+                    ? l10n.t(OrbitL10n.Wiki.chatCardPlanNewDocRef, ["doc": .text(move.to.number)])
+                    : move.to.number
+                let moved = l10n.t(OrbitL10n.Wiki.chatCardPlanMove, [
+                    "section": .text("\(move.from.number) §\(move.from.section) \(move.title)"),
+                    "doc": .text(into),
+                ])
                 if move.fields.isEmpty { return moved }
-                return fill(WikiChatCopy.cardPlanSectionFields, ["section": moved, "fields": fields(move.fields)])
+                return l10n.t(OrbitL10n.Wiki.chatCardPlanSectionFields, ["section": .text(moved), "fields": .text(fields(move.fields))])
             }
-            rows.append(.init(label: WikiChatCopy.cardPlanMoves, value: moves.joined(separator: " · ")))
+            rows.append(.init(label: WikiChatCopy.cardPlanMoves(l10n), value: moves.joined(separator: " · ")))
         }
         for doc in change.docs {
             let lead = several ? "\(doc.number) · " : ""
             func section(_ one: WikiChatPlanChange.Section) -> String { named(doc.number, one.number, one.title) }
             if doc.added {
-                let template = doc.category.opens ? WikiChatCopy.cardPlanNewCategory : WikiChatCopy.cardPlanNewDoc
-                rows.append(.init(label: WikiChatCopy.cardPlanDocument, value: lead + fill(template, ["category": doc.category.title])))
+                let key = doc.category.opens ? OrbitL10n.Wiki.chatCardPlanNewCategory : OrbitL10n.Wiki.chatCardPlanNewDoc
+                rows.append(.init(label: WikiChatCopy.cardPlanDocument(l10n), value: lead + l10n.t(key, ["category": .text(doc.category.title)])))
             } else if !doc.fields.isEmpty {
-                rows.append(.init(label: WikiChatCopy.cardPlanDocument, value: lead + fill(WikiChatCopy.cardPlanDocFields, ["fields": fields(doc.fields)])))
+                rows.append(.init(label: WikiChatCopy.cardPlanDocument(l10n), value: lead + l10n.t(OrbitL10n.Wiki.chatCardPlanDocFields, ["fields": .text(fields(doc.fields))])))
             }
             func of(_ edit: String) -> [WikiChatPlanChange.Section] { doc.sections.filter { $0.edit == edit } }
             if !of("added").isEmpty {
-                rows.append(.init(label: WikiChatCopy.cardPlanAdds, value: of("added").map(section).joined(separator: " · ")))
+                rows.append(.init(label: WikiChatCopy.cardPlanAdds(l10n), value: of("added").map(section).joined(separator: " · ")))
             }
             if !of("changed").isEmpty {
-                let changed = of("changed").map { fill(WikiChatCopy.cardPlanSectionFields, ["section": section($0), "fields": fields($0.fields)]) }
-                rows.append(.init(label: WikiChatCopy.cardPlanChanges, value: changed.joined(separator: " · ")))
+                let changed = of("changed").map {
+                    l10n.t(OrbitL10n.Wiki.chatCardPlanSectionFields, ["section": .text(section($0)), "fields": .text(fields($0.fields))])
+                }
+                rows.append(.init(label: WikiChatCopy.cardPlanChanges(l10n), value: changed.joined(separator: " · ")))
             }
             if !of("removed").isEmpty {
-                rows.append(.init(label: WikiChatCopy.cardPlanRemoves, value: of("removed").map(section).joined(separator: " · ")))
+                rows.append(.init(label: WikiChatCopy.cardPlanRemoves(l10n), value: of("removed").map(section).joined(separator: " · ")))
             }
             for one in doc.sections where one.edit != "removed" {
                 guard let covers = one.covers else { continue }
-                rows.append(.init(label: WikiChatCopy.cardPlanCovers, value: fill(WikiChatCopy.cardPlanSectionCovers, ["section": section(one), "covers": covers])))
+                rows.append(.init(label: WikiChatCopy.cardPlanCovers(l10n), value: l10n.t(OrbitL10n.Wiki.chatCardPlanSectionCovers, ["section": .text(section(one)), "covers": .text(covers)])))
             }
             // A section moved into this document whose covers the move changes: where a requirement for it goes now.
             for move in change.moves where move.to.doc == doc.slug {
                 guard let covers = move.covers else { continue }
                 let at = named(doc.number, move.to.section, move.title)
-                rows.append(.init(label: WikiChatCopy.cardPlanCovers, value: fill(WikiChatCopy.cardPlanSectionCovers, ["section": at, "covers": covers])))
+                rows.append(.init(label: WikiChatCopy.cardPlanCovers(l10n), value: l10n.t(OrbitL10n.Wiki.chatCardPlanSectionCovers, ["section": .text(at), "covers": .text(covers)])))
             }
         }
         return (change.docs.map { "\($0.number) \($0.title)" }.joined(separator: " · "), rows)
@@ -1114,13 +1155,13 @@ public enum WikiChatLogic {
 
     /// A source as the card's Sources row names it: the chat's own words first-hand, else its kind and where it points
     /// (`src/apiserver/src/runners/runner-presence.ts L30-31 · 99cd3c4`).
-    static func sourceLine(_ source: JSONValue, chat: String) -> String {
+    static func sourceLine(_ source: JSONValue, chat: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let kind = source["kind"]?.stringValue ?? "source"
         if kind == "turn" {
             let session = source["session"]
             let named = session?.stringValue
             if session == nil || named == "self" || named.map({ PublicID.storageKey($0) == PublicID.storageKey(chat) }) == true {
-                return WikiChatCopy.cardYourMessage
+                return WikiChatCopy.cardYourMessage(l10n)
             }
         }
         let locator = source["locator"]
@@ -1151,22 +1192,22 @@ public enum WikiChatLogic {
     // MARK: a press that did not go (`wikiChatPressError`)
 
     /// A press refused or lost, said truthfully: the server's reason, a failure of the server, or no connection.
-    public static func pressError(_ error: Error) -> String {
+    public static func pressError(_ error: Error, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch error {
         case APIError.http(let status, let body):
-            if status >= 500 { return WikiChatCopy.pressServerFailed(status) }
+            if status >= 500 { return WikiChatCopy.pressServerFailed(status, l10n: l10n) }
             let reason = ComposerLogic.serverMessage(body)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            return WikiChatCopy.pressRefused(reason.flatMap { $0.isEmpty ? nil : $0 } ?? "HTTP \(status)")
+            return WikiChatCopy.pressRefused(reason.flatMap { $0.isEmpty ? nil : $0 } ?? "HTTP \(status)", l10n: l10n)
         case APIError.unauthorized:
-            return WikiChatCopy.pressRefused("HTTP 401")
+            return WikiChatCopy.pressRefused("HTTP 401", l10n: l10n)
         default:
-            return WikiChatCopy.pressUnsent
+            return WikiChatCopy.pressUnsent(l10n)
         }
     }
 
     /// What a card says of a press that did not go: its reason (`pressError`), then each error the gate found, a line each.
-    public static func pressRefusal(_ error: Error) -> String {
-        ([pressError(error)] + pressDetails(error)).joined(separator: "\n")
+    public static func pressRefusal(_ error: Error, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        ([pressError(error, l10n: l10n)] + pressDetails(error)).joined(separator: "\n")
     }
 
     /// What a refused press lists under its reason (`wikiChatPressDetails`, C12): each error the plan's gate found in a
@@ -1250,8 +1291,8 @@ public enum WikiChatLogic {
     }
 
     /// The line over one write: why, how many sentences it changed, and when (`After chat … · 1 sentence changed · Nov 6, 10:47`).
-    public static func seeChangesCause(_ version: WikiDocSectionVersion, timeZone: TimeZone = .current) -> String {
-        [version.reason.map(versionHeading), changed(version.changed), WikiDocCopy.monthDayTime(version.at, timeZone: timeZone)]
+    public static func seeChangesCause(_ version: WikiDocSectionVersion, timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        [version.reason.map { versionHeading($0, l10n: l10n) }, changed(version.changed, l10n: l10n), WikiDocCopy.monthDayTime(version.at, timeZone: timeZone, l10n: l10n)]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
@@ -1269,10 +1310,10 @@ public enum WikiChatLogic {
 
     /// The composer's line once its chat takes no more messages, nil while it takes them: in Trash, or no longer live
     /// (queued, running, waiting for input or interrupted) and not about to be retried by the server.
-    public static func endedLine(trashed: Bool, status: RunStatus, retryPending: Bool) -> String? {
-        if trashed { return WikiChatCopy.trashed }
+    public static func endedLine(trashed: Bool, status: RunStatus, retryPending: Bool, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        if trashed { return WikiChatCopy.trashed(l10n) }
         let live = status.isLive || status == .pending
-        return live || retryPending ? nil : WikiChatCopy.ended
+        return live || retryPending ? nil : WikiChatCopy.ended(l10n)
     }
 
     // MARK: the card a drafting call names (contract `chat.drafts.toolResult`, `wikiChatDraftIdOf`)

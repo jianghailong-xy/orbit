@@ -1,8 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { PushService } from '../push/push.service';
+import { answerersOf } from '../push/work-recipient';
 import { CreatorType, Prisma, TaskStatus } from '@prisma/client';
-import { RunEventType } from '@orbit/shared';
+import { RunEventType, type EvidenceTranslation } from '@orbit/shared';
+import { assertInCharge } from '../auth/work-decisions';
 import { settleCitedFileExpiry } from '../files/file-retention';
 import { FilesService, type EvidenceFileList } from '../files/files.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -32,7 +34,7 @@ import {
   type TaskCompletionCriterionValue,
 } from './task-completion-criterion';
 import { readPendingEvidenceJudgments } from './pending-evidence-judgments';
-import { EVIDENCE_FIELDS, queueOwnerCardTranslation, translatedInto } from '../sessions/card-translation';
+import { EVIDENCE_FIELDS, queueOwnerCardTranslation, translatedInto, translationInto } from '../sessions/card-translation';
 import { translationLanguages, type TranslationLanguages } from '../sessions/turn-translation';
 import { ownerWordsForAgent } from '../sessions/reply-translation';
 import {
@@ -66,6 +68,7 @@ import { completionEvidenceRevisedFact } from '../projects/completion-input';
 import { refreshProjectDone } from '../projects/project-done-request';
 import { deliveredIdentityAtDone, enqueueForDoneTask } from '../projects/project-integration-job';
 import { SessionsService } from '../sessions/sessions.service';
+import { readerOf, viewerFrom, type WorkReader } from '../auth/work-visibility';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -524,11 +527,8 @@ export class TaskCompletionEvidenceService {
     }, loggedRetry(this.logger, 'taskCompletionEvidence.submit'));
 
     await this.reprojectProjectStatus(ownerId, committed.projectId);
-    // Translated for the owner in the background, when their translation is on (decision 1A).
-    void translationLanguages(this.prisma, ownerId)
-      .then((langs) => {
-        if (langs) this.queueTranslation(ownerId, taskId, committed.evidenceRow.revision.toString(), langs);
-      })
+    // Translated in the background for the person the work answers to, when their translation is on (decision 1A).
+    void this.translateSubmitted(ownerId, taskId, committed.evidenceRow.revision.toString())
       .catch((error: Error) => this.logger.warn(`translating evidence of task ${taskId} failed to queue: ${error.message}`));
 
     try {
@@ -597,8 +597,8 @@ export class TaskCompletionEvidenceService {
     actor: CompletionEvidenceActor,
     input: ImportLegacyTaskCommentEvidenceDto,
   ) {
-    if (actor.type !== CreatorType.USER || !UUID_RE.test(actor.id) || actor.id !== ownerId) {
-      throw new BadRequestException('legacy evidence import requires the account owner');
+    if (actor.type !== CreatorType.USER || !UUID_RE.test(actor.id)) {
+      throw new BadRequestException('legacy evidence import requires a person');
     }
     if (!UUID_RE.test(input.sourceCommentId)) throw new BadRequestException('sourceCommentId is invalid');
     if (!UUID_RE.test(input.sourceSessionId)) throw new BadRequestException('sourceSessionId is invalid');
@@ -622,7 +622,7 @@ export class TaskCompletionEvidenceService {
       // taking the FK-equivalent lock now prevents that child INSERT from acquiring owner late.
       await tx.$queryRaw`
         SELECT "id" FROM "user"
-         WHERE "id" = ${ownerId}::uuid
+         WHERE "id" = ${actor.id}::uuid
          FOR KEY SHARE`;
       const [task] = await tx.$queryRaw<LockedCriterionTask[]>(Prisma.sql`
         SELECT "title", "project_id" AS "projectId", "status",
@@ -818,12 +818,14 @@ export class TaskCompletionEvidenceService {
     taskId: string,
     actor: CompletionEvidenceActor,
     input: DecideCompletionEvidence,
-    /** Who is asking, as the app's door sees it. Read for one thing only: whether this is the account
+    /** Who is asking, as the app's door sees it. Read for two things: a person's decision is made by
+     *  the one the work answers to (`assertInCharge`), and whether this is the account
      *  owner in the app, which is who may decide the owner card of a task in no project that has no
      *  dispatching session from the run it is drawn in (`ownerDecidesInTheRun`). Absent on the
      *  runner's door, which is never the owner in the app. */
     principal?: OwnerConfirmationPrincipal,
   ) {
+    if (principal) await assertInCharge(this.prisma, ownerId, actor.id, { taskId });
     if (!UUID_RE.test(actor.id) || !Object.values(CreatorType).includes(actor.type)) {
       throw new BadRequestException('evidence actor is invalid');
     }
@@ -843,7 +845,7 @@ export class TaskCompletionEvidenceService {
     // run in the agent language, or the decision is refused whole (422 TRANSLATION_FAILED). A session's note is an
     // agent's own words and goes as written. The row keeps the owner's words; the translation rides the turn.
     const langs = input.decision === 'SEND_BACK' && actor.type === CreatorType.USER && ownerInTheApp
-      ? await translationLanguages(this.prisma, ownerId)
+      ? await translationLanguages(this.prisma, actor.id)
       : null;
     const noteForAgent = await ownerWordsForAgent(note, langs, input.sendAsWritten);
 
@@ -1105,7 +1107,10 @@ export class TaskCompletionEvidenceService {
    * away and comes back sees whichever of them are still open. `readPendingEvidenceJudgments`
    * holds the derivation and the reasoning behind it.
    */
-  async pending(ownerId: string, decidingSessionId: string) {
+  async pending(reader: WorkReader, decidingSessionId: string) {
+    const viewer = viewerFrom(reader);
+    const { ownerId } = viewer;
+    const readerId = readerOf(viewer);
     if (!UUID_RE.test(decidingSessionId)) {
       throw new BadRequestException('decidingSessionId is invalid');
     }
@@ -1114,10 +1119,28 @@ export class TaskCompletionEvidenceService {
       select: { id: true, taskId: true },
     });
     if (!session) throw new NotFoundException('deciding session not found');
-    const queue = await readPendingEvidenceJudgments(this.prisma, ownerId, session);
-    await this.translateUntranslated(ownerId, [...queue.pending, ...queue.waitingOnYou]).catch((error: Error) =>
-      this.logger.warn(`queueing evidence translations failed: ${error.message}`));
-    return queue;
+    const queue = await readPendingEvidenceJudgments(this.prisma, reader, session);
+    const rows = [...queue.pending, ...queue.waitingOnYou];
+    if (rows.length === 0) return queue;
+    const langs = await translationLanguages(this.prisma, readerId).catch((error: Error) => {
+      this.logger.warn(`queueing evidence translations failed: ${error.message}`);
+      return null;
+    });
+    if (langs) this.translateUntranslated(ownerId, rows, langs, readerId !== ownerId);
+    if (readerId === ownerId) return queue;
+    // In a team several people read one revision: each is given it in their own language, or as it was written.
+    const inTheirs = <Row extends { translation?: EvidenceTranslation }>({ translation, ...row }: Row) => {
+      const theirs = translationInto(translation, langs?.owner) as EvidenceTranslation | undefined;
+      return { ...row, ...(theirs ? { translation: theirs } : {}) };
+    };
+    return { ...queue, pending: queue.pending.map(inTheirs), waitingOnYou: queue.waitingOnYou.map(inTheirs) };
+  }
+
+  /** The translation of a revision just submitted, by the settings of the person the work answers to. */
+  private async translateSubmitted(ownerId: string, taskId: string, revision: string): Promise<void> {
+    const personId = (await answerersOf(this.prisma, ownerId, [{ taskId }]))[0] ?? ownerId;
+    const langs = await translationLanguages(this.prisma, personId);
+    if (langs) this.queueTranslation(ownerId, taskId, revision, langs, personId !== ownerId);
   }
 
   /**
@@ -1125,10 +1148,11 @@ export class TaskCompletionEvidenceService {
    * (sessions/card-translation.ts): stored in `translation` while no decision answers the revision, then the task
    * and the conversation its card is drawn in are announced, as a new revision is. Returns at once.
    */
-  queueTranslation(ownerId: string, taskId: string, revision: string, langs: TranslationLanguages): boolean {
+  queueTranslation(ownerId: string, taskId: string, revision: string, langs: TranslationLanguages, inTeam: boolean): boolean {
     const where = { taskId, ownerId, revision: BigInt(revision), decisions: { none: {} } };
     return queueOwnerCardTranslation({
       key: `evidence:${taskId}:${revision}`,
+      keepsEachLanguage: inTeam,
       read: async () => {
         const row = await this.prisma.taskCompletionEvidence.findFirst({
           where,
@@ -1148,18 +1172,17 @@ export class TaskCompletionEvidenceService {
   }
 
   /**
-   * Decision 1A: an unanswered revision on this reader's card with no translation in the owner's current language
+   * Decision 1A: an unanswered revision on this reader's card with no translation in the reader's current language
    * gets one queued as it is read; one already tried in this language, failed or not, is left.
    */
-  private async translateUntranslated(
+  private translateUntranslated(
     ownerId: string,
     rows: ReadonlyArray<{ taskId: string; evidenceRevision: string; translation?: unknown }>,
-  ): Promise<void> {
-    if (rows.length === 0) return;
-    const langs = await translationLanguages(this.prisma, ownerId);
-    if (!langs) return;
+    langs: TranslationLanguages,
+    inTeam: boolean,
+  ): void {
     for (const row of rows) {
-      if (!translatedInto(row.translation, langs)) this.queueTranslation(ownerId, row.taskId, row.evidenceRevision, langs);
+      if (!translatedInto(row.translation, langs)) this.queueTranslation(ownerId, row.taskId, row.evidenceRevision, langs, inTeam);
     }
   }
 
@@ -1171,8 +1194,9 @@ export class TaskCompletionEvidenceService {
    * refused 409 with nothing started. Then it is the owner's own Run (`TasksService.execute`), so a
    * repeat of one press (`triggerId`) is the same run, and every rule that press already has holds.
    */
-  async restartFromEvidence(ownerId: string, taskId: string, revision: string, triggerId?: string) {
+  async restartFromEvidence(ownerId: string, taskId: string, revision: string, triggerId?: string, actorId = ownerId) {
     if (!this.tasks) throw new Error('restartFromEvidence needs the tasks service');
+    await assertInCharge(this.prisma, ownerId, actorId, { taskId });
     const task = await this.prisma.task.findFirst({ where: { id: taskId, ownerId }, select: { id: true } });
     if (!task) throw new NotFoundException('task not found');
     const found = await unansweredUndecidableRevision(this.prisma, ownerId, taskId);

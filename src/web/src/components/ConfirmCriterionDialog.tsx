@@ -1,26 +1,9 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type JSX } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { uploadAttachment } from '../api';
+import { useLocale } from '../lib/locale';
 import { inertObjectUrl, isRasterImage } from '../lib/userFile';
-import {
-  CONFIRM_SHEET_ATTACH,
-  CONFIRM_SHEET_DROP,
-  CONFIRM_SHEET_NOT_AN_IMAGE,
-  CONFIRM_SHEET_NOT_UPLOADED,
-  CONFIRM_SHEET_REMOVE,
-  CONFIRM_SHEET_SCREENSHOT,
-  CONFIRM_SHEET_UPLOADING,
-  CONFIRM_SHEET_CANCEL,
-  CONFIRM_SHEET_CONFIRM,
-  CONFIRM_SHEET_FOOTNOTE,
-  CONFIRM_SHEET_HOW_CHECKED,
-  CONFIRM_SHEET_NOT_RECORDED,
-  CONFIRM_SHEET_OPTIONAL,
-  CONFIRM_SHEET_PLACEHOLDER,
-  CONFIRM_SHEET_TITLE,
-  CONFIRM_SHEET_WHAT_CHECKED,
-  confirmCriterion,
-} from '../lib/projectDone';
+import { confirmCriterion } from '../lib/projectDone';
 import { Alert } from './ui/Alert';
 import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
@@ -50,6 +33,7 @@ export function ConfirmCriterionDialog({
   open: boolean;
   onClose: () => void;
 }): JSX.Element {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const [note, setNote] = useState('');
   // One optional screenshot (board 03 ④ D): uploaded when picked, dropped or pasted, so Confirm
@@ -67,7 +51,7 @@ export function ConfirmCriterionDialog({
     const file = Array.from(files ?? [])[0];
     if (!file) return;
     if (!isRasterImage(file.type)) {
-      setShotError(CONFIRM_SHEET_NOT_AN_IMAGE);
+      setShotError(t('projects.confirmSheetNotAnImage'));
       return;
     }
     upload.mutate(file);
@@ -99,12 +83,12 @@ export function ConfirmCriterionDialog({
       busy={busy}
       width={520}
       className="confirm-criterion-dialog"
-      title={CONFIRM_SHEET_TITLE.replace('{n}', String(subject.ordinal))}
+      title={t('projects.confirmSheetTitle', { n: String(subject.ordinal) })}
       footer={(
         <>
-          <Button onClick={onClose} disabled={confirm.isPending}>{CONFIRM_SHEET_CANCEL}</Button>
+          <Button onClick={onClose} disabled={confirm.isPending}>{t('common.cancel')}</Button>
           <Button variant="primary" loading={confirm.isPending} disabled={upload.isPending} onClick={() => confirm.mutate()}>
-            {CONFIRM_SHEET_CONFIRM}
+            {t('common.confirm')}
           </Button>
         </>
       )}
@@ -113,42 +97,42 @@ export function ConfirmCriterionDialog({
         <p className="confirm-criterion-text">
           {subject.text}
           {subject.verificationMethod ? (
-            <span className="confirm-criterion-method"> {CONFIRM_SHEET_HOW_CHECKED} {subject.verificationMethod}</span>
+            <span className="confirm-criterion-method"> {t('projects.confirmSheetHowChecked')} {subject.verificationMethod}</span>
           ) : null}
         </p>
         <label className="confirm-criterion-label">
-          {CONFIRM_SHEET_WHAT_CHECKED} <span className="confirm-criterion-optional">{CONFIRM_SHEET_OPTIONAL}</span>
+          {t('projects.confirmSheetWhatChecked')} <span className="confirm-criterion-optional">{t('projects.confirmSheetOptional')}</span>
         </label>
         <Textarea
-          aria-label={CONFIRM_SHEET_WHAT_CHECKED}
-          placeholder={CONFIRM_SHEET_PLACEHOLDER}
+          aria-label={t('projects.confirmSheetWhatChecked')}
+          placeholder={t('projects.confirmSheetPlaceholder')}
           value={note}
           onChange={(event) => setNote(event.target.value)}
           autoSize={{ minRows: 2, maxRows: 6 }}
           disabled={confirm.isPending}
         />
         <label className="confirm-criterion-label">
-          {CONFIRM_SHEET_SCREENSHOT} <span className="confirm-criterion-optional">{CONFIRM_SHEET_OPTIONAL}</span>
+          {t('projects.confirmSheetScreenshot')} <span className="confirm-criterion-optional">{t('projects.confirmSheetOptional')}</span>
         </label>
         {shot ? (
           <div className="confirm-criterion-shot">
-            <img src={shot.preview} alt={CONFIRM_SHEET_SCREENSHOT} />
-            <Button size="small" variant="text" onClick={() => setShot(null)} disabled={confirm.isPending}>{CONFIRM_SHEET_REMOVE}</Button>
+            <img src={shot.preview} alt={t('projects.confirmSheetScreenshot')} />
+            <Button size="small" variant="text" onClick={() => setShot(null)} disabled={confirm.isPending}>{t('projects.confirmSheetRemove')}</Button>
           </div>
         ) : (
           <button
             type="button"
             className="confirm-criterion-drop"
-            aria-label={CONFIRM_SHEET_ATTACH}
+            aria-label={t('projects.confirmSheetAttach')}
             disabled={busy}
             onClick={() => picker.current?.click()}
             onDragOver={(event) => event.preventDefault()}
             onDrop={(event) => { event.preventDefault(); take(event.dataTransfer.files); }}
           >
-            {upload.isPending ? CONFIRM_SHEET_UPLOADING : (
+            {upload.isPending ? t('projects.confirmSheetUploading') : (
               <>
-                <span className="confirm-criterion-drop-action">+ {CONFIRM_SHEET_ATTACH}</span>
-                <span className="confirm-criterion-drop-hint">{CONFIRM_SHEET_DROP}</span>
+                <span className="confirm-criterion-drop-action">+ {t('projects.confirmSheetAttach')}</span>
+                <span className="confirm-criterion-drop-hint">{t('projects.confirmSheetDrop')}</span>
               </>
             )}
           </button>
@@ -161,9 +145,9 @@ export function ConfirmCriterionDialog({
           data-testid="confirm-criterion-file"
           onChange={(event) => { take(event.target.files); event.target.value = ''; }}
         />
-        {shotError ? <Alert type="error" title={CONFIRM_SHEET_NOT_UPLOADED} description={shotError} /> : null}
-        <p className="confirm-criterion-hint">{CONFIRM_SHEET_FOOTNOTE}</p>
-        {confirm.error ? <Alert type="error" title={CONFIRM_SHEET_NOT_RECORDED} description={confirm.error.message} /> : null}
+        {shotError ? <Alert type="error" title={t('projects.confirmSheetNotUploaded')} description={shotError} /> : null}
+        <p className="confirm-criterion-hint">{t('projects.confirmSheetFootnote')}</p>
+        {confirm.error ? <Alert type="error" title={t('projects.confirmSheetNotRecorded')} description={confirm.error.message} /> : null}
       </div>
     </Dialog>
   );

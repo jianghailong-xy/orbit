@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { CoordinatorLeadKind, SessionProjectMembership } from '@orbit/shared';
+import { t, type CoordinatorLeadKind, type SessionProjectMembership } from '@orbit/shared';
 import type { SessionFolder } from '../api';
 import { COORDINATOR_LEAD_COPY, type SidebarProject } from './projectAttention';
 import { sessionTimeSections } from './sessionGrouping';
@@ -126,6 +126,17 @@ describe('sessionProjectListing', () => {
   it('places and dates the row by the member listed last, carrying the one that spoke last as lastTurnAt', () => {
     const out = listing([coordinator({ listedAt: ago(30), lastTurnAt: ago(3) }), member('worker', { listedAt: ago(10), lastTurnAt: ago(10) })]);
     expect(out.projects[0]).toMatchObject({ listedAt: ago(10), lastTurnAt: ago(3) });
+  });
+
+  it('runs the coordinator folder while the project is landing, though no session runs', () => {
+    const folders = [folder('f1', 'Release'), folder('f2', 'Tasks')];
+    const sessions = [coordinator({ folderId: 'f1' }), member('worker', { folderId: 'f2' })];
+    const landing = (state: string) => project({ integration: { line: 'PROJECT_BRANCH', ref: 'project/one', activeJobCount: 3,
+      inFlight: { kind: 'LANDING_STEP_SHELL', state, phase: 'FETCH', startedAt: ago(1), heartbeatAt: ago(0), liveness: 'LIVE' } } as never });
+    const running = (state: string, over = {}) => listing(sessions, over, [landing(state)], folders).folders.map((f) => [f.folder.id, f.running]);
+    expect(running('RUNNING')).toEqual([['f1', true], ['f2', false]]);
+    expect(running('QUEUED')).toEqual([['f1', false], ['f2', false]]);
+    expect(running('RUNNING', { runnerOffline: true })).toEqual([['f1', false], ['f2', false]]);
   });
 
   it('puts all members in the coordinator folder, counting the project there as one row', () => {
@@ -400,7 +411,7 @@ describe('project status indicator', () => {
 describe('session project copy', () => {
   it('keeps handling text equal to the project-page copy with its first letter capitalized', () => {
     for (const kind of Object.keys(COORDINATOR_LEAD_COPY) as CoordinatorLeadKind[]) {
-      const text = COORDINATOR_LEAD_COPY[kind];
+      const text = t(COORDINATOR_LEAD_COPY[kind]);
       expect(SESSION_PROJECT_COORDINATOR_COPY[kind]).toBe(text[0].toUpperCase() + text.slice(1));
     }
   });

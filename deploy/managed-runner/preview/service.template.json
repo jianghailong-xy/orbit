@@ -1,0 +1,28 @@
+{
+  "apiVersion": "v1",
+  "kind": "Service",
+  "metadata": {
+    "name": "orbit-preview-edge",
+    "namespace": "orbit-cloud-ingress",
+    "labels": {
+      "app.kubernetes.io/name": "orbit-preview-edge"
+    }
+  },
+  "spec": {
+    "type": "NodePort",
+    "externalTrafficPolicy": "Local",
+    "selector": {
+      "app.kubernetes.io/name": "orbit-preview-edge",
+      "orbit.dev/preview-edge": "true"
+    },
+    "ports": [
+      {
+        "name": "http",
+        "protocol": "TCP",
+        "port": 8080,
+        "targetPort": "http",
+        "nodePort": 30742
+      }
+    ]
+  }
+}

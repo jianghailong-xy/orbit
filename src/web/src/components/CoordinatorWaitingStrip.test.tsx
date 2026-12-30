@@ -25,7 +25,6 @@ const itemRow = (over: Partial<ProjectOpenItemRow>): ProjectOpenItemRow => ({
   waitingSince: ago(14),
   escalateAt: null,
   escalatedAt: null,
-  handoverNote: null,
   taskId: '00000000-0000-7000-8000-000000000001',
   sessionId: null,
   promotionId: null,

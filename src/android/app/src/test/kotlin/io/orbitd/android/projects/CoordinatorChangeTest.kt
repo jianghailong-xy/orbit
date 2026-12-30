@@ -1,36 +1,57 @@
 package io.orbitd.android.projects
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
 /** Change workspace… (docs/mocks/coordinator-move-workspace 04-change, decision D2: Android only starts a new coordinator): the
- * list's rows and the confirmation's words, held to the web's `lib/coordinatorWorkspace.ts`. */
+ * list's rows and the confirmation's words, held to the web's `lib/coordinatorWorkspace.ts`: the same catalog keys, the English they
+ * render, and other words for a Simplified Chinese reader. */
 class CoordinatorChangeTest {
     private fun obj(text: String) = Json.parseToJsonElement(text).jsonObject
     private val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
         .first { File(it, "src/web/src/lib/coordinatorWorkspace.ts").isFile }
     private val web = File(root, "src/web/src/lib/coordinatorWorkspace.ts").readText()
 
-    @Test fun everyWordIsTheWebsLiteral() {
-        for (words in listOf(CoordinatorChange.button, CoordinatorChange.title, CoordinatorChange.current, CoordinatorChange.runnerOffline,
-            CoordinatorChange.newConversation, CoordinatorChange.foot, CoordinatorChange.disabled, CoordinatorChange.noRunner, CoordinatorChange.cancel)) {
-            assertTrue("the web no longer says '$words'", web.contains("'$words'"))
+    @Test fun everyWordIsTheWebsCatalogKey() {
+        val android = File(root, "src/android/app/src/main/kotlin/io/orbitd/android/projects/CoordinatorChange.kt").readText()
+        for (key in listOf("projectChangeButton", "projectChangeTitle", "projectChangeCurrent", "projectRunnerOffline", "projectChangeNewConversation",
+            "projectChangeFoot", "projectWorkspaceDisabled", "projectWorkspaceNoRunner", "projectChangeConfirmTitle", "projectChangeCompletesIn",
+            "projectChangeCompletes", "projectChangeStaysIn", "projectChangeStays", "projectChangeOpensEmpty", "projectChangeTasksKeep",
+            "projectChangeCompleteAndStart", "projectChangeStartIn")) {
+            assertTrue("the web no longer draws projects.$key", web.contains("'projects.$key'"))
+            assertTrue("CoordinatorChange no longer draws projects.$key", android.contains("Projects.$key"))
         }
-        // Each sentence with the web's interpolations put back is one template literal there.
-        fun template(rendered: String, vararg names: Pair<String, String>) = names.fold(rendered) { t, (from, to) -> t.replace(from, "\${$to}") }
-            .let { assertTrue("the web no longer says `$it`", web.contains("`$it`")) }
-        template(CoordinatorChange.title("§P", "§T"), "§P" to "project", "§T" to "to")
-        template(CoordinatorChange.paragraphs("§T", "§F", CoordinatorChange.Outgoing.OPEN)[0].replace(" in §F", "§WHERE"), "§WHERE" to "where", "§T" to "to")
-        template(CoordinatorChange.paragraphs("§T", "§F", CoordinatorChange.Outgoing.COMPLETED)[0].replace(" in §F", "§WHERE"), "§WHERE" to "where", "§T" to "to")
-        template(CoordinatorChange.paragraphs("§T", "§F", CoordinatorChange.Outgoing.NONE)[0], "§T" to "to")
-        assertTrue(web.contains("'${CoordinatorChange.paragraphs("x", null, CoordinatorChange.Outgoing.NONE)[1]}'"))
-        template(CoordinatorChange.action("§T", CoordinatorChange.Outgoing.OPEN), "§T" to "to")
-        template(CoordinatorChange.action("§T", CoordinatorChange.Outgoing.NONE), "§T" to "to")
+        assertTrue(web.contains("cancel: t('common.cancel'),"))
+        // The English each renders.
+        assertEquals(listOf("Change workspace…", "Change workspace", "Current", "Runner offline", "New conversation",
+            "Tasks keep running where they are. Only where the project is coordinated from changes.", "This workspace is disabled.",
+            "This workspace has no runner.", "Cancel"),
+            listOf(CoordinatorChange.button, CoordinatorChange.title, CoordinatorChange.current, CoordinatorChange.runnerOffline,
+                CoordinatorChange.newConversation, CoordinatorChange.foot, CoordinatorChange.disabled, CoordinatorChange.noRunner, CoordinatorChange.cancel))
+        assertEquals(listOf("It is completed — a turn in flight finishes first — and stays readable in orbit. A new, empty one opens in prod.",
+            "Its tasks keep running where they are."), CoordinatorChange.paragraphs("prod", "orbit", CoordinatorChange.Outgoing.OPEN))
+        assertEquals("It is completed — a turn in flight finishes first — and stays readable. A new, empty one opens in prod.",
+            CoordinatorChange.paragraphs("prod", null, CoordinatorChange.Outgoing.OPEN)[0])
+        assertEquals("It stays completed and readable in orbit. A new, empty one opens in prod.",
+            CoordinatorChange.paragraphs("prod", "orbit", CoordinatorChange.Outgoing.COMPLETED)[0])
+        assertEquals("A new, empty one opens in prod.", CoordinatorChange.paragraphs("prod", "orbit", CoordinatorChange.Outgoing.NONE)[0])
+        assertEquals("Complete and start in prod", CoordinatorChange.action("prod", CoordinatorChange.Outgoing.OPEN))
+        assertEquals("Start in prod", CoordinatorChange.action("prod", CoordinatorChange.Outgoing.NONE))
+        // And a Simplified Chinese reader's.
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        assertEquals(zh.t(Projects.projectChangeConfirmTitle, mapOf("project" to "P", "to" to "prod")), CoordinatorChange.title("P", "prod", zh))
+        assertNotEquals(CoordinatorChange.title("P", "prod"), CoordinatorChange.title("P", "prod", zh))
+        assertEquals(zh.t(Projects.projectChangeStartIn, mapOf("to" to "prod")), CoordinatorChange.action("prod", CoordinatorChange.Outgoing.NONE, zh))
+        assertNotEquals(CoordinatorChange.paragraphs("prod", null, CoordinatorChange.Outgoing.NONE, zh)[1], CoordinatorChange.paragraphs("prod", null, CoordinatorChange.Outgoing.NONE)[1])
     }
 
     /** Web `changeRowsFromWorkspaces`' own case, with Android's engine names. */

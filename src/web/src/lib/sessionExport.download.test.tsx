@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { TimelineMarker } from '@orbit/shared';
 import type { EventPageEvent } from '../api';
 
 // The export inlines two stylesheets through vite's `?raw`, and one of them lives in node_modules —
@@ -103,6 +104,62 @@ describe('Download HTML from the session menu', () => {
     await downloadSessionHtml(SESSION);
     expect(getSessionEventPage).toHaveBeenCalledTimes(1);
     expect(await blobs[0].text()).toContain('message 1');
+  });
+
+  it('merges sanitized timeline markers across owner pages and strips owner-only action cards from downloaded HTML', async () => {
+    const olderMarkers: TimelineMarker[] = [
+      {
+        id: 'closed_question:dq1',
+        kind: 'closed_question',
+        refId: 'dq1',
+        at: '2026-09-23T14:00:05.000Z',
+        afterSeq: 1,
+        summary: { title: 'Approve schema change?', outcome: 'ANSWERED', detail: 'Approved.' },
+      },
+      {
+        id: 'project_ruling:dr1',
+        kind: 'project_ruling',
+        refId: 'dr1',
+        at: '2026-09-23T14:00:06.000Z',
+        afterSeq: 2,
+        summary: { title: 'Keep migration reversible', outcome: 'LIVE', detail: 'Always support rollback.' },
+      },
+    ];
+    const newerMarkers = [
+      {
+        id: 'promotion_receipt:dp1',
+        kind: 'promotion_receipt',
+        refId: 'dp1',
+        at: '2026-09-23T14:00:10.000Z',
+        afterSeq: 4,
+        commitToken: 'commit_tok_never_download',
+        summary: { title: 'Merged into main', outcome: 'MERGED', detail: '1234abc' },
+      },
+      {
+        id: 'owner_request:dor1',
+        kind: 'owner_request',
+        refId: 'dor1',
+        at: '2026-09-23T14:00:11.000Z',
+        afterSeq: 4,
+        summary: { title: 'Enter secret key', outcome: 'PENDING', live: true },
+      },
+    ] as unknown as TimelineMarker[];
+
+    vi.mocked(getSessionEventPage).mockImplementation(async (_id, opts) =>
+      opts.before === undefined
+        ? { events: [event(3), event(4)], markers: newerMarkers, hasMore: true }
+        : { events: [event(1), event(2)], markers: olderMarkers, hasMore: false },
+    );
+
+    await downloadSessionHtml(SESSION);
+    const html = await blobs[0].text();
+
+    expect(html).toContain('Approve schema change?');
+    expect(html).toContain('Keep migration reversible');
+    expect(html).toContain('Merged into main');
+    expect(html).not.toContain('Enter secret key');
+    expect(html).not.toContain('commit_tok_never_download');
+    expect(html).not.toContain('commitToken');
   });
 });
 

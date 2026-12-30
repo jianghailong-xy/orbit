@@ -210,7 +210,7 @@ final class RunnerUpdateNowTests: XCTestCase {
         r.apply(RunEvent(seq: 3, type: .interrupt, payload: .object(["reason": .string("runner_update")])))
         r.apply(RunEvent(seq: 4, type: .interrupt, payload: .object(["reason": .string("runner_restart")])))
         let rows = r.state.items.compactMap { item -> String? in
-            guard case .interrupt(_, let seq, let restart, let update) = item else { return nil }
+            guard case .interrupt(_, let seq, let restart, let update, _) = item else { return nil }
             if let update { return "\(seq):\(RunnerPageCopy.runnerUpdateInterruptedLine(version: update.targetVersion))" }
             return "\(seq):\(restart ? "runner restart" : "stop")"
         }
@@ -277,7 +277,8 @@ final class RunnerUpdateNowTests: XCTestCase {
         let row = try read("Views/Console/UserTurnRow.swift")
         XCTAssertTrue(row.contains("} else if let line = RunnerUpdateNow.resumeLine(b.text) {"))
         let console = try read("Views/Console/ConsoleView.swift")
-        XCTAssertTrue(console.contains("RunnerPageCopy.runnerUpdateInterruptedLine(version: runnerUpdate.targetVersion)"))
+        XCTAssertTrue(console.contains("runnerUpdate.targetVersion.map { RunnerPageCopy.runnerUpdateInterruptedTo(version: $0, l10n: l10n) }"))
+        XCTAssertTrue(console.contains("?? RunnerPageCopy.updateInterrupted(l10n))"))
     }
 }
 

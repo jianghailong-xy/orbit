@@ -154,7 +154,8 @@
 // per environment, falling back to APNS_KEY/APNS_KEY_ID) and ORBIT_RELEASE_REPOSITORY (6447f03346, where Help → Still
 // stuck → Report on GitHub opens an issue). Each is one optional apiserver environment line, empty unless the host's .env
 // sets it. No service, mount or port is added. The account owner approved all six lines on 2026-11-19 (in session
-// 34zBKhFsZ22eRi985pbrK: "Approve them and add them to the baseline"), and the blocks below pin them.
+// 34zBKhFsZ22eRi985pbrK: "Approve them and add them to the baseline"), and the blocks below pin them. On 2026-12-29 the
+// owner had Report on GitHub removed, and ORBIT_RELEASE_REPOSITORY with it: its line and its block are gone.
 //
 // Web Push to browsers (62c49e4e5c, docs/web-push-design.md) then added three apiserver environment lines,
 // WEB_PUSH_PUBLIC_KEY, WEB_PUSH_PRIVATE_KEY and WEB_PUSH_SUBJECT: the VAPID key pair and its contact, each empty unless the
@@ -189,6 +190,11 @@
 // ce80000db8 then added one apiserver environment line, ORBIT_RUN_STOPPED_WAKE (on unless the host's .env sets
 // ORBIT_RUN_STOPPED_WAKE_MODE to off), and the three comment lines that explain it; the account owner approved it as a
 // deployment setting on 2026-11-20. No service, mount or port is added; the block below pins the line.
+//
+// The run_event ping sweep (project 35GOGXD8h8J95QoVCdhWQ, owner ruling 5 of 2026-12-18: one environment switch, on by
+// default) then added one apiserver environment line, ORBIT_RUN_EVENT_PING_SWEEP (on unless the host's .env sets
+// ORBIT_RUN_EVENT_PING_SWEEP_MODE to off), and the four comment lines that explain it. No service, mount or port is
+// added; the block below pins the line.
 //
 // On 2026-11-20 the account owner settled that every self-hosted deployment runs a monitoring stack in Compose (project
 // 350mFkGGRDovIfipePH2O, whose instructions record the decision and its rules: no new internet-facing surface, never the
@@ -550,6 +556,11 @@ const APPROVED_APISERVER_BLOCKS = [
   [
     '      ORBIT_RUN_STOPPED_WAKE: "${ORBIT_RUN_STOPPED_WAKE_MODE:-on}"',
   ],
+  // The ping sweep's switch (2026-12-18, project 35GOGXD8h8J95QoVCdhWQ, the top of this file): on unless the host's .env
+  // sets ORBIT_RUN_EVENT_PING_SWEEP_MODE to off. It comes right after the Run stopped wake, before PORT.
+  [
+    '      ORBIT_RUN_EVENT_PING_SWEEP: "${ORBIT_RUN_EVENT_PING_SWEEP_MODE:-on}"',
+  ],
   // The log format (2026-11-23, task 350mIJ1Dm9cOVsvHhJAhm, the top of this file): JSON lines with the request id unless
   // the host's .env says text. It comes right after PORT in the file, before CORS_ORIGINS.
   [
@@ -634,11 +645,6 @@ const APPROVED_APISERVER_BLOCKS = [
   [
     '      RUNNER_RELEASE_DL_URL: "${RUNNER_RELEASE_DL_URL:-http://web/dl/}"',
   ],
-  // The repository a report opens its issue in (2026-11-19, the top of this file), empty unless the host's .env sets it.
-  // The line comes right after the releases', before Drive' store.
-  [
-    '      ORBIT_RELEASE_REPOSITORY: "${ORBIT_RELEASE_REPOSITORY:-}"',
-  ],
   // Drive' store (2026-11-02, the top of this file): local unless the host's .env says s3, and the S3-compatible
   // bucket's endpoint, bucket, key pair and region, each empty unless .env sets it. It comes after the releases' line in
   // the file, and before the managed runners'. Amended on 2026-11-24, when the drive was renamed Drive (project
@@ -693,6 +699,17 @@ const APPROVED_APISERVER_BLOCKS = [
     '      ORBIT_DRIVE_ENABLED: "${ORBIT_DRIVE_ENABLED:-${ORBIT_DOCUMENTS_ENABLED:-${ORBIT_FILES_ENABLED:-false}}}"',
     '      ORBIT_MANAGED_RUNNER_BROWSER_ENABLED: "${ORBIT_MANAGED_RUNNER_BROWSER_ENABLED:-false}"',
     '      ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED: "${ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED:-false}"',
+    // Approved by owner rulings 35K5uxsRL4hVhEKZLRzcP (P7c preview rollout) and 35KKCstJHYJAMtNNGrUcq (O3 hosted services), 2026-12-24.
+    '      ORBIT_MANAGED_RUNNER_PREVIEW_ENABLED: "${ORBIT_MANAGED_RUNNER_PREVIEW_ENABLED:-false}"',
+    '      ORBIT_MANAGED_RUNNER_SERVICES_ENABLED: "${ORBIT_MANAGED_RUNNER_SERVICES_ENABLED:-false}"',
+    // Approved by the coordinator of project 35M2mydzMslw5dnXLkLLd on 2026-12-28 for task 35M2oALx31UOuSOVVaYtM: the bucket
+    // the hosted services' backups go to, each empty unless the host's .env sets it. Off unless all five are set. It does
+    // not approve turning them on in production.
+    '      ORBIT_SERVICE_BACKUP_S3_ENDPOINT: "${ORBIT_SERVICE_BACKUP_S3_ENDPOINT:-}"',
+    '      ORBIT_SERVICE_BACKUP_S3_BUCKET: "${ORBIT_SERVICE_BACKUP_S3_BUCKET:-}"',
+    '      ORBIT_SERVICE_BACKUP_S3_REGION: "${ORBIT_SERVICE_BACKUP_S3_REGION:-}"',
+    '      ORBIT_SERVICE_BACKUP_S3_ACCESS_KEY_ID: "${ORBIT_SERVICE_BACKUP_S3_ACCESS_KEY_ID:-}"',
+    '      ORBIT_SERVICE_BACKUP_S3_SECRET_ACCESS_KEY: "${ORBIT_SERVICE_BACKUP_S3_SECRET_ACCESS_KEY:-}"',
     '      ORBIT_OPENCODE_FREE_TRIAL_CLOUD: "${ORBIT_OPENCODE_FREE_TRIAL_CLOUD:-false}"',
     '      ORBIT_MANAGED_RUNNERS_PROFILE: /var/lib/orbit-cloud-runners/profile.json',
     '    volumes:',
@@ -725,6 +742,12 @@ const APPROVED_WEB_BLOCK = [
 // It sits before ORBIT_SOURCE_SHA, apart from the runner source's two, so it is a block of its own.
 const APPROVED_WEB_ANALYTICS = [
   '        GA_MEASUREMENT_ID: "${GA_MEASUREMENT_ID:-}"',
+];
+// The public homepage's switch (2026-12-23), which the account owner asked for in place of the orbitd.io host name: web's
+// only environment, off unless the host's .env says true. No service, mount or port is added.
+const APPROVED_WEB_HOMEPAGE = [
+  '    environment:',
+  '      ORBIT_HOMEPAGE: "${ORBIT_HOMEPAGE:-false}"',
 ];
 // Drive' off-host copy (2026-11-02, the top of this file): the sidecar reads the files directory and cannot write it.
 // Its bucket settings were amended on 2026-11-24 like the apiserver's: ORBIT_DRIVE_*, falling back to ORBIT_FILES_*.
@@ -759,7 +782,7 @@ const APPROVED_POSTGRES_BLOCKS = [
   ],
 ];
 test('nothing beyond the approved configuration was added to pgbackup, apiserver or web', () => {
-  const approved = { pgbackup: [...PGBACKUP_S3_MIRROR, ...PGBACKUP_S3_ARCHIVE, PGBACKUP_FILES_MOUNT], apiserver: APPROVED_APISERVER_ADDITIONS, web: [...APPROVED_WEB_ANALYTICS, ...APPROVED_WEB_BLOCK] };
+  const approved = { pgbackup: [...PGBACKUP_S3_MIRROR, ...PGBACKUP_S3_ARCHIVE, PGBACKUP_FILES_MOUNT], apiserver: APPROVED_APISERVER_ADDITIONS, web: [...APPROVED_WEB_ANALYTICS, ...APPROVED_WEB_BLOCK, ...APPROVED_WEB_HOMEPAGE] };
   for (const [name, additions] of Object.entries(approved)) {
     assert.deepEqual(
       directivesNotInBaseline(currentServices.get(name), survivingConfigurationServices.get(name)),
@@ -814,9 +837,10 @@ function withoutApprovedAdditions(source) {
     while (from > 0 && /^\s*#/.test(lines[from - 1])) from -= 1;
     lines = [...lines.slice(0, from), ...lines.slice(last + 1)];
   }
-  for (const block of APPROVED_POSTGRES_BLOCKS) {
+  // Found by their last line: their first, such as `    environment:`, opens other blocks too.
+  for (const block of [...APPROVED_POSTGRES_BLOCKS, APPROVED_WEB_HOMEPAGE]) {
     const last = lines.indexOf(block[block.length - 1]);
-    assert.ok(last > 0, `docker-compose.yml no longer has the approved postgres ${block[block.length - 1].trim()}`);
+    assert.ok(last > 0, `docker-compose.yml no longer has the approved ${block[block.length - 1].trim()}`);
     const first = last - (block.length - 1);
     assert.deepEqual(lines.slice(first, last + 1), block);
     let from = first;
@@ -1467,7 +1491,7 @@ test('(t) the monitoring profile adds exactly five named volumes, and the file e
 });
 
 // The logs phase (task 350mIJ1Dm9cOVsvHhJAhm, the top of this file), every directive of both services in order. Loki: no
-// port, a read-only root, no capability, a memory limit and ORBIT_LOKI_RETENTION. Alloy: Docker's containers directory
+// port, a read-only root, no capability, a memory limit with GOMEMLIMIT below it, and ORBIT_LOKI_RETENTION. Alloy: Docker's containers directory
 // read-only and never the Docker socket, nor any other host path; it tells this project's containers from others, and from
 // managed runners', by their own records there (deploy/monitoring/alloy/log-targets.sh).
 test('(t) Loki keeps the logs with a bounded retention, and Alloy reads them without the Docker socket', () => {
@@ -1477,13 +1501,14 @@ test('(t) Loki keeps the logs with a bounded retention, and Alloy reads them wit
     `    image: \${ORBIT_REGISTRY:+\${ORBIT_REGISTRY}/}\${ORBIT_LOKI_IMAGE:-${LOKI_IMAGE}}`,
     '    container_name: orbit-loki',
     '    restart: unless-stopped',
-    '    mem_limit: 512m',
+    '    mem_limit: 1g',
     '    read_only: true',
     '    cap_drop: [ALL]',
     '    security_opt: ["no-new-privileges:true"]',
     '    command: ["-config.file=/etc/loki/loki.yml", "-config.expand-env=true"]',
     '    environment:',
     '      ORBIT_LOKI_RETENTION: "${ORBIT_LOKI_RETENTION:-168h}"',
+    '      GOMEMLIMIT: "900MiB"',
     '    volumes:',
     '      - ./deploy/monitoring/loki.yml:/etc/loki/loki.yml:ro',
     '      - loki-data:/loki',

@@ -1,5 +1,7 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Sessions
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -25,31 +27,34 @@ data class WorkspaceWriteCard(val isCreate: Boolean, val name: String, val host:
 object WorkspaceWriteCards {
     const val createTool = "orbit_agent_create"
     const val updateTool = "orbit_agent_update"
-    const val variables = "Environment variables"
-    const val noVariables = "No variables"
-    const val removed = "Variables removed"
-    const val note = "Every later session in this workspace starts with this, in any permission mode. A variable can run code as soon as the engine starts."
+    val variables: String get() = englishWords.t(Sessions.approvalWorkspaceVariables)
+    val noVariables: String get() = englishWords.t(Sessions.approvalWorkspaceNoVariables)
+    val removed: String get() = englishWords.t(Sessions.approvalWorkspaceVariablesRemoved)
+    val note: String get() = englishWords.t(Sessions.approvalWorkspaceNote)
 
-    fun title(tool: String) = if (tool == createTool) "Create this workspace?" else "Change this workspace?"
+    fun title(tool: String, l10n: OrbitL10n = englishWords) =
+        l10n.t(if (tool == createTool) Sessions.approvalWorkspaceCreateTitle else Sessions.approvalWorkspaceChangeTitle)
 
-    fun read(tool: String, input: JsonObject): WorkspaceWriteCard {
+    fun read(tool: String, input: JsonObject, l10n: OrbitL10n = englishWords): WorkspaceWriteCard {
         val creating = tool == createTool
         fun JsonObject.filled(key: String) = text(key)?.takeIf { it.isNotEmpty() }
         fun runner(row: JsonObject?) = row?.let { it.filled("displayName") ?: it.filled("name") }
         val changes = input.obj("changes") ?: emptyObject
         val fields = buildList {
             // An empty string is a field being cleared, which a blank row on a card would not say.
-            fun written(key: String, caption: String) = changes.text(key)?.let { add(WorkspaceWriteField(caption, it.ifEmpty { "Cleared" })) }
-            written("workDir", "Working directory")
-            written("systemPrompt", "Base instructions")
-            written("appendSystemPrompt", "Runtime instructions")
-            runner(changes.obj("runner"))?.let { add(WorkspaceWriteField("Runner", it)) }
+            fun written(key: String, caption: String) = changes.text(key)?.let {
+                add(WorkspaceWriteField(l10n.t(caption), it.ifEmpty { l10n.t(Sessions.approvalWorkspaceCleared) })) }
+            written("workDir", Sessions.approvalWorkspaceDirectory)
+            written("systemPrompt", Sessions.approvalWorkspaceBaseInstructions)
+            written("appendSystemPrompt", Sessions.approvalWorkspaceRuntimeInstructions)
+            runner(changes.obj("runner"))?.let { add(WorkspaceWriteField(l10n.t(Sessions.approvalWorkspaceRunner), it)) }
             (changes["enableWorktree"] as? JsonPrimitive)?.booleanOrNull?.let {
-                add(WorkspaceWriteField("Worktree", if (it) "Each session gets its own git worktree" else "Sessions run in the shared folder"))
+                add(WorkspaceWriteField(l10n.t(Sessions.approvalWorkspaceWorktree),
+                    l10n.t(if (it) Sessions.approvalWorkspaceWorktreeOn else Sessions.approvalWorkspaceWorktreeOff)))
             }
-            if (!creating) written("name", "Name")
-            written("description", "Description")
-            written("defaultMergeTarget", "Merge target")
+            if (!creating) written("name", Sessions.approvalWorkspaceName)
+            written("description", Sessions.approvalWorkspaceDescription)
+            written("defaultMergeTarget", Sessions.approvalWorkspaceMergeTarget)
         }
         return WorkspaceWriteCard(creating, input.filled("name").orEmpty(), runner(input.obj("runner")), input.filled("workDir"),
             changes.obj("env")?.map { (name, value) -> WorkspaceWriteVariable(name, (value as? JsonPrimitive)?.content.orEmpty()) }?.sortedBy { it.name },

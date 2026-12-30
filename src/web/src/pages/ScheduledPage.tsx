@@ -2,17 +2,18 @@ import { usePanelWidth } from '../lib/usePanelWidth';
 import { SidePanel } from '../components/ui/SidePanel';
 import { PANEL_BREAKPOINT, useSideFit } from '../lib/panelLayout';
 import { useMediaQuery } from '../lib/useMediaQuery';
+import { usePastPull } from '../lib/usePastPull';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type JSX, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  CONDITION_KEEPS_AWAKE_LINE,
   ENGINE_CLI_NAMES,
+  SCHEDULE_CONDITION_COPY,
   SCHEDULE_COPY,
+  SCHEDULE_SEPARATOR,
   scheduleAllowedText,
   scheduleCircle,
   scheduleDateText,
-  scheduleFill,
   scheduleLastRunLine,
   scheduleHistoryWho,
   scheduleRecordText,
@@ -25,13 +26,19 @@ import {
   scheduleEndText,
   scheduleHeldClause,
   scheduleLeftText,
+  scheduleMayWords,
+  scheduleReasonWords,
+  scheduleRunsInWords,
+  scheduleWhenWords,
   scheduleMissedText,
+  schedulePastDays,
   scheduleRunCircle,
   scheduleRunLine,
   scheduleRunRowLine,
   scheduleRefusedText,
   scheduleRunOfText,
   scheduleTimeline,
+  scheduleTodayStart,
   scheduleUsageText,
   scheduleWhenText,
   type ConditionEventView,
@@ -48,6 +55,7 @@ import {
   type ScheduleTimelineItem,
   type ScheduleView,
   type AgentProvider,
+  type createTranslator,
 } from '@orbit/shared';
 import { api } from '../api';
 import {
@@ -60,6 +68,7 @@ import {
   putRenameAnswer,
   renameSchedule,
   scheduleDraftsQuery,
+  schedulePastRunsQuery,
   scheduleRecordUndoable,
   scheduleRunSessionPath,
   schedulesQuery,
@@ -68,6 +77,13 @@ import {
 } from '../lib/schedules';
 import type { SessionReach } from '../lib/sessionReach';
 import { ownerRequestsQuery } from '../lib/queries';
+import { useLocale } from '../lib/locale';
+import { useMayWork, useTeam } from '../lib/accounts';
+import { useListScope } from '../lib/listScope';
+import type { WorkAccess } from '../lib/teamAccount';
+import { PageAccountChip } from '../components/accounts/AccountMark';
+import { WorkAccessMenu } from '../components/accounts/WorkInCharge';
+import { MineTeam, WorkMark } from '../components/accounts/WorkVisibility';
 import { sameResourceId } from '../lib/watches';
 import { isTypingTarget } from '../lib/helpDrawer';
 import { OwnerRequestCard } from '../components/OwnerRequestCard';
@@ -90,6 +106,7 @@ import {
   type ScheduleWaitingTask,
 } from '../lib/conditions';
 import { GaugeIcon, runFindingFacts, scheduleErrorText, ScheduleCreateCardView } from '../components/ScheduleCards';
+import { ArrowDownOutlined } from '@ant-design/icons';
 import { Button } from '../components/ui/Button';
 import { useConfirm } from '../components/ui/ConfirmDialog';
 import { RenameField } from '../components/RenameField';
@@ -100,6 +117,8 @@ import { useScheduledChatPanel } from '../components/ScheduledChatPanel';
 import { SessionChat, SessionChatNew, type ChatOpening } from '../components/WikiChatPanel';
 import { sessionQuery } from '../lib/queries';
 import '../components/Scheduled.css';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 const C = SCHEDULE_COPY;
 const K = CONDITION_COPY;
@@ -182,7 +201,7 @@ function LastRunLine({ line }: { line: ScheduleLastRunLine }): JSX.Element {
     <div className="sched-row-line sched-row-last" data-tone={line.tone} data-last-run="">
       <i aria-hidden="true" />
       <span>
-        {line.when}{C.separator}<b>{line.state}</b>{line.detail ? `${C.separator}${line.detail}` : null}
+        {line.when}{SCHEDULE_SEPARATOR}<b>{line.state}</b>{line.detail ? `${SCHEDULE_SEPARATOR}${line.detail}` : null}
       </span>
     </div>
   );
@@ -229,7 +248,7 @@ function Row({ row, onMenu }: { row: RowView; onMenu?: (event: ReactMouseEvent, 
       ) : <Circle view={row.circle} />}
       <span className="sched-row-body">
         <span className="sched-row-text">
-          <span className="sched-row-title">{row.title}</span>
+          <span className="sched-row-title">{row.title}{row.schedule && <WorkMark work={row.schedule as WorkAccess} />}</span>
           <RowLine repeats={row.repeats} text={row.line} end={row.end} />
           {row.last ? <LastRunLine line={row.last} /> : null}
         </span>
@@ -237,7 +256,7 @@ function Row({ row, onMenu }: { row: RowView; onMenu?: (event: ReactMouseEvent, 
         {row.reading ? (
           <span className="sched-row-time sched-row-reading" data-reading="">
             {row.reading.value ? <b>{row.reading.value}</b> : null}
-            {row.reading.value ? C.separator : null}
+            {row.reading.value ? SCHEDULE_SEPARATOR : null}
             {row.reading.age}
           </span>
         ) : <span className="sched-row-time">{row.time}</span>}
@@ -247,8 +266,8 @@ function Row({ row, onMenu }: { row: RowView; onMenu?: (event: ReactMouseEvent, 
 }
 
 /** A schedule's planned end for its row's own line: "until Nov 25", "3 runs left"; null without an end. */
-function endOf(schedule: Pick<ScheduleListRow, 'endAt' | 'maxRuns' | 'runsLeft'>, now: Date, timezone: string): string | null {
-  return scheduleEndText(schedule, now, timezone);
+function endOf(schedule: Pick<ScheduleListRow, 'endAt' | 'maxRuns' | 'runsLeft'>, now: Date, timezone: string, t: TranslateFn): string | null {
+  return scheduleEndText(schedule, now, timezone, t);
 }
 
 const OPEN_CIRCLE: ScheduleCircleView = { circle: 'open', mark: null, tag: null };
@@ -262,15 +281,19 @@ interface Section {
 }
 
 export function ScheduledPage(): JSX.Element {
+  const { t } = useLocale();
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const timezone = viewerTimezone();
   const workspaceFilter = params.get('workspace');
   const selection = selectionOf(params);
+  const team = useTeam();
+  const [whose, setWhose] = useListScope('scheduled');
+  const mayWork = useMayWork();
 
-  const list = useQuery(schedulesQuery(workspaceFilter));
-  const drafts = useQuery(scheduleDraftsQuery());
+  const list = useQuery(schedulesQuery(workspaceFilter, undefined, whose));
+  const drafts = useQuery(scheduleDraftsQuery(whose));
   const workspaces = useQuery({
     queryKey: ['workspaces'],
     meta: { entities: ['workspace', 'checkout'] },
@@ -306,8 +329,50 @@ export function ScheduledPage(): JSX.Element {
 
   const now = new Date();
   const runs = list.data?.runs ?? [];
-  const placed = new Map(runs.map((run) => [run.id, run]));
-  const groups = scheduleTimeline({ schedules, runs, drafts: draftCards, now, timezone });
+  // The days above Today (the inspector's history is one schedule's; this is every schedule's). The page reads ahead of
+  // what it shows, so the next day is normally here before it is asked for, and the hint can name it.
+  const todayStart = scheduleTodayStart(now, timezone).toISOString();
+  const past = useInfiniteQuery(schedulePastRunsQuery(workspaceFilter, todayStart));
+  const pastPages = past.data?.pages ?? [];
+  const pastRuns = pastPages.flatMap((page) => page.runs);
+  // A schedule that is listed is drawn as it is now; an ended one only its runs name.
+  const pastSchedules = new Map<string, ScheduleListRow>(
+    [...pastPages.flatMap((page) => page.schedules.map((s) => ({ ...s, lastRun: null }))), ...schedules].map((s) => [s.id, s]),
+  );
+  // How many days are shown, and whether one more was asked for and is on its way. Another filter's days are other days.
+  const pastKey = `${workspaceFilter ?? ''}:${todayStart}`;
+  const [pastState, setPastState] = useState({ key: pastKey, shown: 0, wanted: false });
+  const { shown: pastShown, wanted: pastWanted } = pastState.key === pastKey ? pastState : { shown: 0, wanted: false };
+  const readDays = schedulePastDays({ schedules: [...pastSchedules.values()], runs: pastRuns, now, timezone }, t);
+  // The oldest day read may go on in the next page: it is not a day to show until that is known.
+  const wholeDays = past.hasNextPage ? readDays.slice(1) : readDays;
+  const pastDays = wholeDays.slice(Math.max(0, wholeDays.length - pastShown));
+  const nextDay = wholeDays[wholeDays.length - 1 - pastShown] ?? null;
+  const pastNext = nextDay ? 'ready' : past.isError ? 'failed' : past.isPending || past.hasNextPage ? 'loading' : 'end';
+  const readAhead = !nextDay && past.hasNextPage && !past.isFetching && !past.isError;
+  const { fetchNextPage } = past;
+  useEffect(() => { if (readAhead) void fetchNextPage(); }, [readAhead, fetchNextPage]);
+  const showDay = () => setPastState({ key: pastKey, shown: pastShown + 1, wanted: false });
+  useEffect(() => {
+    if (pastWanted && nextDay) showDay();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pastWanted, nextDay === null]);
+  const askDay = (): boolean => {
+    if (nextDay) {
+      showDay();
+      return true;
+    }
+    setPastState({ key: pastKey, shown: pastShown, wanted: true });
+    if (pastNext === 'failed') void (past.data ? past.fetchNextPage() : past.refetch());
+    return pastNext !== 'end';
+  };
+  const pull = usePastPull({
+    shown: pastDays.length,
+    ask: askDay,
+    onFold: () => setPastState({ key: pastKey, shown: 0, wanted: false }),
+  });
+  const placed = new Map([...pastRuns, ...runs].map((run) => [run.id, run]));
+  const groups = scheduleTimeline({ schedules, runs, drafts: draftCards, now, timezone }, t);
 
   // The page's chat, read by `select` (the chat is set up further down, with the list it needs).
   const chatOpenRef = useRef(false);
@@ -342,9 +407,9 @@ export function ScheduledPage(): JSX.Element {
       return {
         key: `missed:${first.id}`,
         schedule: item.schedule,
-        circle: scheduleRunCircle(first, { newFinding: false }),
+        circle: scheduleRunCircle(first, { newFinding: false }, t),
         title: item.schedule.title,
-        line: scheduleMissedText(item.runs, timezone),
+        line: scheduleMissedText(item.runs, timezone, t),
         repeats: false,
         time: scheduleClock(item.at, timezone),
         cls: ' is-past',
@@ -356,11 +421,12 @@ export function ScheduledPage(): JSX.Element {
       const card = item.card;
       return {
         key: `draft:${card.id}`,
-        circle: scheduleCircle({ state: 'ACTIVE', consecutiveFailures: 0 }, { draft: true }),
+        circle: scheduleCircle({ state: 'ACTIVE', consecutiveFailures: 0 }, { draft: true }, t),
         title: card.title,
         line: scheduleRowLine(
           { rule: card.when.rule, workspaceName: card.runsIn.workspaceName, accessLevel: card.may.accessLevel, state: 'ACTIVE', heldReason: null },
           { draft: true },
+          t,
         ),
         repeats: scheduleRuleRepeats(card.when.rule),
         time: scheduleClock(item.at, timezone),
@@ -382,12 +448,12 @@ export function ScheduledPage(): JSX.Element {
       return {
         key: `run:${run.id}`,
         schedule,
-        circle: scheduleRunCircle(run, { newFinding: facts.newFinding, behind: !!item.ahead }),
+        circle: scheduleRunCircle(run, { newFinding: facts.newFinding, behind: !!item.ahead }, t),
         title: schedule.title,
         line: scheduleRunRowLine(schedule, run, {
           timezone, agentName: schedule.agentName, runningMinutes: minutes, ahead: item.ahead, notified: facts.notified,
-        }),
-        end: underWay ? endOf(schedule, now, timezone) : null,
+        }, t),
+        end: underWay ? endOf(schedule, now, timezone, t) : null,
         repeats: underWay && run.trigger !== 'MANUAL' && scheduleRuleRepeats(schedule.rule),
         time: scheduleClock(run.plannedAt, timezone),
         cls: underWay ? '' : ' is-past',
@@ -404,15 +470,15 @@ export function ScheduledPage(): JSX.Element {
     return {
       key: `${group.key}:${schedule.id}`,
       schedule,
-      circle: scheduleRowCircle(schedule, runs),
+      circle: scheduleRowCircle(schedule, runs, t),
       title: schedule.title,
       line: scheduleRowLine(schedule, {
         agentName: schedule.agentName,
         pausedAt: schedule.pausedAt ? new Date(schedule.pausedAt) : null,
         timezone,
-      }),
-      end: endOf(schedule, now, timezone),
-      last: scheduleLastRunLine(schedule, { now, timezone }),
+      }, t),
+      end: endOf(schedule, now, timezone, t),
+      last: scheduleLastRunLine(schedule, { now, timezone }, t),
       repeats: scheduleRuleRepeats(schedule.rule),
       time: item.at && !inPaused ? scheduleClock(item.at, timezone) : '',
       cls: inPaused ? ' is-paused' : '',
@@ -427,23 +493,23 @@ export function ScheduledPage(): JSX.Element {
   const conditionScheduleRow = (schedule: ScheduleListRow, cantRead: boolean): RowView => ({
     key: `CONDITION:${schedule.id}`,
     schedule,
-    circle: cantRead ? { circle: 'open', mark: null, tag: { tone: 'held', text: K.cantRead } } : scheduleRowCircle(schedule, runs),
+    circle: cantRead ? { circle: 'open', mark: null, tag: { tone: 'held', text: t(K.cantRead) } } : scheduleRowCircle(schedule, runs, t),
     title: schedule.title,
-    line: conditionScheduleLine(schedule),
-    last: scheduleLastRunLine(schedule, { now, timezone }),
+    line: conditionScheduleLine(schedule, t),
+    last: scheduleLastRunLine(schedule, { now, timezone }, t),
     repeats: true,
     time: '',
     cls: '',
     selected: selection?.kind === 'schedule' && !selection.run && sameResourceId(selection.id, schedule.id),
     onSelect: () => select({ kind: 'schedule', id: schedule.id }),
     gauge: cantRead ? 'cant-read' : 'waiting',
-    reading: !cantRead && schedule.condition ? conditionRowReading(schedule.condition, nowMs) : undefined,
+    reading: !cantRead && schedule.condition ? conditionRowReading(schedule.condition, nowMs, t) : undefined,
   });
   const conditionTaskRow = (task: ScheduleWaitingTask, cantRead: boolean): RowView => ({
     key: `CONDITION:task:${task.id}`,
-    circle: cantRead ? { circle: 'open', mark: null, tag: { tone: 'held', text: K.cantRead } } : OPEN_CIRCLE,
+    circle: cantRead ? { circle: 'open', mark: null, tag: { tone: 'held', text: t(K.cantRead) } } : OPEN_CIRCLE,
     title: task.title,
-    line: conditionTaskLine(task),
+    line: conditionTaskLine(task, t),
     repeats: false,
     time: '',
     cls: '',
@@ -451,25 +517,27 @@ export function ScheduledPage(): JSX.Element {
     onSelect: () => navigate(`/tasks/${encodeURIComponent(task.id)}`),
     noCursor: true,
     gauge: cantRead ? 'cant-read' : 'waiting',
-    reading: cantRead ? undefined : conditionRowReading(task.condition, nowMs),
+    reading: cantRead ? undefined : conditionRowReading(task.condition, nowMs, t),
   });
   const waitingWhen = schedules.filter((s) => s.rule.kind === 'WHEN' && s.state === 'ACTIVE');
   // Can't read first: the rows that need the owner lead the group.
   const waitingRows = [
     ...waitingWhen.filter((s) => conditionCantRead(s.condition)).map((s) => conditionScheduleRow(s, true)),
-    ...waitingTasks.filter((t) => conditionCantRead(t.condition)).map((t) => conditionTaskRow(t, true)),
+    ...waitingTasks.filter((task) => conditionCantRead(task.condition)).map((task) => conditionTaskRow(task, true)),
     ...waitingWhen.filter((s) => !conditionCantRead(s.condition)).map((s) => conditionScheduleRow(s, false)),
-    ...waitingTasks.filter((t) => !conditionCantRead(t.condition)).map((t) => conditionTaskRow(t, false)),
+    ...waitingTasks.filter((task) => !conditionCantRead(task.condition)).map((task) => conditionTaskRow(task, false)),
   ];
-  const sections: Section[] = groups.map((group) => ({
+  const sectionOf = (group: ScheduleTimelineGroup): Section => ({
     key: group.key,
     title: group.title,
     subtitle: group.subtitle,
     rows: scheduleCollapseMissed(group.items).map((item) => rowOf(group, item)),
-  }));
+  });
+  const sections = groups.map(sectionOf);
+  const pastSections = pastDays.map((day) => ({ ...sectionOf(day), gap: day.gap }));
   if (waitingRows.length) {
     sections.unshift({
-      key: 'CONDITION', title: K.group, subtitle: String(waitingRows.length), rows: waitingRows,
+      key: 'CONDITION', title: t(K.group), subtitle: String(waitingRows.length), rows: waitingRows,
     });
   }
 
@@ -477,9 +545,9 @@ export function ScheduledPage(): JSX.Element {
     workspaces.data?.find((w) => sameResourceId(w.id, id ?? ''))?.name ?? null;
   const pendingRowViews: RowView[] = pendingRows.map((p) => ({
     key: `pending:${p.sessionId}`,
-    circle: scheduleCircle({ state: 'ACTIVE', consecutiveFailures: 0 }, { draft: true }),
+    circle: scheduleCircle({ state: 'ACTIVE', consecutiveFailures: 0 }, { draft: true }, t),
     title: p.text,
-    line: [workspaceName(p.workspaceId), C.row.draft].filter(Boolean).join(C.separator),
+    line: [workspaceName(p.workspaceId), t(C.row.draft)].filter(Boolean).join(SCHEDULE_SEPARATOR),
     repeats: false,
     time: '',
     cls: ' is-draft',
@@ -487,7 +555,8 @@ export function ScheduledPage(): JSX.Element {
     onSelect: () => select({ kind: 'pending', sessionId: p.sessionId }),
   }));
   // The rows Up/Down step through, top to bottom as drawn.
-  const cursorRows = [...sections.flatMap((section) => section.rows), ...pendingRowViews].filter((row) => !row.noCursor);
+  const pastRows = pastSections.flatMap((section) => section.rows);
+  const cursorRows = [...pastRows, ...sections.flatMap((section) => section.rows), ...pendingRowViews].filter((row) => !row.noCursor);
 
   // Up/Down move the selection to the row above or below, as a click on it would, and stop at the ends. Skipped
   // while typing, while a menu or dialog is open, and when something else already took the key.
@@ -495,21 +564,38 @@ export function ScheduledPage(): JSX.Element {
   cursorRef.current = cursorRows;
   // A selected run whose row is no longer drawn: Up/Down step on from its schedule's row.
   const cursorAtRef = useRef(-1);
+  // With nothing selected Down starts at today's first row, below the earlier days.
+  const cursorStartRef = useRef(0);
+  cursorStartRef.current = pastRows.length < cursorRows.length ? pastRows.length : 0;
   const selectedAt = cursorRows.findIndex((row) => row.selected);
   cursorAtRef.current = selectedAt === -1 && selection?.kind === 'schedule' && selection.run
-    ? cursorRows.findIndex((row) => !!row.schedule && sameResourceId(row.schedule.id, selection.id))
+    ? cursorRows.findIndex((row, i) => i >= pastRows.length && !!row.schedule && sameResourceId(row.schedule.id, selection.id))
     : selectedAt;
+  // Up on the first row, and Page Up with the list at its top, bring the day before; a held key is one press.
+  const dayKeysRef = useRef({ ask: askDay, atTop: pull.atTop });
+  dayKeysRef.current = { ask: askDay, atTop: pull.atTop };
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent): void => {
-      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'PageUp') return;
       if (e.defaultPrevented || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || isTypingTarget(e.target)) return;
       if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) return;
+      if (e.key === 'PageUp') {
+        if (e.repeat || !dayKeysRef.current.atTop() || !(e.target === document.body || (e.target as Element).closest?.('.sched-list'))) return;
+        e.preventDefault();
+        dayKeysRef.current.ask();
+        return;
+      }
       const rows = cursorRef.current;
       if (rows.length === 0) return;
       const down = e.key === 'ArrowDown';
       const cur = cursorAtRef.current;
-      const next = cur === -1 ? (down ? 0 : rows.length - 1) : cur + (down ? 1 : -1);
-      if (next < 0 || next >= rows.length) return;
+      const next = cur === -1 ? (down ? cursorStartRef.current : rows.length - 1) : cur + (down ? 1 : -1);
+      if (next < 0) {
+        e.preventDefault();
+        if (!e.repeat) dayKeysRef.current.ask();
+        return;
+      }
+      if (next >= rows.length) return;
       e.preventDefault();
       const row = rows[next]!;
       row.onSelect();
@@ -520,19 +606,20 @@ export function ScheduledPage(): JSX.Element {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
-  const filterLabel = workspaceFilter ? (workspaceName(workspaceFilter) ?? C.page.allWorkspaces) : C.page.allWorkspaces;
+  const filterLabel = workspaceFilter ? (workspaceName(workspaceFilter) ?? t(C.page.allWorkspaces)) : t(C.page.allWorkspaces);
   const empty = list.isSuccess && schedules.length === 0 && waitingTasks.length === 0 && draftCards.length === 0
     && pendingRows.length === 0;
 
   const selectedSchedule = selection?.kind === 'schedule'
-    ? schedules.find((s) => sameResourceId(s.id, selection.id)) ?? null
+    ? [...pastSchedules.values()].find((s) => sameResourceId(s.id, selection.id)) ?? null
     : null;
-  // The run whose session the column shows: one of the timeline's, or a schedule's last run opened from its inspector.
+  // The run whose session the column shows: one of the timeline's or of an earlier day's, or a schedule's last run opened from its inspector.
   // A run that never had a session (slots missed with no try) opens its schedule, whose history says what happened.
   const pickedRun = selection?.kind === 'schedule' && selection.run && !selection.schedule && selectedSchedule
-    ? runs.find((r) => r.id === selection.run) ?? (selectedSchedule.lastRun?.id === selection.run ? selectedSchedule.lastRun : null)
+    ? placed.get(selection.run) ?? (selectedSchedule.lastRun?.id === selection.run ? selectedSchedule.lastRun : null)
     : null;
-  const selectedRun = pickedRun?.sessionId ? pickedRun : null;
+  // An ended schedule has nothing left to change: any run of it opens as the run.
+  const selectedRun = pickedRun?.sessionId || selectedSchedule?.state === 'ENDED' ? pickedRun : null;
   const selectedDraft = selection?.kind === 'draft'
     ? (drafts.data?.drafts ?? []).find((card) => card.id === selection.id) ?? null
     : null;
@@ -610,11 +697,11 @@ export function ScheduledPage(): JSX.Element {
       onToggle={chat.toggle}
       working={chat.working}
       needsYouCount={chat.needsYouCount}
-      countLabel={`${chat.needsYouCount} waiting`}
+      countLabel={t('projects.scheduleWaitingCount', { count: String(chat.needsYouCount) })}
       data-schedule-chat=""
     />
   );
-  const quickAdd = (
+  const quickAdd = mayWork && (
     <QuickAdd
       text={quickText}
       onText={setQuickText}
@@ -636,28 +723,37 @@ export function ScheduledPage(): JSX.Element {
   const inspectorKind = selectedSchedule
     ? selectedRun ? 'run' : selection?.kind === 'schedule' && !selection.schedule ? 'not-started' : 'schedule'
     : selectedDraft ? 'draft' : selectedPending ? 'pending' : null;
-  const handleProps = { ...inspectorPanel.handleProps, 'aria-label': 'Resize schedule inspector', className: 'sched-resizer', 'data-schedule-resizer': '' };
+  const handleProps = { ...inspectorPanel.handleProps, 'aria-label': t('projects.scheduleInspectorResize'), className: 'sched-resizer', 'data-schedule-resizer': '' };
   return chat.render(
     <div
       ref={row}
       className={`sched-page panel-row${inspectorPanel.resizing ? ' is-resizing' : ''}`}
       style={inspectorPanel.customized ? ({ '--sched-inspector-width': `${inspectorPanel.width}px` } as CSSProperties) : undefined}
     >
-      <div className="sched-list panel">
+      <div
+        className="sched-list panel"
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || event.defaultPrevented || pastShown === 0 || isTypingTarget(event.target)) return;
+          event.preventDefault();
+          pull.fold();
+        }}
+      >
         <div className="sched-list-top">
           <header className="sched-head">
             <div className="sched-head-title">
-              <h1>{C.page.title}</h1>
+              <h1>{t(C.page.title)}</h1>
+              <PageAccountChip />
               <span className="sched-total" data-schedule-total="">{schedules.length + waitingTasks.length}</span>
             </div>
             {chatButton}
           </header>
-          {(!empty || workspaceFilter) && (
+          {(!empty || workspaceFilter || team) && (
             <div className="sched-tools">
+              <MineTeam scope={whose} onChange={(next) => { select(null); setWhose(next); }} />
               <Menu
                 trigger={<button type="button" className="sched-chip" data-schedule-filter="">{`${filterLabel} ▾`}</button>}
                 items={[
-                  { key: 'all', label: C.page.allWorkspaces, selected: !workspaceFilter, onSelect: () => setParam('workspace', null) },
+                  { key: 'all', label: t(C.page.allWorkspaces), selected: !workspaceFilter, onSelect: () => setParam('workspace', null) },
                   ...(workspaces.data ?? []).map((w) => ({
                     key: w.id,
                     label: w.name,
@@ -669,13 +765,15 @@ export function ScheduledPage(): JSX.Element {
             </div>
           )}
         </div>
-        <div className="sched-list-body">
-          {empty && !workspaceFilter ? (
+        <div className="sched-list-body" ref={pull.pane}>
+          {empty && whose === 'team' ? (
+            <p className="sched-lead">{`Nobody has shared a scheduled task in ${team?.name} yet.`}</p>
+          ) : empty && !workspaceFilter ? (
             <>
-              <p className="sched-lead">{C.empty.lead}</p>
+              <p className="sched-lead">{t(C.empty.lead)}</p>
               {quickAdd}
               <ul className="sched-examples" data-schedule-examples="">
-                {C.empty.examples.map((example) => (
+                {C.empty.examples.map((key) => t(key)).map((example) => (
                   <li key={example}>
                     <button type="button" onClick={() => setQuickText(example)}>
                       {example}
@@ -685,8 +783,40 @@ export function ScheduledPage(): JSX.Element {
               </ul>
             </>
           ) : (
-            <>
-              {scheduleItems.length > 0 ? (
+            <div className="sched-slide" ref={pull.slide}>
+              <button
+                type="button"
+                className="sched-past-edge"
+                data-past-next={pastNext}
+                data-asked={pastWanted || (pastNext === 'end' && pastShown > 0) ? '' : undefined}
+                onClick={askDay}
+              >
+                {nextDay ? (
+                  <>
+                    <span aria-hidden="true">↑ </span><b>{nextDay.name}</b>{`${SCHEDULE_SEPARATOR}${nextDay.runs}`}
+                    {nextDay.failed ? <>{SCHEDULE_SEPARATOR}<span className="sched-past-failed">{nextDay.failed}</span></> : null}
+                  </>
+                ) : pastNext === 'failed' ? t(C.page.earlierFailed) : pastNext === 'end' ? t(C.page.noEarlier)
+                  : pastWanted ? t(C.page.loadingEarlier) : <><span aria-hidden="true">↑ </span>{t(C.page.earlierDays)}</>}
+              </button>
+              <span className="sr-only" role="status">
+                {pastDays[0] ? t(C.page.showingDay, { day: pastDays[0].name, runs: pastDays[0].runs }) : ''}
+              </span>
+              <div ref={pull.past} data-schedule-past="">
+                {pastSections.map((section) => (
+                  <div key={`${section.title}:${section.subtitle}`} className="sched-past-day">
+                    <section className="sched-group" data-group={section.key}>
+                      <h2>{section.title}{section.subtitle ? <small>{section.subtitle}</small> : null}</h2>
+                      {section.rows.map((row) => (
+                        <Row key={row.key} row={row} onMenu={row.schedule?.state === 'ENDED' || !mayWork ? undefined : openRowMenu} />
+                      ))}
+                    </section>
+                    {section.gap ? <p className="sched-past-gap">{section.gap}</p> : null}
+                  </div>
+                ))}
+              </div>
+              <div ref={pull.now}>
+              {whose === 'mine' && scheduleItems.length > 0 ? (
                 <div className="sched-waiting-list" data-schedule-waiting="">
                   {scheduleItems.map((request) => <OwnerRequestCard key={request.id} request={request} now={now.getTime()} />)}
                 </div>
@@ -698,21 +828,27 @@ export function ScheduledPage(): JSX.Element {
                     <Row
                       key={row.key}
                       row={flash && row.schedule && sameResourceId(row.schedule.id, flash.id) ? { ...row, flash: true } : row}
-                      onMenu={openRowMenu}
+                      onMenu={mayWork ? openRowMenu : undefined}
                     />
                   ))}
                 </section>
               ))}
               {pendingRowViews.map((row) => <Row key={row.key} row={row} />)}
               {quickAdd}
-            </>
+              </div>
+            </div>
           )}
         </div>
+        {pull.away ? (
+          <button type="button" className="scroll-to-bottom sched-back-today" aria-label={t(C.page.backToToday)} onClick={pull.fold}>
+            <ArrowDownOutlined />
+          </button>
+        ) : null}
       </div>
       {/* One right-hand column: while the chat holds it the selected row rides in its composer as a chip instead. */}
       {inspectorKind && !chat.open && <SidePanel
         mode={stacked ? 'phone' : fit}
-        label="Schedule inspector"
+        label={t('projects.scheduleInspectorLabel')}
         className={`sched-inspector${inspectorKind === 'run' || inspectorKind === 'not-started' ? ' sched-run-pane' : ''}`}
         data-schedule-inspector={inspectorKind}
         resize={{ handleProps }}
@@ -723,7 +859,8 @@ export function ScheduledPage(): JSX.Element {
             key={selectedRun.id}
             schedule={selectedSchedule}
             run={selectedRun}
-            onSchedule={() => select({ kind: 'schedule', id: selectedSchedule.id, run: selectedRun.id, schedule: true })}
+            onSchedule={selectedSchedule.state === 'ENDED' ? undefined
+              : () => select({ kind: 'schedule', id: selectedSchedule.id, run: selectedRun.id, schedule: true })}
           />
         ) : selectedSchedule && selection?.kind === 'schedule' && !selection.schedule ? (
           <NotStartedPane
@@ -752,7 +889,7 @@ export function ScheduledPage(): JSX.Element {
             <div className="sched-block sched-card-sub">{`“${selectedPending.text}”`}</div>
             <div className="sched-buttons">
               <Button onClick={() => navigate(`/sessions/${encodeURIComponent(selectedPending.sessionId)}`)}>
-                {C.actions.openConversation}
+                {t(C.actions.openConversation)}
               </Button>
             </div>
           </>
@@ -765,18 +902,18 @@ export function ScheduledPage(): JSX.Element {
           onOpenChange={(open) => { if (!open) setRowMenu(null); }}
           trigger={<span className="sched-menu-point" style={{ left: rowMenu.x, top: rowMenu.y }} />}
           items={[
-            { key: 'run', label: C.actions.runNow, onSelect: () => pick(rowMenu.schedule, 'run') },
+            { key: 'run', label: t(C.actions.runNow), onSelect: () => pick(rowMenu.schedule, 'run') },
             rowMenu.schedule.state === 'PAUSED' || rowMenu.schedule.state === 'HELD'
-              ? { key: 'resume', label: C.actions.resume, onSelect: () => pick(rowMenu.schedule, 'resume') }
-              : { key: 'pause', label: C.actions.pause, onSelect: () => pick(rowMenu.schedule, 'pause') },
-            { key: 'rename', label: C.actions.rename, onSelect: () => pick(rowMenu.schedule, 'rename') },
+              ? { key: 'resume', label: t(C.actions.resume), onSelect: () => pick(rowMenu.schedule, 'resume') }
+              : { key: 'pause', label: t(C.actions.pause), onSelect: () => pick(rowMenu.schedule, 'pause') },
+            { key: 'rename', label: t(C.actions.rename), onSelect: () => pick(rowMenu.schedule, 'rename') },
             {
               key: 'change',
-              label: C.actions.change,
+              label: t(C.actions.change),
               onSelect: () => navigate(scheduleChangePath(rowMenu.schedule.id)),
             },
             { type: 'separator', key: 'separator' },
-            { key: 'delete', label: C.actions.delete, danger: true, onSelect: () => pick(rowMenu.schedule, 'delete') },
+            { key: 'delete', label: t(C.actions.delete), danger: true, onSelect: () => pick(rowMenu.schedule, 'delete') },
           ]}
         />
       ) : null}
@@ -798,6 +935,7 @@ function QuickAdd({ text, onText: setText, workspaces, initialWorkspaceId, into,
   into?: (text: string) => Promise<void>;
   onSent: (draft: PendingDraft) => void;
 }): JSX.Element {
+  const { t } = useLocale();
   const [chosen, setChosen] = useState<string | null>(() => initialWorkspaceId ?? localStorage.getItem(LAST_WORKSPACE_KEY));
   const workspace = workspaces.find((w) => sameResourceId(w.id, chosen ?? '')) ?? workspaces[0] ?? null;
   const send = useMutation({
@@ -830,8 +968,8 @@ function QuickAdd({ text, onText: setText, workspaces, initialWorkspaceId, into,
         <input
           className="sched-add-input"
           value={text}
-          placeholder={C.quickAdd.placeholder}
-          aria-label={C.quickAdd.placeholder}
+          placeholder={t(C.quickAdd.placeholder)}
+          aria-label={t(C.quickAdd.placeholder)}
           disabled={send.isPending}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={onKeyDown}
@@ -847,7 +985,7 @@ function QuickAdd({ text, onText: setText, workspaces, initialWorkspaceId, into,
             }))}
           />
         ) : null}
-        {text ? <span className="sched-add-hint">{C.quickAdd.hint}</span> : null}
+        {text ? <span className="sched-add-hint">{t(C.quickAdd.hint)}</span> : null}
       </div>
       {error ? <div className="sched-error" role="alert">{error}</div> : null}
     </>
@@ -856,11 +994,12 @@ function QuickAdd({ text, onText: setText, workspaces, initialWorkspaceId, into,
 
 /** A draft's inspector (board 1/2 ④): what was typed, the create card, and its conversation. */
 function DraftInspector({ card, onOpenConversation }: { card: ScheduleCreateCard; onOpenConversation: () => void }): JSX.Element {
+  const { t } = useLocale();
   return (
     <>
       <h2 className="sched-inspector-title is-draft">{card.title}</h2>
       <div className="sched-inspector-meta">
-        {scheduleFill(C.inspector.draftMeta, { workspace: card.runsIn.workspaceName ?? card.runsIn.text })}
+        {t(C.inspector.draftMeta, { workspace: card.runsIn.workspaceName ?? card.runsIn.text })}
       </div>
       <div className="sched-block sched-card-sub">{`“${card.intent}”`}</div>
       <ScheduleCreateCardView card={card} layout="panel" onOpenConversation={card.askedBySessionId ? onOpenConversation : undefined} />
@@ -887,6 +1026,7 @@ function ConditionBlocks({ schedule, condition, now, timezone }: {
   now: Date;
   timezone: string;
 }): JSX.Element | null {
+  const { t } = useLocale();
   if (schedule.rule.kind !== 'WHEN') return null;
   const rule = schedule.rule.condition;
   const unit = condition?.unit ?? rule.unit;
@@ -901,15 +1041,15 @@ function ConditionBlocks({ schedule, condition, now, timezone }: {
     rearm,
     unit,
     repeatSeconds: condition ? condition.repeatSeconds : rule.repeatSeconds,
-  });
+  }, t);
   const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
   return (
     <>
-      <div className="sched-section">{K.sections.condition}</div>
+      <div className="sched-section">{t(K.sections.condition)}</div>
       <div className="sched-block" data-inspector-block="condition">
         <div className="cond-reading">
           <span className="sched-big">{lastValue === null ? '—' : readingText(lastValue, unit)}</span>
-          <span className="sched-label">{scheduleFill(K.checked, { age: readingAgeText(lastAt, now.getTime()) })}</span>
+          <span className="sched-label">{t(K.checked, { age: readingAgeText(lastAt, now.getTime(), t) })}</span>
         </div>
         {gauge ? (
           <div className="cond-bar" data-condition-bar="">
@@ -931,14 +1071,14 @@ function ConditionBlocks({ schedule, condition, now, timezone }: {
         <div className="sched-label" data-condition-firing="">{lines.firing}</div>
         {lines.repeat ? <div className="sched-label" data-condition-repeat="">{lines.repeat}</div> : null}
       </div>
-      <div className="sched-section">{K.sections.howItChecks}</div>
+      <div className="sched-section">{t(K.sections.howItChecks)}</div>
       <div className="sched-block" data-inspector-block="checks">
-        <div>{conditionEveryText(condition?.intervalSeconds ?? rule.intervalSeconds, condition?.runnerName)}</div>
+        <div>{conditionEveryText(condition?.intervalSeconds ?? rule.intervalSeconds, condition?.runnerName, t)}</div>
         <code className="sched-command">{condition?.probe.command ?? rule.command}</code>
         {condition ? (
-          <div className="sched-label">{scheduleFill(K.approved, { date: scheduleDateText(new Date(condition.approvedAt), timezone) })}</div>
+          <div className="sched-label">{t(K.approved, { date: scheduleDateText(new Date(condition.approvedAt), timezone, t) })}</div>
         ) : null}
-        {condition?.keepsWorkspaceAwake ? <div className="sched-label" data-condition-awake="">{CONDITION_KEEPS_AWAKE_LINE}</div> : null}
+        {condition?.keepsWorkspaceAwake ? <div className="sched-label" data-condition-awake="">{t(SCHEDULE_CONDITION_COPY.keepsAwake)}</div> : null}
       </div>
     </>
   );
@@ -967,8 +1107,10 @@ const NARROW = `(max-width: ${PANEL_BREAKPOINT.scheduledColumn - 1}px)`;
 function RunPane({ schedule, run, onSchedule }: {
   schedule: ScheduleListRow;
   run: ScheduleRunView;
-  onSchedule: () => void;
+  /** Absent for an ended schedule, whose inspector is all doors it no longer has. */
+  onSchedule?: () => void;
 }): JSX.Element {
+  const { t } = useLocale();
   const navigate = useNavigate();
   const timezone = viewerTimezone();
   const now = new Date();
@@ -977,13 +1119,14 @@ function RunPane({ schedule, run, onSchedule }: {
   const session = useQuery({ ...sessionQuery(sessionId), enabled: Boolean(sessionId) });
   const path = scheduleRunSessionPath(run);
   const underWay = run.state === 'QUEUED' || run.state === 'RUNNING' || run.state === 'AWAITING_APPROVAL';
-  const view = scheduleRunCircle(run, { newFinding: runFindingFacts(detail, run).newFinding });
+  const view = scheduleRunCircle(run, { newFinding: runFindingFacts(detail, run).newFinding }, t);
   const minutes = (from: string, to: number) => Math.max(0, Math.round((to - Date.parse(from)) / 60_000));
+  // Whole minutes gone by, as the timeline's row counts them.
   const state = run.state === 'RUNNING' && run.startedAt
-    ? capitalFirst(scheduleFill(C.row.runningFor, { minutes: minutes(run.startedAt, now.getTime()) }))
-    : view.tag?.text ?? C.runStates[run.state];
+    ? capitalFirst(t(C.row.runningFor, { minutes: String(Math.max(0, Math.floor((now.getTime() - Date.parse(run.startedAt)) / 60_000))) }))
+    : view.tag?.text ?? t(C.runStates[run.state]);
   const took = !underWay && run.startedAt && run.endedAt
-    ? scheduleFill(C.runPane.took, { minutes: minutes(run.startedAt, Date.parse(run.endedAt)) })
+    ? t(C.runPane.took, { minutes: String(minutes(run.startedAt, Date.parse(run.endedAt))) })
     : null;
   const engineId = ((session.data as { engine?: string | null } | undefined)?.engine ?? schedule.engine) as AgentProvider;
   const engine = ENGINE_CLI_NAMES[engineId] ?? engineId;
@@ -993,24 +1136,24 @@ function RunPane({ schedule, run, onSchedule }: {
       <div className="sched-run-pane-head">
         <div className="sched-run-pane-top">
           <h2 className="sched-inspector-title">{schedule.title}</h2>
-          <button type="button" className="sched-link" onClick={onSchedule}>{C.runPane.schedule}</button>
+          {onSchedule ? <button type="button" className="sched-link" onClick={onSchedule}>{t(C.runPane.schedule)}</button> : null}
           {path && !gone ? (
-            <button type="button" className="sched-link" onClick={() => navigate(path)}>{C.runPane.openSession}</button>
+            <button type="button" className="sched-link" onClick={() => navigate(path)}>{t(C.runPane.openSession)}</button>
           ) : null}
         </div>
         <div className="sched-inspector-meta" data-run-meta="">
-          {scheduleWhenText(new Date(run.startedAt ?? run.plannedAt), now, timezone)}
-          {C.separator}
+          {scheduleWhenText(new Date(run.startedAt ?? run.plannedAt), now, timezone, t)}
+          {SCHEDULE_SEPARATOR}
           <b data-tone={underWay ? 'run' : view.tag?.tone}>{state}</b>
-          {[took, schedule.workspaceName, engine].filter(Boolean).map((part) => `${C.separator}${part}`).join('')}
+          {[took, schedule.workspaceName, engine].filter(Boolean).map((part) => `${SCHEDULE_SEPARATOR}${part}`).join('')}
         </div>
       </div>
-      {!gone ? (
-        <SessionChat sessionId={sessionId!} placeholder={C.runPane.placeholder} scheduleRun endedText={C.runPane.ended} />
+      {sessionId && !gone ? (
+        <SessionChat sessionId={sessionId} placeholder={t(C.runPane.placeholder)} scheduleRun endedText={t(C.runPane.ended)} />
       ) : (
         <div className="sched-run-pane-empty" data-run-pane-empty="">
-          <div className="sched-label">{C.runPane.sessionGone}</div>
-          <div>{scheduleRunLine(run)}</div>
+          {gone ? <div className="sched-label">{t(C.runPane.sessionGone)}</div> : null}
+          <div>{scheduleRunLine(run, {}, t)}</div>
         </div>
       )}
     </>
@@ -1032,6 +1175,7 @@ function NotStartedPane({ schedule, run, onSchedule, onOpenRun, onRan }: {
   onOpenRun: (runId: string) => void;
   onRan: (runId: string) => void;
 }): JSX.Element {
+  const { t } = useLocale();
   const navigate = useNavigate();
   const timezone = viewerTimezone();
   const now = new Date();
@@ -1047,8 +1191,8 @@ function NotStartedPane({ schedule, run, onSchedule, onOpenRun, onRan }: {
   const engine = ENGINE_CLI_NAMES[engineId] ?? engineId;
   const isWhen = s.rule.kind === 'WHEN';
   const at = run ? run.plannedAt : !isWhen ? s.nextDueAt : null;
-  const state = run ? C.runStates[run.state] : isWhen ? N.waiting : N.state;
-  const tone = run ? scheduleRunCircle(run).tag?.tone : isWhen ? 'held' : undefined;
+  const state = run ? t(C.runStates[run.state]) : isWhen ? t(N.waiting) : t(N.state);
+  const tone = run ? scheduleRunCircle(run, {}, t).tag?.tone : isWhen ? 'held' : undefined;
   const card = (
     <NotStartedCard
       schedule={schedule}
@@ -1064,23 +1208,24 @@ function NotStartedPane({ schedule, run, onSchedule, onOpenRun, onRan }: {
       <div className="sched-run-pane-head">
         <div className="sched-run-pane-top">
           <h2 className="sched-inspector-title">{s.title}</h2>
-          <button type="button" className="sched-link" onClick={onSchedule}>{C.runPane.schedule}</button>
+          <button type="button" className="sched-link" onClick={onSchedule}>{t(C.runPane.schedule)}</button>
           {sessionId ? (
             <button type="button" className="sched-link" onClick={() => navigate(`/sessions/${encodeURIComponent(sessionId)}`)}>
-              {C.runPane.openSession}
+              {t(C.runPane.openSession)}
             </button>
           ) : null}
         </div>
         <div className="sched-inspector-meta" data-run-meta="">
-          {at ? `${scheduleWhenText(new Date(at), now, timezone)}${C.separator}` : null}
+          {at ? `${scheduleWhenText(new Date(at), now, timezone, t)}${SCHEDULE_SEPARATOR}` : null}
           <b data-tone={tone}>{state}</b>
-          {[s.workspaceName, engine].filter(Boolean).map((part) => `${C.separator}${part}`).join('')}
+          {[s.workspaceName, engine].filter(Boolean).map((part) => `${SCHEDULE_SEPARATOR}${part}`).join('')}
         </div>
+        <WorkAccessMenu work={{ ...(s as WorkAccess), kind: 'schedule', id: s.id, title: s.title }} />
       </div>
       {sessionId ? (
         <SessionChat
           sessionId={sessionId}
-          placeholder={C.changeConversation.placeholder}
+          placeholder={t(C.changeConversation.placeholder)}
           scheduleRun
           headCard={card}
           opening={opened?.sessionId === sessionId ? opened.message : null}
@@ -1109,6 +1254,7 @@ function ChangeStart({ schedule, card, onOpened }: {
   card: JSX.Element;
   onOpened: (sessionId: string, message: ChatOpening) => void;
 }): JSX.Element {
+  const { t } = useLocale();
   const workspace = useMemo(
     () => ({ id: schedule.workspaceId, name: schedule.workspaceName ?? '', runner: null, online: true }),
     [schedule.workspaceId, schedule.workspaceName],
@@ -1121,11 +1267,11 @@ function ChangeStart({ schedule, card, onOpened }: {
   return (
     <SessionChatNew
       workspace={workspace}
-      placeholder={C.changeConversation.placeholder}
+      placeholder={t(C.changeConversation.placeholder)}
       lead={(
         <div className="sched-not-started-body" data-change-start="">
           {card}
-          <p className="sched-not-started-tail">{C.changeConversation.tail}</p>
+          <p className="sched-not-started-tail">{t(C.changeConversation.tail)}</p>
         </div>
       )}
       create={create}
@@ -1146,6 +1292,7 @@ function NotStartedCard({ schedule: row, detail, opening, run, onOpenRun, onRan 
   onOpenRun: (runId: string) => void;
   onRan: (runId: string) => void;
 }): JSX.Element {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const timezone = viewerTimezone();
   const now = new Date();
@@ -1162,36 +1309,36 @@ function NotStartedCard({ schedule: row, detail, opening, run, onOpenRun, onRan 
     onSettled: () => void qc.invalidateQueries({ queryKey: ['schedules'] }),
   });
   const title = run
-    ? scheduleFill(N.skipped, { state: C.runStates[run.state], when: scheduleWhenText(new Date(run.plannedAt), now, timezone) })
-    : s.state === 'PAUSED' ? N.paused
-    : s.state === 'HELD' ? scheduleFill(N.held, { clause: scheduleHeldClause(s.heldReason, { workspace: s.workspaceName })?.clause ?? C.runStates.HELD })
-    : condition ? scheduleFill(N.waitingFor, { condition: condition.text.charAt(0).toLowerCase() + condition.text.slice(1) })
-    : s.nextDueAt ? scheduleFill(N.next, {
-      when: scheduleWhenText(new Date(s.nextDueAt), now, timezone).replace(/^\w/, (c) => c.toLowerCase()),
-      left: scheduleLeftText(Date.parse(s.nextDueAt) - now.getTime()),
+    ? t(N.skipped, { state: t(C.runStates[run.state]), when: scheduleWhenText(new Date(run.plannedAt), now, timezone, t) })
+    : s.state === 'PAUSED' ? t(N.paused)
+    : s.state === 'HELD' ? t(N.held, { clause: scheduleHeldClause(s.heldReason, { workspace: s.workspaceName }, t)?.clause ?? t(C.runStates.HELD) })
+    : condition ? t(N.waitingFor, { condition: condition.text.charAt(0).toLowerCase() + condition.text.slice(1) })
+    : s.nextDueAt ? t(N.next, {
+      when: scheduleWhenText(new Date(s.nextDueAt), now, timezone, t).replace(/^\w/, (c) => c.toLowerCase()),
+      left: scheduleLeftText(Date.parse(s.nextDueAt) - now.getTime(), t),
     })
-    : N.noNext;
-  const why = run ? scheduleRunLine(run) : null;
-  const rowReading = !run && reading ? conditionRowReading(reading, now.getTime()) : null;
-  const end = condition && !run ? scheduleEndText(s, now, timezone) : null;
+    : t(N.noNext);
+  const why = run ? scheduleRunLine(run, {}, t) : null;
+  const rowReading = !run && reading ? conditionRowReading(reading, now.getTime(), t) : null;
+  const end = condition && !run ? scheduleEndText(s, now, timezone, t) : null;
   const lastFacts = lastRun ? runFindingFacts(detail, lastRun) : null;
-  const lastView = lastRun ? scheduleRunCircle(lastRun, { newFinding: lastFacts?.newFinding }) : null;
+  const lastView = lastRun ? scheduleRunCircle(lastRun, { newFinding: lastFacts?.newFinding }, t) : null;
   const rows: Array<{ label: string; text: ReactNode; clip?: boolean }> = [
-    { label: C.changeConversation.does, text: detail?.readBack ?? opening?.does ?? s.intent, clip: true },
-    ...(opening && !condition ? [{ label: C.changeConversation.when, text: opening.when }] : []),
-    ...(opening ? [{ label: C.changeConversation.runsIn, text: opening.runsIn }, { label: C.changeConversation.may, text: opening.may }] : []),
-    ...(s.note ? [{ label: N.notes, text: s.note, clip: true }] : []),
+    { label: t(C.changeConversation.does), text: detail?.readBack ?? opening?.does ?? s.intent, clip: true },
+    ...(opening && !condition ? [{ label: t(C.changeConversation.when), text: scheduleWhenWords(opening.when, t) }] : []),
+    ...(opening ? [{ label: t(C.changeConversation.runsIn), text: scheduleRunsInWords(opening.runsIn, t) }, { label: t(C.changeConversation.may), text: scheduleMayWords(opening.may, t) }] : []),
+    ...(s.note ? [{ label: t(N.notes), text: s.note, clip: true }] : []),
     ...(lastRun && lastView && lastRun.id !== run?.id ? [{
-      label: N.last,
+      label: t(N.last),
       text: (
         <>
-          {scheduleWhenText(new Date(lastRun.startedAt ?? lastRun.plannedAt), now, timezone)}
-          {C.separator}
-          <span data-tone={lastView.tag?.tone}>{lastView.tag?.text ?? C.runStates[lastRun.state]}</span>
+          {scheduleWhenText(new Date(lastRun.startedAt ?? lastRun.plannedAt), now, timezone, t)}
+          {SCHEDULE_SEPARATOR}
+          <span data-tone={lastView.tag?.tone}>{lastView.tag?.text ?? t(C.runStates[lastRun.state])}</span>
           {lastRun.sessionId ? (
             <>
               {' '}
-              <button type="button" className="sched-link" onClick={() => onOpenRun(lastRun.id)}>{C.inspector.openRun}</button>
+              <button type="button" className="sched-link" onClick={() => onOpenRun(lastRun.id)}>{t(C.inspector.openRun)}</button>
             </>
           ) : null}
         </>
@@ -1203,11 +1350,11 @@ function NotStartedCard({ schedule: row, detail, opening, run, onOpenRun, onRan 
   return (
     <div className="sched-run-card sched-not-started-card" data-not-started-card="">
       <div className="sched-run-title"><span className="sched-run-dot" data-tone={condition && !run ? 'waiting' : undefined} />{title}</div>
-      {why && why !== C.runStates[run!.state] ? <div className="sched-run-body">{why}</div> : null}
+      {why && why !== t(C.runStates[run!.state]) ? <div className="sched-run-body">{why}</div> : null}
       {rowReading || end ? (
         <div className="sched-run-chips">
-          {rowReading?.value ? <span className="sched-run-chip">{scheduleFill(N.reading, { value: rowReading.value })}</span> : null}
-          {rowReading ? <span className="sched-run-chip">{scheduleFill(N.checked, { age: rowReading.age })}</span> : null}
+          {rowReading?.value ? <span className="sched-run-chip">{t(N.reading, { value: rowReading.value })}</span> : null}
+          {rowReading ? <span className="sched-run-chip">{t(N.checked, { age: rowReading.age })}</span> : null}
           {end ? <span className="sched-run-chip">{end}</span> : null}
         </div>
       ) : null}
@@ -1218,12 +1365,12 @@ function NotStartedCard({ schedule: row, detail, opening, run, onOpenRun, onRan 
       </dl>
       <div className="sched-run-doors">
         <Button size="small" variant="primary" className="sched-run-door" disabled={control.isPending} onClick={() => control.mutate('run')}>
-          {C.actions.runNow}
+          {t(C.actions.runNow)}
         </Button>
         {s.state === 'PAUSED' || s.state === 'HELD' ? (
-          <Button size="small" className="sched-run-door" disabled={control.isPending} onClick={() => control.mutate('resume')}>{C.actions.resume}</Button>
+          <Button size="small" className="sched-run-door" disabled={control.isPending} onClick={() => control.mutate('resume')}>{t(C.actions.resume)}</Button>
         ) : (
-          <Button size="small" className="sched-run-door" disabled={control.isPending} onClick={() => control.mutate('pause')}>{C.actions.pause}</Button>
+          <Button size="small" className="sched-run-door" disabled={control.isPending} onClick={() => control.mutate('pause')}>{t(C.actions.pause)}</Button>
         )}
       </div>
       {error ? <div className="sched-error" role="alert">{error}</div> : null}
@@ -1239,10 +1386,12 @@ function ScheduleInspector({ schedule, ask, onAsked, onOpenRun }: {
   /** The Last line's Open run ›: that run's session in this column (docs/mocks/schedule-run-session ⑤). */
   onOpenRun: (runId: string) => void;
 }): JSX.Element {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const timezone = viewerTimezone();
   const now = new Date();
+  const mayWork = useMayWork();
   const detailQ = useQuery(scheduleDetailQuery(schedule.id));
   const detail = detailQ.data;
   const s = detail?.schedule ?? schedule;
@@ -1270,10 +1419,10 @@ function ScheduleInspector({ schedule, ask, onAsked, onOpenRun }: {
   // Delete asks first. The menu closes on its press; the dialog is drawn here, outside the menu's popover.
   const [confirm, confirmation] = useConfirm();
   const askDelete = () => void confirm({
-    title: scheduleFill(C.deleteConfirm.title, { title: s.title }),
-    description: C.deleteConfirm.body,
-    confirmText: C.deleteConfirm.confirm,
-    cancelText: C.deleteConfirm.cancel,
+    title: t(C.deleteConfirm.title, { title: s.title }),
+    description: t(C.deleteConfirm.body),
+    confirmText: t(C.deleteConfirm.confirm),
+    cancelText: t(C.deleteConfirm.cancel),
     danger: true,
     onConfirm: () => control.mutateAsync('delete'),
   });
@@ -1310,11 +1459,11 @@ function ScheduleInspector({ schedule, ask, onAsked, onOpenRun }: {
 
   const lastFacts = lastRun ? runFindingFacts(detail, lastRun) : { newFinding: false, notified: false };
   const meta = [
-    scheduleRuleText(s.rule, 'long'),
+    scheduleRuleText(s.rule, 'long', t),
     s.timezone,
     s.workspaceName,
-    C.access[s.accessLevel].label,
-  ].filter(Boolean).join(C.separator);
+    t(C.access[s.accessLevel].label),
+  ].filter(Boolean).join(SCHEDULE_SEPARATOR);
 
   // A firing names the run it started: that run is drawn on the Fired line, not again on a line of its own.
   const events = (condition?.events ?? []).filter((event) => HISTORY_EVENTS.has(event.kind));
@@ -1343,17 +1492,17 @@ function ScheduleInspector({ schedule, ask, onAsked, onOpenRun }: {
   // Change… (§8.2): the schedule's change conversation — the open one, or Orbit's opening for a new one.
   const change = () => navigate(scheduleChangePath(s.id));
 
-  const endLine = scheduleEndText(s, now, timezone);
+  const endLine = scheduleEndText(s, now, timezone, t);
   // The end is the agent's to change, like every other part of a schedule: the composer opens with the ask.
-  const askChange = (template: string) => navigate(`/workspaces/${encodeURIComponent(s.workspaceId)}/new`, {
-    state: { composerText: scheduleFill(template, { title: s.title }) },
+  const askChange = (template: typeof C.end.extendAsk | typeof C.end.removeAsk) => navigate(`/workspaces/${encodeURIComponent(s.workspaceId)}/new`, {
+    state: { composerText: t(template, { title: s.title }) },
   });
 
   return (
     <>
       {renaming !== null ? (
         <RenameField
-          label={C.history.fields.title}
+          label={t(C.history.fields.title)}
           title={renaming}
           onDone={(title) => {
             setRenaming(null);
@@ -1362,7 +1511,7 @@ function ScheduleInspector({ schedule, ask, onAsked, onOpenRun }: {
         />
       ) : (
         <h2 className="sched-inspector-title">
-          <Tooltip content={C.actions.rename} side="bottom" align="start">
+          <Tooltip content={t(C.actions.rename)} side="bottom" align="start">
             <button type="button" className="sched-title" onClick={startRename}>
               {s.title}
             </button>
@@ -1373,76 +1522,77 @@ function ScheduleInspector({ schedule, ask, onAsked, onOpenRun }: {
         {scheduleRuleRepeats(s.rule) ? <span className="sched-repeat" aria-hidden="true">{REPEAT}</span> : null}
         {meta}
       </div>
+      <WorkAccessMenu work={{ ...(s as WorkAccess), kind: 'schedule', id: s.id, title: s.title }} />
       {endLine ? (
         <div className="sched-block" data-inspector-block="end">
-          <span className="sched-label">{C.end.endLabel}</span>
-          {C.separator}
+          <span className="sched-label">{t(C.end.endLabel)}</span>
+          {SCHEDULE_SEPARATOR}
           {endLine}
           {' '}
           <button type="button" className="sched-link" onClick={() => askChange(C.end.extendAsk)}>
-            {C.end.extend}
+            {t(C.end.extend)}
           </button>
           {' '}
           <button type="button" className="sched-link" onClick={() => askChange(C.end.removeAsk)}>
-            {C.end.remove}
+            {t(C.end.remove)}
           </button>
         </div>
       ) : null}
       {isWhen ? <ConditionBlocks schedule={s} condition={condition} now={now} timezone={timezone} /> : null}
       <div className="sched-block" data-inspector-block="next" hidden={isWhen}>
-        <div className="sched-label">{C.inspector.nextRun}</div>
-        <div className="sched-big">{s.nextDueAt ? scheduleWhenText(new Date(s.nextDueAt), now, timezone) : '—'}</div>
+        <div className="sched-label">{t(C.inspector.nextRun)}</div>
+        <div className="sched-big">{s.nextDueAt ? scheduleWhenText(new Date(s.nextDueAt), now, timezone, t) : '—'}</div>
         {lastRun ? (
           <div data-inspector-block="last">
-            <span className="sched-label">{C.inspector.last}</span>
-            {C.separator}
-            {scheduleWhenText(new Date(lastRun.startedAt ?? lastRun.plannedAt), now, timezone)}
-            {C.separator}
-            {scheduleRunLine(lastRun, { notified: lastFacts.notified })}
+            <span className="sched-label">{t(C.inspector.last)}</span>
+            {SCHEDULE_SEPARATOR}
+            {scheduleWhenText(new Date(lastRun.startedAt ?? lastRun.plannedAt), now, timezone, t)}
+            {SCHEDULE_SEPARATOR}
+            {scheduleRunLine(lastRun, { notified: lastFacts.notified }, t)}
             {lastRun.sessionId ? (
               <>
                 {' '}
-                <button type="button" className="sched-link" onClick={() => onOpenRun(lastRun.id)}>{C.inspector.openRun}</button>
+                <button type="button" className="sched-link" onClick={() => onOpenRun(lastRun.id)}>{t(C.inspector.openRun)}</button>
               </>
             ) : null}
           </div>
         ) : null}
       </div>
-      <div className="sched-buttons" data-inspector-block="doors">
+      {mayWork && <div className="sched-buttons" data-inspector-block="doors">
         <Button size="small" variant="primary" disabled={control.isPending} onClick={() => control.mutate('run')}>
-          {C.actions.runNow}
+          {t(C.actions.runNow)}
         </Button>
         {s.state === 'PAUSED' || s.state === 'HELD' ? (
-          <Button size="small" disabled={control.isPending} onClick={() => control.mutate('resume')}>{C.actions.resume}</Button>
+          <Button size="small" disabled={control.isPending} onClick={() => control.mutate('resume')}>{t(C.actions.resume)}</Button>
         ) : (
-          <Button size="small" disabled={control.isPending} onClick={() => control.mutate('pause')}>{C.actions.pause}</Button>
+          <Button size="small" disabled={control.isPending} onClick={() => control.mutate('pause')}>{t(C.actions.pause)}</Button>
         )}
-        <Button size="small" onClick={change}>{C.actions.change}</Button>
+        <Button size="small" onClick={change}>{t(C.actions.change)}</Button>
         <Menu
           align="end"
-          trigger={<Button ref={moreButton} size="small" className="sched-more" aria-label={C.actions.delete}>{'⋯'}</Button>}
+          trigger={<Button ref={moreButton} size="small" className="sched-more" aria-label={t(C.actions.delete)}>{'⋯'}</Button>}
           items={[
-            { key: 'rename', label: C.actions.rename, onSelect: renameFromMore },
+            { key: 'rename', label: t(C.actions.rename), onSelect: renameFromMore },
             { type: 'separator', key: 'separator' },
-            { key: 'delete', label: C.actions.delete, danger: true, onSelect: askDelete },
+            { key: 'delete', label: t(C.actions.delete), danger: true, onSelect: askDelete },
           ]}
         />
-      </div>
+      </div>}
       {confirmation}
       {error ? <div className="sched-error" role="alert">{error}</div> : null}
 
-      <div className="sched-section">{C.inspector.whatItDoes}</div>
+      <div className="sched-section">{t(C.inspector.whatItDoes)}</div>
       <div className="sched-block" data-inspector-block="does">{detail?.readBack ?? s.intent}</div>
 
-      <div className="sched-section">{C.inspector.whatWasAsked}</div>
+      <div className="sched-section">{t(C.inspector.whatWasAsked)}</div>
       <div className="sched-block" data-inspector-block="asked">
         {s.intent}
         {s.createdFromSessionId ? (
           <div className="sched-label">
             {(() => {
-              const sentence = scheduleFill(C.inspector.yourWordsIn, {
+              const sentence = t(C.inspector.yourWordsIn, {
                 session: '\u0000',
-                date: scheduleDateText(new Date(s.createdAt), timezone),
+                date: scheduleDateText(new Date(s.createdAt), timezone, t),
               });
               const [before, after] = sentence.split('\u0000');
               return (
@@ -1453,7 +1603,7 @@ function ScheduleInspector({ schedule, ask, onAsked, onOpenRun }: {
                     className="sched-link"
                     onClick={() => navigate(`/sessions/${encodeURIComponent(s.createdFromSessionId!)}`)}
                   >
-                    {asked.data?.title ?? C.inspector.session}
+                    {asked.data?.title ?? t(C.inspector.session)}
                   </button>
                   {after}
                 </>
@@ -1465,32 +1615,32 @@ function ScheduleInspector({ schedule, ask, onAsked, onOpenRun }: {
 
       {s.note ? (
         <>
-          <div className="sched-section">{C.inspector.notesForNextRun}</div>
+          <div className="sched-section">{t(C.inspector.notesForNextRun)}</div>
           <div className="sched-block" data-inspector-block="note">
             {s.note}
             {lastRun ? (
               <div className="sched-label">
-                {scheduleFill(C.inspector.leftByRunOf, { date: scheduleDateText(new Date(lastRun.plannedAt), timezone) })}
+                {t(C.inspector.leftByRunOf, { date: scheduleDateText(new Date(lastRun.plannedAt), timezone, t) })}
               </div>
             ) : null}
           </div>
         </>
       ) : null}
 
-      <div className="sched-section">{C.inspector.thisMonth}</div>
+      <div className="sched-section">{t(C.inspector.thisMonth)}</div>
       <div className="sched-block" data-inspector-block="month">
-        <b>{detail ? scheduleUsageText(detail.usage) : ''}</b>
-        <div className="sched-label">{scheduleAllowedText(s.envelope ?? s)}</div>
+        <b>{detail ? scheduleUsageText(detail.usage, t) : ''}</b>
+        <div className="sched-label">{scheduleAllowedText(s.envelope ?? s, t)}</div>
       </div>
 
-      <div className="sched-section">{C.inspector.history}</div>
+      <div className="sched-section">{t(C.inspector.history)}</div>
       <div className="sched-block sched-history" data-inspector-block="history">
         {history.map((entry) => {
           if (entry.kind === 'missed') {
             return (
               <div key={`missed:${entry.runs[0]!.id}`} className="sched-history-row" data-history="missed">
-                <span className="sched-history-when">{scheduleWhenText(new Date(entry.at), now, timezone)}</span>
-                <span className="sched-history-what" data-tone="failed">{scheduleMissedText(entry.runs, timezone)}</span>
+                <span className="sched-history-when">{scheduleWhenText(new Date(entry.at), now, timezone, t)}</span>
+                <span className="sched-history-what" data-tone="failed">{scheduleMissedText(entry.runs, timezone, t)}</span>
               </div>
             );
           }
@@ -1500,50 +1650,50 @@ function ScheduleInspector({ schedule, ask, onAsked, onOpenRun }: {
             const ruleCondition = s.rule.kind === 'WHEN' ? s.rule.condition : null;
             return (
               <div key={`condition:${event.kind}:${event.at}`} className="sched-history-row" data-history="condition">
-                <span className="sched-history-when">{scheduleWhenText(new Date(entry.at), now, timezone)}</span>
+                <span className="sched-history-when">{scheduleWhenText(new Date(entry.at), now, timezone, t)}</span>
                 <span className="sched-history-what">
                   {conditionEventText(event, {
                     unit: condition?.unit ?? ruleCondition?.unit ?? null,
                     holdSeconds: condition?.holdSeconds ?? ruleCondition?.holdSeconds ?? 0,
-                  })}
+                  }, t)}
                   {run ? (
                     <>
-                      {C.separator}
+                      {SCHEDULE_SEPARATOR}
                       {path ? (
                         <button type="button" className="sched-link" onClick={() => navigate(path)}>
-                          {capitalFirst(scheduleRunOfText(run, timezone))}
+                          {capitalFirst(scheduleRunOfText(run, timezone, t))}
                         </button>
-                      ) : capitalFirst(scheduleRunOfText(run, timezone))}
+                      ) : capitalFirst(scheduleRunOfText(run, timezone, t))}
                     </>
                   ) : null}
                 </span>
-                <span className="sched-who" data-who={run ? 'RUN' : 'CONDITION'}>{run ? K.history.run : K.history.condition}</span>
+                <span className="sched-who" data-who={run ? 'RUN' : 'CONDITION'}>{run ? t(K.history.run) : t(K.history.condition)}</span>
               </div>
             );
           }
           if (entry.kind === 'run') {
             const { run } = entry;
             const facts = runFindingFacts(detail, run);
-            const view = scheduleRunCircle(run, { newFinding: facts.newFinding });
+            const view = scheduleRunCircle(run, { newFinding: facts.newFinding }, t);
             const late = run.startedAt && Date.parse(run.startedAt) - Date.parse(run.plannedAt) > LATE_MS;
             const failed = run.state === 'FAILED' || run.state === 'MISSED' || run.state === 'HELD';
             const what = failed
-              ? scheduleRunLine(run)
+              ? scheduleRunLine(run, {}, t)
               : run.state === 'SKIPPED' && run.reasonText
-                ? [C.runStates.SKIPPED, run.reasonText].join(C.separator)
-                : [view.tag?.text ?? C.runStates[run.state], run.key].filter(Boolean).join(' ');
+                ? [t(C.runStates.SKIPPED), scheduleReasonWords(run.reasonText, t)].join(SCHEDULE_SEPARATOR)
+                : [view.tag?.text ?? t(C.runStates[run.state]), run.key].filter(Boolean).join(' ');
             const path = scheduleRunSessionPath(run);
             return (
               <div key={`run:${run.id}`} className="sched-history-row" data-history="run">
-                <span className="sched-history-when">{scheduleWhenText(new Date(entry.at), now, timezone)}</span>
+                <span className="sched-history-when">{scheduleWhenText(new Date(entry.at), now, timezone, t)}</span>
                 <span className="sched-history-what" data-tone={view.tag?.tone}>
                   {what}
-                  {late ? `${C.separator}${C.inspector.late}` : ''}
-                  {scheduleRefusedText(run) ? <span className="sched-card-sub" data-run-refused="">{` ${scheduleRefusedText(run)}`}</span> : null}
+                  {late ? `${SCHEDULE_SEPARATOR}${t(C.inspector.late)}` : ''}
+                  {scheduleRefusedText(run, t) ? <span className="sched-card-sub" data-run-refused="">{` ${scheduleRefusedText(run, t)}`}</span> : null}
                   {path ? (
                     <>
-                      {C.separator}
-                      <button type="button" className="sched-link" onClick={() => navigate(path)}>{C.inspector.session}</button>
+                      {SCHEDULE_SEPARATOR}
+                      <button type="button" className="sched-link" onClick={() => navigate(path)}>{t(C.inspector.session)}</button>
                     </>
                   ) : null}
                 </span>
@@ -1551,21 +1701,21 @@ function ScheduleInspector({ schedule, ask, onAsked, onOpenRun }: {
             );
           }
           const { record } = entry;
-          const who = scheduleHistoryWho(record);
+          const who = scheduleHistoryWho(record, t);
           return (
             <div key={`rev:${record.revision}`} className="sched-history-row" data-history="revision">
-              <span className="sched-history-when">{scheduleWhenText(new Date(entry.at), now, timezone)}</span>
+              <span className="sched-history-when">{scheduleWhenText(new Date(entry.at), now, timezone, t)}</span>
               <span className="sched-history-what">
-                {scheduleRenamedText(record) ?? scheduleRecordText(record)}
+                {scheduleRenamedText(record, t) ?? scheduleRecordText(record, {}, t)}
                 {record.askedText ? (
                   // Asked in the schedule's change conversation (§8.2): the person's words, and the way back to them.
                   <span className="sched-history-asked">
                     “{record.askedText}”
                     {record.sessionId ? (
                       <>
-                        {C.separator}
+                        {SCHEDULE_SEPARATOR}
                         <button type="button" className="sched-link" onClick={() => navigate(`/sessions/${encodeURIComponent(record.sessionId!)}`)}>
-                          {C.changeConversation.conversation}
+                          {t(C.changeConversation.conversation)}
                         </button>
                       </>
                     ) : null}
@@ -1575,7 +1725,7 @@ function ScheduleInspector({ schedule, ask, onAsked, onOpenRun }: {
               <span className="sched-who" data-who={who.who}>{who.text}</span>
               {scheduleRecordUndoable(record) ? (
                 <button type="button" className="sched-link" disabled={undo.isPending} onClick={() => undo.mutate(record)}>
-                  {C.actions.undo}
+                  {t(C.actions.undo)}
                 </button>
               ) : null}
             </div>

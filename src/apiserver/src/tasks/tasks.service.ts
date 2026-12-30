@@ -10,10 +10,13 @@ import {
   Optional,
 } from '@nestjs/common';
 import { timeLoopTick, type LoopTick } from '../common/background-loop-metrics';
+import { askerInSession, askerOf, personOf, personSql, SESSION_ASKER, WORK_PEOPLE } from '../auth/work-people';
+import { newWorkVisibility, hiddenWork, seenSql, seenWhere, viewerFrom, viewerKey, visibleSql, type WorkReader, type WorkViewer } from '../auth/work-visibility';
 import { diskBelowFloor } from '../common/runner-disk-gate';
 import { projectTaskRunAnchor, taskRunAnchor, taskRunAnchors, taskRunSeed, type TaskRunsWith } from '../workspaces/start-anchor';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 import { PushService } from '../push/push.service';
+import { orbitUrl } from '../push/feishu-transport';
 import { ProjectOrphanSweepService } from '../projects/project-orphan-sweep.service';
 import {
   CreatorType,
@@ -23,6 +26,7 @@ import {
   SessionRunSource,
   Task,
   TaskComment,
+  type WorkVisibility,
 } from '@prisma/client';
 import {
   AgentProvider,
@@ -60,6 +64,7 @@ import {
 } from '../common/transaction-retry';
 import { codedRefusal } from '../common/refusal-recovery';
 import { SingleFlight } from '../common/single-flight';
+import { lostRunnerStillSilent } from '../sessions/machine-selection';
 import { resolveWorkspaceMachineStart, type SkippedMachineRecord } from '../sessions/session-machine-start';
 import { multiMachineReads } from '../workspaces/workspace-machine';
 import type { SeedMachine } from '../workspaces/workspace-provider';
@@ -148,7 +153,8 @@ import {
   isEngineSignedOut,
   signedOutEngineRefusal,
 } from '../sessions/engine-signin-preflight';
-import { RUNNER_BEATS, runnerOfflineSql } from '../runners/runner-presence';
+import { onlyPersonOf, runnerRefusal } from '../runners/added-runner';
+import { RUNNER_BEATS, runnerIsOnline, runnerOfflineSql } from '../runners/runner-presence';
 import { readSessionPhaseFields } from '../sessions/session-phase';
 import {
   LEGACY_STATUS_SELECT,
@@ -242,6 +248,7 @@ import {
 import { readCurrentVerifier, readTaskWorkState } from '../projects/project-task-work-state';
 import { readTaskIntegrationViews } from '../projects/project-task-integration';
 import { stopInFlightJob } from '../projects/project-integration-line';
+import { LandingCandidateService } from '../projects/landing-candidate.service';
 import { DELIVERED_IDENTITY_CLEARED } from '../projects/project-integration-job';
 import { LANDING_PROVIDER_SLUG } from '../providers/provider-slug';
 import {
@@ -280,6 +287,7 @@ import {
 } from './task-retry-policy';
 import { failureKindIs } from '../common/run-failure-kind-filter';
 import { countedFilter } from '../common/run-not-counted';
+import { HARNESS_FAULTS_IN_A_ROW, harnessFaultHolds, recordHarnessFaultHold, type HarnessFaultHold } from './harness-fault-hold';
 import {
   heldFilter,
   isHeld,
@@ -343,6 +351,7 @@ import {
   readTaskRouteSummaries,
   recordTaskRouteDecision,
   routeOfPlan,
+  runRequester,
   taskRouteReads,
   withTrialHeld,
   type PlannedTaskRunRoute,
@@ -392,6 +401,7 @@ import { manualRunnableTaskSql } from './manual-runnable-task-sql';
 import { automaticAccount, runAccount } from '../providers/plan-usage-accounts';
 import { withAccountHealth } from '../providers/account-health-blocked';
 import { ACCOUNT_CHOICE, accountEnvVar } from '../providers/account';
+import { loginsFor, RUNNER_LOGINS } from '../providers/runner-logins';
 import { sanitizeRunnerEngines } from '../common/runner-engines';
 import { readOwnerConfirmationRows } from './owner-confirmation-read';
 import {
@@ -495,6 +505,8 @@ export type CreationOrigin = {
   discoveredFromProjectId: string | null;
   triggerEvent: string;
   sourceTaskId: string | null;
+  /** The person that session works for now, who is the task's requester (auth/work-people.ts). Not provenance. */
+  requestedById: string | undefined;
 };
 
 /**
@@ -841,6 +853,7 @@ const dispatchConditionSelect = {
 
 /** The same routing inputs and brief for a sweep preview and a fresh task press. */
 const taskPlacementSelect = {
+  ...WORK_PEOPLE,
   id: true, ownerId: true, assigneeId: true, projectId: true, forkRunnerId: true,
   engine: true, provider: true, model: true, modelHint: true, modelHintReason: true,
   title: true, description: true, acceptanceCriteria: true, acceptanceCommand: true, acceptanceExpectedExitCode: true,
@@ -1410,7 +1423,7 @@ const TRIAL_CLAIM_ROUNDS = 3;
 const AUTO_RUN_READY_SQL = () => Prisma.sql`
   t.status = 'OPEN'::task_status
   AND t.auto_run_when_ready = true
-  AND ${Prisma.raw(taskMachineExistsSql('t.assignee_id'))}
+  AND ${Prisma.raw(taskMachineExistsSql('t.assignee_id', personSql('t')))}
   -- A held task is out of the sweep entirely: pausing a list is the stop for a campaign
   -- dispatching wrongly, so it has to work here, not only on the manual button. Filtered in SQL
   -- rather than by letting execute() throw per task, which would log one rejection per task per
@@ -1546,7 +1559,7 @@ const PROJECT_INDEPENDENT_READY_SQL = () => Prisma.sql`
   -- before one of them changes is the same 409 every sweep, which is how it went unseen.
   AND NOT ${FORK_REFUSAL_STANDS_SQL}
   AND ${Prisma.raw(projectNotCancelledSql('t'))}
-  AND ${Prisma.raw(taskMachineExistsSql('t.assignee_id'))}
+  AND ${Prisma.raw(taskMachineExistsSql('t.assignee_id', personSql('t')))}
   AND (t.run_at IS NULL OR t.run_at <= now())
   -- A startWhen that has not fired is the same veto as a run_at still to come (task-start-when.ts).
   AND ${Prisma.raw(startWhenPermitsSql('t'))}
@@ -1584,7 +1597,7 @@ const AUTO_RUN_RETRY_CANDIDATE_SQL = () => Prisma.sql`
   AND t.dispatch_hold = false
   AND ${Prisma.raw(projectNotCancelledSql('t'))}
   AND ${Prisma.raw(projectMovesForTaskSql('t'))}
-  AND ${Prisma.raw(taskMachineExistsSql('t.assignee_id'))}
+  AND ${Prisma.raw(taskMachineExistsSql('t.assignee_id', personSql('t')))}
   AND ${Prisma.raw(taskNotObsoleteSql('t'))}
   AND NOT EXISTS (
     SELECT 1 FROM session s
@@ -1621,6 +1634,8 @@ interface EndedAutoRunMoment {
   taskEngine: string | null;
   taskProvider: string | null;
   modelRouting: boolean;
+  /** Who its run is for (personOf): whose spend a pool's share caps count, and on whose logins it runs. */
+  personId: string | null;
 }
 
 /**
@@ -1639,6 +1654,11 @@ const AUTO_RUN_SKIPPED_REQUIRED_ACTION = {
   RETRY_LIMIT_REACHED:
     `find out why its runs fail, then start it by hand (Run Now / task_start): they have failed ` +
     `${MAX_AUTO_RUN_FAILURES} times, and the sweep does not retry it again`,
+  ORBIT_FAULTS_HELD:
+    `start the task by hand (Run Now / task_start) once the cause is fixed: its last ${HARNESS_FAULTS_IN_A_ROW} runs ` +
+    "each stopped on a fault of Orbit's own, its runner's or the engine process's, on a machine or workspace that " +
+    'cannot run it, or on a project rule that refused the start. Those runs do not count toward the retry limit or ' +
+    'against its model, so the sweep holds the task instead of starting it again',
   QUOTA_EXHAUSTED:
     'nothing: the provider quota resets at retryAt, and the sweep retries the task then. Runs the ' +
     'quota killed do not count toward the retry limit',
@@ -1704,7 +1724,7 @@ const SCHEDULED_DUE_SQL = () => Prisma.sql`
   -- paused, keeps its appointment (not consumed, so it fires once the project moves) and starts
   -- nothing meanwhile (projectMovesForTaskSql).
   AND ${Prisma.raw(projectMovesForTaskSql('t'))}
-  AND ${Prisma.raw(taskMachineExistsSql('t.assignee_id'))}
+  AND ${Prisma.raw(taskMachineExistsSql('t.assignee_id', personSql('t')))}
   -- §13.6 SU9, and the same answer the Coordinator's pass gives: an edge names an ATTEMPT, and a
   -- replaced attempt's work is held by its successor. Read as a plain DONE check this is a
   -- prerequisite nothing can ever complete, and everything downstream of it waits for good.
@@ -1736,10 +1756,10 @@ function applyProjectScope(scope: Prisma.TaskWhereInput, projectId: string | und
 /**
  * SQL mirror of the `{ ownerId, listId?, projectId?, assigneeId? }` scope the Prisma queries are
  * built from. Derived from that same object rather than re-read from the query string, so the two
- * spellings of the scope cannot drift.
+ * spellings of the scope cannot drift. `viewer` is who it was built for, whose rows it starts from.
  */
-function taskScopeSql(scope: Prisma.TaskWhereInput): Prisma.Sql {
-  const clauses: Prisma.Sql[] = [Prisma.sql`t.owner_id = ${scope.ownerId as string}::uuid`];
+function taskScopeSql(viewer: WorkViewer, scope: Prisma.TaskWhereInput): Prisma.Sql {
+  const clauses: Prisma.Sql[] = [seenSql(viewer, 'task', 't')];
   if (scope.listId === null) clauses.push(Prisma.sql`t.list_id IS NULL`);
   else if (typeof scope.listId === 'string') {
     clauses.push(Prisma.sql`t.list_id = ${scope.listId}::uuid`);
@@ -2481,6 +2501,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly coordinatorFacts?: CoordinatorFactQueueService,
     @Optional() private readonly runIdle?: TaskRunIdleService,
     @Optional() private readonly lineBlocked?: ProjectLineBlockedService,
+    /** Cancels the landing candidates carrying a task that was reopened, cancelled, deleted or moved. */
+    @Optional() private readonly landingCandidates?: LandingCandidateService,
   ) {
     this.conditions = conditions ?? new ConditionsService(prisma);
     // A task's startWhen fired (docs/condition-triggers-design.md §5.2): in the firing's own transaction, the task
@@ -3888,14 +3910,12 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * induced-edge snapshot is capped.
    */
   private async dependencyConnectionCounts(
-    ownerId: string,
+    reader: WorkReader,
     taskIds: string[],
   ): Promise<Map<string, DependencyGraphConnectionCounts>> {
     if (taskIds.length === 0) return new Map();
-    const ownerScope = {
-      task: { ownerId },
-      dependsOnTask: { ownerId },
-    } satisfies Prisma.TaskDependencyWhereInput;
+    const seen = seenWhere(reader, 'task');
+    const ownerScope = { task: seen, dependsOnTask: seen } satisfies Prisma.TaskDependencyWhereInput;
     const [prerequisites, dependents] = await Promise.all([
       this.prisma.taskDependency.groupBy({
         by: ['taskId'],
@@ -4633,6 +4653,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       idempotencyKey,
       await this.pausedListIds(ownerId, [dto.listId]),
       criterionDeclaration,
+      await newWorkVisibility(this.prisma, ownerId, creator?.type === CreatorType.USER ? creator.id : origin?.requestedById, sessionId),
       forkColumns,
     );
     // Initial edges and their task must become visible atomically. Taking the same owner lock
@@ -4799,7 +4820,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
               { id: created.id, projectId: created.projectId }, new Date(),
             );
           }
-          await this.recordTasksCreated(tx, ownerId, credential, [created.id]);
+          await this.recordTasksCreated(tx, creator?.id ?? origin?.requestedById ?? ownerId, credential, [created.id]);
           return created;
         },
         this.transientWriteRetry('tasks.create'),
@@ -4934,14 +4955,14 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    */
   private async recordTasksCreated(
     tx: Prisma.TransactionClient,
-    ownerId: string,
+    actorId: string,
     credential: AuthCredential | undefined,
     taskIds: string[],
   ): Promise<void> {
     if (!credential || taskIds.length === 0) return;
     await tx.activity.createMany({
       data: taskIds.map((taskId) => ({
-        actorId: ownerId,
+        actorId,
         type: 'task.created',
         payload: { taskId },
         credentialKind: credential.kind,
@@ -5019,15 +5040,6 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         message: 'The fixing task and exception item must belong to the same project',
       });
     }
-    if (item.assignee === 'OWNER') {
-      if (actingSessionId) {
-        throw new ForbiddenException({
-          code: 'FIXES_OPEN_ITEM_WRITER_REFUSED',
-          message: 'An OWNER-assigned item must be fixed by the owner, not a coordinating session',
-        });
-      }
-      return;
-    }
     if (item.assignee !== 'COORDINATOR') {
       throw new ForbiddenException({
         code: 'FIXES_OPEN_ITEM_ASSIGNEE_INVALID',
@@ -5057,10 +5069,13 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     heldListIds: ReadonlySet<string>,
     /** Migration 0232: what `dto.criterionKey` resolved to, or null when nothing was declared. */
     criterionDeclaration: { criterionDefinitionId: string; criterionRevision: number } | null,
+    visibility: WorkVisibility,
     /** Migration 0615: the fork `resolveTaskFork` checked, or null/absent for a task not forked. */
     fork?: TaskForkColumns | null,
   ): Prisma.TaskUncheckedCreateInput {
     const sessionId = origin?.sessionId;
+    // A person's own request, else whoever the filing session works for (docs/team-design.md §5).
+    const requestedById = creator?.type === CreatorType.USER ? creator.id : origin?.requestedById;
     return {
       dispatchHold: !!dto.listId && heldListIds.has(dto.listId),
       title: dto.title,
@@ -5068,7 +5083,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       ownerId,
       // Defaults to the human (user-facing API); the runner path passes the workspace.
       creatorType: creator?.type ?? CreatorType.USER,
-      creatorId: creator?.id ?? ownerId,
+      creatorId: creator?.id ?? requestedById ?? ownerId,
+      requestedById,
+      visibility,
       creatorSessionId: sessionId,
       idempotencyKey,
       assigneeId: dto.assigneeId,
@@ -5842,6 +5859,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // serialization point and one order for all three.
     const hasSupersessions = items.some((item) => !!item.supersedesTaskId);
     const heldListIds = await this.pausedListIds(ownerId, items.map((item) => item.listId));
+    const visibility = await newWorkVisibility(this.prisma, ownerId, creator?.type === CreatorType.USER ? creator.id : origin?.requestedById, sessionId);
     // Retried whole, exactly as `create` is and for the same reason: PostgreSQL aborts a deadlock
     // victim's transaction entirely, so the only correct response is to run all of it again from a
     // new snapshot. Everything a retry must not re-derive is already outside the closure — the
@@ -5974,6 +5992,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
               idempotencyKey,
               heldListIds,
               criterionDeclarations.get(index) ?? null,
+              visibility,
               forkColumns.get(index) ?? null,
             ),
           }));
@@ -6045,7 +6064,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         rows.push(item.ref === undefined ? task : { ...task, ref: item.ref });
       }
       await this.handoffs.spendAll(tx, handoffSpends, now);
-      await this.recordTasksCreated(tx, ownerId, credential, insertedIds);
+      await this.recordTasksCreated(tx, creator?.id ?? origin?.requestedById ?? ownerId, credential, insertedIds);
       return rows;
     }, this.transientWriteRetry('tasks.createMany')).catch(async (e) => {
       // §13.1 AG6's activation guard, FIRST and for the same reason `create` puts it first: 0132
@@ -6192,12 +6211,14 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         taskId: true,
         task: { select: { projectId: true } },
         coordinatorForProject: { select: { id: true } },
+        ...SESSION_ASKER,
       },
     });
     if (!session) return undefined;
     return {
       sessionId: session.id,
       sourceTaskId: session.taskId,
+      requestedById: askerOf(session),
       // The scope the writer was acting under, in the order the contract derives it: the project
       // this session coordinates, or failing that the project of the task it is executing. A
       // session that is neither leaves it null rather than guessing — "I could not tell" and "it
@@ -7498,6 +7519,17 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     return task;
   }
 
+  /**
+   * docs/design/agent-first-landing.md §7.2: the live landing candidates carrying these tasks are cancelled, after the
+   * task write committed and with none of its locks held. A failure is logged: the task write stands, and the door that
+   * would land the candidate asks about its tasks again (`LandingCandidateService.cancelIfTaskLeft`).
+   */
+  private async cancelLandingCandidatesOf(ownerId: string, taskIds: readonly string[], reason: string): Promise<void> {
+    if (taskIds.length === 0) return;
+    await this.landingCandidates?.cancelCandidatesOfTasks({ ownerId, taskIds, reason })
+      .catch((error) => this.logger.warn(`landing candidates of ${taskIds.join(', ')} not cancelled: ${(error as Error)?.message ?? error}`));
+  }
+
   /** What a committed move delivers, the same for a single yes and for each move of a batch. */
   private async afterMoveCommitted(
     ownerId: string,
@@ -7507,6 +7539,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     to: string | null,
   ): Promise<void> {
     const { taskId } = moved;
+    await this.cancelLandingCandidatesOf(ownerId, [taskId], 'a task it carries was moved to another project');
     // §2.9 LS3 rule 3: the project the task left settles its open segment CANCELLED — the work it
     // was landing there is not that project's any more. The target opens its own segment through
     // that project's enqueue. Own transaction, after the move committed.
@@ -7949,13 +7982,13 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const ids = orderedIds(workspaceIds);
     const slugs = [...new Set(providerSlugs)].sort();
     if (!ids.length && !slugs.length) return;
-    // Rank 10 FIRST, unconditionally, in the mode the INSERT's own foreign key takes anyway.
-    // Without it this is an inversion: a plain create with an assignee takes no rank-10 lock of its
+    // Rank 12 FIRST, unconditionally, in the mode the INSERT's own foreign key takes anyway.
+    // Without it this is an inversion: a plain create with an assignee takes no owner lock of its
     // own (`lockDependencyGraph` is conditional on the write restructuring the graph), so it would
-    // take `workspace` at 15 and then reach back to `user` at 10 when the row is written — exactly
+    // take `workspace` at 15 and then reach back to `account` at 12 when the row is written — exactly
     // the shape the canonical order exists to make impossible. Re-locking a row this transaction
     // already holds at FOR UPDATE costs nothing.
-    await tx.$queryRaw`SELECT "id" FROM "user" WHERE "id" = ${ownerId}::uuid FOR KEY SHARE`;
+    await tx.$queryRaw`SELECT "id" FROM "account" WHERE "id" = ${ownerId}::uuid FOR KEY SHARE`;
     if (ids.length) {
       await tx.$queryRaw`
         SELECT "id" FROM "workspace"
@@ -8420,11 +8453,12 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
 
   /** `assignedTo`: the workspaces a token confined to them may see (`workspaceConfinement`). */
   async list(
-    ownerId: string,
+    reader: WorkReader,
     query: Pick<ListTasksPageQuery, 'creatorSessionId'> = {},
     assignedTo?: readonly string[],
   ) {
-    const where: Prisma.TaskWhereInput = { ownerId };
+    const { ownerId } = viewerFrom(reader);
+    const where: Prisma.TaskWhereInput = seenWhere(reader, 'task');
     if (assignedTo) where.assigneeId = { in: [...assignedTo] };
     // The paged list's scope of the same name, for the native task list, which reads this one.
     if (query.creatorSessionId) {
@@ -8494,12 +8528,13 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * browser never has to download an owner's entire task history just to search or open
    * one status tab. GET /tasks remains as a compatibility endpoint for existing runners.
    */
-  listPage(ownerId: string, query: ListTasksPageQuery = {}) {
+  listPage(reader: WorkReader, query: ListTasksPageQuery = {}) {
+    const viewer = viewerFrom(reader);
     // Build the key from the public query fields in a fixed order. URL parameter order therefore
     // cannot split equivalent requests, while explicitly different values (including label order)
     // remain isolated. The promise disappears on settlement; this never serves stale page data.
     const key = JSON.stringify([
-      ownerId,
+      viewerKey(viewer),
       query.cursor,
       query.limit,
       query.status,
@@ -8513,7 +8548,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       query.minPriority,
     ]);
     return this.listPageSingleFlight.run(key, () =>
-      this.serializeListPage(ownerId, () => this.loadListPage(ownerId, query)),
+      this.serializeListPage(viewer.ownerId, () => this.loadListPage(viewer, query)),
     );
   }
 
@@ -8536,7 +8571,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     return run;
   }
 
-  private async loadListPage(ownerId: string, query: ListTasksPageQuery) {
+  private async loadListPage(viewer: WorkViewer, query: ListTasksPageQuery) {
+    const { ownerId } = viewer;
     const limit = query.limit === undefined ? DEFAULT_TASK_PAGE_SIZE : Number(query.limit);
     if (!Number.isInteger(limit) || limit < 1 || limit > MAX_TASK_PAGE_SIZE) {
       throw new BadRequestException(`limit must be an integer from 1 to ${MAX_TASK_PAGE_SIZE}`);
@@ -8559,7 +8595,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       statuses = [status as TaskStatus];
     }
 
-    const scopedWhere: Prisma.TaskWhereInput = { ownerId };
+    const scopedWhere: Prisma.TaskWhereInput = seenWhere(viewer, 'task');
     if (query.listId === 'none') scopedWhere.listId = null;
     else if (query.listId) {
       if (!UUID_RE.test(query.listId)) throw new BadRequestException('invalid task list id');
@@ -8634,6 +8670,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     //
     // Opt-in rather than "skip when a cursor is set", because `counts` is a required field for
     // already-shipped native clients.
+    const badgeViewer = viewer.listMine ?? viewer;
+    const badgeWhere = { ...scopedWhere, ...seenWhere(badgeViewer, 'task') };
     const wantCounts = countsMode === undefined;
     const wantTotal = countsMode !== 'none';
     // On the Ready tab the filtered total IS the runnable count; count it once and share it.
@@ -8641,7 +8679,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // case still needs its own count.
     const [rows, ownFilteredTotal, counts] = await Promise.all([
       runnableOnly
-        ? this.runnableTaskPage(scopedWhere, { search, cursor, take: limit + 1 })
+        ? this.runnableTaskPage(viewer, scopedWhere, { search, cursor, take: limit + 1 })
         : this.prisma.task.findMany({
             where: pageWhere,
             orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -8653,12 +8691,12 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       // badge, so that case still needs its own count.
       // The full counts block already carries the Ready total. In `counts=total` mode it does not,
       // so Ready still needs its one authoritative count instead of falling back to page length.
-      !wantTotal || (runnableOnly && !search && wantCounts)
+      !wantTotal || (runnableOnly && !search && wantCounts && !viewer.listMine)
         ? undefined
         : runnableOnly
-          ? this.runnableTaskCount(scopedWhere, search)
+          ? this.runnableTaskCount(viewer, scopedWhere, search)
           : this.prisma.task.count({ where: filteredWhere }),
-      wantCounts ? this.scopeCounts(scopedWhere) : undefined,
+      wantCounts ? this.scopeCounts(badgeViewer, badgeWhere) : undefined,
     ]);
 
     const hasMore = rows.length > limit;
@@ -8707,7 +8745,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * and the standalone counts endpoint compute them from one definition rather than two that can
    * drift apart.
    */
-  private async scopeCounts(scope: Prisma.TaskWhereInput): Promise<TaskCounts> {
+  private async scopeCounts(viewer: WorkViewer, scope: Prisma.TaskWhereInput): Promise<TaskCounts> {
     const [statusGroups, running, queued, runnable] = await Promise.all([
       this.prisma.task.groupBy({ by: ['status'], where: scope, _count: { _all: true } }),
       this.prisma.task.count({
@@ -8720,7 +8758,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
           NOT: { sessions: { some: turnStateFilter(['IN_FLIGHT']) } },
         },
       }),
-      this.runnableTaskCount(scope),
+      this.runnableTaskCount(viewer, scope),
     ]);
     const byStatus = new Map(statusGroups.map((group) => [group.status, group._count._all]));
     return {
@@ -8743,9 +8781,10 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * every tab — asking for them again with each tab's first page was recomputing a constant.
    * Given their own request they are fetched once per scope and read from cache thereafter.
    */
-  taskCounts(ownerId: string, query: TaskCountsQuery = {}) {
+  taskCounts(reader: WorkReader, query: TaskCountsQuery = {}) {
+    const viewer = viewerFrom(reader);
     const key = JSON.stringify([
-      ownerId,
+      viewerKey(viewer),
       query.listId,
       query.projectId,
       query.assigneeId,
@@ -8755,12 +8794,12 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     return this.taskCountsSingleFlight.run(key, () =>
       // Counts and page rows are two views of the same owner's task library. Serialize them on the
       // same owner tail so opening two clients cannot make both query groups occupy the DB pool.
-      this.serializeListPage(ownerId, () => this.loadTaskCounts(ownerId, query)),
+      this.serializeListPage(viewer.ownerId, () => this.loadTaskCounts(viewer, query)),
     );
   }
 
-  private async loadTaskCounts(ownerId: string, query: TaskCountsQuery) {
-    const scope: Prisma.TaskWhereInput = { ownerId };
+  private async loadTaskCounts(viewer: WorkViewer, query: TaskCountsQuery) {
+    const scope: Prisma.TaskWhereInput = seenWhere(viewer, 'task');
     if (query.listId === 'none') scope.listId = null;
     else if (query.listId) {
       if (!UUID_RE.test(query.listId)) throw new BadRequestException('invalid task list id');
@@ -8777,10 +8816,10 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     applyProjectScope(scope, query.projectId);
     const labelFilter = parseLabelsQuery(query.labels);
     if (labelFilter.length) scope.labels = { hasEvery: labelFilter };
-    if (scope.projectId !== null) return this.scopeCounts(scope);
+    if (scope.projectId !== null) return this.scopeCounts(viewer, scope);
     const [counts, inProjects] = await Promise.all([
-      this.scopeCounts(scope),
-      this.tasksInProjects(ownerId),
+      this.scopeCounts(viewer, scope),
+      this.tasksInProjects(viewer),
     ]);
     return { ...counts, inProjects };
   }
@@ -8790,10 +8829,10 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * many projects they are spread over. Owner-wide on purpose — the sentence it feeds says where
    * the rest of the owner's tasks went, not where the rest of a list's did.
    */
-  private async tasksInProjects(ownerId: string): Promise<{ tasks: number; projects: number }> {
+  private async tasksInProjects(viewer: WorkViewer): Promise<{ tasks: number; projects: number }> {
     const [tasks, projects] = await Promise.all([
-      this.prisma.task.count({ where: { ownerId, projectId: { not: null } } }),
-      this.prisma.project.count({ where: { ownerId, tasks: { some: {} } } }),
+      this.prisma.task.count({ where: { ...seenWhere(viewer, 'task'), projectId: { not: null } } }),
+      this.prisma.project.count({ where: { ...seenWhere(viewer, 'project'), tasks: { some: {} } } }),
     ]);
     return { tasks, projects };
   }
@@ -8843,8 +8882,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * fails a batch), which is why the cap exists and why the response reports the true total —
    * a pinned strip that silently truncates is the same lie in a smaller box.
    */
-  async activeTasks(ownerId: string, query: LabelSummaryQuery = {}) {
-    const scope: Prisma.TaskWhereInput = { ownerId };
+  async activeTasks(reader: WorkReader, query: LabelSummaryQuery = {}) {
+    const { ownerId } = viewerFrom(reader);
+    const scope: Prisma.TaskWhereInput = seenWhere(reader, 'task');
     if (query.listId === 'none') scope.listId = null;
     else if (query.listId) {
       if (!UUID_RE.test(query.listId)) throw new BadRequestException('invalid task list id');
@@ -8907,8 +8947,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    *
    * Scoped by list/assignee like listPage, so "the labels in this list" costs no extra endpoint.
    */
-  async labelSummary(ownerId: string, query: LabelSummaryQuery = {}) {
-    const scope: Prisma.TaskWhereInput = { ownerId };
+  async labelSummary(reader: WorkReader, query: LabelSummaryQuery = {}) {
+    const viewer = viewerFrom(reader);
+    const scope: Prisma.TaskWhereInput = seenWhere(viewer, 'task');
     if (query.listId === 'none') scope.listId = null;
     else if (query.listId) {
       if (!UUID_RE.test(query.listId)) throw new BadRequestException('invalid task list id');
@@ -8931,7 +8972,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       WITH pairs AS (
         SELECT unnest(t.labels) AS label, t.status
         FROM "task" t
-        WHERE ${taskScopeSql(scope)}
+        WHERE ${taskScopeSql(viewer, scope)}
       ),
       by_status AS (SELECT label, status, count(*)::int AS n FROM pairs GROUP BY 1, 2),
       totals AS (SELECT label, sum(n) AS n FROM by_status GROUP BY 1),
@@ -8980,10 +9021,11 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * identical to every other tab's.
    */
   private async runnableTaskPage(
+    viewer: WorkViewer,
     scope: Prisma.TaskWhereInput,
     opts: { search?: string; cursor?: { createdAt: Date; id: string }; take: number },
   ) {
-    const clauses: Prisma.Sql[] = [taskScopeSql(scope), RUNNABLE_TASK_SQL()];
+    const clauses: Prisma.Sql[] = [taskScopeSql(viewer, scope), RUNNABLE_TASK_SQL()];
     if (opts.search) clauses.push(Prisma.sql`t.title ILIKE '%' || ${opts.search} || '%'`);
     if (opts.cursor) {
       // Bound as a naive timestamp to match the column's type: `created_at` is
@@ -9014,10 +9056,11 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
 
   /** How many tasks in this scope are ready to run — the Ready tab's badge. */
   private async runnableTaskCount(
+    viewer: WorkViewer,
     scope: Prisma.TaskWhereInput,
     search?: string,
   ): Promise<number> {
-    const clauses: Prisma.Sql[] = [taskScopeSql(scope), RUNNABLE_TASK_SQL()];
+    const clauses: Prisma.Sql[] = [taskScopeSql(viewer, scope), RUNNABLE_TASK_SQL()];
     if (search) clauses.push(Prisma.sql`t.title ILIKE '%' || ${search} || '%'`);
     const [row] = await this.prisma.$queryRaw<{ count: number }[]>`
       SELECT count(*)::int AS count FROM task t WHERE ${Prisma.join(clauses, ' AND ')}`;
@@ -9092,10 +9135,12 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * parent edges during bidirectional traversal.
    */
   async dependencyGraph(
-    ownerId: string,
+    reader: WorkReader,
     focusTaskId: string,
     query: DependencyGraphQuery = {},
   ) {
+    const { ownerId } = viewerFrom(reader);
+    const seen = seenWhere(reader, 'task');
     if (!UUID_RE.test(focusTaskId)) throw new NotFoundException('task not found');
     const rawDirection = query.direction ?? 'upstream';
     if (rawDirection !== 'upstream' && rawDirection !== 'both') {
@@ -9121,7 +9166,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     );
 
     const focus = await this.prisma.task.findFirst({
-      where: { id: focusTaskId, ownerId },
+      where: { ...seen, id: focusTaskId },
       select: { id: true, title: true, status: true, autoRunWhenReady: true },
     });
     if (!focus) throw new NotFoundException('task not found');
@@ -9153,8 +9198,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       const frontierIds = new Set(frontier);
       const visitedIds = [...nodes.keys()];
       const ownerScope = {
-        task: { ownerId },
-        dependsOnTask: { ownerId },
+        task: seen,
+        dependsOnTask: seen,
       } satisfies Prisma.TaskDependencyWhereInput;
       // Excluding the already visited opposite endpoint makes these discovery queries:
       // no parent edge is re-read on the next layer. In `both` mode each direction gets
@@ -9228,7 +9273,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       const unaryByCandidate = new Map<string, DependencyGraphTraversalRow>();
       if (pairUnary && nextDepth < maxDepth && directCandidateIds.size > 0) {
         const candidateCounts = await this.dependencyConnectionCounts(
-          ownerId,
+          reader,
           [...directCandidateIds],
         );
         const unaryUpstreamIds = [...upstreamCandidateIds].filter(
@@ -9241,15 +9286,15 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
           unaryUpstreamIds.length
             ? fetchAdjacent({
                 taskId: { in: unaryUpstreamIds },
-                task: { ownerId },
-                dependsOnTask: { ownerId },
+                task: seen,
+                dependsOnTask: seen,
               })
             : Promise.resolve([]),
           unaryDownstreamIds.length
             ? fetchAdjacent({
                 dependsOnTaskId: { in: unaryDownstreamIds },
-                task: { ownerId },
-                dependsOnTask: { ownerId },
+                task: seen,
+                dependsOnTask: seen,
               })
             : Promise.resolve([]),
         ]);
@@ -9330,8 +9375,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     if (truncationReasons.size === 0 && frontier.length > 0 && traversedDepth === maxDepth) {
       const visitedIds = [...nodes.keys()];
       const ownerScope = {
-        task: { ownerId },
-        dependsOnTask: { ownerId },
+        task: seen,
+        dependsOnTask: seen,
       } satisfies Prisma.TaskDependencyWhereInput;
       const hiddenWhere =
         direction === 'upstream'
@@ -9361,8 +9406,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       where: {
         taskId: { in: nodeIds },
         dependsOnTaskId: { in: nodeIds },
-        task: { ownerId },
-        dependsOnTask: { ownerId },
+        task: seen,
+        dependsOnTask: seen,
       },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       take: maxEdges + 1,
@@ -9389,7 +9434,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const [withRun, dependencyStates, connectionCounts] = await Promise.all([
       this.withRunning(ownerId, baseNodes, true),
       this.dependencyStatesForGraph(ownerId, baseNodes.map((node) => node.id)),
-      this.dependencyConnectionCounts(ownerId, baseNodes.map((node) => node.id)),
+      this.dependencyConnectionCounts(reader, baseNodes.map((node) => node.id)),
     ]);
     const graphNodes = withRun.map((node) => {
       const nodeCounts = connectionCounts.get(node.id) ?? {
@@ -9469,7 +9514,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * response would otherwise leave expanded titles, statuses, run flags and degree badges
    * stale after a task.changed event.
    */
-  async dependencyGraphNodes(ownerId: string, focusTaskId: string, taskIds: string[]) {
+  async dependencyGraphNodes(reader: WorkReader, focusTaskId: string, taskIds: string[]) {
+    const { ownerId } = viewerFrom(reader);
+    const seen = seenWhere(reader, 'task');
     if (!UUID_RE.test(focusTaskId)) throw new NotFoundException('task not found');
     if (!Array.isArray(taskIds) || taskIds.length < 1) {
       throw new BadRequestException('taskIds must contain at least one task');
@@ -9488,7 +9535,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     }
 
     const taskRows = await this.prisma.task.findMany({
-      where: { ownerId, id: { in: uniqueTaskIds } },
+      where: { ...seen, id: { in: uniqueTaskIds } },
       select: { id: true, title: true, status: true, autoRunWhenReady: true },
     });
     const taskById = new Map(taskRows.map((task) => [task.id, task]));
@@ -9504,13 +9551,13 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const [withRun, dependencyStates, connectionCounts, fetchedEdgeRows] = await Promise.all([
       this.withRunning(ownerId, orderedTasks, true),
       this.dependencyStatesForGraph(ownerId, existingTaskIds),
-      this.dependencyConnectionCounts(ownerId, existingTaskIds),
+      this.dependencyConnectionCounts(reader, existingTaskIds),
       this.prisma.taskDependency.findMany({
         where: {
           taskId: { in: existingTaskIds },
           dependsOnTaskId: { in: existingTaskIds },
-          task: { ownerId },
-          dependsOnTask: { ownerId },
+          task: seen,
+          dependsOnTask: seen,
         },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         take: MAX_DEPENDENCY_GRAPH_EDGES + 1,
@@ -9553,10 +9600,12 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * another parent while this anchor -> neighbor edge is still absent.
    */
   async expandDependencyGraph(
-    ownerId: string,
+    reader: WorkReader,
     focusTaskId: string,
     query: ExpandDependencyGraphQuery,
   ) {
+    const { ownerId } = viewerFrom(reader);
+    const seen = seenWhere(reader, 'task');
     if (!UUID_RE.test(focusTaskId) || !UUID_RE.test(query.anchorTaskId)) {
       throw new NotFoundException('task not found');
     }
@@ -9612,8 +9661,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     await this.assertOwnedTasks(ownerId, knownTaskIds);
 
     const ownerScope = {
-      task: { ownerId },
-      dependsOnTask: { ownerId },
+      task: seen,
+      dependsOnTask: seen,
     } satisfies Prisma.TaskDependencyWhereInput;
     const fetchExpansionRows = async (
       where: Prisma.TaskDependencyWhereInput,
@@ -9715,7 +9764,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // under the same absolute node cap.
     const directNewTaskIds = [...newNodesById.keys()];
     const directConnectionCounts = await this.dependencyConnectionCounts(
-      ownerId,
+      reader,
       directNewTaskIds,
     );
     const unaryAnchorIds = directNewTaskIds.filter((id) => {
@@ -9813,7 +9862,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const [withRun, dependencyStates, connectionCounts] = await Promise.all([
       this.withRunning(ownerId, baseNewNodes, true),
       this.dependencyStatesForGraph(ownerId, newTaskIds),
-      this.dependencyConnectionCounts(ownerId, newTaskIds),
+      this.dependencyConnectionCounts(reader, newTaskIds),
     ]);
     const responseNodes = withRun.map((node) => ({
       ...node,
@@ -9990,6 +10039,10 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
             // the route beside it says what smart selection picked, or would have picked.
             model: true,
             effort: true,
+            // The engine it is fixed to and whether it holds the task: the panel says when a re-pinned task's
+            // current run stays on another engine.
+            engine: true,
+            startsTaskWork: true,
             // What the run has cost so far, for the panel's status line and its Now card.
             costUsd: true,
             // The run's own outcome sentence ("runner offline", "acceptance command exited 1; expected 0"):
@@ -10169,7 +10222,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    */
   private async modelHintOptions(
     reads: TaskRouteReads,
-    task: { id: string; provider: string | null; assigneeId: string | null },
+    task: { id: string; provider: string | null; assigneeId: string | null; requestedById: string | null; responsibleId: string | null },
     machine?: SeedMachine,
   ) {
     try {
@@ -11610,6 +11663,13 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       if (fenced) throw new ConflictException(fenced);
       throw await this.translateProjectFk(e, ownerId, [dto.projectId]);
     });
+    // The candidates' half of J-T8 above, plus the move: `stopsTheLanding`'s writes, any other write that puts a
+    // settled task back to OPEN, and one that takes the task out of its project.
+    if ((updated.status !== before.status
+        && (updated.status === TaskStatus.CANCELLED || updated.status === TaskStatus.FAILED || updated.status === TaskStatus.OPEN))
+      || updated.projectId !== before.projectId) {
+      await this.cancelLandingCandidatesOf(ownerId, [id], 'a task it carries was reopened, cancelled, failed or moved');
+    }
     if (dto.status === TaskStatus.CANCELLED && updated.status === TaskStatus.CANCELLED) {
       await this.reclaimFailedRuns({ ownerId, taskIds: [id], settledStatus: TaskStatus.CANCELLED });
     }
@@ -12325,12 +12385,41 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     if (moments.length === 0) return;
     const decisions = await this.autoRunRetryDecisions(moments);
     for (const moment of moments) {
+      // Held for failures that are not the task's (Orbit's, the machine's, a project rule's): said on the task and to
+      // its owner, once (harness-fault-hold.ts).
+      if (decisions.get(moment.id)?.code === 'ORBIT_FAULTS_HELD') await this.tellHarnessFaultHold(moment.id);
       if (decisions.get(moment.id)?.code !== 'RETRY') continue;
       if (!(await this.rearmAutoRunMoment(moment.id, moment.dispatchEpoch))) continue;
       this.logger.log(
         `re-armed auto-run task ${moment.id} past dispatch moment ${moment.dispatchEpoch}: its run ` +
           `${moment.sessionId} ended ${moment.sessionStatus}`,
       );
+    }
+  }
+
+  /**
+   * A task the retry policy holds for failures that are not its own (ORBIT_FAULTS_HELD: HARNESS, SETUP or POLICY_GATE
+   * codes) is recorded on its timeline and its owner
+   * alerted, once for each row of faults (recordHarnessFaultHold): the sweep reads a held task every minute, and the
+   * comment is what says the alert was already sent. The push follows the commit and is best effort, as every alert
+   * is; a failure here is logged and the hold stands.
+   */
+  private async tellHarnessFaultHold(taskId: string): Promise<void> {
+    try {
+      const alert = await recordHarnessFaultHold(this.prisma, taskId);
+      if (!alert) return;
+      this.logger.warn(`auto-run task ${taskId} held: its last ${HARNESS_FAULTS_IN_A_ROW} runs each failed for a reason not its own`);
+      this.publishKnownTaskRows(alert.ownerId, [taskId]);
+      await this.push?.notifyOwner(alert.ownerId, {
+        title: `Task held after ${HARNESS_FAULTS_IN_A_ROW} failures that were not its own`,
+        message: `"${alert.title}" stopped ${HARNESS_FAULTS_IN_A_ROW} times in a row before its work could be judged `
+          + "(a fault of Orbit's own, a machine or workspace that cannot run it, or a project rule). "
+          + 'Orbit will not start it again by itself.',
+        priority: 'normal',
+        url: orbitUrl({ taskId }),
+      });
+    } catch (e) {
+      this.logger.warn(`hold of task ${taskId} for Orbit's faults not recorded: ${e instanceof Error ? e.message : e}`);
     }
   }
 
@@ -12342,8 +12431,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * claim and every scan above stands aside: each asks that nothing hold the task. That is the stand-aside the retry
    * policy names RUN_RETRY_ARMED, and it holds for as long as the retry is armed or a claim of it is in flight — a run
    * whose `retry_at` or `retry_claimed_at` is set is not selected here. The auto-retry resumes the same session if its
-   * runner comes back; once it has given up (the runner silent for its 30-minute wait), or somebody turned it off,
-   * this starts the task again: an automatic run at the task's current moment, under a request named after the held run
+   * runner comes back; once it has given up (the runner silent for 30 minutes, an Orbit Cloud one for 60), or somebody turned it
+   * off, this starts the task again: an automatic run at the task's current moment, under a request named after the held run
    * (TASK_RUN_TRIGGER.lostRunner), so every pass that finds that run is one request and it is replaced once. The plan
    * that request makes is a CREATE that names the held run (planWorkspaceRun), and the run is released in the
    * transaction that inserts the replacement's session (SessionsService.create `releasesLostRun`): the task has one live
@@ -12352,7 +12441,10 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * Every stand-down an automatic door takes applies to it (execute), and the scan below asks the standing ones first,
    * as the candidate scans do: a held list, a cancelled or paused project, a retired task. The quota gate, the failure
    * backoff and the project's budget are not asked: the replacement takes the held run's place rather than adding one,
-   * and the 30 minutes the run waited for its runner bound it to one start per lost run.
+   * and the time the run waited for its runner bounds it to one start per lost run.
+   *
+   * Never on an Orbit Cloud runner that is still silent (runPlacement): with no other machine able to start it now, the
+   * run stays held, and each later pass looks again until a machine can or the runner is back.
    *
    * The runner coming back first still wins after the retry gave up: a held run whose runner is present again when this
    * pass reaches it (runnerOfflineSql's negation, presence read as every reader reads it) is not replaced. Its retry is
@@ -12382,6 +12474,15 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
          AND ${Prisma.raw(projectNotCancelledSql('t'))}
          AND ${Prisma.raw(projectMovesForTaskSql('t'))}
          AND ${Prisma.raw(taskNotObsoleteSql('t'))}
+         -- Its Orbit Cloud runner still silent and no other machine online: nowhere to start it, so it takes no place in
+         -- this pass from a run that has one.
+         AND NOT (
+           ${runnerOfflineSql('r')}
+           AND EXISTS (SELECT 1 FROM "managed_runner" mr WHERE mr."runner_id" = r."id" AND mr."management_state" = 'READY')
+           AND NOT EXISTS (
+             SELECT 1 FROM "workspace_machine" m JOIN "runner" other ON other."id" = m."runner_id"
+              WHERE m."workspace_id" = t."assignee_id" AND m."deleted_at" IS NULL AND m."scheduling_mode" = 'AUTO'
+                AND other."id" <> r."id" AND NOT ${runnerOfflineSql('other')}))
        ORDER BY s."runner_lost_at"
        LIMIT ${LOST_RUN_REPLACEMENTS_PER_PASS}`);
     tick?.handled(lost.length);
@@ -12437,7 +12538,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       where: { id: sessionId },
       select: {
         id: true, ownerId: true, taskId: true, ...LEGACY_STATUS_SELECT, startsTaskWork: true, runSource: true,
-        failureKind: true, error: true, accountHealthEffect: true, admissionFailure: true, retryAt: true, createdAt: true,
+        failureKind: true, failureCode: true, error: true, accountHealthEffect: true, admissionFailure: true, retryAt: true,
+        createdAt: true,
       },
     });
     // Not until it is released: a failed turn's report can precede its release, and the run still holds the task until
@@ -12823,7 +12925,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       SELECT t.id, t.owner_id AS "ownerId", m.runner_id AS "runnerId", t.list_id AS "listId",
              e.epoch AS "dispatchEpoch", t.priority AS "priority", t.project_id AS "projectId"
       FROM task t
-      ${taskMachineJoinSql(Prisma.sql`t.assignee_id`)}
+      ${taskMachineJoinSql(Prisma.sql`t.assignee_id`, Prisma.raw(personSql('t')))}
       -- 0137's dispatch epoch: WHICH appointment this pass is keeping. Not the run_at instant,
       -- which comes back — 09:00 -> 10:00 -> 09:00 is a second, legitimate appointment that would
       -- re-derive the first one's name and be answered with the first one's Session (§7.7 D5-b4).
@@ -13020,10 +13122,14 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // Anchored on `foreman_workspace_id IS NOT NULL`, which is highly selective — the scan is
     // proportional to the lists that opted in, not to the task table.
     const stalled = await this.prisma.$queryRaw<
-      { id: string; ownerId: string; title: string; workspaceId: string; minutes: number }[]
+      { id: string; ownerId: string; title: string; workspaceId: string; minutes: number; person: string | null }[]
     >`
       SELECT tl.id, tl.owner_id AS "ownerId", tl.title,
-             tl.foreman_workspace_id AS "workspaceId", tl.foreman_stall_minutes AS "minutes"
+             tl.foreman_workspace_id AS "workspaceId", tl.foreman_stall_minutes AS "minutes",
+             -- A list is the account's, so the foreman is for whoever answers for the newest work left in it.
+             (SELECT COALESCE(t.responsible_id, t.requested_by_id) FROM task t
+               WHERE t.list_id = tl.id AND t.status NOT IN ('DONE'::task_status, 'CANCELLED'::task_status)
+               ORDER BY t.created_at DESC, t.id DESC LIMIT 1) AS "person"
       FROM task_list tl
       WHERE tl.foreman_workspace_id IS NOT NULL
         AND tl.foreman_stall_minutes IS NOT NULL
@@ -13115,7 +13221,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
               // the auto-run sweep only ever considers tasks that do.
               autoRunWhenReady: false,
               creatorType: CreatorType.USER,
-              creatorId: list.ownerId,
+              creatorId: list.person ?? list.ownerId,
+              requestedById: list.person,
             },
             select: { id: true },
           });
@@ -13324,6 +13431,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       const chunk = await this.prisma.task.findMany({
         where: { id: { in: taskIds.slice(offset, offset + TASK_ID_QUERY_CHUNK) } },
         select: {
+          ...WORK_PEOPLE,
           id: true, engine: true, provider: true, model: true, modelHint: true, modelHintReason: true,
           completionCriterion: true, acceptanceCommand: true, verifiesTaskId: true, isForeman: true,
         },
@@ -13392,6 +13500,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     tasks: Array<{
       id: string;
       ownerId: string;
+      /** Who its run is for (personOf): whose spend a pool's share caps count, and on whose logins it runs. */
+      personId: string | null;
       model?: string | null;
       assignee: { provider: string; login?: boolean; runnerId: string | null; workspaceId: string; machine?: SeedMachine } | null;
     }>,
@@ -13406,7 +13516,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     if (runnerIds.length === 0) return { blocked, blind };
     const runners = await this.prisma.runner.findMany({
       where: { id: { in: runnerIds } },
-      select: { id: true, planUsage: true, engines: true, defaultRemoved: true, accountPauses: true, runtimeDefaultModels: true },
+      select: {
+        id: true, planUsage: true, engines: true, defaultRemoved: true, accountPauses: true, runtimeDefaultModels: true, ...RUNNER_LOGINS,
+      },
     });
     const runnerById = new Map(runners.map((r) => [r.id, r]));
     // Which Codex or Claude account a run spends is its workspace's to say, so only those tasks' are
@@ -13432,15 +13544,16 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
           ).map((w) => [w.id, w]),
     );
     const now = this.now();
-    // One pool read per owner's slug per pass, and one key read: null for a slug that is no key.
+    // One pool read per owner's slug and person per pass, and one key read: null for a slug that is no key.
     const pools = new Map<string, Date | null>();
     const keys = new Map<string, { subscription: boolean } | null>();
     for (const t of tasks) {
       const assignee = t.assignee;
       if (!assignee?.runnerId) continue;
-      const poolKey = `${t.ownerId}:${assignee.provider}`;
+      const person = t.personId ?? t.ownerId;
+      const poolKey = `${t.ownerId}:${person}:${assignee.provider}`;
       if (this.queue && !pools.has(poolKey)) {
-        pools.set(poolKey, await this.queue.accountPoolResumesAt(t.ownerId, assignee.provider, now));
+        pools.set(poolKey, await this.queue.accountPoolResumesAt(t.ownerId, assignee.provider, now, person));
       }
       const poolResumesAt = pools.get(poolKey);
       if (poolResumesAt) {
@@ -13466,7 +13579,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       }
       // Automatic's pick skips an account health set aside, as sessions.create's does (§7.6 of
       // docs/routing-account-health-design.md), so that is the quota the run would spend.
-      const reported = runnerById.get(assignee.runnerId);
+      const row = runnerById.get(assignee.runnerId);
+      const reported = row && loginsFor(row, { ownerId: t.ownerId, requestedById: t.personId });
       const runner = reported ? await withAccountHealth(this.prisma, t.ownerId, assignee.runnerId, reported, now) : reported;
       // Antigravity's quota travels with its engine health, and is weighed with the rest here.
       const usage = withEnginePlanUsage(
@@ -13480,7 +13594,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       // that is the quota it waits on — and with Default removed from Orbit, the account dispatch runs it
       // on instead (runAccount).
       const engine = isAccountEngine(assignee.provider) ? assignee.provider : null;
-      const automatic = engine ? automaticAccount(engine, workspace, runner, now) : null;
+      const model = t.model ?? workspace?.model ?? sanitizeRuntimeDefaultModels(reported?.runtimeDefaultModels)?.antigravity ?? null;
+      const automatic = engine ? automaticAccount(engine, workspace, runner, now, model) : null;
       const account = runAccount(
         assignee.provider,
         workspace?.env,
@@ -13489,7 +13604,6 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         now,
       );
       if (!planUsageReported(usage, assignee.provider, account)) blind.add(t.id);
-      const model = t.model ?? workspace?.model ?? sanitizeRuntimeDefaultModels(reported?.runtimeDefaultModels)?.antigravity ?? null;
       const until = planUsageBlockedUntil(usage, assignee.provider, now, account, model);
       if (until) blocked.set(t.id, until);
     }
@@ -13521,16 +13635,18 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         taskEngine: string | null;
         taskProvider: string | null;
         modelRouting: boolean | null;
+        personId: string | null;
       }[]
     >`
       SELECT t.id, t.owner_id AS "ownerId", t.assignee_id AS "workspaceId", m.runner_id AS "runnerId",
              m.work_dir_free_bytes AS "freeBytes", r.min_free_disk_mb AS "minFreeDiskMb",
-             NOT ${Prisma.raw(taskMachineExistsSql('t.assignee_id', true))} AS "cloneHeld",
+             NOT ${Prisma.raw(taskMachineExistsSql('t.assignee_id', personSql('t'), true))} AS "cloneHeld",
              t.list_id AS "listId", e.epoch AS "dispatchEpoch", t.priority AS "priority",
              t.project_id AS "projectId", t.engine AS "taskEngine", t.provider AS "taskProvider",
-             ${modelRoutingEnabledSql('t.owner_id')} AS "modelRouting"
+             ${modelRoutingEnabledSql('COALESCE(t.responsible_id, t.owner_id)')} AS "modelRouting",
+             ${Prisma.raw(personSql('t'))} AS "personId"
       FROM task t
-      ${taskMachineJoinSql(Prisma.sql`t.assignee_id`)}
+      ${taskMachineJoinSql(Prisma.sql`t.assignee_id`, Prisma.raw(personSql('t')))}
       LEFT JOIN runner r ON r.id = m.runner_id
       -- 0137's dispatch epoch, joined here because it NAMES this sweep's dispatch and fences it:
       -- two passes over the same moment are one request and derive the same Session id, and a pass
@@ -13595,12 +13711,13 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       WITH occupied AS MATERIALIZED (${PROJECT_OCCUPIED_SQL})
       SELECT c.id, c.owner_id AS "ownerId", c.assignee_id AS "workspaceId", m.runner_id AS "runnerId",
              m.work_dir_free_bytes AS "freeBytes", r.min_free_disk_mb AS "minFreeDiskMb",
-             NOT ${Prisma.raw(taskMachineExistsSql('c.assignee_id', true))} AS "cloneHeld",
+             NOT ${Prisma.raw(taskMachineExistsSql('c.assignee_id', personSql('c'), true))} AS "cloneHeld",
              c.list_id AS "listId", e.epoch AS "dispatchEpoch", c.priority AS "priority",
              c.project_id AS "projectId", c.engine AS "taskEngine", c.provider AS "taskProvider",
-             ${modelRoutingEnabledSql('c.owner_id')} AS "modelRouting"
+             ${modelRoutingEnabledSql('COALESCE(c.responsible_id, c.owner_id)')} AS "modelRouting",
+             ${Prisma.raw(personSql('c'))} AS "personId"
       FROM (
-        SELECT t.id, t.owner_id, t.assignee_id, t.list_id, t.created_at, t.priority, t.project_id,
+        SELECT t.id, t.owner_id, t.requested_by_id, t.responsible_id, t.assignee_id, t.list_id, t.created_at, t.priority, t.project_id,
                t.engine, t.provider,
                -- The project's own budget, so this scan offers no project more than it has room
                -- for; the loop below spends that same budget across both candidate sets
@@ -13618,7 +13735,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
          WHERE t.project_id = ANY(ARRAY(SELECT mp.id FROM project mp WHERE ${Prisma.raw(projectMovesSql('mp'))}))
            AND ${PROJECT_INDEPENDENT_READY_SQL()}${narrowed}
       ) c
-      ${taskMachineJoinSql(Prisma.sql`c.assignee_id`)}
+      ${taskMachineJoinSql(Prisma.sql`c.assignee_id`, Prisma.raw(personSql('c')))}
       LEFT JOIN runner r ON r.id = m.runner_id
       LEFT JOIN task_dispatch_epoch e ON e.task_id = c.id
       WHERE c."rank" <= c."free"
@@ -13645,6 +13762,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     return orderWithinLists(rows).map((row) => ({
       id: row.id,
       ownerId: row.ownerId,
+      personId: row.personId,
       model: starts.get(row.id)?.columns.model,
       assignee: {
         provider: engines.get(row.id)!.provider,
@@ -13679,10 +13797,15 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * is let through here: an offline runner, an `unknown` probe, an engine not installed, a credential the
    * workspace's env brings. A run on a key or a pool (`login` false) brings its own credential and is
    * never held.
+   *
+   * In a team a run needs a login of the member it is for (providers/runner-logins.ts). Such a session would be created
+   * and wait, but holding its task here keeps the project's places and the runner's for the work that can start.
    */
   private async signedOutGate(
     tasks: Array<{
       id: string;
+      ownerId: string;
+      personId: string | null;
       assignee: { provider: string; login?: boolean; runnerId: string | null; workspaceId: string; machine?: SeedMachine } | null;
     }>,
   ): Promise<Map<string, SignInHold>> {
@@ -13692,8 +13815,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const runners = await this.prisma.runner.findMany({
       where: { id: { in: [...new Set(judged.map((t) => t.assignee!.runnerId!))] } },
       select: {
-        id: true, ownerId: true, name: true, displayName: true, status: true, ...RUNNER_BEATS, engines: true, accountNames: true,
-        accountPauses: true, defaultRemoved: true, planUsage: true, capabilities: true,
+        id: true, name: true, displayName: true, status: true, ...RUNNER_BEATS, engines: true, accountNames: true,
+        accountPauses: true, defaultRemoved: true, planUsage: true, capabilities: true, ...RUNNER_LOGINS,
       },
     });
     const runnerById = new Map(runners.map((r) => [r.id, r]));
@@ -13709,14 +13832,17 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       ).map((w) => [w.id, w]),
     );
     const now = this.now();
+    // The held tasks that wait for one member's login, each with the member.
+    const waitsFor = new Map<string, string | null>();
     for (const t of judged) {
       const { provider, runnerId, workspaceId } = t.assignee!;
-      const reported = runnerById.get(runnerId!);
+      const row = runnerById.get(runnerId!);
+      const reported = row && loginsFor(row, { ownerId: t.ownerId, requestedById: t.personId });
       const base = workspaceById.get(workspaceId);
       const workspace = base && t.assignee!.machine ? { ...base, env: t.assignee!.machine.env } : base;
       if (!reported || !workspace || !isAccountEngine(provider)) continue;
       // The account sessions.create would pick: Automatic skips one account health set aside (§7.6).
-      const runner = await withAccountHealth(this.prisma, reported.ownerId, runnerId, reported, now);
+      const runner = await withAccountHealth(this.prisma, t.ownerId, runnerId, reported, now);
       const automatic = automaticAccount(provider, workspace, runner, now);
       const refusal = signedOutEngineRefusal({
         runtime: provider,
@@ -13734,6 +13860,17 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
           runnerId: runner.id,
           runnerName: runner.displayName || runner.name,
         });
+        if (runner.noLoginFor?.[provider]) waitsFor.set(t.id, t.personId);
+      }
+    }
+    if (waitsFor.size > 0) {
+      const people = await this.prisma.user.findMany({
+        where: { id: { in: [...new Set(waitsFor.values())].filter((id) => id !== null) } }, select: { id: true, name: true },
+      });
+      const names = new Map<string | null, string>(people.map((person) => [person.id, person.name]));
+      for (const [taskId, person] of waitsFor) {
+        const hold = held.get(taskId)!;
+        hold.reason = `${names.get(person) ?? 'The member who asked for it'} is not signed in to ${hold.engineLabel} on ${hold.runnerName}`;
       }
     }
     return held;
@@ -13819,21 +13956,34 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
   private async autoRunHoldOff(
     taskIds: string[],
     quotaBlindTaskIds: ReadonlySet<string>,
-    { countUnrequestedEnds = false }: { countUnrequestedEnds?: boolean } = {},
+    { countUnrequestedEnds = false, orbitFaults }: {
+      countUnrequestedEnds?: boolean;
+      /** Filled with the tasks held for failures not their own (harness-fault-hold.ts), for a caller that names the hold. */
+      orbitFaults?: Map<string, HarnessFaultHold>;
+    } = {},
   ): Promise<Map<string, Date | null>> {
     const held = new Map<string, Date | null>();
     const uniqueIds = [...new Set(taskIds)];
     const now = this.now().getTime();
     for (let offset = 0; offset < uniqueIds.length; offset += TASK_ID_QUERY_CHUNK) {
       const ids = uniqueIds.slice(offset, offset + TASK_ID_QUERY_CHUNK);
+      // Orbit's own faults, a machine that cannot run the task and a project rule's refusal are not counted below, so
+      // they have a brake of their own: three in a row hold the task (harness-fault-hold.ts), with no end to wait for,
+      // as the failure limit holds it.
+      for (const [taskId, fault] of await harnessFaultHolds(this.prisma, ids)) {
+        held.set(taskId, null);
+        orbitFaults?.set(taskId, fault);
+      }
       const failures = await this.prisma.session.groupBy({
         by: ['taskId'],
         where: {
           taskId: { in: ids },
           // Released by a failure (common/session-release.ts) that counts against the task: the one definition tier
           // escalation reads too (common/run-not-counted.ts, routing-account-health-design §7.4). A spent quota, a model
-          // at capacity, an account's refusal or a failure account health acted on is not the task's. A run that failed
-          // with no kind and no error text is an ordinary failure and counts (countedFilter keeps those NULLs).
+          // at capacity, an account's refusal, a failure account health acted on, or a failure code classed HARNESS (a
+          // fault of Orbit's own), SETUP (the machine or workspace cannot run it) or POLICY_GATE (a project rule refused
+          // the start) is not the task's. A run that failed with no kind and no error text is an ordinary failure and
+          // counts (countedFilter keeps those NULLs).
           AND: [releaseWasFailureFilter(), countedFilter()],
         },
         _count: { _all: true },
@@ -13962,9 +14112,10 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
              run.deleted_at AS "deletedAt",
              run.retry_at AS "retryAt", run.retry_claimed_at AS "retryClaimedAt",
              t.engine AS "taskEngine", t.provider AS "taskProvider",
-             ${modelRoutingEnabledSql('t.owner_id')} AS "modelRouting"
+             ${modelRoutingEnabledSql('COALESCE(t.responsible_id, t.owner_id)')} AS "modelRouting",
+             ${Prisma.raw(personSql('t'))} AS "personId"
         FROM task t
-        ${taskMachineJoinSql(Prisma.sql`t.assignee_id`)}
+        ${taskMachineJoinSql(Prisma.sql`t.assignee_id`, Prisma.raw(personSql('t')))}
         JOIN task_dispatch_epoch current_moment ON current_moment.task_id = t.id
         JOIN task_run_request receipt ON ${AUTO_RUN_MOMENT_DISPATCHED_SQL(Prisma.sql`current_moment.epoch`)}
           -- The receipt names its task in its own token, so the planner is handed that name as an
@@ -14015,6 +14166,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const assigned = retryable.map((moment) => ({
       id: moment.id,
       ownerId: moment.ownerId,
+      personId: moment.personId,
       model: starts.get(moment.id)?.columns.model,
       assignee: {
         provider: engines.get(moment.id)!.provider,
@@ -14025,10 +14177,11 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       },
     }));
     const { blocked, blind } = await this.quotaGate(assigned);
+    const orbitFaults = new Map<string, HarnessFaultHold>();
     const heldOff = await this.autoRunHoldOff(
       assigned.map((t) => t.id),
       blind,
-      { countUnrequestedEnds: true },
+      { countUnrequestedEnds: true, orbitFaults },
     );
     // A task whose runs its accounts keep refusing has spent its replacements for the hour (§7.3): those failures
     // are not counted against it, so without this the policy would start it again every pass. It waits until the
@@ -14046,6 +14199,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       const quotaResetsAt = blocked.get(t.id);
       if (quotaResetsAt) {
         decisions.set(t.id, { code: 'QUOTA_EXHAUSTED', retryAt: quotaResetsAt });
+      } else if (orbitFaults.has(t.id)) {
+        decisions.set(t.id, { code: 'ORBIT_FAULTS_HELD', retryAt: null });
       } else if (replacedUntil.has(t.id) && !heldOff.has(t.id)) {
         decisions.set(t.id, { code: 'RETRY_BACKOFF', retryAt: replacedUntil.get(t.id)! });
       } else if (heldOff.has(t.id)) {
@@ -14076,7 +14231,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * a list-local check would pass a batch that closes a loop through a task somewhere else and
    * wedge the completion trigger for good.
    */
-  async previewDag(ownerId: string, listId: string, ops: DagOp[]) {
+  async previewDag(reader: WorkReader, listId: string, ops: DagOp[]) {
+    const { ownerId } = viewerFrom(reader);
     if (ops.length === 0) throw new BadRequestException('no dependency changes proposed');
     if (ops.length > MAX_DAG_OPS) {
       throw new BadRequestException(`at most ${MAX_DAG_OPS} dependency changes at a time`);
@@ -14121,7 +14277,10 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       where: { id: { in: [...touched] }, ownerId },
       select: { id: true, title: true, status: true },
     });
-    const titleOf = new Map(tasks.map((t) => [t.id, t.title]));
+    // A task the reader does not see moves with the rest, and is named by its id alone. An edge of one is not counted.
+    const hidden = await hiddenWork(this.prisma, reader, [...touched, ...[...current, ...after].flatMap((e) => [e.taskId, e.dependsOnTaskId])]);
+    const seen = (edges: typeof current) => edges.filter((e) => !hidden.has(e.taskId) && !hidden.has(e.dependsOnTaskId)).length;
+    const titleOf = new Map(tasks.filter((t) => !hidden.has(t.id)).map((t) => [t.id, t.title]));
     const changes = stateChanges(
       current,
       after,
@@ -14156,8 +14315,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       // is "no longer waiting", not "waiting for a person" — the narrower claim it can support.
       becomingManual: changes.filter((c) => c.to === 'NONE').length,
       becomingBlocked: changes.filter((c) => c.to === 'BLOCKED' || c.to === 'BLOCKED_FAILED').length,
-      edgesBefore: current.length,
-      edgesAfter: after.length,
+      edgesBefore: seen(current),
+      edgesAfter: seen(after),
     };
   }
 
@@ -14169,8 +14328,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * under the same owner-wide lock the single-edge paths take, so no dispatch decision is made
    * against a half-applied restructure — which is the reason this exists as a batch at all.
    */
-  async applyDag(ownerId: string, listId: string, ops: DagOp[], actingSessionId?: string) {
-    const preview = await this.previewDag(ownerId, listId, ops);
+  async applyDag(reader: WorkReader, listId: string, ops: DagOp[], actingSessionId?: string) {
+    const { ownerId } = viewerFrom(reader);
+    const preview = await this.previewDag(reader, listId, ops);
     if (preview.cycle) {
       throw new BadRequestException(
         `These changes would create a cycle: ${preview.cycle.map((c) => c.title).join(' → ')}`,
@@ -14300,7 +14460,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       // attempt rather than retried into the same answer three more times.
       await withTransactionRetry(this.prisma, async (tx) => {
         await this.lockDependencyGraph(tx, ownerId);
-        // Rank 10 only. Since 0132 the edge write touches no `task` row, so there is no second
+        // The mutex only (ranks 10 and 12). Since 0132 the edge write touches no `task` row, so there is no second
         // write to re-check `task_creator_session_id_fkey` against and no creator Session to
         // pre-lock (common/lock-order.ts, I2); the INSERT's statement trigger advances the
         // dependent's `task_dispatch_epoch` row at rank 70.
@@ -14615,6 +14775,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         }),
       ),
     );
+    await this.cancelLandingCandidatesOf(ownerId, deletedTaskIds, 'a task it carries was deleted');
     for (const sessionId of filed) this.realtime.publishSessionUpdated(sessionId);
     // The tasks' input files went with them (`Attachment.task`, ON DELETE CASCADE).
     if (deleted > 0) await flagDriveUsage(this.prisma, [ownerId]);
@@ -14692,9 +14853,10 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const comment = await this.prisma.taskComment.create({
       data: {
         taskId: id,
-        // Defaults to the human (user-facing API); the runner path passes the workspace.
+        // Defaults to the human (user-facing API); the runner path passes the workspace, or none, and then it is the
+        // person's the session it came from is working for.
         authorType: author?.type ?? CreatorType.USER,
-        authorId: author?.id ?? ownerId,
+        authorId: author?.id ?? (await askerInSession(this.prisma, run?.id)) ?? ownerId,
         body: dto.body,
         mentions: mentioned.map((a) => a.id),
         // §13.8. Version 1 is what makes 0131's trigger file the delivery ledger for this comment,
@@ -15653,15 +15815,18 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // an agent that has since been deleted, or (on a hand-written comment) one belonging to
     // somebody else. Either is a fact to record, not a row to skip.
     const [comment] = await this.prisma.$queryRaw<Array<{
-      body: string; taskTitle: string; workspaceModel: string | null; hasAutoMachine: boolean;
+      body: string; taskTitle: string; author: string | null; person: string | null; workspaceModel: string | null; hasAutoMachine: boolean;
       workspaceExists: boolean; workspaceEnabled: boolean;
     }>>(Prisma.sql`
       SELECT c."body", t."title" AS "taskTitle",
-             w."model" AS "workspaceModel", ${Prisma.raw(taskWorkspaceHasMachineSql('w'))} AS "hasAutoMachine",
+             -- Who the reply is for: the member who wrote the mention, else whoever answers for the task.
+             author."id" AS "author", COALESCE(author."id", t."responsible_id", t."requested_by_id") AS "person",
+             w."model" AS "workspaceModel", ${Prisma.raw(taskWorkspaceHasMachineSql('w', 'COALESCE(author."id", t."responsible_id", t."requested_by_id")'))} AS "hasAutoMachine",
              (w."id" IS NOT NULL) AS "workspaceExists",
              COALESCE(w."enabled", false) AS "workspaceEnabled"
         FROM "task_comment" c
         JOIN "task" t ON t."id" = c."task_id"
+        LEFT JOIN "user" author ON author."id" = c."author_id" AND c."author_type" = 'USER'
         LEFT JOIN "workspace" w
           ON w."id" = ${delivery.workspaceId}::uuid
          AND w."owner_id" = ${delivery.ownerId}::uuid
@@ -15792,7 +15957,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         // fixed key — `createTurn` rather than `resume`, because this session is live and a revive
         // is not what is wanted; `resume` delegates to exactly that for a live row, and would
         // refuse a PENDING one outright.
-        return this.enqueueMentionTurn(delivery.ownerId, remembered.id, clientTurnId, prompt);
+        return this.enqueueMentionTurn(delivery.ownerId, remembered.id, clientTurnId, prompt, comment.author);
       }
       // Terminal, or trashed, with nothing delivered into it. A terminal Session is what that run
       // WAS, and reviving it to carry a comment rewrites that record. Rotate: mint the next id and
@@ -15836,7 +16001,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         // `createTurn`, not `resume`: this row is live, the turn belongs on the running
         // conversation, and `startsTaskWork` is deliberately not passed — answering a comment never
         // relabels somebody else's run as the task's work.
-        return this.enqueueMentionTurn(delivery.ownerId, liveWork.id, clientTurnId, prompt);
+        return this.enqueueMentionTurn(delivery.ownerId, liveWork.id, clientTurnId, prompt, comment.author);
       }
     }
 
@@ -15845,7 +16010,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // the session exists, so a crash between the two retries with the same id and the create either
     // succeeds or collides with the row it already wrote.
     const machine = multiMachineReads()
-      ? await this.mentionMachine(delivery, prompt, comment.workspaceModel)
+      ? await this.mentionMachine(delivery, prompt, comment.workspaceModel, comment.person)
       : undefined;
     const seed = await agentProviderSeed(this.prisma, delivery.workspaceId, machine?.seedMachine);
     // The agent's provider has to be one it can actually run on RIGHT NOW. A configured provider
@@ -15899,7 +16064,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     await this.bindMentionTarget(delivery.id, holder, sessionId);
     try {
       await this.createMentionSession(
-        delivery, sessionId, prompt, comment.taskTitle, seed, comment.workspaceModel, machine?.machineId,
+        delivery, sessionId, prompt, comment, seed, comment.workspaceModel, machine?.machineId,
       );
     } catch (error) {
       // The engine is signed out on a machine that is otherwise up. A 409, but an AVAILABILITY
@@ -15932,12 +16097,14 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Resolve a fresh mention on the mentioned workspace, including each machine's seed and account. */
-  private async mentionMachine(delivery: { ownerId: string; workspaceId: string }, prompt: string, model: string | null) {
+  private async mentionMachine(
+    delivery: { ownerId: string; workspaceId: string }, prompt: string, model: string | null, person: string | null,
+  ) {
     const { ownerId, workspaceId } = delivery;
     const workspace = await taskRouteReads(this.prisma, ownerId).workspace(workspaceId);
     try {
       return await resolveWorkspaceMachineStart(this.prisma, this.sessions.engineProviderDeps(), {
-        ownerId, workspace: workspace ?? undefined, dto: { workspaceId, prompt, model: model ?? undefined }, freeTrial: null,
+        ownerId, requestedById: person, workspace: workspace ?? undefined, dto: { workspaceId, prompt, model: model ?? undefined }, freeTrial: null,
       }, { ownerPick: false });
     } catch (e) {
       if (!(e instanceof BadRequestException || e instanceof ConflictException)) throw e;
@@ -15951,7 +16118,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     delivery: { ownerId: string; workspaceId: string; taskId: string },
     sessionId: string,
     prompt: string,
-    taskTitle: string,
+    comment: { taskTitle: string; person?: string | null },
     seed: AgentProviderSeed,
     model: string | null,
     machineId?: string,
@@ -15968,7 +16135,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         prompt,
         workspaceId: delivery.workspaceId,
         ...(machineId && { machineId }),
-        title: `Comment reply: ${taskTitle}`,
+        title: `Comment reply: ${comment.taskTitle}`,
         // The MENTIONED AGENT's own seed, never the task's. This session is not running the task,
         // and pinning it to the task's engine would answer a comment on a runtime the agent was
         // never configured for.
@@ -15983,6 +16150,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       } as never,
       {
         source: 'user',
+        requestedById: comment.person ?? undefined,
         dispatchOrigin: SessionDispatchOrigin.USER,
         runSource: SessionRunSource.MANUAL,
         startsTaskWork: false,
@@ -16016,11 +16184,13 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     sessionId: string,
     clientTurnId: string,
     prompt: string,
+    /** The member whose comment it is; null for an agent's. */
+    author: string | null,
   ): Promise<{ sessionId: string; turnId: string | null; consumed: boolean }> {
     try {
       const turn = await this.sessions.createTurn(ownerId, sessionId, {
         clientTurnId, content: prompt,
-      } as never);
+      } as never, { sentById: author ?? undefined });
       // Just written, so it is unstamped by construction: queued, not yet seen.
       return { sessionId, turnId: turn.turnId, consumed: false };
     } catch (error) {
@@ -16688,9 +16858,11 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         engine: true,
         provider: true,
         model: true,
-        // The suggested tier, which routing reads for a fresh run.
+        // The suggested tier, which routing reads for a fresh run, and the person whose preferences route it.
         modelHint: true,
         modelHintReason: true,
+        responsibleId: true,
+        requestedById: true,
         status: true,
         listId: true,
         isForeman: true,
@@ -17235,9 +17407,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const reads = taskRouteReads(this.prisma, ownerId, this.now());
     const [blocked] = await this.prisma.$queryRaw<Array<{ one: number }>>`
       SELECT 1 AS "one" FROM "account_health" WHERE "owner_id" = ${ownerId}::uuid AND "cleared_at" IS NULL AND "state" = 'BLOCKED' LIMIT 1`;
-    const owner = await reads.owner();
-    const routing = modelRoutingEnabled(owner);
-    if (!blocked && !routing) return held;
+    // The account's own switch, read once. A team has none: each of its tasks goes by its responsible person's.
+    const account = await reads.owner(null);
+    if (!blocked && account && !modelRoutingEnabled(account)) return held;
     const ids = [...taskIds].slice(0, 50);
     const tasks = await this.prisma.task.findMany({
       where: {
@@ -17245,6 +17417,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         ...(blocked ? {} : { model: null }),
       },
       select: {
+        ...WORK_PEOPLE,
         id: true, title: true, description: true, assigneeId: true, projectId: true, forkRunnerId: true, engine: true, provider: true, model: true,
         modelHint: true, modelHintReason: true, completionCriterion: true, acceptanceCommand: true, verifiesTaskId: true,
         isForeman: true, _count: { select: { dependedOnBy: true } },
@@ -17259,6 +17432,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const ran = new Map(runs.map((run) => [run.id, run.carried]));
     const plans = new Map<string, Promise<ModelRoutingHold | null>>();
     for (const task of tasks) {
+      const owner = account ?? await reads.owner(task.responsibleId);
+      const routing = modelRoutingEnabled(owner);
+      if (!blocked && !routing) continue;
       const asked = startingTier(MODEL_ROUTING_LEVELS.find((level) => level === task.modelHint), {
         completionCriterion: task.completionCriterion,
         hasAcceptanceCommand: task.acceptanceCommand != null,
@@ -17273,7 +17449,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       if (!blocked && (carried || (!hasRun && asked !== 'L' && asked !== 'XL'))) continue;
       const key = hasRun
         ? task.id
-        : JSON.stringify([task.assigneeId, task.forkRunnerId, task.projectId, task.engine, task.provider, task.model, routing ? asked : null]);
+        : JSON.stringify([task.responsibleId, task.assigneeId, task.forkRunnerId, task.projectId, task.engine, task.provider, task.model, routing ? asked : null]);
       let plan = plans.get(key);
       if (!plan) plans.set(key, (plan = this.accountHold(ownerId, task, reads)));
       const hold = await plan;
@@ -17323,28 +17499,53 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     reads: TaskRouteReads, task: TaskRouteSubject & { forkRunnerId: string | null },
     workspace: NonNullable<BatchRunTask['assignee']>, plan: TaskRunPlan, prompt: string,
   ) {
+    const silentRunnerId = plan.kind === 'CREATE' && plan.releasesLostRunId
+      ? await this.silentManagedRunnerOf(plan.releasesLostRunId) : undefined;
     if (multiMachineReads()) {
       if (plan.kind === 'CREATE') {
-        const start = await this.machineForFreshRun(reads, task, workspace.id, prompt);
+        const start = await this.machineForFreshRun(reads, task, workspace.id, prompt, silentRunnerId);
+        // Nor is the held run given up for a machine that could not start it now: it waits, and the next pass asks again.
+        if (silentRunnerId && start.pass === 3) throw lostRunnerStillSilent();
         return { id: workspace.id, runnerId: start.runnerId, machineId: start.machineId, machine: start.seedMachine,
-          skippedMachines: start.skippedMachines, runner: autoRunnerFrom(await reads.runner(start.runnerId)) };
+          skippedMachines: start.skippedMachines, runner: autoRunnerFrom(await reads.runner(start.runnerId, runRequester(task))) };
       }
       const session = await this.prisma.session.findUniqueOrThrow({
-        where: { id: plan.sessionId }, select: { assignedRunnerId: true, workspaceMachineId: true },
+        where: { id: plan.sessionId }, select: { ...WORK_PEOPLE, assignedRunnerId: true, workspaceMachineId: true },
       });
       if (session.assignedRunnerId) {
+        // A paused run stays on its runner, which a member may have taken back since.
+        const refusal = await runnerRefusal(this.prisma, session.assignedRunnerId, reads.ownerId, onlyPersonOf(session));
+        if (refusal) throw refusal;
         return { id: workspace.id, runnerId: session.assignedRunnerId, machineId: session.workspaceMachineId ?? undefined,
-          runner: autoRunnerFrom(await reads.runner(session.assignedRunnerId)) };
+          runner: autoRunnerFrom(await reads.runner(session.assignedRunnerId, session.requestedById)) };
       }
     }
     const runnerId = taskBindingRunner(workspace);
     if (!runnerId) throw new ConflictException({ code: 'WORKSPACE_NO_MACHINE', message: 'This workspace has no automatic machine.' });
+    if (runnerId === silentRunnerId) throw lostRunnerStillSilent();
     return { id: workspace.id, runnerId, runner: autoRunnerFrom(workspace.runner) };
+  }
+
+  /**
+   * The Orbit Cloud runner a lost run was held for, while it is still silent with no stop recorded (its manager calls it
+   * READY): its replacement never starts there (owner decision, 2026-12-17).
+   */
+  private async silentManagedRunnerOf(lostRunId: string): Promise<string | undefined> {
+    const run = await this.prisma.session.findUnique({
+      where: { id: lostRunId },
+      select: {
+        assignedRunnerId: true,
+        assignedRunner: { select: { status: true, ...RUNNER_BEATS, managedRunner: { select: { managementState: true } } } },
+      },
+    });
+    const runner = run?.assignedRunner;
+    return runner?.managedRunner?.managementState === 'READY' && !runnerIsOnline(runner) ? run!.assignedRunnerId! : undefined;
   }
 
   /** Choose placement before freezing a route. Only the winning machine can spend a trial claim or a batch allowance. */
   private async machineForFreshRun(
     reads: TaskRouteReads, task: TaskRouteSubject & { forkRunnerId?: string | null }, workspaceId: string, prompt: string,
+    silentRunnerId?: string,
   ) {
     const workspace = await reads.workspace(workspaceId);
     if (!workspace) throw new NotFoundException('workspace not found');
@@ -17353,14 +17554,15 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       select: { canonicalRepoUrl: true, remoteName: true, refAuthority: true },
     });
     return resolveWorkspaceMachineStart(this.prisma, this.sessions.engineProviderDeps(), {
-      ownerId: reads.ownerId, workspace, freeTrial: null, worktree: task.forkRunnerId ? 'fork' : undefined,
+      ownerId: reads.ownerId, requestedById: runRequester(task), workspace, freeTrial: null,
+      worktree: task.forkRunnerId ? 'fork' : undefined,
       sourceRepoUrl: codebase?.canonicalRepoUrl,
       sourceRemote: codebase?.refAuthority === 'REMOTE' ? codebase.remoteName ?? 'origin' : undefined,
       dto: { workspaceId, taskId: task.id, prompt, engine: task.engine ?? undefined, provider: task.provider ?? undefined,
         model: task.model ?? undefined, permissionMode: PermissionMode.AUTO },
       anchor: () => taskRunAnchor(this.prisma, task.id),
       taskRoute: machine => this.routeFreshRun(reads, task, { id: workspaceId, runnerId: machine.runnerId, machine }, prompt, undefined, true),
-    }, { forkRunnerId: task.forkRunnerId ?? undefined, taskId: task.id, ownerPick: false });
+    }, { forkRunnerId: task.forkRunnerId ?? undefined, taskId: task.id, silentRunnerId, ownerPick: false });
   }
 
   /**
@@ -18227,7 +18429,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * rather than holding a project's rows — or the owner's writes — for the length of the whole
    * operation.
    */
-  async pinMany(ownerId: string, dto: BatchPinTasksDto, actingSessionId?: string) {
+  async pinMany(reader: WorkReader, dto: BatchPinTasksDto, actingSessionId?: string) {
+    const { ownerId } = viewerFrom(reader);
     if (dto.engine === undefined && dto.provider === undefined && dto.model === undefined) {
       throw new BadRequestException({
         code: 'PIN_BATCH_NOTHING_TO_WRITE',
@@ -18254,7 +18457,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // holds, so it is checked here, before anything is written. An engine written alone keeps each
     // task's provider pin, so every provider pin the selection holds is checked against it first.
     const pins = await this.resolvePins(ownerId, dto, null);
-    const selector = Prisma.join(selectors, ' AND ');
+    // A task the caller does not see is not in the selection, whatever else of a list or a label is.
+    const selector = Prisma.join([...selectors, visibleSql(reader, 'task', 'task')], ' AND ');
     await this.assertPinSparesVerifiers(ownerId, selector, actingSessionId);
     const keeps = dto.engine !== undefined && dto.provider === undefined && pins.engine
       ? await this.pinnedProvidersRunOn(ownerId, selector, pins.engine)

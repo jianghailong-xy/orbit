@@ -1,5 +1,6 @@
 package io.orbitd.android.wiki
 
+import io.orbitd.android.core.i18n.OrbitL10n
 import java.time.Instant
 
 // The spaces as a reader knows them (wiki design §12.3.3–§12.3.4): what each is called, which one the Wiki opens, and how
@@ -61,11 +62,12 @@ internal object WikiSpaceLogic {
 
     /** Activity's first banner (`wikiProposalsBanner`, mock 31 ⑤): the current space's proposals — `1 proposal to review`
      * — and no other space's. Null with none waiting here. */
-    fun proposalsBanner(spaces: List<WikiSpace>, currentId: String?): String? =
-        proposalsWaiting(spaces, currentId).takeIf { it > 0 }?.let(WikiCopy::proposalsToReview)
+    fun proposalsBanner(spaces: List<WikiSpace>, currentId: String?, l10n: OrbitL10n = wikiEnL10n): String? =
+        proposalsWaiting(spaces, currentId).takeIf { it > 0 }?.let { WikiCopy.proposalsToReview(it, l10n) }
 
     /** A space as the web's picker lists it (`wikiSpaceOption`): its name, and what waits in it — `wikova · 2 waiting`. */
-    fun option(name: String, space: WikiSpace): String = waitingIn(space).let { if (it > 0) "$name ${WikiCopy.spaceWaiting(it)}" else name }
+    fun option(name: String, space: WikiSpace, l10n: OrbitL10n = wikiEnL10n): String =
+        waitingIn(space).let { if (it > 0) "$name ${WikiCopy.spaceWaiting(it, l10n)}" else name }
 
     // MARK: Activity's banners
 
@@ -87,9 +89,9 @@ internal object WikiSpaceLogic {
      * the home drew it. The amber banners' counts add up to [waitingIn] for [current] — this space's Activity badge —
      * as long as its plan read counts what the server's `planWaiting` counts. */
     fun activityBanners(spaces: List<WikiSpace>, current: WikiSpace, plans: Map<String, WikiPlanState>, now: Instant,
-        docs: Pair<Int, Int>?, runnerOnline: (WikiSpace) -> Boolean?): List<ActivityBanner> {
+        docs: Pair<Int, Int>?, l10n: OrbitL10n = wikiEnL10n, runnerOnline: (WikiSpace) -> Boolean?): List<ActivityBanner> {
         val banners = mutableListOf<ActivityBanner>()
-        proposalsBanner(spaces, current.id)?.let {
+        proposalsBanner(spaces, current.id, l10n)?.let {
             banners += ActivityBanner("review", WikiLogic.ActivityBand.REVIEW_BANNER, it, true, proposalsWaiting(spaces, current.id), ActivityBanner.To.Review)
         }
         fun plan(banner: WikiPlanLogic.Banner, look: WikiPlanLogic.Look, count: Int, space: WikiSpace, band: WikiLogic.ActivityBand, text: String) =
@@ -99,9 +101,9 @@ internal object WikiSpaceLogic {
         val state = plans[current.id]
         val look = state?.let { WikiPlanLogic.look(it, online) }
         if (state != null && look != null) {
-            val waiting = WikiPlanLogic.waitingBanners(state, now, docs, online)
+            val waiting = WikiPlanLogic.waitingBanners(state, now, docs, online, l10n)
             if (waiting.isEmpty()) {
-                val banner = WikiPlanLogic.banner(look, state, now, docs, online)
+                val banner = WikiPlanLogic.banner(look, state, now, docs, online, l10n)
                 banners += plan(banner, look, 0, current, WikiLogic.ActivityBand.PLAN_BANNERS, banner.text)
             }
             waiting.forEach { banners += plan(it.banner, it.look, it.count, current, WikiLogic.ActivityBand.PLAN_BANNERS, it.banner.text) }
@@ -116,16 +118,16 @@ internal object WikiSpaceLogic {
     data class MenuRow(val id: String, val slug: String, val name: String, val lines: List<String>, val waiting: Int) {
         /** The line under the name, one under another; with [sayWaiting] — no amber number to carry it — the last line ends
          * with `· N waiting`. */
-        fun subtitle(sayWaiting: Boolean): String {
+        fun subtitle(sayWaiting: Boolean, l10n: OrbitL10n = wikiEnL10n): String {
             val lines = this.lines.toMutableList()
-            if (sayWaiting && waiting > 0 && lines.isNotEmpty()) lines[lines.lastIndex] = "${lines.last()} ${WikiCopy.spaceWaiting(waiting)}"
+            if (sayWaiting && waiting > 0 && lines.isNotEmpty()) lines[lines.lastIndex] = "${lines.last()} ${WikiCopy.spaceWaiting(waiting, l10n)}"
             return lines.joinToString("\n")
         }
     }
 
     /** Every space's row, in the server's order. */
-    fun menuRows(spaces: List<WikiSpace>, names: Map<String, String> = names(spaces)): List<MenuRow> = spaces.map { space ->
-        val documents = space.docs?.let { WikiCopy.documentCount(it.total) } ?: WikiCopy.noDocuments
+    fun menuRows(spaces: List<WikiSpace>, names: Map<String, String> = names(spaces), l10n: OrbitL10n = wikiEnL10n): List<MenuRow> = spaces.map { space ->
+        val documents = space.docs?.let { WikiCopy.documentCount(it.total, l10n) } ?: WikiCopy.noDocuments(l10n)
         MenuRow(space.id, space.slug, names[space.id] ?: space.title ?: space.slug,
             listOfNotNull(space.repoUrlNorm?.takeIf { it.isNotEmpty() }, documents), waitingIn(space))
     }

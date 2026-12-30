@@ -15,7 +15,7 @@ import Foundation
    press's `triggerId`. The server asks its own placement again at the press and refuses with 409
    `EVIDENCE_RESTART_NOT_OFFERED` once the row is no longer the owner's to move.
 
-   The words are the web's (`EvidenceRestartAction.tsx`) and Android's, all three pinned by
+   The words are the web's catalog keys (`EvidenceRestartAction.tsx`) and Android's, all three pinned by
    `src/shared/src/evidence-restart-copy.fixture.json` (`EvidenceRestartCopyParityTests`).
    ───────────────────────────────────────────────────────────────────────────────────────────── */
 
@@ -44,21 +44,32 @@ public enum EvidenceRestart {
 
     // MARK: the copy (`evidence-restart-copy.fixture.json`)
 
-    /// The button (`EVIDENCE_RESTART_ACTION`).
-    public static let action = "Restart the task"
-    /// What the press does, above it (`EVIDENCE_RESTART_EXPLANATION`).
-    public static let explanation =
-        "No run of this task is live to submit it again, and no coordinator was told to act on it. "
-        + "Restart the task and a new run will submit evidence against the standard it is held to now."
-    /// The line that replaces the button once the task is started (`EVIDENCE_RESTART_STARTED`).
-    public static let started = "Restarted: a new run will submit the evidence again."
-    /// A refusal's title (`EVIDENCE_RESTART_REFUSED`), and the one for a row that moved on
-    /// (`EVIDENCE_RESTART_STALE`).
-    public static let refused = "Not restarted"
-    public static let stale = "Not restarted: this row is out of date"
-    /// The card's heading: the web strip's group label, `WAITING_ON_YOU_LABEL`, in this client's
-    /// own spelling of it.
-    public static let heading = OwnerRequests.waitingOnYou
+    /// The card's words in one UI language, from the web's catalog keys (`projects.evidenceRestart…`);
+    /// the statics below are the English ones the fixture pins.
+    public struct Words: Sendable {
+        private let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+
+        /// The button (`projects.evidenceRestartAction`).
+        public var action: String { l10n.t(OrbitL10n.Projects.evidenceRestartAction) }
+        /// What the press does, above it (`projects.evidenceRestartExplanation`).
+        public var explanation: String { l10n.t(OrbitL10n.Projects.evidenceRestartExplanation) }
+        /// The line that replaces the button once the task is started (`projects.evidenceRestartStarted`).
+        public var started: String { l10n.t(OrbitL10n.Projects.evidenceRestartStarted) }
+        /// A refusal's title, and the one for a row that moved on.
+        public var refused: String { l10n.t(OrbitL10n.Projects.evidenceRestartRefused) }
+        public var stale: String { l10n.t(OrbitL10n.Projects.evidenceRestartStale) }
+        /// The card's heading: the web strip's group label, `WAITING_ON_YOU_LABEL`.
+        public var heading: String { l10n.t(OrbitL10n.Sessions.ownerRequestWaitingOnYou) }
+    }
+    private static let en = Words(OrbitL10n(.en))
+
+    public static let action = en.action
+    public static let explanation = en.explanation
+    public static let started = en.started
+    public static let refused = en.refused
+    public static let stale = en.stale
+    public static let heading = en.heading
 
     // MARK: which rows offer it
 
@@ -83,8 +94,8 @@ public enum EvidenceRestart {
 
     /// What a refusal says: out of date when the server's code means the row moved on, plain
     /// otherwise. The server's own message is shown beside it (`APIClient.failureReason`).
-    public static func refusalTitle(_ error: Error) -> String {
-        isNotOffered(error) ? stale : refused
+    public static func refusalTitle(_ error: Error, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        isNotOffered(error) ? Words(l10n).stale : Words(l10n).refused
     }
 
     /// Whether the server refused because the row is no longer the owner's to move.

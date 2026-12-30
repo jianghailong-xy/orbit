@@ -4,6 +4,7 @@ import OrbitKit
 /// One watch as a task's Followed by row: what it's doing and for what, then how fresh that is — or,
 /// once it ended, what its delivery did. A reason it needs attention takes that last line, in orange.
 struct WatchRow: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     let watch: Watch
     let now: Date
@@ -17,15 +18,15 @@ struct WatchRow: View {
                 .frame(width: 20)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(WatchProjection.headline(for: watch)).lineLimit(1)
+                    Text(WatchProjection.headline(for: watch, l10n: l10n)).lineLimit(1)
                     if WatchStateMachine.isLive(watch.state) {
-                        Text(WatchProjection.progress(for: watch))
+                        Text(WatchProjection.progress(for: watch, l10n: l10n))
                             .font(.orbitListSubtitle)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
                 }
-                Text(WatchProjection.condition(watch.predicate, targetCount: WatchProgress(watch.targets).live))
+                Text(WatchProjection.condition(watch.predicate, targetCount: WatchProgress(watch.targets).live, l10n: l10n))
                     .font(.orbitListSubtitle)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
@@ -40,12 +41,12 @@ struct WatchRow: View {
 
     /// What happens when it holds, then a live watch's freshness or deadline, or what an ended one did.
     private var footnote: String {
-        let action = WatchProjection.action(for: watch, observerTitle: observerTitle)
+        let action = WatchProjection.action(for: watch, observerTitle: observerTitle, l10n: l10n)
         let tail: String?
         switch watch.state {
-        case .active: tail = WatchProjection.lastEvaluated(for: watch, now: now)
-        case .paused: tail = WatchProjection.deadline(for: watch, now: now)
-        default: tail = WatchProjection.deliveryStatus(for: watch) ?? RelativeTime.format(watch.updatedAt, now: now)
+        case .active: tail = WatchProjection.lastEvaluated(for: watch, now: now, l10n: l10n)
+        case .paused: tail = WatchProjection.deadline(for: watch, now: now, l10n: l10n)
+        default: tail = WatchProjection.deliveryStatus(for: watch, l10n: l10n) ?? RelativeTime.format(watch.updatedAt, now: now).map(l10n.agoWords)
         }
         guard let tail else { return action }
         return "\(action) · \(tail)"

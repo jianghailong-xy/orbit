@@ -196,7 +196,9 @@ runner declares `claude-region/v1`, and that runner's effective verdict is block
 `ANTHROPIC_BASE_URL` is empty or its host is `anthropic.com` or a name under it (read from the session env, then the
 `env` of `CLAUDE_CONFIG_DIR/settings.json`, then the process env; the first that sets it wins), and neither Bedrock
 (`CLAUDE_CODE_USE_BEDROCK`) nor Vertex (`CLAUDE_CODE_USE_VERTEX`) is enabled. `claudeTalksToMeasuredEndpoint` in
-`claude_prompt_suggestion.go` shows how the base URL is read.
+`claude_prompt_suggestion.go` shows how the base URL is read. A turn whose provider is given
+(`CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST` in the session env, docs/team-design.md §6.2) is read without `settings.json`, as
+its CLI goes by nothing there either.
 
 ## 9. Refusal words
 

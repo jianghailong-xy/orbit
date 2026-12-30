@@ -61,14 +61,27 @@ public final class APIClient: @unchecked Sendable {
         #endif
     }()
 
+    /// Which account a request acts in (docs/team-design.md §3). Absent, it is the person's own.
+    public static let accountHeader = "X-Orbit-Account"
+
     public let baseURL: URL
+    /// The account every request of this client acts in. Read once: a switch of account makes new clients, so nothing
+    /// asked before it can be answered from, or written to, the account switched to.
+    public let account: String?
     private let tokenStore: TokenStore
     private let session: URLSession
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
 
-    public init(baseURL: URL, tokenStore: TokenStore, session: URLSession = .orbitREST) {
+    /// A client of the account the app is in now.
+    public convenience init(baseURL: URL, tokenStore: TokenStore, session: URLSession = .orbitREST) {
+        self.init(baseURL: baseURL, tokenStore: tokenStore, account: tokenStore.actingAccount(for: baseURL), session: session)
+    }
+
+    /// A client of one named account, or with nil of the person's own, whichever the app is in.
+    public init(baseURL: URL, tokenStore: TokenStore, account: String?, session: URLSession = .orbitREST) {
         self.baseURL = baseURL
+        self.account = account
         self.tokenStore = tokenStore
         self.session = session
         self.encoder = JSONEncoder()
@@ -184,6 +197,11 @@ public final class APIClient: @unchecked Sendable {
         _ = try await postRaw("push/register", body: req)
     }
 
+    public func updateDeviceLocale(token: String, locale: UiLanguage) async throws {
+        _ = try await send(makeRequest("push/locale", method: "PATCH",
+                                       body: ["platform": "ios", "token": token, "locale": locale.rawValue]))
+    }
+
     /// Drop this device's token on sign-out so it stops receiving pushes. Best-effort; like
     /// `revokeRefreshToken` it takes its credential — the signed-out session's access token —
     /// explicitly, so the caller can clear local storage at once. A 401 is not refreshed: by then the
@@ -209,12 +227,13 @@ public final class APIClient: @unchecked Sendable {
     /// when asked; its whole read is versioned.
     public func listSessions(view: SessionView = .open,
                              runnerId: String? = nil, workspaceId: String? = nil, projectId: String? = nil,
-                             includeLanding: Bool = false, limit: Int? = nil) async throws -> [Session] {
+                             includeLanding: Bool = false, limit: Int? = nil,
+                             scope: WorkScope = .mine) async throws -> [Session] {
         let limit = view == .open ? limit : (limit ?? SessionListPage.size)
         do {
             let sessions = try await listSessions(queryValue: view.queryValue, runnerId: runnerId,
                                                   workspaceId: workspaceId, projectId: projectId,
-                                                  includeLanding: includeLanding, limit: limit)
+                                                  includeLanding: includeLanding, limit: limit, scope: scope)
             let matchesScope: Bool
             if view == .open {
                 matchesScope = true
@@ -233,19 +252,20 @@ public final class APIClient: @unchecked Sendable {
         }
         return try await listSessions(queryValue: view.legacyQueryValue, runnerId: runnerId,
                                       workspaceId: workspaceId, projectId: projectId,
-                                      includeLanding: includeLanding, limit: limit)
+                                      includeLanding: includeLanding, limit: limit, scope: scope)
     }
 
     /// One page of a workspace's list, or of one folder's with `folderId`, as top-level entries
     /// (`GET /sessions/listing`, ``SessionListingPage``). Pass a page's `next` back as `after` for the
     /// one that follows. `view` is Open, Completed or All: the server answers 400 to Trash.
-    public func sessionListing(workspaceId: String, view: SessionView, folderId: String? = nil,
+    public func sessionListing(workspaceId: String, view: SessionView, scope: WorkScope = .mine, folderId: String? = nil,
                                limit: Int = SessionListPage.size, after: String? = nil) async throws -> SessionListingPage {
         var q = [URLQueryItem(name: "workspaceId", value: workspaceId),
                  URLQueryItem(name: "view", value: view.queryValue)]
         if let folderId { q.append(URLQueryItem(name: "folderId", value: folderId)) }
         q.append(URLQueryItem(name: "limit", value: String(limit)))
         if let after { q.append(URLQueryItem(name: "after", value: after)) }
+        if scope == .team { q.append(Self.teamScope) }
         return try await get("sessions/listing", query: q)
     }
 
@@ -277,7 +297,7 @@ public final class APIClient: @unchecked Sendable {
     }
 
     private func listSessions(queryValue: String, runnerId: String?, workspaceId: String?, projectId: String?,
-                              includeLanding: Bool, limit: Int?) async throws -> [Session] {
+                              includeLanding: Bool, limit: Int?, scope: WorkScope) async throws -> [Session] {
         var q = [URLQueryItem(name: "view", value: queryValue)]
         if let runnerId { q.append(URLQueryItem(name: "runnerId", value: runnerId)) }
         if let workspaceId { q.append(URLQueryItem(name: "workspaceId", value: workspaceId)) }
@@ -288,6 +308,7 @@ public final class APIClient: @unchecked Sendable {
         if includeLanding, projectId != nil {
             q.append(URLQueryItem(name: "includeLanding", value: "1"))
         }
+        if scope == .team { q.append(Self.teamScope) }
         return try await get("sessions", query: q)
     }
 
@@ -409,20 +430,11 @@ public final class APIClient: @unchecked Sendable {
         return try await get("sessions/\(sessionID)/events/page", query: q, timeout: timeout)
     }
 
-    /// The session's permission-mode changes recorded just before the one numbered `before` (its `seq`), oldest first:
-    /// the page older than the newest ones its detail carries, read as the transcript pages back (web parity:
-    /// `getSessionPermissionModeChanges`).
-    public func permissionModeChanges(sessionID: String, before: Int,
-                                      limit: Int? = nil) async throws -> SessionPermissionModeChangePage {
-        var q = [URLQueryItem(name: "before", value: String(before))]
-        if let limit { q.append(URLQueryItem(name: "limit", value: String(limit))) }
-        return try await get("sessions/\(sessionID)/permission-mode-changes", query: q)
-    }
-
-    /// The page of a session's history around one record — a turn, an event or a tool call, by its
-    /// id in either spelling — for a link that opens the session at that record (`SessionRecordLink`).
-    /// The page names the `anchor` the record resolved to and carries a cursor each way. A record that
-    /// is not this session's is a 404. Web parity: `getSessionEventPageAround`.
+    /// The page of a session's history around one target — a turn, event, tool call, server
+    /// `TimelineMarker` id (`<kind>:<refId>`), or ISO 8601 timestamp — for a link or pre-window
+    /// waiting-capsule jump (`SessionRecordLink`, `TimelineMarker`). The page carries `markers`
+    /// projected for its time slice, names the `anchor` the target resolved to, and carries cursors
+    /// each way. A target not in this session is a 404. Web parity: `getSessionEventPageAround`.
     public func eventPageAround(sessionID: String, record: String, limit: Int? = nil,
                                 timeout: TimeInterval? = nil) async throws -> EventPage {
         var q = [URLQueryItem(name: "around", value: record)]
@@ -597,14 +609,19 @@ public final class APIClient: @unchecked Sendable {
         cursor: String? = nil,
         limit: Int? = nil,
         scope: String? = nil,
-        month: String? = nil
+        month: String? = nil,
+        kind: SandboxOS? = nil
     ) async throws -> AccountSandboxPage {
         var query: [URLQueryItem] = []
         if let cursor, !cursor.isEmpty { query.append(URLQueryItem(name: "cursor", value: cursor)) }
         if let limit { query.append(URLQueryItem(name: "limit", value: String(limit))) }
         if let scope, !scope.isEmpty { query.append(URLQueryItem(name: "scope", value: scope)) }
         if let month, !month.isEmpty { query.append(URLQueryItem(name: "month", value: month)) }
-        return try await get("sandboxes/account/page", query: query)
+        if let kind { query.append(URLQueryItem(name: "kind", value: kind.rawValue)) }
+        let page: AccountSandboxPage = try await get("sandboxes/account/page", query: query)
+        // An older apiserver ignores `kind` and answers every type: never those rows, or their count, as one type's.
+        if let kind, page.kind != kind.rawValue { throw APIError.invalidResponse }
+        return page
     }
 
     /// This account's core-hours, per calendar month, per day and per sandbox (Settings → Sandboxes, §9): days and
@@ -773,7 +790,7 @@ public final class APIClient: @unchecked Sendable {
     /// links, of every kind this build draws: a server lists only the kinds a client names, so a
     /// build that predates a kind is never handed one it cannot decode. Web parity: `listShareLinks`.
     public func shareLinks() async throws -> [ShareLink] {
-        let kinds = ShareRootKind.allCases.map(\.rawValue).joined(separator: ",")
+        let kinds = ShareLinkKind.allCases.map(\.rawValue).joined(separator: ",")
         let list: ShareLinkList = try await get("share-links", query: [URLQueryItem(name: "kind", value: kinds)])
         return list.links
     }
@@ -970,6 +987,91 @@ public final class APIClient: @unchecked Sendable {
     @discardableResult
     public func revokeAccessToken(_ id: String) async throws -> RevokedAccessToken {
         try await delete("access-tokens/\(id)")
+    }
+
+    // MARK: accounts — the person's own and the teams they are in
+
+    private static let teamScope = URLQueryItem(name: "scope", value: WorkScope.team.rawValue)
+
+    /// A request about the person rather than the account they are in: it carries no `X-Orbit-Account`, so it is answered
+    /// even after they have left that account.
+    private func aboutPerson<B: Encodable>(_ path: String, method: String, body: B?) throws -> URLRequest {
+        var req = try makeRequest(path, method: method, body: body)
+        req.setValue(nil, forHTTPHeaderField: Self.accountHeader)
+        return req
+    }
+
+    public func accounts() async throws -> [AccountSummary] {
+        try decoder.decode([AccountSummary].self,
+                           from: await send(aboutPerson("accounts", method: "GET", body: Optional<Empty>.none)))
+    }
+
+    public func createTeam(name: String) async throws -> AccountSummary {
+        try decoder.decode(AccountSummary.self, from: await send(aboutPerson("accounts", method: "POST", body: ["name": name])))
+    }
+
+    public func acceptTeamInvite(token: String) async throws -> AccountSummary {
+        try decoder.decode(AccountSummary.self,
+                           from: await send(aboutPerson("accounts/invites/accept", method: "POST", body: ["token": token])))
+    }
+
+    public func accountMembers() async throws -> AccountMembers { try await get("account/members") }
+
+    public func renameTeam(_ name: String) async throws { _ = try await patchRaw("account", body: ["name": name]) }
+
+    public func inviteMember(email: String, role: AccountRole) async throws -> AccountInviteSent {
+        try await post("account/invites", body: ["email": email, "role": role.rawValue])
+    }
+
+    public func revokeInvite(_ id: String) async throws { try await deleteRaw("account/invites/\(id)") }
+
+    public func setMemberRole(_ userID: String, _ role: AccountRole) async throws {
+        _ = try await patchRaw("account/members/\(userID)", body: ["role": role.rawValue])
+    }
+
+    public func removeMember(_ userID: String) async throws { try await deleteRaw("account/members/\(userID)") }
+
+    public func leaveTeam() async throws { _ = try await postRaw("account/leave", body: Optional<Empty>.none) }
+
+    private struct VisibilityAnswer: Decodable { let visibility: WorkVisibility }
+
+    public func visibilityDefault() async throws -> WorkVisibility {
+        let answer: VisibilityAnswer = try await get("account/visibility-default")
+        return answer.visibility
+    }
+
+    /// The caller's own choice; the server takes nobody else's.
+    public func setVisibilityDefault(_ visibility: WorkVisibility, userID: String) async throws {
+        _ = try await patchRaw("account/members/\(userID)/visibility-default", body: ["visibility": visibility.rawValue])
+    }
+
+    public func setWorkVisibility(_ kind: WorkKind, id: String, _ visibility: WorkVisibility) async throws {
+        _ = try await patchRaw("account/work/\(kind.rawValue)/\(id)/visibility", body: ["visibility": visibility.rawValue])
+    }
+
+    public func putInCharge(_ kind: WorkKind, id: String, userID: String) async throws {
+        _ = try await patchRaw("account/work/\(kind.rawValue)/\(id)/responsible", body: ["userId": userID])
+    }
+
+    public func pushAsMe() async throws -> PushAsMe { try await get("account/push-as-me") }
+
+    public func answerPushAsMe(_ answer: PushAsMeAnswer) async throws -> PushAsMe {
+        try await put("account/push-as-me", body: ["answer": answer.rawValue])
+    }
+
+    /// The approvals that wait on this person in the account, wherever each was asked.
+    public func approvalsWaitingOnYou() async throws -> [WaitingApproval] { try await get("account/approvals") }
+
+    /// Decides one of them by its own id, which needs no sight of its conversation.
+    public func decideWaitingApproval(_ id: String, _ req: ApprovalDecisionRequest) async throws {
+        _ = try await postRaw("account/approvals/\(id)/decision", body: req)
+    }
+
+    /// The requests to take work out of the team. An Owner's or Admin's to read and answer.
+    public func moveRequests() async throws -> [MoveRequest] { try await get("account/move-requests") }
+
+    public func decideMoveRequest(_ id: String, approve: Bool) async throws {
+        _ = try await postRaw("account/move-requests/\(id)/\(approve ? "approve" : "decline")", body: Optional<Empty>.none)
     }
 
     // MARK: approvals
@@ -1306,6 +1408,12 @@ public final class APIClient: @unchecked Sendable {
         try await postEmpty("owner-requests/\(id)/apply-landing-policy")
     }
 
+    /// A PUBLIC_PREVIEW card's Make public: the only door that grants public access, for the time written on the card.
+    /// Settles the card DONE; the ordinary done door refuses this kind.
+    public func confirmOwnerRequestPublicPreview(_ id: String) async throws -> OwnerRequest {
+        try await postEmpty("owner-requests/\(id)/confirm-public-preview")
+    }
+
     /// Undo of a settings change (design §5.3): the owner's own preferences PATCH with each key's `from`.
     public func undoSettingsChange(_ values: [String: JSONValue]) async throws -> User {
         try await patch("users/me/preferences", body: values)
@@ -1384,19 +1492,9 @@ public final class APIClient: @unchecked Sendable {
         try await post("projects/\(projectID)/open-items/\(itemID)/answer", body: req)
     }
 
-    /// Send an escalated item back to the conversation that should have had it (§4.7, mock 5).
+    /// Mark a silent landing as handled by hand, with the reason that ending needs (§4.7, mock 7 方案 B).
     ///
-    /// The owner's own credential and no acting session, like the answer door beside it: the item
-    /// came to the owner because nobody acted on it, and handing it back is the owner's press — the
-    /// door refuses a session, and nothing is retried by it.
-    public func returnOpenItemToCoordinator(projectID: String,
-                                            itemID: String) async throws -> OpenItemReturned {
-        try await postEmpty("projects/\(projectID)/open-items/\(itemID)/return-to-coordinator")
-    }
-
-    /// Mark an exception as handled by hand, with the reason that ending needs (§4.7, mock 7 方案 B).
-    ///
-    /// The owner's own credential and no acting session, like the two doors beside it. The reason is
+    /// The owner's own credential and no acting session, like the answer door beside it. The reason is
     /// required by the door and is the whole of what the record gains: nothing on the line could
     /// verify the ending for itself — work that landed by hand leaves no receipt behind — so the row
     /// keeps who closed it and why.
@@ -1563,8 +1661,10 @@ public final class APIClient: @unchecked Sendable {
     // MARK: projects — the index and one project's page
 
     /// `GET /projects`: every project this account owns, newest first; `status` narrows the read.
-    public func projects(status: ProjectStatus? = nil) async throws -> [ProjectSummary] {
-        try await get("projects", query: status.map { [URLQueryItem(name: "status", value: $0.rawValue)] } ?? [])
+    public func projects(status: ProjectStatus? = nil, scope: WorkScope = .mine) async throws -> [ProjectSummary] {
+        var q = status.map { [URLQueryItem(name: "status", value: $0.rawValue)] } ?? []
+        if scope == .team { q.append(Self.teamScope) }
+        return try await get("projects", query: q)
     }
 
     /// `GET /projects/sidebar`: open projects with the session list's activity and task progress.
@@ -1843,7 +1943,7 @@ public final class APIClient: @unchecked Sendable {
                          counts: TaskPageCountsMode = .full,
                          creatorSessionId: String? = nil,
                          projectId: String? = nil,
-                         labels: [String] = []) async throws -> TaskPage {
+                         labels: [String] = [], scope: WorkScope = .mine) async throws -> TaskPage {
         var q = [URLQueryItem(name: "limit", value: String(limit))]
         if let cursor { q.append(URLQueryItem(name: "cursor", value: cursor)) }
         if let status { q.append(URLQueryItem(name: "status", value: status)) }
@@ -1853,6 +1953,7 @@ public final class APIClient: @unchecked Sendable {
         for label in labels { q.append(URLQueryItem(name: "labels", value: label)) }
         if let query, !query.isEmpty { q.append(URLQueryItem(name: "q", value: query)) }
         if counts != .full { q.append(URLQueryItem(name: "counts", value: counts.rawValue)) }
+        if scope == .team { q.append(Self.teamScope) }
         return try await getCancellable("tasks/page", query: q)
     }
     /// Scope-wide tab/progress totals are independent from page filter/search. Keeping them on
@@ -1867,17 +1968,21 @@ public final class APIClient: @unchecked Sendable {
         return try await getCancellable("tasks/counts", query: q)
     }
     /// Happening now: running, queued, in progress and failed, in scope — bounded, with its total.
-    public func activeTasks(listId: String? = nil, projectId: String? = nil) async throws -> ActiveTasksPage {
+    public func activeTasks(listId: String? = nil, projectId: String? = nil,
+                            scope: WorkScope = .mine) async throws -> ActiveTasksPage {
         var q: [URLQueryItem] = []
         if let listId { q.append(URLQueryItem(name: "listId", value: listId)) }
         if let projectId { q.append(URLQueryItem(name: "projectId", value: projectId)) }
+        if scope == .team { q.append(Self.teamScope) }
         return try await getCancellable("tasks/active", query: q)
     }
     /// Every label in scope with its tallies — the web's Batches table.
-    public func taskLabels(listId: String? = nil, projectId: String? = nil) async throws -> TaskLabelSummary {
+    public func taskLabels(listId: String? = nil, projectId: String? = nil,
+                           scope: WorkScope = .mine) async throws -> TaskLabelSummary {
         var q: [URLQueryItem] = []
         if let listId { q.append(URLQueryItem(name: "listId", value: listId)) }
         if let projectId { q.append(URLQueryItem(name: "projectId", value: projectId)) }
+        if scope == .team { q.append(Self.teamScope) }
         return try await getCancellable("tasks/labels", query: q)
     }
     public func task(_ id: String) async throws -> TaskItem { try await get("tasks/\(id)") }
@@ -2080,9 +2185,10 @@ public final class APIClient: @unchecked Sendable {
     public func wikiEntry(_ id: String) async throws -> WikiEntryDetail {
         try await get("wiki/entries/\(id)", query: [URLQueryItem(name: "include", value: "sources,history,exposure")])
     }
-    /// `GET /wiki/search`: the active entries a query finds in a space, each with why it matched.
+    /// `GET /wiki/search`: the active entries a query finds in a space, each with why it matched, and the sections of
+    /// its documents.
     public func wikiSearch(_ query: String, spaceID: String?) async throws -> WikiSearchResponse {
-        var items = [URLQueryItem(name: "q", value: query), URLQueryItem(name: "include", value: "topics")]
+        var items = [URLQueryItem(name: "q", value: query), URLQueryItem(name: "include", value: "topics,docs")]
         if let spaceID { items.append(URLQueryItem(name: "space", value: spaceID)) }
         return try await getCancellable("wiki/search", query: items)
     }
@@ -2492,6 +2598,77 @@ public final class APIClient: @unchecked Sendable {
         try await delete("integrations/github")
     }
 
+    // MARK: Feishu (docs/feishu-bot-design.md §4.1, §5, §8.1, §14)
+
+    /// `GET /integrations/feishu`: the administrators' switch and the account's app, never its App Secret.
+    public func feishuIntegration() async throws -> FeishuIntegration {
+        try await get("integrations/feishu")
+    }
+
+    /// `PUT /integrations/feishu`: connect an app, or replace the one connected. Saved only once Feishu takes the pair.
+    public func connectFeishu(platform: FeishuPlatform, appID: String, appSecret: String) async throws -> FeishuIntegration {
+        try await put("integrations/feishu",
+                      body: ["platform": platform.rawValue, "appId": appID, "appSecret": appSecret])
+    }
+
+    /// `PATCH /integrations/feishu`: the app's switches and its default workspace (null clears it).
+    public func changeFeishu(_ change: [String: JSONValue]) async throws -> FeishuIntegration {
+        try await patch("integrations/feishu", body: change)
+    }
+
+    /// `PUT /integrations/feishu/access`: who can use the bot.
+    public func saveFeishuAccess(_ access: FeishuAccessSettings) async throws -> FeishuIntegration {
+        try await put("integrations/feishu/access", body: access.change)
+    }
+
+    public func removeFeishu() async throws -> FeishuIntegration {
+        try await delete("integrations/feishu")
+    }
+
+    public func feishuConnectCode() async throws -> FeishuConnectCode {
+        try await postEmpty("integrations/feishu/connect-codes")
+    }
+
+    public func disconnectFeishuOwner() async throws -> FeishuIntegration {
+        try await delete("integrations/feishu/owner")
+    }
+
+    public func sendFeishuTest() async throws {
+        try await postRaw("integrations/feishu/test", body: Optional<Empty>.none)
+    }
+
+    public func feishuChats() async throws -> FeishuChatRoutes {
+        try await get("integrations/feishu/chats")
+    }
+
+    public func setFeishuChat(_ id: String, enabled: Bool) async throws -> FeishuChatRoute {
+        try await patch("integrations/feishu/chats/\(id)", body: ["enabled": enabled])
+    }
+
+    public func removeFeishuChat(_ id: String) async throws {
+        try await deleteRaw("integrations/feishu/chats/\(id)")
+    }
+
+    /// `POST /integrations/feishu/agent-setup`: a session with Orbit Cloud Browser that sets the app up.
+    public func startFeishuAgentSetup() async throws -> FeishuAgentSetup {
+        try await postEmpty("integrations/feishu/agent-setup")
+    }
+
+    /// `GET /integrations/feishu/setup-sessions/:userCode`: what an agent staged under a setup code.
+    public func feishuSetupRequest(code: String) async throws -> FeishuSetupRequest {
+        try await get("integrations/feishu/setup-sessions/\(code)")
+    }
+
+    public func approveFeishuSetup(code: String, appSecret: String, confirmReplace: Bool) async throws -> FeishuIntegration {
+        var body: [String: JSONValue] = ["appSecret": .string(appSecret)]
+        if confirmReplace { body["confirmReplace"] = .bool(true) }
+        return try await post("integrations/feishu/setup-sessions/\(code)/approve", body: body)
+    }
+
+    public func denyFeishuSetup(code: String) async throws {
+        try await postRaw("integrations/feishu/setup-sessions/\(code)/deny", body: Optional<Empty>.none)
+    }
+
     /// `POST /workspaces/:id/clone/retry`: a FAILED clone goes back to PENDING, and the runner is told.
     public func retryClone(workspaceID: String) async throws -> CloneRetryAnswer {
         try await post("workspaces/\(workspaceID)/clone/retry", body: [String: String]())
@@ -2554,6 +2731,29 @@ public final class APIClient: @unchecked Sendable {
     }
     public func rotateRunnerToken(_ id: String) async throws -> RotateTokenResponse { try await postEmpty("runners/\(id)/rotate-token") }
     public func deleteRunner(_ id: String) async throws { try await deleteRaw("runners/\(id)") }
+    /// What a runner of the person's own does for each team they are in. Any other runner answers 404.
+    public func runnerTeams(_ id: String) async throws -> RunnerTeamsAnswer { try await get("runners/\(id)/teams") }
+    /// Add the runner to a team, or open it to the rest of the team or close it again.
+    public func putRunnerTeam(_ id: String, team: String, opened: Bool) async throws -> RunnerTeamView {
+        struct Request: Encodable { let opened: Bool }
+        return try await put("runners/\(id)/teams/\(team)", body: Request(opened: opened))
+    }
+    /// Take the runner back from a team.
+    public func takeRunnerBack(_ id: String, team: String) async throws -> RunnerTeamView {
+        try await delete("runners/\(id)/teams/\(team)")
+    }
+    /// Assign a team's Cloud Machine to a member; nil, sent as a null, to nobody.
+    public func assignRunner(_ id: String, userID: String?) async throws -> RunnerAssigneeAnswer {
+        struct Request: Encodable {
+            let userId: String?
+            enum CodingKeys: CodingKey { case userId }
+            func encode(to encoder: Encoder) throws {
+                var fields = encoder.container(keyedBy: CodingKeys.self)
+                try fields.encode(userId, forKey: .userId)
+            }
+        }
+        return try await put("runners/\(id)/assignee", body: Request(userId: userID))
+    }
     public func createEnrollmentToken(_ req: CreateEnrollmentTokenRequest) async throws -> EnrollmentTokenInfo { try await post("runners/enrollment-tokens", body: req) }
     public func enrollmentTokens() async throws -> [EnrollmentTokenInfo] { try await get("runners/enrollment-tokens") }
 
@@ -2566,6 +2766,7 @@ public final class APIClient: @unchecked Sendable {
         var request = URLRequest(url: baseURL.appendingPathComponent("dl/version.json"))
         request.httpMethod = "GET"
         request.setValue(Self.clientHeader, forHTTPHeaderField: "X-Orbit-Client")
+        request.setValue(UiLanguageCache.resolved(for: baseURL).rawValue, forHTTPHeaderField: "X-Orbit-Locale")
         guard let (data, status) = try? await rawSend(request, cancellationAware: true),
               (200..<300).contains(status),
               let manifest = try? decoder.decode(RunnerReleaseManifest.self, from: data),
@@ -2597,6 +2798,7 @@ public final class APIClient: @unchecked Sendable {
         request.httpMethod = "GET"
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue(Self.clientHeader, forHTTPHeaderField: "X-Orbit-Client")
+        request.setValue(UiLanguageCache.resolved(for: baseURL).rawValue, forHTTPHeaderField: "X-Orbit-Locale")
         guard let (data, status) = try? await rawSend(request, cancellationAware: true) else {
             throw RunnerDownloadError.unreachable(url)
         }
@@ -2998,10 +3200,12 @@ public final class APIClient: @unchecked Sendable {
     }
 
     /// The list with the runs of the page's window (W2), when the server sends them.
-    public func scheduleList(state: String? = nil, workspaceID: String? = nil) async throws -> ScheduleListResponse {
+    public func scheduleList(state: String? = nil, workspaceID: String? = nil,
+                             scope: WorkScope = .mine) async throws -> ScheduleListResponse {
         var query: [URLQueryItem] = []
         if let state { query.append(URLQueryItem(name: "state", value: state)) }
         if let workspaceID { query.append(URLQueryItem(name: "workspaceId", value: workspaceID)) }
+        if scope == .team { query.append(Self.teamScope) }
         return try await get("schedules", query: query)
     }
 
@@ -3396,6 +3600,10 @@ public final class APIClient: @unchecked Sendable {
         try await send(makeRequest(path, method: "POST", body: body))
     }
 
+    private func patchRaw<B: Encodable>(_ path: String, body: B) async throws -> Data {
+        try await send(makeRequest(path, method: "PATCH", body: body))
+    }
+
     private func patch<T: Decodable, B: Encodable>(_ path: String, body: B) async throws -> T {
         let data = try await send(makeRequest(path, method: "PATCH", body: body))
         return try decoder.decode(T.self, from: data)
@@ -3435,7 +3643,9 @@ public final class APIClient: @unchecked Sendable {
         req.httpMethod = method
         if let timeout { req.timeoutInterval = timeout }
         req.setValue(Self.clientHeader, forHTTPHeaderField: "X-Orbit-Client")
+        req.setValue(UiLanguageCache.resolved(for: baseURL).rawValue, forHTTPHeaderField: "X-Orbit-Locale")
         if let device = Self.deviceHeader { req.setValue(device, forHTTPHeaderField: "X-Orbit-Device") }
+        if let account { req.setValue(account, forHTTPHeaderField: Self.accountHeader) }
         if let body {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try encoder.encode(body)

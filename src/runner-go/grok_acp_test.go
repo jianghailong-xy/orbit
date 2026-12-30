@@ -9,7 +9,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -313,6 +315,20 @@ func TestGrokFakeCLIHelper(t *testing.T) {
 		method, _ := msg["method"].(string)
 		id := msg["id"]
 		params := mapValue(msg["params"])
+		// What Grok Build was asked, for a test that reads it back: each request's method and the text of its prompt.
+		if path := os.Getenv("GROK_FAKE_REQUESTS"); path != "" && method != "" {
+			text := ""
+			if blocks, ok := params["prompt"].([]interface{}); ok {
+				for _, block := range blocks {
+					text += firstString(mapValue(block), "text")
+				}
+			}
+			line, _ := json.Marshal(map[string]string{"method": method, "text": text})
+			if f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
+				_, _ = f.Write(append(line, '\n'))
+				_ = f.Close()
+			}
+		}
 
 		// Answer to our permission request.
 		if method == "" && pendingPermID != "" && fmt.Sprint(id) == pendingPermID {
@@ -1030,6 +1046,235 @@ func TestGrokSessionLoopRunsTurnAndRefusesSteer(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(scratch, "meta.json")); err != nil {
 		t.Errorf("expected meta.json written: %v", err)
+	}
+}
+
+// grokSeedRun runs one Grok session process against the fake CLI for a claim whose stored conversation is not on this
+// runner (the fake refuses its session/resume as Grok Build 2.0.13 does, FS_NOT_FOUND), feeding it the messages in
+// order and ending it after the last one completes. It answers how the process ended, what it emitted and what Grok
+// Build was asked.
+type grokSeedRun struct {
+	status   string
+	terminal bool
+	events   []grokEmittedEvent
+	requests []map[string]string
+}
+
+func runGrokOnAMissingConversation(t *testing.T, job *ClaimedSession, stored []StoredEvent, messages ...string) grokSeedRun {
+	t.Helper()
+	t.Setenv("ORBIT_HOME", t.TempDir())
+	prevMCP := grokOrbitMCPCommand
+	grokOrbitMCPCommand = func() (string, []string) { return testOrbitExe, []string{} }
+	t.Cleanup(func() { grokOrbitMCPCommand = prevMCP })
+
+	cwd := t.TempDir()
+	spec := fakeGrokLaunchSpec(t, cwd, "missing_resume", "default")
+	requestsPath := filepath.Join(t.TempDir(), "requests.jsonl")
+	spec.Env = append(spec.Env, "GROK_FAKE_REQUESTS="+requestsPath)
+
+	var mu sync.Mutex
+	next, completed := 0, 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("content-type", "application/json")
+		switch {
+		case strings.Contains(r.URL.Path, "/inbox"):
+			mu.Lock()
+			item := (*RunInboxResponse)(nil)
+			switch {
+			case next < len(messages):
+				item = &RunInboxResponse{Kind: "message", TurnID: fmt.Sprintf("turn-%d", next+1), Content: messages[next]}
+				next++
+			case completed == len(messages) && next == len(messages):
+				item = &RunInboxResponse{Kind: "end", TurnID: "turn-end"}
+				next++
+			}
+			mu.Unlock()
+			if item == nil {
+				time.Sleep(20 * time.Millisecond)
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(item)
+		case strings.HasSuffix(r.URL.Path, "/sessions/"+job.SessionID+"/events"):
+			after, _ := strconv.Atoi(r.URL.Query().Get("after"))
+			page := StoredEventsResponse{Events: []StoredEvent{}}
+			for _, e := range stored {
+				if e.Seq > after {
+					page.Events = append(page.Events, e)
+				}
+			}
+			_ = json.NewEncoder(w).Encode(page)
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	defer srv.Close()
+
+	var run grokSeedRun
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	run.status, run.terminal, _ = runGrokSessionProcess(sessionProcessArgs{
+		ctx:             ctx,
+		shutdownCtx:     context.Background(),
+		t:               NewTransport(srv.URL, "runner-token"),
+		job:             job,
+		leaseGeneration: "gen-1",
+		execDir:         cwd,
+		scratchDir:      t.TempDir(),
+		emit: func(typ string, payload map[string]interface{}) {
+			mu.Lock()
+			run.events = append(run.events, grokEmittedEvent{typ: typ, payload: payload})
+			mu.Unlock()
+		},
+		emitFor: func(turnID, typ string, payload map[string]interface{}) {
+			mu.Lock()
+			run.events = append(run.events, grokEmittedEvent{turnID: turnID, typ: typ, payload: payload})
+			mu.Unlock()
+		},
+		setTurn: func(string) {},
+		completeTurn: func(req TurnCompleteRequest, _ ...context.Context) error {
+			if req.Status != stSucceeded {
+				t.Errorf("turn %s completed %s: %s", req.TurnID, req.Status, req.Error)
+			}
+			mu.Lock()
+			completed++
+			mu.Unlock()
+			return nil
+		},
+		waitTurnPermit: func(context.Context) bool { return true },
+		onLeaseLost:    func(error) {},
+		grokLaunchSpec: &spec,
+	})
+
+	data, _ := os.ReadFile(requestsPath)
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		var request map[string]string
+		if json.Unmarshal([]byte(line), &request) == nil {
+			run.requests = append(run.requests, request)
+		}
+	}
+	return run
+}
+
+// A seeding claim on Grok Build, end to end: the session opens a new conversation — never resuming the one the claim
+// names, which is not on this runner — and the first prompt on it leads with the handoff rendered from the session's
+// stored events up to the claim's maxSeq. The next prompt carries the words alone, the `user` events the clients show
+// are the words alone, and a `session_handoff` event names the conversation the handoff went into.
+func TestGrokSeededClaimStartsANewConversationLedByTheHandoff(t *testing.T) {
+	stored := []StoredEvent{
+		ev(1, evUser, map[string]interface{}{"text": "the launch code word is heliotrope-41"}),
+		ev(2, evToolUse, map[string]interface{}{"id": "call-1", "name": "Bash", "input": map[string]interface{}{"command": "go test ./ledger/..."}}),
+		ev(3, evToolResult, map[string]interface{}{"toolUseId": "call-1", "content": "TOOL-OUTPUT ok orbit/ledger"}),
+		ev(4, evAssistant, map[string]interface{}{"text": "Noted: heliotrope-41."}),
+		// Stored after the claim was made: not part of the conversation before this run.
+		ev(5, evUser, map[string]interface{}{"text": "AFTER-THE-CLAIM"}),
+	}
+	seed := &SessionHandoffSeed{Workspace: "wikova-home", Branch: "orbit/ledger"}
+	job := &ClaimedSession{
+		SessionID: "01950000-0000-7000-8000-000000000002", SessionUUID: "01950000-0000-7000-8000-000000000002",
+		Provider: providerGrok, Agent: AgentExecConfig{Provider: providerGrok, PermissionMode: "default"},
+		RuntimeSessionID: "gone-sess-99", MaxSeq: 4, SeedFromRecord: seed,
+	}
+	msgs, _, _ := replayMessagesFromEvents(stored[:4])
+	handoff, _ := renderSessionHandoff(msgs, seed, sessionHandoffBudget(modelContextWindow(providerGrok, "")), func([]replayMessage) string {
+		t.Fatal("a record that fits was summarized")
+		return ""
+	})
+
+	run := runGrokOnAMissingConversation(t, job, stored, "what is the launch code word?", "thanks")
+	if run.status != stSucceeded || !run.terminal {
+		t.Fatalf("the session ended (%q, %v), want SUCCEEDED and terminal; events: %+v", run.status, run.terminal, run.events)
+	}
+
+	methods := map[string]int{}
+	var prompts []string
+	for _, request := range run.requests {
+		methods[request["method"]]++
+		if request["method"] == "session/prompt" {
+			prompts = append(prompts, request["text"])
+		}
+	}
+	if methods["session/new"] != 1 || methods["session/resume"] != 0 || methods["session/load"] != 0 {
+		t.Fatalf("Grok Build heard %v, want one session/new and no session/resume or session/load", methods)
+	}
+	if len(prompts) != 2 {
+		t.Fatalf("%d session/prompt, want 2: %q", len(prompts), prompts)
+	}
+	if !strings.HasPrefix(prompts[0], handoff+"\n\n") || !strings.HasSuffix(prompts[0], "what is the launch code word?") {
+		t.Fatalf("the first prompt is\n%s\nwant the handoff first and the words last:\n%s", prompts[0], handoff)
+	}
+	for _, want := range []string{
+		`moved here from the workspace "wikova-home"`,
+		"user: the launch code word is heliotrope-41",
+		handoffTrace(t, "go test ./ledger/..."),
+		"assistant: Noted: heliotrope-41.",
+	} {
+		if !strings.Contains(prompts[0], want) {
+			t.Errorf("the first prompt does not carry %q", want)
+		}
+	}
+	if strings.Contains(prompts[0], "AFTER-THE-CLAIM") || strings.Contains(prompts[0], "TOOL-OUTPUT") {
+		t.Errorf("the first prompt carries what the record leaves out:\n%s", prompts[0])
+	}
+	if prompts[1] != "thanks" {
+		t.Fatalf("the second prompt is %q, want the words alone", prompts[1])
+	}
+
+	var users []string
+	var handoffs []map[string]interface{}
+	for _, e := range run.events {
+		switch {
+		case e.typ == evUser:
+			text, _ := e.payload["text"].(string)
+			users = append(users, text)
+		case e.typ == evSystem && e.payload["subtype"] == sessionHandoffSubtype:
+			handoffs = append(handoffs, e.payload)
+		case e.typ == evSystem && e.payload["subtype"] == "init":
+			if e.payload["sessionId"] != "grok-sess-1111" || e.payload["resumed"] != false {
+				t.Errorf("init says %v, want the new conversation, not resumed", e.payload)
+			}
+		}
+	}
+	if !reflect.DeepEqual(users, []string{"what is the launch code word?", "thanks"}) {
+		t.Fatalf("the user events say %q, want the words alone", users)
+	}
+	want := []map[string]interface{}{{"subtype": sessionHandoffSubtype, "sessionId": "grok-sess-1111", "messages": len(msgs), "summarized": 0}}
+	if !reflect.DeepEqual(handoffs, want) {
+		t.Fatalf("session_handoff events %v, want %v", handoffs, want)
+	}
+	if job.SeedFromRecord != nil || job.RuntimeSessionID != "grok-sess-1111" {
+		t.Fatalf("after the handoff the job seeds %v on conversation %q; want no flag, on the new conversation", job.SeedFromRecord, job.RuntimeSessionID)
+	}
+}
+
+// Only the flag starts a moved session fresh. The same claim without it names a conversation that is genuinely
+// missing, and Grok Build's refusal to resume it still fails the session: nothing is opened in its place.
+func TestGrokMissingConversationIsStillRefusedWithoutTheSeedFlag(t *testing.T) {
+	job := &ClaimedSession{
+		SessionID: "01950000-0000-7000-8000-000000000003", SessionUUID: "01950000-0000-7000-8000-000000000003",
+		Provider: providerGrok, Agent: AgentExecConfig{Provider: providerGrok, PermissionMode: "default"},
+		RuntimeSessionID: "gone-sess-99", MaxSeq: 4,
+	}
+	run := runGrokOnAMissingConversation(t, job, nil)
+	if run.status != stFailed || !run.terminal {
+		t.Fatalf("the session ended (%q, %v), want FAILED and terminal", run.status, run.terminal)
+	}
+	refusal := ""
+	for _, e := range run.events {
+		if e.typ == evError {
+			refusal, _ = e.payload["message"].(string)
+		}
+	}
+	if !strings.Contains(refusal, "no saved conversation gone-sess-99") || !strings.Contains(refusal, "Start a new session") {
+		t.Fatalf("the refusal says %q, want the missing conversation named", refusal)
+	}
+	for _, request := range run.requests {
+		if request["method"] == "session/new" || request["method"] == "session/prompt" {
+			t.Fatalf("Grok Build was asked %s for a conversation that is missing: %v", request["method"], run.requests)
+		}
+	}
+	if job.RuntimeSessionID != "gone-sess-99" {
+		t.Fatalf("the job names conversation %q, want the one it was claimed with", job.RuntimeSessionID)
 	}
 }
 

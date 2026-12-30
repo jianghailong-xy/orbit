@@ -169,7 +169,7 @@ function makeController(
         if (!sender || sender.ownerId !== args.where.ownerId) return null;
         return {
           id: args.where.id, title: sender.title, taskId: null, workspace: { name: 'orbit-worker' },
-          permissionMode: null, engine: null, owner: { preferences: null },
+          permissionMode: null, engine: null, owner: { user: { preferences: null } },
         };
       },
       updateMany: async (args: any) => {
@@ -1478,6 +1478,7 @@ function makeReclaimController(runEventTable: RunEventRow[], sessionId: string) 
         {
           id: sessionId,
           ownerId: RUNNER_OWNER,
+          owner: { user: { preferences: {} } },
           status: RunStatus.AWAITING_INPUT,
           // Codex reclaims with the Orbit session id and starts a fresh thread, so this path does
           // not need a runtime id; anything but null is enough for a Job to be built at all.
@@ -1521,7 +1522,7 @@ const at = (minute: number) => `2026-09-18T10:${String(minute).padStart(2, '0')}
  * What ingress stores, and what it refuses to. The noise rows are the per-token `thinking_tokens`
  * pings — 97.8% of this table's rows on 2026-09-18, 98.3% of them from one provider — so this is
  * the write-side half of the retention change; the read paths still filter the same predicate
- * (notNoiseSql) for the rows already archived.
+ * (notNoiseSql) for the ping rows stored before ingress stopped storing them.
  */
 test('ingress stores no system progress ping, and stores everything else whole', async () => {
   const table: RunEventRow[] = [];

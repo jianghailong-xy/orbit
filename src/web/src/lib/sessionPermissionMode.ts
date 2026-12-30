@@ -1,10 +1,16 @@
 import {
   PERMISSION_MODE_CORRECTED_EVENT_SUBTYPE,
   PERMISSION_MODE_CORRECTION_FAILED_EVENT_SUBTYPE,
+  segments as englishSegments,
+  t as englishT,
+  type createTranslator,
+  type Segment,
   type SessionPermissionModeChange,
   type SessionPermissionModeCorrectionRefusal,
 } from '@orbit/shared';
-import { MODE_OPTIONS } from './workspaceDefaults';
+
+type Translator = Pick<ReturnType<typeof createTranslator>, 't' | 'segments'>;
+type TranslateFn = Translator['t'];
 
 /**
  * The composer's Mode capsule and the transcript's mode-change lines, as the owner chose them on
@@ -32,8 +38,18 @@ import { MODE_OPTIONS } from './workspaceDefaults';
 export const pickBecomesAccountDefault = (mode: string): boolean => mode !== 'plan' && mode !== 'default';
 
 /** A mode's word, as the capsule and the menu write it: `acceptEdits` → "Accept Edits". */
-export const permissionModeLabel = (mode: string): string =>
-  MODE_OPTIONS.find((option) => option.value === mode)?.label ?? mode;
+export const permissionModeLabel = (mode: string, t: TranslateFn = englishT): string => {
+  const key = MODE_LABEL_KEY[mode as keyof typeof MODE_LABEL_KEY];
+  return key ? t(key) : mode;
+};
+const MODE_LABEL_KEY = {
+  default: 'sessions.pickerModeDefault',
+  plan: 'sessions.pickerModePlan',
+  acceptEdits: 'sessions.pickerModeAcceptEdits',
+  auto: 'sessions.pickerModeAuto',
+  dontAsk: 'sessions.pickerModeDontAsk',
+  bypassPermissions: 'sessions.pickerModeBypass',
+} as const;
 
 /** How long a switch counts as under way before it is shown as a gap that lasts. Per ruling R1 the
  *  runner corrects an engine that settled below Auto at once, and a pick reaches a resident engine in
@@ -191,13 +207,13 @@ function answeredChange(changes: readonly SessionPermissionModeChange[], refusal
 const sentence = (words: string): string => (/[.!?]$/.test(words) ? words : `${words}.`);
 
 /** Why the capsule shows a refused correction (the board's lasting gap, with the CLI's reason). */
-function refusalReason(refusal: StandingRefusal): { lead: string; rest: string } {
-  const asked = permissionModeLabel(refusal.requested);
+function refusalReason(refusal: StandingRefusal, t: TranslateFn): { lead: string; rest: string } {
+  const mode = permissionModeLabel(refusal.requested, t);
   return {
-    lead: `Running in ${permissionModeLabel(refusal.mode)}.`,
+    lead: t('sessions.pickerModeRunningIn', { mode: permissionModeLabel(refusal.mode, t) }),
     rest: refusal.reason
-      ? `You asked for ${asked}, but the runner couldn’t switch Claude to it: ${sentence(refusal.reason)}`
-      : `You asked for ${asked}, but the runner couldn’t switch Claude to it.`,
+      ? t('sessions.pickerModeRefusedReason', { mode, reason: sentence(refusal.reason) })
+      : t('sessions.pickerModeRefused', { mode }),
   };
 }
 
@@ -212,6 +228,8 @@ export interface ModeCapsuleInput extends ModeFacts {
   /** The refused correction that stands (standingRefusal): the detail's, or the newest among the events loaded. */
   refusal?: StandingRefusal | null;
   now: number;
+  /** The UI language's words; English where the caller gives none. */
+  t?: TranslateFn;
 }
 
 const CLAUDE = 'claude';
@@ -237,66 +255,67 @@ function startingMode(intent: string, facts: ModeFacts): string {
 }
 
 /** Why `mode` is not the intent, where the server substitutes it: a model with no Auto, a root runner. */
-function substitutionReason(intent: string, mode: string, facts: ModeFacts, started: boolean): { lead: string; rest: string } {
-  const lead = `${started ? 'Running' : 'Starts'} in ${permissionModeLabel(mode)}.`;
+function substitutionReason(intent: string, mode: string, facts: ModeFacts, started: boolean, t: TranslateFn): { lead: string; rest: string } {
+  const lead = t(started ? 'sessions.pickerModeRunningIn' : 'sessions.pickerModeStartsIn', { mode: permissionModeLabel(mode, t) });
+  const model = facts.modelLabel;
   if (intent === 'bypassPermissions') {
-    const root = started ? 'You asked for Bypass, but Bypass can’t run on a root runner.' : 'Bypass can’t run on a root runner.';
-    return { lead, rest: facts.modelHasAuto ? root : `${root.slice(0, -1)}, and ${facts.modelLabel} has no Auto.` };
+    return {
+      lead,
+      rest: facts.modelHasAuto
+        ? t(started ? 'sessions.pickerModeRootStarted' : 'sessions.pickerModeRoot')
+        : t(started ? 'sessions.pickerModeRootStartedNoAuto' : 'sessions.pickerModeRootNoAuto', { model }),
+    };
   }
-  return {
-    lead,
-    rest: started
-      ? `You asked for Auto, but ${facts.modelLabel} has no Auto. Pick a model with Auto to get it back.`
-      : `${facts.modelLabel} has no Auto; your pick stays Auto and applies on a model that has it.`,
-  };
+  return { lead, rest: t(started ? 'sessions.pickerModeNoAutoAsked' : 'sessions.pickerModeNoAutoKept', { model }) };
 }
 
-const plain = (mode: string): ModeCapsule => ({
+const plain = (mode: string, t: TranslateFn): ModeCapsule => ({
   mode,
   gap: 'none',
-  label: permissionModeLabel(mode),
+  label: permissionModeLabel(mode, t),
   to: null,
   reason: null,
   switchingUntil: null,
 });
 
-const lasting = (mode: string, reason: { lead: string; rest: string }): ModeCapsule => ({
+const lasting = (mode: string, reason: { lead: string; rest: string }, t: TranslateFn): ModeCapsule => ({
   mode,
   gap: 'lasting',
-  label: permissionModeLabel(mode),
+  label: permissionModeLabel(mode, t),
   to: null,
   reason,
   switchingUntil: null,
 });
 
 export function modeCapsule(input: ModeCapsuleInput): ModeCapsule {
+  const t = input.t ?? englishT;
   const intent = intentOf(input);
   const starting = startingMode(intent, input);
   const actual = input.actual;
   if (!actual) {
     // Not running yet (C1): the mode it will start in, which the server substitutes only where it must.
-    return starting === intent ? plain(intent) : lasting(starting, substitutionReason(intent, starting, input, false));
+    return starting === intent ? plain(intent, t) : lasting(starting, substitutionReason(intent, starting, input, false, t), t);
   }
-  if (actual === intent) return plain(actual);
+  if (actual === intent) return plain(actual, t);
+  const mode = permissionModeLabel(actual, t);
+  const lead = t('sessions.pickerModeRunningIn', { mode });
   // The rule for a run its schedule's condition started, not a mode the engine is still on its way to.
   if (input.latest?.reason === 'CONDITION_RUN' && input.latest.toMode === actual) {
-    return lasting(actual, {
-      lead: `Running in ${permissionModeLabel(actual)}.`,
-      rest: `Runs started by a condition always use ${permissionModeLabel(actual)}.`,
-    });
+    return lasting(actual, { lead, rest: t('sessions.pickerModeCondition', { mode }) }, t);
   }
   // The runner asked Claude for Auto and Claude said no: nothing is under way, and the CLI's words say why.
-  if (refusalStands(input.refusal, input.latest, actual)) return lasting(actual, refusalReason(input.refusal));
+  if (refusalStands(input.refusal, input.latest, actual)) return lasting(actual, refusalReason(input.refusal, t), t);
+  const asked = permissionModeLabel(intent, t);
   if (starting !== intent) {
     // The intent cannot run here; the engine runs in what the server put in its place.
     return actual === starting
-      ? lasting(actual, substitutionReason(intent, actual, input, true))
-      : lasting(actual, { lead: `Running in ${permissionModeLabel(actual)}.`, rest: `You asked for ${permissionModeLabel(intent)}.` });
+      ? lasting(actual, substitutionReason(intent, actual, input, true, t), t)
+      : lasting(actual, { lead, rest: t('sessions.pickerModeAsked', { mode: asked }) }, t);
   }
   // A pick of this client on its way to the engine: no gap, the mode picked (01-web-07). Read again when its window
   // ends, when an engine that never took it is a gap that lasts.
   if (ownerPickPending(input.pickedAt, input.now)) {
-    return { ...plain(intent), switchingUntil: input.pickedAt! + MODE_SWITCH_WINDOW_MS };
+    return { ...plain(intent, t), switchingUntil: input.pickedAt! + MODE_SWITCH_WINDOW_MS };
   }
   // The intent can run here, so the engine is on its way to it: Claude settled below the Auto it was
   // asked for and the runner corrects it (R1).
@@ -308,24 +327,24 @@ export function modeCapsule(input: ModeCapsuleInput): ModeCapsule {
     (latest.cause === 'ENGINE_REPORT' || latest.cause === 'RESPAWN');
   const since = settledBelow ? Date.parse(latest!.at) : (input.pickedAt ?? Number.NaN);
   const until = since + MODE_SWITCH_WINDOW_MS;
-  const lead = `Running in ${permissionModeLabel(actual)}.`;
   if (Number.isFinite(until) && input.now < until) {
     return {
       mode: actual,
       gap: 'switching',
-      label: `${permissionModeLabel(actual)} → ${permissionModeLabel(intent)}`,
-      to: permissionModeLabel(intent),
+      label: `${mode} → ${asked}`,
+      to: asked,
       reason: settledBelow
-        ? { lead, rest: 'Claude started below the Auto you asked for; the runner is switching it to Auto now.' }
-        : { lead, rest: `Switching to ${permissionModeLabel(intent)} now.` },
+        ? { lead, rest: t('sessions.pickerModeSettledBelow') }
+        : { lead, rest: t('sessions.pickerModeSwitching', { mode: asked }) },
       switchingUntil: until,
     };
   }
   return lasting(
     actual,
     settledBelow
-      ? { lead, rest: 'Claude started below the Auto you asked for, and the runner hasn’t switched it back.' }
-      : { lead, rest: `You asked for ${permissionModeLabel(intent)}; the engine hasn’t switched yet.` },
+      ? { lead, rest: t('sessions.pickerModeStillBelow') }
+      : { lead, rest: t('sessions.pickerModeNotSwitched', { mode: asked }) },
+    t,
   );
 }
 
@@ -333,9 +352,13 @@ export function modeCapsule(input: ModeCapsuleInput): ModeCapsule {
  * The note after a mode's name in the menu, where the model changes what it does (C1): Auto on a
  * model with no Auto stays selectable and says what the session does instead.
  */
-export function autoMenuNote(facts: Pick<ModeFacts, 'engine' | 'modelHasAuto' | 'modelLabel'>, started: boolean): string | null {
+export function autoMenuNote(
+  facts: Pick<ModeFacts, 'engine' | 'modelHasAuto' | 'modelLabel'>,
+  started: boolean,
+  t: TranslateFn = englishT,
+): string | null {
   if (facts.engine !== CLAUDE || facts.modelHasAuto) return null;
-  return `not on ${facts.modelLabel}, ${started ? 'runs as' : 'starts in'} Default`;
+  return t(started ? 'sessions.pickerModeNoAutoRuns' : 'sessions.pickerModeNoAutoStarts', { model: facts.modelLabel });
 }
 
 /** One line of the transcript recording a mode change (B1): the sentence around the mode it names. */
@@ -353,27 +376,35 @@ export interface ModeChangeLine {
 }
 
 /** Where the owner was when they changed it, as `session_permission_mode_change.client` names it. */
-function byWhom(client: string | null): string {
+function byWhom(client: string | null, t: TranslateFn): string {
   switch (client) {
     case 'web':
-      return 'by you, on the web';
+      return t('sessions.consoleModeByWeb');
     case 'ios':
-      return 'by you, on iPhone';
+      return t('sessions.consoleModeByIphone');
     case 'macos':
-      return 'by you, on Mac';
+      return t('sessions.consoleModeByMac');
     case 'android':
-      return 'by you, on Android';
+      return t('sessions.consoleModeByAndroid');
     case 'terminal':
-      return 'by you, in the terminal';
+      return t('sessions.consoleModeByTerminal');
     case 'feishu':
-      return 'by you, in Feishu';
+      return t('sessions.consoleModeByFeishu');
     case 'session':
-      return 'by another session';
+      return t('sessions.consoleModeBySession');
     case 'pat':
-      return 'with an access token';
+      return t('sessions.consoleModeByToken');
     default:
-      return 'by you';
+      return t('sessions.consoleModeByYou');
   }
+}
+
+/** A line's sentence cut around the mode it names, the one part of it drawn bold. */
+function aroundMode(sentence: readonly Segment[]): Pick<ModeChangeLine, 'before' | 'mode' | 'after'> {
+  const text = (parts: readonly Segment[]): string =>
+    parts.map((part) => (part.type === 'text' ? part.text : text(part.children))).join('');
+  const at = sentence.findIndex((part) => part.type === 'tag');
+  return { before: text(sentence.slice(0, at)), mode: text(sentence.slice(at, at + 1)), after: text(sentence.slice(at + 1)) };
 }
 
 /**
@@ -389,6 +420,7 @@ export function modeChangeLines(
     /** Whether a pick of this client (on the web) is on its way to the engine (ownerPickPending). */
     pickPending?: boolean;
   },
+  { t, segments }: Translator = { t: englishT, segments: englishSegments },
 ): ModeChangeLine[] {
   const intent = intentOf(facts);
   const refusals = facts.refusals ?? [];
@@ -404,70 +436,70 @@ export function modeChangeLines(
     const next = changes[i + 1];
     const latest = i === changes.length - 1;
     const gap = latest && gapOpen && change.toMode === facts.actual && !standing;
-    const mode = permissionModeLabel(change.toMode);
-    const line = (before: string, after = '', amber = gap): void => {
+    const mode = permissionModeLabel(change.toMode, t);
+    const line = (sentence: readonly Segment[], amber = gap): void => {
       // By seq where the server numbers its changes: two can share a moment, cause and mode, never a seq.
       const key = change.seq !== undefined ? `seq-${change.seq}` : `${change.at}|${change.cause}|${change.toMode}|${i}`;
       lineOf.set(i, lines.length);
-      lines.push({ key, at: change.at, before, mode, after, gap: amber });
+      lines.push({ key, at: change.at, ...aroundMode(sentence), gap: amber });
     };
     // Why the mode is not the intent, for the line behind a gap the server's substitution opened.
     const substituted = gap && startingMode(intent, facts) === change.toMode;
-    const because = substituted
+    const why = substituted
       ? intent === 'bypassPermissions'
-        ? ', not Bypass — Bypass can’t run on a root runner'
-        : ` — ${facts.modelLabel} has no Auto`
+        ? t('sessions.consoleModeWhyRoot', { asked: permissionModeLabel(intent, t) })
+        : t('sessions.consoleModeWhyNoAuto', { model: facts.modelLabel })
       : gap
-        ? `, not ${permissionModeLabel(intent)}`
+        ? t('sessions.consoleModeWhyNot', { asked: permissionModeLabel(intent, t) })
         : '';
+    const claimed = change.fromMode ? 'sessions.consoleModeResumedIn' : 'sessions.consoleModeStartedIn';
     switch (change.cause) {
       case 'CLAIM':
         // The server says when the claim handed another mode than the one asked for, and why.
         if (change.reason === 'SCHEDULED_RUN') {
           // The rule, not a gap.
-          line(change.fromMode ? 'Resumed in ' : 'Started in ', ' — scheduled runs always use Auto', false);
+          line(segments(claimed, { mode, why: t('sessions.consoleModeWhyScheduled') }), false);
         } else if (change.reason === 'CONDITION_RUN') {
           // The rule for a run its schedule's condition started, not a gap.
-          line(change.fromMode ? 'Resumed in ' : 'Started in ', ' — runs started by a condition always use Default', false);
+          line(segments(claimed, { mode, why: t('sessions.consoleModeWhyCondition') }), false);
         } else if (change.reason === 'ROOT_RUNNER') {
-          const asked = permissionModeLabel(change.requestedMode ?? 'bypassPermissions');
-          line(change.fromMode ? 'Resumed in ' : 'Started in ', `, not ${asked} — ${asked} can’t run on a root runner`);
+          const asked = permissionModeLabel(change.requestedMode ?? 'bypassPermissions', t);
+          line(segments(claimed, { mode, why: t('sessions.consoleModeWhyRoot', { asked }) }));
         } else if (facts.scheduled && facts.engine === CLAUDE && change.toMode === 'auto') {
-          line(change.fromMode ? 'Resumed in ' : 'Started in ', ' — scheduled runs always use Auto');
-        } else if (change.fromMode) {
-          line('Resumed in ', because);
-        } else if (gap) {
-          line('Started in ', because);
+          line(segments(claimed, { mode, why: t('sessions.consoleModeWhyScheduled') }));
+        } else if (change.fromMode || gap) {
+          line(segments(claimed, { mode, why }));
         }
         return;
       case 'OWNER_PICK':
-        if (substituted && intent === 'auto') line('Mode now ', ` — you picked ${facts.modelLabel}, which has no Auto`);
-        else line('Mode set to ', ` ${byWhom(change.client)}${because}`);
+        if (substituted && intent === 'auto') line(segments('sessions.consoleModeNowPicked', { mode, model: facts.modelLabel }));
+        else line(segments('sessions.consoleModeSetBy', { mode, who: byWhom(change.client, t), why }));
         return;
       case 'ENGINE_REPORT':
         if (next?.cause === 'RUNNER_CORRECTION') return;
         // Claude confirming the pick on its way, before the server puts its report down to the pick
         // (attributeEngineConfirmation): the line the pick is recorded as.
-        if (latest && facts.pickPending && change.toMode === intent) line('Mode set to ', ` ${byWhom('web')}`);
-        else line('Claude started in ', because);
+        if (latest && facts.pickPending && change.toMode === intent) {
+          line(segments('sessions.consoleModeSetBy', { mode, who: byWhom('web', t), why: '' }));
+        } else line(segments('sessions.consoleModeClaudeStartedIn', { mode, why }));
         return;
       case 'RUNNER_CORRECTION': {
         // What it corrected: Claude's start, or its re-spawn when that is the change before.
-        const how = changes[i - 1]?.cause === 'RESPAWN' ? 'restarted' : 'started';
-        if (change.fromMode) line('Mode set back to ', ` by the runner — Claude had ${how} in ${permissionModeLabel(change.fromMode)}`);
-        else line('Mode set to ', ' by the runner');
+        const how = changes[i - 1]?.cause === 'RESPAWN' ? 'sessions.consoleModeSetBackRestarted' : 'sessions.consoleModeSetBackStarted';
+        if (change.fromMode) line(segments(how, { mode, from: permissionModeLabel(change.fromMode, t) }));
+        else line(segments('sessions.consoleModeSetByRunner', { mode }));
         return;
       }
       case 'RESPAWN':
         // Back in the mode asked for, the intent was applied again; in another, that is what it came back in.
-        if (change.toMode === intent) line('Claude restarted; mode ', ' re-applied');
-        else line('Claude restarted in ', because);
+        if (change.toMode === intent) line(segments('sessions.consoleModeReapplied', { mode }));
+        else line(segments('sessions.consoleModeRestartedIn', { mode, why }));
         return;
       case 'ORBIT_CHANGE':
-        line('Mode set to ', ` by Orbit${because}`);
+        line(segments('sessions.consoleModeSetByOrbit', { mode, why }));
         return;
       default:
-        line('Mode now ', because);
+        line(segments('sessions.consoleModeNow', { mode, why }));
     }
   });
   for (const refusal of refusals) {
@@ -476,15 +508,16 @@ export function modeChangeLines(
     const answered = answeredChange(changes, refusal);
     const reportLine = answered === null ? undefined : lines[lineOf.get(answered) ?? -1];
     if (reportLine) reportLine.seq = refusal.seq;
+    const said = { mode: permissionModeLabel(refusal.mode, t), asked: permissionModeLabel(refusal.requested, t) };
     lines.push({
       key: `refused|${refusal.seq}`,
       at: refusal.at,
       seq: refusal.seq,
-      before: 'Claude stays in ',
-      mode: permissionModeLabel(refusal.mode),
-      after: refusal.reason
-        ? ` — the runner couldn’t switch it to ${permissionModeLabel(refusal.requested)}: ${refusal.reason}`
-        : ` — the runner couldn’t switch it to ${permissionModeLabel(refusal.requested)}`,
+      ...aroundMode(
+        refusal.reason
+          ? segments('sessions.consoleModeStaysInReason', { ...said, reason: refusal.reason })
+          : segments('sessions.consoleModeStaysIn', said),
+      ),
       gap: refusal === standing,
     });
   }

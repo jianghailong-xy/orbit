@@ -4,6 +4,7 @@ import { uuidToBase62, type RunQuestionCard } from '@orbit/shared';
 import { orchestrationEnabled } from '../common/orchestration-switch';
 import { COORDINATOR_PAUSE_SELECT, conversationIsPaused } from '../projects/coordinator-evidence-queue';
 import { conversationIsOver } from '../projects/project-open-item';
+import { preferencesHolderOf, WORK_PREFERENCES } from '../auth/work-people';
 import { openFuseEpisodeId } from '../projects/project-fuse';
 import { runItemHold } from '../projects/run-item-hold';
 import { attribute, readBlockSender } from './session-message';
@@ -19,7 +20,7 @@ export function questionApprovalId(key: string | null | undefined): string | nul
 /** Read again inside the turn transaction: a coordinator rotation must not misaddress a question. */
 export async function questionRecipient(db: Db, sessionId: string) {
   const run = await db.session.findUnique({ where: { id: sessionId }, select: {
-    ownerId: true, task: { select: { project: true } }, owner: { select: { preferences: true } },
+    ownerId: true, task: { select: { project: true } }, ...WORK_PREFERENCES,
   } });
   const project = run?.task?.project;
   if (!run || !project) return null;
@@ -28,7 +29,7 @@ export async function questionRecipient(db: Db, sessionId: string) {
   const reason = !project.coordinatorSessionId ? 'NO_COORDINATOR'
     : !coordinator || conversationIsOver(coordinator) ? 'REVIEWER_ENDED'
     : conversationIsPaused(coordinator) || await openFuseEpisodeId(db, project.id) ? 'COORDINATOR_PAUSED'
-    : project.coordinatorSessionId === sessionId || !orchestrationEnabled(run.owner) ? 'UNREACHABLE' : null;
+    : project.coordinatorSessionId === sessionId || !orchestrationEnabled(preferencesHolderOf(run)) ? 'UNREACHABLE' : null;
   return { ownerId: run.ownerId, project, reason };
 }
 

@@ -77,9 +77,9 @@ final class RunnerUpdateLaterTests: XCTestCase {
         let read = { (name: String) in try String(contentsOf: app.appendingPathComponent(name), encoding: .utf8) }
         let control = try read("RunnerUpdateLaterControl.swift")
         XCTAssertTrue(control.contains("#if os(iOS)"))
-        XCTAssertTrue(control.contains(".orbitConfirmation(RunnerUpdateLater.sheetMessage(version: version, machine: machine),"))
-        XCTAssertTrue(control.contains("RunnerUpdateLater.sheetRows(now: Date())"))
-        XCTAssertTrue(control.contains("RunnerUpdateLater.menuRows(now: Date())"))
+        XCTAssertTrue(control.contains(".orbitConfirmation(RunnerUpdateLater.sheetMessage(version: version, machine: machine, l10n: l10n),"))
+        XCTAssertTrue(control.contains("RunnerUpdateLater.sheetRows(now: Date(), l10n: l10n)"))
+        XCTAssertTrue(control.contains("RunnerUpdateLater.menuRows(now: Date(), l10n: l10n)"))
         XCTAssertTrue(control.contains("app.runners?.postponeUpdate(runnerID, until: until)"))
 
         let updating = try read("Console/RunnerUpdatingViews.swift")
@@ -94,7 +94,10 @@ final class RunnerUpdateLaterTests: XCTestCase {
         let page = try read("SkillsRunnersView.swift")
         XCTAssertTrue(page.contains(#"if card.phase == "draining" || card.phase == "postponed" {"#))
         XCTAssertTrue(page.contains(#"change: card.phase == "postponed")"#))
-        XCTAssertTrue(page.contains("Button(RunnerPageCopy.RUNNER_UPDATE_NOW) { confirmingUpdateNow = true }"))
-        XCTAssertTrue(page.contains("Button(RunnerPageCopy.RUNNER_UPDATE_NOW_CONFIRM) { updateRunner() }"))
+        XCTAssertTrue(page.contains("Button(RunnerPageCopy.updateNow(l10n)) { confirmingUpdateNow = true }"))
+        XCTAssertTrue(page.contains("Button(RunnerPageCopy.updateNowConfirm(l10n)) { updateRunner() }"))
+        XCTAssertEqual(RunnerPageCopy.updateNow(OrbitL10n(.en)), RunnerPageCopy.RUNNER_UPDATE_NOW)
+        XCTAssertEqual(RunnerPageCopy.updateNowConfirm(OrbitL10n(.en)), RunnerPageCopy.RUNNER_UPDATE_NOW_CONFIRM)
+        XCTAssertNotEqual(RunnerPageCopy.updateNow(OrbitL10n(.zhHans)), RunnerPageCopy.RUNNER_UPDATE_NOW)
     }
 }

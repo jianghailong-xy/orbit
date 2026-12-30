@@ -497,6 +497,8 @@ describe('sessionLine says Orbit for the message Orbit wrote', () => {
     expect(row({ lastUserFrom: { sessionId: 'session-1', title: 'Build the package' } })).toBe('Build the package: ship it');
     expect(row({ lastUserFromOrbit: { coordinatorDelivery: null } })).toBe('Orbit: ship it');
     expect(row({ lastUserFromExternal: { source: 'FEISHU', name: 'Lin Mei' } })).toBe('From Feishu · Lin Mei: ship it');
+    expect(row({ lastUserFromExternal: { source: 'DINGTALK', name: 'Lin Mei' } })).toBe('From DingTalk · Lin Mei: ship it');
+    expect(row({ lastUserFromExternal: { source: 'DINGTALK', name: null } })).toBe('From DingTalk: ship it');
     expect(row({})).toBe('You: ship it');
   });
 

@@ -42,7 +42,7 @@ const spaceOf = (repository: string, index = 0) => ({
   updatedAt: '2026-11-01T00:00:00.000Z',
   pendingOps: 0,
   planWaiting: 0,
-  workspaceIds: [],
+  workspaceIds: [] as string[],
   docs: null,
 });
 
@@ -191,10 +191,13 @@ describe('the Create wiki form once a wiki exists', () => {
     const label = (id: string) => choices.find((choice) => choice.id === ID[id])!.label;
     const offline = (id: string) => (choices.find((choice) => choice.id === ID[id])!.online ? '' : 'offline');
     expect(groups()).toEqual(
-      start.hasWiki.groups.map((group) => ({
-        label: `${group.repository}${group.hasWiki ? start.hasWiki.label : ''}`,
-        options: group.choices.map((id) => ({ label: `${label(id)}${offline(id)}`, disabled: group.hasWiki })),
-      })),
+      [
+        ...start.hasWiki.groups.map((group) => ({
+          label: `${group.repository}${group.hasWiki ? start.hasWiki.label : ''}`,
+          options: group.choices.map((id) => ({ label: `${label(id)}${offline(id)}`, disabled: group.hasWiki })),
+        })),
+        { label: 'No repository', options: [{ label: label('no'), disabled: false }] },
+      ],
     );
   });
 
@@ -227,8 +230,19 @@ describe('the Create wiki form once a wiki exists', () => {
     expect(dialog()).toBeTruthy();
   });
 
-  it('can press nothing when every repository has a wiki', async () => {
+  it('makes a wiki for a workspace with no repository, named after it, with no repository sent', async () => {
+    await render('/', <WikiCreateDialog workspaceId={ID.no} onClose={() => {}} />);
+    expect(words(dialog())).toContain('This workspace has no repository, so this wiki will describe its folder.');
+    await press(button('Create wiki', dialog()!));
+    expect(writes).toHaveLength(1);
+    const body = writes[0]!.body as { title: string; maintenance: { workspaceId: string } };
+    expect(body).not.toHaveProperty('repoUrl');
+    expect([body.title, body.maintenance.workspaceId]).toEqual(['notes', ID.no]);
+  });
+
+  it('can press nothing when every repository, and every workspace without one, has a wiki', async () => {
     spaces = start.hasWiki.allHaveWikis.wikis.map((repository, index) => spaceOf(repository, index));
+    spaces[0]!.workspaceIds = [ID.no!];
     await render('/', <WikiCreateDialog onClose={() => {}} />);
     expect(button('Create wiki', dialog()!).hasAttribute('disabled')).toBe(true);
   });

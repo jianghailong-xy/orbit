@@ -57,7 +57,7 @@ final class PendingTrayWiringTests: XCTestCase {
         let composer = try source(app + "Views/ComposerView.swift")
         XCTAssertTrue(composer.contains(".contextMenu {"))
         XCTAssertTrue(composer.contains("await console.send(authoritative: status, queueForNextTurn: true)"))
-        XCTAssertTrue(composer.contains("Label(\"Queue for next turn\""))
+        XCTAssertTrue(composer.contains("Label(l10n.t(OrbitL10n.Sessions.trayQueueForNextTurn)"))
         XCTAssertTrue(composer.contains("SteerDelivery.runtimeTakesMidTurnSteer(console.engine)"),
                       "offered only where the message would otherwise go into the turn")
     }

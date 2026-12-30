@@ -1,4 +1,9 @@
+import { t as englishT } from './i18n/generated/en.js';
+import type { createTranslator } from './i18n/generated/keys.js';
 import type { SourceFixAction } from './source';
+
+/** A client passes the translator it loaded; left out, the words are English (what the server stores). */
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * What to do about a refused start, in the words a person acts on.
@@ -19,91 +24,49 @@ import type { SourceFixAction } from './source';
  */
 export function dispatchRefusalNextStep(
   refusal: { fixAction: SourceFixAction | string; ref: string | null },
+  t: TranslateFn = englishT,
 ): string {
-  const again = 'Until then, a new start meets the same refusal.';
-  const line = refusal.ref ? `the integration line ${branchName(refusal.ref)}` : 'the line this run starts from';
   switch (refusal.fixAction) {
     case 'SYNC_INTEGRATION_LINE':
-      return (
-        `The dependency has landed — what is missing is its landed commit on ${line}: the dependency's work `
-        + 'reached upstream, and this line has not taken in upstream yet. Bring this line up to date with '
-        + 'upstream first (the main sync at the next task landing does that; if it cannot wait, merge upstream '
-        + 'into this line from its tip and push it back, with no rebase and no force push), then start it. '
-        + 'Until then, a new start meets the same refusal: it begins from the same tip and asks for the same '
-        + 'commits.'
-      );
+      return t('projects.taskRefusalSyncLine', {
+        line: refusal.ref
+          ? t('projects.taskRefusalLineNamed', { ref: branchName(refusal.ref) })
+          : t('projects.taskRefusalLineUnnamed'),
+      });
     case 'FIX_REF':
       // §10.1's one code whose cause is the line itself: there is nothing to sync and nothing to
       // restore, the ref the run was told to start from simply is not there. Said without naming a
       // gate, because the answer is the same whether the runner found that out with `ls-remote`
       // before a pin or with a checkout after one.
-      return (
-        `The repository had no ${refusal.ref ? `\`${refusal.ref}\`` : 'ref for this run to start from'} when `
-        + 'it was resolved: it does not exist yet, it was deleted, or it does not match the name in the '
-        + `project's binding. Create it first (this project's first landing on this line creates it), or `
-        + `change the binding's integrationRef to the one that exists, then start it. ${again}`
-      );
+      return refusal.ref ? t('projects.taskRefusalFixRef', { ref: refusal.ref }) : t('projects.taskRefusalFixRefUnnamed');
     case 'RESTORE_COMMIT':
-      return (
-        'The repository of the runner that runs it does not have the pinned commit: fetch or restore it '
-        + `into that repository, then start it. ${again}`
-      );
+      return t('projects.taskRefusalRestoreCommit');
     case 'ENABLE_ISOLATION':
-      return (
-        'The runner could not create a separate worktree at the pinned commit: check that '
-        + `this workspace's workDir is a git repository and that worktree isolation is not turned off, `
-        + 'and work through the `git worktree add` error in '
-        + `the runner's own words above, then start it. ${again}`
-      );
+      return t('projects.taskRefusalEnableIsolation');
+    case 'FIX_RUNNER_CHECKOUT':
+      return t('projects.taskRefusalRunnerCheckout');
     case 'RETRY_OR_FIX_CREDENTIALS':
-      return (
-        'The runner could not reach the repository or its credentials were refused. Check the network '
-        + `connection and the runner's git credentials for this repository, then start it. ${again}`
-      );
+      return t('projects.taskRefusalCredentials');
     case 'CLONE_WORKSPACE_REPO':
-      return 'Clone the project repository into the work folder, point the workspace at a clone, or remove the project’s codebase binding.';
+      return t('projects.taskRefusalCloneRepo');
     case 'FIX_WORKSPACE_REMOTE':
-      return (
-        'The checkout on this machine does not have the git remote this project reads from. Add the '
-        + `missing remote in that checkout, choose another machine, or mark the task as not needing code, then start it. ${again}`
-      );
+      return t('projects.taskRefusalFixRemote');
     case 'BIND_CODEBASE':
-      return (
-        'This project has no repository bound to it yet. Bind a repository to the project, or mark the '
-        + `task as not needing code, then start it. ${again}`
-      );
+      return t('projects.taskRefusalBindCodebase');
     case 'FIX_WORKSPACE_REPO':
-      return (
-        'The checkout on this machine is a different repository from the one bound to this project. '
-        + `Point the workspace to the project's repository or choose another machine, then start it. ${again}`
-      );
+      return t('projects.taskRefusalFixRepo');
     case 'UPGRADE_RUNNER':
-      return (
-        'This runner is too old to resolve a pinned project baseline. Upgrade the runner or choose an '
-        + `up-to-date machine, then start it. ${again}`
-      );
+      return t('projects.taskRefusalUpgradeRunner');
     case 'START_NEW_RUN':
-      return (
-        'This session baseline is already finalized and cannot be resolved again. Start a new run '
-        + 'for the task.'
-      );
+      return t('projects.taskRefusalNewRun');
     case 'FIX_CODEBASE_CONFIG':
-      return (
-        'This project\'s repository binding has an invalid ref, commit, or authority setting. Fix the '
-        + `project's codebase configuration, then start it. ${again}`
-      );
+      return t('projects.taskRefusalFixConfig');
     case 'ASSIGN_ON_FORK_RUNNER':
-      return (
-        'This forked task starts from a session snapshot that exists only on the original session\'s '
-        + `machine. Assign it to a workspace on that machine, then start it. ${again}`
-      );
+      return t('projects.taskRefusalForkRunner');
     case 'FORK_OUTSIDE_PROJECT':
-      return (
-        'A project with a repository binding starts every task from its own integration line rather '
-        + `than a session snapshot. Move the task outside this project or land the forking session first, then start it. ${again}`
-      );
+      return t('projects.taskRefusalForkOutside');
     default:
-      return `Check the refusal details above, fix the repository or workspace setup, then start it. ${again}`;
+      return t('projects.taskRefusalDefault');
   }
 }
 

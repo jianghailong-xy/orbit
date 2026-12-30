@@ -24,6 +24,8 @@ final class NewSessionEnginePopoverTests: XCTestCase {
         let notInstalled = choice(slug: CursorRuntime.engine, label: "Cursor CLI",
                                   unavailable: "Not installed", fixEngine: CursorRuntime.engine)
         XCTAssertEqual(SessionProviderChoices.engineReasonText(notInstalled), "Not installed →")
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(SessionProviderChoices.engineReasonText(notInstalled, l10n: zh), "\(zh.t(OrbitL10n.Settings.runnerEngineNotInstalled)) →")
         XCTAssertFalse(SessionProviderChoices.engineReasonBelowName(notInstalled))
 
         let updateRunner = choice(slug: CursorRuntime.engine, label: "Cursor CLI",
@@ -51,6 +53,9 @@ final class NewSessionEnginePopoverTests: XCTestCase {
         let dshNoKey = choice(slug: "dsh", label: "DeepSeek Harness", hasProvider: false,
                               unavailable: DshRuntime.connectKey, fixEngine: DshRuntime.connectFix)
         XCTAssertEqual(SessionProviderChoices.engineReasonText(dshNoKey), "\(DshRuntime.connectKey) →")
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(SessionProviderChoices.engineReasonText(dshNoKey, l10n: zh), "\(zh.t(OrbitL10n.Sessions.pickerConnectDeepSeek)) →")
+        XCTAssertNotEqual(DshRuntime.connectKey, zh.t(OrbitL10n.Sessions.pickerConnectDeepSeek))
         XCTAssertTrue(SessionProviderChoices.engineReasonBelowName(dshNoKey))
 
         let opencodeMissing = choice(slug: "opencode", label: "OpenCode",

@@ -5,19 +5,6 @@ import { wikiHealthQuery, wikiTrashQuery } from '../lib/queries';
 import { useToast } from '../lib/toast';
 import type { WikiSpaceRow } from '../lib/wiki';
 import {
-  WIKI_CANCEL,
-  WIKI_TRASH_CLOSE,
-  WIKI_TRASH_CONFIRM,
-  WIKI_TRASH_DELETE_PERMANENTLY,
-  WIKI_TRASH_KEPT,
-  WIKI_TRASH_LEAVES,
-  WIKI_TRASH_OPEN_TRASH,
-  WIKI_TRASH_PAGE_EMPTY,
-  WIKI_TRASH_PAGE_LEAD,
-  WIKI_TRASH_PAGE_TITLE,
-  WIKI_TRASH_PURGE_CONFIRM,
-  WIKI_TRASH_PURGE_QUESTION,
-  WIKI_TRASH_RESTORE,
   wikiMovedToTrash,
   wikiRestored,
   wikiTrashBody,
@@ -31,19 +18,22 @@ import { SidebarNavIcon } from './SidebarNavIcon';
 import { Button } from './ui/Button';
 import { useConfirm } from './ui/ConfirmDialog';
 import { Dialog } from './ui/Dialog';
+import { useLocale } from '../lib/locale';
+import { currentTranslator } from '../lib/localeState';
 
 /**
  * What the question says. The dialog opens at once and the entries are read behind it, so a press never waits on a
  * count, and a read that fails leaves a sentence with no number in it.
  */
 function WikiTrashDescription({ space }: { space: WikiSpaceRow }) {
+  useLocale();
   const health = useQuery(wikiHealthQuery(space.id));
   return (
     <div className="wk-delete-lines">
-      <div>{WIKI_TRASH_LEAVES}</div>
+      <div>{currentTranslator().t('wiki.trashLeaves')}</div>
       <div>{wikiTrashBody(health.data?.entries ?? null, space.docs?.written ?? 0)}</div>
       {space.repoUrlNorm && <div>{wikiTrashComesBack(space.repoUrlNorm)}</div>}
-      <div>{WIKI_TRASH_KEPT}</div>
+      <div>{currentTranslator().t('wiki.trashKept')}</div>
     </div>
   );
 }
@@ -61,8 +51,8 @@ export function useMoveWikiToTrash(afterMoved: (space: WikiSpaceRow) => void) {
     void confirm({
       title: wikiTrashQuestion(name),
       description: <WikiTrashDescription space={space} />,
-      confirmText: WIKI_TRASH_CONFIRM,
-      cancelText: WIKI_CANCEL,
+      confirmText: currentTranslator().t('wiki.trashConfirm'),
+      cancelText: currentTranslator().t('wiki.cancel'),
       danger: true,
       onConfirm: async () => {
         await moveWikiSpaceToTrash(space.id);
@@ -79,6 +69,7 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 
 /** One wiki in Trash: its name, when it went and when it goes, and the two things that can be done with it. */
 function WikiTrashItem({ row, onPurge }: { row: WikiTrashRow; onPurge: (row: WikiTrashRow) => void }) {
+  useLocale();
   const client = useQueryClient();
   const toast = useToast();
   const [restoring, setRestoring] = useState(false);
@@ -108,10 +99,10 @@ function WikiTrashItem({ row, onPurge }: { row: WikiTrashRow; onPurge: (row: Wik
       </div>
       <div className="wk-trash-acts">
         <Button loading={restoring} onClick={() => void restore()}>
-          {WIKI_TRASH_RESTORE}
+          {currentTranslator().t('wiki.trashRestore')}
         </Button>
         <Button variant="text" danger disabled={restoring} onClick={() => onPurge(row)}>
-          {WIKI_TRASH_DELETE_PERMANENTLY}
+          {currentTranslator().t('wiki.trashDeletePermanently')}
         </Button>
       </div>
       {refusal && (
@@ -128,16 +119,17 @@ function WikiTrashItem({ row, onPurge }: { row: WikiTrashRow; onPurge: (row: Wik
  * own would take the slug `trash` from one. Each wiki in it can be restored, or deleted permanently after a question.
  */
 export function WikiTrashDialog({ onClose }: { onClose: () => void }) {
+  useLocale();
   const client = useQueryClient();
   const trash = useQuery(wikiTrashQuery());
   const [confirm, holder] = useConfirm();
   const rows = trash.data?.spaces ?? [];
   const purge = (row: WikiTrashRow): void => {
     void confirm({
-      title: WIKI_TRASH_PURGE_QUESTION,
+      title: currentTranslator().t('wiki.trashPurgeQuestion'),
       description: wikiTrashPurgeBody(row.entries),
-      confirmText: WIKI_TRASH_PURGE_CONFIRM,
-      cancelText: WIKI_CANCEL,
+      confirmText: currentTranslator().t('wiki.trashPurgeConfirm'),
+      cancelText: currentTranslator().t('wiki.cancel'),
       danger: true,
       onConfirm: async () => {
         await purgeWikiSpace(row.id);
@@ -148,17 +140,17 @@ export function WikiTrashDialog({ onClose }: { onClose: () => void }) {
   return (
     <Dialog
       open
-      title={WIKI_TRASH_PAGE_TITLE}
+      title={currentTranslator().t('wiki.trashPageTitle')}
       onClose={onClose}
       width={640}
       className="wk-trash-dialog"
-      footer={<Button onClick={onClose}>{WIKI_TRASH_CLOSE}</Button>}
+      footer={<Button onClick={onClose}>{currentTranslator().t('wiki.trashClose')}</Button>}
     >
-      <div className="wk-trash-lead">{WIKI_TRASH_PAGE_LEAD}</div>
+      <div className="wk-trash-lead">{currentTranslator().t('wiki.trashPageLead')}</div>
       {trash.isSuccess && rows.length === 0 ? (
-        <div className="wk-trash-empty">{WIKI_TRASH_PAGE_EMPTY}</div>
+        <div className="wk-trash-empty">{currentTranslator().t('wiki.trashPageEmpty')}</div>
       ) : (
-        <ul className="wk-trash-list" aria-label={WIKI_TRASH_PAGE_TITLE}>
+        <ul className="wk-trash-list" aria-label={currentTranslator().t('wiki.trashPageTitle')}>
           {rows.map((row) => (
             <WikiTrashItem key={row.id} row={row} onPurge={purge} />
           ))}
@@ -175,6 +167,7 @@ export function WikiTrashDialog({ onClose }: { onClose: () => void }) {
  * Nothing while Trash is empty.
  */
 export function WikiTrashLink({ sentence, className }: { sentence: (wikis: number) => string; className?: string }) {
+  useLocale();
   const trash = useQuery(wikiTrashQuery());
   const [open, setOpen] = useState(false);
   const wikis = trash.data?.spaces?.length ?? 0;
@@ -185,7 +178,7 @@ export function WikiTrashLink({ sentence, className }: { sentence: (wikis: numbe
         <>
           {sentence(wikis)}{' '}
           <Button variant="link" className="wk-trash-open" onClick={() => setOpen(true)}>
-            {WIKI_TRASH_OPEN_TRASH}
+            {currentTranslator().t('wiki.trashOpenTrash')}
           </Button>
         </>
       )}

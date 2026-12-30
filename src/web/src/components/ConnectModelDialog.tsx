@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { LoginEngine } from '@orbit/shared';
-import { FREE_TRIAL_ADD_KEY, FREE_TRIAL_ADD_KEY_META, FREE_TRIAL_SIGN_IN_META } from '../lib/freeModelTrial';
+import { useLocale } from '../lib/locale';
 import { CONNECT_OWN_MODEL_HREF } from './ModelOptionName';
 import { ENGINE_NAME, RunnerSignIn } from './RunnerSignIn';
+import { Button, LinkButton } from './ui/Button';
 import { Dialog } from './ui/Dialog';
 import './FreeModelCard.css';
 
@@ -36,8 +37,9 @@ export function ConnectModelDialog({
   /** The login CLIs installed on it, offered as sign-ins. */
   signInEngines: LoginEngine[];
 }) {
+  const { t } = useLocale();
   return (
-    <Dialog open={open} onClose={onClose} width={440} title={CONNECT_MODEL_TITLE} description={connectModelFor(machine)}>
+    <Dialog open={open} onClose={onClose} width={440} title={t('sessions.connectModelTitle')} description={t('sessions.connectModelFor', { machine })}>
       <ConnectModelOptions runnerId={runnerId} signInEngines={signInEngines} onDone={onClose} />
     </Dialog>
   );
@@ -49,13 +51,18 @@ export function ConnectModelOptions({
   signInEngines,
   onDone,
   onSignedIn,
+  actionButtons = false,
 }: {
   runnerId: string;
   signInEngines: LoginEngine[];
   /** A sign-in finished, or the person followed the Settings link. */
   onDone?: () => void;
   onSignedIn?: () => void;
+  /** Draw each row as text with its own Sign in / Add key button (first run's inline step); the
+   *  dialog keeps the plain rows the whole of which is the press. */
+  actionButtons?: boolean;
 }) {
+  const { t } = useLocale();
   const [signingIn, setSigningIn] = useState<LoginEngine | null>(null);
   const close = () => {
     setSigningIn(null);
@@ -76,21 +83,40 @@ export function ConnectModelOptions({
         />
       ) : (
         <>
-          {signInEngines.length > 0 && <div className="fmc-group">{CONNECT_MODEL_SIGN_IN_GROUP}</div>}
-          {signInEngines.map((engine) => (
-            <button key={engine} type="button" className="fmc-option" onClick={() => setSigningIn(engine)}>
-              <span>{ENGINE_NAME[engine]}</span>
-              <span className="fmc-option-meta">{engine === 'antigravity' ? CONNECT_MODEL_GOOGLE_META : FREE_TRIAL_SIGN_IN_META}</span>
-            </button>
-          ))}
-          <div className="fmc-group">{CONNECT_MODEL_KEY_GROUP}</div>
-          <a className="fmc-option" href={CONNECT_OWN_MODEL_HREF} target="_blank" rel="noopener">
-            <span>{FREE_TRIAL_ADD_KEY} ↗</span>
-            <span className="fmc-option-meta">{FREE_TRIAL_ADD_KEY_META}</span>
-          </a>
+          {signInEngines.length > 0 && <div className="fmc-group">{t('sessions.connectModelSignInGroup')}</div>}
+          {signInEngines.map((engine) =>
+            actionButtons ? (
+              <div key={engine} className="fmc-option fmc-option--action">
+                <span className="fmc-option-text">
+                  <b>{ENGINE_NAME[engine]}</b>
+                  <span className="fmc-option-meta">{engine === 'antigravity' ? t('sessions.connectModelGoogleMeta') : t('sessions.freeTrialSignInMeta')}</span>
+                </span>
+                <Button size="small" onClick={() => setSigningIn(engine)}>{t('sessions.connectModelSignIn')}</Button>
+              </div>
+            ) : (
+              <button key={engine} type="button" className="fmc-option" onClick={() => setSigningIn(engine)}>
+                <span>{ENGINE_NAME[engine]}</span>
+                <span className="fmc-option-meta">{engine === 'antigravity' ? t('sessions.connectModelGoogleMeta') : t('sessions.freeTrialSignInMeta')}</span>
+              </button>
+            ))}
+          <div className="fmc-group">{t('sessions.connectModelKeyGroup')}</div>
+          {actionButtons ? (
+            <div className="fmc-option fmc-option--action">
+              <span className="fmc-option-text">
+                <b>{t('sessions.freeTrialAddKey')} ↗</b>
+                <span className="fmc-option-meta">{t('sessions.freeTrialAddKeyMeta')}</span>
+              </span>
+              <LinkButton size="small" href={CONNECT_OWN_MODEL_HREF} target="_blank" rel="noopener">{t('sessions.connectModelAddKey')}</LinkButton>
+            </div>
+          ) : (
+            <a className="fmc-option" href={CONNECT_OWN_MODEL_HREF} target="_blank" rel="noopener">
+              <span>{t('sessions.freeTrialAddKey')} ↗</span>
+              <span className="fmc-option-meta">{t('sessions.freeTrialAddKeyMeta')}</span>
+            </a>
+          )}
           <p className="fmc-fine">
             <Link to="/settings/providers" onClick={close}>
-              {CONNECT_MODEL_FOOT}
+              {t('sessions.connectModelFoot')}
             </Link>
           </p>
         </>

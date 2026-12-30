@@ -10,6 +10,7 @@ import {
   type ReplyTranslation,
   type TranslationLanguage,
 } from '@orbit/shared';
+import { ownerDecisionSessionIncluded, ownerDecisionSessionScope } from '../projects/owner-decision-scope';
 import { readIfConfirmed, type DependentReleaseReader } from './owner-confirmation-if-confirmed';
 import { confirmationReviewStates, type ReviewedRequest } from './owner-confirmation-review';
 import type { TaskCompletionCriterionValue } from './task-completion-criterion';
@@ -562,10 +563,11 @@ async function readOpenOwnerConfirmations(
 ): Promise<Array<WaitingOwnerConfirmation & { review: OwnerConfirmationReviewView<Date> | null }>> {
   const sessionIds = scope?.sessionIds;
   if (sessionIds && sessionIds.length === 0) return [];
-  const candidates = await tx.taskOwnerConfirmationRequest.findMany({
+  const sessionScope = ownerDecisionSessionScope(sessionIds);
+  const candidates = (await tx.taskOwnerConfirmationRequest.findMany({
     where: {
       ownerId,
-      ...(sessionIds ? { sessionId: { in: [...sessionIds] } } : {}),
+      ...(sessionScope.sqlIds ? { sessionId: { in: [...sessionScope.sqlIds] } } : {}),
       decisions: { none: {} },
       NOT: RETURNED,
       task: { completionCriterion: 'OWNER_CONFIRMED', status: { in: UNSETTLED } },
@@ -577,7 +579,7 @@ async function readOpenOwnerConfirmations(
       requestedAt: true,
       task: { select: { projectId: true } },
     },
-  });
+  })).filter((candidate) => ownerDecisionSessionIncluded(sessionScope, candidate.sessionId));
   if (candidates.length === 0) return [];
   const newest = new Set<string>();
   for (const taskId of new Set(candidates.map((candidate) => candidate.taskId))) {

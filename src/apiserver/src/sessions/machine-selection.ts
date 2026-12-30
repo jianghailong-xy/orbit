@@ -17,6 +17,8 @@ export interface MachinePlacement {
   assignedRunnerId?: string;
   forkRunnerId?: string;
   taskId?: string;
+  /** The silent runner a lost run is being replaced from: never a candidate for its replacement. */
+  silentRunnerId?: string;
   /** Only an explicit pick at the owner's create door can use a manual machine. */
   ownerPick: boolean;
 }
@@ -33,12 +35,26 @@ export function machineManualOnly(name: string) {
   return new ConflictException({ code: 'MACHINE_MANUAL_ONLY', message: `${name} is set to manual-only and cannot be scheduled by an agent.` });
 }
 
+/** A lost run is not replaced on the runner that went silent: with nowhere else to start, it waits for that runner. */
+export function lostRunnerStillSilent() {
+  return new ConflictException({
+    code: 'LOST_RUNNER_STILL_SILENT',
+    message: 'The runner this run was on is still not answering, and no other machine of this workspace can start it now. '
+      + 'The same session resumes when the runner is back.',
+  });
+}
+
 function priority(a: Machine, b: Machine): number {
   return a.position - b.position || a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id, 'en');
 }
 
-/** Constrain the active rows of one owned workspace before reading any machine-specific seed, route or account. */
-export function workspaceMachineCandidates<M extends Machine>(active: readonly M[], placement: MachinePlacement): M[] {
+/**
+ * Constrain the active rows of one owned workspace before reading any machine-specific seed, route or account.
+ * `excluded` are those among them that take no work of this person's, each with why.
+ */
+export function workspaceMachineCandidates<M extends Machine>(
+  active: readonly M[], placement: MachinePlacement, excluded: readonly { machine: M; refusal: HttpException }[] = [],
+): M[] {
   const { machineId, assignedRunnerId, forkRunnerId } = placement;
   const explicit = machineId || assignedRunnerId;
   const target = explicit && active.find(m => (!machineId || m.id === machineId) && (!assignedRunnerId || m.runnerId === assignedRunnerId));
@@ -46,6 +62,8 @@ export function workspaceMachineCandidates<M extends Machine>(active: readonly M
     throw forkRunnerNotAttached();
   }
   if (explicit && !target) throw runnerNotAttached();
+  const barred = excluded.find(row => (target ? row.machine === target : row.machine.runnerId === forkRunnerId));
+  if (barred) throw barred.refusal;
   if (target) {
     if (forkRunnerId && target.runnerId !== forkRunnerId) {
       throw new ConflictException(forkRefusalBody(
@@ -60,8 +78,12 @@ export function workspaceMachineCandidates<M extends Machine>(active: readonly M
     }
     return [target];
   }
-  const candidates = active.filter(m => m.schedulingMode === 'AUTO' && (!forkRunnerId || m.runnerId === forkRunnerId));
+  const automatic = active.filter(m => m.schedulingMode === 'AUTO' && (!forkRunnerId || m.runnerId === forkRunnerId)
+    && !excluded.some(row => row.machine === m));
+  const candidates = automatic.filter(m => m.runnerId !== placement.silentRunnerId);
+  if (automatic.length && !candidates.length) throw lostRunnerStillSilent();
   if (!candidates.length) {
+    if (excluded.length) throw excluded[0].refusal;
     throw new ConflictException({ code: 'WORKSPACE_NO_MACHINE', message: 'This workspace has no machine available for automatic selection.' });
   }
   return candidates.sort(priority);
@@ -73,6 +95,8 @@ export interface MachineReadiness {
   cloneState: string | null;
   workDirFreeBytes: bigint | null;
   minFreeDiskMb: number | null;
+  /** What it would wait with for a login of its requester's (providers/runner-logins.ts), if it has none there. */
+  noLogin: string | null;
   accountDeferred: boolean;
   modelMissing: boolean;
 }
@@ -84,6 +108,7 @@ export function assessMachineReadiness(facts: MachineReadiness): { pass: 1 | 2 |
   if (diskBelowFloor(facts.workDirFreeBytes, facts.minFreeDiskMb)) {
     return { pass: 3, reason: `The checkout has less free disk space than the runner's Keep Free setting (${facts.minFreeDiskMb} MiB).` };
   }
+  if (facts.noLogin) return { pass: 3, reason: facts.noLogin };
   if (facts.accountDeferred) return { pass: 3, reason: 'Waiting for a provider account or quota to become available.' };
   if (facts.modelMissing) return { pass: 3, reason: 'The requested model is missing from this runner’s catalog.' };
   if (facts.cloneState === 'PENDING' || facts.cloneState === 'CLONING') {
@@ -110,8 +135,10 @@ export function refusalDetail({ machine, refusal }: { machine: Machine; refusal:
   };
 }
 
-/** Choose among resolved machines by pass, then by the workspace's stable priority. */
-export function selectWorkspaceMachine<T>(assessed: readonly MachineAssessment<T>[], excludedManual: readonly Machine[] = []): T {
+/** Choose among resolved machines by pass, then by the workspace's stable priority. `excluded` were never candidates. */
+export function selectWorkspaceMachine<T>(
+  assessed: readonly MachineAssessment<T>[], excluded: readonly { machine: Machine; refusal: HttpException }[] = [],
+): T {
   let queued: { pass: 2 | 3; start: T } | undefined;
   const hard = [];
   for (const entry of [...assessed].sort((a, b) => priority(a.machine, b.machine))) {
@@ -120,13 +147,11 @@ export function selectWorkspaceMachine<T>(assessed: readonly MachineAssessment<T
     else if (!queued || entry.pass < queued.pass) queued = { pass: entry.pass, start: entry.start };
   }
   if (queued) return queued.start;
-  if (hard.length === 1 && !excludedManual.length) throw hard[0].refusal;
+  if (hard.length === 1 && !excluded.length) throw hard[0].refusal;
   if (!hard.length) throw new Error('machine selection requires an assessed candidate');
   const first = hard[0].refusal.getResponse();
   const primary = refusalDetail(hard[0]);
-  const machines = hard.concat(excludedManual.map(machine => ({
-    machine, refusal: machineManualOnly(machine.runner.displayName || machine.runner.name),
-  }))).sort((a, b) => priority(a.machine, b.machine)).map(refusalDetail);
+  const machines = hard.concat(excluded).sort((a, b) => priority(a.machine, b.machine)).map(refusalDetail);
   throw new ConflictException({
     ...(typeof first === 'object' ? first : { message: first }),
     statusCode: 409, error: 'NO_MATCHING_MACHINE', code: primary.code,

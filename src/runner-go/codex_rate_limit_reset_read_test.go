@@ -650,6 +650,22 @@ func runFakeCodexAppServer(dir string) int {
 			continue
 		}
 		method, _ := frame["method"].(string)
+		if method == "initialize" {
+			path := filepath.Join(dir, "initialize-fault")
+			fault, _ := os.ReadFile(path)
+			switch string(fault) {
+			case "hang once":
+				if err := os.Remove(path); err != nil {
+					return 1
+				}
+				continue
+			case "hang":
+				_, _ = os.Stderr.WriteString("fake Codex waiting in initialize\n")
+				continue
+			case "exit":
+				return 1
+			}
+		}
 		if method == "turn/interrupt" {
 			turnInterrupts++
 			if served, ok := fakeCodexInterrupt(dir, id, turnInterrupts); ok {

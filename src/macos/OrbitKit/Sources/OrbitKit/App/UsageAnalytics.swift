@@ -35,8 +35,9 @@ public enum UsageAnalytics {
             return fresh
         }()
         let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-        sink = MeasurementProtocolSender(measurementID: id, apiSecret: secret, clientID: clientID,
-                                         platform: platform, appVersion: version).send
+        let sender = MeasurementProtocolSender(measurementID: id, apiSecret: secret, clientID: clientID,
+                                               platform: platform, appVersion: version)
+        sink = { sender.send($0, $1) }
     }
 
     public static func track(_ name: String, _ params: [String: Sendable] = [:]) { sink?(name, params) }

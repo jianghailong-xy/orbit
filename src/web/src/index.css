@@ -167,8 +167,7 @@
 }
 /* New session is a plain bordered button: in dark, blue already means the selected row, your own
    messages and links. */
-:root[data-theme='dark'] .session-new,
-:root[data-theme='dark'] .session-new.active {
+:root[data-theme='dark'] .session-new {
   background: transparent;
   border-color: var(--border);
   color: var(--text-1);
@@ -745,6 +744,11 @@ button.toast--pill:focus-visible {
   border-right: 1px solid var(--border-subtle);
   background: var(--bg-raised);
 }
+/* A panel's width handle (ui/PanelResizer) shows keyboard focus as it shows hover, by its own rule, not with the
+   browser's ring: after a drag, the next key press framed the handle. */
+[role='separator'][tabindex='0']:focus-visible {
+  outline: none;
+}
 /* draggable handle straddling the panel's right border */
 .tp-resizer {
   position: absolute;
@@ -755,17 +759,18 @@ button.toast--pill:focus-visible {
   z-index: 5;
   cursor: col-resize;
 }
-.tp-resizer:hover {
+.tp-resizer:is(:hover, :focus-visible) {
   background: rgba(51, 112, 255, 0.12);
 }
 .tp-brand {
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 52px;
+  height: 56px;
   flex: none;
-  padding: 0 16px;
+  padding: 0 12px 0 8px;
 }
+/* The Mac's brand row still takes its sizes from these two (scripts/gen-mac-tokens.mjs); nothing here draws them. */
 .tp-brand-logo {
   font-size: 22px;
   line-height: 1;
@@ -1446,19 +1451,27 @@ button.toast--pill:focus-visible {
   border-top: 1px solid var(--border-subtle);
   padding: 8px;
 }
-/* The guide's entrance beside the avatar (board docs/mocks/guide-in-ask/04 B): the ✦ mark, lit while its panel is open. */
+/* The guide's entrance beside the avatar (board docs/mocks/guide-in-ask/04 B): the ✦ mark, bare like the account
+   button beside it, with a tile on hover and while its panel is open. */
 .tp-guide {
   display: inline-grid;
   flex: none;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 40px;
+  height: 40px;
   border: 0;
-  border-radius: 7px;
-  background: var(--guide-tint);
+  border-radius: 9px;
+  background: transparent;
   color: var(--guide);
-  font-size: 14px;
+  font-size: 19px;
   cursor: pointer;
+  position: relative;
+}
+/* The 40px tile takes presses over the row's full 44px height, from the account button to the panel's edge. */
+.tp-guide::after {
+  content: '';
+  position: absolute;
+  inset: -2px -8px -2px -6px;
 }
 .tp-guide:hover,
 .tp-guide.active {
@@ -1494,6 +1507,12 @@ button.toast--pill:focus-visible {
 .tp-user-trigger:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: -2px;
+}
+.tp-user-mark {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  color: var(--text-1);
 }
 .tp-user-name {
   flex: 1;
@@ -1815,8 +1834,6 @@ button.toast--pill:focus-visible {
   }
   .app-nav.collapsed .tp-scroll,
   .app-nav.collapsed .tp-resizer,
-  .app-nav.collapsed .tp-brand-logo,
-  .app-nav.collapsed .tp-brand-name,
   .app-nav.collapsed .tp-user-name {
     display: none;
   }
@@ -1833,9 +1850,13 @@ button.toast--pill:focus-visible {
   .app-nav.collapsed .tp-rail::-webkit-scrollbar {
     display: none;
   }
+  /* The account's mark over the button: its shape and colour still say whose account this is. */
   .app-nav.collapsed .tp-brand {
+    flex-direction: column;
     justify-content: center;
-    padding: 0;
+    gap: 2px;
+    height: auto;
+    padding: 6px 0 0;
   }
   .app-nav.collapsed .tp-collapse-btn {
     margin-left: 0;
@@ -1849,6 +1870,10 @@ button.toast--pill:focus-visible {
   .app-nav.collapsed .tp-user {
     flex-direction: column;
     align-items: center;
+  }
+  /* Stacked, the account button is above it, 6px away. */
+  .app-nav.collapsed .tp-guide::after {
+    inset: -6px -8px -8px;
   }
 }
 
@@ -3283,7 +3308,8 @@ button.toast--pill:focus-visible {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: 24px var(--session-col-gutter);
+  /* 12 over the 40px head: its centre is the conversation title's (.workspace-view's 16 over a 32px row). */
+  padding: 12px var(--session-col-gutter) 24px;
 }
 /* At phone width the project's sessions page comes up as a bottom sheet over the conversation
    (owner 2026-11-11, board 5): the shared bottom drawer, rounded on top, its title kept for the
@@ -3346,7 +3372,7 @@ button.toast--pill:focus-visible {
   position: absolute;
   inset: 0 -6px;
 }
-.session-resizer:hover,
+.session-resizer:is(:hover, :focus-visible),
 .session-resizer.resizing {
   background: var(--brand);
 }
@@ -3398,6 +3424,7 @@ button.toast--pill:focus-visible {
   border-radius: 8px;
   background: var(--brand-tint);
   color: var(--brand);
+  font: inherit;
   font-size: 14px;
   font-weight: 500;
   cursor: pointer;
@@ -3417,13 +3444,35 @@ button.toast--pill:focus-visible {
   color: var(--brand);
   opacity: 0.6;
 }
-.session-new.active {
-  background: var(--brand-tint);
-  border-color: var(--brand-border);
+.session-col-head:has(.session-new) {
+  container: session-head / inline-size;
 }
-/* Search row. Shaped like the field it opens instead of a bare magnifier, so it reads as
-   "search" without a tooltip, and full-width so it's a real target on touch — the one place
-   ⌘K can't be pressed. Sits under New session and stays quiet: same column, lower priority. */
+.session-col-head .session-new {
+  height: 32px;
+  margin: 0 0 0 auto;
+  gap: 5px;
+  padding: 0 9px;
+  background: var(--brand-strong);
+  border-color: transparent;
+  color: var(--on-brand, #fff);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.session-col-head .session-new:hover {
+  background: var(--brand);
+}
+.session-col-head .session-new-kbd {
+  margin-left: 3px;
+  color: inherit;
+  opacity: 1;
+}
+@container session-head (width < 360px) {
+  .session-new-kbd { display: none; }
+}
+@container session-head (width < 255px) {
+  .session-new-label { display: none; }
+  .session-new { width: 32px; justify-content: center; }
+}
 /* Rows picked with Shift/⌘-click (docs/mocks/session-multi-select-trash): the bar in the search field's place,
    and the picked rows tinted as the open one is. */
 .session-picked-bar {
@@ -3482,13 +3531,24 @@ button.toast--pill:focus-visible {
 .session-trash-empty:hover {
   text-decoration: underline;
 }
+.session-search-row {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  margin: 0 0 8px;
+  container: search-row / inline-size;
+}
+.session-col-head:has(.session-new) + .session-search-row {
+  margin-top: 6px;
+}
 .session-search {
+  container: session-search / inline-size;
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex: none;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
   height: 34px;
-  margin: 0 0 8px;
   padding: 0 8px;
   border: 1px solid var(--border-subtle);
   border-radius: 8px;
@@ -3551,6 +3611,7 @@ button.toast--pill:focus-visible {
   font-size: 10px;
 }
 .session-search-kbd {
+  white-space: nowrap;
   margin-left: auto;
   padding: 1px 6px;
   border: 1px solid var(--border);
@@ -3569,6 +3630,17 @@ button.toast--pill:focus-visible {
      surface a stray horizontal scrollbar along the bottom. Pin it hidden — a vertical
      list never scrolls sideways (titles/previews already ellipsize). */
   overflow-x: hidden;
+}
+/* Where the scrollbar takes its 8px (the ::-webkit-scrollbar rules at the top), it stands in the column's
+   right gutter rather than in the rows, so the rows end where the head's buttons do. The room is kept on a
+   list too short to scroll as well, or its rows would run past them. */
+@media (hover: hover) and (pointer: fine) {
+  @supports selector(::-webkit-scrollbar) {
+    .session-col > .session-col-list {
+      margin-right: -8px;
+      scrollbar-gutter: stable;
+    }
+  }
 }
 /* Recency ("Today", "2–7 days ago", …) / tag section headings over the rows below them.
    Sticky so the heading of the group being scrolled through stays legible, and light enough
@@ -3669,6 +3741,27 @@ button.toast--pill:focus-visible {
 .session-scope-menu .anticon {
   font-size: 10px;
   color: var(--text-4);
+}
+.session-search-row .session-scope-menu {
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-1);
+  white-space: nowrap;
+}
+.session-search-row .anticon-filter {
+  font-size: 13px;
+  color: var(--text-2);
+}
+@container search-row (width < 290px) {
+  .session-scope-menu .anticon-filter { display: none; }
+}
+@container session-search (width < 185px) {
+  .session-search-kbd { display: none; }
+}
+@container session-search (width < 75px) {
+  .session-search-label { position: absolute; width: 1px; clip-path: inset(50%); }
+  .anticon-search { margin: auto; }
 }
 .session-scope-menu:hover {
   background: var(--bg-sunken);
@@ -4081,17 +4174,167 @@ button.toast--pill:focus-visible {
   font-size: 12px;
   font-style: italic;
 }
-.bg-shell-meta {
-  color: var(--text-3);
+.bg-shell-command {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11px;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.bg-shell-command > .anticon {
+  flex: none;
+  color: var(--text-3);
+}
+.bg-shell-command-text {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.bg-shell-goto {
-  align-self: flex-start;
+.bg-shell-detail .bg-shell-command-less {
   font-size: 12px;
+}
+.bg-shell-goto {
+  font-size: 12px;
+}
+@media (max-width: 600px) {
+  .bg-shell-id.is-in-details {
+    display: none;
+  }
+}
+/* A background process's output, in its row above and on its Job card (components/JobOutput.tsx): a
+   window of 8 lines, 6 on a phone, so an opened row fits the list's own height; taller on the card. */
+.job-out {
+  position: relative;
+  padding: 6px 0;
+  border-radius: 6px;
+  background: var(--bg-sunken);
+}
+.job-out-lines {
+  max-height: calc(8 * 17.6px);
+  margin: 0;
+  padding: 0 10px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: var(--text-2);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 17.6px;
+}
+@media (max-width: 600px) {
+  .job-out-lines {
+    max-height: calc(6 * 17.6px);
+  }
+}
+.job-out.is-tall .job-out-lines {
+  max-height: 480px;
+}
+.job-out-line {
+  --ansi-1: var(--error);
+  --ansi-2: var(--success);
+  --ansi-3: var(--warning);
+  --ansi-4: var(--brand-strong);
+  --ansi-5: #8a3ffc;
+  --ansi-6: #0b7285;
+  min-height: 17.6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.job-out-line:last-child {
+  color: var(--text-1);
+}
+/* The colours a program printed (lib/ansi.ts): the terminal's eight, and grey, in this theme's own. */
+[data-theme='dark'] .job-out-line {
+  --ansi-5: #c39bff;
+  --ansi-6: #4fc3d9;
+}
+.ansi-fg-0, .ansi-fg-7 { color: var(--text-1); }
+.ansi-fg-1 { color: var(--ansi-1); }
+.ansi-fg-2 { color: var(--ansi-2); }
+.ansi-fg-3 { color: var(--ansi-3); }
+.ansi-fg-4 { color: var(--ansi-4); }
+.ansi-fg-5 { color: var(--ansi-5); }
+.ansi-fg-6 { color: var(--ansi-6); }
+.ansi-fg-8 { color: var(--text-3); }
+[class*='ansi-bg-'] { border-radius: 3px; background: var(--text-2); color: var(--bg-raised); }
+.ansi-bg-1 { background: var(--ansi-1); }
+.ansi-bg-2 { background: var(--ansi-2); }
+.ansi-bg-3 { background: var(--ansi-3); }
+.ansi-bg-4 { background: var(--ansi-4); }
+.ansi-bg-5 { background: var(--ansi-5); }
+.ansi-bg-6 { background: var(--ansi-6); }
+.ansi-bold { font-weight: 600; }
+.ansi-dim { opacity: 0.7; }
+.job-out-note,
+.job-out-alike,
+.job-out-fold {
+  color: var(--text-3);
+  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+}
+.job-out-note {
+  white-space: normal;
+}
+.job-out-alike,
+.job-out-fold {
+  margin-left: 10px;
+  user-select: none;
+}
+.job-out-fold {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 11px;
+  line-height: inherit;
+  cursor: pointer;
+}
+.job-out-fold:hover {
+  color: var(--text-1);
+}
+.job-out-say,
+.job-out-why {
+  color: var(--text-3);
+  font-size: 12px;
+}
+.job-out-say {
+  padding: 0 10px;
+}
+.job-out-newest {
+  position: absolute;
+  right: 14px;
+  bottom: 6px;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-raised);
+  color: var(--brand);
+  font-size: 11px;
+  cursor: pointer;
+}
+.job-out-foot {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+.job-out-foot > .is-warn {
+  color: var(--warning);
+}
+.job-out-actions {
+  flex: none;
+  margin-left: auto;
+}
+.chat-job-detail > .job-out-foot {
+  margin-top: 6px;
 }
 /* The Tasks card (SessionCreatedTasksStrip.tsx) sits in the tray's shell above; these are
    only what a task list adds to it. Collapsed, the title never wraps and stays whole: beside a lone
@@ -4993,6 +5236,11 @@ button.toast--pill:focus-visible {
   padding: 6px;
   border-top: 1px solid var(--border-subtle);
 }
+.wt-merge-menu-note {
+  padding: 6px 8px;
+  color: var(--text-3);
+  font-size: 12px;
+}
 .wt-merge-menu-empty {
   padding: 12px 8px;
   color: var(--text-3);
@@ -5326,6 +5574,8 @@ button.toast--pill:focus-visible {
    keeps its ruled header (the mobile block further down). */
 @media (min-width: 961px) {
   .workspace-header {
+    /* A 32px row with or without the 32px Project sessions button, so the title stays on the side columns' line. */
+    min-height: 36px;
     padding-bottom: 4px;
     border-bottom: 0;
   }
@@ -6609,6 +6859,16 @@ button.toast--pill:focus-visible {
   flex: none; margin-left: 6px; padding: 0 6px; border-radius: 4px; font-size: 11px; line-height: 16px;
   background: var(--brand-tint); color: var(--brand); white-space: nowrap;
 }
+/* A session opened from Feishu or DingTalk (docs/mocks/session-chat-origin): grey, as blue is running. */
+.session-origin-tag:is([data-origin='FEISHU'], [data-origin='DINGTALK']) { background: var(--bg-hover-strong); color: var(--text-2); }
+.session-chat-badge {
+  display: inline-block; flex: none; box-sizing: border-box; max-width: 240px; height: 20px; padding: 0 8px;
+  border: 1px solid var(--border); border-radius: 999px; background: var(--bg-subtle); color: var(--text-2);
+  font-size: 11.5px; font-weight: 500; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.session-chat-badge-row { padding-top: 12px; }
+.session-answers-to { display: flex; gap: 6px; margin-bottom: 8px; padding: 0 2px; color: var(--text-2); font-size: 12px; line-height: 1.45; }
+.session-answers-to b { color: var(--text-1); font-weight: 600; overflow-wrap: anywhere; }
 .session-merge-badge {
   flex: none;
   font-size: 12.5px;
@@ -6700,19 +6960,15 @@ button.toast--pill:focus-visible {
 .status-pill.queued .session-state-glyph .anticon {
   color: inherit !important;
 }
-/* A list row's marks sit after its line while that line keeps a readable width; otherwise they take the lines below,
-   wrapping among themselves, and the row grows: every mark is drawn whole. */
-.session-sub:has(> .session-marks) {
-  flex-wrap: wrap;
-  row-gap: 4px;
-}
-.session-sub:has(> .session-marks) > .session-preview {
-  flex-basis: 10em;
-}
+/* A list row's marks stay on its second line, at the end under the time, and never wrap (the owner, 2026-12-18,
+   docs/mocks/session-failure-cards): the line of text gives way first, and only a row too narrow for the marks alone
+   shortens a mark's word. */
 .session-sub > .session-marks {
   flex: 0 1 auto;
-  flex-wrap: wrap;
-  max-width: 100%;
+  min-width: 0;
+}
+.session-sub > .session-marks > .session-mark {
+  min-width: 0;
 }
 .session-marks {
   display: inline-flex;
@@ -6737,6 +6993,11 @@ button.toast--pill:focus-visible {
 }
 .session-mark-svg {
   flex: none;
+}
+.session-mark-word {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .session-mark.tone-amber {
   border-color: var(--warning-border);
@@ -6823,6 +7084,13 @@ button.toast--pill:focus-visible {
   bottom: -18px;
   left: -10px;
   right: -10px;
+}
+/* A folder row's target ends at the row's edges. Past them it took the clicks of the row below, and grew an open
+   folder's pinned layer by 8px, which Chrome could show as a black bar over the first session. */
+.session-folder-more::before {
+  top: -9px;
+  bottom: -9px;
+  right: -4px;
 }
 .session-kebab:hover {
   background: var(--bg-hover-strong);
@@ -7054,19 +7322,19 @@ body.dragging-session-global {
   line-height: 18px;
 }
 /* A folder opened in place (board docs/mocks/session-folder-expand/03-web ①): the triangle before the icon
-   opens it, the rest of the row still opens its page. Its box is 32px, reaching left toward the row's edge
-   (owner 2026-12-21: 24px was easy to miss); the triangle, the icon and the name stay where they were. Its rows
-   are the list's own session and project rows, moved in so their icon sits under the folder's and their title
-   under its name. */
+   opens it, the rest of the row still opens its page. Its box is 32px wide and the row's height, reaching left to
+   the row's edge (owner 2026-12-21: 24px was easy to miss; 2026-12-25: so was 32px of the row's 44), with the
+   triangle centred where a session row's icon is. Its rows are the list's own session and project rows, moved in
+   so their icon sits under the folder's and their title under its name. */
 .session-folder-toggle {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
+  align-self: stretch;
   width: 32px;
-  height: 32px;
-  margin-left: -4px;
-  margin-right: -12px;
+  margin-left: -8px;
+  margin-right: -8px;
   padding: 0;
   border: 0;
   background: none;
@@ -7074,14 +7342,17 @@ body.dragging-session-global {
   font-size: 9px;
   cursor: pointer;
 }
-/* The 32px box is the target; what hover and focus draw is a 20px box around the triangle, so the light stays small. */
+/* The whole box is the target; what hover and focus draw is a 28px box around the triangle. */
 button.session-folder-toggle {
   position: relative;
 }
 button.session-folder-toggle::before {
   content: '';
   position: absolute;
-  inset: 6px;
+  top: calc(50% - 14px);
+  left: 2px;
+  width: 28px;
+  height: 28px;
   border-radius: 5px;
 }
 .session-folder-toggle .anticon {
@@ -7214,6 +7485,22 @@ button.session-folder-toggle::before {
   justify-content: center;
   width: 16px;
 }
+/* A folder with a triangle has no chevron: its slot takes no room until the ⋯ shows, so the needs-you count ends
+   where a session row's time does. */
+button.session-folder-toggle ~ .session-folder-end {
+  display: none;
+}
+.session-folder-row.menu-open .session-folder-toggle ~ .session-folder-end {
+  display: flex;
+}
+/* Beside a needs-you count the ⋯ takes the count's place, as on a Workspace row, so nothing in the row shifts. */
+button.session-folder-toggle ~ .session-folder-needs ~ .session-folder-end {
+  position: absolute;
+  right: 8px;
+}
+.session-folder-row.menu-open button.session-folder-toggle ~ .session-folder-needs {
+  visibility: hidden;
+}
 .session-folder-chev {
   color: var(--text-4);
   font-size: 10px;
@@ -7239,6 +7526,12 @@ button.session-folder-toggle::before {
   .session-folder-row:hover:where(:not(:has(button.session-folder-toggle:hover))) {
     background: var(--bg-hover);
     --row-bg: var(--bg-hover);
+  }
+  .session-folder-row:hover .session-folder-toggle ~ .session-folder-end {
+    display: flex;
+  }
+  .session-folder-row:hover button.session-folder-toggle ~ .session-folder-needs {
+    visibility: hidden;
   }
   .session-folder-row:hover .session-folder-chev {
     display: none;
@@ -7302,7 +7595,7 @@ button.session-folder-toggle::before {
 .session-folder-head + .session-folder-error {
   margin: -4px 0 6px 30px;
 }
-/* A folder's page: back to the list · the folder, over the workspace it is in · its ⋯. */
+/* A folder's page: back to the list · the folder, over the workspace it is in. */
 .session-folder-head {
   gap: 4px;
 }
@@ -7337,16 +7630,13 @@ button.session-folder-toggle::before {
   flex-direction: column;
   min-width: 0;
 }
-/* A folder's `N waiting` sits beside its title, as it does beside the workspace's; Open keeps the right edge
-   by its own auto margin. While the name is being edited, the field keeps the whole row. */
+/* A folder's `N waiting` sits beside its title, as it does beside the workspace's; New session keeps the right
+   edge by its own auto margin. While the name is being edited, the field keeps the whole row. */
 .session-folder-titles:has(+ .session-waiting-chip):not(:has(.folder-name-input)) {
   flex: 0 1 auto;
 }
 .session-folder-titles + .session-waiting-chip {
   margin-left: 6px;
-}
-.session-folder-head .session-scope-menu ~ .session-folder-head-more {
-  margin-left: 0;
 }
 .session-folder-title {
   font-size: 15px;
@@ -8043,8 +8333,9 @@ button.session-folder-toggle::before {
    row of controls pinned to its foot (`.composer-toolbar`), so the text grows upward and never
    moves the `+` or Send. 24px corners, and 24px is also where everything inside starts: the
    corner's curve meets the straight edge 24px in, and the thumbnails, the text and the `+`'s left
-   arm all begin on that line (see `.composer-field` and `.composer-toolbar`). Focus deepens
-   the rim instead of turning it blue: the only coloured rim a composer has is shell mode's.
+   arm all begin on that line (see `.composer-field` and `.composer-toolbar`). Focus leaves
+   the rim as it is, so two composers side by side (a session's and the Assistant's) always match:
+   the caret says where typing goes, and the only rim that differs is shell mode's.
    Its edge is the panels' (docs/mocks/composer-shadow, option 3): the subtle rim and the panel
    elevation, which is no shadow below the drawer breakpoint, where `--panel-shadow` is unset. */
 .composer-box {
@@ -8057,19 +8348,10 @@ button.session-folder-toggle::before {
   box-shadow: var(--panel-shadow);
   transition: border-color 0.15s;
 }
-.composer-box:focus-within,
-/* Its `+`, its model control or one of its pickers open: focus is in that control's popup, still the
-   box's own, so the box keeps the rim it had when the control was pressed. */
-.composer-box:has(.composer-attach-btn[data-popup-open], .composer-model-chip[data-popup-open], .orbit-select[data-open]) {
-  border-color: color-mix(in srgb, var(--text-1) 28%, var(--border));
-}
-/* `!cmd` shell mode: the whole box reads as a command line, not a message box. Unlike the
-   focus rim above this holds whether or not the composer is focused — the mode is a property
-   of the draft, so clicking away and back must not make it look like an ordinary message
-   again. Listed after :focus-within (equal specificity) so it wins over the focused rim. */
-.composer-box-shell,
-.composer-box-shell:focus-within,
-.composer-box-shell:has(.composer-model-chip[data-popup-open], .orbit-select[data-open]) {
+/* `!cmd` shell mode: the whole box reads as a command line, not a message box. This holds whether
+   or not the composer is focused — the mode is a property of the draft, so clicking away and back
+   must not make it look like an ordinary message again. */
+.composer-box-shell {
   border-color: var(--error);
 }
 /* The messages nothing has read yet (PendingTray), one row each (docs/mocks/steer-tray): the band's
@@ -8456,8 +8738,8 @@ button.session-folder-toggle::before {
   -webkit-text-fill-color: var(--text-1);
 }
 /* A borderless textarea has its own brand-coloured `:focus-visible` outline. Inside the composer
-   that paints a second blue ring around the textarea, nested inside the box's own `:focus-within`
-   border — one focus affordance, drawn twice. The box border stays; this one goes. */
+   that paints a blue ring around the textarea, nested inside the box's own border. The composer
+   shows focus by its caret alone, so this one goes. */
 .composer-field textarea.orbit-textarea:focus-visible {
   outline: none;
 }
@@ -9086,8 +9368,8 @@ button.session-folder-toggle::before {
 .composer-model-chip.is-smart .composer-model-name {
   color: var(--brand-strong);
 }
-/* A free-model trial session (board free-model-trial/01 ③): "<label> · Free trial" on a green ground, for the
-   whole session, so weaker results are understood. */
+/* A free-model trial session (board free-model-trial/01 ③): "<label> · Free trial" on a green ground, while
+   it runs a free model, so weaker results are understood. */
 .composer-model-chip.is-free-trial {
   border: 1px solid var(--success-border);
   background: var(--success-bg);
@@ -9725,6 +10007,16 @@ button.composer-usage:focus-visible {
   overflow: hidden;
   width: 48px;
   height: 48px;
+  border-radius: 8px;
+}
+/* The hairline a file card has, over the picture. */
+.composer-attach::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--border);
+  border-radius: inherit;
+  pointer-events: none;
 }
 .composer-attach-thumb {
   width: 48px;
@@ -9748,6 +10040,37 @@ button.composer-usage:focus-visible {
 .composer-attach .orbit-image-cover {
   border-radius: inherit;
 }
+/* A staged video: its first frame, with a play badge, which opens the player. */
+.composer-attach-video {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: none;
+  border-radius: inherit;
+  background: none;
+  cursor: pointer;
+}
+.composer-attach-video .composer-attach-thumb {
+  cursor: inherit;
+}
+.composer-attach-play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  padding: 5px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+  font-size: 11px;
+  transform: translate(-50%, -50%);
+}
+.composer-video-player {
+  display: block;
+  width: 100%;
+  max-height: 70vh;
+  background: #000;
+}
 /* Dim + center a spinner over a thumbnail still uploading. */
 .composer-attach-spin {
   position: absolute;
@@ -9755,7 +10078,7 @@ button.composer-usage:focus-visible {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--bg-raised);
+  color: #fff;
   font-size: 16px;
   background: rgba(0, 0, 0, 0.35);
 }
@@ -9772,15 +10095,15 @@ button.composer-usage:focus-visible {
   border: none;
   border-radius: 50%;
   background: rgba(0, 0, 0, 0.55);
-  color: var(--bg-raised);
+  color: #fff;
   font-size: 9px;
   cursor: pointer;
 }
 .composer-attach-remove:hover {
   background: rgba(0, 0, 0, 0.8);
 }
-/* A non-image upload staged in the composer: a horizontal chip (icon + name + size) with a
-   remove button, instead of the image thumbnail. */
+/* A chip in the attachment row that is not an upload: what a wiki or Scheduled chat's message is about
+   (icon + name + remove). A staged file is the card below. */
 .composer-file {
   gap: 6px;
   padding: 4px 6px 4px 8px;
@@ -9804,6 +10127,48 @@ button.composer-usage:focus-visible {
 .composer-file-size {
   flex: none;
   color: var(--text-3);
+}
+/* A staged file: a card as tall as a thumbnail (docs/mocks/composer-attachment-consistency, option A). */
+.composer-file.is-card {
+  position: relative;
+  gap: 9px;
+  height: 48px;
+  max-width: 200px;
+  padding: 0 24px 0 8px;
+  border-color: var(--border);
+  background: var(--bg-raised);
+}
+:root[data-theme='dark'] .composer-file.is-card {
+  background: var(--fill-muted);
+}
+.composer-file.is-card .chat-file-icon {
+  width: 27px;
+  height: 34px;
+  padding-bottom: 5px;
+  border-radius: 4px 9px 4px 4px;
+  font-size: 8px;
+  letter-spacing: 0;
+}
+.composer-file.is-card .chat-file-icon::after {
+  width: 9px;
+  height: 9px;
+}
+.composer-file-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.composer-file.is-card .composer-file-name {
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 18px;
+}
+.composer-file.is-card .composer-file-size {
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .composer-file-remove {
   display: flex;
@@ -9872,6 +10237,70 @@ button.composer-usage:focus-visible {
 .chat-mode-line.is-gap,
 .chat-mode-line.is-gap b {
   color: var(--warning);
+}
+/* Sanitized read-only timeline marker summaries on public share pages, guest views, and HTML exports. */
+.timeline-marker-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 12px;
+  margin: 4px 0;
+  border-radius: 8px;
+  background: var(--bg-subtle, rgba(127, 127, 127, 0.06));
+  border: 1px solid var(--border-subtle);
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.timeline-marker-kind {
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.timeline-marker-summary.is-positive .timeline-marker-kind {
+  color: var(--success, var(--text-2));
+}
+.timeline-marker-summary.is-warning .timeline-marker-kind {
+  color: var(--warning);
+}
+.timeline-marker-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+  flex: 1;
+}
+.timeline-marker-title {
+  color: var(--text-1);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.timeline-marker-outcome {
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--border-subtle);
+  color: var(--text-2);
+}
+.timeline-marker-summary.is-warning .timeline-marker-outcome {
+  color: var(--warning);
+}
+.timeline-marker-detail {
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+.timeline-marker-time {
+  margin-left: auto;
+  padding-left: 8px;
+  flex: none;
+  color: var(--text-4);
+  font-size: 12px;
 }
 /* What is above the loaded window: a page in flight, or the way back to the first message. Sticky
    inside the scroller — it has to stay reachable wherever the reader is, and the top of the content
@@ -10148,6 +10577,41 @@ button.chat-jump-start:focus-visible {
   font-size: 12px;
   line-height: 1.3;
   color: var(--text-2);
+}
+/* The message a Feishu reply answers, quoted at the top of the reply's bubble: two lines until pressed. */
+.chat-replied-to {
+  display: block;
+  max-width: 100%;
+  margin: 1px 0 7px;
+  padding: 0 0 0 9px;
+  border: 0;
+  border-left: 3px solid var(--brand-border);
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.chat-replied-to:disabled {
+  cursor: inherit;
+}
+.chat-replied-to-head {
+  display: block;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-3);
+}
+.chat-replied-to-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+.chat-replied-to-text.is-open {
+  display: block;
 }
 /* Links in a user message (Markdown links, plus bare URLs remark-gfm autolinks); underline + brand
    colour so they read as clickable against the tinted bubble. break-word already lets a long link
@@ -12121,6 +12585,7 @@ a.md-reference:hover .md-reference-name {
   width: 34px;
   height: 42px;
   padding-bottom: 6px;
+  overflow: hidden;
   border-radius: 5px 11px 5px 5px;
   background: #8e8e93;
   color: #fff;
@@ -13520,6 +13985,74 @@ a.md-reference:hover .md-reference-name {
   margin-top: 9px;
 }
 
+/* A failed session's card, by its failure's class (FailureCardFrame, docs/mocks/session-failure-cards). The two cards it
+   borrows its box from keep their own colours; here the class picks it: red is a failure, amber asks the reader to act,
+   grey is only a wait. */
+.failure-card[data-tone='red'] {
+  border-color: var(--error-border);
+  background: var(--error-bg);
+}
+.failure-card[data-tone='amber'] {
+  border-color: var(--warning-border);
+  background: var(--warning-bg);
+}
+.failure-card[data-tone='grey'] {
+  border-color: var(--border);
+  background: var(--bg-raised);
+}
+.failure-icon {
+  flex: none;
+  color: var(--text-3);
+}
+[data-tone='red'] > .chat-quota-head > .failure-icon {
+  color: var(--error);
+}
+[data-tone='amber'] > .chat-quota-head > .failure-icon {
+  color: var(--warning);
+}
+.failure-card[data-signed-in='true'] > .chat-quota-head > .failure-icon {
+  color: var(--success);
+}
+.failure-details {
+  margin-top: 12px;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.failure-details summary {
+  width: max-content;
+  cursor: pointer;
+}
+.failure-raw {
+  max-height: 20em;
+  overflow-y: auto;
+  margin: 8px 0;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--fill-inset);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.failure-details button {
+  margin-top: 8px;
+}
+/* A refused message has nothing to press again, so its details take the second press's place. */
+.chat-quota-actions > .failure-details {
+  margin: 0;
+}
+.chat-quota-actions > .failure-details summary {
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-raised);
+  color: var(--text-1);
+  font-size: 12.5px;
+  line-height: normal;
+}
+.failure-card .sw[data-on='false'] {
+  background: var(--scrollbar-hover);
+}
+
 /* Provider quota exhausted. Not an error — a pause — and the card's weight follows one
    question: does the reader still have to do something? While a retry is armed the answer is
    no, so this sits neutral, a status line rather than an alarm; a card that stays orange for
@@ -13709,6 +14242,9 @@ a.md-reference:hover .md-reference-name {
    specificity war .rsi-btn-alt lost once already. */
 .chat-quota[data-needs-you='true'] .chat-quota-retry:not([data-primary='true']) {
   background: var(--bg-base);
+}
+a.chat-quota-retry {
+  text-decoration: none;
 }
 .chat-quota-retry:hover {
   border-color: var(--brand-border);
@@ -18465,7 +19001,7 @@ a.evidence-decision-receipt-title:hover {
   position: absolute;
   inset: 0 -5px;
 }
-.tdp-resizer:hover,
+.tdp-resizer:is(:hover, :focus-visible),
 .tdp-resizer.resizing {
   background: var(--brand);
 }
@@ -18911,6 +19447,9 @@ a.evidence-decision-receipt-title:hover {
   font-size: 11.5px;
   line-height: 1.45;
   color: var(--text-3);
+}
+.tdp-field-note.is-engine {
+  color: var(--text-2);
 }
 .tdp-hint-value {
   display: inline-flex;
@@ -20486,23 +21025,26 @@ a.evidence-decision-receipt-title:hover {
   border-color: var(--warning-border);
   background: var(--warning-bg);
 }
-.tdp-evidence-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+.tdp-evidence-head,
+.tdp-evidence-meta {
   font-size: 12.5px;
   color: var(--text-2);
 }
-.tdp-evidence-claim {
-  margin: 8px 0 4px;
-  padding-left: 10px;
-  border-left: 3px solid var(--border);
-  font-size: 13px;
+.tdp-evidence.tone-green .tdp-evidence-head strong {
+  color: var(--success);
+}
+.tdp-evidence.tone-amber .tdp-evidence-head strong {
+  color: var(--warning);
+}
+.tdp-evidence-summary {
+  margin: 6px 0 0;
+  font-size: 13.5px;
   line-height: 1.55;
   color: var(--text-1);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
   display: -webkit-box;
-  -webkit-line-clamp: 4;
+  -webkit-line-clamp: 6;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -20519,6 +21061,9 @@ a.evidence-decision-receipt-title:hover {
   padding: 2px 0;
   overflow-wrap: anywhere;
 }
+.tdp-evidence-checks .is-code {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+}
 .tdp-evidence-mark {
   flex: none;
   width: 14px;
@@ -20529,11 +21074,107 @@ a.evidence-decision-receipt-title:hover {
 .tdp-evidence-mark.is-failed {
   color: var(--error);
 }
-.tdp-evidence-gaps,
-.tdp-evidence-note {
+.tdp-evidence-mark.is-neutral {
+  color: var(--text-3);
+}
+.tdp-evidence-sent-back {
   margin-top: 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-subtle);
   font-size: 12.5px;
-  color: var(--warning);
+}
+.tdp-evidence-note {
+  margin-top: 2px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-1);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.tdp-evidence-gaps {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 12.5px;
+}
+.tdp-evidence-gaps-title {
+  font-weight: 600;
+  color: var(--text-1);
+}
+.tdp-evidence-gaps-title span {
+  font-weight: 400;
+  color: var(--text-3);
+}
+.tdp-evidence-gaps ul,
+.tdp-evidence-gap-list {
+  margin: 2px 0 0;
+  padding-left: 18px;
+  line-height: 1.5;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.tdp-evidence-gaps li + li,
+.tdp-evidence-gap-list li + li {
+  margin-top: 4px;
+}
+.tdp-evidence-gaps .is-folded {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.tdp-evidence-gaps .tdp-link-button {
+  margin-top: 4px;
+}
+.tdp-evidence-details {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin-top: 10px;
+  padding: 8px 0 0;
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.tdp-evidence-details strong {
+  display: block;
+  font-weight: 600;
+  color: var(--text-1);
+}
+.tdp-evidence-details:hover strong {
+  color: var(--brand);
+}
+.tdp-evidence-details small {
+  font-size: 12px;
+  color: var(--text-2);
+}
+.tdp-evidence-page section + section {
+  margin-top: 18px;
+}
+.tdp-evidence-page h3 {
+  margin: 0 0 4px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.tdp-evidence-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.tdp-evidence-gap-list {
+  font-size: 13px;
 }
 .tdp-brief {
   margin-top: 14px;
@@ -20775,6 +21416,165 @@ a.evidence-decision-receipt-title:hover {
   }
   .app-shell:has(.session-project-page) .app-main {
     padding-top: 0;
+  }
+  /* The session list's own bar (docs/mocks/mobile-web-session-list ⑦) is the one bar over it, as on iPhone:
+     ☰ or ‹, the workspace or the folder, then search, filter and New session. */
+  .app-shell:has(.session-phone-bar) .app-topbar {
+    display: none;
+  }
+  .app-shell:has(.session-phone-bar) .app-main {
+    padding-top: 0;
+  }
+  .session-col:has(> .session-phone-bar) {
+    padding-top: 0;
+  }
+  .session-phone-bar {
+    height: 52px;
+    gap: 4px;
+    margin: 0 -8px;
+    padding: 0;
+  }
+  .session-phone-bar .session-col-title,
+  .session-phone-bar .session-folder-title {
+    font-size: 17px;
+    line-height: 21px;
+  }
+  .session-phone-bar .session-col-title {
+    min-width: 0;
+  }
+  .session-phone-bar .session-folder-workspace {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-3);
+  }
+  /* The online dot follows the name, so the name starts where the bar's button ends. */
+  .session-phone-bar > .workspace-status-dot {
+    order: 1;
+    margin: 0 4px;
+  }
+  .session-phone-bar > .session-waiting-chip {
+    order: 2;
+  }
+  .session-phone-bar:not(.session-folder-head) > .session-folder-titles {
+    flex: 0 1 auto;
+  }
+  .session-phone-actions {
+    display: flex;
+    flex: none;
+    order: 3;
+    margin-left: auto;
+  }
+  .session-phone-button,
+  .session-phone-bar > .session-folder-back {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-1);
+    font-size: 20px;
+    cursor: pointer;
+  }
+  .session-phone-button:active,
+  .session-phone-bar > .session-folder-back:active {
+    background: var(--bg-hover);
+  }
+  .session-phone-button.on {
+    background: var(--brand-tint);
+    color: var(--brand);
+  }
+  /* A folder's row is two lines: its name, then the session it last heard from or who in it waits on you. */
+  .session-folder-row {
+    height: 60px;
+    padding: 0 2px;
+    border-bottom-color: var(--bg-hover);
+  }
+  .session-folder-row .session-folder-icon {
+    width: 24px;
+    font-size: 23px;
+  }
+  .session-folder-row.is-empty .session-folder-icon {
+    color: var(--text-4);
+  }
+  .session-folder-row .session-folder-activity {
+    width: 9px;
+    height: 9px;
+    box-shadow: 0 0 0 2px var(--row-bg);
+  }
+  .session-folder-lines {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+  .session-folder-lines > .session-folder-name {
+    flex: none;
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 21px;
+  }
+  .session-folder-line {
+    display: flex;
+    min-width: 0;
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--text-3);
+    white-space: nowrap;
+  }
+  .session-folder-line-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .session-folder-line-needs,
+  .session-folder-line-time {
+    flex: none;
+  }
+  .session-folder-line-needs {
+    font-weight: 500;
+    color: var(--warning);
+  }
+  .session-folder-line-needs::after,
+  .session-folder-line-time::before {
+    content: '·';
+    margin: 0 4px;
+    font-weight: 400;
+    color: var(--text-4);
+  }
+  /* A session's row leads with its title; its state sits beside the time, and Idle, the resting state, draws nothing. */
+  .session-row {
+    padding-right: 2px;
+    padding-left: 2px;
+  }
+  .session-row .session-title {
+    font-size: 16px;
+  }
+  .session-row .session-preview {
+    font-size: 14px;
+  }
+  .session-live {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+  }
+  .session-live .anticon {
+    font-size: 14px !important;
+  }
+  .session-live:has(.anticon-message) {
+    display: none;
+  }
+  .session-live .session-project-status {
+    position: static;
+    width: 8px;
+    height: 8px;
+    box-shadow: none;
   }
   /* As the sole top bar the header sits a touch tighter than the roomy desktop version. */
   .workspace-split.show-conversation .workspace-header {
@@ -21633,7 +22433,7 @@ a.evidence-decision-receipt-title:hover {
 .guest-composer-wrap.is-dragging .composer-box {
   border-color: var(--brand);
 }
-/* One read-only limits line in SessionComposer's guest role (project 3504qZwKVUy7ccEQYo3HR, D3). */
+/* One read-only limits line in SessionComposer's guest and assistant roles (project 3504qZwKVUy7ccEQYo3HR, D3). */
 .composer-guest-limits {
   flex: 1;
   min-width: 0;
@@ -21644,6 +22444,15 @@ a.evidence-decision-receipt-title:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* With no leading attach button (the Assistant's role), start on the text's 24px line (1px border + toolbar padding + left pad). */
+.composer-toolbar > .composer-guest-limits:first-child {
+  padding-left: 9.57px;
+}
+@media (max-width: 600px) {
+  .composer-toolbar > .composer-guest-limits:first-child {
+    padding-left: 11.57px;
+  }
 }
 /* Opt-in Reply action on transcript messages when TranscriptReplyCtx is provided (guest view). */
 .chat-assistant-reply-wrap {
@@ -23287,7 +24096,8 @@ a.evidence-decision-receipt-title:hover {
   gap: 16px;
   margin: 10px 0 16px;
 }
-.pool-danger {
+.pool-danger,
+.pool-move {
   margin-top: 16px;
 }
 
@@ -24732,6 +25542,11 @@ a.evidence-decision-receipt-title:hover {
   color: var(--brand);
   text-decoration: none;
 }
+.np-audience {
+  margin: 12px 0 0;
+  color: var(--text-3);
+  font-size: 13px;
+}
 .np-note {
   margin-top: 9px;
   padding: 4px 10px;
@@ -24985,6 +25800,28 @@ a.evidence-decision-receipt-title:hover {
 .project-land-task-title:hover {
   color: var(--brand);
 }
+.project-land-task-stop {
+  margin-top: 6px;
+  height: 26px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--error);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.project-land-task-stop:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.project-land-task-error {
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: var(--error);
+}
 /* A task's newest landing attempt: the task's status and the landing's apart, the reason, the facts. */
 .land-task-status {
   font-size: 12.5px;
@@ -25173,15 +26010,19 @@ a.evidence-decision-receipt-title:hover {
   font-weight: 600;
   color: var(--text-2);
 }
-.project-details-nav a {
+.project-details-nav a,
+.project-details-nav button {
   padding: 3px 10px;
   border: 1px solid var(--border-subtle);
   border-radius: 7px;
   background: var(--bg-raised);
   color: var(--text-2);
+  font: inherit;
   text-decoration: none;
+  cursor: pointer;
 }
-.project-details-nav a:hover {
+.project-details-nav a:hover,
+.project-details-nav button:hover {
   color: var(--text-1);
 }
 .project-details-anchor {
@@ -26469,6 +27310,271 @@ a.evidence-decision-receipt-title:hover {
   flex: 1;
 }
 
+/* Projects › Brief (docs/mocks/projects-brief/board.png, revision 3). The switch sits beside the
+   title; the title then stops taking the row's free space, and the actions keep the right edge. */
+.projects-title-row-tabs .page-title {
+  flex: none;
+}
+.projects-tab-switch {
+  flex: none;
+}
+.projects-brief {
+  margin-top: 14px;
+  font-size: 13px;
+  color: var(--text-1);
+}
+.projects-brief-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 6px 12px;
+  border: 1px solid var(--warning-border);
+  border-radius: 8px;
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+.projects-brief-headline {
+  margin: 4px 0 18px;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.projects-brief-headline-asking {
+  color: var(--warning);
+}
+.projects-brief-subline {
+  display: block;
+}
+/* Refresh failed: what was last true stays on the page, dimmed under the warning bar. */
+.projects-brief-stale .projects-brief-headline,
+.projects-brief-stale .projects-brief-chips,
+.projects-brief-stale .projects-brief-group {
+  opacity: 0.7;
+}
+.projects-brief-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: -8px 0 10px;
+}
+.projects-brief-chip {
+  padding: 1px 10px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.projects-brief-chip-on {
+  border-color: var(--brand-border);
+  background: var(--brand-tint);
+  color: var(--brand);
+}
+.projects-brief-group {
+  margin-bottom: 14px;
+}
+.projects-brief-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 18px 0 6px;
+}
+.projects-brief-group-head h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.projects-brief-count {
+  padding: 0 7px;
+  border-radius: 9px;
+  background: var(--bg-raised);
+  color: var(--text-2);
+  font-size: 11.5px;
+}
+.projects-brief-note {
+  color: var(--text-4);
+  font-size: 12px;
+}
+.projects-brief-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.projects-brief-row {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+  padding: 10px 6px;
+  border-top: 1px solid var(--border-subtle);
+}
+.projects-brief-kind {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+.projects-brief-kind-error {
+  color: var(--error);
+}
+.projects-brief-kind-brand {
+  color: var(--brand);
+}
+.projects-brief-kind-warning {
+  color: var(--warning);
+}
+.projects-brief-text {
+  min-width: 0;
+}
+.projects-brief-question {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.projects-brief-context {
+  color: var(--text-3);
+}
+.projects-brief-severity {
+  color: var(--error);
+}
+.projects-brief-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  white-space: nowrap;
+}
+.projects-brief-button {
+  padding: 4px 12px;
+  border: 1px solid var(--brand-border);
+  border-radius: 8px;
+  background: var(--brand-tint);
+  color: var(--brand);
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+}
+.projects-brief-button:hover {
+  color: var(--brand);
+  border-color: var(--brand);
+}
+.projects-brief-secondary,
+.projects-brief-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+.projects-brief-secondary {
+  color: var(--text-3);
+}
+.projects-brief-secondary:hover {
+  color: var(--text-1);
+}
+.projects-brief-link {
+  color: var(--brand);
+}
+.projects-brief-group > .projects-brief-link {
+  margin: 8px 6px 0;
+}
+.projects-brief-rest {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  margin-top: 22px;
+  padding: 12px 6px;
+  border-top: 1px solid var(--border);
+  font-size: 13.5px;
+}
+.projects-brief-rest a {
+  color: var(--brand);
+  text-decoration: none;
+}
+.projects-brief-search-empty {
+  margin: 14px 6px;
+  color: var(--text-3);
+}
+.projects-brief-closing {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 4px;
+  padding: 0 6px;
+  color: var(--text-3);
+}
+.projects-brief-checked {
+  flex: none;
+  color: var(--text-4);
+  font-size: 12px;
+}
+.projects-rest-filter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 10px 0 4px;
+  color: var(--text-2);
+}
+
+/* The phone screen of board revision 3: the switch takes a row of its own under the title, and
+   each row stacks its label, question, and context with the short button beside it. */
+.projects-brief-phone .projects-brief-headline {
+  margin-bottom: 8px;
+  font-size: 15px;
+}
+.projects-brief-phone .projects-brief-subline {
+  display: inline;
+  color: var(--text-1);
+}
+.projects-brief-phone .projects-brief-row {
+  display: block;
+  padding: 8px 2px;
+}
+.projects-brief-phone .projects-brief-kind {
+  display: block;
+}
+.projects-brief-phone .projects-brief-question {
+  font-size: 13.5px;
+}
+.projects-brief-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 10px;
+  margin-top: 3px;
+}
+.projects-brief-phone .projects-brief-actions {
+  flex: none;
+  align-items: baseline;
+  margin-left: auto;
+}
+.projects-brief-phone .projects-brief-button {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: 400;
+}
+.projects-brief-phone .projects-brief-rest {
+  margin-top: 8px;
+  font-size: 12.5px;
+}
+.projects-brief-phone .projects-brief-closing {
+  font-size: 12.5px;
+}
+
 /* Projects list rows. Every row is exactly two lines tall — one title, one goal — because the
    goal is truncated by the box rather than by a character count: how many rendered lines 180
    characters occupy depends on how much of them is CJK (a full-width glyph is twice a Latin one),
@@ -26643,6 +27749,16 @@ a.evidence-decision-receipt-title:hover {
 @media (max-width: 640px) {
   .projects-title-actions {
     gap: 2px;
+  }
+  .projects-title-row-tabs {
+    flex-wrap: wrap;
+  }
+  .projects-title-row-tabs .projects-tab-switch {
+    order: 3;
+    flex: 1 0 100%;
+  }
+  .projects-tab-switch .orbit-segmented-item {
+    flex: 1;
   }
   .projects-scope-action.orbit-button {
     padding-inline: 8px;
@@ -27070,6 +28186,10 @@ a.evidence-decision-receipt-title:hover {
 }
 .feishu-agent-setup {
   margin-bottom: 16px;
+}
+/* Under a request to approve: the settings pages take a card's own margin away. */
+.feishu-setup-approval + .feishu-agent-setup {
+  margin-top: 28px;
 }
 .feishu-agent-launch {
   display: flex;
@@ -28580,16 +29700,6 @@ a.evidence-decision-receipt-title:hover {
 .chat-job-output {
   margin-top: 6px;
 }
-.chat-job-output .chat-pre {
-  max-height: 480px;
-  margin: 0 0 4px;
-  padding: 8px 10px;
-  overflow: auto;
-  border-radius: 6px;
-  background: var(--bg-sunken);
-  font-size: 11px;
-  line-height: 1.6;
-}
 .chat-job-detail > .chat-job-wakes {
   margin: 8px 0 0;
 }
@@ -28604,10 +29714,6 @@ a.evidence-decision-receipt-title:hover {
 .chat-job-stop {
   flex: none;
   font-size: 12px;
-}
-.chat-job-detail > .chat-job-stop {
-  display: inline-block;
-  margin-top: 4px;
 }
 /* The folded card's Stop is its hover menu; where nothing hovers (a phone), it stays drawn. */
 .chat-job-stop.is-hover {
@@ -30055,11 +31161,6 @@ button.project-open-item-action:disabled {
   line-height: 1.6;
   color: var(--text-2);
 }
-/* What a §10.7 card is about, under a heading that tells how it became the owner's. */
-.project-open-item-detail.project-open-item-subject {
-  color: var(--text-1);
-  font-weight: 500;
-}
 .project-open-item-next {
   margin: 0 0 12px;
   padding: 10px 12px 8px;
@@ -30352,153 +31453,6 @@ button.project-open-item-action:disabled {
   }
   .landed-card-actions .project-open-item-chat > .orbit-button {
     flex: 1 1 auto;
-  }
-}
-
-/* ── The owner exception card, organised around "Who fixes it?" (board
-   docs/mocks/owner-exception-who-fixes ②): the same amber card, ordered heading → what it is → who
-   fixes it → how it ends → Details (folded) → divider → the two ways to end it unfixed. */
-.project-open-item-clock {
-  margin-left: auto;
-  flex: none;
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--text-3);
-}
-.project-open-item-subline {
-  margin: 0 0 10px;
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--text-2);
-}
-.project-open-item-whofixes {
-  margin: 0 0 10px;
-  padding: 10px 12px;
-  background: var(--warning-bg);
-  border: 1px solid var(--warning-border);
-  border-radius: 8px;
-}
-.project-open-item-who-label,
-.project-open-item-settled-label {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--warning);
-}
-.project-open-item-settled-label {
-  font-weight: 400;
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--text-3);
-}
-.project-open-item-who-row {
-  display: grid;
-  grid-template-columns: 110px minmax(0, 1fr);
-  gap: 4px 12px;
-  padding: 10px 0 4px;
-}
-.project-open-item-who-row + .project-open-item-who-row {
-  border-top: 1px dashed var(--warning-border);
-}
-.project-open-item-who-name {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-1);
-}
-.project-open-item-who-status {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--text-2);
-}
-.project-open-item-who-status b {
-  color: var(--text-1);
-}
-/* The coordinator's hand-over note, under its caption, in the coordinator row. */
-.project-open-item-handover {
-  margin: 6px 0 0;
-}
-.project-open-item-handover-caption {
-  display: block;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-3);
-}
-.project-open-item-handover-note {
-  margin: 2px 0 0;
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--text-1);
-  white-space: pre-wrap;
-}
-.project-open-item-actions.project-open-item-who-presses {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin: 7px 0 5px;
-}
-.project-open-item-who-presses .project-open-item-error {
-  flex-basis: 100%;
-}
-.project-open-item-chat-first {
-  height: auto;
-  padding: 0 2px;
-}
-.project-open-item-closes {
-  margin: 0 0 10px;
-  padding: 8px 12px;
-  background: var(--success-bg);
-  border: 1px solid var(--success-border);
-  border-radius: 8px;
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--text-1);
-}
-.project-open-item-closes > span {
-  color: var(--success);
-  font-weight: 700;
-}
-.project-open-item-details-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: 12.5px;
-  color: var(--text-2);
-  cursor: pointer;
-}
-.project-open-item-details-toggle:hover {
-  color: var(--text-1);
-}
-.project-open-item-details-caret {
-  font-size: 10px;
-  color: var(--text-3);
-}
-.project-open-item-details-body {
-  margin: 6px 0 2px;
-  padding: 8px 10px;
-  background: var(--fill-inset);
-  border-radius: 6px;
-}
-.project-open-item-settled {
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border-subtle);
-}
-.project-open-item-settled .project-open-item-actions {
-  margin-top: 6px;
-}
-.project-open-item-settled .project-open-item-door > .project-open-item-quiet {
-  justify-self: start;
-}
-@media (max-width: 600px) {
-  .project-open-item-who-row {
-    grid-template-columns: 1fr;
   }
 }
 
@@ -31568,7 +32522,7 @@ button.project-open-item-action:disabled {
      clips what lies past it. */
   .wk-page--railed > .wk-layout > .wk-dir-col > .wk-dir-resizer { display: block; position: absolute; top: 0; right: 0; width: 6px;
                                                                   height: 100%; z-index: 5; cursor: col-resize; }
-  .wk-page--railed > .wk-layout > .wk-dir-col > .wk-dir-resizer:hover { background: rgba(51, 112, 255, 0.12); }
+  .wk-page--railed > .wk-layout > .wk-dir-col > .wk-dir-resizer:is(:hover, :focus-visible) { background: rgba(51, 112, 255, 0.12); }
   .wk-rail-top { flex: none; padding: 0 16px 10px 0; }
   .wk-rail-head { height: 32px; }
   .wk-rail-top > .wk-search { margin-top: 10px; }
@@ -32207,6 +33161,12 @@ button.project-open-item-action:disabled {
                 font-size: 12px; color: var(--text-3); }
 .ssearch-row.ssearch-action { align-items: center; justify-content: center; gap: 8px; border-top: 1px solid var(--border-subtle);
                               color: var(--brand); font-size: 14px; }
+.ssearch-group { padding: 12px 16px 4px; font-size: 12px; font-weight: 600; color: var(--text-3); }
+.ssearch-group > span { margin-left: 4px; font-weight: 400; }
+.ssearch-row > .ssearch-doc { flex: none; justify-content: center; width: 22px; height: 22px; font-size: 16px; color: var(--text-3); }
+.ssearch-sep { color: var(--text-3); }
+.ssearch-row.ssearch-more { align-items: center; color: var(--brand); font-size: 14px; }
+.ssearch-more > .anticon { justify-content: center; width: 22px; }
 .ssearch-failed { color: var(--error); }
 .ssearch-meta .ok { color: var(--success); }
 
@@ -32426,19 +33386,22 @@ button.agent-progress-agent:hover {
 }
 .account-pause-durations.orbit-radio-group {
   display: flex;
+  flex-direction: column;
+  gap: 10px;
   margin: 20px 0 16px;
 }
-.account-pause-durations > .orbit-choice {
-  flex: 1;
-  text-align: center;
+.account-pause-reset {
+  display: block;
+  font-size: 12px;
+  color: var(--text-3);
 }
 .account-pause-custom {
   display: flex;
+  white-space: nowrap;
   align-items: center;
   gap: 10px;
   margin-bottom: 16px;
 }
-.account-pause-custom > span,
 .account-pause-preview {
   font-size: 12px;
   color: var(--text-3);
@@ -32933,6 +33896,7 @@ button.agent-progress-agent:hover {
   position: sticky; top: 0; z-index: 4; display: flex; justify-content: flex-end;
   gap: 8px; align-items: flex-start;
   pointer-events: none; height: 0; overflow: visible;
+  gap: 8px; align-items: flex-start;
 }
 .wk-chat-corner > .page-chat-btn { pointer-events: auto; }
 /* A phone's search, on the pages that draw no search line. */
@@ -32969,7 +33933,7 @@ button.agent-progress-agent:hover {
 .wk-chat-grab { flex: none; display: flex; justify-content: center; padding: 7px 0 3px; border: 0; background: none; cursor: pointer; }
 .wk-chat-grab > span { width: 36px; height: 5px; border-radius: 3px; background: var(--border); }
 
-.wk-chat-resizer:hover { background: linear-gradient(to right, transparent 3px, var(--brand-border) 3px, var(--brand-border) 5px, transparent 5px); }
+.wk-chat-resizer:is(:hover, :focus-visible) { background: linear-gradient(to right, transparent 3px, var(--brand-border) 3px, var(--brand-border) 5px, transparent 5px); }
 .wk-chat-head { flex: none; display: flex; align-items: center; gap: 4px; padding: 9px 10px 9px 14px; border-bottom: 1px solid var(--border-subtle); }
 .wk-chat-title { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 7px; padding: 2px 0; border: 0; background: none;
                  font: inherit; font-size: 14px; font-weight: 600; color: var(--text-1); text-align: left; cursor: pointer; }
@@ -33566,6 +34530,7 @@ button.agent-progress-agent:hover {
   line-height: 1.5;
 }
 .project-done-findings ul { list-style: none; padding: 0; margin: 0; }
+.project-done-no-merge { margin: 6px 0 0; font-size: 13px; color: var(--text-2); }
 .project-done-land-action {
   margin-top: 8px;
   width: 100%;
@@ -34773,6 +35738,11 @@ td > .routing-report-tier + .model-routing-flag {
   font-size: 12px;
   color: var(--text-3);
 }
+.re-health-text a {
+  color: var(--brand);
+  text-decoration: none;
+  white-space: nowrap;
+}
 .re-health-text.needs-action {
   color: var(--orange, #d46b08);
 }
@@ -34975,7 +35945,7 @@ td > .routing-report-tier + .model-routing-flag {
     background: transparent;
     z-index: 2;
   }
-  .panel-row > :is(.session-resizer, .side-panel-resizer):is(:hover, .resizing),
+  .panel-row > :is(.session-resizer, .side-panel-resizer):is(:hover, :focus-visible, .resizing),
   .sched-page.is-resizing > .sched-resizer {
     background: linear-gradient(var(--brand), var(--brand)) center / 1px 100% no-repeat;
   }
@@ -34995,17 +35965,24 @@ td > .routing-report-tier + .model-routing-flag {
   }
   /* Shell-level columns beside the main view sit directly on the canvas. */
   .app-shell > .task-detail-panel.panel,
+  .app-shell > .project-task-slot,
   .settings-shell:not(.settings-shell--narrow) > .settings-main,
-  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel),
+  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel, .app-panel),
   .app-shell > .app-html-column {
     margin: var(--panel-gap) var(--panel-gap) var(--panel-gap) 0;
   }
   .app-shell > .task-detail-panel.panel,
-  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel),
+  .app-shell > .project-task-slot,
+  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel, .app-panel),
   .app-shell > .app-html-column {
     height: auto;
   }
-  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel),
+  .app-shell > .project-task-slot {
+    display: flex;
+    min-height: 0;
+  }
+  .app-shell :is(.help-drawer, .guide-panel),
+  .settings-shell:not(.settings-shell--narrow) > :is(.help-drawer, .guide-panel, .app-panel),
   .app-shell > .app-html-column {
     overflow: hidden;
   }
@@ -35055,16 +36032,18 @@ td > .routing-report-tier + .model-routing-flag {
        few frames and then a ghost of the panel, which read as the page flickering (owner 11-27). */
     animation: none;
   }
-  /* Over an open project column it draws inside that column (docs/mocks/right-panel-stack, owner 11-29): the
-     column's own box, width and divider stay, so going from the coordinator to a run moves nothing. */
-  .app-shell .session-project-column.is-task-host {
-    padding: 0;
+  /* Over an open right-hand column it draws inside that column (docs/mocks/right-panel-stack, owner 11-29): the
+     column's own width and divider stay, and a portalled Help drawer or Assistant panel takes its full frame. */
+  .app-shell :is(.session-col, .app-html-column).is-task-host:not(.panel--float):has(> .session-project-task-host > :is(.help-drawer, .guide-panel)) {
+    border: 0;
+    background: none;
+    box-shadow: none;
   }
-  .app-shell .session-project-task-host {
-    display: flex;
-    flex: 1;
-    min-height: 0;
-    min-width: 0;
+  .settings-shell .app-panel.is-task-host > .session-project-task-host > :is(.help-drawer, .guide-panel),
+  .app-shell :is(.session-col, .app-html-column).is-task-host.panel--float > .session-project-task-host > :is(.help-drawer, .guide-panel) {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
   }
   .app-shell .project-task-panel.is-docked.is-in-column > .task-detail-panel {
     flex: 1;
@@ -35077,6 +36056,33 @@ td > .routing-report-tier + .model-routing-flag {
     box-shadow: none;
     background: none;
   }
+}
+
+/* In the project column the column itself stays, so a landing's details, or a task the reader pressed, slide into its
+   list's place, and "‹" slides the list back in from the other side. A task the page shows by itself (its own run's
+   conversation) does not move: it would on every switch of conversation. */
+@media (min-width: 961px) and (prefers-reduced-motion: no-preference) {
+  .app-shell .project-task-panel.is-docked.is-in-column > .landing-details-panel,
+  .app-shell .project-task-panel.is-docked.is-in-column.is-pressed-open > .task-detail-panel {
+    animation: tdp-slide-in 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .app-shell .session-project-column.is-back-to-list > * {
+    animation: column-list-return 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+}
+@keyframes column-list-return {
+  from { transform: translateX(-24px); opacity: 0; }
+}
+
+.app-shell :is(.session-col, .app-html-column).is-task-host {
+  padding: 0;
+  overflow: hidden;
+}
+:is(.app-shell, .settings-shell) .session-project-task-host {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
 }
 
 /* Keep the desktop values first for gen-mac-tokens, then flatten mobile panels. */
@@ -35166,6 +36172,84 @@ td > .routing-report-tier + .model-routing-flag {
   background: transparent;
 }
 
+.sandbox-previews {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  padding-left: 10px;
+}
+.sandbox-preview-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--fill-subtle);
+  font-size: 12px;
+}
+.sandbox-preview-port {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 600;
+  color: var(--text-1);
+}
+.sandbox-preview-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--fill-muted);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 500;
+}
+.sandbox-preview-chip.is-public {
+  background: var(--brand-tint);
+  color: var(--brand-strong);
+}
+.sandbox-preview-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.sandbox-preview-progress {
+  color: var(--text-2);
+}
+.sandbox-preview-note {
+  flex-basis: 100%;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.sandbox-preview-note.is-error {
+  color: var(--error);
+}
+/* A table wider than its card (a phone) scrolls sideways inside it, not the whole page. */
+.admin-previews-scroll {
+  overflow-x: auto;
+}
+.admin-previews-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.admin-previews-table th,
+.admin-previews-table td {
+  padding: 10px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.admin-previews-table th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+.admin-previews-table tr:last-child td {
+  border-bottom: none;
+}
+
 /* A key with no model of its own (docs/mocks/provider-key-no-models): the chip, its row in the Provider
    menu and the line under the composer say so in the warning colour; the line's two ways out read as links. */
 .composer-model-chip.is-key-no-models .composer-model-name,
@@ -35226,7 +36310,7 @@ td > .routing-report-tier + .model-routing-flag {
   width: 8px;
   margin: 0 -4px;
 }
-.side-panel-resizer.help-panel-resizer:is(:hover, .resizing) {
+.side-panel-resizer.help-panel-resizer:is(:hover, :focus-visible, .resizing) {
   background: linear-gradient(var(--brand), var(--brand)) center / 1px 100% no-repeat;
 }
 @media (min-width: 961px) {

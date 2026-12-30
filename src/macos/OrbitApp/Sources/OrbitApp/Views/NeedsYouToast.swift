@@ -12,6 +12,7 @@ import OrbitKit
 /// "if it is a toast, it is a notice that happened once" (the owner, the same day).
 struct NeedsYouToastCard: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     let notice: NeedsYouToast
     /// An iPad's wide shell: a merge into main opens in its session column.
     var projectInColumn = false
@@ -65,19 +66,20 @@ struct NeedsYouToastCard: View {
         )
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(notice.title), \(notice.line)")
-        .accessibilityHint(notice.ownerItem == nil ? "Opens the session waiting on you"
-                                                   : "Opens the card waiting on you")
-        .accessibilityAction(named: "Dismiss") { model.dismissNeedsYouToast(notice.id) }
+        .accessibilityHint(l10n.t(notice.ownerItem == nil ? OrbitL10n.Sessions.ownerRequestOpensWaitingSession
+                                                          : OrbitL10n.Sessions.ownerRequestOpensWaitingCard))
+        .accessibilityAction(named: l10n.t(OrbitL10n.Common.dismiss)) { model.dismissNeedsYouToast(notice.id) }
         .accessibilityIdentifier("needs-you-toast")
     }
 }
 
 /// "and 2 more", under the third notice when more started waiting at once.
 struct NeedsYouToastMore: View {
+    @Environment(\.l10n) private var l10n
     let count: Int
 
     var body: some View {
-        Text("and \(count) more")
+        Text(l10n.t(OrbitL10n.Sessions.ownerRequestAndMore, ["count": .number(count)]))
             .font(.orbitLabel.weight(.semibold))
             .foregroundStyle(.secondary)
             .padding(.horizontal, 12)

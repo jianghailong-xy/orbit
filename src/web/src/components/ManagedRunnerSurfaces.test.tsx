@@ -345,10 +345,12 @@ describe('the pickers', () => {
       </Routes>,
       '/settings/workspaces/new',
     );
-    const choice = (id: string) => page.querySelector(`.msc-machine option[value="${id}"]`)?.textContent ?? '';
-    expect(choice(MANAGED)).toContain(MANAGED_RUNNER_COPY.short.sleeping);
-    expect(choice(MANAGED)).not.toContain('Offline');
-    expect(choice(OWN)).toContain('Offline');
+    await act(async () => page.querySelector<HTMLButtonElement>('.msc-machine-trigger')!.click());
+    const choice = (name: string) =>
+      [...document.querySelectorAll('.msc-machine-menu [role="menuitemcheckbox"]')].find((item) => item.textContent?.startsWith(name))?.textContent ?? '';
+    expect(choice('Orbit Cloud')).toContain(MANAGED_RUNNER_COPY.short.sleeping);
+    expect(choice('Orbit Cloud')).not.toContain('Offline');
+    expect(choice('workstation')).toContain('Offline');
   });
 
   it("the move dialog: the managed runner's workspace says Asleep, not Runner offline", async () => {

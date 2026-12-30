@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -55,6 +56,8 @@ type lcControlPlane struct {
 	violations   []string
 	changed      chan struct{}
 	srv          *httptest.Server
+	// events is Orbit's stored record of the session, which the runner reads for a handoff (fetchStoredEvents).
+	events []StoredEvent
 }
 
 func newLCControlPlane(t *testing.T) *lcControlPlane {
@@ -107,6 +110,17 @@ func (cp *lcControlPlane) serve(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{}`))
 	case strings.HasSuffix(r.URL.Path, "/diff"):
 		_, _ = w.Write([]byte(`{}`))
+	case strings.HasSuffix(r.URL.Path, "/events") && r.Method == http.MethodGet:
+		after, _ := strconv.Atoi(r.URL.Query().Get("after"))
+		page := StoredEventsResponse{Events: []StoredEvent{}}
+		cp.mu.Lock()
+		for _, e := range cp.events {
+			if e.Seq > after {
+				page.Events = append(page.Events, e)
+			}
+		}
+		cp.mu.Unlock()
+		_ = json.NewEncoder(w).Encode(page)
 	default:
 		http.NotFound(w, r)
 	}
@@ -311,8 +325,8 @@ func (h *lcHarness) prepare(ctx context.Context, job *ClaimedSession, execDir st
 	if err != nil {
 		return DshLaunchSpec{}, err
 	}
-	spec, err := prepareDshConfigAt(DshLaunchInput{OrbitSessionID: job.SessionID, ExecutionDir: execDir, APIKey: key,
-		BaseURL: job.Agent.Env["ORBIT_DSH_BASE_URL"], FileMode: dshFileModeForPermission(job.Agent.PermissionMode)}, exe, h.home)
+	spec, err := prepareDshAgentConfigAtWithSeed(DshLaunchInput{OrbitSessionID: job.SessionID, ExecutionDir: execDir, APIKey: key,
+		BaseURL: job.Agent.Env["ORBIT_DSH_BASE_URL"], FileMode: dshFileModeForPermission(job.Agent.PermissionMode)}, nil, exe, h.home, job.SeedFromRecord != nil)
 	if err != nil {
 		return DshLaunchSpec{}, err
 	}
@@ -1750,6 +1764,315 @@ func TestDshLifecycleWiring(t *testing.T) {
 		conflict.wait(t)
 		if conflict.status != stFailed || len(h.enginePIDs()) != 1 {
 			t.Fatalf("a runtime id that disagrees with the retained state must fail before launch: %s pids=%v", conflict.status, h.enginePIDs())
+		}
+	})
+}
+
+func TestDshLifecycleSeededMoveHandoff(t *testing.T) {
+	storedEvents := func() []StoredEvent {
+		return []StoredEvent{
+			{Seq: 1, Type: evUser, Payload: map[string]interface{}{"text": "the launch code word is silver-osprey-42"}},
+			{Seq: 2, Type: evToolUse, Payload: map[string]interface{}{"id": "call-1", "name": "Bash", "input": map[string]interface{}{"command": "go test ./ledger/..."}}},
+			{Seq: 3, Type: evToolResult, Payload: map[string]interface{}{"toolUseId": "call-1", "content": "RAW-TOOL-OUTPUT-NOT-CARRIED", "isError": false}},
+			{Seq: 4, Type: evAssistant, Payload: map[string]interface{}{"text": "Noted: silver-osprey-42."}},
+			{Seq: 5, Type: evUser, Payload: map[string]interface{}{"text": "AFTER-MAX-SEQ"}},
+		}
+	}
+	assertNoConfigConflict := func(t *testing.T, events []dshProcessEvent) {
+		t.Helper()
+		for _, ev := range events {
+			if ev.typ == evError && strings.Contains(fmt.Sprint(ev.payload["message"]), "DSH_CONFIG_CONFLICT") {
+				t.Fatalf("unexpected DSH_CONFIG_CONFLICT error event: %+v", ev)
+			}
+		}
+	}
+	handoffEventsOf := func(events []dshProcessEvent) []map[string]interface{} {
+		var out []map[string]interface{}
+		for _, ev := range events {
+			if ev.typ == evSystem && ev.payload["subtype"] == sessionHandoffSubtype {
+				out = append(out, ev.payload)
+			}
+		}
+		return out
+	}
+	initEventsOf := func(events []dshProcessEvent) []map[string]interface{} {
+		var out []map[string]interface{}
+		for _, ev := range events {
+			if ev.typ == evSystem && ev.payload["subtype"] == "init" {
+				out = append(out, ev.payload)
+			}
+		}
+		return out
+	}
+	readOwner := func(t *testing.T, home string) dshConfigOwner {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(home, "orbit-owner.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var owner dshConfigOwner
+		if err := json.Unmarshal(data, &owner); err != nil {
+			t.Fatal(err)
+		}
+		return owner
+	}
+	makeWS2 := func(t *testing.T, h *lcHarness) (string, string) {
+		t.Helper()
+		ws2 := filepath.Join(h.dir, "work-2")
+		if err := os.MkdirAll(ws2, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		ws2Canonical, err := dshCanonicalDir(ws2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ws2, ws2Canonical
+	}
+
+	t.Run("same-runner-workspace-move-and-subsequent-resume", func(t *testing.T) {
+		h := newLCHarness(t)
+		ws1Canonical, err := dshCanonicalDir(h.work)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.cp.add("t1", "message", "seed-turn")
+		run1 := h.start(h.job())
+		c1 := h.settledOnce("t1", stSucceeded, "")
+		h.end(run1, "e1")
+		if c1.RuntimeSessionID != "lc-engine-session-1" {
+			t.Fatalf("first session id = %q, want lc-engine-session-1", c1.RuntimeSessionID)
+		}
+		if owner := readOwner(t, h.home); owner.Cwd != ws1Canonical {
+			t.Fatalf("owner before move = %+v, want cwd=%q", owner, ws1Canonical)
+		}
+		if ledger, err := loadDshTurnLedger(h.home); err != nil || ledger.RuntimeSessionID != "lc-engine-session-1" {
+			t.Fatalf("ledger before move = %+v, err=%v", ledger, err)
+		}
+
+		stored := storedEvents()
+		h.cp.events = stored
+		msgs, _, _ := replayMessagesFromEvents(stored[:4])
+		seed := &SessionHandoffSeed{Workspace: "ws-old", Branch: "orbit/old-branch"}
+		wantHandoff, _ := renderSessionHandoff(msgs, seed, sessionHandoffBudget(0), func([]replayMessage) string {
+			t.Fatal("record that fits was summarized")
+			return ""
+		})
+
+		ws2, ws2Canonical := makeWS2(t, h)
+		movedJob := h.job()
+		movedJob.RuntimeSessionID = ""
+		movedJob.MaxSeq = 4
+		movedJob.SeedFromRecord = seed
+		run2 := h.startIn(movedJob, ws2)
+		h.cp.add("t2", "message", "what is the launch code?")
+		c2 := h.settledOnce("t2", stSucceeded, "")
+		h.cp.add("t3", "message", "thanks")
+		c3 := h.settledOnce("t3", stSucceeded, "")
+		h.end(run2, "e2")
+
+		allEvents := h.events.snapshot()
+		assertNoConfigConflict(t, allEvents)
+		if c2.RuntimeSessionID != "lc-engine-session-2" || c3.RuntimeSessionID != "lc-engine-session-2" {
+			t.Fatalf("moved turns used %q / %q, want lc-engine-session-2", c2.RuntimeSessionID, c3.RuntimeSessionID)
+		}
+		opens := h.notes("open")
+		if len(opens) != 2 || opens[1].Fields["method"] != "session/new" {
+			t.Fatalf("opens = %+v, want second open to be session/new", opens)
+		}
+		inits := initEventsOf(allEvents)
+		if len(inits) != 2 || inits[1]["sessionId"] != "lc-engine-session-2" || inits[1]["runtimeSessionId"] != "lc-engine-session-2" || inits[1]["resumed"] != false {
+			t.Fatalf("init events = %+v, want fresh lc-engine-session-2 with resumed=false", inits)
+		}
+		if owner := readOwner(t, h.home); owner.Cwd != ws2Canonical {
+			t.Fatalf("owner after move = %+v, want cwd=%q", owner, ws2Canonical)
+		}
+		if ledger, err := loadDshTurnLedger(h.home); err != nil || ledger.RuntimeSessionID != "lc-engine-session-2" {
+			t.Fatalf("ledger after move = %+v, err=%v", ledger, err)
+		}
+		prompts := h.promptTexts()
+		if len(prompts) != 3 {
+			t.Fatalf("prompt count = %d (%q), want 3", len(prompts), prompts)
+		}
+		if !strings.HasPrefix(prompts[1], wantHandoff+"\n\n") || !strings.HasSuffix(prompts[1], "what is the launch code?") {
+			t.Fatalf("turn 2 prompt =\n%s\nwant prefix:\n%s", prompts[1], wantHandoff)
+		}
+		for _, want := range []string{"<moved-session-record>", "ws-old", "orbit/old-branch", "silver-osprey-42", "go test ./ledger/..."} {
+			if !strings.Contains(prompts[1], want) {
+				t.Errorf("turn 2 prompt missing %q", want)
+			}
+		}
+		for _, forbid := range []string{"AFTER-MAX-SEQ", "RAW-TOOL-OUTPUT-NOT-CARRIED"} {
+			if strings.Contains(prompts[1], forbid) {
+				t.Errorf("turn 2 prompt unexpectedly contained %q", forbid)
+			}
+		}
+		if prompts[2] != "thanks" {
+			t.Fatalf("turn 3 prompt = %q, want plain %q", prompts[2], "thanks")
+		}
+		var userTexts []string
+		for _, ev := range allEvents {
+			if ev.typ == evUser {
+				userTexts = append(userTexts, fmt.Sprint(ev.payload["text"]))
+			}
+		}
+		lcEqual(t, "client user events", userTexts, []string{"seed-turn", "what is the launch code?", "thanks"})
+		wantHandoffEv := []map[string]interface{}{{"subtype": sessionHandoffSubtype, "sessionId": "lc-engine-session-2", "messages": len(msgs), "summarized": 0}}
+		if got := handoffEventsOf(allEvents); !reflect.DeepEqual(got, wantHandoffEv) {
+			t.Fatalf("session_handoff events = %+v, want %+v", got, wantHandoffEv)
+		}
+		if movedJob.SeedFromRecord != nil || movedJob.RuntimeSessionID != "lc-engine-session-2" {
+			t.Fatalf("job after handoff = seed:%v id:%q, want nil / lc-engine-session-2", movedJob.SeedFromRecord, movedJob.RuntimeSessionID)
+		}
+
+		// Subsequent unseeded cold resume in ws2 resumes lc-engine-session-2 cleanly with no DSH_CONFIG_CONFLICT.
+		resumedJob := h.job()
+		resumedJob.RuntimeSessionID = "lc-engine-session-2"
+		run3 := h.startIn(resumedJob, ws2)
+		h.cp.add("t4", "message", "follow-up")
+		c4 := h.settledOnce("t4", stSucceeded, "")
+		h.end(run3, "e3")
+		allEvents = h.events.snapshot()
+		assertNoConfigConflict(t, allEvents)
+		if c4.RuntimeSessionID != "lc-engine-session-2" {
+			t.Fatalf("resumed turn id = %q, want lc-engine-session-2", c4.RuntimeSessionID)
+		}
+		opens = h.notes("open")
+		if len(opens) != 3 || opens[2].Fields["method"] != "session/resume" {
+			t.Fatalf("opens after resume = %+v, want third open to be session/resume", opens)
+		}
+		prompts = h.promptTexts()
+		if len(prompts) != 4 || prompts[3] != "follow-up" {
+			t.Fatalf("turn 4 prompt = %q, want plain %q", prompts[3], "follow-up")
+		}
+		if got := handoffEventsOf(allEvents); len(got) != 1 {
+			t.Fatalf("session_handoff count after resume = %d, want 1", len(got))
+		}
+	})
+
+	t.Run("seeded-claim-with-stale-runtime-id-resets-ledger", func(t *testing.T) {
+		h := newLCHarness(t)
+		h.cp.add("t1", "message", "initial")
+		run1 := h.start(h.job())
+		h.settledOnce("t1", stSucceeded, "")
+		h.end(run1, "e1")
+
+		h.cp.events = storedEvents()
+		ws2, ws2Canonical := makeWS2(t, h)
+		movedJob := h.job()
+		movedJob.RuntimeSessionID = "stale-other-id"
+		movedJob.MaxSeq = 4
+		movedJob.SeedFromRecord = &SessionHandoffSeed{Workspace: "ws-old"}
+		run2 := h.startIn(movedJob, ws2)
+		h.cp.add("t2", "message", "continue")
+		c2 := h.settledOnce("t2", stSucceeded, "")
+		h.end(run2, "e2")
+
+		allEvents := h.events.snapshot()
+		assertNoConfigConflict(t, allEvents)
+		if c2.RuntimeSessionID != "lc-engine-session-2" {
+			t.Fatalf("stale-id seeded move got %q, want lc-engine-session-2", c2.RuntimeSessionID)
+		}
+		if opens := h.notes("open"); len(opens) != 2 || opens[1].Fields["method"] != "session/new" {
+			t.Fatalf("opens = %+v, want session/new on seeded claim", opens)
+		}
+		if ledger, err := loadDshTurnLedger(h.home); err != nil || ledger.RuntimeSessionID != "lc-engine-session-2" {
+			t.Fatalf("ledger = %+v, err=%v", ledger, err)
+		}
+		if owner := readOwner(t, h.home); owner.Cwd != ws2Canonical {
+			t.Fatalf("owner = %+v, want cwd=%q", owner, ws2Canonical)
+		}
+		if got := handoffEventsOf(allEvents); len(got) != 1 || got[0]["sessionId"] != "lc-engine-session-2" {
+			t.Fatalf("session_handoff events = %+v, want one for lc-engine-session-2", got)
+		}
+	})
+
+	t.Run("failed-or-interrupted-first-prompt-releases-handoff", func(t *testing.T) {
+		h := newLCHarness(t)
+		h.cp.events = storedEvents()
+		ws2, _ := makeWS2(t, h)
+		movedJob := h.job()
+		movedJob.MaxSeq = 4
+		movedJob.SeedFromRecord = &SessionHandoffSeed{Workspace: "ws-old"}
+		run := h.startIn(movedJob, ws2)
+
+		h.cp.add("t1", "message", "first [rpcerr]")
+		h.settledOnce("t1", stFailed, "")
+		if movedJob.SeedFromRecord == nil || len(handoffEventsOf(h.events.snapshot())) != 0 {
+			t.Fatalf("failed first prompt spent handoff: seed=%v events=%+v", movedJob.SeedFromRecord, handoffEventsOf(h.events.snapshot()))
+		}
+
+		h.cp.add("t2", "message", "second [hold]")
+		lcWaitFor(t, "held prompt", func() bool { return h.count("session/prompt") == 2 })
+		h.cp.add("i1", "interrupt", "")
+		h.settledOnce("t2", stInterrupted, "")
+		if movedJob.SeedFromRecord == nil || len(handoffEventsOf(h.events.snapshot())) != 0 {
+			t.Fatalf("interrupted second prompt spent handoff: seed=%v events=%+v", movedJob.SeedFromRecord, handoffEventsOf(h.events.snapshot()))
+		}
+
+		h.cp.add("t3", "message", "third")
+		h.settledOnce("t3", stSucceeded, "")
+		h.cp.add("t4", "message", "fourth")
+		h.settledOnce("t4", stSucceeded, "")
+		h.end(run, "e1")
+
+		prompts := h.promptTexts()
+		if len(prompts) != 4 {
+			t.Fatalf("prompts = %d, want 4", len(prompts))
+		}
+		for i := 0; i < 3; i++ {
+			if !strings.Contains(prompts[i], "<moved-session-record>") {
+				t.Errorf("prompt %d missing handoff record: %q", i+1, prompts[i])
+			}
+		}
+		if prompts[3] != "fourth" {
+			t.Fatalf("prompt 4 = %q, want plain %q", prompts[3], "fourth")
+		}
+		if movedJob.SeedFromRecord != nil {
+			t.Fatalf("SeedFromRecord not cleared after clean delivery: %+v", movedJob.SeedFromRecord)
+		}
+		if got := handoffEventsOf(h.events.snapshot()); len(got) != 1 || got[0]["sessionId"] != "lc-engine-session-1" {
+			t.Fatalf("session_handoff events = %+v, want one for lc-engine-session-1", got)
+		}
+	})
+
+	t.Run("reload-after-handoff-resumes-new-session", func(t *testing.T) {
+		h := newLCHarness(t)
+		h.cp.events = storedEvents()
+		ws2, _ := makeWS2(t, h)
+		movedJob := h.job()
+		movedJob.MaxSeq = 4
+		movedJob.SeedFromRecord = &SessionHandoffSeed{Workspace: "ws-old"}
+		run1 := h.startIn(movedJob, ws2)
+		h.cp.add("t1", "message", "first")
+		c1 := h.settledOnce("t1", stSucceeded, "")
+		if movedJob.SeedFromRecord != nil || c1.RuntimeSessionID != "lc-engine-session-1" {
+			t.Fatalf("after t1: seed=%v id=%q", movedJob.SeedFromRecord, c1.RuntimeSessionID)
+		}
+		h.cp.addTurn(&lcTurn{ID: "r-key", Kind: "reload", Content: `{}`, Env: map[string]string{"ORBIT_DSH_API_KEY": "sk-p3b-synthetic-key-0002"}})
+		run1.wait(t)
+		if !run1.reload {
+			t.Fatalf("expected reload exit, got status=%s ended=%v reload=%v", run1.status, run1.ended, run1.reload)
+		}
+
+		run2 := h.startIn(movedJob, ws2)
+		h.cp.add("t2", "message", "after-reload")
+		c2 := h.settledOnce("t2", stSucceeded, "")
+		h.end(run2, "e1")
+
+		allEvents := h.events.snapshot()
+		assertNoConfigConflict(t, allEvents)
+		if c2.RuntimeSessionID != "lc-engine-session-1" {
+			t.Fatalf("turn after reload got %q, want lc-engine-session-1", c2.RuntimeSessionID)
+		}
+		opens := h.notes("open")
+		if len(opens) != 2 || opens[1].Fields["method"] != "session/resume" {
+			t.Fatalf("opens = %+v, want second open to be session/resume", opens)
+		}
+		if prompts := h.promptTexts(); len(prompts) != 2 || prompts[1] != "after-reload" {
+			t.Fatalf("prompts = %q, want second prompt plain", prompts)
+		}
+		if got := handoffEventsOf(allEvents); len(got) != 1 {
+			t.Fatalf("session_handoff count = %d, want 1", len(got))
 		}
 	})
 }

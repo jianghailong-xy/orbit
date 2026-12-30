@@ -79,3 +79,11 @@ describe('the strip is handed the questions, never the versions waiting for the 
     expect(SOURCE).toContain('cards={decisionCards}');
   });
 });
+
+describe('the strip is handed a confirmation only by the one who gives it', () => {
+  it('passes none while the task waits on another member of the team', () => {
+    const at = SOURCE.indexOf('ownerConfirmation={\n');
+    expect(at, 'the prop was renamed; this scan is reading the wrong thing').toBeGreaterThan(-1);
+    expect(SOURCE.slice(at, SOURCE.indexOf('? {', at))).toContain('answersToMe({ decider: sessionDecider })');
+  });
+});

@@ -68,7 +68,8 @@ what v1 then added; §2 onwards describes it.
   ([self-hosting: Isolation and its limits](self-hosting.md#isolation-and-its-limits), `runner-pod.yaml.example`).
   Nothing in that profile changes; this design adds Pods beside it.
 - **Production, on .3** ([deployment record](managed-runner-k3s-xfs-deployment.md)):
-  - single-node k3s v1.37;
+  - k3s v1.37, single-node when this was written; since 2026-12-23 the server is `hpc` (192.168.1.12) and .3 an agent
+    ([topology](managed-runner-k3s-xfs-deployment.md#cluster-topology-since-2026-12-23));
   - Ceph Tentacle with two HDD OSDs, pool `kubernetes` at size 2. The OSDs run on **10.66.0.2** (LAN 192.168.1.12),
     not on .3. Since 2026-12-02 there are three monitors: on 192.168.1.12, on .3 itself (192.168.1.11:3300 and :6789)
     and on 10.66.0.4, the apiserver's host. .3's Pods reach the first over the LAN and the last over WireGuard;
@@ -198,6 +199,8 @@ usage and billing; tracking history is only needed when troubleshooting." The bo
 | S30 | Only what is live is listed | The owner, 2026-12-04: the by-sandbox list shows only Running and pending sandboxes. Stopped ones (most of a month's rows) leave it, with its "N more" and its Total: what they used is in the figure and the charts, and the sandboxes themselves under All sandboxes. The section is "Running and pending". Its mark: filled green for a sandbox adding core-hours (running, copying its checkout), a green ring for one starting, waking or stopping (board 04). |
 | S31 | Enable sandboxes first | The owner, 2026-12-04: the switch is an **Enable** toggle at the very top. It leads the page as "Enable sandboxes", in its own card under the heading, with no Access section: whether agents may use sandboxes at all comes before what they used. Search and the other clients' settings cards still call the setting Sandboxes (PERSONAL_SETTINGS), so only the page's row is renamed. Board 05. |
 | S32 | The fold is History | The owner, 2026-12-05: the list of every sandbox reads as history. Its section is **History**, and its fold row "All sandboxes" with their count (it was the section "All sandboxes" with the fold row "State, disk and history"). On 2026-12-06 the owner dropped the per-row History button and the `⋯` menu, showing each sandbox's total core-hours (`GET /sandboxes/usage`'s `sandboxes`) on the right instead. |
+| S38 | Ended sandboxes go by date | The owner, 2026-12-26: under All sandboxes only the running ones stay on top; stopped, cancelled, failed and deleted ones are one list, newest first by when they were made. Before, deleted ones came last (S27), so a macOS, Windows or Android sandbox, whose files go when it stops, was at the bottom the moment it ended. |
+| S39 | One type at a time | The owner, 2026-12-26 (`docs/mocks/sandbox-type-filter`): the tiles under Sandbox types are buttons, below the switches and above the usage. Picking one narrows everything under them to that type; picking it again, or **Show all types**, goes back to all. The switches, and what turning them off asks, stay about the whole account. The server does the narrowing (`byKind` on `GET /sandboxes/usage`, `?kind=` on `GET /sandboxes/account/page`); on an older server, which has neither, the tiles are not buttons. |
 
 ## Owner decision (2026-12-04): no room is a queue
 
@@ -446,8 +449,9 @@ brings more memory with it.
 1. It mounts, under `/.orbit/vol/rootfs`: `proc`; `sysfs`, read-only; `/dev`, bound from the container; a fresh
    `tmpfs` on `/run`; and the container's `/etc/resolv.conf` and `/etc/hosts`, bound over the image's.
 2. **It proves its egress before it accepts any command.** A connection to every target in `sandboxProbeTargets`
-   must be refused. These are `host:port` pairs known to listen, such as the kubelet (10250) and the Kubernetes API
-   (6443) on the node's private and public addresses, the Ceph monitors (on .3, 192.168.1.11:3300 and :6789,
+   must be refused. These are `host:port` pairs known to listen, such as the kubelet (10250) on each node's
+   addresses, the Kubernetes API (6443) on the server node's (in production `hpc`: 192.168.1.12 and 10.66.0.2), the
+   Ceph monitors (on .3, 192.168.1.11:3300 and :6789,
    and on 192.168.1.12; their WireGuard address 10.66.0.2 is refused even unconfined, so it proves nothing) and the
    registry (10.66.0.3:30500). A refusal at an address where nothing listens would prove
    nothing, since an unconfined Pod fails there too. Until they are, `ctl run` answers "the
@@ -535,8 +539,8 @@ start:
 
 - **The sandboxes' totals are Kubernetes'.** What all sandboxes together may hold lives in one place: the
   ResourceQuota `sandbox-budget` in `orbit-cloud-sandboxes` (owner decision, 2026-12-02). It bounds CPU, memory and
-  ephemeral-storage requests (and memory and ephemeral limits), the storage of all kept sandboxes' volumes, Pods and
-  PVCs. The cluster operator sets its values directly (`deploy/managed-runner/sandbox/README.md`); on .3, memory is
+  ephemeral-storage requests (and memory and ephemeral limits), and the storage of all kept sandboxes' volumes (and,
+  until 2026-12-30, the number of Pods and of PVCs). The cluster operator sets its values directly (`deploy/managed-runner/sandbox/README.md`); on .3, memory is
   32 GiB. Orbit holds no copy of them: the profile has no sandbox budget, `managed_runner_capacity` has no row for
   sandboxes (migration 2111), and the manager has no RBAC on `resourcequotas`, so Orbit never reads the quota
   either. No Orbit surface shows the totals or what is left of them: not the API, a refusal, the CLI, a tool, the
@@ -737,12 +741,17 @@ from their own terminal (S17) runs for no session.
   records. Processes end. A wake starts a new run Pod, and the agent starts its services again.
 - **A wake** (`sandbox_wake <id>`) reserves compute again, waits for the volume's old attachment to go, starts a run
   Pod on the same PVC, and starts a fresh TTL. It runs for the waking session, which may be any session of the account
-  (S9), or for none (S17). A wake past the purge is refused with "This sandbox was deleted on <date>."
+  (S9), or for none (S17). The owner's wake of a sandbox with a preview that is not revoked keeps the session it ran
+  for, so its page still lists it, and tells that session nothing; it is refused `SANDBOX_SESSION_ENDED` when that
+  session was deliberately ended, since the next sweep would stop it again. A wake past the purge is refused with "This sandbox was deleted on <date>."
 - **Ending a session never deletes storage.** Its sandboxes only stop.
 - **Idle (S12):**
   - a sandbox is active while the supervisor runs any command or a client is attached;
+  - its idle time is counted from when its last command ended, however short that command was;
   - a daemon that detached itself, such as Postgres started with `pg_ctl`, does not count;
   - the session it runs for, if any, also counts while it has a turn running or a job;
+  - a preview's owner reaching it, signed in, counts at their last byte; a public visitor does not
+    ([cloud-services-design.md](cloud-services-design.md) §4.1);
   - a runner that failed, waits for room or went offline (a laptop closed) has no turns, so its sandboxes stop after
     15 minutes rather than holding the cluster's room for 8 hours;
   - each run's idle time is counted from that run's start, so a woken sandbox gets its own 15 minutes.
@@ -1042,13 +1051,30 @@ secret.
 - **Settings → Sandboxes** (S19–S21, S26–S32, web; `/settings/sandboxes`, a page only where the deployment has
   sandboxes: `GET /users/me` answers `sandboxesAvailable`). It reads as a statement of what the account uses, history
   last (boards `docs/mocks/sandboxes-page-rethink/02` to `05`):
-  - **Sandbox types**, at the top: a tile for each type this server has turned on, with its logo, name and what it is for (Linux
-    "Any container image", Windows "Installers and apps", Android "Phone or tablet"). It informs; the tiles are not
-    buttons. The types are the usage answer's `kinds`; from an older server, which sends none, the section is hidden
-    (board `docs/mocks/sandbox-os-label`, option B; web, macOS, iOS and Android).
-  - **Enable sandboxes** (S31), next, in a card of its own: the switch (§3), with the line a
+  - **Enable sandboxes** (S31), at the top, in a card of its own: the switch (§3), with the line a
     setting changed from a conversation gets. Turning it off asks first and names how many running sandboxes will stop;
     turning it on saves at once.
+  - **Sandbox types** (S39), under the switches: a tile for each type this server has turned on, on one row, with its logo,
+    name and what it is for (Linux "Any container image", Windows "Installers and apps", Android "Phone or tablet", macOS
+    "Swift builds and tests"), the last left out on a phone and below 600 px. The types are the usage answer's `kinds`; from an
+    older server, which sends none, the section is hidden (boards `docs/mocks/sandbox-os-label`, option B, and
+    `docs/mocks/sandbox-type-filter`; web, macOS, iOS and Android).
+    - Each tile is a toggle button, none pressed at first. The one picked narrows what follows: the figure ("macOS · December
+      2026 so far"), what runs now, the chart by day, Running and pending ("No Android sandbox is running or starting."),
+      and History ("All macOS sandboxes" with that type's count, or "No Android sandbox yet."). **Active previews** (web) is
+      there for every type and for Linux, the only type that has previews.
+    - **Usage**: `GET /sandboxes/usage` answers `byKind`, for each of the four types its months with their core-hours and
+      days, this month always among them, no sandbox's share. A hosted service has no type: its core-hours are in the
+      account's figure and in none of the types', so the types and the services add up to the account. Each figure is rounded
+      to 0.001 by itself.
+    - **History**: `GET /sandboxes/account/page?kind=LINUX|ANDROID|WINDOWS|MACOS` narrows the rows, their paging and `total`,
+      with the same order (S38), and names the type back as `kind`; any other value is `400 invalid kind`. Without `kind` the
+      answer is what it was. A client never filters its own rows for this list or its count, since it holds only the pages
+      it has read. Running and pending is different: `?scope=active` (and iOS's and Android's `GET /sandboxes/account`)
+      lists every active sandbox whole, and the turn-off question needs them all, so the client picks the type out of it.
+    - **An older server** has no `byKind`: the filter is disabled there, its tiles informing as before. While servers of two
+      versions answer side by side, a page asked for one type that does not name it back is refused by the client ("Couldn't
+      load sandboxes."), so no unfiltered row or count is shown as one type's.
   - **This month's figure**, in **core-hours**: the CPU cores a sandbox asked for, times the hours it ran, for the
     calendar month so far. Under it, what is adding to it now: "2 running now · 3 cores · adds 3 core-hours an
     hour" (the sandboxes in `RUNNING` or `SEEDING`, and their `cpuMillis`), or "Nothing running now"; last month's
@@ -1085,7 +1111,7 @@ secret.
     (`GET /sandboxes/account/page`, cursor-paginated 50 at a time on demand when opened and loaded automatically while
     scrolling with a Show more fallback, while the page's live poll reads only `?scope=active` plus the total count;
     `GET /sandboxes/account` remains for full reads), ordered running (and on
-    their way), stopped and cancelled, failed, deleted, newest first within each. Each row has its purpose, its state with its reason
+    their way), then every ended one however it ended (S38), newest first within each. Each row has its purpose, its state with its reason
     (a failed one its failure, without the state or code it starts with; a deleted one the date and reason its storage
     went), the time left or the purge date, its disk, its operating system's logo and name, and its image in the short form; and its total core-hours over all
     its runs (from the page's per-row `coreHours` / `GET /sandboxes/usage`'s `sandboxes`, 0 for one that never ran), with
@@ -1479,7 +1505,9 @@ amendment says so.
 - **`seed: checkout`** needs nothing new: the runner watches for `SEEDING` for up to 2 hours (§7.1).
 - **Commands.** `orbit sandbox exec`, `cp` and `bg_run {sandbox}` refuse a queued sandbox as they refuse any that is
   not running (409 `SANDBOX_NOT_RUNNING`), in words that say why: "The sandbox is queued for room on Orbit Cloud:
-  only a running sandbox takes commands."
+  only a running sandbox takes commands." `orbit sandbox exec` and `bg_run {sandbox}` first wait, for up to 2 hours,
+  while the sandbox is queued or on its way up (§6: `QUEUED`, `RESOLVING` to `STARTING`, `SEEDING`, `WAKING`), then
+  run the command.
 
 ### 16.2 Order and fairness
 
@@ -1513,7 +1541,7 @@ amendment says so.
     request, by the gate or the skip, whatever it waits for: a Linux request counts as smaller. Its Pod needs no KVM
     slot and less ephemeral storage, and requests a part of its nominal CPU and memory (§4.3), so it can fit where a
     KVM one of as many cores does not. Android and Windows share the KVM slots, so each waits behind the other in the
-    order of asking, except behind one that waits for its canary (`BEHIND`, §16.6) and could not use a slot yet. In a
+    order of asking, whatever their sizes (a 4-core Windows machine is not passed by a 2-core device), except behind one that waits for its canary (`BEHIND`, §16.6) and could not use a slot yet. In a
     pass, once one finds no free slot, the later ones of both kinds are not tried and wait for a slot too
     (`SCHEDULER`).
   - **The skip.** A queue pass (§16.3) tries the queued requests in order. Once one is refused, later ones that are
@@ -1822,7 +1850,7 @@ nothing, and the dashboard takes `max by`.
   against the quota's, and `orbit_sandbox_queue_requested` is the demand beside it.
 - The two cumulative series count history lines. They fall only when an account is deleted with its sandboxes,
   which Prometheus reads as a counter reset.
-- **Grafana:** a "Sandbox queue" row on the capacity dashboard (`deploy/monitoring/grafana/dashboards/capacity.json`)
+- **Grafana:** a "Sandbox queue" row on the capacity dashboard (`deploy/monitoring/grafana/dashboards/orbit/capacity.json`)
   with queue length, oldest wait, CPU waiting against CPU reserved, the wait's p50 and p95, and timeouts an hour. An
   oldest wait that stays above 20 minutes is the sign that the quota is too small.
 - *Why from the database:* the existing series are, and a counter kept in one process would differ between two

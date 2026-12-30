@@ -40,7 +40,8 @@ class RunnerPageTest {
 
     private fun input(name: String) = cases.first { it.text("name") == name }["input"]!!.jsonObject
     private fun items(input: JsonObject) = RunnerPage.attention(input["runner"]!!.jsonObject, input.list("workspaces"),
-        input["nowMs"]!!.jsonPrimitive.long, input.str("latestVersion"), managed = managedIn(input))
+        input["nowMs"]!!.jsonPrimitive.long, input.str("latestVersion"), managed = managedIn(input),
+        team = input.bool("team") == true, readerId = input.str("readerId"))
     /** The case's `managed`: the account's managed runner (Orbit Cloud). */
     private fun managedIn(input: JsonObject) = (input["managed"] as? JsonPrimitive)?.booleanOrNull == true
 
@@ -188,8 +189,8 @@ class RunnerPageTest {
         assertEquals("v0.1.190", RunnerPage.headLine(runner("orbit-cloud", version = "0.1.190"), managed = true))
         val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }.first { File(it, "src/macos/OrbitKit/Sources/OrbitKit").isDirectory }
         val swift = File(root, "src/macos/OrbitKit/Sources/OrbitKit/App/RunnerPageCopy.swift").readText()
-        assertTrue(swift.contains("static func runnerLocation(place: String) -> String { \"${RunnerCopy.location("\\(place)")}\" }"))
-        assertTrue(swift.contains("static func runnerLocationViaProxy(place: String) -> String { \"${RunnerCopy.locationViaProxy("\\(place)")}\" }"))
+        assertTrue(swift.contains("OrbitL10n.Settings.runnerLocation"))
+        assertTrue(swift.contains("OrbitL10n.Settings.runnerLocationViaProxy"))
 
         // ORBIT_NO_SELFUPDATE and behind: no card on the managed runner, the card unchanged on a self-hosted one.
         val behind = case("selfUpdate disabledByEnv and behind")
@@ -268,9 +269,20 @@ class RunnerPageTest {
         assertEquals("0.1.190 · 0.1.197 installs when no turn is running", RunnerPage.versionValue(runnerOf(failed), "0.1.197"))
 
         val shanghai = ZoneId.of("Asia/Shanghai")
-        assertEquals("Sep 20, 4:00 PM · 0.1.189 → 0.1.190", RunnerPage.lastUpdate(runnerOf(case("selfUpdate enabled and behind")), shanghai))
+        assertEquals("Updated from 0.1.189 · Sep 20, 4:00 PM", RunnerPage.lastUpdate(runnerOf(case("selfUpdate enabled and behind")), shanghai))
         assertNull(RunnerPage.lastUpdate(runnerOf(case("selfUpdate heldByRollout and behind")), shanghai))
         assertNull(RunnerPage.lastUpdate(runnerOf(case("selfUpdate null")), shanghai))
+        val movedByHand = JsonObject(runnerOf(case("selfUpdate enabled and behind")) + ("version" to JsonPrimitive("0.1.191")))
+        assertNull("another version since, by hand", RunnerPage.lastUpdate(movedByHand, shanghai))
+        assertEquals("0.1.190" to "0.1.197 installs when no turn is running",
+            RunnerPage.versionParts(runnerOf(case("selfUpdate enabled and behind")), "0.1.197"))
+    }
+
+    @Test fun workspacesListThoseWithSomethingRunningFirstThenByName() {
+        fun row(id: String, name: String) = JsonObject(mapOf("id" to JsonPrimitive(id), "name" to JsonPrimitive(name)))
+        fun count(id: String, running: Int) = JsonObject(mapOf("workspaceId" to JsonPrimitive(id), "running" to JsonPrimitive(running)))
+        assertEquals(listOf("alpha", "zeta", "Beta", "gamma"), RunnerPage.listedWorkspaces(
+            listOf(row("1", "gamma"), row("2", "zeta"), row("3", "Beta"), row("4", "alpha")), listOf(count("2", 14), count("4", 1))).map { it.text("name") })
     }
 
     @Test fun detailsActionsAndOfflineWaitMatchOrbitKit() {
@@ -297,6 +309,61 @@ class RunnerPageTest {
         assertEquals(4 to 12, RunnerPage.slots(runner(true), System.currentTimeMillis()))
         assertEquals("4 of 12 running", RunnerCopy.runningOf(4, 12))
         assertEquals(null, RunnerPage.slots(runner(false), System.currentTimeMillis()))
+    }
+
+    @Test fun queuedCapacityAndLandingJobsAreParsedAndClamped() {
+        val now = System.currentTimeMillis()
+        fun runner(active: Int, queued: Int, jobs: String = "null") = Json.parseToJsonElement("""{"online":true,"maxConcurrent":8,
+            "activeSessions":$active,"queuedSessions":$queued,"hasActiveWork":true,"integrationJobs":$jobs}""").jsonObject
+        val partial = RunnerPage.capacity(runner(2, 3, """{"running":1,"queued":2,"maxConcurrent":4}"""), now)!!
+        assertEquals(.25f, partial.runFraction)
+        assertEquals(.375f, partial.queuedFraction)
+        assertTrue(partial.hasActiveWork)
+        assertEquals(RunnerPage.LandingJobs(1, 2, 4, false), partial.landingJobs)
+        assertEquals(1f, RunnerPage.capacity(runner(8, 90, """{"running":4,"queued":0,"maxConcurrent":4}"""), now)!!.runFraction)
+        assertEquals(0f, RunnerPage.capacity(runner(8, 90), now)!!.queuedFraction)
+        assertEquals(RunnerPage.LandingJobs(4, 0, 4, true), RunnerPage.capacity(runner(0, 0,
+            """{"running":4,"queued":0,"maxConcurrent":4}"""), now)!!.landingJobs)
+        assertNull(RunnerPage.capacity(runner(0, 0), now)!!.landingJobs)
+        assertNull(RunnerPage.capacity(JsonObject(runner(0, 4).toMutableMap().apply { put("online", JsonPrimitive(false)) }), now))
+        assertEquals("4 queued", RunnerCopy.queuedCount(4))
+        assertEquals("2 running · 4 queued", RunnerCopy.dialogStatus(2, 4))
+        assertEquals("2 running", RunnerCopy.dialogStatus(2, 0))
+    }
+
+    @Test fun everyHoldReasonMatchesAndIsSuppressedAtCapacity() {
+        val reasons = mapOf(
+            "runner_memory_low" to RunnerCopy.HOLD_MEMORY_LOW, "disk_below_floor" to RunnerCopy.HOLD_DISK_LOW,
+            "runner_updating" to RunnerCopy.HOLD_UPDATING, "runner_stopping" to RunnerCopy.HOLD_STOPPING,
+            "checkout_busy" to RunnerCopy.HOLD_CHECKOUT_BUSY, "limit_held" to RunnerCopy.HOLD_LIMIT_HELD,
+            "runner_at_capacity" to RunnerCopy.HOLD_AT_CAPACITY)
+        for ((reason, expected) in reasons) {
+            fun runner(active: Int) = buildJsonObject {
+                put("online", true); put("maxConcurrent", 8); put("activeSessions", active); put("queuedSessions", 1); put("queuedHoldReason", reason)
+            }
+            assertEquals(reason, expected, RunnerPage.capacity(runner(2), System.currentTimeMillis())?.holdNote)
+            assertNull(reason, RunnerPage.capacity(runner(8), System.currentTimeMillis())?.holdNote)
+        }
+    }
+
+    @Test fun queuedCapacityCopyMatchesRunnerCopyTs() {
+        val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
+            .first { File(it, "src/web/src/lib/runnerCopy.ts").isFile }
+        val ts = File(root, "src/web/src/lib/runnerCopy.ts").readText()
+        val keys = listOf(
+            "runnerLandingJobs", "runnerQueuedCount",
+            "runnerHoldMemoryLow", "runnerHoldDiskLow", "runnerHoldUpdating",
+            "runnerHoldStopping", "runnerHoldCheckoutBusy", "runnerHoldLimitHeld", "runnerHoldAtCapacity",
+        )
+        for (key in keys) {
+            assertTrue("runnerCopy.ts missing settings.$key", ts.contains("settings.$key"))
+        }
+        val zh = io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.ZH_HANS)
+        assertTrue(RunnerCopy.queuedCount(4, zh) != RunnerCopy.queuedCount(4))
+        val held = buildJsonObject {
+            put("online", true); put("maxConcurrent", 8); put("activeSessions", 2); put("queuedSessions", 1); put("queuedHoldReason", "runner_memory_low")
+        }
+        assertTrue(RunnerPage.capacity(held, System.currentTimeMillis(), zh)?.holdNote != RunnerCopy.HOLD_MEMORY_LOW)
     }
 
     /** OrbitKit testAMachineWithNoCodingCLISignedInNamesItsCLIsAndSignsInTheFirst (rule 10 of docs/mocks/first-workspace-in-conversation/04):
@@ -333,28 +400,37 @@ class RunnerPageTest {
         }
     }
 
-    /** The new sentences are iOS's, word for word (OrbitKit RunnerPageCopy, itself held to the web's runnerCopy.ts): each RunnerCopy word
-     * by the Swift name it is ported from, a template rendered with Swift's own interpolations. */
+    /** The new sentences share catalog keys with OrbitKit's RunnerPageCopy (itself held to web runnerCopy.ts). */
     @Test fun theNoCliSentencesAreIosOwn() {
         val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
             .first { File(it, "src/macos/OrbitKit/Sources/OrbitKit").isDirectory }
-        val swift = File(root, "src/macos/OrbitKit/Sources/OrbitKit/App/RunnerPageCopy.swift").readText().replace(Regex("\"\\s*\\+\\s*\""), "")
-        val constants = mapOf("ATTENTION_NO_CLI_SIGNED_IN_SHORT" to RunnerCopy.NO_CLI_SIGNED_IN_SHORT, "ATTENTION_NO_CLI_SIGNED_IN" to RunnerCopy.NO_CLI_SIGNED_IN,
-            "RUNNER_NAMES_COMMA" to RunnerCopy.NAMES_COMMA)
-        for ((name, said) in constants) {
+        val swift = File(root, "src/macos/OrbitKit/Sources/OrbitKit/App/RunnerPageCopy.swift").readText()
+        val kt = File(root, "src/android/app/src/main/kotlin/io/orbitd/android/management/RunnerPage.kt").readText()
+        for (key in listOf(
+            "attentionNoCliSignedInShort",
+            "attentionNoCliSignedIn",
+            "runnerNamesComma",
+            "attentionNoCliSignedInDetail",
+            "attentionNoCliSignedInDetailMany",
+            "runnerNamesTwo",
+            "runnerVersionInstallsWhenQuiet",
+            "runnerUpdateAvailableBodyQuiet",
+        )) {
+            assertTrue("RunnerPageCopy.swift missing OrbitL10n.Settings.$key", swift.contains("OrbitL10n.Settings.$key"))
+            assertTrue("RunnerPage.kt missing Settings.$key", kt.contains("Settings.$key"))
+        }
+
+        val teamConstants = mapOf("RUNNER_TEAMS" to RunnerCopy.TEAMS, "RUNNER_TEAM_ADD" to RunnerCopy.TEAM_ADD, "RUNNER_TEAM_SAVE" to RunnerCopy.TEAM_SAVE,
+            "RUNNER_TEAM_TAKE_BACK" to RunnerCopy.TEAM_TAKE_BACK)
+        for ((name, said) in teamConstants) {
             assertTrue("RunnerPageCopy.$name is not \"$said\"", Regex("static let $name =\\s*\"${Regex.escape(said)}\"").containsMatchIn(swift))
         }
-        val templates = mapOf("attentionNoCliSignedInDetail(cli: String)" to RunnerCopy.noCliSignedInDetail("\\(cli)"),
-            "attentionNoCliSignedInDetailMany(clis: String)" to RunnerCopy.noCliSignedInDetailMany("\\(clis)"),
-            "runnerNamesTwo(first: String, second: String)" to RunnerCopy.namesTwo("\\(first)", "\\(second)"),
-            // The quiet-window wording of a runner update (selfUpdate.quietWindowSeconds); a number is rendered as a sentinel.
-            "runnerVersionInstallsWhenQuiet(minutes: Int)" to RunnerCopy.versionInstallsWhenQuiet(90_001).replace("90001", "\\(minutes)"),
-            "runnerUpdateAvailableBodyQuiet(minutes: Int, unit: String)" to
-                RunnerCopy.updateAvailableBodyQuiet(90_001, "\\(unit)").replace("90001", "\\(minutes)"))
-        for ((signature, rendered) in templates) {
-            val body = Regex("static func ${Regex.escape(signature)} -> String \\{\\s*\"((?:[^\"\\\\]|\\\\.)*)\"\\s*\\}").find(swift)?.groupValues?.get(1)
-            assertEquals(signature, rendered, body)
-        }
+        val teamTitle = RunnerCopy.teamAddTitle("\\(team)")
+        val body = Regex("static func runnerTeamAddTitle\\(team: String\\) -> String \\{\\s*\"((?:[^\"\\\\]|\\\\.)*)\"\\s*\\}").find(swift)?.groupValues?.get(1)
+        assertEquals("runnerTeamAddTitle(team: String)", teamTitle, body)
+        assertEquals("No coding CLI signed in", RunnerCopy.NO_CLI_SIGNED_IN_SHORT)
+        assertEquals("No coding CLI is signed in", RunnerCopy.NO_CLI_SIGNED_IN)
+        assertEquals(", ", RunnerCopy.NAMES_COMMA)
     }
 
     /** The Claude region check's item (docs/claude-region-check-contract.md): what the case file cannot carry — its detail and its
@@ -387,11 +463,6 @@ class RunnerPageTest {
         assertEquals("~/src/app", RunnerPage.tildePath("/home/dev/src/app"))
         assertEquals("/srv/app", RunnerPage.tildePath("/srv/app"))
         assertEquals("https://one.example:8443", RunnerPage.origin("https://one.example:8443/orbit/"))
-        assertEquals(120, RunnerPage.pauseMinutes("2"))
-        assertEquals(90, RunnerPage.pauseMinutes("1.5"))
-        assertNull(RunnerPage.pauseMinutes("0.001"))
-        assertNull(RunnerPage.pauseMinutes("169"))
-        assertNull(RunnerPage.pauseMinutes("0"))
         val accounts = listOf(buildJsonObject { put("id", "default"); put("auth", "yes") },
             buildJsonObject { put("id", "1fda3f43"); put("auth", "no"); put("name", "Work") })
         assertEquals("Account 3", RunnerPage.defaultAccountName(accounts))
@@ -467,11 +538,12 @@ class RunnerPageTest {
 
     /** A13-6: rebuilding the flat snapshot without `accounts` left every added account "No quota reported" while Default read. */
     @Test fun aFlatPayloadKeepsEveryAddedAccountsOwnQuota() {
-        assertEquals(listOf(0, 41), RunnerPage.accountWindows(hpcRunner, "claude", "1e84046c").map { it.percent })
-        assertEquals(listOf(0, 0), RunnerPage.accountWindows(hpcRunner, "claude", "44bf2acd").map { it.percent })
+        val now = java.time.Instant.parse("2026-10-06T22:00:00Z").toEpochMilli()
+        assertEquals(listOf(0, 41), RunnerPage.accountWindows(hpcRunner, "claude", "1e84046c", now).map { it.percent })
+        assertEquals(listOf(0, 0), RunnerPage.accountWindows(hpcRunner, "claude", "44bf2acd", now).map { it.percent })
         assertEquals("Default's are the flat payload's own windows, not an added account's", listOf(84, 77),
-            RunnerPage.accountWindows(hpcRunner, "claude", "default").map { it.percent })
-        assertEquals("a flat Claude payload is no Codex snapshot", emptyList<UsageRow>(), RunnerPage.accountWindows(hpcRunner, "codex", "1e84046c"))
+            RunnerPage.accountWindows(hpcRunner, "claude", "default", now).map { it.percent })
+        assertEquals("a flat Claude payload is no Codex snapshot", emptyList<UsageRow>(), RunnerPage.accountWindows(hpcRunner, "codex", "1e84046c", now))
     }
 
     /** A13-5: one window per Engines row — the one that stops that login first — and every window on the engine page; with two
@@ -486,10 +558,10 @@ class RunnerPageTest {
               "codex":{"provider":"codex","primary":{"utilization":20,"windowDurationMins":300,"resetsAt":"${at(3)}"},
                 "accounts":{"1fda3f43":{"provider":"codex","primary":{"utilization":91,"windowDurationMins":300,"resetsAt":"${at(1)}"}}}}}}""").jsonObject
         assertEquals(listOf("Weekly · all models" to 98), RunnerPage.engineWindows(runner, "claude").map { it.label to it.percent })
-        assertEquals(listOf("5-hour limit", "Weekly · all models"), RunnerPage.accountWindows(runner, "claude", "default").map { it.label })
+        assertEquals(listOf("5-hour limit", "Weekly · all models"), RunnerPage.accountWindows(runner, "claude", "default", now.toEpochMilli()).map { it.label })
         // Work's 5 hours are nearly spent (91%): a new session starts on Default, whose window the row carries.
         assertEquals(listOf(20), RunnerPage.engineWindows(runner, "codex").map { it.percent })
-        assertEquals(listOf(91), RunnerPage.accountWindows(runner, "codex", "1fda3f43").map { it.percent })
+        assertEquals(listOf(91), RunnerPage.accountWindows(runner, "codex", "1fda3f43", now.toEpochMilli()).map { it.percent })
     }
 
     @Test fun aDraggedRowTakesTheNextPlaceOncePastHalfOfIt() {
@@ -689,5 +761,24 @@ class RunnerPageTest {
             RunnerPage.agentFixOnUpdate(updated(fixing = fixingEntry("engineUpdateFailed", null)))?.fixing)
         assertEquals("another warning's agent is not this one's", AgentFixView(null, true, RunnerCopy.agentFixStarts("orbit-dev", "Claude Code")),
             RunnerPage.agentFixOnUpdate(updated(fixing = fixingEntry("installFailed", "codex"))))
+    }
+
+    @Test fun aPauseWaitsForTheWeeklyResetItCanReach() {
+        val now = 1_790_000_000_000L
+        val hour = 3_600_000L
+        fun row(label: String, hours: Long?) = UsageRow(label, label, null, buildJsonObject {
+            put("utilization", 50); hours?.let { put("resetsAt", java.time.Instant.ofEpochMilli(now + it * hour).toString()) }
+        })
+        // The weekly one, although the 5-hour window resets later; of two weekly ones, the last.
+        assertEquals("Weekly · all models", RunnerPage.pauseReset(listOf(row("5-hour limit", 4), row("Weekly · all models", 2)), now)?.label)
+        assertEquals("Weekly · Opus", RunnerPage.pauseReset(listOf(row("Weekly · all models", 40), row("Weekly · Opus", 50)), now)?.label)
+        // Without a weekly one a pause can wait for, whichever it can: a month is out of its reach.
+        assertEquals("5h limit", RunnerPage.pauseReset(listOf(row("5h limit", 4), row("Monthly limit", 400)), now)?.label)
+        assertNull(RunnerPage.pauseReset(listOf(row("Weekly limit", -1), row("Monthly limit", 169), row("5h limit", null)), now))
+        assertEquals(60, RunnerPage.pauseMinutesUntil(now + hour, now))
+        assertEquals(61, RunnerPage.pauseMinutesUntil(now + hour + 1, now))
+        assertEquals(10_080, RunnerPage.pauseMinutesUntil(now + 168 * hour, now))
+        assertNull(RunnerPage.pauseMinutesUntil(now, now))
+        assertNull(RunnerPage.pauseMinutesUntil(now + 168 * hour + 1, now))
     }
 }

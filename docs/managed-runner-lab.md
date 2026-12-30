@@ -179,7 +179,7 @@ figures are the VM's footprint.
 ## Operating the lab
 
 All scripts run as root on HPC from the repository checkout, and only touch this VM and
-`/mnt/data/managed-runner-lab`.
+`/mnt/data/managed-runner-lab`. Set `LAB_DIR` for every one of them to keep the lab on another disk.
 
 | Script | What it does |
 | --- | --- |

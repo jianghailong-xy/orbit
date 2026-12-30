@@ -36,6 +36,10 @@
   line-height: 1.55;
   color: var(--text, #111827);
   white-space: pre-wrap;
+  /* Ten lines, as the editor shows; a longer policy scrolls here instead of stretching the page. */
+  max-height: 15.5em;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
 }
 
 .landing-policy-bullets {
@@ -282,7 +286,7 @@
 
 .inline-landing-tool-name {
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-  color: var(--text, #111827);
+  color: var(--text-1);
   font-weight: 600;
 }
 
@@ -607,6 +611,54 @@
   background: rgba(22, 163, 74, 0.12);
 }
 
+.candidate-fast-carried-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #15803d;
+  background: rgba(22, 163, 74, 0.14);
+}
+
+.candidate-fast-carried-banner {
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #166534;
+  background: rgba(22, 163, 74, 0.1);
+  border: 1px solid rgba(22, 163, 74, 0.25);
+}
+
+.candidate-queue-banner {
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--color-text-secondary, #475569);
+  background: rgba(59, 130, 246, 0.08);
+  border: 1px solid rgba(59, 130, 246, 0.2);
+}
+
+.candidate-approval-carried-chip {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #15803d;
+  background: rgba(22, 163, 74, 0.1);
+}
+
+.candidate-status-pill.is-queued {
+  color: #1d4ed8;
+  background: rgba(59, 130, 246, 0.12);
+}
+
 /* A SHELL step that runs in its own Orbit sandbox (agent-first-landing.md §6.4.1) */
 .candidate-sandbox-badge {
   display: inline-flex;
@@ -620,7 +672,11 @@
   font-weight: 600;
   color: #0e7490;
   background: rgba(8, 145, 178, 0.12);
+  white-space: nowrap;
 }
+
+/* A check's one line keeps every badge whole; only the check's name is cut short. */
+.candidate-step-line > :is([class*='-badge'], .candidate-decision-chip) { flex: none; white-space: nowrap; }
 
 .candidate-sandbox-badge svg {
   flex: none;
@@ -808,10 +864,412 @@
   color: var(--accent, #2563eb);
 }
 
-.candidate-details-dialog .candidate-receipt-card {
+/* The details panel (board docs/mocks/landing-details-side-panel): "‹" and ✕ in a bar of their own, then the card,
+   whose head and foot stay in place while the checks and the review scroll between them. */
+.landing-details-panel,
+.landing-details-page {
+  --surface: var(--bg-raised);
+  --text: var(--text-1);
+  --accent: var(--brand-strong);
+}
+
+.landing-details-page.orbit-drawer { border: 0; border-radius: 0; background: var(--surface); line-height: var(--orbit-line-height); }
+.landing-details-page > .orbit-overlay-header { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); border: 0; }
+.landing-details-page > .orbit-overlay-body { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+
+.landing-details-bar { flex: none; min-height: 32px; padding: 10px 8px 0 16px; background: var(--surface); }
+
+.landing-details-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  overscroll-behavior: contain;
+  container: landing-details / inline-size;
+}
+
+.landing-details-body > .candidate-receipt-card.candidate-receipt-card {
+  flex: 1 0 auto;
   border: none;
+  border-radius: 0;
   box-shadow: none;
+  padding: 0 16px;
+  background: var(--surface);
+}
+
+.landing-details-body .candidate-receipt-head,
+.landing-details-body .candidate-receipt-foot {
+  position: sticky;
+  z-index: 2;
+  margin: 0 -16px;
+  padding: 12px 16px;
+  background: var(--surface);
+}
+
+.landing-details-body .candidate-receipt-head {
+  top: 0;
+  flex-wrap: wrap;
+  padding: 2px 16px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.landing-details-body .candidate-receipt-head > div:first-child { flex: 1; min-width: 0; }
+.landing-details-body .candidate-receipt-title { font-size: 15px; }
+.landing-details-body .candidate-receipt-foot { bottom: 0; margin-top: auto; }
+
+/* The five stages on one line at the column's 420px. */
+.landing-details-body .candidate-receipt-head > .candidate-stage-strip { flex-basis: 100%; gap: 2px; }
+.landing-details-body .candidate-stage-pill { padding: 3px 4px; font-size: 11px; white-space: nowrap; }
+.landing-details-body .candidate-stage-arrow { font-size: 10px; }
+/* The project column can be narrower than that (320px unless it was dragged wider). */
+@container landing-details (max-width: 379px) {
+  .landing-details-body .candidate-stage-arrow { display: none; }
+}
+
+/* A check is one line: a long name is cut until the check is opened, and what is said beside it goes under it. */
+.landing-details-body .candidate-step-toggle[aria-expanded='false'] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.landing-details-body .candidate-step-line:has(> .candidate-step-kind) { flex-wrap: wrap; row-gap: 4px; }
+.landing-details-body .candidate-step-line:has(> .candidate-step-kind) > .candidate-step-toggle { flex: 1 0 calc(100% - 26px); }
+.landing-details-body .candidate-step-line > .candidate-step-kind { margin-left: 23px; }
+
+.landing-details-body .candidate-evidence-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+.candidate-section-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.candidate-section-head > strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.candidate-section-head > .candidate-link-btn { margin-left: auto; }
+
+.candidate-checks-bar {
+  display: flex;
+  gap: 3px;
+  margin: 8px 0 10px;
+}
+
+.candidate-checks-bar > i {
+  flex: 1;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--bg-hover-strong);
+}
+
+.candidate-checks-bar > .is-passed { background: var(--success-solid); }
+.candidate-checks-bar > .is-running { background: var(--brand); }
+.candidate-checks-bar > .is-failed { background: var(--error); }
+.candidate-checks-bar > .is-decision { background: var(--warning-solid); }
+.candidate-checks-bar > .is-on-main { background: var(--text-3); }
+
+.candidate-step-row.is-line {
+  display: block;
   padding: 0;
+}
+
+.candidate-step-line {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 37px;
+  padding: 6px 12px;
+}
+
+.candidate-step-line:hover { background: var(--bg-hover); }
+.candidate-step-line > .candidate-step-glyph { margin-top: 0; }
+
+.candidate-step-toggle {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  color: var(--text-1);
+  cursor: pointer;
+}
+
+/* The whole line presses its name; the line's own links stay above it. */
+.candidate-step-toggle::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.candidate-step-toggle:focus-visible { outline: none; }
+
+.candidate-step-toggle:focus-visible::after {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+
+.candidate-step-line .candidate-link-btn {
+  position: relative;
+  z-index: 1;
+  white-space: nowrap;
+}
+
+.candidate-step-line > .candidate-step-right {
+  margin-left: auto;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.candidate-step-chevron {
+  width: 10px;
+  color: var(--text-3);
+}
+
+.is-group .candidate-step-toggle { flex: none; }
+
+.candidate-group-names {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.candidate-group-steps {
+  padding-left: 24px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+}
+
+.candidate-group-steps:last-child { border-bottom: none; }
+
+.candidate-step-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 0 12px 10px 35px;
+}
+
+.candidate-step-body.candidate-step-sub,
+.candidate-step-said {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.candidate-step-said {
+  font-size: 12.5px;
+  color: var(--text-1);
+}
+
+/* A shell check as one terminal block (board docs/mocks/landing-check-command-output, direction C). It starts at the
+   row's own edge, under the glyph, for the width. */
+.landing-term {
+  align-self: stretch;
+  min-width: 0;
+  margin-left: -23px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.landing-term-head,
+.landing-term-foot {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 5px 0 10px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.landing-term-toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.landing-term-toggle:focus-visible,
+.landing-term-copy:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; border-radius: 6px; }
+
+.landing-term-prompt,
+.landing-term-preview,
+.landing-term-source {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11.5px;
+}
+
+.landing-term-prompt { color: var(--success); }
+
+.landing-term-preview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-1);
+}
+
+.landing-term-copy {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.landing-term-copy:hover { background: var(--bg-hover); color: var(--text-1); }
+
+.landing-term-source {
+  padding: 8px 11px 8px 0;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  color: var(--text-1);
+  line-height: 18px;
+}
+
+.landing-term-source > .candidate-link-btn { margin: 6px 0 0 34px; }
+
+.landing-term-line { display: flex; }
+
+.landing-term-line > code {
+  flex: 1;
+  min-width: 0;
+  min-height: 18px;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.landing-term-number {
+  flex: none;
+  width: 34px;
+  padding-right: 10px;
+  color: var(--text-3);
+  text-align: right;
+  user-select: none;
+}
+
+.landing-term .job-out {
+  border-top: 1px solid var(--border-subtle);
+  border-radius: 0;
+}
+
+.landing-term .job-out.is-tall .job-out-lines { max-height: 320px; }
+
+/* A wrapped line's rest is indented, so each line's start stands out. */
+.landing-term .job-out-line { padding-left: 16px; text-indent: -16px; }
+.landing-term .job-out-line.is-bad { color: var(--error); }
+.landing-term-path { color: var(--text-3); }
+
+.landing-term-foot { border-top: 1px solid var(--border-subtle); }
+.landing-term-foot > .is-warn { color: var(--warning); }
+.landing-term-foot > .is-bad { color: var(--error); }
+
+.landing-term-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--brand);
+}
+
+/* A slim thumb held off the box's rounded edge: the transparent border is the space around it. */
+.landing-details-body::-webkit-scrollbar,
+.candidate-step-output .job-out-lines::-webkit-scrollbar {
+  width: 12px;
+}
+.landing-details-body::-webkit-scrollbar-track {
+  margin: 16px 0;
+}
+.landing-details-body::-webkit-scrollbar-thumb,
+.candidate-step-output .job-out-lines::-webkit-scrollbar-thumb {
+  border: 4px solid transparent;
+  border-radius: 6px;
+  background-clip: content-box;
+}
+.landing-details-body::-webkit-scrollbar-thumb:hover,
+.candidate-step-output .job-out-lines::-webkit-scrollbar-thumb:hover {
+  background-clip: content-box;
+}
+
+.candidate-tasks > ul {
+  margin: 6px 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.candidate-tasks li { padding: 2px 0; overflow-wrap: anywhere; }
+.candidate-tasks a { color: var(--text-1); text-decoration: none; }
+.candidate-tasks a:hover { color: var(--accent); text-decoration: underline; }
+
+.candidate-review > p {
+  margin: 6px 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+}
+
+.candidate-review > p.is-clamped {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.candidate-review-findings {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+.candidate-review-findings > li {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border-subtle);
+  overflow-wrap: anywhere;
+}
+
+.candidate-review-findings strong {
+  font-weight: 600;
+  color: var(--text-1);
 }
 
 /* LandingFixCard agent check screenshots */
@@ -1199,3 +1657,215 @@
   align-self: flex-start;
   margin-top: 4px;
 }
+
+/* The newest landing on the project page, and the Landings list (docs/mocks/landed-result-return) */
+.latest-landing {
+  margin-bottom: 14px;
+  padding: 13px 14px;
+  border: 1px solid color-mix(in srgb, var(--success) 45%, transparent);
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--success) 4%, var(--bg-base));
+}
+
+.latest-landing-when {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--success);
+}
+
+.latest-landing-title {
+  margin: 3px 0 6px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.latest-landing-tasks,
+.latest-landing-checks {
+  margin: 0 0 10px;
+  padding-inline-start: 18px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+}
+
+.latest-landing-checks {
+  color: var(--text-2);
+}
+
+.latest-landing-checks li:not(.is-more)::marker {
+  content: '✓  ';
+  color: var(--success);
+}
+
+.latest-landing .is-more {
+  list-style: none;
+  color: var(--text-3);
+}
+
+.latest-landing-pictures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.latest-landing-picture {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: start;
+  cursor: zoom-in;
+}
+
+.latest-landing .candidate-evidence-name {
+  color: var(--text-1);
+}
+
+.latest-landing-picture:focus-visible {
+  outline: var(--orbit-focus-width, 2px) solid var(--orbit-focus-color, var(--brand));
+  outline-offset: 2px;
+}
+
+.latest-landing-frame {
+  position: relative;
+  display: block;
+  height: 130px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--bg-raised);
+}
+
+.latest-landing-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
+}
+
+.latest-landing-hidden {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.latest-landing-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.latest-landing-foot .candidate-link-btn {
+  margin-inline-start: auto;
+}
+
+.landings-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.landings-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.landings-cover {
+  flex: none;
+  width: 92px;
+  height: 58px;
+  border-radius: 7px;
+  background: var(--bg-raised);
+  object-fit: cover;
+  object-position: top left;
+}
+
+.landings-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text-1);
+}
+
+.landings-tasks {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+}
+
+.landings-facts {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+@media (max-width: 640px) {
+  .latest-landing-pictures {
+    grid-template-columns: repeat(3, 70%);
+    overflow-x: auto;
+  }
+}
+
+/* ── The landing card in dark: every state, on the page and in the details popup. The names it reads that the app's
+   tokens do not define, then the text drawn in a fixed light-theme colour ── */
+[data-theme='dark'] .candidate-receipt-card {
+  --surface: var(--bg-raised);
+  --surface-2: var(--bg-subtle);
+  --fill-2: var(--fill-muted);
+  --text: var(--text-1);
+  --accent: var(--brand-strong);
+}
+
+[data-theme='dark'] .candidate-receipt-card.is-agents-fixing { border-color: var(--border); }
+
+[data-theme='dark'] .candidate-receipt-card :is(
+  .candidate-status-pill.is-running, .candidate-status-pill.is-queued, .candidate-stage-pill.is-active,
+  .candidate-step-kind.is-github, .candidate-question-recommended
+) { color: var(--brand-strong); }
+
+[data-theme='dark'] .candidate-receipt-card :is(
+  .candidate-status-pill.is-landed, .candidate-stage-pill.is-done, .candidate-tree-seal, .candidate-reused-badge,
+  .candidate-fast-carried-badge, .candidate-fast-carried-banner, .candidate-approval-carried-chip
+) { color: var(--success); }
+
+[data-theme='dark'] .candidate-receipt-card :is(
+  .candidate-status-pill.is-failed, .candidate-status-pill.is-review-urgent, .candidate-stage-pill.is-failed,
+  .candidate-stage-pill.is-decision-urgent, .candidate-step-sub.is-error, .candidate-compact-line .is-error
+) { color: var(--error); }
+
+[data-theme='dark'] .candidate-receipt-card :is(
+  .candidate-status-pill.is-high-risk, .candidate-quiet-badge, .candidate-handling-glyph, .candidate-title-diamond,
+  .candidate-step-glyph.is-decision
+) { color: var(--warning); }
+
+[data-theme='dark'] .candidate-receipt-card .candidate-title-diamond.is-urgent { color: var(--error); }
+
+[data-theme='dark'] .candidate-receipt-card :is(
+  .candidate-status-pill.is-awaiting, .candidate-stage-pill.is-awaiting, .candidate-step-kind.is-agent,
+  .candidate-policy-box-head, .candidate-reviewer-fold-title, .candidate-coordinator-mark
+) { color: var(--guide-strong); }
+
+[data-theme='dark'] .candidate-receipt-card :is(.candidate-step-kind.is-shell, .candidate-queue-banner) { color: var(--text-2); }
+[data-theme='dark'] .candidate-receipt-card .candidate-sandbox-badge { color: #67e8f9; }

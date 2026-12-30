@@ -83,7 +83,7 @@ test('the Cloud free-model trial switch: off changes nothing; on, a runner with 
   const runtime: ManagedRunnerRuntime = { available: true, profile, manager, worker: new ManagedRunnerWorker(manager, 60_000, quiet) };
   const service = new ManagedRunnerService(db as unknown as PrismaService, { enabled: true, problem: null }, runtime);
 
-  const mappingOf = async (ownerId: string): Promise<ManagedRunner> => (await db.managedRunner.findUnique({ where: { ownerId } }))!;
+  const mappingOf = async (ownerId: string): Promise<ManagedRunner> => (await db.managedRunner.findFirst({ where: { ownerId } }))!;
   /** An account given its managed runner at sign-in, brought up to a running instance that has not reported yet. */
   async function cloudAccount(label: string): Promise<{ id: string; mapping: ManagedRunner; pass: () => Promise<string>; beat: () => Promise<unknown> }> {
     const email = `free-trial-cloud-${label}-${RUN}-${(accounts += 1)}@example.invalid`;

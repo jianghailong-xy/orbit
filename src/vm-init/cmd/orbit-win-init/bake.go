@@ -31,6 +31,10 @@ import (
 //	bake capture PROFILE MACHINE CPU
 //	    A cold boot of that disk, timed to the agent's hello, the checks, the capture of clean with mapped-ram, and
 //	    /work/base: the compressed backing disk, clean.state, vars.fd, tpm/, toolchain.json and vm.json.
+//	bake size PROFILE CORES
+//	    In a published image, whose base is the 2-core size's: that machine restored and shut down, a cold boot of its
+//	    disk at the other size, the same checks and capture, and /work/base: that size's clean.state, vars.fd, tpm/ and
+//	    vm.json, and a disk.qcow2 of only what changed, backed by the image's own.
 //
 // Progress goes to stderr, the guest's output to stdout, and screenshots of the install to /work/shots.
 
@@ -62,12 +66,27 @@ const decryptedScript = `$v = Get-CimInstance -Namespace root/cimv2/Security/Mic
 if ($v -and ($v.ConversionStatus -ne 0 -or $v.ProtectionStatus -ne 0)) { "C: is not fully decrypted: conversion $($v.ConversionStatus), protection $($v.ProtectionStatus)."; exit 1 }
 'C: is fully decrypted.'`
 
-// tasksOffScript fails unless every scheduled task the provisioning disabled (orbit-provision.ps1 lists them in
-// C:\orbit\tasks-off.txt) is still Disabled. The provisioning checks them too, but a guest restored from the
-// 2026-12-19 image had three of them enabled again, so the capture checks as late as it can, before the snapshot.
+// tasksOffScript disables again every scheduled task the provisioning disabled (orbit-provision.ps1 lists them in
+// C:\orbit\tasks-off.txt) that Windows has turned back on, through SYSTEM where an administrator may not, and fails
+// unless all of them are then Disabled. A guest restored from the 2026-12-19 image had three of them enabled again, and
+// the 2026-12-25 bake had PcaPatchDbTask back on at the capture, so it runs as late as it can, before the snapshot.
 const tasksOffScript = `$ErrorActionPreference = 'Stop'
 $off = @(Get-Content -LiteralPath 'C:\orbit\tasks-off.txt' -Encoding UTF8)
-$on = @(Get-ScheduledTask | Where-Object { ($_.TaskPath + $_.TaskName) -in $off -and $_.State -ne 'Disabled' })
+function On { @(Get-ScheduledTask | Where-Object { ($_.TaskPath + $_.TaskName) -in $off -and $_.State -ne 'Disabled' }) }
+$denied = @()
+foreach ($t in On) {
+    "Back on, disabling again: $($t.TaskPath)$($t.TaskName) ($($t.State))"
+    try { Disable-ScheduledTask -InputObject $t -ErrorAction Stop | Out-Null } catch { $denied += $t.TaskPath + $t.TaskName }
+}
+if ($denied) {
+    $cmd = ($denied | ForEach-Object { 'schtasks.exe /Change /TN "' + $_ + '" /Disable' }) -join ' & '
+    Register-ScheduledTask -TaskName 'OrbitTasksOff' -Action (New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c $cmd") -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+    Start-ScheduledTask -TaskName 'OrbitTasksOff'
+    $until = (Get-Date).AddMinutes(1)
+    while ((Get-ScheduledTask -TaskName 'OrbitTasksOff').State -eq 'Running' -and (Get-Date) -lt $until) { Start-Sleep -Seconds 1 }
+    Unregister-ScheduledTask -TaskName 'OrbitTasksOff' -Confirm:$false
+}
+$on = On
 if ($on) { "Not disabled: $(($on | ForEach-Object { "$($_.TaskPath)$($_.TaskName) ($($_.State))" }) -join ', ')."; exit 1 }
 "The $($off.Count) tasks in C:\orbit\tasks-off.txt are disabled."`
 
@@ -83,8 +102,11 @@ type baker struct {
 }
 
 func bakeMain(args []string) int {
+	if len(args) == 3 && args[0] == "size" {
+		return bakeSizeMain(args[1], args[2])
+	}
 	if len(args) != 4 || (args[0] != "install" && args[0] != "capture") {
-		fmt.Fprintln(os.Stderr, "Expected bake install|capture PROFILE MACHINE CPU.")
+		fmt.Fprintln(os.Stderr, "Expected bake install|capture PROFILE MACHINE CPU, or bake size PROFILE CORES.")
 		return 2
 	}
 	prof, ok := profiles[args[1]]
@@ -92,16 +114,34 @@ func bakeMain(args []string) int {
 		fmt.Fprintf(os.Stderr, "Unknown profile %q.\n", args[1])
 		return 2
 	}
+	b := newBaker(image{Profile: args[1], Machine: args[2], CPU: args[3], CPUs: guestCPUs, MemoryMiB: guestMemoryMiB}, prof)
+	if args[0] == "capture" {
+		return b.main(b.capture)
+	}
+	return b.main(b.install)
+}
+
+func bakeSizeMain(profileName, cores string) int {
+	from := paths{base: baseDir, scratch: "/work"}
+	size, ok := otherSizes[cores]
+	img, prof, err := readImage(from)
+	if err != nil || !ok || img.Profile != profileName {
+		fmt.Fprintf(os.Stderr, "Expected a size besides 2 in an image of %s; got %q in one of %q (%v).\n", profileName, cores, img.Profile, err)
+		return 2
+	}
+	b := newBaker(img, prof)
+	return b.main(func(ctx context.Context) error { return b.captureSize(ctx, from, size) })
+}
+
+func newBaker(img image, prof profile) *baker {
+	return &baker{img: img, prof: prof, p: paths{base: "/work/base", scratch: "/work"}, iso: "/iso", r: newReaper(),
+		log: log.New(os.Stderr, "bake: ", log.LstdFlags|log.LUTC), out: os.Stdout, settle: settleTime}
+}
+
+func (b *baker) main(run func(context.Context) error) int {
 	syscall.Umask(0o022) // the image build and the Pod's user read base/
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
-	b := &baker{img: image{Profile: args[1], Machine: args[2], CPU: args[3], CPUs: guestCPUs, MemoryMiB: guestMemoryMiB},
-		prof: prof, p: paths{base: "/work/base", scratch: "/work"}, iso: "/iso", r: newReaper(),
-		log: log.New(os.Stderr, "bake: ", log.LstdFlags|log.LUTC), out: os.Stdout, settle: settleTime}
-	run := b.install
-	if args[0] == "capture" {
-		run = b.capture
-	}
 	if err := run(ctx); err != nil {
 		b.log.Printf("failed: %v", err)
 		return 1
@@ -215,6 +255,58 @@ func (b *baker) capture(ctx context.Context) error {
 	if b.prof.secureBoot && !exists(p.tpm()) {
 		return errors.New("the work directory has no TPM state")
 	}
+	if err := b.snapshot(ctx); err != nil {
+		return err
+	}
+	if err := b.convert(); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(p.base, "toolchain.json"), toolchain, 0o644); err != nil {
+		return err
+	}
+	return b.finish()
+}
+
+// captureSize captures another size of the machine in from, over its disk.
+func (b *baker) captureSize(ctx context.Context, from paths, size guestSize) error {
+	// The 2-core disk was taken from a running guest. Windows shuts that guest down itself, so that the new size
+	// starts from a clean disk and not from one that lost its power.
+	if err := prepareScratch(b.r, from, b.prof); err != nil {
+		return err
+	}
+	if err := b.shutDownRestored(ctx, from); err != nil {
+		return fmt.Errorf("shutting down the 2-core guest: %w", err)
+	}
+	b.img.CPUs, b.img.MemoryMiB = size.cpus, size.memoryMiB
+	if err := b.snapshot(ctx); err != nil {
+		return err
+	}
+	if err := b.convert("-F", "qcow2", "-B", from.baseDisk()); err != nil {
+		return err
+	}
+	return b.finish()
+}
+
+func (b *baker) shutDownRestored(ctx context.Context, from paths) error {
+	m, err := startMachine(ctx, b.r, machineSpec{img: b.img, prof: b.prof, p: from, disk: from.overlay(), vars: from.vars(), incoming: true}, newSession())
+	if err != nil {
+		return err
+	}
+	defer m.stop()
+	rctx, cancel := context.WithTimeout(ctx, bootLimit)
+	defer cancel()
+	if err := m.restore(rctx, from.baseState()); err != nil {
+		return err
+	}
+	if _, err := m.link.Greet(rctx, b.img.Profile, true); err != nil {
+		return err
+	}
+	return b.powerOff(ctx, m)
+}
+
+// snapshot boots the work disk cold at the baker's size, checks the guest and captures it into a new base/.
+func (b *baker) snapshot(ctx context.Context) error {
+	p := b.p
 	if err := os.RemoveAll(p.base); err != nil {
 		return err
 	}
@@ -257,8 +349,8 @@ func (b *baker) capture(ctx context.Context) error {
 		return fmt.Errorf("reading C: free space: %s", checkDetail(r, err))
 	}
 	b.img.BakedFreeBytes = r.Df.FreeBytes
-	if code, err := guestRun(cctx, m.link, powershell(tasksOffScript), b.out, b.out, time.Minute); err != nil || code != 0 {
-		return fmt.Errorf("checking that the provisioning's scheduled tasks are still disabled: exit %d, %v", code, err)
+	if code, err := guestRun(cctx, m.link, powershell(tasksOffScript), b.out, b.out, 3*time.Minute); err != nil || code != 0 {
+		return fmt.Errorf("disabling again the scheduled tasks the provisioning disabled: exit %d, %v", code, err)
 	}
 	time.Sleep(2 * time.Second) // nothing in flight on the channel: a restore must start from a quiet one
 	start := time.Now()
@@ -267,12 +359,21 @@ func (b *baker) capture(ctx context.Context) error {
 	}
 	b.img.CapturedAt = time.Now().UTC().Format(time.RFC3339)
 	b.log.Printf("captured in %s with %d bytes free on C:; converting the disk", time.Since(start).Round(time.Millisecond), b.img.BakedFreeBytes)
-	m.stop()
-	// Out-of-order writes let the 8 requests compress in parallel; W1b's in-order convert took 36 minutes.
-	if err := b.r.run("qemu-img", []string{qemuImgBin, "convert", "-m", "8", "-W", "-c", "-O", "qcow2",
-		"-o", "compression_type=zstd,cluster_size=65536", p.overlay(), p.baseDisk()}, p.log("qemu-img"), convertLimit); err != nil {
-		return err
-	}
+	return nil
+}
+
+// convert compresses the stopped machine's disk into base/; backing are qemu-img's options for a disk that holds only
+// what differs from another. Out-of-order writes let the 8 requests compress in parallel; W1b's in-order convert took
+// 36 minutes.
+func (b *baker) convert(backing ...string) error {
+	argv := []string{qemuImgBin, "convert", "-m", "8", "-W", "-c", "-O", "qcow2", "-o", "compression_type=zstd,cluster_size=65536"}
+	argv = append(append(argv, backing...), b.p.overlay(), b.p.baseDisk())
+	return b.r.run("qemu-img", argv, b.p.log("qemu-img"), convertLimit)
+}
+
+// finish completes base/ with the captured machine's UEFI variables, TPM state and vm.json.
+func (b *baker) finish() error {
+	p := b.p
 	if err := copyFile(p.vars(), p.baseVars()); err != nil {
 		return err
 	}
@@ -280,9 +381,6 @@ func (b *baker) capture(ctx context.Context) error {
 		if err := copyDir(p.tpm(), p.baseTPM()); err != nil {
 			return err
 		}
-	}
-	if err := os.WriteFile(filepath.Join(p.base, "toolchain.json"), toolchain, 0o644); err != nil {
-		return err
 	}
 	vm, err := json.MarshalIndent(b.img, "", "  ")
 	if err != nil {

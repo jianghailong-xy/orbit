@@ -403,9 +403,9 @@ test('P6a a Cursor CLI account’s usage limit on PostgreSQL', { skip, concurren
   await t.test('P6a the task quota gate holds a Cursor CLI task on a spent account until it resets, and Automatic sends one to the account with room', async () => {
     type Assignee = { provider: string; login: boolean; runnerId: string; workspaceId: string };
     const gate = new TasksService(prisma, {} as never, quiet) as unknown as {
-      quotaGate(tasks: Array<{ id: string; ownerId: string; assignee: Assignee }>): Promise<{ blocked: Map<string, Date>; blind: Set<string> }>;
+      quotaGate(tasks: Array<{ id: string; ownerId: string; personId: string; assignee: Assignee }>): Promise<{ blocked: Map<string, Date>; blind: Set<string> }>;
     };
-    const on = (f: Fixture) => ({ id: f.sessionId, ownerId: f.ownerId, assignee: { provider: AgentProvider.CURSOR, login: true, runnerId: f.runnerId, workspaceId: f.workspaceId } });
+    const on = (f: Fixture) => ({ id: f.sessionId, ownerId: f.ownerId, personId: f.ownerId, assignee: { provider: AgentProvider.CURSOR, login: true, runnerId: f.runnerId, workspaceId: f.workspaceId } });
     const spent = usage({ spent: { default: '2098-12-31T08:00:00.000Z' } });
     // Left to Automatic: Team has room, so that is where the task's session starts and what it waits on.
     const automatic = await fixture('gate-automatic', { planUsage: spent });

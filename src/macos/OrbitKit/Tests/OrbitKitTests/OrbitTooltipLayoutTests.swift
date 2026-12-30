@@ -201,8 +201,8 @@ final class OrbitTooltipLayoutTests: XCTestCase {
         XCTAssertTrue(tooltipSwift.contains("#else\n        self.help(text)\n        #endif"))
 
         // Key call sites match web placement.
-        XCTAssertTrue(consoleSwift.contains(".orbitTooltip(\"More actions\", side: .bottom, align: .end)"))
-        XCTAssertTrue(railSwift.contains(".orbitTooltip(row.section.title, side: .trailing)"))
+        XCTAssertTrue(consoleSwift.contains(".orbitTooltip(l10n.t(OrbitL10n.Sessions.listMoreActions), side: .bottom, align: .end)"))
+        XCTAssertTrue(railSwift.contains(".orbitTooltip(row.section.title(l10n: l10n), side: .trailing)"))
         XCTAssertTrue(railSwift.contains(".orbitTooltip(tooltip, side: .trailing)"))
     }
 

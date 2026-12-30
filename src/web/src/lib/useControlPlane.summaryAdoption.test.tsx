@@ -90,7 +90,7 @@ describe('a session.updated summary is adopted by the cached rows of its session
     client.setQueryData(['session', 'S1'], ROW);
     client.setQueryData(['session', 'S1', 'retry-message'], { text: 'kept' });
 
-    const failed = { status: 'FAILED', runState: 'FAILED', error: 'runner offline', numTurns: 2, queuedReason: null };
+    const failed = { status: 'FAILED', runState: 'FAILED', error: 'runner offline', failureReason: { class: 'HARNESS', code: 'RUNNER_LOST', said: null, canRetry: true }, numTurns: 2, queuedReason: null };
     await publish('session.updated', { id: 'S1', ...failed });
 
     const now = { ...ROW, ...failed };

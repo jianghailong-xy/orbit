@@ -309,7 +309,7 @@ class ManagementPanelTest {
         compose.onAllNodesWithText("Wiki ·", substring = true).assertCountEquals(0)
         // Every read of the list — the row's and the page's — named the kinds.
         val listed = fixture.queries.filter { it.startsWith("GET share-links") }
-        assertEquals(setOf("GET share-links?kind=SESSION,TASK,PROJECT,WIKI"), listed.toSet())
+        assertEquals(setOf("GET share-links?kind=SESSION,TASK,PROJECT,WIKI,PREVIEW"), listed.toSet())
         assertEquals(fixture.calls.count { it == "GET share-links" }, listed.size)
         assertTrue(listed.size >= 2)
     }

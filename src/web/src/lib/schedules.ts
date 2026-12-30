@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { queryOptions, useQuery, type QueryClient } from '@tanstack/react-query';
+import { infiniteQueryOptions, queryOptions, useQuery, type QueryClient } from '@tanstack/react-query';
 import {
   scheduleNeedsCount,
   scheduleRunning,
@@ -9,12 +9,14 @@ import {
   type ScheduleDetailResponse,
   type ScheduleDraftsResponse,
   type ScheduleListResponse,
+  type SchedulePastRunsResponse,
   type ScheduleRunView,
   type ScheduleUpdateAnswer,
   type SessionScheduleCardsResponse,
 } from '@orbit/shared';
 import { api } from '../api';
 import { streamPoll } from './listBudget';
+import { teamKey, type ListScope } from './listScope';
 import type { SessionReach, SessionReachDeclaration } from './sessionReach';
 import { sameResourceId } from './watches';
 
@@ -45,9 +47,9 @@ export function scheduleClock(at: string | Date, timezone: string): string {
 }
 
 /** `GET /api/schedules`: the schedules that have not ended, or with `state: 'all'` every one. */
-export const schedulesQuery = (workspaceId?: string | null, state?: 'all') =>
+export const schedulesQuery = (workspaceId?: string | null, state?: 'all', scope: ListScope = 'mine') =>
   queryOptions({
-    queryKey: ['schedules', 'list', workspaceId ?? 'any', state ?? 'open'] as const,
+    queryKey: ['schedules', 'list', workspaceId ?? 'any', state ?? 'open', ...teamKey(scope)] as const,
     // Owner-wide: no one session's event moves it (lib/sessionReach). `schedule_cards.changed` says a schedule was
     // written (a rename on another device among them); its own poll is its safety read.
     meta: { entities: ['session', 'workspace', 'scheduleCard'], sessionReach: 'none' satisfies SessionReach },
@@ -55,10 +57,28 @@ export const schedulesQuery = (workspaceId?: string | null, state?: 'all') =>
       const params = new URLSearchParams();
       if (workspaceId) params.set('workspaceId', workspaceId);
       if (state) params.set('state', state);
+      if (scope === 'team') params.set('scope', 'team');
       const query = params.toString();
       return api<ScheduleListResponse>(`/schedules${query ? `?${query}` : ''}`);
     },
     refetchInterval: streamPoll(30_000),
+  });
+
+/**
+ * `GET /api/schedules/runs`: the days above Today, a page of runs at a time, back from `before` (today's midnight).
+ * Read when the earlier days are opened; what ended before today does not move, so it has no poll of its own.
+ */
+export const schedulePastRunsQuery = (workspaceId: string | null, before: string) =>
+  infiniteQueryOptions({
+    queryKey: ['schedules', 'past', workspaceId ?? 'any', before] as const,
+    meta: { entities: ['workspace', 'scheduleCard'] },
+    initialPageParam: before,
+    queryFn: ({ pageParam }) => {
+      const params = new URLSearchParams({ before: pageParam });
+      if (workspaceId) params.set('workspaceId', workspaceId);
+      return api<SchedulePastRunsResponse>(`/schedules/runs?${params}`);
+    },
+    getNextPageParam: (page) => page.nextBefore,
   });
 
 export const scheduleDetailQuery = (id: string) =>
@@ -82,9 +102,9 @@ export const scheduleDetailQuery = (id: string) =>
     refetchInterval: streamPoll(30_000),
   });
 
-export const scheduleDraftsQuery = () =>
+export const scheduleDraftsQuery = (scope: ListScope = 'mine') =>
   queryOptions({
-    queryKey: ['schedules', 'drafts'] as const,
+    queryKey: ['schedules', 'drafts', ...teamKey(scope)] as const,
     // A draft comes from a session's agent: the sessions its cards were asked by, and the ones this tab is waiting on
     // for a card (awaitDraftFrom), are the ones whose events can move it (lib/sessionReach).
     meta: {
@@ -96,7 +116,7 @@ export const scheduleDraftsQuery = () =>
         ].filter(Boolean),
       })) satisfies SessionReachDeclaration,
     },
-    queryFn: () => api<ScheduleDraftsResponse>('/schedules/drafts'),
+    queryFn: () => api<ScheduleDraftsResponse>(`/schedules/drafts${scope === 'team' ? '?scope=team' : ''}`),
     refetchInterval: streamPoll(15_000),
   });
 

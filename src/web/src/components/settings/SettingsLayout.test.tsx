@@ -64,6 +64,7 @@ vi.mock('../../pages/ProfilePage', () => ({ ProfilePage: () => <p data-page="pro
 vi.mock('../../pages/SharedLinksPage', () => ({ SharedLinksPage: () => <p data-page="shared-links">links</p> }));
 vi.mock('../../pages/AccessTokensPage', () => ({ AccessTokensPage: () => <p data-page="access-tokens">tokens</p> }));
 vi.mock('../../pages/settings/ModelRoutingPage', () => ({ ModelRoutingPage: () => <p data-page="routing">routing</p> }));
+vi.mock('../../pages/DingTalkIntegrationPage', () => ({ DingTalkIntegrationPage: () => <p data-page="dingtalk">dingtalk</p> }));
 vi.mock('../../pages/FeishuIntegrationPage', () => ({ FeishuIntegrationPage: () => <p data-page="feishu">feishu</p> }));
 vi.mock('./SettingsProviderPages', async (original) => {
   const { useParams } = await import('react-router-dom');
@@ -127,6 +128,8 @@ let runners: typeof RUNNERS = RUNNERS;
 let account: Record<string, unknown> = {};
 /** What GET /auth/capabilities answers: Drive on unless a test turns it off. */
 let capabilities: Record<string, unknown> = {};
+/** What GET /accounts answers. */
+let accounts: unknown[] = [];
 /** What POST /runners/reorder answers: the runners in the order asked, unless a test says otherwise. */
 let reorder: (ids: string[]) => Promise<unknown> = async (ids) => {
   runners = ids.map((id) => RUNNERS.find((r) => r.id === id)!);
@@ -144,6 +147,7 @@ beforeEach(() => {
   runners = RUNNERS;
   account = {};
   capabilities = {};
+  accounts = [];
   reorder = async (ids) => {
     runners = ids.map((id) => RUNNERS.find((r) => r.id === id)!);
     return runners;
@@ -157,6 +161,7 @@ beforeEach(() => {
     if (path === '/providers/pools') return pools;
     if (path === '/users/me') return account;
     if (path === '/auth/capabilities') return capabilities;
+    if (path === '/accounts') return accounts;
     return [];
   }) as typeof api);
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, json: async () => ({}) })));
@@ -253,6 +258,17 @@ const button = (name: string) =>
   );
 
 describe('the Settings window', () => {
+  it("lists a team's audit log for its owners and admins, and for nobody else", async () => {
+    accounts = [{ id: 't1', kind: 'TEAM', name: 'Harbor', role: 'MEMBER' }];
+    await visit('/settings/general');
+    expect(group('Team')).toBeNull();
+    await act(async () => root!.unmount());
+    container.remove();
+    accounts = [{ id: 't1', kind: 'TEAM', name: 'Harbor', role: 'ADMIN' }];
+    await visit('/settings/general');
+    expect(rows('Team').map((r) => [r.label, r.href])).toEqual([['Audit log', '/settings/team/audit-log']]);
+  });
+
   it('takes over the window: no app sidebar, Back to Orbit, the title, a search box', async () => {
     await visit('/settings');
     expect(addressBar()).toBe('/settings/general');
@@ -266,7 +282,7 @@ describe('the Settings window', () => {
   it('has the settings groups, and a + in the heading of Machines, Providers and Workspaces only', async () => {
     await visit('/settings/general');
     const titles = [...nav().querySelectorAll('[role="group"]')].map((g) => g.getAttribute('aria-label'));
-    expect(titles).toEqual(['Personal', 'Resources', 'Integrations', 'Machines', 'Providers', 'Workspaces']);
+    expect(titles).toEqual(['Personal', 'Resources', 'Integrations', 'Providers', 'Machines', 'Workspaces']);
     expect(group('Personal').querySelector('.settings-nav-add')).toBeNull();
     expect(group('Resources').querySelector('.settings-nav-add')).toBeNull();
     expect(group('Integrations').querySelector('.settings-nav-add')).toBeNull();
@@ -313,6 +329,7 @@ describe('the Settings window', () => {
     expect(rows('Resources').map((r) => [r.label, r.href])).toEqual([['Storage', '/settings/storage']]);
     expect(rows('Integrations').map((r) => [r.label, r.href])).toEqual([
       ['Feishu', '/settings/integrations/feishu'],
+      ['DingTalk', '/settings/integrations/dingtalk'],
       ['GitHub', '/settings/integrations/github'],
     ]);
     expect(rows('Machines').map((r) => [r.label, r.href, r.dot])).toEqual([
@@ -342,6 +359,7 @@ describe('the Settings window', () => {
       '/settings/shared-links': 'shared-links',
       '/settings/access-tokens': 'access-tokens',
       '/settings/integrations/feishu': 'feishu',
+      '/settings/integrations/dingtalk': 'dingtalk',
       '/settings/machines/gpuBox': 'machine:gpuBox:',
       '/settings/machines/studioMac': 'machine:studioMac:',
       '/settings/providers': 'keys',
@@ -383,7 +401,7 @@ describe('the Settings window', () => {
     account = { sandboxesAvailable: false };
     await visit('/settings/general');
     const titles = [...nav().querySelectorAll('[role="group"]')].map((g) => g.getAttribute('aria-label'));
-    expect(titles).toEqual(['Personal', 'Integrations', 'Machines', 'Providers', 'Workspaces']);
+    expect(titles).toEqual(['Personal', 'Integrations', 'Providers', 'Machines', 'Workspaces']);
   });
 
   it('draws Providers as the one way to connect a provider while there is no key and no pool', async () => {

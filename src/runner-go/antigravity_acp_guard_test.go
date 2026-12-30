@@ -65,6 +65,10 @@ func runFakeAgyACP(dir string) int {
 				_, _ = fmt.Fprintln(f, "prompt")
 				_ = f.Close()
 			}
+			if f, err := os.OpenFile(filepath.Join(dir, "prompt-params.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
+				_ = json.NewEncoder(f).Encode(msg["params"])
+				_ = f.Close()
+			}
 			if os.Remove(filepath.Join(dir, "exit-on-prompt")) == nil {
 				return 1
 			}
@@ -137,15 +141,15 @@ func requireGuardRefusal(t *testing.T, h *agyACPHarness, got TurnCompleteRequest
 	if want == nil {
 		t.Fatal("the guard lets Auto start on this checkout")
 	}
-	if got.TurnID != turnID || got.Status != stFailed || got.Error != want.Error() {
-		t.Fatalf("turn %s ended %s with %q, want %s refused with %q", got.TurnID, got.Status, got.Error, turnID, want.Error())
+	if got.TurnID != turnID || got.Status != stFailed || got.Error != want.Error() || got.FailureCode != failureCodeWorkDirUnusable {
+		t.Fatalf("turn %s ended %s with %q (code %q), want %s refused with %q", got.TurnID, got.Status, got.Error, got.FailureCode, turnID, want.Error())
 	}
 	for _, ev := range h.snapshotEvents() {
-		if ev.turnID == turnID && ev.kind == evError && ev.payload["message"] == want.Error() {
+		if ev.turnID == turnID && ev.kind == evError && ev.payload["message"] == want.Error() && ev.payload[failureCodeKey] == failureCodeWorkDirUnusable {
 			return
 		}
 	}
-	t.Fatalf("turn %s emitted no error event with the guard's text", turnID)
+	t.Fatalf("turn %s emitted no error event with the guard's text and code", turnID)
 }
 
 // A session started in Bypass on a checkout with .agents/hooks.json, then switched to Auto, starts no agy on its
@@ -177,12 +181,34 @@ func TestAntigravityACPGuardsTheRespawnAfterAModeReload(t *testing.T) {
 
 	h.inbox <- RunInboxResponse{TurnID: "r2", Kind: "reload", Content: `{"permissionMode":"bypassPermissions"}`}
 	h.inbox <- RunInboxResponse{Kind: "message", TurnID: "t3", Content: "and again"}
-	if c := h.nextCompletion(10 * time.Second); c.TurnID != "t3" || c.Status != stSucceeded {
+	if c := h.nextCompletion(10 * time.Second); c.TurnID != "t3" || c.Status != stSucceeded || c.FailureCode != "" {
 		t.Fatalf("turn back in Bypass = %+v, want t3 succeeded", c)
 	}
 	if spawns := fakeAgySpawns(t, rec); len(spawns) != 2 {
 		t.Fatalf("spawns = %q, want a second Bypass agy", spawns)
 	}
+}
+
+// A move onto Default carries an empty environment, and agy reads its sign-in as it starts: the next turn runs on
+// a new agy, while a reload that carries no environment keeps the running one.
+func TestAntigravityACPMoveToDefaultStartsANewAgy(t *testing.T) {
+	h, rec := newFakeAgyACPHarness(t)
+	h.start(h.job("s-to-default", "bypassPermissions", ""))
+	turn := func(id string, spawns int) {
+		t.Helper()
+		h.inbox <- RunInboxResponse{Kind: "message", TurnID: id, Content: "hi"}
+		if c := h.nextCompletion(10 * time.Second); c.TurnID != id || c.Status != stSucceeded {
+			t.Fatalf("turn = %+v, want %s succeeded", c, id)
+		}
+		if got := fakeAgySpawns(t, rec); len(got) != spawns {
+			t.Fatalf("after %s: spawns = %q, want %d", id, got, spawns)
+		}
+	}
+	turn("t1", 1)
+	h.inbox <- RunInboxResponse{TurnID: "r1", Kind: "reload", Content: `{}`}
+	turn("t2", 1)
+	h.inbox <- RunInboxResponse{TurnID: "r2", Kind: "reload", Content: `{"provider":"antigravity"}`, Env: map[string]string{}}
+	turn("t3", 2)
 }
 
 // agy exits mid-turn in Auto, and .agents/hooks.json appears before the next message: the agy that turn would start
@@ -195,8 +221,8 @@ func TestAntigravityACPGuardsTheRespawnAfterAgyExits(t *testing.T) {
 	_, done := h.start(h.job("s-guard-exit", "auto", ""))
 
 	h.inbox <- RunInboxResponse{Kind: "message", TurnID: "t1", Content: "hi"}
-	if c := h.nextCompletion(10 * time.Second); c.TurnID != "t1" || c.Status != stFailed {
-		t.Fatalf("turn agy exited in = %+v, want t1 failed", c)
+	if c := h.nextCompletion(10 * time.Second); c.TurnID != "t1" || c.Status != stFailed || c.FailureCode != "" {
+		t.Fatalf("turn agy exited in = %+v, want t1 failed with no code", c)
 	}
 	writeAgentsHooks(t, h.execDir)
 
@@ -229,7 +255,7 @@ func TestAntigravityACPGuardsTheFirstSpawn(t *testing.T) {
 	want := guardAntigravityProjectConfig(h.execDir, "auto").Error()
 	found := false
 	for _, ev := range h.snapshotEvents() {
-		found = found || (ev.kind == evError && ev.payload["message"] == want)
+		found = found || (ev.kind == evError && ev.payload["message"] == want && ev.payload[failureCodeKey] == failureCodeWorkDirUnusable)
 	}
 	if !found || !strings.Contains(want, path) {
 		t.Fatalf("no error event %q naming %s", want, path)

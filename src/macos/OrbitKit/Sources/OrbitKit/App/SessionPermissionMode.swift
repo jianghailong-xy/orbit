@@ -15,7 +15,7 @@ public struct SessionPermissionModeChange: Codable, Equatable, Sendable {
     public var reason: String? = nil
 
     /// By its seq where the server numbers it, so repeated transitions at one moment are rows apart.
-    var rowID: String {
+    public var rowID: String {
         if let seq { return "permission-mode-seq-\(seq)" }
         return "permission-mode-\(at)-\(fromMode ?? "")-\(toMode)-\(cause)-\(client ?? "")"
     }
@@ -360,15 +360,19 @@ public struct PermissionModeLine: Equatable, Hashable, Sendable {
     public let id: String
     /// Where it goes in the conversation: the change's moment, or for a report a refusal answers, the refusal's.
     public var at: String
+    /// Exact event seq for a refused correction (`PermissionModeRefusal.seq`), when read from an event, and for the
+    /// report it answers: that one goes with it, not where the report's own marker is.
+    public var seq: Int?
     public let before: String
     /// The mode's word, drawn bold.
     public let mode: String
     public let after: String
     public let gap: Bool
 
-    public init(id: String, at: String, before: String, mode: String, after: String, gap: Bool) {
+    public init(id: String, at: String, seq: Int? = nil, before: String, mode: String, after: String, gap: Bool) {
         self.id = id
         self.at = at
+        self.seq = seq
         self.before = before
         self.mode = mode
         self.after = after
@@ -466,10 +470,14 @@ public struct PermissionModeLine: Equatable, Hashable, Sendable {
         for refusal in refusals {
             // The report it answers goes right before it: the server stamps a change when it took the runner's batch,
             // after the runner's own stamp on the refusal, so by time alone the report would land below its answer.
-            if let answered = refusal.answeredChange(in: changes), let at = lineOf[answered] { lines[at].at = refusal.at }
+            if let answered = refusal.answeredChange(in: changes), let at = lineOf[answered] {
+                lines[at].at = refusal.at
+                if refusal.seq >= 0 { lines[at].seq = refusal.seq }
+            }
             let asked = label(refusal.requested)
             lines.append(PermissionModeLine(
-                id: refusal.rowID, at: refusal.at, before: "Claude stays in ", mode: label(refusal.mode),
+                id: refusal.rowID, at: refusal.at, seq: refusal.seq >= 0 ? refusal.seq : nil,
+                before: "Claude stays in ", mode: label(refusal.mode),
                 after: refusal.reason.isEmpty ? " — the runner couldn’t switch it to \(asked)"
                                               : " — the runner couldn’t switch it to \(asked): \(refusal.reason)",
                 gap: refusal == standing))

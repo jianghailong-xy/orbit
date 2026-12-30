@@ -122,4 +122,37 @@ final class StickyQuestionHoldTests: XCTestCase {
         XCTAssertFalse(body.contains("ruler.contentOffset > 40"), "the bare threshold is back")
         XCTAssertTrue(body.contains("found = questions.last"), "the fallback still names the last question")
     }
+
+    /// `StickyQuestions(rows:isQuestion:)` resolves non-`.item` content rows (`.steps`,
+    /// `.decisionCard`, `.exchanges`, `.approval`, `.recap`) to the real question above them
+    /// instead of falling back to `questions.last`.
+    func testStickyQuestionsOverRowsResolvesNonItemContentRowsAndClearsAfterOrbitExchange() {
+        let q1 = UserBubble(id: "q1", text: "First question", pending: false, queued: false)
+        let orbitBubble = UserBubble(
+            id: "o1", text: "Orbit turn", pending: false, queued: false,
+            itemCard: OpenItemDelivery(itemId: "item-1", kind: .taskFailed, title: "Build failed"))
+        let q2 = UserBubble(id: "q2", text: "Second question", pending: false, queued: false)
+        let exchange = OrbitExchange(
+            id: "o1", ts: nil, what: "Task failed", reply: "Looking into it", category: .notice, target: nil,
+            rows: [.item(.user(orbitBubble))])
+        let rows: [TranscriptRow] = [
+            .decisionCard(DeliveredDecisionCard(kind: .escalatedItem(itemID: "head"))),
+            .item(.user(q1)),
+            .steps([.toolCall(ToolCard(id: "step-1", name: "Bash", input: .null, result: nil, status: .ok))]),
+            .decisionCard(DeliveredDecisionCard(kind: .escalatedItem(itemID: "mid"))),
+            .exchanges([exchange]),
+            .approval(PendingApproval(id: "a1", kind: .tool, toolName: "Bash", input: nil)),
+            .item(.user(q2)),
+            .recap(RecapCard(text: "Done", when: nil)),
+        ]
+        let questions = StickyQuestions(rows: rows) { !$0.queued }
+
+        XCTAssertNil(questions.above("open-item-head"), "above q1: no sticky question")
+        XCTAssertNil(questions.above("q1"), "on q1 itself: not yet above the fold")
+        XCTAssertEqual(questions.above("step-1"), "q1", "scrolling onto .steps names q1")
+        XCTAssertEqual(questions.above("open-item-mid"), "q1", "scrolling onto .decisionCard names q1")
+        XCTAssertEqual(questions.above("o1"), "q1", "entering .exchanges still names q1")
+        XCTAssertNil(questions.above("approval-a1"), "past an Orbit-opened .exchanges row clears q1")
+        XCTAssertEqual(questions.above("session-recap"), "q2", "scrolling onto .recap names q2")
+    }
 }

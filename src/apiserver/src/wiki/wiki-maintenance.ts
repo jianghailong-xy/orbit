@@ -19,6 +19,7 @@ import {
   type WikiErrorCluster,
   type WikiRefusalCode,
 } from '@orbit/shared';
+import { everybodyIn, hiddenWork, viewerFrom, visibleSql, type WorkReader } from '../auth/work-visibility';
 import { listToolCalls } from '../common/run-event-tool-calls';
 import { redactSecrets } from '../common/secret-redaction';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
@@ -114,6 +115,8 @@ function refuse(code: WikiRefusalCode, message: string): never {
 export interface SpaceScope {
   ownerId: string;
   spaceId: string;
+  /** Who reads the space, and so whose work it is made of: in a team, only what the team shares. */
+  reader: WorkReader;
   workspaceIds: string[];
   /** The projects whose task sessions run in the space's workspaces, or whose codebase is its repository. */
   projectIds: string[];
@@ -166,10 +169,11 @@ export type SpaceProjectsReader = Pick<
  */
 async function spaceProjectIdsFrom(
   db: SpaceProjectsReader,
-  ownerId: string,
+  reader: WorkReader,
   space: { id: string; repoUrlNorm: string | null },
   workspaceIds: readonly string[],
 ): Promise<Set<string>> {
+  const { ownerId } = viewerFrom(reader);
   const projectIds = new Set<string>();
   if (space.repoUrlNorm) {
     const codebases = await db.projectCodebase.findMany({
@@ -189,6 +193,7 @@ async function spaceProjectIdsFrom(
          AND t."project_id" IS NOT NULL`;
     for (const row of ran) projectIds.add(row.projectId);
   }
+  for (const hidden of await hiddenWork(db, reader, projectIds)) projectIds.delete(hidden);
   return projectIds;
 }
 
@@ -207,7 +212,7 @@ export async function spaceProjectIds(
   });
   if (!space) return [];
   const workspaceIds = [...((await wikiWorkspacesOfSpaces(db, ownerId, [space])).get(spaceId) ?? [])].sort();
-  return [...(await spaceProjectIdsFrom(db, ownerId, space, workspaceIds))].sort();
+  return [...(await spaceProjectIdsFrom(db, await everybodyIn(db, ownerId), space, workspaceIds))].sort();
 }
 
 export async function spaceScope(prisma: PrismaService, ownerId: string, spaceId: string): Promise<SpaceScope> {
@@ -220,7 +225,8 @@ export async function spaceScope(prisma: PrismaService, ownerId: string, spaceId
   // Start from the D1a space projects (codebase URL matches repo_url_norm, or a task session ran in a
   // bound workspace), then add projects with a task assigned to a bound workspace so maintenance keeps
   // coordinator sessions whose first task has not run yet (see `spaceProjectIds` above).
-  const projectIds = await spaceProjectIdsFrom(prisma, ownerId, space, workspaceIds);
+  const reader = await everybodyIn(prisma, ownerId);
+  const projectIds = await spaceProjectIdsFrom(prisma, reader, space, workspaceIds);
   let foreignSessionIds: string[] = [];
   if (workspaceIds.length > 0) {
     // Asked per project rather than read off every task: a project's tasks can number 100k (production,
@@ -232,7 +238,8 @@ export async function spaceScope(prisma: PrismaService, ownerId: string, spaceId
        WHERE EXISTS (
          SELECT 1 FROM "task" t
           WHERE t."project_id" = p."id" AND t."owner_id" = ${ownerId}::uuid
-            AND t."assignee_id" = ANY(${workspaceIds}::uuid[]))`;
+            AND t."assignee_id" = ANY(${workspaceIds}::uuid[]))
+         AND ${visibleSql(reader, 'project', 'p')}`;
     for (const row of assigned) projectIds.add(row.projectId);
     const worksHere = new Set(projectIds);
     // Every session of the space's workspaces that speaks for a project, with the projects it speaks for.
@@ -277,6 +284,7 @@ export async function spaceScope(prisma: PrismaService, ownerId: string, spaceId
   return {
     ownerId,
     spaceId,
+    reader,
     workspaceIds,
     projectIds: [...projectIds].sort(),
     foreignSessionIds,
@@ -304,6 +312,7 @@ export function factsSql(scope: SpaceScope, from: FactPosition | null): Prisma.S
   const onOrAfter = (column: Prisma.Sql) => (since ? Prisma.sql`AND ${column} >= ${since}::timestamp` : Prisma.empty);
   // A session that speaks for a project whose work runs elsewhere (`SpaceScope.foreignSessionIds`).
   const ours = (column: Prisma.Sql) => Prisma.sql`${column} <> ALL(${scope.foreignSessionIds}::uuid[])`;
+  const shared = visibleSql(scope.reader, 'session', 's');
   return Prisma.sql`
     SELECT 'session_settled'::text AS "kind", s."id"::text AS "ref", s."id"::text AS "sessionId", s."last_turn_at" AS "at"
       FROM "session" s
@@ -313,7 +322,7 @@ export function factsSql(scope: SpaceScope, from: FactPosition | null): Prisma.S
        AND s."run_source" <> 'SCHEDULE'
        AND s."last_turn_at" IS NOT NULL
        AND ${noTurnOwed('s')}
-       AND ${ours(Prisma.sql`s."id"`)}
+       AND ${ours(Prisma.sql`s."id"`)} AND ${shared}
        AND ${notMaintenance(Prisma.sql`t."list_id"`)} ${onOrAfter(Prisma.sql`s."last_turn_at"`)}
     UNION ALL
     SELECT 'task_terminal'::text, t."id"::text, l."id"::text, t."updated_at"
@@ -327,11 +336,12 @@ export function factsSql(scope: SpaceScope, from: FactPosition | null): Prisma.S
           FROM "session" s2
          WHERE s2."task_id" = t."id"
            AND s2."owner_id" = ${owner}::uuid AND s2."workspace_id" = ANY(${scope.workspaceIds}::uuid[])
-           AND s2."deleted_at" IS NULL
+           AND s2."deleted_at" IS NULL AND ${visibleSql(scope.reader, 'session', 's2')}
          ORDER BY s2."created_at" DESC, s2."id" DESC
          LIMIT 1
       ) l ON true
      WHERE t."owner_id" = ${owner}::uuid AND t."status"::text IN ('DONE', 'CANCELLED', 'FAILED')
+       AND ${visibleSql(scope.reader, 'task', 't')}
        AND (t."assignee_id" = ANY(${scope.workspaceIds}::uuid[]) OR l."task_id" IS NOT NULL)
        AND ${notMaintenance(Prisma.sql`t."list_id"`)} ${onOrAfter(Prisma.sql`t."updated_at"`)}
     UNION ALL
@@ -341,7 +351,7 @@ export function factsSql(scope: SpaceScope, from: FactPosition | null): Prisma.S
       LEFT JOIN "task" t ON t."id" = s."task_id"
      WHERE s."owner_id" = ${owner}::uuid AND s."workspace_id" = ANY(${scope.workspaceIds}::uuid[]) AND s."deleted_at" IS NULL
        AND s."run_source" <> 'SCHEDULE'
-       AND a."decided_at" IS NOT NULL AND ${ours(Prisma.sql`s."id"`)}
+       AND a."decided_at" IS NOT NULL AND ${ours(Prisma.sql`s."id"`)} AND ${shared}
        AND ((a."tool_name" = 'AskUserQuestion' AND a."status" = 'ALLOWED')
          OR (a."tool_name" = 'ExitPlanMode' AND a."status" IN ('ALLOWED', 'DENIED'))
          OR (a."status" = 'DENIED' AND a."message" IS NOT NULL AND btrim(a."message") <> ''))
@@ -353,7 +363,7 @@ export function factsSql(scope: SpaceScope, from: FactPosition | null): Prisma.S
       LEFT JOIN "task" t ON t."id" = s."task_id"
      WHERE r."owner_id" = ${owner}::uuid AND s."workspace_id" = ANY(${scope.workspaceIds}::uuid[]) AND s."deleted_at" IS NULL
        AND s."run_source" <> 'SCHEDULE'
-       AND ${ours(Prisma.sql`s."id"`)}
+       AND ${ours(Prisma.sql`s."id"`)} AND ${shared}
        AND ${notMaintenance(Prisma.sql`t."list_id"`)} ${onOrAfter(Prisma.sql`r."created_at"`)}
     UNION ALL
     SELECT 'criterion_revised'::text, d."id"::text,
@@ -382,9 +392,9 @@ export interface WikiBackfillSession {
 }
 
 /**
- * Of these sessions, those a space's run may read: come to rest in one of its workspaces, and neither deleted, nor speaking
- * for a project that works elsewhere, nor one of its old maintenance tasks' — the conditions of a `session_settled` fact, but
- * for its position, since a backfill reads no position.
+ * Of these sessions, those a space's run may read: come to rest in one of its workspaces, seen by everybody who reads the
+ * space, and neither deleted, nor speaking for a project that works elsewhere, nor one of its old maintenance tasks' — the
+ * conditions of a `session_settled` fact, but for its position, since a backfill reads no position.
  */
 export async function wikiSessionsOfSpace(reader: DossierReader, scope: SpaceScope, sessionIds: readonly string[]): Promise<Set<string>> {
   const rows = await reader.$queryRaw<Array<{ id: string }>>`
@@ -394,7 +404,7 @@ export async function wikiSessionsOfSpace(reader: DossierReader, scope: SpaceSco
      WHERE s."owner_id" = ${scope.ownerId}::uuid AND s."id" = ANY(${[...sessionIds]}::uuid[])
        AND s."workspace_id" = ANY(${scope.workspaceIds}::uuid[]) AND s."deleted_at" IS NULL
        AND s."run_source" <> 'SCHEDULE'
-       AND ${noTurnOwed('s')}
+       AND ${noTurnOwed('s')} AND ${visibleSql(scope.reader, 'session', 's')}
        AND s."id" <> ALL(${scope.foreignSessionIds}::uuid[])
        AND (${scope.maintenanceListId}::uuid IS NULL OR t."list_id" IS NULL OR t."list_id" <> ${scope.maintenanceListId}::uuid)`;
   return new Set(rows.map((row) => row.id));
@@ -751,7 +761,7 @@ export class WikiMaintenance {
     const { end, sessionIds, covered, more } = pageOf(facts, start, limit, scanned.length === PAGE_FACT_SCAN);
 
     const literals = await ownerEnvLiterals(this.prisma, ownerId);
-    const { batchOf, batches } = await this.batches(ownerId, sessionIds);
+    const { batchOf, batches } = await this.batches(scope, sessionIds);
     const dossiers: Array<Omit<WikiDossier, 'unchanged'>> = [];
     const notesOf = new Map<string, WikiDossierNotes>();
     for (const sessionId of sessionIds) {
@@ -907,7 +917,7 @@ export class WikiMaintenance {
    * project: FineWeb's 110,000 tasks have seven templates between them, and a dossier each would be
    * the same dossier 110,000 times. Such a session is counted, never extracted.
    */
-  private async batches(ownerId: string, sessionIds: readonly string[]): Promise<{ batchOf: Map<string, string>; batches: WikiDossierBatch[] }> {
+  private async batches({ ownerId, reader }: SpaceScope, sessionIds: readonly string[]): Promise<{ batchOf: Map<string, string>; batches: WikiDossierBatch[] }> {
     const batchOf = new Map<string, string>();
     if (sessionIds.length === 0) return { batchOf, batches: [] };
     const tasks = await this.prisma.$queryRaw<Array<{ sessionId: string; projectId: string | null; listId: string | null; title: string }>>`
@@ -928,7 +938,7 @@ export class WikiMaintenance {
       const statuses = await this.prisma.$queryRaw<Array<{ status: string; tasks: number }>>`
         SELECT t."status"::text AS "status", count(*)::int AS "tasks"
           FROM "task" t
-         WHERE t."owner_id" = ${ownerId}::uuid
+         WHERE t."owner_id" = ${ownerId}::uuid AND ${visibleSql(reader, 'task', 't')}
            AND ${group.projectId ? Prisma.sql`t."project_id" = ${group.projectId}::uuid` : Prisma.sql`t."project_id" IS NULL AND t."list_id" = ${group.listId}::uuid`}
            AND regexp_replace(t."title", '[0-9]+', '#', 'g') = ${group.template}
          GROUP BY t."status"
@@ -974,6 +984,7 @@ export class WikiMaintenance {
         LEFT JOIN "task" t ON t."id" = s."task_id"
        WHERE s."owner_id" = ${scope.ownerId}::uuid AND s."workspace_id" = ANY(${scope.workspaceIds}::uuid[])
          AND s."deleted_at" IS NULL AND s."last_turn_at" >= ${since.toISOString()}::timestamp
+         AND ${visibleSql(scope.reader, 'session', 's')}
          AND s."id" <> ALL(${scope.foreignSessionIds}::uuid[])
          AND (${scope.maintenanceListId}::uuid IS NULL OR t."list_id" IS NULL OR t."list_id" <> ${scope.maintenanceListId}::uuid)`;
     // In the order the calls were stored, across sessions: run_event ids are uuid(7), written at ingest with the calls.

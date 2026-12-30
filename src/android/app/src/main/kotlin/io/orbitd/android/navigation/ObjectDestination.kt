@@ -13,6 +13,7 @@ import io.orbitd.android.directory.*
 import io.orbitd.android.core.net.ApiError
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.*
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.text.*
 
 /** The shared route boundary for A06/A07/A11/A12/A13. It resolves real objects already;
@@ -20,6 +21,7 @@ import io.orbitd.android.text.*
 @Composable
 fun ObjectDestination(route: OrbitRoute, api: DirectoryApi, data: DirectoryData,
     revision: Long, open: (OrbitRoute) -> Unit, refresh: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     var content by remember(route) { mutableStateOf<JsonElement?>(null) }
     var error by remember(route) { mutableStateOf<String?>(null) }
     var loading by remember(route) { mutableStateOf(true) }
@@ -43,7 +45,7 @@ fun ObjectDestination(route: OrbitRoute, api: DirectoryApi, data: DirectoryData,
             if (route.destination == Destination.LIST) listOf("tasks" to "none") else emptyList()); fresh = true }
         catch (cancel: CancellationException) { throw cancel }
         catch (failure: Exception) {
-            error = directoryError(failure)
+            error = directoryError(failure, l10n)
             if (failure is ApiError && failure.status in setOf(403, 404)) { content = null; action = null }
         }
         finally { loading = false }

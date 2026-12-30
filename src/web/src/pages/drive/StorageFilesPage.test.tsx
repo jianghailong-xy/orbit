@@ -30,7 +30,7 @@ function file(name: string, extra: Partial<StoredFile> = {}): StoredFile {
   return {
     id: `id-${name}`, fileName: name, label: null, mimeType: 'text/plain', sizeBytes: MB, createdAt: new Date(NOW - 3 * DAY).toISOString(),
     taskId: 't1', taskTitle: 'A02 · Android CI', sessionId: 's1', sessionTitle: 'Android project and CI', source: 'upload',
-    pinnedAt: null, expiresAt: new Date(NOW + 7 * DAY).toISOString(), expiredAt: null, heldBy: null, alsoIn: 0, ...extra,
+    expiredAt: null, heldBy: null, alsoIn: 0, ...extra,
   };
 }
 
@@ -94,9 +94,9 @@ beforeEach(() => {
   }));
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   files = [
-    file('boot.mp4', { mimeType: 'video/mp4', sizeBytes: 38 * MB, heldBy: 'EVIDENCE', expiresAt: null, label: 'Cold boot on API 35' }),
+    file('boot.mp4', { mimeType: 'video/mp4', sizeBytes: 38 * MB, heldBy: 'EVIDENCE', label: 'Cold boot on API 35' }),
     file('scan.zip', { sizeBytes: 21 * MB, alsoIn: 2 }),
-    file('shot.png', { sizeBytes: 3 * MB, source: 'conversation', heldBy: 'CONVERSATION', expiresAt: null }),
+    file('shot.png', { sizeBytes: 3 * MB, source: 'conversation', heldBy: 'CONVERSATION' }),
   ];
   requests = [];
   vi.mocked(deleteAttachmentEverywhere).mockReset();
@@ -143,7 +143,7 @@ describe('Settings → Storage → one row\'s files', () => {
   it('asks before deleting, says what it frees, and reads the list again', async () => {
     await open();
     await openMenu('scan.zip');
-    expect(menuItems().map((item) => item.textContent?.trim())).toEqual(['Download', 'Pin', 'Go to session', 'Delete…']);
+    expect(menuItems().map((item) => item.textContent?.trim())).toEqual(['Download', 'Go to session', 'Delete…']);
     await click(menuItems().find((item) => item.textContent?.trim() === 'Delete…'), 'Delete');
     const dialog = confirmDialog();
     expect(dialog?.textContent).toContain('Delete scan.zip?');
@@ -160,7 +160,6 @@ describe('Settings → Storage → one row\'s files', () => {
     const evidence = menuItems().find((item) => item.textContent?.startsWith('Delete'));
     expect(evidence?.getAttribute('aria-disabled')).toBe('true');
     expect(evidence?.textContent).toContain('Evidence cites it.');
-    expect(menuItems().map((item) => item.textContent?.trim())).not.toContain('Pin');
   });
 });
 
@@ -168,7 +167,7 @@ describe('what a file row says', () => {
   it('leaves out the task on a task\'s own list, and says an expired file expired', () => {
     const now = new Date(NOW);
     vi.setSystemTime(now);
-    expect(storedFileFacts(file('a.txt'), 'tasks')).toBe('Android project and CI · Added Nov 11 · Expires Nov 21');
+    expect(storedFileFacts(file('a.txt'), 'tasks')).toBe('Android project and CI · Added Nov 11 · Kept with its session');
     expect(storedFileFacts(file('a.txt', { expiredAt: new Date(NOW - DAY).toISOString() }), 'weeks')).toContain('Expired Nov 13');
     expect(storedFileDeleteDescription(file('a.txt', { alsoIn: 1 }))).toBe(
       'It goes from here and from the other place that keeps it, which frees 1.0 MB. Where it was shown, Orbit says it was deleted.',

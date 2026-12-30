@@ -13,6 +13,36 @@ import Foundation
 /// Pure and view-free, so it is tested on Linux.
 public enum ProjectGraph {
 
+    // MARK: - Scattered tasks
+
+    /// The graph without the tasks no dependency ties to anything — the web's `linkedProjectGraph`,
+    /// and what the project page draws. A parent and its subtasks stay or go together. A run is a
+    /// chain by construction, and a motif holds dependencies when its tasks sit in fewer components
+    /// than there are tasks, so those stay without an edge. `taskCount` leaves out what is dropped.
+    public static func linked(_ graph: ProjectDependencyGraph) -> ProjectDependencyGraph {
+        let byId = Dictionary(graph.marks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let parents = Set(graph.marks.compactMap(\.parentTaskId).filter { byId[$0] != nil })
+        func unit(_ mark: ProjectGraphMark) -> String {
+            guard !parents.contains(mark.id), let parent = mark.parentTaskId, byId[parent] != nil else { return mark.id }
+            return parent
+        }
+        var linked = Set<String>()
+        for edge in graph.edges {
+            guard let source = byId[edge.sourceMarkId], let target = byId[edge.targetMarkId] else { continue }
+            linked.insert(unit(source))
+            linked.insert(unit(target))
+        }
+        for mark in graph.marks {
+            let chained = mark.kind == .motif && (mark.instanceCount ?? mark.taskCount) < mark.taskCount
+            if mark.kind == .run || chained { linked.insert(unit(mark)) }
+        }
+        let dropped = graph.marks.filter { !linked.contains(unit($0)) }
+            .reduce(0) { $0 + ($1.kind == .task ? 1 : $1.taskCount) }
+        return ProjectDependencyGraph(marks: graph.marks.filter { linked.contains(unit($0)) }, edges: graph.edges,
+                                      taskCount: graph.taskCount - dropped, truncated: graph.truncated,
+                                      maxTasks: graph.maxTasks)
+    }
+
     // MARK: - Folding
 
     /// Fold each connected block of finished tasks into one mark — the web's `foldSettledMarks`.
@@ -225,45 +255,54 @@ public enum ProjectGraph {
     }
 
     private static let statusWord: [String: String] = [
-        "DONE": "Done", "IN_PROGRESS": "In progress", "OPEN": "Open", "FAILED": "Failed", "CANCELLED": "Cancelled",
+        "DONE": OrbitL10n.Common.statusDone, "IN_PROGRESS": OrbitL10n.Common.statusInProgress,
+        "OPEN": OrbitL10n.Common.statusOpen, "FAILED": OrbitL10n.Common.statusFailed,
+        "CANCELLED": OrbitL10n.Common.statusCancelled,
     ]
 
     /// A task mark's one line under its title: "Ready to run", "Waiting on 2", "Blocked", or its status.
-    public static func meta(of mark: ProjectGraphMark, waitingOn: Int) -> String {
+    public static func meta(of mark: ProjectGraphMark, waitingOn: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         if mark.workState == "AWAITING_VERIFICATION" {
             switch mark.verificationState {
-            case "FAILED": return "Verification failed"
-            case "MISSING": return "Missing verifier"
-            case "RUNNING": return "Awaiting verification · verifier running"
-            case "BLOCKED": return "Awaiting verification · verifier blocked"
-            case "PASSED": return "Awaiting verification · applying result"
-            default: return "Awaiting verification"
+            case "FAILED": return l10n.t(OrbitL10n.Projects.projectVerificationFailed)
+            case "MISSING": return l10n.t(OrbitL10n.Projects.projectVerifierMissing)
+            case "RUNNING": return l10n.t(OrbitL10n.Projects.projectAwaitingVerifierRunning)
+            case "BLOCKED": return l10n.t(OrbitL10n.Projects.projectAwaitingVerifierBlocked)
+            case "PASSED": return l10n.t(OrbitL10n.Projects.projectAwaitingApplyingResult)
+            default: return l10n.t(OrbitL10n.Projects.projectAwaitingVerification)
             }
         }
         switch tone(of: mark) {
-        case .ready: return "Ready to run"
-        case .blocked: return waitingOn > 0 ? "Waiting on \(waitingOn)" : "Blocked"
+        case .ready: return l10n.t(OrbitL10n.Projects.projectNodeReadyToRun)
+        case .blocked:
+            return waitingOn > 0 ? l10n.t(OrbitL10n.Projects.projectNodeWaitingOn, ["count": .number(waitingOn)])
+                : l10n.t(OrbitL10n.Projects.projectWorkBlocked)
         default:
-            if mark.running { return "Running" }
-            if mark.queued { return "Queued" }
-            return statusWord[mark.status ?? ""] ?? (mark.status ?? "")
+            if mark.running { return l10n.t(OrbitL10n.Common.running) }
+            if mark.queued { return l10n.t(OrbitL10n.Sessions.displayQueued) }
+            return statusWord[mark.status ?? ""].map { l10n.t($0) } ?? (mark.status ?? "")
         }
     }
 
     /// A fold's heading: "5 done" for finished work, the server's own title for a run or a motif.
-    public static func foldTitle(_ mark: ProjectGraphMark) -> String {
-        mark.kind == .settled ? "\(OrbitLinkCopy.number(mark.taskCount)) done" : mark.title
+    public static func foldTitle(_ mark: ProjectGraphMark, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        mark.kind == .settled
+            ? l10n.t(OrbitL10n.Projects.projectCopyDone, ["count": .text(OrbitLinkCopy.number(mark.taskCount))])
+            : mark.title
     }
 
     /// Under a fold: "Finished · tap to open" for finished work, where the split would say one number
     /// twice; otherwise "12 done · 3 running · 1 failed · 4 open", zeroes left out.
-    public static func foldLegend(_ mark: ProjectGraphMark) -> String {
-        if mark.kind == .settled { return "Finished · tap to open" }
-        let order: [(String, String)] = [("DONE", "done"), ("IN_PROGRESS", "running"), ("FAILED", "failed"),
-                                         ("CANCELLED", "cancelled"), ("OPEN", "open")]
+    public static func foldLegend(_ mark: ProjectGraphMark, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if mark.kind == .settled { return l10n.t(OrbitL10n.Projects.projectNativeFoldFinishedTap) }
+        let order: [(String, String)] = [("DONE", OrbitL10n.Projects.projectCopyDone),
+                                         ("IN_PROGRESS", OrbitL10n.Projects.projectCopyRunning),
+                                         ("FAILED", OrbitL10n.Projects.projectCopyFailed),
+                                         ("CANCELLED", OrbitL10n.Projects.projectCopyCancelled),
+                                         ("OPEN", OrbitL10n.Projects.projectLegendOpen)]
         return order.compactMap { key, word -> String? in
             let n = mark.statusCounts[key] ?? 0
-            return n > 0 ? "\(OrbitLinkCopy.number(n)) \(word)" : nil
+            return n > 0 ? l10n.t(word, ["count": .text(OrbitLinkCopy.number(n))]) : nil
         }.joined(separator: " · ")
     }
 
@@ -282,7 +321,7 @@ public enum ProjectGraph {
     }
 
     /// "13 tasks · 7 ready to run · 5 done · dashed marks are folded".
-    public static func summary(taskCount: Int, marks: [ProjectGraphMark]) -> String {
+    public static func summary(taskCount: Int, marks: [ProjectGraphMark], l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         var ready = 0, done = 0, folded = 0
         for mark in marks {
             if mark.kind != .task { folded += mark.taskCount }
@@ -292,16 +331,17 @@ public enum ProjectGraph {
                 ready += 1
             }
         }
-        return ["\(OrbitLinkCopy.number(taskCount)) tasks",
-                ready > 0 ? "\(OrbitLinkCopy.number(ready)) ready to run" : nil,
-                done > 0 ? "\(OrbitLinkCopy.number(done)) done" : nil,
-                folded > 0 ? "dashed marks are folded" : nil]
+        return [l10n.t(OrbitL10n.Projects.projectGraphTasks, ["count": .text(OrbitLinkCopy.number(taskCount))]),
+                ready > 0 ? l10n.t(OrbitL10n.Projects.projectGraphReady, ["count": .text(OrbitLinkCopy.number(ready))]) : nil,
+                done > 0 ? l10n.t(OrbitL10n.Projects.projectCopyDone, ["count": .text(OrbitLinkCopy.number(done))]) : nil,
+                folded > 0 ? l10n.t(OrbitL10n.Projects.projectGraphFolded) : nil]
             .compactMap { $0 }
             .joined(separator: " · ")
     }
 
-    /// Said in the Task graph section when the project has no tasks — the web's `<Empty>`.
-    public static let emptyNotice = "No tasks to draw yet"
+    /// Said in the Task graph section when no dependency ties the project's tasks — the web's `<Empty>`.
+    public static var emptyNotice: String { emptyNotice(OrbitL10n(.en)) }
+    public static func emptyNotice(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.projectGraphEmpty) }
 
     /// What the project page's Task graph section draws: nothing until the graph has been read, then
     /// the graph card, or — like the web — the section with `emptyNotice` when there is nothing to draw.
@@ -316,10 +356,11 @@ public enum ProjectGraph {
     }
 
     /// Said under the canvas when the server read less than the whole project.
-    public static func truncatedNotice(maxTasks: Int?) -> (title: String, detail: String) {
-        let size = maxTasks.map { " (\(OrbitLinkCopy.number($0)) tasks)" } ?? ""
-        return ("This project is larger than one graph request reads\(size).",
-                "The task list below has all of them, in dependency order.")
+    public static func truncatedNotice(maxTasks: Int?, l10n: OrbitL10n = OrbitL10n(.en)) -> (title: String, detail: String) {
+        let title = maxTasks.map {
+            l10n.t(OrbitL10n.Projects.projectGraphTruncatedAt, ["count": .text(OrbitLinkCopy.number($0))])
+        } ?? l10n.t(OrbitL10n.Projects.projectGraphTruncated)
+        return (title, l10n.t(OrbitL10n.Projects.projectGraphTruncatedBody))
     }
 
     // MARK: - Layout

@@ -7,9 +7,10 @@ import {
 
 import { runnerAccountPausedUntil } from '../common/account-pause';
 import { diskBelowFloor } from '../common/runner-disk-gate';
+import { runnerDiskPressureSaturatedSql } from '../common/runner-disk-pressure-gate';
 import { resolvePermissionMode } from '../common/permission-mode';
 import { cursorDefaultPermissionMode } from '../common/permission-semantics';
-import { firstRuntimeCatalogModel, runtimeCatalogModels, savedRuntimeDefaultModel } from '../common/runtime-model';
+import { runModelOn, runtimeCatalogModels } from '../common/runtime-model';
 import { sessionHeldSql } from '../common/session-release';
 import { runnerActiveTurns, runnerBackgroundHeldSessions, runnerSubagentSlots } from '../common/session-tree-sql';
 import { normalizeBuiltinPermissionMode, normalizeEffortForProvider } from '../common/runtime-provider';
@@ -22,9 +23,11 @@ import { withAccountHealth } from '../providers/account-health-blocked';
 import { withActiveSessions } from '../providers/active-sessions';
 import { resolveEngineProvider, type EngineProviderDeps } from '../providers/engine-provider';
 import { automaticAccount, runAccount, type AccountWorkspace } from '../providers/plan-usage-accounts';
+import { loginsFor, noLoginHere, RUNNER_LOGINS } from '../providers/runner-logins';
 import {
   cursorRunnerRefusal, DSH_RUNNER_UPGRADE_ERROR, dshRuntimeUnavailable, GROK_RUNNER_UPGRADE_ERROR, PI_RUNNER_UPGRADE_ERROR,
 } from '../runner-api/runner-provider-support';
+import { MACHINE_ADDED, machineRefusal, runnersTaking } from '../runners/added-runner';
 import { RUNNER_BEATS, runnerIsOnline } from '../runners/runner-presence';
 import { claudeRegionCreateRefusal, regionCredentialOf } from '../runners/runner-region';
 import { claudeRunAutoRefusal } from '../tasks/task-run-auto';
@@ -43,19 +46,23 @@ import { stringEnv } from './session-settings';
 const RUNNER = {
   id: true, name: true, displayName: true, status: true, ...RUNNER_BEATS, runsAsRoot: true, engines: true,
   accountNames: true, accountPauses: true, defaultRemoved: true, planUsage: true, capabilities: true,
-  capabilitiesReportedAt: true, region: true, minFreeDiskMb: true, modelCatalog: true, runtimeDefaultModels: true,
-  managedRunner: { select: { id: true, managementState: true, nextAttemptAt: true, lastError: true } },
+  capabilitiesReportedAt: true, region: true, minFreeDiskMb: true, modelCatalog: true, runtimeDefaultModels: true, ...RUNNER_LOGINS,
+  managedRunner: { select: { id: true, managementState: true, nextAttemptAt: true, lastError: true, assignedToId: true } },
 } as const satisfies Prisma.RunnerSelect;
 
 const MACHINE = {
   id: true, runnerId: true, schedulingMode: true, position: true, createdAt: true, env: true,
   cloneState: true, workDir: true, workDirExists: true, workDirFreeBytes: true, workDirIsGit: true, gitRemotes: true, runner: { select: RUNNER },
+  ...MACHINE_ADDED,
 } as const satisfies Prisma.WorkspaceMachineSelect;
 type Machine = Prisma.WorkspaceMachineGetPayload<{ select: typeof MACHINE }>;
 type Runner = Machine['runner'];
 
 export interface SessionStartInput {
   ownerId: string;
+  /** Whom the session is for: a member's own runner takes nobody else's work until they open it, and it runs on their
+   *  logins alone (docs/team-design.md §6.1, §6.2). */
+  requestedById: string | null;
   dto: CreateSessionDto;
   workspace?: AccountWorkspace;
   anchor?: () => Promise<AnchorSeed | null>;
@@ -175,7 +182,9 @@ export async function resolveSessionMachineStart(
   const model = resolved.model ?? trialSeed?.model ?? undefined;
   const onFreeTrial = !!freeTrial || (!!trialSeed && provider === AgentProvider.OPENCODE && !!openCodeFreeModel(model ?? ''));
   const recordTrialConsent = freeTrial && (await assertFreeTrialOffered(db, ownerId, runnerId, workspace && { env }, freeTrial)).recordConsent;
-  const runner = machine?.runner ?? await db.runner.findFirst({ where: { id: runnerId, ownerId }, select: RUNNER });
+  const row = machine?.runner
+    ?? await db.runner.findFirst({ where: { id: runnerId, ...runnersTaking(ownerId, input.requestedById) }, select: RUNNER });
+  const runner = row && loginsFor(row, input);
   const permissionMode = startMode(runner, engine, dto, input.accountPermissionMode);
   assertRuntime(runner, engine, model, dto, input.accountPermissionMode);
 
@@ -187,19 +196,22 @@ export async function resolveSessionMachineStart(
   let accountDeferred = false;
   if (login && runner && column) {
     const healthy = pinned == null ? await withAccountHealth(db, ownerId, runnerId, runner, now) : runner;
-    if (pinned == null && automaticAccount(login, workspace, healthy, now)) {
-      account = automaticAccount(login, workspace, await withActiveSessions(db, runnerId, healthy, now), now);
+    const runModel = runModelOn(engine, model, runner);
+    if (pinned == null && automaticAccount(login, workspace, healthy, now, runModel)) {
+      account = automaticAccount(login, workspace, await withActiveSessions(db, runnerId, healthy, now), now, runModel);
     }
     const spent = runAccount(login, env, { ...workspace, [column]: account ?? workspace?.[column] }, healthy, now);
     accountDeferred = !!runnerAccountPausedUntil(healthy.accountPauses, login, spent, now)
-      || !!planUsageBlockedUntil(weighedPlanUsage(healthy.planUsage, healthy.engines), login, now, spent, model);
+      || !!planUsageBlockedUntil(weighedPlanUsage(healthy.planUsage, healthy.engines), login, now, spent, runModel);
   }
   const bringsOwnCredentials = credential.kind === 'key' || credential.kind === 'pool';
+  // With no login of its requester's there it is made all the same, and waits (queue.service.ts pausedPendingSessions).
+  const noLogin = bringsOwnCredentials ? null : noLoginHere(engine, runner, { env, model });
   if (runner && engine === AgentProvider.CLAUDE && credentialIsAnthropicBound(regionCredentialOf(credential))) {
     const region = claudeRegionCreateRefusal(runner, runnerId, now);
     if (region) throw new ClaudeRegionConflict(region);
   }
-  if (runner) {
+  if (runner && !noLogin) {
     const refusal = signedOutEngineRefusal({
       runtime: engine, bringsOwnCredentials, workspaceEnv: env, runner, nowMs: now.getTime(),
       accounts: { ...workspace, ...(column && account ? { [column]: account } : {}) },
@@ -219,7 +231,7 @@ export async function resolveSessionMachineStart(
   const readiness = assessMachineReadiness({
     online, wakeable: managed?.comingBack === true, cloneState: machine?.cloneState ?? null,
     workDirFreeBytes: machine?.workDirFreeBytes ?? null, minFreeDiskMb: runner?.minFreeDiskMb ?? null,
-    accountDeferred: accountDeferred || !!route?.hold, modelMissing: !!catalog && !catalog.some(row => row.value === model),
+    noLogin, accountDeferred: accountDeferred || !!route?.hold, modelMissing: !!catalog && !catalog.some(row => row.value === model),
   });
   return {
     runnerId, machineId: machine?.id, ...readiness, recordTrialConsent, seedMachine, route,
@@ -240,7 +252,9 @@ export async function resolveSessionMachineStart(
 type Start = Awaited<ReturnType<typeof resolveSessionMachineStart>>;
 
 const NO_FREE_SLOT = 'All of its slots are busy.';
+const DISK_BUSY = 'Its disk is overloaded.';
 const OTHER_MODEL = 'It would run a different model than the first machine.';
+const STILL_SILENT = 'The run this one replaces was lost on it, and it is still not answering.';
 const ASLEEP = 'It is asleep and would have to wake up first.';
 
 /** A runner's slots as a new session finds them: busy with turns, background jobs and SubAgents, and sessions
@@ -248,15 +262,18 @@ const ASLEEP = 'It is asleep and would have to wake up first.';
  *  ahead of a new session in the claim's order. */
 export interface SlotUse { busy: number; waiting: number; total: number }
 
-async function slotUse(db: PrismaService, runnerId: string): Promise<SlotUse> {
+interface MachineLoad extends SlotUse { diskSaturated: boolean }
+
+async function slotUse(db: PrismaService, runnerId: string): Promise<MachineLoad> {
   const id = Prisma.sql`${runnerId}::uuid`;
-  const [row] = await db.$queryRaw<SlotUse[]>`
+  const [row] = await db.$queryRaw<MachineLoad[]>`
     SELECT (${runnerActiveTurns(id)} + ${runnerBackgroundHeldSessions(id)} + ${runnerSubagentSlots(id)})::int AS busy, (
       SELECT count(*) FROM "session" queued
       WHERE queued."assigned_runner_id" = ${id} AND ${sessionHeldSql('queued')} AND queued."turn_state" = 'QUEUED'
-    )::int AS waiting, (SELECT r."max_concurrent" FROM "runner" r WHERE r.id = ${id}) AS total
+    )::int AS waiting, (SELECT r."max_concurrent" FROM "runner" r WHERE r.id = ${id}) AS total,
+      ${runnerDiskPressureSaturatedSql(id)} AS "diskSaturated"
   `;
-  return row ?? { busy: 0, waiting: 0, total: 0 };
+  return row ?? { busy: 0, waiting: 0, total: 0, diskSaturated: false };
 }
 
 /** One machine a new session did not start on, and why, as the session records it (`session.skipped_machines`). */
@@ -274,9 +291,7 @@ const hasFreeSlot = ({ busy, waiting, total }: SlotUse) => busy + waiting < tota
 
 /** The model a session runs on this runner: its own, else the runner's default for its engine. Unknown is undefined. */
 function effectiveModel(start: Start, runner: Runner): string | undefined {
-  const engine = start.columns.engine;
-  return start.columns.model ?? savedRuntimeDefaultModel(runner.runtimeDefaultModels, engine)
-    ?? firstRuntimeCatalogModel(runner.modelCatalog, engine);
+  return runModelOn(start.columns.engine, start.columns.model, runner);
 }
 
 /**
@@ -289,13 +304,18 @@ function effectiveModel(start: Start, runner: Runner): string | undefined {
 async function behindFullMachine(
   db: PrismaService, candidates: readonly Machine[], assessed: MachineAssessment<Start>[],
   assess: (machine: Machine) => Promise<MachineAssessment<Start>>, selected: Start,
-): Promise<{ start: Start | null; reasons: Map<string, string>; full: SlotUse; later: Machine[] } | null> {
+): Promise<{ start: Start | null; reasons: Map<string, string>; full: SlotUse | null; later: Machine[] } | null> {
   const chosen = candidates.find(machine => machine.id === selected.machineId);
   const now = Date.now();
   if (!chosen || selected.pass !== 1 || !runnerIsOnline(chosen.runner, now)) return null;
-  const full = await slotUse(db, chosen.runnerId);
-  if (hasFreeSlot(full)) return null;
-  const reasons = new Map([[chosen.id, NO_FREE_SLOT]]);
+  const chosenLoad = await slotUse(db, chosen.runnerId);
+  const slotsFull = !hasFreeSlot(chosenLoad);
+  const chosenDiskBusy = chosenLoad.diskSaturated && chosenLoad.busy > 0;
+  if (!slotsFull && !chosenDiskBusy) return null;
+  const full: SlotUse | null = slotsFull
+    ? { busy: chosenLoad.busy, waiting: chosenLoad.waiting, total: chosenLoad.total }
+    : null;
+  const reasons = new Map([[chosen.id, slotsFull ? NO_FREE_SLOT : DISK_BUSY]]);
   const model = effectiveModel(selected, chosen.runner);
   const later = model ? candidates.slice(candidates.indexOf(chosen) + 1) : [];
   for (const machine of later) {
@@ -307,10 +327,15 @@ async function behindFullMachine(
     } else if (columns.engine !== selected.columns.engine || columns.provider !== selected.columns.provider
       || effectiveModel(entry.start, machine.runner) !== model) {
       reasons.set(machine.id, OTHER_MODEL);
-    } else if (!hasFreeSlot(await slotUse(db, machine.runnerId))) {
-      reasons.set(machine.id, NO_FREE_SLOT);
     } else {
-      return { start: entry.start, reasons, full, later };
+      const candidateLoad = await slotUse(db, machine.runnerId);
+      if (!hasFreeSlot(candidateLoad)) {
+        reasons.set(machine.id, NO_FREE_SLOT);
+      } else if (candidateLoad.diskSaturated) {
+        reasons.set(machine.id, DISK_BUSY);
+      } else {
+        return { start: entry.start, reasons, full, later };
+      }
     }
   }
   return { start: null, reasons, full, later };
@@ -321,11 +346,21 @@ export async function resolveWorkspaceMachineStart(
 ) {
   const workspaceId = input.dto.workspaceId;
   if (!workspaceId) throw new BadRequestException('machine selection requires workspaceId');
-  const active = await db.workspaceMachine.findMany({
+  const attached = await db.workspaceMachine.findMany({
     where: { workspaceId, ownerId: input.ownerId, deletedAt: null },
     orderBy: [{ position: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }], select: MACHINE,
   });
-  const candidates = workspaceMachineCandidates(active, placement);
+  // A member's sessions start on the team's Cloud Machine that is theirs (docs/team-design.md §6.1), and then as the agent
+  // has its machines.
+  const theirs = ({ runner }: Machine) => !!input.requestedById && runner.managedRunner?.assignedToId === input.requestedById;
+  const active = [...attached.filter(theirs), ...attached.filter((machine) => !theirs(machine))]
+    .map((machine, position) => ({ ...machine, position }));
+  // The machines this session may not start on, each with why.
+  const excluded: Array<{ machine: Machine; refusal: HttpException }> = active.flatMap(machine => {
+    const refusal = machineRefusal(machine, input.requestedById);
+    return refusal ? [{ machine, refusal }] : [];
+  });
+  const candidates = workspaceMachineCandidates(active, placement, excluded);
   const assessed: MachineAssessment<Start>[] = [];
   const assess = async (machine: Machine) => {
     try {
@@ -342,18 +377,25 @@ export async function resolveWorkspaceMachineStart(
     if ('pass' in entry && entry.pass === 1 && !explain) break;
   }
   const automatic = !(placement.machineId || placement.assignedRunnerId || placement.forkRunnerId);
-  const excludedManual = automatic ? active.filter(m => m.schedulingMode === 'MANUAL') : [];
-  const selected = selectWorkspaceMachine(assessed, excludedManual);
+  if (automatic) {
+    excluded.push(...active.filter(m => m.schedulingMode === 'MANUAL' && !excluded.some(row => row.machine === m))
+      .map(machine => ({ machine, refusal: machineManualOnly(machine.runner.displayName || machine.runner.name) })));
+  }
+  const selected = selectWorkspaceMachine(assessed, automatic ? excluded : []);
   const behind = automatic ? await behindFullMachine(db, candidates, assessed, assess, selected) : null;
   const start = behind?.start ?? selected;
   // Only automatic placement passes over higher-priority attachments. Explicit and fork picks
   // have no fallback. Persist the reasons from this decision, before health or priority can change.
   const higherPriority = automatic ? active.slice(0, active.findIndex(machine => machine.id === start.machineId)) : [];
   const describe = (machine: Machine) => {
+    const exclusion = excluded.find(row => row.machine === machine);
+    if (exclusion) return refusalDetail(exclusion);
+    if (machine.runnerId === placement.silentRunnerId) {
+      return { machineId: machine.id, runnerId: machine.runnerId, name: machine.runner.displayName || machine.runner.name,
+        pass: 3, reason: STILL_SILENT };
+    }
     const entry = assessed.find(row => row.machine.id === machine.id);
-    if (!entry) return excludedManual.includes(machine)
-      ? refusalDetail({ machine, refusal: machineManualOnly(machine.runner.displayName || machine.runner.name) })
-      : null;
+    if (!entry) return null;
     if ('refusal' in entry) return refusalDetail(entry);
     return {
       machineId: machine.id, runnerId: machine.runnerId, name: machine.runner.displayName || machine.runner.name,
@@ -371,7 +413,7 @@ export async function resolveWorkspaceMachineStart(
     .map(({ machine, row }) => ({
       machineId: row!.machineId, runnerId: row!.runnerId, name: row!.name,
       reason: typeof row!.reason === 'string' ? row!.reason : 'This machine could not start the session.',
-      ...(behind && machine === chosen ? { fullSlots: behind.full.total } : {}),
+      ...(behind?.full && machine === chosen ? { fullSlots: behind.full.total } : {}),
     }));
   const full = behind && !behind.start ? behind.full : null;
   return {

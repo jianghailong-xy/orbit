@@ -56,6 +56,11 @@ import { compatibleUuid } from '../lib/uuid';
 import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
+import { t as englishT, type createTranslator, type UiLanguage } from '@orbit/shared';
+import { useLocale } from '../lib/locale';
+import { dateLocales } from '../lib/timeWords';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /** Where a reset is confirmed from: the runner, the Codex account on it whose credit it spends
  *  (Default when none is named), and the workspace whose composer asked, which the create route checks
@@ -129,6 +134,7 @@ export function useCodexResetCredit(
   /** Where focus goes when the control that had it is gone and no enabled entry replaces it. */
   fallbackFocus?: () => HTMLElement | null | undefined,
 ): CodexResetCreditState {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const toast = useToast();
   const runner = context?.runner;
@@ -162,7 +168,7 @@ export function useCodexResetCredit(
   }, []);
 
   const block = runner ? codexRateLimitResetOf(runner.planUsage, accountSlot) : undefined;
-  const offered = runner ? codexResetCard(runner, now, false, null, accountSlot) !== null : false;
+  const offered = runner ? codexResetCard(runner, now, false, null, accountSlot, t) !== null : false;
   // The account this card follows: the one its remembered confirmation spends, else the slot's own.
   const fingerprint = intent?.accountFingerprint ?? block?.accountFingerprint;
   const operations = useQuery({
@@ -328,7 +334,7 @@ export function useCodexResetCredit(
     remember({ ...intent, settledAt: new Date().toISOString() });
     if (announced.current === settled.id) return;
     announced.current = settled.id;
-    announce(toast, codexResetStatusCopy(settled, { runnerOnline, accountChanged }));
+    announce(toast, codexResetStatusCopy(settled, { runnerOnline, accountChanged }, t));
     // Keyed on the settled status alone: the effect is the transition, not every re-render after it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [runnerId, settled?.id, settled?.status]);
@@ -342,7 +348,7 @@ export function useCodexResetCredit(
   }, [shown, visible]);
 
   const active = !!operation && codexResetOperationActive(operation);
-  const card = runner ? codexResetCard(runner, now, !!listedActive || active, operations.data, accountSlot) : null;
+  const card = runner ? codexResetCard(runner, now, !!listedActive || active, operations.data, accountSlot, t) : null;
   const busy = create.phase === 'sending' || create.phase === 'retrying' || active;
 
   const openConfirm = () => {
@@ -437,64 +443,65 @@ const TONE_ICON: Record<CodexResetTone, ReactNode> = {
   error: <CloseCircleFilled />,
 };
 
-const fmtDay = (iso: string): string => {
+const fmtDay = (iso: string, language: UiLanguage): string => {
   const date = new Date(iso);
-  return date.toLocaleDateString([], {
+  return date.toLocaleDateString(dateLocales(language), {
     month: 'short',
     day: 'numeric',
     ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }),
   });
 };
 
-const fmtFull = (iso: string): string => new Date(iso).toLocaleString();
+const fmtFull = (iso: string, language: UiLanguage): string => new Date(iso).toLocaleString(dateLocales(language));
 
 /** The row's count: "2 reset credits", or that Codex did not say how many. */
-const codexResetRowLabel = (count: number | null): string =>
-  count === null ? 'Reset credits · count unavailable' : `${count} reset credit${count === 1 ? '' : 's'}`;
+const codexResetRowLabel = (count: number | null, t: TranslateFn): string =>
+  count === null ? t('projects.codexResetCountUnavailable') : t('projects.codexResetCount', { count });
 
 /** The one status line the card carries, most immediate first: the create on the wire, then the
  *  operation it became, then why a create was refused. */
-export function codexResetStatusOf(state: CodexResetCreditState): CodexResetStatusCopy | null {
+export function codexResetStatusOf(state: CodexResetCreditState, t: TranslateFn = englishT): CodexResetStatusCopy | null {
   const { create, operation, notice } = state;
   if (create.phase === 'sending') {
     return create.again
       ? {
           tone: 'progress',
           spent: 'maybe',
-          title: 'Checking the reset request…',
-          detail: 'Sending the same request again, so at most 1 credit is used.',
+          title: t('projects.codexResetChecking'),
+          detail: t('projects.codexResetSameRequest'),
         }
-      : { tone: 'progress', spent: 'not-yet', title: 'Sending reset request…', detail: 'No credit has been used yet.' };
+      : { tone: 'progress', spent: 'not-yet', title: t('projects.codexResetSending'), detail: t('projects.codexResetNoneYet') };
   }
   if (create.phase === 'retrying') {
     return {
       tone: 'progress',
       spent: 'maybe',
-      title: 'Couldn’t reach Orbit — retrying…',
-      detail: 'Sending the same request again, so at most 1 credit is used.',
+      title: t('projects.codexResetRetrying'),
+      detail: t('projects.codexResetSameRequest'),
     };
   }
   if (create.phase === 'unanswered') {
     return {
       tone: 'warning',
       spent: 'maybe',
-      title: 'Couldn’t confirm the reset request',
-      detail: 'Orbit didn’t answer. Retry sends the same request, so at most 1 credit is used.',
+      title: t('projects.codexResetUnconfirmed'),
+      detail: t('projects.codexResetUnconfirmedDetail'),
     };
   }
   if (operation) {
-    return codexResetStatusCopy(operation, { runnerOnline: state.runnerOnline, accountChanged: state.accountChanged });
+    return codexResetStatusCopy(operation, { runnerOnline: state.runnerOnline, accountChanged: state.accountChanged }, t);
   }
   if (notice) {
     return {
       tone: 'warning',
       spent: 'no',
-      title: 'Couldn’t start the reset',
-      detail: `${
-        notice.kind === 'refused'
-          ? CODEX_RESET_REFUSAL_REASON[notice.code]
-          : `Orbit refused the request (HTTP ${notice.status}).`
-      } No credit was used.`,
+      title: t('projects.codexResetNotStarted'),
+      detail: t('projects.codexResetNotStartedDetail', {
+        reason:
+          notice.kind === 'refused'
+            ? t(CODEX_RESET_REFUSAL_REASON[notice.code])
+            : t('projects.codexResetRefusedHttp', { status: String(notice.status) }),
+      }),
     };
   }
   return null;
@@ -502,21 +509,22 @@ export function codexResetStatusOf(state: CodexResetCreditState): CodexResetStat
 
 /** Whether the card has anything to show: no section where the count is zero, where there is neither a
  *  block to draw nor a status to report, or where a refusal said the entry does not belong. */
-export function codexResetCardShown(state: CodexResetCreditState): boolean {
+export function codexResetCardShown(state: CodexResetCreditState, t: TranslateFn = englishT): boolean {
   if (state.card?.details.availableCount === 0) return false;
-  const status = codexResetStatusOf(state);
+  const status = codexResetStatusOf(state, t);
   return !!status || (!!state.card && !state.hiddenBy);
 }
 
 /** The reset credit section under the usage windows: count, expiry, freshness, and the one action. */
 export function CodexResetCreditCard({ state }: { state: CodexResetCreditState }) {
+  const { t, resolved } = useLocale();
   const headingId = useId();
   const reasonId = useId();
   const { card, operation, create, notice, hiddenBy } = state;
-  if (!codexResetCardShown(state)) return null;
-  const status = codexResetStatusOf(state);
-  const expiry = card ? codexResetExpiry(card.block, fmtDay) : null;
-  const freshness = card ? codexResetFreshness(card.block, state.now) : null;
+  if (!codexResetCardShown(state, t)) return null;
+  const status = codexResetStatusOf(state, t);
+  const expiry = card ? codexResetExpiry(card.block, (iso) => fmtDay(iso, resolved), t) : null;
+  const freshness = card ? codexResetFreshness(card.block, state.now, t) : null;
   const settled = !!operation && !codexResetOperationActive(operation);
   const blocked = card?.availability.kind === 'blocked' ? card.availability : null;
   const offerUse = !!card && !operation && !notice && create.phase === 'idle' && card.availability.kind !== 'in-flight';
@@ -527,12 +535,12 @@ export function CodexResetCreditCard({ state }: { state: CodexResetCreditState }
       variant="primary"
       size="small"
       disabled={!!blocked}
-      aria-label="Use reset credit"
+      aria-label={t('sessions.composerResetUseCredit')}
       aria-haspopup="dialog"
       aria-describedby={blocked ? reasonId : undefined}
       onClick={state.openConfirm}
     >
-      Use
+      {t('sessions.composerSuggestionUse')}
     </Button>
   );
 
@@ -545,18 +553,18 @@ export function CodexResetCreditCard({ state }: { state: CodexResetCreditState }
           <SafetyCertificateOutlined className="cu-rc-icon" aria-hidden="true" />
           <div className="cu-rc-body">
             <div className="cu-rc-count" id={headingId}>
-              {codexResetRowLabel(card.details.availableCount)}
+              {codexResetRowLabel(card.details.availableCount, t)}
             </div>
             {(expiry || freshness) && (
               <div className="cu-rc-meta">
                 {expiry && (
-                  <Tooltip content={expiry.at ? fmtFull(expiry.at) : undefined} delay={TEXT_TOOLTIP_DELAY_MS}>
+                  <Tooltip content={expiry.at ? fmtFull(expiry.at, resolved) : undefined} delay={TEXT_TOOLTIP_DELAY_MS}>
                     <span>{expiry.label}</span>
                   </Tooltip>
                 )}
                 {expiry && freshness && ' · '}
                 {freshness && (
-                  <Tooltip content={fmtFull(card.block.fetchedAt)} delay={TEXT_TOOLTIP_DELAY_MS}>
+                  <Tooltip content={fmtFull(card.block.fetchedAt, resolved)} delay={TEXT_TOOLTIP_DELAY_MS}>
                     <span className={freshness.stale ? 'cu-rc-stale' : undefined}>{freshness.label}</span>
                   </Tooltip>
                 )}
@@ -567,7 +575,7 @@ export function CodexResetCreditCard({ state }: { state: CodexResetCreditState }
         </div>
       ) : (
         <div className="cu-rc-title" id={headingId}>
-          Reset credit
+          {t('sessions.composerResetCredit')}
         </div>
       )}
       <div ref={state.statusRef} className="cu-rc-live" role="status" aria-live="polite" tabIndex={-1}>
@@ -579,13 +587,13 @@ export function CodexResetCreditCard({ state }: { state: CodexResetCreditState }
             <div>
               <div className="cu-rc-status-title">{status.title}</div>
               <div>{status.detail}</div>
-              {state.operationLagging && <div>Reconnecting to Orbit…</div>}
+              {state.operationLagging && <div>{t('projects.codexResetReconnecting')}</div>}
             </div>
           </div>
         )}
       </div>
       {card?.availability.kind === 'in-flight' && !operation && create.phase === 'idle' && (
-        <div className="cu-rc-reason">{CODEX_RESET_REFUSAL_REASON.OPERATION_IN_FLIGHT}</div>
+        <div className="cu-rc-reason">{t(CODEX_RESET_REFUSAL_REASON.OPERATION_IN_FLIGHT)}</div>
       )}
       {useButton && blocked && (
         <div id={reasonId} className="cu-rc-reason">
@@ -596,11 +604,11 @@ export function CodexResetCreditCard({ state }: { state: CodexResetCreditState }
         <div className="cu-rc-actions">
           {create.phase === 'unanswered' && (
             <Button size="small" variant="primary" onClick={state.retry}>
-              Retry
+              {t('common.retry')}
             </Button>
           )}
           <Button size="small" onClick={state.dismiss}>
-            Dismiss
+            {t('common.dismiss')}
           </Button>
         </div>
       )}
@@ -619,13 +627,14 @@ export function CodexResetConfirm({
   usagePercent?: number;
   accountLabel?: string;
 }) {
+  const { t, resolved } = useLocale();
   const cancelRef = useRef<HTMLButtonElement>(null);
   const card = state.card;
-  const expiry = card ? codexResetExpiry(card.block, fmtDay) : null;
+  const expiry = card ? codexResetExpiry(card.block, (iso) => fmtDay(iso, resolved), t) : null;
   return (
     <Dialog
       open={state.confirmOpen}
-      title="Use reset credit?"
+      title={t('sessions.composerResetQuestion')}
       width={440}
       className="cu-rc-confirm-dialog"
       onClose={state.cancelConfirm}
@@ -637,36 +646,39 @@ export function CodexResetConfirm({
       footer={
         <>
           <Button ref={cancelRef} onClick={state.cancelConfirm}>
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button variant="primary" onClick={state.confirm}>
-            Use reset
+            {t('sessions.composerResetUse')}
           </Button>
         </>
       }
     >
       <p className="cu-rc-confirm-text">
-        This consumes 1 earned credit and resets eligible Codex usage windows. This action can’t be undone.
+        {t('projects.codexResetConfirmBody')}
       </p>
       {(accountLabel || usagePercent !== undefined) && (
         <div className="cu-rc-confirm-usage">
           {accountLabel && (
             <div className="cu-rc-confirm-row">
-              <span>Account</span>
+              <span>{t('common.account')}</span>
               <span className="cu-rc-confirm-value">{accountLabel}</span>
             </div>
           )}
           {usagePercent !== undefined && (
             <div className="cu-rc-confirm-row">
-              <span>Current usage</span>
-              <span className="cu-rc-confirm-value">{usagePercent}% → reset</span>
+              <span>{t('projects.codexResetCurrentUsage')}</span>
+              <span className="cu-rc-confirm-value">{t('projects.codexResetUsageChange', { percent: String(usagePercent) })}</span>
             </div>
           )}
         </div>
       )}
       <p className="cu-rc-confirm-note">
-        {card ? `${codexResetCountLabel(card.details)}${expiry ? ` · ${expiry.label}` : ''}. ` : ''}
-        Your conversations and their context aren’t affected.
+        {card
+          ? t('projects.codexResetConfirmNoteCount', {
+              count: `${codexResetCountLabel(card.details, t)}${expiry ? ` · ${expiry.label}` : ''}`,
+            })
+          : t('projects.codexResetConfirmNote')}
       </p>
     </Dialog>
   );

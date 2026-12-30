@@ -1,4 +1,5 @@
-import type { ApprovalTranslation, FeishuMessageDetail, OwnerItemPushKind } from '@orbit/shared';
+import type { ApprovalTranslation, FeishuMessageDetail, MessageKey, OwnerItemPushKind, UiLanguage } from '@orbit/shared';
+import { uiTranslator } from '../../common/ui-language';
 import type { OwnerItemAlert } from '../../push/owner-item-alert';
 import { toolInputPreview } from './tool-input-preview';
 
@@ -11,6 +12,7 @@ import { toolInputPreview } from './tool-input-preview';
  * not (`startedByLine`), and nothing else: no tool
  * input, recap, failure reason, `notify` text, owner item body or question. FULL adds the third column of §6.1.
  * What anyone wrote (titles, an agent's words) is forwarded as it was, always as plain text, never as markdown.
+ * Card chrome and buttons follow `ctx.locale` (`uiLanguage`), while agent prose continues to follow `translationEnabled`.
  */
 
 /** The app's settings a card depends on. */
@@ -25,6 +27,8 @@ export interface FeishuCardContext {
   showOrbit: boolean;
   /** Where Open in Orbit goes: the session, or the project. */
   openUrl: string;
+  /** Resolved UI locale for card chrome and buttons; defaults to `'en'`. */
+  locale?: UiLanguage;
 }
 
 /** One pending approval, as the approval row holds it. */
@@ -72,37 +76,67 @@ export const TOO_LONG_NOTE = 'This alert is too long for a Feishu card. Open it 
 export const REPLY_HINT = 'Reply to this message to reply to the session.';
 /** In place of Open in Orbit when Show Orbit in Feishu is off (§15.2): the owner alone reads it, so it may name Orbit. */
 export const ANSWER_IN_ORBIT = 'Answer this in Orbit.';
-const UNTITLED_SESSION = 'Untitled session';
 
 /** The kind of each owner item, in the words its chip uses (§7.6 V12). */
-const OWNER_ITEM_KIND_WORDS: Readonly<Record<OwnerItemPushKind, string>> = {
-  'approve-merge-to-main': 'Merge to main needs your approval',
-  'coordinator-question': 'The coordinator has a question',
-  'escalated-to-you': 'Escalated to you',
-  'fuse-paused': 'The coordinator paused itself',
-  'landed-without-confirmation': 'Landed without your confirmation',
+const OWNER_ITEM_KIND_KEYS: Readonly<Record<OwnerItemPushKind, MessageKey>> = {
+  'approve-merge-to-main': 'server.feishuOwnerItemApproveMerge',
+  'coordinator-question': 'server.feishuOwnerItemCoordinatorQuestion',
+  'escalated-to-you': 'server.feishuOwnerItemEscalated',
+  'fuse-paused': 'server.feishuOwnerItemFusePaused',
+  'landed-without-confirmation': 'server.feishuOwnerItemLandedWithoutConfirmation',
 };
 
 /** Orbit's own confirmation cards (§6.1's third approval row), by the tool name the server files them under. */
-const ORBIT_CARD_KINDS: Readonly<Record<string, string>> = {
-  orbit_task_create: 'Create a task',
-  orbit_task_batch: 'Create tasks',
-  orbit_project_create: 'Create a project',
-  orbit_agent_create: 'Create a workspace',
-  orbit_agent_update: 'Change a workspace',
-  orbit_agent_delete: 'Delete a workspace',
-  orbit_runner_delete: 'Delete a runner',
-  orbit_browser_clear_logins: 'Clear saved logins',
-  orbit_agy_hooks_trust: 'Trust hooks in a folder',
-  orbit_dag_change: 'Restructure dependencies',
-  orbit_blocker_resolve: 'Resolve a blocker',
-  orbit_integration_skip_merge_check: 'Land without the merge check',
-  orbit_project_update_integration: 'Change the merge check',
-  orbit_provider_create: 'Add a provider',
-  orbit_provider_update: 'Change a provider',
-  orbit_provider_delete: 'Remove a provider',
+const ORBIT_CARD_KIND_KEYS: Readonly<Record<string, MessageKey>> = {
+  orbit_task_create: 'server.feishuOrbitCardTaskCreate',
+  orbit_task_batch: 'server.feishuOrbitCardTaskBatch',
+  orbit_project_create: 'server.feishuOrbitCardProjectCreate',
+  orbit_agent_create: 'server.feishuOrbitCardAgentCreate',
+  orbit_agent_update: 'server.feishuOrbitCardAgentUpdate',
+  orbit_agent_delete: 'server.feishuOrbitCardAgentDelete',
+  orbit_runner_delete: 'server.feishuOrbitCardRunnerDelete',
+  orbit_browser_clear_logins: 'server.feishuOrbitCardBrowserClearLogins',
+  orbit_agy_hooks_trust: 'server.feishuOrbitCardAgyHooksTrust',
+  orbit_dag_change: 'server.feishuOrbitCardDagChange',
+  orbit_blocker_resolve: 'server.feishuOrbitCardBlockerResolve',
+  orbit_integration_skip_merge_check: 'server.feishuOrbitCardSkipMergeCheck',
+  orbit_project_update_integration: 'server.feishuOrbitCardUpdateIntegration',
+  orbit_provider_create: 'server.feishuOrbitCardProviderCreate',
+  orbit_provider_update: 'server.feishuOrbitCardProviderUpdate',
+  orbit_provider_delete: 'server.feishuOrbitCardProviderDelete',
 };
-const ORBIT_CARD_FALLBACK = 'Orbit confirmation';
+
+const FEISHU_EVENT_KIND_KEYS: Readonly<Record<string, MessageKey>> = {
+  'engine-signed-out': 'server.feishuEventEngineSignedOut',
+  'account-needs-action': 'server.feishuEventAccountNeedsAction',
+  'claude-region-blocked': 'server.feishuEventClaudeRegionBlocked',
+  'runner-updating': 'server.feishuEventRunnerUpdating',
+  'runner-offline': 'server.feishuEventRunnerOffline',
+  'runner-online': 'server.feishuEventRunnerOnline',
+  'confirmation-raised': 'server.feishuEventConfirmationRaised',
+  'confirmation-problems': 'server.feishuEventConfirmationProblems',
+  'owner-request': 'server.feishuEventOwnerRequest',
+  'crossing-request': 'server.feishuEventCrossingRequest',
+  'decision-card': 'server.feishuEventDecisionCard',
+  'watch-matched': 'server.feishuEventWatchMatched',
+  'loop-missed': 'server.feishuEventLoopMissed',
+  'wakeup-dropped': 'server.feishuEventWakeupDropped',
+  'wiki-review-mode-manual': 'server.feishuEventWikiManual',
+  'wiki-review-mode-tiered': 'server.feishuEventWikiTiered',
+  'wiki-maintenance-failing': 'server.feishuEventWikiMaintenance',
+  'project-orphan': 'server.feishuEventProjectOrphan',
+  'held-message': 'server.feishuEventHeldMessage',
+  'landing-awaiting-owner': 'server.feishuEventLandingAwaitingOwner',
+  schedule: 'server.feishuEventSchedule',
+  condition: 'server.feishuEventCondition',
+};
+
+/** Localized subtitle for a generic push alert card in Feishu (§6.1's last row). */
+export function feishuEventKindLabel(kind: string, locale: UiLanguage = 'en'): string {
+  const { t } = uiTranslator(locale);
+  const key = FEISHU_EVENT_KIND_KEYS[kind] ?? 'server.feishuEventOrbitAlert';
+  return (t as (k: MessageKey) => string)(key);
+}
 
 /** Which of §6.1's three approval rows an approval is. A server-filed card is `orbit_<name>`; an engine's MCP prompt is not. */
 export type FeishuApprovalClass = 'tool' | 'question' | 'orbit';
@@ -112,10 +146,16 @@ export type FeishuApprovalClass = 'tool' | 'question' | 'orbit';
  */
 export const STARTED_BY_SOMEONE = 'a Feishu user';
 export const STARTED_BY_SOME_GROUP = 'a group';
-export function startedByLine(name: string | null, place: { group: string | null } | 'direct-message'): string {
-  const who = name?.trim() || STARTED_BY_SOMEONE;
-  const where = place === 'direct-message' ? 'a direct message' : place.group?.trim() || STARTED_BY_SOME_GROUP;
-  return `Started by ${who} in ${where}`;
+export function startedByLine(
+  name: string | null,
+  place: { group: string | null } | 'direct-message',
+  locale: UiLanguage = 'en',
+): string {
+  const { t } = uiTranslator(locale);
+  const who = name?.trim() || t('server.feishuStartedBySomeone');
+  if (place === 'direct-message') return t('server.feishuStartedByDirect', { who });
+  const group = place.group?.trim() || t('server.feishuStartedBySomeGroup');
+  return t('server.feishuStartedByGroup', { who, group });
 }
 
 export function approvalClass(toolName: string): FeishuApprovalClass {
@@ -163,8 +203,8 @@ const row = (buttons: Element[]): Element => ({
   flex_mode: 'flow',
   columns: buttons.map((button) => ({ tag: 'column', width: 'auto', elements: [button] })),
 });
-const openInOrbit = (url: string): Element => ({
-  tag: 'button', text: plain('Open in Orbit'), type: 'default', behaviors: [{ type: 'open_url', default_url: url }],
+const openInOrbit = (url: string, label: string): Element => ({
+  tag: 'button', text: plain(label), type: 'default', behaviors: [{ type: 'open_url', default_url: url }],
 });
 
 /**
@@ -179,12 +219,19 @@ export const CONNECT_GROUP_BODY =
   + 'Nothing runs from this group until you confirm.';
 
 /** `Connect <group name>`, or `Connect this group` when Feishu gave no name. */
-export function connectGroupTitle(chatName: string | null): string {
-  return chatName ? `Connect ${chatName}` : CONNECT_GROUP_TITLE;
+export function connectGroupTitle(chatName: string | null, locale: UiLanguage = 'en'): string {
+  const { t } = uiTranslator(locale);
+  return chatName ? t('server.feishuConnectGroupNamedTitle', { chatName }) : t('server.feishuConnectGroupTitle');
 }
 
-export function renderConnectGroupCard(chatName: string | null, confirmUrl: string, ttlMinutes: number): FeishuCard {
-  const title = connectGroupTitle(chatName);
+export function renderConnectGroupCard(
+  chatName: string | null,
+  confirmUrl: string,
+  ttlMinutes: number,
+  locale: UiLanguage = 'en',
+): FeishuCard {
+  const { t } = uiTranslator(locale);
+  const title = connectGroupTitle(chatName, locale);
   return {
     schema: '2.0',
     config: { update_multi: true, summary: { content: title } },
@@ -192,9 +239,9 @@ export function renderConnectGroupCard(chatName: string | null, confirmUrl: stri
     body: {
       direction: 'vertical',
       elements: [
-        text(CONNECT_GROUP_BODY),
-        note(`Only you can use this link, once, within ${ttlMinutes} minutes.`),
-        row([{ tag: 'button', text: plain(CONNECT_GROUP_BUTTON), type: 'primary', behaviors: [{ type: 'open_url', default_url: confirmUrl }] }]),
+        text(t('server.feishuConnectGroupBody')),
+        note(t('server.feishuConnectGroupExpiry', { minutes: ttlMinutes })),
+        row([{ tag: 'button', text: plain(t('server.feishuConnectGroupButton')), type: 'primary', behaviors: [{ type: 'open_url', default_url: confirmUrl }] }]),
       ],
     },
   };
@@ -206,6 +253,8 @@ export function renderConnectGroupCard(chatName: string | null, confirmUrl: stri
  * very many approvals) says so and keeps its title and Open in Orbit (only the title when Show Orbit is off).
  */
 function fitted(alert: FeishuAlert, ctx: FeishuCardContext, outcome: string | null): FeishuCard {
+  const locale = ctx.locale ?? 'en';
+  const { t } = uiTranslator(locale);
   let limit = Number.POSITIVE_INFINITY;
   for (let attempt = 0; attempt < 12; attempt++) {
     const card = build(alert, ctx, outcome, limit);
@@ -218,7 +267,13 @@ function fitted(alert: FeishuAlert, ctx: FeishuCardContext, outcome: string | nu
   const bare = build(alert, ctx, outcome, 0);
   return {
     ...bare,
-    body: { direction: 'vertical', elements: [text(TOO_LONG_NOTE), ...(outcome === null && ctx.showOrbit ? [openInOrbit(ctx.openUrl)] : [])] },
+    body: {
+      direction: 'vertical',
+      elements: [
+        text(t('server.feishuTooLongNote')),
+        ...(outcome === null && ctx.showOrbit ? [openInOrbit(ctx.openUrl, t('server.feishuOpenInOrbit'))] : []),
+      ],
+    },
   };
 }
 
@@ -236,14 +291,17 @@ function build(
   limit: number,
   measure?: (length: number) => void,
 ): FeishuCard {
+  const locale = ctx.locale ?? 'en';
+  const { t } = uiTranslator(locale);
   const full = ctx.detail === 'FULL';
   const live = outcome === null;
+  const cutNote = t('server.feishuCutNote');
   /** A detail text, cut to `limit` characters. */
   const cut = (value: string): string => {
     const chars = [...value];
     measure?.(chars.length);
     if (chars.length <= limit) return value;
-    return `${chars.slice(0, Math.max(0, limit)).join('').trimEnd()}…\n${CUT_NOTE}`;
+    return `${chars.slice(0, Math.max(0, limit)).join('').trimEnd()}…\n${cutNote}`;
   };
   const elements: Element[] = [];
   if (outcome !== null) elements.push(text(outcome));
@@ -253,43 +311,49 @@ function build(
 
   switch (alert.kind) {
     case 'approval': {
-      title = sessionTitle(alert.sessionTitle);
+      title = sessionTitle(alert.sessionTitle, locale);
       const single = alert.approvals.length === 1;
       // A settled card asks nothing: it names the tool, not that it needs a reply.
-      subtitle = single ? approvalLine(alert.approvals[0], live)
-        : live ? `${alert.approvals.length} approvals need your reply` : `${alert.approvals.length} approvals`;
+      subtitle = single ? approvalLine(alert.approvals[0], live, locale)
+        : live
+          ? t('server.feishuApprovalsNeedReply', { count: alert.approvals.length })
+          : t('server.feishuApprovalsCount', { count: alert.approvals.length });
       template = 'orange';
       if (alert.startedBy) elements.push(note(alert.startedBy));
       alert.approvals.forEach((approval, index) => {
         if (index > 0) elements.push(hr);
         // One approval's line is the subtitle already; several each keep theirs, to tell them apart.
-        elements.push(...approvalSection(approval, index, ctx, full, live, cut, !single));
+        elements.push(...approvalSection(approval, index, ctx, full, live, cut, !single, locale));
       });
       break;
     }
     case 'finished':
     case 'failed': {
-      title = sessionTitle(alert.sessionTitle);
-      subtitle = alert.kind === 'finished' ? 'Finished' : 'Failed';
+      title = sessionTitle(alert.sessionTitle, locale);
+      subtitle = alert.kind === 'finished' ? t('server.feishuStatusFinished') : t('server.feishuStatusFailed');
+      const canonicalSubtitle = alert.kind === 'finished' ? 'Finished' : 'Failed';
       template = alert.kind === 'finished' ? 'green' : 'red';
-      if (full && alert.body.trim() !== '' && alert.body !== subtitle) elements.push(text(cut(alert.body)));
-      if (live) elements.push(note(REPLY_HINT));
+      if (full && alert.body.trim() !== '' && alert.body !== subtitle && alert.body !== canonicalSubtitle) {
+        elements.push(text(cut(alert.body)));
+      }
+      if (live) elements.push(note(t('server.feishuReplyHint')));
       break;
     }
     case 'agent-message': {
-      title = sessionTitle(alert.sessionTitle);
-      subtitle = 'The agent sent you a message';
+      title = sessionTitle(alert.sessionTitle, locale);
+      subtitle = t('server.feishuAgentSentMessage');
       template = 'blue';
       if (full) elements.push(text(cut(alert.message)));
-      if (live && !alert.sessionless) elements.push(note(REPLY_HINT));
+      if (live && !alert.sessionless) elements.push(note(t('server.feishuReplyHint')));
       break;
     }
     case 'owner-item': {
       title = alert.projectTitle?.trim() || 'Orbit';
-      subtitle = OWNER_ITEM_KIND_WORDS[alert.alert.kind];
+      subtitle = (t as (k: MessageKey) => string)(OWNER_ITEM_KIND_KEYS[alert.alert.kind]);
+      const canonicalSubtitle = (uiTranslator('en').t as (k: MessageKey) => string)(OWNER_ITEM_KIND_KEYS[alert.alert.kind]);
       template = 'purple';
       if (full) {
-        if (alert.alert.title !== subtitle) elements.push(text(cut(alert.alert.title)));
+        if (alert.alert.title !== subtitle && alert.alert.title !== canonicalSubtitle) elements.push(text(cut(alert.alert.title)));
         elements.push(text(cut(alert.alert.body)));
       }
       break;
@@ -303,11 +367,12 @@ function build(
     }
   }
 
+  const openLabel = t('server.feishuOpenInOrbit');
   if (ctx.showOrbit) {
-    if (live) elements.push(row([openInOrbit(ctx.openUrl)]));
-    else elements.push({ tag: 'markdown', content: `[Open in Orbit](${ctx.openUrl})` });
+    if (live) elements.push(row([openInOrbit(ctx.openUrl, openLabel)]));
+    else elements.push({ tag: 'markdown', content: `[${openLabel}](${ctx.openUrl})` });
   } else if (live && answeredOnlyInOrbit(alert, ctx)) {
-    elements.push(note(ANSWER_IN_ORBIT));
+    elements.push(note(t('server.feishuAnswerInOrbit')));
   }
   return {
     schema: '2.0',
@@ -336,22 +401,26 @@ function answeredOnlyInOrbit(alert: FeishuAlert, ctx: FeishuCardContext): boolea
   });
 }
 
-function sessionTitle(title: string): string {
-  return title.trim() || UNTITLED_SESSION;
+function sessionTitle(title: string, locale: UiLanguage): string {
+  return title.trim() || uiTranslator(locale).t('server.feishuUntitledSession');
 }
 
 /**
  * An approval in one line: what kind of ask it is, and a tool's name. Never anything the call carries. Once settled
  * (`live` false) a tool's is its name alone: the card no longer waits on a reply.
  */
-function approvalLine(approval: FeishuApprovalItem, live: boolean): string {
+function approvalLine(approval: FeishuApprovalItem, live: boolean, locale: UiLanguage): string {
+  const { t } = uiTranslator(locale);
   switch (approvalClass(approval.toolName)) {
     case 'tool':
-      return live ? `Needs your reply · ${approval.toolName}` : approval.toolName;
+      return live ? t('server.feishuNeedsYourReplyTool', { tool: approval.toolName }) : approval.toolName;
     case 'question':
-      return 'The agent asked you a question';
-    case 'orbit':
-      return `Confirm: ${ORBIT_CARD_KINDS[approval.toolName] ?? ORBIT_CARD_FALLBACK}`;
+      return t('server.feishuAgentAskedQuestion');
+    case 'orbit': {
+      const kindKey = ORBIT_CARD_KIND_KEYS[approval.toolName] ?? 'server.feishuOrbitCardFallback';
+      const kind = (t as (k: MessageKey) => string)(kindKey);
+      return t('server.feishuConfirmPrefix', { kind });
+    }
   }
 }
 
@@ -440,15 +509,17 @@ function approvalSection(
   live: boolean,
   cut: (value: string) => string,
   withLine: boolean,
+  locale: UiLanguage,
 ): Element[] {
+  const { t } = uiTranslator(locale);
   const kind = approvalClass(approval.toolName);
-  const out: Element[] = withLine ? [text(approvalLine(approval, live))] : [];
+  const out: Element[] = withLine ? [text(approvalLine(approval, live, locale))] : [];
   if (kind === 'tool') {
-    out.push(full ? text(cut(toolInputPreview(approval.toolName, approval.input))) : note(DETAILS_HIDDEN));
+    out.push(full ? text(cut(toolInputPreview(approval.toolName, approval.input))) : note(t('server.feishuDetailsHidden')));
     if (live && ctx.approvalsInFeishu) {
       out.push(row([
-        callback('Allow once', 'primary', { action: FEISHU_CARD_ACTIONS.allow, approvalId: approval.id }),
-        callback('Deny', 'danger', { action: FEISHU_CARD_ACTIONS.deny, approvalId: approval.id }),
+        callback(t('server.feishuAllowOnce'), 'primary', { action: FEISHU_CARD_ACTIONS.allow, approvalId: approval.id }),
+        callback(t('server.feishuDeny'), 'danger', { action: FEISHU_CARD_ACTIONS.deny, approvalId: approval.id }),
       ]));
     }
     return out;
@@ -458,11 +529,18 @@ function approvalSection(
       out.push(text(cut(toolInputPreview(approval.toolName, approval.input))));
       if (approval.toolName === 'orbit_project_create') {
         const coordinator = (approval.input as { coordinator?: { mode?: string; currentProject?: { title?: string } | null; workspace?: { name?: string } | null } } | null)?.coordinator;
-        if (coordinator?.mode === 'bind') out.push(text("This session becomes this project's coordinator."));
+        if (coordinator?.mode === 'bind') out.push(text(t('server.feishuProjectCreateBind')));
         if (coordinator?.mode === 'new') {
           const current = coordinator.currentProject?.title;
           const workspace = coordinator.workspace?.name;
-          out.push(text(cut(`${current ? `This session coordinates ${current} and stays with it. ` : ''}A new coordinator session opens${workspace ? ` in ${workspace}` : ''}.`)));
+          const line = current && workspace
+            ? t('server.feishuProjectCreateNewWithCurrentInWorkspace', { current, workspace })
+            : current
+              ? t('server.feishuProjectCreateNewWithCurrent', { current })
+              : workspace
+                ? t('server.feishuProjectCreateNewInWorkspace', { workspace })
+                : t('server.feishuProjectCreateNew');
+          out.push(text(cut(line)));
         }
       }
     }
@@ -487,15 +565,15 @@ function approvalSection(
             ? [{
               tag: q.multiSelect ? 'multi_select_static' : 'select_static',
               name: questionField(section, index),
-              placeholder: plain(q.multiSelect ? 'Choose one or more' : 'Choose one'),
+              placeholder: plain(q.multiSelect ? t('server.feishuChooseOneOrMore') : t('server.feishuChooseOne')),
               options: q.options.map((o, value) => ({ text: plain(cut(o.label)), value: String(value) })),
             }]
             : []),
-          { tag: 'input', name: questionOtherField(section, index), placeholder: plain('Or type your own answer') },
+          { tag: 'input', name: questionOtherField(section, index), placeholder: plain(t('server.feishuOrTypeOwnAnswer')) },
         ]),
         {
           tag: 'button',
-          text: plain('Submit'),
+          text: plain(t('server.feishuSubmit')),
           type: 'primary',
           name: `answer_${section}_submit`,
           form_action_type: 'submit',

@@ -405,6 +405,8 @@ describe('the folder tree and the list', () => {
     // The tree has the drive's folders, from its root.
     const tree = [...document.querySelectorAll('.files-tree .files-tree-name')].map((n) => n.textContent);
     expect(tree).toEqual(['Drive', 'Datasets', 'Orbit UI migration', 'screens']);
+    expect(document.querySelector('.files-tree')!.classList.contains('autohide-scrollbar')).toBe(true);
+    expect(document.querySelector('.files-list-wrap')!.classList.contains('autohide-scrollbar')).toBe(true);
   });
 
   it('searches the whole drive from the box, each result with its folder, and opens a result in its folder', async () => {
@@ -1298,6 +1300,7 @@ describe('Trash', () => {
     ];
     await visit('/drive/trash');
     await until(() => expect(document.querySelectorAll('.files-trash-list tbody')).toHaveLength(2));
+    expect(document.querySelector('.files-list-wrap')!.classList.contains('autohide-scrollbar')).toBe(true);
     // Two days, the first holding the folder and the version, each one row.
     const days = [...document.querySelectorAll('.files-trash-day')].map((d) => d.textContent);
     expect(days[1]).toBe('Nov 18');

@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Navigate, useLocation, useMatch } from 'react-router-dom';
+import { useI18n } from '../lib/locale';
 import { getToken } from '../api';
 import { routeId } from '../lib/idCodec';
 import { servesPublicHome } from '../lib/publicHome';
@@ -21,7 +22,7 @@ import {
   setupStatusQuery,
 } from '../lib/queries';
 import { placedByOwnFiling } from '../lib/sessionFolders';
-import { conversationListPage } from '../lib/sessionFolderPreview';
+import { conversationListPage, readOpenFolders } from '../lib/sessionFolderPreview';
 import { recordAtOf } from '../lib/transcriptDeepLink';
 import { prefetchSessionSeed } from '../lib/useSessionStream';
 import { workspaceRunnerId, firstOpenableWorkspace } from '../lib/workspaceOrder';
@@ -31,7 +32,7 @@ import { Result } from './ui/Result';
 
 // Routes that render their own loaders and have no first-screen data to wait on. The privacy policy,
 // the account deletion page and the client download page open on any deployment — even one still waiting for its first-run setup.
-const BYPASS = ['/login', '/enroll', '/setup', '/privacy', '/delete-account', '/delete-data', '/download'];
+const BYPASS = ['/login', '/enroll', '/setup', '/team-invite', '/privacy', '/delete-account', '/delete-data', '/download'];
 // The public share page (/s/<token>) is signed-out and self-loading — never gate it behind
 // the splash or the setup-status check.
 // The help center reads signed out too, and loads its own pages.
@@ -46,7 +47,7 @@ const setBootProgress = (pct: number) => {
   const fill = document.getElementById('boot-fill');
   if (fill) fill.style.width = `${bootShown}%`;
 };
-const finishBoot = () => {
+export const finishBoot = () => {
   setBootProgress(100);
   document.documentElement.removeAttribute('data-boot');
   const boot = document.getElementById('boot');
@@ -156,8 +157,12 @@ export function AppBoundary({ children }: { children: React.ReactNode }) {
  * to first-run /setup before any page renders. The bypass routes (login/enroll/setup)
  * pass straight through. The decision is latched on mount, so the 4s/15s background
  * refetches and later in-app navigations never bring the splash back.
+ *
+ * `opening` is false when the person has switched account in an open tab (accounts/AccountRoot): the splash is long gone,
+ * so the pages fill in as any page does.
  */
-export function BootGate({ children }: { children: React.ReactNode }) {
+export function BootGate({ children, opening = true }: { children: React.ReactNode; opening?: boolean }) {
+  const { ready: localeReady } = useI18n();
   const loc = useLocation();
   const sessionMatch = useMatch('/sessions/:id');
   // Two patterns, one meaning: `agents` is the pre-rename URL people still have bookmarked.
@@ -165,7 +170,7 @@ export function BootGate({ children }: { children: React.ReactNode }) {
   const agentsMatch = useMatch('/agents/:id/*');
   const workspaceMatch = workspacesMatch ?? agentsMatch;
   const hasToken = !!getToken();
-  // The hosted service's front page is one more page that waits on nothing: it has users, so no setup to ask about.
+  // The public homepage, where the deployment has it on, is one more page that waits on nothing.
   const onBypass = isBypass(loc.pathname) || (!hasToken && loc.pathname === '/' && servesPublicHome());
   // Signed-out boot on a real route: the deployment may have zero users (fresh install),
   // in which case every path must funnel to /setup. The client can't know that locally,
@@ -174,7 +179,7 @@ export function BootGate({ children }: { children: React.ReactNode }) {
   const [needsSetupCheck] = useState(() => !hasToken && !onBypass);
   // Hold the splash for any non-bypass route — signed-in to pre-warm the first screen,
   // signed-out to resolve setup-status before routing.
-  const [gated] = useState(() => !onBypass);
+  const [gated] = useState(() => opening && !onBypass);
   // The deep-link the very first paint must cover, latched on mount so later in-app
   // navigations (and the background refetches) never re-gate the splash.
   const [deep] = useState<DeepLink | null>(() => {
@@ -276,16 +281,34 @@ export function BootGate({ children }: { children: React.ReactNode }) {
   const folderPage = page ? (routeId(page) ?? null) : null;
   const listing = !!workspaceId && (folderPage !== null ||
     (folders.data ?? []).some((folder) => folder.workspaceId === workspaceId) || (projects.data?.length ?? 0) > 0);
-  const listDecided = warm && !!runnerId && folders.isFetched && projects.isFetched;
+  // A GitHub workspace's list is read across its machines, so the console's key names none: only the workspaces
+  // list says which kind it is.
+  const listRunnerId = (workspaces.data ?? []).some((w) => w.id === workspaceId && w.source === 'GITHUB') ? null : runnerId;
+  const listDecided = warm && !!runnerId && workspaces.isFetched && folders.isFetched && projects.isFetched;
   const scopedPage = useQuery({
-    ...sessionsQuery({ runnerId, workspaceId, view: 'open', limit: SESSION_PAGE_SIZE }),
+    ...sessionsQuery({ runnerId: listRunnerId, workspaceId, view: 'open', limit: SESSION_PAGE_SIZE }),
     enabled: listDecided && !listing,
   });
   const scopedListing = useInfiniteQuery({
-    ...sessionListingQuery({ runnerId, workspaceId, view: 'open', folderId: folderPage }),
+    ...sessionListingQuery({ runnerId: listRunnerId, workspaceId, view: 'open', folderId: folderPage }),
     enabled: listDecided && listing,
   });
   const scopedSessions = listing ? scopedListing : scopedPage;
+  // The rows of the folders open in place on that list, read beside it: left to their rows, which mount with the
+  // console, they started only once the list had landed, and could still be loading at the 8 s backstop. Not
+  // a milestone: the mounted rows take up the read in flight, and useFirstReadsLanded holds the splash for it.
+  const client = useQueryClient();
+  const warmsOpenFolders = listDecided && listing && folderPage === null;
+  useEffect(() => {
+    if (!warmsOpenFolders || !workspaceId) return;
+    const open = readOpenFolders(workspaceId);
+    for (const folder of folders.data ?? []) {
+      if (folder.workspaceId !== workspaceId || !open.has(folder.id)) continue;
+      void client.prefetchInfiniteQuery(sessionListingQuery({ runnerId: listRunnerId, workspaceId, view: 'open', folderId: folder.id }));
+    }
+    // Once, as the list's own read starts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [warmsOpenFolders]);
 
   // Per-route readiness milestones (besides the mounted app). The signed-out setup check
   // waits on a single query. For a deep link the third milestone waits on the scoped list
@@ -315,7 +338,7 @@ export function BootGate({ children }: { children: React.ReactNode }) {
   // A signed-out visitor's page (the sign-in page) has nothing of the account's to read.
   const pageReads = gated && hasToken;
   const firstReadsLanded = useFirstReadsLanded(booted && pageReads);
-  const revealed = timedOut || (booted && (firstReadsLanded || !pageReads) && (!waitsForChat || chatOnScreen));
+  const revealed = localeReady && (timedOut || (booted && (firstReadsLanded || !pageReads) && (!waitsForChat || chatOnScreen)));
   // The page's reads, and on a session reload the chat, are milestones too, so the bar doesn't sit full while they load.
   const pageMilestones = (pageReads ? 1 : 0) + (pageReads && deep?.kind === 'session' ? 1 : 0);
   const reached = settled + (pageReads && firstReadsLanded ? 1 : 0) +
@@ -345,8 +368,12 @@ export function BootGate({ children }: { children: React.ReactNode }) {
     return () => clearTimeout(t);
   }, [gated]);
 
+  const didReveal = useRef(false);
   useEffect(() => {
-    if (revealed) finishBoot();
+    if (revealed && !didReveal.current) {
+      didReveal.current = true;
+      finishBoot();
+    }
   }, [revealed]);
 
   if (!booted) return null;

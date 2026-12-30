@@ -217,7 +217,10 @@ describe('a turn Orbit wrote in words of its own', () => {
     expect(
       parseOrbitWrittenNotice(windowsRunning, at, () => ({ state: 'PURGED', kind: 'WINDOWS', stopReason: 'TTL' }))?.facts?.[0],
     ).toEqual({ label: 'Status', value: 'Stopped: its time ran out · files deleted' });
-    for (const kind of ['WINDOWS', 'ANDROID'] as const) {
+    expect(
+      parseOrbitWrittenNotice(windowsRunning, at, () => ({ state: 'PURGED', kind: 'MACOS', stopReason: null }))?.facts?.[0],
+    ).toEqual({ label: 'Status', value: 'Stopped · files deleted' });
+    for (const kind of ['WINDOWS', 'MACOS', 'ANDROID'] as const) {
       expect(
         parseOrbitWrittenNotice(windowsRunning, at, () => ({ state: 'STOPPING', kind, stopReason: null })),
       ).toMatchObject({ title: 'Sandbox resetting' });

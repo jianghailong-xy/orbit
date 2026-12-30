@@ -46,7 +46,7 @@ orbit doctor    # 找到的引擎、登录状态，以及服务的 PATH
 
 ## 在机器页面上
 
-设置中每台机器的页面显示它是否 **Online**、当前运行多少个会话（相对于允许的数量）、它的引擎，以及 **Actions** 菜单：**Rename**、**Update Runner Now**、**Update engines**、**Refresh models**、**Rotate token** 和 **Delete**。
+设置中每台机器的页面显示它是否 **Online**、当前运行多少个会话（相对于允许的数量）、它的引擎，以及 **Actions** 菜单：**Rename**、**Update Runner Now**、**Update engines**、**Refresh models**、**Rotate token** 和 **Delete**。Orbit Cloud 属于你的账户，因此它的菜单中没有 **Rotate token** 和 **Delete**。
 
 如果 Runner 版本落后，让进行中的会话先结束，它就能更新；或者选择 **Update Runner Now**。
 

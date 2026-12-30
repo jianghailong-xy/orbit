@@ -22,6 +22,8 @@ public enum OwnerRequestKind: String, Codable, Sendable, CaseIterable {
     case gitIdentity = "GIT_IDENTITY"
     /// A project's coordinator proposing an edit to the sealed ProjectLandingPolicy (§9.3, §10.3).
     case landingPolicyChange = "LANDING_POLICY_CHANGE"
+    /// An agent asking the owner to make a sandbox preview or hosted service public for a bounded time.
+    case publicPreview = "PUBLIC_PREVIEW"
 }
 
 public enum OwnerRequestState: String, Codable, Sendable, CaseIterable {
@@ -199,6 +201,8 @@ public struct OwnerRequest: Codable, Equatable, Sendable, Identifiable {
     public let payload: JSONValue?
     /// CHANGE: the runner setting asked for, and its value when it was asked.
     public let changeSpec: OwnerRequestChangeSpec?
+    /// Who answers it, in a team only.
+    public private(set) var decider: CardDecider? = nil
 
     public init(id: String, kind: OwnerRequestKind, state: OwnerRequestState = .pending, title: String,
                 why: String, blocksTaskIds: [String] = [], ifUnanswered: String? = nil,
@@ -251,7 +255,7 @@ public struct OwnerRequest: Codable, Equatable, Sendable, Identifiable {
         case id, kind, state, title, why, blocksTaskIds, ifUnanswered, options, recommendedOption, steps
         case secretSpec, secretSpecs, secretScope, secretGrant, verifyHint, repoUrlNorm, workspaceId, expiresAt, askedBySessionId, projectId
         case browserSite, browserRunnerId, askedBySessionTitle
-        case resolvedAt, resolvedByUserId, resolutionNote, answer, resolvedClient, createdAt, translation, payload, changeSpec
+        case resolvedAt, resolvedByUserId, resolutionNote, answer, resolvedClient, createdAt, translation, payload, changeSpec, decider
     }
 
     public init(from decoder: Decoder) throws {
@@ -288,6 +292,7 @@ public struct OwnerRequest: Codable, Equatable, Sendable, Identifiable {
         translation = (try? c.decodeIfPresent(OwnerCardTranslation.self, forKey: .translation)) ?? nil
         payload = (try? c.decodeIfPresent(JSONValue.self, forKey: .payload)) ?? nil
         changeSpec = (try? c.decodeIfPresent(OwnerRequestChangeSpec.self, forKey: .changeSpec)) ?? nil
+        decider = (try? c.decodeIfPresent(CardDecider.self, forKey: .decider)) ?? nil
     }
 }
 

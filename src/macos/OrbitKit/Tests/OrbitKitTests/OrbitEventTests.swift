@@ -260,9 +260,9 @@ final class OrbitEventTests: XCTestCase {
     /// `parseSandboxNotice` reads it (W7): a reset, a stop, and the stop that deleted its files.
     func testWrittenNoticeReconcilesWindowsSandboxes() {
         let text = "Sandbox 62IYPZY9VidKktIJZ8pazi is running, registry.example/win11@sha256:cccc (sha256:cccc), until 2026-12-10T19:05:23.839Z."
-        func read(_ state: String, _ reason: String? = nil) -> OrbitWrittenNotice? {
+        func read(_ state: String, _ reason: String? = nil, kind: String = "WINDOWS") -> OrbitWrittenNotice? {
             OrbitEvent.parseWrittenNotice(text) { _ in
-                SessionSandbox(id: "62IYPZY9VidKktIJZ8pazi", state: state, kind: "WINDOWS", profile: "win11-dev", stopReason: reason)
+                SessionSandbox(id: "62IYPZY9VidKktIJZ8pazi", state: state, kind: kind, profile: "win11-dev", stopReason: reason)
             }
         }
         XCTAssertEqual(read("RUNNING")?.title, "Sandbox running")
@@ -277,6 +277,9 @@ final class OrbitEventTests: XCTestCase {
         let purgedNoReason = read("PURGED")
         XCTAssertEqual(purgedNoReason?.title, "Sandbox stopped")
         XCTAssertEqual(purgedNoReason?.summary, "win11 · files deleted")
+        // A macOS one's read the same.
+        XCTAssertEqual(read("STOPPING", kind: "MACOS")?.title, "Sandbox resetting")
+        XCTAssertEqual(read("PURGED", kind: "MACOS")?.facts.first, OrbitEventFact(label: "Status", value: "Stopped · files deleted"))
     }
 
     func testWrittenNoticeReconcilesQueuedSandboxesOnceTheyLeaveQueue() {

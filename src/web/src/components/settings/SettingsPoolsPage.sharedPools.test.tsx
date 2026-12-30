@@ -264,6 +264,8 @@ describe("a shared pool on Settings' Account pools page and on its own page", { 
   };
 
   beforeEach(() => {
+    // Inside the pool's month, so its caps' windows are still running.
+    vi.useFakeTimers({ now: Date.parse('2026-09-25T09:00:00.000Z'), toFake: ['Date'] });
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     // jsdom has no scrolling.
     Element.prototype.scrollIntoView = vi.fn();
@@ -305,6 +307,7 @@ describe("a shared pool on Settings' Account pools page and on its own page", { 
     container.remove();
     document.body.innerHTML = '';
     vi.unstubAllGlobals();
+    vi.useRealTimers();
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
   });
 

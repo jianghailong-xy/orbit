@@ -32,6 +32,7 @@ import {
 
 import type { PrismaService } from '../prisma/prisma.service';
 import { baselineHoldSql } from './baseline-hold';
+import { otherRunnerClaimsJobSql } from './integration-job-runners';
 import { lineSyncHoldSql } from './line-sync-hold';
 import { runnerOfflineSql } from '../runners/runner-presence';
 import { branchName, canonicalRepoUrl, workOnProjectRepository } from './project-criterion-landing';
@@ -56,19 +57,19 @@ import { queueLandingObservationIfPending } from './landing-observation';
 import { medianMs } from './project-promotion';
 import { SKIP_CHECK_STOP_CAUSE, inFlightSkipRefusal } from './project-integration-skip-check';
 import {
+  blockerOwnerSql,
   queueBlockingSummary,
   type QueueBlockingFacts,
   type RunnerWait,
   readProjectLandTaskViews,
 } from './project-task-integration';
 import {
-  IN_FLIGHT_JOB_STATES,
   IN_FLIGHT_JOB_STATES_SQL,
   LIVE_CANDIDATE_STATES_SQL,
   MOVING_CANDIDATE_STATES_SQL,
 } from './in-flight-job-states';
 import { computeCandidateQuiet, isPolicySessionEnded } from './landing-candidate';
-import { SHOWN_CANDIDATE_STATE_SQL } from './landing-owner-review';
+import { settledStagingSql } from './settled-staging-scope';
 import { pullRequestBlockingCode, pullRequestViewOf, pullRequestWaitSummary } from './pull-request-landing';
 
 // SR36 and §1.1's repository condition live beside their SQL spellings, in the landing module; they
@@ -264,10 +265,6 @@ export async function readProjectListBindings(
     select: {
       ...LINE_COLUMNS,
       projectId: true,
-      // An observation is not an integration attempt (§10.6, A-Q23): it is not counted here.
-      _count: { select: { integrationJobs: {
-        where: { state: { in: [...IN_FLIGHT_JOB_STATES] }, kind: { not: 'OBSERVE_LANDING' } },
-      } } },
     },
   });
   // The line's job is the one the integration view describes, read through that view's own function
@@ -287,12 +284,13 @@ export async function readProjectListBindings(
       ? (row.integrationRef === row.upstreamRef ? 'MAIN' : 'PROJECT_BRANCH')
       : null);
     if (!line) continue;
-    const lead = inFlight.get(row.projectId)?.[0];
+    const jobs = inFlight.get(row.projectId) ?? [];
+    const lead = jobs[0];
     const inFlightView = lead ? inFlightOf(lead) : undefined;
     binding.integration = {
       line,
       ref: branchName(row.integrationRef),
-      activeJobCount: row._count.integrationJobs + extraCandidates,
+      activeJobCount: jobs.length + extraCandidates,
       ...(inFlightView ? { inFlight: inFlightView } : {}),
       ...(overlay ? { activeCandidate: overlay.activeCandidate } : {}),
     };
@@ -755,7 +753,8 @@ function livenessOf(row: InFlightJobRow, timedOut: boolean): IntegrationJobLiven
  *
  * A blocking job of another account is named by neither id nor title — a serial key is a
  * repository and a ref, and another account's project may land on the same one — so the sentence
- * is the reason alone.
+ * is the reason alone. So is one of another project that not everybody in the account sees
+ * (`blockerOwnerSql`).
  */
 function blockingReasonOf(row: InFlightJobRow): IntegrationJobBlockingReason | null {
   const mine = (ownerId: string | null) => ownerId === row.ownerId;
@@ -1098,6 +1097,10 @@ async function readInFlightJobsForProjects(
     liveCandidateActiveJobHeartbeatAt?: Date | null;
     liveCandidateActiveJobClaimedAt?: Date | null;
     liveCandidateActiveJobCreatedAt?: Date | null;
+    liveCandidateQueuedBy?: string | null;
+    liveCandidateFastCarried?: boolean | null;
+    liveCandidateQueuePosition?: number | null;
+    liveCandidateQueueLength?: number | null;
   };
   const rows = await prisma.$queryRaw<InFlightWorkRow[]>(Prisma.sql`
     WITH in_flight_jobs AS (
@@ -1175,9 +1178,11 @@ async function readInFlightJobsForProjects(
       LEFT JOIN "project_promotion" p ON p."id" = j."promotion_id"
       LEFT JOIN "runner" r ON r."id" = j."runner_id"
       -- The runner the work's workspace names is the only one the claim can hand this job to (J-T2);
-      -- read for a QUEUED job so WAITING_RUNNER and M-T12's capability speak about that one.
+      -- read for a QUEUED job so WAITING_RUNNER and M-T12's capability speak about that one. A candidate
+      -- job another runner would claim (integration-job-runners.ts) waits for no runner.
       LEFT JOIN LATERAL (
         SELECT CASE
+                 WHEN ${otherRunnerClaimsJobSql('j', 'cb', 's')} THEN NULL
                  WHEN runner."id" IS NULL THEN 'NO_RUNNER'
                  WHEN ${runnerOfflineSql('runner')} THEN 'OFFLINE'
                  WHEN runner."status" = 'DRAINING' OR runner."heartbeat_draining" = true THEN 'DRAINING'
@@ -1201,7 +1206,7 @@ async function readInFlightJobsForProjects(
       -- claim. The claim reads the item, not a handling generation (T17), so this does too.
       -- The line-sync item (docs/design/project-line-upstream-sync.md §4.3) has no same-task exemption: lineSyncHoldSql.
       LEFT JOIN LATERAL (
-        SELECT f."id" AS "jobId", i."id" AS "openItemId", i."owner_id" AS "ownerId",
+        SELECT f."id" AS "jobId", i."id" AS "openItemId", ${blockerOwnerSql('i', Prisma.sql`j."project_id"`)} AS "ownerId",
                -- The line-sync item is about the line, not the task that happened to land next.
                CASE WHEN i."task_id" IS NOT NULL THEN ft."title" END AS "taskTitle",
                CASE WHEN handling."id" IS NOT NULL AND handling."state" IN ${IN_FLIGHT_JOB_STATES_SQL}
@@ -1224,7 +1229,7 @@ async function readInFlightJobsForProjects(
       ) baseline_block ON true
       -- J1: one RUNNING job per repository and target ref, whichever project queued it.
       LEFT JOIN LATERAL (
-        SELECT r."id" AS "jobId", r."owner_id" AS "ownerId", r."kind" AS "kind", rt."title" AS "taskTitle"
+        SELECT r."id" AS "jobId", ${blockerOwnerSql('r', Prisma.sql`j."project_id"`)} AS "ownerId", r."kind" AS "kind", rt."title" AS "taskTitle"
           FROM "project_integration_job" r
           LEFT JOIN "task" rt ON rt."id" = r."task_id"
          WHERE j."state" = 'QUEUED'
@@ -1236,7 +1241,7 @@ async function readInFlightJobsForProjects(
       -- same runner, repository and target ref — of whichever project. The one not itself waiting
       -- for the lock holds it; the earliest claimed of those is named.
       LEFT JOIN LATERAL (
-        SELECT o."id" AS "jobId", o."owner_id" AS "ownerId", o."kind" AS "kind",
+        SELECT o."id" AS "jobId", ${blockerOwnerSql('o', Prisma.sql`j."project_id"`)} AS "ownerId", o."kind" AS "kind",
                ot."title" AS "taskTitle", op."title" AS "projectTitle"
           FROM "project_integration_job" o
           JOIN "project_codebase" ocb ON ocb."id" = o."codebase_id"
@@ -1255,14 +1260,17 @@ async function readInFlightJobsForProjects(
       ) lock_holder ON true
      WHERE j."project_id" IN (${ids})
        AND j."state" IN ${IN_FLIGHT_JOB_STATES_SQL}
-       ${observations === 'EXCLUDE' ? Prisma.sql`AND j."kind" <> 'OBSERVE_LANDING'` : Prisma.empty}
+       ${observations === 'EXCLUDE' ? Prisma.sql`AND j."kind" <> 'OBSERVE_LANDING'
+         -- A DONE project's staging is being ended (settled-project-staging.ts), and is no landing for a page to draw
+         -- as queued, running or blocked. The queue's own readers still see it.
+         AND NOT ${settledStagingSql('j')}` : Prisma.empty}
        ${jobId ? Prisma.sql`AND j."id" = ${jobId}::uuid` : Prisma.empty}
     ),
     uncovered_candidates AS (
       SELECT plc."project_id" AS "candidateProjectId", count(*)::int AS "uncoveredCandidateCount"
         FROM "project_landing_candidate" plc
        WHERE ${jobId ? Prisma.sql`false` : Prisma.sql`plc."project_id" IN (${ids})`}
-         AND ${SHOWN_CANDIDATE_STATE_SQL} IN ${MOVING_CANDIDATE_STATES_SQL}
+         AND plc."state" IN ${MOVING_CANDIDATE_STATES_SQL}
          AND NOT EXISTS (
            SELECT 1 FROM "project_integration_job" j
             WHERE j."landing_id" = plc."landing_id"
@@ -1276,7 +1284,11 @@ async function readInFlightJobsForProjects(
              plc."id" AS "liveCandidateId",
              plc."project_id" AS "liveCandidateProjectId",
              plc."landing_id" AS "liveCandidateLandingId",
-             ${SHOWN_CANDIDATE_STATE_SQL} AS "liveCandidateState",
+             plc."state" AS "liveCandidateState",
+             plc."queued_by" AS "liveCandidateQueuedBy",
+             plc."fast_carried" AS "liveCandidateFastCarried",
+             qpos."queuePosition" AS "liveCandidateQueuePosition",
+             qpos."queueLength" AS "liveCandidateQueueLength",
              plc."upstream_ref" AS "liveCandidateUpstreamRef",
              cardinality(plc."source_task_ids")::int AS "liveCandidateTaskCount",
              plc."created_at" AS "liveCandidateCreatedAt",
@@ -1333,10 +1345,20 @@ async function readInFlightJobsForProjects(
                     j."id" ASC
            LIMIT 1
         ) aj ON true
+        LEFT JOIN LATERAL (
+          SELECT (count(*) FILTER (
+                   WHERE (q."queued_to_land_at", q."id") < (plc."queued_to_land_at", plc."id")
+                 ) + 1)::int AS "queuePosition",
+                 count(*)::int AS "queueLength"
+            FROM "project_landing_candidate" q
+           WHERE plc."state" = 'QUEUED_TO_LAND'
+             AND q."serial_key" = plc."serial_key"
+             AND q."state" = 'QUEUED_TO_LAND'
+        ) qpos ON true
        WHERE ${jobId ? Prisma.sql`false` : Prisma.sql`plc."project_id" IN (${ids})`}
          AND plc."state" IN ${LIVE_CANDIDATE_STATES_SQL}
        ORDER BY plc."project_id" ASC,
-                (${SHOWN_CANDIDATE_STATE_SQL} <> 'AWAITING_OWNER') DESC,
+                (plc."state" <> 'AWAITING_OWNER') DESC,
                 plc."created_at" DESC,
                 plc."id" DESC
     )
@@ -1364,7 +1386,11 @@ async function readInFlightJobsForProjects(
            lc."liveCandidateActiveJobId",
            lc."liveCandidateActiveJobHeartbeatAt",
            lc."liveCandidateActiveJobClaimedAt",
-           lc."liveCandidateActiveJobCreatedAt"
+           lc."liveCandidateActiveJobCreatedAt",
+           lc."liveCandidateQueuedBy",
+           lc."liveCandidateFastCarried",
+           lc."liveCandidateQueuePosition",
+           lc."liveCandidateQueueLength"
       FROM in_flight_jobs j
       FULL OUTER JOIN uncovered_candidates uc ON false
       FULL OUTER JOIN live_candidates lc ON false
@@ -1444,6 +1470,7 @@ async function readInFlightJobsForProjects(
       const shortUpstreamRef = branchName(row.liveCandidateUpstreamRef ?? '');
       const totalSteps = Number(row.liveCandidateTotalSteps ?? 0);
       const completedSteps = Number(row.liveCandidateCompletedSteps ?? 0);
+      const queueLengthNum = Number(row.liveCandidateQueueLength ?? 0);
       const activeCandidate: ProjectListActiveCandidate<Date> = {
         candidateId: row.liveCandidateId,
         state: state as ProjectLandingCandidateState,
@@ -1453,6 +1480,14 @@ async function readInFlightJobsForProjects(
         stepProgress: totalSteps > 0 ? { completed: completedSteps, total: totalSteps } : null,
         quiet,
         quietSeconds,
+        queuePosition: state === 'QUEUED_TO_LAND' && queueLengthNum > 0 ? Number(row.liveCandidateQueuePosition) : null,
+        queueLength: state === 'QUEUED_TO_LAND' && queueLengthNum > 0 ? queueLengthNum : null,
+        queuedBy: row.liveCandidateQueuedBy === 'OWNER'
+          || row.liveCandidateQueuedBy === 'AUTOMATIC'
+          || row.liveCandidateQueuedBy === 'INHERITED_OWNER_APPROVAL'
+          ? row.liveCandidateQueuedBy
+          : null,
+        fastCarried: Boolean(row.liveCandidateFastCarried),
       };
       candidatesByProject.set(row.projectId, { activeCandidate });
     }
@@ -2033,14 +2068,16 @@ function repositoryUnknown(message: string): ConflictException {
 }
 
 /** The repository a project with no binding yet would be bound to: the one its coordination
- *  workspace names, canonicalised — or null when that workspace names none. */
+ *  workspace names, canonicalised — or null when that workspace names none, or when its folder is
+ *  known not to be a git repository: a URL recorded there names a repository the folder is not a
+ *  checkout of. A GITHUB workspace's folder is its clone, whatever the last probe found. */
 async function coordinationRepository(
   tx: Prisma.TransactionClient,
   ownerId: string,
   projectId: string,
 ): Promise<string | null> {
   const [workspace] = await tx.$queryRaw<Array<{ repoUrl: string | null }>>(Prisma.sql`
-    SELECT w."repo_url" AS "repoUrl"
+    SELECT CASE WHEN w."work_dir_is_git" IS FALSE AND w."source" <> 'GITHUB' THEN NULL ELSE w."repo_url" END AS "repoUrl"
       FROM "project" p
       LEFT JOIN "workspace" w ON w."id" = p."coordinator_workspace_id"
      WHERE p."id" = ${projectId}::uuid AND p."owner_id" = ${ownerId}::uuid`);
@@ -2119,8 +2156,8 @@ export async function configureProjectIntegration(
     const repository = await coordinationRepository(tx, ownerId, projectId);
     if (!repository) {
       throw repositoryUnknown('this project has no repository to integrate into: its coordination '
-        + 'workspace has no recorded remote. Wait for the runner to detect origin, or set Repository '
-        + 'URL in the workspace settings.');
+        + 'workspace has no recorded remote, or its folder is not a git repository. Wait for the runner to '
+        + 'detect origin, or set Repository URL in the settings of a workspace whose folder is a git repository.');
     }
     row = await bind(tx, { ownerId, projectId, canonicalRepoUrl: repository });
   }
@@ -2371,8 +2408,9 @@ export async function startProjectLine(
       || settings.deliveryMode === 'AGENT_PUSH') {
       throw repositoryUnknown('this project has no repository to integrate into, so it can have '
         + 'no project branch, main branch or AGENT_PUSH delivery: its coordination '
-        + 'workspace has no recorded remote. Wait for the runner to detect origin, or set '
-        + 'Repository URL in the workspace settings. A project without a repository can start on '
+        + 'workspace has no recorded remote, or its folder is not a git repository. Wait for the runner '
+        + 'to detect origin, or set Repository URL in the settings of a workspace whose folder is a git '
+        + 'repository. A project without a repository can start on '
         + 'main.');
     }
     return { line: 'MAIN', mergeCheckCommand: null, mergeCheckTimeoutSeconds: null, locked: false };

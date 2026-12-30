@@ -23,8 +23,15 @@ import { runnerIsOnline, type RunnerBeats } from '../runners/runner-presence';
  *
  * Its SubAgents and background jobs are not ended either (lost-runner-work.ts): they run on the same machine.
  *
- * Kept as before: a session bound to a task, a session on an Orbit-managed runner (§15.6: a partitioned old pod beside
- * its next generation would be two instances on one volume), and a runner that signed off, which is no silence.
+ * A session on an Orbit-managed runner whose manager has recorded no stop is kept the same way (owner decision,
+ * 2026-12-17): the manager starts a next generation only on a proven stop, so while it records none there is exactly
+ * one instance, and the §15.6 concern — a partitioned old pod beside its next generation, two instances on one
+ * volume — cannot arise. If the silence was a partition and a stop is recorded later, the session is released as
+ * before and the next generation resumes it; the inbox lease then moves to the claiming process in one transaction
+ * and the old process's writes are refused from that commit on (realtime/managed-runner-silence.pg.spec.ts).
+ *
+ * Not kept: a session bound to a task, and a runner that signed off — a managed one's OFFLINE is its manager's record
+ * of a stop — which is no silence.
  */
 
 /**
@@ -75,11 +82,13 @@ interface KeptRunner {
 
 /**
  * Whether the reaper keeps this session through its runner's silence instead of finalizing it: no task, a runner that
- * is there, not Orbit-managed, and has not signed off (its OFFLINE is said by the runner itself on its way out).
+ * is there, and no stop on the record — a self-hosted runner's OFFLINE is its own sign-off, said on its way out; a
+ * managed runner's OFFLINE is its manager's record of a proven stop, and the next generation resumes on the same
+ * volume. A managed runner only silent is kept like any other: no stop recorded, no next generation issued.
  */
 export function keptThroughRunnerSilence(session: { taskId: string | null; assignedRunner: KeptRunner | null | undefined }): boolean {
   const runner = session.assignedRunner;
-  return session.taskId == null && !!runner && !runner.managedRunner && runner.status !== 'OFFLINE';
+  return session.taskId == null && !!runner && runner.status !== 'OFFLINE';
 }
 
 /**

@@ -1,16 +1,19 @@
 package io.orbitd.android.composer
 
+import android.graphics.Bitmap
+import android.media.MediaDataSource
+import android.media.MediaMetadataRetriever
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -44,8 +47,13 @@ import io.orbitd.android.ui.OrbitMenuItem
 import io.orbitd.android.ui.OrbitMenuShape
 import io.orbitd.android.attachments.decodeAttachmentImage
 import io.orbitd.android.core.cards.ModeCapsule
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.management.Ink
 import io.orbitd.android.management.UsageRow
+import io.orbitd.android.reader.FileKind
+import io.orbitd.android.reader.FileKindIcon
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -69,9 +77,9 @@ internal fun composerCardColor(): Color = MaterialTheme.colorScheme.let { if (it
 internal fun Modifier.composerCardLift(): Modifier =
     if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) glow(Color.Black.copy(alpha = 0.05f), blur = 20.dp, dy = 2.dp, corner = 24.dp) else this
 
-/** The card's hairline, deeper while the box is being typed in (iOS: 0.22 focused, 0.10 at rest). */
+/** The card's hairline, the same whether or not the box is being typed in, as on iOS, the Mac and the web. */
 @Composable
-internal fun composerCardBorder(focused: Boolean): Color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (focused) 0.24f else 0.12f)
+internal fun composerCardBorder(): Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
 
 /** The toolbar's words: list-subtitle size, as iOS's `.orbitListSubtitle`. */
 @Composable
@@ -117,9 +125,10 @@ internal fun rememberToolbarMeasure(): (String, TextStyle) -> Float {
 /** The `+` at the toolbar's left end: a 40 dp cell whose target reaches 48 dp into the room beside it. [description] is what it is
  * called aloud: the guest's holds images only. */
 @Composable
-internal fun ToolbarPlus(enabled: Boolean, description: String = "Add a command, skill, shell command, or attachment", open: () -> Unit) {
+internal fun ToolbarPlus(enabled: Boolean, description: String = LocalOrbitL10n.current.t(Sessions.composerAddHelp), open: () -> Unit) {
+    val add = LocalOrbitL10n.current.t(Sessions.composerAdd)
     Box(Modifier.size(width = TOOLBAR_PLUS.dp, height = 48.dp).clip(CircleShape)
-        .clickable(enabled = enabled, role = Role.Button, onClickLabel = "Add", onClick = open)
+        .clickable(enabled = enabled, role = Role.Button, onClickLabel = add, onClick = open)
         .semantics { contentDescription = description }.testTag("composer-plus"),
         contentAlignment = Alignment.Center) {
         Icon(painterResource(R.drawable.ic_plus), null, Modifier.size(24.dp),
@@ -185,8 +194,10 @@ internal fun ToolbarMode(capsule: ModeCapsule, enabled: Boolean, open: Boolean =
     val ink = (if (gap) amber else MaterialTheme.colorScheme.onSurfaceVariant).copy(alpha = alpha)
     val fill = if (open) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f) else Color.Transparent
     val shape = RoundedCornerShape(8.dp)
+    val words = composerWords()
+    val spoken = words.l10n.t(Sessions.pickerModeSpoken, mapOf("mode" to words.spoken(capsule))) + (capsule.head?.let { ". ${words.head(it).sentence}" } ?: "")
     Box(Modifier.height(48.dp).clip(RoundedCornerShape(12.dp)).clickable(enabled = enabled, role = Role.Button, onClick = onOpen)
-        .semantics { contentDescription = "Permission mode ${capsule.spoken}" + (capsule.head?.let { ". ${it.sentence}" } ?: "") }
+        .semantics { contentDescription = spoken }
         .testTag("composer-mode"), contentAlignment = Alignment.Center) {
         Row(Modifier.clip(shape).background(fill).testTag("composer-mode-pill")
             .padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -197,7 +208,7 @@ internal fun ToolbarMode(capsule: ModeCapsule, enabled: Boolean, open: Boolean =
                 ModeCapsule.Gap.STANDING -> Box(Modifier.size(6.dp).clip(CircleShape).background(ink).testTag("composer-mode-gap"))
                 null -> Unit
             }
-            Text(capsule.label, style = toolbarTextStyle(), fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false, color = ink)
+            Text(words.label(capsule), style = toolbarTextStyle(), fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false, color = ink)
         }
     }
 }
@@ -273,38 +284,69 @@ internal fun UsageBarIcon(row: UsageRow) {
 }
 
 /**
- * The staged attachments, inside the card above the text, as iOS's `ComposerAttachmentsView` draws them: an image as a 48 dp thumbnail
- * (8 dp corners) with its × out on the corner, dimmed with a spinner while it uploads; any other file as a one-line chip — paperclip,
- * name, size, × — whose paperclip is the spinner while it uploads. One whose upload failed is not here: the model drops it and says why
- * in the error line above the card.
+ * The staged attachments, inside the card above the text, as iOS's `ComposerAttachmentsView` draws them
+ * (docs/mocks/composer-attachment-consistency, option A): an image, or a video by its first frame, as a 48 dp thumbnail; any other
+ * file as a card as tall, with the icon a sent file has. Each has its × out on the corner. They wrap onto new rows, and scroll past
+ * the third so the text keeps its room. One whose upload failed is not here: the model drops it and says why in the error line above
+ * the card.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AttachmentStrip(attachments: List<StagedAttachment>, uploads: Map<String, Float>,
     bytes: suspend (String) -> ByteArray, open: (StagedAttachment) -> Unit, remove: (StagedAttachment) -> Unit) {
     if (attachments.isEmpty()) return
-    // The padding is inside the scroller, so an image's × that sits out past its corner is not cut off by the strip's edge.
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 12.dp)
-        .testTag("composer-attachments"), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+    // The padding is inside the scroller, so an × that sits out past its corner is not cut off by the strip's edge.
+    FlowRow(Modifier.fillMaxWidth().heightIn(max = 172.dp).verticalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 12.dp)
+        .testTag("composer-attachments"), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         attachments.forEach { att ->
             key(att.id) {
                 val uploading = att.id in uploads
-                if (att.mime.startsWith("image/")) ImageChip(att, uploading, bytes, open, remove) else FileChip(att, uploading, open, remove)
+                val video = att.mime.startsWith("video/")
+                val thumb = if (video || att.mime.startsWith("image/")) attachmentThumb(att, bytes) else null
+                // A video whose frame can't be read (or hasn't been yet) is a file like any other.
+                if (att.mime.startsWith("image/") || thumb != null) ThumbChip(att, thumb, video, uploading, open, remove)
+                else FileCard(att, uploading, open, remove)
             }
         }
     }
 }
 
+/** An image, or a video's first frame, small enough for its chip; null until it is read, or when it can't be. */
 @Composable
-private fun ImageChip(att: StagedAttachment, uploading: Boolean, bytes: suspend (String) -> ByteArray,
-    open: (StagedAttachment) -> Unit, remove: (StagedAttachment) -> Unit) {
-    val shape = RoundedCornerShape(8.dp)
-    val bitmap by produceState<android.graphics.Bitmap?>(null, att.id, att.size) {
+private fun attachmentThumb(att: StagedAttachment, bytes: suspend (String) -> ByteArray): Bitmap? {
+    val bitmap by produceState<Bitmap?>(null, att.id, att.size) {
         if (att.size <= 0) return@produceState
         value = try {
             val data = bytes(att.id)
-            withContext(Dispatchers.Default) { decodeAttachmentImage({ data.inputStream() }, maxDimension = 192) }
+            withContext(Dispatchers.Default) {
+                if (att.mime.startsWith("video/")) videoFrame(data) else decodeAttachmentImage({ data.inputStream() }, maxDimension = 192)
+            }
         } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { null }
     }
+    return bitmap
+}
+
+private fun videoFrame(data: ByteArray): Bitmap? {
+    val retriever = MediaMetadataRetriever()
+    return try {
+        retriever.setDataSource(object : MediaDataSource() {
+            override fun getSize() = data.size.toLong()
+            override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+                if (position >= data.size) return -1
+                val count = minOf(size, data.size - position.toInt())
+                data.copyInto(buffer, offset, position.toInt(), position.toInt() + count)
+                return count
+            }
+            override fun close() = Unit
+        })
+        retriever.getScaledFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 192, 192)
+    } finally { retriever.release() }
+}
+
+@Composable
+private fun ThumbChip(att: StagedAttachment, bitmap: Bitmap?, video: Boolean, uploading: Boolean,
+    open: (StagedAttachment) -> Unit, remove: (StagedAttachment) -> Unit) {
+    val shape = RoundedCornerShape(8.dp)
     Box(Modifier.size(48.dp)) {
         Box(Modifier.fillMaxSize().clip(shape).background(MaterialTheme.colorScheme.surfaceVariant)
             .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), shape)
@@ -314,36 +356,56 @@ private fun ImageChip(att: StagedAttachment, uploading: Boolean, bytes: suspend 
             if (uploading) {
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
                 CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
+            } else if (video) {
+                Box(Modifier.size(21.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.ic_play), null, Modifier.size(11.dp), tint = Color.White)
+                }
             }
         }
-        // iOS's 30 pt target round a small ✕ badge, nudged up and out so it reaches past the thumbnail rather than over it.
-        Box(Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = (-8).dp).size(30.dp).clip(CircleShape)
-            .clickable(role = Role.Button, onClick = { remove(att) }).semantics { contentDescription = "Remove ${att.name}" }
-            .testTag("composer-attachment-remove:${att.id}"), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(16.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)).clearAndSetSemantics {},
-                contentAlignment = Alignment.Center) {
-                Icon(painterResource(R.drawable.ic_close), null, Modifier.size(9.dp), tint = Color.White)
-            }
+        RemoveBadge(att, remove)
+    }
+}
+
+/** iOS's 30 pt target round a small ✕ badge, nudged up and out so it reaches past the chip rather than over it. */
+@Composable
+private fun BoxScope.RemoveBadge(att: StagedAttachment, remove: (StagedAttachment) -> Unit) {
+    val removeLabel = LocalOrbitL10n.current.t(Sessions.composerRemoveNamed, mapOf("name" to att.name))
+    Box(Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = (-8).dp).size(30.dp).clip(CircleShape)
+        .clickable(role = Role.Button, onClick = { remove(att) }).semantics { contentDescription = removeLabel }
+        .testTag("composer-attachment-remove:${att.id}"), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(16.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)).clearAndSetSemantics {},
+            contentAlignment = Alignment.Center) {
+            Icon(painterResource(R.drawable.ic_close), null, Modifier.size(9.dp), tint = Color.White)
         }
     }
 }
 
 @Composable
-private fun FileChip(att: StagedAttachment, uploading: Boolean, open: (StagedAttachment) -> Unit, remove: (StagedAttachment) -> Unit) {
+private fun FileCard(att: StagedAttachment, uploading: Boolean, open: (StagedAttachment) -> Unit, remove: (StagedAttachment) -> Unit) {
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
-    val style = MaterialTheme.typography.bodySmall
-    Row(Modifier.widthIn(max = 220.dp).clip(RoundedCornerShape(8.dp)).background(Color.Gray.copy(alpha = 0.12f))
-        .clickable(enabled = att.size > 0, role = Role.Button, onClick = { open(att) })
-        .semantics { contentDescription = attachmentLabel(att) }.testTag("composer-attachment:${att.id}")
-        .padding(start = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (uploading) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.5.dp, color = secondary)
-        else Icon(painterResource(R.drawable.ic_paperclip), null, Modifier.size(14.dp), tint = secondary)
-        Text(att.name, Modifier.weight(1f, fill = false), style = style, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-        Text(fileSize(att.size.toLong()), style = style, color = secondary, maxLines = 1, softWrap = false)
-        Box(Modifier.size(26.dp).clip(CircleShape).clickable(role = Role.Button, onClick = { remove(att) })
-            .semantics { contentDescription = "Remove ${att.name}" }.testTag("composer-attachment-remove:${att.id}"), contentAlignment = Alignment.Center) {
-            Icon(painterResource(R.drawable.ic_x_circle), null, Modifier.size(16.dp), tint = secondary)
+    val l10n = LocalOrbitL10n.current
+    val kind = FileKind.of(att.name, att.mime)
+    val shape = RoundedCornerShape(8.dp)
+    // The dark surface is black, darker than the box: a step lighter than the box instead, so the × shows.
+    val scheme = MaterialTheme.colorScheme
+    val fill = if (scheme.surface.luminance() < 0.5f) scheme.onSurface.copy(alpha = 0.08f) else scheme.surface
+    Box {
+        Row(Modifier.widthIn(max = 200.dp).height(48.dp).clip(shape).background(fill)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .clickable(enabled = att.size > 0, role = Role.Button, onClick = { open(att) })
+            .semantics { contentDescription = attachmentLabel(att) }.testTag("composer-attachment:${att.id}")
+            .padding(start = 8.dp, end = 24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            FileKindIcon(kind, scale = 0.8f)
+            Column(Modifier.weight(1f, fill = false)) {
+                Text(att.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    if (uploading) CircularProgressIndicator(Modifier.size(10.dp), strokeWidth = 1.5.dp, color = secondary)
+                    Text(if (uploading) l10n.t(Sessions.composerUploading) else if (att.size > 0) fileSize(att.size.toLong(), l10n) else kind.kind,
+                        style = MaterialTheme.typography.labelMedium, color = secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
         }
+        RemoveBadge(att, remove)
     }
 }
 
@@ -351,9 +413,9 @@ private fun FileChip(att: StagedAttachment, uploading: Boolean, open: (StagedAtt
 private fun attachmentLabel(att: StagedAttachment) = "${att.name} · ${att.size / 1024} KB"
 
 /** A file's size as iOS's ByteCountFormatter writes it in the file count style: decimal units, "212 KB", "1.5 MB". */
-internal fun fileSize(bytes: Long): String = when {
-    bytes <= 0 -> "Zero KB"
-    bytes < 1_000 -> "$bytes bytes"
+internal fun fileSize(bytes: Long, l10n: OrbitL10n = ENGLISH): String = when {
+    bytes <= 0 -> l10n.t(Sessions.composerSizeZero)
+    bytes < 1_000 -> l10n.t(Sessions.composerSizeBytes, mapOf("count" to bytes))
     bytes < 1_000_000 -> "${Math.round(bytes / 1_000.0)} KB"
     bytes < 1_000_000_000 -> String.format(java.util.Locale.US, "%.1f MB", bytes / 1_000_000.0)
     else -> String.format(java.util.Locale.US, "%.2f GB", bytes / 1_000_000_000.0)

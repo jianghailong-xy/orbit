@@ -271,14 +271,8 @@ test('a blocked candidate carries why it is blocked, as its job answered', {
         select: { id: true },
       });
       await prisma.project.update({ where: { id: w.projectId }, data: { coordinatorSessionId: coordinator.id } });
-      const failed = await prisma.projectOpenItem.findFirstOrThrow({
-        where: { projectId: w.projectId, promotionId, kind: 'INTEGRATION_CHECK_FAILED', state: 'OPEN' },
-        select: { id: true },
-      });
-      await openItems.handOver(ownerId, w.projectId, failed.id, { note: 'the owner quarantines the flaky suite' },
-        { kind: 'SESSION', sessionId: coordinator.id });
-      await openItems.retryPromotionCheckAsOwner(ownerId, w.projectId, promotionId,
-        { reason: 'the flaky suite was quarantined; the same tree should pass now' });
+      await openItems.retryPromotionCheck(ownerId, w.projectId, promotionId,
+        { reason: 'the flaky suite was quarantined; the same tree should pass now' }, coordinator.id);
       const asking = await candidate(w, promotionId);
       assert.deepEqual([asking.state, asking.blockedReason, asking.served], ['CHECKING', null, null],
         'a candidate asking again is not blocked by anything');

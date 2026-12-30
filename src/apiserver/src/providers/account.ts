@@ -38,12 +38,18 @@ export const DEFAULT_ACCOUNT = 'default';
  * (accountsOn, accountBlockOn), so a runner with two Cursor accounts moves to the second; without it, it
  * answers as before health. It is the automatic account choice, not routing: it holds with smart model
  * selection off too.
+ *
+ * `noLoginFor` is what `loginsFor` (runner-logins.ts) adds: a runner is read for the one whose work it is, because a login
+ * serves only the sessions its person asked for (docs/team-design.md §6.2). Null: every login there is theirs to use.
+ * Otherwise `engines` lists only theirs, and this names each engine that none of them signs in, with what a session waits
+ * with. Required like the columns, so a read that never says whose work it is does not compile.
  */
 export interface AccountRunner {
   engines: unknown;
   defaultRemoved: unknown;
   accountPauses: unknown;
   planUsage: unknown;
+  noLoginFor: Readonly<Partial<Record<string, string>>> | null;
   activeSessions?: ActiveSessions;
   blockedAccounts?: BlockedAccounts;
 }
@@ -142,15 +148,20 @@ export function weighedPlanUsage(planUsage: unknown, runnerEngines: unknown): Pl
  * Automatic's pick among the runner's accounts of `engine` (accountToStartOn): the one whose quota would
  * otherwise go to waste first. While Default is removed from Orbit, among the accounts that remain —
  * the only one when one remains, and the first to free up when every one is spent or paused, where the
- * session then waits.
+ * session then waits. With `model`, an Antigravity account is weighed only by the quota that model spends.
  */
-export function automaticPick(engine: AccountEngine, runner: AccountRunner | null | undefined, now: Date): string | null {
+export function automaticPick(
+  engine: AccountEngine,
+  runner: AccountRunner | null | undefined,
+  now: Date,
+  model?: string | null,
+): string | null {
   return accountToStartOn(
     engine,
     accountsOn(engine, runner, now),
     weighedPlanUsage(runner?.planUsage, runner?.engines),
     now,
-    { defaultRemoved: defaultRemovedOn(engine, runner) },
+    { defaultRemoved: defaultRemovedOn(engine, runner), model },
   );
 }
 
@@ -164,11 +175,12 @@ export function accountInPlaceOf(
   runner: AccountRunner | null | undefined,
   leaving: string,
   now: Date,
+  model?: string | null,
 ): string | null {
   const pool = accountsOn(engine, runner, now)?.filter((account) => account.id !== leaving && account.auth !== 'no');
   if (!pool || pool.length === 0) return null;
   if (pool.length === 1) return pool[0].id;
-  return accountToStartOn(engine, pool, weighedPlanUsage(runner?.planUsage, runner?.engines), now) ?? pool[0].id;
+  return accountToStartOn(engine, pool, weighedPlanUsage(runner?.planUsage, runner?.engines), now, { model }) ?? pool[0].id;
 }
 
 /** Automatic's pick (automaticPick) while `engine`'s Default is removed from Orbit, as the account the
@@ -177,10 +189,11 @@ export function remainingAccount(
   engine: AccountEngine,
   runner: AccountRunner | null | undefined,
   now: Date,
+  model?: string | null,
 ): RunnerEngineAccount | null {
   const entry = usedEngine(engine, runner);
   if (!entry?.removedDefault) return null;
-  const id = automaticPick(engine, runner, now);
+  const id = automaticPick(engine, runner, now, model);
   return entry.accounts?.find((account) => account.id === id) ?? null;
 }
 
@@ -197,6 +210,38 @@ export function reportedAccount(
   if (!id || id === DEFAULT_ACCOUNT || !engineKeepsAccounts(engine)) return null;
   const report = sanitizeRunnerEngines(runnerEngines)?.find((entry) => entry.engine === engine);
   return report?.accounts?.find((candidate) => candidate.id === id) ?? null;
+}
+
+/**
+ * What an engine runs on ahead of any login in its folder. Narrower than what brings a credential at all
+ * (engine-signin-preflight.ts bringsOwnEnvCredential): Codex takes the login before a bare OPENAI_API_KEY, and an
+ * ANTHROPIC_BASE_URL alone is where Claude Code sends the login itself.
+ */
+const OUTRANKS_LOGIN: Readonly<Record<LoginEngine, readonly (readonly string[])[]>> = {
+  claude: [['ANTHROPIC_API_KEY'], ['ANTHROPIC_AUTH_TOKEN'], ['CLAUDE_CODE_OAUTH_TOKEN']],
+  codex: [['OPENAI_BASE_URL', 'OPENAI_API_KEY']],
+  kimi: [['KIMI_MODEL_NAME', 'KIMI_MODEL_API_KEY']],
+  antigravity: [['GEMINI_API_KEY']],
+  cursor: [['CURSOR_API_KEY'], ['CURSOR_AUTH_TOKEN']],
+  grok: [['XAI_API_KEY'], ['GROK_CODE_XAI_API_KEY']],
+};
+
+/** Whether `env` holds a credential `engine` runs on whatever login its folder has. */
+export function envOutranksLogin(engine: string | null | undefined, env: unknown): boolean {
+  const any = OUTRANKS_LOGIN[engine as LoginEngine];
+  if (!any || !isObject(env)) return false;
+  return any.some((all) => all.every((key) => typeof env[key] === 'string' && env[key].trim() !== ''));
+}
+
+/**
+ * Where not every login is the requester's (AccountRunner.noLoginFor): whether neither `account` is one of theirs nor
+ * `env` brings a credential. What the session runs on is then Automatic's pick among theirs. A folder `env` names does not
+ * count, since it may hold another member's login.
+ */
+export function onNoLoginOfTheirs(
+  engine: AccountEngine, account: string | null | undefined, env: unknown, runner: AccountRunner | null | undefined,
+): boolean {
+  return !!runner?.noLoginFor && !reportedAccount(engine, account, runner.engines) && !envOutranksLogin(engine, env);
 }
 
 /**
@@ -220,6 +265,9 @@ export function reportedAccount(
  * pick among the accounts that remain instead (remainingAccount) — whenever the workspace's env
  * (`workspaceEnv`) would have left the session on Default too. A directory that env names, and a
  * credential of the session's own, are the user's setting and stay as they are.
+ *
+ * Where not every login is the requester's (AccountRunner.noLoginFor) it is one of theirs or none: null then says that the
+ * env brings a credential, or that the session has nothing to run on there (runner-logins.ts noLoginHere).
  */
 export function accountOnRunner(
   engine: LoginEngine | string | null | undefined,
@@ -229,6 +277,9 @@ export function accountOnRunner(
   now: Date = new Date(),
 ): RunnerEngineAccount | null {
   const reported = reportedAccount(engine, account, runner?.engines);
+  if (!reported && isAccountEngine(engine) && runner?.noLoginFor) {
+    return onNoLoginOfTheirs(engine, account, workspaceEnv, runner) ? remainingAccount(engine, runner, now) : null;
+  }
   if (reported || !isAccountEngine(engine) || !defaultRemovedOn(engine, runner)) return reported;
   const accounts = sanitizeRunnerEngines(runner!.engines)?.find((entry) => entry.engine === engine)?.accounts;
   if (accountOfEnv(engine, isObject(workspaceEnv) ? workspaceEnv : null, accounts) !== DEFAULT_ACCOUNT) return null;

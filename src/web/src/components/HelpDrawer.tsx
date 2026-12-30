@@ -10,6 +10,7 @@ import { useNavigate } from 'react-router-dom';
 import { HELP_PATH, useHelpDrawer } from '../lib/helpDrawer';
 import { useHelpLanguage } from '../lib/help/helpLanguage';
 import { helpArticlePath, helpIndexQuery } from '../lib/help/helpQueries';
+import { useLocale } from '../lib/locale';
 import { HelpArticlesPane } from './help/HelpArticlesPane';
 import { Tooltip } from './ui/Tooltip';
 import './HelpDrawer.css';
@@ -31,6 +32,7 @@ export function HelpDrawer() {
 }
 
 function OpenHelpDrawer() {
+  const { t } = useLocale();
   const [row, setRow] = useState<HTMLElement | null>(null);
   const attach = useCallback((el: HTMLElement | null) => setRow(el?.parentElement ?? null), []);
   const mode = useSideFit(row, { width: 380, keepMain: 320, dockAt: PANEL_BREAKPOINT.helpDock });
@@ -47,35 +49,35 @@ function OpenHelpDrawer() {
   };
   const reading = help.slug ? index.data?.articles.find((a) => a.slug === help.slug) : undefined;
   const drawer = (
-    <SidePanel ref={attach} className="help-drawer" style={host ? { width: '100%', height: '100%' } : undefined} mode={host ? 'docked' : mode} width={!host && mode === 'docked' ? width : undefined} resize={host ? undefined : resize} label="Help center" onClose={help.closeHelp}>
+    <SidePanel ref={attach} className="help-drawer" style={host ? { width: '100%', height: '100%' } : undefined} mode={host ? 'docked' : mode} width={!host && mode === 'docked' ? width : undefined} resize={host ? undefined : resize} label={t('common.navHelpCenter')} onClose={help.closeHelp}>
       <header className="help-drawer-head">
         {help.slug && (
-          <Tooltip content="All articles">
-            <button type="button" className="help-drawer-icon" aria-label="All articles" onClick={() => help.openHelp({ slug: null })}>
+          <Tooltip content={t('common.helpDrawerAllArticles')}>
+            <button type="button" className="help-drawer-icon" aria-label={t('common.helpDrawerAllArticles')} onClick={() => help.openHelp({ slug: null })}>
               <LeftOutlined />
             </button>
           </Tooltip>
         )}
         {below?.backLabel && (
-          <Tooltip content={`Back to ${below.backLabel}`}>
-            <button type="button" className="help-drawer-icon" aria-label={`Back to ${below.backLabel}`} onClick={back}>
+          <Tooltip content={t('common.helpDrawerBackTo', { label: below.backLabel })}>
+            <button type="button" className="help-drawer-icon" aria-label={t('common.helpDrawerBackTo', { label: below.backLabel })} onClick={back}>
               <LeftOutlined />
             </button>
           </Tooltip>
         )}
-        <h2 className="help-drawer-title">Help center</h2>
-        <Tooltip content="Open in help center">
+        <h2 className="help-drawer-title">{t('common.navHelpCenter')}</h2>
+        <Tooltip content={t('common.helpDrawerOpenInCenter')}>
           <button
             type="button"
             className="help-drawer-icon"
-            aria-label="Open in help center"
+            aria-label={t('common.helpDrawerOpenInCenter')}
             onClick={() => leaveTo(reading ? helpArticlePath(reading) : HELP_PATH)}
           >
             <ExportOutlined />
           </button>
         </Tooltip>
-        <Tooltip content="Close">
-          <button type="button" className="help-drawer-icon" aria-label="Close help" onClick={help.closeHelp}>
+        <Tooltip content={t('common.close')}>
+          <button type="button" className="help-drawer-icon" aria-label={t('common.helpDrawerCloseAria')} onClick={help.closeHelp}>
             <CloseOutlined />
           </button>
         </Tooltip>
@@ -85,10 +87,10 @@ function OpenHelpDrawer() {
       </div>
       <footer className="help-drawer-foot">
         <button type="button" className="help-drawer-link" onClick={() => leaveTo(HELP_PATH)}>
-          Open help center
+          {t('common.helpDrawerOpenCenter')}
         </button>
         <button type="button" className="help-drawer-link quiet" onClick={() => leaveTo(`${HELP_PATH}/whats-new`)}>
-          What's new in {SERVER_VERSION}
+          {t('common.helpDrawerWhatsNewVersion', { version: SERVER_VERSION })}
         </button>
       </footer>
     </SidePanel>

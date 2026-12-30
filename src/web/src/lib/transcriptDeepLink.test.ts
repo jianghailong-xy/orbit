@@ -29,10 +29,24 @@ describe('a link to one record of a session', () => {
     expect(recordAtOf(new URLSearchParams(`at=${encodeId(RECORD)}`))).toBe(encodeId(RECORD));
     expect(recordAtOf(new URLSearchParams(`at=${RECORD}`))).toBe(encodeId(RECORD));
     expect(recordAtOf(new URLSearchParams(`x=1&at=%20${encodeId(RECORD)}%20`))).toBe(encodeId(RECORD));
+    // Canonical `<kind>:<refId>` timeline marker IDs and ISO 8601 timestamps also pass through for `?around=`.
+    expect(recordAtOf(new URLSearchParams(`at=open_item:${RECORD}`))).toBe(
+      `open_item:${encodeId(RECORD)}`,
+    );
+    expect(recordAtOf(new URLSearchParams(`at=crossing_batch:crossing-batch-${RECORD}`))).toBe(
+      `crossing_batch:crossing-batch-${encodeId(RECORD)}`,
+    );
+    expect(recordAtOf(new URLSearchParams(`at=evidence_decision_receipt:${RECORD}@2`))).toBe(
+      `evidence_decision_receipt:${encodeId(RECORD)}@2`,
+    );
+    expect(recordAtOf(new URLSearchParams('at=2026-12-22T03:00:00.000Z'))).toBe(
+      '2026-12-22T03:00:00.000Z',
+    );
     // A session link without a record, or with a malformed one, opens at the latest message.
     expect(recordAtOf(new URLSearchParams(''))).toBeNull();
     expect(recordAtOf(new URLSearchParams('at='))).toBeNull();
     expect(recordAtOf(new URLSearchParams('at=not-an-id!'))).toBeNull();
+    expect(recordAtOf(new URLSearchParams('at=unknown_kind:123'))).toBeNull();
   });
 });
 

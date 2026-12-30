@@ -25,7 +25,7 @@ function makeService(
               id: where.id,
               ...rows[where.id],
               workspaceId: 'workspace-1',
-              owner: { preferences: rows[where.id].ownerPreferences ?? {} },
+              owner: { user: { preferences: rows[where.id].ownerPreferences ?? {} } },
             }
           : null,
       update: async ({

@@ -32,7 +32,7 @@ jobs:
           if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
             echo 'check=true' >> "$GITHUB_OUTPUT"
           elif [ -n "$(git diff --name-only "$BASE_SHA" HEAD -- '*.md' '.github/ISSUE_TEMPLATE/**' \
-            '.github/workflows/docs.yml' '.github/workflows/ci.yml' '.markdownlint-cli2.jsonc' '.markdown-link-check.json' \
+            '.github/workflows/docs.yml' '.github/workflows/ci.yml' '.markdownlint-cli2.jsonc' \
             'scripts/check-docs.mjs' 'scripts/docs-public-files.txt' 'test/check-docs.test.mjs' \
             'test/configuration-reference.test.mjs' 'test/architecture-reference.test.mjs' 'docker-compose.yml' \
             'src/shared/src/providerEngines.ts' 'scripts/check-help-articles.mjs' 'test/check-help-articles.test.mjs' \

@@ -96,11 +96,7 @@ test('EXECUTABLE is one exit-code comparison, and answers all four input shapes'
       state: 'ACTIONABLE', status: null,
     },
     {
-      // -1 is what the runner reports for a start failure, a timeout kill or a signal. Since 0227
-      // removed the typed termination nothing can tell those apart from a command that ran and
-      // disagreed, so -1 is compared like any other integer. The account owner accepted exactly
-      // this loss: "超时与真实失败不再可区分".
-      label: 'the runner reported -1 for a kill, a signal or a start failure',
+      label: 'a legacy runner reported -1 without an end reason',
       facts: { completionCriterion: 'EXECUTABLE', acceptanceExpectedExitCode: 0, executableExitCode: -1 },
       state: 'UNSATISFIED', status: null,
     },
@@ -317,8 +313,8 @@ test('every direct-DONE refusal points at the declared criterion remedy', () => 
   const executable = taskCompletionRequiredAction('EXECUTABLE').instruction;
   assert.match(executable, /acceptanceCommand[\s\S]*acceptanceExpectedExitCode/u);
   assert.match(executable, /DONE when they are equal, FAILED when they are not/u);
-  // And it is honest about the cost the owner accepted: the run is not recorded anywhere.
-  assert.match(executable, /nothing about the run is recorded/u);
+  assert.match(executable, /cannot finish stays pending/u);
+  assert.match(executable, /acceptance round for its end reason/u);
   assert.doesNotMatch(executable, /AWAIT|rebuil|removed/u,
     'the remedy must not still describe the criterion as unimplemented');
   assert.match(

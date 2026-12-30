@@ -267,7 +267,8 @@
 .owner-request-resolved {
   display: flex;
   align-items: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 2px 10px;
   margin: 10px 0;
   padding: 8px 14px;
   border: 1px solid var(--border);
@@ -306,6 +307,47 @@
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* What an ended request asked, under its row: the whole width, in line with the row's text. */
+.owner-request-details {
+  flex: 0 0 100%;
+  min-width: 0;
+}
+.owner-request-resolved > .owner-request-details {
+  padding-left: 28px;
+}
+.owner-request-details-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.owner-request-details-toggle:hover {
+  text-decoration: underline;
+}
+.owner-request-details-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 10px 0 4px;
+  border-top: 1px solid var(--border);
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+}
+.owner-request-details-body p {
+  margin: 0;
+}
+/* Opened, the row's own lines are read whole too: a long answer or decline reason is cut at rest. */
+.owner-request-resolved:has(> .owner-request-details.is-open) :is(.owner-request-resolved-title, .owner-request-resolved-outcome) {
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 .owner-request-resolved-error {
   color: var(--error);

@@ -122,7 +122,7 @@ final class ConsoleRegistry {
     func draftPreview(for sessionID: String) -> SessionDraftPreview? {
         let key = PublicID.storageKey(sessionID)
         if let cell = observedDraftCells[key] { return cell.preview }
-        let liveModel = models[sessionID] ?? models.values.first(where: { PublicID.storageKey($0.sessionID ?? "") == key })
+        let liveModel = models[sessionID] ?? models.values.first(where: { PublicID.storageKey($0.sessionID) == key })
         let preview: SessionDraftPreview?
         if let liveModel {
             preview = SessionDraftPreview.format(
@@ -539,7 +539,8 @@ final class ConsoleRegistry {
     }
 
     private func report(_ operation: PendingSessionOperations.Operation, _ detail: SessionDetail) {
-        guard let card = WorktreeModel.resultCard(of: operation.kind, in: detail) else { return }
+        guard let card = WorktreeModel.resultCard(of: operation.kind, in: detail,
+                                                  l10n: OrbitL10n(UiLanguageCache.resolved(for: baseURL))) else { return }
         onToast(card, operation.sessionID)
     }
 

@@ -40,6 +40,8 @@ export interface WriteCandidateLandedReceiptsInput {
   recoveryHeld?: ReadonlySet<string>;
   pullRequest?: MergeReceiptPullRequest;
   pushedAs?: MergeReceiptPushedAs;
+  /** J12: written by a later landing that found this job's unknown push on the target. */
+  recoveredUnknownPush?: boolean;
 }
 
 export interface WrittenCandidateReceipts {
@@ -243,7 +245,19 @@ export async function writeCandidateLandedReceiptsInTx(
   tx: Prisma.TransactionClient,
   input: WriteCandidateLandedReceiptsInput,
 ): Promise<WrittenCandidateReceipts> {
-  const { liveTasks, liveSessions, entries } = await resolveCandidateReceiptSubjects(tx, input.candidate);
+  // A fast-carried candidate holds its parent's commits and stands on its parent's checks (parallel-landing-queue.md
+  // §3.9): what it carried is read as of the parent, and its receipts say which tree those checks ran on.
+  const [carriedFrom] = await tx.$queryRaw<Array<{ baseSha: string; candidateTreeSha: string; createdAt: Date }>>`
+    SELECT parent."base_sha" AS "baseSha", parent."candidate_tree_sha" AS "candidateTreeSha",
+           parent."created_at" AS "createdAt"
+      FROM "project_landing_candidate" carried
+      JOIN "project_landing_candidate" parent ON parent."id" = carried."catch_up_from_id"
+     WHERE carried."id" = ${input.candidate.id}::uuid
+       AND carried."fast_carried"`;
+  const { liveTasks, liveSessions, entries } = await resolveCandidateReceiptSubjects(tx, {
+    ...input.candidate,
+    createdAt: carriedFrom?.createdAt ?? input.candidate.createdAt,
+  });
   const usedSessionIds = [...new Set(entries.map((e) => e.sessionId).filter((id): id is string => Boolean(id)))];
   if (usedSessionIds.length > 0) {
     await MergeReceiptService.clearLandedRecoveries(tx, usedSessionIds, input.recoveryHeld);
@@ -277,8 +291,12 @@ export async function writeCandidateLandedReceiptsInTx(
       mainSyncSha: null,
       confirmedAutomatically: input.confirmedAutomatically === true,
       recoveryHeld: input.recoveryHeld,
+      ...(carriedFrom
+        ? { fastCarry: { verifiedTreeSha: carriedFrom.candidateTreeSha, fromBaseSha: carriedFrom.baseSha } }
+        : {}),
       ...(input.pullRequest ? { pullRequest: input.pullRequest } : {}),
       ...(input.pushedAs ? { pushedAs: input.pushedAs } : {}),
+      ...(input.recoveredUnknownPush ? { recoveredUnknownPush: true } : {}),
     });
     receiptIds.push(...written);
     if (liveTasks.has(entry.taskId)) landedTaskIds.push(entry.taskId);

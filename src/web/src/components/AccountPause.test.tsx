@@ -5,8 +5,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api';
-import { accountIsPaused, pauseResumeTime } from '../lib/accountPause';
+import { accountIsPaused, pauseMinutesUntil, pauseReset, pauseResumeTime } from '../lib/accountPause';
 import { encodeId } from '../lib/idCodec';
+import type { PlanUsageDisplayRow } from '../lib/planUsage';
 import { availableCount, type ProviderPool } from '../lib/providerPools';
 import { sharedPoolAsProviderPool, type SharedPool } from '../lib/sharedPools';
 import { AccountPauseActions } from './AccountPause';
@@ -57,50 +58,75 @@ const dialogTitle = () => {
   return dialog ? dialogName(dialog) : undefined;
 };
 const duration = async (value: string) => click(document.querySelector<HTMLInputElement>(`.account-pause-durations input[value="${value}"]`)!);
-const changeHours = async (value: string) => {
-  const input = document.querySelector<HTMLInputElement>('input[aria-label="Pause hours"]')!;
+const changeResume = async (value: string) => {
+  const input = document.querySelector<HTMLInputElement>('.account-pause-custom input')!;
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
 };
 
+const quotaRow = (label: string, resetsAt?: number): PlanUsageDisplayRow => ({
+  key: label, label, percent: 50, nearLimit: false,
+  window: { utilization: 50, ...(resetsAt ? { resetsAt: new Date(resetsAt).toISOString() } : {}) },
+});
+
 describe('timed pause controls', () => {
-  it('defaults to two hours and explains pool-wide scope before saving', async () => {
+  it('defaults to eight hours with no reset known, and explains pool-wide scope before saving', async () => {
     render(<AccountPauseActions pool shared name="Work" endpoint="/pause" />);
     await click(button('Pause…'));
     expect(document.body.textContent).toContain('everyone in this pool');
     expect(document.body.textContent).toContain('The current turn finishes normally');
-    expect(document.querySelector<HTMLInputElement>('.account-pause-durations input[value="2"]')!.checked).toBe(true);
+    expect(document.querySelector<HTMLInputElement>('.account-pause-durations input[value="480"]')!.checked).toBe(true);
     await click(button('Pause Account'));
-    expect(apiMock).toHaveBeenCalledWith('/pause', { method: 'POST', body: { durationMinutes: 120 } });
+    expect(apiMock).toHaveBeenCalledWith('/pause', { method: 'POST', body: { durationMinutes: 480 } });
+    expect(document.body.textContent).not.toContain('Until quota resets');
+  });
+
+  it('defaults to the weekly reset when it is known, and names it', async () => {
+    const at = Date.now() + 46 * 60 * 60_000;
+    render(<AccountPauseActions name="Work" endpoint="/pause" windows={[quotaRow('5-hour limit', Date.now() + 60_000 * 60), quotaRow('Weekly · all models', at)]} />);
+    await click(button('Pause…'));
+    expect(document.querySelector('.account-pause-durations')!.textContent).toContain('Until quota resetsWeekly · all models');
+    await click(button('Pause Account'));
+    expect(apiMock).toHaveBeenLastCalledWith('/pause', { method: 'POST', body: { durationMinutes: 46 * 60 } });
+  });
+
+  it('waits only for a reset a pause can reach, the weekly one first', () => {
+    const now = Date.now();
+    const hour = 60 * 60_000;
+    expect(pauseReset([quotaRow('5-hour limit', now + 4 * hour), quotaRow('Weekly · all models', now + 2 * hour)], now)?.label).toBe('Weekly · all models');
+    expect(pauseReset([quotaRow('Weekly · all models', now + 40 * hour), quotaRow('Weekly · Opus', now + 50 * hour)], now)?.label).toBe('Weekly · Opus');
+    expect(pauseReset([quotaRow('5h limit', now + 4 * hour), quotaRow('Monthly limit', now + 400 * hour)], now)?.label).toBe('5h limit');
+    expect(pauseReset([quotaRow('Weekly limit', now - hour), quotaRow('Monthly limit', now + 169 * hour), quotaRow('5h limit')], now)).toBeNull();
+    expect(pauseMinutesUntil(now + hour + 1, now)).toBe(61);
   });
 
   it('sends a selected preset, and offers resume with a null duration', async () => {
     render(<AccountPauseActions name="Work" endpoint="/pause" />);
     await click(button('Pause…'));
-    await duration('8');
+    await duration('1440');
     await click(button('Pause Account'));
-    expect(apiMock).toHaveBeenLastCalledWith('/pause', { method: 'POST', body: { durationMinutes: 480 } });
+    expect(apiMock).toHaveBeenLastCalledWith('/pause', { method: 'POST', body: { durationMinutes: 1440 } });
     render(<AccountPauseActions name="Work" endpoint="/pause" until={until()} />);
     await click(button('Resume Now'));
     expect(apiMock).toHaveBeenLastCalledWith('/pause', { method: 'POST', body: { durationMinutes: null } });
   });
 
-  it('validates custom hours and turns fractional hours into integer minutes', async () => {
+  it('takes a time of its own within the next 7 days', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 9, 4, 12, 0));
     render(<AccountPauseActions name="Work" endpoint="/pause" />);
     await click(button('Pause…'));
     await duration('custom');
-    await changeHours('');
-    expect(button('Pause Account').disabled).toBe(true);
-    await changeHours('0.01');
-    expect(button('Pause Account').disabled).toBe(true);
-    await changeHours('169');
-    expect(button('Pause Account').disabled).toBe(true);
-    await changeHours('1.5');
-    expect(button('Pause Account').disabled).toBe(false);
+    for (const invalid of ['', '2026-10-04T11:59', '2026-10-11T12:01']) {
+      await changeResume(invalid);
+      expect(button('Pause Account').disabled).toBe(true);
+    }
+    await changeResume('2026-10-06T13:30');
+    expect(document.querySelector('.account-pause-preview')!.textContent).toBe('Automatically resumes at Tue, Oct 6 at 1:30 PM.');
     await click(button('Pause Account'));
-    expect(apiMock).toHaveBeenLastCalledWith('/pause', { method: 'POST', body: { durationMinutes: 90 } });
+    expect(apiMock).toHaveBeenLastCalledWith('/pause', { method: 'POST', body: { durationMinutes: 49 * 60 + 30 } });
   });
 
   it('keeps the duration dialog open when saving fails', async () => {
@@ -192,13 +218,13 @@ describe('account pause on real account rows', () => {
     expect(host.textContent).not.toContain('Resume now');
     await clickRunnerMenuItem(rows[1], 'Pause account…');
     expect(dialogTitle()).toBe('Pause account');
-    await duration('4');
+    await duration('60');
     await click(button('Pause Account'));
-    expect(apiMock).toHaveBeenCalledWith(`/runners/${runner.id}/accounts/codex/abcd1234/pause`, { method: 'POST', body: { durationMinutes: 240 } });
+    expect(apiMock).toHaveBeenCalledWith(`/runners/${runner.id}/accounts/codex/abcd1234/pause`, { method: 'POST', body: { durationMinutes: 60 } });
     await clickRunnerMenuItem(rows[0], 'Change pause duration…');
     expect(dialogTitle()).toBe('Change pause duration');
     await click(button('Update Pause'));
-    expect(apiMock).toHaveBeenCalledWith(`/runners/${runner.id}/accounts/codex/default/pause`, { method: 'POST', body: { durationMinutes: 120 } });
+    expect(apiMock).toHaveBeenCalledWith(`/runners/${runner.id}/accounts/codex/default/pause`, { method: 'POST', body: { durationMinutes: 480 } });
     await clickRunnerMenuItem(rows[0], 'Resume now');
     expect(apiMock).toHaveBeenCalledWith(`/runners/${runner.id}/accounts/codex/default/pause`, { method: 'POST', body: { durationMinutes: null } });
   });

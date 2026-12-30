@@ -628,7 +628,7 @@ describe('ProjectCoordinatorSection — what a press costs', () => {
       { workspaceId: 'w-move', name: 'orbit-prod', provider: 'claude', runnerId: 'r-1', runnerName: 'workstation-gpu',
         runnerOnline: true, workDir: '/srv/prod', reason: null, conversation: 'continues', folders: [], startsCoordinator: true },
       { workspaceId: 'w-other', name: 'orbit-spare', provider: 'codex', runnerId: 'r-2', runnerName: 'wikova',
-        runnerOnline: true, workDir: '/srv/spare', reason: 'Codex keeps this conversation on workstation-gpu',
+        runnerOnline: true, workDir: '/srv/spare', reason: 'Update wikova to move sessions here',
         conversation: 'rebuilt', folders: [], startsCoordinator: true },
       { workspaceId: 'w-off', name: 'orbit-off', provider: 'claude', runnerId: 'r-1', runnerName: 'workstation-gpu',
         runnerOnline: true, workDir: '/srv/off', reason: 'This workspace is disabled.', conversation: 'continues',
@@ -672,7 +672,7 @@ describe('ProjectCoordinatorSection — what a press costs', () => {
 
     // The conversation cannot come along, and the question says why before anything else.
     expect(document.body.textContent).toContain('Coordinate This project from orbit-spare?');
-    expect(document.body.textContent).toContain('This conversation can’t come along: Codex keeps this conversation on workstation-gpu.');
+    expect(document.body.textContent).toContain('This conversation can’t come along: Update wikova to move sessions here.');
     expect(dialogButton(/^Move conversation$/), 'nothing offers to move what cannot go').toBeUndefined();
     const ok = dialogButton(/^Complete and start in orbit-spare$/);
     expect(ok, 'the only way there is a new start').toBeTruthy();

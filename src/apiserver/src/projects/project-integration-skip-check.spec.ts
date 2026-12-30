@@ -21,7 +21,7 @@ import {
 import {
   INTEGRATION_RETRY_IN_FLIGHT,
   INTEGRATION_RETRY_NOT_APPLICABLE,
-  INTEGRATION_RETRY_OWNER_ITEM,
+  INTEGRATION_RETRY_OWNER_ONLY,
 } from './project-integration-retry';
 import { IntegrationJobRow, checksFor, integrationJobView, skippedMergeCheck } from './project-integration-job';
 
@@ -159,22 +159,10 @@ test('a card id that is not an id is refused before anything is looked up', () =
   assert.match(refusal.body.message, /not the id of a confirmation card/);
 });
 
-test('the account owner asks for a skip themselves, and their press is the approval', () => {
-  const decision = decideIntegrationSkipCheck(facts({
-    requester: 'OWNER',
-    actingSessionId: null,
-    approval: null,
-    openItems: [{ id: 'item-1', kind: 'INTEGRATION_CHECK_FAILED', assignee: 'OWNER', assigneeReason: 'ESCALATED' }],
-  }));
-  assert.equal(decision.ok, true, 'the owner may skip without a card of their own');
-});
-
-test('a failure whose item is the account owner\'s is theirs, exactly as it is for a rerun', () => {
-  const owned = refusalOf(facts({
-    openItems: [{ id: 'item-1', kind: 'INTEGRATION_CHECK_FAILED', assignee: 'OWNER', assigneeReason: 'ESCALATED' }],
-  }));
-  assert.equal(owned.code, INTEGRATION_RETRY_OWNER_ITEM);
-  assert.match(owned.message, /the account owner's/);
+test('the owner\'s own press skips no failed check: the failure is the coordinator\'s', () => {
+  const refused = refusalOf(facts({ requester: 'OWNER', actingSessionId: null, approval: null }));
+  assert.equal(refused.code, INTEGRATION_RETRY_OWNER_ONLY);
+  assert.match(refused.message, /with the project's coordinator/);
 });
 
 test('a conflict, an error and a landing already in flight are each refused where they are', () => {

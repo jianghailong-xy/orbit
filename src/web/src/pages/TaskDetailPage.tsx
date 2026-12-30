@@ -1,3 +1,4 @@
+import { t as englishT, type createTranslator } from '@orbit/shared';
 import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { api } from '../api';
@@ -7,8 +8,11 @@ import { Input } from '../components/ui/Input';
 import { Textarea } from '../components/ui/Textarea';
 import '../components/ui/Typography.css';
 import type { WriteToast } from '../components/TaskScheduleEditor';
+import { renderSegments, useLocale } from '../lib/locale';
 import { refreshTaskScheduleViews } from '../lib/taskSchedule';
 import { useToast } from '../lib/toast';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * The task detail page's acceptance block: what "done" means for this task, and who decides it.
@@ -53,14 +57,12 @@ export interface AcceptancePatch {
   acceptanceExpectedExitCode?: number | null;
 }
 
-export const ACCEPTANCE_EMPTY = 'No acceptance criteria set.';
-export const ACCEPTANCE_PAIR_EMPTY = 'Not set — a person decides when this task is done.';
+export const ACCEPTANCE_EMPTY = englishT('projects.taskAcceptanceEmpty');
+export const ACCEPTANCE_PAIR_EMPTY = englishT('projects.taskAcceptancePairEmpty');
 /** Why the pair is worth filling in at all — the sentence a reader is deciding in front of. */
-export const ACCEPTANCE_AUTOMATIC_HINT =
-  'Filled in as a pair, the task is judged by running this command and reading its exit code — nobody has to decide by hand.';
-export const ACCEPTANCE_PAIR_INCOMPLETE =
-  'The command and the exit code that counts as done go together — fill in both.';
-export const ACCEPTANCE_EXIT_CODE_NOT_AN_INTEGER = 'The exit code has to be a whole number.';
+export const ACCEPTANCE_AUTOMATIC_HINT = englishT('projects.taskAcceptanceHint');
+export const ACCEPTANCE_PAIR_INCOMPLETE = englishT('projects.taskAcceptanceIncomplete');
+export const ACCEPTANCE_EXIT_CODE_NOT_AN_INTEGER = englishT('projects.taskAcceptanceNotInteger');
 
 /**
  * The server's rule for an emptied field, kept identical to `ProjectsService.blankToNull`: the
@@ -92,12 +94,12 @@ export function acceptanceDraftFrom(task: TaskAcceptanceValues | undefined): Acc
  * alone is not a judgement. Everything else the server is left to answer itself — a command that
  * does not exist is discovered by running it, not by this control.
  */
-export function acceptanceProblem(draft: AcceptanceDraft): string | null {
+export function acceptanceProblem(draft: AcceptanceDraft, t: TranslateFn = englishT): string | null {
   const command = draft.command.trim();
   const exitCode = draft.exitCode.trim();
   if (!command && !exitCode) return null;
-  if (!command || !exitCode) return ACCEPTANCE_PAIR_INCOMPLETE;
-  return /^-?\d+$/.test(exitCode) ? null : ACCEPTANCE_EXIT_CODE_NOT_AN_INTEGER;
+  if (!command || !exitCode) return t('projects.taskAcceptanceIncomplete');
+  return /^-?\d+$/.test(exitCode) ? null : t('projects.taskAcceptanceNotInteger');
 }
 
 /** Whether two drafts hold the same pair — command and code, as the reader sees them. */
@@ -158,18 +160,19 @@ export function taskAcceptanceMutations(
   message: WriteToast,
   taskId: string,
   projectId?: string | null,
+  t: TranslateFn = englishT,
 ) {
   return {
     save: {
       mutationFn: (patch: AcceptancePatch) =>
         api(`/tasks/${taskId}`, { method: 'PATCH', body: patch }),
       onSuccess: () => {
-        message.success('Acceptance saved');
+        message.success(t('projects.taskAcceptanceSaved'));
         return refreshTaskScheduleViews(qc, taskId, projectId);
       },
       // The toast and nothing else: the panel keeps showing what the server holds, the reader's
       // edit stays in the box, and this button is the retry.
-      onError: (e: Error) => message.error("Couldn't save the acceptance criteria", e.message),
+      onError: (e: Error) => message.error(t('projects.taskAcceptanceSaveFailed'), e.message),
     },
   };
 }
@@ -204,6 +207,7 @@ export function TaskAcceptanceFields({
   onSave: () => void;
   onCancel: () => void;
 }) {
+  const { t, segments } = useLocale();
   // Generated rather than written in: two panels are never open at once today, but a fixed id
   // would silently point a second label at the first one's input if one ever were.
   const criteriaId = useId();
@@ -223,13 +227,13 @@ export function TaskAcceptanceFields({
         // criteria" and "edit text, blank".
         <>
           <label className="tdp-acceptance-label" htmlFor={criteriaId}>
-            Acceptance criteria
+            {t('projects.taskStartCriteria')}
           </label>
           <Textarea
             id={criteriaId}
             className="tdp-acceptance-criteria-input"
             autoSize={{ minRows: 3, maxRows: 10 }}
-            placeholder="What has to be true when this task is done"
+            placeholder={t('projects.taskAcceptancePlaceholder')}
             value={draft.criteria}
             disabled={saving}
             aria-describedby={described}
@@ -239,12 +243,12 @@ export function TaskAcceptanceFields({
       ) : (
         <>
           <div className="tdp-acceptance-head">
-            <span className="tdp-acceptance-label">Acceptance criteria</span>
+            <span className="tdp-acceptance-label">{t('projects.taskStartCriteria')}</span>
             {/* The control is opened rather than always standing open: prose typed straight into
                 the panel would have to be saved on the way, and the reader's half-written
                 sentence — "the suite passes, and" — is not an acceptance criterion. */}
             <Button size="small" onClick={onEdit}>
-              Edit
+              {t('common.edit')}
             </Button>
           </div>
           {criteria ? (
@@ -253,7 +257,7 @@ export function TaskAcceptanceFields({
             </div>
           ) : (
             <span className="tdp-acceptance-empty orbit-typography orbit-typography-secondary">
-              {ACCEPTANCE_EMPTY}
+              {t('projects.taskAcceptanceEmpty')}
             </span>
           )}
         </>
@@ -264,19 +268,19 @@ export function TaskAcceptanceFields({
           the pair, so nothing that could be set here was lost. */}
       {(editing || judged) && (
         <div className="tdp-acceptance-head">
-          <span className="tdp-acceptance-label">Automatic judgement</span>
+          <span className="tdp-acceptance-label">{t('projects.taskAcceptanceAutomatic')}</span>
         </div>
       )}
       {editing ? (
         <div className="tdp-acceptance-pair">
           <label className="tdp-acceptance-pair-label" htmlFor={commandId}>
-            Command
+            {t('sessions.composerMenuCommand')}
           </label>
           <Input
             id={commandId}
             size="small"
             className="tdp-acceptance-command-input"
-            placeholder="e.g. npm test -w @orbit/web"
+            placeholder={t('projects.taskAcceptanceCommandExample', { command: 'npm test -w @orbit/web' })}
             value={draft.command}
             disabled={saving}
             aria-describedby={described}
@@ -286,7 +290,7 @@ export function TaskAcceptanceFields({
           {/* A real <label>, not the styled span the read-only rows use: this one names a control,
               and "done when it exits" is the whole instruction the exit code needs. */}
           <label className="tdp-acceptance-pair-label" htmlFor={exitCodeId}>
-            done when it exits
+            {t('projects.taskAcceptanceExits')}
           </label>
           <Input
             id={exitCodeId}
@@ -305,14 +309,16 @@ export function TaskAcceptanceFields({
         <div className="tdp-acceptance-pair">
           <code className="tdp-acceptance-command">{draft.command.trim()}</code>
           <span className="tdp-acceptance-exit">
-            done when it exits <code>{draft.exitCode.trim()}</code>
+            {renderSegments(segments('projects.taskAcceptanceExitsCode', { code: draft.exitCode.trim() }), {
+              0: (children) => <code>{children}</code>,
+            })}
           </span>
         </div>
       ) : null}
 
       {(editing || judged) && (
         <span id={hintId} className="tdp-acceptance-hint orbit-typography orbit-typography-secondary">
-          {ACCEPTANCE_AUTOMATIC_HINT}
+          {t('projects.taskAcceptanceHint')}
         </span>
       )}
       {editing && problem && (
@@ -323,10 +329,10 @@ export function TaskAcceptanceFields({
       {editing && (
         <div className="tdp-acceptance-actions">
           <Button size="small" variant="primary" loading={saving} disabled={saving || !canSave} onClick={onSave}>
-            Save acceptance
+            {t('projects.taskAcceptanceSave')}
           </Button>
           <Button size="small" disabled={saving} onClick={onCancel}>
-            Cancel
+            {t('common.cancel')}
           </Button>
         </div>
       )}
@@ -353,6 +359,7 @@ export function TaskAcceptance({
   /** The project whose pages show this task, when it is filed under one. */
   projectId?: string | null;
 }) {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const message = useToast();
 
@@ -366,13 +373,13 @@ export function TaskAcceptance({
     setDraft(current);
   }
 
-  const writes = taskAcceptanceMutations(qc, message, taskId, projectId);
+  const writes = taskAcceptanceMutations(qc, message, taskId, projectId, t);
   const save = useMutation(writes.save);
 
   return (
     <TaskAcceptanceFields
       draft={editing ? draft : current}
-      problem={acceptanceProblem(draft)}
+      problem={acceptanceProblem(draft, t)}
       canSave={canSaveAcceptance(draft, current)}
       editing={editing}
       saving={save.isPending}

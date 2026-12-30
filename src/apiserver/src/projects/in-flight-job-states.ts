@@ -40,6 +40,7 @@ export const LIVE_CANDIDATE_STATES = [
   'VERIFYING',
   'JUDGING',
   'AWAITING_OWNER',
+  'QUEUED_TO_LAND',
   'LANDING',
   'PULL_REQUEST',
 ] as const;
@@ -64,6 +65,7 @@ export const MOVING_CANDIDATE_STATES = [
   'PLANNING',
   'VERIFYING',
   'JUDGING',
+  'QUEUED_TO_LAND',
   'LANDING',
   'PULL_REQUEST',
 ] as const;

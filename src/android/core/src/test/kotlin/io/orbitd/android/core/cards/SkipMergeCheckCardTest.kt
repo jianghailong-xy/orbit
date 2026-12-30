@@ -1,5 +1,8 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.protocol.Wire
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -74,5 +77,23 @@ class SkipMergeCheckCardTest {
         assertEquals("main", skip.mainBranch)
         assertTrue(skip.note.endsWith("every merge into main are checked as before."))
         assertEquals("this landing", skip.declineName)
+    }
+
+    /** The card's own words in Chinese, from the same catalog keys the web's `SkipMergeCheckBody` draws. */
+    @Test fun theCardReadsInChinese() {
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        val skip = SkipMergeCheckCards.read(full)
+        val bareSkip = SkipMergeCheckCards.read(bare)
+        assertEquals("Fix the refund rounding", skip.taskLine(zh))
+        assertEquals(zh.t(Sessions.approvalSkipTaskFallback), bareSkip.taskLine(zh))
+        assertEquals(zh.t(Sessions.approvalSkipIn, mapOf("project" to "Payments")), skip.projectLine(zh))
+        assertEquals(zh.t(Sessions.approvalSkipNote, mapOf("branch" to "release")), skip.note(zh))
+        assertEquals(zh.t(Sessions.cardsBusinessThisLanding), bareSkip.declineName(zh))
+        val words = SkipMergeCheckWords(zh)
+        assertEquals(zh.t(Sessions.approvalSkipTitle), words.heading)
+        listOf(bareSkip.taskLine(zh) to bareSkip.taskLine, skip.projectLine(zh) to skip.projectLine, skip.note(zh) to skip.note,
+            words.heading to SkipMergeCheckCards.heading, words.commandCaption to SkipMergeCheckCards.commandCaption,
+            words.reasonCaption to SkipMergeCheckCards.reasonCaption, words.action to SkipMergeCheckCards.action,
+        ).forEach { (zhText, en) -> assertNotEquals(en, zhText) }
     }
 }

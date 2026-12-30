@@ -4,6 +4,9 @@ import io.orbitd.android.core.net.HttpMethod
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.core.realtime.*
 import kotlinx.serialization.json.*
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
@@ -96,11 +99,10 @@ class CardContractTest {
 
     @Test fun exceptionUsesOnlyOfferedActionsAndMarkHandledRequiresReason() {
         val card = cardList().single { it.objectId == "x1" }
-        val request = CardRequests.build(card, CardVerb.RETRY_TASK, CardInput(triggerId = "same-gesture"))
-        assertEquals("same-gesture", Wire.json.parseToJsonElement(request.body!!.decodeToString()).jsonObject.text("triggerId"))
-        assertEquals(HttpMethod.PATCH, CardRequests.build(card, CardVerb.CANCEL_TASK).method)
+        assertEquals(listOf("projects", card.projectId!!, "integration", "jobs", card.source.text("integrationJobId")!!, "abandon"),
+            CardRequests.build(card, CardVerb.ABANDON).path)
         assertThrows(IllegalArgumentException::class.java) { CardRequests.build(card, CardVerb.MARK_HANDLED) }
-        assertThrows(IllegalArgumentException::class.java) { CardRequests.build(card.copy(actions = emptyList()), CardVerb.RETRY_TASK) }
+        assertThrows(IllegalArgumentException::class.java) { CardRequests.build(card.copy(actions = emptyList()), CardVerb.ABANDON) }
     }
 
     @Test fun transcriptProseDoesNotBecomeABusinessDecision() {
@@ -161,7 +163,8 @@ class CardContractTest {
         assertEquals("Sent to the coordinator", sent.title)
         val web = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
             .map { File(it, "src/web/src/components/EvidenceDecisionCard.tsx") }.first { it.isFile }.readText()
-        assertTrue(web.contains("export const EVIDENCE_DECISION_SENT_TO_COORDINATOR = '${CoordinatorQueue.sent}';"))
+        assertTrue(web.contains("export const EVIDENCE_DECISION_SENT_TO_COORDINATOR = englishT('projects.evidenceDecisionSentToCoordinator');"))
+        assertEquals(OrbitL10n(UiLanguage.EN).t(Projects.evidenceDecisionSentToCoordinator), CoordinatorQueue.sent)
         assertEquals("Sent to the coordinator · 20:05", CoordinatorQueue.sentLine("20:05"))
     }
 

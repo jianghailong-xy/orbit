@@ -68,7 +68,8 @@ class GithubFolderOptionTest {
         return DirProbeRelay.Outcome.Answered(DirProbe(path, exists = taken, isDir = taken, isGit = taken, isHome = false))
     }
 
-    private fun card(github: FakeGithub, runner: JsonObject = cloningRunner(), online: Boolean = true) {
+    private fun card(github: FakeGithub, runner: JsonObject = cloningRunner(), online: Boolean = true,
+        runners: List<JsonObject> = listOf(runner)) {
         compose.setContent {
             OrbitTheme(darkTheme = false) {
                 CompositionLocalProvider(LocalUriHandler provides object : UriHandler { override fun openUri(uri: String) { opened += uri } }) {
@@ -80,6 +81,7 @@ class GithubFolderOptionTest {
                                 onCreate = { folder, name, runnerIds -> created += folder to name; ranOn += runnerIds },
                                 creating = false, createError = null, onOpenMachine = {},
                                 github = github, onOpenGithubSettings = { settingsOpened += Unit },
+                                runners = runners,
                             )
                         }
                     }
@@ -139,6 +141,17 @@ class GithubFolderOptionTest {
         compose.ghAwait(MachineSetupCopy.SETUP_FOLDER_HINT)
         compose.onNodeWithTag("setup-new-folder-name").assertExists()
         compose.onAllNodesWithText(MachineSetupCopy.SETUP_GITHUB_SEARCH, useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    /** Run on lists Orbit Cloud first wherever the machine list has it; the machine the card opened on stays the one ticked. */
+    @Test fun runOnListsOrbitCloudFirst() {
+        val cloud = JsonObject(cloningRunner() + ghJson("""{"id":"r9","displayName":null,"managed":true}"""))
+        card(FakeGithub(FakeGithub.connected()), runners = listOf(cloningRunner(), cloud))
+        chooseFromGithub()
+        compose.ghAwait("Orbit Cloud")
+        val first = compose.onNodeWithTag("setup-run-on:r9").assertIsOff().fetchSemanticsNode().positionInRoot
+        val second = compose.onNodeWithTag("setup-run-on:r1").assertIsOn().fetchSemanticsNode().positionInRoot
+        assertTrue(first.y < second.y || first.y == second.y && first.x < second.x)
     }
 
     /** From GitHub is not the folder field's lock: a machine too old to make folders may still clone. */

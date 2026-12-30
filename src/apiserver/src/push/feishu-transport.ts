@@ -1,8 +1,10 @@
 import { visibleQuestions } from '../sessions/run-question';
+import { answeredBy } from '../owner-requests/request-deciders';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Injectable, Logger } from '@nestjs/common';
-import { uuidToBase62, type FeishuMessageDetail, type FeishuPlatform } from '@orbit/shared';
+import { uuidToBase62, type FeishuMessageDetail, type FeishuPlatform, type UiLanguage } from '@orbit/shared';
+import { uiTranslator } from '../common/ui-language';
 import {
   approvalClass,
   renderFeishuCard,
@@ -14,9 +16,13 @@ import {
   type FeishuCardContext,
 } from '../feishu/cards/feishu-cards';
 import { FeishuAppService } from '../feishu/feishu-app.service';
+import { feishuOpenIdOf } from '../feishu/feishu-member';
+import { resolveFeishuLocale } from '../feishu/feishu-locale';
 import type { FeishuAppCredentials } from '../feishu/feishu-open-platform';
 import { FeishuOutbound, feishuDedupeUuid, type FeishuSendResult } from '../feishu/feishu-outbound';
 import { feishuTiming, type FeishuTiming } from '../feishu/feishu-timing';
+import { translationInto } from '../sessions/card-translation';
+import { translationLanguages } from '../sessions/turn-translation';
 import { PrismaService } from '../prisma/prisma.service';
 import { decryptSecret } from '../providers/provider-crypto';
 
@@ -26,12 +32,16 @@ export interface FeishuTarget {
   appId: string;
   credentials: FeishuAppCredentials;
   openId: string;
+  /** In a team, the member `openId` is: their cards are theirs alone. */
+  personId?: string;
   detail: FeishuMessageDetail;
   approvalsInFeishu: boolean;
   /** "Show Orbit in Feishu" (§15.2): off, no card carries Open in Orbit or an Orbit link. */
   showOrbit: boolean;
   /** "Send alerts to Feishu": off, PushService sends this owner no alert card (PushService.channels). */
   alertsInFeishu: boolean;
+  /** Resolved UI locale for card chrome and buttons (owner uiLanguage -> ClientVersion.locale -> platform); defaults to `'en'`. */
+  locale?: UiLanguage;
 }
 
 /** The kind column of `feishu_message` (§6.1). */
@@ -73,22 +83,49 @@ function clock(at: Date): string {
 export function approvalOutcome(
   listed: { toolName: string; status: string | null; decidedAt: Date | null; decidedCredentialKind: string | null }[],
   now: Date,
+  locale: UiLanguage = 'en',
 ): string {
+  const { t } = uiTranslator(locale);
   const decided = listed.filter((a) => a.status === 'ALLOWED' || a.status === 'DENIED');
   const at = decided.reduce<Date | null>((latest, a) => (a.decidedAt && (!latest || a.decidedAt > latest) ? a.decidedAt : latest), null) ?? now;
-  if (listed.length === 0 || decided.length < listed.length) return `No longer waiting in Orbit · ${clock(now)}`;
+  const time = clock(at);
+  if (listed.length === 0 || decided.length < listed.length) return t('server.feishuOutcomeNoLongerWaiting', { time: clock(now) });
   const inFeishu = decided.filter((a) => a.decidedCredentialKind === 'FEISHU').length;
-  const place = inFeishu === decided.length ? ' in Feishu' : inFeishu === 0 ? ' in Orbit' : '';
+  const where = inFeishu === decided.length ? 'feishu' : inFeishu === 0 ? 'orbit' : 'mixed';
   const questions = listed.some((a) => approvalClass(a.toolName) !== 'tool');
-  if (!questions && decided.every((a) => a.status === 'ALLOWED')) return `Allowed${place} · ${clock(at)}`;
-  if (decided.every((a) => a.status === 'DENIED')) return `Denied${place} · ${clock(at)}`;
-  return `Answered${place} · ${clock(at)}`;
+  if (!questions && decided.every((a) => a.status === 'ALLOWED')) {
+    return where === 'feishu'
+      ? t('server.feishuOutcomeAllowedInFeishu', { time })
+      : where === 'orbit'
+        ? t('server.feishuOutcomeAllowedInOrbit', { time })
+        : t('server.feishuOutcomeAllowed', { time });
+  }
+  if (decided.every((a) => a.status === 'DENIED')) {
+    return where === 'feishu'
+      ? t('server.feishuOutcomeDeniedInFeishu', { time })
+      : where === 'orbit'
+        ? t('server.feishuOutcomeDeniedInOrbit', { time })
+        : t('server.feishuOutcomeDenied', { time });
+  }
+  return where === 'feishu'
+    ? t('server.feishuOutcomeAnsweredInFeishu', { time })
+    : where === 'orbit'
+      ? t('server.feishuOutcomeAnsweredInOrbit', { time })
+      : t('server.feishuOutcomeAnswered', { time });
 }
 
 /** What an owner item's card says once the item is no longer open. */
-export function ownerItemOutcome(item: { resolution: string | null; resolvedAt: Date | null } | null, now: Date): string {
-  if (!item) return `No longer waiting in Orbit · ${clock(now)}`;
-  return `${item.resolution === 'ANSWERED' ? 'Answered' : 'Resolved'} in Orbit · ${clock(item.resolvedAt ?? now)}`;
+export function ownerItemOutcome(
+  item: { resolution: string | null; resolvedAt: Date | null } | null,
+  now: Date,
+  locale: UiLanguage = 'en',
+): string {
+  const { t } = uiTranslator(locale);
+  if (!item) return t('server.feishuOutcomeNoLongerWaiting', { time: clock(now) });
+  const time = clock(item.resolvedAt ?? now);
+  return item.resolution === 'ANSWERED'
+    ? t('server.feishuOutcomeAnsweredInOrbit', { time })
+    : t('server.feishuOutcomeResolvedInOrbit', { time });
 }
 
 /**
@@ -116,7 +153,7 @@ export async function feishuStartedBy(prisma: PrismaService, target: FeishuTarge
         select: { chatName: true },
       })
       : null;
-    return startedByLine(first.externalSenderName, route ? { group: route.chatName } : 'direct-message');
+    return startedByLine(first.externalSenderName, route ? { group: route.chatName } : 'direct-message', target.locale ?? 'en');
   } catch {
     return null;
   }
@@ -129,6 +166,13 @@ interface OpenCard {
   approval_id: string | null;
   open_item_id: string | null;
   alert: FeishuAlert | null;
+}
+
+/** Of these approvals, those a card to this target carries: in a team, the ones its member answers. */
+async function answeredHere<Row extends { id: string }>(prisma: PrismaService, { ownerId, personId }: FeishuTarget, approvals: Row[]): Promise<Row[]> {
+  if (!personId) return approvals;
+  const answered = await answeredBy(prisma, { ownerId, people: [personId] }, approvals.map(({ id }) => id));
+  return approvals.filter(({ id }) => answered.has(id));
 }
 
 /** The deployment's own address, as the other links it hands out are built (sign-in-providers.service.ts). */
@@ -146,7 +190,7 @@ export function orbitUrl(to: { sessionId?: string | null; projectId?: string | n
 
 /** The app's settings a card is drawn with, and where its Open in Orbit goes when it has one. */
 function cardContext(target: FeishuTarget, openUrl: string): FeishuCardContext {
-  return { detail: target.detail, approvalsInFeishu: target.approvalsInFeishu, showOrbit: target.showOrbit, openUrl };
+  return { detail: target.detail, approvalsInFeishu: target.approvalsInFeishu, showOrbit: target.showOrbit, openUrl, locale: target.locale ?? 'en' };
 }
 
 /** Worth trying again: Feishu was not reached, or failed on its side. A refusal (a 4xx, a Feishu code) is the answer. */
@@ -187,14 +231,21 @@ export class FeishuTransport {
     private readonly outbound: FeishuOutbound,
   ) {}
 
-  /** Where the account's alerts go in Feishu, or null when they go nowhere there. Never throws. */
-  async target(ownerId: string): Promise<FeishuTarget | null> {
+  /**
+   * Where the alerts of `personId` in the account go in Feishu, or null when they go nowhere there: the app's owner, and
+   * in a team the open_id that member connected (docs/team-design.md §8.2). Never throws.
+   */
+  async target(ownerId: string, personId = ownerId): Promise<FeishuTarget | null> {
     try {
       const app = await this.prisma.feishuApp.findUnique({
         where: { ownerId },
         select: { appId: true, platform: true, appSecretEnc: true, enabled: true, ownerOpenId: true, messageDetail: true, approvalsInFeishu: true, showOrbit: true, alertsInFeishu: true },
       });
-      if (!app || !app.enabled || !app.ownerOpenId) return null;
+      if (!app || !app.enabled) return null;
+      const openId = personId === ownerId
+        ? app.ownerOpenId
+        : (await feishuOpenIdOf(this.prisma, { appId: app.appId, ownerId }, personId))?.openId;
+      if (!openId) return null;
       if (!(await this.apps.allowed())) return null;
       let appSecret: string;
       try {
@@ -202,15 +253,18 @@ export class FeishuTransport {
       } catch {
         return null; // secretUnreadable (§4.1): the settings page says so.
       }
+      const locale = await resolveFeishuLocale(this.prisma, ownerId, app.platform);
       return {
         ownerId,
         appId: app.appId,
         credentials: { platform: app.platform as FeishuPlatform, appId: app.appId, appSecret },
-        openId: app.ownerOpenId,
+        openId,
+        ...(personId === ownerId ? {} : { personId }),
         detail: app.messageDetail === 'FULL' ? 'FULL' : 'TITLES_ONLY',
         approvalsInFeishu: app.approvalsInFeishu,
         showOrbit: app.showOrbit,
         alertsInFeishu: app.alertsInFeishu,
+        locale,
       };
     } catch (err) {
       this.log.warn(`feishu target lookup failed: ${(err as Error).message}`);
@@ -224,9 +278,11 @@ export class FeishuTransport {
    */
   async post(target: FeishuTarget, spec: FeishuCardSpec): Promise<boolean> {
     try {
+      // One card per person in a team: work handed to another member is a new card for them, not the first one's.
+      const collapseKey = target.personId ? `${spec.collapseKey}:${target.personId}` : spec.collapseKey;
       const rows = await this.prisma.$queryRaw<{ id: string }[]>`
         INSERT INTO "feishu_message" ("id", "owner_id", "app_id", "collapse_key", "kind", "receive_id", "session_id", "approval_id", "open_item_id")
-        VALUES (${randomUUID()}::uuid, ${target.ownerId}::uuid, ${target.appId}, ${spec.collapseKey}, ${spec.kind}, ${target.openId},
+        VALUES (${randomUUID()}::uuid, ${target.ownerId}::uuid, ${target.appId}, ${collapseKey}, ${spec.kind}, ${target.openId},
                 ${spec.sessionId ?? null}::uuid, ${spec.approvalId ?? null}::uuid, ${spec.openItemId ?? null}::uuid)
         ON CONFLICT ("app_id", "collapse_key") DO UPDATE
           SET "revision" = "feishu_message"."revision" + 1, "updated_at" = now()
@@ -244,9 +300,10 @@ export class FeishuTransport {
    * approval card whose first approval opens this approval's stretch — the latest approval at or before it that no
    * earlier approval was pending at — or, for an approval that committed after a later one claimed the alert, the card
    * of the stretch that rang last, when that stretch began after this approval was asked. No card yet: the call that
-   * claimed the stretch has not inserted it, and draws this approval when it does.
+   * claimed the stretch has not inserted it, and draws this approval when it does. `elsewhere` are the session's
+   * approvals another member answers, which are no part of this one's stretch.
    */
-  async joinApprovalStretch(target: FeishuTarget, sessionId: string, approvalId: string): Promise<void> {
+  async joinApprovalStretch(target: FeishuTarget, sessionId: string, approvalId: string, elsewhere: readonly string[] = []): Promise<void> {
     try {
       const rows = await this.prisma.$queryRaw<{ id: string }[]>`
         UPDATE "feishu_message" AS m SET "revision" = m."revision" + 1, "updated_at" = now()
@@ -256,12 +313,15 @@ export class FeishuTransport {
              JOIN "approval" AS b ON b."id" = ${approvalId}::uuid AND b."session_id" = c."session_id"
              JOIN "session" AS s ON s."id" = b."session_id"
             WHERE c."app_id" = ${target.appId} AND c."session_id" = ${sessionId}::uuid AND c."kind" = 'approval'
+              AND (${target.personId === undefined} OR c."receive_id" = ${target.openId})
               AND ((y."created_at", y."id") = (
                      SELECT o."created_at", o."id" FROM "approval" AS o
                       WHERE o."session_id" = b."session_id" AND (o."created_at", o."id") <= (b."created_at", b."id")
+                        AND NOT (o."id" = ANY(${[...elsewhere]}::uuid[]))
                         AND NOT EXISTS (
                           SELECT 1 FROM "approval" AS p
                            WHERE p."session_id" = o."session_id" AND (p."created_at", p."id") < (o."created_at", o."id")
+                             AND NOT (p."id" = ANY(${[...elsewhere]}::uuid[]))
                              AND (p."status" = 'PENDING' OR p."decided_at" > o."created_at"))
                       ORDER BY o."created_at" DESC, o."id" DESC LIMIT 1)
                 OR (y."created_at" = s."alerted_approval_at" AND (y."created_at", y."id") > (b."created_at", b."id")))
@@ -274,7 +334,10 @@ export class FeishuTransport {
     }
   }
 
-  /** A stretch's approval card: the session's title and every approval of it still pending, each with its buttons. */
+  /**
+   * A stretch's approval card: the session's title and every approval of it still pending, each with its buttons; in a
+   * team, those this member answers.
+   */
   approvalCard(target: FeishuTarget, sessionId: string, firstApprovalId: string | null, coordinatorFallback = false): FeishuCardSpec {
     return {
       collapseKey: `approval-${firstApprovalId ?? ''}`,
@@ -292,9 +355,16 @@ export class FeishuTransport {
           }),
           feishuStartedBy(this.prisma, target, sessionId),
         ]);
-        const visible = await visibleQuestions(this.prisma, approvals);
+        const visible = await visibleQuestions(this.prisma, await answeredHere(this.prisma, target, approvals));
         if (!session || visible.length === 0) return null;
-        return { kind: 'approval', sessionTitle: `${coordinatorFallback || visible.some(a => a.coordinatorFallback) ? 'Not reviewed by the coordinator · ' : ''}${session.title ?? ''}`, approvals: visible as FeishuApprovalItem[], ...(startedBy ? { startedBy } : {}) };
+        if (target.personId) {
+          const langs = await translationLanguages(this.prisma, target.personId);
+          for (const card of visible) card.translation = (translationInto(card.translation, langs?.owner) ?? null) as typeof card.translation;
+        }
+        const fallbackPrefix = coordinatorFallback || visible.some((a) => a.coordinatorFallback)
+          ? uiTranslator(target.locale ?? 'en').t('server.feishuCoordinatorFallbackPrefix')
+          : '';
+        return { kind: 'approval', sessionTitle: `${fallbackPrefix}${session.title ?? ''}`, approvals: visible as FeishuApprovalItem[], ...(startedBy ? { startedBy } : {}) };
       },
     };
   }
@@ -322,6 +392,7 @@ export class FeishuTransport {
         SELECT "id", "kind", "session_id", "approval_id", "open_item_id", "alert"
           FROM "feishu_message"
          WHERE "app_id" = ${target.appId} AND "owner_id" = ${target.ownerId}::uuid
+           AND (${target.personId === undefined} OR "receive_id" = ${target.openId})
            AND "status" = 'SENT' AND "message_id" IS NOT NULL AND "kind" IN ('approval', 'owner-item')
            AND "sent_at" > now() - make_interval(days => ${FEISHU_CARD_UPDATE_DAYS}::int)`;
       if (cards.length === 0) return { closed, busy };
@@ -357,11 +428,11 @@ export class FeishuTransport {
             if (pending < rows.length) await this.redraw(card, target);
             continue;
           }
-          outcome = approvalOutcome(rows, now);
+          outcome = approvalOutcome(rows, now, target.locale ?? 'en');
         } else {
           const item = card.open_item_id ? itemById.get(card.open_item_id) ?? null : null;
           if (item?.state === 'OPEN') continue;
-          outcome = ownerItemOutcome(item, now);
+          outcome = ownerItemOutcome(item, now, target.locale ?? 'en');
           openUrl = orbitUrl({ sessionId: card.session_id, projectId: item?.projectId });
         }
         const result = await this.close(card.id, target, outcome, openUrl);
@@ -416,6 +487,7 @@ export class FeishuTransport {
               return { toolName: a.toolName, status: row?.status ?? null, decidedAt: row?.decidedAt ?? null, decidedCredentialKind: row?.decidedCredentialKind ?? null };
             }),
             new Date(),
+            target.locale ?? 'en',
           );
           drawn = { card: renderFeishuTerminalCard(held.alert, ctx, outcome), alert: held.alert, closed: true };
         }

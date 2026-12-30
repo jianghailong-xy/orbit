@@ -5,12 +5,12 @@ import {
   FEISHU_NOT_ALLOWED_MESSAGE,
   type FeishuAgentSetupResponse,
 } from '@orbit/shared';
+import { browserSetupTarget } from '../managed-runners/browser-setup-target';
 import {
   MANAGED_RUNNER_BROWSER_GATE,
   type ManagedRunnerBrowserGate,
 } from '../managed-runners/managed-runner-browser-gate';
 import { PrismaService } from '../prisma/prisma.service';
-import { AGENT_FIX_RUNNER_SELECT, agentFixesOf } from '../runners/attention-fix';
 import { isEngineSignedOut } from '../sessions/engine-signin-preflight';
 import { SessionsService } from '../sessions/sessions.service';
 import { FeishuAppService } from './feishu-app.service';
@@ -35,16 +35,16 @@ export class FeishuAgentSetupService {
   ) {}
 
   /** Whether `Set up with Orbit agent` can launch a browser-capable setup session for this account now. */
-  async isReady(ownerId: string): Promise<boolean> {
-    return (await this.findEligibleTarget(ownerId)) !== null;
+  async isReady(ownerId: string, actorId: string): Promise<boolean> {
+    return (await browserSetupTarget(this.prisma, this.browserGate, ownerId, actorId)) !== null;
   }
 
   /** Start a dedicated setup session on the account's Cloud Browser managed runner. */
-  async start(ownerId: string): Promise<FeishuAgentSetupResponse> {
+  async start(ownerId: string, actorId: string): Promise<FeishuAgentSetupResponse> {
     if (!(await this.apps.allowed())) {
       throw new ForbiddenException({ code: FEISHU_NOT_ALLOWED, message: FEISHU_NOT_ALLOWED_MESSAGE });
     }
-    const target = await this.findEligibleTarget(ownerId);
+    const target = await browserSetupTarget(this.prisma, this.browserGate, ownerId, actorId);
     if (!target) {
       throw new ConflictException({
         code: FEISHU_AGENT_SETUP_UNAVAILABLE,
@@ -65,7 +65,7 @@ export class FeishuAgentSetupService {
         assignedRunnerId: target.runnerId,
         prompt,
         title,
-      });
+      }, { requestedById: actorId });
       return {
         sessionId: created.id,
         workspaceId: target.workspaceId,
@@ -81,28 +81,5 @@ export class FeishuAgentSetupService {
       }
       throw error;
     }
-  }
-
-  private async findEligibleTarget(
-    ownerId: string,
-  ): Promise<{ runnerId: string; workspaceId: string; workspaceName: string } | null> {
-    if (!this.browserGate?.enabled) return null;
-    const managed = await this.prisma.managedRunner.findUnique({
-      where: { ownerId },
-      select: { runnerId: true },
-    });
-    if (!managed) return null;
-    const runner = await this.prisma.runner.findFirst({
-      where: { id: managed.runnerId, ownerId },
-      select: AGENT_FIX_RUNNER_SELECT,
-    });
-    if (!runner) return null;
-    const verdict = (await agentFixesOf(this.prisma, ownerId, [runner])).get(runner.id);
-    if (!verdict || verdict.blocked || !verdict.workspaceId || !verdict.workspaceName) return null;
-    return {
-      runnerId: runner.id,
-      workspaceId: verdict.workspaceId,
-      workspaceName: verdict.workspaceName,
-    };
   }
 }

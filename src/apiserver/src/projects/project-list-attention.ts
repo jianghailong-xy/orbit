@@ -8,8 +8,7 @@ import {
   type ProjectListOwnerItem as WireProjectListOwnerItem,
 } from '@orbit/shared';
 import { PrismaService } from '../prisma/prisma.service';
-import { escalatesAt } from './open-item-escalation.service';
-import { openItemInWorkSessionHands, openItemOwed, openItemVisible, ownerItemKind } from './project-open-item';
+import { openItemBeingRedone, openItemInWorkSessionHands, openItemOwed, openItemVisible, ownerItemKind } from './project-open-item';
 import { DONE_REQUEST_KIND } from './project-done-request';
 import { START_REQUEST_KIND } from './project-start-request';
 
@@ -227,12 +226,9 @@ async function readBlockers(
  *
  * Grouped in the database rather than read out and folded here: a project's items are read to be
  * counted, and the count is the database's own answer. `waiting_since` is the moment the wait
- * began — reset when the owner sends an item back to the coordinator (§4.7) — which is what the
- * row's chip prints.
+ * began, which is what the row's chip prints.
  *
- * `next_escalation_at` is the soonest deadline among the coordinator's items: the first one that
- * will stop being theirs, as the clock decides it (`escalatesAt`). An in-flight fix/handling row has
- * no deadline, so SQL `min()` skips it; when every held row is in flight the aggregate is NULL.
+ * `next_escalation_at` is always NULL: an item stays its coordinator's. Kept for clients that read it.
  *
  * A start request counts only while its project has not been started: the start answers it in the
  * same transaction, and a request somehow left open beside a start asks nobody anything. Any item
@@ -257,7 +253,7 @@ async function readOpenItems(
            item.assignee_reason::text AS "assigneeReason",
            (count(*))::int AS "count",
            min(item.waiting_since) AS "oldestWaitingSince",
-           min(${escalatesAt('item')}) AS "nextEscalationAt"
+           NULL::timestamptz AS "nextEscalationAt"
       FROM project_open_item item
       JOIN scoped proj ON proj.id = item.project_id
      WHERE item.state = 'OPEN'
@@ -268,6 +264,7 @@ async function readOpenItems(
        -- not the coordinator until it is handed back — so it is no one's attention, whether or not the coordinator
        -- could take it.
        AND NOT ${openItemInWorkSessionHands('item')}
+       AND NOT ${openItemBeingRedone('item')}
        AND (item.kind <> 'DONE_REQUEST' OR proj."status" = 'OPEN')
        AND NOT (
          item.kind = 'PROMOTION_APPROVAL'

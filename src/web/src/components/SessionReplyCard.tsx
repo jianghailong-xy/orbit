@@ -2,19 +2,12 @@ import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { RollbackOutlined } from '@ant-design/icons';
 import type { SessionReplyCard as Card } from '@orbit/shared';
 import { routeId } from '../lib/idCodec';
-import {
-  SESSION_REPLY_CHOSE,
-  SESSION_REPLY_FROM,
-  SESSION_REPLY_LAST_WORDS,
-  SESSION_REPLY_NEVER_SEEN,
-  SESSION_REPLY_NOT_YOU,
-  SESSION_REPLY_OPEN_REQUEST,
-  SESSION_REPLY_OUTCOME_LABEL,
-  SESSION_REPLY_YOU_ASKED,
-} from '../lib/sessionRequest';
+import { useLocale } from '../lib/locale';
+import { sessionMessageTitle } from '../lib/sessionMessage';
+import { SESSION_REPLY_OUTCOME_KEY } from '../lib/sessionRequest';
 import { sessionRecordHref } from '../lib/transcriptDeepLink';
 import { AppLink } from './AppLink';
-import { SESSION_MESSAGE_SHOW_LESS, SESSION_MESSAGE_SHOW_MORE, useTallBody } from './SessionMessageCard';
+import { useTallBody } from './SessionMessageCard';
 import { ExportCtx, MD, REVEAL_EVENT, relTime } from './Transcript';
 
 /**
@@ -25,8 +18,8 @@ import { ExportCtx, MD, REVEAL_EVENT, relTime } from './Transcript';
  * naming the session that was asked and opening the request where it sits in that session's
  * transcript. Read-only: there is nothing here for the owner to answer.
  *
- * Every word is shared with the native card (OrbitKit `SessionReplyCardView`), and
- * `SessionRequestCopyParityTests.swift` reads lib/sessionRequest.ts to hold the two to it.
+ * The native card (OrbitKit `SessionReplyCardView`) says the same words by the same catalog keys, and
+ * `SessionRequestCopyParityTests.swift` reads this file and lib/sessionRequest.ts to hold it to them.
  */
 export function SessionReplyCards({
   cards,
@@ -49,6 +42,7 @@ export function SessionReplyCards({
 }
 
 export function SessionReplyCard({ card, ts }: { card: Card; ts?: string }) {
+  const { t } = useLocale();
   // A long reply folds as a long message does (SessionMessageCard, docs/mocks/session-message-clamp):
   // its first lines and "Show more"; an export, read on paper, gets it whole.
   const exporting = useContext(ExportCtx) != null;
@@ -65,7 +59,7 @@ export function SessionReplyCard({ card, ts }: { card: Card; ts?: string }) {
     el.addEventListener(REVEAL_EVENT, reveal);
     return () => el.removeEventListener(REVEAL_EVENT, reveal);
   }, []);
-  const title = card.fromTitle.trim() || 'Untitled session';
+  const title = sessionMessageTitle(card, t);
   const sessionPublic = routeId(card.fromSessionId);
   const sessionHref = sessionPublic ? `/sessions/${encodeURIComponent(sessionPublic)}` : null;
   const turnPublic = card.requestTurnId ? routeId(card.requestTurnId) : null;
@@ -76,18 +70,18 @@ export function SessionReplyCard({ card, ts }: { card: Card; ts?: string }) {
     <div ref={rootRef} className="src" data-outcome={card.outcome}>
       <div className="src-head">
         <span className="src-mark"><RollbackOutlined /></span>
-        <span>{SESSION_REPLY_FROM}</span>
+        <span>{t('sessions.messageReplyFrom')}</span>
         {sessionHref ? <AppLink className="src-from" to={sessionHref}>{title}</AppLink> : <span className="src-from">{title}</span>}
         <span className={`src-outcome src-outcome-${card.outcome.toLowerCase()}`}>
-          {SESSION_REPLY_OUTCOME_LABEL[card.outcome]}
+          {t(SESSION_REPLY_OUTCOME_KEY[card.outcome])}
         </span>
       </div>
       <div className="src-asked">
-        <span className="src-label">{SESSION_REPLY_YOU_ASKED}</span> {card.requestPreview}
+        <span className="src-label">{t('sessions.messageYouAsked')}</span> {card.requestPreview}
       </div>
       {card.replyOption != null && (
         <div className="src-chose">
-          <span className="src-label">{SESSION_REPLY_CHOSE}</span> {card.replyOption}. {card.replyOptionLabel ?? ''}
+          <span className="src-label">{t('sessions.messageChose')}</span> {card.replyOption}. {card.replyOptionLabel ?? ''}
         </div>
       )}
       {card.replyText && (
@@ -97,25 +91,25 @@ export function SessionReplyCard({ card, ts }: { card: Card; ts?: string }) {
           </div>
           {tall && !exporting && (
             <button type="button" className="smc-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-              {expanded ? SESSION_MESSAGE_SHOW_LESS : SESSION_MESSAGE_SHOW_MORE}
+              {expanded ? t('common.showLess') : t('sessions.messageShowMore')}
             </button>
           )}
         </>
       )}
-      {card.outcome === 'UNDELIVERED' && <div className="src-note">{SESSION_REPLY_NEVER_SEEN}</div>}
+      {card.outcome === 'UNDELIVERED' && <div className="src-note">{t('sessions.messageNeverSeen')}</div>}
       {card.outcome !== 'REPLIED' && card.excerpt && (
         <div className="src-excerpt">
-          <div className="src-label">{SESSION_REPLY_LAST_WORDS}</div>
+          <div className="src-label">{t('sessions.messageLastWords')}</div>
           <MD breaks>{card.excerpt}</MD>
         </div>
       )}
       <div className="src-meta">
-        {SESSION_REPLY_NOT_YOU}
-        {ts ? ` · ${relTime(ts)}` : ''}
+        {t('sessions.messageHandedBack')}
+        {ts ? ` · ${relTime(ts, t)}` : ''}
         {requestHref && (
           <>
             {' · '}
-            <AppLink to={requestHref}>{SESSION_REPLY_OPEN_REQUEST}</AppLink>
+            <AppLink to={requestHref}>{t('sessions.messageOpenRequest')}</AppLink>
           </>
         )}
       </div>

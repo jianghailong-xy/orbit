@@ -125,7 +125,7 @@ describe('a shared pool drawn as an account pool', () => {
       ['key-2', 'SPENT', false],
       ['key-3', 'AVAILABLE', false],
     ]);
-    expect(memberQuota(shown.members[0])).toMatchObject({ label: 'Monthly limit', percent: 25 });
+    expect(memberQuota(shown.members[0], Date.parse('2026-09-25T09:00:00.000Z'))).toMatchObject({ label: 'Monthly limit', percent: 25 });
     // No cap, nothing to fill.
     expect(memberQuota(shown.members[2])).toBeNull();
     expect(memberStatus(shown.members[1])).toEqual({ label: 'At cap · resets Oct 1', color: 'orange' });

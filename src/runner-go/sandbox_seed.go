@@ -121,7 +121,7 @@ func (s *bgJobService) startSandboxSeed(args map[string]interface{}) bgSocketRes
 // sandboxSeedFallback is what a failed seed tells the session to do instead. A Linux sandbox can mount the worktree,
 // which fetches only what is read, rather than copy the whole checkout over the link the seed used; Windows has no mount.
 func sandboxSeedFallback(kind string) string {
-	if kind == sandboxKindWindows {
+	if kind == sandboxKindWindows || kind == sandboxKindMacos {
 		return "copy what you need in with orbit sandbox cp"
 	}
 	return "mount this session's worktree with sandbox_mount, which reads files as they are needed (not from a Mac), or copy what you need in with orbit sandbox cp"
@@ -134,7 +134,14 @@ func requestSandboxSeed(id, kind string) string {
 	if err != nil {
 		return "not started: " + err.Error() + ". The seed fails after 120 s and the sandbox runs on; " + sandboxSeedFallback(kind) + "."
 	}
-	return "the runner copies this session's checkout into /work once the sandbox takes commands"
+	dir := sandboxJobDir
+	if kind == sandboxKindWindows {
+		dir = `C:\work`
+	}
+	if kind == sandboxKindMacos {
+		dir = macosWorkDir
+	}
+	return "the runner copies this session's checkout into " + dir + " once the sandbox takes commands"
 }
 
 // sandboxSeeder seeds one sandbox from one checkout.
@@ -228,6 +235,9 @@ func (sd *sandboxSeeder) seed(ctx context.Context) string {
 	staging, work, place := sandboxSeedStaging, sandboxJobDir, []string{"sh", "-c", sandboxSeedPlace}
 	if sd.kind == sandboxKindWindows {
 		staging, work, place = windowsSeedStaging, windowsWorkDir, append(append([]string{}, windowsPwsh...), windowsSeedPlace)
+	}
+	if sd.kind == sandboxKindMacos {
+		staging, work, place = sandboxSeedStaging, macosWorkDir, []string{"sh", "-c", macosSeedPlace}
 	}
 	if err := sd.copy(ctx, c, staging, material.writeStaging); err != nil {
 		return "copying the checkout's bundle in: " + err.Error()

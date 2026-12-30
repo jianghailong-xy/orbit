@@ -1,4 +1,5 @@
 import { CheckOutlined, FileOutlined } from '@ant-design/icons';
+import type { createTranslator } from '@orbit/shared';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -17,25 +18,27 @@ import { TaskStatusPill } from '../components/TaskStatusPill';
 import { AttachmentFolderContext, AttachmentResolverContext, MD, PublicLinkResolverCtx } from '../components/Transcript';
 import { checkDuration } from '../lib/checkDuration';
 import { encodeId } from '../lib/idCodec';
+import { renderSegments, useLocale } from '../lib/locale';
 import { projectLinkResolver, taskLinkResolver } from '../lib/publicLinks';
-import { countOf, shortDate } from '../lib/shareLinks';
+import { shortDate } from '../lib/shareLinks';
 import { taskOutcomeChip } from '../lib/taskOutcome';
+import { dateLocales, spanWords } from '../lib/timeWords';
 import { titleFirstLine } from '../lib/title';
 import { openUserFile } from '../lib/userFile';
-import { ACCEPTANCE_EMPTY } from './TaskDetailPage';
 import { Tooltip } from '../components/ui/Tooltip';
 
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
+
 /** What the declared judgment means, said to somebody who does not own the task. */
-const JUDGED_HOW: Record<string, (task: SharedTask) => string> = {
-  EXECUTABLE: (task) =>
-    `Judged by its acceptance command — it is done when the command exits ${task.acceptanceExpectedExitCode ?? 0}.`,
-  VERIFICATION: () => 'Judged by an independent check — a separate verification task decides.',
-  EVIDENCE_JUDGMENT: () => 'Judged by submitted evidence — an independent session confirms it.',
-  OWNER_CONFIRMED: () => 'Judged by the account owner, who confirms it in Orbit.',
+const JUDGED_HOW: Record<string, (task: SharedTask, t: TranslateFn) => string> = {
+  EXECUTABLE: (task, t) => t('projects.taskSharedJudgedCommand', { code: String(task.acceptanceExpectedExitCode ?? 0) }),
+  VERIFICATION: (_, t) => t('projects.taskSharedJudgedCheck'),
+  EVIDENCE_JUDGMENT: (_, t) => t('projects.taskSharedJudgedEvidence'),
+  OWNER_CONFIRMED: (_, t) => t('projects.taskSharedJudgedOwner'),
 };
 
-const when = (iso: string): string =>
-  new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const when = (iso: string, locales: string[]): string =>
+  new Date(iso).toLocaleString(locales, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
 const humanSize = (bytes: number): string =>
   bytes >= 1024 * 1024
@@ -72,38 +75,39 @@ function EdgeRow({ relation, edge }: { relation: string; edge: SharedTaskEdge })
 }
 
 function Dependencies({ dependencies }: { dependencies: SharedTask['dependencies'] }) {
+  const { t } = useLocale();
   const upstream = dependencies.prerequisites.length + dependencies.prerequisitesInOtherProjects;
   const downstream = dependencies.dependents.length + dependencies.dependentsInOtherProjects;
   const connected = upstream + downstream;
   return (
     <Card
       block="dependencies"
-      title="Dependencies"
-      hint={connected > 0 ? `${connected} connected · ${upstream} upstream · ${downstream} downstream` : undefined}
+      title={t('sessions.approvalDagDependencies')}
+      hint={connected > 0 ? t('projects.taskSharedConnected', { connected: String(connected), upstream: String(upstream), downstream: String(downstream) }) : undefined}
     >
       {connected === 0 ? (
-        <div className="share-muted">No dependencies</div>
+        <div className="share-muted">{t('projects.taskNoDependencies')}</div>
       ) : (
         <div className="share-deps">
           {dependencies.prerequisites.map((edge) => (
-            <EdgeRow key={`needs-${edge.id}`} relation="Needs" edge={edge} />
+            <EdgeRow key={`needs-${edge.id}`} relation={t('projects.taskNeeds')} edge={edge} />
           ))}
           {dependencies.prerequisitesInOtherProjects > 0 && (
             <div className="share-dep is-elsewhere">
-              <span className="share-dep-relation">Needs</span>
+              <span className="share-dep-relation">{t('projects.taskNeeds')}</span>
               <span className="share-dep-title">
-                {countOf(dependencies.prerequisitesInOtherProjects, 'prerequisite')} in another project
+                {t('projects.taskSharedNeedsElsewhere', { count: dependencies.prerequisitesInOtherProjects })}
               </span>
             </div>
           )}
           {dependencies.dependents.map((edge) => (
-            <EdgeRow key={`unblocks-${edge.id}`} relation="Unblocks" edge={edge} />
+            <EdgeRow key={`unblocks-${edge.id}`} relation={t('projects.taskUnblocks')} edge={edge} />
           ))}
           {dependencies.dependentsInOtherProjects > 0 && (
             <div className="share-dep is-elsewhere">
-              <span className="share-dep-relation">Unblocks</span>
+              <span className="share-dep-relation">{t('projects.taskUnblocks')}</span>
               <span className="share-dep-title">
-                {countOf(dependencies.dependentsInOtherProjects, 'task')} in another project
+                {t('projects.taskSharedUnblocksElsewhere', { count: dependencies.dependentsInOtherProjects })}
               </span>
             </div>
           )}
@@ -118,6 +122,7 @@ function Dependencies({ dependencies }: { dependencies: SharedTask['dependencies
  * how much fits depends on the script and the width, not on how many characters there are.
  */
 function Description({ text }: { text: string }) {
+  const { t } = useLocale();
   const body = useRef<HTMLDivElement>(null);
   const [long, setLong] = useState(false);
   const [open, setOpen] = useState(false);
@@ -126,13 +131,13 @@ function Description({ text }: { text: string }) {
     if (el) setLong(el.scrollHeight > el.clientHeight + 1);
   }, [text]);
   return (
-    <Card block="description" title="Description">
+    <Card block="description" title={t('sessions.approvalWorkspaceDescription')}>
       <div ref={body} className={`share-prose${open ? '' : ' is-folded'}${long && !open ? ' is-fading' : ''}`}>
         <MD breaks>{text}</MD>
       </div>
       {long && (
         <button type="button" className="share-more" onClick={() => setOpen((v) => !v)}>
-          {open ? 'Show less' : 'Show more'}
+          {open ? t('common.showLess') : t('sessions.messageShowMore')}
         </button>
       )}
     </Card>
@@ -140,21 +145,24 @@ function Description({ text }: { text: string }) {
 }
 
 function Acceptance({ task }: { task: SharedTask }) {
-  const judged = JUDGED_HOW[task.completionCriterion]?.(task);
+  const { t, segments } = useLocale();
+  const judged = JUDGED_HOW[task.completionCriterion]?.(task, t);
   return (
-    <Card block="acceptance" title="Acceptance">
+    <Card block="acceptance" title={t('projects.taskAcceptanceTitle')}>
       {task.acceptanceCriteria ? (
         <div className="share-prose">
           <MD breaks>{task.acceptanceCriteria}</MD>
         </div>
       ) : (
-        <div className="share-muted">{ACCEPTANCE_EMPTY}</div>
+        <div className="share-muted">{t('projects.taskAcceptanceEmpty')}</div>
       )}
       {task.acceptanceCommand && task.acceptanceExpectedExitCode != null && (
         <div className="share-acceptance-pair">
           <code className="share-acceptance-command">{task.acceptanceCommand}</code>
           <span className="share-muted">
-            done when it exits <code>{task.acceptanceExpectedExitCode}</code>
+            {renderSegments(segments('projects.taskAcceptanceExitsCode', { code: String(task.acceptanceExpectedExitCode) }), {
+              0: (children) => <code>{children}</code>,
+            })}
           </span>
         </div>
       )}
@@ -165,12 +173,13 @@ function Acceptance({ task }: { task: SharedTask }) {
 
 /** One input file: opened through the link's own attachment route, never the owner's. */
 function InputFile({ token, input }: { token: string; input: NonNullable<SharedTask['inputs']>[number] }) {
-  const open = () => openUserFile(sharedAttachmentUrl(token, input.id), input.mimeType, input.fileName ?? 'attachment');
+  const { t } = useLocale();
+  const open = () => openUserFile(sharedAttachmentUrl(token, input.id), input.mimeType, input.fileName ?? t('projects.taskInputAttachment'));
   return (
-    <Tooltip content="Open this file">
+    <Tooltip content={t('projects.taskSharedOpenFile')}>
       <button type="button" className="share-input" onClick={open}>
         <FileOutlined />
-        <span className="share-input-name">{input.fileName ?? 'attachment'}</span>
+        <span className="share-input-name">{input.fileName ?? t('projects.taskInputAttachment')}</span>
         <span className="share-muted">{humanSize(input.sizeBytes)}</span>
       </button>
     </Tooltip>
@@ -178,34 +187,37 @@ function InputFile({ token, input }: { token: string; input: NonNullable<SharedT
 }
 
 function RunRow({ token, run }: { token: string; run: SharedTaskRun }) {
-  const meta = SESSION_STATE_META[run.state as keyof typeof SESSION_STATE_META] ?? { label: run.state, tone: 'muted' };
-  const duration = run.durationMs != null ? ` · ${checkDuration(run.durationMs)}` : '';
+  const { t, resolved } = useLocale();
+  const known = SESSION_STATE_META[run.state as keyof typeof SESSION_STATE_META];
+  const meta = known ? { label: t(known.label), tone: known.tone } : { label: run.state, tone: 'muted' };
+  const duration = run.durationMs != null ? ` · ${spanWords(checkDuration(run.durationMs), t)}` : '';
   return (
     <div className="share-run">
       <span className={`tdp-badge tone-${meta.tone}`}>{meta.label}</span>
       <span className="share-run-when">
-        {when(run.startedAt)}
+        {when(run.startedAt, dateLocales(resolved))}
         {duration}
       </span>
       {run.sessionId ? (
         <Link className="share-run-open" to={`/s/${encodeURIComponent(token)}/c/${encodeId(run.sessionId)}`}>
-          View conversation ›
+          {t('projects.taskSharedViewConversation')}
         </Link>
       ) : (
-        <span className="share-run-open share-muted">Conversation not shared</span>
+        <span className="share-run-open share-muted">{t('projects.taskSharedNotShared')}</span>
       )}
     </div>
   );
 }
 
 function Comments({ comments }: { comments: NonNullable<SharedTask['comments']> }) {
+  const { t, resolved } = useLocale();
   const [all, setAll] = useState(false);
   const earlier = comments.length - 1;
   const shown = all || earlier <= 0 ? comments : comments.slice(-1);
   return (
-    <Card block="comments" title="Comments" hint={comments.length}>
+    <Card block="comments" title={t('settings.shareLayerCommentsChip')} hint={comments.length}>
       {comments.length === 0 ? (
-        <div className="share-muted">No comments yet</div>
+        <div className="share-muted">{t('projects.taskSharedNoComments')}</div>
       ) : (
         <>
           {shown.map((comment, i) => (
@@ -215,7 +227,7 @@ function Comments({ comments }: { comments: NonNullable<SharedTask['comments']> 
                   {comment.author.trim().charAt(0).toLowerCase()}
                 </span>
                 <span className="share-comment-author">{comment.author}</span>
-                <span className="share-muted">{when(comment.createdAt)}</span>
+                <span className="share-muted">{when(comment.createdAt, dateLocales(resolved))}</span>
               </div>
               <div className="share-prose">
                 <MD breaks>{comment.body}</MD>
@@ -224,7 +236,7 @@ function Comments({ comments }: { comments: NonNullable<SharedTask['comments']> 
           ))}
           {!all && earlier > 0 && (
             <button type="button" className="share-more" onClick={() => setAll(true)}>
-              Show {countOf(earlier, 'earlier comment')}
+              {t('projects.taskSharedShowEarlier', { count: earlier })}
             </button>
           )}
         </>
@@ -255,13 +267,14 @@ export function SharedTaskPage({
   data: { include: ShareInclude; root: SharedTask };
   scope?: SharedScope;
 }) {
+  const { t, segments, resolved } = useLocale();
   const task = data.root;
   const resolve = useMemo(
     () =>
       scope
         ? projectLinkResolver(token, {
             projectId: scope.projectId,
-            taskIds: scope.tasks.map((t) => t.id),
+            taskIds: scope.tasks.map((other) => other.id),
             sessionIds: scope.conversations.map((c) => c.id),
           })
         : taskLinkResolver(token, {
@@ -280,7 +293,7 @@ export function SharedTaskPage({
     };
   }, [task.title]);
 
-  const outcome = taskOutcomeChip({ status: task.status, terminalReason: outcomeReason(task.outcome) });
+  const outcome = taskOutcomeChip({ status: task.status, terminalReason: outcomeReason(task.outcome) }, t);
   const judged = COMPLETION_CRITERION_CHIP[task.completionCriterion];
   return (
     <PublicShell
@@ -304,19 +317,21 @@ export function SharedTaskPage({
                   {judged && (
                     <span className="share-task-judged">
                       <CheckOutlined />
-                      {judged}
+                      {t(judged)}
                     </span>
                   )}
-                  <span className="share-muted">Created {shortDate(task.createdAt)}</span>
+                  <span className="share-muted">{t('projects.taskSharedCreated', { date: shortDate(task.createdAt, resolved) })}</span>
                 </div>
                 {task.supersededBy && (
                   <div className="share-task-superseded">
-                    Superseded by{' '}
-                    {task.supersededBy.id ? (
-                      <AppLink to={`/tasks/${encodeId(task.supersededBy.id)}`}>{task.supersededBy.title}</AppLink>
-                    ) : (
-                      task.supersededBy.title
-                    )}
+                    {renderSegments(segments('projects.taskSharedSupersededBy', { title: task.supersededBy.title }), {
+                      0: (children) =>
+                        task.supersededBy?.id ? (
+                          <AppLink to={`/tasks/${encodeId(task.supersededBy.id)}`}>{children}</AppLink>
+                        ) : (
+                          children
+                        ),
+                    })}
                   </div>
                 )}
               </header>
@@ -325,7 +340,7 @@ export function SharedTaskPage({
               {task.description && <Description text={task.description} />}
               <Dependencies dependencies={task.dependencies} />
               {task.inputs && task.inputs.length > 0 && (
-                <Card block="inputs" title="Inputs" hint={task.inputs.length}>
+                <Card block="inputs" title={t('projects.taskSharedInputs')} hint={task.inputs.length}>
                   <div className="share-inputs">
                     {task.inputs.map((input) => (
                       <InputFile key={input.id} token={token} input={input} />
@@ -333,9 +348,9 @@ export function SharedTaskPage({
                   </div>
                 </Card>
               )}
-              <Card block="runs" title="Runs" hint={task.runs.length}>
+              <Card block="runs" title={t('projects.taskRuns')} hint={task.runs.length}>
                 {task.runs.length === 0 ? (
-                  <div className="share-muted">No runs yet</div>
+                  <div className="share-muted">{t('projects.taskNoRuns')}</div>
                 ) : (
                   <div className="share-runs">
                     {task.runs.map((run, i) => (

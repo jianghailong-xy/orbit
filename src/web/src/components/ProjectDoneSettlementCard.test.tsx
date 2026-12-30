@@ -5,18 +5,11 @@ import type { DoneRequest } from '@orbit/shared';
 import { ProjectDoneCard, ProjectWhyNotDoneCard } from './ProjectSettlementCard';
 import {
   PROJECT_DONE_COPY,
-  WHY_NOT_DONE_NEEDS_CALL_DETAIL,
-  WHY_NOT_DONE_ON_MAIN,
-  WHY_NOT_DONE_WAITING_DETAIL,
-  landedOn,
   landingReasonLabel,
   projectDoneCardTally,
   projectDoneReceiptTally,
   projectDoneTally,
   projectWhyNotDoneTally,
-  whyNotDoneNeedsCallDetail,
-  whyNotDoneOn,
-  whyNotDoneWaitingDetail,
 } from '../lib/projectDone';
 
 const project = {
@@ -183,14 +176,11 @@ describe('the done cards, by the project’s main branch', () => {
   const on = (upstreamRef: string) => ({ ...lanes, integration: { upstreamRef } });
 
   it('says main word for word as before for a project on main', () => {
-    expect([whyNotDoneOn(), whyNotDoneOn('main')]).toEqual(['on main', WHY_NOT_DONE_ON_MAIN]);
-    expect([whyNotDoneWaitingDetail(), whyNotDoneWaitingDetail('main')])
-      .toEqual(['Goes to main after the merge check — the coordinator is handling it.', WHY_NOT_DONE_WAITING_DETAIL]);
-    expect([whyNotDoneNeedsCallDetail(), whyNotDoneNeedsCallDetail('main')]).toEqual([
-      'Orbit saw no merge for it. The coordinator checked main has it and asked you to record the project done.',
-      WHY_NOT_DONE_NEEDS_CALL_DETAIL,
-    ]);
-    expect([landedOn(), landedOn('main')]).toEqual(['landed on main', PROJECT_DONE_COPY.landedOnMain]);
+    expect(PROJECT_DONE_COPY.onMain).toBe('on main');
+    expect(PROJECT_DONE_COPY.waitingDetail).toBe('Goes to main after the merge check — the coordinator is handling it.');
+    expect(PROJECT_DONE_COPY.needsCallDetail).toBe(
+      'Orbit saw no merge for it. The coordinator checked main has it and asked you to record the project done.');
+    expect(PROJECT_DONE_COPY.landedOnMain).toBe('landed on main');
     expect(landingReasonLabel(null)).toBe('Landed on main');
     for (const doc of [lanes, on('main')]) {
       const card = renderToStaticMarkup(<ProjectDoneCard project={doc} onRecordDone={() => {}} onNotYet={() => {}} />);
@@ -280,8 +270,40 @@ describe('the done cards, by the project’s main branch', () => {
     expect(html).toContain('5 on the project branch');
     expect(html).toContain('is-met is-warn">met · On the project branch');
     expect(html).toContain('Criteria 1–5 are on the project branch, not on main yet');
+    expect(html).toContain('Recording it done does not merge this work into main.');
     expect(html).toContain('Land project branch on main');
     expect(html).toContain(`card-action--primary">${PROJECT_DONE_COPY.notYet}<`);
     expect(html).toContain(`card-action--override">${PROJECT_DONE_COPY.recordAsDoneAnyway}<`);
+  });
+
+  it('omits the project-branch merge disclaimer when no finding is ON_PROJECT_BRANCH', () => {
+    const html = renderToStaticMarkup(
+      <ProjectDoneCard
+        project={on('main')}
+        escalated
+        doneCheck={{
+          criteriaDigest: '0'.repeat(64),
+          stateDigest: '1'.repeat(64),
+          ready: true,
+          findings: [
+            {
+              severity: 'WARN' as const,
+              code: 'DONE_CRITERION_UNLANDED' as const,
+              message: 'criterion 3 not on main',
+              requiredAction: 'Check main.',
+              criterion: { key: 'c3', ordinal: 3, text: 'Criterion 3' },
+              reason: 'NO_RECEIPT' as const,
+              tasks: [],
+              items: [],
+              jobs: [],
+            },
+          ],
+        }}
+        onRecordDone={() => {}}
+        onNotYet={() => {}}
+      />,
+    );
+    expect(html).toContain('Criterion 3 is not on main');
+    expect(html).not.toContain('Recording it done does not merge this work into main.');
   });
 });

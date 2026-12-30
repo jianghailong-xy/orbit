@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"orbit/mountfs"
 )
 
 // evalUseScratchHome gives the eval process an ORBIT_HOME of its own, under which the sessions' sockets live: a
@@ -143,6 +145,9 @@ func TestAgentEvalScenarioCatalogCoversTheContract(t *testing.T) {
 func TestAgentEvalGoldenAgentPassesEveryScenario(t *testing.T) {
 	evalUseScratchHome(t)
 	for _, sc := range evalScenarios() {
+		if sc.Setup.Worktree && mountfs.Supported() != nil {
+			continue // this machine serves no mount
+		}
 		agents, follow := goldenAgents(sc)
 		if agents == nil {
 			t.Errorf("%s has no golden agent", sc.ID)
@@ -167,6 +172,9 @@ func TestAgentEvalGradersCatchEveryMistake(t *testing.T) {
 		sc := evalScenarioByID(m.Scenario)
 		if sc == nil {
 			t.Fatalf("%s: no scenario %s", m.Name, m.Scenario)
+		}
+		if sc.Setup.Worktree && mountfs.Supported() != nil {
+			continue // this machine serves no mount
 		}
 		run, verdict, clauses := playScripted(t, sc, m.Agents, m.Agents)
 		if run.HarnessError != "" {

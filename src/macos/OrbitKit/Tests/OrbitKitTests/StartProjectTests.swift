@@ -174,26 +174,18 @@ final class StartProjectTests: XCTestCase {
 
     /// Every project is Automatic (docs/mocks/all-projects-automatic ③): only what the coordinator
     /// cannot decide comes to the owner.
-    func testTheOwnerKeepsTheTasksTheyConfirmTheCriteriaAndWhatCannotBeResolved() {
+    func testTheOwnerKeepsTheTasksTheyConfirmAndTheCriteria() {
         let p10 = [StartPlanNamedTask(label: "P10", title: "本部署切换到服务端执行")]
-        XCTAssertEqual(StartProject.comesToYou(line: .projectBranch, ownerConfirmed: p10,
-                                               escalationSeconds: 7_200), [
+        XCTAssertEqual(StartProject.comesToYou(line: .projectBranch, ownerConfirmed: p10), [
             .init(text: "P10 · 本部署切换到服务端执行", detail: "you confirm it"),
             .init(text: "Any change to the criteria"),
-            .init(text: "Problems it can’t resolve within 2 h"),
         ])
         // Directly into main, every merge asks the owner whoever runs the project.
-        XCTAssertEqual(StartProject.comesToYou(line: .main, ownerConfirmed: [],
-                                               escalationSeconds: 1_800).map(\.text),
-                       ["Each merge into main", "Any change to the criteria",
-                        "Problems it can’t resolve within 30 min"])
+        XCTAssertEqual(StartProject.comesToYou(line: .main, ownerConfirmed: []).map(\.text),
+                       ["Each merge into main", "Any change to the criteria"])
         let many = ["A", "B", "C", "D"].map { StartPlanNamedTask(label: $0, title: "\($0) task") }
-        XCTAssertEqual(StartProject.comesToYou(line: .projectBranch, ownerConfirmed: many,
-                                               escalationSeconds: 7_200).first,
+        XCTAssertEqual(StartProject.comesToYou(line: .projectBranch, ownerConfirmed: many).first,
                        .init(text: "4 tasks you confirm"))
-        XCTAssertEqual(StartProject.within(seconds: 7_200), "2 h")
-        XCTAssertEqual(StartProject.within(seconds: 5_400), "2 h")
-        XCTAssertEqual(StartProject.within(seconds: 600), "10 min")
     }
 
     // MARK: the words that are built
@@ -520,7 +512,7 @@ final class StartProjectTests: XCTestCase {
         ]))
         XCTAssertEqual(card?.settings?.line, .projectBranch)
         XCTAssertEqual(card?.differsFromRequest, [.line, .maxConcurrentTasks])
-        XCTAssertEqual(card.flatMap { $0.settings.map(RunSettings.line) },
+        XCTAssertEqual(card.flatMap { $0.settings.map { RunSettings.line($0) } },
                        "project/34Wvw… · 3 tasks at a time · no merge check")
 
         // Settings it cannot read are left off whole, and the card is still the card.
@@ -576,7 +568,7 @@ final class StartProjectTests: XCTestCase {
                                  "mergeCheckCommand": .string("npm test")]),
             "differsFromRequest": .array([]),
         ])))
-        XCTAssertEqual(card.settings.map(RunSettings.line), "A project branch · 3 tasks at a time · merge check set")
+        XCTAssertEqual(card.settings.map { RunSettings.line($0) }, "A project branch · 3 tasks at a time · merge check set")
 
         // A stored record that still says off draws the same line: no settings line names it.
         let off = try XCTUnwrap(ProjectStartSettings.parse(.object([
@@ -618,6 +610,10 @@ final class StartProjectTests: XCTestCase {
                               assignedRunnerId: nil, pendingApprovals: 1, waitingKind: .startRequest,
                               ownerItems: nil, branch: nil, updatedAt: nil)
         XCTAssertEqual(SessionHeader.waitingWord(for: waiting), StartProject.readyToStart)
+        // …and in the reader's language: the row draws the start card's own word.
+        let zhRow = OrbitL10n(.zhHans)
+        XCTAssertEqual(SessionHeader.waitingWord(for: waiting, l10n: zhRow), StartProject.Words(zhRow).readyToStart)
+        XCTAssertNotEqual(SessionHeader.waitingWord(for: waiting, l10n: zhRow), StartProject.readyToStart)
         XCTAssertEqual(SessionLine.make(for: waiting, live: true).text, "Ready to start")
     }
 }

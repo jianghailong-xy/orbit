@@ -4,8 +4,9 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { SandboxAdminSettings } from '@orbit/shared';
+import type { AdminPublicPreviewView, SandboxAdminSettings } from '@orbit/shared';
 import payloads from '../test/sandboxAdminPayloads.json';
+import previewPayloads from '../test/sandboxPreviewPayloads.json';
 
 /**
  * Admin → Sandboxes (docs/sandbox-design.md §5) over the answers of a real apiserver:
@@ -18,10 +19,12 @@ import payloads from '../test/sandboxAdminPayloads.json';
 vi.mock('../api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api')>()),
   api: vi.fn(),
+  listAdminPublicPreviews: vi.fn(),
+  revokeAdminPreview: vi.fn(),
 }));
 const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() };
 vi.mock('../lib/toast', () => ({ useToast: () => toast }));
-const { api, ApiError } = await import('../api');
+const { api, ApiError, listAdminPublicPreviews, revokeAdminPreview } = await import('../api');
 const { AdminSandboxesPage, LARGEST_SANDBOX_LABEL, largestSandboxText } = await import('./AdminSandboxesPage');
 
 type Refusal = { status: number; body: { message: string } };
@@ -30,6 +33,8 @@ type Refusal = { status: number; body: { message: string } };
 let read: SandboxAdminSettings | Refusal;
 let answers: Array<SandboxAdminSettings | Refusal>;
 let puts: unknown[];
+let publicRoutes: AdminPublicPreviewView[];
+let revokes: string[];
 let container: HTMLDivElement | null = null;
 let root: Root | null = null;
 
@@ -88,9 +93,26 @@ beforeEach(() => {
   read = payloads.settings;
   answers = [];
   puts = [];
+  publicRoutes = [];
+  revokes = [];
+  vi.mocked(listAdminPublicPreviews).mockReset().mockImplementation(async () => ({ previews: publicRoutes }));
+  vi.mocked(revokeAdminPreview).mockReset().mockImplementation(async (id: string) => {
+    revokes.push(id);
+    publicRoutes = publicRoutes.filter((r) => r.id !== id);
+    return previewPayloads.revokeReply;
+  });
   vi.mocked(api).mockReset();
   vi.mocked(api).mockImplementation(async (path: string, options: { method?: string; body?: unknown } = {}) => {
     const method = options.method ?? 'GET';
+    if (path === '/admin/sandboxes/previews' && method === 'GET') {
+      return { previews: publicRoutes };
+    }
+    if (path.startsWith('/admin/sandboxes/previews/') && path.endsWith('/revoke') && method === 'POST') {
+      const id = path.slice('/admin/sandboxes/previews/'.length, -'/revoke'.length);
+      revokes.push(id);
+      publicRoutes = publicRoutes.filter((r) => r.id !== id);
+      return previewPayloads.revokeReply;
+    }
     if (path !== '/admin/sandboxes') throw new Error(`the stand-in server has no ${method} ${path}`);
     if (method !== 'PUT') return answer(read);
     puts.push(structuredClone(options.body));
@@ -183,5 +205,34 @@ describe('Admin → Sandboxes', () => {
     expect(largestSandboxText(1, 4, 10)).toContain('a sandbox of 1 core has 4 GiB of memory and a 10 GiB disk');
     expect(largestSandboxText(8, 2, 5)).toContain('Memory follows CPU at 2 GiB per core, and disk at 5 GiB per core, so a sandbox of 8 cores has 16 GiB of memory and a 40 GiB disk');
     expect(largestSandboxText(0.5, 4, 5)).toContain('a 3 GiB disk');
+  });
+
+  it('toggles Public previews and revokes active public routes from real apiserver payloads', async () => {
+    publicRoutes = previewPayloads.adminPreviews.previews as unknown as AdminPublicPreviewView[];
+    answers = [previewPayloads.adminSettings];
+    await open();
+
+    const toggle = container!.querySelector<HTMLElement>('[role="switch"][aria-label="Public previews"]')!;
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    await act(async () => toggle.click());
+    await settle();
+    expect(saveButton().disabled).toBe(false);
+    await save();
+    expect(puts).toEqual([{ publicPreviews: true }]);
+    expect(toast.success).toHaveBeenCalledWith('Public previews turned on');
+
+    const tableRows = [...container!.querySelectorAll('.admin-previews-table tbody tr')];
+    expect(tableRows).toHaveLength(1);
+    expect(tableRows[0].textContent).toContain(publicRoutes[0].host);
+    expect(tableRows[0].textContent).toContain(publicRoutes[0].ownerEmail);
+
+    const routeId = publicRoutes[0].id;
+    const revokeBtn = tableRows[0].querySelector<HTMLButtonElement>('button')!;
+    expect(revokeBtn.textContent).toBe('Revoke');
+    await act(async () => revokeBtn.click());
+    await settle();
+    expect(revokes).toEqual([routeId]);
+    expect(toast.success).toHaveBeenCalledWith('Public preview revoked');
+    expect(container!.textContent).toContain('No active public routes.');
   });
 });

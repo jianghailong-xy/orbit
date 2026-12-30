@@ -1,0 +1,21 @@
+-- ══════════════════════════════════════════════════════════════════════════════════════════════
+-- 2363: a member of a team can import a task's legacy evidence (docs/team-design.md §5).
+--
+-- WHY
+-- ---
+-- 0184 held `imported_by_id`, the person who reviewed the comment they import, to the task's `owner_id`. The two were
+-- the same person then. A team's task is owned by the team, which is no person, so in a team every import failed on the
+-- CHECK.
+--
+-- WHAT CHANGES
+-- ------------
+-- The CHECK goes. The importer is still a person, by "task_legacy_evidence_import_reviewer_fkey", and who may import is
+-- the route's to say, as it is for every other write to the task. No row is written.
+--
+-- LOCKS, NUMBERING
+-- ----------------
+-- ACCESS EXCLUSIVE on "task_legacy_evidence_import" alone, for a catalog change. An apiserver of the release before runs
+-- on this schema as it did. 2363: this branch's highest was 2362, and 2370 was taken on another. It can run twice.
+-- ══════════════════════════════════════════════════════════════════════════════════════════════
+
+ALTER TABLE "task_legacy_evidence_import" DROP CONSTRAINT IF EXISTS "task_legacy_evidence_import_reviewer_is_owner";

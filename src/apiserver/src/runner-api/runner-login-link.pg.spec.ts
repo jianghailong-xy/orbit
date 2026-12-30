@@ -6,7 +6,8 @@
  *      from either of the two reports that carry a link, and the sign-in reads as failed.
  *  (2) The link of every engine lands on the row as its CLI printed it.
  *  (3) A sign-in ended that way starts again.
- *  (4) A refused link about a start the row has moved past leaves the row exactly as it was.
+ *  (4) A failure keeps the https page it asks the person to open, and never any other link.
+ *  (5) A refused link about a start the row has moved past leaves the row exactly as it was.
  *
  * Production code throughout: RunnersService and RunnerApiController. It only adds rows, and refuses
  * to run anywhere but the disposable server `coordinator-pg-test-safety` identifies.
@@ -167,7 +168,22 @@ suite('the sign-in link on real PostgreSQL', { timeout: 120_000 }, async (t) => 
     assert.equal((await columns(runnerId)).login_url, link);
   });
 
-  await t.test('(4) a refused link about a start the row has moved past leaves the row as it was', async () => {
+  await t.test('(4) a failure keeps its https link, drops any other, and says why either way', async () => {
+    const { ownerId, runnerId } = await runner();
+    const message = 'Verify your account to continue.';
+    const verify = 'https://accounts.google.com/signin/continue?x=1';
+    for (const [url, kept] of [[verify, verify], ...NOT_HTTPS_LINKS.map((bad) => [bad, null])] as Array<[string, string | null]>) {
+      await runners.startLogin(ownerId, runnerId, { engine: 'claude' });
+      const attempt = await attemptOf(runnerId);
+      await relay.loginResult({ id: runnerId }, { status: 'failed', url, attempt, message });
+      const state = await runners.getLoginState(ownerId, runnerId);
+      assert.deepEqual([state.status, state.url, state.message], ['failed', kept, message], JSON.stringify(url));
+    }
+    await runners.startLogin(ownerId, runnerId, { engine: 'claude' });
+    assert.equal((await runners.getLoginState(ownerId, runnerId)).url, null, 'gone with the next sign-in');
+  });
+
+  await t.test('(5) a refused link about a start the row has moved past leaves the row as it was', async () => {
     const { ownerId, runnerId } = await runner();
     await runners.startLogin(ownerId, runnerId, { engine: 'claude' });
     const stale = await attemptOf(runnerId);

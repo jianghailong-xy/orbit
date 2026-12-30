@@ -56,6 +56,12 @@ final class OwnerItemCardsTests: XCTestCase {
     }
 
     private func declaration(_ source: String, _ name: String) throws -> String {
+        // A constant the browser reads from the shared catalog says what its key says in English.
+        let keyed = try NSRegularExpression(pattern: "const \(name) = englishT\\('([A-Za-z.]+)'\\);")
+        if let match = keyed.firstMatch(in: source, range: NSRange(source.startIndex..., in: source)),
+           let range = Range(match.range(at: 1), in: source) {
+            return OrbitL10n(.en).t(String(source[range]))
+        }
         let pattern = "const \(name) =\\s*['\"](.+?)['\"];"
         let re = try NSRegularExpression(pattern: pattern, options: [.dotMatchesLineSeparators])
         guard let match = re.firstMatch(in: source, range: NSRange(source.startIndex..., in: source)),
@@ -109,23 +115,25 @@ final class OwnerItemCardsTests: XCTestCase {
     /// and a person moves between them, so "the same fact, told two ways" is the failure.
     func testTheOwnerItemWordsAreTheBrowsersDeclarations() throws {
         let web = try webSource(Self.webConsole)
-        let pairs: [(String, OwnerItemKind)] = [
-            ("OWNER_ITEM_APPROVE_MERGE", .promotionApproval),
-            ("OWNER_ITEM_COORDINATOR_QUESTION", .coordinatorQuestion),
-            ("OWNER_ITEM_ESCALATED", .escalated),
-            ("OWNER_ITEM_PAUSED", .fusePaused),
+        let pairs: [(String, String, OwnerItemKind)] = [
+            ("PROMOTION_APPROVAL: t('sessions.lineApproveMerge', { branch: main }),", OrbitL10n.Sessions.lineApproveMerge, .promotionApproval),
+            ("COORDINATOR_QUESTION: t('sessions.lineCoordinatorQuestion'),", OrbitL10n.Sessions.lineCoordinatorQuestion, .coordinatorQuestion),
+            ("ESCALATED: t('sessions.lineEscalated'),", OrbitL10n.Sessions.lineEscalated, .escalated),
+            ("FUSE_PAUSED: t('sessions.linePaused'),", OrbitL10n.Sessions.linePaused, .fusePaused),
             // Revision 29's fifth (§10.7, owner 2026-10-28), said verbatim by all three clients.
-            ("OWNER_ITEM_LANDED_WITHOUT_CONFIRMATION", .landedWithoutConfirmation),
+            ("LANDED_WITHOUT_CONFIRMATION: t('sessions.lineLandedUnconfirmed'),", OrbitL10n.Sessions.lineLandedUnconfirmed,
+             .landedWithoutConfirmation),
         ]
-        for (name, kind) in pairs {
-            XCTAssertEqual(try declaration(web, name), NeedsYouLogic.kindWord(kind),
-                           "\(name) drifted — first is the browser's, second is this client's.")
+        for (row, key, kind) in pairs {
+            XCTAssertTrue(web.contains(row), "the browser's row no longer draws \(key) for its kind")
+            XCTAssertEqual(OrbitL10n(.en).t(key, ["branch": .text("main")]), NeedsYouLogic.kindWord(kind),
+                           "\(key) drifted — first is the catalog's, second is this client's.")
         }
         // An escalated item says its short reason after the word, and the row composes it the way
         // the browser's `ownerItemWord` does — the same two pieces, the same separator between them.
         XCTAssertEqual(NeedsYouLogic.needSeparator, try declaration(web, "OWNER_ITEM_NEED_SEPARATOR"))
-        XCTAssertTrue(web.contains("`${OWNER_ITEM_ESCALATED}${OWNER_ITEM_NEED_SEPARATOR}${item.need}`"),
-                      "the browser builds the escalated row's words out of these two constants; this "
+        XCTAssertTrue(web.contains("`${kindWord}${OWNER_ITEM_NEED_SEPARATOR}${item.need}`"),
+                      "the browser builds the escalated row's words out of the kind's word and this separator; this "
                           + "client must join the same two the same way")
         XCTAssertEqual(NeedsYouLogic.oldestItemWord([SessionOwnerItem(
             itemId: "i", kind: .escalated, title: "t", since: "2026-09-13T10:00:00Z",
@@ -263,7 +271,8 @@ final class OwnerItemCardsTests: XCTestCase {
     private func candidate(_ state: PromotionState,
                            conflicts: [String] = [],
                            merged: ProjectPromotionView.Merged? = nil,
-                           execution: ProjectPromotionView.Execution? = nil) -> ProjectPromotionView {
+                           execution: ProjectPromotionView.Execution? = nil,
+                           tree: String? = "5e5bfca0000") -> ProjectPromotionView {
         ProjectPromotionView(
             promotionId: "pr-1", state: state,
             sourceRef: "refs/heads/project/bg-jobs", sourceSha: "58f3a4711d0c",
@@ -274,7 +283,8 @@ final class OwnerItemCardsTests: XCTestCase {
                                             expectedExitCode: 0, exitCode: 0, timedOut: false,
                                             durationMs: 372_000)],
             conflicts: conflicts, landsAs: "MERGE_COMMIT",
-            askedAt: "2026-09-13T10:00:00Z", recheckedAt: nil, merged: merged, execution: execution)
+            askedAt: "2026-09-13T10:00:00Z", recheckedAt: nil, merged: merged, execution: execution,
+            landsTreeSha: tree)
     }
 
     /// Four states, four cards — and the two that are neither: a candidate still being checked is
@@ -315,7 +325,9 @@ final class OwnerItemCardsTests: XCTestCase {
                        "3 of 6 met on this branch — merging does not close the project")
         XCTAssertNil(PromotionCards.criteriaLine(met: 0, of: 0),
                      "criteria nobody has read are not reported as none met")
-        XCTAssertEqual(PromotionCards.landsLine(ready), "exactly the tested tree 58f3a47 · as a merge commit")
+        XCTAssertEqual(PromotionCards.landsLine(ready), "exactly the tested tree 5e5bfca · as a merge commit",
+                       "the tree the checks ran on, not the branch's own commit")
+        XCTAssertEqual(PromotionCards.landsLine(candidate(.ready, tree: nil)), "as a merge commit")
         let now = RelativeTime.parse("2026-09-13T12:10:00Z")!
         XCTAssertEqual(PromotionCards.askedLine(ready, now: now), "asked 2h 10m ago")
     }
@@ -339,6 +351,23 @@ final class OwnerItemCardsTests: XCTestCase {
         XCTAssertEqual(PromotionCards.previewChecks(ready), "✓ Checks passed")
         XCTAssertEqual(PromotionCards.previewTitle(candidate(.declined)), PromotionCards.supersededTitle)
         XCTAssertEqual(PromotionCards.previewTitle(candidate(.blocked)), "Merge to main blocked")
+    }
+
+    /// A blocked merge's Chat about this tells the coordinator which merge, why, and who has it.
+    func testABlockedMergesChatCarriesItsFacts() {
+        let view = ProjectPromotionView(promotionId: "pr-1", state: .blocked, sourceRef: "refs/heads/project/x",
+                                        sourceSha: "abc", upstreamRef: "refs/heads/main", taskIds: ["t1"],
+                                        conflicts: ["a.swift"])
+        XCTAssertEqual(PromotionCards.chatBanner(view), "About this merge: project/x can’t merge into main yet")
+        let row = ProjectOpenItemRow(itemId: "item-1", kind: .integrationConflict, title: "Merge conflict",
+                                     waitingSince: "2026-09-13T12:00:00Z", assignee: .coordinator, promotionId: "pr-1")
+        let held = PromotionCards.chatContext(projectTitle: "Orbit", view: view, item: row)
+        XCTAssertTrue(held.hasPrefix("About the merge of project/x into main in “Orbit”, which can’t happen yet:\n\nWhy: "))
+        XCTAssertTrue(held.contains("\nException: Merge conflict"))
+        XCTAssertTrue(held.contains("\nWhere it stands: Coordinator is resolving it"))
+        XCTAssertTrue(held.contains("(promotion pr-1 · open item item-1"))
+        let alone = PromotionCards.chatContext(projectTitle: nil, view: view, item: nil)
+        XCTAssertTrue(alone.contains("Where it stands: no exception item has been filed for it yet"))
     }
 
     func testMergePreviewDoesNotReportPassedForMissingOrFailedChecks() {
@@ -394,7 +423,7 @@ final class OwnerItemCardsTests: XCTestCase {
         XCTAssertEqual(PromotionCards.resolvingLine(held, now: now), "Coordinator is resolving it · 12m")
         XCTAssertTrue(PromotionCards.resolvingSpins(held))
         XCTAssertFalse(PromotionCards.resolvingIsYours(held))
-        // The clock handed it over: the same press, the other holder, and nothing turning over
+        // An item listed as the owner's: the same press, the other holder, and nothing turning over
         // work that is waiting on the reader.
         let mine = ProjectOpenItemRow(itemId: "item-1", kind: .integrationConflict,
                                       title: "Merge conflict", waitingSince: "2026-09-13T12:00:00Z",

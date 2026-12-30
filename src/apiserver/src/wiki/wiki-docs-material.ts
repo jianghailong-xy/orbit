@@ -9,6 +9,8 @@ import {
   type WikiEntryKind,
   type WikiSourceKind,
 } from '@orbit/shared';
+import { reachesHidden } from '../auth/work-places';
+import { everybodyIn } from '../auth/work-visibility';
 import { soleToolUseSessionSql } from '../common/run-event-tool-calls';
 import { redactSecrets } from '../common/secret-redaction';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -501,7 +503,7 @@ async function entrySources(db: Reader, ownerId: string, entries: ReadonlyArray<
 /**
  * Records found, read through the one reader a record has, redacted as a footnote's check reads them, cut around what
  * found them and placed in their session, task and project: a record met twice, once. A record of an entry's that no
- * longer answers is `unresolved`.
+ * longer answers is `unresolved`, and so is one of private work in a team, whose documents everybody there reads.
  */
 async function placeRecords(
   db: Reader,
@@ -512,6 +514,7 @@ async function placeRecords(
   const unresolved: Array<{ kind: string; ref: string; entryId: string }> = [];
   // Every record read through the one reader, redacted as a footnote's check reads it; a record met twice, once.
   const reader: WikiPrincipal = { origin: 'maintenance', ownerId, userId: null, sessionId: null };
+  const everybody = await everybodyIn(db, ownerId);
   const seen = new Set<string>();
   const read: Array<{
     found: Found; ref: string; text: string; points: string[]; ownerWords: boolean; sessionId: string | null; eventType?: string;
@@ -519,7 +522,7 @@ async function placeRecords(
   }> = [];
   for (const item of found) {
     const record = await wiki.sourceText(db as unknown as Prisma.TransactionClient, reader, { kind: item.kind as WikiSourceKind, ref: item.ref }).catch(() => null);
-    if (!record || record.text === null) {
+    if (!record || record.text === null || await reachesHidden(db, everybody, [record.ref, record.sessionId])) {
       if (item.via) unresolved.push({ kind: item.kind, ref: item.ref, entryId: item.via.entryId });
       continue;
     }

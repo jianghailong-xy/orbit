@@ -4,12 +4,18 @@ import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.formatDate
+import io.orbitd.android.core.i18n.formatTime
 
 /** The conversation's Recap card ([RecapCard]; OrbitKit's `RecapCard`): when a conversation is at rest for it, what it says about
  * when the recap was written, and its words — held to RecapCard.swift word for word. */
@@ -72,16 +78,24 @@ class RecapCardTest {
         assertEquals("recap.hidden.s", RecapCard.hiddenPreferenceKey("s"))
     }
 
-    /** Every word of [RecapCardCopy] is declared, under the same name, in OrbitKit's RecapCard.swift — and nothing more is. */
+    /** Every word of [RecapCardCopy] is declared, under the same name, in OrbitKit's RecapCard.swift. */
     @Test fun everyWordIsTheSwiftCardsWord() {
         val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
             .first { File(it, "src/macos/OrbitKit/Sources/OrbitKit").isDirectory }
         val swift = File(root, "src/macos/OrbitKit/Sources/OrbitKit/App/RecapCard.swift").readText()
-        val words = RecapCardCopy::class.java.declaredFields.filter { it.type == String::class.java }
-            .associate { it.isAccessible = true; it.name to it.get(null) as String }
-        assertEquals(2, words.size)
+        val words = mapOf("word" to RecapCardCopy.word, "hide" to RecapCardCopy.hide)
         words.forEach { (name, value) ->
             assertTrue("RecapCard.swift no longer declares $name as \"$value\"", swift.contains("public static let $name = \"$value\""))
         }
+    }
+
+    /** In Simplified Chinese the time and the date are the language's own, not the English pattern's. */
+    @Test fun whenIsWrittenInTheReadersLanguage() {
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        val at = Date.from(Instant.parse("2026-10-17T05:44:00Z"))
+        val zone = TimeZone.getTimeZone("UTC")
+        assertEquals("${zh.formatDate(at, zone)} ${zh.formatTime(at, zone)}", RecapCard.whenWritten("2026-10-17T05:44:00Z", now, utc, zh))
+        val today = Date.from(Instant.parse("2026-10-22T09:41:00Z"))
+        assertEquals(zh.formatTime(today, zone), RecapCard.make(session(recapAt = "2026-10-22T09:41:00Z"), true, now, utc, l10n = zh)?.whenWritten)
     }
 }

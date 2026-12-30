@@ -24,6 +24,7 @@ import {
   type StartProjectResponse,
   differingStartSettings,
 } from '@orbit/shared';
+import { assertInCharge } from '../auth/work-decisions';
 import { PrismaService } from '../prisma/prisma.service';
 import { SessionsService } from '../sessions/sessions.service';
 import {
@@ -69,6 +70,7 @@ import {
 } from './project-done-request';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { settleRegatedLandings, type RegateResult } from './landing-owner-reach';
+import { endStagingAfterDone } from './settled-project-staging';
 
 /** One stated criterion, as every read surface reports it. */
 export interface AcceptanceCriterionStanding {
@@ -311,9 +313,11 @@ export class ProjectAcceptanceService {
     projectId: string,
     input: { criteriaDigest: string },
     actingSessionId?: string,
+    actorId = ownerId,
   ): Promise<StandardSetConfirmationView> {
     const refusal = refuseSessionAuthoredConfirmation(actingSessionId);
     if (refusal) throw new ForbiddenException(refusal);
+    await assertInCharge(this.prisma, ownerId, actorId, { projectId });
     const { startedAt } = await this.assertProject(ownerId, projectId);
 
     const stated = await ProjectAcceptanceService.statedCriteria(
@@ -334,6 +338,8 @@ export class ProjectAcceptanceService {
           ...(await defaultStartLine(tx, ownerId, projectId)),
           maxConcurrentTasks: project.maxConcurrentTasks,
         }),
+        null,
+        actorId,
       ).catch((error: unknown) => {
         // Started by another press between the read above and the start's lock: this one is then a
         // press on a started project, and confirms like one.
@@ -358,11 +364,10 @@ export class ProjectAcceptanceService {
       data: {
         ...words,
         projectId,
-        // The credentialed actor. On the owner door this is the same row as `ownerId` — the
-        // controller passes the authenticated user as both — and it is stored separately because
-        // it records WHO acted, not whose project it is.
+        // The credentialed actor. In a personal account this is the same row as `ownerId`, and it
+        // is stored separately because it records WHO acted, not whose project it is.
         ownerId,
-        confirmedById: ownerId,
+        confirmedById: actorId,
         criteriaDigest: currentVersion.digest,
         // Prisma types a JSON column as an object-or-scalar union; the array shape is the one
         // the CHECK constraint on the column requires, so the cast is the type system catching up
@@ -434,9 +439,11 @@ export class ProjectAcceptanceService {
     projectId: string,
     input: ProjectDoneRequestBody,
     actingSessionId?: string,
+    actorId = ownerId,
   ): Promise<ProjectDoneRecord> {
     const refusal = refuseProjectStatusWrite(ProjectStatus.DONE, actingSessionId);
     if (refusal) throw new ForbiddenException(refusal);
+    await assertInCharge(this.prisma, ownerId, actorId, { projectId });
     const unanchored = input.acceptedGaps.findIndex((gap) =>
       typeof gap.criterionKey !== 'string' || gap.criterionKey.trim() === '');
     if (unanchored >= 0) {
@@ -522,6 +529,7 @@ export class ProjectAcceptanceService {
         data: {
           status: ProjectStatus.DONE,
           doneBy: 'OWNER' satisfies ProjectDoneBy,
+          doneById: actorId,
           doneAt: at,
           doneCriteriaDigest: version.digest,
           doneTaskEpochs,
@@ -531,7 +539,7 @@ export class ProjectAcceptanceService {
         },
       });
       await answerDoneRequests(tx, {
-        ownerId,
+        userId: actorId,
         projectId,
         requestId,
         at,
@@ -547,6 +555,7 @@ export class ProjectAcceptanceService {
         requestId,
       };
     }, loggedRetry(this.logger, 'projectAcceptance.recordProjectDone'));
+    await endStagingAfterDone(this.prisma, projectId);
     this.projectDonePush()?.scheduleBadgeSync(ownerId);
     return recorded;
   }
@@ -575,9 +584,11 @@ export class ProjectAcceptanceService {
     projectId: string,
     input: StartProjectRequestBody,
     actingSessionId?: string,
+    actorId = ownerId,
   ): Promise<Omit<StartProjectResponse, 'coordinator'>> {
     const refusal = refuseSessionAuthoredConfirmation(actingSessionId);
     if (refusal) throw new ForbiddenException(refusal);
+    await assertInCharge(this.prisma, ownerId, actorId, { projectId });
     refuseAutomaticOff(input);
     if (input.line === 'MAIN' && input.projectBranchName !== undefined) {
       throw new BadRequestException(
@@ -614,6 +625,7 @@ export class ProjectAcceptanceService {
       input.criteriaDigest,
       async () => asked,
       input.requestId ?? null,
+      actorId,
     );
     await this.afterStart(ownerId, projectId, started);
     return {
@@ -660,7 +672,8 @@ export class ProjectAcceptanceService {
       tx: Prisma.TransactionClient,
       project: { maxConcurrentTasks: number },
     ) => Promise<ProjectStartSettings & Pick<StartLineSettings, 'deliveryMode'>>,
-    requestId: string | null = null,
+    requestId: string | null,
+    actorId: string,
   ): Promise<ProjectStartOutcome> {
     return withTransactionRetry(this.prisma, async (tx) => {
       const [project] = await tx.$queryRaw<Array<{
@@ -743,7 +756,7 @@ export class ProjectAcceptanceService {
           ...words,
           projectId,
           ownerId,
-          confirmedById: ownerId,
+          confirmedById: actorId,
           criteriaDigest: version.digest,
           criteriaMaterial: version.material as unknown as Prisma.InputJsonValue,
           confirmedAt: at,
@@ -751,9 +764,10 @@ export class ProjectAcceptanceService {
         },
         select: { id: true },
       });
-      await answerStartRequests(tx, { ownerId, projectId, at });
+      await answerStartRequests(tx, { userId: actorId, projectId, at });
       const regated = await sealProjectLandingPolicyOnStart(tx, {
         ownerId,
+        actorId,
         projectId,
         at,
         asked: asked.landingPolicy,

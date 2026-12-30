@@ -651,8 +651,8 @@ test('(2) the sweep neither escalates nor announces an item nobody owes, and the
         data: { turnState: null, lastTurnOutcome: 'FAILED', finishedAt: new Date() },
       });
       const clock = new ProjectOpenItemEscalationService(stack.prisma);
-      const escalated = (await clock.sweep()).filter((row) => row.projectId === w.projectId);
-      assert.deepEqual(escalated, [], 'the retired sweep escalates neither the zombie nor the owed item');
+      const escalated = (await clock.reclaimOwnerHeld()).filter((row) => row.projectId === w.projectId);
+      assert.deepEqual(escalated, [], 'neither the zombie nor the owed item is the owner\'s to give back');
       const left = await reread(stack, zombie);
       assert.deepEqual([left.state, left.assignee, left.assigneeReason, left.escalatedAt],
         ['OPEN', 'COORDINATOR', 'DEFAULT', null], 'the zombie was not handed to anybody');
@@ -672,8 +672,8 @@ test('(2) the sweep neither escalates nor announces an item nobody owes, and the
       const ticking = new ProjectOpenItemEscalationService(stack.prisma, push);
       const log = quietLog(ticking);
       let reclaimed = false;
-      const reclaim = ticking.reclaimAutoEscalated.bind(ticking);
-      ticking.reclaimAutoEscalated = async () => {
+      const reclaim = ticking.reclaimOwnerHeld.bind(ticking);
+      ticking.reclaimOwnerHeld = async () => {
         try {
           return await reclaim();
         } finally {
@@ -737,9 +737,10 @@ test('(3) every reader leaves out an item nobody owes, and counts the owed one b
       // A device for the owner, and the APNs round trip replaced by a record of what was sent.
       const pushed: string[] = [];
       (push as unknown as { authToken: () => string }).authToken = () => 'auth-token';
-      (push as unknown as { deliver: (tokens: unknown, body: string) => Promise<number> }).deliver =
+      (push as unknown as { deliver: (tokens: unknown, body: string | ((locale: 'en' | 'zh-Hans') => string)) => Promise<number> }).deliver =
         async (_tokens, body) => {
-          pushed.push((JSON.parse(body) as { openItemID?: string }).openItemID ?? 'badge');
+          const raw = typeof body === 'function' ? body('en') : body;
+          pushed.push((JSON.parse(raw) as { openItemID?: string }).openItemID ?? 'badge');
           return 1;
         };
       await stack.db.deviceToken.create({

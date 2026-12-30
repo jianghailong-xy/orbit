@@ -345,7 +345,7 @@ test('the Docker backend on real Docker', { skip: !CONFIG || !PG_URL, concurrenc
     const user = await db.user.create({ data: { email: `${label}-${randomUUID().slice(0, 8)}@example.invalid`, name: label } });
     return { label, userId: user.id, token: await jwt.signAsync({ sub: user.id, email: user.email }) };
   }
-  const mappingOf = async (o: Owner): Promise<ManagedRunner> => (await db.managedRunner.findUnique({ where: { ownerId: o.userId } }))!;
+  const mappingOf = async (o: Owner): Promise<ManagedRunner> => (await db.managedRunner.findFirst({ where: { ownerId: o.userId } }))!;
   async function pool(): Promise<Record<string, number>> {
     const [row] = (await sql.query(
       `SELECT cpu_millis_reserved, memory_bytes_reserved, pods_reserved, active_users_reserved, durable_bytes_reserved

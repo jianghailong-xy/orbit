@@ -166,6 +166,35 @@ func TestGitConfigDoesNotReloadOnWatchedDirMutations(t *testing.T) {
 			t.Fatalf("computed after symlink = %v, want real/hooks", sc)
 		}
 	})
+
+	t.Run("symlinked-root", func(t *testing.T) {
+		base := t.TempDir()
+		realRoot := filepath.Join(base, "private-var")
+		mustOK(t, os.Mkdir(realRoot, 0o755))
+		sroot := filepath.Join(base, "var-link")
+		if err := os.Symlink(realRoot, sroot); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+		realDir := filepath.Join(sroot, "real")
+		mustOK(t, os.Mkdir(realDir, 0o755))
+		subLink := filepath.Join(sroot, "sub")
+		mustOK(t, os.Symlink(realDir, subLink))
+
+		scfg := filepath.Join(t.TempDir(), "gitconfig")
+		mustOK(t, os.WriteFile(scfg, []byte("s"), 0o644))
+		sraw := []byte("file:" + scfg + "\x00core.hooksPath\nsub/hooks\x00")
+		sg := &gitConfig{
+			root:        sroot,
+			configFiles: []string{scfg},
+			now:         func() time.Time { return time.Unix(4000, 0) },
+			list:        func() ([]byte, error) { return sraw, nil },
+		}
+		sc, err := sg.current()
+		mustOK(t, err)
+		if !hasComputedPath(sc, []string{"sub", "hooks"}) || !hasComputedPath(sc, []string{"real", "hooks"}) {
+			t.Fatalf("computed under symlinked root = %v, want sub/hooks and real/hooks", sc)
+		}
+	})
 }
 
 func TestGitConfigBareProgramAndDirMtime(t *testing.T) {

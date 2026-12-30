@@ -4,6 +4,7 @@ import { AgentProvider } from '@orbit/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { KeyOutlined, PlusOutlined } from '@ant-design/icons';
 import { api } from '../api';
+import { MovePool } from '../components/accounts/MovePool';
 import {
   availabilityOf,
   PoolAccountsModal,
@@ -14,14 +15,16 @@ import {
 import { CodexSignInModal } from '../components/CodexSignIn';
 import { ProviderTile } from '../components/ProviderGallery';
 import { AddKeyModal, ReplaceKeyModal, WhoCanUseItCard } from '../components/SharedPool';
-import { DANGER_ZONE, SettingsCard, SettingsRow, SettingsSection } from '../components/settings';
+import { SettingsCard, SettingsRow, SettingsSection } from '../components/settings';
 import { Button } from '../components/ui/Button';
 import { Dialog } from '../components/ui/Dialog';
 import { Popconfirm } from '../components/ui/Popconfirm';
 import { Radio, RadioGroup } from '../components/ui/Radio';
 import { Spinner } from '../components/ui/Spinner';
 import { codexLoginPath, isLoginPool, loginName, poolLogins, type CodexLogin } from '../lib/codexLogin';
+import { useManagesAccount, useTeam } from '../lib/accounts';
 import { encodeId, routeId } from '../lib/idCodec';
+import { useLocale } from '../lib/locale';
 import { PROVIDERS_BASE, PROVIDERS_LIST_KEY, type ProviderRow } from '../lib/providerAdmin';
 import {
   poolRefusals,
@@ -38,6 +41,7 @@ import {
   ownsPool,
   poolAccessQuery,
   poolOwner,
+  runsTeamPool,
   SHARED_POOLS_BASE,
   sharedPoolAsProviderPool,
   sharedPoolsQuery,
@@ -53,9 +57,11 @@ import { useToast } from '../lib/toast';
  * opens a Codex pool (CodexPoolPage): one of the user's own, or one somebody added them to.
  */
 export function ProviderPoolPage() {
+  const { t } = useLocale();
   const message = useToast();
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const manages = useManagesAccount();
   const location = useLocation();
   const poolId = routeId(useParams().id);
   const pools = useQuery(providerPoolsQuery());
@@ -76,18 +82,18 @@ export function ProviderPoolPage() {
       api(`/providers/pools/${encodeId(poolId!)}/members/${encodeId(member.id)}`, { method: 'DELETE' }),
     onSuccess: (_, member) => {
       refresh();
-      message.success(`${member.label} left the pool`);
+      message.success(t('settings.poolLeftToast', { label: member.label }));
     },
-    onError: (e: Error) => message.error("Couldn't remove the account from the pool", e.message),
+    onError: (e: Error) => message.error(t('settings.poolRemoveAccountFailed'), e.message),
   });
   const removePool = useMutation({
     mutationFn: () => api(`/providers/pools/${encodeId(poolId!)}`, { method: 'DELETE' }),
     onSuccess: () => {
       refresh();
-      message.success('Pool deleted');
+      message.success(t('settings.poolDeletedToast'));
       navigate('/settings/providers/pools');
     },
-    onError: (e: Error) => message.error("Couldn't delete the pool", e.message),
+    onError: (e: Error) => message.error(t('settings.poolDeleteFailed'), e.message),
   });
 
   if (pools.isPending || shared.isPending || access.isLoading) {
@@ -107,9 +113,9 @@ export function ProviderPoolPage() {
     return (
       <div className="provider-form">
         <Link className="provider-back" to="/settings/providers/pools">
-          ‹ Account pools
+          {t('settings.poolBackAccountPools')}
         </Link>
-        <div style={{ marginTop: 16, color: 'var(--text-3)' }}>That pool no longer exists.</div>
+        <div style={{ marginTop: 16, color: 'var(--text-3)' }}>{t('settings.providersPoolGone')}</div>
       </div>
     );
   }
@@ -117,7 +123,7 @@ export function ProviderPoolPage() {
   return (
     <div style={{ maxWidth: 900, margin: '0 auto' }}>
       <Link className="provider-back" to="/settings/providers/pools">
-        ‹ Account pools
+        {t('settings.poolBackAccountPools')}
       </Link>
       <div className="pool-page-head">
         <div style={{ minWidth: 0 }}>
@@ -125,46 +131,49 @@ export function ProviderPoolPage() {
             {pool.label}
           </h1>
           <div style={{ color: 'var(--text-3)', fontSize: 12 }}>
-            Account pool · {availabilityOf(pool, refusals)} · each session starts on the account whose
-            quota resets soonest, so none of it goes unused, and stays on it until that one runs out.
+            {t('settings.poolAccountPoolSubtitle', { availability: availabilityOf(pool, refusals, t) })}
           </div>
         </div>
-        <Button variant="primary" disabled={keys.isPending} onClick={() => setAdding(true)}>
-          Add account
-        </Button>
+        {manages && (
+          <Button variant="primary" disabled={keys.isPending} onClick={() => setAdding(true)}>
+            {t('settings.poolAddAccount')}
+          </Button>
+        )}
       </div>
 
       <div className="re-card pool-card pool-detail" data-pool={pool.id}>
         <div className="re-head">
-          <span className="re-runner">Accounts</span>
+          <span className="re-runner">{t('settings.poolAccountsHeader')}</span>
           <span className="re-head-sp" />
           <PoolGauge pool={pool} />
         </div>
-        <PoolMembers pool={pool} refusals={refusals} onRemove={(member) => removeMember.mutate(member)} />
+        <PoolMembers pool={pool} refusals={refusals} onRemove={manages ? (member) => removeMember.mutate(member) : undefined} />
       </div>
 
-      <SettingsSection title={DANGER_ZONE} danger className="pool-danger">
-        <SettingsCard>
-          <SettingsRow
-            title="Delete pool"
-            description="Its accounts stay as they are — only the pool goes."
-            control={
-              <Popconfirm
-                title={`Delete ${pool.label}?`}
-                description="Its accounts stay as they are — only the pool goes."
-                confirmText="Delete"
-                danger
-                onConfirm={() => removePool.mutate()}
-                trigger={
-                  <Button danger loading={removePool.isPending}>
-                    Delete pool
-                  </Button>
-                }
-              />
-            }
-          />
-        </SettingsCard>
-      </SettingsSection>
+      {manages && (
+        <SettingsSection title={t('settings.dangerZone')} danger className="pool-danger">
+          <SettingsCard>
+            <SettingsRow
+              title={t('settings.poolDeletePool')}
+              description={t('settings.poolDeleteAccountsStay')}
+              control={
+                <Popconfirm
+                  title={t('settings.poolDeleteTitle', { label: pool.label })}
+                  description={t('settings.poolDeleteAccountsStay')}
+                  confirmText={t('common.delete')}
+                  danger
+                  onConfirm={() => removePool.mutate()}
+                  trigger={
+                    <Button danger loading={removePool.isPending}>
+                      {t('settings.poolDeletePool')}
+                    </Button>
+                  }
+                />
+              }
+            />
+          </SettingsCard>
+        </SettingsSection>
+      )}
 
       {adding && <PoolAccountsModal rows={keys.data ?? []} pool={pool} onClose={() => setAdding(false)} />}
     </div>
@@ -174,8 +183,6 @@ export function ProviderPoolPage() {
 /** No key of a shared pool is one of the user's own provider rows, so none is refused as one — and
  *  neither is the ChatGPT account of a Codex pool of one's own. */
 const NO_REFUSALS: PoolRefusals = new Map();
-
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** What the page has open: the choice of what to add, the sign-in — of one more account, or of one OpenAI
  *  signed out — Add a key, or Replace key for one OpenAI refused. */
@@ -205,12 +212,16 @@ function CodexPoolPage({
   access?: SharedPool;
   signInFirst: boolean;
 }) {
+  const { t } = useLocale();
   const message = useToast();
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const pool = own ? (access ? ownPoolWithAccess(own, access) : own) : sharedPoolAsProviderPool(access!);
+  const pool = own ? (access ? ownPoolWithAccess(own, access, t) : own) : sharedPoolAsProviderPool(access!, t);
   const mine = !access || ownsPool(access);
-  const people = !!access && hasPeople(access);
+  const team = useTeam();
+  // Whose it is to delete: its owner's, and a team's pool its admins'.
+  const deletes = mine || (!!access && runsTeamPool(access));
+  const people = !!access && (hasPeople(access) || !!access.team);
   const logins = own ? poolLogins(own) : (access?.logins ?? []);
   const keys = access?.keys ?? [];
   // How many ChatGPT accounts the pool holds, to whoever reads it — what the card says about them is the
@@ -234,85 +245,90 @@ function CodexPoolPage({
       }),
     onSuccess: (_, login) => {
       refresh();
-      message.success(`${loginName(login)} is signed out`);
+      message.success(t('settings.poolSignedOutToast', { label: loginName(login, t) }));
     },
-    onError: (e: Error) => message.error("Couldn't sign out the account", e.message),
+    onError: (e: Error) => message.error(t('settings.poolSignOutFailed'), e.message),
   });
   const switchKey = useMutation({
     mutationFn: ({ key, enabled }: { key: SharedPoolKey; enabled: boolean }) =>
       api(`${at}/keys/${encodeId(key.id)}`, { method: 'PATCH', body: { enabled } }),
     onSuccess: refresh,
     onError: (e: Error, { enabled }) =>
-      message.error(enabled ? "Couldn't enable the key" : "Couldn't disable the key", e.message),
+      message.error(enabled ? t('settings.poolEnableKeyFailed') : t('settings.poolDisableKeyFailed'), e.message),
   });
   const removeKey = useMutation({
     mutationFn: (key: SharedPoolKey) => api(`${at}/keys/${encodeId(key.id)}`, { method: 'DELETE' }),
     onSuccess: (_, key) => {
       refresh();
-      message.success(`${key.label} is out of the pool`);
+      message.success(t('settings.poolRemovedKeyToast', { label: key.label }));
     },
-    onError: (e: Error) => message.error("Couldn't remove the key", e.message),
+    onError: (e: Error) => message.error(t('settings.poolRemoveKeyFailed'), e.message),
   });
   // The way out: its owner deletes it — a pool of their own where its accounts are, one made on the
   // shared pools page where its keys are — and anybody else leaves it.
   const goOut = useMutation({
     mutationFn: () =>
-      !mine
+      !deletes
         ? api(`${at}/leave`, { method: 'POST' })
         : api(own ? `/providers/pools/${encodeId(pool.id)}` : at, { method: 'DELETE' }),
     onSuccess: () => {
       refresh();
-      message.success(mine ? 'Pool deleted' : `You left ${pool.label}`);
+      message.success(deletes ? t('settings.poolDeletedToast') : t('settings.poolLeftPoolToast', { label: pool.label }));
       navigate('/settings/providers/pools');
     },
-    onError: (e: Error) => message.error(mine ? "Couldn't delete the pool" : "Couldn't leave the pool", e.message),
+    onError: (e: Error) => message.error(deletes ? t('settings.poolDeleteFailed') : t('settings.poolLeaveFailed'), e.message),
   });
 
   // What deleting it takes off the Orbit server: its ChatGPT sign-ins, its API keys, or both.
-  const gone = [
-    ...(own && (logins.length > 0 || keys.length === 0)
-      ? [logins.length === 1 ? 'ChatGPT sign-in' : 'ChatGPT sign-ins']
-      : []),
-    ...(!own || keys.length > 0 ? ['API keys'] : []),
-  ];
-  const deleted = `Its ${gone.join(' and ')} ${gone.join() === 'ChatGPT sign-in' ? 'is' : 'are'} deleted from the Orbit server`;
-  const outNote = !mine
-    ? 'Your keys leave with you.'
-    : people
-      ? `${deleted}, and nobody can run on it.`
-      : `${deleted} with it.`;
+  const hasSignIns = !!own && (logins.length > 0 || keys.length === 0);
+  const hasApiKeys = !own || keys.length > 0;
+  const outNote = access?.team
+    ? `Its API keys and ChatGPT sign-ins are deleted from the Orbit server, and nobody in ${team?.name ?? 'the team'} can run on it.`
+    : !mine
+    ? t('settings.poolLeaveNote')
+    : hasSignIns && hasApiKeys
+      ? logins.length === 1
+        ? t(people ? 'settings.poolDeleteNoteSignInAndKeysShared' : 'settings.poolDeleteNoteSignInAndKeysAlone')
+        : t(people ? 'settings.poolDeleteNoteSignInsAndKeysShared' : 'settings.poolDeleteNoteSignInsAndKeysAlone')
+      : hasSignIns
+        ? logins.length === 1
+          ? t(people ? 'settings.poolDeleteNoteSignInShared' : 'settings.poolDeleteNoteSignInAlone')
+          : t(people ? 'settings.poolDeleteNoteSignInsShared' : 'settings.poolDeleteNoteSignInsAlone')
+        : t(people ? 'settings.poolDeleteNoteKeysShared' : 'settings.poolDeleteNoteKeysAlone');
   const owner = access ? poolOwner(access) : undefined;
   // Who can use it, and what each of them runs on — the first thing said of a pool after what it is.
-  const who = !mine
-    ? `${owner?.name}’s`
+  const who = access?.team
+    ? `Everyone in ${team?.name ?? 'the team'}`
+    : !mine
+    ? t('settings.poolWhose', { owner: owner?.name ?? '' })
     : people
-      ? `Me and ${plural(access!.people.length - 1, 'person', 'people')}`
-      : 'Just me';
+      ? t('settings.poolMeAndOthers', { count: access!.people.length - 1 })
+      : t('settings.poolJustMe');
   const how = !mine
     ? accounts
-      ? 'each session starts on its ChatGPT accounts; the API keys when none of them can run.'
-      : `your sessions run on the API keys${access!.ownKeyFirst ? ', your own first' : ''}.`
+      ? t('settings.poolHowMemberAccounts')
+      : t(access!.ownKeyFirst ? 'settings.poolHowMemberKeysOwnFirst' : 'settings.poolHowMemberKeys')
     : !own
-      ? 'each session starts on the key with the most room, and stays on it until that one runs out.'
+      ? t('settings.poolHowKeys')
       : people
-        ? 'each session starts on your ChatGPT accounts; the API keys when none of them can run.'
-        : 'each session starts on the account whose quota resets soonest, and stays on it until that one runs out.';
+        ? t('settings.poolHowShared')
+        : t('settings.poolHowJustMe');
 
   return (
     <div style={{ maxWidth: 900, margin: '0 auto' }}>
       <Link className="provider-back" to="/settings/providers/pools">
-        ‹ Account pools
+        {t('settings.poolBackAccountPools')}
       </Link>
       <div className="pool-page-head">
         <div style={{ minWidth: 0 }}>
           <div className="pool-page-title">
             <PoolEngineMark pool={pool} size={26} />
             <h1 className="page-title">{pool.label}</h1>
-            {people && <span className="re-chip pool-shared-chip">Shared</span>}
+            {people && <span className="re-chip pool-shared-chip">{t('settings.poolChipShared')}</span>}
           </div>
           <div className="pool-sub">
-            Codex pool · <b>{who}</b> · {!mine && `${plural(access!.people.length, 'person', 'people')} · `}
-            {availabilityOf(pool, NO_REFUSALS)} · {how}
+            {t('settings.poolCodexPoolTitle')} · <b>{who}</b> · {!mine && !access?.team && `${t('settings.poolCountPeople', { count: access!.people.length })} · `}
+            {availabilityOf(pool, NO_REFUSALS, t)} · {how}
           </div>
         </div>
         {/* One ChatGPT account after another, or a key — what kind is the first thing asked — for anyone
@@ -332,7 +348,7 @@ function CodexPoolPage({
               )
             }
           >
-            {mayAddAccount ? 'Add account' : 'Add a key'}
+            {mayAddAccount ? t('settings.poolAddAccount') : t('settings.poolAddAKey')}
           </Button>
         )}
       </div>
@@ -340,7 +356,7 @@ function CodexPoolPage({
       <div className="re-card pool-card pool-detail" data-pool={pool.id}>
         <div className="re-head">
           <span className="re-runner">
-            Accounts{mine && <span className="pool-head-count">{pool.members.length}</span>}
+            {t('settings.poolAccountsHeader')}{(mine || access?.team) && <span className="pool-head-count">{pool.members.length}</span>}
           </span>
           <span className="re-head-sp" />
           <PoolGauge pool={pool} />
@@ -370,28 +386,33 @@ function CodexPoolPage({
         />
       )}
 
-      <SettingsSection title={DANGER_ZONE} danger className="pool-danger">
-        <SettingsCard>
-          <SettingsRow
-            title={mine ? 'Delete pool' : 'Leave pool'}
-            description={<span className="pool-danger-note">{outNote}</span>}
-            control={
-              <Popconfirm
-                title={mine ? `Delete ${pool.label}?` : `Leave ${pool.label}?`}
-                description={outNote}
-                confirmText={mine ? 'Delete' : 'Leave'}
-                danger
-                onConfirm={() => goOut.mutate()}
-                trigger={
-                  <Button danger loading={goOut.isPending}>
-                    {mine ? 'Delete pool' : 'Leave pool'}
-                  </Button>
-                }
-              />
-            }
-          />
-        </SettingsCard>
-      </SettingsSection>
+      {access && <MovePool pool={access} />}
+
+      {/* Nobody leaves a team's pool by itself: they are in it as long as they are in the team. */}
+      {(deletes || !access?.team) && (
+        <SettingsSection title={t('settings.dangerZone')} danger className="pool-danger">
+          <SettingsCard>
+            <SettingsRow
+              title={deletes ? t('settings.poolDeletePool') : t('settings.poolLeavePool')}
+              description={<span className="pool-danger-note">{outNote}</span>}
+              control={
+                <Popconfirm
+                  title={deletes ? t('settings.poolDeleteTitle', { label: pool.label }) : t('settings.poolLeaveTitle', { label: pool.label })}
+                  description={outNote}
+                  confirmText={deletes ? t('common.delete') : t('settings.poolLeave')}
+                  danger
+                  onConfirm={() => goOut.mutate()}
+                  trigger={
+                    <Button danger loading={goOut.isPending}>
+                      {deletes ? t('settings.poolDeletePool') : t('settings.poolLeavePool')}
+                    </Button>
+                  }
+                />
+              }
+            />
+          </SettingsCard>
+        </SettingsSection>
+      )}
 
       {dialog?.kind === 'choose' && (
         <AddAccountModal
@@ -434,19 +455,20 @@ function AddAccountModal({
   onContinue: (kind: 'chatgpt' | 'key') => void;
   onClose: () => void;
 }) {
+  const { t } = useLocale();
   const [kind, setKind] = useState<'chatgpt' | 'key'>('chatgpt');
   return (
     <Dialog
       open
       width={500}
       className="pool-dialog"
-      title={`Add an account to ${pool.label}`}
+      title={t('settings.poolAddAccountModalTitle', { label: pool.label })}
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose}>{t('common.cancel')}</Button>
           <Button variant="primary" onClick={() => onContinue(kind)}>
-            Continue
+            {t('settings.poolContinue')}
           </Button>
         </>
       }
@@ -454,26 +476,18 @@ function AddAccountModal({
       <RadioGroup<'chatgpt' | 'key'>
         name="add-account-kind"
         className="add-kinds"
-        aria-label="What to add"
+        aria-label={t('settings.poolWhatToAddAria')}
         value={kind}
         onValueChange={setKind}
       >
         <Radio value="chatgpt" className="add-kind">
           <ProviderTile slug="openai" label="ChatGPT" size={24} />
           <span>
-            <span className="add-kind-t">Sign in with ChatGPT</span>
+            <span className="add-kind-t">{t('settings.codexSignInTitle')}</span>
             <span className="add-kind-s">
-              {accounts > 0 ? 'Another ChatGPT account of yours.' : 'A ChatGPT account of yours.'}{' '}
-              {mine ? (
-                <>
-                  <b>Everyone in the pool runs on it</b> once you share the pool — until then, your
-                  sessions alone.
-                </>
-              ) : (
-                <>
-                  <b>Everyone in the pool runs on it</b>, you included.
-                </>
-              )}
+              {accounts > 0 ? t('settings.poolKindChatGptAnother') : t('settings.poolKindChatGptFirst')}{' '}
+              <b>{t('settings.poolKindChatGptBold')}</b>
+              {mine ? t('settings.poolKindChatGptMineRest') : t('settings.poolKindChatGptMemberRest')}
             </span>
           </span>
         </Radio>
@@ -482,10 +496,10 @@ function AddAccountModal({
             <KeyOutlined />
           </span>
           <span>
-            <span className="add-kind-t">Paste an OpenAI API key</span>
+            <span className="add-kind-t">{t('settings.poolKindKeyTitle')}</span>
             <span className="add-kind-s">
-              An organization or project key. <b>Everyone who can use this pool runs on it</b>, up to a
-              monthly limit you set.
+              {t('settings.poolKindKeyLead')} <b>{t('settings.poolKindKeyBold')}</b>
+              {t('settings.poolKindKeyRest')}
             </span>
           </span>
         </Radio>

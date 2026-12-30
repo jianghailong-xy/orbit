@@ -1,4 +1,5 @@
-import type { SessionGuestSuggestion } from '@orbit/shared';
+import { formatUiDate, type SessionGuestSuggestion, type UiLanguage } from '@orbit/shared';
+import { currentLanguage, currentTranslator, type Translator } from './localeState';
 
 /** How many people the email field of People who can reply suggests at once (board share-links/14). */
 export const GUEST_SUGGESTIONS_SHOWN = 5;
@@ -45,8 +46,13 @@ export function matchGuestSuggestions(people: readonly SessionGuestSuggestion[],
 }
 
 /** When the owner last invited them, as the row's end says it: Today, or the month and day. */
-export function lastInvitedLabel(iso: string, now = new Date()): string {
+export function lastInvitedLabel(
+  iso: string,
+  now = new Date(),
+  language: UiLanguage = currentLanguage(),
+  t: Translator['t'] = currentTranslator().t,
+): string {
   const at = new Date(iso);
-  if (at.toDateString() === now.toDateString()) return 'Today';
-  return at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  if (at.toDateString() === now.toDateString()) return t('sessions.listToday');
+  return formatUiDate(at, language, { month: 'short', day: 'numeric' });
 }

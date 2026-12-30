@@ -15,6 +15,8 @@
  * entry when its card opens, or not drawn.
  */
 import {
+  formatUiNumber,
+  type UiLanguage,
   type WikiArticleDirectory,
   type WikiArticleDirectoryTopic,
   type WikiArticleIndex,
@@ -22,8 +24,14 @@ import {
   type WikiArticleView,
   type WikiEntryKind,
 } from '@orbit/shared';
-import { WIKI_HISTORY_MAINTENANCE, WIKI_PATH, WIKI_TOPIC_GROUPS, byChangedAtDesc, shortSha, type WikiEntry, type WikiSource } from './wiki';
+import { currentLanguage, currentTranslator, englishTranslator, type Translator } from './localeState';
+import { WIKI_PATH, byChangedAtDesc, shortSha, wikiTopicGroups, type WikiEntry, type WikiSource } from './wiki';
 import { wikiMonthDay } from './wikiReviewMode';
+
+type WikiT = Translator['t'];
+const enT: WikiT = englishTranslator.t;
+const activeT = (): WikiT => currentTranslator().t;
+const activeLang = (): UiLanguage => currentLanguage();
 
 export type {
   WikiArticleDirectory,
@@ -50,63 +58,72 @@ export const wikiIndexPath = (spaceSlug: string): string => `${WIKI_PATH}/${spac
 // ── The words ───────────────────────────────────────────────────────────────────────────────────
 
 /** The directory: its three ways in, then the categories. `Contents` heads it in the phone drawer. */
-export const WIKI_CONTENTS = 'Contents';
-export const WIKI_DIRECTORY_HOME = 'Home';
-export const WIKI_BROWSE = 'Browse by category';
-export const WIKI_AZ_INDEX = 'A–Z index';
+export const WIKI_CONTENTS = enT('wiki.contents');
+export const WIKI_DIRECTORY_HOME = enT('wiki.directoryHome');
+export const WIKI_BROWSE = enT('wiki.browse');
+export const WIKI_AZ_INDEX = enT('wiki.azIndex');
 /** The heading over topics no category has been given (`uncategorized`). */
-export const WIKI_OTHER_TOPICS = 'Other';
+export const WIKI_OTHER_TOPICS = enT('wiki.otherTopics');
 
 /** An article's head: the line under its tags. */
-export function wikiArticleUpdated(article: Pick<WikiArticleView, 'generatedAt' | 'ref' | 'entryCount'>): string {
-  const day = wikiMonthDay(article.generatedAt) ?? '';
-  const at = article.ref ? ` at ${shortSha(article.ref)}` : '';
-  return `Updated ${day}${at} · written by ${WIKI_HISTORY_MAINTENANCE} from ${wikiCount(article.entryCount)} ${
-    article.entryCount === 1 ? 'entry' : 'entries'
-  }`;
+export function wikiArticleUpdated(
+  article: Pick<WikiArticleView, 'generatedAt' | 'ref' | 'entryCount'>,
+  t: WikiT = activeT(),
+  lang: UiLanguage = activeLang(),
+): string {
+  const day = wikiMonthDay(article.generatedAt, lang) ?? '';
+  const by = t('wiki.historyMaintenance');
+  const entries = wikiEntryCount(article.entryCount, t, lang);
+  if (article.ref) return t('wiki.articleUpdatedAt', { day, ref: shortSha(article.ref), by, entries });
+  return t('wiki.articleUpdated', { day, by, entries });
 }
 
 /** The footnotes under the text, and the entries under them. */
-export const WIKI_FOOTNOTES = 'Footnotes';
-export const wikiEntriesCited = (count: number): string => `${count} ${count === 1 ? 'entry' : 'entries'} cited`;
-export const WIKI_ARTICLE_ENTRIES = 'Entries';
+export const WIKI_FOOTNOTES = enT('wiki.footnotes');
+export const wikiEntriesCited = (count: number, t: WikiT = activeT()): string =>
+  t('wiki.entriesCited', { count });
+export const WIKI_ARTICLE_ENTRIES = enT('wiki.articleEntries');
 /**
  * What the list under an article is, in mock 13's words: the entries the article is written from —
  * every one its read names (`entryIds`), the cited ones leading their groups.
  */
-export const wikiArticleEntriesHint = (count: number): string => `the ${wikiCount(count)} this article is written from, by kind`;
+export const wikiArticleEntriesHint = (count: number, t: WikiT = activeT(), lang: UiLanguage = activeLang()): string =>
+  t('wiki.articleEntriesHint', { count: wikiCount(count, lang) });
 /** A footnote whose entry the wiki no longer has: the number stays, the card says so. */
-export const WIKI_FOOTNOTE_GONE = 'This entry is no longer in the wiki.';
+export const WIKI_FOOTNOTE_GONE = enT('wiki.footnoteGone');
 /** The entry card's last line: what backs it, and the ref its anchor was checked at. */
-export function wikiSourcesLine(sources: number, sessions: number): string {
-  const parts = [`${sources} ${sources === 1 ? 'source' : 'sources'}`];
-  if (sessions > 0) parts.push(`${sessions} ${sessions === 1 ? 'session' : 'sessions'}`);
+export function wikiSourcesLine(sources: number, sessions: number, t: WikiT = activeT()): string {
+  const parts = [t('wiki.sourceCount', { count: sources })];
+  if (sessions > 0) parts.push(t('wiki.sessionCount', { count: sessions }));
   return parts.join(' · ');
 }
 /** A topic with no article yet, on its own page: why there is no text over its entries. */
-export const WIKI_NO_ARTICLE_YET = 'No article yet. The maintenance run writes one once this topic has entries.';
+export const WIKI_NO_ARTICLE_YET = enT('wiki.noArticleYet');
 
 /** Browse by category. */
-export const wikiBrowseSummary = (articles: number, topics: number, entries: number): string =>
-  `${wikiArticleCount(articles)} · ${wikiCount(topics)} ${topics === 1 ? 'topic' : 'topics'} · ${wikiEntryCount(entries)}`;
-export const wikiCategorySummary = (topics: number, articles: number, entries: number): string =>
-  `${wikiCount(topics)} ${topics === 1 ? 'topic' : 'topics'} · ${wikiArticleCount(articles)} · ${wikiEntryCount(entries)}`;
+export const wikiBrowseSummary = (articles: number, topics: number, entries: number, t: WikiT = activeT(), lang: UiLanguage = activeLang()): string =>
+  `${wikiArticleCount(articles, t, lang)} · ${t('wiki.topicCount', { count: topics, formatted: wikiCount(topics, lang) })} · ${wikiEntryCount(entries, t, lang)}`;
+export const wikiCategorySummary = (topics: number, articles: number, entries: number, t: WikiT = activeT(), lang: UiLanguage = activeLang()): string =>
+  `${t('wiki.topicCount', { count: topics, formatted: wikiCount(topics, lang) })} · ${wikiArticleCount(articles, t, lang)} · ${wikiEntryCount(entries, t, lang)}`;
 /** A topic's line in Browse: the entries its article was written from, and its articles. */
-export const wikiBrowseTopicLine = (entries: number, articles: number): string =>
-  `${wikiEntryCount(entries)} · ${wikiArticleCount(articles)}`;
-export const wikiArticleCount = (count: number): string => `${wikiCount(count)} ${count === 1 ? 'article' : 'articles'}`;
-export const wikiEntryCount = (count: number): string => `${wikiCount(count)} ${count === 1 ? 'entry' : 'entries'}`;
-export const wikiMoreArticles = (count: number): string => `${count} more`;
-export const WIKI_NO_ARTICLES = 'No article has been written yet. The maintenance run writes one for each topic that has entries.';
+export const wikiBrowseTopicLine = (entries: number, articles: number, t: WikiT = activeT(), lang: UiLanguage = activeLang()): string =>
+  `${wikiEntryCount(entries, t, lang)} · ${wikiArticleCount(articles, t, lang)}`;
+export const wikiArticleCount = (count: number, t: WikiT = activeT(), lang: UiLanguage = activeLang()): string =>
+  t('wiki.articleCount', { count, formatted: wikiCount(count, lang) });
+export const wikiEntryCount = (count: number, t: WikiT = activeT(), lang: UiLanguage = activeLang()): string =>
+  t('wiki.entryCount', { count, formatted: wikiCount(count, lang) });
+export const wikiMoreArticles = (count: number, t: WikiT = activeT()): string =>
+  t('wiki.moreArticles', { count: String(count) });
+export const WIKI_NO_ARTICLES = enT('wiki.noArticles');
 
 /** The A–Z index. */
-export const wikiIndexSummary = (count: number): string =>
-  `${wikiArticleCount(count)} by title · Chinese titles by pinyin`;
-export const WIKI_TOPIC_OVERVIEW = 'Topic overview';
+export const wikiIndexSummary = (count: number, t: WikiT = activeT(), lang: UiLanguage = activeLang()): string =>
+  t('wiki.indexSummary', { articles: wikiArticleCount(count, t, lang) });
+export const WIKI_TOPIC_OVERVIEW = enT('wiki.topicOverview');
 
 /** A count as the pages print it: `11,689`. */
-export function wikiCount(count: number): string {
-  return String(Math.trunc(count)).replace(/\B(?=(\d{3})+(?!\d))/gu, ',');
+export function wikiCount(count: number, lang: UiLanguage = activeLang()): string {
+  return formatUiNumber(Math.trunc(count), lang);
 }
 
 // ── The directory ───────────────────────────────────────────────────────────────────────────────
@@ -144,7 +161,7 @@ export function wikiDirectoryGroups(directory: WikiArticleDirectory): WikiDirect
     .filter((category) => category.topics.length > 0)
     .map((category) => ({ key: category.key, title: category.title, topics: category.topics.map(row) }));
   if (directory.uncategorized.length > 0) {
-    groups.push({ key: '', title: WIKI_OTHER_TOPICS, topics: directory.uncategorized.map(row) });
+    groups.push({ key: '', title: activeT()('wiki.otherTopics'), topics: directory.uncategorized.map(row) });
   }
   return groups;
 }
@@ -280,9 +297,9 @@ export function wikiIndexGroups(items: readonly WikiIndexItem[]): WikiIndexGroup
 }
 
 /** An index row's second line: its topic and entries, or `Topic overview` for a topic's own article (part 0). */
-export function wikiIndexMeta(item: WikiIndexItem): string {
-  if (item.part === 0) return WIKI_TOPIC_OVERVIEW;
-  return `${item.topic.title} · ${wikiEntryCount(item.entryCount)}`;
+export function wikiIndexMeta(item: WikiIndexItem, t: WikiT = activeT(), lang: UiLanguage = activeLang()): string {
+  if (item.part === 0) return t('wiki.topicOverview');
+  return `${item.topic.title} · ${wikiEntryCount(item.entryCount, t, lang)}`;
 }
 
 // ── One article ─────────────────────────────────────────────────────────────────────────────────
@@ -355,22 +372,26 @@ export const wikiPlainWords = (text: string): string =>
 export const wikiSentenceGap = (text: string): string => (/[。！？][」』"”’）)]*$/u.test(text) ? '' : ' ');
 
 /** The kinds an article's tags count, in the registry's order, and what each count is called. */
-const KIND_PLURALS: Record<WikiEntryKind, [string, string]> = {
-  principle: ['principle', 'principles'],
-  convention: ['convention', 'conventions'],
-  decision: ['decision', 'decisions'],
-  pitfall: ['pitfall', 'pitfalls'],
-  recipe: ['recipe', 'recipes'],
-  concept: ['concept', 'concepts'],
-  assumption: ['assumption', 'assumptions'],
+const KIND_COUNT_KEYS: Record<WikiEntryKind, 'wiki.kindCountPrinciple' | 'wiki.kindCountConvention' | 'wiki.kindCountDecision' | 'wiki.kindCountPitfall' | 'wiki.kindCountRecipe' | 'wiki.kindCountConcept' | 'wiki.kindCountAssumption'> = {
+  principle: 'wiki.kindCountPrinciple',
+  convention: 'wiki.kindCountConvention',
+  decision: 'wiki.kindCountDecision',
+  pitfall: 'wiki.kindCountPitfall',
+  recipe: 'wiki.kindCountRecipe',
+  concept: 'wiki.kindCountConcept',
+  assumption: 'wiki.kindCountAssumption',
 };
 
 /** The tags after the category and the topic: how many entries of each kind the list under the article holds. */
-export function wikiArticleKindTags(entries: ReadonlyArray<Pick<WikiEntry, 'kind'>>): string[] {
-  return (Object.keys(KIND_PLURALS) as WikiEntryKind[]).flatMap((kind) => {
+export function wikiArticleKindTags(
+  entries: ReadonlyArray<Pick<WikiEntry, 'kind'>>,
+  t: WikiT = activeT(),
+  lang: UiLanguage = activeLang(),
+): string[] {
+  return (Object.keys(KIND_COUNT_KEYS) as WikiEntryKind[]).flatMap((kind) => {
     const count = entries.filter((entry) => entry.kind === kind).length;
     if (count === 0) return [];
-    return [`${wikiCount(count)} ${KIND_PLURALS[kind][count === 1 ? 0 : 1]}`];
+    return [t(KIND_COUNT_KEYS[kind], { count, formatted: wikiCount(count, lang) })];
   });
 }
 
@@ -382,9 +403,10 @@ export function wikiArticleKindTags(entries: ReadonlyArray<Pick<WikiEntry, 'kind
 export function wikiArticleGroups(
   entries: readonly WikiEntry[],
   cited: readonly string[],
+  t: WikiT = activeT(),
 ): Array<{ title: string; note: string; entries: WikiEntry[] }> {
   const rank = new Map(cited.map((id, i) => [id, i]));
-  return WIKI_TOPIC_GROUPS.map((group) => {
+  return wikiTopicGroups(t).map((group) => {
     const held = entries.filter((entry) => group.kinds.includes(entry.kind as never));
     const first = held.filter((entry) => rank.has(entry.id)).sort((a, b) => rank.get(a.id)! - rank.get(b.id)!);
     const rest = held.filter((entry) => !rank.has(entry.id)).sort(byChangedAtDesc);

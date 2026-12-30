@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { askExchanges, parseAnswer, questionFor, suggestedQuestions } from './helpAsk';
+import { askExchanges, parseAnswer, parseDraft, questionFor, suggestedQuestions } from './helpAsk';
 
 describe('parseAnswer', () => {
   it('reads a source list written without a heading when it closes the answer', () => {
@@ -38,6 +38,33 @@ describe('parseAnswer', () => {
     expect(parsed.sources.map((s) => s.slug)).toEqual(['connect-a-model']);
     expect(parsed.body).toBe('Yes [1](cite:1).');
   });
+
+  it('parses localized Chinese sources headings', () => {
+    const parsed = parseAnswer('机器已离线 [1]。\n\n参考来源：\n[1] [机器显示为离线](orbit:/help/machines-and-engines/machine-offline)');
+    expect(parsed.sources).toEqual([
+      { n: 1, title: '机器显示为离线', path: '/help/machines-and-engines/machine-offline', slug: 'machine-offline' },
+    ]);
+    expect(parsed.body).toBe('机器已离线 [1](cite:1)。');
+  });
+});
+
+describe('parseDraft', () => {
+  it('shows no half-written link, citation or source list at any point, and only ever adds words', () => {
+    const answer = 'It is **offline** [1]. [Open build-box](orbit:/settings/machines/m1) and check.\n\nSources:\n[1] [A machine shows Offline](orbit:/help/machines-and-engines/machine-offline)';
+    let before = '';
+    for (let end = 1; end <= answer.length; end += 1) {
+      const { body, sources, buttons } = parseDraft(answer.slice(0, end));
+      expect(body.replaceAll('[1](cite:1)', '')).not.toMatch(/[[\]]|orbit:|Sources|machine-offline/u);
+      expect([sources, buttons]).toEqual([[], []]);
+      expect(body.startsWith(before.trimEnd()), `${before} → ${body}`).toBe(true);
+      before = body;
+    }
+    expect(before).toBe('It is **offline** [1](cite:1). Open build-box and check.');
+  });
+
+  it('holds back a Chinese sources heading', () => {
+    expect(parseDraft('机器离线。\n\n参考来').body).toBe('机器离线。');
+  });
 });
 
 describe('askExchanges', () => {
@@ -51,9 +78,9 @@ describe('askExchanges', () => {
       { role: 'user', text: 'Third?', at },
     ]);
     expect(exchanges).toEqual([
-      { question: 'First?', index: 0, at, answer: 'First answer', error: null, card: { kind: 'change-setting', actionId: 'a1' } },
-      { question: 'Second?', index: 2, at, answer: '', error: 'DeepSeek answered 503. Ask again in a moment.', card: null },
-      { question: 'Third?', index: 4, at, answer: '', error: null, card: null },
+      { question: 'First?', images: [], index: 0, at, answer: 'First answer', error: null, card: { kind: 'change-setting', actionId: 'a1' } },
+      { question: 'Second?', images: [], index: 2, at, answer: '', error: 'DeepSeek answered 503. Ask again in a moment.', card: null },
+      { question: 'Third?', images: [], index: 4, at, answer: '', error: null, card: null },
     ]);
   });
 });

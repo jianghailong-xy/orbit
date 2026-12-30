@@ -3,8 +3,10 @@ package io.orbitd.android.push
 import io.orbitd.android.core.auth.AuthSession
 import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.core.auth.SessionHandle
+import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.net.ApiRequest
 import io.orbitd.android.core.net.HttpMethod
+import io.orbitd.android.core.net.RequestAccount
 import io.orbitd.android.core.protocol.Wire
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -31,12 +33,14 @@ class PushRegistration(
     private val clearLocalNotifications: () -> Unit,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val unregisterTimeoutMillis: Long = 2_500,
+    private val locale: () -> UiLanguage = { UiLanguage.EN },
 ) {
     private val lock = Mutex()
     @Volatile private var binding = storage.binding()
     @Volatile private var activeHandle: SessionHandle? = null
     @Volatile private var blockedHandle: SessionHandle? = null
     private var canRestoreBinding = true
+    private var reportedLocale: Pair<String, UiLanguage>? = null
 
     fun hasToken(token: String): Boolean = storage.token() == token
 
@@ -62,6 +66,28 @@ class PushRegistration(
     suspend fun ensureRegistered() = safely { lock.withLock { registerLocked() } }
 
     suspend fun onAuthStateChanged() = ensureRegistered()
+
+    /** Update the existing device row only. Never rotate a binding on a language change. */
+    suspend fun updateLocale() = safely {
+        lock.withLock {
+            val handle = (session.state.value as? AuthState.SignedIn)?.handle ?: return@withLock
+            updateLocaleLocked(handle)
+        }
+    }
+
+    private suspend fun updateLocaleLocked(handle: SessionHandle) {
+        val active = activeBinding() ?: return
+        val language = locale()
+        val value = active.registrationKey to language
+        if (reportedLocale == value) return
+        session.request(handle, ApiRequest(listOf("push", "locale"), HttpMethod.PATCH,
+            body = buildJsonObject {
+                put("platform", "android")
+                put("registrationKey", active.registrationKey)
+                put("locale", language.tag)
+            }.toString().encodeToByteArray(), maxResponseBytes = 16_384))
+        if (isCurrent(handle) && activeBinding() == active) reportedLocale = value
+    }
 
     /** Call before AuthSession.logout/selectServer/login. Keep this handle blocked until auth changes. */
     suspend fun beforeSignOut() = withContext(NonCancellable + dispatcher) {
@@ -102,21 +128,25 @@ class PushRegistration(
         }
         if (blockedHandle === handle) return
         if (activeHandle !== handle) {
-            val restored = binding?.takeIf { canRestoreBinding && matches(it, handle) && it.token == storage.token() }
+            // The device is the person's, whichever account it shows: a change of account keeps its binding and its notifications.
+            val switched = activeHandle?.account?.let { it != handle.account && it.server == handle.account.server && it.userId == handle.account.userId } == true
+            val restored = binding?.takeIf { (canRestoreBinding || switched) && matches(it, handle) && it.token == storage.token() }
             canRestoreBinding = false
             activeHandle = handle
             if (restored == null) invalidate() else binding = restored
         }
-        if (activeBinding() != null) return
+        if (activeBinding() != null) { updateLocaleLocked(handle); return }
         val token = storage.token()?.takeIf { it.isNotBlank() && it.length <= 4096 } ?: return
         val installationId = storage.installationId(handle.account.server)
         invalidate()
+        val language = locale()
         val response = session.request(handle, request("register", buildJsonObject {
             put("platform", "android")
             put("token", token)
             put("bundleId", packageName)
             put("environment", "production")
             put("installationId", installationId)
+            put("locale", language.tag)
         }.toString()))
         val body = Wire.json.parseToJsonElement(response.body.decodeToString()).jsonObject
         check(body["ok"]?.jsonPrimitive?.booleanOrNull == true)
@@ -132,9 +162,11 @@ class PushRegistration(
             return
         }
         binding = next
+        reportedLocale = key to language
     }
 
     private fun invalidate() {
+        reportedLocale = null
         binding = null
         clearNotifications()
         storage.setBinding(null)
@@ -150,6 +182,7 @@ class PushRegistration(
 
     private fun request(operation: String, body: String) = ApiRequest(
         listOf("push", operation), HttpMethod.POST, body = body.encodeToByteArray(), maxResponseBytes = 16_384,
+        account = RequestAccount.Person,
     )
 
     private suspend fun safely(block: suspend () -> Unit) = withContext(dispatcher) {

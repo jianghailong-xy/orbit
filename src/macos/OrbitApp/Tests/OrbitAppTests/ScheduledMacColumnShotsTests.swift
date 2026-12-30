@@ -128,7 +128,7 @@ final class ScheduledMacColumnShotsTests: XCTestCase {
         let groups = scheduled.timeline(now: Date())
         let found = try XCTUnwrap(groups.first { $0.key == group }, "group \(group)")
         let rows = ScheduleTimelineRows.rows(found, scheduled: scheduled, now: Date(), wide: true,
-                                             openTask: { _ in })
+                                             l10n: OrbitL10n(.en), openTask: { _ in })
         let row = try XCTUnwrap(rows.first { $0.title == title }, "row \(title) in \(group)")
         row.open()
     }
@@ -271,7 +271,7 @@ final class ShotsStubServer: @unchecked Sendable {
             let target = parts.count > 1 ? String(parts[1]) : "/"
             let path = String(target.split(separator: "?", maxSplits: 1).first ?? "")
             lock.lock(); seen.append("\(method) \(target)"); lock.unlock()
-            let body = method == "GET" ? routes[path] : nil
+            let body = routes[method == "GET" ? path : "\(method) \(path)"]
             let status = body == nil ? "404 Not Found" : "200 OK"
             let payload = body ?? Data("{}".utf8)
             var response = Data("HTTP/1.1 \(status)\r\nContent-Type: application/json\r\nContent-Length: \(payload.count)\r\n\r\n".utf8)

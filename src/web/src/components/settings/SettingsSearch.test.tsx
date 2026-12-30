@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { createTranslator } from '@orbit/shared';
+import { messages } from '@orbit/shared/i18n/zh-Hans';
 import type { ReactNode } from 'react';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -365,9 +367,11 @@ describe('Settings search', () => {
           'Your runners, [Orbit] Cloud included, and the Mac app install beta releases as they ship. Off: each stays on its release until a stable release is out.',
         ],
         ['Let sessions orchestrate', '…ts and runners, via the [orbit] MCP tools.'],
+        ['Language', 'Language used by [Orbit].'],
       ],
       Workspaces: [['[orbit]', 'gpu-box']],
     });
+    await press('ArrowDown');
     await press('ArrowDown');
     await press('ArrowDown');
     expect(container.querySelector('.settings-search-hit.chosen .settings-search-hit-label')?.textContent).toBe('orbit');
@@ -400,6 +404,22 @@ describe('Settings search', () => {
       const found = searchSettings(setting.title, sources).flatMap((g) => g.hits);
       expect(found).toContainEqual(expect.objectContaining({ to: setting.path, anchor: setting.anchor }));
     }
+  });
+
+  it("finds a team's audit log for somebody who may read it", () => {
+    const sources = { runners: [], keys: [], workspaces: [] };
+    expect(searchSettings('audit', sources)).toEqual([]);
+    expect(searchSettings('audit', { ...sources, audited: true })).toEqual([
+      { title: 'Team', hits: [expect.objectContaining({ label: 'Audit log', to: '/settings/team/audit-log' })] },
+    ]);
+    // Inside a team account, Members, Visibility, Pushing to GitHub and (for admins) Audit log share one group under the team's name.
+    expect(searchSettings('members', { ...sources, team: { name: 'Harbor', manages: false } })).toEqual([
+      { title: 'Harbor', hits: [expect.objectContaining({ label: 'Members', to: '/settings/team/members' })] },
+    ]);
+    expect(searchSettings('audit', { ...sources, audited: true, team: { name: 'Harbor', manages: false } })).toEqual([]);
+    expect(searchSettings('audit', { ...sources, audited: true, team: { name: 'Harbor', manages: true } })).toEqual([
+      { title: 'Harbor', hits: [expect.objectContaining({ label: 'Audit log', to: '/settings/team/audit-log' })] },
+    ]);
   });
 
   it('finds Sandboxes and Storage under Resources, and Profile under Profile', () => {
@@ -566,4 +586,14 @@ describe('Settings in a window narrower than 760px', () => {
   it('switches at 760px exactly', () => {
     expect(NARROW_SETTINGS_QUERY).toBe('(max-width: 759.98px)');
   });
+});
+
+it('matches both canonical English and active locale for a translated setting', () => {
+  const t = createTranslator('zh-Hans', messages).t;
+  const sources = { runners: [], keys: [], workspaces: [] };
+  for (const query of ['Language', t('settings.language')]) {
+    expect(searchSettings(query, sources, t).flatMap(group => group.hits)).toContainEqual(
+      expect.objectContaining({ anchor: 'uiLanguage', label: t('settings.language') }),
+    );
+  }
 });

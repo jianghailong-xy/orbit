@@ -990,12 +990,40 @@ public struct WikiSearchResponse: Codable, Equatable, Sendable {
     /// Why nothing could be looked up (contract `searchUnavailable`); nil on an answer that searched a wiki. Kept as the
     /// server spelled it, so a value newer than this build still decodes; `WikiSearchUnavailable` names the known ones.
     public let unavailable: String?
+    /// The documents' sections, asked for with `include=docs`; nil from a server that predates them.
+    public let docs: WikiDocSearch?
 
-    public init(q: String?, hits: [WikiSearchHit]?, unavailable: String? = nil) {
+    public init(q: String?, hits: [WikiSearchHit]?, unavailable: String? = nil, docs: WikiDocSearch? = nil) {
         self.q = q
         self.hits = hits
         self.unavailable = unavailable
+        self.docs = docs
     }
+}
+
+/// What `include=docs` adds to a search (contract `docs.reads.search`).
+public struct WikiDocSearch: Codable, Equatable, Sendable {
+    /// False when the documents were not looked at: a path, or a query too short for them.
+    public let searched: Bool?
+    /// Every section that matched; `hits` carries the first of them.
+    public let total: Int?
+    /// The words matched on, to mark in the snippets.
+    public let words: [String]?
+    public let hits: [WikiDocSearchHit]?
+}
+
+/// A written section of a document that answers a search.
+public struct WikiDocSearchHit: Codable, Equatable, Sendable, Identifiable {
+    public let spaceSlug: String
+    public let docSlug: String
+    public let docTitle: String
+    public let sectionKey: String
+    public let sectionTitle: String
+    /// The sentence that matched, cut around the match; nil when only titles did.
+    public let snippet: String?
+
+    /// A search is over one space, so a document's slug names it.
+    public var id: String { "\(docSlug)#\(sectionKey)" }
 }
 
 /// The closed set behind `WikiSearchResponse.unavailable` (src/shared `WIKI_SEARCH_UNAVAILABLE`): the workspace has no

@@ -128,7 +128,11 @@ internal object EvidenceFilesServer {
         "claim":"$CLAIM","gaps":["$GAP"],"citations":[$citations],"decidability":{"decidable":true,"refusal":null,"requiredAction":null},
         "independence":{"independent":true,"disqualification":null,"requiredAction":null}}"""}],"waitingOnYou":[],"waitingOnCoordinator":[],"sentToCoordinator":[],"decided":[$decided]}"""
     private fun eventsPage() = (1..messages).joinToString(",", "[", "]") { """{"seq":$it,"type":"assistant","payload":{"text":"Message $it of the conversation."},"ts":"$SUBMITTED"}""" }
-        .let { """{"events":$it,"hasMore":false,"lastSeq":$messages,"latestSeq":$messages}""" }
+        .let { """{"events":$it,"hasMore":false,"lastSeq":$messages,"latestSeq":$messages,"markers":[$receiptMarker]}""" }
+
+    /** Where the server puts the receipt in [decided]: after the last message, which is older. */
+    private val receiptMarker get() = if (decided.isEmpty()) "" else """{"id":"evidence_decision_receipt:$TASK@1",
+        "kind":"evidence_decision_receipt","refId":"$TASK@1","at":"2026-11-02T07:00:00.000Z","afterSeq":${if (messages == 0) "\"head\"" else "$messages"}}"""
 
     private fun ok(body: String) = ApiResponse(200, body.encodeToByteArray())
 

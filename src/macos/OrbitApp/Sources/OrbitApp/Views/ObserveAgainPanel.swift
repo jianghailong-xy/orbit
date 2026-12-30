@@ -11,6 +11,8 @@ import OrbitKit
 /// The draft is cleared only when the door took it, and the panel closes with it; a refusal leaves
 /// both where they were, under the console's line saying what the server answered.
 struct ObserveAgainPanel: View {
+    @Environment(\.l10n) private var l10n
+    private var cardWords: ExceptionCards.Words { .init(l10n) }
     let console: ConsoleModel
     /// The card's own in-flight flag: one press at a time across every door on the card.
     @Binding var sending: Bool
@@ -19,14 +21,14 @@ struct ObserveAgainPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(ExceptionCards.observeTitle)
+            Text(cardWords.observeTitle)
                 .font(.orbitProse.weight(.semibold))
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Text(ExceptionCards.observeBody)
+            Text(cardWords.observeBody)
                 .font(.orbitLabel).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            TextField(ExceptionCards.observeReason, text: $reason, axis: .vertical)
+            TextField(cardWords.observeReason, text: $reason, axis: .vertical)
                 .lineLimit(2...5)
                 .font(.orbitProse)
                 .textFieldStyle(.roundedBorder)
@@ -41,14 +43,14 @@ struct ObserveAgainPanel: View {
                 Button {
                     onClose()
                 } label: {
-                    Text("Back").approvalActionLabel()
+                    Text(l10n.t(OrbitL10n.Common.back)).approvalActionLabel()
                 }
                 .buttonStyle(.bordered)
                 .disabled(sending)
                 Button {
                     observe()
                 } label: {
-                    Text(ExceptionCards.observeAgain).approvalActionLabel()
+                    Text(cardWords.observeAgain).approvalActionLabel()
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(sending || ExceptionCards.observeRequest(reason) == nil)

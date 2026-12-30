@@ -33,7 +33,9 @@
           { "/": "/settings/providers/routing" },
           { "/": "/settings/machines/new", "exclude": true },
           { "/": "/settings/machines/managed", "exclude": true },
-          { "/": "/settings/machines/*" }
+          { "/": "/settings/machines/*" },
+          { "/": "/a/*", "comment": "a team's pages: any of the above with the team in front" },
+          { "/": "/team-invite", "comment": "an invitation to a team" }
         ]
       }
     ]

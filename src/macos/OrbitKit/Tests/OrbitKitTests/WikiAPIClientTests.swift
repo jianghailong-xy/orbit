@@ -115,7 +115,7 @@ final class WikiAPIClientTests: XCTestCase {
             "GET /api/wiki/review?space=S1",
             "GET /api/wiki/entries/E1?include=sources,history,exposure",
             "GET /api/wiki/changesets/C1",
-            "GET /api/wiki/search?q=redaction&include=topics&space=S1",
+            "GET /api/wiki/search?q=redaction&include=topics,docs&space=S1",
             "POST /api/wiki/changesets/C1/decide",
             "POST /api/wiki/spaces/S1/changesets",
             "GET /api/wiki/spaces/S1/workspaces",

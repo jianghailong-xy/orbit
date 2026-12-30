@@ -1,9 +1,10 @@
 import { queryOptions } from '@tanstack/react-query';
 import type {
-  GuideActionCard, GuideCard, GuideCheck, GuideCheckCollectBody, GuideProbeFacts, HelpArticleMeta, HelpAskConversation, HelpAskCreateBody, HelpAskList, HelpAskMessage,
+  GuideActionCard, GuideCard, GuideCheck, GuideCheckCollectBody, GuideFeedbackCard, GuideFeedbackSendBody, GuideProbeFacts, HelpArticleMeta, HelpAskConversation, HelpAskCreateBody, HelpAskList, HelpAskMessage,
   HelpAskPage,
 } from '@orbit/shared';
 import { api } from '../../api';
+import { englishTranslator, type Translator } from '../locale';
 import { helpArticleLink, ORBIT_LINK_PREFIX } from './helpContent';
 
 // The help center's Ask on the web (docs/mocks/help-center board 02): asking, Your questions, and how an answer
@@ -12,6 +13,11 @@ import { helpArticleLink, ORBIT_LINK_PREFIX } from './helpContent';
 
 /** How often an Ask being answered is read again. */
 export const HELP_ASK_POLL_MS = 1_000;
+/** How often the answer being written is read again: as often as the server saves it (`HELP_ASK_DRAFT_MS`). */
+export const HELP_ASK_DRAFT_POLL_MS = 300;
+
+/** Maximum length of one question sent to the Assistant (matches `apiserver/src/help/help-ask.ts`). */
+export const HELP_ASK_QUESTION_CHARS = 4_000;
 
 /** GET /api/help/ask/:id: one Ask, read again while the server is answering it. */
 export const helpAskQuery = (id: string) =>
@@ -20,7 +26,8 @@ export const helpAskQuery = (id: string) =>
     queryFn: () => api<HelpAskConversation>(`/help/ask/${id}`),
     // Read again while the server is answering, and while a machine is collecting checks for it.
     refetchInterval: (q) =>
-      q.state.data?.status === 'working' || q.state.data?.checks?.some((check) => check.state === 'collecting') ? HELP_ASK_POLL_MS : false,
+      q.state.data?.status === 'working' ? HELP_ASK_DRAFT_POLL_MS
+        : q.state.data?.checks?.some((check) => check.state === 'collecting') ? HELP_ASK_POLL_MS : false,
   });
 
 /** GET /api/help/ask/conversations: /help → Your questions. */
@@ -36,8 +43,8 @@ export const createHelpAsk = (body: HelpAskCreateBody) =>
   api<{ id: string }>('/help/ask', { method: 'POST', body });
 
 /** POST /api/help/ask/:id/messages: a follow-up; answers with the Ask, working. */
-export const followUpHelpAsk = (id: string, content: string) =>
-  api<HelpAskConversation>(`/help/ask/${id}/messages`, { method: 'POST', body: { content } });
+export const followUpHelpAsk = (id: string, content: string, attachmentIds: string[] = []) =>
+  api<HelpAskConversation>(`/help/ask/${id}/messages`, { method: 'POST', body: { content, ...(attachmentIds.length > 0 ? { attachmentIds } : {}) } });
 
 // ── machine checks (docs/mocks/guide-in-ask board 02 ③) ─────────────────────────────────────────────────────────
 
@@ -45,7 +52,7 @@ export const followUpHelpAsk = (id: string, content: string) =>
 export const collectGuideChecks = (askId: string, body: GuideCheckCollectBody) =>
   api<GuideCheck>(`/help/ask/${askId}/checks`, { method: 'POST', body });
 
-/** POST /api/help/ask/:id/checks/:checkId/send: Send to the guide; answers with the Ask, working. */
+/** POST /api/help/ask/:id/checks/:checkId/send: Send to the assistant; answers with the Ask, working. */
 export const sendGuideChecks = (askId: string, checkId: string) =>
   api<HelpAskConversation>(`/help/ask/${askId}/checks/${checkId}/send`, { method: 'POST' });
 
@@ -62,6 +69,10 @@ export const approveGuideAction = (askId: string, actionId: string) =>
 /** POST /api/help/ask/:id/actions/:actionId/dismiss: the owner's no; nothing is carried out. Answers the Ask. */
 export const dismissGuideAction = (askId: string, actionId: string) =>
   api<HelpAskConversation>(`/help/ask/${askId}/actions/${actionId}/dismiss`, { method: 'POST' });
+
+/** POST /api/help/ask/:id/feedback/:feedbackId: Send. The report goes to the admins. Answers the Ask. */
+export const sendGuideFeedback = (askId: string, feedbackId: string, body: GuideFeedbackSendBody) =>
+  api<HelpAskConversation>(`/help/ask/${askId}/feedback/${feedbackId}`, { method: 'POST', body });
 
 /** A fact's name as words: `signedIn` reads "signed in". */
 const factName = (key: string) => key.replace(/([a-z0-9])([A-Z])/gu, '$1 $2').toLowerCase();
@@ -84,32 +95,37 @@ const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
  * machine" asks "How do I add a second machine?"); null for a title that is not ("A machine shows Offline"), which
  * reads as no question a person would type.
  */
-export function questionFor(article: Pick<HelpArticleMeta, 'title'>): string | null {
+export function questionFor(article: Pick<HelpArticleMeta, 'title'>, t: Translator['t'] = englishTranslator.t): string | null {
   const title = article.title.trim().replace(/[.?]$/u, '');
   const first = title.split(/\s+/u)[0]?.toLowerCase() ?? '';
-  return VERBS.has(first) ? `How do I ${lowerFirst(title)}?` : null;
+  return VERBS.has(first) ? t('common.helpAskHowDoIQ', { action: lowerFirst(title) }) : null;
 }
 
 /** An error's article as a question: what the message on the page means. */
-export const errorQuestionFor = (article: Pick<HelpArticleMeta, 'title'>): string =>
-  `What does "${article.title.trim().replace(/[.?]$/u, '')}" mean?`;
+export const errorQuestionFor = (
+  article: Pick<HelpArticleMeta, 'title'>,
+  t: Translator['t'] = englishTranslator.t,
+): string => t('common.helpAskErrorMeanQ', { title: article.title.trim().replace(/[.?]$/u, '') });
 
-const FALLBACK_QUESTIONS = [
-  'How do I add a second machine?',
-  'Which engines can run on a Linux server?',
-  'Why is my session waiting?',
-];
+const FALLBACK_QUESTION_KEYS = [
+  'common.helpAskFallbackQ1',
+  'common.helpAskFallbackQ2',
+  'common.helpAskFallbackQ3',
+] as const;
 
 /**
  * Three questions from the page and its errors: an error the page shows first (an offline machine by its name), then
  * the page's own articles, then the questions anybody starts with.
  */
-export function suggestedQuestions(input: {
-  errors: readonly string[];
-  articles: readonly HelpArticleMeta[];
-  pageArticles: readonly HelpArticleMeta[];
-  offlineMachine: string | null;
-}): string[] {
+export function suggestedQuestions(
+  input: {
+    errors: readonly string[];
+    articles: readonly HelpArticleMeta[];
+    pageArticles: readonly HelpArticleMeta[];
+    offlineMachine: string | null;
+  },
+  t: Translator['t'] = englishTranslator.t,
+): string[] {
   const out: string[] = [];
   const add = (q: string | null) => {
     if (q && out.length < 3 && !out.includes(q)) out.push(q);
@@ -117,14 +133,14 @@ export function suggestedQuestions(input: {
   for (const error of input.errors) {
     // An offline machine is asked about by its name; any other error by what its article calls it.
     if (error === 'runner.offline' && input.offlineMachine) {
-      add(`Why is ${input.offlineMachine} offline?`);
+      add(t('common.helpAskOfflineMachineQ', { name: input.offlineMachine }));
       continue;
     }
     const article = input.articles.find((a) => a.errors.includes(error));
-    if (article) add(errorQuestionFor(article));
+    if (article) add(errorQuestionFor(article, t));
   }
-  for (const article of input.pageArticles) add(questionFor(article));
-  for (const q of FALLBACK_QUESTIONS) add(q);
+  for (const article of input.pageArticles) add(questionFor(article, t));
+  for (const key of FALLBACK_QUESTION_KEYS) add(t(key));
   return out;
 }
 
@@ -151,7 +167,7 @@ export interface ParsedAnswer {
   buttons: AskLinkButton[];
 }
 
-const SOURCES_HEADING = /^\s*(?:#+\s*)?\**sources:?\**\s*$/iu;
+const SOURCES_HEADING = /^\s*(?:#+\s*)?\**(?:sources|参考来源|来源)[:：]?\**\s*$/iu;
 const SOURCE_LINE = /^\s*(?:[-*]\s*)?\[(\d{1,2})\]:?\s*\[([^\]]+)\]\((orbit:\/help\/[^)\s]+)\)/u;
 const APP_LINK = /\[([^\]]+)\]\((orbit:\/(?!help\/)[^)\s]*)\)/gu;
 
@@ -212,6 +228,28 @@ export function parseAnswer(text: string): ParsedAnswer {
   return { body, sources, buttons };
 }
 
+/** A last line that may still become the "Sources:" heading or a source under it. */
+const SOURCE_STARTED = /^\s*(?:[-*]\s*)?\[\d{1,2}\]:?\s*(?:\[.*)?$/u;
+const headingStarted = (line: string) => {
+  const words = line.replace(/^[\s#*]+/u, '').toLowerCase();
+  return line.trim() !== '' && ('sources:'.startsWith(words) || /^(?:参|参考|参考来|参考来源|来|来源)[:：]?$/u.test(words));
+};
+/** A link, or a citation, the text ends inside of. */
+const LINK_STARTED = /\[[^\]\n]*(?:\](?:\([^)\n]*)?)?$/u;
+
+/**
+ * An answer still being written, as Markdown: parseAnswer's body without what is only half there — a link, the source
+ * list — and with every `[n]` a chip already, since the list that names its source comes last. Sources and buttons
+ * wait for the whole answer.
+ */
+export function parseDraft(text: string): ParsedAnswer {
+  const cut = text.lastIndexOf('\n') + 1;
+  const last = text.slice(cut);
+  const shown = SOURCE_STARTED.test(last) || headingStarted(last) ? text.slice(0, cut) : text.replace(LINK_STARTED, '');
+  const body = parseAnswer(shown).body.replace(/\[(\d{1,2})\](?![(:[])/gu, '[$1](cite:$1)');
+  return { body, sources: [], buttons: [] };
+}
+
 /** Whether a Markdown link is a citation chip made by parseAnswer. */
 export const citationOf = (href: string | undefined): number | null =>
   href?.startsWith('cite:') ? Number(href.slice('cite:'.length)) || null : null;
@@ -222,6 +260,8 @@ export const isOrbitLink = (href: string | undefined): boolean => !!href?.starts
 
 export interface AskExchange {
   question: string;
+  /** The images the question carries. */
+  images: readonly string[];
   /** The question's place in the Ask's messages: what an answer's Yes / No is counted under. */
   index: number;
   /** When the question was asked: what happened in the Ask before the next question is drawn under this one. */
@@ -237,7 +277,7 @@ export function askExchanges(messages: readonly HelpAskMessage[]): AskExchange[]
   const out: AskExchange[] = [];
   messages.forEach((m, index) => {
     if (m.role === 'user') {
-      out.push({ question: m.text, index, at: m.at, answer: '', error: null, card: null });
+      out.push({ question: m.text, images: m.attachmentIds ?? [], index, at: m.at, answer: '', error: null, card: null });
       return;
     }
     const current = out[out.length - 1];
@@ -254,6 +294,12 @@ export function actionUnder(actions: readonly GuideActionCard[], exchange: AskEx
   const card = exchange.card;
   if (!card || !('actionId' in card)) return null;
   return actions.find((action) => action.id === card.actionId) ?? null;
+}
+
+/** The Send feedback card an answer offered, and where it stands. */
+export function feedbackUnder(feedback: readonly GuideFeedbackCard[], exchange: AskExchange): GuideFeedbackCard | null {
+  const card = exchange.card;
+  return card?.kind === 'send-feedback' ? feedback.find((f) => f.id === card.feedbackId) ?? null : null;
 }
 
 /**

@@ -2,13 +2,15 @@ import Foundation
 import XCTest
 @testable import OrbitKit
 
-/// The generic "From Orbit" line says the same words on both ends. `OrbitEvent` is a hand-copy of the
-/// web's `OrbitEventLine.tsx` and of `Transcript.tsx`'s `orbitOnlyTurn`; neither end compiles the other,
-/// so a word changed at one end would never reach the other. A missing counterpart is a FAILURE.
+/// The generic "From Orbit" line says the same words on both ends, by the same `sessions.*` catalog keys.
+/// `OrbitEvent` is a hand-copy of the web's `OrbitEventLine.tsx` and of `Transcript.tsx`'s
+/// `orbitOnlyTurn`; neither end compiles the other, so a key changed at one end would never reach the
+/// other. A missing counterpart is a FAILURE.
 final class OrbitEventCopyParityTests: XCTestCase {
 
     private static let webLine = "src/web/src/components/OrbitEventLine.tsx"
     private static let webTranscript = "src/web/src/components/Transcript.tsx"
+    private static let swiftCopy = "src/macos/OrbitKit/Sources/OrbitKit/Transcript/OrbitEvent.swift"
 
     private func source(_ relative: String) throws -> String {
         var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
@@ -21,23 +23,28 @@ final class OrbitEventCopyParityTests: XCTestCase {
                       userInfo: [NSLocalizedDescriptionKey: "\(relative) was not found above this test file"])
     }
 
-    func testTheLineSaysTheWebsWords() throws {
+    /// The line's own words, and a sandbox fact's copy button and its way to the session's Sandboxes
+    /// (board sandbox-running-notice).
+    func testSharedCatalogKeysMatchAcrossWebAndSwift() throws {
         let web = try source(Self.webLine)
-        XCTAssertTrue(web.contains("export const ORBIT_EVENT_TITLE = '\(OrbitEvent.title)';"))
+        let swift = try source(Self.swiftCopy)
+        for key in ["transcriptFromOrbit", "transcriptDetails", "transcriptWhatAgentRead", "transcriptEventContext",
+                    "transcriptCopySandboxId", "transcriptCopied", "transcriptOpenInSandboxes"] {
+            XCTAssertTrue(web.contains("t('sessions.\(key)')"), "\(Self.webLine) is missing sessions.\(key)")
+            XCTAssertTrue(swift.contains("OrbitL10n.Sessions.\(key)"), "OrbitEvent.swift is missing OrbitL10n.Sessions.\(key)")
+        }
         XCTAssertTrue(web.contains("export const ORBIT_EVENT_MARK = '\(OrbitEvent.mark)';"))
-        XCTAssertTrue(web.contains("return describeNote(note) || '\(OrbitEvent.unnamed)';"))
-        XCTAssertTrue(web.contains("<summary>\(OrbitEvent.whatTheAgentRead)</summary>"))
-        XCTAssertNotNil(web.range(of: ">\\s*\(OrbitEvent.details)\\s*<", options: .regularExpression),
-                        "the web line no longer opens on \(OrbitEvent.details)")
+        XCTAssertTrue(web.contains("return describeNote(note) || t('sessions.transcriptEventContext');"))
     }
 
-    /// A sandbox fact's copy button and its way to the session's Sandboxes (board sandbox-running-notice).
-    func testASandboxFactSaysTheWebsWords() throws {
-        let web = try source(Self.webLine)
-        XCTAssertTrue(web.contains("'\(OrbitEvent.copySandboxID)'"), "the web no longer says \(OrbitEvent.copySandboxID)")
-        XCTAssertTrue(web.contains("'\(OrbitEvent.copied)'"), "the web no longer says \(OrbitEvent.copied)")
-        XCTAssertNotNil(web.range(of: ">\\s*\(OrbitEvent.openInSandboxes)\\s*<", options: .regularExpression),
-                        "the web no longer says \(OrbitEvent.openInSandboxes)")
+    func testTheWordsRenderInEnglishAndSimplifiedChinese() {
+        XCTAssertEqual([OrbitEvent.title, OrbitEvent.details, OrbitEvent.whatTheAgentRead, OrbitEvent.copySandboxID,
+                        OrbitEvent.copied, OrbitEvent.openInSandboxes, OrbitEvent.writtenName("[]")],
+                       ["From Orbit", "Details", "What the agent read", "Copy sandbox ID", "Copied",
+                        "Open in Sandboxes ›", "context"])
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(OrbitEvent.writtenName("[]", l10n: zh), zh.t(OrbitL10n.Sessions.transcriptEventContext))
+        XCTAssertNotEqual(OrbitEvent.writtenName("[]", l10n: zh), "context")
     }
 
     /// Which turns draw it: nothing typed, a note, nothing attached — the web's rule.

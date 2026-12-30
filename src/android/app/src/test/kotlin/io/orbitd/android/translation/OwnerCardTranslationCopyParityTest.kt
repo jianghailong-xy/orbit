@@ -1,5 +1,8 @@
 package io.orbitd.android.translation
 
+import io.orbitd.android.core.protocol.Wire
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -32,17 +35,23 @@ class OwnerCardTranslationCopyParityTest {
 
     private fun key(name: String) = name.replace("_", "").lowercase()
 
-    /** Each client's own words, by key (SHOW_ORIGINAL and showOriginal are one key). */
-    private val androidWords: Map<String, String> = TranslationCopy::class.java.declaredFields.mapNotNull { field ->
-        field.isAccessible = true
-        (runCatching { field.get(null) ?: field.get(TranslationCopy) }.getOrNull() as? String)?.let { key(field.name) to it }
-    }.toMap()
+    /** The English catalog: every client's words are its keys (catalog-key parity), so a line is read back through it. */
+    private val english: Map<String, String> by lazy {
+        Wire.json.parseToJsonElement(read("src/shared/locales/en/sessions.json")).jsonObject
+            .mapValues { it.value.jsonPrimitive.content }.mapKeys { "sessions.${it.key}" }
+    }
+
+    /** Each client's own words, by key (SHOW_ORIGINAL and showOriginal are one key): the name it draws, to the catalog key's English. */
+    private val androidWords: Map<String, String> by lazy {
+        Regex("""val (\w+): String get\(\) = l10n\.t\(Sessions\.(\w+)\)""").findAll(part(ANDROID_VIEWS, "class TranslationWords(", "\n}\n"))
+            .associate { m -> key(m.groupValues[1]) to english.getValue("sessions.${m.groupValues[2]}") }
+    }
     private fun webWords(): Map<String, String> =
-        Regex("""(\w+): (?:'([^']*)'|"([^"]*)"),""").findAll(part(WEB_LIB, "export const TRANSLATION_COPY = {", "};"))
-            .associate { m -> key(m.groupValues[1]) to (m.groupValues[2].ifEmpty { m.groupValues[3] }) }
+        Regex("""(\w+): '(sessions\.\w+)',""").findAll(part(WEB_LIB, "export const TRANSLATION_COPY_KEYS = {", "}"))
+            .associate { m -> key(m.groupValues[1]) to english.getValue(m.groupValues[2]) }
     private fun swiftWords(): Map<String, String> =
-        Regex("""public static let (\w+) = "([^"]*)"""").findAll(part(SWIFT_COPY, "public enum TranslationCopy {", "\n}\n"))
-            .associate { m -> key(m.groupValues[1]) to m.groupValues[2] }
+        Regex("""public var (\w+): String \{ t\(OrbitL10n\.Sessions\.(\w+)\) \}""").findAll(part(SWIFT_COPY, "public struct Words: Sendable {", "\n    }\n"))
+            .associate { m -> key(m.groupValues[1]) to english.getValue("sessions.${m.groupValues[2]}") }
 
     /**
      * A drawing's two lines, read off its source: [word] finds each reference to the copy (its key in group 1) and [sep] each "·", in
@@ -59,7 +68,7 @@ class OwnerCardTranslationCopyParityTest {
         return pieces.joinToString(" · ") { it.first() } to pieces.joinToString(" · ") { it.last() }
     }
 
-    private val androidWord = Regex("""TranslationCopy\.([A-Z_]+)""")
+    private val androidWord = Regex("""\bw\.(?!l10n\b)(\w+)""")
     private val webWord = Regex("""COPY\.(\w+)""")
     private val swiftWord = Regex("""TranslationCopy\.(\w+)""")
 
@@ -85,10 +94,11 @@ class OwnerCardTranslationCopyParityTest {
         val expected = "Couldn't translate, so it wasn't sent · Retry · Send as written"
         assertEquals("Android", expected to expected, lines(part(ANDROID_VIEWS, "fun AnswerNotTranslated(", "\n}\n"), androidWord, "Sep(", androidWords, ANDROID_VIEWS))
         // The web says why through translationFailureSentence('answer', …) (frame 7 B); with no reason it is the GENERIC answer line.
-        val genericAnswer = Regex("""GENERIC: \{\s*message: "[^"]*",\s*answer: "([^"]*)",""").find(read(SHARED_TRANSLATION))
-            ?.groupValues?.get(1) ?: error("$SHARED_TRANSLATION no longer has TRANSLATION_FAILURE_LINES.GENERIC")
+        val genericAnswer = Regex("""GENERIC: \{ message: '[^']*', answer: '([^']*)' \}""").find(read(SHARED_TRANSLATION))
+            ?.groupValues?.get(1)?.let(english::getValue) ?: error("$SHARED_TRANSLATION no longer has TRANSLATION_FAILURE_LINES.GENERIC")
         assertEquals("Web", expected to expected, lines(part(WEB_PARTS, "export function UntranslatedDecisionFoot(", "\n}\n"),
             Regex("""COPY\.(\w+)|translationFailureSentence\('answer'"""), "<Sep />", webWords() + ("" to genericAnswer), WEB_PARTS))
+        assertEquals("the generic answer line", "Couldn't translate, so it wasn't sent", genericAnswer)
         assertEquals("iOS/macOS", listOf(expected), swiftLines(part(SWIFT_OWNER, "public static let refusedFoot", "\n    ]\n")))
     }
 
@@ -96,9 +106,9 @@ class OwnerCardTranslationCopyParityTest {
     @Test fun everyOwnerCardDrawsTheLinesFromTheOnePlace() {
         val android = File(root, "src/android/app/src/main/kotlin").walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
         assertEquals("Android says the refusal only in $ANDROID_VIEWS", listOf(File(root, ANDROID_VIEWS)),
-            android.filter { it.readText().contains("TranslationCopy.SEND_FAILED") })
+            android.filter { it.readText().let { t -> t.contains("TranslationCopy.SEND_FAILED") || t.contains("w.sendFailed") } })
         assertEquals("Android says the flip only in $ANDROID_VIEWS", listOf(File(root, ANDROID_VIEWS)),
-            android.filter { it.readText().contains("TranslationCopy.SHOW_TRANSLATION") })
+            android.filter { it.readText().let { t -> t.contains("TranslationCopy.SHOW_TRANSLATION") || t.contains("w.showTranslation") } })
         ANDROID_CARDS.forEach { (path, refuses) ->
             val text = read(path)
             assertTrue("$path draws its foot with CardTranslationFoot", text.contains("CardTranslationFoot("))

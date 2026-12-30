@@ -28,7 +28,7 @@ FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af6
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      build-essential ca-certificates curl git openssh-client procps python3 python3-pip python3-venv \
+      build-essential ca-certificates curl git openssh-client poppler-utils procps python3 python3-pip python3-venv \
       postgresql postgresql-client redis-server redis-tools \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=git-build /out/usr/local /usr/local

@@ -31,9 +31,9 @@ final class AccountDeletionWiringTests: XCTestCase {
         let section = try slice(settings, from: "private var deleteAccountSection: some View {")
         XCTAssertTrue(section.contains("Button(role: .destructive) { confirmingDelete = true }"))
         XCTAssertTrue(section.contains(".foregroundStyle(Color.red)"), "the glyph in the word's red")
-        XCTAssertTrue(settings.contains(".orbitConfirmation(SettingsCopy.deleteAccountTitle, isPresented: $confirmingDelete) {"))
-        XCTAssertTrue(settings.contains("Button(SettingsCopy.deleteAccountConfirm, role: .destructive) { deleteAccount() }"))
-        XCTAssertTrue(settings.contains("Text(SettingsCopy.deleteAccountMessage)"))
+        XCTAssertTrue(settings.contains(".orbitConfirmation(l10n.t(OrbitL10n.Settings.deleteAccountTitle), isPresented: $confirmingDelete) {"))
+        XCTAssertTrue(settings.contains("Button(l10n.t(OrbitL10n.Settings.deleteAccount), role: .destructive) { deleteAccount() }"))
+        XCTAssertTrue(settings.contains("Text(l10n.t(OrbitL10n.Settings.deleteAccountMessage))"))
         XCTAssertTrue(try slice(settings, from: "private func deleteAccount() {").contains("await model.deleteAccount()"))
     }
 

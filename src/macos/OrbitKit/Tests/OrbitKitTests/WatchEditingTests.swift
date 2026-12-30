@@ -16,7 +16,7 @@ final class WatchEditingTests: XCTestCase {
     }
 
     func testDeadlineTitles() {
-        XCTAssertEqual(WatchEditing.deadlineChoices.map(WatchEditing.deadlineTitle),
+        XCTAssertEqual(WatchEditing.deadlineChoices.map { WatchEditing.deadlineTitle($0) },
                        ["1 hour", "6 hours", "1 day", "3 days", "7 days", "30 days"])
     }
 }

@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { AgentProvider } from '@orbit/shared';
 import { accountName } from './codex-login-gateway';
+import { usablePoolScope } from './usable-pools';
 
 /**
  * Which models a Codex pool of ChatGPT accounts can run (incident 2026-12-13): the backend answers
@@ -147,7 +148,7 @@ export async function codexPoolModelRefusal(
     where: {
       slug,
       engine: AgentProvider.CODEX,
-      OR: [{ ownerId, shared: false }, { people: { some: { userId: ownerId } } }],
+      ...usablePoolScope(ownerId),
     },
     select: { id: true, label: true },
   });

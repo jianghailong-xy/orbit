@@ -1,5 +1,5 @@
 /* The guide's own panel (board docs/mocks/guide-in-ask/04 ④). Its frame is the help drawer's (HelpDrawer.css): the
-   same column, header, icons and foot; what is here is the guide's own. */
+   same column, header and icons; what is here is the guide's own. */
 .guide-panel-title {
   display: flex;
   align-items: center;
@@ -16,9 +16,6 @@
   color: #fff;
   font-size: 12px;
   font-weight: 400;
-}
-.guide-panel-foot {
-  color: var(--text-2);
 }
 .guide-history-list {
   margin-top: 0;

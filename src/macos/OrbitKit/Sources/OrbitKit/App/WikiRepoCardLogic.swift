@@ -4,22 +4,36 @@ import Foundation
 /// (docs/wiki-repo-tiers-design.md §7.3, mock 44 ⑤) — the web's `lib/wikiRepoCard.ts`, held to the same
 /// `src/shared/src/wiki-repo-card.fixture.json` by `WikiRepoCardParityTests`.
 public enum WikiRepoCardCopy {
-    public static let checkAndRun = "Check again and run now"                  // WIKI_CHECK_AND_RUN
-    public static let runNow = "Run now"                                       // WIKI_RUN_NOW
-    public static let changeWorkspace = "Change workspace…"                    // WIKI_CHANGE_WORKSPACE
-    public static let useFolder = "Use this folder"                            // WIKI_USE_FOLDER
-    public static let dailyLimit = "Daily limit reached"                       // WIKI_DAILY_LIMIT_HIT
-    public static let runUnderWay = "A run is under way"                       // WIKI_RUN_UNDER_WAY
-    public static let lastRunFailed = "Last run failed"                        // WIKI_LAST_RUN_FAILED
-    public static let lastRunFailedLine = "The last run failed"                // WIKI_LAST_RUN_FAILED_LINE
-    public static let useFolderTitle = "Use this folder?"                      // WIKI_USE_FOLDER_TITLE
-    public static let useFolderNote =                                          // WIKI_USE_FOLDER_NOTE
-        "The next run keeps this folder's snapshot even though it shares few files with the last one, and later runs compare with it."
-    public static let runStarted = "Maintenance run started"                   // WIKI_RUN_STARTED
-    public static let runRefused = "Couldn't start the run"                    // WIKI_RUN_REFUSED
-    public static let probeChecking = "Checking the folder…"                   // WIKI_PROBE_CHECKING
-    public static let probeFailed = "Could not check the folder"               // WIKI_PROBE_FAILED
-    public static let folderReading = "Folder, not git · commit anchors off"   // WIKI_FOLDER_READING
+    public static func checkAndRun(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.checkAndRun) }
+    public static var checkAndRun: String { checkAndRun(OrbitL10n(.en)) }                  // WIKI_CHECK_AND_RUN
+    public static func runNow(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.runNow) }
+    public static var runNow: String { runNow(OrbitL10n(.en)) }                            // WIKI_RUN_NOW
+    public static func changeWorkspace(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.changeWorkspace) }
+    public static var changeWorkspace: String { changeWorkspace(OrbitL10n(.en)) }          // WIKI_CHANGE_WORKSPACE
+    public static func useFolder(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.useFolder) }
+    public static var useFolder: String { useFolder(OrbitL10n(.en)) }                      // WIKI_USE_FOLDER
+    public static func dailyLimit(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.dailyLimitHit) }
+    public static var dailyLimit: String { dailyLimit(OrbitL10n(.en)) }                    // WIKI_DAILY_LIMIT_HIT
+    public static func runUnderWay(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.runUnderWay) }
+    public static var runUnderWay: String { runUnderWay(OrbitL10n(.en)) }                  // WIKI_RUN_UNDER_WAY
+    public static func lastRunFailed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.lastRunFailed) }
+    public static var lastRunFailed: String { lastRunFailed(OrbitL10n(.en)) }              // WIKI_LAST_RUN_FAILED
+    public static func lastRunFailedLine(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.lastRunFailedLine) }
+    public static var lastRunFailedLine: String { lastRunFailedLine(OrbitL10n(.en)) }      // WIKI_LAST_RUN_FAILED_LINE
+    public static func useFolderTitle(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.useFolderTitle) }
+    public static var useFolderTitle: String { useFolderTitle(OrbitL10n(.en)) }            // WIKI_USE_FOLDER_TITLE
+    public static func useFolderNote(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.useFolderNote) }
+    public static var useFolderNote: String { useFolderNote(OrbitL10n(.en)) }              // WIKI_USE_FOLDER_NOTE
+    public static func runStarted(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.runStarted) }
+    public static var runStarted: String { runStarted(OrbitL10n(.en)) }                    // WIKI_RUN_STARTED
+    public static func runRefused(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.runRefused) }
+    public static var runRefused: String { runRefused(OrbitL10n(.en)) }                    // WIKI_RUN_REFUSED
+    public static func probeChecking(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.probeChecking) }
+    public static var probeChecking: String { probeChecking(OrbitL10n(.en)) }              // WIKI_PROBE_CHECKING
+    public static func probeFailed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.probeFailed) }
+    public static var probeFailed: String { probeFailed(OrbitL10n(.en)) }                  // WIKI_PROBE_FAILED
+    public static func folderReading(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.folderReading) }
+    public static var folderReading: String { folderReading(OrbitL10n(.en)) }              // WIKI_FOLDER_READING
 }
 
 /// What the card says of the last run's read, and what may be pressed.
@@ -59,7 +73,7 @@ public struct WikiRunNow: Equatable, Sendable {
 
 public enum WikiRepoCardLogic {
     /// The web's `wikiRepoCard`: nil while maintenance is off, or the last run read git and did not fail.
-    public static func card(_ health: WikiSpaceHealth, now: Date) -> WikiRepoCard? {
+    public static func card(_ health: WikiSpaceHealth, now: Date, l10n: OrbitL10n = OrbitL10n(.en)) -> WikiRepoCard? {
         let maintenance = health.maintenance
         guard maintenance.enabled else { return nil }
         let repo = health.repo
@@ -69,34 +83,34 @@ public enum WikiRepoCardLogic {
         let tag: String
         let tone: WikiRepoCard.Tone
         switch tier {
-        case .folder?: (tag, tone) = (WikiHealthCopy.repoFolderShort, .muted)
-        case .sessions?: (tag, tone) = (WikiHealthCopy.repoPaused, repo?.reason == "fetch_refused" ? .error : .warn)
-        case .wrongRepository?: (tag, tone) = (WikiHealthCopy.repoWrongShort, .error)
-        default: (tag, tone) = (WikiRepoCardCopy.lastRunFailed, .error)
+        case .folder?: (tag, tone) = (WikiHealthCopy.repoFolderShort(l10n), .muted)
+        case .sessions?: (tag, tone) = (WikiHealthCopy.repoPaused(l10n), repo?.reason == "fetch_refused" ? .error : .warn)
+        case .wrongRepository?: (tag, tone) = (WikiHealthCopy.repoWrongShort(l10n), .error)
+        default: (tag, tone) = (WikiRepoCardCopy.lastRunFailed(l10n), .error)
         }
         let said: String
         switch tier {
-        case .folder?: said = WikiRepoCardCopy.folderReading
+        case .folder?: said = WikiRepoCardCopy.folderReading(l10n)
         case .sessions?, .wrongRepository?: said = repo?.detail ?? tag
-        default: said = WikiRepoCardCopy.lastRunFailedLine
+        default: said = WikiRepoCardCopy.lastRunFailedLine(l10n)
         }
         let when = repo?.checkedAt ?? maintenance.lastRun?.endedAt
-        let line = when.map { "\(said) · checked \(WikiHealthLogic.ago($0, now: now))" } ?? said
-        let blocked = runBlocked(maintenance)
+        let line = when.map { l10n.t(OrbitL10n.Wiki.checkedAgo, ["said": .text(said), "ago": .text(WikiHealthLogic.ago($0, now: now, l10n: l10n))]) } ?? said
+        let blocked = runBlocked(maintenance, l10n: l10n)
         return WikiRepoCard(tag: tag, tone: tone, line: line, canRun: blocked == nil, blocked: blocked,
                             useFolder: repo?.reason == "path_overlap")
     }
 
-    private static func runBlocked(_ maintenance: WikiMaintenanceHealth) -> String? {
-        maintenance.running != nil ? WikiRepoCardCopy.runUnderWay
-            : maintenance.dailyLimitReached ? WikiRepoCardCopy.dailyLimit : nil
+    private static func runBlocked(_ maintenance: WikiMaintenanceHealth, l10n: OrbitL10n) -> String? {
+        maintenance.running != nil ? WikiRepoCardCopy.runUnderWay(l10n)
+            : maintenance.dailyLimitReached ? WikiRepoCardCopy.dailyLimit(l10n) : nil
     }
 
     /// The web's `wikiRunNow`: Run now under a card with nothing to set right — whether it may be pressed and why not.
     /// Nil while maintenance is off, or while `card` draws Check again and run now.
-    public static func runNow(_ health: WikiSpaceHealth, now: Date) -> WikiRunNow? {
-        guard health.maintenance.enabled, card(health, now: now) == nil else { return nil }
-        let blocked = runBlocked(health.maintenance)
+    public static func runNow(_ health: WikiSpaceHealth, now: Date, l10n: OrbitL10n = OrbitL10n(.en)) -> WikiRunNow? {
+        guard health.maintenance.enabled, card(health, now: now, l10n: l10n) == nil else { return nil }
+        let blocked = runBlocked(health.maintenance, l10n: l10n)
         return WikiRunNow(canRun: blocked == nil, blocked: blocked)
     }
 }

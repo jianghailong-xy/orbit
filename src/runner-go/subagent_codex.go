@@ -29,7 +29,7 @@ func runCodexChild(ctx context.Context, c subagentChild) (ExecResult, string, er
 	_ = os.MkdirAll(stateHome, 0o700)
 
 	processEnv := envWithAgent(child.Agent.Env)
-	state, err := resolveCodexStateDir(stateHome, child.RuntimeSessionID, readSessionMeta(filepath.Join(stateHome, "meta.json")), processEnv, c.cwd)
+	state, err := codexStateFor(stateHome, child, readSessionMeta(filepath.Join(stateHome, "meta.json")), processEnv, c.cwd)
 	if err != nil {
 		return ExecResult{Status: stFailed}, "", errors.New("failed to prepare codex state: " + err.Error())
 	}
@@ -51,15 +51,11 @@ func runCodexChild(ctx context.Context, c subagentChild) (ExecResult, string, er
 			return ExecResult{Status: stFailed}, "", errors.New("failed to initialize shared codex state: " + err.Error())
 		}
 	}
-	initTimeout := codexConnectionInitTimeout
-	if state.Layout == codexStateLayoutLegacy {
-		initTimeout = codexStateInitTimeout
-	}
 	autoContext := codexAutoApprovalContextFor(c.cwd, upDir)
 	if child.WT != nil && child.WT.RepoDir != "" {
 		autoContext = codexAutoApprovalContextFor(c.cwd, upDir, child.WT.RepoDir)
 	}
-	app, err := startReadyCodexAppServer(ctx, state, initTimeout, func() (*codexAppServer, error) {
+	app, _, err := startReadyCodexAppServer(ctx, child.SessionID, state, func() (*codexAppServer, error) {
 		return startCodexAppServer(ctx, child, c.cwd, state.Dir, processEnv, c.emit,
 			func(approvalCtx context.Context, request codexApprovalRequest, params map[string]interface{}) bool {
 				return bridgeCodexApprovalWithContext(approvalCtx, c.t, child, request, params, autoContext)

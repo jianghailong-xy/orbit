@@ -72,6 +72,34 @@ describe('public/theme-boot.js', () => {
     expect(painted()).toEqual([theme, color]);
   });
 
+  it.each([
+    ['zh-Hans', ['en-US'], 'zh-Hans', '正在加载工作区…'],
+    ['en', ['zh-CN'], 'en', 'Loading your workspace…'],
+    ['system', ['fr', 'zh-CN'], 'zh-Hans', '正在加载工作区…'],
+    ['system', ['zh-TW', 'zh-CN'], 'en', 'Loading your workspace…'],
+  ])('paints %s before the app mounts', (choice, languages, lang, caption) => {
+    localStorage.setItem('orbit-ui-language', choice);
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(languages);
+    document.body.innerHTML = '<div id="boot"><div class="boot-cap"></div></div>';
+    run();
+    expect(document.documentElement.lang).toBe(lang);
+    expect(document.querySelector('#boot .boot-cap')?.textContent).toBe(caption);
+    document.body.innerHTML = '';
+  });
+
+  it.each([
+    ['orbitd.work', null, 'zh-Hans'],
+    ['orbitd.work', 'en', 'en'],
+    ['orbitd.work', 'system', 'en'],
+    ['www.orbitd.work', null, 'en'],
+  ])('paints %s with language preference %s', (host, choice, expected) => {
+    vi.stubGlobal('location', new URL(`https://${host}/login`));
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['en-US']);
+    if (choice) localStorage.setItem('orbit-ui-language', choice);
+    run();
+    expect(document.documentElement.lang).toBe(expected);
+  });
+
   it('leaves the page to the app when storage is refused', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new DOMException('denied', 'SecurityError');
@@ -81,23 +109,26 @@ describe('public/theme-boot.js', () => {
   });
 
   it.each([
-    ['orbitd.io', '/', null, 'public'],
-    ['orbitd.io', '/', 'token', 'app'],
-    ['self-hosted.example', '/', null, null],
-    ['orbitd.io', '/workspaces/abc', null, null],
-    ['orbitd.io', '/sessions/abc', 'token', null],
-    ['self-hosted.example', '/login', null, 'public'],
-    ['self-hosted.example', '/enroll', null, 'public'],
-    ['self-hosted.example', '/setup', null, 'public'],
-    ['orbitd.io', '/privacy', 'token', 'public'],
-    ['orbitd.io', '/download', null, 'public'],
-    ['orbitd.io', '/help', null, 'public'],
-    ['orbitd.io', '/help/start/welcome', 'token', 'public'],
-    ['orbitd.io', '/s/tok123', null, 'public'],
-    ['orbitd.io', '/settings', null, null],
-  ])('on %s%s with token %s, sets data-boot=%s', (host, path, token, expected) => {
-    vi.stubGlobal('location', { hostname: host, pathname: path });
+    ['on', '/', null, 'public'],
+    ['on', '/', 'token', 'app'],
+    [null, '/', null, null],
+    ['on', '/workspaces/abc', null, null],
+    ['on', '/sessions/abc', 'token', null],
+    [null, '/login', null, 'public'],
+    [null, '/enroll', null, 'public'],
+    [null, '/setup', null, 'public'],
+    ['on', '/privacy', 'token', 'public'],
+    ['on', '/download', null, 'public'],
+    ['on', '/help', null, 'public'],
+    ['on', '/help/start/welcome', 'token', 'public'],
+    ['on', '/s/tok123', null, 'public'],
+    ['on', '/team-invite', null, 'public'],
+    ['on', '/settings', null, null],
+  ])('with data-homepage=%s, %s with token %s sets data-boot=%s', (homepage, path, token, expected) => {
+    vi.stubGlobal('location', { pathname: path });
     document.documentElement.removeAttribute('data-boot');
+    document.documentElement.removeAttribute('data-homepage');
+    if (homepage) document.documentElement.setAttribute('data-homepage', homepage);
     if (token) localStorage.setItem('orbit_token', token);
     prefersDark(false);
     run();
@@ -106,9 +137,9 @@ describe('public/theme-boot.js', () => {
 
   it('marks the same routes BootGate lets through', () => {
     const gate = readFileSync(resolve(process.cwd(), 'src/components/BootGate.tsx'), 'utf8');
-    expect(gate).toContain("const BYPASS = ['/login', '/enroll', '/setup', '/privacy', '/delete-account', '/delete-data', '/download'];");
+    expect(gate).toContain("const BYPASS = ['/login', '/enroll', '/setup', '/team-invite', '/privacy', '/delete-account', '/delete-data', '/download'];");
     expect(gate).toContain("pathname.startsWith('/s/') || pathname === '/help' || pathname.startsWith('/help/')");
-    expect(readFileSync(themeBoot, 'utf8')).toContain("['/login', '/enroll', '/setup', '/privacy', '/delete-account', '/delete-data', '/download']");
+    expect(readFileSync(themeBoot, 'utf8')).toContain("['/login', '/enroll', '/setup', '/team-invite', '/privacy', '/delete-account', '/delete-data', '/download']");
   });
 
   it('hides only the splash bar on a public page', () => {

@@ -46,7 +46,7 @@ final class SendingBubbleTests: XCTestCase {
         let bubble = bubbles(r).last!
         XCTAssertTrue(bubble.isSending)
         XCTAssertTrue(r.state.tailIsSending)
-        XCTAssertEqual(UserBubble.sendingLabel, "Sending…")
+        XCTAssertEqual(UserBubble.sendingLabel(), "Sending…")
         XCTAssertEqual(UserBubble.sendingOpacity, 0.62, "web `.chat-sending`")
         XCTAssertEqual(bubble.strength, UserBubble.sendingOpacity, "dimmed while on its way")
     }
@@ -154,7 +154,7 @@ final class SendingBubbleTests: XCTestCase {
 
     func testTheBubbleDrawsSendingDimmedAndNoDotsRunUnderIt() throws {
         let bubble = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/MessageBubbles.swift")
-        XCTAssertTrue(bubble.contains("Text(UserBubble.sendingLabel)"))
+        XCTAssertTrue(bubble.contains("Text(UserBubble.sendingLabel(l10n))"))
         XCTAssertEqual(bubble.components(separatedBy: ".opacity(bubble.strength)").count - 1, 4,
                        "the pictures, the videos, the files and the words")
         let console = try source("src/macos/OrbitApp/Sources/OrbitApp/ConsoleModel.swift")

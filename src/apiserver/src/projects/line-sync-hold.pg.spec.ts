@@ -711,6 +711,42 @@ test('P1: main moves and conflicts — one task-less line-sync item for the coor
   }
 });
 
+test('a landing that was handling a card handed to the owner finds a main conflict: the line-sync item starts with the '
+  + 'coordinator and is delivered to it, and the owner\'s card is replaced',
+{ skip, timeout: 300_000 }, async () => {
+  const stack = await connect();
+  try {
+    const w = await world(stack, 'line-sync-handed');
+    const x = await doneTask(stack, w, 'handed-x');
+    const [landing] = await claim(stack, w, 'handed-x');
+    const handedOverAt = new Date(Date.now() - 60 * 60_000);
+    const old = await stack.db.projectOpenItem.create({
+      data: {
+        projectId: w.projectId, ownerId: w.ownerId, kind: 'INTEGRATION_CONFLICT', state: 'OPEN', assignee: 'OWNER',
+        assigneeReason: 'HANDED_OVER', handedOverAt, handedOverBySessionId: w.coordinatorSessionId, handoverNote: 'nothing to decide yet',
+        taskId: x.taskId, integrationJobId: landing!.jobId, dedupeKey: `test:${randomUUID()}`, title: 'Merge conflict: x',
+        payload: {}, waitingSince: handedOverAt, assignedAt: handedOverAt,
+        handlingJobId: landing!.jobId, handlingSessionId: x.sessionId, handlingReason: 'the next landing', handlingStartedAt: new Date(),
+      },
+    });
+
+    await report(stack, w, landing!, mainSyncConflict());
+
+    const [item] = await lineSyncItems(stack.db, w.projectId);
+    assert.ok(item);
+    assert.equal(item.assignee, 'COORDINATOR', 'the branch\'s conflict is not the owner\'s because a task\'s was');
+    assert.equal(item.assigneeReason, 'DEFAULT');
+    assert.equal(item.escalatedAt, null);
+    assert.ok(item.waitingSince.getTime() > handedOverAt.getTime(), 'its own wait, not the old card\'s');
+    assert.deepEqual((await deliveries(stack.db, item.id)).map((row) => row.sessionId), [w.coordinatorSessionId]);
+    const replaced = await stack.db.projectOpenItem.findUniqueOrThrow({ where: { id: old.id } });
+    assert.equal(replaced.state, 'SUPERSEDED');
+    assert.equal(replaced.supersededByItemId, item.id);
+  } finally {
+    await stack.db.$disconnect();
+  }
+});
+
 test('P2: the sync task\'s landing conflicts against a newer main — no second item, the attempt is added and the item '
   + 'delivered again, nothing is queued for the sync task, and nothing can be claimed',
 { skip, timeout: 300_000 }, async () => {

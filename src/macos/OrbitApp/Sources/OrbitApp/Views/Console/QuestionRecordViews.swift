@@ -12,6 +12,7 @@ import OrbitKit
 /// keeps two lines of its opening and several keep one each, so the card stays a record instead
 /// of becoming the replay.
 struct QuestionFoldedLines: View {
+    @Environment(\.l10n) private var l10n
     let questions: [AskQuestion]
     let outcome: QuestionOutcome?
 
@@ -33,7 +34,7 @@ struct QuestionFoldedLines: View {
                 answerRow(symbol: "bubble.left.fill") {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(QuestionRecords.replyLine(words)).font(.orbitProseAside).lineLimit(2)
-                        Text(QuestionRecords.repliedInChat).font(.orbitLabel).foregroundStyle(.secondary)
+                        Text(l10n.t(OrbitL10n.Sessions.approvalQuestionReplied)).font(.orbitLabel).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -63,6 +64,7 @@ struct QuestionFoldedLines: View {
 /// ellipsis (the iPhone probe's pictures, run 38018707522) — a replay that drops the end of a sentence
 /// is not one.
 struct QuestionReplayView: View {
+    @Environment(\.l10n) private var l10n
     let questions: [AskQuestion]
     let outcome: QuestionOutcome?
 
@@ -73,7 +75,7 @@ struct QuestionReplayView: View {
                 block(question, answer(index))
             }
             if case .replied(let words) = outcome {
-                wordsBox(label: QuestionRecords.repliedInChat, words: words)
+                wordsBox(label: l10n.t(OrbitL10n.Sessions.approvalQuestionReplied), words: words)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -91,7 +93,7 @@ struct QuestionReplayView: View {
                         .foregroundStyle(.secondary)
                 }
                 if question.multiSelect {
-                    Text(QuestionRecords.multipleChoice)
+                    Text(l10n.t(OrbitL10n.Sessions.approvalQuestionMultiple))
                         .font(.orbitMeta).foregroundStyle(.secondary)
                         .padding(.horizontal, 6).padding(.vertical, 2)
                         .background(Color.primary.opacity(0.07), in: Capsule())
@@ -109,7 +111,7 @@ struct QuestionReplayView: View {
             }
         }
         if let typed = answer?.typed {
-            wordsBox(label: QuestionRecords.yourAnswer, words: typed)
+            wordsBox(label: l10n.t(OrbitL10n.Sessions.ownerRequestYourAnswer), words: typed)
         }
     }
 

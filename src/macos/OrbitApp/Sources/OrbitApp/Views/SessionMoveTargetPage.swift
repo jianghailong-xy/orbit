@@ -14,6 +14,8 @@ import OrbitKit
 /// server's answer again.
 struct SessionMoveTargetPage: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
+    private var words: SessionMoveCopy.Words { SessionMoveCopy.Words(l10n) }
     let session: Session
     /// The workspace the session is in now, which keeps its changes.
     let workspace: Agent
@@ -58,15 +60,15 @@ struct SessionMoveTargetPage: View {
                         Image(systemName: "folder.badge.plus")
                             .frame(width: 24)
                             .accessibilityHidden(true)
-                        Text(SessionMoveCopy.newFolder)
+                        Text(words.newFolder)
                         Spacer(minLength: 8)
                         if creating { ProgressView() }
                     }
                 }
             } header: {
-                Text(SessionMoveCopy.folderGroup(workspace: current.name))
+                Text(SessionMoveCopy.folderGroup(workspace: current.name, l10n: l10n))
             } footer: {
-                Text(blocked ?? SessionMoveCopy.targetFooter(current))
+                Text(blocked ?? SessionMoveCopy.targetFooter(current, l10n: l10n))
             }
             .disabled(blocked != nil)
         }
@@ -75,7 +77,7 @@ struct SessionMoveTargetPage: View {
             if moving {
                 HStack(spacing: 10) {
                     ProgressView()
-                    Text(SessionMoveCopy.moving)
+                    Text(words.moving)
                 }
                 .padding(.horizontal, 18)
                 .padding(.vertical, 12)
@@ -92,32 +94,32 @@ struct SessionMoveTargetPage: View {
         .toolbar {
             ToolbarItem(placement: .principal) { title }
             ToolbarItem(placement: .confirmationAction) {
-                Button(SessionMoveCopy.done) { close() }
+                Button(words.done) { close() }
                     .disabled(moving)
             }
         }
-        .alert(SessionMoveCopy.confirmTitle(current, answer), isPresented: confirming, presenting: picked) { pick in
-            Button(SessionMoveCopy.cancel, role: .cancel) {}
-            Button(SessionMoveCopy.confirmAction) { move(pick) }
+        .alert(SessionMoveCopy.confirmTitle(current, answer, l10n: l10n), isPresented: confirming, presenting: picked) { pick in
+            Button(words.cancel, role: .cancel) {}
+            Button(words.confirmAction) { move(pick) }
                 .keyboardShortcut(.defaultAction)
         } message: { _ in
-            Text(SessionMoveCopy.confirmMessage(answer, to: current, from: workspace.name))
+            Text(SessionMoveCopy.confirmMessage(answer, to: current, from: workspace.name, l10n: l10n))
         }
-        .alert(SessionMoveCopy.couldNotMove, isPresented: failed) {
-            Button(SessionMoveCopy.ok, role: .cancel) {}
+        .alert(words.couldNotMove, isPresented: failed) {
+            Button(words.ok, role: .cancel) {}
         } message: {
             Text(failure ?? "")
         }
-        .alert(SessionMoveCopy.newFolderTitle, isPresented: $naming) {
-            TextField(SessionMoveCopy.folderNamePlaceholder, text: $draft)
-            Button(SessionMoveCopy.create) { create() }
+        .alert(words.newFolderTitle, isPresented: $naming) {
+            TextField(words.folderNamePlaceholder, text: $draft)
+            Button(words.create) { create() }
                 .keyboardShortcut(.defaultAction)
-            Button(SessionMoveCopy.cancel, role: .cancel) {}
+            Button(words.cancel, role: .cancel) {}
         } message: {
-            Text(SessionMoveCopy.newFolderMessage)
+            Text(words.newFolderMessage)
         }
-        .alert(SessionMoveCopy.couldNotCreate, isPresented: createFailed) {
-            Button(SessionMoveCopy.ok, role: .cancel) {}
+        .alert(words.couldNotCreate, isPresented: createFailed) {
+            Button(words.ok, role: .cancel) {}
         } message: {
             Text(createFailure ?? "")
         }
@@ -159,7 +161,7 @@ struct SessionMoveTargetPage: View {
                 .foregroundStyle(folder == nil ? Color.secondary : Color.indigo)
                 .frame(width: 24)
                 .accessibilityHidden(true)
-            Text(folder?.name ?? SessionMoveCopy.noFolder)
+            Text(folder?.name ?? words.noFolder)
                 .foregroundStyle(.primary)
                 .lineLimit(1)
             Spacer(minLength: 8)
@@ -203,7 +205,7 @@ struct SessionMoveTargetPage: View {
                 picked = Pick(folder: filed)
             } catch {
                 creating = false
-                createFailure = SessionMoveCopy.createFailure(error, name: name, workspace: current.name)
+                createFailure = SessionMoveCopy.createFailure(error, name: name, workspace: current.name, l10n: l10n)
             }
         }
     }

@@ -16,6 +16,7 @@ struct SessionCreatedTasksBadge: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.liveRowCues) private var liveRowCues
+    @Environment(\.l10n) private var l10n
 
     @ViewBuilder var body: some View {
         if let progress = active.progress {
@@ -36,9 +37,9 @@ struct SessionCreatedTasksBadge: View {
             }
             .fixedSize()
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(active.progressTip)
+            .accessibilityLabel(active.progressTip(l10n: l10n))
             #if os(macOS)
-            .orbitTooltip(active.progressTip, delay: OrbitTooltipDefaults.textDelay)
+            .orbitTooltip(active.progressTip(l10n: l10n), delay: OrbitTooltipDefaults.textDelay)
             #endif
         } else if active.count > 0 {
             HStack(spacing: 3) {
@@ -51,9 +52,9 @@ struct SessionCreatedTasksBadge: View {
             .fixedSize()
             .foregroundStyle(.blue)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(active.tip)
+            .accessibilityLabel(active.tip(l10n: l10n))
             #if os(macOS)
-            .orbitTooltip(active.tip, delay: OrbitTooltipDefaults.textDelay)
+            .orbitTooltip(active.tip(l10n: l10n), delay: OrbitTooltipDefaults.textDelay)
             #endif
         }
     }

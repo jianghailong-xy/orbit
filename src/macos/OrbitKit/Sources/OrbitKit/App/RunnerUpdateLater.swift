@@ -41,43 +41,55 @@ public enum RunnerUpdateLater {
     }
 
     /// The Mac's menu, as the web's: `Postpone 1 hour  until 12:57`, `… tonight  02:00`, `… tomorrow  09:00`.
-    public static func menuRows(now: Date, calendar: Calendar = .current) -> [Row] {
+    public static func menuRows(now: Date, calendar: Calendar = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> [Row] {
         Choice.allCases.map { choice in
             let at = until(choice, now: now, calendar: calendar)
             let time = clock(at, calendar: calendar)
             switch choice {
             case .hour:
-                return Row(choice: choice, label: RunnerPageCopy.RUNNER_UPDATE_LATER_HOUR,
-                           detail: RunnerPageCopy.runnerUpdateLaterUntil(clock: time), until: at)
+                return Row(choice: choice, label: RunnerPageCopy.updateLaterHour(l10n),
+                           detail: RunnerPageCopy.runnerUpdateLaterUntil(clock: time, l10n: l10n), until: at)
             case .tonight:
-                return Row(choice: choice, label: RunnerPageCopy.RUNNER_UPDATE_LATER_TONIGHT, detail: time, until: at)
+                return Row(choice: choice, label: RunnerPageCopy.updateLaterTonight(l10n), detail: time, until: at)
             case .tomorrow:
-                return Row(choice: choice, label: RunnerPageCopy.RUNNER_UPDATE_LATER_TOMORROW, detail: time, until: at)
+                return Row(choice: choice, label: RunnerPageCopy.updateLaterTomorrow(l10n), detail: time, until: at)
             }
         }
     }
 
     // MARK: the action sheet (board 5)
 
-    public static let SHEET_HOUR = "In 1 Hour"
-    public static func sheetTonight(clock: String) -> String { "Tonight at \(clock)" }
-    public static func sheetTomorrow(clock: String) -> String { "Tomorrow at \(clock)" }
+    public static func sheetHour(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.runnerUpdateSheetHour) }
+    public static var SHEET_HOUR: String { sheetHour(OrbitL10n(.en)) }
+    public static func sheetTonight(clock: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.runnerUpdateSheetTonight, ["clock": .text(clock)])
+    }
+    public static func sheetTomorrow(clock: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.runnerUpdateSheetTomorrow, ["clock": .text(clock)])
+    }
     /// The sheet's message: `Postpone the 0.1.254 update on studio-mac. It takes work again right away.`
-    public static func sheetMessage(version: String?, machine: String?) -> String {
-        let update = version.map { "the \($0) update" } ?? "the update"
-        let on = machine.map { " on \($0)" } ?? ""
-        return "Postpone \(update)\(on). It takes work again right away."
+    public static func sheetMessage(version: String?, machine: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        switch (version, machine) {
+        case let (version?, machine?):
+            return l10n.t(OrbitL10n.Projects.runnerUpdateSheetMessage, ["version": .text(version), "machine": .text(machine)])
+        case let (version?, nil):
+            return l10n.t(OrbitL10n.Projects.runnerUpdateSheetMessageVersion, ["version": .text(version)])
+        case let (nil, machine?):
+            return l10n.t(OrbitL10n.Projects.runnerUpdateSheetMessageMachine, ["machine": .text(machine)])
+        case (nil, nil):
+            return l10n.t(OrbitL10n.Projects.runnerUpdateSheetMessagePlain)
+        }
     }
 
     /// iOS's sheet: `In 1 Hour`, `Tonight at 02:00`, `Tomorrow at 09:00`.
-    public static func sheetRows(now: Date, calendar: Calendar = .current) -> [Row] {
+    public static func sheetRows(now: Date, calendar: Calendar = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> [Row] {
         Choice.allCases.map { choice in
             let at = until(choice, now: now, calendar: calendar)
             let time = clock(at, calendar: calendar)
             switch choice {
-            case .hour: return Row(choice: choice, label: SHEET_HOUR, detail: nil, until: at)
-            case .tonight: return Row(choice: choice, label: sheetTonight(clock: time), detail: nil, until: at)
-            case .tomorrow: return Row(choice: choice, label: sheetTomorrow(clock: time), detail: nil, until: at)
+            case .hour: return Row(choice: choice, label: sheetHour(l10n), detail: nil, until: at)
+            case .tonight: return Row(choice: choice, label: sheetTonight(clock: time, l10n: l10n), detail: nil, until: at)
+            case .tomorrow: return Row(choice: choice, label: sheetTomorrow(clock: time, l10n: l10n), detail: nil, until: at)
             }
         }
     }

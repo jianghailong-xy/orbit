@@ -100,24 +100,112 @@ final class MainCheckoutTests: XCTestCase {
         XCTAssertEqual(MainCheckoutCopy.resultLine(push).text, "Pushed b to origin as a new branch (8d41e0c).")
     }
 
-    /// The Swift copy is the shared module's: each fixed sentence sits in mainCheckoutGit.ts verbatim.
-    func testFixedCopyIsTheSharedModules() throws {
+    /// The Swift copy is the shared module's: both draw each fixed sentence from the same catalog key.
+    func testFixedCopyIsTheSharedModulesKeys() throws {
         let ts = try String(contentsOf: Self.repoFile("src/shared/src/mainCheckoutGit.ts"), encoding: .utf8)
-        let fixed = [
-            MainCheckoutCopy.moveToThisWorktree, MainCheckoutCopy.moveToAWorktree, MainCheckoutCopy.saveAndClean,
-            MainCheckoutCopy.saveAndCleanHint, MainCheckoutCopy.askAgent, MainCheckoutCopy.askAgentHint,
-            MainCheckoutCopy.leaveAsIs, MainCheckoutCopy.reviewAndCommitShort, MainCheckoutCopy.reviewMainCheckout,
-            MainCheckoutCopy.notShown, MainCheckoutCopy.targetOpenedFrom,
-            MainCheckoutCopy.targetBusy, MainCheckoutCopy.cleanUpCheckout, MainCheckoutCopy.chooseFilesFirst,
-            MainCheckoutCopy.moreActions,
-            WorktreeIsolationDialog.turnOnTitle, WorktreeIsolationDialog.turnOffTitle,
-            WorktreeIsolationDialog.unchanged, WorktreeIsolationDialog.reviewFiles, WorktreeIsolationDialog.turnOn,
-            WorktreeIsolationDialog.turnOff,
+        let swift = try String(contentsOf: Self.repoFile("src/macos/OrbitKit/Sources/OrbitKit/App/MainCheckoutCopy.swift"),
+                               encoding: .utf8)
+        let keys = [
+            "checkoutLabel", "checkoutMoveToThisWorktree", "checkoutMoveToAWorktree", "checkoutSaveAndClean",
+            "checkoutSaveAndCleanHint", "checkoutAskAgent", "checkoutAskAgentHint", "checkoutLeaveAsIs", "checkoutReview",
+            "checkoutReviewAndCommitShort", "checkoutReviewMainCheckout", "checkoutNotShown", "checkoutTargetOpenedFrom",
+            "checkoutTargetBusy", "checkoutCleanUp", "checkoutDiscard", "checkoutChooseFilesFirst", "checkoutMoreActions",
+            "checkoutFiles", "checkoutUncommittedFiles", "checkoutPathsSeparator", "checkoutPathsAnd", "checkoutPathsMore",
+            "checkoutCardTitle", "checkoutCardTitleAtLeast", "checkoutCardWhere", "checkoutCardWhereNoBranch",
+            "checkoutMoreFiles", "checkoutTruncated", "checkoutReviewAndCommit", "checkoutMoveHint", "checkoutChooseFiles",
+            "checkoutCommitFiles", "checkoutDiscardFiles", "checkoutMoveFiles", "checkoutSaveAllAndClean",
+            "checkoutDiscardTitle", "checkoutDiscardBody", "checkoutUncommitted", "checkoutClean", "checkoutNotPushed",
+            "checkoutPushTo", "checkoutManagedBranchWarning",
+            "checkoutNothingMoved", "checkoutNothingCommitted", "checkoutNothingPushed", "checkoutNothingSaved",
+            "checkoutNothingDiscarded", "checkoutNothingSet", "checkoutCantMove", "checkoutCantCommit", "checkoutCantPush",
+            "checkoutCantSave", "checkoutCantDiscard", "checkoutCantSet", "checkoutGitMove", "checkoutGitCommit",
+            "checkoutGitPush", "checkoutGitSave", "checkoutGitDiscard", "checkoutGitSet", "checkoutGitSaveRescue",
+            "checkoutLead", "checkoutLeadAlone", "checkoutMovedHere", "checkoutMovedInto", "checkoutAfterClean",
+            "checkoutAfterRemaining", "checkoutViewChanges", "checkoutCommitted", "checkoutCommittedRest",
+            "checkoutCommittedRestShared", "checkoutPushed", "checkoutPushedRange", "checkoutPushedNewBranch",
+            "checkoutSaved", "checkoutSavedRest", "checkoutOpenInNewSession", "checkoutDiscarded", "checkoutIdentitySaved",
+            "checkoutIdentitySavedRest", "checkoutTheRunner", "checkoutReviewAgain", "checkoutStale", "checkoutStalePaths",
+            "checkoutHeadMoved", "checkoutMoveConflict", "checkoutAskCombine", "checkoutCopiedNotCleared",
+            "checkoutChangedWhileMoving", "checkoutTargetWorking", "checkoutBlockedUnmerged", "checkoutBlockedMerge",
+            "checkoutBlockedRebase", "checkoutBlockedRevert", "checkoutBlockedCherryPick", "checkoutBlockedUnfinished",
+            "checkoutDetached", "checkoutNoHead", "checkoutNothingToPush", "checkoutAlreadyOn", "checkoutNoRemote",
+            "checkoutPushRejected", "checkoutPushRejectedBehind", "checkoutPushRejectedCommits", "checkoutAskRebasePush",
+            "checkoutPushFailed", "checkoutPushAuthFailed", "checkoutPushCouldnt", "checkoutGitReason",
+            "checkoutRescueFailed", "checkoutGitCouldntCopy", "checkoutGitCouldnt", "checkoutIdentityMissing",
+            "checkoutInFlight", "checkoutNotReported", "checkoutWaitingRunner", "checkoutWaitingRunnerRest",
+            "checkoutTimedOut", "checkoutTimedOutRest", "checkoutCancelled", "checkoutCancelledRest",
+            "checkoutIdentityName", "checkoutIdentityEmail", "checkoutIdentitySubmit", "checkoutIdentitySaving",
+            "checkoutIdentityNote", "checkoutIdentityEnterName", "checkoutIdentityEnterEmail",
+            "checkoutIdentityNameOneLine", "checkoutIdentityEmailOneLine", "checkoutHandledResult", "checkoutHandledGone",
+            "worktreeIsolationOnTitle", "worktreeIsolationOffTitle", "worktreeIsolationUnchanged",
+            "worktreeIsolationUnseen", "worktreeIsolationReviewFiles", "worktreeIsolationTurnOn",
+            "worktreeIsolationTurnOff", "worktreeIsolationDirty", "worktreeIsolationConflicts", "worktreeIsolationStuck",
+            "worktreeIsolationOffBody",
         ]
-        for sentence in fixed {
-            XCTAssertTrue(ts.contains("'\(sentence)'") || ts.contains("\"\(sentence)\""), sentence)
+        for key in keys {
+            XCTAssertTrue(ts.contains("'projects.\(key)'"), "mainCheckoutGit.ts no longer uses projects.\(key)")
+            XCTAssertTrue(swift.contains("OrbitL10n.Projects.\(key)") || swift.contains("P.\(key)"),
+                          "MainCheckoutCopy.swift no longer uses projects.\(key)")
         }
-        XCTAssertTrue(ts.contains(#"unseen: "Orbit can't see this checkout right now.""#))
+        // The English the statics keep is still the shared module's English.
+        XCTAssertEqual([MainCheckoutCopy.moveToThisWorktree, MainCheckoutCopy.targetBusy, WorktreeIsolationDialog.turnOnTitle,
+                        WorktreeIsolationDialog.unseenBody, WorktreeIsolationDialog.cancel],
+                       ["Move to this worktree", "Working now — available when this turn ends", "Turn on worktree isolation?",
+                        "Orbit can't see this checkout right now.", "Cancel"])
+    }
+
+    /// The same words in Simplified Chinese, from the same keys: the card, a result line, the bar, the
+    /// sheet, the identity form and the isolation dialog.
+    func testTheCopyRendersInSimplifiedChinese() throws {
+        let l10n = OrbitL10n(.zhHans)
+        let words = MainCheckoutCopy.Words(l10n)
+        XCTAssertEqual(words.moveToThisWorktree, l10n.t(OrbitL10n.Projects.checkoutMoveToThisWorktree))
+        for (chinese, english) in [(words.label, MainCheckoutCopy.label), (words.saveAndClean, MainCheckoutCopy.saveAndClean),
+                                   (words.askAgent, MainCheckoutCopy.askAgent), (words.notShown, MainCheckoutCopy.notShown),
+                                   (words.loading, MainCheckoutCopy.loading), (words.binaryFile, MainCheckoutCopy.binaryFile),
+                                   (words.notPushed, MainCheckoutCopy.notPushed),
+                                   (words.identitySubmit, MainCheckoutCopy.identitySubmit),
+                                   (WorktreeIsolationDialog.Words(l10n).turnOnTitle, WorktreeIsolationDialog.turnOnTitle),
+                                   (WorktreeIsolationDialog.Words(l10n).switchLabel, WorktreeIsolationDialog.switchLabel)] {
+            XCTAssertNotEqual(chinese, english)
+        }
+        XCTAssertEqual(MainCheckoutCopy.cardTitle(fileCount: 3, truncated: false, l10n: l10n),
+                       l10n.t(OrbitL10n.Projects.checkoutCardTitle, ["count": .number(3)]))
+        XCTAssertNotEqual(MainCheckoutCopy.cardTitle(fileCount: 3, truncated: false, l10n: l10n),
+                          MainCheckoutCopy.cardTitle(fileCount: 3, truncated: false))
+        XCTAssertEqual(MainCheckoutCopy.cardSubtitleSegments(root: "/root/orbit", branch: "main", l10n: l10n)
+                        .filter { if case .tag = $0 { return true } else { return false } }.count, 2)
+
+        var refused = MainCheckoutActionResult(requestId: "r", kind: .commit, root: "/root/orbit", status: "refused",
+                                               finishedAt: "2026-11-12T08:00:00Z")
+        refused.code = "NO_HEAD"
+        let line = MainCheckoutCopy.resultLine(refused, l10n: l10n)
+        XCTAssertEqual(line.lead, l10n.t(OrbitL10n.Projects.checkoutLead,
+                                         ["outcome": .text(l10n.t(OrbitL10n.Projects.checkoutCantCommit))]))
+        XCTAssertEqual(line.rest, l10n.t(OrbitL10n.Projects.checkoutNoHead))
+        XCTAssertNotEqual(line.text, MainCheckoutCopy.resultLine(refused).text)
+
+        let bar = try XCTUnwrap(MainCheckoutBar.make(health: health(files: 3, ahead: 1), isolationStatus: "worktree",
+                                                     isolated: true, actionsSupported: true, l10n: l10n))
+        XCTAssertEqual(bar.status, MainCheckoutCopy.barStatus(fileCount: 3, ahead: 1, l10n: l10n))
+        XCTAssertNotEqual(bar.status, "3 uncommitted files · 1 commit not pushed")
+        XCTAssertEqual(bar.reviewLabel, words.review)
+
+        XCTAssertEqual(MainCheckoutCopy.identityFieldError(.name, "", l10n: l10n),
+                       l10n.t(OrbitL10n.Projects.checkoutIdentityEnterName))
+        XCTAssertEqual(MainCheckoutCopy.askAboutChangesBanner(root: "/root/orbit", fileCount: 1, l10n: l10n),
+                       words.askPrefix + l10n.t(OrbitL10n.Projects.checkoutAskChanged,
+                                                ["count": .number(1), "where": .text("/root/orbit")]))
+
+        let off = try XCTUnwrap(WorktreeIsolationDialog.make(turningOn: false, health: health(files: 3, ahead: 0),
+                                                             workDir: nil, unmergedSessions: 2, l10n: l10n))
+        XCTAssertEqual(off.title(l10n), l10n.t(OrbitL10n.Projects.worktreeIsolationOffTitle))
+        XCTAssertEqual(off.message(l10n), l10n.t(OrbitL10n.Projects.worktreeIsolationOffBody,
+                                                 ["root": .text("/root/orbit"), "count": .number(2)]))
+        let offEnglish = WorktreeIsolationDialog.make(turningOn: false, health: health(files: 3, ahead: 0), workDir: nil,
+                                                      unmergedSessions: 2)
+        XCTAssertNotEqual(off.message(l10n), offEnglish?.message)
+        XCTAssertEqual(MainCheckoutCardHandled.gone.line(l10n), l10n.t(OrbitL10n.Projects.checkoutHandledGone))
     }
 
     /// Board main-checkout-more-menu: the review sheet's ⋯ menu, word for word as mainCheckoutGit.spec.ts asserts.

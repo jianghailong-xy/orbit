@@ -60,7 +60,7 @@ test('the client tail page applies the replay fence before its LIMIT', async () 
 
   const page = await service.getEventPage('owner', SESSION, { tail: 200, maxPayload: 2048 });
 
-  assert.deepEqual(page, { events: [], hasMore: false });
+  assert.deepEqual(page, { events: [], markers: [], hasMore: false, before: null, after: null });
   assertReplayFence(captured, 'DESC');
 });
 
@@ -206,7 +206,7 @@ test('the SSE history replay applies the same fence while leaving its live half 
   );
 
   const replay: any[] = await firstValueFrom(
-    (controller.events({ userId: 'owner' } as never, SESSION, '0', '2048') as any).pipe(
+    (controller.events({ ownerId: 'owner', actorId: 'owner' } as never, SESSION, '0', '2048') as any).pipe(
       take(1),
       toArray(),
     ),

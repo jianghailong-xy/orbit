@@ -41,6 +41,7 @@ vi.mock('../../lib/toast', () => ({ useToast: () => toast }));
 // Public ids, the spelling the web holds every id in (= uuidToBase62 of a v7 uuid).
 const RUNNER_ID = '33zx0JhRhJo8rd25d3qAM';
 const OTHER_RUNNER_ID = '33zx0JhRhJo8rd25d3qAR';
+const CLOUD_ID = '33zx0JhRhJo8rd25d3qAT';
 const ORBIT = '33zx0JhRhJo8rd25d3qAN';
 const SITE = '33zx0JhRhJo8rd25d3qAP';
 const MADE = '33zx0JhRhJo8rd25d3qAS';
@@ -150,7 +151,7 @@ type Sent = { method: string; path: string; body?: Record<string, unknown> };
 async function mount(
   path: string,
   workspaces = [workspace(ORBIT, 'orbit'), workspace(SITE, 'site')],
-  { rules = 2, preferences = {} as Record<string, unknown>, sessions = [] as unknown[] } = {},
+  { rules = 2, preferences = {} as Record<string, unknown>, sessions = [] as unknown[], runners = [RUNNER, OTHER] as unknown[] } = {},
 ) {
   const sent: Sent[] = [];
   let rows = workspaces;
@@ -170,7 +171,7 @@ async function mount(
       }
       return {};
     }
-    if (url === '/runners') return [RUNNER, OTHER];
+    if (url === '/runners') return runners;
     if (url === '/integrations/github') return github;
     if (url === '/workspaces') return rows;
     const one = rows.find((w) => url === `/workspaces/${w.id}`);
@@ -409,6 +410,32 @@ describe('worktree isolation on a directory that is not a git repository', () =>
   });
 });
 
+describe('the Repository URL of a directory that is not a git repository', () => {
+  const notGit = { source: 'MACHINE', enableWorktree: false, workDirExists: true, workDirIsGit: false, workDirProbedAt: '2026-11-20T08:00:00.000Z' };
+
+  it('cannot be entered, and says why', async () => {
+    await mount(`/settings/workspaces/${ORBIT}`, [workspace(ORBIT, 'orbit', { ...notGit, repoUrl: null })]);
+    expect(field('Repository URL').disabled).toBe(true);
+    expect(text(row('Repository URL'))).toContain('Unavailable: the working directory is not a git repository.');
+  });
+
+  it('already recorded, says projects ignore it, and can be cleared', async () => {
+    const { sent } = await mount(`/settings/workspaces/${ORBIT}`, [workspace(ORBIT, 'orbit', { ...notGit, repoUrl: 'github.com/acme/docs' })]);
+    expect(text(row('Repository URL'))).toContain('projects ignore this URL');
+    await type(field('Repository URL'), '');
+    await blur(field('Repository URL'));
+    expect(sent.map(({ method, path, body }) => ({ method, path, body }))).toEqual([
+      { method: 'PATCH', path: `/workspaces/${ORBIT}`, body: { repoUrl: '' } },
+    ]);
+    expect(field('Repository URL').disabled).toBe(true);
+  });
+
+  it('stays open for a GitHub workspace and one never probed', async () => {
+    await mount(`/settings/workspaces/${ORBIT}`, [workspace(ORBIT, 'orbit', { ...notGit, source: 'GITHUB', repoUrl: null })]);
+    expect(field('Repository URL').disabled).toBe(false);
+  });
+});
+
 describe('every edit is one PATCH carrying only that field', () => {
   const only = (sent: Sent[]) => sent.map(({ method, path, body }) => ({ method, path, body }));
 
@@ -604,11 +631,8 @@ describe('New workspace: the machine first, then the setup card (docs/mocks/new-
   it('picks the machine, then makes a folder in its home and opens the new workspace’s conversation', async () => {
     const { sent } = await mount('/settings/workspaces/new');
     expect(text(document.querySelector('.settings-header-title'))).toBe('Create workspace');
-    const machine = document.querySelector('select')!;
-    await act(async () => {
-      machine.value = OTHER_RUNNER_ID;
-      machine.dispatchEvent(new Event('change', { bubbles: true }));
-    });
+    await press(document.querySelector('.msc-machine-trigger')!);
+    await press($$('.msc-machine-menu [role="menuitemcheckbox"]').find((item) => text(item).startsWith('studio-mac'))!);
     // The machine page's card, without the head this page's own header stands in for.
     expect(document.querySelector('.workspace-new .msc')).not.toBeNull();
     expect(document.querySelector('.msc-head')).toBeNull();
@@ -680,8 +704,18 @@ describe('New workspace: the machine first, then the setup card (docs/mocks/new-
     expect(text(button('From GitHub'))).toBe('From GitHub');
   });
 
+  it('opens on Orbit Cloud wherever the machine list has it, unless a machine was asked for', async () => {
+    const runners = [RUNNER, OTHER, { ...RUNNER, id: CLOUD_ID, displayName: null, managed: true }];
+    await mount('/settings/workspaces/new', undefined, { runners });
+    expect(text(document.querySelector('.msc-machine-trigger'))).toContain('Orbit Cloud · ');
+    act(() => root!.unmount());
+    host!.remove();
+    await mount(`/settings/workspaces/new?machine=${RUNNER_ID}`, undefined, { runners });
+    expect(text(document.querySelector('.msc-machine-trigger'))).toContain(`${RUNNER.displayName ?? RUNNER.name} · `);
+  });
+
   it('keeps a machine-specific entry on its chosen machine', async () => {
     await mount(`/settings/workspaces/new?machine=${RUNNER_ID}`);
-    expect(document.querySelector('select')?.value).toBe(RUNNER_ID);
+    expect(text(document.querySelector('.msc-machine-trigger'))).toContain(`${RUNNER.displayName ?? RUNNER.name} · `);
   });
 });

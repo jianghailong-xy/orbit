@@ -4,6 +4,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.navigation.ObjectId
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -15,7 +18,8 @@ import kotlinx.serialization.json.intOrNull
 /**
  * The signed-in owner's managed runner as the welcome card shows it: Android's reading of `@orbit/shared`'s `managedRunnerDisplay`
  * (and OrbitKit's `ManagedRunnerLogic`), held by `ManagedRunnerFixtureTest` to `src/shared/src/managed-runner-states.fixture.json`,
- * so the same state is said in the same words on every client. Only the capability and the status are read.
+ * so the same state is said in the same words on every client. Only the capability and the status are read. Its words are the catalog's
+ * `sessions.consoleManaged*`; each name read without a language is their English.
  */
 object ManagedRunner {
     const val CONTRACT_VERSION = 1
@@ -26,42 +30,45 @@ object ManagedRunner {
     const val POLL_MOVING_SECONDS = 5
     const val POLL_SETTLED_SECONDS = 30
 
-    const val RETRY = "Retry"
-    const val ENSURE = "Set up"
-    const val SIGN_IN = "Open Machines & models"
+    fun retry(l10n: OrbitL10n = ENGLISH) = l10n.t(Common.retry)
+    val RETRY get() = retry()
+    fun ensure(l10n: OrbitL10n = ENGLISH) = l10n.t(Sessions.consoleManagedSetUp)
+    val ENSURE get() = ensure()
+    fun signIn(l10n: OrbitL10n = ENGLISH) = l10n.t(Sessions.consoleManagedOpenMachines)
+    val SIGN_IN get() = signIn()
 
+    /** What the welcome card says of each kind: its title, and its sentence where the server gives none. */
     private val TITLE = mapOf(
-        "setup" to "Set up a managed runner",
-        "notOffered" to "No managed runner",
-        "preparing" to "Preparing your managed runner",
-        "waking" to "Waking your managed runner",
-        "modelUnavailable" to "Your managed runner needs a model",
-        "waitingCapacity" to "Waiting for capacity",
-        "available" to "Managed runner ready",
-        "unresponsive" to "Managed runner not responding",
-        "stopping" to "Managed runner going to sleep",
-        "sleeping" to "Managed runner asleep",
-        "waitingOperator" to "Waiting for an operator",
-        "failed" to "Managed runner failed",
-        "removing" to "Removing managed runner",
-        "removed" to "Managed runner removed",
+        "setup" to Sessions.consoleManagedSetupTitle,
+        "notOffered" to Sessions.consoleManagedNoneTitle,
+        "preparing" to Sessions.consoleManagedPreparingTitle,
+        "waking" to Sessions.consoleManagedWakingTitle,
+        "modelUnavailable" to Sessions.consoleManagedNeedsModelTitle,
+        "waitingCapacity" to Sessions.consoleManagedWaitingCapacity,
+        "available" to Sessions.consoleManagedReadyTitle,
+        "unresponsive" to Sessions.consoleManagedUnresponsiveTitle,
+        "stopping" to Sessions.consoleManagedStoppingTitle,
+        "sleeping" to Sessions.consoleManagedAsleepTitle,
+        "waitingOperator" to Sessions.consoleManagedWaitingOperator,
+        "failed" to Sessions.consoleManagedFailedTitle,
+        "removing" to Sessions.consoleManagedRemovingTitle,
+        "removed" to Sessions.consoleManagedRemovedTitle,
     )
     private val DETAIL = mapOf(
-        "setup" to "This Orbit server can run a runner for you, so you can start sessions without setting up a machine of your own.",
-        "notOffered" to "This Orbit server does not give your account a managed runner. Your own runners are unaffected.",
-        "preparing" to "Orbit is setting up a runner for you. Sessions can start here once it is ready.",
-        "waking" to "It is starting again. Messages sent meanwhile wait for it and run once it is up.",
-        "modelUnavailable" to "None of its runtimes is signed in yet and none of your model keys runs on it, so it cannot start a session. " +
-            "Sign one in, or add a model key, from the Machines & models page.",
-        "waitingCapacity" to "The managed environment has no room for it right now. It starts by itself when room frees up.",
-        "available" to "Sessions here run on the runner Orbit manages for you.",
-        "unresponsive" to "Orbit has not heard from it recently. Messages sent meanwhile wait for it.",
-        "stopping" to "It was idle and is stopping. Work sent now waits, and starts it again once it has stopped.",
-        "sleeping" to "It went to sleep while idle. Send a message to wake it; its workspace and files are kept.",
-        "waitingOperator" to "Nothing proves its previous instance stopped, so no new one starts and its data is kept until an operator acts.",
-        "failed" to "It could not be started.",
-        "removing" to "It is being removed and is not recreated.",
-        "removed" to "It was removed. Signing in again does not recreate it.",
+        "setup" to Sessions.consoleManagedSetupDetail,
+        "notOffered" to Sessions.consoleManagedNoneDetail,
+        "preparing" to Sessions.consoleManagedPreparingDetail,
+        "waking" to Sessions.consoleManagedWakingDetail,
+        "modelUnavailable" to Sessions.consoleManagedNeedsModelDetail,
+        "waitingCapacity" to Sessions.consoleManagedWaitingCapacityDetail,
+        "available" to Sessions.consoleManagedReadyDetail,
+        "unresponsive" to Sessions.consoleManagedUnresponsiveDetail,
+        "stopping" to Sessions.consoleManagedStoppingDetail,
+        "sleeping" to Sessions.consoleManagedAsleepDetail,
+        "waitingOperator" to Sessions.consoleManagedWaitingOperatorDetail,
+        "failed" to Sessions.consoleManagedFailedDetail,
+        "removing" to Sessions.consoleManagedRemovingDetail,
+        "removed" to Sessions.consoleManagedRemovedDetail,
     )
     /** The kinds that ask for somebody's attention rather than time (the web notice's amber tone). */
     val ATTENTION = setOf("failed", "waitingOperator", "removed", "removing", "notOffered", "modelUnavailable")
@@ -173,7 +180,7 @@ object ManagedRunner {
     }
 
     /** The display for a status, or null when there is no managed UI for it. */
-    fun display(status: Status?): Display? {
+    fun display(status: Status?, l10n: OrbitL10n = ENGLISH): Display? {
         if (status == null || !status.enabled || status.contractVersion != CONTRACT_VERSION) return null
         val kind = kind(status) ?: return null
         val frozen = status.reasonCode == MANAGED_RUNNER_UNAVAILABLE
@@ -183,8 +190,8 @@ object ManagedRunner {
         val acceptsWork = !frozen && wakeable && (status.managementState in COMING_BACK || slowRetry)
         return Display(
             kind = kind,
-            title = TITLE.getValue(kind),
-            detail = status.reasonMessage?.takeIf { kind != "available" && it.isNotEmpty() } ?: DETAIL.getValue(kind),
+            title = l10n.t(TITLE.getValue(kind)),
+            detail = status.reasonMessage?.takeIf { kind != "available" && it.isNotEmpty() } ?: l10n.t(DETAIL.getValue(kind)),
             retry = status.managementState == "FAILED" && status.canRetry,
             ensure = status.managementState == "NOT_PROVISIONED" && status.canEnsure,
             signIn = status.reasonCode == MODEL_UNAVAILABLE && status.runnerId != null,
@@ -201,21 +208,22 @@ object ManagedRunner {
     // short, entry, confirm and asleep words and MANAGED_RUNNER_ROW_TONE, held to the fixture by ManagedRunnerFixtureTest.
 
     /** The row's label per display kind, in place of the heartbeat's Online/Offline: asleep is Asleep, never Offline. */
-    val SHORT = mapOf(
-        "setup" to "Set up",
-        "preparing" to "Preparing",
-        "waking" to "Waking up…",
-        "modelUnavailable" to "Needs a model",
-        "waitingCapacity" to "Waiting for capacity",
-        "available" to "Ready",
-        "unresponsive" to "Not responding",
-        "stopping" to "Going to sleep",
-        "sleeping" to "Asleep",
-        "waitingOperator" to "Waiting for an operator",
-        "failed" to "Failed",
-        "removing" to "Removing",
-        "removed" to "Removed",
+    private val LABEL = mapOf(
+        "setup" to Sessions.consoleManagedSetUp,
+        "preparing" to Sessions.consoleManagedPreparing,
+        "waking" to Sessions.consoleManagedWaking,
+        "modelUnavailable" to Sessions.consoleManagedNeedsModel,
+        "waitingCapacity" to Sessions.consoleManagedWaitingCapacity,
+        "available" to Sessions.consoleManagedReady,
+        "unresponsive" to Sessions.consoleManagedUnresponsive,
+        "stopping" to Sessions.consoleManagedStopping,
+        "sleeping" to Sessions.consoleManagedAsleep,
+        "waitingOperator" to Sessions.consoleManagedWaitingOperator,
+        "failed" to Common.statusFailed,
+        "removing" to Sessions.consoleManagedRemoving,
+        "removed" to Sessions.consoleManagedRemoved,
     )
+    val SHORT get() = LABEL.mapValues { ENGLISH.t(it.value) }
 
     /** How a row marks the state: READY green, PROGRESS a spinner, IDLE grey (asleep is never a fault's colour), ATTENTION orange. */
     enum class Tone { READY, PROGRESS, IDLE, ATTENTION }
@@ -228,36 +236,41 @@ object ManagedRunner {
 
     /** Machines & models' Managed runner section, for an account with no mapping that the server offers one. */
     object Entry {
-        const val TITLE = "Managed runner"
-        const val ACTION = "Set up"
-        const val SUBTITLE = "Orbit runs a runner for you on this server."
+        fun title(l10n: OrbitL10n = ENGLISH) = l10n.t(Sessions.consoleManagedEntry)
+        val TITLE get() = title()
+        val ACTION get() = ENSURE
+        fun subtitle(l10n: OrbitL10n = ENGLISH) = l10n.t(Sessions.consoleManagedEntryDetail)
+        val SUBTITLE get() = subtitle()
     }
 
     /** Asked before Set up on an account that already has a machine or a workspace. */
     object Confirm {
-        const val TITLE = "Set up a managed runner?"
-        const val BODY = "Orbit will start a runner for you on this server. Your own machines and workspaces stay as they are."
-        const val CANCEL = "Cancel"
-        const val CONFIRM = "Set up"
+        fun title(l10n: OrbitL10n = ENGLISH) = l10n.t(Sessions.consoleManagedConfirm)
+        val TITLE get() = title()
+        fun body(l10n: OrbitL10n = ENGLISH) = l10n.t(Sessions.consoleManagedConfirmBody)
+        val BODY get() = body()
+        val CANCEL get() = ENGLISH.t(Common.cancel)
+        val CONFIRM get() = ENSURE
     }
 
     /** Sleep is not a fault: sending wakes it, and nothing says it is offline. */
     object Asleep {
-        const val ROW = "Wakes automatically when you start a session"
-        const val COMPOSER = "Your managed runner is asleep. Sending wakes it (about 10 s)."
+        fun row(l10n: OrbitL10n = ENGLISH) = l10n.t(Sessions.consoleManagedAsleepRow)
+        val ROW get() = row()
+        fun composer(l10n: OrbitL10n = ENGLISH) = l10n.t(Sessions.consoleManagedAsleepComposer)
+        val COMPOSER get() = composer()
     }
 
     /** The managed runner's home, fixed by its image: a new folder goes here before it has reported (@orbit/shared MANAGED_RUNNER_HOME). */
     const val HOME = "/home/orbit"
     object Setup {
-        val NOTICE = mapOf(
-            "preparing" to "Orbit is setting up your managed runner. You can create the workspace now; your first session starts when it’s ready.",
-            "asleep" to "Your managed runner is asleep. Your first message wakes it (about 10 s)."
-        )
-        val FOLDER_UNCHECKED = mapOf(
-            "preparing" to "Not checked until your managed runner is up: used if it’s there, created if not.",
-            "asleep" to "Not checked while it’s asleep: used if it’s there, created if not."
-        )
+        fun notice(state: String, l10n: OrbitL10n = ENGLISH) =
+            l10n.t(if (state == "asleep") Sessions.consoleManagedNoticeAsleep else Sessions.consoleManagedNoticePreparing)
+        val NOTICE get() = STATES.associateWith { notice(it) }
+        fun folderUnchecked(state: String, l10n: OrbitL10n = ENGLISH) =
+            l10n.t(if (state == "asleep") Sessions.consoleManagedFolderAsleep else Sessions.consoleManagedFolderPreparing)
+        val FOLDER_UNCHECKED get() = STATES.associateWith { folderUnchecked(it) }
+        private val STATES = listOf("preparing", "asleep")
     }
 
     fun managedSetupState(runnerId: String?, status: Status?): String? {
@@ -270,7 +283,7 @@ object ManagedRunner {
     data class Row(val kind: String, val label: String, val tone: Tone, val detail: String?, val acceptsWork: Boolean, val asleep: Boolean)
 
     /** Whether [runnerId] is the account's managed runner and how to show it; null when it is not, or there is no managed UI. */
-    fun row(runnerId: String?, status: Status?): Row? {
+    fun row(runnerId: String?, status: Status?, l10n: OrbitL10n = ENGLISH): Row? {
         // Lists name a runner by its public id or its UUID: the same runner either way.
         if (runnerId.isNullOrEmpty() || status?.runnerId == null || !ObjectId.same(status.runnerId, runnerId)) return null
         val display = display(status) ?: return null
@@ -278,10 +291,10 @@ object ManagedRunner {
         val tone = ROW_TONE.getValue(kind)
         return Row(
             kind = kind,
-            label = SHORT.getValue(kind),
+            label = l10n.t(LABEL.getValue(kind)),
             // A spinner only while it moves by itself (not while the environment is unavailable).
             tone = if (tone == Tone.PROGRESS && !display.moving) Tone.IDLE else tone,
-            detail = if (kind == "sleeping" && display.acceptsWork) Asleep.ROW else null,
+            detail = if (kind == "sleeping" && display.acceptsWork) Asleep.row(l10n) else null,
             acceptsWork = display.acceptsWork,
             asleep = (kind == "sleeping" || kind == "stopping") && display.acceptsWork,
         )

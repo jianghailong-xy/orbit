@@ -33,7 +33,7 @@ const SLOW = { name: 'TASK_ACCEPTANCE', command: 'go test ./...', expectedExitCo
 
 const CLASSES = ['CONFLICT', 'CHECK_FAILED', 'CHECK_TIMED_OUT', 'ERROR'] as const;
 type FailureClass = (typeof CLASSES)[number];
-const HOLDERS = ['COORDINATOR', 'OWNER'] as const;
+const HOLDERS = ['COORDINATOR'] as const;
 const JOB_KINDS = ['CHECK_PROMOTION', 'LAND_PROMOTION'] as const;
 
 /** Each failure class as the relay writes it, in the shape `failurePayload` gives it, with no source. */
@@ -96,24 +96,19 @@ const held = (row: ReturnType<typeof failure>, assignee: string) =>
 const NEXT_STEPS: Record<FailureClass, Record<(typeof HOLDERS)[number], string>> = {
   CONFLICT: {
     COORDINATOR: 'This task’s branch cannot reach develop until this conflict is repaired — file a task that puts its work on develop.',
-    OWNER: 'This task’s branch cannot reach develop until this conflict is repaired — file a task that puts its work on develop, or ask the coordinator to do it.',
   },
   CHECK_FAILED: {
     COORDINATOR: 'This task’s branch cannot reach develop until this integration is repaired — re-run it or file a fix task.',
-    OWNER: 'Nothing on this task’s branch reaches develop until this check passes — re-run it or ask the coordinator to fix it.',
   },
   CHECK_TIMED_OUT: {
-    // Changed on 2026-11-16: a timed-out check is the owner's timeout sentence too, not "until this check passes".
     COORDINATOR: 'This task’s branch cannot reach develop until this check finishes — re-run it with a reason or file a fix task.',
-    OWNER: 'This task’s branch cannot reach develop until this check finishes — re-run it with a reason or ask the coordinator to fix it.',
   },
   ERROR: {
     COORDINATOR: 'This task’s branch cannot reach develop until this integration is repaired — re-run it or file a fix task.',
-    OWNER: 'This task’s branch cannot reach develop until this integration is repaired — re-run it or ask the coordinator to fix it.',
   },
 };
 
-test('a task branch’s failure says the next step about that branch, in every class, for either holder, on either job', () => {
+test('a task branch’s failure says the next step about that branch, in every class, on either job', () => {
   for (const failureClass of CLASSES) {
     for (const jobKind of JOB_KINDS) {
       const row = failure(failureClass, TASK_TITLE, TASK_BRANCH, jobKind);
@@ -144,7 +139,7 @@ test('each next step names only what that row’s own cell holds', () => {
         if (/file a/.test(sentence)) assert.ok(holds('task_create'), `${what}: it offers a task`);
         if (/ask the coordinator/.test(sentence)) assert.ok(holds('return-to-coordinator'), `${what}: it offers the coordinator`);
         assert.equal(/re-run/.test(sentence), failureClass !== 'CONFLICT', `${what}: a conflict's cell holds no rerun`);
-        assert.equal(/ask the coordinator/.test(sentence), holder === 'OWNER', `${what}: only the owner's cell can ask the coordinator`);
+        assert.doesNotMatch(sentence, /ask the coordinator/, `${what}: the coordinator is not told to ask itself`);
       }
     }
   }
@@ -175,7 +170,7 @@ test('the coordinator’s text speaks of the task’s branch in every class, and
   }
   // CONTROL: the census saw real names, or it proved nothing.
   assert.deepEqual([...found].sort(),
-    ['ask_owner', 'integration_retry', 'merge_receipt', 'open_item_hand_over', 'open_item_resolve', 'task_create']);
+    ['ask_owner', 'integration_retry', 'merge_receipt', 'open_item_resolve', 'task_create']);
 });
 
 test('a conflict on a task’s branch is answered by a new task in ordinary commits, not by the project branch’s recipe', () => {
@@ -243,7 +238,7 @@ test('the field moves no door: the same cell, the same presses, the same lead, i
     for (const jobKind of JOB_KINDS) {
       for (const holder of HOLDERS) {
         const what = `${failureClass} ${jobKind} ${holder}`;
-        const before = { ...failure(failureClass, PROJECT_TITLE, {}, jobKind), assignee: holder, fuseEpisodeId: null, askable: true, state: 'OPEN' };
+        const before = { ...failure(failureClass, PROJECT_TITLE, {}, jobKind), assignee: holder, fuseEpisodeId: null, state: 'OPEN' };
         const now = { ...before, payload: { ...before.payload, ...TASK_BRANCH } };
         assert.deepEqual(doorsForOpenItem(now), doorsForOpenItem(before), `${what}: the doors`);
         assert.deepEqual(openItemActions(now), openItemActions(before), `${what}: the presses`);
@@ -277,20 +272,15 @@ test('an out-of-date runner’s two sentences read as they do on a project branc
 const PROJECT_NEXT_STEPS: Record<FailureClass, Record<(typeof HOLDERS)[number], string>> = {
   CONFLICT: {
     COORDINATOR: 'The project branch cannot reach main until this promotion conflict is repaired — create a sync task or ask the coordinator to fix it.',
-    OWNER: 'The project branch cannot reach main until this promotion conflict is repaired — create a sync task or ask the coordinator to fix it.',
   },
   CHECK_FAILED: {
     COORDINATOR: 'The project branch cannot reach main until this integration is repaired — re-run it or ask the coordinator to fix it.',
-    OWNER: 'Nothing on the project branch reaches main until this check passes — re-run it or ask the coordinator to fix it.',
   },
   CHECK_TIMED_OUT: {
     COORDINATOR: 'The project branch cannot reach main until this check finishes — re-run it with a reason or ask the coordinator to fix it.',
-    // Changed on 2026-11-16: a timed-out check is the owner's timeout sentence too, not "until this check passes".
-    OWNER: 'The project branch cannot reach main until this check finishes — re-run it with a reason or ask the coordinator to fix it.',
   },
   ERROR: {
     COORDINATOR: 'The project branch cannot reach main until this integration is repaired — re-run it or ask the coordinator to fix it.',
-    OWNER: 'The project branch cannot reach main until this integration is repaired — re-run it or ask the coordinator to fix it.',
   },
 };
 
@@ -300,10 +290,9 @@ const YOURS = 'This item is yours. The platform does not by itself retry an inte
   + 'what you have to judge is the next step.\n'
   + 'No task stands behind this item: it comes from the job of a promotion (merging the project branch into main), and such a job does no work for any single task.\n';
 
-const ASK_OWNER_FIRST = 'If handling it runs into a trade-off only the account owner can decide (skipping or changing the merge check, for example), ask with ask_owner '
-  + '(with a recommended option and your reason): the item stays with you, and the answer comes back to this session as a turn; once you have taken it up, the platform '
-  + 'does not hand it to the account owner because time ran out. Only what the account owner must handle in person (their device, account or keys) is handed to them, '
-  + `with open_item_hand_over (projectId: ${PROJECT_SHOWN}, itemId: ${ITEM_SHOWN}, note: why).\n`;
+const ASK_OWNER_FIRST = 'If handling it needs the account owner — a trade-off only they can decide (skipping or changing the merge check, for example), '
+  + 'or something only they can do (their device, account or keys) — ask with ask_owner (with a recommended option and your reason) or request_owner_action: '
+  + 'the item stays with you, and the answer comes back to this session as a turn.\n';
 
 const NOTHING_TO_REPORT = 'You do not need to report back. Where the platform cannot close it by itself — the work is already on the target branch some other way, '
   + 'or you have dealt with it separately — close it with open_item_resolve, giving your reason: it is marked handled (HANDLED), and your session and reason stay on the item.\n\n'

@@ -138,7 +138,7 @@ async function poll(
     status: (code: number) => { status = code; return res; },
   };
   const body = await controller.list(
-    { userId: f.ownerId } as never,
+    { ownerId: f.ownerId, actorId: f.ownerId } as never,
     undefined, undefined, undefined, undefined, 'open', undefined,
     filters.projectId, filters.includeLanding ? '1' : undefined, filters.since, ifNoneMatch, res as never,
   );
@@ -402,6 +402,133 @@ test('an evidence-review window closing moves the version with no write', { skip
   );
 });
 
+/** Whether the clock alone moves the version somewhere between `from` and `to`. */
+const movesBetween = async (f: Fixture, from: number, to: number) =>
+  await readOpenListVersion(f.db as never, f.ownerId, from) !== await readOpenListVersion(f.db as never, f.ownerId, to);
+
+/** A confirmation asked for in the settled session at `now`, and its half-hour review in the running one; the turn that
+ *  delivers the review is the case's to write. */
+async function reviewed(f: Fixture, { now, kind, projectId, seq = 1 }: {
+  now: number; kind: 'TASK_CREATOR' | 'PROJECT_COORDINATOR'; projectId?: string; seq?: number;
+}) {
+  const task = await f.db.task.create({
+    data: {
+      ownerId: f.ownerId, title: 'olv confirm', creatorType: 'USER', creatorId: f.ownerId, projectId,
+      completionCriterion: 'OWNER_CONFIRMED', creatorSessionId: f.sessionId,
+    },
+  });
+  await f.db.session.update({ where: { id: f.otherId }, data: { taskId: task.id } });
+  const asked = await f.db.conversationTurn.create({
+    data: { sessionId: f.otherId, seq, clientTurnId: randomUUID(), kind: 'message', deliveredAt: new Date(now), answeredAt: new Date(now) },
+  });
+  const request = await f.db.taskOwnerConfirmationRequest.create({
+    data: { taskId: task.id, ownerId: f.ownerId, sessionId: f.otherId, turnId: asked.id },
+  });
+  const clientTurnId = `olv-review-${randomUUID()}`;
+  const review = await f.db.taskOwnerConfirmationReview.create({
+    data: {
+      requestId: request.id, taskId: task.id, ownerId: f.ownerId, reviewerKind: kind, reviewerSessionId: f.sessionId,
+      windowSeconds: 1_800, dueAt: new Date(now + 1_800_000), delivery: 'DELIVERED', deliveryTurnClientId: clientTurnId, deliveredAt: new Date(now),
+    },
+  });
+  return { task, request, review, clientTurnId };
+}
+
+/**
+ * The review a task's creator is asked for ends its window after the creator took the turn up (confirmationReviewStates),
+ * not at the `due_at` stored when the request was made: a creator busy for ten minutes has the whole window still.
+ */
+test("a creator's confirmation review running out moves the version, counted from when the turn was taken up", { skip }, async (t) => {
+  const f = await fixture(t);
+  const now = Date.now();
+  await f.db.runner.update({ where: { id: f.runnerId }, data: { lastHeartbeatAt: new Date(now + 3_600_000) } });
+  const { task, request, review, clientTurnId } = await reviewed(f, { now, kind: 'TASK_CREATOR' });
+  const turn = await f.db.conversationTurn.create({
+    data: { sessionId: f.sessionId, seq: 1, clientTurnId, kind: 'message', status: 'IN_FLIGHT', deliveredAt: new Date(now + 600_000) },
+  });
+  assert.equal(await movesBetween(f, now + 1_790_000, now + 1_810_000), false, 'the stored due_at moved the version, though the row did not change');
+  assert.equal(await movesBetween(f, now + 2_390_000, now + 2_410_000), true, 'the review ran out and the version stood still');
+
+  // The row itself, on the real clock: under review, then waiting on the owner, with no write between.
+  await f.db.conversationTurn.update({ where: { id: turn.id }, data: { deliveredAt: new Date(Date.now() - 1_800_000 + 1_500) } });
+  const before = await poll(f);
+  const listBefore = await openList(f);
+  assert.ok(listBefore.includes('"confirmationUnderReview":{'), 'the row is not under review (the case proves nothing)');
+  await sleep(2_000);
+  assert.notEqual(await openList(f), listBefore, 'the review did not run out in the list');
+  assert.notEqual((await poll(f, before.etag)).etag, before.etag, 'the review ran out and the ETag stood still');
+
+  // Once the reviewer answered, the window decides nothing.
+  await f.db.conversationTurn.update({ where: { id: turn.id }, data: { deliveredAt: new Date(now + 600_000) } });
+  await f.db.taskOwnerConfirmationReviewRecord.create({
+    data: {
+      reviewId: review.id, requestId: request.id, taskId: task.id, ownerId: f.ownerId, kind: 'REVIEW', judgment: 'Done.',
+      body: { checked: [], notChecked: [], needsYou: [], leftOpen: [] }, sessionId: f.sessionId, turnId: turn.id, recordedAt: new Date(),
+    },
+  });
+  assert.equal(await movesBetween(f, now + 2_390_000, now + 2_410_000), false, 'an answered review still ran out');
+
+  // Its record answers that review alone: another one nobody has answered still runs out.
+  const second = await reviewed(f, { now, kind: 'TASK_CREATOR', seq: 2 });
+  await f.db.conversationTurn.create({
+    data: {
+      sessionId: f.sessionId, seq: 2, clientTurnId: second.clientTurnId, kind: 'message', status: 'IN_FLIGHT', deliveredAt: new Date(now + 1_200_000),
+    },
+  });
+  assert.equal(await movesBetween(f, now + 2_990_000, now + 3_010_000), true, 'another review\'s record answered this one');
+});
+
+/** A coordinator's review ends at its stored `due_at`, whenever its turn was taken up. */
+test("a coordinator's confirmation review running out moves the version at its due_at", { skip }, async (t) => {
+  const f = await fixture(t);
+  const now = Date.now();
+  await f.db.runner.update({ where: { id: f.runnerId }, data: { lastHeartbeatAt: new Date(now + 3_600_000) } });
+  const project = await f.db.project.create({ data: { ownerId: f.ownerId, title: 'olv reviewed' } });
+  await f.db.project.update({ where: { id: project.id }, data: { coordinatorSessionId: f.sessionId } });
+  const { clientTurnId } = await reviewed(f, { projectId: project.id, now, kind: 'PROJECT_COORDINATOR' });
+  await f.db.conversationTurn.create({
+    data: { sessionId: f.sessionId, seq: 1, clientTurnId, kind: 'message', status: 'IN_FLIGHT', deliveredAt: new Date(now + 600_000) },
+  });
+  assert.equal(await movesBetween(f, now + 1_790_000, now + 1_810_000), true, 'the review fell due and the version stood still');
+  assert.equal(await movesBetween(f, now + 2_390_000, now + 2_410_000), false, 'the turn moved the version, though the row did not change');
+});
+
+/** The version reads the same moment as projectsToRecordAsDone; needs-you-owner-decision.pg.spec.ts (8a-clock) shows the row. */
+test('a finished project becoming its owner\'s to record moves the version, counted from when the turn was taken up', { skip }, async (t) => {
+  const f = await fixture(t);
+  const now = Date.now();
+  await f.db.runner.update({ where: { id: f.runnerId }, data: { lastHeartbeatAt: new Date(now + 36_000_000) } });
+  const project = await f.db.project.create({ data: { ownerId: f.ownerId, title: 'olv finished', exceptionEscalationSeconds: 7_200 } });
+  await f.db.project.update({ where: { id: project.id }, data: { coordinatorSessionId: f.otherId } });
+  /** The project's `n`th delivery of its settled tasks, whose turn was taken up `tookMs` from now. */
+  const delivery = async (n: number, tookMs: number) => {
+    const clientTurnId = randomUUID();
+    await f.db.conversationTurn.create({
+      data: { sessionId: f.otherId, seq: n, clientTurnId, kind: 'message', deliveredAt: new Date(now + tookMs) },
+    });
+    await f.db.projectCoordinatorWake.create({
+      data: {
+        id: randomUUID(), projectId: project.id, event: 'PROJECT_TASKS_SETTLED', subjectType: 'PROJECT', subjectId: project.id,
+        subjectVersion: `settled ${n}`, idempotencyKey: `olv:${project.id}:${n}`, status: 'DELIVERED', sessionId: f.otherId, delivery: { clientTurnId },
+        updatedAt: new Date(now + n),
+      },
+    });
+  };
+  const movesAt = (ms: number) => movesBetween(f, now + ms - 10_000, now + ms + 10_000);
+  await delivery(1, 600_000);
+  assert.equal(await movesAt(7_800_000), true, 'the escalation ran out and the version stood still');
+  // The reader looks at a project's newest delivery alone, a refused one included (projectsToRecordAsDone).
+  await delivery(2, 900_000);
+  assert.deepEqual([await movesAt(7_800_000), await movesAt(8_100_000)], [false, true], 'after a second delivery');
+  await f.db.projectCoordinatorWake.create({
+    data: {
+      id: randomUUID(), projectId: project.id, event: 'PROJECT_TASKS_SETTLED', subjectType: 'PROJECT', subjectId: project.id,
+      subjectVersion: 'settled 3', idempotencyKey: `olv:${project.id}:3`, status: 'REFUSED', refusalCode: 'OLV', updatedAt: new Date(now + 3),
+    },
+  });
+  assert.equal(await movesAt(8_100_000), false, 'after a refused one, which hands no turn');
+});
+
 /**
  * The version reads counters instead of rows (migration 0484), so a source whose table has no
  * triggers is a source that silently stops invalidating. This is the list of tables the probe's
@@ -416,13 +543,14 @@ test('every counter source has its table triggers', { skip }, async (t) => {
     const table = tbl.replace(/^public\./, '');
     // Migration 2277's two argument-less functions bump the workspace source: workspace's update trigger and
     // the triggers on a workspace's machine rows.
-    const source = /open_list_bump_(?:owner|via_project|via_session|watch)\('([^']+)'\)/.exec(def)?.[1]
+    const source = /open_list_bump_(?:owner|via_project|via_session|watch|landing_candidate|sandbox)\('([^']+)'\)/.exec(def)?.[1]
       ?? (/open_list_bump_workspace_(?:update|machine)\(\)/.test(def) ? 'workspace' : undefined);
     return `${table}:${source ?? (table === 'session' ? 'session' : '?')}`;
   }));
   const expected = new Set([
     'approval:approval',
     'conversation_turn:conversation_turn',
+    'managed_sandbox:managed_sandbox',
     'owner_request:owner_request',
     'project:project',
     'project_acceptance_criterion_definition:criterion_definition',
@@ -432,6 +560,7 @@ test('every counter source has its table triggers', { skip }, async (t) => {
     'project_criteria_decision:criteria_decision',
     'project_handoff_approval:handoff_approval',
     'project_integration_job:integration_job',
+    'project_landing_candidate:landing_candidate',
     'project_open_item:project_open_item',
     'project_promotion:promotion',
     'project_ratified_action_commit:ratified_commit',

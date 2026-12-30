@@ -169,6 +169,9 @@ Control (P3 = B, shared input):
 - Saved logins are cookies in the profile on the runner's volume. They are as safe as the volume, every agent on the
   runner can use them, and **Clear saved logins** removes them. Passwords typed in the viewer cross the encrypted
   stream and are not stored by Orbit.
+- On a team's Cloud Machine both are the member's it is assigned to, and no ADMIN's (docs/team-design.md §6.1):
+  they alone open the browser and clear it, and only sessions they asked for are given its tools. It is cleared when the
+  machine changes hands. A machine that is nobody's has a browser nobody opens.
 - No new inbound port and no firewall change. The stream comes in over the runner's own outbound link.
 - No VNC password: the socket is reachable only inside the container, and every stream is authorised by the
   apiserver before it is opened.

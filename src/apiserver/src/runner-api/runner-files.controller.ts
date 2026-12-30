@@ -8,6 +8,7 @@ import { assertEngineSession } from '../sessions/engine-session';
 import { CurrentRunner } from './current-runner.decorator';
 import { RunnerAuthGuard } from './runner-auth.guard';
 import { sessionOfRemoteSubagent } from './subagent-remote';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /**
  * What `file_list`, `file_fetch` and a folder's `file_upload` call (docs/drive-design.md §2.2, §2.3): the agent
@@ -20,6 +21,7 @@ import { sessionOfRemoteSubagent } from './subagent-remote';
  */
 @UseGuards(RunnerAuthGuard)
 @Controller('runner')
+@ReadsNeither()
 export class RunnerFilesController {
   constructor(
     private readonly prisma: PrismaService,
@@ -51,7 +53,7 @@ export class RunnerFilesController {
     return file;
   }
 
-  /** `file_pin`: a file this session may read stays past its date (§2.8). */
+  /** `file_pin`: a file this session may read keeps its session in Trash (§2.8). */
   @Put('sessions/:id/files/:fileId/pin')
   pin(
     @CurrentRunner() runner: Runner,
@@ -62,7 +64,7 @@ export class RunnerFilesController {
     return this.setPinned(runner, sessionId, fileId, true, subagentRunId);
   }
 
-  /** `file_pin` with `unpin`: the file goes back to the date its references give it. */
+  /** `file_pin` with `unpin`: the file no longer keeps its session in Trash. */
   @Delete('sessions/:id/files/:fileId/pin')
   unpin(
     @CurrentRunner() runner: Runner,

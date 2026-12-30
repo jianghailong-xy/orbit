@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { GuestQueuedTurn, TurnTranslation } from '@orbit/shared';
+import type { GuestQueuedTurn, TimelineMarker, TurnTranslation } from '@orbit/shared';
 import type { GuestSession, GuestSessionNow, SharedEvent } from '../api';
 
 /**
@@ -1351,5 +1351,96 @@ describe('messages still waiting to be delivered', { timeout: 30_000 }, () => {
     expect(page().split('Why is this picture not rendered?').length - 1).toBe(1);
     expect(page()).toContain('Next question.');
     expect(tags()).toEqual(['Queued']);
+  });
+});
+
+describe('sanitized read-only timeline markers in the guest view', { timeout: 30_000 }, () => {
+  it('renders questions, rulings, mode changes, and decision/merge receipts read-only without commitTokens or owner controls', async () => {
+    const DIRTY_TOKEN = 'commit_tok_secret_guest_888';
+    const markers = [
+      {
+        id: 'closed_question:gq1',
+        kind: 'closed_question',
+        refId: 'gq1',
+        at: '2026-11-12T10:02:10.000Z',
+        afterSeq: 1,
+        commitToken: DIRTY_TOKEN,
+        summary: {
+          title: 'Use retry budget on flaky specs?',
+          outcome: 'ANSWERED',
+          detail: 'Limit to two retries.',
+        },
+      },
+      {
+        id: 'project_ruling:gr1',
+        kind: 'project_ruling',
+        refId: 'gr1',
+        at: '2026-11-12T10:02:20.000Z',
+        afterSeq: 2,
+        summary: {
+          title: 'Fail CI after three consecutive flaky runs',
+          outcome: 'LIVE',
+          detail: 'Three runs in a row fails the build.',
+        },
+      },
+      {
+        id: 'permission_mode_change:2',
+        kind: 'permission_mode_change',
+        refId: '2',
+        at: '2026-11-12T10:02:30.000Z',
+        afterSeq: 3,
+        summary: {
+          title: 'Permission mode changed to acceptEdits',
+          outcome: 'acceptEdits',
+          meta: { seq: 2, fromMode: 'default', toMode: 'acceptEdits', cause: 'OWNER_PICK' },
+        },
+      },
+      {
+        id: 'promotion_receipt:gp1',
+        kind: 'promotion_receipt',
+        refId: 'gp1',
+        at: '2026-11-12T10:02:40.000Z',
+        afterSeq: 4,
+        summary: {
+          title: 'Merged into main',
+          outcome: 'MERGED',
+          detail: 'f00ba77',
+        },
+      },
+      {
+        id: 'owner_request:gor1',
+        kind: 'owner_request',
+        refId: 'gor1',
+        at: '2026-11-12T10:02:50.000Z',
+        afterSeq: 4,
+        summary: {
+          title: 'Secret owner action',
+          outcome: 'PENDING',
+          live: true,
+        },
+      },
+    ] as unknown as TimelineMarker[];
+
+    vi.mocked(getGuestSession).mockResolvedValue(head('AWAITING_INPUT', { markers }));
+    await visit();
+
+    const rendered = [...container.querySelectorAll<HTMLElement>('[data-timeline-marker]')];
+    expect(rendered.map((el) => el.dataset.timelineMarker)).toEqual([
+      'closed_question:gq1',
+      'project_ruling:gr1',
+      'permission_mode_change:2',
+      'promotion_receipt:gp1',
+    ]);
+    const text = page();
+    expect(text).toContain('Use retry budget on flaky specs?');
+    expect(text).toContain('Fail CI after three consecutive flaky runs');
+    expect(text).toContain('Permission mode changed to acceptEdits');
+    expect(text).toContain('Merged into main');
+    expect(text).not.toContain('Secret owner action');
+    expect(container.innerHTML).not.toContain(DIRTY_TOKEN);
+    expect(container.innerHTML).not.toContain('commitToken');
+    for (const el of rendered) {
+      expect(el.querySelectorAll('button, a')).toHaveLength(0);
+    }
   });
 });

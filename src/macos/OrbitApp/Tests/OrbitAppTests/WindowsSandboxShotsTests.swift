@@ -13,7 +13,7 @@ import OrbitKit
 /// times are moved to now, so "1h 45m left" reads as it did when it was captured. PNGs go to `WINDOWS_SANDBOX_SHOTS_DIR`
 /// when it is set (on the Simulator, `TEST_RUNNER_WINDOWS_SANDBOX_SHOTS_DIR`), and to the test's attachments.
 @MainActor
-final class WindowsSandboxShotsTests: XCTestCase {
+class WindowsSandboxShotsTests: XCTestCase {
     private struct Page: Decodable { let items: [AccountSandbox] }
     private struct Scene: Decodable {
         let session: [SessionSandbox]
@@ -25,18 +25,33 @@ final class WindowsSandboxShotsTests: XCTestCase {
         let sessionId: String
         let runningAndQueued: Scene
         let resettingAndStopping: Scene
+        /// The macOS capture's third scene: the Mac that runs them is locked.
+        let locked: Scene?
+        var scenes: [(String, Scene)] {
+            [("running-queued", runningAndQueued), ("resetting-stopping", resettingAndStopping)] + (locked.map { [("locked", $0)] } ?? [])
+        }
     }
 
+    /// The capture drawn, what its pictures' names start with, and how many rows its session has.
+    fileprivate var fixture: String { "sandboxWindowsPayloads" }
+    fileprivate var prefix: String { "" }
+    fileprivate var sessionRows: Int { 4 }
+    fileprivate var kinds: [String] { ["LINUX", "WINDOWS", "ANDROID"] }
+
     private func capture() throws -> (Capture, Date) {
+        try capture(fixture) { (capture: Capture) in capture.runningAndQueued.usage.asOf }
+    }
+
+    fileprivate func capture<T: Decodable>(_ fixture: String, asOf: (T) -> String) throws -> (T, Date) {
         #if os(iOS)
-        let file = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "sandboxWindowsPayloads", withExtension: "json"))
+        let file = try XCTUnwrap(Bundle(for: WindowsSandboxShotsTests.self).url(forResource: fixture, withExtension: "json"))
         #else
         var root = URL(fileURLWithPath: #filePath)
         for _ in 0..<5 { root.deleteLastPathComponent() }
-        let file = root.appendingPathComponent("web/src/test/sandboxWindowsPayloads.json")
+        let file = root.appendingPathComponent("web/src/test/\(fixture).json")
         #endif
         var text = try String(contentsOf: file, encoding: .utf8)
-        let asOf = try XCTUnwrap(JSONDecoder().decode(Capture.self, from: Data(text.utf8)).runningAndQueued.usage.asOf)
+        let asOf = asOf(try JSONDecoder().decode(T.self, from: Data(text.utf8)))
         let now = Date()
         let shift = now.timeIntervalSince(try XCTUnwrap(RelativeTime.parse(asOf)))
         // Every instant in the capture moves by the same amount, so what is left and what has passed stay as captured.
@@ -48,10 +63,10 @@ final class WindowsSandboxShotsTests: XCTestCase {
             guard let at = RelativeTime.parse(String(text[range])) else { continue }
             text.replaceSubrange(range, with: format.string(from: at.addingTimeInterval(shift)))
         }
-        return (try JSONDecoder().decode(Capture.self, from: Data(text.utf8)), now)
+        return (try JSONDecoder().decode(T.self, from: Data(text.utf8)), now)
     }
 
-    private var width: CGFloat {
+    fileprivate var width: CGFloat {
         #if os(iOS)
         UIScreen.main.bounds.width
         #else
@@ -66,9 +81,9 @@ final class WindowsSandboxShotsTests: XCTestCase {
         let session = capture.sessionId
         for scheme in [ColorScheme.light, .dark] {
             let suffix = scheme == .dark ? "dark" : "light"
-            for (name, scene) in [("running-queued", capture.runningAndQueued), ("resetting-stopping", capture.resettingAndStopping)] {
+            for (name, scene) in capture.scenes {
                 let rows = SessionSandbox.ordered(scene.session, for: session)
-                XCTAssertEqual(rows.count, 4)
+                XCTAssertEqual(rows.count, sessionRows)
                 try shoot("panel-\(name)-\(suffix)", scheme: scheme, fits: true,
                           VStack(alignment: .leading, spacing: 8) {
                               SandboxListCard(rows: rows, now: now, paused: true, stop: { _ in }, open: false)
@@ -88,17 +103,26 @@ final class WindowsSandboxShotsTests: XCTestCase {
     // MARK: - Settings → Sandboxes
 
     private func app(_ scene: Scene) throws -> AppModel {
+        let store = SandboxesModel(baseURL: URL(string: "https://orbit.test")!, tokenStore: InMemoryTokenStore())
+        var history = scene.all.items
+        #if os(iOS)
+        // The iPhone page reads one list of every row, and the server's history page leaves a queued one out.
+        history = scene.active.items.filter { row in !history.contains { $0.id == row.id } } + history
+        #endif
+        store.seedForTests(active: scene.active.items, total: history.count, history: history,
+                           usage: SandboxUsage(asOf: scene.usage.asOf, months: scene.usage.months,
+                                               sandboxes: scene.usage.sandboxes, days: scene.usage.days,
+                                               kinds: kinds))
+        return try app(store)
+    }
+
+    fileprivate func app(_ store: SandboxesModel) throws -> AppModel {
         let app = AppModel()
         app.user = try JSONDecoder().decode(User.self, from: Data("""
         {"id":"u1","email":"owner@orbit.test","name":"Owner","role":"ADMIN","sandboxesAvailable":true,
          "preferences":{"sandboxesEnabled":true}}
         """.utf8))
         app.selectedSection = .settings
-        let store = SandboxesModel(baseURL: URL(string: "https://orbit.test")!, tokenStore: InMemoryTokenStore())
-        store.seedForTests(active: scene.active.items, total: scene.all.items.count, history: scene.all.items,
-                           usage: SandboxUsage(asOf: scene.usage.asOf, months: scene.usage.months,
-                                               sandboxes: scene.usage.sandboxes, days: scene.usage.days,
-                                               kinds: ["LINUX", "WINDOWS", "ANDROID"]))
         app.installSandboxesForTests(store)
         return app
     }
@@ -107,7 +131,7 @@ final class WindowsSandboxShotsTests: XCTestCase {
         let (capture, now) = try capture()
         for scheme in [ColorScheme.light, .dark] {
             let suffix = scheme == .dark ? "dark" : "light"
-            for (name, scene) in [("running-queued", capture.runningAndQueued), ("resetting-stopping", capture.resettingAndStopping)] {
+            for (name, scene) in capture.scenes {
                 try shoot("settings-\(name)-\(suffix)", scheme: scheme, fits: false, tall: true, settings(try app(scene), now: now))
             }
             let scene = capture.runningAndQueued
@@ -118,11 +142,11 @@ final class WindowsSandboxShotsTests: XCTestCase {
     }
 
     @ViewBuilder
-    private func settings(_ app: AppModel, now: Date, asking: AccountSandbox? = nil) -> some View {
+    fileprivate func settings(_ app: AppModel, now: Date, asking: AccountSandbox? = nil, historyOpen: Bool = true, kind: SandboxOS? = nil) -> some View {
         #if os(iOS)
-        NavigationStack { SandboxesSettingsPage(historyOpen: true, now: now, asking: asking) }.environment(app)
+        NavigationStack { SandboxesSettingsPage(historyOpen: historyOpen, now: now, asking: asking, kind: kind) }.environment(app)
         #else
-        SettingsMacSandboxesPage(initialHistoryOpen: true, initialNow: now, asking: asking)
+        SettingsMacSandboxesPage(initialHistoryOpen: historyOpen, initialNow: now, asking: asking, kind: kind)
             .frame(width: 860).background(OrbitTokens.Palette.bgBase).environment(app)
         #endif
     }
@@ -164,8 +188,9 @@ final class WindowsSandboxShotsTests: XCTestCase {
     /// Draws `view` in a window of its own: as tall as it needs when `fits`, else a phone screen (iOS) or 1100 pt (Mac);
     /// `tall` makes that window 2,400 pt high so a whole Settings page, History included, is in one picture.
     /// With `alert`, waits for the question the view opens on and takes it too (on the Mac, the sheet it is drawn in).
-    private func shoot<V: View>(_ name: String, scheme: ColorScheme, fits: Bool, tall: Bool = false, alert: Bool = false,
-                                _ view: V) throws {
+    fileprivate func shoot<V: View>(_ scene: String, scheme: ColorScheme, fits: Bool, tall: Bool = false, alert: Bool = false,
+                                    _ view: V) throws {
+        let name = prefix + scene
         let root = view.background(scheme == .dark ? Color.black : Color.white).environment(\.colorScheme, scheme)
         #if os(iOS)
         let host = UIHostingController(rootView: root)
@@ -241,5 +266,60 @@ final class WindowsSandboxShotsTests: XCTestCase {
         #else
         try png.write(to: dir.appendingPathComponent(name + "-mac.png"))
         #endif
+    }
+}
+
+/// macOS sandboxes on the same views (docs/mocks/macos-sandbox), over what a real apiserver answered for them
+/// (`sandboxMacosPayloads.json`), with a locked Mac as a third scene and the create it refuses.
+@MainActor
+final class MacosSandboxShotsTests: WindowsSandboxShotsTests {
+    override fileprivate var fixture: String { "sandboxMacosPayloads" }
+    override fileprivate var prefix: String { "macos-" }
+    override fileprivate var sessionRows: Int { 5 }
+    override fileprivate var kinds: [String] { ["LINUX", "MACOS"] }
+
+    /// Settings on every type, on macOS alone and on a type with none (docs/mocks/sandbox-type-filter).
+    func testSettingsByType() throws {
+        struct Pages: Decodable { let active: AccountSandboxPage; let all: AccountSandboxPage }
+        struct Answers: Decodable {
+            let account: [AccountSandbox]; let active: AccountSandboxPage; let all: AccountSandboxPage
+            let usage: SandboxUsage; let byKind: [String: Pages]
+        }
+        let (answers, now): (Answers, Date) = try capture("sandboxTypeFilterPayloads") { $0.usage.asOf }
+        for (name, kind) in [("all", nil), ("macos", .macos), ("android-empty", .android)] as [(String, SandboxOS?)] {
+            let history = try kind.map { try XCTUnwrap(answers.byKind[$0.rawValue]).all } ?? answers.all
+            for scheme in [ColorScheme.light, .dark] {
+                let store = SandboxesModel(baseURL: URL(string: "https://orbit.test")!, tokenStore: InMemoryTokenStore())
+                store.seedForTests(active: answers.active.items, total: history.total, history: history.items,
+                                   usage: answers.usage, kind: kind, all: answers.account)
+                try shoot("type-\(name)-\(scheme == .dark ? "dark" : "light")", scheme: scheme, fits: false, tall: true,
+                          settings(try app(store), now: now, historyOpen: kind == .macos, kind: kind))
+            }
+        }
+    }
+
+    func testRefusedCreate() throws {
+        // The server's refusal as the runner prints it to the agent.
+        let message = "The Mac that runs macOS sandboxes is locked. Unlock it, then create the sandbox again."
+        let refused = """
+        sandbox_create failed: POST /runner/sandboxes -> 503
+          refused: CONSOLE_LOCKED
+          what:    \(message)
+        {"code":"CONSOLE_LOCKED","message":"\(message)"}
+        """
+        for scheme in [ColorScheme.light, .dark] {
+            let card = ToolCard(
+                id: "toolu_mac_create", name: "mcp__orbit__sandbox_create",
+                input: .object(["kind": .string("macos"), "profile": .string("macos26-dev"),
+                                "purpose": .string("Build OrbitKit on macOS 26"), "seed": .string("checkout"),
+                                "ttlMinutes": .int(60)]),
+                result: refused, status: .error, inputSeq: 2, resultSeq: 3)
+            // The call as it folds, then what it opens to.
+            try shoot("create-refused-\(scheme == .dark ? "dark" : "light")", scheme: scheme, fits: true,
+                      VStack(alignment: .leading, spacing: 8) {
+                          ToolCardView(card: card)
+                          ToolCardView(card: card, showsHeader: false)
+                      }.padding(12).frame(width: width, alignment: .leading))
+        }
     }
 }

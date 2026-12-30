@@ -120,15 +120,16 @@ public enum CodexAccounts {
     /// What an account is called where one is named: what the user called it — Default too, once
     /// renamed in Orbit — else "Default"; a former Default (the account a Set as default moved out of
     /// ~/.claude) by its email, else "Former default"; or the slot's own id (web `accountNameOf`).
-    public static func label(_ id: String, accounts: [RunnerEngineAccount]?) -> String {
+    public static func label(_ id: String, accounts: [RunnerEngineAccount]?,
+                             l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let account = accounts?.first(where: { $0.id == id })
         if let name = account?.name, !name.isEmpty { return name }
-        if id == defaultID { return "Default" }
+        if id == defaultID { return l10n.t(OrbitL10n.Projects.runnerAccountDefault) }
         if account?.formerDefault == true {
             if let email = account?.email, !email.isEmpty { return email }
-            return RunnerAccountCopy.RUNNER_ACCOUNT_FORMER_DEFAULT
+            return RunnerAccountCopy.formerDefault(l10n)
         }
-        return "Account \(id)"
+        return l10n.t(OrbitL10n.Projects.runnerAccountNumbered, ["id": .text(id)])
     }
 
     /// `wanted` when the runner reports it, else Default — the account dispatch runs a session on
@@ -141,10 +142,10 @@ public enum CodexAccounts {
     /// user's.
     public static func onRunner(_ wanted: String?, accounts: [RunnerEngineAccount]?, engine: String = "codex",
                                 env: [String: String]? = nil, usage: PlanUsageSnapshot? = nil,
-                                defaultRemoved: Bool = false, now: Date = Date()) -> String {
+                                defaultRemoved: Bool = false, now: Date = Date(), model: String? = nil) -> String {
         if let wanted, !wanted.isEmpty, accounts?.contains(where: { $0.id == wanted }) == true { return wanted }
         guard defaultRemoved, !envDecides(engine: engine, env: env),
-              let pick = toStartOn(accounts, usage: usage, now: now, defaultRemoved: true) else { return defaultID }
+              let pick = toStartOn(accounts, usage: usage, now: now, defaultRemoved: true, model: model) else { return defaultID }
         return pick
     }
 
@@ -217,8 +218,10 @@ public enum CodexAccounts {
     /// candidate, and the choice is among the accounts that remain, the only one of them included. With
     /// every one of them signed out it is the first of them, whose sign-in the session then waits on. Nil
     /// only when none remains (shared `accountToStartOn`'s `defaultRemoved`).
+    ///
+    /// With `model`, an Antigravity account is weighed only by the buckets that model spends.
     public static func toStartOn(_ accounts: [RunnerEngineAccount]?, usage: PlanUsageSnapshot?,
-                                 now: Date = Date(), defaultRemoved: Bool = false) -> String? {
+                                 now: Date = Date(), defaultRemoved: Bool = false, model: String? = nil) -> String? {
         let pool = defaultRemoved ? accounts?.filter { $0.id != defaultID } : accounts
         guard let pool, pool.count >= (defaultRemoved ? 1 : 2) else { return nil }
         struct Candidate {
@@ -226,7 +229,11 @@ public enum CodexAccounts {
             let activeSessions: Int?
         }
         let candidates: [Candidate] = pool.filter { $0.auth != "no" }.map { account in
-            let own = snapshot(usage, account: account.id)
+            var own = snapshot(usage, account: account.id)
+            if own?.provider == "antigravity", let buckets = own?.buckets,
+               let model, !model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                own?.buckets = RunnerAttention.antigravitySpentBuckets(buckets, model: model)
+            }
             // A Cursor CLI reading orders accounts and never says one is spent (shared `windowsOf`).
             let ws = own.map(limits) ?? []
             // Not past its reset — or with no reset to go by, which nothing says has come.

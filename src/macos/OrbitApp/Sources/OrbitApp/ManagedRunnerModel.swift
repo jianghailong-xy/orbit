@@ -27,6 +27,7 @@ final class ManagedRunnerModel {
     @ObservationIgnored var onStatusChanged: (ManagedRunnerStatus?) -> Void = { _ in }
 
     private let api: APIClient
+    private var l10n: OrbitL10n { OrbitL10n(UiLanguageCache.resolved(for: api.baseURL)) }
     private var offered: Bool?
     private var capabilityReadAt = Date.distantPast
     private var refreshNotBefore = Date.distantPast
@@ -110,7 +111,7 @@ final class ManagedRunnerModel {
 
     /// The owner's Update Now. Without `interruptTurns` a busy runner answers `.busy` with what it would stop.
     func updateNow(interruptTurns: Bool, turns: Int, to build: ManagedRunnerBuild) async -> UpdateNowResult {
-        guard !acting else { return .failed(RunnerPageCopy.RUNNER_UPDATE_NOW_FAILED) }
+        guard !acting else { return .failed(RunnerPageCopy.updateNowFailed(l10n)) }
         acting = true
         defer { acting = false }
         do {
@@ -147,7 +148,7 @@ final class ManagedRunnerModel {
             errorText = nil
             return true
         } catch {
-            errorText = "Couldn't reach the managed runner: " + APIClient.failureReason(error)
+            errorText = l10n.t(OrbitL10n.Projects.managedUnreachable, ["reason": .text(APIClient.failureReason(error))])
             await load()
             return false
         }

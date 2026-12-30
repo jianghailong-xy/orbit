@@ -7,6 +7,7 @@ import {
   type ModelQualityRater,
 } from '@orbit/shared';
 import { Prisma } from '@prisma/client';
+import { viewerFrom, visibleSql, type WorkReader } from '../auth/work-visibility';
 import { taskFirstPassByModel } from '../tasks/task-model-routing-report.service';
 
 /**
@@ -128,7 +129,7 @@ export function ranOn(row: QualityRunRow): { provider: string; engine: string; m
   return null;
 }
 
-async function subagentRuns(db: Prisma.TransactionClient, ownerId: string, since: Date): Promise<QualityRunRow[]> {
+async function subagentRuns(db: Prisma.TransactionClient, reader: WorkReader, since: Date): Promise<QualityRunRow[]> {
   return db.$queryRaw<QualityRunRow[]>(Prisma.sql`
     SELECT r.attempts->-1->>'engine' AS "attemptEngine", r.attempts->-1->>'provider' AS "attemptProvider",
            r.attempts->-1->>'model' AS "attemptModel",
@@ -140,18 +141,19 @@ async function subagentRuns(db: Prisma.TransactionClient, ownerId: string, since
            r.rater_engine AS "raterEngine", r.rater_provider AS "raterProvider", r.rater_model AS "raterModel"
       FROM subagent_run r
       JOIN session s ON s.id = r.session_id
-     WHERE r.owner_id = ${ownerId}::uuid AND r.created_at >= ${since} AND r.status <> 'RUNNING'
+     WHERE r.owner_id = ${viewerFrom(reader).ownerId}::uuid AND r.created_at >= ${since} AND r.status <> 'RUNNING'
+       AND ${visibleSql(reader, 'session', 's')}
   `);
 }
 
-/** Every provider × engine × model's tally over the window ending `now`. Reads only. */
+/** Every provider × engine × model's tally over the window ending `now`, of the work `reader` sees. Reads only. */
 export async function readModelQuality(
   db: Prisma.TransactionClient,
-  ownerId: string,
+  reader: WorkReader,
   now = new Date(),
 ): Promise<Map<string, QualityTally>> {
   const since = new Date(now.getTime() - MODEL_QUALITY_WINDOW_DAYS * DAY_MS);
-  const [runs, tasks] = await Promise.all([subagentRuns(db, ownerId, since), taskFirstPassByModel(db, ownerId, since)]);
+  const [runs, tasks] = await Promise.all([subagentRuns(db, reader, since), taskFirstPassByModel(db, reader, since)]);
   const tallies = new Map<string, QualityTally>();
   const tallyOf = (key: string) => {
     let tally = tallies.get(key);

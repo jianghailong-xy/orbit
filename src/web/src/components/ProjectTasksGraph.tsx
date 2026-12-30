@@ -3,6 +3,7 @@ import type { ProjectDependencyGraphResponse } from '../lib/projectDependencyGra
 import { LazyBoundary } from './ErrorBoundary';
 import { Tooltip } from './ui/Tooltip';
 import './ui/Typography.css';
+import { useLocale } from '../lib/locale';
 
 /**
  * The project's dependency picture, as a section of its page.
@@ -13,6 +14,9 @@ import './ui/Typography.css';
  * prerequisite, so the list stays the exact reading at any size, while the picture is what makes a
  * mesh legible. Both are worth having, one after the other, and neither is a mode the reader has
  * to select to see.
+ *
+ * Only tasks tied to another by a dependency are drawn (`linkedProjectGraph`): a scattered task has no
+ * place in an ordering, and the list has it.
  *
  * ## No node count is too many to draw
  *
@@ -47,17 +51,18 @@ export function ProjectTasksGraph({
   data?: ProjectDependencyGraphResponse;
   footnote?: string;
 }) {
+  const { t } = useLocale();
   return (
     <div style={{ marginBottom: 24 }}>
       {/* The legend belongs here, at a size a reader can read. It used to be a 10.5px chip pinned
           into the bottom corner of the canvas, permanently, for a fact that is learned once. */}
       <div className="pdg-section-head">
         <h4 className="orbit-typography pdg-section-title" style={{ margin: 0 }}>
-          Task graph
+          {t('projects.projectTaskGraph')}
         </h4>
-        <Tooltip content="Prerequisite → dependent · boxes are parent tasks" truncatedOnly side="bottom">
+        <Tooltip content={t('projects.projectTaskGraphLegend')} truncatedOnly side="bottom">
           <span className="pdg-legend">
-            Prerequisite → dependent · boxes are parent tasks
+            {t('projects.projectTaskGraphLegend')}
           </span>
         </Tooltip>
       </div>
@@ -68,7 +73,7 @@ export function ProjectTasksGraph({
         }
         failed={null}
       >
-        <LazyProjectDependencyGraph projectId={projectId} data={data} />
+        <LazyProjectDependencyGraph projectId={projectId} data={data} linkedOnly />
       </LazyBoundary>
       {footnote ? <div className="pdg-footnote">{footnote}</div> : null}
     </div>

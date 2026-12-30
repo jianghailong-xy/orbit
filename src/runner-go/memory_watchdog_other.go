@@ -15,7 +15,7 @@ func startMemoryWatchdog(context.Context, bool) func()                          
 func trackMemoryRoots(string, bool, ...int)                                        {}
 func memoryWatchdogChildEnv(env []string) []string                                 { return env }
 func restoreOrbitOOMScore()                                                        {}
-func watchMemoryTool(context.Context, string) func(int)                            { return func(int) {} }
+func watchMemoryTool(context.Context, string) func(int) bool                       { return func(int) bool { return false } }
 func memoryToolClaudeEnv(env []string) []string                                    { return env }
 func runMemoryToolShell([]string) int                                              { return 126 }
 func runMemoryReserve() int                                                        { return 1 }

@@ -1,4 +1,7 @@
 import type { RunnerDrainWaiting, RunnerSelfUpdate, RunnerUpdateTurn } from '@orbit/shared';
+import { t as englishT, type createTranslator } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * The update indicator (docs/mocks/runner-update-indicator): a quiet pill at the top right of the conversation
@@ -30,42 +33,35 @@ export interface RunnerUpdateIndicator {
   restarting: boolean;
 }
 
-export const RUNNER_UPDATE_INDICATOR_BODY = 'It installs once these turns finish. Nothing is lost — waiting work starts right after.';
-export const RUNNER_UPDATE_INDICATOR_BODY_RESTARTING = 'It is restarting into the new version. Waiting work starts right after.';
+export const RUNNER_UPDATE_INDICATOR_BODY = englishT('projects.runnerIndicatorUpdateBody');
+export const RUNNER_UPDATE_INDICATOR_BODY_RESTARTING = englishT('projects.runnerIndicatorRestartBody');
 /** Restarting for the owner's Update Now, which interrupted turns: `… 5 interrupted turns continue once it is back, …` */
-export function runnerUpdateIndicatorRestartingInterrupted(turns: number): string {
-  const continues = turns === 1 ? '1 interrupted turn continues' : `${turns} interrupted turns continue`;
-  return `It is restarting into the new version. ${continues} once it is back, and waiting work starts right after.`;
+export function runnerUpdateIndicatorRestartingInterrupted(turns: number, t: TranslateFn = englishT): string {
+  return t('projects.runnerRestartingInterrupted', { count: turns });
 }
 /** The body for a runner that is stopping rather than updating (docs/mocks/runner-stopping). */
-export const RUNNER_STOPPING_INDICATOR_BODY = 'It stops once these turns finish. Nothing is lost — waiting work starts once it is back.';
-export const RUNNER_STOPPING_INDICATOR_BODY_NOW = 'It is stopping now. Waiting work starts once it is back.';
+export const RUNNER_STOPPING_INDICATOR_BODY = englishT('projects.runnerIndicatorStopBody');
+export const RUNNER_STOPPING_INDICATOR_BODY_NOW = englishT('projects.runnerIndicatorStopNowBody');
 /** How many of the reader's turns the popover names; the rest read `and 2 more`. */
 export const RUNNER_UPDATE_INDICATOR_TURNS_SHOWN = 3;
 
-function counted(count: number, one: string, many: string): string {
-  return count === 1 ? `1 ${one}` : `${count} ${many}`;
+export function runnerUpdateIndicatorMore(count: number, t: TranslateFn = englishT): string {
+  return t('projects.runnerIndicatorMore', { count: String(count) });
 }
 
-export function runnerUpdateIndicatorMore(count: number): string {
-  return `and ${count} more`;
-}
-
-export function runnerUpdateIndicatorOpen(machine: string): string {
-  return `Open ${machine}`;
+export function runnerUpdateIndicatorOpen(machine: string, t: TranslateFn = englishT): string {
+  return t('sessions.managedNoticeOpen', { runner: machine });
 }
 
 /** `10 sessions and 19 messages of yours wait for it.`, `1 message of yours waits for it.` */
-export function runnerUpdateIndicatorWaits(waiting: RunnerDrainWaiting): string {
-  const parts: string[] = [];
-  if (waiting.sessions > 0) parts.push(counted(waiting.sessions, 'session', 'sessions'));
-  if (waiting.messages > 0) parts.push(counted(waiting.messages, 'message', 'messages'));
-  const verb = waiting.sessions + waiting.messages === 1 ? 'waits' : 'wait';
-  return `${parts.join(' and ')} of yours ${verb} for it.`;
+export function runnerUpdateIndicatorWaits(waiting: RunnerDrainWaiting, t: TranslateFn = englishT): string {
+  const { sessions, messages } = waiting;
+  if (sessions > 0 && messages > 0) return t('projects.runnerWaitsBoth', { sessions, messages });
+  return messages > 0 ? t('projects.runnerWaitsMessages', { count: messages }) : t('projects.runnerWaitsSessions', { count: sessions });
 }
 
 /** The indicator for this runner, or null when it is not draining or nothing of the reader's waits on it. */
-export function runnerUpdateIndicator(runner: UpdateIndicatorRunner, machine: string): RunnerUpdateIndicator | null {
+export function runnerUpdateIndicator(runner: UpdateIndicatorRunner, machine: string, t: TranslateFn = englishT): RunnerUpdateIndicator | null {
   if (runner.online === false) return null;
   const waiting = runner.drainWaiting;
   if (!waiting || waiting.sessions + waiting.messages <= 0) return null;
@@ -78,28 +74,28 @@ export function runnerUpdateIndicator(runner: UpdateIndicatorRunner, machine: st
   const version = report?.targetVersion ?? null;
   if (waiting.stopping === true) {
     return {
-      pill: turns > 0 ? `${machine} stopping · ${counted(turns, 'turn', 'turns')} left` : `${machine} stopping`,
+      pill: turns > 0 ? t('projects.runnerStoppingTurnsLeft', { count: turns, machine }) : t('projects.runnerIndicatorStoppingPill', { machine }),
       short: turns > 0 ? String(turns) : '',
-      title: `${machine} is stopping`,
-      body: turns > 0 ? RUNNER_STOPPING_INDICATOR_BODY : RUNNER_STOPPING_INDICATOR_BODY_NOW,
-      waits: runnerUpdateIndicatorWaits(waiting),
+      title: t('projects.runnerIndicatorStoppingTitle', { machine }),
+      body: turns > 0 ? t('projects.runnerIndicatorStopBody') : t('projects.runnerIndicatorStopNowBody'),
+      waits: runnerUpdateIndicatorWaits(waiting, t),
       stopping: true,
       restarting: false,
     };
   }
   return {
-    pill: turns > 0 ? `${machine} updating · ${counted(turns, 'turn', 'turns')} left` : `${machine} restarting`,
+    pill: turns > 0 ? t('projects.runnerUpdatingTurnsLeft', { count: turns, machine }) : t('projects.runnerIndicatorRestartingPill', { machine }),
     short: turns > 0 ? String(turns) : '',
     // Restarting reads as the runner page's Update card does: `Restarting into 0.1.261…`.
     title: restarting
-      ? version ? `${machine} is restarting into ${version}` : `${machine} is restarting`
-      : version ? `${machine} is updating to ${version}` : `${machine} is updating`,
+      ? version ? t('projects.runnerIndicatorRestartingInto', { machine, version }) : t('projects.runnerIndicatorRestarting', { machine })
+      : version ? t('projects.runnerIndicatorUpdatingTo', { machine, version }) : t('projects.runnerIndicatorUpdating', { machine }),
     body: turns > 0
-      ? RUNNER_UPDATE_INDICATOR_BODY
+      ? t('projects.runnerIndicatorUpdateBody')
       : report?.interruptedTurns
-        ? runnerUpdateIndicatorRestartingInterrupted(report.interruptedTurns)
-        : RUNNER_UPDATE_INDICATOR_BODY_RESTARTING,
-    waits: runnerUpdateIndicatorWaits(waiting),
+        ? runnerUpdateIndicatorRestartingInterrupted(report.interruptedTurns, t)
+        : t('projects.runnerIndicatorRestartBody'),
+    waits: runnerUpdateIndicatorWaits(waiting, t),
     stopping: false,
     restarting,
   };

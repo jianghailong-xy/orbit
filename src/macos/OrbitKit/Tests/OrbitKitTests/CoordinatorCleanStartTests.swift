@@ -22,33 +22,10 @@ final class CoordinatorCleanStartTests: XCTestCase {
     }
 
     private func items(_ fixture: [String: Any]) throws -> [TranscriptItem] {
-        try XCTUnwrap(fixture["loaded"] as? [[String: Any]]).map { row in
+        try XCTUnwrap(fixture["loaded"] as? [[String: Any]]).enumerated().map { idx, row in
             .user(UserBubble(id: try XCTUnwrap(row["id"] as? String), text: "Hello",
-                             ts: try XCTUnwrap(row["ts"] as? String), pending: false, queued: false))
-        }
-    }
-
-    func testRecordAndOpenItemPlacementsMatchSharedFixture() throws {
-        let fixture = try fixture()
-        let createdAt = try XCTUnwrap(fixture["createdAt"] as? String)
-        let clocks = ReceiptAnchor.Clocks(try items(fixture))
-        for key in ["records", "openItems"] {
-            for row in try XCTUnwrap(fixture[key] as? [[String: Any]]) {
-                let stamp = try XCTUnwrap(row["stamp"] as? String)
-                let name = try XCTUnwrap(row["name"] as? String)
-                let actual = ReceiptAnchor.place(clocks, at: stamp, since: key == "records" ? createdAt : nil)
-                if let expected = row["expect"] as? String {
-                    switch expected {
-                    case "hidden":
-                        XCTAssertTrue(actual == .beforeConversation || actual == .unplaceable, name)
-                    case "head": XCTAssertEqual(actual, .beforeWindow, name)
-                    default: XCTFail("Unknown placement: \(expected)")
-                    }
-                } else {
-                    let expected = try XCTUnwrap(row["expect"] as? [String: String])
-                    XCTAssertEqual(actual, .after(try XCTUnwrap(expected["after"])), name)
-                }
-            }
+                             ts: try XCTUnwrap(row["ts"] as? String), pending: false, queued: false,
+                             seq: 10 + idx))
         }
     }
 
@@ -71,35 +48,46 @@ final class CoordinatorCleanStartTests: XCTestCase {
         XCTAssertEqual(CoordinatorHandoffCopy.openPrevious, fixture["openPrevious"] as? String)
     }
 
-    func testMissingOrUnreadableCreationKeepsExistingPlacementAndCountsNothing() throws {
-        let clocks = ReceiptAnchor.Clocks(try items(fixture()))
+    func testMissingOrUnreadableCreationCountsNothing() throws {
         let stamp = "2026-11-15T09:00:00.000Z"
         let starts: [String?] = [nil, "not a stamp"]
         for createdAt in starts {
-            XCTAssertEqual(ReceiptAnchor.place(clocks, at: stamp, since: createdAt), .beforeWindow)
             let counts = CoordinatorCleanStart.counts(createdAt: createdAt, decisions: [stamp], merges: [stamp])
             XCTAssertEqual(counts.decisions, 0)
             XCTAssertEqual(counts.merges, 0)
         }
     }
 
-    func testBuildHidesEarlierQuestionRecordsKeepsHeadAndOpenItems() throws {
+    func testBuildPlacesHeadMarkersOnlyOnPage1AndRoutesLiveBlockersWhenPaged() throws {
         let fixture = try fixture()
-        func record(_ id: String, at stamp: String) -> DeliveredDecisionCard {
+        func record(_ id: String, at stamp: String, afterSeq: TimelineMarkerPlacement) -> DeliveredDecisionCard {
             let closed = ProjectClosedQuestion(
                 itemId: id, question: CoordinatorQuestion(question: "Continue?"),
                 askedAt: stamp, resolvedAt: stamp)
-            return DeliveredDecisionCard(kind: .coordinatorQuestionRecord(record: closed), placement: .at(stamp))
+            return DeliveredDecisionCard(kind: .coordinatorQuestionRecord(record: closed),
+                                         placement: .afterSeq(afterSeq, at: stamp))
         }
-        let hidden = record("previous", at: "2026-11-15T09:00:00.000Z")
-        let head = record("current", at: "2026-11-16T15:05:00.000Z")
+        let head = record("current", at: "2026-11-16T15:05:00.000Z", afterSeq: .head)
         let open = DeliveredDecisionCard(kind: .escalatedItem(itemID: "open"),
-                                         placement: .at("2026-11-15T09:00:00.000Z"))
+                                         placement: .afterSeq(.head, at: "2026-11-15T09:00:00.000Z"))
         var state = TranscriptState()
         state.items = try items(fixture)
-        let rows = TranscriptRows.build(
+        state.oldestSeq = 10
+
+        // Page 1 loaded (`canPageOlder == false`): head markers render oldest-first above items.
+        let page1 = TranscriptRows.build(
             state: state, statusCards: [], canPageOlder: false, showWorkingIndicator: false,
-            decisionCards: [hidden, head, open], conversationCreatedAt: try XCTUnwrap(fixture["createdAt"] as? String))
-        XCTAssertEqual(rows.map(\.id), [open.id, head.id] + state.items.map(\.id) + ["transcript-bottom"])
+            decisionCards: [head, open])
+        XCTAssertEqual(page1.map(\.id), [open.id, head.id] + state.items.map(\.id) + ["transcript-bottom"])
+
+        // Older pages remain (`canPageOlder == true`): head historical record is withheld in
+        // `hiddenRecords`, while a live head blocker routes to `.earlierBlockersHeader`.
+        let paged = TranscriptRows.build(
+            state: state, statusCards: [], canPageOlder: true, showWorkingIndicator: false,
+            decisionCards: [head, open])
+        XCTAssertEqual(paged.map(\.id),
+                       ["load-older-10"] + state.items.map(\.id)
+                       + ["earlier-blockers-header", open.id, "transcript-bottom"])
+        XCTAssertEqual(paged.first, .loadOlder(cursor: 10, hiddenRecords: 1))
     }
 }

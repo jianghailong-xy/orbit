@@ -270,7 +270,7 @@ test('both exits map the body: the interceptor for returns, the filter for throw
   // Dropping it out of the chain is the same regression as dropping it entirely.
   assert.match(
     main,
-    /useGlobalFilters\(\s*new TransientDbConflictFilter\(\s*new RunnerLinkErrorFilter\(new PublicIdExceptionFilter\(/,
+    /useGlobalFilters\(\s*new TransientDbConflictFilter\(\s*new RunnerLinkErrorFilter\(\s*new HumanErrorLocaleFilter\(new PublicIdExceptionFilter\(/,
     'a refusal body leaves unmapped again — see public-id.filter.ts for what that cost',
   );
 });

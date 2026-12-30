@@ -97,7 +97,7 @@ final class LaunchAtLoginModel {
     }
 
     /// Registers or unregisters the app as a login item and reconciles with the OS's resulting status.
-    func setEnabled(_ enabled: Bool) async {
+    func setEnabled(_ enabled: Bool, l10n: OrbitL10n = OrbitL10n(.en)) async {
         guard canToggle else { return }
         pending = enabled
         errorMessage = nil
@@ -119,7 +119,8 @@ final class LaunchAtLoginModel {
         if let failure, latest.isOn != enabled {
             errorMessage = LaunchAtLoginCopy.failedMessage(
                 enabling: enabled,
-                reason: failure.localizedDescription
+                reason: failure.localizedDescription,
+                l10n: l10n
             )
         }
     }

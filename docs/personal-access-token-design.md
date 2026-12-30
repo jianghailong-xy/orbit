@@ -183,7 +183,7 @@ orbit_pat_<43 字符 base64url>        # randomBytes(32)，256 bit
 
 - 项目：`start`（启动即为标准集盖章）、`done`、`pause`、`resume`、`done-requests/:itemId/decline`；
 - 交给所有者的问题：`GET acceptance/criteria-decisions/pending`（它发出裁定用的 `commitToken`）、
-  `fuse/:episodeId/resume`、open-items 的 `answer` / `return-to-coordinator` / `resolve`；
+  `fuse/:episodeId/resume`、open-items 的 `answer` / `resolve`；
 - wiki 的所有者通道（对 agent 会话拒绝 `WIKI_OWNER_CHANNEL_ONLY`）：entries 的 `confirm` / `reject`，
   changesets 的 `decide` / `revert` 与 `GET changesets/:id`，`spaces/:id/verifications/reopen`，以及 wiki plan 全部 7 条
   （`GET plan`、`GET plan/versions`、`GET plan/versions/:version`、`POST plan/edits`、`POST plan/versions/:version/confirm`、
