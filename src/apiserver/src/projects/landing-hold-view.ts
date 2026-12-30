@@ -65,7 +65,7 @@ export async function holdSubjects(
   }));
 }
 
-/** How many session merges and landings wait in the line for the branch this hold is on, its own landing not counted. */
+/** How many merges and landings wait in the line for the branch this hold is on, its own landing not counted. */
 export async function waitingBehind(db: Prisma.TransactionClient, hold: LandingHold): Promise<number> {
   return (await waitingLine(db, hold)).filter((item) => item.id !== hold.candidateId).length;
 }

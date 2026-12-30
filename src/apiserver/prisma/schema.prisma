@@ -1053,6 +1053,12 @@ model GithubPullRequest {
   /// When Orbit deleted `headRef` from GitHub once this merged or closed, or found it gone (2392). NULL on such a row
   /// is a branch still to delete: `github_pull_request_branch_left_idx`, a partial index Prisma cannot spell.
   headBranchDeletedAt DateTime? @map("head_branch_deleted_at") @db.Timestamptz(3)
+  /// Its place in the line of a held branch (migration 2535): when Orbit could first have merged it and the branch was held.
+  mergeHeldAt    DateTime? @map("merge_held_at") @db.Timestamptz(3)
+  /// Its turn in that line came and GitHub did not merge it in 90 seconds. It keeps its place.
+  mergeSkippedAt DateTime? @map("merge_skipped_at") @db.Timestamptz(3)
+  /// Orbit is asking GitHub to merge it: committed before the call, cleared with the answer.
+  mergingAt      DateTime? @map("merging_at") @db.Timestamptz(3)
 
   @@unique([githubRepoId, number], map: "github_pull_request_repo_number_key")
   @@index([ownerId, createdAt], map: "github_pull_request_owner_idx")
@@ -5413,6 +5419,8 @@ model ProjectIntegrationJob {
   /// Backoff instant for a QUEUED automatic retry (e.g. ERROR / CHECK_KILLED, migration 2272).
   /// NULL claims immediately; non-null is skipped by claimOne until `not_before_at <= now()`.
   notBeforeAt DateTime? @map("not_before_at") @db.Timestamptz(3)
+  /// The turn of a QUEUED LAND_PROMOTION in the line of a held branch came and no runner took it in 90 seconds (2535).
+  landSkippedAt DateTime? @map("land_skipped_at") @db.Timestamptz(3)
   startedAt  DateTime? @map("started_at") @db.Timestamptz(3)
   finishedAt DateTime? @map("finished_at") @db.Timestamptz(3)
   updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)

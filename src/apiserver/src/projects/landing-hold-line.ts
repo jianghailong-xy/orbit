@@ -7,12 +7,28 @@ import { landingRepositoryIdentitySql, receiptTargetBranches } from './project-c
  * What waits for a held branch and what is moving it now (docs/design/parallel-landing-queue.md §3.12.2). Reads only;
  * LandingHoldLineService lets the line in, one at a time.
  *
- * A session merge waits as `session.merge_held_at`, a landing as QUEUED_TO_LAND with `queued_to_land_at`. The line is in
- * that order, then by id, whatever hold each of them met first: a merge passed over in one line keeps its place in the
- * next. The landing that has the branch is not in it, and neither is one still being checked.
+ * A session merge waits as `session.merge_held_at`, a landing as QUEUED_TO_LAND with `queued_to_land_at`, a pull request
+ * GitHub would merge as `github_pull_request.merge_held_at`, a LAND_PROMOTION as its QUEUED job, in line since it was
+ * queued. The line is in that order, then by id, whatever hold each of them met first: a merge passed over in one line
+ * keeps its place in the next. The landing that has the branch is not in it, and neither is one still being checked.
  */
 
 const identity = (column: string) => Prisma.raw(landingRepositoryIdentitySql(column));
+
+/** Pull request `pr` and the address of its repository: its landing's codebase, else its workspace's. */
+const PULL_REQUEST_REPOSITORY = Prisma.sql`
+  "github_pull_request" pr
+  LEFT JOIN "project_landing" pr_landing ON pr_landing."id" = pr."landing_id"
+  LEFT JOIN "project_codebase" pr_codebase ON pr_codebase."id" = pr_landing."codebase_id"
+  LEFT JOIN "workspace" pr_workspace ON pr_workspace."id" = pr."workspace_id"`;
+const PULL_REQUEST_REPO_URL = 'COALESCE(pr_codebase."canonical_repo_url", pr_workspace."repo_url")';
+
+/** The address of the repository a pull request is in, as the line reads it. */
+export async function pullRequestRepoUrl(db: Prisma.TransactionClient, pullRequestId: string): Promise<string | null> {
+  const [row] = await db.$queryRaw<Array<{ repoUrl: string | null }>>`
+    SELECT ${Prisma.raw(PULL_REQUEST_REPO_URL)} AS "repoUrl" FROM ${PULL_REQUEST_REPOSITORY} WHERE pr."id" = ${pullRequestId}::uuid`;
+  return row?.repoUrl ?? null;
+}
 
 /** The hold, its row locked. */
 export async function lockHoldInTx(tx: Prisma.TransactionClient, holdId: string): Promise<LandingHold | null> {
@@ -23,9 +39,10 @@ export async function lockHoldInTx(tx: Prisma.TransactionClient, holdId: string)
 
 /**
  * Whether a write to this branch has begun in the account and its runner was heard from after `heardSince`: a landing
- * being merged, a session merge a runner has claimed, a push from a main checkout. A session merge that has not named its
- * target may be going to this branch, so it counts. A landing no runner has claimed yet is as old as its job. The
- * holder's own landing counts only once the hold has ended.
+ * being merged, a session merge a runner has claimed, a push from a main checkout, a pull request Orbit is asking GitHub
+ * to merge. A session merge that has not named its target may be going to this branch, so it counts. A landing no runner
+ * has claimed yet is as old as its job, and a pull request as its question to GitHub. The holder's own landing counts only
+ * once the hold has ended.
  */
 export async function writeUnderWay(db: Prisma.TransactionClient, hold: LandingHold, heardSince: Date): Promise<boolean> {
   const refs = receiptTargetBranches(hold.branchRef);
@@ -60,18 +77,26 @@ export async function writeUnderWay(db: Prisma.TransactionClient, hold: LandingH
      WHERE push."owner_id" = ${hold.ownerId}::uuid
        AND push."kind" = 'push'
        AND push."state" = 'claimed'
-       AND ${identity('w."repo_url"')} = ${hold.repoKey}`;
+       AND ${identity('w."repo_url"')} = ${hold.repoKey}
+    UNION ALL
+    SELECT pr."merging_at"
+      FROM ${PULL_REQUEST_REPOSITORY}
+     WHERE pr."owner_id" = ${hold.ownerId}::uuid
+       AND pr."state" = 'OPEN'
+       AND pr."merging_at" IS NOT NULL
+       AND pr."base_ref" = ANY(${refs}::text[])
+       AND ${identity(PULL_REQUEST_REPO_URL)} = ${hold.repoKey}`;
   return writes.some(({ seenAt }) => seenAt !== null && seenAt > heardSince);
 }
 
 export interface LineItem {
-  kind: 'SESSION_MERGE' | 'PROJECT_LANDING';
+  kind: 'SESSION_MERGE' | 'PROJECT_LANDING' | 'PULL_REQUEST' | 'LAND_PROMOTION';
   id: string;
   queuedAt: Date;
   /** Its turn came and it could not go. It keeps its place. */
   skippedAt: Date | null;
   skippedReason: string | null;
-  /** Whether a runner that could do it is there. Always true of a landing, which any runner of its repository may take. */
+  /** Whether a runner that could do it is there. Always true of the others: several runners may take a landing, and none merges a pull request. */
   runnerOnline: boolean;
 }
 
@@ -109,6 +134,28 @@ export async function lineOf(db: Prisma.TransactionClient, hold: LandingHold): P
        AND c."state" = 'QUEUED_TO_LAND'
        AND c."id" IS DISTINCT FROM ${holder}::uuid
        AND c."upstream_ref" = ANY(${refs}::text[])
+       AND ${identity('codebase."canonical_repo_url"')} = ${hold.repoKey}
+    UNION ALL
+    SELECT 'PULL_REQUEST', pr."id", pr."merge_held_at", pr."merge_skipped_at",
+           CASE WHEN pr."merge_skipped_at" IS NOT NULL THEN 'NOT_CLAIMED' END, true
+      FROM ${PULL_REQUEST_REPOSITORY}
+     WHERE pr."owner_id" = ${hold.ownerId}::uuid
+       AND pr."state" = 'OPEN'
+       AND pr."merge_held_at" IS NOT NULL
+       AND pr."condition" = 'MERGEABLE'
+       AND pr."base_ref" = ANY(${refs}::text[])
+       AND ${identity(PULL_REQUEST_REPO_URL)} = ${hold.repoKey}
+    UNION ALL
+    SELECT 'LAND_PROMOTION', job."id", job."created_at", job."land_skipped_at",
+           CASE WHEN job."land_skipped_at" IS NOT NULL THEN 'NOT_CLAIMED' END, true
+      FROM "project_integration_job" job
+      JOIN "project_codebase" codebase ON codebase."id" = job."codebase_id"
+     WHERE job."owner_id" = ${hold.ownerId}::uuid
+       AND job."kind" = 'LAND_PROMOTION'
+       AND job."state" = 'QUEUED'
+       AND job."cancel_requested_at" IS NULL
+       AND (job."not_before_at" IS NULL OR job."not_before_at" <= now())
+       AND job."target_ref" = ANY(${refs}::text[])
        AND ${identity('codebase."canonical_repo_url"')} = ${hold.repoKey}
      ORDER BY "queuedAt", "id"`;
 }

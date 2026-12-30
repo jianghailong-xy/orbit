@@ -4385,7 +4385,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2533_session_queued_merge_idx',
       // 2534 lets `watch_target` name a landing hold: one CHECK with one more word. No row is written; no task, preserved
       // relation, trigger, function or DONE fence is named.
-      '2534_watch_landing_hold'],
+      '2534_watch_landing_hold',
+      // 2535 adds nullable columns without a default to `github_pull_request` (three) and `project_integration_job` (one). No
+      // row is written, and no task, preserved relation, trigger, function or DONE fence is named.
+      '2535_landing_hold_other_writers'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

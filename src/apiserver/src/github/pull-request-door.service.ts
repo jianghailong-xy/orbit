@@ -13,6 +13,9 @@ import { PrismaService } from '../prisma/prisma.service';
 import { IN_FLIGHT_JOB_STATES, RUNNER_JOB_STATES } from '../projects/in-flight-job-states';
 import { recordCommittedIntegrationJobEvent } from '../projects/project-integration-event';
 import { LandingCandidateService } from '../projects/landing-candidate.service';
+import { landingHoldsInUse, mustWaitFor } from '../projects/landing-hold-check';
+import { pullRequestRepoUrl } from '../projects/landing-hold-line';
+import { LandingHoldLineService } from '../projects/landing-hold-line.service';
 import { ProjectOpenItemService } from '../projects/project-open-item.service';
 import { ProjectPromotionService } from '../projects/project-promotion.service';
 import { onLandingSettled, settleTaskSegmentAfterReceipt } from '../projects/landing-session';
@@ -125,7 +128,12 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
     @Optional() private readonly sessions?: SessionsService,
     /** Agent-First Landing Phase 1 (§7.5): transitions LAND_CANDIDATE PR settlements post-commit. */
     @Optional() private readonly landingCandidates?: LandingCandidateService,
-  ) {}
+    /** The line of a held branch (parallel-landing-queue.md §3.12.2), which says when a waiting pull request may merge. */
+    @Optional() holdLine?: LandingHoldLineService,
+  ) {
+    // Not awaited while it is being read: what that read lands works off the line itself, and would wait for itself.
+    holdLine?.setPullRequests({ merge: async (id) => { if (this.reading.has(id)) this.again.add(id); else await this.reread(id); } });
+  }
 
   onApplicationBootstrap(): void {
     onLandingSettled(this.prisma, (landingId) => void this.retireForLanding(landingId));
@@ -416,7 +424,10 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
       case 'MERGE':
         // Only a pull request somebody waits on is merged: a job in PULL_REQUEST, or a session's Merge. One whose
         // attempt was stopped (J-T18) stays open for the subject's next attempt.
-        if (!(await this.waitedOn(row))) return false;
+        if (!(await this.waitedOn(row))) {
+          if (row.mergeHeldAt) await this.leaveLine(row.id);
+          return false;
+        }
         return this.merge(row, reading, token, fullName);
       case 'CHECK_FAILED': {
         if (!(await this.waitedOn(row))) return false;
@@ -694,18 +705,22 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
    * lands it from what GitHub then says.
    */
   private async merge(row: GithubPullRequest, reading: GithubPullRequestReading, token: string, fullName: string): Promise<boolean> {
+    if (!(await this.mayMerge(row))) return false;
     const subject = await this.subjectOf(row);
     const refused = new Set<PullRequestMergeMethod>();
     for (let method = mergeMethodFor(subject, reading.allowed, refused); method; method = mergeMethodFor(subject, reading.allowed, refused)) {
       try {
         await this.github.mergePullRequest(token, fullName, row.number as number, { sha: row.headSha as string, method });
         await this.prisma.githubPullRequest.updateMany({ where: { id: row.id, state: 'OPEN' }, data: { mergeMethod: method } });
+        await this.leaveLine(row.id);
         return true;
       } catch (error) {
         if (error instanceof GithubCallError && error.status === 405 && mergeMethodRefused(error.githubError)) {
           refused.add(method);
           continue;
         }
+        // With no answer GitHub may still merge it: the mark stays, and is waited for no longer than any lost write.
+        if (error instanceof GithubCallError && error.status < 500) await this.mergeAnswered(row.id);
         if (error instanceof GithubCallError && error.status === 405 && mergeRefusedForMovedBase(error.githubError)) {
           // J-T17, counted (§4.5): GitHub refused the merge because the base moved since Orbit read it.
           await this.fail(row, reading, { kind: 'TARGET_MOVED', counted: true, condition: 'BEHIND' });
@@ -719,8 +734,45 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
         throw error;
       }
     }
+    await this.mergeAnswered(row.id);
     this.logger.warn(`pull request #${row.number} of ${fullName}: the repository allows no merge method Orbit can use`);
     return false;
+  }
+
+  /**
+   * Whether it may merge now, or waits for a held branch (parallel-landing-queue.md §3.12.2). `merging_at` is committed
+   * before the hold is looked at, and a hold being taken looks for it after it is committed, so one of the two sees the
+   * other. One that waits stays open and takes its place in the line.
+   */
+  private async mayMerge(row: GithubPullRequest): Promise<boolean> {
+    if (!landingHoldsInUse()) return true;
+    const now = this.now();
+    await this.prisma.githubPullRequest.updateMany({ where: { id: row.id, state: 'OPEN' }, data: { mergingAt: now } });
+    return withTransactionRetry(this.prisma, async (tx) => {
+      const [locked] = await tx.$queryRaw<Array<{ mergeHeldAt: Date | null }>>(Prisma.sql`
+        SELECT "merge_held_at" AS "mergeHeldAt" FROM "github_pull_request" WHERE "id" = ${row.id}::uuid FOR UPDATE`);
+      const hold = await mustWaitFor(tx, {
+        ownerId: row.ownerId, repoUrl: await pullRequestRepoUrl(tx, row.id), branch: row.baseRef, kind: 'PULL_REQUEST', id: row.id,
+      }, { lock: true });
+      if (!hold) return true;
+      await tx.githubPullRequest.update({
+        where: { id: row.id }, data: { mergingAt: null, mergeHeldAt: locked?.mergeHeldAt ?? now }, select: { id: true },
+      });
+      return false;
+    }, loggedRetry(this.logger, 'pullRequest.mayMerge'));
+  }
+
+  /** GitHub answered without merging it. */
+  private async mergeAnswered(id: string): Promise<void> {
+    await this.prisma.githubPullRequest.updateMany({ where: { id, mergingAt: { not: null } }, data: { mergingAt: null } });
+  }
+
+  /** It merged, or nobody waits on it any more. */
+  private async leaveLine(id: string): Promise<void> {
+    await this.prisma.githubPullRequest.updateMany({
+      where: { id, OR: [{ mergingAt: { not: null } }, { mergeHeldAt: { not: null } }] },
+      data: { mergingAt: null, mergeHeldAt: null, mergeSkippedAt: null },
+    });
   }
 
   /**
