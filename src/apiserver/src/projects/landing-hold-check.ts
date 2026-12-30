@@ -62,17 +62,18 @@ async function activeHold(
 
 /**
  * The active hold on the branch this write moves; null when there is none, or when nothing can be told. `lock` keeps the
- * hold's line from being declared empty until the caller's transaction ends: what it then queues is seen.
+ * hold's line from being declared empty until the caller's transaction ends: what it then queues is seen. A caller inside a
+ * transaction that locks nothing says so with `inTransaction`: a transaction client looks like any other.
  */
 export async function holdOnBranch(
-  db: Prisma.TransactionClient, write: Pick<BranchWrite, 'ownerId' | 'repoUrl' | 'branch'>, options: { lock?: boolean } = {},
+  db: Prisma.TransactionClient, write: Pick<BranchWrite, 'ownerId' | 'repoUrl' | 'branch'>,
+  options: { lock?: boolean; inTransaction?: boolean } = {},
 ): Promise<LandingHold | null> {
   if (!landingHoldsInUse()) return null;
   const repoKey = landingRepositoryIdentity(write.repoUrl);
   if (!repoKey || !landingHoldEnabled(repoKey)) return null;
   const line = { ownerId: write.ownerId, repoKey, branchRef: write.branch === null ? null : `refs/heads/${branchName(write.branch)}` };
-  const inTransaction = !('$transaction' in (db as object));
-  if (!inTransaction) return activeHold(db, line, false).catch((error) => unreadable(error));
+  if (!options.lock && !options.inTransaction) return activeHold(db, line, false).catch((error) => unreadable(error));
   // A read that fails would end the caller's transaction with it, and the write has to go through as if no hold existed.
   await db.$executeRaw`SAVEPOINT landing_hold_check`;
   try {

@@ -1968,7 +1968,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       const repoKey = landingRepositoryIdentity(repoUrl);
       if (!repoKey || !landingHoldEnabled(repoKey)) continue;
       await lockHeldBranchInTx(tx, { ownerId, repoKey, branchRef: `refs/heads/${branchName(upstreamRef)}` });
-      holds.set(ownerId, await holdOnBranch(tx, { ownerId, repoUrl, branch: upstreamRef }));
+      holds.set(ownerId, await holdOnBranch(tx, { ownerId, repoUrl, branch: upstreamRef }, { inTransaction: true }));
     }
     const mayGo = queued.filter(({ id, ownerId, upstreamRef }) =>
       !waitsFor(holds.get(ownerId) ?? null, { kind: 'PROJECT_LANDING', id, branch: upstreamRef }));

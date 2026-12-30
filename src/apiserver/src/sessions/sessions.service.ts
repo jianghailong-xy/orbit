@@ -11669,6 +11669,8 @@ export class SessionsService implements OnModuleDestroy {
       if (holdId) {
         const hold = await lockHoldInTx(tx, holdId);
         if (hold?.turnKind !== 'SESSION_MERGE' || hold.turnId !== id) return 'NOT_YET' as const;
+        // Two passes at the same moment were given the same turn, and the other has passed it over already.
+        if (session.mergeHeldSkippedAt && session.mergeHeldSkippedAt >= hold.turnAt!) return 'LEFT' as const;
       } else if (await mustWaitFor(tx, {
         ownerId: session.ownerId, repoUrl: session.workspace?.repoUrl, branch: queuedMergeBranch(session), kind: 'SESSION_MERGE', id,
       }, { lock: true })) {
