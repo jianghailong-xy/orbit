@@ -71,8 +71,12 @@ cp "$OUT/seed.json" "$SHOTS/seed.json"
 API="http://127.0.0.1:$API_PORT" WEB_PORT="$WEB_PORT" node "$HERE/web-serve.mjs" > "$OUT/web-serve.log" 2>&1 &
 WEBSRV=$!
 
+# The app wipes Orbit's local data as it starts, so it gets a home of its own, never the one the real Orbit app uses here.
+MAC_HOME="$OUT/mac-home"
+mkdir -p "$MAC_HOME/Library/Application Support" "$MAC_HOME/Library/Preferences"
 APP="$HERE/mac/.dd/Build/Products/Debug/BoardShots.app/Contents/MacOS/BoardShots"
-MAC_ARGS=(-board.server "http://127.0.0.1:$API_PORT" -board.seed "$OUT/seed.json" -board.out "$SHOTS"
+# orbit.instance: without it the app starts on orbitd.io and asks the Keychain for the real app's login.
+MAC_ARGS=(-orbit.instance "http://127.0.0.1:$API_PORT" -board.server "http://127.0.0.1:$API_PORT" -board.seed "$OUT/seed.json" -board.out "$SHOTS"
           -board.sizes "$SIZES" -ApplePersistenceIgnoreState YES -AppleLanguages "(en)" -AppleLocale en_US)
 # Settings' own pages: key → the Mac sidebar row the harness presses (pages.mjs SETTINGS_PAGES).
 node --input-type=module -e "import { SETTINGS_PAGES, STORAGE_PAGES } from '$HERE/pages.mjs'; console.log(JSON.stringify(Object.fromEntries([...SETTINGS_PAGES, ...STORAGE_PAGES].filter((p) => p.mac).map((p) => [p.key, p.mac]))))" > "$OUT/settings-pages.json" \
@@ -86,7 +90,7 @@ VIA_OPEN=""
 mac_shots() {
   local log="$1" proof="$2"; shift 2
   if [ -z "$VIA_OPEN" ]; then
-    perl -e 'alarm shift; exec @ARGV' "${MAC_TIMEOUT:-900}" "$APP" "${MAC_ARGS[@]}" "$@" > "$log" 2>&1 || { echo "mac app exit $?"; STATUS=1; }
+    CFFIXED_USER_HOME="$MAC_HOME" perl -e 'alarm shift; exec @ARGV' "${MAC_TIMEOUT:-900}" "$APP" "${MAC_ARGS[@]}" "$@" > "$log" 2>&1 || { echo "mac app exit $?"; STATUS=1; }
     tail -40 "$log"
   fi
   # A SwiftUI WindowGroup started as a bare executable can come up with no window on a CI Mac (wiki
@@ -96,7 +100,7 @@ mac_shots() {
     step "no Mac shots from the executable; through open(1)"
     VIA_OPEN=1
     STATUS=0
-    open -W -n --stdout "$log.open" --stderr "$log.open" \
+    open -W -n --env CFFIXED_USER_HOME="$MAC_HOME" --stdout "$log.open" --stderr "$log.open" \
       "$HERE/mac/.dd/Build/Products/Debug/BoardShots.app" --args "${MAC_ARGS[@]}" "$@" &
     OPEN=$!
     ( sleep "${MAC_TIMEOUT:-900}"; kill $OPEN 2>/dev/null; pkill -f BoardShots.app ) &

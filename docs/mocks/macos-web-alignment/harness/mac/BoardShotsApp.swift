@@ -99,6 +99,10 @@ enum Board {
 
     /// Every launch starts from the server, not from what an earlier launch cached or remembered.
     static func wipeLocalState() {
+        // Application Support/Orbit is also the real Orbit app's folder: wipe it only in the throwaway home run.sh gives this app.
+        guard ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"] != nil else {
+            fatalError("start BoardShots through run.sh: it wipes Orbit's local data and needs a home of its own")
+        }
         if let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
             try? FileManager.default.removeItem(at: support.appendingPathComponent("Orbit"))
         }
