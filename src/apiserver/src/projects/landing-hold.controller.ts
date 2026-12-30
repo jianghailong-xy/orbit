@@ -61,6 +61,14 @@ export class LandingHoldController {
     return this.holds.list(user, { projectId, state });
   }
 
+  /** One hold and everything in its line, in order. */
+  @PatScope('projects:read', { workspaceConfinable: false })
+  @Get('landing-holds/:id')
+  @Reads('actorId', 'ownerId')
+  read(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
+    return this.holds.read(user, id);
+  }
+
   @PatForbidden('OWNER_INTERACTIVE')
   @TeamRole('ADMIN')
   @Post('landing-holds/:id/approve')

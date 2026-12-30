@@ -116,3 +116,35 @@ export interface MergeFirstResponse {
 export interface LandingHoldsResponse {
   holds: LandingHoldDto[];
 }
+
+export type LandingHoldLineKind = 'SESSION_MERGE' | 'PROJECT_LANDING' | 'PULL_REQUEST' | 'LAND_PROMOTION';
+/** `READY` waits for its turn, `RUNNING` has it, `SKIPPED` had it and could not go. `CHECKING` is a landing that has not passed yet. */
+export type LandingHoldLineState = 'READY' | 'CHECKING' | 'RUNNING' | 'SKIPPED';
+
+export interface LandingHoldLineItem {
+  kind: LandingHoldLineKind;
+  /** The session, the candidate, the pull request or the job. Null for another member's private work. */
+  id: string | null;
+  /** The session's title, or that of the landing's one task or its project. */
+  title: string | null;
+  /** Another member's private work: nothing else says what it is, and clients write "Another member's work". */
+  private: boolean;
+  /** From 1. What is being checked is numbered after what waits. */
+  position: number;
+  state: LandingHoldLineState;
+  /** The commit it goes in with. */
+  sourceSha: string | null;
+  /** Null while it is being checked. */
+  queuedAt: string | null;
+  /** When the check under way began; null for what is not being checked. */
+  checkingSince: string | null;
+  skippedReason: QueuedMergeSkip | null;
+  /** Whether this reader may let it in first now. */
+  actions: { mergeFirst: boolean };
+}
+
+/** `GET /landing-holds/:id`: the hold and its line. No items before it is approved or once the branch is free. */
+export interface LandingHoldLineDto {
+  hold: LandingHoldDto;
+  items: LandingHoldLineItem[];
+}
