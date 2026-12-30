@@ -2751,6 +2751,80 @@ runner's disk is the host's; and there is no loaded condition, since the lab hos
 owner's request. The figures that count are the kit's on the cluster, idle and loaded, once the operator turns the
 switch on (§6.13.7).
 
+### 6.14 A preview's mount: what the server and the runner say
+
+The owner approved on 2026-12-30 (ruling `35NNj32BKxqPOO2ZU6FhB`) that Orbit itself connects a session's files again,
+read-only, for that session's own preview, and keeps them connected after a run that failed (§1.1, §6.4.5). This is the
+interface between the two sides. The types are in `src/shared/src/dto.ts`: `PREVIEW_MOUNT_V1`, `PreviewMount`,
+`PreviewMountRefusal`.
+
+**Who takes part.** A Cloud runner that declares the capability `preview-mount/v1` in `X-Orbit-Runner-Capabilities`.
+Every other runner is sent nothing new, and what it sends changes nothing new.
+
+**The list.** Every heartbeat answer to such a runner carries `previewMounts`, an empty list included:
+
+```json
+{ "previewMounts": [
+  { "sandboxId": "019b6e9c-2f0a-7c3e-9a51-6f1d2c3b4a59", "sandboxPublicId": "35NNm0f4t6S3ICWoeGkSf",
+    "sessionId": "019b6e9c-1111-7c3e-9a51-6f1d2c3b4a59", "sessionPublicId": "3rS1VxVbbB4MQVdBfxUQ84",
+    "waitSince": "2026-12-30T01:02:03.456Z" } ] }
+```
+
+- The ids come in both spellings, as in every answer. A mount an agent made is saved under the spelling the agent used.
+- It is a state, not an order. A listed mount stays when its session's run ends, and a missing one is made again from
+  the settings this runner saved.
+- `waitSince` is there while the server waits for the files, and is when that wait began. It is an opaque string: every
+  answer repeats it as it came. If the mount is already there, the runner reports it again with that `waitSince`.
+- Without `waitSince` the server holds the files as connected. If the mount is missing all the same, the runner makes
+  it again and reports it without `waitSince`.
+- **No `previewMounts` is not an empty list.** The server could not say, or is an older one, and nothing changes. An
+  empty list means that no preview's mount is wanted.
+
+**The report.** The control message `mount-report` (kind 3), on the relay socket of `op=mount` and `op=mount-attach`,
+and on the control socket of `op=mount-direct` once it has answered `direct-held`:
+
+```json
+{ "type": "mount-report", "unwatched": 0, "standing": true, "filesForMs": 1200, "waitSince": "2026-12-30T01:02:03.456Z" }
+```
+
+| Field | Meaning |
+| --- | --- |
+| `unwatched` | As before (§4). Required |
+| `standing` | Whether the mount is a standing one. Left out: an older runner, and only `unwatched` is read. A per-command mount says `false`, and the report is sent again when it is made standing |
+| `filesForMs` | For how many milliseconds the files have been there without a break: a whole number, counted by the runner, so the two clocks need not agree. A reconnect of the same mount does not start it again |
+| `waitSince` | Only on a mount that answers a wait: the list's string. Left out on a mount an agent asked for |
+
+A report with a field of the wrong type is ignored whole. A report whose `waitSince` is not the present wait's is
+ignored, and the server ends that mount with `ctl unmount`: somebody unmounted while it was being made, or a newer wait
+has begun. The runner is told `unmounted`, as after any unmount, and does nothing until the list asks again.
+
+**The refusal.** When the runner cannot answer a wait with a mount, its next heartbeats carry `previewMountRefusals`,
+until an answer no longer lists that wait:
+
+```json
+{ "previewMountRefusals": [
+  { "sandboxId": "019b6e9c-2f0a-7c3e-9a51-6f1d2c3b4a59", "waitSince": "2026-12-30T01:02:03.456Z", "reason": "CHECKOUT_GONE" } ] }
+```
+
+Either spelling of the id is taken. One answer reads at most 100.
+
+| `reason` | When |
+| --- | --- |
+| `CHECKOUT_GONE` | The session's checkout is no longer on this runner |
+| `NO_SETTINGS` | There are no saved settings for this session and sandbox, or they cannot be read, are not read-only, or fail the checks of a new mount. Nothing is filled in from defaults |
+| `LOST_TOO_OFTEN` | The mount was lost three times in ten minutes (§6.4.5) |
+| `OTHER_MOUNT` | The sandbox has another mount |
+| `MOUNT_FAILED` | Anything else, after the runner's own retries. A reason the server does not know is kept as this one |
+
+A refused wait is over, and its preview leaves the list. A later wait, which a wake or a person's press begins, has a
+later `waitSince`. A refusal of an older wait is ignored, and so is one that comes after the files.
+
+**An unmount.** `op=unmount` without an `id` is one that somebody asked for: the server forgets that the preview wants
+its files, whatever state the sandbox is in and whether or not it has a mount. The runner therefore passes every such
+unmount on. Each unmount the runner makes for itself names its mount, and the server then waits for the files again.
+
+**Logs.** Ids, the step, the reason and durations. Never a path, a pattern, a file name or the command.
+
 ## 7. Open questions
 
 ### For part 2 (each names the spike item that settles it, where one does)

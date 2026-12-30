@@ -81,7 +81,7 @@ export type HeartbeatFactRole =
  *                                                cleanup, which read the runner row first.
  *   expiredCommitErrors                          rare, and it clears session rows the worktree snapshots write too:
  *                                                one statement cannot write a row twice.
- *   managedWorkload                              a managed runner's beat always reconciles in full.
+ *   managedWorkload, previewMountRefusals        a managed runner's beat always reconciles in full.
  *   cloneReports                                 a clone's report moves its workspace's state, which decides the
  *                                                cloneRequests the answer lists and whether its sessions dispatch.
  *   conditionSamples                             every sample is stored and moves a condition's state, which may fire
@@ -113,6 +113,7 @@ export const HEARTBEAT_FACTS = {
   sessions: 'REPORT',
   agentDirProbes: 'REPORT',
   sessionMoveResults: 'DELIVERY',
+  previewMountRefusals: 'DELIVERY',
   cloneReports: 'DELIVERY',
   conditionSamples: 'DELIVERY',
   repos: 'REPORT',
@@ -328,6 +329,10 @@ export const HEARTBEAT_DELIVERIES = {
   cloudBrowserSignIns: {
     how: 'FULL_ONLY',
     reads: "the account's other runners' sign-ins with login_browser set, sent only to its managed runner, which is admitted by RunnerAuthGuard and reconciles in full on every beat",
+  },
+  previewMounts: {
+    how: 'FULL_ONLY',
+    reads: 'the previews that want their session\'s files (managed-runners/preview-mounts.ts), sent only to a managed runner, which is admitted by RunnerAuthGuard and reconciles in full on every beat',
   },
   cursorKeyChecks: {
     how: 'IN_PROCESS',

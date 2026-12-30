@@ -984,6 +984,9 @@ export interface SessionMoveResult extends SessionMoveReport {
 
 export interface RunnerHeartbeatRequest {
   sessionMoveResults?: SessionMoveResult[];
+  /** Previews of this runner's `previewMounts` it cannot connect the files of, each repeated on every beat until the
+   *  answer no longer lists that wait. Read only from a managed runner that declares PREVIEW_MOUNT_V1. */
+  previewMountRefusals?: PreviewMountRefusal[];
   status: RunnerStatus;
   /** How many more active turns the runner can accept right now. Warm idle
    *  runtime processes do not consume this logical scheduling capacity. */
@@ -2013,6 +2016,11 @@ export interface RunnerHeartbeatResponse {
    *  docs/runner-browser-engine-sign-in-design.md): the whole list, an empty one included, on every beat of a managed
    *  runner that declares LOGIN_CLOUD_BROWSER_V1. Absent: this server says nothing, and nothing changes. */
   cloudBrowserSignIns?: CloudBrowserSignIn[];
+  /** The previews whose sandbox is to have its session's files (docs/sandbox-worktree-mount-plan.md §6.14): the whole
+   *  list, an empty one included, on every beat of a managed runner that declares PREVIEW_MOUNT_V1. A state, not an
+   *  order: a listed mount stays when its session's run ends, and one that is missing is made again. Only a PRESENT
+   *  list states anything: absent, this server could not say, and nothing changes. */
+  previewMounts?: PreviewMount[];
   /** This machine's free-space floor in MB (Runner.minFreeDiskMb), the same number the auto-run
    *  disk gate reads. Sent so the runner can apply it to work only it can see — reclaiming the
    *  session checkouts on its own disk — without keeping a second copy of the setting.
@@ -2143,6 +2151,44 @@ export const LOGIN_RUNNER_BROWSER_V1 = 'login-runner-browser/v1';
  *  (`cloudBrowserSignIns`, docs/runner-browser-engine-sign-in-design.md §9). A runner without it is not offered to them.
  *  runner-go asserts the same string. */
 export const LOGIN_CLOUD_BROWSER_V1 = 'login-cloud-browser/v1';
+
+/** Declared by a managed runner that keeps and restores the mounts `previewMounts` lists
+ *  (docs/sandbox-worktree-mount-plan.md §6.14). A runner without it is sent no list, and the server remembers no
+ *  preview's files for it. runner-go asserts the same string. */
+export const PREVIEW_MOUNT_V1 = 'preview-mount/v1';
+
+/** One preview whose sandbox is to have its session's worktree mounted, read-only, with the settings this runner saved
+ *  for that session and sandbox. */
+export interface PreviewMount {
+  sandboxId: string;
+  sessionId: string;
+  /** Present while the server waits for the files: when that wait began, to the millisecond. Every answer to the wait,
+   *  a mount report or a refusal, repeats it as it came. Absent while the server holds the files as connected. */
+  waitSince?: string;
+}
+
+/** Why a runner cannot connect a preview's files. */
+export const PREVIEW_MOUNT_REFUSALS = [
+  /** The session's checkout is no longer on this runner. */
+  'CHECKOUT_GONE',
+  /** No saved settings for this session and sandbox, or none that pass the checks of a new read-only mount. */
+  'NO_SETTINGS',
+  /** The mount was lost three times in ten minutes. */
+  'LOST_TOO_OFTEN',
+  /** The sandbox has another mount. */
+  'OTHER_MOUNT',
+  /** The mount was refused or failed for any other reason, after the runner's own retries. */
+  'MOUNT_FAILED',
+] as const;
+export type PreviewMountRefusalReason = (typeof PREVIEW_MOUNT_REFUSALS)[number];
+
+/** RunnerHeartbeatRequest.previewMountRefusals: the answer to a wait that ends it without the files. */
+export interface PreviewMountRefusal {
+  sandboxId: string;
+  /** The wait it answers, as `previewMounts` gave it. An answer to an older wait is ignored. */
+  waitSince: string;
+  reason: PreviewMountRefusalReason;
+}
 
 /** RunnerHeartbeatResponse.cloudBrowserSignIns: one of the account's other runners' sign-ins the owner chose to finish
  *  in the Orbit Cloud browser. `url` while its link waits; `done` once that runner is signed in. */
