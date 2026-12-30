@@ -9796,7 +9796,8 @@ export class SessionsService implements OnModuleDestroy {
           // revive clears it (sessions/lost-runner-run.ts).
           ...(isHeldForLostRunner(session) ? { error: null, ...CLEARED_RUN_FAILURE } : {}),
           ...(accountMove ?? {}),
-          ...(session.mergeStatus === 'pending' && mergeFences && !mergeExecuting
+          // One that waited for a held branch is not dropped by a message: the turn starts once it is in, or back in the line.
+          ...(session.mergeStatus === 'pending' && mergeFences && !mergeExecuting && !session.mergeWaitedHoldId
             ? {
                 mergeStatus: null,
                 mergeOperationId: null,
@@ -14147,13 +14148,16 @@ export class SessionsService implements OnModuleDestroy {
           ...(dto.content
             ? pendingMessageColumns(dto.content, sentBy, sentByOrbit, externalSenderOf(externalSenderColumns(opts?.externalSender)))
             : {}),
-          mergeStatus: null,
-          mergeOperationId: null,
-          mergeOperationOwner: null,
-          mergeError: null,
-          mergedAt: null,
-          mergedSourceSha: null,
-          branchMerged: null,
+          // A merge that waited for a held branch and is going in now goes on, as in createTurn.
+          ...(current.mergeStatus === 'pending' && current.mergeWaitedHoldId ? {} : {
+            mergeStatus: null,
+            mergeOperationId: null,
+            mergeOperationOwner: null,
+            mergeError: null,
+            mergedAt: null,
+            mergedSourceSha: null,
+            branchMerged: null,
+          }),
           commitStatus: null,
           commitOperationId: null,
           commitOperationOwner: null,
