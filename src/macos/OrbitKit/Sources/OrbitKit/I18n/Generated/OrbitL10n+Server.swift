@@ -465,11 +465,16 @@ extension OrbitL10n {
         public static let errFeedbackBody = "server.errFeedbackBody"
         public static let errFeedbackNoAdmin = "server.errFeedbackNoAdmin"
         public static let errFeedbackSenderLimit = "server.errFeedbackSenderLimit"
-        public static let errFeedbackAdminLimit = "server.errFeedbackAdminLimit"
+        public static let errFeedbackDayLimit = "server.errFeedbackDayLimit"
+        public static let errHelpAskImages = "server.errHelpAskImages"
+        public static let errUserFeedbackNotFound = "server.errUserFeedbackNotFound"
+        public static let errUserFeedbackImageGone = "server.errUserFeedbackImageGone"
+        public static let errUserFeedbackStatus = "server.errUserFeedbackStatus"
+        public static let errUserFeedbackAnswer = "server.errUserFeedbackAnswer"
     }
 
     static let serverEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 465)
+        var m = [String: [Node]](minimumCapacity: 470)
         fillServerEn0(&m)
         fillServerEn1(&m)
         fillServerEn2(&m)
@@ -955,11 +960,16 @@ extension OrbitL10n {
         m["server.errFeedbackBody"] = [.text("Feedback needs a kind, a title of at most "), .arg("title"), .text(" characters and a report of at most "), .arg("report"), .text(".")]
         m["server.errFeedbackNoAdmin"] = [.text("There is no admin on this Orbit to send it to.")]
         m["server.errFeedbackSenderLimit"] = [.text("You can send "), .arg("count"), .text(" reports a day. Try again tomorrow.")]
-        m["server.errFeedbackAdminLimit"] = [.arg("name"), .text(" has received too many reports today. Try again tomorrow.")]
+        m["server.errFeedbackDayLimit"] = [.text("This Orbit has received too many reports today. Try again tomorrow.")]
+        m["server.errHelpAskImages"] = [.text("Attach at most "), .arg("count"), .text(" of your own PNG, JPEG, WebP or GIF images, up to 5 MB each.")]
+        m["server.errUserFeedbackNotFound"] = [.text("no such feedback")]
+        m["server.errUserFeedbackImageGone"] = [.text("this image was deleted by the person who sent it")]
+        m["server.errUserFeedbackStatus"] = [.text("status must be new, planned, resolved or declined")]
+        m["server.errUserFeedbackAnswer"] = [.text("An answer needs a status and a note of at most "), .arg("max"), .text(" characters.")]
     }
 
     static let serverZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 465)
+        var m = [String: [Node]](minimumCapacity: 470)
         fillServerZhHans0(&m)
         fillServerZhHans1(&m)
         fillServerZhHans2(&m)
@@ -1445,6 +1455,11 @@ extension OrbitL10n {
         m["server.errFeedbackBody"] = [.text("反馈需要类型、最多 "), .arg("title"), .text(" 个字符的标题，以及最多 "), .arg("report"), .text(" 个字符的报告。")]
         m["server.errFeedbackNoAdmin"] = [.text("此 Orbit 上没有可以接收反馈的管理员。")]
         m["server.errFeedbackSenderLimit"] = [.text("每天最多可发送 "), .arg("count"), .text(" 份报告。请明天再试。")]
-        m["server.errFeedbackAdminLimit"] = [.arg("name"), .text(" 今天收到的报告过多。请明天再试。")]
+        m["server.errFeedbackDayLimit"] = [.text("今天收到的反馈太多了。请明天再试。")]
+        m["server.errHelpAskImages"] = [.text("最多附上 "), .arg("count"), .text(" 张自己的 PNG、JPEG、WebP 或 GIF 图片，每张不超过 5 MB。")]
+        m["server.errUserFeedbackNotFound"] = [.text("没有这条反馈")]
+        m["server.errUserFeedbackImageGone"] = [.text("这张图片已被发送人删除")]
+        m["server.errUserFeedbackStatus"] = [.text("status 必须是 new、planned、resolved 或 declined")]
+        m["server.errUserFeedbackAnswer"] = [.text("回复需要状态，说明最多 "), .arg("max"), .text(" 个字符。")]
     }
 }

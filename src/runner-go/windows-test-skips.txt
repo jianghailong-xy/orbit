@@ -1393,3 +1393,4 @@ TestStopEndsTheSessionsWorkflow | shells/process | Unix-only file: a session's S
 TestHostToolsAreWhatTheLoginShellFinds | shells/process | skips itself on Windows: writes a POSIX profile and stand-in programs [host_tools_test.go]
 TestLandingStepGuestLive | shells/process | skips itself on Windows: set ORBIT_LANDING_GUEST_LIVE=macos|windows=<sandbox id> to run a landing check in a live sandbox [landing_step_sandbox_guest_live_test.go]
 TestLandingStepShellRunsOnMacosAndWindows | shells/process | skips itself on Windows: plays the sandbox's bash with this machine's [landing_step_sandbox_guest_test.go]
+TestLiveEditSecretSearchFindsSecretFilesByName | shells/process | skips itself on Windows: the recipe's `find` command is run through a POSIX shell, exercised on Unix [agent_guide_test.go]

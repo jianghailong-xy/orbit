@@ -62,6 +62,8 @@ const DRIVE_USAGE_WRITERS: Record<string, Declared> = {
   },
   'users/account-purge.ts#eraseRows': { exempt: 'the account goes, and its drive_usage row with it (ON DELETE CASCADE)' },
 
+  'help/user-feedback.ts#createTask': { flaggedBy: ['help/user-feedback.ts#createTask'] },
+
   // The attachments' share: every upload door ends in createAttachment.
   [`${FILES}#createAttachment`]: { flaggedBy: [`${FILES}#createAttachment`] },
   [`${FILES}#createBundle`]: { flaggedBy: [`${FILES}#createBundle`] },

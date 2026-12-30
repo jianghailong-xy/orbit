@@ -271,8 +271,8 @@
     },
     {
       "type": "stat",
-      "title": "Pod slots free",
-      "description": "Pods the quota still admits. At 0 nothing starts, however much CPU and memory is left.",
+      "title": "Ephemeral storage free",
+      "description": "Ephemeral storage the quota still admits. It bounds how many small sandboxes run at once; a Windows one takes 16 GiB.",
       "datasource": {
         "type": "prometheus",
         "uid": "orbit-prometheus"
@@ -283,7 +283,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "max(kube_resourcequota{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",resourcequota=\"sandbox-budget\",type=\"hard\",resource=\"pods\"}) - max(kube_resourcequota{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",resourcequota=\"sandbox-budget\",type=\"used\",resource=\"pods\"})",
+          "expr": "max(kube_resourcequota{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",resourcequota=\"sandbox-budget\",type=\"hard\",resource=\"requests.ephemeral-storage\"}) - max(kube_resourcequota{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",resourcequota=\"sandbox-budget\",type=\"used\",resource=\"requests.ephemeral-storage\"})",
           "legendFormat": "",
           "refId": "A",
           "range": true
@@ -291,7 +291,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
+          "unit": "bytes",
           "decimals": 0,
           "thresholds": {
             "mode": "absolute",
@@ -302,7 +302,7 @@
               },
               {
                 "color": "green",
-                "value": 1
+                "value": 2147483648
               }
             ]
           }
@@ -443,7 +443,7 @@
     {
       "type": "bargauge",
       "title": "Quota used",
-      "description": "Used quota as a percentage of the hard limit of sandbox-budget, for each resource. The first to reach 100% is what holds the queue. Volume claims stay at 100% by design: a new sandbox recycles the oldest stopped one.",
+      "description": "Used quota as a percentage of the hard limit of sandbox-budget, for each resource. The first to reach 100% is what holds the queue. Volume storage near 100% is by design: a new sandbox then recycles the oldest stopped ones.",
       "datasource": {
         "type": "prometheus",
         "uid": "orbit-prometheus"
@@ -454,7 +454,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "max by (resource) (kube_resourcequota{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",resourcequota=\"sandbox-budget\",type=\"used\",resource=~\"pods|persistentvolumeclaims|requests[.]cpu|requests[.]memory|limits[.]memory|requests[.]ephemeral-storage|requests[.]storage\"}) / max by (resource) (kube_resourcequota{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",resourcequota=\"sandbox-budget\",type=\"hard\",resource=~\"pods|persistentvolumeclaims|requests[.]cpu|requests[.]memory|limits[.]memory|requests[.]ephemeral-storage|requests[.]storage\"})",
+          "expr": "max by (resource) (kube_resourcequota{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",resourcequota=\"sandbox-budget\",type=\"used\",resource=~\"requests[.]cpu|requests[.]memory|limits[.]memory|requests[.]ephemeral-storage|requests[.]storage\"}) / max by (resource) (kube_resourcequota{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",resourcequota=\"sandbox-budget\",type=\"hard\",resource=~\"requests[.]cpu|requests[.]memory|limits[.]memory|requests[.]ephemeral-storage|requests[.]storage\"})",
           "legendFormat": "{{resource}}",
           "refId": "A",
           "range": false,
@@ -509,7 +509,7 @@
     {
       "type": "timeseries",
       "title": "Quota used over time",
-      "description": "Used quota as a percentage of the hard limit of sandbox-budget, for each resource. The first to reach 100% is what holds the queue. Volume claims stay at 100% by design: a new sandbox recycles the oldest stopped one.",
+      "description": "Used quota as a percentage of the hard limit of sandbox-budget, for each resource. The first to reach 100% is what holds the queue. Volume storage near 100% is by design: a new sandbox then recycles the oldest stopped ones.",
       "datasource": {
         "type": "prometheus",
         "uid": "orbit-prometheus"
@@ -520,7 +520,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "max by (resource) (kube_resourcequota{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",resourcequota=\"sandbox-budget\",type=\"used\",resource=~\"pods|persistentvolumeclaims|requests[.]cpu|requests[.]memory|limits[.]memory|requests[.]ephemeral-storage|requests[.]storage\"}) / max by (resource) (kube_resourcequota{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",resourcequota=\"sandbox-budget\",type=\"hard\",resource=~\"pods|persistentvolumeclaims|requests[.]cpu|requests[.]memory|limits[.]memory|requests[.]ephemeral-storage|requests[.]storage\"})",
+          "expr": "max by (resource) (kube_resourcequota{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",resourcequota=\"sandbox-budget\",type=\"used\",resource=~\"requests[.]cpu|requests[.]memory|limits[.]memory|requests[.]ephemeral-storage|requests[.]storage\"}) / max by (resource) (kube_resourcequota{cluster=\"orbit-ws03\",namespace=\"orbit-cloud-sandboxes\",resourcequota=\"sandbox-budget\",type=\"hard\",resource=~\"requests[.]cpu|requests[.]memory|limits[.]memory|requests[.]ephemeral-storage|requests[.]storage\"})",
           "legendFormat": "{{resource}}",
           "refId": "A",
           "range": true

@@ -90,6 +90,8 @@ const HANDOFF_KEY = 'orbit.keyFix';
 export interface KeyFixHandoff {
   label: string;
   text: string;
+  /** Set on a report handed over from Admin → User feedback: which one, and the copies of its screenshots, already uploaded. */
+  feedback?: { id: string; images: { id: string; mime: string; name: string }[] };
 }
 
 export function setKeyFixHandoff(handoff: KeyFixHandoff): void {
@@ -105,7 +107,7 @@ export function readKeyFixHandoff(): KeyFixHandoff | null {
     const raw = sessionStorage.getItem(HANDOFF_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<KeyFixHandoff>;
-    return typeof parsed.text === 'string' && typeof parsed.label === 'string' ? { label: parsed.label, text: parsed.text } : null;
+    return typeof parsed.text === 'string' && typeof parsed.label === 'string' ? (parsed as KeyFixHandoff) : null;
   } catch {
     return null;
   }

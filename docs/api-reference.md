@@ -88,11 +88,11 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | --- | --- |
 | `public` | 51 |
 | `user` | 717 |
-| `admin` | 64 |
+| `admin` | 70 |
 | `runner` | 310 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1146** |
+| **Total** | **1152** |
 
 ## Public routes
 
@@ -921,6 +921,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/admin/teams` | — | `AdminController.listTeams` |
 | `PATCH` | `/api/admin/teams/:id/drive-quota` | body `SetDriveQuotaDto`; path `id` | `AdminController.setTeamDriveQuota` |
 | `PATCH` | `/api/admin/teams/:id/seats` | body `SetAdminTeamSeatsDto`; path `id` | `AdminController.setTeamSeats` |
+| `GET` | `/api/admin/user-feedback` | query `after`, `status` | `UserFeedbackController.list` |
+| `GET` | `/api/admin/user-feedback/:id` | path `id` | `UserFeedbackController.get` |
+| `PATCH` | `/api/admin/user-feedback/:id` | body `Object`; path `id` | `UserFeedbackController.answer` |
+| `GET` | `/api/admin/user-feedback/:id/images/:attachmentId` | path `attachmentId`, `id` | `UserFeedbackController.image` |
+| `PUT` | `/api/admin/user-feedback/:id/sessions/:sessionId` | path `id`, `sessionId` | `UserFeedbackController.addSession` |
+| `POST` | `/api/admin/user-feedback/:id/task` | path `id` | `UserFeedbackController.createTask` |
 | `GET` | `/api/admin/users` | — | `AdminController.listUsers` |
 | `POST` | `/api/admin/users` | body `CreateUserDto` | `AdminController.createUser` |
 | `DELETE` | `/api/admin/users/:id` | path `id` | `AdminController.deleteUser` |
