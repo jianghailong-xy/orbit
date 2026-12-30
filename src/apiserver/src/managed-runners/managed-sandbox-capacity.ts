@@ -10,7 +10,9 @@ import {
   TEAM_RUNNING_SANDBOXES_PER_SEAT,
   teamTerms,
 } from '../accounts/allowances';
-import { BILLED } from '../accounts/billing';
+import { BILLED, usagePeriod } from '../accounts/billing';
+import { billingEnabled } from '../accounts/billing-switch';
+import { billedUsage } from '../accounts/billing-usage';
 import { askerInSession } from '../auth/work-people';
 import { loggedRetry, withTransactionRetry, type TransactionRunner } from '../common/transaction-retry';
 import { recordSandboxEvent } from './sandbox-history';
@@ -354,7 +356,8 @@ export type SandboxAllowanceHold = 'RUNNING' | 'CORE_HOURS' | 'MEMBER_CAP' | 'PL
  *   - PLAN_NOT_STARTED: billing is on and the team has no paid period, so it has no allowance at all;
  *   - MEMBER_CAP: the acting member has an optional monthly sandbox core-hours cap and has reached it this UTC month;
  *   - CORE_HOURS: the team's pooled UTC-month sandbox core-hours across all members has reached 200 × seats plus any
- *     overage unlocked by the account's spend cap (with billing on, the hours and the cap of its paid period);
+ *     overage unlocked by the account's spend cap. With billing on it is what the team used in its paid period, hosted
+ *     services included (billing-usage.ts#billedUsage), against that period's hours and the cap;
  *   - RUNNING: the team already has 2 × seats sandboxes holding compute (excluding `excludeSandboxId` and sandboxes
  *     waiting on an allowance hold).
  * Personal FREE and PRO accounts return null: their sandbox limits are unchanged.
@@ -410,7 +413,9 @@ export async function sandboxAllowanceHold(
     }
   }
 
-  if (accountMillicoreMs >= terms.includedMillicoreMs + terms.extraMillicoreMs) {
+  const period = billingEnabled() ? usagePeriod(account.kind, account.billing, input.at) : null;
+  const used = period ? (await billedUsage(tx, input.accountId, period, input.at)).total : accountMillicoreMs;
+  if (used >= terms.includedMillicoreMs + terms.extraMillicoreMs) {
     return 'CORE_HOURS';
   }
 
