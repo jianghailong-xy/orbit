@@ -470,11 +470,12 @@ extension OrbitL10n {
         public static let errUserFeedbackNotFound = "server.errUserFeedbackNotFound"
         public static let errUserFeedbackImageGone = "server.errUserFeedbackImageGone"
         public static let errUserFeedbackStatus = "server.errUserFeedbackStatus"
-        public static let errUserFeedbackAnswer = "server.errUserFeedbackAnswer"
+        public static let errUserFeedbackUpdate = "server.errUserFeedbackUpdate"
+        public static let errFeedbackUpdateLimit = "server.errFeedbackUpdateLimit"
     }
 
     static let serverEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 470)
+        var m = [String: [Node]](minimumCapacity: 471)
         fillServerEn0(&m)
         fillServerEn1(&m)
         fillServerEn2(&m)
@@ -965,11 +966,12 @@ extension OrbitL10n {
         m["server.errUserFeedbackNotFound"] = [.text("no such feedback")]
         m["server.errUserFeedbackImageGone"] = [.text("this image was deleted by the person who sent it")]
         m["server.errUserFeedbackStatus"] = [.text("status must be new, planned, resolved or declined")]
-        m["server.errUserFeedbackAnswer"] = [.text("An answer needs a status and a note of at most "), .arg("max"), .text(" characters.")]
+        m["server.errUserFeedbackUpdate"] = [.text("An update needs a note of at most "), .arg("max"), .text(" characters, a changed status, or both.")]
+        m["server.errFeedbackUpdateLimit"] = [.text("Agents can add "), .arg("count"), .text(" updates a day to one report. Try again tomorrow.")]
     }
 
     static let serverZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 470)
+        var m = [String: [Node]](minimumCapacity: 471)
         fillServerZhHans0(&m)
         fillServerZhHans1(&m)
         fillServerZhHans2(&m)
@@ -1460,6 +1462,7 @@ extension OrbitL10n {
         m["server.errUserFeedbackNotFound"] = [.text("没有这条反馈")]
         m["server.errUserFeedbackImageGone"] = [.text("这张图片已被发送人删除")]
         m["server.errUserFeedbackStatus"] = [.text("status 必须是 new、planned、resolved 或 declined")]
-        m["server.errUserFeedbackAnswer"] = [.text("回复需要状态，说明最多 "), .arg("max"), .text(" 个字符。")]
+        m["server.errUserFeedbackUpdate"] = [.text("一条进展需要不超过 "), .arg("max"), .text(" 个字的说明、状态变更，或两者都有。")]
+        m["server.errFeedbackUpdateLimit"] = [.text("智能体每天最多可以给一条反馈添加 "), .arg("count"), .text(" 条进展。请明天再试。")]
     }
 }

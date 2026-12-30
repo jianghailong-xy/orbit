@@ -36,6 +36,7 @@ import { NotificationsSettingsPage } from './pages/settings/NotificationsPage';
 import { SandboxesSettingsPage } from './pages/settings/SandboxesPage';
 import { TeamAuditLogPage } from './pages/settings/TeamAuditLogPage';
 import { ServicesSettingsPage } from './pages/settings/ServicesPage';
+import { BillingSettingsPage } from './pages/settings/BillingPage';
 import { AppearanceSettingsPage } from './pages/settings/AppearancePage';
 import { StorageSettingsPage } from './pages/drive/StoragePage';
 import { TeamMembersPage, TeamPushPage, TeamVisibilityPage } from './pages/settings/TeamPages';
@@ -158,6 +159,18 @@ function ServicesGate({ children, notFound }: { children: ReactNode; notFound: R
     );
   }
   return me.data?.servicesAvailable === true ? <>{children}</> : <>{notFound}</>;
+}
+
+function BillingGate({ children, notFound }: { children: ReactNode; notFound: ReactNode }) {
+  const me = useQuery(meQuery());
+  if (!me.isFetched) {
+    return (
+      <div className="settings-page" style={{ padding: 48, textAlign: 'center' }}>
+        <Spinner aria-busy="true" />
+      </div>
+    );
+  }
+  return me.data?.billingAvailable === true ? <>{children}</> : <>{notFound}</>;
 }
 
 function DriveGate({ children, notFound }: { children: ReactNode; notFound: ReactNode }) {
@@ -453,6 +466,7 @@ export function App() {
             {/* The account's Orbit Cloud sandboxes (docs/sandbox-design.md §9): not found on a server without them. */}
             <Route path="sandboxes" element={<SandboxesGate notFound={notFound}><SandboxesSettingsPage /></SandboxesGate>} />
             <Route path="apps" element={<ServicesGate notFound={notFound}><ServicesSettingsPage /></ServicesGate>} />
+            <Route path="billing" element={<BillingGate notFound={notFound}><BillingSettingsPage /></BillingGate>} />
             <Route path="profile" element={<ProfilePage />} />
             {/* Old account-settings link, now Profile. Keep the redirect so existing
                 bookmarks/deep links don't 404. */}

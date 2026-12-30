@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, HttpException, HttpStatus, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
-import type { HelpAskFeedback } from '@prisma/client';
 import {
   GUIDE_FEEDBACK_KINDS,
   GUIDE_FEEDBACK_REPORT_CHARS,
@@ -12,7 +11,6 @@ import {
   type HelpAskMessage,
   type HelpAskPage,
   type UiLanguage,
-  type UserFeedbackAnswer,
   type UserFeedbackStatus,
 } from '@orbit/shared';
 import { humanErrorBody, withErrorKey } from '../common/human-error';
@@ -20,6 +18,7 @@ import { redactSecrets } from '../common/secret-redaction';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { uiTranslator } from '../common/ui-language';
 import { PrismaService } from '../prisma/prisma.service';
+import { OLDEST_FIRST, UPDATE_SELECT, updateOf } from './feedback-updates';
 import { readImageIds } from './help-ask-images';
 import { helpAskTitle, readPageOrNull } from './help-ask-marker';
 
@@ -28,8 +27,8 @@ import { helpAskTitle, readPageOrNull } from './help-ask-marker';
  *
  * The guide collects a bug report or a feature request in the conversation and names its details one by one; `offer`
  * writes the card from them. The person edits it, and only their own press sends it (`send`), with the images they
- * leave on it: every admin then reads it in Admin → User feedback (user-feedback.ts, board 09), and what one answers
- * shows on the card. The conversation itself is not sent.
+ * leave on it: every admin then reads it in Admin → User feedback (user-feedback.ts, board 09), and what one tells them
+ * shows on the card (feedback-updates.ts). The conversation itself is not sent.
  */
 
 /** How many reports one person may send, and this Orbit takes from everybody, in a rolling day. */
@@ -137,11 +136,6 @@ function cardsOf(messages: readonly HelpAskMessage[]): FeedbackCard[] {
 /** The images the person put in an Ask, each once: what a report may carry. */
 const imagesOf = (messages: readonly HelpAskMessage[]): string[] => [...new Set(messages.flatMap((m) => m.attachmentIds ?? []))];
 
-/** An admin's answer to a report, as the sender and the admins read it. */
-export function feedbackAnswer(row: Pick<HelpAskFeedback, 'status' | 'note' | 'answeredAt'> & { answeredBy: { name: string } | null }): UserFeedbackAnswer {
-  return { status: row.status as UserFeedbackStatus, note: row.note, by: row.answeredBy?.name ?? null, at: row.answeredAt?.toISOString() ?? null };
-}
-
 @Injectable()
 export class HelpAskFeedbacks {
   private readonly logger = new Logger(HelpAskFeedbacks.name);
@@ -163,7 +157,7 @@ export class HelpAskFeedbacks {
     if (cards.length === 0) return [];
     const [admin, rows] = await Promise.all([
       helpAdminFor(this.prisma, ownerId),
-      this.prisma.helpAskFeedback.findMany({ where: { askId, ownerId }, include: { answeredBy: { select: { name: true } } } }),
+      this.prisma.helpAskFeedback.findMany({ where: { askId, ownerId }, include: { updates: { orderBy: OLDEST_FIRST, select: UPDATE_SELECT } } }),
     ]);
     const receivable = admin !== null;
     return cards.map((card): GuideFeedbackCard => {
@@ -171,12 +165,13 @@ export class HelpAskFeedbacks {
       if (!row) {
         return {
           id: card.feedbackId, state: 'offered', feedback: card.feedback, title: card.title, report: card.report,
-          attachmentIds: imagesOf(messages), receivable, sentAt: null, answer: null,
+          attachmentIds: imagesOf(messages), receivable, sentAt: null, status: null, updates: [],
         };
       }
       return {
         id: row.id, state: 'sent', feedback: row.kind as GuideFeedbackKind, title: row.title, report: row.report,
-        attachmentIds: row.attachmentIds, receivable, sentAt: (row.sentAt ?? row.createdAt).toISOString(), answer: feedbackAnswer(row),
+        attachmentIds: row.attachmentIds, receivable, sentAt: (row.sentAt ?? row.createdAt).toISOString(),
+        status: row.status as UserFeedbackStatus, updates: row.updates.map(updateOf),
       };
     });
   }

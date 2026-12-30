@@ -60,6 +60,7 @@ vi.mock('../../pages/settings/NotificationsPage', async () => ({ NotificationsSe
 vi.mock('../../pages/settings/AppearancePage', async () => ({ AppearanceSettingsPage: await atPath() }));
 vi.mock('../../pages/settings/StoragePage', async () => ({ StorageSettingsPage: await atPath() }));
 vi.mock('../../pages/settings/SandboxesPage', async () => ({ SandboxesSettingsPage: await atPath() }));
+vi.mock('../../pages/settings/BillingPage', async () => ({ BillingSettingsPage: await atPath() }));
 vi.mock('../../pages/ProfilePage', () => ({ ProfilePage: () => <p data-page="profile">profile</p> }));
 vi.mock('../../pages/SharedLinksPage', () => ({ SharedLinksPage: () => <p data-page="shared-links">links</p> }));
 vi.mock('../../pages/AccessTokensPage', () => ({ AccessTokensPage: () => <p data-page="access-tokens">tokens</p> }));
@@ -394,6 +395,19 @@ describe('the Settings window', () => {
     expect(addressBar()).toBe('/settings/sandboxes');
     expect(page()).toBe('/settings/sandboxes');
     expect(nav().querySelector('a.active')?.getAttribute('href')).toBe('/settings/sandboxes');
+  });
+
+  it('lists Billing last in Resources where the server bills, and has no such page where it does not', async () => {
+    account = { sandboxesAvailable: true, servicesAvailable: true, billingAvailable: true };
+    await visit('/settings/general');
+    expect(rows('Resources').map((r) => r.href)).toEqual(['/settings/storage', '/settings/sandboxes', '/settings/apps', '/settings/billing']);
+    await click(nav().querySelector('a[href="/settings/billing"]'));
+    expect(page()).toBe('/settings/billing');
+    account = { sandboxesAvailable: true, servicesAvailable: true, billingAvailable: false };
+    await visit('/settings/billing');
+    expect(rows('Resources').map((r) => r.href)).toEqual(['/settings/storage', '/settings/sandboxes', '/settings/apps']);
+    expect(page()).not.toBe('/settings/billing');
+    expect(document.body.textContent).toContain('Page not found');
   });
 
   it('hides the Resources group when neither Drive nor Sandboxes is available', async () => {

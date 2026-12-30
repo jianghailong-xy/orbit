@@ -459,6 +459,13 @@ object Common {
     const val feedbackSentAt = "common.feedbackSentAt"
     const val feedbackShowSent = "common.feedbackShowSent"
     const val feedbackHideSent = "common.feedbackHideSent"
+    const val feedbackByAgent = "common.feedbackByAgent"
+    const val feedbackMarked = "common.feedbackMarked"
+    const val feedbackNew = "common.feedbackNew"
+    const val feedbackUnreadStatus = "common.feedbackUnreadStatus"
+    const val feedbackUnreadUpdate = "common.feedbackUnreadUpdate"
+    const val guideTitleUnread = "common.guideTitleUnread"
+    const val guideHistoryUnread = "common.guideHistoryUnread"
 }
 
 private fun putCommonEn0(m: MutableMap<String, List<Node>>) {
@@ -929,9 +936,16 @@ private fun putCommonEn4(m: MutableMap<String, List<Node>>) {
     m["common.feedbackSentAt"] = listOf(Node.Text("Sent by you · "), Node.Arg("time"))
     m["common.feedbackShowSent"] = listOf(Node.Text("Show what was sent"))
     m["common.feedbackHideSent"] = listOf(Node.Text("Hide what was sent"))
+    m["common.feedbackByAgent"] = listOf(Node.Arg("name"), Node.Text("'s agent"))
+    m["common.feedbackMarked"] = listOf(Node.Text("marked "), Node.Arg("status"))
+    m["common.feedbackNew"] = listOf(Node.Text("New"))
+    m["common.feedbackUnreadStatus"] = listOf(Node.Arg("status"), Node.Text(": "), Node.Arg("title"))
+    m["common.feedbackUnreadUpdate"] = listOf(Node.Text("Update: "), Node.Arg("title"))
+    m["common.guideTitleUnread"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Orbit Assistant, "), Node.Arg("count"), Node.Text(" unread update")), "other" to listOf(Node.Text("Orbit Assistant, "), Node.Arg("count"), Node.Text(" unread updates")))))
+    m["common.guideHistoryUnread"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Past conversations, "), Node.Arg("count"), Node.Text(" unread update")), "other" to listOf(Node.Text("Past conversations, "), Node.Arg("count"), Node.Text(" unread updates")))))
 }
 
-internal val commonEn: Map<String, List<Node>> = buildMap(455) {
+internal val commonEn: Map<String, List<Node>> = buildMap(462) {
     putCommonEn0(this)
     putCommonEn1(this)
     putCommonEn2(this)
@@ -1407,9 +1421,16 @@ private fun putCommonZhHans4(m: MutableMap<String, List<Node>>) {
     m["common.feedbackSentAt"] = listOf(Node.Text("由你发送 · "), Node.Arg("time"))
     m["common.feedbackShowSent"] = listOf(Node.Text("查看发送的内容"))
     m["common.feedbackHideSent"] = listOf(Node.Text("收起发送的内容"))
+    m["common.feedbackByAgent"] = listOf(Node.Arg("name"), Node.Text(" 的智能体"))
+    m["common.feedbackMarked"] = listOf(Node.Text("标记为"), Node.Arg("status"))
+    m["common.feedbackNew"] = listOf(Node.Text("新消息"))
+    m["common.feedbackUnreadStatus"] = listOf(Node.Arg("status"), Node.Text("："), Node.Arg("title"))
+    m["common.feedbackUnreadUpdate"] = listOf(Node.Text("有进展："), Node.Arg("title"))
+    m["common.guideTitleUnread"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Orbit 助手，"), Node.Arg("count"), Node.Text(" 条未读进展")), "other" to listOf(Node.Text("Orbit 助手，"), Node.Arg("count"), Node.Text(" 条未读进展")))))
+    m["common.guideHistoryUnread"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("历史对话，"), Node.Arg("count"), Node.Text(" 条未读进展")), "other" to listOf(Node.Text("历史对话，"), Node.Arg("count"), Node.Text(" 条未读进展")))))
 }
 
-internal val commonZhHans: Map<String, List<Node>> = buildMap(455) {
+internal val commonZhHans: Map<String, List<Node>> = buildMap(462) {
     putCommonZhHans0(this)
     putCommonZhHans1(this)
     putCommonZhHans2(this)

@@ -1,16 +1,16 @@
-import { BadRequestException, Body, Controller, Get, GoneException, HttpCode, HttpStatus, Injectable, NotFoundException, Param, Patch, Put, Query, Req, Res, UseGuards, type StreamableFile } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, GoneException, HttpCode, HttpStatus, Injectable, Param, Post, Put, Query, Req, Res, UseGuards, type StreamableFile } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
-  USER_FEEDBACK_NOTE_CHARS,
   USER_FEEDBACK_STATUSES,
   type GuideFeedbackKind,
-  type UserFeedbackAnswerBody,
   type UserFeedbackDetail,
   type UserFeedbackList,
   type UserFeedbackRow,
   type UserFeedbackSession,
   type UserFeedbackSessionReport,
   type UserFeedbackStatus,
+  type UserFeedbackUpdate,
+  type UserFeedbackUpdateBody,
 } from '@orbit/shared';
 import type { Response } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -23,13 +23,13 @@ import { FilesService, streamable, type OpenedFile } from '../files/files.servic
 import { PrismaService } from '../prisma/prisma.service';
 import { readSessionPhaseFields } from '../sessions/session-phase';
 import { AdminRoleGuard } from '../users/admin-role.guard';
-import { feedbackAnswer } from './help-ask-feedback';
+import { FeedbackUpdates, noFeedback, OLDEST_FIRST, UPDATE_SELECT, updateOf, type UpdateRow } from './feedback-updates';
 import { refuseActingSession } from './help-ask-owner-door';
 
 /**
  * Admin → User feedback (docs/guide-in-ask-design.md §4.9, board docs/mocks/guide-in-ask 09; migration 2487): the
- * reports people sent from the assistant (help-ask-feedback.ts), read and answered by every administrator. An answer
- * is a status and a note, which the sender reads on their card. The work on a report is the sessions administrators
+ * reports people sent from the assistant (help-ask-feedback.ts), read and answered by every administrator. What
+ * they tell the sender is the report's updates (feedback-updates.ts). The work on a report is the sessions administrators
  * start from it (board 10), which carry it as an `orbit-feedback:` reference (tasks/reference-expansion.ts). A task
  * made from one before that stays listed.
  */
@@ -42,7 +42,6 @@ const ROW_SELECT = {
   task: { select: { id: true, title: true, status: true, ownerId: true, owner: { select: { name: true } } } },
 } satisfies Prisma.HelpAskFeedbackSelect;
 
-const notFound = () => new NotFoundException(humanErrorBody('no such feedback', 'server.errUserFeedbackNotFound'));
 const isStatus = (value: unknown): value is UserFeedbackStatus => (USER_FEEDBACK_STATUSES as readonly unknown[]).includes(value);
 
 type Row = Prisma.HelpAskFeedbackGetPayload<{ select: typeof ROW_SELECT }>;
@@ -93,10 +92,19 @@ export class UserFeedbacks {
   async get(adminId: string, id: string): Promise<UserFeedbackDetail> {
     const row = await this.prisma.helpAskFeedback.findUnique({
       where: { id },
-      select: { ...ROW_SELECT, report: true, description: true, client: true, note: true, answeredAt: true, answeredBy: { select: { name: true } } },
+      select: { ...ROW_SELECT, report: true, description: true, client: true, updates: { orderBy: OLDEST_FIRST, select: UPDATE_SELECT } },
     });
-    if (!row) throw notFound();
-    return { ...rowOf(row, adminId, await this.sessionsOf([row], adminId)), report: row.report, description: row.description, attachmentIds: row.attachmentIds, client: row.client, answer: feedbackAnswer(row) };
+    if (!row) throw noFeedback();
+    return { ...rowOf(row, adminId, await this.sessionsOf([row], adminId)), report: row.report, description: row.description, attachmentIds: row.attachmentIds, client: row.client, updates: await this.updatesOf(row.updates, adminId) };
+  }
+
+  /** The updates as this administrator reads them: the session one was written from is named to whose it is. */
+  private async updatesOf(rows: readonly UpdateRow[], adminId: string): Promise<UserFeedbackUpdate[]> {
+    const ids = rows.flatMap((row) => row.sessionId ?? []);
+    const sessions = ids.length === 0 ? [] : await this.prisma.session.findMany({
+      where: { id: { in: ids }, requestedById: adminId, deletedAt: null }, select: { id: true, title: true },
+    });
+    return rows.map((row) => ({ ...updateOf(row), mine: row.authorId === adminId, session: sessions.find(({ id }) => id === row.sessionId) ?? null }));
   }
 
   /** The sessions started from these reports that are not deleted, by id. */
@@ -144,34 +152,17 @@ export class UserFeedbacks {
       this.prisma.helpAskFeedback.findUnique({ where: { id }, select: { id: true } }),
       this.prisma.session.findFirst({ where: { id: sessionId, requestedById: adminId }, select: { id: true } }),
     ]);
-    if (!report || !session) throw notFound();
+    if (!report || !session) throw noFeedback();
     await this.prisma.helpAskFeedback.updateMany({
       where: { id, NOT: { startedSessionIds: { has: sessionId } } },
       data: { startedSessionIds: { push: sessionId } },
     });
   }
 
-  /** The status and the note the sender reads. Of two admins answering at once, the later one stands. */
-  async answer(adminId: string, id: string, body: unknown): Promise<UserFeedbackDetail> {
-    const { status, note } = (body ?? {}) as Partial<Record<keyof UserFeedbackAnswerBody, unknown>>;
-    if (!isStatus(status) || typeof note !== 'string' || note.length > USER_FEEDBACK_NOTE_CHARS) {
-      throw new BadRequestException(humanErrorBody(
-        `An answer needs a status and a note of at most ${USER_FEEDBACK_NOTE_CHARS} characters.`,
-        'server.errUserFeedbackAnswer',
-        { max: String(USER_FEEDBACK_NOTE_CHARS) },
-      ));
-    }
-    const { count } = await this.prisma.helpAskFeedback.updateMany({
-      where: { id }, data: { status, note: note.trim() || null, answeredById: adminId, answeredAt: new Date() },
-    });
-    if (count === 0) throw notFound();
-    return this.get(adminId, id);
-  }
-
   /** One screenshot of a report: the sender's attachment, opened only as one the report carries. */
   async image(id: string, attachmentId: string): Promise<OpenedFile> {
     const row = await this.prisma.helpAskFeedback.findUnique({ where: { id }, select: { ownerId: true, attachmentIds: true } });
-    if (!row?.attachmentIds.includes(attachmentId)) throw notFound();
+    if (!row?.attachmentIds.includes(attachmentId)) throw noFeedback();
     const file = await this.files.open({ id: attachmentId, ownerId: row.ownerId });
     // The sender deleted it from their files since.
     if (!file) throw new GoneException(humanErrorBody('this image was deleted by the person who sent it', 'server.errUserFeedbackImageGone'));
@@ -184,7 +175,7 @@ export class UserFeedbacks {
 @PatForbidden('ADMIN')
 @Controller('admin/user-feedback')
 export class UserFeedbackController {
-  constructor(private readonly feedback: UserFeedbacks) {}
+  constructor(private readonly feedback: UserFeedbacks, private readonly updates: FeedbackUpdates) {}
 
   @Get()
   @Reads('actorId')
@@ -214,16 +205,31 @@ export class UserFeedbackController {
     return streamable(await this.feedback.image(id, attachmentId), res);
   }
 
-  @Patch(':id')
+  @Post(':id/updates')
+  @HttpCode(HttpStatus.OK)
   @Reads('actorId')
-  answer(
+  async addUpdate(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
-    @Body() body: UserFeedbackAnswerBody,
+    @Body() body: UserFeedbackUpdateBody,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ): Promise<UserFeedbackDetail> {
     refuseActingSession(request.headers);
-    return this.feedback.answer(user.actorId, id, body);
+    await this.updates.add(user.actorId, id, null, body);
+    return this.feedback.get(user.actorId, id);
+  }
+
+  @Delete(':id/updates/:updateId')
+  @Reads('actorId')
+  async removeUpdate(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Param('updateId', PublicIdPipe) updateId: string,
+    @Req() request: { headers: Record<string, string | string[] | undefined> },
+  ): Promise<UserFeedbackDetail> {
+    refuseActingSession(request.headers);
+    await this.updates.remove(id, updateId);
+    return this.feedback.get(user.actorId, id);
   }
 
   @Put(':id/sessions/:sessionId')

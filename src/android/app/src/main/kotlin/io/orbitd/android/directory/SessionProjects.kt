@@ -44,6 +44,20 @@ data class ProjectPause(
 ) {
     /** Paused either way: by you, or at the daily limit. */
     val paused: Boolean get() = pausedAt != null || fusePaused
+    /** Which pause is said when both hold: the daily limit's (design §4.2). */
+    val lineKind: SessionProjectRow.PauseLine? get() = when {
+        fusePaused -> SessionProjectRow.PauseLine.DAILY_LIMIT
+        pausedAt != null && pausedReason == "COORDINATOR_ENDED" -> SessionProjectRow.PauseLine.COORDINATOR_ENDED
+        pausedAt != null -> SessionProjectRow.PauseLine.OWNER
+        else -> null
+    }
+    /** The line that says so, on the project's row and on its sessions page (web `projectPauseLine`); null while not paused. */
+    fun line(running: Int, now: Instant, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): SessionLine? = when (lineKind) {
+        SessionProjectRow.PauseLine.DAILY_LIMIT -> SessionLine(ProjectPauseCopy.pausedAtLimit(fuseObserved, fuseLimit, l10n), SessionLine.Tone.WARNING)
+        SessionProjectRow.PauseLine.COORDINATOR_ENDED -> SessionLine(CoordinatorDownCopy.pausedCoordinatorEnded(l10n), SessionLine.Tone.WARNING)
+        SessionProjectRow.PauseLine.OWNER -> SessionLine(ProjectPauseCopy.pausedByYou(running, ProjectAttention.elapsedLabel(pausedAt, now, l10n), l10n), SessionLine.Tone.PREVIEW)
+        null -> null
+    }
     companion object {
         val NONE = ProjectPause()
         /** Whether the sidebar row says the project has started: `startedAt` null is one nobody has; a row without the field (an
@@ -269,24 +283,13 @@ object SessionProjectGrouping {
                         ?.let { word -> SessionLine(word, SessionLine.Tone.APPROVAL) }
                 }
             val pause = ProjectPause.of(summary)
+            val pauseLineKind = pause.lineKind
             val coordinatorEnded = pause.pausedAt != null && pause.pausedReason == "COORDINATOR_ENDED"
-            val pauseLineKind = when {
-                pause.fusePaused -> SessionProjectRow.PauseLine.DAILY_LIMIT
-                coordinatorEnded -> SessionProjectRow.PauseLine.COORDINATOR_ENDED
-                pause.pausedAt != null -> SessionProjectRow.PauseLine.OWNER
-                else -> null
-            }
             // Read off `retryAt`, never `waitingOn`: a failed coordinator with only a scheduled wake-up is failed. A server that sends no
             // session facts marks nothing (docs/mocks/coordinator-down-project-row).
             val coordinatorDown = coordinator?.takeIf { !coordinatorEnded && it.released == true && it.endReason.isNullOrEmpty() && it.lastTurnOutcome == "FAILED" }
                 ?.let { if (it.retryAt.isNullOrEmpty()) SessionProjectRow.CoordinatorDown.FAILED else SessionProjectRow.CoordinatorDown.RETRYING }
-            val running = summary?.obj("buckets")?.number("running") ?: 0
-            val pauseSaid = when (pauseLineKind) {
-                SessionProjectRow.PauseLine.DAILY_LIMIT -> SessionLine(ProjectPauseCopy.pausedAtLimit(pause.fuseObserved, pause.fuseLimit, l10n), SessionLine.Tone.WARNING)
-                SessionProjectRow.PauseLine.COORDINATOR_ENDED -> SessionLine(CoordinatorDownCopy.pausedCoordinatorEnded(l10n), SessionLine.Tone.WARNING)
-                SessionProjectRow.PauseLine.OWNER -> SessionLine(ProjectPauseCopy.pausedByYou(running, ProjectAttention.elapsedLabel(pause.pausedAt, now, l10n), l10n), SessionLine.Tone.PREVIEW)
-                null -> null
-            }
+            val pauseSaid = pause.line(summary?.obj("buckets")?.number("running") ?: 0, now, l10n)
             val (selected, target) = when {
                 coordinator != null && coordinatorLine?.tone == SessionLine.Tone.APPROVAL -> coordinatorLine to SessionProjectRow.Target.Session(coordinator.id)
                 waiting.isNotEmpty() -> waiting.first().let { lead ->
@@ -300,6 +303,10 @@ object SessionProjectGrouping {
                     SessionProjectRow.CoordinatorDown.FAILED -> SessionLine(CoordinatorDownCopy.coordinatorFailed(l10n), SessionLine.Tone.FAILED)
                     SessionProjectRow.CoordinatorDown.RETRYING -> SessionLine(CoordinatorDownCopy.coordinatorRetrying(l10n), SessionLine.Tone.PREVIEW)
                 } to SessionProjectRow.Target.Session(coordinator.id)
+                // An exception stays open until its work lands, so its age says nothing about the landing under way
+                // (docs/mocks/project-row-landing-first).
+                landing != null && held != null && !landingHeldByConflict(summary?.obj("integration")) ->
+                    landing to (coordinator?.let { SessionProjectRow.Target.Session(it.id) } ?: SessionProjectRow.Target.Project(membership.projectId))
                 coordinator != null && held != null -> SessionLine(listOfNotNull(SessionProjectCopy.coordinatorLead(held.text("leadKind"), l10n),
                     ProjectAttention.elapsedLabel(held.text("oldestWaitingSince"), now, l10n)).joinToString(" · "), SessionLine.Tone.RUNNING) to
                     SessionProjectRow.Target.Session(coordinator.id)
@@ -587,6 +594,14 @@ object CoordinatorDownCopy {
     fun coordinatorRetrying(l10n: OrbitL10n) = l10n.t(Sessions.projectCoordinatorRetrying)
     val pausedCoordinatorEnded: String get() = pausedCoordinatorEnded(en)
     fun pausedCoordinatorEnded(l10n: OrbitL10n) = l10n.t(Sessions.projectCoordinatorEnded)
+}
+
+/** Whether the landing line speaks of a queued job a merge conflict holds: the coordinator's exception is then why nothing moves, so it
+ * keeps the row. A live candidate is what the line speaks of instead of the job. Web: `landingHeldByConflict`. */
+private fun landingHeldByConflict(integration: JsonObject?): Boolean {
+    if (ProjectListActiveCandidate.fromIntegration(integration)?.isTerminal == false) return false
+    val job = integration?.obj("inFlight") ?: return false
+    return job.text("state") == "QUEUED" && job.obj("blockingReason")?.text("code") == "WAITING_MAIN_SYNC"
 }
 
 /** Sidebar row stage and quiet copy for Agent-First Landing `activeCandidate` (Web/Apple Phase 2 parity).

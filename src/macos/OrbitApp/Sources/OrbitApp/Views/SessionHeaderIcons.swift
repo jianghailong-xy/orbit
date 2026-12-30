@@ -71,6 +71,52 @@ struct SessionHeaderShareIcon: View {
 }
 
 #if os(macOS)
+/// The chat panel header's glyphs (`docs/mocks/macos-chat-header-icons`): web's `HeaderNewIcon`, `HeaderArrowIcon`
+/// and `HeaderCloseIcon`, in the session header's stroke. Named by the SF Symbol each stands in for.
+struct SessionHeaderLineIcon: View {
+    enum Glyph: String {
+        case new = "plus"
+        case open = "arrow.right"
+        case close = "xmark"
+    }
+
+    let glyph: Glyph
+    var size: CGFloat = 18
+
+    var body: some View {
+        LineShape(glyph: glyph)
+            .stroke(style: StrokeStyle(lineWidth: 1.35 * (size / 16), lineCap: .round, lineJoin: .round))
+            .frame(width: size, height: size)
+    }
+
+    private struct LineShape: Shape {
+        let glyph: Glyph
+
+        func path(in rect: CGRect) -> Path {
+            let s = min(rect.width, rect.height) / 16
+            let ox = rect.midX - 8 * s
+            let oy = rect.midY - 8 * s
+            func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+                CGPoint(x: ox + x * s, y: oy + y * s)
+            }
+
+            var path = Path()
+            switch glyph {
+            case .new:
+                path.addLines([p(8, 2.2), p(8, 13.8)])
+                path.addLines([p(2.2, 8), p(13.8, 8)])
+            case .open:
+                path.addLines([p(2.4, 8), p(13.6, 8)])
+                path.addLines([p(9.2, 3.6), p(13.6, 8), p(9.2, 12.4)])
+            case .close:
+                path.addLines([p(3.2, 3.2), p(12.8, 12.8)])
+                path.addLines([p(12.8, 3.2), p(3.2, 12.8)])
+            }
+            return path
+        }
+    }
+}
+
 /// Hover tile for the macOS session header's icon buttons, matching web's `variant="text"` buttons
 /// (`.workspace-header-more` / `.workspace-header-share` + `Button.css`): transparent at rest,
 /// rounded hover fill under the pointer.

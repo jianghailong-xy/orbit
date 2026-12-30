@@ -362,6 +362,8 @@ test('the owner channel refuses a personal access token door by door and field b
       route: 'POST /help/ask/:id/feedback/:feedbackId', path: `/help/ask/${nobody()}/feedback/${nobody()}`,
       body: { feedback: 'bug', title: 'x', report: 'x', includePage: false }, login: 404,
     },
+    // The sender's own unread mark; help-ask-feedback.pg.spec.ts reads updates for real.
+    { route: 'POST /help/ask/:id/feedback/:feedbackId/updates/:updateId/read', path: `/help/ask/${nobody()}/feedback/${nobody()}/updates/${nobody()}/read`, login: 404 },
     { route: 'GET /account-secrets', path: '/account-secrets', login: 200 },
     { route: 'GET /account-secrets/grants', path: '/account-secrets/grants?removed=30d', login: 200 },
     {

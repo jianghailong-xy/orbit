@@ -11,6 +11,7 @@ import { DingTalkChatRouteService } from './dingtalk-chat-route.service';
 import { DingTalkClient } from './dingtalk-client';
 import { DingTalkController } from './dingtalk.controller';
 import { DingTalkDirectService } from './dingtalk-direct.service';
+import { DingTalkFailures } from './dingtalk-failures';
 import { DingTalkGroupService } from './dingtalk-group.service';
 import { DingTalkInboxService } from './dingtalk-inbox.service';
 import { DingTalkLimiter } from './dingtalk-limiter';
@@ -30,7 +31,8 @@ import { DingTalkSetupSessionsService } from './dingtalk-setup-sessions.service'
  * What the inbox holds goes through DingTalkRouter: a code binds the owner (DingTalkOwnerService), the owner's direct
  * messages start and continue sessions (DingTalkDirectService), and what the sessions answer goes back through the outbox
  * (DingTalkOutboxService). So does a group's work, once the owner connected the group (DingTalkGroupService,
- * DingTalkChatRouteService). Alerts go out the same way (DingTalkAlerts), and the owner's click on an approval's card decides it
+ * DingTalkChatRouteService). Alerts go out the same way (DingTalkAlerts), as does why a session
+ * failed (DingTalkFailures), and the owner's click on an approval's card decides it
  * (DingTalkCardActions).
  *
  * An agent can prepare an app for the owner to approve (DingTalkSetupSessionsService, DingTalkAgentSetupService).
@@ -42,7 +44,7 @@ import { DingTalkSetupSessionsService } from './dingtalk-setup-sessions.service'
   providers: [
     DingTalkAppService, AdminRoleGuard, DingTalkLimiter, DingTalkClient, DingTalkRouter, DingTalkInboxService, DingTalkLinkService,
     DingTalkOwnerService, DingTalkDirectService, DingTalkGroupService, DingTalkChatRouteService, DingTalkOutboxService,
-    DingTalkAlerts, DingTalkCardActions, DingTalkSetupSessionsService, DingTalkAgentSetupService,
+    DingTalkAlerts, DingTalkFailures, DingTalkCardActions, DingTalkSetupSessionsService, DingTalkAgentSetupService,
   ],
 })
 export class DingTalkModule {}

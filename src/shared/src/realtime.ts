@@ -99,6 +99,10 @@ export enum ControlEventType {
    *  `data` is a `ControlResourceChanged` naming the owner, a nudge for other tabs and devices to re-read
    *  `GET /users/me` so preferences such as `uiLanguage` and `theme` sync live. */
   PREFERENCES_CHANGED = 'preferences.changed',
+  /** A report sent from the assistant got an update, lost one, or had one read. USER-SCOPED (see above), sent to the
+   *  report's sender and to whoever wrote the update: `data` is a `ControlResourceChanged` naming the user, a nudge to
+   *  read `GET /help/ask/updates` and the open report again. The native clients have no assistant and ignore it. */
+  FEEDBACK_UPDATES_CHANGED = 'feedback.updates_changed',
   /** The owner's drive changed: a write added rows to its change feed (docs/drive-technical-design.md §5.4).
    *  USER-SCOPED (see above). `data` is a `ControlDriveChanged`: the feed's seq and nothing else, a nudge to read
    *  `GET /drive/changes`. Sent ONLY to a stream that declared it with `GET /api/events?hints=drive_changed`

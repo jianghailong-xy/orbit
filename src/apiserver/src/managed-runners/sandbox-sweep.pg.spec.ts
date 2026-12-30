@@ -20,7 +20,8 @@
  *       commands, attached clients and the session's turn and jobs (S12), and only commands for the owner's (S17);
  *   (4b2) a command that starts and ends between two sweeps counts, from its end;
  *   (4b3) a notice of a stop sent again by a restarted apiserver has the same key and the same words;
- *   (4b4) an event whose notice could not be sent is told by a later sweep, once, unless it no longer holds or an hour passed;
+ *   (4b4) an event whose notice could not be sent is told by a later sweep, once, unless it no longer holds or an hour passed,
+ *       and the log says so when a later try reaches the session;
  *   (4c) a sandbox with a preview outlives its session's failed turn until it is idle or reaches its TTL, and stops for
  *       each deliberate end; one with no preview, or only a revoked one, stops for any end;
  *   (4d) the owner's wake of a sandbox with a preview keeps its session, app and URL and tells the session nothing; it is
@@ -498,7 +499,9 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
       },
     };
     const errors: string[] = [];
-    const log = { log: () => {}, warn: () => {}, error: (message: string) => void errors.push(message) };
+    const logged: string[] = [];
+    const log = { log: (message: string) => void logged.push(message), warn: () => {}, error: (message: string) => void errors.push(message) };
+    const toldLate = (id: string) => logged.filter((message) => message.startsWith(`sandbox ${id}: its session was told (`));
     const sweep = new SandboxSweep(db, w.kube, w.lifecycle, w.readiness, { now: () => w.clock.now, log, notifier });
     // The lifecycle does not wait for a notice, so a failure is recorded a moment after the step.
     const untold = async (id: string) => {
@@ -518,6 +521,7 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
     await sweep.sweep();
     await sweep.sweep();
     assert.deepEqual(told, [{ key: `sandbox:${first.id}:running:${first.runStartedAt!.getTime()}`, text: tries[0] }], 'told once, in the same words');
+    assert.deepEqual(toldLate(first.id), [`sandbox ${first.id}: its session was told (RUNNING) after an earlier try failed`], 'logged once');
 
     // The row could not even be read for its notice.
     const { onEvent } = w.lifecycle;
@@ -526,6 +530,21 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
     w.lifecycle.onEvent = onEvent;
     await sweep.sweep();
     assert.equal(told.filter((n) => n.key.startsWith(`sandbox:${second.id}:running:`)).length, 1, 'told by the next sweep');
+    assert.equal(toldLate(second.id).length, 1, 'logged, though its first try failed before the send');
+
+    // A notice of a stop, whose first try failed. One told at its first try is not logged.
+    down = true;
+    w.later(10 * MINUTE);
+    await sweep.sweep();
+    down = false;
+    w.later(MINUTE);
+    await sweep.sweep();
+    await sweep.sweep();
+    assert.equal(toldLate(second.id).filter((message) => message.includes('(idle:')).length, 1, 'logged once');
+    const prompt = await w.running(accountId, sessionId);
+    for (let i = 0; i < 200 && !told.some((n) => n.key.startsWith(`sandbox:${prompt.id}:`)); i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.ok(told.some((n) => n.key.startsWith(`sandbox:${prompt.id}:running:`)));
+    assert.deepEqual(toldLate(prompt.id), []);
 
     // Stopped before its notice could be sent: that it runs is no longer so.
     down = true;
@@ -536,6 +555,7 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
     await sweep.sweep();
     assert.ok(!told.some((n) => n.key.startsWith(`sandbox:${stopped.id}:`)), 'nothing stale is told');
     assert.ok(!w.lifecycle.untold.has(stopped.id));
+    assert.deepEqual(toldLate(stopped.id), []);
 
     // An hour of failures ends the tries.
     down = true;

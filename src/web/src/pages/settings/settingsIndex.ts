@@ -38,15 +38,18 @@ export const RESOURCE_PAGES = [
   { path: '/settings/sandboxes', label: 'Sandboxes', labelKey: 'settings.pageSandboxes' },
   // The account's Orbit Cloud hosted services (docs/cloud-services-design.md §6).
   { path: '/settings/apps', label: 'Apps', labelKey: 'settings.pageServices' },
+  // The account's plan, balance and core-hours (docs/account-balance-design.md §6.6).
+  { path: '/settings/billing', label: 'Billing', labelKey: 'settings.pageBilling' },
 ] as const;
 
 /** The Resources pages this server has: Settings' nav and the account menu list the same ones. */
-export const availableResourcePages = (has: { drive: boolean; sandboxes: boolean; services: boolean }) =>
+export const availableResourcePages = (has: { drive: boolean; sandboxes: boolean; services: boolean; billing: boolean }) =>
   RESOURCE_PAGES.filter(
     (page) =>
       (has.drive || page.path !== '/settings/storage') &&
       (has.sandboxes || page.path !== '/settings/sandboxes') &&
-      (has.services || page.path !== '/settings/apps'),
+      (has.services || page.path !== '/settings/apps') &&
+      (has.billing || page.path !== '/settings/billing'),
   );
 
 /**

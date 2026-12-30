@@ -34,7 +34,7 @@ import { describe, expect, it } from 'vitest';
  *   sessions.list_changed → session, `agent.changed` / `workspace.*` → workspace (an `agent.changed`
  *   that says only `repoHealth` → checkout: the workspace's checkout as its runner last saw it),
  *   `tag.*` → tag, `folder.*` → folder, `provider.*` → provider, `project.*` → project, `watch.*` →
- *   watch, `wiki.*` → wiki, `owner_requests.changed` → ownerRequest, `schedule_cards.changed` → scheduleCard. A site names every entity whose change
+ *   watch, `wiki.*` → wiki, `owner_requests.changed` → ownerRequest, `schedule_cards.changed` → scheduleCard, `feedback.updates_changed` → feedback. A site names every entity whose change
  *   would make what it feeds wrong; one site may name several. The declaration says what the view
  *   derives from, not how often it is read: the consumer is free to keep its own cost exclusions
  *   (an expensive worktree diff is still session-derived even though the console refreshes it on
@@ -50,7 +50,7 @@ import { describe, expect, it } from 'vitest';
 const WEB_SRC = fileURLToPath(new URL('./', import.meta.url));
 
 /** The control-plane entities, as `entitiesFor` (lib/useControlPlane.tsx) names its events. */
-const ENTITIES = new Set(['task', 'session', 'project', 'workspace', 'checkout', 'tag', 'folder', 'provider', 'watch', 'wiki', 'ownerRequest', 'drive', 'scheduleCard']);
+const ENTITIES = new Set(['task', 'session', 'project', 'workspace', 'checkout', 'tag', 'folder', 'provider', 'watch', 'wiki', 'ownerRequest', 'drive', 'scheduleCard', 'feedback']);
 
 /**
  * Sites that derive from no control-plane entity, with the reason. Frozen: every key must name a
@@ -71,6 +71,8 @@ const EXEMPT: Record<string, string> = {
   'src/pages/settings/SandboxesPage.tsx#2': "an account's sandbox usage is polled; no control-plane event announces a sandbox change",
   'src/pages/settings/SandboxesPage.tsx#3': "how many sandboxes of the picked type an account has is polled; no control-plane event announces a sandbox change",
   'src/pages/settings/SandboxesPage.tsx#4': "an account's paginated sandbox history is read on demand when All sandboxes opens; no control-plane event announces a sandbox change",
+  'src/pages/settings/billing.tsx#1': "an account's plan, balance and core-hours are polled; no control-plane event announces them",
+  'src/pages/settings/BillingPage.tsx#1': "what changed an account's balance, read as the page opens; no control-plane event announces an entry",
   'src/pages/settings/ServicesPage.tsx#1': "an account's hosted services are polled; no control-plane event announces a service state change",
   'src/pages/settings/ServicesPage.tsx#2': "an account's hosted service usage is polled; no control-plane event announces usage",
   'src/pages/settings/AppDialogs.tsx#1': "an account's app backups are read when its restore dialog opens; no control-plane event announces a copy",
@@ -78,7 +80,7 @@ const EXEMPT: Record<string, string> = {
   'src/components/SessionSettingsDrawer.tsx#4': "share-link tokens are written from this tab; no control-plane event announces them",
   'src/components/ShareModal.tsx#1': "share-link tokens are written from this tab; no control-plane event announces them",
   'src/components/TaskDetailPanel.tsx#1': "share-link tokens are written from this tab; no control-plane event announces them",
-  'src/components/TasksSidePanel.tsx#4': "runner state is polled; no control-plane event announces a runner change",
+  'src/components/TasksSidePanel.tsx#5': "runner state is polled; no control-plane event announces a runner change",
   'src/components/WikiShareButton.tsx#1': "share-link tokens are written from this tab; no control-plane event announces them",
   'src/components/WorkspaceConsole.tsx#2': "runner state is polled; no control-plane event announces a runner change",
   'src/components/settings/AdminLayout.tsx#1': "the admin user list; no control-plane event announces account creation",
@@ -94,8 +96,7 @@ const EXEMPT: Record<string, string> = {
   'src/lib/teamAccount.ts#4': "requests to move a task out of the team, read as an admin opens Waiting on you; no control-plane event announces them",
   'src/lib/teamAccount.ts#6': "another account's conversations, polled while Waiting on you is open; the control-plane stream carries only the account on screen",
   'src/lib/googleLink.ts#1': "sign-in configuration read once; no control-plane event announces it",
-  'src/lib/help/helpAsk.ts#1': "an Ask is answered off the request by the server's DeepSeek call, which no control-plane event announces; it is read again while working",
-  'src/lib/help/helpAsk.ts#2': "Your questions lists Asks, which no control-plane event announces; it is read again while one is working, and after this tab asks",
+  'src/lib/help/helpAsk.ts#3': "Your questions lists Asks, which no control-plane event announces; it is read again while one is working, and after this tab asks",
   'src/lib/help/helpFeedback.ts#1': "help feedback votes come from every reader; no control-plane event announces them",
   'src/lib/help/helpQueries.ts#1': "the help index ships with the server; no control-plane event announces it",
   'src/lib/help/helpQueries.ts#2': "a help article ships with the server; no control-plane event announces it",

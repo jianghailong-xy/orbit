@@ -321,6 +321,9 @@ var claudeFailureRules = []failureRule{
 	{Prefix: "Your account is on hold", Kind: failureAccountAction},
 	{Prefix: "Failed to authenticate", AndContains: "ECONNRESET", Kind: failureTransport},
 	{Prefix: "Failed to authenticate", AndContains: "Attention Required! | Cloudflare", Kind: failureTransport},
+	// A gateway that answers an unpaid account with 401, so Claude Code words it as a sign-in: the key is good and the
+	// account has to be paid.
+	{Prefix: "Failed to authenticate", AndContains: "account overdue bills", Kind: failureAccountAction},
 	{Prefix: "Failed to authenticate", Kind: failureCredentialRefused},
 	// Claude Code's signed-out reply ("Not logged in · Please run /login"): classified directly so account health
 	// blocks the signed-out login without relying on legacy text fallback, and worded with the "Failed to

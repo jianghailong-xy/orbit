@@ -151,8 +151,22 @@ describe('the sidebar foot', () => {
     const foot = container!.querySelector('.tp-user')!;
     expect([...foot.children].map((child) => child.className.split(' ')[0])).toEqual(['tp-user-trigger', 'tp-guide']);
     expect(guideButton()!.textContent).toBe('✦');
+    expect(guideButton()!.querySelector('.tp-guide-unread')).toBeNull();
     expect(guideButton()!.getAttribute('aria-label')).toBe('Orbit Assistant');
     expect(guideButton()!.getAttribute('aria-pressed')).toBe('false');
+  });
+});
+
+describe('an unread update on feedback the person sent (guide-in-ask board 11)', () => {
+  it('puts a red dot on ✦ and says how many there are', async () => {
+    serve('MEMBER');
+    const answers = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation((async (path: string) => (path === '/help/ask/updates'
+      ? { reports: [{ askId: 'a', feedbackId: 'f', title: 'Merge spins', count: 2, status: null, note: 'Found it.' }] }
+      : answers(path))) as never);
+    await visit('/projects');
+    expect(guideButton()!.querySelector('.tp-guide-unread')).not.toBeNull();
+    expect(guideButton()!.getAttribute('aria-label')).toBe('Orbit Assistant, 2 unread updates');
   });
 });
 

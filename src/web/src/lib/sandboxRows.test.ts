@@ -348,6 +348,15 @@ describe('a queued sandbox since S35 (docs/sandbox-design.md §16.8): since when
     expect([timeLine(held, Date.parse(queuedAt)), queuedLine(held)]).toEqual([message, message]);
   });
 
+  it('says why its account’s plan holds one on the bill, and counts it apart from those waiting for room', () => {
+    const held = (hold: AccountSandboxView['hold']) => queuedPlaceLine({ ...row, queuePosition: null, hold } as AccountSandboxView);
+    expect(held('PLAN_NOT_STARTED')).toBe('Held: the plan has not started');
+    expect(held('BALANCE_EMPTY')).toBe('Held: the balance is too low for extra usage');
+    expect(held('RUNNING')).toBe('Held: the plan runs no more at once');
+    expect(runningNowLine(0, 0, 0, undefined, 'en', 2)).toBe('Nothing running now · 2 held');
+    expect(runningNowLine(1, 1, 1, undefined, 'en', 1)).toBe('1 running now · 1 core · adds 1 core-hour an hour · 1 waiting for room · 1 held');
+  });
+
   it('says since when it waits in the panel and in All sandboxes, and no time it stops waiting', () => {
     expect(timeLine(row, Date.parse(queuedAt))).toBe(`Waiting for room · position 2 · since ${hhmm}`);
     expect(queuedLine(row)).toBe(`Queued: waiting for room since ${hhmm}`);

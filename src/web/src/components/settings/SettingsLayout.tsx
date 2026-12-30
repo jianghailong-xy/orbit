@@ -298,7 +298,9 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
   const sandboxes = me?.sandboxesAvailable === true;
   // Services is a page only where the server has them (GET /users/me `servicesAvailable`).
   const services = me?.servicesAvailable === true;
-  const resourcePages = availableResourcePages({ drive, sandboxes, services });
+  // Billing is a page only where the server bills (GET /users/me `billingAvailable`).
+  const billing = me?.billingAvailable === true;
+  const resourcePages = availableResourcePages({ drive, sandboxes, services, billing });
   const profileLabel = t(PROFILE_PAGE.labelKey);
   const profileName = me?.name?.trim() || me?.email || profileLabel;
   const profileSub =
@@ -366,6 +368,7 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
           audited,
           team: team ? { name: team.name, manages } : null,
           services,
+          billing,
           wikis: wikis.map(({ space, name }) => ({ slug: space.slug, name, repository: space.repoUrlNorm })),
         }, t)}
       />

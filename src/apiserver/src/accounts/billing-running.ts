@@ -14,11 +14,11 @@ import { inSandboxAccount, isEphemeralSandbox } from '../managed-runners/managed
 import { LIVE_ROUTE, SESSION_END_SELECT, sessionStopsSandbox } from '../managed-runners/sandbox-session-end';
 import type { ServiceNotice } from '../managed-runners/service-lifecycle';
 import { PLAN_NOT_STARTED_REASON, planNotStarted } from './allowances';
-import { BILLED, currentPeriod, usagePeriod } from './billing';
-import { availableBalance } from './billing-ledger';
+import { BILLED, type Billed, currentPeriod, type UsagePeriod, usagePeriod } from './billing';
+import { type AvailableBalance, availableBalance } from './billing-ledger';
 import { limitReason, limitRemedy } from './billing-limits';
 import { billingLimitsEnforced } from './billing-switch';
-import { billedUsage } from './billing-usage';
+import { type BilledUsage, billedUsage } from './billing-usage';
 
 /**
  * Running compute against an account's plan and balance while billing is on (docs/account-balance-design.md §5):
@@ -56,7 +56,12 @@ const SANDBOX_STOPPABLE_STATES = [
 
 type Tx = Prisma.TransactionClient;
 
-interface AccountReading {
+export interface AccountReading {
+  billing: Billed;
+  /** Null for a team without a paid period, with `usage` and `balance`. */
+  period: UsagePeriod | null;
+  usage: BilledUsage | null;
+  balance: AvailableBalance | null;
   unstarted: boolean;
   hasPeriod: boolean;
   leftMillicoreMs: bigint;
@@ -131,7 +136,8 @@ function accountServicesOn(account: {
   return Boolean(raw && typeof raw === 'object' && !Array.isArray(raw) && (raw as Record<string, unknown>).servicesEnabled === true);
 }
 
-async function readAccountBilling(tx: Tx, accountId: string, at: Date): Promise<AccountReading> {
+/** An account's plan, usage and balance as of `at`, with what is left of them. */
+export async function readAccountBilling(tx: Tx, accountId: string, at: Date): Promise<AccountReading> {
   const account = await tx.account.findUniqueOrThrow({
     where: { id: accountId },
     select: {
@@ -157,6 +163,10 @@ async function readAccountBilling(tx: Tx, accountId: string, at: Date): Promise<
 
   if (!period || unstarted) {
     return {
+      billing: account.billing,
+      period: null,
+      usage: null,
+      balance: null,
       unstarted: true,
       hasPeriod: false,
       leftMillicoreMs: 0n,
@@ -170,13 +180,18 @@ async function readAccountBilling(tx: Tx, accountId: string, at: Date): Promise<
     };
   }
 
-  const { usage, extraMillicoreMs, extraStopsAt } = await availableBalance(tx, accountId, at);
-  const { total } = usage ?? await billedUsage(tx, accountId, period, at);
-  const leftMillicoreMs = period.includedMillicoreMs + extraMillicoreMs - total;
+  const balance = await availableBalance(tx, accountId, at);
+  const { extraMillicoreMs, extraStopsAt } = balance;
+  const usage = balance.usage ?? await billedUsage(tx, accountId, period, at);
+  const leftMillicoreMs = period.includedMillicoreMs + extraMillicoreMs - usage.total;
   const depletionReason: BillingDepletionReason =
     extraStopsAt === null ? 'CORE_HOURS' : extraStopsAt === 'CAP' ? 'SPEND_CAP' : 'BALANCE_EMPTY';
 
   return {
+    billing: account.billing,
+    period,
+    usage,
+    balance,
     unstarted: false,
     hasPeriod: true,
     leftMillicoreMs,
@@ -267,8 +282,11 @@ function statesEqual(a: Omit<BillingLimitState, 'accountId'>, b: Omit<BillingLim
 
 // ---- words: agent-safe (no currency amounts, §2) and explicit about ephemeral file loss -------------------------------
 
+export const remainingMinutes = (leftMillicoreMs: bigint, rateCpu: number): number =>
+  Math.max(1, Math.ceil(Number(leftMillicoreMs) / (Math.max(1, rateCpu) * 60_000)));
+
 export function spokenRemainingMinutes(leftMillicoreMs: bigint, rateCpu: number): string {
-  const minutes = Math.max(1, Math.ceil(Number(leftMillicoreMs) / (Math.max(1, rateCpu) * 60_000)));
+  const minutes = remainingMinutes(leftMillicoreMs, rateCpu);
   return minutes === 1 ? '1 minute' : `${minutes} minutes`;
 }
 

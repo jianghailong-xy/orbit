@@ -125,7 +125,7 @@
 2. **有执行会话等你**（coordinator 没在等）：`<那个会话行的等待原话> · <会话名>`，如 `Waiting for your confirmation · 额度恢复后自动重试`，琥珀色。几个都在等时取等得最久的那个。会话名在窄栏里会被截断，Web 悬停能看全。
    - **2a 到了每日上限**（11-19，`fuse.paused`）：`Paused at the daily limit · <observed>/<limit> today`，如 `Paused at the daily limit · 6/6 today`，琥珀色，前面一个暂停符号。琥珀是因为它在等你：只有你能让它继续。
    - **2b 你暂停的**（11-19，`pausedAt` 不为 null，`OWNER` 和 `LEGACY_AUTOMATIC_OFF` 一样写）：还有在跑的任务时 `Paused · <n> runs finishing`（`n` 是 `buckets.running`，1 时写 `1 run finishing`），没有时 `Paused · <ago>`（从 `pausedAt` 算，写法同行上其他时长，如 `Paused · 2h`），灰字，前面一个暂停符号；进度小标签也变灰。两种暂停同时成立时写 2a。
-3. **coordinator 在处理例外**（`/projects/sidebar` 的 `attention.coordinatorItems`）：项目页那个蓝标签的话去掉 `Coordinator ·` 前缀、首字母大写，如 `Resolving a merge conflict · 18m`，蓝字。
+3. **coordinator 在处理例外**（`/projects/sidebar` 的 `attention.coordinatorItems`）：项目页那个蓝标签的话去掉 `Coordinator ·` 前缀、首字母大写，如 `Resolving a merge conflict · 18m`，蓝字。有在途的落地（第 5 条）时先写那条落地：异常要到工作落地才关闭，它的时长不说明眼前这次落地（2026-12-30，效果图 `docs/mocks/project-row-landing-first/`）。例外：落地作业因合并冲突排不上（`WAITING_MAIN_SYNC`）时仍写例外，因为它才是原因。
 4. **coordinator 正在跑一轮**（转圈，runner 在线）：coordinator 会话行的原话（`Running …` 蓝字）。
 5. **平台有在途的落地**（19555f614，本条此前漏写）：项目列表 / 侧栏的 `integration.inFlight` 描述的那个作业，选法同项目页的 landing 行（运行中优先，再按最早领取或入队）：`Merge to main · queued · 13m`、`Landing · checking · 4m · <task>`（几条同时在途时种类后写 `<n> jobs`，不带任务名）。运行中且心跳不超过 10 分钟用 `running` 语气（同 `Running …`），排队或心跳更旧用 `queued` 语气。旧服务端只给 `activeJobCount` 时写 `Landing · <n> job(s)`。web `sessionProjectLandingLine`，OrbitKit 同一文案。
 6. **其余**：coordinator 会话行的其他原话（`You: …`、`<会话标题>: …` 或 `Orbit: …`、最后一条回复预览）。`You:` 只给你自己发的消息；别的会话发来的写那个会话的标题，Orbit 自己发的写 `Orbit:`（§3.5，owner 11-07）。

@@ -136,6 +136,26 @@ class ProjectSessionsShellTest {
         compose.onNodeWithTag("landings-row").assertDoesNotExist()
     }
 
+    /** A paused project says so under its progress line, with the row's own Resume; the line goes once the project moves again. */
+    @Test fun aPausedProjectIsResumedFromItsSessionsPage() = resumesFromThePage(
+        """"pausedAt":"${java.time.Instant.now().minusSeconds(7_200)}","pausedReason":"OWNER"""", "Paused · 2 runs finishing", true, "resume")
+
+    @Test fun aProjectPausedAtTheDailyLimitIsResumedThroughItsEpisode() = resumesFromThePage(
+        """"fuse":{"paused":true,"episodeId":"episode-1","observed":6,"limit":6}""", "Paused at the daily limit · 6/6 today", false, "fuse/episode-1/resume")
+
+    private fun resumesFromThePage(pause: String, line: String, stopsEverything: Boolean, door: String) {
+        ProjectShell.pause = pause
+        signIn(); openAlpha()
+        compose.openProjectSessionsPage(ProjectShell.LAUNCH)
+        await { exists(hasTestTag("project-sessions-resume")) }
+        val card = hasAnyAncestor(hasTestTag("project-sessions-paused"))
+        compose.onNode(hasText(line) and card).assertExists()
+        compose.onAllNodes(hasText("Nothing new starts or merges") and card).assertCountEquals(if (stopsEverything) 1 else 0)
+        compose.onNodeWithTag("project-sessions-resume").assert(hasText("Resume")).performClick()
+        await { ProjectShell.calls.any { it == "POST projects/${ProjectShell.LAUNCH}/$door" } }
+        await { !exists(hasTestTag("project-sessions-paused")) }
+    }
+
     /** A11-13: both start sheets of this page draw the plan by the review's rule — the graph whole while it fits at 0.7, the
      * fixed-height preview that opens the full-screen graph otherwise (docs/design/start-card-system.md, section 4) — off the
      * dependency graph they read as they open. */

@@ -35,15 +35,20 @@ beforeEach(() => {
   calls = [];
   detail = {
     ...ROW, report: '**What happened**\nNothing was pasted.', description: '`Mia Chen` sent this report.', attachmentIds: ['i1', 'i2'], client: 'web/0.2.5',
-    answer: { status: 'new', note: null, by: null, at: null },
+    updates: [{ id: 'u1', note: 'Found the cause.', status: null, by: 'Alex Li', agent: true, mine: true, session: { id: 's9', title: 'Image fix' }, at: '2026-12-29T09:00:00.000Z', read: true }],
   };
   apiMock.mockImplementation((async (path: string, opts?: { method?: string; body?: unknown }) => {
     calls.push({ path, method: opts?.method, body: opts?.body });
     if (path === '/admin/user-feedback/f1') {
-      if (opts?.method === 'PATCH') {
-        const { status, note } = opts.body as { status: 'planned'; note: string };
-        detail = { ...detail, status, answer: { status, note, by: 'Alex Li', at: '2026-12-29T10:00:00.000Z' } };
-      }
+      return detail;
+    }
+    if (path === '/admin/user-feedback/f1/updates') {
+      const { status, note } = opts!.body as { status: 'planned'; note: string };
+      detail = { ...detail, status, updates: [...detail.updates, { id: 'u2', note, status, by: 'Alex Li', agent: false, mine: true, session: null, at: '2026-12-29T10:00:00.000Z', read: false }] };
+      return detail;
+    }
+    if (path === '/admin/user-feedback/f1/updates/u1') {
+      detail = { ...detail, updates: detail.updates.filter((update) => update.id !== 'u1') };
       return detail;
     }
     if (path === '/workspaces') return [];
@@ -113,19 +118,30 @@ describe('Admin → User feedback', () => {
     expect(vi.mocked(fetchUserFeedbackImageUrl).mock.calls).toEqual(expect.arrayContaining([['f1', 'i1'], ['f1', 'i2']]));
   });
 
-  it('answers with a status and a note, and then says who did', async () => {
+  it('lists what the sender was told, and adds an update', async () => {
     await open('/admin/user-feedback/f1');
-    expect(button('Save')!.disabled).toBe(true);
+    for (const words of ['Found the cause.', 'Your agent', 'Image fix', 'Read']) expect(container.textContent).toContain(words);
+    expect(button('Send update')!.disabled).toBe(true);
     await press([...container.querySelectorAll('[role="radio"]')][1]);
     const note = container.querySelector('textarea')!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(note, 'In the next update.');
       note.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    await press(button('Save'));
-    expect(calls.find((call) => call.method === 'PATCH')).toEqual({ path: '/admin/user-feedback/f1', method: 'PATCH', body: { status: 'planned', note: 'In the next update.' } });
-    expect(container.textContent).toContain('Alex Li');
-    expect(button('Save')!.disabled).toBe(true);
+    await press(button('Send update'));
+    expect(calls.find((call) => call.method === 'POST')).toEqual({ path: '/admin/user-feedback/f1/updates', method: 'POST', body: { status: 'planned', note: 'In the next update.' } });
+    for (const words of ['In the next update.', 'marked Planned', 'Not read yet']) expect(container.textContent).toContain(words);
+    expect(container.querySelector('textarea')!.value).toBe('');
+    expect(button('Send update')!.disabled).toBe(true);
+  });
+
+  it('takes an update back once that is confirmed', async () => {
+    await open('/admin/user-feedback/f1');
+    await press(container.querySelector('[aria-label="Delete this update"]')!);
+    expect(calls.some((call) => call.method === 'DELETE')).toBe(false);
+    await press([...document.querySelectorAll('button')].find((b) => b.textContent === 'Delete')!);
+    expect(calls.find((call) => call.method === 'DELETE')?.path).toBe('/admin/user-feedback/f1/updates/u1');
+    expect(container.textContent).not.toContain('Found the cause.');
   });
 
   it('opens New Session with the report and the screenshots that are still there, and starts nothing', async () => {
@@ -173,7 +189,8 @@ describe('Admin → User feedback', () => {
         sessions: [{ id: 's1', title: 'Fix pasting', workspace: 'orbit', startedBy: 'Alex Li', mine: true, startedAt: '2026-12-29T10:00:00.000Z', facts: null, merged: false, completed: false }],
       };
       await open('/admin/user-feedback/f1');
-      expect(container.querySelectorAll('a[data-written-link]')).toHaveLength(2);
+      // The third is the session an update was written from.
+      expect(container.querySelectorAll('a[data-written-link]')).toHaveLength(3);
     } finally {
       setAccounts(null);
     }

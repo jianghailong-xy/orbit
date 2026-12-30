@@ -340,6 +340,7 @@ model User {
   helpAskFeedbacks         HelpAskFeedback[] @relation("HelpAskFeedbackOwner") // the feedback this user sent (2483)
   helpAskFeedbacksToMe     HelpAskFeedback[] @relation("HelpAskFeedbackAdmin") // the feedback sent to this admin before 2487
   helpAskFeedbacksAnswered HelpAskFeedback[] @relation("HelpAskFeedbackAnsweredBy") // the feedback this admin answered (2487)
+  helpAskFeedbackUpdates   HelpAskFeedbackUpdate[] // the updates this admin, or an agent of theirs, wrote (2490)
   identities       UserIdentity[] // the Google account this user signs in with (0391)
   oauthLoginFlows  OAuthLoginFlow[] // Google sign-ins in flight that would link to this user (0391)
   clientVersions   ClientVersion[] // which build of each client this user is running
@@ -12764,8 +12765,9 @@ model HelpAskFeedback {
   attachmentIds String[]            @default([]) @map("attachment_ids") @db.Uuid
   /// The sessions admins started from it, oldest first, of any that still exist.
   startedSessionIds String[]        @default([]) @map("started_session_ids") @db.Uuid
-  /// new | planned | resolved | declined (help_ask_feedback_status_chk), with the admin's note to the sender.
+  /// new | planned | resolved | declined (help_ask_feedback_status_chk).
   status        String              @default("new")
+  /// The one answer of before 2490, which became the first of `updates`. Not written since.
   note          String?
   answeredById  String?             @map("answered_by_id") @db.Uuid
   answeredBy    User?               @relation("HelpAskFeedbackAnsweredBy", fields: [answeredById], references: [id], onDelete: SetNull)
@@ -12775,6 +12777,7 @@ model HelpAskFeedback {
   task          Task?               @relation(fields: [taskId], references: [id], onDelete: SetNull)
   createdAt     DateTime            @default(now()) @map("created_at")
   sentAt        DateTime?           @map("sent_at")
+  updates       HelpAskFeedbackUpdate[]
 
   @@index([askId])
   @@index([ownerId, createdAt])
@@ -12783,6 +12786,26 @@ model HelpAskFeedback {
   @@index([status, createdAt])
   @@index([answeredById])
   @@map("help_ask_feedback")
+}
+
+/// What an admin, or an agent they gave the report to, told its sender (migration 2490, help/feedback-updates.ts): a
+/// `note`, the `status` it moved the report to, or both. `sessionId` is the agent's session, null when the admin wrote
+/// it by hand; not a foreign key, because the update outlives it. `readAt` is null while the sender has not read it.
+model HelpAskFeedbackUpdate {
+  id         String          @id @default(uuid(7)) @db.Uuid
+  feedbackId String          @map("feedback_id") @db.Uuid
+  feedback   HelpAskFeedback @relation(fields: [feedbackId], references: [id], onDelete: Cascade)
+  authorId   String?         @map("author_id") @db.Uuid
+  author     User?           @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  sessionId  String?         @map("session_id") @db.Uuid
+  status     String?
+  note       String?
+  readAt     DateTime?       @map("read_at")
+  createdAt  DateTime        @default(now()) @map("created_at")
+
+  @@index([feedbackId, createdAt])
+  @@index([authorId])
+  @@map("help_ask_feedback_update")
 }
 
 /// One collection of the guide's machine checks for an Ask (migration 2329, help/help-ask-probes.ts; design

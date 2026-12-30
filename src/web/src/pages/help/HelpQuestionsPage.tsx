@@ -6,7 +6,7 @@ import { AskConversation } from '../../components/help/HelpAsk';
 import '../../components/help/HelpAsk.css';
 import { useGuide } from '../../lib/guide';
 import { useGuideAvailable } from '../../lib/guideSwitch';
-import { helpAskListQuery } from '../../lib/help/helpAsk';
+import { feedbackUnreadQuery, helpAskListQuery } from '../../lib/help/helpAsk';
 import { routeId } from '../../lib/idCodec';
 import { englishTranslator, useLocale, type Translator } from '../../lib/locale';
 import { useDocumentTitle } from './useDocumentTitle';
@@ -69,6 +69,7 @@ export function HelpQuestionsPage() {
   const guide = useGuide();
   const guideAvailable = useGuideAvailable();
   const list = useQuery(helpAskListQuery());
+  const unread = useQuery(feedbackUnreadQuery()).data?.reports ?? [];
   const rows = list.data?.questions ?? [];
   return (
     <div className="help-column">
@@ -92,7 +93,7 @@ export function HelpQuestionsPage() {
       ) : (
         <div className="help-questions-list">
           {rows.map((row) => (
-            <QuestionRow key={row.id} row={row} onOpen={() => navigate(`/help/questions/${row.id}`)} />
+            <QuestionRow key={row.id} row={row} unread={unread.some((report) => report.askId === row.id)} onOpen={() => navigate(`/help/questions/${row.id}`)} />
           ))}
         </div>
       )}
@@ -100,13 +101,13 @@ export function HelpQuestionsPage() {
   );
 }
 
-/** One question in a list of them: its title, when and where it was asked, and how it ended. Also the guide's ◷ list. */
-export function QuestionRow({ row, onOpen }: { row: HelpAskRow; onOpen: () => void }) {
+/** One question in a list of them: its title, when and where it was asked, and how it ended. Also the guide's ◷ list. `unread`: a report sent from it has news. */
+export function QuestionRow({ row, unread = false, onOpen }: { row: HelpAskRow; unread?: boolean; onOpen: () => void }) {
   const { t, resolved } = useLocale();
   return (
     <button type="button" className="help-questions-row" data-row-focus="" data-help-question={row.id} onClick={onOpen}>
       <span>
-        <span>{row.title}</span>
+        <span>{unread && <span className="help-questions-unread" role="img" aria-label={t('common.feedbackNew')} />}{row.title}</span>
         <br />
         <span className="help-questions-sub">{questionLine(row, new Date(), t, resolved)}</span>
       </span>

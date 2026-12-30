@@ -41,6 +41,7 @@ test('controlTypeFor maps the synthesized lifecycle signals', () => {
   assert.equal(controlTypeFor(RunEventType.TRANSLATION_STATUS_CHANGED), ControlEventType.TRANSLATION_STATUS_CHANGED);
   assert.equal(controlTypeFor(RunEventType.DRIVE_CHANGED), ControlEventType.DRIVE_CHANGED);
   assert.equal(controlTypeFor(RunEventType.PREFERENCES_CHANGED), ControlEventType.PREFERENCES_CHANGED);
+  assert.equal(controlTypeFor(RunEventType.FEEDBACK_UPDATES_CHANGED), ControlEventType.FEEDBACK_UPDATES_CHANGED);
 });
 
 test('only the owner-library events are user-scoped', () => {
@@ -65,6 +66,8 @@ test('only the owner-library events are user-scoped', () => {
     ControlEventType.DRIVE_CHANGED,
     // Account preference changes (e.g. uiLanguage, theme) belong to the owner and sync across tabs/devices.
     ControlEventType.PREFERENCES_CHANGED,
+    // A report's updates are its sender's, whoever wrote them.
+    ControlEventType.FEEDBACK_UPDATES_CHANGED,
   ]) {
     assert.equal(isUserScopedType(t), true, `${t} should be user-scoped`);
   }

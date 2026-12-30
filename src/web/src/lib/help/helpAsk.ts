@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
 import type {
-  GuideActionCard, GuideCard, GuideCheck, GuideCheckCollectBody, GuideFeedbackCard, GuideFeedbackSendBody, GuideProbeFacts, HelpArticleMeta, HelpAskConversation, HelpAskCreateBody, HelpAskList, HelpAskMessage,
+  FeedbackUnreadList, GuideActionCard, GuideCard, GuideCheck, GuideCheckCollectBody, GuideFeedbackCard, GuideFeedbackSendBody, GuideProbeFacts, HelpArticleMeta, HelpAskConversation, HelpAskCreateBody, HelpAskList, HelpAskMessage,
   HelpAskPage,
 } from '@orbit/shared';
 import { api } from '../../api';
@@ -28,7 +28,26 @@ export const helpAskQuery = (id: string) =>
     refetchInterval: (q) =>
       q.state.data?.status === 'working' ? HELP_ASK_DRAFT_POLL_MS
         : q.state.data?.checks?.some((check) => check.state === 'collecting') ? HELP_ASK_POLL_MS : false,
+    // Its answers are announced by no event; an update on a report it sent is.
+    meta: { entities: ['feedback'] },
   });
+
+/** How often the unread updates are read again without an event: one sent while the person is in a team account reaches no stream. */
+const FEEDBACK_UNREAD_POLL_MS = 5 * 60_000;
+
+/** GET /api/help/ask/updates: the person's reports with updates they have not read (guide-in-ask board 11). */
+export const feedbackUnreadQuery = () =>
+  queryOptions({
+    queryKey: ['help', 'ask', 'updates'] as const,
+    queryFn: () => api<FeedbackUnreadList>('/help/ask/updates'),
+    refetchInterval: FEEDBACK_UNREAD_POLL_MS,
+    refetchOnWindowFocus: true,
+    meta: { entities: ['feedback'] },
+  });
+
+/** How many unread updates there are, over every report. */
+export const feedbackUnreadCount = (list: FeedbackUnreadList | undefined): number =>
+  (list?.reports ?? []).reduce((sum, report) => sum + report.count, 0);
 
 /** GET /api/help/ask/conversations: /help → Your questions. */
 export const helpAskListQuery = () =>
@@ -73,6 +92,10 @@ export const dismissGuideAction = (askId: string, actionId: string) =>
 /** POST /api/help/ask/:id/feedback/:feedbackId: Send. The report goes to the admins. Answers the Ask. */
 export const sendGuideFeedback = (askId: string, feedbackId: string, body: GuideFeedbackSendBody) =>
   api<HelpAskConversation>(`/help/ask/${askId}/feedback/${feedbackId}`, { method: 'POST', body });
+
+/** POST …/feedback/:feedbackId/updates/:updateId/read: the person has read the report up to that update. */
+export const readFeedbackUpdates = (askId: string, feedbackId: string, updateId: string) =>
+  api<void>(`/help/ask/${askId}/feedback/${feedbackId}/updates/${updateId}/read`, { method: 'POST' });
 
 /** A fact's name as words: `signedIn` reads "signed in". */
 const factName = (key: string) => key.replace(/([a-z0-9])([A-Z])/gu, '$1 $2').toLowerCase();

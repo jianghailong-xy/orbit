@@ -1,0 +1,23 @@
+.billing-alert { margin-bottom: 20px; }
+.billing-plan { font-weight: 600; }
+.billing-block { padding: 16px 0; }
+.billing-block + .settings-row { border-top: 1px solid var(--border-subtle); }
+.billing-figure { font-size: 34px; font-weight: 600; line-height: 1.15; letter-spacing: -0.01em; color: var(--text-1); font-variant-numeric: tabular-nums; }
+.billing-used { font-size: 14px; color: var(--text-2); }
+.billing-used b { font-size: 22px; font-weight: 600; color: var(--text-1); font-variant-numeric: tabular-nums; }
+.billing-bar { display: flex; gap: 2px; height: 8px; margin: 14px 0 8px; border-radius: 4px; background: var(--fill-muted); overflow: hidden; }
+.billing-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 8px; font-size: 13px; color: var(--text-2); }
+.billing-legend > [class]::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--k); }
+.billing-included { background: var(--brand); }
+.k-included { --k: var(--brand); }
+.billing-extra { flex: 1; background: var(--warning-solid); }
+.k-extra { --k: var(--warning-solid); }
+.billing-note { margin: 12px 0 0; font-size: 13px; color: var(--text-2); }
+.billing-period { font-size: 13px; color: var(--text-2); }
+.billing-entry { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 0; font-size: 14px; color: var(--text-1); }
+.billing-entry + .billing-entry { border-top: 1px solid var(--border-subtle); }
+.billing-day { font-size: 13px; color: var(--text-2); }
+.billing-what { overflow-wrap: anywhere; }
+.billing-what small { display: block; font-size: 12.5px; color: var(--text-2); }
+.billing-amount { text-align: right; font-variant-numeric: tabular-nums; }
+.billing-amount[data-in] { color: var(--success); }
