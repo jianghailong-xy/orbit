@@ -120,6 +120,7 @@ const part = (over: Partial<ServiceComponentView>): ServiceComponentView => ({
 const wikids = (over: Partial<ServiceView> = {}): ServiceView => ({
   ...structuredClone(payloads.services[0] as ServiceView),
   id: 'wikids', name: 'wikids', url: 'https://wikids.orbitd.app', publicUntil: null, publicUntilTurnedOff: true, lastDeployFailure: null,
+  recovering: false, canRestore: true, restoreOffersUndo: true,
   components: [
     part({ hasUrl: true, environment: { LOG_LEVEL: 'info' }, secrets: [{ name: 'AUTH_SECRET', required: true, set: true }], setByOrbit: ['DATABASE_URL'] }),
     part({ name: 'worker', port: 3001, sourceKind: 'IMAGE', imageRef: 'ghcr.io/acme/worker:2@sha256:ab', secrets: [{ name: 'AUTH_SECRET', required: false, set: true }] }),
@@ -161,6 +162,7 @@ afterEach(async () => {
   container = null;
   document.body.innerHTML = '';
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe('Settings → Apps: the list', () => {
@@ -288,7 +290,7 @@ describe('Settings → Apps: one app', () => {
 
   it('says while a deploy lasts that the app is offline and how long it can take', async () => {
     services = [wikids({
-      state: 'DEPLOYING', health: null, nextRelease: { sequence: 15 },
+      state: 'DEPLOYING', health: null, nextRelease: { sequence: 15 }, canRestore: false,
       lastDeployFailure: { sequence: 12, failure: 'old', at: ago(9000), changed: [] },
     })];
     await open('wikids');
@@ -297,6 +299,42 @@ describe('Settings → Apps: one app', () => {
     expect(body()).toContain('That can take more than 6 minutes.');
     expect(body()).not.toContain('did not start');
     expect([button('Restore…')!.disabled, button('Grow…')!.disabled, button('Go back to this')!.disabled]).toEqual([true, true, true]);
+  });
+
+  it('enables Restore while Orbit keeps recovering a live release whose disk is gone', async () => {
+    services = [wikids({
+      state: 'DEPLOYING',
+      health: 'UNHEALTHY',
+      healthDetail: 'The hosted service volume is missing.',
+      nextRelease: null,
+      nextRetryAt: ago(1),
+      recovering: true,
+      canRestore: true,
+      restoreOffersUndo: false,
+    })];
+    await open('wikids');
+    expect(button('Restore…')!.disabled).toBe(false);
+  });
+
+  it('keeps Restore disabled while stopping, during a restore, and for a viewer', async () => {
+    services = [wikids({ state: 'STOPPING', canRestore: false })];
+    await open('wikids');
+    expect(button('Restore…')!.disabled).toBe(true);
+    await act(async () => { root!.unmount(); });
+    document.body.innerHTML = '';
+    services = [wikids({
+      state: 'DEPLOYING', health: null, canRestore: false,
+      backup: { ...BACKUP, restore: { ...BACKUP.restoreTest!, kind: 'RESTORE', state: 'RUNNING', targetAt: ago(60) } },
+    })];
+    await open('wikids');
+    expect(button('Restore…')!.disabled).toBe(true);
+    await act(async () => { root!.unmount(); });
+    document.body.innerHTML = '';
+    const accounts = await import('../../lib/accounts');
+    vi.spyOn(accounts, 'useMayWork').mockReturnValue(false);
+    services = [wikids()];
+    await open('wikids');
+    expect(button('Restore…')!.disabled).toBe(true);
   });
 
   it.each([
@@ -378,6 +416,14 @@ describe('Settings → Apps: restore and delete', () => {
         { id: 'copy-1', kind: 'BEFORE_RESTORE', dataAt: '2026-12-27T14:00:00.000Z', folders: [{ name: 'uploads', files: 3, bytes: 2 ** 30 }] },
       ],
     };
+  });
+
+  it('does not promise an undo when there is no current data to save', async () => {
+    services = [wikids({ restoreOffersUndo: false })];
+    await open('wikids');
+    await press('Restore…');
+    expect(body()).toContain('There is no current data to save, so this restore cannot be undone.');
+    expect(body()).not.toContain('you can undo this for 7 days');
   });
 
   it('restores to a chosen minute, saying what the database and the files come back to', async () => {

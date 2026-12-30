@@ -105,7 +105,9 @@ function RestoreForm({ service, list, onClose, onDone }: {
               </div>
             )}
             <Alert type="warning" title="Changes made after this time are removed"
-              description="The app is offline while it restores. Orbit saves the current data first, so you can undo this for 7 days." />
+              description={service.restoreOffersUndo
+                ? 'The app is offline while it restores. Orbit saves the current data first, so you can undo this for 7 days.'
+                : 'The app is offline while it restores. There is no current data to save, so this restore cannot be undone.'} />
           </>
         )}
         {restore.error && <div className="app-form-error" role="alert">{restore.error}</div>}

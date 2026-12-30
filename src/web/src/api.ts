@@ -744,6 +744,12 @@ export interface ServiceView {
   unhealthySince: string | null;
   /** When Orbit next tries by itself to start an app that keeps failing. */
   nextRetryAt: string | null;
+  /** Orbit is bringing back a release that was live, not starting one that never was. */
+  recovering: boolean;
+  /** Whether a restore is allowed now; matches what the restore endpoint accepts before caller checks. */
+  canRestore: boolean;
+  /** Whether a restore would save the current data for a 7-day undo. */
+  restoreOffersUndo: boolean;
   stopReason: string | null;
   failure: string | null;
   createdBySessionId: string | null;

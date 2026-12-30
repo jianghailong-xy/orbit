@@ -73,6 +73,7 @@ export function AppPanel({ service, shell, onClose, onEvict, onChanged, onDelete
   const canWork = useMayWork();
   const busy = action.isPending || service.state === 'STOPPING';
   const settled = SETTLED_STATES.has(service.state) && !busy && canWork;
+  const canRestoreBackup = service.canRestore && canWork && !busy;
   const { restore } = service.backup;
   const button = (kind: 'start' | 'stop' | 'restart', label: string, states: ServiceState[]) => states.includes(service.state) && (
     <Button size="small" disabled={busy || !canWork} loading={action.isPending && action.variables === kind} onClick={() => action.mutate(kind)}>{label}</Button>
@@ -144,7 +145,7 @@ export function AppPanel({ service, shell, onClose, onEvict, onChanged, onDelete
 
             <Address service={service} canManage={canManage} onChanged={onChanged} />
             <Components service={service} />
-            <Backups service={service} canRestore={settled} onRestore={() => setDialog('restore')} onUndo={() => setDialog('undo')} />
+            <Backups service={service} canRestore={canRestoreBackup} onRestore={() => setDialog('restore')} onUndo={() => setDialog('undo')} />
             <Disk service={service} canGrow={settled} onGrow={() => setDialog('grow')} />
             <Versions service={service} canReturn={settled} onReturn={() => setDialog('return')} />
             <Logs service={service} />
@@ -176,7 +177,9 @@ export function AppPanel({ service, shell, onClose, onEvict, onChanged, onDelete
         open={dialog === 'undo'}
         onClose={close}
         title="Undo the last restore?"
-        description="The app’s data goes back to how it was just before the restore, and changes made since then are removed. The app is offline while this runs. Orbit saves the current data first, so you can undo this too for 7 days."
+        description={service.restoreOffersUndo
+          ? 'The app’s data goes back to how it was just before the restore, and changes made since then are removed. The app is offline while this runs. Orbit saves the current data first, so you can undo this too for 7 days.'
+          : 'The app’s data goes back to how it was just before the restore, and changes made since then are removed. The app is offline while this runs. There is no current data to save, so this undo cannot be reversed.'}
         confirmText="Undo restore"
         danger
         onConfirm={async () => { await restoreService(service.id, { backupId: restore!.undoBackupId! }); await onChanged(); }}
