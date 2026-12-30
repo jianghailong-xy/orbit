@@ -2163,7 +2163,8 @@ export interface PreviewMount {
   sandboxId: string;
   sessionId: string;
   /** Present while the server waits for the files: when that wait began, to the millisecond. Every answer to the wait,
-   *  a mount report or a refusal, repeats it as it came. Absent while the server holds the files as connected. */
+   *  a mount report or a refusal, repeats it as it came. Absent while the server holds the files as connected: a runner
+   *  makes a mount only for a wait, and one whose mount is missing then unmounts it by its id, which begins one. */
   waitSince?: string;
 }
 

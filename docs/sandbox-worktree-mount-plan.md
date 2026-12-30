@@ -61,12 +61,21 @@ substance goes back to the owner.
 asked for S22's wording to follow what was built: "What it shows" names the read-only `.git` view (§3.4), "What this
 exposes" states the speed with write-behind (§6.4.7, §6.8.6), and "Ruled out" names git writes instead of `.git`.
 
+**Amended by the owner's decision of 2026-12-30** (ruling `35NNj32BKxqPOO2ZU6FhB`): Orbit itself may connect a session's
+files again, read-only, for that session's own preview, after its sandbox was woken and after a runner restart, and
+keeps them connected after a run that failed, was stopped or lost its runner. "Opt-in (a)", "What this exposes" and
+"When it ends" say so. §6.14 is how the server and the runner do it.
+
 > **S22 — Getting code in, with a mount (amends S3).** As S3 (`seed: checkout` at create, `orbit sandbox cp` both
 > ways), and also a **mount**: a session can mount its own worktree into a sandbox, at `/mnt/worktree`. Commands in
 > the sandbox then read and write the worktree's files directly, on the session's runner, over the sandbox's exec
 > connection. It is not a copy and not a sync.
 >
-> - **Opt-in (a).** Off by default. A session turns it on per sandbox or per call, read-write or read-only.
+> - **Opt-in (a).** Off by default. A session turns it on per sandbox or per call, read-write or read-only. **One
+>   exception, for a session's own preview.** Once a session on an Orbit Cloud runner has turned on a standing read-only
+>   mount, Orbit itself makes that mount again, read-only and with the same excludes, for a preview that only the owner
+>   can open and whose saved command uses the worktree: after the sandbox was woken, and after the mount was lost, as in
+>   a runner restart. It makes none for any other session, on any other runner, or read-write.
 > - **What it shows (f).** Every file and directory in the worktree, ignored files included. The worktree's own `.git`
 >   is a read-only, filtered view: its `HEAD`, index, refs and objects, and a configuration without credentials,
 >   includes or program-running keys, with no hooks. `git status`, `git diff` and `git log` work; a git command that
@@ -99,14 +108,20 @@ exposes" states the speed with write-behind (§6.4.7, §6.8.6), and "Ruled out" 
 >   command's exit waits until its changes are on the runner (5,000 small files take seconds; a 100 MiB write takes
 >   about twice as long as on the sandbox's disk), and a first read waits for its bytes at the link's rate. Bulk file
 >   generation and large writes belong in the sandbox's local directories, whose contents never reach the worktree.
+>   While Orbit keeps a preview's mount, the programs in that sandbox and the account's other sessions can go on reading
+>   those files through it, also with nobody at work in the session.
 > - **Where.** From a Cloud session and other Linux runners. By the owner's decision, mounts from a Mac are not
 >   supported for now. A registered Windows machine refuses the mount until the Windows runner is released.
-> - **When it ends.** When the session unmounts it, when the sandbox stops, or when the session ends.
+> - **When it ends.** When somebody unmounts it, when the sandbox stops, or when the session ends. The read-only mount
+>   Orbit keeps for a session's own preview (a) also stays after a run that failed, that was stopped or that lost its
+>   runner, until the owner ends or completes the session or moves it to Trash, or its task is done or cancelled. An
+>   unmount somebody asked for ends that too: Orbit makes the mount again only once the session has mounted it again.
 > - **Ruled out.** A mount of any directory other than the session's own worktree; a mount with no session (the
 >   owner's own shell, S17); a writable `.git`, and any git write passed on to the runner.
 
 The tool descriptions (`sandbox_create`, the mount call) carry the "What this exposes" paragraph word for word, the
-two sentences about speed included. §6.12 holds the figures behind those sentences and the further text for the tool
+two sentences about speed included, but not yet its last sentence, on a preview's mount: that comes with the runner's
+part of §6.14. §6.12 holds the figures behind those sentences and the further text for the tool
 descriptions and the agent guide.
 
 ### 1.2 The owner's answers of 2026-12-04, as recorded
@@ -1401,6 +1416,15 @@ process at once on SIGTERM or SIGKILL (B1b.4, B1b.7).
   that the mount stays ended, and `sandbox_list` shows why. A per-call mount is never made again: its command has
   already had its errors. An unmount, a stop of the run or the session's end is not such a reason. Programs that
   held files open across it get `EIO` or `ENOTCONN` and must open them again.
+- **A preview's mount is made again without the session** (the owner's ruling `35NNj32BKxqPOO2ZU6FhB`, 2026-12-30). The
+  rule above lives in the session's job service, so a session with no run gets its mount back only with its next
+  message. For a session's own preview on an Orbit Cloud runner, the server remembers that the preview wants the files,
+  and names it to the runner on every beat (§6.14). The runner then keeps the mount when the session's run ends, a
+  failed run included, and makes a missing one again, read-only and from the settings it saved, whether or not the
+  session has a run: after a runner restart, after the limit L, after a dead daemon, and after the sandbox was woken.
+  The same 3 tries in 10 minutes hold. After them, as after any wait it cannot answer, the runner refuses with a reason,
+  and a later wake or a person's press begins anew. An unmount somebody asked for, in whatever state the sandbox is,
+  makes the server forget it.
 - **The reattach limit L** (§6.5), 60 s: a daemon with no authenticated stream for L answers every waiting request `EIO`,
   stops reading `/dev/fuse` and exits; from then on the mount answers `ENOTCONN` until it is unmounted or replaced. The
   runner stops trying at the same L and drops the mount's state, so a late request of that mount is never applied.
@@ -1638,7 +1662,7 @@ in the command's result, and coalesced, batched operations (§7 C11). It is buil
 | `sandbox_unmount`, from any session or the owner | The apiserver runs `ctl unmount <id>`: after checking the pid's command line, SIGTERM to the daemon, up to 7 s, then SIGKILL; in the chroot, `umount2("/mnt/worktree", MNT_DETACH)` if a FUSE mount is there; the record is removed; the row ends `EXITED`; an attached relay closes with 1000 |
 | The last per-call holder ends | The same, asked by the runner |
 | The run stops (idle, TTL, `sandbox_stop`, out of memory, a breach) | §6.6.5; the mount's row ends with the stop's state, as the commands' rows do (`sandbox-lifecycle.ts:677`, `:864`) |
-| The mounting session ends | The runner unmounts as the session's job service closes. If the runner is gone, the sweep finds the `RUNNING` mount row of an ended session and runs `ctl unmount` within a minute; a sandbox that runs for that session stops anyway (`sandbox-sweep.ts:165`) |
+| The mounting session ends | The runner unmounts as the session's job service closes. If the runner is gone, the sweep finds the `RUNNING` mount row of an ended session and runs `ctl unmount` within a minute; a sandbox that runs for that session stops anyway (`sandbox-sweep.ts:165`). The mount of a preview the server lists (§6.14) stays after a failed, stopped or lost run: both sides ask there what stops the sandbox itself (`sessionStopsSandbox`) |
 | The runner restarts | §6.4.5 |
 | The runner is unreachable for L | §6.4.5: the daemon exits, and the next settle ends the row `LOST` |
 | The daemon dies | `dead` in `status`; settle detaches it and ends the row `LOST` |
@@ -2775,8 +2799,10 @@ Every other runner is sent nothing new, and what it sends changes nothing new.
   the settings this runner saved.
 - `waitSince` is there while the server waits for the files, and is when that wait began. It is an opaque string: every
   answer repeats it as it came. If the mount is already there, the runner reports it again with that `waitSince`.
-- Without `waitSince` the server holds the files as connected. If the mount is missing all the same, the runner makes
-  it again and reports it without `waitSince`.
+- Without `waitSince` the server holds the files as connected, and there is nothing to answer. The runner makes a mount
+  only for an entry with `waitSince`. If the mount is missing on an entry without one, as after a runner restart, the
+  runner unmounts it by its id: the server then waits, and asks for a beat at once, whose answer has the `waitSince`.
+  So every mount Orbit makes names its wait, and an unmount that crosses it is never undone.
 - **No `previewMounts` is not an empty list.** The server could not say, or is an older one, and nothing changes. An
   empty list means that no preview's mount is wanted.
 
@@ -2797,6 +2823,9 @@ and on the control socket of `op=mount-direct` once it has answered `direct-held
 A report with a field of the wrong type is ignored whole. A report whose `waitSince` is not the present wait's is
 ignored, and the server ends that mount with `ctl unmount`: somebody unmounted while it was being made, or a newer wait
 has begun. The runner is told `unmounted`, as after any unmount, and does nothing until the list asks again.
+
+A standing read-only mount that is up makes the files connected, whoever asked for it, but only from the Cloud runner
+its session is on. A standing read-write one makes the server forget that the preview wants them.
 
 **The refusal.** When the runner cannot answer a wait with a mount, its next heartbeats carry `previewMountRefusals`,
 until an answer no longer lists that wait:
@@ -2822,6 +2851,23 @@ later `waitSince`. A refusal of an older wait is ignored, and so is one that com
 **An unmount.** `op=unmount` without an `id` is one that somebody asked for: the server forgets that the preview wants
 its files, whatever state the sandbox is in and whether or not it has a mount. The runner therefore passes every such
 unmount on. Each unmount the runner makes for itself names its mount, and the server then waits for the files again.
+
+**What the server keeps**, in five columns of `managed_sandbox` (migration 2489), written under the account's sandbox
+lock (`managed-runners/kept-mount.ts`):
+
+| What happens | The preview's files |
+| --- | --- |
+| A standing read-only mount reports in, from the session's Cloud runner | `CONNECTED`, by that mount |
+| A standing read-write mount reports in; an unmount that names no mount; the session moves to another workspace or machine | Not wanted |
+| The sandbox is woken, by anybody; the mount ends in any other way while the sandbox runs | `WAITING`, as a new wait |
+| The runner refuses the present wait | `REFUSED`, with the reason |
+
+**What is listed** is read anew for each answer (`managed-runners/preview-mounts.ts`): a Linux sandbox that is waking or
+running and not waiting for room; sandboxes and previews on for the account; a route with a saved command that only the
+owner can open, not revoked, whose command or directory names `/mnt/worktree`; files `WAITING` or `CONNECTED`; and the
+session they are of is the one the sandbox runs for, on this runner, in the same account, and not ended on purpose
+(`sessionStopsSandbox`). The rule is by session and never by person: whichever member of a team wakes a sandbox, it gets
+the files of the session it runs for and of no other.
 
 **Logs.** Ids, the step, the reason and durations. Never a path, a pattern, a file name or the command.
 
