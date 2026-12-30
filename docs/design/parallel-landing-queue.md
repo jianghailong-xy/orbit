@@ -761,7 +761,7 @@ The production data gave no reason to change these:
 
 ### 3.12 Hold main
 
-Rules, wording and the board are in [the design](../landing-hold-design.md) (its rules are cited here as R1–R10). This section settles what it leaves open, against the code at `66652bd3f4`. Nothing here is built yet; names below are the ones to build.
+Rules, wording and the board are in [the design](../landing-hold-design.md) (its rules are cited here as R1–R10). This section settles what it leaves open, against the code at `66652bd3f4`. Built so far: the table (migration `2522`), the switch, and a hold's own life in `projects/landing-hold.ts`, from the request to its end. Nothing waits on a hold yet. The other names below are the ones to build.
 
 #### 3.12.1 The table
 
@@ -783,7 +783,7 @@ One table, `landing_hold`. Its migration takes the first free number when it is 
 | `approved_at`, `approved_by_id`, `limit_minutes` | timestamptz, uuid, int | Who approved, and for how long |
 | `taking_at`, `held_at`, `expires_at` | timestamptz | `expires_at` is `held_at + limit_minutes`, plus extensions |
 | `extension_count`, `extended_minutes`, `reminded_at` | int, int, timestamptz | `reminded_at` is cleared by an extension, so the next end is announced too |
-| `awaiting_owner_since` | timestamptz | Set when the holder's approval card reaches the owner (`reviewHolder: OWNER`), cleared when it leaves `AWAITING_OWNER` |
+| `awaiting_owner_since` | timestamptz | Set when the holder's approval card reaches the owner (`reviewHolder: OWNER`), or while the coordinator's question about it is open; cleared when neither is so. One that was already waiting counts from the start of the hold |
 | `ended_at`, `freed_at` | timestamptz | When it left `HELD` or `TAKING`, and when its line was empty |
 | `turn_kind`, `turn_id`, `turn_at` | text, uuid, timestamptz | The one write let through now: `SESSION_MERGE`, `PROJECT_LANDING`, `PULL_REQUEST`, `LAND_PROMOTION` or `PUSH`. Used by the line, by Merge now and by a Push the owner insists on |
 | `figures`, `delayed` | jsonb | §3.12.7 |
@@ -828,7 +828,7 @@ While a hold is `TAKING`, the holder's own `PREPARE_CANDIDATE` is not handed out
 | Push on the main checkout | Its `main_checkout_request` row, looked at again when it is handed to the runner | Finishes it as refused, naming the holder and the end time |
 | `LAND_PROMOTION` (projects without a sealed policy) | The claimed job | Gives it back as `releaseIntegrationJob` does |
 
-`LAND_TASK` and `STAGE_TASK` write project branches and are not affected. `TAKING` becomes `HELD` when no mark of another write is left. A mark whose runner has not been heard from for 2 minutes is no longer waited for, and neither is a `merging_at` older than that. A `pending` session merge that no runner has claimed is not under way: it moves to the line, with `merge_requested_at` as its ticket.
+`LAND_TASK` and `STAGE_TASK` write project branches and are not affected. `TAKING` becomes `HELD` when no mark of another write is left. A hold still `TAKING` after as many minutes as its limit ends as `EXPIRED`. A mark whose runner has not been heard from for 2 minutes is no longer waited for, and neither is a `merging_at` older than that. A `pending` session merge that no runner has claimed is not under way: it moves to the line, with `merge_requested_at` as its ticket.
 
 **Lock order.** `landing_hold` joins rank 60 of `lock-order.ts` and is the last row taken in it: candidate, job, pull request, hold. A transaction that holds a `landing_hold` row never locks a session (rank 30).
 

@@ -190,6 +190,7 @@ import {
   isCandidateJobKind,
 } from '../projects/landing-candidate';
 import { fastCarryOffer } from '../projects/landing-fast-carry';
+import { followCandidateInTx } from '../projects/landing-hold';
 import { recordRetiredCandidateRefsDeletedInTx, retiredCandidateRefsFor } from '../projects/landing-candidate-ref-cleanup';
 import { resolveCandidateReceiptSubjects, writeCandidateLandedReceiptsInTx } from '../projects/landing-candidate-receipts';
 import type { CandidateJobSettledEvent } from '../projects/landing-candidate.service';
@@ -2835,10 +2836,12 @@ export async function applyIntegrationJobResult(
       // Agent-First Landing §7.5: atomically transition LANDING -> PULL_REQUEST (releasing the J1
       // partial unique index while GitHub CI/reviews wait).
       if (job.kind === 'LAND_CANDIDATE' && job.landingId) {
-        await tx.projectLandingCandidate.updateMany({
+        const moved = await tx.projectLandingCandidate.updateManyAndReturn({
           where: { landingId: job.landingId, ownerId: job.ownerId, state: 'LANDING' },
           data: { state: 'PULL_REQUEST', pullRequestId },
+          select: { id: true },
         });
+        for (const candidate of moved) await followCandidateInTx(tx, candidate.id);
       }
       await appendCheckResultEvents(tx, { job, checks: checks.filter(isRunnerCheck), finishedAt: new Date() });
       // The claim is over (§4.6 X-E5): no runner holds the job now, so an item about its silence is answered.
@@ -3031,6 +3034,7 @@ export async function applyIntegrationJobResult(
             },
             select: { id: true },
           });
+          await followCandidateInTx(tx, candidate.id, now);
           mergedCandidateId = candidate.id;
         }
       }

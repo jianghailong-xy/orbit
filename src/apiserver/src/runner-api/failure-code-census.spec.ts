@@ -172,6 +172,10 @@ const NOT_A_WRITE: Record<string, Record<string, string>> = {
     "| { outcome: 'FAILED'; status: number; error: string };": 'an email send result',
     "return { outcome: 'FAILED', status, error };": 'an email send result',
   },
+  'projects/landing-hold.ts': {
+    "FAILED: { outcome: 'FAILED' },": 'how a hold on a branch ended, not a turn',
+    "CONFLICT: { outcome: 'FAILED', reason: 'CONFLICT' },": 'how a hold on a branch ended, not a turn',
+  },
   'projects/criterion-check-ended.ts': { "outcome: 'FAILED',": 'a criterion confirmation, not a turn' },
   'runner-api/runner-api.controller.ts': { "where: { sessionId, outcome: 'FAILED' },": 'a read' },
   'runner-api/turn-outcome.ts': {

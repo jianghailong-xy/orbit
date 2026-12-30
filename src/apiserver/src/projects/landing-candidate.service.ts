@@ -88,6 +88,7 @@ import { candidateHostSession } from './landing-candidate-host-session';
 import { writeCandidateLandedReceiptsInTx } from './landing-candidate-receipts';
 import { carriedPlanSteps, fastCarryAttestOf, fastCarryOffer, type FastCarryProof } from './landing-fast-carry';
 import { openCandidateFailureItemInTx } from './landing-fix-handoff';
+import { followCandidateInTx, readLandingHoldSwitch, reapLandingHolds } from './landing-hold';
 import { openCandidateLanding, settleCandidateLanding } from './landing-session';
 import { appendIntegrationJobEvent, fastCarriedText } from './project-integration-event';
 import { stopInFlightJob } from './project-integration-line';
@@ -353,11 +354,16 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     void this.reconcileOwnerReviews().catch((error) => {
       this.logger.warn(`landing owner-review reconcile failed: ${(error as Error)?.message ?? error}`);
     });
+    for (const entry of readLandingHoldSwitch().unreadable) {
+      this.logger.warn(`ORBIT_LANDING_HOLD_REPOS names no repository in "${entry}": it is ignored`);
+    }
     this.reaperTimer = setInterval(() => {
       if (this.reapingOrphans) return;
       this.reapingOrphans = true;
       void timeLoopTick('landing_candidate_reaper', (tick) => runSettledStagingPass(this.prisma)
         .catch((error) => this.logger.warn(`settled staging pass failed: ${(error as Error)?.message ?? error}`))
+        .then(() => reapLandingHolds(this.prisma))
+        .catch((error) => this.logger.warn(`landing hold pass failed: ${(error as Error)?.message ?? error}`))
         .then(() => this.reconcileCandidateJobs(undefined, tick))
         .then(() => this.reapOrphanedPolicyGateCandidates({}, tick))
         .then(() => this.surfaceOwnerReviewsDue(undefined, tick))
@@ -1256,6 +1262,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           data: { state: 'CONFLICT', settledAt: now },
           select: { id: true },
         });
+        await followCandidateInTx(tx, candidate.id, now);
         const prepareJob = await tx.projectIntegrationJob.findFirst({
           where: { landingId: candidate.landingId, kind: 'PREPARE_CANDIDATE' },
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -1288,6 +1295,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         data: { state: 'FAILED', failureCode: 'PREPARE_ERROR', settledAt: now },
         select: { id: true },
       });
+      await followCandidateInTx(tx, candidate.id, now);
       const openItemId = await this.policyGate.openCandidateExceptionItemInTx(tx, {
         ownerId: candidate.ownerId,
         projectId: candidate.projectId,
@@ -1725,6 +1733,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           },
           select: { id: true },
         });
+        await followCandidateInTx(tx, candidate.id, now);
       }
       return {
         candidateId: candidate.id,
@@ -1903,6 +1912,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
             data: { state: 'AWAITING_OWNER', queuedBy: null, decidedById: null },
             select: { id: true },
           });
+          await followCandidateInTx(tx, candidate.id);
           return { candidate, landJobId: null, wakeRunnerIds: [] };
         }
         return { candidate, ...await this.enterLandingInTx(tx, candidate, candidate.id !== justQueuedId) };
@@ -2062,6 +2072,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         },
         select: { id: true },
       });
+      await followCandidateInTx(tx, candidate.id);
       return candidate;
     }, loggedRetry(this.logger, 'landingCandidate.decline'));
 
@@ -2368,6 +2379,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         },
         select: { id: true },
       });
+      await followCandidateInTx(tx, candidate.id);
       return {
         candidate,
         from: candidate.state as ProjectLandingCandidateState,
@@ -2549,6 +2561,8 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           reason: input.reason,
         });
       }
+
+      await followCandidateInTx(tx, candidate.id, now);
 
       const sessionIds = new Set<string>();
       if (candidate.policySessionId) sessionIds.add(candidate.policySessionId);
@@ -2842,6 +2856,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           },
           select: { id: true },
         });
+        await followCandidateInTx(tx, parent.id, now);
         const opened = await openCandidateFailureItemInTx(tx, {
           ownerId: parent.ownerId,
           projectId: parent.projectId,
@@ -2971,6 +2986,8 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         },
         select: { id: true },
       });
+      // The child goes on under its parent's hold, to the same limit.
+      await followCandidateInTx(tx, parent.id, now);
 
       return {
         action: 'SPAWNED_CHILD' as const,
@@ -3227,6 +3244,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         },
         select: { id: true },
       });
+      await followCandidateInTx(tx, parent.id, now);
       await appendIntegrationJobEvent(tx, {
         jobId: input.jobId,
         key: `fast-carry:${carry.claimGeneration}`,
@@ -3670,6 +3688,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         data: { state: 'FAILED', failureCode: input.failureCode, settledAt: now },
         select: { id: true },
       });
+      await followCandidateInTx(tx, candidate.id, now);
       const opened = await openCandidateFailureItemInTx(tx, {
         ownerId: candidate.ownerId,
         projectId: candidate.projectId,
@@ -3853,6 +3872,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           where: { landingId: locked.landingId, state: 'QUEUED' },
           data: { state: 'CANCELLED', finishedAt: now, updatedAt: now },
         });
+        await followCandidateInTx(tx, locked.id, now);
         const opened = await openCandidateFailureItemInTx(tx, {
           ownerId: locked.ownerId,
           projectId: locked.projectId,
@@ -4052,6 +4072,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           data: { ownerReviewHolder: 'OWNER', ownerReviewEscalateAt: null },
         });
         if (updated.count === 0) return false;
+        await followCandidateInTx(tx, candidate.id, now);
         await settleOwnerReviewItemsInTx(tx, {
           projectId: candidate.projectId,
           candidateId: candidate.id,

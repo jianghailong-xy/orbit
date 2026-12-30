@@ -4364,6 +4364,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2490 creates `help_ask_feedback_update`, what the admins told the sender of a report, and copies each earlier answer
       // into it. No task, preserved relation, trigger, function or DONE fence is named.
       '2490_feedback_updates',
+      // 2522 creates `landing_hold`, one landing holding its target branch, with a foreign key to `project` and its
+      // indexes. No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
+      '2522_landing_hold',
       // 2530 adds two nullable session columns without a default: the commit a queued merge puts in, and the branch a merge
       // with no target goes into. No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
       '2530_session_merge_pinned_commit'],
