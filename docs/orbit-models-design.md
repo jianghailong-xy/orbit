@@ -122,10 +122,12 @@ engine on the runner ──orbit-gwm- token──▶ Orbit gateway ──Orbit's
 `/api/gw/models` reuses the relay, token and error code of `/api/gw/anthropic`. It passes Anthropic Messages through, so
 it needs no translation.
 
-- **Only `POST /v1/messages`** goes upstream. `count_tokens` is answered by Orbit's own estimate.
+- **Only `POST /v1/messages`** goes upstream; it is the only path OpenCode calls (§11.5). `count_tokens` is answered by
+  Orbit's own estimate.
+- **Only the fields on the list in §11.5** go upstream.
 - **The model must be exactly one on Orbit's list.** DeepSeek serves any `claude-opus*` name as V4 Pro at Pro's price, so
   an unknown name is refused, never forwarded.
-- **`max_tokens` is capped** at 32,000.
+- **`max_tokens` is capped** at 32,000, which is what OpenCode asks for.
 - **`metadata.user_id` is a random id per account.** DeepSeek keeps each id's cache separate, which stops one account's
   prompts being served from another's cache. DeepSeek asks for no personal information there.
 - **Server-side web search and the Files API are removed** in the first version: their cost is not covered by the hold.
@@ -136,19 +138,31 @@ it needs no translation.
 An agent can send many requests at once, so checking the balance alone is not enough.
 
 1. **Hold**, under the account's billing lock: the estimated input at the full input price, plus `max_tokens` of output.
-   If less than that is available, `max_tokens` is lowered to what fits; below 4,000 the request is refused.
+   The estimate is **the UTF-8 bytes of `messages`, `system` and `tools`, without image data, divided by 3, plus 1,024 for
+   each image** (§11.3), not `estimateInputTokens`.
+   If less than that is available, `max_tokens` is lowered to what fits; below 4,000 the request is refused with **402 and
+   the error type `billing_error`**, which ends the turn at once (§11.4). An answer cut short by a lowered `max_tokens` makes
+   OpenCode ask for the rest, twice at most; each of those requests has a hold of its own.
 2. **Relay** the stream without buffering it.
 3. **Settle** with the usage in the final `message_delta`, and release the hold. One request settles once.
+
+A new conversation sends two requests at the same moment, the answer and its title, so two holds are the ordinary case.
 
 | What happens | Charged |
 | --- | --- |
 | DeepSeek refuses or fails before any output | nothing |
 | The answer is complete | the usage DeepSeek reports |
-| The person interrupts, or the runner disconnects | DeepSeek's request is stopped; input as reported at the start, plus an estimate of the output already sent |
+| The person interrupts, or the runner disconnects, before `message_start` | nothing; the gateway keeps DeepSeek's request open until `message_start`, then closes it (§11.1) |
+| The same, or DeepSeek's stream breaks, after `message_start` but before any output | nothing |
+| The same, once output has begun | DeepSeek's request is stopped; input as reported in `message_start`, plus one output token for each `content_block_delta` received |
 | The server crashes | nothing; the hold expires after 15 minutes and is logged |
 | The input estimate was too low | actual usage; the balance can go slightly below zero |
 
-A daily job compares the total with DeepSeek's own usage and tells an administrator when they differ by more than 2%.
+**The input-estimate error** is the only way a request can cost more than its hold. In the probe 1 request of 106 did, by
+about 6,500 tokens, or $0.001. The densest text tried would make the input 2.1 times its estimate (§11.3).
+
+A daily job compares the total with DeepSeek's own usage and tells an administrator when they differ by more than 2%. DeepSeek
+charges a request 2 to 4 minutes after it ends, so the job waits before it reads a day.
 
 ### 5.4 Engine
 
@@ -160,7 +174,9 @@ Orbit sells needs a reading of Anthropic's terms first, so it comes later.
 
 DeepSeek allows an account 2,500 requests at once on Flash and 500 on Pro. Orbit allows an account 4 at once on the
 free credit and 16 when it pays, and asks DeepSeek for a higher limit when total use passes half. A 429 from DeepSeek is
-passed on as one, and the engine tries again.
+passed on as one, and the engine tries again: 10 times over about 85 seconds, then the turn fails. OpenCode obeys
+`retry-after` however long it is, so the gateway never sends one above 30 seconds. Orbit's own limit on requests at once
+answers 429 in the same way; running out of money never does (§11.4).
 
 ## 6. The money
 
@@ -242,7 +258,7 @@ it is on main. Step 4 needs real payments, which no project covers yet.
 
 1. **Probe** (no product change). OpenCode through a pass-through to DeepSeek.
    *Settles:* what usage an interrupted stream reports; which moment decides DeepSeek's peak price; how far the input estimate
-   is off, on real sessions; which status stops the engine from retrying when money runs out.
+   is off, on real sessions; which status stops the engine from retrying when money runs out. *Answered* in §11.
 2. **Gateway, usage and free credit.** Behind the switch, web first, then macOS, iOS and Android.
    *Checks:* the key appears in no runner environment, log or answer; 20 requests at once on the last cent hold no more
    than there is; an unknown model name is refused; each row of the table in §5.3; the server's daily limit; an account
@@ -278,3 +294,111 @@ They do not decide whether paying is built. After step 4, watch the share of use
 - The largest monthly limit an account may set is $100 or ¥700.
 
 **Open:** the yuan prices, to be set before step 3.
+
+## 11. What the probe measured
+
+2026-12-30, 01:47 to 04:05 UTC. OpenCode 2.7.0, the package the Cloud image pins, ran against a throwaway pass-through to
+`https://api.deepseek.com/anthropic` with the model `deepseek-flash`. Only counts were kept. What DeepSeek billed was read from
+the account's balance, which moves in steps of ¥0.01; one other user of the account made small charges at times, so the
+billed figures are good to about ¥0.04. Two passes are left out: one read the balance before the charges had arrived, and
+during the other the account's other use was larger than the test.
+
+### 11.1 What an interrupted stream reports, and what is billed
+
+`message_start` already carries the final input count, split into cached and not: it equalled the last `message_delta` in 106
+of 106 complete requests. Its output count is always 0. The final usage never arrives on a stream that was cut.
+
+At peak prices, with about 70,000 input tokens that were not cached, unless the row says otherwise:
+
+| Stopped | Requests | In full it would cost | DeepSeek billed |
+| --- | --- | --- | --- |
+| Not stopped (control) | 3 | ¥0.42 | ¥0.42 |
+| 30 ms after sending, before any answer | 4 | ¥0.56 | ¥0.42 |
+| 300 ms after sending, before any answer | 3, then 4 | ¥0.42, ¥0.56 | ¥0.29, ¥0.43 |
+| At `message_start` | 3, then 4, then 4 | ¥0.42, ¥0.56, ¥0.56 | at most ¥0.01, ¥0.02, ¥0.10 |
+| After 800 characters of output | 4 | ¥0.57 for the input and what was received | ¥0.60 |
+| After 800 characters, short input | 30 | ¥0.06 for what was received | ¥0.10 |
+| After 8,000 characters, short input | 12 | ¥0.10 for what was received | ¥0.11 |
+
+- **Once output has begun, the whole input is billed, and the output up to about where it was cut.** Generation stops; it
+  does not run on to `max_tokens`.
+- **A request cut before `message_start` is usually billed in full**, about three in four, though it reported nothing.
+- **A request cut at `message_start` was not billed**, in 11 of 11. This is observed, not documented, so it may change. The
+  gateway therefore waits for `message_start`, which came 0.1 to 0.9 seconds after sending, before it closes a request
+  nobody wants any more. The daily comparison would show a change.
+- **One `content_block_delta` is one output token:** 25,022 of each over four long answers, and the same with thinking.
+  Chinese text with emoji had 583 for 600 tokens.
+- OpenCode closes its connection within 30 ms of being stopped.
+- When a stream breaks in the middle, OpenCode sends the request again, 7 times in 50 seconds, so each try can be
+  billed.
+
+### 11.2 Which moment decides the peak price
+
+**Not settled yet.** DeepSeek's [price page](https://api-docs.deepseek.com/quick_start/pricing) gives the hours and does not say
+which moment counts. A first measurement across 04:00 UTC could not tell: only one answer crossed the boundary.
+
+**Until it is settled, a usage row records DeepSeek's cost at the peak price when the request was sent or ended in peak hours.**
+
+### 11.3 How far the input estimate is off
+
+106 requests from 18 OpenCode runs on a copy of this repository: reading and editing code, long documents in English and
+Chinese, running commands, and 10 requests with one to three images. Input was 485 to 97,747 tokens.
+
+| Estimate | Reported ÷ estimate: median | 99% are below | Highest |
+| --- | --- | --- | --- |
+| `estimateInputTokens`: characters ÷ 4 | 1.02 | 1.51 | 1.65 |
+| Characters ÷ 4, images as 1,024 | 1.02 | 1.51 | 1.65 |
+| UTF-8 bytes ÷ 4, images as 1,024 | 1.02 | 1.14 | 1.65 |
+
+- **`estimateInputTokens` needs a margin of 1.51 for 99%,** because Chinese text has more tokens for each character. It also
+  counts an image's base64 as text, which made requests with images 8 to 24 times too high: one 1370×1146 screenshot
+  would hold about 44,000 tokens for at most 1,024.
+- **DeepSeek counts at most 1,024 tokens for an image**, whatever its size
+  ([Vision](https://api-docs.deepseek.com/guides/vision)).
+- **Use bytes ÷ 3 plus 1,024 an image.** It covered 105 of 106. The one it missed held a printed file of random ids and hashes.
+- **The worst text** is random base64, at 0.69 tokens a byte against the 0.33 held. Random ids are 0.62, hexadecimal 0.57,
+  emoji 0.50, JSON 0.40 and Chinese 0.27. Holding for the worst would double every hold.
+- Requests of one run resemble each other, so 99% is a guide, not a guarantee. The gateway should record estimate and
+  reported input for each request, and the divisor should be looked at again after step 2.
+
+### 11.4 What ends a turn, and what a 429 does
+
+| The gateway answers | OpenCode |
+| --- | --- |
+| **402 `billing_error`** | **one request, then the turn ends with our message, marked `provider.quota`** |
+| 400 `invalid_request_error`, 401 `authentication_error`, 403 `permission_error` | one request, then the turn ends |
+| 429 `rate_limit_error` | 11 requests over 80 to 87 seconds, 2 to 12 seconds apart, then the turn fails |
+| 429 with `retry-after: 5` | the same, never sooner than 5 seconds |
+| 429 with `retry-after: 3600` | waits the whole hour, and the turn looks stuck |
+| 429 with `billing_error`, or with `x-should-retry: false` | one request, then the turn ends |
+| 500 `api_error`, 503 or 529 `overloaded_error` | 11 requests, as for 429 |
+| 200, then an `error` event with `billing_error` | one request, then the turn ends |
+| 200, then an `error` event with `overloaded_error` | 11 requests |
+
+The body is Anthropic's: `{"type":"error","error":{"type":"billing_error","message":"…"}}`. The message is shown to the person
+as it is, so it is the place to say "Your free use is finished". The title request is sent once and never retried.
+
+**`max_tokens` limits the output.** DeepSeek's documents say it may be raised for some OpenCode requests in thinking mode. It
+was not: with 300, each of 6 such requests stopped at exactly 300. If that changes, the output a hold covers is no longer
+the most a request can cost, so the gateway logs any answer longer than its `max_tokens`.
+
+### 11.5 What OpenCode sends
+
+**Path:** `POST /v1/messages`, always streamed. No `count_tokens`, no list of models, in 106 requests.
+
+**Top-level fields:** `model`, `system`, `messages`, `tools` (not on the title request), `stream`, `max_tokens` (32,000). With
+a thinking budget in its configuration it also sends `thinking` (`type`, `budget_tokens`). It sent no `metadata`,
+`temperature`, `tool_choice` or `output_config`. Without `thinking`, DeepSeek thinks by default.
+
+**Inside them:**
+
+- `system[]`: `text` blocks.
+- `tools[]`: `name`, `description`, `input_schema`; no `type`, so no server tools.
+- `messages[]`: `role` and `content[]`, with the blocks `text`; `thinking` (`thinking`, `signature`); `tool_use` (`id`, `name`,
+  `input`); `tool_result` (`tool_use_id`, `content[]` of `text` and `image`); and `image` (`source`: `type` `base64`,
+  `media_type`, `data`).
+- `cache_control` (`type: ephemeral`) on system, tool, text and tool-result blocks; DeepSeek ignores it.
+
+**Headers:** `x-api-key`, `anthropic-version`, `anthropic-beta` (`interleaved-thinking-2025-05-14`), `user-agent`, `b3`,
+`traceparent`, `x-session-affinity`, `x-session-id`, and `x-opencode-client`, `-project`, `-session` and `-session-id`. The
+gateway sends none of the last eight on: they name a person's session and project to DeepSeek and are not needed.
