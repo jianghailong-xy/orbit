@@ -100,6 +100,8 @@ This is the entry point for Orbit's user, operator, contributor, and maintainer 
   for, reaches with `orbit sandbox exec`, runs its checks in, and can wake again for 30 days after it stops.
 - [Account balance](account-balance-design.md) — draft: counting, limiting and charging cloud compute beyond the plan, in the
   account's local currency, from a prepaid balance.
+- [Orbit models](orbit-models-design.md) — draft: models on Orbit's own key, with a free credit first and then paid from the
+  prepaid balance.
 - [Interactive runner sessions](interactive-claude-runner-design.md) — the original long-lived session design.
 - [Runner link protocol v1](runner-link-design.md) — one WebSocket per runner to its cell's gateway, protobuf
   frames, five traffic classes, presence, and the shadow-then-cutover plan that replaces the HTTP long polls.

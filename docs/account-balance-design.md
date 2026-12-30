@@ -1,8 +1,9 @@
 # Account balance: design
 
-Status: draft, revision 6 (2026-12-27), for the owner's review. Nothing here is built. The owner's decisions are in §11.
+Status: draft, revision 7 (2026-12-30), for the owner's review. Nothing here is built. The owner's decisions are in §11.
 Claude Fable 5.2 and Gemini 4 Carbon reviewed revisions 1 and 5 against the code; §10 says what each finding changed.
-They have not seen revision 6, or the yuan prices added to it since.
+They have not seen revision 6, the yuan prices added to it since, or revision 7, which lets the balance pay for Orbit's
+own models ([orbit-models-design.md](orbit-models-design.md)).
 
 An account can add money to Orbit in advance, and cloud compute beyond its plan draws it down. **Each account has one
 billing currency, and its prices, extra usage, cap, balance and bills are all in it.** There is no credit unit. Amounts
@@ -45,8 +46,9 @@ design builds on it.
 
 1. An account sees one currency everywhere. Included usage is shown in core-hours, extra usage in money with its hours
    beside it: "$1.20 extra (30 core-hours)", or "¥6.00 extra (30 core-hours)".
-2. The balance pays for compute beyond the plan and, for people without a card, for the plan (§6.7). It never pays for AI
-   tokens, anything sold by someone else, or another account (§7).
+2. The balance pays for compute beyond the plan, for Orbit's own models once an owner turns that on
+   ([orbit-models-design.md](orbit-models-design.md)) and, for people without a card, for the plan (§6.7). It never pays
+   for a person's own AI sign-ins or keys, anything sold by someone else, or another account (§7).
 3. Money belongs to the account, personal or team, never to a member.
 4. Nothing is charged that a person did not turn on, by adding money or by setting a cap.
 5. An agent can see the limits and why it is held. It can never top up, raise a cap or ask for a refund.
@@ -230,7 +232,8 @@ currency, applies to each period, and 0 means no extra usage.
 **Currency.** The balance is in the account's currency, so paying ¥50 gives ¥50.00, and exchange rates never move it.
 The order also records the tax and the total, in the currency's smallest unit. Tax is never balance.
 
-**Only Pro and Team can add money**, because Free has no extra usage. Someone on Free without a card starts a plan with
+**Only Pro and Team can add money for compute**, because Free has no extra usage. Letting Free add money for Orbit models
+is an open question (orbit-models-design.md §6.3, Q3). Someone on Free without a card starts a plan with
 one payment of exactly its price, such as ¥99 (§6.7).
 
 **Adding money is permission to spend it.** The spend cap becomes optional: with none, an account can use what is
@@ -358,8 +361,8 @@ Sources: Stripe [Alipay](https://docs.stripe.com/payments/alipay),
 wallets, with yuan. What follows from it:
 
 - **Before the first real payment:** the company exists, Stripe has approved the account and both wallets, and Stripe has
-  confirmed in writing that it accepts a prepaid balance for cloud compute, with any limit on it. Building and testing
-  in Stripe's test mode can start sooner.
+  confirmed in writing that it accepts a prepaid balance for cloud compute and Orbit's own AI models, with any limit on
+  it. Building and testing in Stripe's test mode can start sooner.
 - **Teams and WeChat Pay:** Stripe offers it for sales to consumers only. Ask whether a team may use it; until then a
   team is offered cards and Alipay.
 - **Stored value.** The [Payment Services Act 2019](https://upload.wikimedia.org/wikisource/en/c/cb/Payment_Services_Act_2019.pdf),
@@ -482,6 +485,9 @@ consumer law were not.
 - Top-ups of 20, 50 and 100, and other amounts (§6.2).
 - Billing is under Resources in Settings, its large figure is the whole balance, and outside it only the warning on
   Sandboxes appears (§6.6).
+
+**Decided by the owner, 2026-12-30:** the balance may also pay for Orbit's own models. A person's own sign-ins and keys
+stay unmetered (§2).
 
 **Open:**
 
