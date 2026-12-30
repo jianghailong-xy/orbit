@@ -10,7 +10,7 @@ import { answerersOf } from '../push/work-recipient';
 import { mergeQueueTurnId, queuedMergeResult, queuedMergeSkipped, type QueuedMergeOutcome } from '../sessions/merge-queue-turn';
 import { QUEUED_MERGE_CLAIM_MS, moveMergeToLine } from '../sessions/queued-merge';
 import { SessionsService } from '../sessions/sessions.service';
-import { LANDING_HOLD_LOST_WRITE_MS, assertSwitchedOn, checkedMinutes, lockHeldBranchInTx, outdated } from './landing-hold';
+import { LANDING_HOLD_LOST_WRITE_MS, assertSwitchedOn, checkedMinutes, lockHeldBranchInTx, outdated, withLetFirst } from './landing-hold';
 import { lineOf, lockHoldInTx, mergesOutOfLine, nextInLine, unclaimedMergesInto, writeUnderWay, type LineItem } from './landing-hold-line';
 import { branchName } from './project-criterion-landing';
 
@@ -118,15 +118,11 @@ export class LandingHoldLineService {
           message: 'Only a merge that waits in line, or a landing that has passed its checks and waits to land, can go in first.',
         });
       }
-      const figures = hold.figures as { letFirst?: Prisma.InputJsonValue[] };
       await tx.landingHold.update({
         where: { id: hold.id },
         data: {
           turnKind: input.kind, turnId: input.id, turnAt: now,
-          figures: {
-            ...figures,
-            letFirst: [...(figures.letFirst ?? []), { kind: input.kind, id: input.id, allowedById: input.allowedById, allowedAt: now.toISOString() }],
-          },
+          figures: withLetFirst(hold, { kind: input.kind, id: input.id, allowedById: input.allowedById }, now),
           ...(extendMinutes === null ? {} : {
             expiresAt: new Date(Math.max(hold.expiresAt!.getTime(), now.getTime()) + extendMinutes * 60_000),
             extensionCount: { increment: 1 }, extendedMinutes: { increment: extendMinutes }, remindedAt: null,

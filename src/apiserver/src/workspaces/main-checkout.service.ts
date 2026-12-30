@@ -50,9 +50,9 @@ import { RUNNER_BEATS, runnerIsOnline, runnerPresentAt } from '../runners/runner
 import { announceSystemLine, writeSystemLine, type WrittenSystemLine } from '../sessions/session-system-line';
 import { everybodyIn } from '../auth/work-visibility';
 import { holdOnBranch, holdsToWaitFor, landingHoldsInUse, mustWaitFor } from '../projects/landing-hold-check';
-import { LANDING_HOLD_LOST_WRITE_MS } from '../projects/landing-hold';
+import { LANDING_HOLD_LOST_WRITE_MS, landingHoldEnabled, lockHeldBranchInTx, withLetFirst } from '../projects/landing-hold';
 import { writeUnderWay } from '../projects/landing-hold-line';
-import { branchName } from '../projects/project-criterion-landing';
+import { branchName, landingRepositoryIdentity } from '../projects/project-criterion-landing';
 import { heldForOf, heldUntil } from '../sessions/queued-merge';
 
 /**
@@ -564,11 +564,18 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
    * A push the owner insists on. It takes the hold's turn with the row that asks for it, so nothing else moves the branch
    * until it has finished, and it waits for nothing: when something is moving the branch already, it is refused.
    */
-  private createWithTurn(data: Prisma.MainCheckoutRequestUncheckedCreateInput, branch: string): Promise<{ id: string }> {
+  private createWithTurn(
+    data: Prisma.MainCheckoutRequestUncheckedCreateInput & { askedById: string }, branch: string,
+  ): Promise<{ id: string }> {
     return withTransactionRetry(this.prisma, async (tx) => {
+      const repoUrl = (await tx.workspace.findUnique({ where: { id: data.workspaceId }, select: { repoUrl: true } }))?.repoUrl;
+      const repoKey = landingRepositoryIdentity(repoUrl);
+      // Before any row: the lock a landing is let into the branch under, so the holder does not begin to land meanwhile.
+      if (repoKey && landingHoldEnabled(repoKey)) {
+        await lockHeldBranchInTx(tx, { ownerId: data.ownerId, repoKey, branchRef: `refs/heads/${branchName(branch)}` });
+      }
       const row = await tx.mainCheckoutRequest.create({ data, select: { id: true } });
-      const workspace = await tx.workspace.findUnique({ where: { id: data.workspaceId }, select: { repoUrl: true } });
-      const hold = await holdOnBranch(tx, { ownerId: data.ownerId, repoUrl: workspace?.repoUrl, branch }, { lock: true });
+      const hold = await holdOnBranch(tx, { ownerId: data.ownerId, repoUrl, branch }, { lock: true });
       if (!hold) return row;
       const now = new Date();
       const holder = await tx.projectLandingCandidate.findUnique({ where: { id: hold.candidateId }, select: { state: true } });
@@ -578,7 +585,10 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
           code: 'LANDING_HOLD_BUSY', message: `Something is being merged into ${branch} right now. Try again when it has finished.`,
         });
       }
-      await tx.landingHold.update({ where: { id: hold.id }, data: { turnKind: 'PUSH', turnId: row.id, turnAt: now }, select: { id: true } });
+      await tx.landingHold.update({ where: { id: hold.id }, data: {
+        turnKind: 'PUSH', turnId: row.id, turnAt: now,
+        figures: withLetFirst(hold, { kind: 'PUSH', id: row.id, allowedById: data.askedById }, now),
+      }, select: { id: true } });
       return row;
     }, loggedRetry(this.logger, 'mainCheckout.pushAnyway'));
   }

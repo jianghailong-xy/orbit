@@ -844,10 +844,11 @@ While a hold is `TAKING`, the holder's own `PREPARE_CANDIDATE` is not handed out
 | A candidate ends (`LANDED`, `FAILED`, `CONFLICT`, `CANCELLED`, `DECLINED`, `PULL_REQUEST`) | candidate; its job; hold. The hold ends in the same transaction (R1); one still `REQUESTED` becomes `CLOSED`, `OUTDATED` |
 | `handleUpstreamMoved`, `attestFastCarry` | As today; then hold, to move `candidate_id` |
 | Limit reached, or no answer from the owner | candidate; hold. Does nothing when the candidate is `QUEUED_TO_LAND` or `LANDING` (R3) |
-| Release, extend, Merge now, choose the next turn, declare `FREE` | hold alone; what waits is read, not locked |
+| Release, extend, choose the next turn, declare `FREE` | hold alone; what waits is read, not locked |
+| Merge now | The same advisory lock; hold. What waits is read, not locked |
 | Dispatch a session merge | A new transaction: session; hold, to see that the turn is still its own |
 | A pull request that would merge | Pull request; hold, once `merging_at` is committed |
-| A Push the owner insists on | Its request; hold, to take the turn |
+| A Push the owner insists on | The same advisory lock; its request; hold, to take the turn. The holder's landing therefore begins before it, and the push is refused, or waits until it has finished |
 
 Advisory locks come first in their transaction and follow the existing form: `pg_advisory_xact_lock(4000000 + <migration>, hashtext(key))`. A session row is still written once per transaction (I3). Every transaction above goes into `db-write-inventory.ts`.
 

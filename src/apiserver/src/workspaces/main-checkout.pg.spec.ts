@@ -828,6 +828,8 @@ test('push anyway: the owner\'s push goes into a held branch, alone, and the bra
   assert.equal(anyway.status, 'pending');
   const row = await w.prisma.mainCheckoutRequest.findFirstOrThrow({ where: { requestId: anyway.requestId } });
   assert.deepEqual(await turn(), ['HELD', 'PUSH', row.id]);
+  const { letFirst } = (await holds.holdOf(hold.id)).figures as { letFirst: Array<Record<string, string>> };
+  assert.deepEqual(letFirst.map(({ allowedAt: _, ...one }) => one), [{ kind: 'PUSH', id: row.id, allowedById: w.ownerId }], 'who let it in is written down');
   await holds.line.advance();
   assert.deepEqual(await turn(), ['HELD', 'PUSH', row.id], 'the turn lasts as long as the push');
   // The holder's landing does not go in at the same moment.
@@ -851,6 +853,91 @@ test('push anyway: the owner\'s push goes into a held branch, alone, and the bra
 
   // Only push takes it.
   await assert.rejects(commit(w, randomUUID(), { overrideHold: true }), BadRequestException);
+});
+
+/**
+ * A held branch whose landing has passed and waits for its turn, with nothing moving the branch; and a way to stop a
+ * transaction half way: `freeze` locks a table against writes from another connection, `waiting` lists what waits for a lock.
+ */
+async function aboutToLand(t: Parameters<typeof landingHoldWorld>[0]) {
+  const p = await pushWorld(t);
+  const { w, holds, holder, push, handed, pushed } = p;
+  const hold = await holds.start(holder, new Date());
+  await push({ overrideHold: true });
+  await holds.pass(holder);
+  await pushed((await handed())[0]!);
+  const stands = async () => {
+    const { turnKind } = await holds.holdOf(hold.id);
+    return { landing: (await holds.rowOf(holder.id)).state, turn: turnKind };
+  };
+  assert.deepEqual(await stands(), { landing: 'QUEUED_TO_LAND', turn: null });
+  const { serialKey } = await holds.rowOf(holder.id);
+  const lands = () => holds.candidates.promoteQueue(serialKey);
+  const freeze = async (table: 'landing_hold' | 'project_integration_job') => {
+    await holds.side.query('BEGIN');
+    await holds.side.query(`LOCK TABLE "${table}" IN SHARE MODE`);
+    return async () => void await holds.side.query('ROLLBACK');
+  };
+  const waiting = async () => (await w.prisma.$queryRaw<Array<{ query: string }>>`
+    SELECT "query" FROM pg_stat_activity
+     WHERE "wait_event_type" = 'Lock' AND "datname" = current_database() ORDER BY "query_start"`).map((one) => one.query);
+  /** Until `count` statements wait for a lock, or `call` has ended. */
+  const until = async (count: number, call?: Promise<unknown>) => {
+    let ended = false;
+    void call?.then(() => { ended = true; }, () => { ended = true; });
+    for (const deadline = Date.now() + 15_000; Date.now() < deadline;) {
+      if (ended || (await waiting()).length >= count) break;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    return { ended, waiting: await waiting() };
+  };
+  return { ...p, stands, lands, freeze, until };
+}
+const BRANCH_LOCK = /pg_advisory_xact_lock\(4002522/;
+
+test('push anyway while the holder is beginning to land: it waits for that, and is refused', { skip }, async (t) => {
+  const { w, push, stands, lands, freeze, until } = await aboutToLand(t);
+  // The landing has seen that nobody has the turn, and stops where it writes its job.
+  const thaw = await freeze('project_integration_job');
+  const landing = lands();
+  assert.match((await until(1, landing)).waiting[0] ?? '', /project_integration_job/);
+  const requestId = randomUUID();
+  const pushing = push({ overrideHold: true, requestId });
+  const refused = assert.rejects(pushing, (error: { getResponse(): { code?: string } }) => {
+    assert.equal(error.getResponse().code, 'LANDING_HOLD_BUSY');
+    return true;
+  });
+  refused.catch(() => undefined);
+  const seen = await until(2, pushing);
+  await thaw();
+  assert.equal(seen.ended, false, 'the push does not go beside it');
+  assert.match(seen.waiting[1] ?? '', BRANCH_LOCK);
+  assert.ok(await landing);
+  await refused;
+  assert.deepEqual(await stands(), { landing: 'LANDING', turn: null });
+  assert.equal(await w.prisma.mainCheckoutRequest.count({ where: { requestId } }), 0, 'and leaves nothing behind');
+});
+
+test('push anyway just before the holder lands: the landing waits until the push has finished', { skip }, async (t) => {
+  const { push, handed, pushed, stands, lands, freeze, until } = await aboutToLand(t);
+  // The push has seen that the holder is not landing, and stops where it takes the turn.
+  const thaw = await freeze('landing_hold');
+  const pushing = push({ overrideHold: true });
+  assert.match((await until(1, pushing)).waiting[0] ?? '', /landing_hold/);
+  const landing = lands();
+  const seen = await until(2, landing);
+  const meanwhile = await stands();
+  await thaw();
+  assert.deepEqual([meanwhile.landing, seen.ended], ['QUEUED_TO_LAND', false], 'the landing does not begin beside it');
+  assert.match(seen.waiting[1] ?? '', BRANCH_LOCK);
+  assert.equal((await pushing).status, 'pending');
+  assert.equal(await landing, null);
+  assert.deepEqual(await stands(), { landing: 'QUEUED_TO_LAND', turn: 'PUSH' });
+  await lands();
+  assert.equal((await stands()).landing, 'QUEUED_TO_LAND', 'nor before the push has finished');
+  await pushed((await handed())[0]!);
+  await lands();
+  assert.deepEqual(await stands(), { landing: 'LANDING', turn: null });
 });
 
 test('push claimed as main is taken: the hold waits for it, and the next one is refused', { skip }, async (t) => {
