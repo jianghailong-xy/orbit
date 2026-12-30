@@ -1020,7 +1020,7 @@ Before anything is queued, `mergeHold` on the session (`{ holdId, branch, heldFo
 | `GET /landing-holds?projectId=&state=` | Members | Answers `{ holds }`, the newest 50, newest first. Another member's private request is listed only for an approver, without its title. The figures are read with a script, not here (§3.12.7) |
 | `POST /runner/projects/:id/landings/:candidateId/hold/request` | Coordinator session (`landing_hold_request`) | none |
 | `POST /runner/landing-holds/:id/release` | The holder's coordinator session (`landing_hold_release`) | none |
-| `POST /sessions/:id/merge` (existing) | As today | As today. Merge now before anything is queued is this route, then `merge-first`; when the second is refused, the merge stays in line |
+| `POST /sessions/:id/merge` (existing) | As today | As today |
 | `POST /sessions/:id/queued-merge/include-newer`, `…/cancel` | The person or session that asked | none |
 
 "Approver" is the owner, or in a team an `ADMIN` or `OWNER`. Those routes carry `@PatForbidden('OWNER_INTERACTIVE')` and refuse `X-Orbit-Session-Id`, like `/approve` on a candidate. A Push the owner insists on is the existing main-checkout action with `overrideHold: true`, under the same guard. It takes the hold's turn until the push has finished; the hold goes on. While something else is moving the branch it is refused with `LANDING_HOLD_BUSY`. The agent tools are `landing_hold_request`, `landing_hold_release` and `session_merge_cancel`.
@@ -1039,6 +1039,10 @@ The reminder and the result are claimed in the database before they are sent, so
 Merge now is accepted in `HELD` for a `READY` session merge or project landing, and refused while the holder is `LANDING` or another turn is running. A pull request or a `LAND_PROMOTION` job is refused with 400: it counts in `waitingCount` and goes in on its turn. It does not end the hold. The holder finds out that the branch moved as it does today, when it comes to land.
 
 It gives the item the hold's turn and sends it at once, so the item meets every gate it would meet in its own turn. The hold's end moves only by the `extendMinutes` the owner chose. It answers `{ outcome, reason, message, hold }`: `GOING_IN`, `MERGED`, `STILL_WAITING` (it could not go now and keeps its place; `reason` is its `skippedReason`) or `REFUSED` (a gate refused it and it left the line; `message` is the gate's sentence). `hold` is the hold afterwards, with `mergeFirst`. It is written down in `figures.letFirst` (§3.12.7) in the transaction that gives the turn.
+
+**Merge now before anything is queued** takes two calls: the client sends `POST /sessions/:id/merge`, and only when that answers `QUEUED_BEHIND_HOLD` sends `merge-first` for the merge now in line. If the second is refused, the merge stays queued and the client says so with the reason; if the hold ended before the first, the merge simply goes in and there is no second; if the first fails, nothing is queued.
+
+**"Don't extend"** on the 15-minute reminder sends nothing: the client remembers it on that device for that end time, so the reminder comes back when the end time changes.
 
 | Refusal code | When |
 | --- | --- |

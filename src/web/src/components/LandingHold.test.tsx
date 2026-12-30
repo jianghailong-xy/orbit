@@ -367,6 +367,26 @@ describe('Merge now', () => {
     expect(posts()[2]![1]).toEqual({ kind: 'SESSION_MERGE', id: 'S' });
   });
 
+  it('simply goes in, with no second call, when the hold ended before the merge was sent', async () => {
+    answers['/sessions/S/merge'] = () => ({ mergeStatus: 'pending' });
+    await bar({ mergeHold: before });
+    await press('Merge now instead…');
+    await press('Merge first');
+    expect(posts().map(([path]) => path)).toEqual(['/sessions/S/merge']);
+    expect(document.querySelector('[data-merge-first]')!.textContent).toBe('It is going into develop now.');
+  });
+
+  it('does not say anything is queued when the merge itself could not be sent', async () => {
+    answers['/sessions/S/merge'] = () => { throw new ApiError('The machine is offline.', 409); };
+    await bar({ mergeHold: before });
+    await press('Merge now instead…');
+    await press('Merge first');
+    expect(posts().map(([path]) => path)).toEqual(['/sessions/S/merge']);
+    expect(document.querySelector('.orbit-dialog [role="alert"]')!.textContent).toContain('The machine is offline.');
+    expect(text()).not.toContain('The merge is queued');
+    expect(document.querySelector('[data-merge-first]')).toBeNull();
+  });
+
   it('keeps the answer on screen when the bar it was asked from moves on', async () => {
     answers['/sessions/S/merge'] = () => ({ outcome: 'QUEUED_BEHIND_HOLD' });
     answered({});
