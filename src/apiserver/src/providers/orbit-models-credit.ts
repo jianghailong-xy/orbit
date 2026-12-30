@@ -40,15 +40,14 @@ export async function lockFreeUse(tx: Prisma.TransactionClient): Promise<void> {
 export async function freeUseOnDay(tx: Prisma.TransactionClient, now: Date): Promise<bigint> {
   const day = new Date(Math.floor(now.getTime() / DAY_MS) * DAY_MS);
   const sentAt = { gte: day, lt: new Date(day.getTime() + DAY_MS) };
-  const settled = await tx.orbitModelUsage.aggregate({
-    where: { paidFrom: PAID_FROM_CREDIT, sentAt, state: 'SETTLED' },
-    _sum: { deepseekCost: true },
+  // One statement, so one snapshot: settling does not take the lock, and a request that settled between two reads would be
+  // in neither.
+  const byState = await tx.orbitModelUsage.groupBy({
+    by: ['state'],
+    where: { paidFrom: PAID_FROM_CREDIT, sentAt, OR: [{ state: 'SETTLED' }, { state: 'HELD', holdExpiresAt: { gt: now } }] },
+    _sum: { deepseekCost: true, heldDeepseekCost: true },
   });
-  const held = await tx.orbitModelUsage.aggregate({
-    where: { paidFrom: PAID_FROM_CREDIT, sentAt, state: 'HELD', holdExpiresAt: { gt: now } },
-    _sum: { heldDeepseekCost: true },
-  });
-  return (settled._sum.deepseekCost ?? 0n) + (held._sum.heldDeepseekCost ?? 0n);
+  return byState.reduce((sum, { state, _sum }) => sum + ((state === 'SETTLED' ? _sum.deepseekCost : _sum.heldDeepseekCost) ?? 0n), 0n);
 }
 
 /**

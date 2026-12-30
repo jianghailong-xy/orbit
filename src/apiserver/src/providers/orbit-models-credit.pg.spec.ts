@@ -388,6 +388,27 @@ suite('the free credit for Orbit models, and the daily limit on free use', { tim
     release();
     await noon;
 
+    // A request that settles while the day is added up is in the sum all the same: here, right after the first read.
+    const racing = at(6 * 24);
+    const heldRow = await used(people[5].id, racing, 0n);
+    await db.orbitModelUsage.update({
+      where: { id: heldRow.id }, data: { state: 'HELD', heldDeepseekCost: 700n, endedAt: null, holdExpiresAt: new Date(racing.getTime() + 60_000) },
+    });
+    let settledDuring = false;
+    const reads = new Proxy(db.orbitModelUsage, {
+      get: (target, method) => async (...args: unknown[]) => {
+        const read = await (target as unknown as Record<PropertyKey, (...a: unknown[]) => Promise<unknown>>)[method](...args);
+        if (!settledDuring) {
+          settledDuring = true;
+          await db.orbitModelUsage.update({ where: { id: heldRow.id }, data: { state: 'SETTLED', deepseekCost: 600n } });
+        }
+        return read;
+      },
+    });
+    assert.equal(await freeUseOnDay({ orbitModelUsage: reads } as never, racing), 700n);
+    assert.ok(settledDuring);
+    assert.equal(await total(racing), 600n);
+
     // Every account at once, with room for three holds: three are served, never a fourth.
     gate = new Promise<void>((resolve) => { release = resolve; });
     const race = () => at(4 * 24 - 12);
