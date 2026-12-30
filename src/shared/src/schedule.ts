@@ -882,6 +882,8 @@ export interface ScheduleChangeRecord {
   revision: number;
   changedBy: ScheduleChangedBy;
   sessionId: string | null;
+  /** The person whose Allow applied it; null for a change no card asked about, absent on servers that predate the field. */
+  allowedByUserId?: string | null;
   changed: string[];
   before: Record<string, unknown> | null;
   after: Record<string, unknown>;

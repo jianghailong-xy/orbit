@@ -364,6 +364,8 @@ export interface ProjectIntegrationJob<Instant = string> {
   runnerName: string | null;
   /** Who asked for this run when it reruns a failed or timed-out one; null for an ordinary landing. */
   retriedBy: 'OWNER' | 'COORDINATOR' | null;
+  /** The person who asked for it, with `retriedBy` OWNER. Absent on servers that predate the field. */
+  retryRequestedByUserId?: string | null;
   timedOut: boolean;
   /** How long the current step may go without a report; null while queued. */
   limitSeconds: number | null;
@@ -1481,6 +1483,8 @@ export interface ProjectClosedQuestion<Instant = string> {
   resolution: 'ANSWERED' | 'WITHDRAWN';
   /** Who ended it: the owner (`USER`), or the conversation that asked it (`COORDINATOR`). */
   resolvedBy: 'USER' | 'COORDINATOR';
+  /** The person who ended it; null where the coordinator did, absent on servers that predate the field. */
+  resolvedByUserId?: string | null;
   /** When it was answered or withdrawn — the moment the record is drawn at. */
   resolvedAt: Instant;
   /** What the owner answered: an option's index, their own words, or both. Null when withdrawn. */
@@ -1838,6 +1842,8 @@ export interface ProjectStartedCard {
   projectTitle: string;
   /** How many criteria the confirmation named; null for the switch, which confirmed nothing. */
   criteriaCount: number | null;
+  /** The person who confirmed; null for the switch, absent on servers that predate the field. */
+  confirmedById?: string | null;
   /** Open tasks set to be started by hand (`autoRunWhenReady=false`), oldest first — at most as
    *  many as the message lists. */
   held: Array<{ id: string; title: string }>;

@@ -225,16 +225,18 @@ export async function readProjectStartedCard(
   if (!ownerId || key.by === 'RESUME') return null;
   let projectId: string;
   let criteriaCount: number | null = null;
+  let confirmedById: string | null = null;
   // What the start recorded beside its confirmation (`project-start.ts`): only a start's
   // confirmation has one, and a card carries it only then.
   let record: ProjectStartRecord | null = null;
   if (key.by === 'CONFIRMATION') {
     const confirmation = await prisma.projectStandardSetConfirmation.findFirst({
       where: { id: key.confirmationId, ownerId },
-      select: { projectId: true, criteriaMaterial: true, startedWith: true },
+      select: { projectId: true, criteriaMaterial: true, startedWith: true, confirmedById: true },
     });
     if (!confirmation) return null;
     projectId = confirmation.projectId;
+    confirmedById = confirmation.confirmedById;
     criteriaCount = Array.isArray(confirmation.criteriaMaterial)
       ? confirmation.criteriaMaterial.length
       : null;
@@ -252,6 +254,7 @@ export async function readProjectStartedCard(
     projectId,
     projectTitle: project.title,
     criteriaCount,
+    confirmedById,
     ...(await readHeldTasks(prisma, projectId)),
     ...(record ? { settings: record.settings, differsFromRequest: record.differsFromRequest } : {}),
   };

@@ -690,6 +690,8 @@ export interface WikiChatDraftView {
   replacedBy: string | null;
   decision: 'applied' | 'edited' | 'discarded' | null;
   decidedAt: string | null;
+  /** The person who decided it. Absent on servers that predate the field. */
+  decidedById?: string | null;
   /** When the server queued a rewrite card's sections without a press (design §7.2, option A); null for every other card. */
   autoQueuedAt: string | null;
   /** Why an open rewrite card inside option A's other bounds waits for a press (wikiChatHeldLine); null otherwise. */

@@ -4495,6 +4495,7 @@ export class ProjectOpenItemService {
         createdAt: true,
         resolution: true,
         resolvedBy: true,
+        resolvedByUserId: true,
         resolvedAt: true,
         resolutionNote: true,
         answer: true,
@@ -4517,6 +4518,7 @@ export class ProjectOpenItemService {
         askedAt: row.createdAt,
         resolution: answered ? 'ANSWERED' : 'WITHDRAWN',
         resolvedBy: row.resolvedBy === 'COORDINATOR' ? 'COORDINATOR' : 'USER',
+        resolvedByUserId: row.resolvedByUserId,
         resolvedAt: row.resolvedAt!,
         answer: answer ? { option: answer.option ?? null, text: answer.text ?? null } : null,
         delivery: answered && delivered
