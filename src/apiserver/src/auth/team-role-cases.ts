@@ -13,6 +13,7 @@ export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, re
   OWNER: [
     'DELETE /account',
     'GET /account/usage',
+    'GET /account/billing/entries',
     'PUT /account/seats',
     'PUT /account/spend-cap',
     'PUT /account/members/:userId/cap',

@@ -47,6 +47,7 @@ import {
 import { BILLED, BILLING_ADMIN_ONLY, billingView } from './billing';
 import { endBilling, extraAllowed } from './billing-ledger';
 import { billingEnabled } from './billing-switch';
+import { accountBilling, billingEntries } from './billing-view';
 import { ClosedTeamWork } from './closed-team-work';
 import { TEAM_LAST_OWNER } from './last-team-owner';
 import { movePool, poolMoveCard } from './pool-move';
@@ -727,18 +728,41 @@ export class AccountsService {
   }
 
   /**
+   * The account's billing for a member of it (docs/account-balance-design.md §6.5): with amounts of money for an OWNER, which
+   * a person is in their own account, and without any for everybody else.
+   */
+  async billing(accountId: string, actorId: string) {
+    return accountBilling(this.prisma, accountId, roleCovers(await this.roleOf(accountId, actorId), 'OWNER'));
+  }
+
+  /** The account's billing as its agents read it, on anybody's runner: never with an amount. */
+  billingForAgent(accountId: string) {
+    return accountBilling(this.prisma, accountId, false);
+  }
+
+  /** What changed the balance, for an OWNER. */
+  async billingEntries(accountId: string, actorId: string, before?: string) {
+    const role = await this.roleOf(accountId, actorId);
+    if (!roleCovers(role, 'OWNER')) throw teamRoleRefusal(role, 'OWNER');
+    return billingEntries(this.prisma, accountId, before);
+  }
+
+  /** The caller's role in the account as it is now, or 404 for somebody who is not in it. */
+  private async roleOf(accountId: string, actorId: string): Promise<AccountRole> {
+    const caller = await this.prisma.accountMember.findFirst({ where: { accountId, userId: actorId, ...LIVE }, select: { role: true } });
+    if (!caller) throw new NotFoundException({ code: ACCOUNT_NOT_FOUND, message: 'account not found' });
+    return caller.role;
+  }
+
+  /**
    * Computed pooled allowances and per-member usage totals for an OWNER (docs/team-design.md §8.1).
    * Counts all work of the account, shared and private alike, and returns numeric totals only — never titles, prompts,
    * filenames or session ids.
    */
   async usage(accountId: string, actorId: string, month?: string, now = new Date()) {
     const range = parseUsageMonth(month, now);
-    const caller = await this.prisma.accountMember.findFirst({
-      where: { accountId, userId: actorId, ...LIVE },
-      select: { role: true },
-    });
-    if (!caller) throw new NotFoundException({ code: ACCOUNT_NOT_FOUND, message: 'account not found' });
-    if (!roleCovers(caller.role, 'OWNER')) throw teamRoleRefusal(caller.role, 'OWNER');
+    const role = await this.roleOf(accountId, actorId);
+    if (!roleCovers(role, 'OWNER')) throw teamRoleRefusal(role, 'OWNER');
 
     const [
       account,
