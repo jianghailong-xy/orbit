@@ -5677,6 +5677,60 @@ model ProjectLandingCandidateRefCleanup {
   @@map("project_landing_candidate_ref_cleanup")
 }
 
+/// One landing holding its target branch while it is checked, from the request to its end (docs/landing-hold-design.md,
+/// docs/design/parallel-landing-queue.md §3.12, migration 2522). `projects/landing-hold.ts` alone writes it.
+///
+/// `landing_hold_active_key` (partial unique, 2522) keeps one TAKING, HELD or DRAINING hold per (ownerId, repoKey,
+/// branchRef), and `landing_hold_chain_key` one request or running hold per rootCandidateId. The project is its one
+/// foreign key, raw-SQL as project_landing_candidate's is; candidates, sessions and people are history here.
+model LandingHold {
+  id                   String    @id @default(uuid(7)) @db.Uuid
+  ownerId              String    @map("owner_id") @db.Uuid
+  /// `landingRepositoryIdentity`: one GitHub repository over SSH and HTTPS is one key.
+  repoKey              String    @map("repo_key")
+  /// `refs/heads/<name>`.
+  branchRef            String    @map("branch_ref")
+  projectId            String    @map("project_id") @db.Uuid
+  /// The first candidate of the chain, and the one that is live now (moved to a catch-up as it is created).
+  rootCandidateId      String    @map("root_candidate_id") @db.Uuid
+  candidateId          String    @map("candidate_id") @db.Uuid
+  /// REQUESTED | TAKING | HELD | DRAINING | FREE | CLOSED
+  state                String
+  /// How it ended: LANDED | FAILED | CANCELLED | EXPIRED | RELEASED | PULL_REQUEST
+  outcome              String?
+  /// CONFLICT | OWNER_NO_ANSWER | SWITCHED_OFF of an outcome; DECLINED | OUTDATED of CLOSED
+  reason               String?
+  requestedAt          DateTime  @map("requested_at") @db.Timestamptz(3)
+  requestedBySessionId String?   @map("requested_by_session_id") @db.Uuid
+  requestedById        String?   @map("requested_by_id") @db.Uuid
+  /// The figures the server computed for the request card (`LandingHoldRequestFacts`).
+  requestFacts         Json      @default("{}") @map("request_facts")
+  approvedAt           DateTime? @map("approved_at") @db.Timestamptz(3)
+  approvedById         String?   @map("approved_by_id") @db.Uuid
+  limitMinutes         Int?      @map("limit_minutes")
+  takingAt             DateTime? @map("taking_at") @db.Timestamptz(3)
+  heldAt               DateTime? @map("held_at") @db.Timestamptz(3)
+  /// heldAt + limitMinutes, and what extensions added.
+  expiresAt            DateTime? @map("expires_at") @db.Timestamptz(3)
+  extensionCount       Int       @default(0) @map("extension_count")
+  extendedMinutes      Int       @default(0) @map("extended_minutes")
+  /// When the coming end was announced; an extension clears it.
+  remindedAt           DateTime? @map("reminded_at") @db.Timestamptz(3)
+  /// Since when the holder waits for the owner's approval; null while it does not.
+  awaitingOwnerSince   DateTime? @map("awaiting_owner_since") @db.Timestamptz(3)
+  endedAt              DateTime? @map("ended_at") @db.Timestamptz(3)
+  freedAt              DateTime? @map("freed_at") @db.Timestamptz(3)
+  /// The one waiting write let through now.
+  turnKind             String?   @map("turn_kind")
+  turnId               String?   @map("turn_id") @db.Uuid
+  turnAt               DateTime? @map("turn_at") @db.Timestamptz(3)
+  figures              Json      @default("{}")
+  delayed              Json      @default("[]")
+
+  @@index([projectId, requestedAt], map: "landing_hold_project_idx")
+  @@map("landing_hold")
+}
+
 /// Immutable InspectionPlan emitted by Policy Agent Turn 1 for one ProjectLandingCandidate
 /// (docs/design/agent-first-landing.md §10.1, migration 2230), or the platform's copy of one for a
 /// fast-carried candidate (2376).
