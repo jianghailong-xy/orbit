@@ -20,6 +20,8 @@
  *       enforce mode the sandbox and service stop (PLAN_NOT_STARTED), the Cloud Machine sleeps with its PVC, runner and
  *       workspace kept and refuses wakes (TEAM_PLAN_NOT_STARTED), the team's own runner still claims work, and after a
  *       plan starts the service restarts and the Cloud Machine wakes on the same PVC.
+ *   (9) a 30-minute warning that could not be sent is sent once by a later sweep, in the same words under the same key,
+ *       and dropped once its sandbox stopped or the account is above 30 minutes; the owners' warning and stop notices too.
  */
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
@@ -36,6 +38,7 @@ import { recordManagedDemand, sleepingRunnersWithDemand } from '../managed-runne
 import { sandboxRunPodName, sandboxUnpackPodName } from '../managed-runners/managed-sandbox-pods';
 import { SandboxControl } from '../managed-runners/sandbox-control';
 import type { SandboxCreateRequest } from '../managed-runners/sandbox-lifecycle';
+import { SandboxSweep } from '../managed-runners/sandbox-sweep';
 import type { SandboxRuntime } from '../managed-runners/sandbox-worker';
 import { deliverServicePushNotice, ServiceSweep } from '../managed-runners/service-sweep';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -1200,5 +1203,117 @@ test('running sandboxes, hosted services and unstarted-team Cloud Machines under
       1,
       'owner still receives the stop notice once when the sole sandbox succeeds on the retry pass',
     );
+  });
+
+  await t.test('(9) a 30-minute warning whose send failed is sent once by a later sweep, while it still holds; so are the owners\' notices', async () => {
+    setEnv(BILLING_ENABLED_ENV, 'true');
+    setEnv(BILLING_LIMITS_ENV, 'enforce');
+    const awaySessions = new Set<string>();
+    const awayOwners = new Set<string>();
+    const tries: Array<{ sessionId: string; key: string; text: string }> = [];
+    const told: typeof tries = [];
+    const ownersTold: Array<{ userId: string; title: string }> = [];
+    const sweep = new SandboxSweep(db, w.kube, w.lifecycle, w.readiness, {
+      now: () => w.clock.now,
+      log: { log: () => {}, warn: () => {}, error: () => {} },
+      notifier: {
+        tell: async (_accountId, sessionId, key, text) => {
+          if (!key.includes(':billing-warn:')) return;
+          tries.push({ sessionId, key, text });
+          if (awaySessions.has(sessionId)) throw new Error('the database is away');
+          told.push({ sessionId, key, text });
+        },
+        tellOwner: async (_accountId, userId, { title }) => {
+          if (awayOwners.has(userId)) throw new Error('the database is away');
+          ownersTold.push({ userId, title });
+        },
+      },
+    });
+    const nextSweep = async () => {
+      later(MINUTE);
+      await db.managedSandbox.updateMany({ where: { state: 'RUNNING' }, data: { lastActiveAt: w.clock.now } });
+      await sweep.sweep();
+    };
+    const triesOf = (sessionId: string) => tries.filter((n) => n.sessionId === sessionId);
+    const toldOf = (sessionId: string) => told.filter((n) => n.sessionId === sessionId);
+    /** A Pro account with one sandbox for each of `count` sessions and 25 minutes left at their rate. */
+    const low = async (count: number) => {
+      const accountId = await makeAccount('PRO');
+      const sessions: string[] = [];
+      const sandboxes: ManagedSandbox[] = [];
+      for (let i = 0; i < count; i += 1) {
+        sessions.push(await parkedSandboxSession(db, accountId));
+        sandboxes.push(await startSandbox(accountId, sessions[i]));
+      }
+      await leaveMinutes(accountId, 100, 25 * count);
+      return { accountId, sessions, sandboxes };
+    };
+
+    // One of two sessions cannot be sent it: the other is, once, and the first is by the sweep that can.
+    const a = await low(2);
+    const [awayA, reachedA] = a.sessions;
+    awaySessions.add(awayA);
+    awayOwners.add(a.accountId);
+    await nextSweep();
+    await nextSweep();
+    assert.equal(toldOf(awayA).length, 0);
+    assert.equal(toldOf(reachedA).length, 1, 'the other session is warned all the same');
+    awaySessions.clear();
+    awayOwners.clear();
+    await nextSweep();
+    assert.equal(toldOf(awayA).length, 1, 'a later sweep sends the warning that failed');
+    assert.equal(triesOf(awayA).length, 3, 'one try a sweep');
+    assert.equal(new Set(triesOf(awayA).map((n) => `${n.key} ${n.text}`)).size, 1, 'the same key and the same words');
+    assert.match(toldOf(awayA)[0].text, /has about \d+ minutes left/);
+    const ownerA = () => ownersTold.filter((n) => n.userId === a.accountId).map((n) => n.title);
+    assert.deepEqual(ownerA(), ['Sandbox core-hours running low'], 'the owner whose warning failed is sent it too');
+    await nextSweep();
+    assert.equal(toldOf(awayA).length, 1, 'a sent warning is not repeated');
+    assert.equal(toldOf(reachedA).length, 1);
+    assert.equal(ownerA().length, 1);
+
+    // The stop at zero: the owner's notice fails on the sweep that stops them, and a later one sends it once.
+    awayOwners.add(a.accountId);
+    await burn(a.accountId, coreHours(1));
+    await nextSweep();
+    for (const { id } of a.sandboxes) assert.equal((await settleStoppedSandbox(id)).stopReason, 'PLAN_LIMIT');
+    assert.equal(ownerA().length, 1);
+    awayOwners.clear();
+    await nextSweep();
+    await nextSweep();
+    assert.deepEqual(ownerA().slice(1), ['Sandboxes stopped: no core-hours left']);
+
+    // The sandbox stopped before its warning could be sent.
+    const b = await low(1);
+    awaySessions.add(b.sessions[0]);
+    awayOwners.add(b.accountId);
+    await nextSweep();
+    assert.equal(triesOf(b.sessions[0]).length, 1);
+    await w.lifecycle.stop(b.accountId, b.sandboxes[0].id, 'AGENT');
+    await settleStoppedSandbox(b.sandboxes[0].id);
+    awaySessions.clear();
+    awayOwners.clear();
+    await nextSweep();
+    assert.equal(toldOf(b.sessions[0]).length, 0, 'a stopped sandbox is not warned of');
+    assert.ok(!ownersTold.some((n) => n.userId === b.accountId));
+
+    // The account rose above 30 minutes before its warning could be sent; the next crossing has a warning of its own.
+    const c = await low(1);
+    awaySessions.add(c.sessions[0]);
+    awayOwners.add(c.accountId);
+    await nextSweep();
+    assert.equal(triesOf(c.sessions[0]).length, 1);
+    await billing.grant(c.accountId, adminId, 0.20, 'USD', 'Above 30 minutes'); // 5 core-hours
+    awaySessions.clear();
+    awayOwners.clear();
+    await nextSweep();
+    await nextSweep();
+    assert.equal(toldOf(c.sessions[0]).length, 0, 'an account above 30 minutes is not warned');
+    assert.ok(!ownersTold.some((n) => n.userId === c.accountId));
+    await burn(c.accountId, coreHours(5));
+    await nextSweep();
+    await nextSweep();
+    assert.equal(toldOf(c.sessions[0]).length, 1);
+    assert.notEqual(toldOf(c.sessions[0])[0].key, triesOf(c.sessions[0])[0].key, 'the warning of the new crossing');
   });
 });

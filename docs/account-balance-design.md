@@ -173,7 +173,8 @@ cap, too many running, or plan not paid. The agent is told that reason and what 
 
 **While running.** The 60-second sweep compares what is left with the current rate:
 
-- **30 minutes left or less:** the owners and the session are told once.
+- **30 minutes left or less:** the owners and the session are told once. A notice that could not be sent is tried again
+  every minute while it still holds.
 - **Nothing left:** what is running stops, with its own stop reason. Linux sandboxes and hosted services keep their
   files. **Windows, Android and macOS sandboxes lose theirs**, and the warning says so.
 
