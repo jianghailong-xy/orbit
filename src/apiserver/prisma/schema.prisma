@@ -680,7 +680,8 @@ model Account {
   members         AccountMember[]
   invites         AccountInvite[]
   billing         BillingAccount? // what it pays in and up to how much, and its paid periods (2488)
-  billingLimitRecords BillingLimitRecord[] // what its limits would have held or refused (2490)
+  billingLimitRecords BillingLimitRecord[] // what its limits would have held, refused, warned or stopped (2490, 2491)
+  billingLimitState   BillingLimitState? // which running-limit crossings have already fired (2491)
   workMoveRequests WorkMoveRequest[]
   patDeviceLogins PatDeviceLogin[] // the `orbit login` requests approved in this account (2357)
   // The user a PERSONAL account is; null for a TEAM account. The two ids are the same, so this is no foreign key in the
@@ -879,17 +880,18 @@ model BillingEntry {
   @@map("billing_entry")
 }
 
-/// What a limit would have held or refused while limits are only recorded (docs/account-balance-design.md §5, migration 2490):
-/// one row for each decision, written with what was started all the same. None is written while limits are enforced.
+/// What a limit would have held, refused, warned or stopped while limits are only recorded (docs/account-balance-design.md
+/// §5, migrations 2490, 2491): one row for each decision. None is written while limits are enforced.
 model BillingLimitRecord {
   id                String   @id @default(uuid(7)) @db.Uuid
   accountId         String   @map("account_id") @db.Uuid
-  // 'SANDBOX' (a create or a wake) | 'MORE_TIME' | 'SERVICE'.
+  // 'SANDBOX' | 'MORE_TIME' | 'SERVICE' | 'CLOUD_MACHINE'.
   asked             String
-  // The sandbox or the service asked for (history, no foreign key).
+  // The sandbox, hosted service or Cloud Machine runner (history, no foreign key).
   sandboxId         String?  @map("sandbox_id") @db.Uuid
   serviceId         String?  @map("service_id") @db.Uuid
-  // 'HELD' | 'REFUSED', and why: a managed_sandbox.allowance_hold, or 'OVER_PLAN'.
+  runnerId          String?  @map("runner_id") @db.Uuid
+  // 'HELD' | 'REFUSED' | 'WARNED' | 'WARNED_3D' | 'STOPPED', and why: a managed_sandbox.allowance_hold, or 'OVER_PLAN'.
   outcome           String
   reason            String
   cpu               Int
@@ -902,6 +904,25 @@ model BillingLimitRecord {
 
   @@index([accountId, createdAt])
   @@map("billing_limit_record")
+}
+
+/// Which running-compute warning and record-only stop crossings have fired for an account (docs/account-balance-design.md
+/// §5, migration 2491), cleared once what is left rises above the threshold again.
+model BillingLimitState {
+  accountId          String    @id @map("account_id") @db.Uuid
+  sandboxWarnedAt    DateTime? @map("sandbox_warned_at") @db.Timestamptz(3)
+  sandboxWarnedCpu   Int?      @map("sandbox_warned_cpu")
+  sandboxStoppedAt   DateTime? @map("sandbox_stopped_at") @db.Timestamptz(3)
+  serviceWarned3dAt  DateTime? @map("service_warned_3d_at") @db.Timestamptz(3)
+  serviceWarned3dCpu Int?      @map("service_warned_3d_cpu")
+  serviceWarned30mAt DateTime? @map("service_warned_30m_at") @db.Timestamptz(3)
+  serviceWarned30mCpu Int?     @map("service_warned_30m_cpu")
+  serviceStoppedAt   DateTime? @map("service_stopped_at") @db.Timestamptz(3)
+  machineStoppedAt   DateTime? @map("machine_stopped_at") @db.Timestamptz(3)
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@map("billing_limit_state")
 }
 
 /// A person in an account, and their role there (docs/team-design.md §4, migration 2342). A PERSONAL account has one:
@@ -13057,6 +13078,11 @@ enum ManagedSandboxStopReason {
   /// §3): every sandbox of the account still running or on its way stops, its volume kept for the usual 30 days
   /// (migration 2200).
   TURNED_OFF_IN_SETTINGS
+  /// Nothing is left of the account's core-hours (or of its extra-usage balance or spend cap) while billing limits
+  /// are enforced (docs/account-balance-design.md §5; migration 2491).
+  PLAN_LIMIT
+  /// The team has no paid period while billing limits are enforced (migration 2491).
+  PLAN_NOT_STARTED
 
   @@map("managed_sandbox_stop_reason")
 }
@@ -13507,6 +13533,8 @@ enum ManagedServiceStopReason {
   ACCOUNT_DELETED
   TURNED_OFF_IN_SETTINGS
   SWITCHED_OFF
+  PLAN_LIMIT
+  PLAN_NOT_STARTED
 
   @@map("managed_service_stop_reason")
 }
