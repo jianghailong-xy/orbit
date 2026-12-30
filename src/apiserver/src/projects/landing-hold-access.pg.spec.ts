@@ -28,6 +28,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 import { landingHoldWorld } from '../test-support/landing-hold-world';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from './coordinator-pg-test-safety';
 import { LANDING_HOLD_COORDINATOR_ONLY, LANDING_HOLD_OWNER_CHANNEL_ONLY } from './landing-hold.service';
+import { QUEUED_MERGE_CLEARED } from '../sessions/queued-merge';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
@@ -474,11 +475,9 @@ test('a hold is asked for, approved, extended and released by those who may, and
     const [promoted, landed] = [await landing(shared, leadOf!, { repo, data: { state: 'CANCELLED' } }), await landing(shared, leadOf!, {
       repo, data: { state: 'QUEUED_TO_LAND', queuedToLandAt: at(2), queuedBy: 'AUTOMATIC', candidateCommitSha: sha() },
     })];
-    // The shared workspace moves to this case's repository, and a merge an earlier case left in line would come with it.
-    for (const left of await db.session.findMany({ where: { workspaceId: shared.workspaceId, mergeHeldAt: { not: null } } })) {
-      const gone = await lead!.send('POST', `/sessions/${left.id}/queued-merge/cancel`);
-      assert.ok(gone.status < 300, gone.text);
-    }
+    // The shared workspace moves to this case's repository, and what earlier cases left waiting, or sent with no runner
+    // to claim it, would come into this line with it.
+    await db.session.updateMany({ where: { workspaceId: shared.workspaceId }, data: { ...QUEUED_MERGE_CLEARED, mergeStatus: null } });
     const open = await queued(shared, member!, people.member.userId, repo);
     const hidden = await queued(shared, lead!, people.lead.userId, repo);
     await db.session.update({ where: { id: open }, data: { visibility: 'TEAM', title: 'an open merge', mergeHeldAt: at(1) } });
