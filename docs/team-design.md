@@ -610,6 +610,9 @@ Account.seats  Int                    TEAM only: the seats paid for
   decision, 2026-12-28). It is not pooled and does not grow with seats.
 - **Usage is still recorded per member** (`actorId` on each sandbox run, Drive write and LLM usage row), so an OWNER
   can see who used what, and can set an optional cap per member, like `ProviderPoolPerson` caps today.
+  On the web that is the page Usage in the team's part of Settings (board 13 of `docs/mocks/team-accounts`), read from
+  `GET /account/usage?month=YYYY-MM` (a month in UTC). It shows the shared allowances and each member's amounts, and no
+  title of any work. Core-hours of an earlier month are shown against today's allowance, since none is stored.
 - **Past the limit** is the same rule as a personal account: new cloud runs wait, files stay readable. The spend
   cap that turns overage on is the account's, and only an OWNER sets it.
 - **A self-hosted server has no billing.** Its administrator sets a team's seats and quotas, as they set a

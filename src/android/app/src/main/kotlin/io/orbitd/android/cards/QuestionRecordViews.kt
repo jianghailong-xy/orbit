@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.translation.CardTranslationFoot
 import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.reader.personWords
@@ -134,7 +135,7 @@ private fun RecordLines(key: String, record: JsonObject, queued: Boolean, notice
         notice?.let {
             Text(it, Modifier.testTag("$key:notice"), style = MaterialTheme.typography.bodySmall, color = LocalOrbitColors.current.needsYou)
         }
-        CoordinatorQuestions.withdrewLine(record, l10n)?.let {
+        CoordinatorQuestions.withdrewLine(record, l10n, LocalAccounts.current.reader)?.let {
             Text(it, Modifier.testTag("$key:withdrew"), style = MaterialTheme.typography.bodySmall, color = secondary)
         }
         CoordinatorQuestions.withdrawReasonLine(record)?.let {
@@ -173,6 +174,7 @@ internal fun QuestionRecordReview(card: InteractionCard, told: RunEvent? = null,
 private fun RecordDetails(key: String, record: JsonObject, asked: JsonObject, translated: Boolean, showOriginal: Boolean, flip: () -> Unit, told: RunEvent?,
     open: (String) -> Unit) {
     val l10n = LocalOrbitL10n.current
+    val reader = LocalAccounts.current.reader
     val question = record.obj("question")
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -185,12 +187,12 @@ private fun RecordDetails(key: String, record: JsonObject, asked: JsonObject, tr
     question?.objects("options").orEmpty().forEachIndexed { index, option ->
         ReplayOption("$key:option:$index", option.text("label").orEmpty(), option.text("description"),
             recommended = index == question?.number("recommendedOption"), chosen = chosen == index,
-            words = if (chosen == index) CoordinatorQuestions.note(record) else null, wordsLabel = l10n.t(Sessions.approvalCoordinatorYourNote))
+            words = if (chosen == index) CoordinatorQuestions.note(record) else null, wordsLabel = CoordinatorQuestions.noteLabel(record, l10n, reader))
     }
     if (CoordinatorQuestions.choseOther(record)) ReplayOption("$key:option:other", l10n.t(Sessions.approvalCoordinatorOther), null,
         recommended = false, chosen = true, words = CoordinatorQuestions.ownWords(record), wordsLabel = null)
     if (question?.objects("options").isNullOrEmpty()) CoordinatorQuestions.ownWords(record)?.let {
-        Words("$key:own", l10n.t(Sessions.ownerRequestYourAnswer), it, MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
+        Words("$key:own", CoordinatorQuestions.ownWordsLabel(record, l10n, reader), it, MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
     }
     told?.let { ToldFold("$key:told", it) }
 }
@@ -205,7 +207,7 @@ private fun RecordFootLines(key: String, record: JsonObject) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(painterResource(if (withdrawn) R.drawable.ic_back else R.drawable.ic_check_circle), null, Modifier.size(16.dp),
                 tint = if (withdrawn) secondary else LocalOrbitColors.current.success)
-            Text(CoordinatorQuestions.footerLine(record, l10n = l10n), Modifier.testTag("$key:footer-line"),
+            Text(CoordinatorQuestions.footerLine(record, l10n = l10n, reader = LocalAccounts.current.reader), Modifier.testTag("$key:footer-line"),
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
         }
         CoordinatorQuestions.footerDetail(record, l10n)?.let {

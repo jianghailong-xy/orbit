@@ -1,6 +1,7 @@
 package io.orbitd.android.projects
 
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.teams.TeamAccounts
 import kotlinx.serialization.json.*
 import java.time.Instant
 import java.time.ZoneId
@@ -22,9 +23,9 @@ import kotlin.math.max
  * fixes after it: 84d546a21, 63f5e83c6, e0a942b89, 33a94300f, 21090b959): the words, the gaps an unasked card carries, the body
  * a press sends, the receipt, the rows the page shows and which card a coordinator conversation draws. Every number is the
  * server's (`derivedDone.counts`). */
-open class ProjectDoneWords(val l10n: OrbitL10n) {
+open class ProjectDoneWords(val l10n: OrbitL10n, private val reader: TeamAccounts.Reader? = null) {
     protected fun t(key: String, vararg params: Pair<String, Any>) = l10n.t(key, mapOf(*params))
-    private val followUps get() = DoneFollowUpsWords(l10n)
+    private val followUps get() = DoneFollowUpsWords(l10n, reader)
 
     val staleHeading get() = t(Projects.doneRequestStaleHeading)
     val staleDetail get() = t(Projects.doneRequestStaleDetail)
@@ -38,6 +39,9 @@ open class ProjectDoneWords(val l10n: OrbitL10n) {
 
     // The card's words, by the catalog keys the web's projectDone.ts draws them with.
     val declineHeading get() = t(Projects.doneDeclineHeading)
+    /** [declineHeading], naming the team's member who answered where that is not the reader. */
+    fun declineHeading(decline: JsonObject): String =
+        reader?.decidedBy(decline.text("decidedByUserId"), l10n)?.let { t(Projects.doneDeclineHeadingByMember, "name" to it) } ?: declineHeading
     val declineHint get() = t(Projects.doneDeclineHint)
     val heading get() = t(Projects.doneCardHeading)
     val recordHeading get() = t(Projects.doneCardRecordHeading)
@@ -73,6 +77,8 @@ open class ProjectDoneWords(val l10n: OrbitL10n) {
     val receipt get() = t(Projects.doneCardReceipt)
     val gapsAccepted get() = t(Projects.doneCardGapsAccepted)
     val seeWhatAccepted get() = t(Projects.doneCardSeeAccepted)
+    fun seeWhatAccepted(doc: JsonObject, record: JsonObject?): String =
+        if (recorder(doc, record) != null) t(Projects.doneCardSeeAcceptedByMember) else seeWhatAccepted
     val reopenProject get() = t(Projects.doneCardReopen)
     val recordingExplanation get() = t(Projects.doneCardExplanation)
     val notYetHint get() = t(Projects.doneCardNotYetHint)
@@ -82,8 +88,12 @@ open class ProjectDoneWords(val l10n: OrbitL10n) {
     val sendToCoordinator get() = t(Projects.doneCardSendToCoordinator)
     val back get() = t(Common.back)
     val derivedReopenHint get() = t(Projects.doneCardDerivedReopenHint)
-    fun derivedLine(confirmedAt: String?, zone: ZoneId = ZoneId.systemDefault()): String? =
-        date(confirmedAt, zone)?.let { "${t(Projects.doneCardDerivedFrom, "date" to it)} $derivedReopenHint" }
+    fun derivedLine(confirmedAt: String?, zone: ZoneId = ZoneId.systemDefault(), confirmedById: String? = null): String? {
+        val date = date(confirmedAt, zone) ?: return null
+        val from = reader?.decidedBy(confirmedById, l10n)?.let { t(Projects.doneCardDerivedFromMember, "name" to it, "date" to date) }
+            ?: t(Projects.doneCardDerivedFrom, "date" to date)
+        return "$from $derivedReopenHint"
+    }
     val thisProjectIsDone get() = t(Projects.doneCardThisProjectIsDone)
     val onProjectBranch get() = t(Projects.doneWhyOnProjectBranch)
     val mergedOutsideOrbit get() = t(Projects.doneWhyMergedOutsideOrbit)
@@ -323,12 +333,16 @@ open class ProjectDoneWords(val l10n: OrbitL10n) {
     fun runningCount(doc: JsonObject) = criteriaInFlightCount(doc.obj("derivedDone"))
     fun criteriaInFlightCount(derivedDone: JsonObject?) = derivedDone?.objects("criteria")?.count { it.text("landingReason") == "IN_FLIGHT" } ?: 0
     /** `orbitCheckedText`: whether every criterion is met, what is running, what is open, and when the owner confirmed the criteria. */
-    fun orbitCheckedLine(counts: JsonObject?, confirmedAt: String?, openItems: Int, running: Int, zone: ZoneId = ZoneId.systemDefault()): String {
+    fun orbitCheckedLine(counts: JsonObject?, confirmedAt: String?, openItems: Int, running: Int, zone: ZoneId = ZoneId.systemDefault(),
+        confirmedById: String? = null): String {
         val allMet = counts != null && counts.n("met") == counts.n("criteria")
         val lead = if (allMet) t(Projects.doneOrbitLeadAll)
             else t(Projects.doneOrbitLeadSome, "met" to "${counts?.n("met") ?: 0}", "total" to "${counts?.n("criteria") ?: 0}")
         val parts = listOfNotNull(lead, t(Projects.doneOrbitItemsRunning, "count" to running), t(Projects.doneOrbitOpenItems, "count" to openItems),
-            date(confirmedAt, zone)?.let { t(Projects.doneOrbitConfirmedOn, "date" to it) })
+            date(confirmedAt, zone)?.let { date ->
+                reader?.decidedBy(confirmedById, l10n)?.let { t(Projects.doneOrbitConfirmedOnByMember, "name" to it, "date" to date) }
+                    ?: t(Projects.doneOrbitConfirmedOn, "date" to date)
+            })
         return t(Projects.doneOrbitCheckedLine, "parts" to parts.joinToString(" · "))
     }
 
@@ -341,22 +355,27 @@ open class ProjectDoneWords(val l10n: OrbitL10n) {
     /** The gaps the record accepted. */
     fun accepted(doc: JsonObject, record: JsonObject?): List<JsonObject> = record?.objects("acceptedGaps") ?: doc.objects("acceptedGaps")
     private fun doneBy(doc: JsonObject, record: JsonObject?) = if (record != null) record.text("doneBy") ?: "OWNER" else doc.text("doneBy")
+    /** The member of a team who recorded it, where that is not the reader: a press here was the reader's own. */
+    private fun recorder(doc: JsonObject, record: JsonObject?) = if (record != null) null else reader?.decidedBy(doc.text("doneById"), l10n)
     private fun doneAt(doc: JsonObject, record: JsonObject?) = if (record != null) record.text("doneAt").orEmpty() else doc.text("doneAt")
     /** "Project · recorded by you · 2 gaps accepted · Oct 1". */
     fun receiptMeta(doc: JsonObject, record: JsonObject?, zone: ZoneId = ZoneId.systemDefault()) =
-        "${doc.text("title").orEmpty()} · ${provenance(doneBy(doc, record), accepted(doc, record).size)}" + (date(doneAt(doc, record), zone)?.let { " · $it" } ?: "")
+        "${doc.text("title").orEmpty()} · ${provenance(doneBy(doc, record), accepted(doc, record).size, recorder(doc, record))}" + (date(doneAt(doc, record), zone)?.let { " · $it" } ?: "")
     /** "You recorded this project done · Oct 1, 01:40", or Orbit's. */
     fun receiptLine(doc: JsonObject, record: JsonObject?, zone: ZoneId = ZoneId.systemDefault()): String {
         if (!ownerRecorded(doc, record)) return "$thisProjectIsDone · $recordedByOrbit"
-        return receipt + (dateTime(doneAt(doc, record), zone)?.let { " · $it" } ?: "")
+        return (recorder(doc, record)?.let { t(Projects.doneCardReceiptByMember, "name" to it) } ?: receipt) + (dateTime(doneAt(doc, record), zone)?.let { " · $it" } ?: "")
     }
     fun receiptTally(doc: JsonObject, record: JsonObject?) = receiptTally(counts(doc), accepted(doc, record).size, mainBranch(doc))
 
-    /** `doneProvenance`: who recorded it. */
-    fun provenance(doneBy: String?, acceptedGaps: Int) =
-        if (doneBy == "OWNER") "$recordedByYou · ${t(Projects.doneCountGapsAccepted, "count" to "$acceptedGaps")}" else recordedByOrbit
+    /** `doneProvenance`: who recorded [doc] done. */
+    fun provenance(doc: JsonObject) = provenance(doc.text("doneBy"), doc.objects("acceptedGaps").size, recorder(doc, null))
+    fun provenance(doneBy: String?, acceptedGaps: Int, name: String? = null) =
+        if (doneBy == "OWNER") "${recordedBy(name)} · ${t(Projects.doneCountGapsAccepted, "count" to "$acceptedGaps")}" else recordedByOrbit
     /** The settled card's badge: who recorded it. */
-    fun settledBadge(doneBy: String?) = if (doneBy == "OWNER") recordedByYou else recordedByOrbit
+    fun settledBadge(doneBy: String?, doneById: String? = null) =
+        if (doneBy == "OWNER") recordedBy(reader?.decidedBy(doneById, l10n)) else recordedByOrbit
+    private fun recordedBy(name: String?) = if (name != null) t(Projects.doneProjectRecordedByMember, "name" to name) else recordedByYou
     /** "Oct 1", in the reader's own time zone and language (`formatDoneDate`). */
     fun date(iso: String?, zone: ZoneId = ZoneId.systemDefault()): String? =
         ProjectTime.parse(iso)?.atZone(zone)?.let { ProjectDone.monthDay(l10n).format(it) }

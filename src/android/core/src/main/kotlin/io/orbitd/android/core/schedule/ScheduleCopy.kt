@@ -324,6 +324,11 @@ object ScheduleCopy {
             "RUN" to Projects.scheduleHistoryWhoRun,
             "ALLOWED" to Projects.scheduleHistoryWhoAllowed,
         )
+        /** In a team, of a member other than the reader: a card's Allow names them; a change by hand keeps nobody. */
+        val whoMember: Map<String, String> = mapOf(
+            "USER" to Projects.scheduleHistoryWhoMember,
+            "ALLOWED" to Projects.scheduleHistoryWhoAllowedByMember,
+        )
         val fields: Map<String, String> = mapOf(
             "title" to Projects.scheduleHistoryFieldsTitle,
             "prompt" to Projects.scheduleHistoryFieldsPrompt,
@@ -366,6 +371,7 @@ object ScheduleCopy {
         const val ended = Projects.scheduleRecordEnded
         const val byThisRun = Projects.scheduleRecordByThisRun
         const val byYou = Projects.scheduleRecordByYou
+        const val byMember = Projects.scheduleRecordByMember
         const val byASession = Projects.scheduleRecordByASession
     }
     object CreateCard {
@@ -716,6 +722,8 @@ object ScheduleCopy {
         "history.who.SESSION" to History.who.getValue("SESSION"),
         "history.who.RUN" to History.who.getValue("RUN"),
         "history.who.ALLOWED" to History.who.getValue("ALLOWED"),
+        "history.whoMember.USER" to History.whoMember.getValue("USER"),
+        "history.whoMember.ALLOWED" to History.whoMember.getValue("ALLOWED"),
         "history.fields.title" to History.fields.getValue("title"),
         "history.fields.prompt" to History.fields.getValue("prompt"),
         "history.fields.readBack" to History.fields.getValue("readBack"),
@@ -752,6 +760,7 @@ object ScheduleCopy {
         "record.ended" to Record.ended,
         "record.byThisRun" to Record.byThisRun,
         "record.byYou" to Record.byYou,
+        "record.byMember" to Record.byMember,
         "record.byASession" to Record.byASession,
         "createCard.title" to CreateCard.title,
         "createCard.when" to CreateCard.`when`,

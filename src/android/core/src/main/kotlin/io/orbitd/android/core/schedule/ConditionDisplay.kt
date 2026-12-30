@@ -2,6 +2,7 @@ package io.orbitd.android.core.schedule
 
 import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.teams.TeamAccounts
 import java.time.Duration
 import java.time.Instant
 import java.util.Locale
@@ -79,6 +80,7 @@ object ConditionCopy {
     const val every = Projects.conditionEvery
     const val everyNoRunner = Projects.conditionEveryNoRunner
     const val approved = Projects.conditionApproved
+    const val approvedByMember = Projects.conditionApprovedByMember
     /** "Fires above 90%", then the hold (" for 10 min"): the web's CONDITION_COPY.fires. */
     val fires: Map<String, String> = mapOf(
         "GT" to Projects.conditionFiresGt, "GTE" to Projects.conditionFiresGte, "LT" to Projects.conditionFiresLt,
@@ -361,12 +363,15 @@ object ConditionDisplay {
      * 17.", and on Orbit Cloud that it keeps the workspace awake. */
     data class ChecksBlock(val every: String, val command: String, val approved: String, val awake: String?)
 
-    fun checksBlock(c: ConditionView, timezone: String, l10n: OrbitL10n = EN): ChecksBlock {
+    fun checksBlock(c: ConditionView, timezone: String, l10n: OrbitL10n = EN, reader: TeamAccounts.Reader? = null): ChecksBlock {
         val interval = durationText(c.intervalSeconds, l10n)
         val every = c.runnerName?.let { l10n.t(C.every, mapOf("interval" to interval, "runner" to it)) }
             ?: l10n.t(C.everyNoRunner, mapOf("interval" to interval))
         val date = ScheduleDisplay.parse(c.approvedAt)?.let { ScheduleDisplay.dateText(it, timezone, l10n) } ?: ""
-        return ChecksBlock(every, c.command, l10n.t(C.approved, mapOf("date" to date)), if (c.keepsWorkspaceAwake) l10n.t(CC.keepsAwake) else null)
+        // The approval keeps nobody: a team says a member gave it.
+        val approved = reader?.decidedBy(null, l10n)?.let { l10n.t(C.approvedByMember, mapOf("name" to it, "date" to date)) }
+            ?: l10n.t(C.approved, mapOf("date" to date))
+        return ChecksBlock(every, c.command, approved, if (c.keepsWorkspaceAwake) l10n.t(CC.keepsAwake) else null)
     }
 
     /** One history line of a condition: "Fired · 90.4% for 10 min", "Ready again · 82.9%"; [runId] is the run a FIRED started,

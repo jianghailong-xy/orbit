@@ -431,7 +431,7 @@ public extension ProjectDoneSubject {
             },
             derivedDone: derivedDone, doneBy: doneBy, doneAt: doneAt, acceptedGaps: acceptedGaps,
             upstreamRef: upstreamRef, projectID: projectID,
-            criteriaMovedOut: criteriaMovedOut, translation: translation)
+            criteriaMovedOut: criteriaMovedOut, translation: translation, doneById: doneById)
     }
 
     /// The why-not-done card's foot. That card draws no title, only the criteria in its two groups,

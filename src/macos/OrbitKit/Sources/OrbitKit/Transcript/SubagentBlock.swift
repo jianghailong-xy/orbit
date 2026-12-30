@@ -251,7 +251,7 @@ public struct SubagentBlock: Equatable, Sendable {
                 line += ", " + model
                 if let effort = nonEmpty(c.effort) { line += " · " + effort }
             }
-            return l10n.t(OrbitL10n.Sessions.subagentRemovedLine, ["line": .text(line + ": " + c.reason)])
+            return l10n.t(OrbitL10n.Sessions.subagentRemovedLine, ["line": .text(line + ": " + NoLoginHere.routeReason(c.reason, l10n: l10n))])
         }
         return reasons + removed
     }

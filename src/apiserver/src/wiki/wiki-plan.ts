@@ -1182,6 +1182,7 @@ export class WikiPlans {
         proposalId: true,
         createdAt: true,
         confirmedAt: true,
+        confirmedByUserId: true,
         supersededAt: true,
         _count: { select: { docs: true } },
       },
@@ -1198,6 +1199,7 @@ export class WikiPlans {
         docCount: row._count.docs,
         createdAt: row.createdAt.toISOString(),
         confirmedAt: row.confirmedAt?.toISOString() ?? null,
+        confirmedByUserId: row.confirmedByUserId,
         supersededAt: row.supersededAt?.toISOString() ?? null,
       })),
     };

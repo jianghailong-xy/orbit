@@ -583,7 +583,8 @@ public enum ProjectPage {
     /// server's judgement that the runner went silent, then the job's own clock.
     public static func landingJobLines(_ view: ProjectIntegrationView, now: Date = Date(),
                                        updatedAt: Date? = nil, refreshFailed: Bool = false,
-                                       l10n: OrbitL10n = OrbitL10n(.en)) -> [LandingJobLine] {
+                                       l10n: OrbitL10n = OrbitL10n(.en),
+                                       reader: TeamAccounts.Reader? = nil) -> [LandingJobLine] {
         let unavailable = cannotRead(now: now, updatedAt: updatedAt, refreshFailed: refreshFailed)
         let main = RunSettings.mainBranchName(view.upstreamRef)
         return (view.inFlightJobs ?? []).map { job in
@@ -603,7 +604,7 @@ public enum ProjectPage {
                            heldOnPullRequest: job.state == "PULL_REQUEST", l10n: l10n)
             return LandingJobLine(
                 jobId: job.jobId, taskId: job.taskId, line: line,
-                detail: landingJobDetail(job, main: main, l10n: l10n), retryable: job.retryable,
+                detail: landingJobDetail(job, main: main, l10n: l10n, reader: reader), retryable: job.retryable,
                 landingSessionId: job.landingSessionId,
                 mergeJob: ProjectMergeCard.mergeJobKinds.contains(job.kind),
                 skippable: job.skippable, skipCheck: job.skipCheck)
@@ -775,7 +776,8 @@ public enum ProjectPage {
     /// The line under a job: what a timed-out job's runner did, or which generation a retried job is
     /// and who asked for it. Whether a push may have happened is read off the step it stopped at —
     /// a sync, of `main`, the project's main branch by name.
-    private static func landingJobDetail(_ job: ProjectIntegrationJob, main: String, l10n: OrbitL10n) -> String? {
+    private static func landingJobDetail(_ job: ProjectIntegrationJob, main: String, l10n: OrbitL10n,
+                                         reader: TeamAccounts.Reader?) -> String? {
         // An instant the clock cannot read is said to be one, as the web says it, never a wrong time.
         func time(_ iso: String) -> String {
             RelativeTime.parse(iso).map { landingClockTime($0) } ?? "--:--"
@@ -796,8 +798,10 @@ public enum ProjectPage {
             return line
         }
         guard let retriedBy = job.retriedBy else { return nil }
-        return l10n.t(retriedBy == "OWNER" ? P.projectLandingGenerationYou : P.projectLandingGenerationCoordinator,
-                      ["generation": .number(job.generation), "time": .text(time(job.queuedAt))])
+        let params: [String: OrbitL10n.Argument] = ["generation": .number(job.generation), "time": .text(time(job.queuedAt))]
+        guard retriedBy == "OWNER" else { return l10n.t(P.projectLandingGenerationCoordinator, params) }
+        return l10n.decided(P.projectLandingGenerationYou, P.projectLandingGenerationMember,
+                            by: reader?.decidedBy(job.retryRequestedByUserId, l10n: l10n), params)
     }
 
     /// One formatter for every clock time, built once: the job list redraws each second, and an ICU

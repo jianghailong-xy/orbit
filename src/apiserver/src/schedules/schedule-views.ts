@@ -312,7 +312,7 @@ export async function scheduleCardViews(
  * The record a change inside the envelope leaves in the session that made it (§4): what changed, who changed it,
  * and the door that undoes it.
  */
-export function scheduleRecordView(scheduleId: string, title: string, revision: ScheduleRevision, undoneBy: number | null) {
+export function scheduleRecordView(scheduleId: string, title: string, revision: ScheduleRevision, undoneBy: number | null, allowedByUserId: string | null = null) {
   const fields = revision.fields as unknown as { before: Record<string, unknown> | null; after: Record<string, unknown> };
   return {
     kind: 'SCHEDULE_CHANGE_RECORD' as const,
@@ -321,6 +321,7 @@ export function scheduleRecordView(scheduleId: string, title: string, revision: 
     revision: revision.revision,
     changedBy: revision.changedBy,
     sessionId: revision.sessionId,
+    allowedByUserId,
     changed: Object.keys(fields.after ?? {}),
     before: fields.before,
     after: fields.after,
@@ -332,6 +333,16 @@ export function scheduleRecordView(scheduleId: string, title: string, revision: 
       ? { method: 'POST', path: `/api/schedules/${scheduleId}/undo`, body: { revision: revision.revision } }
       : null,
   };
+}
+
+/** Who allowed the revisions a card's Allow wrote, by `<schedule>:<revision>`. */
+export async function allowedRevisions(tx: Pick<Tx, 'scheduleChangeRequest'>, scheduleIds: string[]): Promise<Map<string, string | null>> {
+  if (scheduleIds.length === 0) return new Map();
+  const rows = await tx.scheduleChangeRequest.findMany({
+    where: { scheduleId: { in: scheduleIds }, state: 'ALLOWED', resultRevision: { not: null } },
+    select: { scheduleId: true, resultRevision: true, decidedByUserId: true },
+  });
+  return new Map(rows.map((r) => [`${r.scheduleId}:${r.resultRevision}`, r.decidedByUserId]));
 }
 
 /** The instant this month began in `timezone`. */

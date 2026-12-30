@@ -19,7 +19,7 @@ function move(over: Partial<CriterionMoveRow>): CriterionMoveRow {
   return {
     id: 'act', created_at: at(0), definition_id: 'crit-4', from_project_id: A, to_project_id: B,
     from_ordinal: 4, definition_project_id: B, text: 'External prerequisites settled',
-    from_title: 'CBAI Phase 0', to_title: 'CBAI Phase 0 · follow-up', ...over,
+    from_title: 'CBAI Phase 0', to_title: 'CBAI Phase 0 · follow-up', actor_id: 'person-1', ...over,
   };
 }
 
@@ -29,11 +29,12 @@ test('the source lists what it moved out; the destination\'s criterion says wher
   assert.deepEqual(source.movedOut, [{
     criterionKey: 'key-crit-4', definitionId: 'crit-4', ordinal: 4, text: 'External prerequisites settled',
     toProjectId: B, toProjectTitle: 'CBAI Phase 0 · follow-up', movedAt: at(0),
+    movedByUserId: 'person-1',
   }]);
   assert.equal(source.movedFrom.size, 0);
   const target = criterionMoveRecord(B, rows, key);
   assert.deepEqual(target.movedOut, []);
-  assert.deepEqual(target.movedFrom.get('crit-4'), { fromProjectId: A, fromProjectTitle: 'CBAI Phase 0', movedAt: at(0) });
+  assert.deepEqual(target.movedFrom.get('crit-4'), { fromProjectId: A, fromProjectTitle: 'CBAI Phase 0', movedAt: at(0), movedByUserId: 'person-1' });
 });
 
 test('only the newest move of a criterion counts: moved on, or moved back', () => {

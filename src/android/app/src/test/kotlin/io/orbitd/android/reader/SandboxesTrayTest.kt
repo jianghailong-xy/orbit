@@ -29,6 +29,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import io.orbitd.android.core.teams.AccountRole
+import io.orbitd.android.teams.AccountsState
+import io.orbitd.android.teams.LocalAccounts
+import io.orbitd.android.teams.accountsAs
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
@@ -92,9 +96,9 @@ class SandboxesTrayTest {
         override suspend fun stop(id: String) { stoppedIds += id }
     }
 
-    private fun setTray(door: FakeDoor, openId: String = sessionId, clock: () -> Instant = { capturedNow }) {
+    private fun setTray(door: FakeDoor, openId: String = sessionId, accounts: AccountsState = AccountsState(), clock: () -> Instant = { capturedNow }) {
         compose.setContent {
-            CompositionLocalProvider(LocalLifecycleOwner provides Owner()) {
+            CompositionLocalProvider(LocalLifecycleOwner provides Owner(), LocalAccounts provides accounts) {
                 OrbitTheme { SandboxesTray(door, openId, clock = clock) }
             }
         }
@@ -274,6 +278,25 @@ class SandboxesTrayTest {
         row().performClick(); settle()
         compose.onNodeWithText("1 queued").assertExists()
     }
+
+    // MARK: what a role is offered (apiserver auth/team-role-cases.ts: a stop needs a MEMBER)
+
+    private fun stopsAs(role: AccountRole?): List<Int> {
+        val session = windowsSession("runningAndQueued")
+        setTray(FakeDoor(session), openId = windowsSessionId, accounts = accountsAs(role), clock = { windowsNow })
+        row().performClick(); settle()
+        return listOf("RUNNING" to "stop", "QUEUED" to "stop-waiting").map { (state, tag) ->
+            val id = session.single { it["state"]!!.jsonPrimitive.content == state }.id()
+            compose.onNodeWithTag("sandbox-row:$id").assertExists()
+            compose.onAllNodesWithTag("sandbox-row:$id:$tag").fetchSemanticsNodes().size
+        }
+    }
+
+    @Test fun aPersonalAccountStopsItsSandboxes() = assertEquals(listOf(1, 1), stopsAs(null))
+    @Test fun anOwnerStopsATeamsSandboxes() = assertEquals(listOf(1, 1), stopsAs(AccountRole.OWNER))
+    @Test fun anAdminStopsATeamsSandboxes() = assertEquals(listOf(1, 1), stopsAs(AccountRole.ADMIN))
+    @Test fun aMemberStopsATeamsSandboxes() = assertEquals(listOf(1, 1), stopsAs(AccountRole.MEMBER))
+    @Test fun aViewerIsOfferedNoStop() = assertEquals(listOf(0, 0), stopsAs(AccountRole.VIEWER))
 
     // MARK: its place in the band
 

@@ -629,6 +629,8 @@ public struct WikiRevision: Codable, Equatable, Sendable, Identifiable {
     public let summary: String?
     public let authorKind: WikiAuthorKind?
     public let authorSessionId: String?
+    /// Who wrote it, for an owner's revision.
+    public var authorUserId: String? = nil
     public let changesetOpId: String?
     public let createdAt: String?
 }
@@ -953,6 +955,8 @@ public struct WikiTimelineItem: Codable, Equatable, Sendable, Identifiable {
     public let changesetId: String?
     /// …and the review mode that applied any op of it: not nil makes it a run, one row of Recently changed.
     public let changesetAppliedByMode: WikiReviewMode?
+    /// Who made or confirmed the change, where a person did.
+    public var authorUserId: String? = nil
 
     public var id: String { opId }
 

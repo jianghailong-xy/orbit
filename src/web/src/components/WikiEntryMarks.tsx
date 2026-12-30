@@ -3,6 +3,7 @@ import { relTime } from './Transcript';
 import { WikiRejectButton, useRejectEntry } from './WikiRunPage';
 import { Button } from './ui/Button';
 import {
+  wikiConfirmedBy,
   type WikiEntryDetail,
 } from '../lib/wiki';
 import {
@@ -15,6 +16,7 @@ import { confirmWikiEntry, useWikiWrite } from '../lib/wikiWrites';
 import { useToast } from '../lib/toast';
 import { useLocale } from '../lib/locale';
 import { currentTranslator } from '../lib/localeState';
+import { useDecidedBy } from '../lib/teamAccount';
 
 /**
  * The owner's two answers to what a review mode applied (mocks 17–18 ①): Confirm for an entry agents
@@ -62,13 +64,14 @@ export function WikiEntryAnswers({ entry }: { entry: WikiEntryDetail }) {
  */
 export function WikiMarkBar({ entry }: { entry: WikiEntryDetail }) {
   useLocale();
+  const decidedBy = useDecidedBy();
   const banner = wikiMarkBanner(entry);
   if (!banner) return null;
   const current = [...(entry.history ?? [])].sort((a, b) => b.revision - a.revision)[0];
   const line = wikiCheckedLine({
     verification: entry.verification ?? null,
     tainted: entry.tainted,
-    who: current ? historyWho(current.authorKind) : null,
+    who: current ? historyWho(current.authorKind, decidedBy(current.authorUserId)) : null,
     when: current ? relTime(current.createdAt) : null,
   });
   const icon =
@@ -87,10 +90,10 @@ export function WikiMarkBar({ entry }: { entry: WikiEntryDetail }) {
 }
 
 /** Who wrote a revision, in the History section's own words. */
-function historyWho(authorKind: string): string {
+function historyWho(authorKind: string, name: string | null): string {
   switch (authorKind) {
     case 'owner':
-      return currentTranslator().t('wiki.historyConfirmedBy');
+      return wikiConfirmedBy(name);
     case 'maintenance':
       return currentTranslator().t('wiki.historyMaintenance');
     case 'system':

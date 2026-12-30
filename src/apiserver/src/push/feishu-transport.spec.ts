@@ -24,6 +24,7 @@ import { renderRawQuery } from '../test-support/prisma-transaction-double';
 import { PushService } from './push.service';
 import { FeishuChannel } from './feishu-chat-transport';
 import { releaseFactsOf } from '../common/session-release-shapes.fixture';
+import { serverTranslator } from '../common/server-locale';
 
 /** Neither APNs nor FCM: Feishu is the only channel. */
 const NO_DEVICES = { get: () => undefined } as unknown as ConfigService;
@@ -293,7 +294,7 @@ test('every other kind reaches Feishu as its kind in words and its title', async
   assert.deepEqual(seen, [
     ['Mac mini', 'Engine signed out'],
     ['Mac mini', 'Claude is not available on this runner'],
-    ['Add the receipt', 'Problems found after you confirmed'],
+    ['Add the receipt', 'Problems found after this was confirmed'],
     ['Watch matched', 'Watch matched'],
     ['Nightly', 'Wakeup loop missed'],
     ['Nightly', 'Scheduled wakeup dropped'],
@@ -572,4 +573,11 @@ test('a failure the person reads in their own chat gets no card; in a team, only
   assert.equal(await channel(true).alert({ kind: 'finished', ...alert }), true);
   assert.equal(await channel(false).alert({ kind: 'failed', ...alert }), true);
   assert.deepEqual(posted, ['finished', 'failed']);
+});
+
+test('problems after a confirmation are never said to be after the reader confirmed: another member may have', () => {
+  const en = serverTranslator('en');
+  assert.equal(en.t('server.pushConfirmationProblems', { count: 1 }), '1 problem found after this was confirmed');
+  assert.equal(en.t('server.pushConfirmationProblems', { count: 2 }), '2 problems found after this was confirmed');
+  assert.equal(serverTranslator('zh-Hans').t('server.pushConfirmationProblems', { count: 2 }), '确认后发现了 2 个问题');
 });

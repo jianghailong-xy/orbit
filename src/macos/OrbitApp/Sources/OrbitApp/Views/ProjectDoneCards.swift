@@ -21,6 +21,7 @@ import OrbitKit
 /// it is drawn whole.
 struct ProjectDoneCard: View {
     @Environment(\.l10n) private var l10n
+    @Environment(AppModel.self) private var app: AppModel?
     private var done: ProjectDone.Words { ProjectDone.Words(l10n) }
     let subject: ProjectDoneSubject
     /// The coordinator's request, or nil for a card nobody asked for — the server's done check then
@@ -30,6 +31,8 @@ struct ProjectDoneCard: View {
     let askedAt: String?
     /// When the owner confirmed the criteria, for the Orbit checked line; nil when unread.
     let confirmedAt: String?
+    /// Who confirmed them.
+    var confirmedById: String? = nil
     /// How many open items, and how many landings, the Orbit checked line counts.
     let openItems: Int
     let running: Int
@@ -181,7 +184,8 @@ struct ProjectDoneCard: View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.green)
             Text(ProjectDone.orbitCheckedLine(counts: counts, confirmedAt: confirmedAt,
-                                              openItems: openItems, running: running, l10n: l10n))
+                                              openItems: openItems, running: running, l10n: l10n,
+                                              confirmedById: confirmedById, reader: app?.teamReader))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -270,9 +274,9 @@ struct ProjectDoneCard: View {
     /// by confirmation.
     private func criterionRow(_ criterion: ProjectDoneCriterion, index: Int) -> some View {
         let item = subject.criterion(criterion.definitionId)
-        let state = ProjectDone.criterionRowState(criterion, main: subject.main, l10n: l10n)
+        let state = ProjectDone.criterionRowState(criterion, main: subject.main, l10n: l10n, reader: app?.teamReader)
         let confirmed = criterion.satisfiedBy == .confirmation && criterion.satisfied
-            ? ProjectDone.confirmationLine(criterion.confirmation?.current, l10n: l10n) : nil
+            ? ProjectDone.confirmationLine(criterion.confirmation?.current, l10n: l10n, reader: app?.teamReader) : nil
         let canConfirm = criterion.satisfiedBy == .confirmation && !criterion.satisfied
             && followUps.confirm != nil && item != nil
         let tint = state.warn ? ProjectPalette.warningInk : criterion.satisfied ? Color.green : Color.red
@@ -515,6 +519,7 @@ struct ProjectDoneGapList: View {
 /// and the way back: Reopen project.
 struct ProjectDoneReceiptCard: View {
     @Environment(\.l10n) private var l10n
+    @Environment(AppModel.self) private var app: AppModel?
     private var done: ProjectDone.Words { ProjectDone.Words(l10n) }
     let subject: ProjectDoneSubject
     let record: ProjectDoneRecord?
@@ -524,14 +529,15 @@ struct ProjectDoneReceiptCard: View {
 
     var body: some View {
         let accepted = ProjectDone.accepted(subject, record: record)
+        let recorder = ProjectDone.recorder(subject, record: record, reader: app?.teamReader, l10n: l10n)
         VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {
             ApprovalHeader(symbol: "checkmark.circle.fill", title: done.thisProjectIsDone,
                            tone: .green, badge: done.provenance)
-            Text(ProjectDone.receiptMeta(subject, record: record, l10n: l10n))
+            Text(ProjectDone.receiptMeta(subject, record: record, l10n: l10n, reader: app?.teamReader))
                 .font(.orbitLabel).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Text(ProjectDone.receiptLine(subject, record: record, l10n: l10n))
+            Text(ProjectDone.receiptLine(subject, record: record, l10n: l10n, reader: app?.teamReader))
                 .font(.orbitProse.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -543,7 +549,7 @@ struct ProjectDoneReceiptCard: View {
                 Button {
                     acceptedOpen.toggle()
                 } label: {
-                    Text(acceptedOpen ? done.showLess : done.seeWhatAccepted)
+                    Text(acceptedOpen ? done.showLess : done.seeWhatAccepted(by: recorder))
                         .font(.orbitLabel).foregroundStyle(Color.blue)
                 }
                 .buttonStyle(.plain)
@@ -579,6 +585,7 @@ struct ProjectDoneReceiptCard: View {
 /// answer (`ProjectDone.WhyNotDone`); nothing here decides what landed.
 struct ProjectNotDoneCard: View {
     @Environment(\.l10n) private var l10n
+    @Environment(AppModel.self) private var app: AppModel?
     private var done: ProjectDone.Words { ProjectDone.Words(l10n) }
     let subject: ProjectDoneSubject
     /// Settings › Translation: the language the criteria are drawn in (`OwnerCardTranslations
@@ -586,6 +593,7 @@ struct ProjectNotDoneCard: View {
     var owner: TranslationLanguage? = nil
     @State private var showOriginal = false
     var confirmedAt: String? = nil
+    var confirmedById: String? = nil
     var onReopen: (() async -> String?)? = nil
     @State private var reopening = false
     @State private var reopenError: String?
@@ -602,10 +610,11 @@ struct ProjectNotDoneCard: View {
         VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {
             if why.settled(subject) {
                 ApprovalHeader(symbol: "checkmark.circle.fill", title: done.thisProjectIsDone,
-                               tone: .green, badge: ProjectDone.settledBadge(subject.doneBy, l10n: l10n))
+                               tone: .green, badge: ProjectDone.settledBadge(subject.doneBy, l10n: l10n, doneById: subject.doneById,
+                                                                               reader: app?.teamReader))
                 tally
                 if subject.doneBy == .derived {
-                    if let line = ProjectDone.derivedLine(confirmedAt, l10n: l10n) {
+                    if let line = ProjectDone.derivedLine(confirmedAt, l10n: l10n, confirmedById: confirmedById, reader: app?.teamReader) {
                         Text(line).font(.orbitLabel).foregroundStyle(.secondary)
                     }
                     if let onReopen {
@@ -860,12 +869,13 @@ private extension View {
 
 struct ProjectDoneDeclineRow: View {
     @Environment(\.l10n) private var l10n
+    @Environment(AppModel.self) private var app: AppModel?
     private var done: ProjectDone.Words { ProjectDone.Words(l10n) }
     let decline: ProjectDoneRequestDecline
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("\(done.declineHeading) · \(ProjectDone.dateTime(decline.declinedAt, l10n: l10n) ?? "")")
+            Text("\(done.declineHeading(by: app?.teamReader?.decidedBy(decline.decidedByUserId, l10n: l10n))) · \(ProjectDone.dateTime(decline.declinedAt, l10n: l10n) ?? "")")
                 .font(.orbitLabel.weight(.bold))
             Text("“\(decline.note)” \(done.declineHint)")
                 .font(.orbitLabel).foregroundStyle(.secondary)

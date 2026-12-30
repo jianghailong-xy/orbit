@@ -65,6 +65,7 @@ struct QuestionFoldedLines: View {
 /// is not one.
 struct QuestionReplayView: View {
     @Environment(\.l10n) private var l10n
+    @Environment(AppModel.self) private var app: AppModel?
     let questions: [AskQuestion]
     let outcome: QuestionOutcome?
 
@@ -111,7 +112,7 @@ struct QuestionReplayView: View {
             }
         }
         if let typed = answer?.typed {
-            wordsBox(label: l10n.t(OrbitL10n.Sessions.ownerRequestYourAnswer), words: typed)
+            wordsBox(label: QuestionRecords.answerLabel(l10n: l10n, reader: app?.teamReader), words: typed)
         }
     }
 

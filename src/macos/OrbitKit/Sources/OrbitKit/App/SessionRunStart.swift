@@ -251,8 +251,9 @@ public enum SessionRunStart {
             return refused
         }
         guard machineReasonStands(status: status) else { return nil }
-        if status == .pending, let error, TeamMachines.waitsForSignIn(error) {
-            return signInCard(error: error, requestedByReader: requestedByReader)
+        if status == .pending, let error, error.hasPrefix("Not signed in to "),
+           error.contains(" on this runner. A session runs only on a login of the member who asked for it,") {
+            return signInCard(error: error, requestedByReader: requestedByReader, l10n: l10n)
         }
         if status != .pending && engineStartedAt != nil { return nil }
         if retryPending { return nil }
@@ -481,11 +482,12 @@ public enum SessionRunStart {
 
     /// The server's sentence alone (docs/team-design.md §6.2). Only the one who asked for the session can sign in for it, so
     /// only they are given the way to the runner's page, and only where signing in is what starts it.
-    static func signInCard(error: String, requestedByReader: Bool) -> Card {
-        Card(why: "", body: error,
-             actions: requestedByReader && TeamMachines.signInStartsIt(error)
-                 ? [Action(kind: .openRunner, label: TeamMachines.openTheRunner)] : [],
-             cause: .waitingForSignIn, title: TeamMachines.waitingTitle)
+    static func signInCard(error: String, requestedByReader: Bool, l10n: OrbitL10n) -> Card {
+        let waits = NoLoginHere.of(error)
+        return Card(why: "", body: waits?.text(l10n) ?? error,
+                    actions: requestedByReader && (waits?.signInHelps ?? error.contains("once they sign in on the runner's page"))
+                        ? [Action(kind: .openRunner, label: l10n.t(OrbitL10n.Sessions.failureActionOpenTheRunner))] : [],
+                    cause: .waitingForSignIn, title: l10n.t(OrbitL10n.Sessions.noLoginHereTitle))
     }
 
     // MARK: - the machine side

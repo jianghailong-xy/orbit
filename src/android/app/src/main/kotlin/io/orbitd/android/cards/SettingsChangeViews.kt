@@ -164,7 +164,7 @@ private fun SettingsChangeOutcome(request: OwnerRequest, store: OwnerRequestStor
         Row(Modifier.fillMaxWidth().testTag("$tag:resolved").padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(painterResource(R.drawable.ic_x_circle), null, Modifier.size(16.dp), tint = secondary)
-            Text(outcomeByAnother(l10n.t(Sessions.ownerRequestDeclined), request), Modifier.testTag("$tag:outcome"), style = MaterialTheme.typography.bodySmall)
+            Text(outcomeAndWho(l10n.t(Sessions.ownerRequestDeclined), request), Modifier.testTag("$tag:outcome"), style = MaterialTheme.typography.bodySmall)
         }
         return
     }
@@ -177,7 +177,7 @@ private fun SettingsChangeOutcome(request: OwnerRequest, store: OwnerRequestStor
     val undo = SettingsFromConversation.undoBody(request, account)
     Row(Modifier.fillMaxWidth().testTag("$tag:resolved").padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(outcomeByAnother(SettingsChangeCopy.changed(SettingsFromConversation.entries(request.payload).size, l10n), request), Modifier.testTag("$tag:outcome"),
+        Text(outcomeAndWho(SettingsChangeCopy.changed(SettingsFromConversation.entries(request.payload).size, l10n), request), Modifier.testTag("$tag:outcome"),
             style = MaterialTheme.typography.bodySmall)
         if (undone) {
             Text("·", color = secondary)
