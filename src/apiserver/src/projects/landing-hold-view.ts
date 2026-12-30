@@ -9,7 +9,8 @@ import { hiddenWork, viewerOf, type WorkViewer } from '../auth/work-visibility';
 import { answerersOf } from '../push/work-recipient';
 import { isTerminalCandidateState } from './landing-candidate';
 import { landingHoldEnabled, readLandingHoldSwitch, type LandingHoldRequestFacts } from './landing-hold';
-import { branchName, landingRepositoryIdentity, landingRepositoryIdentitySql, receiptTargetBranches } from './project-criterion-landing';
+import { lineOf as waitingLine } from './landing-hold-line';
+import { branchName, landingRepositoryIdentity } from './project-criterion-landing';
 
 /**
  * A hold as somebody reads it (docs/design/parallel-landing-queue.md §3.12.6): what it is for, its times, the request
@@ -64,18 +65,9 @@ export async function holdSubjects(
   }));
 }
 
-/** How many landings are ready and wait for the branch this hold is on, its own not counted. */
+/** How many session merges and landings wait in the line for the branch this hold is on, its own landing not counted. */
 export async function waitingBehind(db: Prisma.TransactionClient, hold: LandingHold): Promise<number> {
-  const [{ waiting }] = await db.$queryRaw<[{ waiting: number }]>`
-    SELECT COUNT(*)::int AS "waiting"
-      FROM "project_landing_candidate" c
-      JOIN "project_codebase" codebase ON codebase."id" = c."codebase_id"
-     WHERE c."owner_id" = ${hold.ownerId}::uuid
-       AND c."state" = 'QUEUED_TO_LAND'
-       AND c."id" <> ${hold.candidateId}::uuid
-       AND c."upstream_ref" = ANY(${receiptTargetBranches(hold.branchRef)}::text[])
-       AND ${Prisma.raw(landingRepositoryIdentitySql('codebase."canonical_repo_url"'))} = ${hold.repoKey}`;
-  return waiting;
+  return (await waitingLine(db, hold)).filter((item) => item.id !== hold.candidateId).length;
 }
 
 const lineOf = (hold: { repoKey: string; branchRef: string }) => `${hold.repoKey} ${hold.branchRef}`;
@@ -103,7 +95,7 @@ export async function landingHoldDtos(
     reader.sessionId
       ? db.project.findMany({ where: { ownerId, coordinatorSessionId: reader.sessionId }, select: { id: true } })
       : [],
-    Promise.all(holds.map((hold) => (HOLDS_BRANCH.includes(hold.state) ? waitingBehind(db, hold) : 0))),
+    Promise.all(holds.map((hold) => ([...HOLDS_BRANCH, 'DRAINING'].includes(hold.state) ? waitingBehind(db, hold) : 0))),
   ]);
   return holds.map((hold, index): LandingHoldDto => {
     const requested = hold.state === 'REQUESTED';

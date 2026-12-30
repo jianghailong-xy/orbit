@@ -56,7 +56,7 @@ export interface LandingHoldDto {
   heldUntil: string | null;
   endedAt: string | null;
   freedAt: string | null;
-  /** Landings that wait for the branch. */
+  /** Session merges and landings that wait in line for the branch, its own landing not counted; 0 once it is free. */
   waitingCount: number;
   /** Only while REQUESTED. */
   request: LandingHoldRequestDto | null;

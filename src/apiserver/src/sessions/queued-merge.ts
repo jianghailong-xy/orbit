@@ -5,11 +5,12 @@ import {
   type SessionMergeHoldDto,
 } from '@orbit/shared';
 
-import { hiddenWork, type WorkViewer } from '../auth/work-visibility';
+import type { WorkViewer } from '../auth/work-visibility';
 import type { PrismaService } from '../prisma/prisma.service';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { holdOnBranch, landingHoldsInUse, mustWaitFor } from '../projects/landing-hold-check';
 import { lineOf } from '../projects/landing-hold-line';
+import { holdSubjects } from '../projects/landing-hold-view';
 import { branchName } from '../projects/project-criterion-landing';
 
 /**
@@ -161,18 +162,9 @@ export async function moveMergeToLine(prisma: PrismaService, input: {
 
 // ── What a reader is told ────────────────────────────────────────────────────────────────────────
 
-/** What a hold is for: its one task's title, else its project's. Work this viewer does not see is private and nothing else. */
+/** What a hold is for, as this viewer may know it. */
 export async function heldForOf(db: Prisma.TransactionClient, viewer: WorkViewer, hold: LandingHold): Promise<MergeHeldFor> {
-  if ((await hiddenWork(db, viewer, [hold.projectId])).size > 0) {
-    return { projectId: null, candidateId: null, title: null, private: true };
-  }
-  const [project, candidate] = await Promise.all([
-    db.project.findUnique({ where: { id: hold.projectId }, select: { title: true } }),
-    db.projectLandingCandidate.findUnique({ where: { id: hold.candidateId }, select: { sourceTaskIds: true } }),
-  ]);
-  const task = candidate?.sourceTaskIds.length === 1
-    ? await db.task.findUnique({ where: { id: candidate.sourceTaskIds[0]! }, select: { title: true } }) : null;
-  return { projectId: hold.projectId, candidateId: hold.candidateId, title: task?.title ?? project?.title ?? null, private: false };
+  return (await holdSubjects(db, viewer, [hold])).get(hold.candidateId)!;
 }
 
 const heldUntil = (hold: LandingHold): string | null => (hold.state === 'HELD' ? hold.expiresAt!.toISOString() : null);

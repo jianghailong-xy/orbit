@@ -88,6 +88,36 @@ test('people are told of a hold once, and the coordinator that it may ask for on
     assert.deepEqual(told(hold), [['owner', '“hold” reached the end of its hold']]);
   });
 
+  await t.test('a session merge and a landing that wait are counted together, for whoever reads the hold and in its result', async () => {
+    const repo = world.newRepo();
+    await prisma.workspace.update({ where: { id: world.account.workspaceId }, data: { repoUrl: repo } });
+    const hold = await start(await judged(await submitted(await world.newProject(repo))), new Date(), 60);
+    const holds = new LandingHoldService(db, push);
+    const count = async () =>
+      (await holds.list({ ownerId, actorId: ownerId, role: 'OWNER' }, { projectId: hold.projectId })).holds[0]!.waitingCount;
+    assert.equal(await count(), 0, 'its own landing does not wait');
+
+    const landing = await judged(await submitted(await world.newProject(repo)));
+    await pass(landing);
+    assert.equal((await world.rowOf(landing.id)).state, 'QUEUED_TO_LAND');
+    assert.equal(await count(), 1);
+    const { id } = await world.newSession(world.account, {
+      branch: 'orbit/waits', isolationStatus: 'worktree', branchSha: 'a'.repeat(40), mergeDefaultTarget: 'main',
+    });
+    await world.sessions.mergeToMain(ownerId, id, 'main', undefined, { requestedBy: 'USER', requestedById: ownerId });
+    assert.notEqual((await prisma.session.findUniqueOrThrow({ where: { id } })).mergeHeldAt, null);
+    assert.equal(await count(), 2);
+
+    // Given back by the coordinator, so whoever approved it is told.
+    await releaseHold(db, by(hold));
+    assert.deepEqual([(await holdOf(hold.id)).state, await count()], ['DRAINING', 2], 'they still wait until each has had its turn');
+    sent.length = 0;
+    await pass_(new Date());
+    assert.deepEqual(sent.filter((one) => one.holdId === hold.id).map(({ title, body }) => [title, body]),
+      [['“hold” gave main back early', '2 queued merges are next.']]);
+    sent.length = 0;
+  });
+
   await t.test('two servers that pass at the same moment remind once and report once', async () => {
     const hold = await start(await submitted(), T0, 60);
     const other = world.newCandidateService();
