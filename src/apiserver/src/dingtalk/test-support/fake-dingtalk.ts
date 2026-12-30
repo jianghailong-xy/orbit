@@ -309,7 +309,7 @@ export class FakeDingTalk {
     }
     if (path === ADD_BOT_PATH) {
       if (!token || !this.tokens.has(token)) return json(400, { code: 'InvalidAuthentication', message: 'the access token is not valid' });
-      return this.nextBots.length > 0 ? this.nextBots.shift()! : json(200, { chatBotUserId: 'bot-user' });
+      return this.nextBots.length > 0 ? this.nextBots.shift()! : json(200, { result: true });
     }
     if ((path === CREATE_CARD_PATH && method === 'POST') || (path === UPDATE_CARD_PATH && method === 'PUT')) {
       if (!token || !this.tokens.has(token)) return json(400, { code: 'InvalidAuthentication', message: 'the access token is not valid' });
