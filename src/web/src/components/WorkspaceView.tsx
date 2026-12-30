@@ -392,6 +392,7 @@ import {
   type ChoiceSources,
   type ProviderChoice,
 } from '../lib/sessionProviderChoices';
+import { addUserFeedbackSession, USER_FEEDBACK_KEY } from '../lib/help/userFeedback';
 import { clearKeyFixHandoff, readKeyFixHandoff, type KeyFixHandoff } from '../lib/keyFixPrompt';
 import { BackgroundShellsTray } from './BackgroundShellsTray';
 import { SessionCreatedTasksStrip } from './SessionCreatedTasksStrip';
@@ -5646,6 +5647,10 @@ export function WorkspaceView({
   // A Fix with an agent message waiting while the New Session already holds a draft (docs/mocks/
   // provider-connect-fix-with-agent ④): offered above the composer rather than put over what was typed.
   const [pendingKeyFix, setPendingKeyFix] = useState<KeyFixHandoff | null>(null);
+  // A report handed over from Admin → User feedback: its screenshots staged (set below, where the composer's images are),
+  // and the report the session sent from this draft is recorded on.
+  const takeFeedback = useRef<(handoff: KeyFixHandoff) => void>(NOOP);
+  const draftFeedback = useRef<{ id: string; title: string } | null>(null);
 
   // Remember the open session as this workspace's last-viewed one, so returning to the workspace
   // (a workspace-switch away and back, or clicking it in the sidebar) restores it below.
@@ -7030,6 +7035,7 @@ export function WorkspaceView({
     }
     clearKeyFixHandoff();
     setText(handoff.text);
+    takeFeedback.current(handoff);
     setTimeout(() => taRef.current?.focus(), 0);
   }, [draftKey]);
 
@@ -8966,6 +8972,16 @@ export function WorkspaceView({
         navigate(`/sessions/${encodeId(routedToSessionId)}`);
         return;
       }
+      // Started from a user's report (Admin → User feedback), if the message is still about it: recorded there.
+      const report = draftFeedback.current;
+      if (created && report) {
+        draftFeedback.current = null;
+        if (vars.content.includes(report.title)) {
+          addUserFeedbackSession(report.id, id)
+            .then(() => qc.invalidateQueries({ queryKey: USER_FEEDBACK_KEY }))
+            .catch((error: Error) => message.error(t('sessions.consoleFeedbackLinkError'), error.message));
+        }
+      }
       // For a freshly created session, prime its detail cache so the sidebar resolves
       // its workspace row synchronously. Otherwise activeWorkspaceId (TasksSidePanel) falls
       // back to keepPreviousData — the previously open session's workspace — and the
@@ -10421,6 +10437,10 @@ export function WorkspaceView({
     !sameSessionSendBlocked &&
     (selected ? live || resumable : composing);
   const { addImage, stageRestored, removeImage } = useComposerImages(canAttach, selected?.id, setImages);
+  takeFeedback.current = ({ feedback, label }) => {
+    draftFeedback.current = feedback ? { id: feedback.id, title: label } : null;
+    if (feedback) stageRestored(feedback.images);
+  };
   // A send waits for every staged upload to finish (so all ids are known), and goes out
   // with whatever images are ready plus the text. Either text or an image is enough.
   const uploading = images.some((im) => im.status === 'uploading');
@@ -16255,12 +16275,13 @@ export function WorkspaceView({
         )}
         {pendingKeyFix && draftKey === 'new' && (
           <div className="composer-provider-note is-key-fix" role="status">
-            {t('sessions.consoleKeyFixReady', { label: pendingKeyFix.label })}{' '}
+            {t(pendingKeyFix.feedback ? 'sessions.consoleFeedbackReady' : 'sessions.consoleKeyFixReady', { label: pendingKeyFix.label })}{' '}
             <button
               type="button"
               className="link-button"
               onClick={() => {
                 setText(pendingKeyFix.text);
+                takeFeedback.current(pendingKeyFix);
                 setPendingKeyFix(null);
                 clearKeyFixHandoff();
                 taRef.current?.focus();
@@ -16666,8 +16687,8 @@ export interface GuestSessionComposerProps {
 /**
  * The Assistant's limited role of `SessionComposer` (docs/guide-in-ask-design.md §4.8; board
  * docs/mocks/guide-in-ask/07 part 5): text, the optional context chip in the attachment row, the
- * read-only line in the toolbar, and Send — no model, mode, effort, attachments (picker, paste or
- * drop), `!` shell, `/` commands, `@`/`#` references, ✦ Optimize, Stop, queue/steer or usage meters.
+ * read-only line in the toolbar, images pasted or dropped on it (board 09 part 3), and Send — no model, mode, effort,
+ * attachment picker, `!` shell, `/` commands, `@`/`#` references, ✦ Optimize, Stop, queue/steer or usage meters.
  */
 export interface AssistantSessionComposerProps {
   role: 'assistant';
@@ -16678,11 +16699,14 @@ export interface AssistantSessionComposerProps {
   onFocus?: () => void;
   /** The optional context chip (current page, article or failed object) at the top of the card. */
   attachmentsBefore?: ReactNode;
+  images: ComposerImage[];
+  addImage: (file: File) => Promise<void>;
+  removeImage: (uid: string) => void;
   composerPlaceholder: string;
   composerDisabled: boolean;
   /** The Assistant's 4,000-character question cap (`HELP_ASK_QUESTION_CHARS`). */
   maxLength: number;
-  /** The read-only notice beside Send ("Reads only · asks before changing"). */
+  /** The notice beside Send: "Reads only · asks before changing", or that it cannot see the images staged. */
   readOnlyLine: string;
   canSend: boolean;
   sending: boolean;
@@ -16690,7 +16714,6 @@ export interface AssistantSessionComposerProps {
 }
 
 const EMPTY_COMPOSER_REFS: ReferenceMap = {};
-const EMPTY_COMPOSER_IMAGES: ComposerImage[] = [];
 const EMPTY_HISTORY = (): readonly string[] => [];
 const EMPTY_SLASH_ITEMS: ComposerSlashItem[] = [];
 const EMPTY_WORKSPACES: ReadonlyArray<{ id: string; name: string }> = [];
@@ -16701,7 +16724,6 @@ const GUEST_RUNNER_STUB: Pick<Runner, 'online' | 'runsAsRoot' | 'modelCatalog'> 
   modelCatalog: undefined,
 };
 const NOOP = () => {};
-const NOOP_ADD_IMAGE = async () => {};
 const NOOP_CONFIG_MUT = { mutate: NOOP };
 
 /** The title a link preview answers with, or null when the object cannot be shown. */
@@ -16741,9 +16763,7 @@ export function SessionComposer(
   const setHistDraft = isAssistant ? NOOP : props.setHistDraft;
   const selectedId = isAssistant ? null : props.selectedId;
   const recallHistory = isAssistant ? EMPTY_HISTORY : props.recallHistory;
-  const images = isAssistant ? EMPTY_COMPOSER_IMAGES : props.images;
-  const addImage = isAssistant ? NOOP_ADD_IMAGE : props.addImage;
-  const removeImage = isAssistant ? NOOP : props.removeImage;
+  const { images, addImage, removeImage } = props;
   const replyTo = isAssistant ? undefined : props.replyTo;
   const queueOffered = isAssistant ? false : props.queueOffered;
   const defaultSendIntent: SessionTurnIntent = isAssistant ? 'NEXT_TURN' : props.defaultSendIntent;
@@ -17354,12 +17374,13 @@ export function SessionComposer(
       onDragOver={isAssistant ? (e) => {
         if (Array.from(e.dataTransfer?.types ?? []).includes('Files')) {
           e.preventDefault();
-          e.dataTransfer.dropEffect = 'none';
+          e.dataTransfer.dropEffect = composerDisabled ? 'none' : 'copy';
         }
       } : undefined}
       onDrop={isAssistant ? (e) => {
         if (e.dataTransfer?.files?.length || Array.from(e.dataTransfer?.types ?? []).includes('Files')) {
           e.preventDefault();
+          if (!composerDisabled) Array.from(e.dataTransfer.files ?? []).forEach((f) => void addImage(f));
         }
       } : undefined}
     >
@@ -17556,10 +17577,9 @@ export function SessionComposer(
         // OS file manager (best-effort: only where the browser exposes it as a clipboard
         // file). Only swallow the paste when it carries files, so pasting text is untouched.
         onPaste={(e) => {
-          if (isAssistant) return;
           // A pasted session, project or task link becomes its chip once its title is read (owner role only).
           const pastedText = typeof e.clipboardData?.getData === 'function' ? e.clipboardData.getData('text/plain') : '';
-          if (!isGuest && pastedText) chipPastedUrl(pastedText);
+          if (!isGuest && !isAssistant && pastedText) chipPastedUrl(pastedText);
           const files = Array.from(e.clipboardData?.items ?? [])
             .filter((it) => it.kind === 'file')
             .map((it) => it.getAsFile())

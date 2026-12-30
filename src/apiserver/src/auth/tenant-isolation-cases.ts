@@ -190,6 +190,9 @@ export interface Tenant {
   /** For /admin/*: a user an administrator acts on (with a profile photo), one of its tokens, a global provider. */
   adminSubjectId: string;
   adminSubjectTokenId: string;
+  /** A report that user sent from the assistant, and its one screenshot. */
+  userFeedbackId: string;
+  userFeedbackImageId: string;
   adminProviderId: string;
   /**
    * The account's drive (docs/drive-technical-design.md §4.1): a folder, a file in it with a replaced
@@ -396,6 +399,15 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
     request: (of) => ({ params: { userCode: of.dingtalkSetupUserCode }, body: { clientSecret: 'census-secret' } }),
   },
   'POST /integrations/dingtalk/setup-sessions/:userCode/deny': { request: (of) => ({ params: { userCode: of.dingtalkSetupUserCode } }) },
+  // A report the subject sent from the assistant (Admin → User feedback): every administrator reads and answers it.
+  'GET /admin/user-feedback/:id': { request: (of) => ({ params: { id: of.userFeedbackId } }) },
+  // An image that is not the report's is refused too: help-ask-feedback.pg.spec.ts.
+  'GET /admin/user-feedback/:id/images/:attachmentId': {
+    request: (of) => ({ params: { id: of.userFeedbackId, attachmentId: of.userFeedbackImageId } }),
+  },
+  'PATCH /admin/user-feedback/:id': { request: (of) => ({ params: { id: of.userFeedbackId }, body: { status: 'planned', note: 'the census' } }) },
+  'POST /admin/user-feedback/:id/task': { request: (of) => ({ params: { id: of.userFeedbackId } }) },
+  'PUT /admin/user-feedback/:id/sessions/:sessionId': { request: (of) => ({ params: { id: of.userFeedbackId, sessionId: of.sessionId } }) },
   'PATCH /admin/providers/:id': { request: (of) => ({ params: { id: of.adminProviderId }, body: { label: 'renamed by the census' } }) },
   // The wiki's support routes (contract `plan.jobs.rebuild.support`): the member's spaces read, and the administrator's
   // own space's build asked for — answered WIKI_RUNNER_EXECUTES under the census's default executor, and refused 403
@@ -1276,7 +1288,7 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
   'POST /help/ask/:id/actions/:actionId/dismiss':
     'the card is read by (id, the person asking, the Ask) and declined by one UPDATE keyed the same, so another person\'s answers 404 and stays as it was (help/help-ask-actions.ts:291, :367); help-ask-actions.pg.spec.ts section 2 presses it as another account',
   'POST /help/ask/:id/feedback/:feedbackId':
-    'the Ask is read by (id, the person asking) before anything else and the card is looked for only in that Ask, so another person\'s Ask or card answers 404 with no row written and no task made (help/help-ask-feedback.ts:179); help-ask-feedback.pg.spec.ts section 2 sends it as another account',
+    'the Ask is read by (id, the person asking) before anything else and the card is looked for only in that Ask, so another person\'s Ask or card answers 404 with no row written (help/help-ask-feedback.ts:189); help-ask-feedback.pg.spec.ts section 2 sends it as another account',
   'GET /integrations/github/repos/:id/branches':
     '`:id` is GitHub\'s repository id, not an Orbit object: the repository is looked up only in the caller\'s own listing, '
     + 'read from GitHub with the caller\'s own user-to-server token (github/github-connection.service.ts:241), and '
@@ -2049,6 +2061,8 @@ export const TENANT_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     'the owner-scoped request must belong to the workspace and match the runner of its active machine (workspaces/main-checkout.service.ts:594)',
   'PUT /admin/model-tiers/order body ids[]':
     "rows of the server's one model tier table, which no account owns: admins only (AdminRoleGuard), and the list must name each row exactly once (providers/admin-model-tiers.service.ts:74); admin-model-tiers.pg.spec.ts sends it as a member and as a token",
+  'GET /admin/user-feedback query after':
+    "where a page of the reports starts, and every administrator reads every report: admins only (AdminRoleGuard), and an id that names nothing answers an empty page (help/user-feedback.ts:77)",
   'GET /schedules query workspaceId':
     "a filter on the caller's own schedules (ownerId, then workspaceId), so another account's workspace id answers the empty list an id that names nothing does (schedules/schedule-reads.service.ts:71)",
   'GET /schedules/runs query workspaceId':

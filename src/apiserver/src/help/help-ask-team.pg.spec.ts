@@ -18,8 +18,8 @@
  *   5. a failure card about a session O may not see says nothing of it;
  *   6. a card to send a message again is made for, and approved by, the one member in charge of its session (§5): not for
  *      an owner or an admin who sees that session too;
- *   7. a Send feedback card made in the team is O's alone to read and send, and becomes a task in the personal account of
- *      the instance's admin, with O as its sender; nothing of it is the team's.
+ *   7. a Send feedback card made in the team is O's alone to read and send, with images of O's own and none of the team's.
+ *      It is no task; the instance's admin reads it with O as its sender, and an ADMIN of the team does not.
  *
  * Not destructive: every row belongs to accounts this run creates.
  */
@@ -123,9 +123,9 @@ test("an Ask, its machine checks and its cards are the person's who asked, about
     throw new Error(`Ask ${id} still working`);
   };
   /** A new Ask whose answer proposes `action`, and the card it made. */
-  const ask = async (who: CensusAccount, action: Json | null = null) => {
+  const ask = async (who: CensusAccount, action: Json | null = null, attachmentIds: string[] = []) => {
     scripted = action && `Here is what I would do.\n<orbit_action>${JSON.stringify(action)}</orbit_action>`;
-    const made = await api(who, 'POST', '/help/ask', { content: 'Why is this happening?' });
+    const made = await api(who, 'POST', '/help/ask', { content: 'Why is this happening?', attachmentIds });
     assert.equal(made.status, 201, made.text);
     const id = toUuid(made.json.id);
     const conversation = await settled(who, id);
@@ -300,40 +300,39 @@ test("an Ask, its machine checks and its cards are the person's who asked, about
     assert.equal((await ask(a, resend(shared[1]))).card?.kind, 'resend-message', 'A is');
   });
 
-  await t.test("7. a report sent from the team is O's alone, and a task in the admin's own account", async () => {
+  await t.test("7. a report sent from the team is O's alone, and the instance's admins'", async () => {
     const admin = await account('instance-admin', 'ADMIN');
-    // The longest-standing one, whom a report goes to.
-    await sql.query(`UPDATE "user" SET created_at = '1980-01-01' WHERE id = $1`, [admin.userId]);
-    const bug = { kind: 'send-feedback', feedback: 'bug', title: `Merge spins ${RUN}`, happened: 'It spins' };
-    const made = await ask(o, bug);
-    const [offered] = made.conversation.feedback as Json[];
-    assert.deepEqual([made.card?.kind, offered.state, offered.to], ['send-feedback', 'offered', { name: (await db.user.findUniqueOrThrow({ where: { id: admin.userId } })).name, self: false }]);
+    const image = async (ownerId: string) => {
+      const id = randomUUID();
+      await db.attachment.create({ data: { id, ownerId, mimeType: 'image/png', sizeBytes: 6, data: Buffer.from('census') } });
+      return id;
+    };
+    const [own, teams] = [await image(ownO.userId), await image(teamId)];
+    assert.equal((await api(o, 'POST', '/help/ask', { content: 'Look at this.', attachmentIds: [pub(teams)] })).status, 400, "an image of the team's");
+    const { id, conversation } = await ask(o, { kind: 'send-feedback', feedback: 'bug', title: `Merge spins ${RUN}`, happened: 'It spins' }, [pub(own)]);
+    const [offered] = conversation.feedback as Json[];
+    assert.deepEqual([offered?.state, offered?.receivable, offered?.attachmentIds], ['offered', true, [pub(own)]]);
     const door = (askId: string) => `/help/ask/${pub(askId)}/feedback/${offered.id}`;
-    const body = { feedback: 'bug', title: `Merge spins ${RUN}`, report: 'It spins', includePage: false };
+    const body = { feedback: 'bug', title: `Merge spins ${RUN}`, report: 'It spins', includePage: false, attachmentIds: [pub(own)] };
     const reports = () => db.helpAskFeedback.findMany({ where: { id: toUuid(offered.id) } });
-    const tasks = () => db.task.findMany({ where: { title: { contains: `Merge spins ${RUN}` } } });
 
     for (const [name, who] of others) {
-      assert.equal((await api(who, 'GET', `/help/ask/${pub(made.id)}`)).status, 404, `${name} reads it`);
-      const refused = await api(who, 'POST', door(made.id), body);
+      assert.equal((await api(who, 'GET', `/help/ask/${pub(id)}`)).status, 404, `${name} reads it`);
+      const refused = await api(who, 'POST', door(id), body);
       assert.equal(refused.status, 404, `${name} sends it: ${refused.text}`);
       const under = await api(who, 'POST', door((await ask(who)).id), body);
       assert.equal(under.status, 404, `${name}, under an Ask of their own: ${under.text}`);
     }
-    assert.deepEqual([await reports(), await tasks()], [[], []], 'nothing was written');
+    assert.deepEqual(await reports(), [], 'nothing was written');
 
-    const sent = await api(o, 'POST', door(made.id), body);
+    const sent = await api(o, 'POST', door(id), body);
     assert.equal(sent.status, 200, sent.text);
     assert.equal(sent.json.feedback[0].state, 'sent');
-    const [task, ...more] = await tasks();
-    assert.equal(more.length, 0);
-    assert.deepEqual(
-      [task.ownerId, task.creatorType, task.creatorId, task.requestedById, task.responsibleId, task.visibility, task.assigneeId],
-      [admin.userId, 'USER', ownO.userId, admin.userId, admin.userId, 'PRIVATE', null]);
-    assert.deepEqual((await reports()).map((row) => [row.ownerId, row.adminId, row.taskId]), [[ownO.userId, admin.userId, task.id]]);
-    for (const [name, who] of [['O', o], ...others] as const) {
-      assert.equal((await api(who, 'GET', `/tasks/${pub(task.id)}`)).status, 404, `${name} does not read the admin's task in the team`);
-    }
-    assert.equal((await api(admin, 'GET', `/tasks/${pub(task.id)}`)).status, 200, 'the admin does');
+    assert.deepEqual((await reports()).map((row) => [row.ownerId, row.taskId, row.attachmentIds]), [[ownO.userId, null, [own]]]);
+    assert.equal(await db.task.count({ where: { title: { contains: `Merge spins ${RUN}` } } }), 0, 'it is no task');
+    const inAdmin = `/admin/user-feedback/${offered.id}`;
+    const read = await api(admin, 'GET', inAdmin);
+    assert.deepEqual([read.status, read.json.sender?.email], [200, (await db.user.findUniqueOrThrow({ where: { id: ownO.userId } })).email], read.text);
+    for (const [name, who] of [['O', o], ...others] as const) assert.equal((await api(who, 'GET', inAdmin)).status, 403, `${name} reads it as an admin`);
   });
 });

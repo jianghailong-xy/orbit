@@ -588,6 +588,8 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'updatedById',
   // Who added a model tier row (`model_tier`, migration 2143): the administrator, or the daily new-model schedule.
   'addedById',
+  // The administrator who last answered a user's feedback (`help_ask_feedback`, migration 2487).
+  'answeredById',
   // An invitation to a team (`account_invite`, migration 2356), and who sent and who accepted it.
   'inviteId',
   'invitedById',
@@ -626,6 +628,8 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'itemIds',
   'anchorTaskId',
   'attachmentIds',
+  // The sessions administrators started from a user's feedback (`help_ask_feedback`, migration 2487).
+  'startedSessionIds',
   // An account pool's membership (migration 0265): the pool and the provider a member row names, and
   // the providers a pool is created with. Addresses the pool list hands out and a caller hands straight
   // back to add or remove a member.

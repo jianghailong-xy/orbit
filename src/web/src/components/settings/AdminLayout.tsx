@@ -1,10 +1,11 @@
 import { useEffect } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { ApiOutlined, CloudServerOutlined, GithubOutlined, LeftOutlined, LoginOutlined, MailOutlined, OrderedListOutlined, QuestionCircleOutlined, TeamOutlined } from '@ant-design/icons';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { ApiOutlined, CloudServerOutlined, GithubOutlined, LeftOutlined, LoginOutlined, MailOutlined, MessageOutlined, OrderedListOutlined, QuestionCircleOutlined, TeamOutlined } from '@ant-design/icons';
 import { api } from '../../api';
 import { settingsReturnPath } from '../../lib/settingsReturn';
 import { meQuery } from '../../lib/queries';
+import { userFeedbackListQuery } from '../../lib/help/userFeedback';
 import { useMediaQuery } from '../../lib/useMediaQuery';
 import { sidebarWidthStyle } from '../../lib/sidebarWidth';
 import { dingtalkAdminQuery } from '../../pages/AdminDingTalkPage';
@@ -101,6 +102,7 @@ function AdminNav() {
   const dingtalk = useQuery(dingtalkAdminQuery());
   const github = useQuery(githubAppQuery());
   const modelTiers = useQuery(modelTiersQuery());
+  const unanswered = useInfiniteQuery(userFeedbackListQuery('new')).data?.pages[0].counts.new;
   // Sandboxes is a page only where the server has them (GET /users/me `sandboxesAvailable`).
   const me = useQuery(meQuery()).data;
   const sandboxes = me?.sandboxesAvailable === true;
@@ -126,6 +128,16 @@ function AdminNav() {
           />
           <NavRow to="/admin/sign-in" icon={<LoginOutlined />} label={t('admin.navSignIn')} trailing={<OnDot on={googleOn} />} />
         </NavGroup>
+        <NavGroup title={t('admin.navGroupSupport')}>
+          <NavRow
+            to="/admin/user-feedback"
+            icon={<MessageOutlined />}
+            label={t('admin.navUserFeedback')}
+            // The reports nobody has answered yet.
+            trailing={unanswered ? <span className="settings-nav-count">{unanswered}</span> : undefined}
+          />
+          <NavRow to="/admin/help-feedback" icon={<QuestionCircleOutlined />} label={t('admin.navHelpFeedback')} />
+        </NavGroup>
         <NavGroup title={t('admin.navGroupServer')}>
           <NavRow to="/admin/email" icon={<MailOutlined />} label={t('admin.navEmail')} trailing={<OnDot on={email.data?.on} />} />
           <NavRow
@@ -136,7 +148,6 @@ function AdminNav() {
           />
           {sandboxes && <NavRow to="/admin/sandboxes" icon={<CloudServerOutlined />} label={t('admin.navSandboxes')} />}
           {services && <NavRow to="/admin/apps" icon={<CloudAppIcon />} label={t('admin.navServices')} />}
-          <NavRow to="/admin/help-feedback" icon={<QuestionCircleOutlined />} label={t('admin.navHelpFeedback')} />
         </NavGroup>
         <NavGroup title={t('admin.navGroupIntegrations')}>
           <NavRow

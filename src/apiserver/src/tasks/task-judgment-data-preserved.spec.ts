@@ -4350,6 +4350,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2486 adds account.closed_at, nullable with no default: when an owner deleted the team. No row is written, and no task,
       // preserved relation, trigger, function or DONE fence is named.
       '2486_team_closed_at',
+      // 2487 adds the admins' answer, the page, the client and the screenshots to `help_ask_feedback`, and lets its
+      // admin_id be NULL. It writes that table's rows alone; its foreign key to `task` stays, and no trigger, function
+      // or DONE fence is touched.
+      '2487_user_feedback',
       // 2488 creates `billing_account` and `billing_period`, both empty, and widens a CHECK on `managed_sandbox` by one hold.
       // No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
       '2488_billing_accounts_and_periods'],

@@ -337,7 +337,8 @@ model User {
   helpFeedback             HelpFeedback[] // this user's Did this help? / Did this answer it? votes (0900)
   helpAskConversationsToMe HelpAskConversation[] @relation("HelpAskConversationAdmin") // Asks sent to this admin (1668)
   helpAskFeedbacks         HelpAskFeedback[] @relation("HelpAskFeedbackOwner") // the feedback this user sent (2483)
-  helpAskFeedbacksToMe     HelpAskFeedback[] @relation("HelpAskFeedbackAdmin") // the feedback sent to this admin (2483)
+  helpAskFeedbacksToMe     HelpAskFeedback[] @relation("HelpAskFeedbackAdmin") // the feedback sent to this admin before 2487
+  helpAskFeedbacksAnswered HelpAskFeedback[] @relation("HelpAskFeedbackAnsweredBy") // the feedback this admin answered (2487)
   identities       UserIdentity[] // the Google account this user signs in with (0391)
   oauthLoginFlows  OAuthLoginFlow[] // Google sign-ins in flight that would link to this user (0391)
   clientVersions   ClientVersion[] // which build of each client this user is running
@@ -12639,31 +12640,47 @@ model HelpAskConversation {
 }
 
 /// One Send feedback card the person sent (migration 2483, help/help-ask-feedback.ts; design
-/// docs/guide-in-ask-design.md §4.9). `id` is the card's, minted when it was offered. The row is written before the
-/// admin's task is made from it, so a retry makes the same task: `taskId` and `sentAt` are set once it exists.
-/// `title` and `report` are the words as sent, secrets taken out; `description` is the task's.
+/// docs/guide-in-ask-design.md §4.9), which every admin reads and answers in Admin → User feedback (2487,
+/// help/user-feedback.ts). `id` is the card's, minted when it was offered. `title` and `report` are the words as sent,
+/// secrets taken out; `description` is what a task made from it says.
 model HelpAskFeedback {
-  id          String              @id @db.Uuid
-  askId       String              @map("ask_id") @db.Uuid
-  ask         HelpAskConversation @relation(fields: [askId], references: [id], onDelete: Cascade)
-  ownerId     String              @map("owner_id") @db.Uuid
-  owner       User                @relation("HelpAskFeedbackOwner", fields: [ownerId], references: [id], onDelete: Cascade)
-  adminId     String              @map("admin_id") @db.Uuid
-  admin       User                @relation("HelpAskFeedbackAdmin", fields: [adminId], references: [id], onDelete: Cascade)
-  kind        String
-  title       String
-  report      String
-  description String
-  /// The admin's task; null until it is made, and again once the admin deleted it.
-  taskId      String?             @map("task_id") @db.Uuid
-  task        Task?               @relation(fields: [taskId], references: [id], onDelete: SetNull)
-  createdAt   DateTime            @default(now()) @map("created_at")
-  sentAt      DateTime?           @map("sent_at")
+  id            String              @id @db.Uuid
+  askId         String              @map("ask_id") @db.Uuid
+  ask           HelpAskConversation @relation(fields: [askId], references: [id], onDelete: Cascade)
+  ownerId       String              @map("owner_id") @db.Uuid
+  owner         User                @relation("HelpAskFeedbackOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  /// Who a report was sent to before 2487. Not written since.
+  adminId       String?             @map("admin_id") @db.Uuid
+  admin         User?               @relation("HelpAskFeedbackAdmin", fields: [adminId], references: [id], onDelete: SetNull)
+  kind          String
+  title         String
+  report        String
+  description   String
+  /// What the page it was asked from is called, and the client that sent it (`web/0.2.5`).
+  page          String?
+  client        String?
+  /// The screenshots sent with it: the sender's own attachments, of any that still exist.
+  attachmentIds String[]            @default([]) @map("attachment_ids") @db.Uuid
+  /// The sessions admins started from it, oldest first, of any that still exist.
+  startedSessionIds String[]        @default([]) @map("started_session_ids") @db.Uuid
+  /// new | planned | resolved | declined (help_ask_feedback_status_chk), with the admin's note to the sender.
+  status        String              @default("new")
+  note          String?
+  answeredById  String?             @map("answered_by_id") @db.Uuid
+  answeredBy    User?               @relation("HelpAskFeedbackAnsweredBy", fields: [answeredById], references: [id], onDelete: SetNull)
+  answeredAt    DateTime?           @map("answered_at")
+  /// The task an admin made from it; null while nobody did, and again once it is deleted.
+  taskId        String?             @map("task_id") @db.Uuid
+  task          Task?               @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  createdAt     DateTime            @default(now()) @map("created_at")
+  sentAt        DateTime?           @map("sent_at")
 
   @@index([askId])
   @@index([ownerId, createdAt])
   @@index([adminId, createdAt])
   @@index([taskId])
+  @@index([status, createdAt])
+  @@index([answeredById])
   @@map("help_ask_feedback")
 }
 
