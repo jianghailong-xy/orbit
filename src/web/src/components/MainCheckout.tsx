@@ -236,7 +236,9 @@ export function MainCheckoutResultRow({
   const r = notice.result;
   // The target session's title is only in the server's words: `into the worktree of “…”`.
   const targetTitle = /into the worktree of “([\s\S]*?)”\. /.exec(notice.notice)?.[1];
-  const line = mainCheckoutResultLine(r, { sessionId: host?.sessionId, targetTitle, isolated }, t);
+  const line = mainCheckoutResultLine(r, {
+    sessionId: host?.sessionId, targetTitle, isolated, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  }, t);
   // A missing git identity is asked for under its line, until a set_identity written after it saved one.
   const asksIdentity =
     r.code === 'GIT_IDENTITY_MISSING' &&

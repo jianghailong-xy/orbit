@@ -89,6 +89,10 @@ export class LandingHoldService {
   async mergeFirst(user: Person, input: Partial<MergeFirstBody> & { holdId: string; actingSessionId?: string }): Promise<MergeFirstResponse> {
     await this.assertApprover(user, input.actingSessionId);
     const { kind, id, holdId, extendMinutes } = input;
+    const others: unknown[] = ['PULL_REQUEST', 'LAND_PROMOTION'];
+    if (others.includes(kind)) {
+      throw new BadRequestException('Merge now lets in a session merge or a project landing. A pull request or a promotion waits in line and goes in on its turn.');
+    }
     if (kind !== 'SESSION_MERGE' && kind !== 'PROJECT_LANDING') throw new BadRequestException('kind must be SESSION_MERGE or PROJECT_LANDING');
     if (!id) throw new BadRequestException('id is required');
     await this.hold(user.ownerId, holdId);

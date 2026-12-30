@@ -270,7 +270,7 @@ export const LOCK_ORDER = [
       + '`landing_hold` (2522) is locked FOR UPDATE after its landing candidate and that candidate\'s jobs '
       + 'and pull request (docs/design/parallel-landing-queue.md §3.12.2), or alone; whoever holds one '
       + 'never locks a session (30): a merge that queues behind one, or is sent on its turn, has its session '
-      + 'row first. Starting one, and letting a landing into the branch, takes a transaction advisory lock per '
+      + 'row first, a pull request that waits its own row, and a push the owner insists on its request row. Starting one, and letting a landing into the branch, takes a transaction advisory lock per '
       + 'account, repository and branch before any row. '
       + '`project_rollup_candidate` (0441) is reached from that same Task write (50), and from an edge '
       + 'DELETE or UPDATE (60), by four statement triggers that only ever INSERT new rows into it. It has '

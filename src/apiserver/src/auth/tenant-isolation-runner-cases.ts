@@ -2044,6 +2044,10 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     'never looked up: compared with the workspace ids the collection itself asked about, and an output naming any other is dropped (help/help-ask-probes.ts:139)',
   'POST /runner/main-checkout/:id/result body requestId':
     'never looked up: compared with the requestId of the row the calling runner\'s own id named, and refused 400 when it differs (workspaces/main-checkout.service.ts:745)',
+  ...Object.fromEntries(['heldFor.projectId', 'heldFor.candidateId'].map((field) => [
+    `POST /runner/main-checkout/:id/result body ${field}`,
+    'never read: the result is copied field by field without heldFor, which only the control plane fills in, from the hold on the branch of the row\'s own owner (workspaces/main-checkout.service.ts:909, :458); main-checkout.pg.spec.ts "push while main is held" sends one',
+  ])),
   'POST /runner/main-checkout/:id/result body targetSessionId':
     'never looked up nor written anywhere it names: kept on the result as the runner reported it, and read only to title the line, by id, in the row\'s own initiating session\'s transaction (workspaces/main-checkout.service.ts:483)',
   // ── criteria met by confirmation (0545) ────────────────────────────────────────────────────────

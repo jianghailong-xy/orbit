@@ -11,7 +11,7 @@ import {
   OnModuleInit,
   Optional,
 } from '@nestjs/common';
-import { Prisma, ProjectStatus } from '@prisma/client';
+import { Prisma, ProjectStatus, type LandingHold } from '@prisma/client';
 import {
   MAIN_CHECKOUT_ACTION_KINDS,
   MAIN_CHECKOUT_ACTION_TIMEOUT_SECONDS,
@@ -48,6 +48,12 @@ import { RealtimeService } from '../realtime/realtime.service';
 import { runnerRefusal, runnersIn, runnerTakesSql } from '../runners/added-runner';
 import { RUNNER_BEATS, runnerIsOnline, runnerPresentAt } from '../runners/runner-presence';
 import { announceSystemLine, writeSystemLine, type WrittenSystemLine } from '../sessions/session-system-line';
+import { everybodyIn } from '../auth/work-visibility';
+import { holdOnBranch, holdsToWaitFor, landingHoldsInUse, mustWaitFor } from '../projects/landing-hold-check';
+import { LANDING_HOLD_LOST_WRITE_MS, landingHoldEnabled, lockHeldBranchInTx, withLetFirst } from '../projects/landing-hold';
+import { writeUnderWay } from '../projects/landing-hold-line';
+import { branchName, landingRepositoryIdentity } from '../projects/project-criterion-landing';
+import { heldForOf, heldUntil } from '../sessions/queued-merge';
 
 /**
  * The main checkout's read and its four actions (docs/main-checkout-git-contract.md §2, §5–§7, §10).
@@ -100,6 +106,9 @@ interface RequestRow {
   claimedAt: Date | null;
   finishedAt: Date | null;
 }
+
+/** What a claim answers of the row it took. */
+type ClaimedRequest = Pick<RequestRow, 'id' | 'ownerId' | 'workspaceId' | 'op' | 'kind' | 'root' | 'input' | 'createdAt' | 'expiresAt'>;
 
 /** Why a result line was written: the request's own outcome, the waiting note before it, or a result after it. */
 type LineOccasion = 'result' | 'waiting' | 'late';
@@ -226,6 +235,8 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
       targetBranch = target.branch;
     }
 
+    if (request.kind === 'push') targetBranch = pushedBranch(health);
+
     const root = health?.root ?? request.root;
     await this.expire({ runnerId: runner.id });
     const requestedAt = new Date();
@@ -268,9 +279,24 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
       });
       return answerFor(raced, workspaceId);
     }
+    // A push does not queue (parallel-landing-queue.md §3.12.2): it is refused with who holds the branch and until when.
+    if (request.kind === 'push' && targetBranch && !request.overrideHold && landingHoldsInUse()) {
+      const repoUrl = await this.repoUrlOf(workspaceId);
+      const hold = await mustWaitFor(this.prisma, { ownerId, repoUrl, branch: targetBranch, kind: 'PUSH', id: request.requestId });
+      if (hold) {
+        const refusal = await this.heldResult(hold, request.requestId, root, health.branch, health.upstream);
+        if (await this.finishNew(data, refusal)) return { requestId: request.requestId, status: 'finished', result: refusal };
+        const raced = await this.prisma.mainCheckoutRequest.findUniqueOrThrow({
+          where: { ownerId_requestId: { ownerId, requestId: request.requestId } },
+        });
+        return answerFor(raced, workspaceId);
+      }
+    }
     let created: { id: string };
     try {
-      created = await this.prisma.mainCheckoutRequest.create({ data, select: { id: true } });
+      created = request.overrideHold && targetBranch
+        ? await this.createWithTurn(data, targetBranch)
+        : await this.prisma.mainCheckoutRequest.create({ data, select: { id: true } });
     } catch (error) {
       if (!isUniqueViolation(error)) throw error;
       const raced = await this.prisma.mainCheckoutRequest.findUnique({
@@ -347,16 +373,19 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
   async dispatch(input: { runnerId: string; capabilities?: readonly string[]; draining?: boolean }): Promise<MainCheckoutRunnerRequest[]> {
     await this.expire({ runnerId: input.runnerId });
     if (input.draining || !input.capabilities?.includes(MAIN_CHECKOUT_GIT_CAPABILITY)) return [];
-    const claimed = await this.prisma.$queryRaw<Array<{ id: string; op: string; root: string; input: Prisma.JsonValue; createdAt: Date; expiresAt: Date }>>`
+    const claimed = await this.prisma.$queryRaw<ClaimedRequest[]>`
       UPDATE "main_checkout_request"
          SET "state" = 'claimed', "claimed_at" = now()
        WHERE "runner_id" = ${input.runnerId}::uuid
          AND ${runnerTakesSql(Prisma.sql`${input.runnerId}::uuid`, Prisma.sql`"owner_id"`, Prisma.sql`"asked_by_id"`)}
          AND "state" = 'pending'
          AND "expires_at" > now()
-      RETURNING "id", "op", "root", "input", "created_at" AS "createdAt", "expires_at" AS "expiresAt"
+      RETURNING "id", "owner_id" AS "ownerId", "workspace_id" AS "workspaceId", "op", "kind", "root", "input",
+                "created_at" AS "createdAt", "expires_at" AS "expiresAt"
     `;
-    return claimed
+    const handed: ClaimedRequest[] = [];
+    for (const row of claimed) if (await this.mayPush(row)) handed.push(row);
+    return handed
       .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
       .map((row): MainCheckoutRunnerRequest => {
         const body = (row.input ?? {}) as Record<string, unknown>;
@@ -372,6 +401,27 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
           expiresAt: row.expiresAt.toISOString(),
         };
       });
+  }
+
+  /**
+   * Whether a claimed request goes to its runner. A push asks once more here, now that its claim is committed: a hold being
+   * taken looks for claimed pushes, so one of the two sees the other. The runner is told every branch it may not push to,
+   * since only it knows what the checkout's upstream is now.
+   */
+  private async mayPush(row: ClaimedRequest): Promise<boolean> {
+    if (row.kind !== 'push' || !landingHoldsInUse()) return true;
+    const holds = await holdsToWaitFor(this.prisma, {
+      ownerId: row.ownerId, repoUrl: await this.repoUrlOf(row.workspaceId), kind: 'PUSH', id: row.id,
+    });
+    if (holds.length === 0) return true;
+    const command = row.input as unknown as MainCheckoutActionCommand;
+    const hold = holds.find((one) => branchName(one.branchRef) === command.targetBranch);
+    if (hold) {
+      await this.finish(row.id, ['claimed'], await this.heldResult(hold, command.requestId, row.root, undefined, `origin/${command.targetBranch}`));
+      return false;
+    }
+    command.heldBranches = holds.map((one) => branchName(one.branchRef));
+    return true;
   }
 
   /** POST /runner/main-checkout/:id/snapshot. Idempotent: an answer to a read already finished is not stored. */
@@ -400,6 +450,12 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
     if (result.code === 'GIT_IDENTITY_MISSING' || result.kind === 'set_identity') {
       const runner = await this.prisma.runner.findUnique({ where: { id: runnerId }, select: { name: true, displayName: true } });
       if (runner) result.runnerName = runner.displayName ?? runner.name;
+    }
+    if (result.code === 'BRANCH_HELD') {
+      const hold = await holdOnBranch(this.prisma, {
+        ownerId: row.ownerId, repoUrl: await this.repoUrlOf(row.workspaceId), branch: remoteBranch(result.upstream) ?? null,
+      });
+      if (hold) Object.assign(result, await this.holderOf(hold));
     }
     if (await this.finish(row.id, ['pending', 'claimed'], result)) return { accepted: true };
     const late = await withTransactionRetry(this.prisma, async (tx) => {
@@ -479,10 +535,65 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
       return row.initiatedFromSessionId ? this.writeLine(tx, row.initiatedFromSessionId, id, result, 'result') : null;
     }, loggedRetry(this.logger, 'mainCheckout.finish'));
     announceSystemLine(this.realtime, published);
+    // The turn of a push the owner insisted on is over. The line's own pass clears one this did not get to.
+    if (won && result.kind === 'push' && landingHoldsInUse()) {
+      await this.prisma.landingHold.updateMany({ where: { turnKind: 'PUSH', turnId: id }, data: { turnKind: null, turnId: null, turnAt: null } });
+    }
     return won;
   }
 
-  /** Record a request that is refused before it was ever queued (ACTION_IN_FLIGHT, CHECKOUT_NOT_REPORTED), with its line. Null when its
+  // ── a held branch (docs/design/parallel-landing-queue.md §3.12) ────────────────────────────────────
+
+  private async repoUrlOf(workspaceId: string): Promise<string | null> {
+    return (await this.prisma.workspace.findUnique({ where: { id: workspaceId }, select: { repoUrl: true } }))?.repoUrl ?? null;
+  }
+
+  /** Who holds the branch and until when, as everybody who can read the line may know it. */
+  private async holderOf(hold: LandingHold): Promise<Pick<MainCheckoutActionResult, 'heldFor' | 'heldUntil'>> {
+    const until = heldUntil(hold);
+    return { heldFor: await heldForOf(this.prisma, await everybodyIn(this.prisma, hold.ownerId), hold), ...(until ? { heldUntil: until } : {}) };
+  }
+
+  private async heldResult(
+    hold: LandingHold, requestId: string, root: string, branch: string | undefined, upstream = `origin/${branch}`,
+  ): Promise<MainCheckoutActionResult> {
+    return { ...this.controlPlaneResult('push', requestId, root, 'BRANCH_HELD', branch), upstream, ...(await this.holderOf(hold)) };
+  }
+
+  /**
+   * A push the owner insists on. It takes the hold's turn with the row that asks for it, so nothing else moves the branch
+   * until it has finished, and it waits for nothing: when something is moving the branch already, it is refused.
+   */
+  private createWithTurn(
+    data: Prisma.MainCheckoutRequestUncheckedCreateInput & { askedById: string }, branch: string,
+  ): Promise<{ id: string }> {
+    return withTransactionRetry(this.prisma, async (tx) => {
+      const repoUrl = (await tx.workspace.findUnique({ where: { id: data.workspaceId }, select: { repoUrl: true } }))?.repoUrl;
+      const repoKey = landingRepositoryIdentity(repoUrl);
+      // Before any row: the lock a landing is let into the branch under, so the holder does not begin to land meanwhile.
+      if (repoKey && landingHoldEnabled(repoKey)) {
+        await lockHeldBranchInTx(tx, { ownerId: data.ownerId, repoKey, branchRef: `refs/heads/${branchName(branch)}` });
+      }
+      const row = await tx.mainCheckoutRequest.create({ data, select: { id: true } });
+      const hold = await holdOnBranch(tx, { ownerId: data.ownerId, repoUrl, branch }, { lock: true });
+      if (!hold) return row;
+      const now = new Date();
+      const holder = await tx.projectLandingCandidate.findUnique({ where: { id: hold.candidateId }, select: { state: true } });
+      if (hold.turnKind !== null || holder?.state === 'LANDING'
+        || await writeUnderWay(tx, hold, new Date(now.getTime() - LANDING_HOLD_LOST_WRITE_MS))) {
+        throw new ConflictException({
+          code: 'LANDING_HOLD_BUSY', message: `Something is being merged into ${branch} right now. Try again when it has finished.`,
+        });
+      }
+      await tx.landingHold.update({ where: { id: hold.id }, data: {
+        turnKind: 'PUSH', turnId: row.id, turnAt: now,
+        figures: withLetFirst(hold, { kind: 'PUSH', id: row.id, allowedById: data.askedById }, now),
+      }, select: { id: true } });
+      return row;
+    }, loggedRetry(this.logger, 'mainCheckout.pushAnyway'));
+  }
+
+  /** Record a request that is refused before it was ever queued (ACTION_IN_FLIGHT, CHECKOUT_NOT_REPORTED, BRANCH_HELD), with its line. Null when its
    *  requestId was taken meanwhile. */
   private async finishNew(
     data: Omit<Prisma.MainCheckoutRequestUncheckedCreateInput, 'state' | 'result' | 'finishedAt'>,
@@ -676,6 +787,12 @@ function answerFor(row: RequestRow, workspaceId: string): MainCheckoutActionAnsw
     : { requestId: row.requestId!, status: 'pending' };
 }
 
+/** `main` of `origin/main`. */
+const remoteBranch = (upstream: string | undefined): string | undefined => upstream?.slice(upstream.indexOf('/') + 1) || undefined;
+
+/** The branch on the remote a push goes to, as the heartbeat had it: the upstream's, else one of the same name. */
+const pushedBranch = (health: MainCheckoutRepoHealth | null): string | undefined => remoteBranch(health?.upstream) ?? health?.branch;
+
 /** A snapshot made of what the heartbeat said, for a runner that cannot be asked for one (no capability). */
 function heartbeatSnapshot(health: MainCheckoutRepoHealth): MainCheckoutSnapshot {
   return {
@@ -762,6 +879,9 @@ function validAction(body: unknown): MainCheckoutActionPost {
     }
     if (/[\r\n\0]/.test(v)) throw new BadRequestException(`set_identity: the ${field} must be one line`);
   }
+  if (b.overrideHold !== undefined && (kind !== 'push' || typeof b.overrideHold !== 'boolean')) {
+    throw new BadRequestException('overrideHold is true or false, and only push takes it');
+  }
   if (b.initiatedFromSessionId !== undefined && typeof b.initiatedFromSessionId !== 'string') {
     throw new BadRequestException('initiatedFromSessionId must be a session id');
   }
@@ -775,6 +895,7 @@ function validAction(body: unknown): MainCheckoutActionPost {
     ...(kind === 'set_identity' ? { name: (b.name as string).trim(), email: (b.email as string).trim() } : {}),
     requestId,
     ...(typeof b.initiatedFromSessionId === 'string' ? { initiatedFromSessionId: b.initiatedFromSessionId } : {}),
+    ...(b.overrideHold === true ? { overrideHold: true } : {}),
   };
 }
 
