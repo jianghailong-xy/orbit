@@ -5,6 +5,7 @@ import { AccountHealthController } from './account-health.controller';
 import { AccountHealthService } from './account-health.service';
 import { AdminModelTiersController } from './admin-model-tiers.controller';
 import { AdminModelTiersService } from './admin-model-tiers.service';
+import { AdminOrbitModelsController } from './admin-orbit-models.controller';
 import { AdminProvidersController } from './admin-providers.controller';
 import { AnthropicGatewayController } from './anthropic-gateway.controller';
 import { AnthropicGatewayService } from './anthropic-gateway.service';
@@ -38,7 +39,7 @@ import { SharedPoolsService } from './shared-pools.service';
   // For ModelTierNotices. forwardRef: PushModule reaches back here through FeishuModule and SessionsModule.
   imports: [forwardRef(() => PushModule)],
   controllers: [
-    ProvidersController, AccountHealthController, AdminProvidersController, AdminModelTiersController, SharedPoolsController, PoolGatewayController, AnthropicGatewayController,
+    ProvidersController, AccountHealthController, AdminOrbitModelsController, AdminProvidersController, AdminModelTiersController, SharedPoolsController, PoolGatewayController, AnthropicGatewayController,
     OrbitModelsGatewayController,
   ],
   // AdminRoleGuard depends only on the global PrismaService, so provide it here too (it is

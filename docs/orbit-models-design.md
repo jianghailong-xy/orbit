@@ -1,8 +1,9 @@
 # Orbit models: design
 
-Status: draft, revision 2 (2026-12-30), for the owner's review. Only the gateway (§5.1, §5.2) is built, and it refuses every
-request until §5.3 is. §10 lists what is decided and what is open. Boards: `docs/mocks/orbit-models/` (01 the first message,
-02 Settings → Billing).
+Status: draft, revision 2 (2026-12-30), for the owner's review. The gateway (§5.1, §5.2), per-request hold/settlement and
+`orbit_model_usage` (§5.3, §6.4) are built; available funds answer zero until §6.1 and §6.2 add the free credit and
+balance, so every request is refused with `402 billing_error` until then. §10 lists what is decided and what is open.
+Boards: `docs/mocks/orbit-models/` (01 the first message, 02 Settings → Billing).
 
 Orbit offers models of its own, on a key Orbit holds, so a person with no AI subscription and no key can work. A new
 person gets a small free credit once. After that, usage is paid from the account's prepaid balance
@@ -165,9 +166,11 @@ A new conversation sends two requests at the same moment, the answer and its tit
 **The input-estimate error** is the only way a request can cost more than its hold. In the probe 1 request of 106 did, by
 about 6,500 tokens, or $0.001. The densest text tried would make the input 2.1 times its estimate (§11.3).
 
-A daily job compares the total with DeepSeek's own usage and tells an administrator when they differ by more than 2%. DeepSeek
-charges a request 2 to 4 minutes after it ends, so the job waits before it reads a day. A request sent or ended in peak hours
-counts at the peak price (§11.2).
+A request sent or ended in peak hours counts at the peak price (§11.2). DeepSeek's API exposes only the account's current
+remaining balance (`GET /user/balance`, `src/apiserver/src/providers/deepseek-balance.ts`), with no per-day or per-request
+spend endpoint for an API key, so no automated 2% daily comparison job can run against DeepSeek. Instead,
+`GET /api/admin/orbit-models/usage` and **Admin → Orbit models** show administrators each UTC day's settled request count,
+peak request count, recorded charges (per currency, never summed across currencies), and recorded DeepSeek USD cost.
 
 ### 5.4 Engine
 
@@ -353,8 +356,9 @@ minutes, more than the ¥0.57 between the two answers. It is not proof.
 
 **The assumption to use: a usage row records DeepSeek's cost at the peak price when the request was sent or ended in peak
 hours.** The surprise can then only be a smaller bill. It touches only requests that cross one of the four changes a working
-day, and never what a person pays (§4). The gateway stores both times, so its daily comparison, on an account nothing else
-uses, can settle it.
+day, and never what a person pays (§4). The gateway stores both times (`sent_at` and `ended_at`), and because DeepSeek's
+API exposes only `GET /user/balance` (no daily usage or spend endpoint), **Admin → Orbit models** shows each UTC day's
+recorded charges and DeepSeek costs for manual review against DeepSeek's console on a dedicated account.
 
 ### 11.3 How far the input estimate is off
 

@@ -388,6 +388,7 @@ export const SHOWS_NO_WORK: ReadonlyArray<{ why: string; routes: readonly string
       'POST /admin/services/routes/:id/revoke',
       'POST /admin/services/routes/:id/allow',
       'GET /admin/integrations/dingtalk',
+      'GET /admin/orbit-models/usage',
       'GET /admin/sandboxes/usage',
       'GET /admin/sandboxes/usage/:userId',
       'POST /admin/managed-runners/:id/volume-switch',

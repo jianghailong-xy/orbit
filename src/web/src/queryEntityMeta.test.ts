@@ -126,6 +126,7 @@ const EXEMPT: Record<string, string> = {
   'src/components/ModelTierHistory.tsx#1': "a tier row's history is written by this tab's actions and the server's daily check; no control-plane event announces it",
   'src/components/modelTierActions.ts#1': "the server's model tier table is written from this tab, by the daily new-model schedule and by the daily check; no control-plane event announces it",
   'src/pages/AdminModelTiersPage.tsx#1': "the admin user list, for who added a row; no control-plane event announces account creation",
+  'src/pages/AdminOrbitModelsPage.tsx#1': "daily Orbit models charges and DeepSeek costs for an administrator; no control-plane event announces usage",
   'src/pages/AdminSandboxUsageDialog.tsx#1': "one account's sandbox usage for an administrator; no control-plane event announces usage",
   'src/pages/AdminSandboxesPage.tsx#1': "the admin sandbox settings are written from this tab; no control-plane event announces them",
   'src/pages/AdminSandboxesPage.tsx#2': "active public sandbox preview routes for an administrator; no control-plane event announces them",

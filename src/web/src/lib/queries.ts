@@ -292,6 +292,8 @@ export interface Me {
   previewsAvailable?: boolean;
   /** The server has hosted services enabled (`ORBIT_MANAGED_RUNNER_SERVICES_ENABLED`). */
   servicesAvailable?: boolean;
+  /** The server has Orbit models enabled (`ORBIT_MODELS_ENABLED`). Absent while off. */
+  orbitModelsAvailable?: boolean;
   /** Each setting last changed from a conversation's card, by preference key (docs/settings-from-conversation-design.md
    *  §5.3). Absent from a server that predates it. */
   changedBy?: Record<string, SettingChangedBy>;

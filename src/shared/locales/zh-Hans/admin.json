@@ -10,6 +10,7 @@
   "navModelTiers": "模型分级",
   "navSandboxes": "沙箱",
   "navServices": "应用",
+  "navOrbitModels": "Orbit 模型",
   "navHelpFeedback": "帮助反馈",
   "navFeishuBots": "飞书机器人",
   "navGithubApp": "GitHub App",
@@ -597,5 +598,15 @@
   "usersDingTalkRemoved": "钉钉应用已移除。",
   "usersNoDingTalkApp": "此账号未连接钉钉应用。",
   "usersRemoveDingTalkTitle": "要移除 {email} 的钉钉应用吗？",
-  "usersRemoveDingTalkDesc": "Orbit 将断开此账号连接的钉钉应用，并清除其 Client ID、Client Secret 及所有者信息。该应用本身仍保留在钉钉开发者后台，之后仍可重新连接。"
+  "usersRemoveDingTalkDesc": "Orbit 将断开此账号连接的钉钉应用，并清除其 Client ID、Client Secret 及所有者信息。该应用本身仍保留在钉钉开发者后台，之后仍可重新连接。",
+
+  "orbitModelsDesc": "Orbit 模型按 UTC 日期统计的已记录收费与 DeepSeek 成本。",
+  "orbitModelsLoadError": "无法加载 Orbit 模型用量：{error}",
+  "orbitModelsEmpty": "暂无已结算的 Orbit 模型请求。",
+  "orbitModelsColDay": "日期（UTC）",
+  "orbitModelsColRequests": "请求数",
+  "orbitModelsColCharged": "收费",
+  "orbitModelsColDeepSeekCost": "DeepSeek 成本（USD）",
+  "orbitModelsPeakCount": "{count}（{peak} 高峰）",
+  "orbitModelsFootNote": "用户全天按 DeepSeek 错峰价计费，高峰时段 Orbit 承担两倍成本。DeepSeek API 仅向 API 密钥返回当前剩余余额（GET /user/balance），不提供每日支出，因此不运行自动 2% 对账任务。"
 }

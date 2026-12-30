@@ -13401,6 +13401,7 @@ export interface MessageParams {
   "admin.navModelTiers": undefined;
   "admin.navSandboxes": undefined;
   "admin.navServices": undefined;
+  "admin.navOrbitModels": undefined;
   "admin.navHelpFeedback": undefined;
   "admin.navFeishuBots": undefined;
   "admin.navGithubApp": undefined;
@@ -13974,6 +13975,15 @@ export interface MessageParams {
   "admin.usersNoDingTalkApp": undefined;
   "admin.usersRemoveDingTalkTitle": { email: string };
   "admin.usersRemoveDingTalkDesc": undefined;
+  "admin.orbitModelsDesc": undefined;
+  "admin.orbitModelsLoadError": { error: string };
+  "admin.orbitModelsEmpty": undefined;
+  "admin.orbitModelsColDay": undefined;
+  "admin.orbitModelsColRequests": undefined;
+  "admin.orbitModelsColCharged": undefined;
+  "admin.orbitModelsColDeepSeekCost": undefined;
+  "admin.orbitModelsPeakCount": { count: string; peak: string };
+  "admin.orbitModelsFootNote": undefined;
   "server.notFound": undefined;
   "server.pushRunnerDefaultName": undefined;
   "server.pushRunnerOffline": { machine: string };

@@ -50,6 +50,7 @@ import { AdminIntegrationsPage } from './pages/AdminIntegrationsPage';
 import { AdminHelpFeedbackPage } from './pages/AdminHelpFeedbackPage';
 import { AdminUserFeedbackDetailPage, AdminUserFeedbackPage } from './pages/AdminUserFeedbackPage';
 import { AdminModelTiersPage } from './pages/AdminModelTiersPage';
+import { AdminOrbitModelsPage } from './pages/AdminOrbitModelsPage';
 import { AdminSandboxesPage } from './pages/AdminSandboxesPage';
 import { AdminServicesPage } from './pages/AdminServicesPage';
 import { ProviderConnectPage, ProviderPickPage } from './pages/ProviderConnectPage';
@@ -158,6 +159,18 @@ function ServicesGate({ children, notFound }: { children: ReactNode; notFound: R
     );
   }
   return me.data?.servicesAvailable === true ? <>{children}</> : <>{notFound}</>;
+}
+
+function OrbitModelsGate({ children, notFound }: { children: ReactNode; notFound: ReactNode }) {
+  const me = useQuery(meQuery());
+  if (!me.isFetched) {
+    return (
+      <div className="settings-page" style={{ padding: 48, textAlign: 'center' }}>
+        <Spinner aria-busy="true" />
+      </div>
+    );
+  }
+  return me.data?.orbitModelsAvailable === true ? <>{children}</> : <>{notFound}</>;
 }
 
 function DriveGate({ children, notFound }: { children: ReactNode; notFound: ReactNode }) {
@@ -432,6 +445,7 @@ export function App() {
             {/* The largest sandbox (docs/sandbox-design.md §5): not found on a server without sandboxes. */}
             <Route path="sandboxes" element={<SandboxesGate notFound={notFound}><AdminSandboxesPage /></SandboxesGate>} />
             <Route path="apps" element={<ServicesGate notFound={notFound}><AdminServicesPage /></ServicesGate>} />
+            <Route path="orbit-models" element={<OrbitModelsGate notFound={notFound}><AdminOrbitModelsPage /></OrbitModelsGate>} />
             <Route path="integrations" element={<AdminIntegrationsPage />} />
             <Route path="user-feedback" element={<AdminUserFeedbackPage />} />
             <Route path="user-feedback/:id" element={<AdminUserFeedbackDetailPage />} />

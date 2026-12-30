@@ -10,6 +10,7 @@
   "navModelTiers": "Model tiers",
   "navSandboxes": "Sandboxes",
   "navServices": "Apps",
+  "navOrbitModels": "Orbit models",
   "navHelpFeedback": "Help feedback",
   "navFeishuBots": "Feishu bots",
   "navGithubApp": "GitHub App",
@@ -597,5 +598,15 @@
   "usersDingTalkRemoved": "DingTalk app removed.",
   "usersNoDingTalkApp": "This account has no DingTalk app.",
   "usersRemoveDingTalkTitle": "Remove the DingTalk app of {email}?",
-  "usersRemoveDingTalkDesc": "Orbit disconnects the DingTalk app this account connected and forgets its Client ID, Client Secret and owner. The app itself stays in DingTalk's developer console, and they can connect it again."
+  "usersRemoveDingTalkDesc": "Orbit disconnects the DingTalk app this account connected and forgets its Client ID, Client Secret and owner. The app itself stays in DingTalk's developer console, and they can connect it again.",
+
+  "orbitModelsDesc": "Daily recorded charges and DeepSeek costs for Orbit models, grouped by UTC day.",
+  "orbitModelsLoadError": "Couldn’t load Orbit models usage: {error}",
+  "orbitModelsEmpty": "No settled Orbit models requests yet.",
+  "orbitModelsColDay": "Day (UTC)",
+  "orbitModelsColRequests": "Requests",
+  "orbitModelsColCharged": "Charged",
+  "orbitModelsColDeepSeekCost": "DeepSeek cost (USD)",
+  "orbitModelsPeakCount": "{count} ({peak} peak)",
+  "orbitModelsFootNote": "People pay DeepSeek's off-peak rate at all hours; peak hours cost Orbit twice as much. DeepSeek's API reports only current remaining balance (GET /user/balance), not daily spend, so no automated 2% comparison job runs."
 }

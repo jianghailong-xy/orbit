@@ -88,11 +88,11 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | --- | --- |
 | `public` | 53 |
 | `user` | 717 |
-| `admin` | 70 |
+| `admin` | 71 |
 | `runner` | 310 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1154** |
+| **Total** | **1155** |
 
 ## Public routes
 
@@ -902,6 +902,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/admin/model-tiers/:id/unlock` | path `id` | `AdminModelTiersController.unlock` |
 | `PATCH` | `/api/admin/model-tiers/adaptive` | body `UpdateModelTierAdaptiveDto` | `AdminModelTiersController.setAdaptive` |
 | `PUT` | `/api/admin/model-tiers/order` | body `OrderModelTiersDto` | `AdminModelTiersController.order` |
+| `GET` | `/api/admin/orbit-models/usage` | — | `AdminOrbitModelsController.usage` |
 | `GET` | `/api/admin/providers` | — | `AdminProvidersController.list` |
 | `POST` | `/api/admin/providers` | body `CreateModelProviderDto` | `AdminProvidersController.create` |
 | `DELETE` | `/api/admin/providers/:id` | path `id` | `AdminProvidersController.remove` |
