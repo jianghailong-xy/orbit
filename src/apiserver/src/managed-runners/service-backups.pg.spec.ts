@@ -169,7 +169,7 @@ test('an app’s folders are copied outside the cluster, and come back from ther
     const stuck = await view(id);
     assert.equal(stuck.recovering, true);
     assert.equal(stuck.canRestore, true);
-    assert.equal(stuck.restoreOffersUndo, false);
+    assert.equal((await list(id)).restoreUndoOffer, 'withholds');
     const [newest] = (await list(id)).backups;
     assert.ok(w.world.clock.now.getTime() - new Date(newest.dataAt).getTime() <= HOUR);
     await restore(id, newest.id);

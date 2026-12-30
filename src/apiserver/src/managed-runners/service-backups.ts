@@ -24,6 +24,7 @@ import {
   TERMINAL_STATES, within,
 } from './service-lifecycle';
 import { restoreEligible, serviceSettled } from './service-restore-eligibility';
+import { restoreUndoOffer, type RestoreUndoOffer } from './service-restore-undo-offer';
 import { openServiceSecret, sealServiceSecret, serviceSecretAad } from './service-secret-crypto';
 
 /**
@@ -160,12 +161,13 @@ export class ServiceBackups {
   // ---- What the owner asks for ----------------------------------------------------------------------------------
 
   async list(caller: Caller, id: string): Promise<ServiceBackupList> {
-    await this.lifecycle.owned(caller, id);
-    const [copies, all, logs, restores] = await Promise.all([
+    const row = await this.lifecycle.owned(caller, id);
+    const [copies, all, logs, restores, undoOffer] = await Promise.all([
       this.restorable(id),
       this.goodCopies(id),
       this.db.managedServiceDatabaseLog.findMany({ where: { serviceId: id } }),
       this.db.managedServiceRestore.findMany({ where: { serviceId: id }, orderBy: { startedAt: 'desc' }, take: 50 }),
+      restoreUndoOffer(this.lifecycle, row),
     ]);
     return {
       moments: moments(all, logs, after(this.now(), -BACKUP_KEPT_MS)),
@@ -174,6 +176,7 @@ export class ServiceBackups {
         folders: copiedFolders(copy.folders).map(({ name, files, bytes }) => ({ name, files, bytes })),
       })),
       restores: restores.map(restoreView),
+      restoreUndoOffer: undoOffer,
     };
   }
 
@@ -1016,6 +1019,8 @@ export interface ServiceBackupList {
     folders: { name: string; files: number; bytes: number }[];
   }[];
   restores: ServiceRestoreView[];
+  /** Whether a restore would copy the live disk first; computed when this list is read for the restore dialog. */
+  restoreUndoOffer: RestoreUndoOffer;
 }
 
 const restoreView = (r: ManagedServiceRestore): ServiceRestoreView => ({

@@ -687,11 +687,15 @@ export interface ServiceBackupView {
   restoreTest: ServiceRestoreView | null;
 }
 
+export type RestoreUndoOffer = 'offers' | 'withholds' | 'unknown';
+
 export interface ServiceBackupList {
   /** The stretches of time the database can be brought back to any moment of, newest first. */
   moments: { from: string; to: string }[];
   /** Newest first. */
   backups: { id: string; kind: 'HOURLY' | 'BEFORE_RESTORE'; dataAt: string; folders: { name: string; files: number; bytes: number }[] }[];
+  /** Whether a restore would copy the live disk first; read with this list when the restore dialog opens. */
+  restoreUndoOffer: RestoreUndoOffer;
 }
 
 export interface ServiceView {
@@ -748,8 +752,6 @@ export interface ServiceView {
   recovering: boolean;
   /** Whether a restore is allowed now; matches what the restore endpoint accepts before caller checks. */
   canRestore: boolean;
-  /** Whether a restore would save the current data for a 7-day undo. */
-  restoreOffersUndo: boolean;
   stopReason: string | null;
   failure: string | null;
   createdBySessionId: string | null;

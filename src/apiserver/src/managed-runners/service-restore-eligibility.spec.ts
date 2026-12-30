@@ -5,9 +5,10 @@ import type { ManagedService } from '@prisma/client';
 
 import { restoreEligible, serviceSettled } from './service-restore-eligibility';
 
-const row = (over: Partial<ManagedService>): ManagedService => ({
+const row = (over: Partial<ManagedService> = {}): ManagedService => ({
   id: 'svc', accountId: 'acct', name: 'app', state: 'RUNNING', stopReason: null, restoreId: null,
   snapshotPvcName: null, currentReleaseId: 'rel-1', targetReleaseId: 'rel-1', pvcName: 'pvc',
+  ...over,
 } as ManagedService);
 
 test('serviceSettled is true only without a snapshot clone or a new target release', () => {

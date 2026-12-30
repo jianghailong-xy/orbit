@@ -28,6 +28,7 @@ import { Fact, filePaths } from './appFacts';
 import {
   appProblem, AppStateBadge, Badge, coresText, isRestoring, listText, PartIcon, partKind, publicLabel, since, when,
 } from './appStatus';
+import { restoreUndoDescription, restoreUndoOfferFromService } from './restoreUndoCopy';
 
 const WEEK = 7 * 24 * 60 * 60_000;
 const LIVE_LOG_STATES = new Set<ServiceState>(['PROVISIONING', 'DEPLOYING', 'RUNNING', 'CRASH_LOOP']);
@@ -177,9 +178,7 @@ export function AppPanel({ service, shell, onClose, onEvict, onChanged, onDelete
         open={dialog === 'undo'}
         onClose={close}
         title="Undo the last restore?"
-        description={service.restoreOffersUndo
-          ? 'The app’s data goes back to how it was just before the restore, and changes made since then are removed. The app is offline while this runs. Orbit saves the current data first, so you can undo this too for 7 days.'
-          : 'The app’s data goes back to how it was just before the restore, and changes made since then are removed. The app is offline while this runs. There is no current data to save, so this undo cannot be reversed.'}
+        description={`The app’s data goes back to how it was just before the restore, and changes made since then are removed. ${restoreUndoDescription(restoreUndoOfferFromService(service), 'undo')}`}
         confirmText="Undo restore"
         danger
         onConfirm={async () => { await restoreService(service.id, { backupId: restore!.undoBackupId! }); await onChanged(); }}
