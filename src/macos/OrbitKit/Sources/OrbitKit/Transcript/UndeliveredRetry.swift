@@ -41,6 +41,7 @@ public enum UndeliveredRetry {
             switch item {
             case .error(_, let message, _), .authError(_, let message, _): failures.append(message)
             case .autoRetry(let notice): failures += Array(repeating: notice.message, count: notice.times ?? 1)
+            case .orbitModelsStop(let notice): failures.append(notice.message)
             default: break
             }
         }
@@ -161,7 +162,7 @@ public enum UndeliveredRetry {
 
     private static func isFailureCard(_ item: TranscriptItem) -> Bool {
         switch item {
-        case .autoRetry, .authError, .error:
+        case .autoRetry, .authError, .error, .orbitModelsStop:
             return true
         default:
             return false

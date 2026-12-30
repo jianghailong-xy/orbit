@@ -95,7 +95,7 @@ public enum SessionPreviewImages {
                 for (index, data) in toolImages(card).enumerated() {
                     add(toolKey(cardID: card.id, index: index), .data(data))
                 }
-            case .interrupt, .error, .authError, .autoRetry, .notice, .diagnostic, .mainCheckout:
+            case .interrupt, .error, .authError, .autoRetry, .orbitModelsStop, .notice, .diagnostic, .mainCheckout:
                 break
             }
         }

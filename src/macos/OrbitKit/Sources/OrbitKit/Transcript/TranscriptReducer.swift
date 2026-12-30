@@ -154,6 +154,8 @@ public struct TranscriptState: Equatable, Sendable, Codable {
             switch items[idx] {
             case .autoRetry(let n):
                 if n.seq > firstEndAfterUser { return true }
+            case .orbitModelsStop(let n):
+                if n.seq > firstEndAfterUser { return true }
             case .authError(let id, _, _):
                 if let seq = authErrorMeta[id]?.seq, seq > 0 {
                     if seq > firstEndAfterUser { return true }
@@ -184,7 +186,7 @@ public struct TranscriptState: Equatable, Sendable, Codable {
         if lastEnd >= maxSeq { return true }
         guard let last = items.last else { return false }
         switch last {
-        case .error, .authError, .autoRetry: return true
+        case .error, .authError, .autoRetry, .orbitModelsStop: return true
         default: return false
         }
     }
@@ -199,6 +201,8 @@ public struct TranscriptState: Equatable, Sendable, Codable {
             case .authError:
                 return true
             case .autoRetry(let notice):
+                if !notice.stale { return true }
+            case .orbitModelsStop(let notice):
                 if !notice.stale { return true }
             case .error(_, let message, _):
                 if DshRuntime.repair(message) != nil || EngineAuth.antigravityRepair(message) != nil {
@@ -974,6 +978,7 @@ public struct TranscriptReducer: Sendable, Codable {
         case .toolCall(let c):          seq = c.inputSeq
         case .interrupt(_, let s, _, _, _): seq = s
         case .autoRetry(let n):         seq = n.seq
+        case .orbitModelsStop(let n):   seq = n.seq
         case .user, .error, .authError: seq = nil
         case .notice, .diagnostic:      seq = nil
         case .mainCheckout(let m):      seq = m.seq
@@ -2232,6 +2237,13 @@ public struct TranscriptReducer: Sendable, Codable {
     private mutating func appendError(_ ev: RunEvent) {
         turnAccountedFor = true
         let msg = str(ev, "message") ?? str(ev, "error") ?? str(ev, "text") ?? "error"
+        // Orbit's own models stopped the turn: the server's code says why, so no wording is read (web parity).
+        if let stop = OrbitModelsStop(code: str(ev, "code")) {
+            markOutageOver()
+            state.items.append(.orbitModelsStop(OrbitModelsStopNotice(id: nextID(), stop: stop, message: msg,
+                                                                      seq: ev.seq, ts: ev.ts)))
+            return
+        }
         // The Claude region check (docs/claude-region-check-contract.md §9, §10; web `claudeRegionErrorLine`):
         // a refusal is the held session's card's to say, with its ways out, so it draws no line here and
         // the turn counts as answered; a turn stopped by a confirmed flip has no card, and says its
@@ -2392,11 +2404,19 @@ public struct TranscriptReducer: Sendable, Codable {
     /// carries the items but no cursor) still settles the card it restored.
     private mutating func markOutageOver() {
         for i in state.items.indices.reversed() {
-            guard case .autoRetry(var n) = state.items[i] else { continue }
-            if n.stale { return }        // the newest is already history; so is everything above it
-            n.stale = true
-            state.items[i] = .autoRetry(n)
-            return
+            switch state.items[i] {
+            case .autoRetry(var n):
+                if n.stale { return }        // the newest is already history; so is everything above it
+                n.stale = true
+                state.items[i] = .autoRetry(n)
+                return
+            case .orbitModelsStop(var n):
+                if n.stale { return }
+                n.stale = true
+                state.items[i] = .orbitModelsStop(n)
+                return
+            default: continue
+            }
         }
     }
 

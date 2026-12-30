@@ -162,7 +162,7 @@ public struct ComposerWords: Sendable {
     /// A credential's name: somebody's own for a key or a pool, Orbit's word for an engine's own sign-in.
     public func name(_ choice: ProviderChoice) -> String {
         switch choice.kind {
-        case .pool: return choice.label
+        case .pool, .orbit: return choice.label
         case .key: return choice.slug == "dsh" ? word(choice.label) : choice.label
         case .login, .opencode, .pi: return word(choice.label)
         }
@@ -197,6 +197,7 @@ public struct ComposerWords: Sendable {
         case "session": return l10n.t(Key.pickerSessionKey)
         case "pools": return l10n.t(OrbitL10n.Settings.providersAccountPools)
         case "keys": return l10n.t(OrbitL10n.Settings.providersApiKeys)
+        case "orbit": return l10n.t(Key.pickerGroupOrbit)
         default:
             let runner = runnerName.flatMap { $0.isEmpty ? nil : $0 } ?? l10n.t(Key.approvalThisRunner)
             let signedIn = group.choices.contains { $0.kind == .login && $0.unavailable == nil }
@@ -222,7 +223,7 @@ public struct ComposerWords: Sendable {
                                                          accountLabel: accountLabel)
         switch row?.kind {
         case .login, .opencode, .pi: return word(value)
-        case .key, .pool, nil: return value
+        case .key, .pool, .orbit, nil: return value
         }
     }
 
