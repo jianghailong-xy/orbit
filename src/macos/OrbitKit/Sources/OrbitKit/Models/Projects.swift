@@ -239,6 +239,46 @@ public enum DeliveryMode: String, Codable, Sendable {
     }
 }
 
+/// The landing candidate a project has under way, as a list row states it (`ProjectListActiveCandidate`).
+public struct ProjectListActiveCandidate: Codable, Equatable, Sendable {
+    public struct StepProgress: Codable, Equatable, Sendable {
+        public let completed: Int
+        public let total: Int
+
+        public init(completed: Int, total: Int) {
+            self.completed = completed
+            self.total = total
+        }
+    }
+
+    /// The server's `ProjectLandingCandidateState`, as it spells it: a newer one is no decode failure.
+    public let state: String
+    /// The branch it lands on, by its short name.
+    public let upstreamRef: String?
+    public let startedAt: String
+    public let stepProgress: StepProgress?
+    public let quiet: Bool?
+    public let quietSeconds: Int?
+    /// Its place among the candidates queued to land, from 1.
+    public let queuePosition: Int?
+
+    public init(state: String, upstreamRef: String? = nil, startedAt: String, stepProgress: StepProgress? = nil,
+                quiet: Bool? = nil, quietSeconds: Int? = nil, queuePosition: Int? = nil) {
+        self.state = state
+        self.upstreamRef = upstreamRef
+        self.startedAt = startedAt
+        self.stepProgress = stepProgress
+        self.quiet = quiet
+        self.quietSeconds = quietSeconds
+        self.queuePosition = queuePosition
+    }
+
+    /// Web: `PROJECT_LANDING_CANDIDATE_TERMINAL_STATES`.
+    var isTerminal: Bool {
+        ["LANDED", "CONFLICT", "FAILED", "DECLINED", "CANCELLED", "SUPERSEDED"].contains(state)
+    }
+}
+
 /// The line a list row states beside its title (`ProjectListIntegration`).
 public struct ProjectListIntegration: Codable, Equatable, Sendable {
     public let line: IntegrationLine
@@ -249,13 +289,17 @@ public struct ProjectListIntegration: Codable, Equatable, Sendable {
     /// The job the project page's landing line would describe; nil when nothing is in flight and
     /// on older servers. The session list's project row states it.
     public let inFlight: ProjectIntegrationInFlight?
+    /// The live landing candidate; nil when none is, and on older servers.
+    public let activeCandidate: ProjectListActiveCandidate?
 
     public init(line: IntegrationLine, ref: String, activeJobCount: Int? = nil,
-                inFlight: ProjectIntegrationInFlight? = nil) {
+                inFlight: ProjectIntegrationInFlight? = nil,
+                activeCandidate: ProjectListActiveCandidate? = nil) {
         self.line = line
         self.ref = ref
         self.activeJobCount = activeJobCount
         self.inFlight = inFlight
+        self.activeCandidate = activeCandidate
     }
 }
 

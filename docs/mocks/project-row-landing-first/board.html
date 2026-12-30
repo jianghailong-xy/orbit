@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>Project row: the landing in flight comes before an old exception</title>
+<link rel="stylesheet" href="/_fonts/inter/index.css"><link rel="stylesheet" href="/_fonts/sc/index.css">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#eaeaee;color:#1d1d1f;font:14px/1.6 'Inter Variable','Noto Sans SC Variable',sans-serif}
+.part{width:1180px;padding:28px 36px 30px}
+h1{font-size:22px;margin-bottom:6px}h2{font-size:18px;margin-bottom:6px}
+.lead{color:#45454b;max-width:1060px;margin-bottom:16px}
+.cols{display:flex;gap:24px;align-items:flex-start}
+figcaption{font-size:12.5px;color:#55555c;margin-bottom:6px}figcaption b{color:#1d1d1f}
+.pick{color:#14652f;background:#d7f2df;border-radius:99px;padding:1px 8px;font-size:11px;font-weight:600;margin-left:4px}
+.why{font-size:12.5px;color:#45454b;margin-top:8px}
+/* Values from src/web/src/index.css: .session-row, .session-project-progress, .session-preview */
+.list{background:var(--bg);border-radius:10px;overflow:hidden;border:1px solid #cfcfd6;padding:4px}
+.light{--bg:#fff;--hover:#f1f1f4;--border:#dee0e3;--t1:#1f2329;--t2:#646a73;--t3:#8f959e;--t4:#a8acb3;--brand:#3370ff;--tint:#eaf1ff;--ok:#1a7f37;--err:#cf3b35;--warn:#fa8c16}
+.dark{--bg:#202023;--hover:#303034;--border:#424246;--t1:#c9ced5;--t2:#a7adb6;--t3:#9a9fa8;--t4:#858a93;--brand:#5b8cff;--tint:rgba(91,140,255,.16);--ok:#4ac26b;--err:#f0837b;--warn:#e0902b}
+.row{display:flex;align-items:center;gap:12px;min-height:64px;padding:6px 8px;border-bottom:1px solid var(--hover)}
+.row:last-child{border-bottom-color:transparent}
+.row.on{background:var(--tint);border-radius:6px;border-bottom-color:transparent}
+.ic{position:relative;width:16px;flex:none;color:var(--brand);display:flex}
+.ic b{position:absolute;right:-3px;bottom:-3px;width:6px;height:6px;border-radius:50%;background:var(--warn);box-shadow:0 0 0 2px var(--bg)}
+.main{flex:1;min-width:0}
+.l1,.l2{display:flex;align-items:center;gap:8px;min-width:0}.l2{margin-top:3px}
+.ti{flex:1;min-width:0;font-size:14px;line-height:1.35;color:var(--t1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tm{flex:none;font-size:12.5px;color:var(--t4)}
+.chip{display:inline-flex;align-items:center;gap:4px;flex:none;height:18px;padding:0 4px;border:1px solid var(--border);border-radius:4px;color:var(--t3);font-size:10px;line-height:1}
+.bar{display:flex;width:32px;height:4px;border-radius:2px;overflow:hidden;background:var(--t4)}.bar i{height:100%}
+.ln{flex:1;min-width:0;font-size:13px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--t2)}
+.running{color:var(--brand)}.queued,.paused{color:var(--t3)}.approval,.warning{color:var(--warn)}
+.tags{padding-top:27px;width:236px;flex:none}.tags div{height:64px;display:flex;flex-direction:column;justify-content:center;text-align:right;font-size:13px;font-weight:600;line-height:1.4}
+.tags small{font-weight:400;color:#66666e;font-size:12px}
+/* Phone rows: docs/mocks/coordinator-down-project-row/board.css */
+.ph{width:393px;background:var(--bg);color:var(--t1);border:1px solid #c4c4cc;border-radius:18px;overflow:hidden}
+.ph .row{height:69px;padding:0 16px}.ph .l2{gap:7px;margin-top:4px}
+.ph .chip{border:0;background:var(--chip);border-radius:5px;padding:2px 6px;height:18px;font-size:11px;font-weight:600}.ph .bar{width:26px}
+.ios{--bg:#fff;--hover:#dcdce0;--t1:#000;--t3:#8a8a8e;--t4:rgba(120,120,128,.3);--brand:#007aff;--ok:#34c759;--err:#ff3b30;--warn:#ff9500;--chip:rgba(120,120,128,.14)}
+.ios .ti{font-size:17px;letter-spacing:-.3px}.ios .tm{font-size:11px;color:var(--t3)}.ios .ln{font-size:15px;letter-spacing:-.2px}
+.droid{--bg:#fdfdfe;--hover:transparent;--t1:#1c1c1e;--t3:#555861;--t4:rgba(85,88,97,.3);--brand:#0066be;--ok:#247344;--err:#b3261e;--warn:#985900;--chip:rgba(85,88,97,.14)}
+.droid .ti{font-size:17px}.droid .tm{font-size:13px;color:var(--t3)}.droid .ln{font-size:15px}
+.order{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:4px}.order span{background:#fff;border:1px solid #d3d3da;border-radius:8px;padding:5px 11px;font-size:13px}
+.order .hi{border:2px solid #2f9e57;font-weight:600}
+</style></head><body>
+<section class="part"><h1>项目行：先说正在进行的合入，再说旧的异常</h1>
+<p class="lead">只改第二行的内容和优先顺序，布局、颜色、进度标签都不变。除方案 B 外，文案都是产品里已有的译文；“4/5”“38 分钟”等数字是示例。下图是绘制的效果，按网页实际的字号、间距和颜色画。</p>
+<div class="cols" id="hero"></div></section>
+<section class="part"><h2>各种情况下显示什么（网页窄栏 295 px 与你现在的宽度 476 px）</h2>
+<p class="lead">每一行都假设协调者名下还挂着一条 8 天前的“检查失败”。除了最后一行，今天显示的都是“检查失败 · 8 天”。窄栏放不下时从末尾截断，悬停可看全文。</p>
+<div class="cols" id="states"></div></section>
+<section class="part"><h2>手机与深色</h2><p class="lead">iOS 和 Android 用同一套规则；macOS 与网页相同。</p><div class="cols" id="more"></div></section>
+<section class="part"><h2>需要你选：合入进行时，要不要顺带提一下旧异常</h2><div class="cols" id="choice"></div></section>
+<section class="part"><h2>第二行的优先顺序（从左到右，取第一个成立的）</h2>
+<div class="order"><span>等你处理</span>›<span>项目暂停</span>›<span>协调者故障</span>›<span class="hi">正在进行的合入（提前）</span>›<span>还有效的异常</span>›<span>协调者正在运行</span>›<span>最近一条回复</span></div>
+<p class="why">两个例外：① 合入本身因为冲突而卡住时，仍显示“正在解决合并冲突”，因为那才是原因。② 没有异常时，顺序和今天一样，协调者正在运行仍排在合入前面。<br>“还有效的异常”：同一批任务已经提交了新版本后，旧版本的失败不再计入，时间从最近这次失败算起。这一条要改服务端，可以第二步再做。</p></section>
+<script>
+const G='<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="1.5" width="5" height="5" rx="1.2"/><rect x="9.5" y="1.5" width="5" height="5" rx="1.2"/><rect x="1.5" y="9.5" width="5" height="5" rx="1.2"/><rect x="9.5" y="9.5" width="5" height="5" rx="1.2"/></svg>';
+const row=(line,tone,o={})=>`<div class="row${o.on?' on':''}">${o.ph?'':`<span class="ic">${G}${tone==='approval'?'<b></b>':''}</span>`}<div class="main"><div class="l1"><span class="ti">Implement team accounts</span><span class="tm">7 分钟前</span></div><div class="l2"><span class="chip"><span class="bar"><i style="width:96.8%;background:var(--ok)"></i><i style="width:2.4%;background:var(--err)"></i></span>122/126</span><span class="ln ${tone}">${line}</span></div></div></div>`;
+const fig=(cap,cls,w,rows,why='')=>`<figure style="width:${w}px"><figcaption>${cap}</figcaption><div class="${cls}">${rows}</div>${why?`<p class="why">${why}</p>`:''}</figure>`;
+const V='合并检查 · 验证中（4/5） · 38 分钟', OLD='检查失败 · 8 天';
+const $=(id,h)=>document.getElementById(id).innerHTML=h;
+$('hero',fig('<b>今天</b>','list light',500,row(OLD,'running',{on:1}),'看起来像失败了 8 天没人管。')+fig('<b>改后</b>','list light',500,row(V,'running',{on:1}),'这一版正在检查：5 项已完成 4 项，进行了 38 分钟。'));
+const S=[['正在检查','这次截图时的情况',V,'running'],['检查通过，排队合入','',  '合并到 main · 排队中（#2） · 3 分钟','queued'],['检查卡住','没有进展，但不用你处理','合并检查 · 12 分钟无进展','warning'],['这一版刚失败，还没重新提交','时间从这次失败算起','检查失败 · 12 分钟','running'],['有事等你','不变，仍然排第一','等待批准','approval']];
+$('states',`<div class="tags">${S.map(s=>`<div>${s[0]}<small>${s[1]}</small></div>`).join('')}</div>`+fig('改后 · 295 px','list light',303,S.map(s=>row(s[2],s[3])).join(''))+fig('改后 · 476 px','list light',484,S.map(s=>row(s[2],s[3])).join('')));
+$('more',fig('iOS · 改后','ph ios',393,row(V,'running',{ph:1})+row('检查失败 · 12 分钟','running',{ph:1}))+fig('Android · 改后','ph droid',393,row(V,'running',{ph:1})+row('检查失败 · 12 分钟','running',{ph:1}))+fig('网页深色 · 改后','list dark',274,row('合并检查 · 验证中（4/5） · 38 分钟','running',{on:1})+row('检查失败 · 12 分钟','running')));
+$('choice',fig('<b>A · 只说合入</b><span class="pick">推荐</span>','list light',400,row(V,'running'),'一行只说一件事。旧异常在项目页里仍能看到。')+fig('<b>B · 合入，再加异常数量</b>','list light',400,row(V+' · 1 项异常','running'),'信息更全，但窄栏里最先被截断的就是它，而且又会让人担心一件不用你管的事。'));
+window.cut=[...document.querySelectorAll('.ln')].filter(e=>e.scrollWidth>e.clientWidth).map(e=>`${e.closest('figure').querySelector('figcaption').textContent}: ${e.textContent} ${e.scrollWidth}>${e.clientWidth}`);
+</script></body></html>

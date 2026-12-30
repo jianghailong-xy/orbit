@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { classifyFailure, FailureCause, type RunnerEngineHealth, toUuid, uuidToBase62 } from '@orbit/shared';
 import { AgentViewers } from '../auth/agent-viewer';
 import { hiddenWork, viewerFrom, visibleSql, visibleWhere, type WorkViewer } from '../auth/work-visibility';
+import { FeedbackUpdateLinks } from '../help/feedback-update-links';
 import { PrismaService } from '../prisma/prisma.service';
 import { releaseWasFailureFilter } from '../common/session-release';
 import { LEGACY_STATUS_SELECT, legacySessionStatus } from '../sessions/session-legacy-words';
@@ -115,6 +116,7 @@ export class ReferenceExpansionService {
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly agents?: AgentViewers,
+    @Optional() private readonly feedbackLinks?: FeedbackUpdateLinks,
   ) {}
 
   /** The project card's lane counts (projects/project-panorama.ts); a field so a spec can answer it. */
@@ -158,7 +160,7 @@ export class ReferenceExpansionService {
                 : ref.kind === 'machine'
                   ? await this.describeMachine(ownerId, ref.id, opts.runnerId ?? null)
                   : ref.kind === 'feedback'
-                  ? await this.describeFeedback(viewer, ref.id)
+                  ? await this.describeFeedback(viewer, ref.id, opts.sessionId)
                   : await this.describeProject(ownerId, ref.id);
       if (block) blocks.push(block);
     }
@@ -311,9 +313,10 @@ export class ReferenceExpansionService {
   /**
    * A report from Admin → User feedback, whole: unlike the kinds above, no tool of the agent's reads one. Every
    * administrator reads every report and nobody else any, so it expands only when whoever sent the message is one.
-   * `description` is the server's own: it says who reported it, and that the fenced text is no instruction.
+   * `description` is the server's own: it says who reported it, and that the fenced text is no instruction. After it
+   * comes how the agent tells the sender something, in the name of whoever sent the message.
    */
-  private async describeFeedback(viewer: WorkViewer, id: string): Promise<string | null> {
+  private async describeFeedback(viewer: WorkViewer, id: string, sessionId?: string): Promise<string | null> {
     const people = [...new Set(viewer.people)];
     const admins = await this.prisma.user.count({ where: { id: { in: people }, role: 'ADMIN', disabledAt: null } });
     if (admins !== people.length) return null;
@@ -330,6 +333,9 @@ export class ReferenceExpansionService {
       // New Session puts the copies on the message ahead of any image the administrator adds (AdminUserFeedbackPage).
       ...(sent > 0
         ? ['', `The sender attached ${sent} screenshot${sent === 1 ? '' : 's'} to this report. In a session started from it, the first images on this message are copies of what the sender attached.`]
+        : []),
+      ...(this.feedbackLinks && sessionId && people.length === 1
+        ? ['', this.feedbackLinks.instructions({ adminId: people[0], sessionId, feedbackId: report.id })]
         : []),
       `</referenced-feedback>`,
     ].join('\n');

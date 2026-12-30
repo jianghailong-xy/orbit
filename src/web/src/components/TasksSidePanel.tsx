@@ -119,6 +119,7 @@ import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 import { HELP_PATH } from '../lib/helpDrawer';
 import { useGuide } from '../lib/guide';
 import { useGuideAvailable } from '../lib/guideSwitch';
+import { feedbackUnreadCount, feedbackUnreadQuery } from '../lib/help/helpAsk';
 import { availableResourcePages } from '../pages/settings/settingsIndex';
 import { RESOURCE_ICONS } from './settings/resourceIcons';
 import { useTeam } from '../lib/accounts';
@@ -598,6 +599,8 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   // The guide's panel (lib/guide): its ✦ entrance sits in the footer below, beside the avatar.
   const { open: guideOpen, toggleGuide } = useGuide();
   const guideAvailable = useGuideAvailable();
+  const guideUnread = feedbackUnreadCount(useQuery({ ...feedbackUnreadQuery(), enabled: guideAvailable }).data);
+  const guideLabel = guideUnread > 0 ? t('common.guideTitleUnread', { count: guideUnread }) : t('common.guideTitle');
   const toggleCollapsed = useCallback(() => {
     if (folded && !kept) {
       setUnfolded((u) => !u);
@@ -1490,11 +1493,11 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
         {/* The guide's entrance (board docs/mocks/guide-in-ask/04 B): its ✦ mark beside the avatar, opening and
             closing the guide's own panel. On the collapsed rail it stacks under the avatar. Not drawn on a server
             with no guide (no DeepSeek key, lib/guideSwitch). */}
-        {guideAvailable && <Tooltip content={t('common.guideTitle')}>
+        {guideAvailable && <Tooltip content={guideLabel}>
           <button
             type="button"
             className={`tp-guide${guideOpen ? ' active' : ''}`}
-            aria-label={t('common.guideTitle')}
+            aria-label={guideLabel}
             aria-pressed={guideOpen}
             onClick={() => {
               toggleGuide();
@@ -1502,6 +1505,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
             }}
           >
             <span aria-hidden>✦</span>
+            {guideUnread > 0 && <span className="tp-guide-unread" aria-hidden />}
           </button>
         </Tooltip>}
       </div>

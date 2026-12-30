@@ -473,7 +473,8 @@ object Server {
     const val errUserFeedbackNotFound = "server.errUserFeedbackNotFound"
     const val errUserFeedbackImageGone = "server.errUserFeedbackImageGone"
     const val errUserFeedbackStatus = "server.errUserFeedbackStatus"
-    const val errUserFeedbackAnswer = "server.errUserFeedbackAnswer"
+    const val errUserFeedbackUpdate = "server.errUserFeedbackUpdate"
+    const val errFeedbackUpdateLimit = "server.errFeedbackUpdateLimit"
 }
 
 private fun putServerEn0(m: MutableMap<String, List<Node>>) {
@@ -958,10 +959,11 @@ private fun putServerEn4(m: MutableMap<String, List<Node>>) {
     m["server.errUserFeedbackNotFound"] = listOf(Node.Text("no such feedback"))
     m["server.errUserFeedbackImageGone"] = listOf(Node.Text("this image was deleted by the person who sent it"))
     m["server.errUserFeedbackStatus"] = listOf(Node.Text("status must be new, planned, resolved or declined"))
-    m["server.errUserFeedbackAnswer"] = listOf(Node.Text("An answer needs a status and a note of at most "), Node.Arg("max"), Node.Text(" characters."))
+    m["server.errUserFeedbackUpdate"] = listOf(Node.Text("An update needs a note of at most "), Node.Arg("max"), Node.Text(" characters, a changed status, or both."))
+    m["server.errFeedbackUpdateLimit"] = listOf(Node.Text("Agents can add "), Node.Arg("count"), Node.Text(" updates a day to one report. Try again tomorrow."))
 }
 
-internal val serverEn: Map<String, List<Node>> = buildMap(470) {
+internal val serverEn: Map<String, List<Node>> = buildMap(471) {
     putServerEn0(this)
     putServerEn1(this)
     putServerEn2(this)
@@ -1451,10 +1453,11 @@ private fun putServerZhHans4(m: MutableMap<String, List<Node>>) {
     m["server.errUserFeedbackNotFound"] = listOf(Node.Text("没有这条反馈"))
     m["server.errUserFeedbackImageGone"] = listOf(Node.Text("这张图片已被发送人删除"))
     m["server.errUserFeedbackStatus"] = listOf(Node.Text("status 必须是 new、planned、resolved 或 declined"))
-    m["server.errUserFeedbackAnswer"] = listOf(Node.Text("回复需要状态，说明最多 "), Node.Arg("max"), Node.Text(" 个字符。"))
+    m["server.errUserFeedbackUpdate"] = listOf(Node.Text("一条进展需要不超过 "), Node.Arg("max"), Node.Text(" 个字的说明、状态变更，或两者都有。"))
+    m["server.errFeedbackUpdateLimit"] = listOf(Node.Text("智能体每天最多可以给一条反馈添加 "), Node.Arg("count"), Node.Text(" 条进展。请明天再试。"))
 }
 
-internal val serverZhHans: Map<String, List<Node>> = buildMap(470) {
+internal val serverZhHans: Map<String, List<Node>> = buildMap(471) {
     putServerZhHans0(this)
     putServerZhHans1(this)
     putServerZhHans2(this)

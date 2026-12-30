@@ -194,6 +194,13 @@ public enum SessionProjectCopy {
     public static func landingLine(_ integration: ProjectListIntegration?, now: Date,
                                    main: String = RunSettings.defaultMainBranch,
                                    l10n: OrbitL10n = OrbitL10n(.en)) -> SessionLine? {
+        if let candidate = integration?.activeCandidate, !candidate.isTerminal {
+            // The owner's own approval line says this one.
+            if candidate.state == "AWAITING_OWNER" { return nil }
+            if let line = candidateLine(candidate, job: integration?.inFlight, now: now, main: main, l10n: l10n) {
+                return line
+            }
+        }
         let count = integration?.activeJobCount ?? 0
         guard let job = integration?.inFlight else {
             return count > 0 ? SessionLine(text: l10n.t(OrbitL10n.Sessions.projectLandingJobs, ["count": .number(count)]), tone: .queued) : nil
@@ -237,6 +244,64 @@ public enum SessionProjectCopy {
                     ProjectAttention.elapsedLabel(job.startedAt, now: now, l10n: l10n), count > 1 ? nil : job.taskTitle]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
         return SessionLine(text: text, tone: blocked ? .warning : running ? .running : .queued)
+    }
+
+    /// A live candidate's stage: "Merge check · verifying (4/5) · 38m", "Merge to main · queued (#2) · 3m".
+    /// Nil for a stage this build has no words for. Web: `sessionProjectLandingLine`'s candidate half.
+    private static func candidateLine(_ candidate: ProjectListActiveCandidate, job: ProjectIntegrationInFlight?, now: Date,
+                                      main: String, l10n: OrbitL10n) -> SessionLine? {
+        let check = l10n.t(OrbitL10n.Sessions.projectMergeCheck)
+        if candidate.quiet == true {
+            let seconds = candidate.quietSeconds
+                ?? RelativeTime.parse(candidate.startedAt).map { Int(now.timeIntervalSince($0)) } ?? 0
+            return SessionLine(text: [check, l10n.t(OrbitL10n.Sessions.projectNoProgressFor,
+                                                    ["minutes": .text(String(max(1, seconds / 60)))])]
+                .joined(separator: " · "), tone: .warning)
+        }
+        let mergeTo = l10n.t(OrbitL10n.Sessions.projectMergeTo,
+                             ["branch": .text(RunSettings.mainBranchName(candidate.upstreamRef ?? main))])
+        let waitsForRunner = job?.state == "QUEUED"
+        let head: String, stage: String, tone: SessionLine.Tone
+        switch candidate.state {
+        case "PREPARING":
+            (head, stage, tone) = (check, l10n.t(OrbitL10n.Sessions.projectCandidatePreparing), waitsForRunner ? .queued : .running)
+        case "PLANNING":
+            (head, stage, tone) = (check, l10n.t(OrbitL10n.Sessions.projectCandidatePlanning), .running)
+        case "VERIFYING":
+            let steps = candidate.stepProgress.flatMap { $0.total > 0 ? $0 : nil }
+            let words = steps.map {
+                l10n.t(OrbitL10n.Sessions.projectCandidateVerifyingCount,
+                       ["done": .text(String($0.completed)), "total": .text(String($0.total))])
+            } ?? l10n.t(OrbitL10n.Sessions.projectCandidateVerifying)
+            (head, stage, tone) = (check, words, .running)
+        case "JUDGING":
+            (head, stage, tone) = (check, l10n.t(OrbitL10n.Sessions.projectCandidateReviewing), .running)
+        case "QUEUED_TO_LAND":
+            let place = candidate.queuePosition.flatMap { $0 > 0 ? $0 : nil }
+            let words = place.map { l10n.t(OrbitL10n.Sessions.projectStateQueuedPosition, ["position": .text(String($0))]) }
+                ?? l10n.t(OrbitL10n.Sessions.projectStateQueued)
+            (head, stage, tone) = (mergeTo, words, .queued)
+        case "LANDING":
+            (head, stage, tone) = (mergeTo, l10n.t(OrbitL10n.Sessions.projectCandidateLanding), waitsForRunner ? .queued : .running)
+        case "PULL_REQUEST":
+            let words = job?.pullRequest?.number.map {
+                l10n.t(OrbitL10n.Sessions.projectAwaitingPrNumber, ["number": .text(String($0))])
+            } ?? l10n.t(OrbitL10n.Sessions.projectAwaitingPr)
+            (head, stage, tone) = (mergeTo, words, .queued)
+        default:
+            return nil
+        }
+        return SessionLine(text: [head, stage, ProjectAttention.elapsedLabel(candidate.startedAt, now: now, l10n: l10n)]
+            .compactMap { $0 }.joined(separator: " · "), tone: tone)
+    }
+
+    /// Whether the landing line speaks of a queued job a merge conflict holds: the coordinator's
+    /// exception is then why nothing moves, so it keeps the row. A live candidate is what the line
+    /// speaks of instead of the job. Web: `landingHeldByConflict`.
+    static func landingHeldByConflict(_ integration: ProjectListIntegration?) -> Bool {
+        if let candidate = integration?.activeCandidate, !candidate.isTerminal { return false }
+        return integration?.inFlight?.state == "QUEUED"
+            && integration?.inFlight?.blockingReason?.code == "WAITING_MAIN_SYNC"
     }
 
     /// Whether the project's landing is at work now, as its row's landing line says it: one queued,

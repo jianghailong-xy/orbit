@@ -167,6 +167,7 @@ export const NOT_UNDER_WORK: Readonly<Record<string, string>> = {
   agy_hook_trust: "a trust of a runner's hook files, owned by the account; the approval is the card it was saved from",
   help_ask_conversation: 'a question a person put to the help center; the task is the one it was handed to an administrator as',
   help_ask_feedback: 'a report a person sent an administrator from the help center; the task is the one it became',
+  help_ask_feedback_update: 'what an administrator, or their agent, told the person who sent the report; the session is where it was written',
   main_checkout_request: "an update of a team workspace's main checkout; the session is who asked",
   managed_service: "a hosted service of the team's, which runs on without the session that asked for it",
   managed_service_release: "a release of a hosted service of the team's",

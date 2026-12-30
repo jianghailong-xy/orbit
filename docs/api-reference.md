@@ -86,13 +86,13 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 
 | Caller | Routes |
 | --- | --- |
-| `public` | 51 |
-| `user` | 719 |
-| `admin` | 75 |
+| `public` | 52 |
+| `user` | 721 |
+| `admin` | 76 |
 | `runner` | 311 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1160** |
+| **Total** | **1164** |
 
 ## Public routes
 
@@ -116,6 +116,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/clients/latest` | — | `ClientsController.latest` |
 | `GET` | `/api/documents/dl/:token` | path `token` | `DriveDownloadController.open` |
 | `GET` | `/api/drive/dl/:token` | path `token` | `DriveDownloadController.open` |
+| `POST` | `/api/feedback-updates` | body `Object` | `FeedbackUpdatesController.add` |
 | `ALL` | `/api/gw/anthropic` | — | `AnthropicGatewayController.forward` |
 | `ALL` | `/api/gw/anthropic/{*path}` | — | `AnthropicGatewayController.forward` |
 | `ALL` | `/api/gw/codex` | — | `PoolGatewayController.forward` |
@@ -338,10 +339,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/help/ask/:id/checks/:checkId/discard` | path `checkId`, `id` | `HelpAskController.discardChecks` |
 | `POST` | `/api/help/ask/:id/checks/:checkId/send` | path `checkId`, `id` | `HelpAskController.sendChecks` |
 | `POST` | `/api/help/ask/:id/feedback/:feedbackId` | body `Object`; path `feedbackId`, `id` | `HelpAskController.sendFeedback` |
+| `POST` | `/api/help/ask/:id/feedback/:feedbackId/updates/:updateId/read` | path `feedbackId`, `id`, `updateId` | `HelpAskController.readUpdates` |
 | `POST` | `/api/help/ask/:id/messages` | body `Object`; path `id` | `HelpAskController.followUp` |
 | `GET` | `/api/help/ask/:id/stuck` | path `id` | `HelpAskController.stuck` |
 | `POST` | `/api/help/ask/:id/stuck` | body `Object`; path `id` | `HelpAskController.recordStuck` |
 | `GET` | `/api/help/ask/conversations` | — | `HelpAskController.list` |
+| `GET` | `/api/help/ask/updates` | — | `HelpAskController.unread` |
 | `POST` | `/api/help/feedback` | body `HelpFeedbackDto` | `HelpFeedbackController.record` |
 | `DELETE` | `/api/integrations/dingtalk` | — | `DingTalkController.remove` |
 | `GET` | `/api/integrations/dingtalk` | — | `DingTalkController.read` |
@@ -930,9 +933,10 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `PATCH` | `/api/admin/teams/:id/seats` | body `SetAdminTeamSeatsDto`; path `id` | `AdminController.setTeamSeats` |
 | `GET` | `/api/admin/user-feedback` | query `after`, `status` | `UserFeedbackController.list` |
 | `GET` | `/api/admin/user-feedback/:id` | path `id` | `UserFeedbackController.get` |
-| `PATCH` | `/api/admin/user-feedback/:id` | body `Object`; path `id` | `UserFeedbackController.answer` |
 | `GET` | `/api/admin/user-feedback/:id/images/:attachmentId` | path `attachmentId`, `id` | `UserFeedbackController.image` |
 | `PUT` | `/api/admin/user-feedback/:id/sessions/:sessionId` | path `id`, `sessionId` | `UserFeedbackController.addSession` |
+| `POST` | `/api/admin/user-feedback/:id/updates` | body `Object`; path `id` | `UserFeedbackController.addUpdate` |
+| `DELETE` | `/api/admin/user-feedback/:id/updates/:updateId` | path `id`, `updateId` | `UserFeedbackController.removeUpdate` |
 | `GET` | `/api/admin/user-feedback/of-session/:sessionId` | path `sessionId` | `UserFeedbackController.ofSession` |
 | `GET` | `/api/admin/users` | — | `AdminController.listUsers` |
 | `POST` | `/api/admin/users` | body `CreateUserDto` | `AdminController.createUser` |

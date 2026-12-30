@@ -474,16 +474,47 @@ export const GUIDE_FEEDBACK_REPORT_CHARS = 4_000;
 export const USER_FEEDBACK_STATUSES = ['new', 'planned', 'resolved', 'declined'] as const;
 export type UserFeedbackStatus = (typeof USER_FEEDBACK_STATUSES)[number];
 
-/** The longest note an admin sends back. */
+/** The longest note of an update. */
 export const USER_FEEDBACK_NOTE_CHARS = 1_000;
 
-/** An admin's answer to a report, as its sender and the admins read it. */
-export interface UserFeedbackAnswer {
-  status: UserFeedbackStatus;
+/** What an admin, or an agent they gave the report to, told its sender (board 11): a note, a change of status, or both. */
+export interface FeedbackUpdate {
+  id: string;
   note: string | null;
-  /** The admin who answered last; null before anybody did, or once their account is gone. */
+  /** The status it moved the report to; null when it moved none. */
+  status: UserFeedbackStatus | null;
+  /** The admin who wrote it, or whose agent did; null once their account is gone. */
   by: string | null;
-  at: string | null;
+  /** An agent wrote it, in a session of that admin's. */
+  agent: boolean;
+  at: string;
+  /** Whether the sender has read it. */
+  read: boolean;
+}
+
+/** An update as the admins read it. */
+export interface UserFeedbackUpdate extends FeedbackUpdate {
+  mine: boolean;
+  /** The session it was written from, for the admin whose it is, while it is not deleted. */
+  session: { id: string; title: string } | null;
+}
+
+/** A report with updates its sender has not read: one line of the assistant's panel. */
+export interface FeedbackUnread {
+  askId: string;
+  feedbackId: string;
+  title: string;
+  /** How many it has. */
+  count: number;
+  /** The status the unread updates left it in; null when none of them moved it. */
+  status: UserFeedbackStatus | null;
+  /** The newest unread note. */
+  note: string | null;
+}
+
+/** GET /api/help/ask/updates: newest first. */
+export interface FeedbackUnreadList {
+  reports: FeedbackUnread[];
 }
 
 /** One Send feedback card: the draft while it is offered, and the words as they were sent afterwards. */
@@ -499,7 +530,9 @@ export interface GuideFeedbackCard {
   receivable: boolean;
   sentAt: string | null;
   /** Null while it is offered. */
-  answer: UserFeedbackAnswer | null;
+  status: UserFeedbackStatus | null;
+  /** Oldest first. */
+  updates: FeedbackUpdate[];
 }
 
 /** POST /api/help/ask/:id/feedback/:feedbackId: the person's Send. Answers the Ask. */
@@ -565,11 +598,12 @@ export interface UserFeedbackDetail extends UserFeedbackRow {
   attachmentIds: string[];
   /** The client that sent it, `web/0.2.5`. */
   client: string | null;
-  answer: UserFeedbackAnswer;
+  /** Oldest first. */
+  updates: UserFeedbackUpdate[];
 }
 
-/** PATCH /api/admin/user-feedback/:id. */
-export interface UserFeedbackAnswerBody {
-  status: UserFeedbackStatus;
-  note: string;
+/** POST /api/admin/user-feedback/:id/updates, and an agent's POST /api/feedback-updates: a note, a status that moves, or both. */
+export interface UserFeedbackUpdateBody {
+  status?: UserFeedbackStatus;
+  note?: string;
 }
