@@ -82,6 +82,47 @@ final class MacSidebarAccountTests: XCTestCase {
         }
     }
 
+    /// However many teams, the menu stays in the window, and the arrow keys and a scroll reach every row of it.
+    func testTheMenuStaysInTheWindowWithTwoTeamsAndWithSix() async throws {
+        for count in [2, 6] {
+            let teams = (1...count).map { Self.team("0190a000-0000-7000-8000-0000000000a\($0)", "Team \($0)", role: "ADMIN", members: 2, waiting: 0) }
+            try await shell(accounts: [Self.own] + teams) { _, window in
+                try picture("\(count)-teams-window", window)
+                let menu = try await openMenu(window)
+                try picture("\(count)-teams-menu", window)
+                let card = try card(window)
+                XCTAssertLessThanOrEqual(card.maxY, window.frame.maxY, "\(count) teams: \(card) in \(window.frame)")
+                XCTAssertGreaterThanOrEqual(card.minY, window.frame.minY, "\(count) teams: \(card) in \(window.frame)")
+
+                let words = rows(menu).map(\.text)
+                XCTAssertEqual(words.count, 1 + (count + 1) + (2 + count) + 6, "\(words)")
+                for (step, word) in words.enumerated() {
+                    try key(125, in: window)
+                    try await pump(0.15)
+                    let row = rows(read(try panel(window).contentView))[step]
+                    XCTAssertEqual(row.text, word)
+                    XCTAssertTrue(card.insetBy(dx: -1, dy: -1).contains(row.frame), "\(count) teams: \(word) at \(row.frame) in \(card)")
+                }
+                try picture("\(count)-teams-menu-end", window)
+                try key(115, in: window)
+                try await pump(0.3)
+                let first = rows(read(try panel(window).contentView))[0]
+                XCTAssertTrue(card.insetBy(dx: -1, dy: -1).contains(first.frame), "back at the top: \(first.frame) in \(card)")
+            }
+        }
+    }
+
+    /// The menu of somebody in no team fits the smallest window whole, so nothing about it scrolls.
+    func testInNoTeamTheMenuFitsTheSmallestWindow() async throws {
+        try await shell(accounts: [Self.own], height: 520) { _, window in
+            let menu = try await openMenu(window)
+            try picture("no-team-menu-520", window)
+            let card = try card(window)
+            for row in rows(menu) { XCTAssertTrue(card.contains(row.frame), "\(row.text) at \(row.frame) in \(card)") }
+            XCTAssertLessThanOrEqual(card.maxY, window.frame.maxY)
+        }
+    }
+
     func testManageOpensTheTeamsMembersInThatTeam() async throws {
         try await shell(accounts: Self.teams) { app, window in
             try await press("Manage Acme…", in: try await openMenu(window))
@@ -106,7 +147,7 @@ final class MacSidebarAccountTests: XCTestCase {
     // MARK: the shell
 
     /// The app signed in as Hailong on a stub server, its window up, and `team` on screen.
-    private func shell(accounts: [String], in team: String? = nil, collapsed: Bool = false,
+    private func shell(accounts: [String], in team: String? = nil, collapsed: Bool = false, height: CGFloat = 720,
                        _ body: (AppModel, NSWindow) async throws -> Void) async throws {
         NSApplication.shared.setActivationPolicy(.regular)
         NSApplication.shared.activate(ignoringOtherApps: true)
@@ -141,7 +182,7 @@ final class MacSidebarAccountTests: XCTestCase {
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentViewController = controller
-        window.setContentSize(NSSize(width: 1100, height: 720))
+        window.setContentSize(NSSize(width: 1100, height: height))
         window.makeKeyAndOrderFront(nil)
         defer { window.orderOut(nil) }
         try await pump(1.5)
@@ -199,8 +240,22 @@ final class MacSidebarAccountTests: XCTestCase {
     private func openMenu(_ window: NSWindow) async throws -> [Node] {
         XCTAssertTrue(press(try foot(window)))
         try await pump(0.6)
-        let panel = try XCTUnwrap(window.childWindows?.first { MacOrbitMenuController.owns(window: $0) }, "the menu did not open")
-        return read(panel.contentView)
+        return read(try panel(window).contentView)
+    }
+
+    private func panel(_ window: NSWindow) throws -> NSWindow {
+        try XCTUnwrap(window.childWindows?.first { MacOrbitMenuController.owns(window: $0) }, "the menu did not open")
+    }
+
+    /// The menu as it is seen: its panel less the room its shadow takes.
+    private func card(_ window: NSWindow) throws -> CGRect {
+        try panel(window).frame.insetBy(dx: OrbitTokens.Menu.shadowInset, dy: OrbitTokens.Menu.shadowInset)
+    }
+
+    private func key(_ code: UInt16, in window: NSWindow) throws {
+        NSApp.sendEvent(try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.numericPad, .function], timestamp: 0,
+                                                       windowNumber: window.windowNumber, context: nil, characters: "",
+                                                       charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)))
     }
 
     private func rows(_ menu: [Node]) -> [Node] {

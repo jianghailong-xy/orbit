@@ -1867,7 +1867,7 @@ struct AccountFooter: View {
         let display = accounts.team?.name ?? person ?? l10n.t(OrbitL10n.Common.account)
         let waiting = accounts.waitingElsewhere > 0
         HStack(spacing: 0) {
-            // As tall as the screen allows: with the accounts in it the menu passes the shared 460 cap.
+            // As tall as the window allows: with the accounts in it the menu passes the shared 460 cap.
             OrbitMenu(side: .top, align: .leading, minWidth: 280, maxWidth: 280, maxHeight: .infinity, itemMinHeight: 44,
                       onOpenChange: { open in if open { Task { await model.accounts.load() } } }) {
                 let now = Date()
