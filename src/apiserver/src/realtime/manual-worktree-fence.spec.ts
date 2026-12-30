@@ -92,6 +92,7 @@ test('a terminal merge is claimed by the heartbeat owner with an operation CAS',
         mergeRecoveryAction: true,
         mergeOperationId: true,
         mergeOperationOwner: true,
+        mergePinnedSha: true,
         finishedAt: true,
         // `[K6]` §7: enough to ask whether this task has an accepted checkpoint, so the command
         // can carry the commit the runner is allowed to merge.

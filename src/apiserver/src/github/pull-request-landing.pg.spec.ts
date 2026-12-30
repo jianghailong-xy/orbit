@@ -2977,6 +2977,27 @@ async function sessionWaitingOnPullRequest(
   return { sessionId, prId, head, number: (await h.prisma.githubPullRequest.findUniqueOrThrow({ where: { id: prId } })).number! };
 }
 
+test('a session\'s Merge queued with one commit, landed through a pull request, leaves the branch\'s later commits to merge', { skip: !URL_, concurrency: 1, timeout: 300_000 }, async (t) => {
+  const h = await harness(t);
+  const ownerId = await h.newOwner('session-pinned');
+  const cloud = await h.newWorkspace(ownerId, 'session-pinned', { github: true });
+  const s = await sessionWaitingOnPullRequest(h, h.door, ownerId, cloud, 'Waited its turn');
+  await h.prisma.session.update({
+    where: { id: s.sessionId },
+    data: { mergePinnedSha: SHA('Waited its turn-source'), branchSha: SHA('a later commit'), baseSha: UPSTREAM_TIP },
+  });
+  const scenario = h.github.scenario(cloud.fullName);
+  scenario.mergeStateStatus = 'CLEAN';
+  scenario.baseSha = UPSTREAM_TIP;
+  scenario.mergeTree = () => SHA('pinned-tree');
+  await h.door.reread(s.prId);
+  const session = await h.prisma.session.findUniqueOrThrow({ where: { id: s.sessionId } });
+  assert.equal(session.mergeStatus, 'merged');
+  assert.equal(session.mergedSourceSha, SHA('Waited its turn-source'));
+  assert.equal(session.branchMerged, false, 'the later commit is not in the target');
+  assert.equal(session.baseSha, UPSTREAM_TIP);
+});
+
 test('§4.6 under D5: a session\'s Merge whose check fails is handed the log as a turn that merges again, at most twice; a moved target merges again; closed is an error', { skip: !URL_, concurrency: 1, timeout: 300_000 }, async (t) => {
   const h = await harness(t);
   const ownerId = await h.newOwner('session-fix');

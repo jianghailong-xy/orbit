@@ -217,6 +217,8 @@ func collectHeartbeatSessionStates(ctx context.Context, targets []heartbeatTelem
 			MergeTargets:   mergeTargets,
 			BranchMerged:   ops.branchMergedInto(target.worktree),
 			WorktreeBranch: ops.currentBranch(target.worktree),
+
+			DefaultMergeTarget: ops.defaultMergeTargetForWT(target.worktree),
 		}
 		if ctx.Err() != nil {
 			break
