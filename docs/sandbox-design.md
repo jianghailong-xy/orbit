@@ -752,6 +752,7 @@ a session that still stop it, are in [sandbox-operations.md](sandbox-operations.
 - **Ending a session never deletes storage.** Its sandboxes only stop.
 - **Idle (S12):**
   - a sandbox is active while the supervisor runs any command or a client is attached;
+  - its idle time is counted from when its last command ended, however short that command was;
   - a daemon that detached itself, such as Postgres started with `pg_ctl`, does not count;
   - the session it runs for, if any, also counts while it has a turn running or a job;
   - a preview's owner reaching it, signed in, counts at their last byte; a public visitor does not
