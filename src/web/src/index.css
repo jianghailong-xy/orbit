@@ -9693,6 +9693,12 @@ button.session-folder-toggle ~ .session-folder-needs ~ .session-folder-end {
   .composer-toolbar > .composer-model-pill:has(.is-free-trial) {
     flex: 0 1 auto;
   }
+  /* Below 390px any model's name does, or Send leaves the box and a first message cannot be sent. */
+  @media (max-width: 389px) {
+    .composer-toolbar > .composer-model-pill {
+      flex: 0 1 auto;
+    }
+  }
   .composer-toolbar > .composer-account,
   .composer-toolbar > .composer-machine-pill,
   .composer-toolbar > .composer-pill-workspace {
