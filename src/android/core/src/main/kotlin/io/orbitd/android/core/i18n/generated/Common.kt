@@ -442,7 +442,8 @@ object Common {
     const val feedbackSendsOnlyImages = "common.feedbackSendsOnlyImages"
     const val feedbackRemoveImage = "common.feedbackRemoveImage"
     const val feedbackSent = "common.feedbackSent"
-    const val feedbackYours = "common.feedbackYours"
+    const val feedbackYourBug = "common.feedbackYourBug"
+    const val feedbackYourRequest = "common.feedbackYourRequest"
     const val feedbackStatusNew = "common.feedbackStatusNew"
     const val feedbackStatusPlanned = "common.feedbackStatusPlanned"
     const val feedbackStatusResolved = "common.feedbackStatusResolved"
@@ -457,6 +458,9 @@ object Common {
     const val feedbackSendError = "common.feedbackSendError"
     const val feedbackSentLine = "common.feedbackSentLine"
     const val feedbackSentAt = "common.feedbackSentAt"
+    const val feedbackEarlier = "common.feedbackEarlier"
+    const val feedbackEarlierDraft = "common.feedbackEarlierDraft"
+    const val feedbackEarlierShow = "common.feedbackEarlierShow"
     const val feedbackShowSent = "common.feedbackShowSent"
     const val feedbackHideSent = "common.feedbackHideSent"
     const val feedbackByAgent = "common.feedbackByAgent"
@@ -918,8 +922,9 @@ private fun putCommonEn4(m: MutableMap<String, List<Node>>) {
     m["common.feedbackGoesToAdmins"] = listOf(Node.Text("Goes to the admins of this Orbit"))
     m["common.feedbackSendsOnlyImages"] = listOf(Node.Text("Only this report and its images, not the conversation"))
     m["common.feedbackRemoveImage"] = listOf(Node.Text("Leave this image out"))
-    m["common.feedbackSent"] = listOf(Node.Text("✓ Sent to the admins"))
-    m["common.feedbackYours"] = listOf(Node.Text("Your feedback"))
+    m["common.feedbackSent"] = listOf(Node.Text("Sent"))
+    m["common.feedbackYourBug"] = listOf(Node.Text("Your bug report"))
+    m["common.feedbackYourRequest"] = listOf(Node.Text("Your feature request"))
     m["common.feedbackStatusNew"] = listOf(Node.Text("New"))
     m["common.feedbackStatusPlanned"] = listOf(Node.Text("Planned"))
     m["common.feedbackStatusResolved"] = listOf(Node.Text("Resolved"))
@@ -933,7 +938,10 @@ private fun putCommonEn4(m: MutableMap<String, List<Node>>) {
     m["common.feedbackTryAgain"] = listOf(Node.Text("Try again"))
     m["common.feedbackSendError"] = listOf(Node.Text("Couldn't send it. Try again."))
     m["common.feedbackSentLine"] = listOf(Node.Arg("kind"), Node.Text(": "), Node.Arg("title"))
-    m["common.feedbackSentAt"] = listOf(Node.Text("Sent by you · "), Node.Arg("time"))
+    m["common.feedbackSentAt"] = listOf(Node.Text("Sent "), Node.Arg("time"))
+    m["common.feedbackEarlier"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" earlier update")), "other" to listOf(Node.Arg("count"), Node.Text(" earlier updates")))))
+    m["common.feedbackEarlierDraft"] = listOf(Node.Text("Earlier draft, not sent"))
+    m["common.feedbackEarlierShow"] = listOf(Node.Text("Show"))
     m["common.feedbackShowSent"] = listOf(Node.Text("Show what was sent"))
     m["common.feedbackHideSent"] = listOf(Node.Text("Hide what was sent"))
     m["common.feedbackByAgent"] = listOf(Node.Arg("name"), Node.Text("'s agent"))
@@ -945,7 +953,7 @@ private fun putCommonEn4(m: MutableMap<String, List<Node>>) {
     m["common.guideHistoryUnread"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Past conversations, "), Node.Arg("count"), Node.Text(" unread update")), "other" to listOf(Node.Text("Past conversations, "), Node.Arg("count"), Node.Text(" unread updates")))))
 }
 
-internal val commonEn: Map<String, List<Node>> = buildMap(462) {
+internal val commonEn: Map<String, List<Node>> = buildMap(466) {
     putCommonEn0(this)
     putCommonEn1(this)
     putCommonEn2(this)
@@ -1403,8 +1411,9 @@ private fun putCommonZhHans4(m: MutableMap<String, List<Node>>) {
     m["common.feedbackGoesToAdmins"] = listOf(Node.Text("发送给此 Orbit 的管理员"))
     m["common.feedbackSendsOnlyImages"] = listOf(Node.Text("只发送这份报告和图片，不包含对话"))
     m["common.feedbackRemoveImage"] = listOf(Node.Text("不发送这张图片"))
-    m["common.feedbackSent"] = listOf(Node.Text("✓ 已发送给管理员"))
-    m["common.feedbackYours"] = listOf(Node.Text("你的反馈"))
+    m["common.feedbackSent"] = listOf(Node.Text("已发送"))
+    m["common.feedbackYourBug"] = listOf(Node.Text("你反馈的问题"))
+    m["common.feedbackYourRequest"] = listOf(Node.Text("你提的功能需求"))
     m["common.feedbackStatusNew"] = listOf(Node.Text("新反馈"))
     m["common.feedbackStatusPlanned"] = listOf(Node.Text("已计划"))
     m["common.feedbackStatusResolved"] = listOf(Node.Text("已解决"))
@@ -1418,7 +1427,10 @@ private fun putCommonZhHans4(m: MutableMap<String, List<Node>>) {
     m["common.feedbackTryAgain"] = listOf(Node.Text("重试"))
     m["common.feedbackSendError"] = listOf(Node.Text("发送失败，请重试。"))
     m["common.feedbackSentLine"] = listOf(Node.Arg("kind"), Node.Text("："), Node.Arg("title"))
-    m["common.feedbackSentAt"] = listOf(Node.Text("由你发送 · "), Node.Arg("time"))
+    m["common.feedbackSentAt"] = listOf(Node.Text("发送于 "), Node.Arg("time"))
+    m["common.feedbackEarlier"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("更早的 "), Node.Arg("count"), Node.Text(" 条")), "other" to listOf(Node.Text("更早的 "), Node.Arg("count"), Node.Text(" 条")))))
+    m["common.feedbackEarlierDraft"] = listOf(Node.Text("较早的草稿，未提交"))
+    m["common.feedbackEarlierShow"] = listOf(Node.Text("展开"))
     m["common.feedbackShowSent"] = listOf(Node.Text("查看发送的内容"))
     m["common.feedbackHideSent"] = listOf(Node.Text("收起发送的内容"))
     m["common.feedbackByAgent"] = listOf(Node.Arg("name"), Node.Text(" 的智能体"))
@@ -1430,7 +1442,7 @@ private fun putCommonZhHans4(m: MutableMap<String, List<Node>>) {
     m["common.guideHistoryUnread"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("历史对话，"), Node.Arg("count"), Node.Text(" 条未读进展")), "other" to listOf(Node.Text("历史对话，"), Node.Arg("count"), Node.Text(" 条未读进展")))))
 }
 
-internal val commonZhHans: Map<String, List<Node>> = buildMap(462) {
+internal val commonZhHans: Map<String, List<Node>> = buildMap(466) {
     putCommonZhHans0(this)
     putCommonZhHans1(this)
     putCommonZhHans2(this)

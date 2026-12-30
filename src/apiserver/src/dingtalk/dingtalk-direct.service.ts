@@ -1,6 +1,6 @@
 import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import type { TranslationLanguage } from '@orbit/shared';
+import { toUuid, type TranslationLanguage } from '@orbit/shared';
 import type { AuthCredential } from '../common/current-user.decorator';
 import { isReleased } from '../common/session-release';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
@@ -18,10 +18,29 @@ import { DINGTALK_OWNER_REPLIES, DingTalkOwnerService } from './dingtalk-owner.s
 import type { InboundMessage } from './dingtalk-protocol';
 import { newSessionModelOf, runsOnLabel } from './dingtalk-session-model';
 
+/** `/switch`, alone or with the link of the session to switch to. */
+const SWITCH_SESSION = /^\/switch(?:\s+([\s\S]+))?$/i;
+
+/** The session a link of Orbit's opens; null when the words have none. */
+function linkedSession(words: string): string | null {
+  const id = /\/sessions\/([0-9A-Za-z-]+)/.exec(words)?.[1];
+  if (!id) return null;
+  try {
+    return toUuid(id);
+  } catch {
+    return null;
+  }
+}
+
 /** What the bot answers in the chat. English, as every word the bot sends (CLAUDE.md §5). */
 export const DINGTALK_DIRECT_REPLIES = {
   unsupported: 'Orbit reads text messages only for now, so this one was not sent to any session.',
   newUsage: 'Write your message after /new, for example: /new Check why the build is slow.',
+  switchUsage: 'Write the link of an Orbit session after /switch, for example: /switch https://orbit.example/sessions/… Copy it from the session in Orbit.',
+  switchUnknown: "I can't find that session among yours, or it is in Trash, so nothing was switched.",
+  switchFollowed: 'A DingTalk group follows that session, so nothing was switched. Mention the bot in that group to continue it.',
+  /** Sent as `started` is, so a quote of it continues the session too. */
+  switched: 'Switched to this session. Your next message here continues it. If another session posts here first, quote this message instead.',
   /** Rule 2: the quote names nothing Orbit sent here with an id. */
   unknownQuote:
     "I can't tell which session the quoted message belongs to, so nothing was sent. Quote one of this bot's replies, not a message of your own, or use /new followed by your message to start a new session.",
@@ -176,6 +195,9 @@ export class DingTalkDirectService {
     const fresh = NEW_SESSION.exec(text);
     if (fresh) return fresh[1]?.trim() ? this.planStart(tx, app, message, conversationId, staffId) : answerWith(DINGTALK_DIRECT_REPLIES.newUsage);
 
+    const target = SWITCH_SESSION.exec(text);
+    if (target) return this.planSwitch(tx, app, message, target[1] ?? '');
+
     const group = NEW_GROUP.test(text);
     // Rules 1 and 2.
     if (message.quote) {
@@ -190,18 +212,37 @@ export class DingTalkDirectService {
 
     // Rules 4 and 5.
     const current = await this.currentSession(tx, app, message, conversationId);
-    if (group) return this.groups.planNew(tx, app, current);
+    if (group) return this.groups.planNew(tx, app, current?.id ?? null);
     // One that a group follows is spoken to there: here only a quote reaches it.
-    const followed = current !== null && (await tx.dingTalkChatRoute.count({ where: { appId: app.id, sessionId: current, enabled: true } })) > 0;
-    if (current !== null && !followed) return { decision: 'CURRENT', sessionId: current, answer: null };
+    if (current !== null && !(await this.followed(tx, app, current.id))) {
+      // One that had ended when the owner switched to it is revived, as a quote revives one.
+      return { decision: current.ended ? 'QUOTED' : 'CURRENT', sessionId: current.id, answer: null };
+    }
     // No session it is surely for: a new one, never a guess among those there are.
     return this.planStart(tx, app, message, conversationId, staffId);
   }
 
-  /** The chat's current session, the one the owner spoke to last; null when it ended, or another has posted since, so that the message may be for that one. */
+  /** A group that is on follows the session. */
+  private async followed(tx: Prisma.TransactionClient, app: DingTalkDirectApp, sessionId: string): Promise<boolean> {
+    return (await tx.dingTalkChatRoute.count({ where: { appId: app.id, sessionId, enabled: true } })) > 0;
+  }
+
+  /** `/switch`: the linked session is the chat's current one from now on, as if the owner had just spoken to it. It gets no turn. */
+  private async planSwitch(tx: Prisma.TransactionClient, app: DingTalkDirectApp, message: DingTalkDirectMessage, words: string): Promise<Plan> {
+    const sessionId = linkedSession(words);
+    if (sessionId === null) return answerWith(DINGTALK_DIRECT_REPLIES.switchUsage);
+    const found = await tx.session.count({ where: { id: sessionId, ownerId: app.ownerId, deletedAt: null, workspace: { is: VISIBLE_WORKSPACE } } });
+    if (found === 0) return answerWith(DINGTALK_DIRECT_REPLIES.switchUnknown);
+    if (await this.followed(tx, app, sessionId)) return answerWith(DINGTALK_DIRECT_REPLIES.switchFollowed);
+    await this.spokeTo(tx, app, message, sessionId, 'DIRECT');
+    await this.announce(tx, app, message, sessionId, DINGTALK_DIRECT_REPLIES.switched);
+    return { decision: 'NONE', sessionId: null, answer: null };
+  }
+
+  /** The chat's current session, the one the owner spoke to last; null when it ended since, or another has posted since, so that the message may be for that one. */
   private async currentSession(
     tx: Prisma.TransactionClient, app: DingTalkDirectApp, message: DingTalkDirectMessage, conversationId: string,
-  ): Promise<string | null> {
+  ): Promise<{ id: string; ended: boolean } | null> {
     const current = await tx.dingTalkThread.findFirst({
       where: { appId: app.id, conversationId, lastSpokenAt: { not: null } },
       orderBy: [{ lastSpokenAt: 'desc' }, { createdAt: 'desc' }],
@@ -212,13 +253,15 @@ export class DingTalkDirectService {
     }));
     const spokenAt = current?.lastSpokenAt ?? null;
     const sentAt = message.createAt;
-    if (current && spokenAt && session && !isReleased(session)) {
+    // Ended before the owner was last heard: a message would have revived it, so they switched to it as it was.
+    const ended = !!session && isReleased(session);
+    if (current && spokenAt && session && (!ended || session.finishedAt! < spokenAt)) {
       // A message sent before the one the owner was last heard with was written about something older.
       const since = new Date(Math.min(spokenAt.getTime(), sentAt.getTime() - JUST_POSTED_MS));
       const others = await tx.dingTalkMessage.count({
         where: { appId: app.id, conversationId, sessionId: { not: current.sessionId }, OR: [{ postedAt: null }, { postedAt: { gt: since } }] },
       });
-      if (others === 0 && sentAt >= spokenAt) return current.sessionId;
+      if (others === 0 && sentAt >= spokenAt) return { id: current.sessionId, ended };
     }
     return null;
   }
@@ -285,7 +328,7 @@ export class DingTalkDirectService {
     const words = DINGTALK_DIRECT_REPLIES.started(chat === 'GROUP' ? null : await runsOnLabel(this.prisma, { ...session, ownerId: app.ownerId }));
     await withTransactionRetry(this.prisma, async (tx) => {
       await this.spokeTo(tx, app, message, sessionId, chat);
-      await this.announceStart(tx, app, message, sessionId, words);
+      await this.announce(tx, app, message, sessionId, words);
       await this.recordActivity(tx, app, message, 'dingtalk.session.created', { sessionId, workspaceId });
     }, loggedRetry(this.logger, 'dingtalkDirect.start'));
     this.logger.log(`dingtalk app ${app.clientId}: session ${sessionId} started from a ${chat === 'GROUP' ? 'group' : 'direct'} message`);
@@ -363,8 +406,8 @@ export class DingTalkDirectService {
         SET "last_spoken_at" = GREATEST(t."last_spoken_at", EXCLUDED."last_spoken_at"), "staff_id" = EXCLUDED."staff_id"`;
   }
 
-  /** Tell the chat at once that its session started. Its keys are the message's, so it is said once. */
-  private async announceStart(tx: Prisma.TransactionClient, app: DingTalkDirectApp, message: DingTalkDirectMessage, sessionId: string, text: string): Promise<void> {
+  /** Tell the chat at once that its session started, or that it switched to one. Its keys are the message's, so it is said once. */
+  private async announce(tx: Prisma.TransactionClient, app: DingTalkDirectApp, message: DingTalkDirectMessage, sessionId: string, text: string): Promise<void> {
     const id = derivedUuid('dingtalk-started', app.id, message.msgId);
     await tx.dingTalkOutbox.createMany({
       data: [{ id, appId: app.id, sessionId, turnId: id, conversationId: message.conversationId!, staffId: message.staffId!, text }],

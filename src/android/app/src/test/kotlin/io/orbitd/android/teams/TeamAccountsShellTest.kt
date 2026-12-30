@@ -9,6 +9,7 @@ import io.orbitd.android.MainActivity
 import io.orbitd.android.NavShell
 import io.orbitd.android.NavShellApplication
 import io.orbitd.android.OrbitApplication
+import io.orbitd.android.awaitSignedIn
 import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.core.net.ApiRequest
 import io.orbitd.android.core.net.ApiResponse
@@ -287,7 +288,7 @@ class TeamAccountsShellTest {
         compose.waitUntil(60_000) { app().session.state.value is AuthState.SignedOut }
         app().realtime.setNetwork(true, "fixture")
         runBlocking { NavShell.signIn(app().session) }
-        compose.waitUntil(60_000) { app().session.state.value is AuthState.SignedIn && app().realtime.state.value.directoryFresh }
+        compose.awaitSignedIn()
     }
     private fun await(condition: () -> Boolean) = compose.waitUntil(60_000) { compose.waitForIdle(); condition() }
 }

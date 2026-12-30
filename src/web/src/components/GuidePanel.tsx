@@ -254,7 +254,7 @@ function UnreadReports({ reports, onOpen }: { reports: FeedbackUnread[]; onOpen:
   return (
     <div className="guide-unread">
       {reports.map((report) => (
-        <button key={report.feedbackId} type="button" className="guide-unread-row" onClick={() => onOpen(report)}>
+        <button key={report.feedbackId} type="button" className="guide-unread-row" data-row-focus="" onClick={() => onOpen(report)}>
           <span className="guide-unread-dot" aria-hidden />
           <span className="guide-unread-words">
             <b>

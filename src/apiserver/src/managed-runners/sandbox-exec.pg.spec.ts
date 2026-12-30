@@ -909,6 +909,8 @@ test('sandbox exec relay: version, auth, exit codes, a shell, the cap, unattache
     const c = opened(await openExec(A, sbx.spelled, run(['fake-sleep', '6000', '7']), asRunner(r1, s1)));
     await c.waitFor(() => c.out === 'first\n', 'the first line');
     const id = String(c.controls[0].id);
+    // The client hears the id as the relay writes it to the row: B finds the command by the row.
+    await rowOf(sbx.id, id, (r) => r.state === 'RUNNING');
     const stopping = A.stop();
     assert.equal(await c.closed, 1012, 'a stopping apiserver closes with 1012: reattach');
     assert.ok(!supervisor.commands.get(id)!.end, 'the command runs on');
