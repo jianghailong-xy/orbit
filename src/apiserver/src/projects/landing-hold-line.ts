@@ -124,14 +124,15 @@ export async function nextInLine(db: Prisma.TransactionClient, hold: LandingHold
 }
 
 /**
- * The session merges of an account's repositories that wait for a branch no hold has any more, in their order: passed over
- * and left behind, or in a line whose branch turned out to be another one.
+ * The session merges of an account's repositories that wait for a branch no hold has any more: passed over and left behind,
+ * or in a line whose branch turned out to be another one. The one tried longest ago comes first, so that one no runner takes
+ * up does not go ahead of the others again; those tried at the same time, or never, are in the order they were asked for.
  */
 export async function mergesOutOfLine(
   db: Prisma.TransactionClient,
-): Promise<Array<{ id: string; ownerId: string; repoUrl: string | null }>> {
+): Promise<Array<{ id: string; ownerId: string; repoUrl: string | null; holdId: string }>> {
   return db.$queryRaw`
-    SELECT s."id", s."owner_id" AS "ownerId", w."repo_url" AS "repoUrl"
+    SELECT s."id", s."owner_id" AS "ownerId", w."repo_url" AS "repoUrl", s."merge_held_hold_id" AS "holdId"
       FROM "session" s
       LEFT JOIN "workspace" w ON w."id" = s."workspace_id"
       CROSS JOIN LATERAL (SELECT COALESCE(s."merge_held_target", s."merge_default_target") AS "branch") target
@@ -141,7 +142,7 @@ export async function mergesOutOfLine(
           WHERE hold."owner_id" = s."owner_id" AND hold."state" IN ('TAKING', 'HELD', 'DRAINING')
             AND hold."repo_key" = ${identity('w."repo_url"')}
             AND (target."branch" IS NULL OR hold."branch_ref" IN (target."branch", 'refs/heads/' || target."branch")))
-     ORDER BY s."merge_held_at", s."id"`;
+     ORDER BY s."merge_held_skipped_at" NULLS FIRST, s."merge_held_at", s."id"`;
 }
 
 /** The session merges to this branch no runner has claimed: asked for before the hold, and in its line from now on. */

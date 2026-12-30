@@ -11574,8 +11574,12 @@ export class SessionsService implements OnModuleDestroy {
         mergeRequestedById: options.requestedById ?? null,
         mergeRequestedBySessionId: options.requestedBySessionId ?? null,
         ...(options.itsTurn
-          ? { ...QUEUED_MERGE_CLEARED, mergeWaitedHoldId: session.mergeHeldHoldId, mergeWaitedSince: session.mergeHeldAt }
-          : landsOnTarget ? { mergeWaitedHoldId: null, mergeWaitedSince: null } : {}),
+          ? {
+            ...QUEUED_MERGE_CLEARED, mergeWaitedHoldId: session.mergeHeldHoldId, mergeWaitedSince: session.mergeHeldAt,
+            // Kept while it is out: whoever asked was told that it was passed over, and is told that once.
+            mergeHeldSkippedAt: session.mergeHeldSkippedAt, mergeHeldSkippedReason: session.mergeHeldSkippedReason,
+          }
+          : landsOnTarget ? { mergeWaitedHoldId: null, mergeWaitedSince: null, mergeHeldSkippedAt: null, mergeHeldSkippedReason: null } : {}),
         mergeOperationId: operationId,
         // Always written, so a merge that names no commit never inherits an earlier one's.
         mergePinnedSha: pinnedSha,
@@ -11647,11 +11651,12 @@ export class SessionsService implements OnModuleDestroy {
   /**
    * Send a merge that waited, now that its turn has come: the hold's turn is this merge (`holdId`), or no hold has its
    * branch any more (null). Every gate a merge pressed now meets is met again (docs/design/parallel-landing-queue.md
-   * §3.12.3). `SENT`: it is `pending`, like any merge. `SKIPPED`: it cannot go now and keeps its place. `LEFT`: it is in
-   * no line any more; a refusal is recorded as a failed merge, because nobody is waiting on a response to read it from.
+   * §3.12.3). `SENT`: it is `pending`, like any merge. `SKIPPED`: it cannot go now and keeps its place; `SKIPPED_AGAIN`
+   * when whoever asked was told so before. `LEFT`: it is in no line any more; a refusal is recorded as a failed merge,
+   * because nobody is waiting on a response to read it from.
    * `NOT_YET`: its commit is still being confirmed, or its branch is held again.
    */
-  async dispatchQueuedMerge(id: string, holdId: string | null, now = new Date()): Promise<'SENT' | 'SKIPPED' | 'LEFT' | 'NOT_YET'> {
+  async dispatchQueuedMerge(id: string, holdId: string | null, now = new Date()): Promise<'SENT' | 'SKIPPED' | 'SKIPPED_AGAIN' | 'LEFT' | 'NOT_YET'> {
     let queuedOn: string | null = null;
     let asleep: string | null = null;
     const outcome = await withTransactionRetry(this.prisma, async (tx) => {
@@ -11691,7 +11696,7 @@ export class SessionsService implements OnModuleDestroy {
         if (holdId || !session.mergeHeldSkippedAt) {
           await tx.session.update({ where: { id }, data: { mergeHeldSkippedAt: now, mergeHeldSkippedReason: cannotGo } });
         }
-        return 'SKIPPED' as const;
+        return session.mergeHeldSkippedAt ? 'SKIPPED_AGAIN' as const : 'SKIPPED' as const;
       }
       // The runner has yet to report the tip it was asked for. Its next report is due within half a minute.
       if (session.mergeHeldShaAskedAt && now.getTime() - session.mergeHeldShaAskedAt.getTime() < 60_000) return 'NOT_YET' as const;

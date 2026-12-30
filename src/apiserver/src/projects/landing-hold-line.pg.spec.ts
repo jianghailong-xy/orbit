@@ -193,8 +193,8 @@ test('what waits for a held branch goes in afterwards, one at a time', { skip: !
     await prisma.runner.update({ where: { id: account.runnerId }, data: { lastHeartbeatAt: seconds(91) } });
     await line.advance(seconds(91));
     assert.deepEqual(await pendingOf(account), [next.id]);
-    const passedOver = await row(slow.id);
-    assert.deepEqual([passedOver.mergeStatus, passedOver.mergeHeldAt!.getTime(), passedOver.mergeHeldSkippedReason, passedOver.mergeHeldSha],
+    const back = await row(slow.id);
+    assert.deepEqual([back.mergeStatus, back.mergeHeldAt!.getTime(), back.mergeHeldSkippedReason, back.mergeHeldSha],
       [null, queuedAt, 'NOT_CLAIMED', QUEUED]);
     assert.deepEqual(told(account.ownerId), [
       'Merge into main is still waiting: “session” was passed over because no machine took it up within 90 seconds. It keeps its place and Orbit tries it again.',
@@ -205,6 +205,77 @@ test('what waits for a held branch goes in afterwards, one at a time', { skip: !
     assert.deepEqual(await pendingOf(account), [slow.id], 'and is tried again after the line');
     await runnerMerges(account, slow.id);
     assert.equal((await row(slow.id)).mergeStatus, 'merged');
+  });
+
+  /** 90 seconds went by since this merge was sent, and no runner has taken it up. */
+  async function lapse(scene: Scene, id: string) {
+    await prisma.landingHold.updateMany({ where: { id: scene.hold.id, turnId: id }, data: { turnAt: seconds(-91) } });
+    await prisma.session.update({ where: { id }, data: { mergeRequestedAt: seconds(-91) } });
+  }
+  const passedOver = (said: string[]) => said.filter((one) => one.includes('passed over')).length;
+
+  await t.test('one sent after the line and never taken up goes back to its place, and does not keep the others out', async () => {
+    const scene = await held();
+    const { account } = scene;
+    const [dead, next] = [await session(account), await session(account)];
+    await merge(account, dead.id);
+    await merge(account, next.id);
+    const queuedAt = (await row(dead.id)).mergeHeldAt!.getTime();
+    await reported(dead.id, next.id);
+    await release(scene);
+    await line.advance();
+    await lapse(scene, dead.id);
+    await line.advance();
+    assert.deepEqual(await pendingOf(account), [next.id]);
+    await lapse(scene, next.id);
+    await line.advance();
+    assert.equal((await holdOf(scene.hold.id)).state, 'FREE', 'both were passed over in the line');
+    assert.deepEqual(await pendingOf(account), [dead.id], 'the one asked for first is tried first');
+
+    await line.advance();
+    assert.deepEqual(await pendingOf(account), [dead.id], 'it has 90 seconds here too');
+    await lapse(scene, dead.id);
+    await line.advance();
+    assert.deepEqual(await pendingOf(account), [next.id], 'then the next one goes');
+    const back = await row(dead.id);
+    assert.deepEqual([back.mergeStatus, back.mergeOperationId, back.mergeHeldAt?.getTime(), back.mergeHeldSkippedReason, back.mergeHeldSha],
+      [null, null, queuedAt, 'NOT_CLAIMED', QUEUED], 'and it keeps its place and its commit');
+
+    // Each is tried once before either is tried again.
+    await lapse(scene, next.id);
+    await line.advance();
+    assert.deepEqual(await pendingOf(account), [dead.id]);
+    await lapse(scene, dead.id);
+    await line.advance();
+    assert.deepEqual(await pendingOf(account), [next.id]);
+    assert.equal(passedOver(told(account.ownerId)), 2, 'whoever asked is told once for each, however often it is tried');
+
+    await runnerMerges(account, next.id);
+    assert.deepEqual(await pendingOf(account), [dead.id]);
+    assert.equal((await runnerMerges(account, dead.id)).pinnedSourceSha, QUEUED);
+    assert.deepEqual([(await row(next.id)).mergeStatus, (await row(dead.id)).mergeStatus], ['merged', 'merged']);
+    assert.equal((await row(dead.id)).mergeHeldSkippedAt, null, 'nothing is left of it on the session');
+  });
+
+  await t.test('whoever asked is told the first time also when that is after the line, and it is not sent again in the same pass', async () => {
+    const scene = await held();
+    const { account } = scene;
+    const { id } = await session(account);
+    waits(await agentMerge(account, id, id));
+    await reported(id);
+    // As when the repository is taken off the switch: its hold is over, and nobody passed the merge over.
+    await prisma.landingHold.update({ where: { id: scene.hold.id }, data: { state: 'FREE', outcome: 'RELEASED', endedAt: new Date(), freedAt: new Date() } });
+    await line.advance();
+    assert.deepEqual([await pendingOf(account), await wokenWith(id)], [[id], []]);
+    for (const attempt of [1, 2]) {
+      await lapse(scene, id);
+      await line.advance();
+      assert.deepEqual(await pendingOf(account), [], `attempt ${attempt} is over`);
+      assert.equal(passedOver(await wokenWith(id)), 1);
+      await line.advance();
+      assert.deepEqual(await pendingOf(account), [id]);
+    }
+    assert.equal(told(account.ownerId).length, 0, 'the agent asked, so the person is not told');
   });
 
   await t.test('one whose machine is offline is passed over once, and goes in when the machine is back', async () => {

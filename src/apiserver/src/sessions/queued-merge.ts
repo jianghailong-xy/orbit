@@ -151,8 +151,7 @@ export async function moveMergeToLine(prisma: PrismaService, input: {
         mergeHeldBySessionId: session.mergeRequestedBySessionId,
         mergeHeldRunnerId: session.assignedRunnerId,
         mergeHeldPreviewId: recovery?.previewId ?? null,
-        mergeHeldSkippedAt: input.skipped ? now : null,
-        mergeHeldSkippedReason: input.skipped ?? null,
+        ...(input.skipped ? { mergeHeldSkippedAt: now, mergeHeldSkippedReason: input.skipped } : {}),
       },
       select: { id: true },
     });
