@@ -34,6 +34,8 @@ enum OrbitMenuIcon {
     case image(Image)
     case vectorPath(String, tone: OrbitMenuTone = .default)
     case avatar(photo: PlatformImage?, name: String?, diameter: CGFloat = 36)
+    /// A team's square mark, in an avatar's place.
+    case team(AccountSummary)
 }
 
 enum OrbitMenuTrailing: Equatable {
@@ -41,6 +43,8 @@ enum OrbitMenuTrailing: Equatable {
     case status(String, tone: OrbitMenuTone)
     case trailingDot(OrbitMenuTone, label: String? = nil)
     case badge(String, tone: OrbitMenuTone = .quiet)
+    /// How many answers wait on the person there, amber.
+    case waiting(Int)
     /// Web `.scope-menu-check`: fixed-width trailing checkmark in `--text-2` (`12pt`), keeping
     /// normal row ink and background rather than a blue selection pill. Always reserves its width
     /// so switching selection never resizes the menu.
@@ -1434,8 +1438,10 @@ private struct MacOrbitMenuActionRow: View {
     }
 
     private var isAvatarRow: Bool {
-        if case .avatar = action.icon { return true }
-        return false
+        switch action.icon {
+        case .avatar, .team: return true
+        default: return false
+        }
     }
 
     private var primaryColor: Color {
@@ -1625,6 +1631,8 @@ private struct OrbitMenuLeadingIconView: View {
                             .foregroundStyle(.white)
                     )
             }
+        case let .team(account):
+            AccountMark(account: account)
         default:
             Group {
                 switch icon {
@@ -1652,7 +1660,7 @@ private struct OrbitMenuLeadingIconView: View {
                     VectorMark(pathData: pathData)
                         .frame(width: 15, height: 15)
                         .foregroundStyle(disabled ? OrbitTokens.Menu.disabledFg : (tone == .default ? fallbackColor : OrbitMenuToneColors.foreground(tone)))
-                case .avatar:
+                case .avatar, .team:
                     EmptyView()
                 }
             }
@@ -1706,6 +1714,8 @@ private struct OrbitMenuTrailingView: View {
                 .padding(.vertical, 2)
                 .background(OrbitTokens.Palette.fillMuted, in: Capsule())
                 .fixedSize()
+        case let .waiting(count):
+            WaitingCount(count: count)
         case let .check(isOn):
             Image(systemName: "checkmark")
                 .font(.orbitMenuChevron)

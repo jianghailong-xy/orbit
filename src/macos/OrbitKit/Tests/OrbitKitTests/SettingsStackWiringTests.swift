@@ -526,7 +526,10 @@ final class SettingsStackWiringTests: XCTestCase {
     /// account row, and macOS Settings — which also sets it, removes it, and renames.
     func testTheAccountsPhotoIsDrawnAndSetEverywhereItsAvatarIs() throws {
         let main = code(try appSource("Views/MainView.swift"))
-        // The sidebar's account row, at its top (docs/mocks/team-accounts ②): a person's own account wears their photo.
+        let footer = try slice(main, from: "struct AccountFooter: View {", to: "struct AccountAvatar: View {")
+        XCTAssertTrue(footer.contains("AccountAvatar(name: person)"))
+        XCTAssertFalse(footer.contains("AvatarMonogram("), "the footer draws the photo when there is one")
+        // The phone's and the iPad's account row: a person's own account wears their photo.
         let mark = code(try slice(try appSource("Views/AccountViews.swift"), from: "struct AccountMark: View {", to: "struct MemberMark: View {"))
         XCTAssertTrue(mark.contains("AccountAvatar(name: account.name, diameter: size"))
         XCTAssertFalse(mark.contains("AvatarMonogram("), "the row draws the photo when there is one")

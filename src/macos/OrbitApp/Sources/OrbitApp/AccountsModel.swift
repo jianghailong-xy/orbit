@@ -19,7 +19,7 @@ final class AccountsModel {
     private(set) var waiting: [WaitingApproval] = []
     /// The requests to take work out of the team, for an Owner or Admin to answer.
     private(set) var moveRequests: [MoveRequest] = []
-    /// The switch sheet (a phone and an iPad); the Mac's is a menu on the row.
+    /// The switch sheet (a phone and an iPad); the Mac's is in the menu at the sidebar's foot.
     var switching = false
     /// Whose sessions the workspaces' lists show, in a team. Every list opens on Mine.
     var sessionScope = WorkScope.mine

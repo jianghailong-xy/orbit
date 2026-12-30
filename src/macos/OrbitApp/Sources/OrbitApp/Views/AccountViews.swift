@@ -1,8 +1,8 @@
 import SwiftUI
 import OrbitKit
 
-// The account a person is in, as every page shows it: the row at the top of the drawer with the team's colour over it,
-// the accounts it opens, and the chip a page's header carries (docs/mocks/team-accounts, boards 1 to 3).
+// The account a person is in, as every page shows it: the row at the top of a phone's or an iPad's drawer with the team's
+// colour over it, the accounts it opens (on the Mac both are the sidebar's foot, `AccountFooter`), and the chip a page's header carries (docs/mocks/team-accounts, boards 1 to 3).
 
 extension Color {
     private init(rgb: UInt32) {
@@ -131,22 +131,13 @@ struct TeamColorLine: View {
     }
 }
 
-/// The row at the top of the drawer and of the sidebar: whose account this is, and the way to the others. Somebody in
+#if os(iOS)
+/// The row at the top of the drawer: whose account this is, and the way to the others. Somebody in
 /// no team sees their name in it, and finds Create a team under it.
 struct AccountSwitchRow: View {
     @Environment(AppModel.self) private var model
-    /// A phone's drawer draws it as a card (board ⑪); the wide sidebars as a row of theirs.
+    /// A phone's drawer draws it as a card (board ⑪); an iPad's column as a row of its own.
     var card = false
-    /// The Mac's icon rail: the mark alone.
-    var markOnly = false
-    @State private var hovering = false
-
-    /// Below the row on both: a Mac names the row's edge, an iPad the popover's own.
-    #if os(iOS)
-    private static let arrowEdge = Edge.top
-    #else
-    private static let arrowEdge = Edge.bottom
-    #endif
 
     var body: some View {
         let accounts = model.accounts
@@ -154,35 +145,31 @@ struct AccountSwitchRow: View {
             @Bindable var state = accounts
             Button { state.switching = true } label: { label(account, waiting: accounts.waitingElsewhere > 0) }
                 .buttonStyle(.plain)
-                .onHover { hovering = $0 }
                 .accessibilityLabel("Account: \(account.name), \(account.isTeam ? "team" : "personal")")
                 .accessibilityHint(accounts.waitingElsewhere > 0 ? "Something is waiting on you in another account" : "")
                 .accessibilityIdentifier("account-row")
-                .popover(isPresented: $state.switching, arrowEdge: Self.arrowEdge) { AccountSwitcher() }
+                .popover(isPresented: $state.switching, arrowEdge: .top) { AccountSwitcher() }
         }
     }
 
     private func label(_ account: AccountSummary, waiting: Bool) -> some View {
         HStack(spacing: 10) {
             AccountMark(account: account, size: 32)
-                .overlay(alignment: .topTrailing) { if markOnly, waiting { dot.offset(x: 2, y: -2) } }
-            if !markOnly {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(account.name).font(.orbitControl.weight(.semibold)).foregroundStyle(.primary)
-                    if model.accounts.several {
-                        Text(account.isTeam ? TeamAccounts.subtitle(account) : "Personal")
-                            .font(.orbitLabel).foregroundStyle(.secondary)
-                    }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(account.name).font(.orbitControl.weight(.semibold)).foregroundStyle(.primary)
+                if model.accounts.several {
+                    Text(account.isTeam ? TeamAccounts.subtitle(account) : "Personal")
+                        .font(.orbitLabel).foregroundStyle(.secondary)
                 }
-                .lineLimit(1)
-                Spacer(minLength: 4)
-                if waiting { dot }
-                Image(systemName: "chevron.down").font(.orbitMeta.weight(.semibold)).foregroundStyle(.tertiary)
             }
+            .lineLimit(1)
+            Spacer(minLength: 4)
+            if waiting { dot }
+            Image(systemName: "chevron.down").font(.orbitMeta.weight(.semibold)).foregroundStyle(.tertiary)
         }
-        .padding(.horizontal, markOnly ? 4 : 10)
+        .padding(.horizontal, 10)
         .padding(.vertical, card ? 9 : 5)
-        .background(fill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(card ? Color(uiColor: .secondarySystemGroupedBackground) : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay {
             if card {
                 RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.secondary.opacity(0.2), lineWidth: 1)
@@ -191,19 +178,11 @@ struct AccountSwitchRow: View {
         .contentShape(Rectangle())
     }
 
-    private var fill: Color {
-        #if os(iOS)
-        card ? Color(uiColor: .secondarySystemGroupedBackground) : .clear
-        #else
-        hovering || model.accounts.switching ? OrbitTokens.Palette.bgHover : .clear
-        #endif
-    }
-
     private var dot: some View { Circle().fill(.orange).frame(width: 8, height: 8) }
 }
 
 /// Every account with what waits on the person in each: a sheet from the bottom of a phone, a popover on the row
-/// anywhere wider. Create a team and Waiting on you open in the same place.
+/// of an iPad. Create a team and Waiting on you open in the same place.
 struct AccountSwitcher: View {
     enum Page { case accounts, create, waiting }
 
@@ -213,23 +192,16 @@ struct AccountSwitcher: View {
 
     var body: some View {
         content
-            #if os(iOS)
             .presentationDetents(page == .waiting ? [.large] : [.height(height), .large])
             .presentationDragIndicator(.visible)
             .presentationBackground(Color(uiColor: .systemBackground))
             .frame(minWidth: 320, minHeight: page == .waiting ? 480 : height)
-            #else
-            .frame(width: page == .waiting ? 440 : 320)
-            .frame(maxHeight: 560)
-            #endif
             .task { await model.accounts.load() }
     }
 
-    #if os(iOS)
     private var height: CGFloat {
         page == .create ? 330 : CGFloat(150 + 66 * model.accounts.all.count + (showsWaiting ? 50 : 0))
     }
-    #endif
 
     @ViewBuilder private var content: some View {
         switch page {
@@ -245,9 +217,7 @@ struct AccountSwitcher: View {
     private var list: some View {
         let accounts = model.accounts
         return VStack(alignment: .leading, spacing: 2) {
-            #if os(iOS)
             Text("Accounts").font(.headline).padding(.horizontal, 10).padding(.bottom, 8)
-            #endif
             ForEach(accounts.all) { account in
                 row(account, current: account.id == accounts.current?.id)
             }
@@ -258,12 +228,8 @@ struct AccountSwitcher: View {
             action("Create a team") { page = .create }
         }
         .padding(.horizontal, 10)
-        #if os(iOS)
         .padding(.top, 26)
         .padding(.bottom, 12)
-        #else
-        .padding(.vertical, 10)
-        #endif
     }
 
     private func row(_ account: AccountSummary, current: Bool) -> some View {
@@ -310,6 +276,31 @@ struct AccountSwitcher: View {
         .buttonStyle(.plain)
     }
 }
+
+#else
+/// What the account menu at the sidebar's foot opens.
+enum AccountForm: String, Identifiable {
+    case createTeam, waiting
+    var id: String { rawValue }
+}
+
+/// That form, in a popover over the footer.
+struct AccountFormPopover: View {
+    @Environment(\.dismiss) private var dismiss
+    let form: AccountForm
+
+    var body: some View {
+        Group {
+            switch form {
+            case .createTeam: CreateTeamForm { dismiss() }
+            case .waiting: WaitingOnYouView()
+            }
+        }
+        .frame(width: form == .waiting ? 440 : 320)
+        .frame(maxHeight: 560)
+    }
+}
+#endif
 
 /// How many answers wait on the person, amber.
 struct WaitingCount: View {
@@ -391,14 +382,17 @@ private struct CreateTeamForm: View {
 struct WaitingOnYouView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    let back: () -> Void
+    /// To the accounts it was opened from; the Mac's stand alone.
+    var back: (() -> Void)?
 
     var body: some View {
         let accounts = model.accounts
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
-                Button(action: back) { Image(systemName: "chevron.left") }
-                    .buttonStyle(.plain).foregroundStyle(Color.accentColor).accessibilityLabel("Accounts")
+                if let back {
+                    Button(action: back) { Image(systemName: "chevron.left") }
+                        .buttonStyle(.plain).foregroundStyle(Color.accentColor).accessibilityLabel("Accounts")
+                }
                 Text("Waiting on you").font(.headline)
                 Spacer()
                 PageAccountChip()
