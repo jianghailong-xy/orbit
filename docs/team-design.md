@@ -574,7 +574,9 @@ Standalone badge counts use Mine in a team. A personal account keeps its ordinar
   It is the team's `team.*` rows of `activity`, each written in the transaction of the change it records
   (`accounts/team-audit.ts`): also invitations, handovers of responsibility, and work moved into and out of the team.
   An OWNER or ADMIN reads it, newest first and a page at a time, at `GET /account/audit-log` and in Settings → Team →
-  Audit log on web; a MEMBER or VIEWER is refused. A change an agent made carries the person who allowed it. What a
+  Audit log on web; a MEMBER or VIEWER is refused. With `ORBIT_BILLING_ENABLED` on, only an OWNER reads an
+  amount of money in it: an ADMIN reads the same entry without one ("changed the spend cap").
+  A change an agent made carries the person who allowed it. What a
   runner does with its own token and nobody asked for (removing itself with `orbit unregister`, a call from no session)
   carries the member who registered it, or whose own runner it is, and says that the runner did it. A runner registered
   before the log is its team's first owner's to answer for. Signing an engine's account in or out on a runner is a change

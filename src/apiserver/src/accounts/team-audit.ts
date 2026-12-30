@@ -1,12 +1,13 @@
 import { isDeepStrictEqual } from 'node:util';
 
 import type { LoginEngine, TeamAuditCategory, TeamAuditEntry, TeamAuditPage } from '@orbit/shared';
-import { type BillingCurrency, Prisma } from '@prisma/client';
+import { type AccountRole, type BillingCurrency, Prisma } from '@prisma/client';
 import { sessionHosted } from '../auth/agent-viewer';
 import { askerOf, SESSION_ASKER } from '../auth/work-people';
 import { NOBODY, visibleSql, WORK_KINDS, type WorkKind } from '../auth/work-visibility';
 import { ENGINE_LABELS } from '../sessions/engine-signin-preflight';
 import type { AuthCredential, AuthUser } from '../common/current-user.decorator';
+import { billingEnabled } from './billing-switch';
 
 /**
  * A team's audit log (docs/team-design.md §8): its `team.*` rows of `activity`, each written in the transaction of the
@@ -194,7 +195,11 @@ const engineChange = (said: Said): string => {
     ?? `changed ${engine} on`} the ${runner(said)}`;
 };
 
-type Told = readonly [TeamAuditCategory, (said: Said, names: Names) => string];
+/**
+ * A row's category and its words. A type whose words hold an amount of money has a third part, which is all that anybody
+ * but an OWNER reads of it while billing is on (docs/account-balance-design.md §6.5): the same whatever the amount is.
+ */
+type Told = readonly [TeamAuditCategory, (said: Said, names: Names) => string, withoutAmount?: string];
 
 /** Every type of row the log lists, and how it reads after the name of who did it. */
 const TYPES = {
@@ -214,7 +219,7 @@ const TYPES = {
   'team.spend_cap_changed': ['MEMBERS', (said) => {
     const cap = said.spendCap ?? (said.spendCapCents == null ? null : said.spendCapCents / 100);
     return cap === null ? 'turned off the spend cap' : `set the spend cap to ${CURRENCY[said.currency ?? 'USD'].sign}${cap.toFixed(2)}`;
-  }],
+  }, 'changed the spend cap'],
   // The amount is the balance's, which only the owners see (docs/account-balance-design.md §6.5), and admins read this log.
   'team.balance_granted': ['MEMBERS', () => "added a free amount to the team's balance"],
   'team.balance_adjusted': ['MEMBERS', () => "corrected the team's balance"],
@@ -269,8 +274,8 @@ type ReadDb = Pick<Tx, '$queryRaw' | 'user' | 'accountInvite'>;
 const ofMachine = (machine: string, type: AuditType, told: string) =>
   `answers for the runner “${machine}”, which ${type === 'team.runner_removed' || type === 'team.runner_taken_back' ? 'removed itself' : told} with its own token`;
 
-/** A page of the team's log, newest first, from the row after `before`. */
-export async function readTeamAudit(db: ReadDb, accountId: string, before?: string): Promise<TeamAuditPage> {
+/** A page of the team's log as `reader`, their role in the team, reads it: newest first, from the row after `before`. */
+export async function readTeamAudit(db: ReadDb, accountId: string, reader: AccountRole | undefined, before?: string): Promise<TeamAuditPage> {
   const rows = await db.$queryRaw<Array<{ id: string; type: AuditType; actorId: string | null; payload: Said; at: Date }>>`
     SELECT "id", "type", "actor_id" AS "actorId", "payload", "created_at" AS "at" FROM "activity"
      WHERE "type" LIKE 'team.%' AND "payload" ->> 'accountId' = ${accountId} AND "type" = ANY(${Object.keys(TYPES)})
@@ -278,10 +283,11 @@ export async function readTeamAudit(db: ReadDb, accountId: string, before?: stri
      ORDER BY "id" DESC LIMIT ${PAGE + 1}`;
   const page = rows.slice(0, PAGE);
   const names = await namesIn(db, accountId, page);
+  const amounts = reader === 'OWNER' || !billingEnabled();
   return {
     entries: page.map(({ id, type, actorId, payload, at }): TeamAuditEntry => {
-      const [category, tell] = TYPES[type] as Told;
-      const told = tell(payload, names);
+      const [category, tell, withoutAmount] = TYPES[type] as Told;
+      const told = withoutAmount && !amounts ? withoutAmount : tell(payload, names);
       const name = actorId ? names.person(actorId).replace(/^a former member$/, 'A former member') : type.startsWith('team.runner_') ? 'The machine itself' : 'An agent';
       return { id, actor: { id: actorId, name }, category, text: payload.machine ? ofMachine(payload.machine, type, told) : told, at: at.toISOString() };
     }),
