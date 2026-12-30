@@ -935,7 +935,10 @@ suite('orbit_model_usage: holds, settlement, expiry, peak pricing, erasure and a
     const { sessionId, token } = await makeSession(acc);
     fundsByAccount.set(acc.id, { currency: 'USD', gross: 10_000_000n, paying: true });
     const origDelays = gateway.settleRetryDelaysMs;
-    const origUpdateMany = db.orbitModelUsage.updateMany.bind(db.orbitModelUsage);
+    const usageDelegate = db.orbitModelUsage as unknown as {
+      updateMany: (args: { data?: { state?: string } }) => Promise<unknown>;
+    };
+    const origUpdateMany = usageDelegate.updateMany.bind(db.orbitModelUsage);
     const unhandled: unknown[] = [];
     const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
     process.on('unhandledRejection', onUnhandled);
@@ -947,15 +950,15 @@ suite('orbit_model_usage: holds, settlement, expiry, peak pricing, erasure and a
     try {
       let mode: 'once' | 'always' = 'once';
       let attempts = 0;
-      (db.orbitModelUsage as unknown as { updateMany: typeof origUpdateMany }).updateMany = (async (args: Parameters<typeof origUpdateMany>[0]) => {
-        if ((args.data as { state?: string }).state === 'SETTLED') {
+      usageDelegate.updateMany = async (args) => {
+        if (args.data?.state === 'SETTLED') {
           attempts += 1;
           if (mode === 'always' || attempts === 1) {
             throw Object.assign(new Error(`db error ${KEY} ${PROMPT}`), { code: mode === 'once' ? '08006' : '53300' });
           }
         }
         return origUpdateMany(args);
-      }) as typeof origUpdateMany;
+      };
 
       const first = await postMessage(token, baseBody);
       assert.equal(first.status, 200);
@@ -985,7 +988,7 @@ suite('orbit_model_usage: holds, settlement, expiry, peak pricing, erasure and a
       assert.ok(recon[0].includes(`charged_amount=${want} USD`));
       assert.ok(recon[0].includes('(53300)'));
     } finally {
-      (db.orbitModelUsage as unknown as { updateMany: typeof origUpdateMany }).updateMany = origUpdateMany;
+      usageDelegate.updateMany = origUpdateMany;
       gateway.settleRetryDelaysMs = origDelays;
       process.off('unhandledRejection', onUnhandled);
     }
