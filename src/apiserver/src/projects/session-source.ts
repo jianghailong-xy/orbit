@@ -378,6 +378,11 @@ type PrerequisiteCommit = { taskId: string; commitSha: string; kind: string };
  * on the pinned commit, and the last task of a chain could never start. Its `source_sha` is the
  * commit the task landed on this line: the same one its own landing receipt names.
  *
+ * And except an upstream receipt of work the line already has a landing of, which adds nothing to it. A
+ * landing candidate's receipt keeps the line receipt's own `source_sha` (landing-candidate-receipts.ts):
+ * the task branch's commit from before the line rebased it, which no branch holds. Requiring that one
+ * refused every dependent for good (2026-12-30), since no sync ever brings it in.
+ *
  * A prerequisite with no such receipt contributes NOTHING rather than a refusal, and that is safe
  * here for one reason only: §2.5 J9 will not let this task be dispatched at all while a code
  * prerequisite of it has not landed. The sweep, the run queue and Run Now read that predicate, so
@@ -407,7 +412,10 @@ async function prerequisiteLandingCommits(
     },
   });
   const integration = branchName(codebase.integrationRef);
+  const onLine = receipts.filter((receipt) => receipt.targetBranch === integration && receipt.result === 'MERGED');
   const checkpoints = receipts.flatMap((receipt): PrerequisiteCommit[] => {
+    if (receipt.targetBranch !== integration && onLine.some((line) => line.taskId === receipt.taskId
+      && line.targetShaAfter && [line.sourceSha, line.targetShaAfter].includes(receipt.sourceSha))) return [];
     const promotion = receipt.sourceBranch === integration && receipt.targetBranch !== integration;
     const commitSha = receipt.result === 'MERGED' && !promotion
       ? receipt.targetShaAfter

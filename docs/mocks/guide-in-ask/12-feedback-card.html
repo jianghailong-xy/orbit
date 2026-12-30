@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Assistant · 12 · The feedback card, simpler</title>
+<link rel="stylesheet" href="kit.css"><link rel="stylesheet" href="board.css">
+<style>
+body{font-family:"Helvetica Neue",Arial,"Liberation Sans",sans-serif}
+.p{width:380px;height:auto!important;display:block;background:#fff;font-size:13px;padding:16px;overflow:visible}
+.fc{border:1px solid var(--border-subtle);border-radius:10px;position:relative;color:var(--text-1);line-height:1.5}
+.fc .old-h{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border-bottom:1px solid var(--border-subtle);background:var(--bg-subtle);font-weight:600;border-radius:10px 10px 0 0}
+.fc .b{padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.pl{font-size:12px;font-weight:500;border-radius:9px;padding:1px 8px;white-space:nowrap}.pl.g{background:var(--success-bg);color:var(--success)}.pl.pn{background:var(--brand-tint);color:var(--brand)}.pl.st{background:var(--bg-hover,#f0f1f3);color:var(--text-2)}
+.ou{border-left:2px solid var(--brand);padding:1px 0 1px 10px}.ou small,.nt{display:block;color:var(--text-2);font-size:12px;line-height:1.4}
+.ol{display:flex;align-items:center;gap:8px;color:var(--mark);font-size:12px}.ol:after{content:"";flex:1;border-top:1px solid #f3c9cb}
+.h2{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;padding:12px 14px 0}.h2 b{font-size:14px;font-weight:600;line-height:1.4}.h2 small{display:block;color:var(--text-3);font-size:12px;font-weight:400}
+.us{padding:10px 14px 0}.u{position:relative;padding:0 0 12px 16px}.u:before{content:"";position:absolute;left:0;top:7px;width:7px;height:7px;border-radius:50%;background:#c9cdd4}.u:not(.last):after{content:"";position:absolute;left:3px;top:18px;bottom:-3px;width:1px;background:var(--border)}
+.u small{display:block;color:var(--text-3);font-size:12px;margin-top:1px}.u.past{color:var(--text-2)}.u.fresh:before{background:var(--mark)}
+.ft{border-top:1px solid var(--border-subtle);padding:8px 14px;display:flex;justify-content:space-between;font-size:12px;color:var(--text-3)}
+.help{color:var(--text-2);font-size:12px;margin-top:10px;display:flex;gap:6px;align-items:center}.help span{border:1px solid var(--border);border-radius:6px;padding:3px 9px;color:var(--text-1)}
+.rules{background:#fff;border-radius:12px;font-size:13.5px}.rules div{display:grid;grid-template-columns:230px 1fr;padding:11px 16px;border-top:1px solid var(--border-subtle)}.rules div:first-child{border-top:0}
+</style></head><body><div class="board">
+<h1>Assistant · 12 · The feedback card, simpler</h1>
+<p class="lede">Owner's request (2026-12-30), after four updates arrived on one report: <b>make the card easier to read.</b> The answer comes first, each thing is said once, and one mark shows what is new. Changes the card of board 11 part 1; the admin's page stays as it is. Web, light theme. Names are made up.</p>
+<div class="legend"><span><i style="background:var(--new)"></i>New or changed</span></div>
+
+<div class="part"><div class="part-h"><span class="no">1</span><h2>Before and after</h2><small>the same report, four unread updates</small></div><div class="split"><div class="frames">
+<div><p class="cap">Now</p><div class="win p"><div class="fc"><div class="old-h"><span>Your feedback</span><span class="pl g">Resolved</span></div><div class="b"><div>Bug: Assistant can't read images</div><div class="ol">New</div>
+<div class="ou">Thanks for the report. We are looking into why the assistant only sees that an image is attached.<small>Alex Li's agent · 19:53</small></div>
+<div class="ou">The assistant can read the images you attach now. Tell us if it happens again.<small>Alex Li's agent · 19:53 · marked Resolved</small></div>
+<div class="ou">Found the cause: the assistant never received your images. The fix is live.<small>Alex Li's agent · 20:54</small></div>
+<div class="ou">Fixed. Refresh the page and try again.<small>Alex Li's agent · 20:54</small></div>
+<div class="nt">Sent by you · 13:54 · <span class="lnk">Show what was sent</span></div></div></div><div class="help">Did this answer it? <span>Yes</span><span>No</span></div></div></div>
+<div><p class="cap">Proposed</p><div class="win p"><div class="fc"><span class="mk g" style="right:-6px;top:-8px">1</span><div class="h2"><b><small>Your bug report</small>Assistant can't read images</b><span class="pl g">Resolved</span></div>
+<div class="us"><div class="u fresh"><span class="mk g" style="right:-20px;top:-2px">2</span>Fixed. Refresh the page and try again.<small>20:54</small></div>
+<div class="u fresh">Found the cause: the assistant never received your images. The fix is live.<small>20:54</small></div>
+<div class="u fresh">The assistant can read the images you attach now. Tell us if it happens again.<small>19:53 · marked Resolved</small></div>
+<div class="u fresh last">Thanks for the report. We are looking into why the assistant only sees that an image is attached.<small>19:53</small></div></div>
+<div class="ft"><span class="mk g" style="right:-6px;bottom:22px;top:auto">3</span><span>Sent 13:54</span><span class="lnk">Show what was sent</span></div></div></div></div>
+</div><div class="side">
+<div class="it"><span class="n g">1</span><div><b>The report's own title is the heading.</b> "Your feedback" and "Bug:" become one small line above it, and the status sits beside it.</div></div>
+<div class="it"><span class="n g">2</span><div><b>Newest first, with a red dot on each new one.</b> The dot is the same as on ✦. The red line and the blue bars go. No name on each update: the sender needs what was said, not which admin's agent said it.</div></div>
+<div class="it"><span class="n g">3</span><div><b>When it was sent is the foot of the card.</b> "Did this answer it?" is not asked under a sent report: it rates an answer from the help center, and reads here as "is the bug fixed?".</div></div>
+</div></div></div>
+
+<div class="part"><div class="part-h"><span class="no">2</span><h2>The other states</h2><small>the card stays short</small></div><div class="split"><div class="frames">
+<div><p class="cap">Opened again, all read</p><div class="win p"><div class="fc"><span class="mk g" style="right:-6px;top:-8px">1</span><div class="h2"><b><small>Your bug report</small>Assistant can't read images</b><span class="pl g">Resolved</span></div><div class="us"><div class="u last">Fixed. Refresh the page and try again.<small>20:54 · <span class="lnk">3 earlier updates</span></small></div></div><div class="ft"><span>Sent 13:54</span><span class="lnk">Show what was sent</span></div></div></div></div>
+<div><p class="cap">One new since last time</p><div class="win p"><div class="fc"><span class="mk g" style="right:-6px;top:-8px">2</span><div class="h2"><b><small>Your bug report</small>Assistant can't read images</b><span class="pl pn">Planned</span></div><div class="us"><div class="u fresh last">Found the cause. A fix is being tested.<small>16:09 · marked Planned · <span class="lnk">1 earlier update</span></small></div></div><div class="ft"><span>Sent 13:54</span><span class="lnk">Show what was sent</span></div></div></div></div>
+<div><p class="cap">Sent, nothing said yet</p><div class="win p"><div class="fc"><span class="mk g" style="right:-6px;top:-8px">3</span><div class="h2" style="padding-bottom:12px"><b><small>Your feature request</small>Export a session as PDF</b><span class="pl st">Sent</span></div><div class="ft"><span>Sent 13:54</span><span class="lnk">Show what was sent</span></div></div></div></div>
+</div><div class="side">
+<div class="it"><span class="n g">1</span><div><b>Only the newest is shown</b> once everything is read. The rest open in place.</div></div>
+<div class="it"><span class="n g">2</span><div><b>An unread update is never folded,</b> since a card on screen counts as read.</div></div>
+<div class="it"><span class="n g">3</span><div><b>The same shape from the start,</b> in place of the green "Sent" bar.</div></div>
+</div></div></div>
+
+<div class="part"><div class="part-h"><span class="no">3</span><h2>An earlier draft no longer asks to be sent</h2><small>fix: the assistant drafted twice, the second was sent, the first still said Confirm and send</small></div><div class="split"><div class="frames">
+<div><p class="cap">Now</p><div class="win p"><div class="fc"><div class="old-h"><span>Send feedback</span><span class="nt" style="font-weight:400">Drafted by the assistant</span></div><div class="b"><b>Bug: Assistant can't read images</b><div class="nt">What happened, what you expected…</div></div><div class="ft" style="justify-content:flex-end;gap:14px;align-items:center"><span>Dismiss</span><span>Edit</span><span class="btn primary">Confirm and send</span></div></div><div style="color:var(--text-3);margin:12px 2px">… more questions, then a second draft, sent …</div><div class="fc"><div class="h2" style="padding-bottom:12px"><b><small>Your bug report</small>Assistant can't read images</b><span class="pl g">Resolved</span></div></div></div></div>
+<div><p class="cap">Proposed</p><div class="win p"><div class="fc" style="border-style:dashed"><span class="mk g" style="right:-6px;top:-8px">1</span><div style="padding:8px 14px;display:flex;justify-content:space-between;color:var(--text-3);font-size:12px"><span>Earlier draft, not sent</span><span class="lnk">Show</span></div></div><div style="color:var(--text-3);margin:12px 2px">… more questions, then a second draft, sent …</div><div class="fc"><div class="h2" style="padding-bottom:12px"><b><small>Your bug report</small>Assistant can't read images</b><span class="pl g">Resolved</span></div></div></div></div>
+</div><div class="side">
+<div class="it"><span class="n g">1</span><div><b>One line once a later draft exists,</b> whether that one was sent or not. Only the newest draft asks to be confirmed, so one problem is not sent twice.</div></div>
+<div class="it"><span class="n g">2</span><div><b>Show opens the whole draft again,</b> with its buttons: it may be about something else and still worth sending. Words the person edited are kept.</div></div>
+</div></div></div>
+
+<div class="part"><div class="part-h"><span class="no">4</span><h2>Rules</h2></div><div class="rules">
+<div><b>Order</b><span>Newest first. Every unread update, or else the newest one; the others behind "N earlier updates".</span></div>
+<div><b>Names</b><span>The sender's card shows none. The admin's page still says who wrote each update and from which session.</span></div>
+<div><b>New</b><span>A red dot stays while the panel is open, and is gone the next time. Screen readers hear "New".</span></div>
+<div><b>Did this answer it?</b><span>Not shown under an answer that carries a sent report. Unchanged everywhere else.</span></div>
+<div><b>Earlier drafts</b><span>An unsent draft folds as soon as the conversation has a later card. Existing conversations change too.</span></div>
+<div><b>Not changed</b><span>When an update counts as read, the dot on ✦, the newest draft before it is sent, the admin's page, and the server.</span></div>
+</div></div>
+</div></body></html>

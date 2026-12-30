@@ -164,6 +164,6 @@ class MenuStyleConsistencyTest {
         await { app().session.state.value is AuthState.SignedOut }
         app().realtime.setNetwork(true, "fixture")
         runBlocking { NavShell.signIn(app().session) }
-        await { app().session.state.value is AuthState.SignedIn && app().realtime.state.value.directoryFresh }
+        compose.awaitSignedIn()
     }
 }

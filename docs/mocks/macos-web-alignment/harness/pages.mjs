@@ -28,7 +28,7 @@ export const PAGES = [
   { key: 'wiki', title: 'Wiki', web: (s) => `/wiki/${s.wiki.slug}`, swift: ['Views/WikiContentsColumn.swift', 'Views/WikiScreens.swift', 'Views/WikiArticleView.swift', 'Views/WikiChatViews.swift'] },
   { key: 'drive', title: 'Drive', web: () => '/drive', swift: ['Views/DriveViews.swift', 'Views/DriveChatViews.swift'] },
   { key: 'scheduled', title: 'Scheduled', web: () => '/scheduled', swift: ['Views/ScheduledMacPage.swift', 'Views/ScheduleCards.swift'] },
-  { key: 'following', title: 'Following', web: () => '/following', swift: ['Views/FollowingMacPage.swift', 'Views/FollowingView.swift', 'Views/WatchViews.swift'] },
+  // following is retired: the web's /following goes home, and 29e059131b removed the Mac's page.
   { key: 'settings', title: 'Settings', web: () => '/settings/general', swift: ['Views/SettingsMacShell.swift', 'Views/SettingsMacPages.swift', 'Views/SettingsMacPage.swift'] },
   { key: 'machines', title: 'Machines and models', web: (s) => `/settings/machines/${s.pub.runners.studio}`, swift: ['Views/SkillsRunnersView.swift', 'Views/MachinesAndModelsSections.swift', 'Views/RunnerPageParts.swift', 'Views/RunnerEnginePage.swift', 'Views/RunnerEngineTable.swift'] },
 ];
@@ -65,34 +65,6 @@ export const SETTINGS_PAGES = [
   // Each machine's page is still on the board (`machines`). The board's row on Settings says so.
 ].map((p) => ({ ...p, swift: SETTINGS_SWIFT }));
 
-// The Following cards no board page shows (task 3589zuCVAUraeO1Kouzm8): the page's other two tabs, and its Active tab
-// once seed-following-cards.mjs has added a watch over five targets and watches in the newer condition grammars.
-// run.sh shoots them last, after that seed, so the board's own pages are pictures of the board's dataset alone.
-// `tab` is the tab the Mac harness presses (mac/BoardShotsApp.swift); the web opens it by its address.
-const FOLLOWING_SWIFT = ['Views/FollowingMacPage.swift', 'Views/FollowingView.swift', 'Views/WatchViews.swift'];
-// `press` is what is pressed once the tab is open (task 358Gy5QkQbp8vRKbtyqSK): `more`, the first card's "+N more";
-// `details`, the Details of every card whose footer is on screen, the lowest first. Both unfold a card in place.
-export const FOLLOWING_CARD_PAGES = [
-  { key: 'following-active', title: 'Following: five targets and a newer condition', tab: 'active' },
-  { key: 'following-attention', title: 'Following: Needs attention', tab: 'attention' },
-  { key: 'following-history', title: 'Following: Triggered history', tab: 'history' },
-  { key: 'following-more', title: 'Following: “+2 more” unfolds the card', tab: 'active', press: 'more' },
-].map(following);
-
-// The Following states no picture covered (task 358Gy5QkQbp8vRKbtyqSK, owner ruling D of 2026-12-03), shot after the
-// card pages once seed-following-states.mjs has added their watches: a watch that resumes a session, a delivery that
-// is retrying, one that was not delivered and one whose wake was withdrawn; then the page's three tabs in dark mode.
-// `dark` shoots the page with the system in dark mode: the web's browser prefers dark, the Mac's window is drawn dark.
-export const FOLLOWING_STATE_PAGES = [
-  { key: 'following-resume', title: 'Following: a watch that resumes a session', tab: 'active' },
-  { key: 'following-deliveries', title: 'Following: a delivery not delivered, and one retrying', tab: 'attention' },
-  { key: 'following-deliveries-open', title: 'Following: those two deliveries, details open', tab: 'attention', press: 'details' },
-  { key: 'following-withdrawn', title: 'Following: a withdrawn wake, details open', tab: 'history', press: 'details' },
-  { key: 'following-active-dark', title: 'Following: Active, dark mode', tab: 'active', dark: true },
-  { key: 'following-attention-dark', title: 'Following: Needs attention, dark mode', tab: 'attention', dark: true },
-  { key: 'following-history-dark', title: 'Following: Triggered history, dark mode', tab: 'history', dark: true },
-].map(following);
-
 // Drive's Storage in Settings and what hangs on it (task 358hsWIsWo3Rz4qc4yEs2; the owner's Files ruling of 2026-12-04,
 // docs/mocks/drive-mac-android-files-native): Settings → Storage, its Trash a step in, and the Drive with its storage
 // pill. Shot last of all, once seed-storage.mjs has filled Trash and given the account a quota the Drive almost fills.
@@ -103,11 +75,6 @@ export const STORAGE_PAGES = [
   { key: 'settings-storage-trash', title: 'Settings: Storage › Trash', mac: 'Storage', press: 'trash', web: () => '/drive/trash', swift: [...SETTINGS_SWIFT, 'Views/DriveViews.swift'] },
   { key: 'drive-full', title: 'Drive: nearly full', web: () => '/drive', swift: ['Views/DriveViews.swift'] },
 ];
-
-/** A Following page: its tab's address, and on the web what `press` names, pressed in the page. */
-function following(p) {
-  return { ...p, swift: FOLLOWING_SWIFT, web: () => `/following?tab=${p.tab}`, ...(p.press ? { webAct: (page) => pressInCards(page, p.press) } : {}) };
-}
 
 // The task panel states the board's pages do not cover (task 358ZIbjt7KJ6egGjeboqt, owner ruling G–J of
 // 2026-12-04), shot after seed-task-panel.mjs has added a running task with two runs and a failed task with one,
@@ -135,21 +102,6 @@ export const TASK_PANEL_PAGES = [
   { key: 'task-panel-failed', title: 'Task panel: a failed task over a page',
     web: (s) => `/wiki/storefront?task=${s.pub.taskPanel.failed}` },
 ].map((p) => ({ ...p, swift: TASK_PANEL_SWIFT }));
-
-/** `more`: the first "+N more"; `details`: every Details whose button is on screen. Pressed as DOM clicks, so no
- *  pointer is left hovering over what unfolded. */
-async function pressInCards(page, press) {
-  await page.waitForSelector('.watch-card', { timeout: 15000 }).catch(() => undefined);
-  const pressed = await page.evaluate((what) => {
-    const buttons = [...document.querySelectorAll(what === 'more' ? 'button.watch-more' : 'button.watch-details-toggle')]
-      .filter((b) => { const r = b.getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight; });
-    const chosen = what === 'more' ? buttons.slice(0, 1) : buttons.reverse();
-    for (const b of chosen) b.click();
-    return chosen.length;
-  }, press);
-  if (!pressed) throw new Error(`nothing to press (${press})`);
-  await page.waitForTimeout(800);
-}
 
 /** Presses Edit on the settings row titled `title` and waits for its drawer to slide in. */
 async function openRowEdit(page, title) {

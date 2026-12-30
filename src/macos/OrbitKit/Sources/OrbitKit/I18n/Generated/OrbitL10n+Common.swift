@@ -439,7 +439,8 @@ extension OrbitL10n {
         public static let feedbackSendsOnlyImages = "common.feedbackSendsOnlyImages"
         public static let feedbackRemoveImage = "common.feedbackRemoveImage"
         public static let feedbackSent = "common.feedbackSent"
-        public static let feedbackYours = "common.feedbackYours"
+        public static let feedbackYourBug = "common.feedbackYourBug"
+        public static let feedbackYourRequest = "common.feedbackYourRequest"
         public static let feedbackStatusNew = "common.feedbackStatusNew"
         public static let feedbackStatusPlanned = "common.feedbackStatusPlanned"
         public static let feedbackStatusResolved = "common.feedbackStatusResolved"
@@ -454,6 +455,9 @@ extension OrbitL10n {
         public static let feedbackSendError = "common.feedbackSendError"
         public static let feedbackSentLine = "common.feedbackSentLine"
         public static let feedbackSentAt = "common.feedbackSentAt"
+        public static let feedbackEarlier = "common.feedbackEarlier"
+        public static let feedbackEarlierDraft = "common.feedbackEarlierDraft"
+        public static let feedbackEarlierShow = "common.feedbackEarlierShow"
         public static let feedbackShowSent = "common.feedbackShowSent"
         public static let feedbackHideSent = "common.feedbackHideSent"
         public static let feedbackByAgent = "common.feedbackByAgent"
@@ -466,7 +470,7 @@ extension OrbitL10n {
     }
 
     static let commonEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 462)
+        var m = [String: [Node]](minimumCapacity: 466)
         fillCommonEn0(&m)
         fillCommonEn1(&m)
         fillCommonEn2(&m)
@@ -925,8 +929,9 @@ extension OrbitL10n {
         m["common.feedbackGoesToAdmins"] = [.text("Goes to the admins of this Orbit")]
         m["common.feedbackSendsOnlyImages"] = [.text("Only this report and its images, not the conversation")]
         m["common.feedbackRemoveImage"] = [.text("Leave this image out")]
-        m["common.feedbackSent"] = [.text("✓ Sent to the admins")]
-        m["common.feedbackYours"] = [.text("Your feedback")]
+        m["common.feedbackSent"] = [.text("Sent")]
+        m["common.feedbackYourBug"] = [.text("Your bug report")]
+        m["common.feedbackYourRequest"] = [.text("Your feature request")]
         m["common.feedbackStatusNew"] = [.text("New")]
         m["common.feedbackStatusPlanned"] = [.text("Planned")]
         m["common.feedbackStatusResolved"] = [.text("Resolved")]
@@ -940,7 +945,10 @@ extension OrbitL10n {
         m["common.feedbackTryAgain"] = [.text("Try again")]
         m["common.feedbackSendError"] = [.text("Couldn't send it. Try again.")]
         m["common.feedbackSentLine"] = [.arg("kind"), .text(": "), .arg("title")]
-        m["common.feedbackSentAt"] = [.text("Sent by you · "), .arg("time")]
+        m["common.feedbackSentAt"] = [.text("Sent "), .arg("time")]
+        m["common.feedbackEarlier"] = [.plural("count", ["one": [.arg("count"), .text(" earlier update")], "other": [.arg("count"), .text(" earlier updates")]])]
+        m["common.feedbackEarlierDraft"] = [.text("Earlier draft, not sent")]
+        m["common.feedbackEarlierShow"] = [.text("Show")]
         m["common.feedbackShowSent"] = [.text("Show what was sent")]
         m["common.feedbackHideSent"] = [.text("Hide what was sent")]
         m["common.feedbackByAgent"] = [.arg("name"), .text("'s agent")]
@@ -953,7 +961,7 @@ extension OrbitL10n {
     }
 
     static let commonZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 462)
+        var m = [String: [Node]](minimumCapacity: 466)
         fillCommonZhHans0(&m)
         fillCommonZhHans1(&m)
         fillCommonZhHans2(&m)
@@ -1412,8 +1420,9 @@ extension OrbitL10n {
         m["common.feedbackGoesToAdmins"] = [.text("发送给此 Orbit 的管理员")]
         m["common.feedbackSendsOnlyImages"] = [.text("只发送这份报告和图片，不包含对话")]
         m["common.feedbackRemoveImage"] = [.text("不发送这张图片")]
-        m["common.feedbackSent"] = [.text("✓ 已发送给管理员")]
-        m["common.feedbackYours"] = [.text("你的反馈")]
+        m["common.feedbackSent"] = [.text("已发送")]
+        m["common.feedbackYourBug"] = [.text("你反馈的问题")]
+        m["common.feedbackYourRequest"] = [.text("你提的功能需求")]
         m["common.feedbackStatusNew"] = [.text("新反馈")]
         m["common.feedbackStatusPlanned"] = [.text("已计划")]
         m["common.feedbackStatusResolved"] = [.text("已解决")]
@@ -1427,7 +1436,10 @@ extension OrbitL10n {
         m["common.feedbackTryAgain"] = [.text("重试")]
         m["common.feedbackSendError"] = [.text("发送失败，请重试。")]
         m["common.feedbackSentLine"] = [.arg("kind"), .text("："), .arg("title")]
-        m["common.feedbackSentAt"] = [.text("由你发送 · "), .arg("time")]
+        m["common.feedbackSentAt"] = [.text("发送于 "), .arg("time")]
+        m["common.feedbackEarlier"] = [.plural("count", ["one": [.text("更早的 "), .arg("count"), .text(" 条")], "other": [.text("更早的 "), .arg("count"), .text(" 条")]])]
+        m["common.feedbackEarlierDraft"] = [.text("较早的草稿，未提交")]
+        m["common.feedbackEarlierShow"] = [.text("展开")]
         m["common.feedbackShowSent"] = [.text("查看发送的内容")]
         m["common.feedbackHideSent"] = [.text("收起发送的内容")]
         m["common.feedbackByAgent"] = [.arg("name"), .text(" 的智能体")]

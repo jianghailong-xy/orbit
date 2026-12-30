@@ -96,7 +96,7 @@ class ReaderCardReadsShellTest {
         compose.waitUntil(60_000) { app().session.state.value is AuthState.SignedOut }
         app().realtime.setNetwork(true, "fixture")
         runBlocking { ProjectShell.signIn(app().session) }
-        compose.waitUntil(60_000) { app().session.state.value is AuthState.SignedIn && app().realtime.state.value.directoryFresh }
+        compose.awaitSignedIn()
     }
     /** A condition on [ProjectShell.calls] alone never runs the main looper the reads are queued on (waitUntil only sleeps
      *  between checks): put a screen query, which idles it, first. */

@@ -108,6 +108,7 @@ the verdict for each page and size says which client moved:
   `"status": "rejected by the owner"`. It is then reported as a known difference still to fix. A row the owner
   accepted for now carries its ruling (`"accepted by the owner 2026-12-02, needs OrbitKit"`), and a row still waiting
   for one says so (`"open: awaiting the owner’s ruling"`).
+  The Following pages, their pictures and their rows left on 2026-12-30: neither client has the page any more.
 - Accepted pictures: `baseline/<page>-<size>-<side>.png` when present, otherwise the signed-off board's
   `../shots/final/`. The web's accepted layout boxes are in `baseline/` (from run 46850532710 at the signed-off
   code, whose web pictures matched the board's). The Mac's are read from the accepted pictures on every run.

@@ -543,8 +543,7 @@ describe('the Send feedback card (guide-in-ask boards 08 and 09)', () => {
     await press('Confirm and send');
     expect(posts).toEqual([{ url: SEND, body: { feedback: 'request', title: 'Merge never ends', report: 'It never ends', includePage: false } }]);
     expect(feedback()!.dataset.guideFeedback).toBe('sent');
-    expect(feedback()!.textContent).toContain('✓ Sent to the admins');
-    expect(feedback()!.textContent).toContain('Feature request: Merge never ends');
+    expect(feedback()!.textContent).toContain('Your feature request' + 'Merge never ends' + 'Sent');
     await press('Show what was sent');
     expect(feedback()!.querySelector('pre')!.textContent).toBe('What happened\nIt spins');
   });
@@ -593,7 +592,7 @@ describe('the Send feedback card (guide-in-ask boards 08 and 09)', () => {
     expect((posts[0].body as { attachmentIds: string[] }).attachmentIds).toEqual(['img-2']);
   });
 
-  it('keeps every update, marks where the unread ones start, and says once that they were read', async () => {
+  it('shows the unread updates newest first with a dot each, folds the read ones, and says once that they were read', async () => {
     offered({ ...DRAFT, state: 'sent', sentAt: AT, status: 'resolved', updates: [
       { id: 'u-1', note: 'In the next update.', status: 'planned', by: 'Alex Li', agent: false, at: AT, read: true },
       { id: 'u-2', note: 'Found the cause.', status: null, by: 'Alex Li', agent: true, at: AT, read: false },
@@ -605,12 +604,42 @@ describe('the Send feedback card (guide-in-ask boards 08 and 09)', () => {
       return [200, {}];
     };
     await mount('/', { askSession: 's-ask' });
-    for (const words of ['Your feedback', 'Resolved', 'In the next update.', 'Found the cause.', "Alex Li's agent", 'marked Resolved']) expect(feedback()!.textContent).toContain(words);
-    expect(feedback()!.textContent).not.toContain('Sent to the admins');
+    const said = () => [...feedback()!.querySelectorAll('.guide-feedback-update')].map((row) => row.firstChild!.nodeName === 'SPAN' ? row.childNodes[1].textContent : row.firstChild!.textContent);
+    expect(feedback()!.textContent).toContain('Your bug report' + 'Merge spins' + 'Resolved');
+    expect(said()).toEqual(['marked Resolved', 'Found the cause.']);
+    expect(feedback()!.textContent).not.toContain('Alex Li');
+    expect(pane().textContent).not.toContain('Did this answer it?');
     expect(posts.map((post) => post.url)).toEqual([`${SEND}/updates/u-3/read`]);
-    // Read, New stays where the person is reading.
-    expect(feedback()!.querySelectorAll('.guide-feedback-new')).toHaveLength(1);
-    expect(feedback()!.querySelector('.guide-feedback-new')!.nextElementSibling!.textContent).toContain('Found the cause.');
+    // Read, the dots stay while the person is reading.
+    await press('1 earlier update');
+    expect(said()).toEqual(['marked Resolved', 'Found the cause.', 'In the next update.']);
+    expect(feedback()!.querySelectorAll('[aria-label="New"]')).toHaveLength(2);
+  });
+
+  it('shows only the newest update once all are read', async () => {
+    const read = { status: null, by: 'Alex Li', agent: true, at: AT, read: true };
+    offered({ ...DRAFT, state: 'sent', sentAt: AT, status: 'planned', updates: [{ ...read, id: 'u-1', note: 'First.' }, { ...read, id: 'u-2', note: 'Second.' }, { ...read, id: 'u-3', note: 'Third.' }] });
+    await mount('/', { askSession: 's-ask' });
+    expect([...feedback()!.querySelectorAll('.guide-feedback-update')].map((row) => row.firstChild!.textContent)).toEqual(['Third.']);
+    expect(feedback()!.querySelectorAll('[aria-label="New"]')).toHaveLength(0);
+    expect([...feedback()!.querySelectorAll('button')].map((b) => b.textContent)).toContain('2 earlier updates');
+    expect(posts).toEqual([]);
+  });
+
+  it('folds an earlier draft once the conversation has a later card, and opens it again on Show', async () => {
+    const later: GuideFeedbackCard = { ...DRAFT, id: 'f-later', state: 'sent', sentAt: AT, status: 'new' };
+    const carries = (c: GuideFeedbackCard) => ({ kind: 'send-feedback' as const, feedbackId: c.id, feedback: c.feedback, title: c.title, report: c.report });
+    ask([
+      said('user', 'Merge is broken'), { ...said('assistant', 'Here is the report.'), card: carries(DRAFT) },
+      said('user', 'It is the button'), { ...said('assistant', 'Here it is again.'), card: carries(later) },
+    ]);
+    conversation = { ...conversation, feedback: [DRAFT, later] };
+    await mount('/', { askSession: 's-ask' });
+    expect(feedback()!.textContent).toBe('Earlier draft, not sent' + 'Show');
+    expect(pane().textContent).not.toContain('Confirm and send');
+    await press('Show');
+    expect(feedback()!.textContent).toContain('Bug: Merge spins');
+    expect(feedback()!.textContent).toContain('Confirm and send');
   });
 
   it('cannot be sent where nobody can receive it', async () => {
