@@ -700,6 +700,9 @@ const APPROVED_APISERVER_BLOCKS = [
     // Approved by the coordinator of project 35LzkFFwDjFJKGNU8Ek6j on 2026-12-30 for task 35LzmA2qouYm4opQIdYMM: billing's switch,
     // off unless the host's .env says true. It does not approve turning billing on in production.
     '      ORBIT_BILLING_ENABLED: "${ORBIT_BILLING_ENABLED:-false}"',
+    // Added by task 35LzmA6SQER3gcqA1oGGS, whose description asks for the setting: what a plan's limits do while billing is on,
+    // recorded only unless the host's .env says enforce. It does not approve enforcing them in production.
+    '      ORBIT_BILLING_LIMITS: "${ORBIT_BILLING_LIMITS:-record}"',
     '      ORBIT_MANAGED_RUNNER_BROWSER_ENABLED: "${ORBIT_MANAGED_RUNNER_BROWSER_ENABLED:-false}"',
     '      ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED: "${ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED:-false}"',
     // Approved by owner rulings 35K5uxsRL4hVhEKZLRzcP (P7c preview rollout) and 35KKCstJHYJAMtNNGrUcq (O3 hosted services), 2026-12-24.
