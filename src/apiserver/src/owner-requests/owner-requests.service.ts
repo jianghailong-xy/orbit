@@ -90,8 +90,9 @@ import { endUndeliveredGrants, enqueueResolutions } from './owner-request-ending
 import { answerersOf } from '../push/work-recipient';
 import { assertAnswersRequest, requestDeciders, seenOrAnswered, type AskedRequest } from './request-deciders';
 import { OwnerSecretsService, type OwnerSecretGrantView } from './owner-secrets.service';
-import { GIT_IDENTITY_KIND, settingOwnerOnlyBody, settingsChangeTitle } from '@orbit/shared';
+import { DINGTALK_NO_APP_MESSAGE, DINGTALK_SESSION_MODEL_SETTING, GIT_IDENTITY_KIND, settingOwnerOnlyBody, settingsChangeTitle } from '@orbit/shared';
 import { normalizeDefaultModels } from '../providers/engine-provider';
+import { checkedSessionModel, newSessionModelOf, SESSION_MODEL_COLUMNS, sessionModelLabel } from '../dingtalk/dingtalk-session-model';
 import { applySettingsChanges } from './settings-apply';
 import { SandboxControl } from '../managed-runners/sandbox-control';
 import {
@@ -110,12 +111,15 @@ import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from '../managed-ru
 import { regateWaitingCandidatesInTx, settleRegatedLandings } from '../projects/landing-owner-reach';
 import {
   SettingsProposalInvalid,
+  proposedSessionModel,
   sameSettingsChanges,
+  sameSettingValue,
   settingsChangeDeclinedMessage,
   settingsChangeEntries,
   settingScope,
   validateSettingsChanges,
   wideningKeys,
+  type SessionModelOnCard,
   type SettingsChangePayload,
   type SettingsChangeEntry,
 } from './settings-change';
@@ -559,6 +563,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
    *   5. this session's previous PENDING card is WITHDRAWN in the transaction that files the new one, so the owner never
    *      answers a stale card (`owner_request_settings_change_pending_key` holds a session to one). The session is not
    *      woken for it: it is told here, in `withdrawnRequestIds`;
+   *      `dingtalkSessionModel` is the DingTalk app's own and is proposed alone, checked by `sessionModelChange`;
    *   6. the card is filed with the server's title, "Change N setting(s)?", and `{ changes }` as its payload.
    */
   async proposeSettings(
@@ -573,9 +578,15 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     if (visibilityProposal && (Object.keys(proposal.changes).length !== 1 || (visibility !== 'PRIVATE' && visibility !== 'TEAM'))) {
       throw new BadRequestException('Propose Visibility of new work separately, with PRIVATE or TEAM');
     }
+    const sessionModelProposal = Object.hasOwn(proposal.changes ?? {}, DINGTALK_SESSION_MODEL_SETTING);
+    if (sessionModelProposal && Object.keys(proposal.changes).length !== 1) {
+      throw new BadRequestException(`Propose ${DINGTALK_SESSION_MODEL_SETTING} separately`);
+    }
     let proposed: Awaited<ReturnType<typeof validateSettingsChanges>>;
+    let sessionModel: ReturnType<typeof proposedSessionModel> = null;
     try {
-      proposed = visibilityProposal ? {} : await validateSettingsChanges(proposal.changes ?? {});
+      if (sessionModelProposal) sessionModel = proposedSessionModel(proposal.changes[DINGTALK_SESSION_MODEL_SETTING]);
+      proposed = visibilityProposal || sessionModelProposal ? {} : await validateSettingsChanges(proposal.changes ?? {});
     } catch (error) {
       if (error instanceof SettingsProposalInvalid) throw new BadRequestException(error.message);
       throw error;
@@ -591,7 +602,8 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     const user = await this.prisma.user.findUnique({ where: { id: ownerId }, select: { preferences: true } });
     let preferences = (user?.preferences ?? {}) as Record<string, unknown>;
     let scope: SettingsChangePayload['scope'];
-    let visibilityChange: SettingsChangeEntry | undefined;
+    /** A change that is proposed alone, because it is not a preference. */
+    let aloneChange: SettingsChangeEntry | undefined;
     let personId: string | undefined;
     if (user && visibilityProposal) throw new BadRequestException('Visibility of new work is a team setting');
     if (!user) {
@@ -603,7 +615,9 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       if (!member) throw new ForbiddenException('This session has no member whose settings it can propose');
       if (visibilityProposal) {
         scope = 'person';
-        if (member.newWorkVisibility !== visibility) visibilityChange = { key: 'newWorkVisibility', tier: 2, from: member.newWorkVisibility, to: visibility };
+        if (member.newWorkVisibility !== visibility) aloneChange = { key: 'newWorkVisibility', tier: 2, from: member.newWorkVisibility, to: visibility };
+      } else if (sessionModelProposal) {
+        scope = 'account';
       } else {
         const scopes = new Set(Object.keys(proposed).map((key) => settingScope(key as keyof typeof proposed)));
         if (scopes.size !== 1) throw new BadRequestException('Propose person and account settings separately');
@@ -611,7 +625,8 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       }
       preferences = (scope === 'person' ? member.user.preferences : member.account.preferences) as Record<string, unknown>;
     }
-    const changes = visibilityChange ? [visibilityChange] : settingsChangeEntries(preferences, proposed);
+    if (sessionModelProposal) aloneChange = await this.sessionModelChange(ownerId, sessionModel);
+    const changes = aloneChange ? [aloneChange] : settingsChangeEntries(preferences, proposed);
     if (changes.length === 0) {
       throw new ConflictException({
         code: SETTINGS_ALREADY_SET,
@@ -682,6 +697,21 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     void this.translateFiled(ownerId, created)
       .catch((error: Error) => this.logger.warn(`translating request ${created.id} failed to queue: ${error.message}`));
     return { ...created, created: true, withdrawnRequestIds: withdrawn };
+  }
+
+  /**
+   * The DingTalk bot's model for new sessions as a card changes it, checked as Settings checks it when it is saved; nothing when it is
+   * what the bot has. 404 for an account with no bot.
+   */
+  private async sessionModelChange(ownerId: string, proposed: ReturnType<typeof proposedSessionModel>): Promise<SettingsChangeEntry | undefined> {
+    const app = await this.prisma.dingTalkApp.findUnique({ where: { ownerId }, select: SESSION_MODEL_COLUMNS });
+    if (!app) throw new NotFoundException(DINGTALK_NO_APP_MESSAGE);
+    const from = newSessionModelOf(app);
+    const to = proposed && await checkedSessionModel(this.sessions!, ownerId, proposed);
+    if (sameSettingValue(DINGTALK_SESSION_MODEL_SETTING, from, to)) return undefined;
+    const onCard = async (choice: typeof from): Promise<SessionModelOnCard | null> =>
+      choice && { ...choice, label: await sessionModelLabel(this.prisma, ownerId, choice) };
+    return { key: DINGTALK_SESSION_MODEL_SETTING, tier: 2, from: await onCard(from), to: await onCard(to) };
   }
 
   /**
@@ -1885,6 +1915,9 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     }
     const { changes, scope, personId } = request.payload as unknown as SettingsChangePayload<SettingsChangeEntry['key']>;
     if (!scope && actorId !== ownerId) throw new ForbiddenException('This proposal has no team settings scope');
+    // A key can be turned off while its card waits: refused now, in Settings' own words, and the card stays.
+    const sessionModel = changes.find((change) => change.key === DINGTALK_SESSION_MODEL_SETTING)?.to as SessionModelOnCard | null | undefined;
+    if (sessionModel) await checkedSessionModel(this.sessions!, ownerId, sessionModel);
     const settled = await this.settle(ownerId, id, 'DONE', { resolvedByUserId: actorId, resolvedClient: client }, (tx, now) =>
       applySettingsChanges(tx, {
         ownerId: scope === 'person' ? actorId : ownerId,

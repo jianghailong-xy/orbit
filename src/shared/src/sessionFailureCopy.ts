@@ -19,6 +19,7 @@ export type SessionFailureMark =
   | 'LIMIT_REACHED'
   | 'PROVIDER_UNAVAILABLE'
   | 'SIGN_IN_NEEDED'
+  | 'ACCOUNT_NEEDS_ACTION'
   | 'SETUP_NEEDED'
   | 'MESSAGE_REFUSED'
   | 'CHECK_FAILED'
@@ -33,6 +34,7 @@ export const SESSION_FAILURE_MARK_KEYS: Readonly<Record<SessionFailureMark, Plai
   LIMIT_REACHED: 'sessions.failureMarkLimitReached',
   PROVIDER_UNAVAILABLE: 'sessions.failureMarkProviderUnavailable',
   SIGN_IN_NEEDED: 'sessions.failureMarkSignInNeeded',
+  ACCOUNT_NEEDS_ACTION: 'sessions.failureMarkAccountNeedsAction',
   SETUP_NEEDED: 'sessions.failureMarkSetupNeeded',
   MESSAGE_REFUSED: 'sessions.failureMarkMessageRefused',
   CHECK_FAILED: 'sessions.failureMarkCheckFailed',
@@ -46,6 +48,7 @@ export const SESSION_FAILURE_MARKS: Readonly<
   LIMIT_REACHED: { word: englishT(SESSION_FAILURE_MARK_KEYS.LIMIT_REACHED), tone: 'grey', icon: 'clock' },
   PROVIDER_UNAVAILABLE: { word: englishT(SESSION_FAILURE_MARK_KEYS.PROVIDER_UNAVAILABLE), tone: 'grey', icon: 'clock' },
   SIGN_IN_NEEDED: { word: englishT(SESSION_FAILURE_MARK_KEYS.SIGN_IN_NEEDED), tone: 'amber', icon: 'hand' },
+  ACCOUNT_NEEDS_ACTION: { word: englishT(SESSION_FAILURE_MARK_KEYS.ACCOUNT_NEEDS_ACTION), tone: 'amber', icon: 'hand' },
   SETUP_NEEDED: { word: englishT(SESSION_FAILURE_MARK_KEYS.SETUP_NEEDED), tone: 'amber', icon: 'hand' },
   MESSAGE_REFUSED: { word: englishT(SESSION_FAILURE_MARK_KEYS.MESSAGE_REFUSED), tone: 'amber', icon: 'hand' },
   CHECK_FAILED: { word: englishT(SESSION_FAILURE_MARK_KEYS.CHECK_FAILED), tone: 'red', icon: 'x' },
@@ -75,8 +78,12 @@ export function knownFailureClass(value: unknown): SessionFailureClass | null {
 }
 
 /** The mark of a failure's class, or null when the plain red Failed stays: no class, an unknown one, an older server. */
-export function sessionFailureMark(reason: { class?: string | null } | null | undefined): SessionFailureMark | null {
+export function sessionFailureMark(
+  reason: { class?: string | null; code?: string | null } | null | undefined,
+): SessionFailureMark | null {
   const cls = knownFailureClass(reason?.class);
+  // Signed in, but the account itself needs something (a top-up, a payment method): signing in again fixes nothing.
+  if (cls === 'AUTH' && reason?.code === 'ACCOUNT_ACTION_REQUIRED') return 'ACCOUNT_NEEDS_ACTION';
   return cls ? CLASS_MARKS[cls] : null;
 }
 
@@ -92,6 +99,8 @@ export const SESSION_FAILURE_ACTION_KEYS = {
   /** `{model}` is the composer's next model. */
   RETRY_ON_MODEL: 'sessions.failureActionRetryOnModel',
   OPEN_MACHINES_AND_MODELS: 'sessions.failureActionOpenMachinesAndModels',
+  /** The key's own page, which shows its account's balance. */
+  VIEW_KEY_AND_BALANCE: 'sessions.failureActionViewKeyAndBalance',
   OPEN_THE_RUNNER: 'sessions.failureActionOpenTheRunner',
   START_IT_AGAIN: 'sessions.failureActionStartItAgain',
   EDIT_MESSAGE: 'sessions.failureActionEditMessage',
@@ -123,6 +132,7 @@ export const SESSION_FAILURE_ACTION_LABELS: Readonly<Record<SessionFailureAction
   SWITCH_ACCOUNT_OR_MODEL: sessionFailureActionLabel('SWITCH_ACCOUNT_OR_MODEL'),
   RETRY_ON_MODEL: sessionFailureActionLabel('RETRY_ON_MODEL'),
   OPEN_MACHINES_AND_MODELS: sessionFailureActionLabel('OPEN_MACHINES_AND_MODELS'),
+  VIEW_KEY_AND_BALANCE: sessionFailureActionLabel('VIEW_KEY_AND_BALANCE'),
   OPEN_THE_RUNNER: sessionFailureActionLabel('OPEN_THE_RUNNER'),
   START_IT_AGAIN: sessionFailureActionLabel('START_IT_AGAIN'),
   EDIT_MESSAGE: sessionFailureActionLabel('EDIT_MESSAGE'),
@@ -229,6 +239,8 @@ export interface SessionFailureCopyInput {
   resets?: string | null;
   /** AUTH: it runs on a configured key, which is fixed in the provider's account rather than by signing in. */
   apiKey?: boolean;
+  /** AUTH: that key's page shows its account's balance (a DeepSeek key of the reader's own). */
+  keyBalance?: boolean;
   /** POLICY_GATE: the line the run starts from. */
   branch?: string | null;
 }
@@ -246,6 +258,10 @@ export interface SessionFailureCard {
 
 const firstLine = (text: string | null | undefined): string | null =>
   text?.split('\n').map((line) => line.trim()).find((line) => line !== '') ?? null;
+
+/** The provider's words as a sentence quotes them: without the request id, which Show details keeps, or the full stop. */
+const quotedSaid = (said: string | null | undefined): string | null =>
+  firstLine(said)?.replace(/\s*\(request_id: [^()]*\)\.?$/, '').replace(/\.$/, '') || null;
 
 const CHECK_EXITED = /^acceptance command exited (-?\d+); expected (-?\d+)$/;
 
@@ -336,7 +352,10 @@ export function sessionFailureCard(input: SessionFailureCopyInput, t: TranslateF
         ...(armed ? { autoRetryNote: retrySentence } : {}),
       };
     case 'AUTH': {
-      const actions = or('OPEN_MACHINES_AND_MODELS', 'TRY_AGAIN');
+      const actions = or(
+        code === 'ACCOUNT_ACTION_REQUIRED' && input.keyBalance ? 'VIEW_KEY_AND_BALANCE' : 'OPEN_MACHINES_AND_MODELS',
+        'TRY_AGAIN',
+      );
       if (code === 'CREDENTIAL_REFUSED' && !input.apiKey) {
         return {
           title: t('sessions.failureAuthSignInTitle', { engine: input.engine || t('sessions.failureDefaultEngineLower') }),
@@ -348,7 +367,7 @@ export function sessionFailureCard(input: SessionFailureCopyInput, t: TranslateF
           actions,
         };
       }
-      const said = firstLine(input.reason?.said)?.replace(/\.$/, '');
+      const said = quotedSaid(input.reason?.said);
       const saidPart = said ? `${t('sessions.failureAuthAccountSaid', { provider, said })} ` : '';
       return {
         title: t('sessions.failureAuthAccountTitle', { provider }),

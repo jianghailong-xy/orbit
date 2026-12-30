@@ -7,6 +7,7 @@ import { ownerRequestAlert, ownerRequestPushCategory } from './owner-request';
 import {
   RUNNER_SETTING_NOTE,
   SettingsProposalInvalid,
+  proposedSessionModel,
   sameSettingsChanges,
   settingsChangeDeclinedMessage,
   settingsChangeEntries,
@@ -185,4 +186,21 @@ test('settingsView emits null link for rowless keys and orbit-settings link for 
   }
   assert.equal(byKey.get('subagentBlockedProviders')?.path, '/settings/providers/routing');
   assert.equal(byKey.get('subagentBlockedProviders')?.link, 'orbit-settings:subagentBlockedProviders');
+});
+
+test('dingtalkSessionModel: null, or a provider with an optional engine and model', () => {
+  assert.equal(proposedSessionModel(null), null);
+  assert.deepEqual(proposedSessionModel({ provider: 'gateway' }), { engine: null, provider: 'gateway', model: null });
+  const whole = { engine: 'claude', provider: 'gateway', model: 'glm-5.3' };
+  assert.deepEqual(proposedSessionModel(whole), whole);
+  for (const bad of [undefined, 'gateway', [], {}, { provider: '' }, { provider: 3 }, { ...whole, model: '' }, { ...whole, engine: 1 }, { ...whole, effort: 'high' }]) {
+    assert.throws(() => proposedSessionModel(bad), SettingsProposalInvalid, JSON.stringify(bad));
+  }
+});
+
+test('dingtalkSessionModel: two cards are the same change whatever the key is called by then', () => {
+  const change = (label: string, model: string | null) =>
+    [{ key: 'dingtalkSessionModel' as const, tier: 2 as const, from: null, to: { engine: 'claude', provider: 'gateway', model, label } }];
+  assert.ok(sameSettingsChanges({ changes: change('Old name', 'glm-5.3') }, change('New name', 'glm-5.3')));
+  assert.ok(!sameSettingsChanges({ changes: change('Old name', 'glm-5.3') }, change('Old name', null)));
 });

@@ -46,6 +46,7 @@ enum class SessionMark(val word: String, val tone: Tone) {
     LIMIT_REACHED("Limit reached", Tone.GREY),
     PROVIDER_UNAVAILABLE("Provider unavailable", Tone.GREY),
     SIGN_IN_NEEDED("Sign-in needed", Tone.AMBER),
+    ACCOUNT_NEEDS_ACTION("Account needs action", Tone.AMBER),
     SETUP_NEEDED("Setup needed", Tone.AMBER),
     MESSAGE_REFUSED("Message refused", Tone.AMBER),
     CHECK_FAILED("Check failed", Tone.RED),
@@ -83,7 +84,8 @@ object SessionDisplay {
     data class Facts(val phase: String?, val released: Boolean?, val lastTurnOutcome: String? = null, val waitingOn: String? = null,
         val endReason: String? = null, val workFinished: Boolean? = null, val activity: String? = null, val pendingApprovals: Int = 0,
         val runningBgCount: Int = 0, val runnerUnreachable: Boolean? = null, val holdReason: String? = null,
-        val sandboxQueued: Boolean = false, val failureReasonClass: String? = null)
+        val sandboxQueued: Boolean = false, val failureReasonClass: String? = null,
+        val failureReasonCode: String? = null)
 
     private fun phaseOf(f: Facts): SessionDisplayState? = when (f.phase) {
         "PENDING" -> SessionDisplayState.QUEUED
@@ -113,15 +115,15 @@ object SessionDisplay {
         val failure = releasedByFailure(f)
         return buildList {
             if (f.waitingOn == "PERSON" || f.pendingApprovals > 0) add(SessionMark.NEEDS_YOU)
-            if (failure) add(if (f.waitingOn == "WAKE") SessionMark.RETRYING else failureMark(f.failureReasonClass))
+            if (failure) add(if (f.waitingOn == "WAKE") SessionMark.RETRYING else failureMark(f.failureReasonClass, f.failureReasonCode))
             if (f.waitingOn == "HOLD") add(if (f.holdReason == "ACCOUNT_PAUSED") SessionMark.ACCOUNT_PAUSED else SessionMark.ON_HOLD)
             if (f.runnerUnreachable == true) add(SessionMark.RUNNER_UNREACHABLE)
         }
     }
 
     /** A failure's mark: its class's own when this build knows the class, else the plain red Failed. */
-    private fun failureMark(cls: String?): SessionMark =
-        SessionFailureCopy.markOf(cls)?.let { SessionMark.valueOf(it.name) } ?: SessionMark.FAILED
+    private fun failureMark(cls: String?, code: String?): SessionMark =
+        SessionFailureCopy.markOf(cls, code)?.let { SessionMark.valueOf(it.name) } ?: SessionMark.FAILED
 
     /** The chips a list row draws after its line: the marks less those it draws as title-line icons — Needs you and every failure
      * mark, Failed and Retrying included, a chip at the right end of the row's second line (the board's rowPlacement). Null from an
@@ -149,5 +151,5 @@ object SessionDisplay {
         SessionFacts.endReason(o), SessionFacts.workFinished(o), (o["activity"] as? JsonPrimitive)?.contentOrNull,
         (o["pendingApprovals"] as? JsonPrimitive)?.intOrNull ?: 0, (o["runningBgCount"] as? JsonPrimitive)?.intOrNull ?: 0,
         (o["runnerUnreachable"] as? JsonPrimitive)?.booleanOrNull, SessionFacts.holdReason(o),
-        (o["sandboxQueued"] as? JsonPrimitive)?.booleanOrNull == true, SessionFacts.failureReasonClass(o))
+        (o["sandboxQueued"] as? JsonPrimitive)?.booleanOrNull == true, SessionFacts.failureReasonClass(o), SessionFacts.failureReasonCode(o))
 }

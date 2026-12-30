@@ -8,6 +8,7 @@
       "retry": "the arrow of the Retrying mark"
     },
     "markWhen": "released, lastTurnOutcome FAILED and no endReason. waitingOn WAKE (a retry armed) draws Retrying whatever the class.",
+    "codeMarks": "Within AUTH, a code in codeMarks draws its own mark in place of the class's.",
     "noClass": "No class, a class this build does not know, or an older server without failureReason: the red Failed mark and the \"This run failed\" card.",
     "rowPlacement": "In a session-list row every failure mark, Failed and Retrying included, is a chip at the right end of the row’s second line, under the time. None is a title-line icon.",
     "rowWrap": "A mark never wraps onto a third line and never breaks its own words over two: the row’s line of text gives way (shortened with an ellipsis) first.",
@@ -34,6 +35,11 @@
     },
     "SIGN_IN_NEEDED": {
       "word": "Sign-in needed",
+      "tone": "amber",
+      "icon": "hand"
+    },
+    "ACCOUNT_NEEDS_ACTION": {
+      "word": "Account needs action",
       "tone": "amber",
       "icon": "hand"
     },
@@ -68,6 +74,9 @@
     "TASK_CHECK": "CHECK_FAILED",
     "POLICY_GATE": "WAITING_FOR_PREREQUISITE"
   },
+  "codeMarks": {
+    "ACCOUNT_ACTION_REQUIRED": "ACCOUNT_NEEDS_ACTION"
+  },
   "plainMarks": {
     "FAILED": {
       "word": "Failed",
@@ -95,6 +104,7 @@
     "SWITCH_ACCOUNT_OR_MODEL": "Switch account or model",
     "RETRY_ON_MODEL": "Retry on {model}",
     "OPEN_MACHINES_AND_MODELS": "Open Machines & models",
+    "VIEW_KEY_AND_BALANCE": "View key and balance",
     "OPEN_THE_RUNNER": "Open the runner",
     "START_IT_AGAIN": "Start it again",
     "EDIT_MESSAGE": "Edit message",
@@ -418,6 +428,57 @@
         ]
       },
       "alert": "Failed · Claude account needs attention"
+    },
+    {
+      "name": "AUTH, out of balance on a key whose page shows the balance",
+      "input": {
+        "reason": {
+          "class": "AUTH",
+          "code": "ACCOUNT_ACTION_REQUIRED",
+          "said": "Insufficient Balance (request_id: bcc470f5-7ea2-4d10-8005-ee80cff05115)"
+        },
+        "error": "Insufficient Balance (request_id: bcc470f5-7ea2-4d10-8005-ee80cff05115)",
+        "provider": "DeepSeek",
+        "engine": "OpenCode",
+        "machine": "studio-mac",
+        "apiKey": true,
+        "keyBalance": true
+      },
+      "card": {
+        "title": "DeepSeek account needs attention",
+        "body": "DeepSeek said: \"Insufficient Balance\". Fix it in your DeepSeek account, then retry.",
+        "tone": "amber",
+        "actions": [
+          "VIEW_KEY_AND_BALANCE",
+          "TRY_AGAIN"
+        ]
+      },
+      "alert": "Failed · DeepSeek account needs attention"
+    },
+    {
+      "name": "AUTH, out of balance on a key with no balance to show",
+      "input": {
+        "reason": {
+          "class": "AUTH",
+          "code": "ACCOUNT_ACTION_REQUIRED",
+          "said": "Insufficient Balance (request_id: bcc470f5-7ea2-4d10-8005-ee80cff05115)"
+        },
+        "error": "Insufficient Balance (request_id: bcc470f5-7ea2-4d10-8005-ee80cff05115)",
+        "provider": "DeepSeek",
+        "engine": "OpenCode",
+        "machine": "studio-mac",
+        "apiKey": true
+      },
+      "card": {
+        "title": "DeepSeek account needs attention",
+        "body": "DeepSeek said: \"Insufficient Balance\". Fix it in your DeepSeek account, then retry.",
+        "tone": "amber",
+        "actions": [
+          "OPEN_MACHINES_AND_MODELS",
+          "TRY_AGAIN"
+        ]
+      },
+      "alert": "Failed · DeepSeek account needs attention"
     },
     {
       "name": "AUTH, access denied with no words kept",

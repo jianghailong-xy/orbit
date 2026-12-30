@@ -363,7 +363,7 @@ final class SessionDisplayTests: XCTestCase {
         XCTAssertEqual(SessionDisplayState.running.glyph, SessionStatusGlyph(shape: .spinner, tone: .brand, label: "Running"))
         XCTAssertEqual(SessionDisplayState.idle.glyph, SessionStatusGlyph(shape: .symbol("message"), tone: .neutral, label: "Idle"))
         XCTAssertEqual(SessionMark.allCases.filter { $0.tone != .neutral },
-                       [.needsYou, .failed, .accountPaused, .orbitError, .signInNeeded, .setupNeeded,
+                       [.needsYou, .failed, .accountPaused, .orbitError, .signInNeeded, .accountNeedsAction, .setupNeeded,
                         .messageRefused, .checkFailed])
         XCTAssertEqual(SessionMark.needsYou.tone, .warning)
         XCTAssertEqual(SessionMark.accountPaused.tone, .warning)
@@ -378,7 +378,7 @@ final class SessionDisplayTests: XCTestCase {
         for (key, state) in [("PENDING", SessionDisplayState.queued), ("RUNNING", .running), ("IDLE", .idle)] {
             XCTAssertTrue(rules.contains("\(key): { word: '\(state.word)'"), "STATES.\(key) says \(state.word)")
         }
-        // The six classic marks; the eight failure marks are the golden copy table's, checked by
+        // The six classic marks; the nine failure marks are the golden copy table's, checked by
         // SessionFailureCopyParityTests against sessionFailureCopy.golden.json instead.
         let classics: [SessionMark] = [.needsYou, .failed, .retrying, .onHold, .accountPaused, .runnerUnreachable]
         let keys: [SessionMark: String] = [.needsYou: "NEEDS_YOU", .failed: "FAILED", .retrying: "RETRYING",

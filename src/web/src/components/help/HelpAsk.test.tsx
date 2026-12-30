@@ -1193,7 +1193,7 @@ describe('the shared SessionComposer (guide-in-ask §4.8, board 07 part 5)', () 
     expect(helpAskCss).not.toContain('.help-ask-composer');
     expect(helpAskCss).not.toContain('.help-ask-send');
     expect(firstRunCss).not.toContain('.help-ask-composer');
-    expect(helpAskCss).toMatch(/\.help-ask-pane\s*>\s*\.composer-box\s*\{[^}]*margin:\s*8px 16px 12px;/);
+    expect(helpAskCss).toMatch(/\.help-ask-pane\s*>\s*\.composer-box\s*\{[^}]*margin:\s*8px 16px 16px;/);
 
     // 1. Assistant side panel (NewAsk and AskConversation)
     await mount('/settings/machines');

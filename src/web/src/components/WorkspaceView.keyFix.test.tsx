@@ -235,7 +235,7 @@ describe('a Fix with an agent message on the New Session', () => {
     await act(async () => mountedContainer().querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.click());
     const back = () => [...mountedContainer().querySelectorAll('button')].find((b) => b.textContent === 'Put back in the composer');
     await waitForUi(() => expect(back()).toBeTruthy());
-    expect(mountedContainer().querySelector('.chat-user .feedback-card')?.textContent).toContain('Pasting does nothing');
+    expect(mountedContainer().querySelector('.feedback-start')?.textContent).toContain('Pasting does nothing');
     expect(mountedContainer().querySelector('.chat-user')?.textContent).not.toContain('orbit-feedback');
     await act(async () => back()!.click());
     await waitForUi(() => expect(composer()).toBe('Fix it.'));

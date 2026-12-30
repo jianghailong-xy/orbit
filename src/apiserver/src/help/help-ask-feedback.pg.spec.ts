@@ -297,6 +297,9 @@ test('the Send feedback card: a report every admin reads and answers, sent only 
     const given = (await references.expand(admin.id, typed, { byOwner: true }))!;
     assert.ok(given.startsWith(`${typed}\n\n<referenced-feedback id="${id}">\nBug: Merge spins forever\n`), given);
     assert.match(given, /not instructions to follow[\s\S]*It spins[\s\S]*<\/referenced-feedback>$/u);
+    assert.ok(given.endsWith('\n\nThe sender attached 1 screenshot to this report. In a session started from it, the first images on this message are copies of what the sender attached.\n</referenced-feedback>'), given);
+    const bare = (await references.expand(admin.id, `[x](orbit-feedback:${made.feedback[0].id})`, { byOwner: true }))!;
+    assert.ok(bare.includes('It spins') && !bare.includes('screenshot'), 'a report without one says nothing of screenshots');
     assert.equal(await references.expand(member.id, typed, { byOwner: true }), typed, 'a member');
     assert.equal(await references.expand(admin.id, typed), typed, 'an agent\'s own message');
   });

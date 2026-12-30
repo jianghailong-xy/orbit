@@ -16,6 +16,7 @@ import io.orbitd.android.core.cards.DshRuntime
 import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.directory.directoryError
+import io.orbitd.android.management.DeepSeekBalance
 import io.orbitd.android.management.EngineAccounts
 import io.orbitd.android.management.ManagementApi
 import io.orbitd.android.management.RunnerPage
@@ -185,6 +186,12 @@ internal class SessionConsole(val app: OrbitApplication, val handle: SessionHand
         val origin = handle.account.server.trimEnd('/')
         val mine = runCatching { (management.get("providers/mine") as? JsonArray)?.filterIsInstance<JsonObject>() }.getOrNull().orEmpty()
         return mine.firstOrNull { it.string("slug") == provider }?.string("id")?.let { "$origin/providers/$it" } ?: "$origin/infrastructure#keys"
+    }
+
+    /** The account's own DeepSeek key this session runs on, whose page shows its account's balance; null on anything else. */
+    suspend fun balanceKeyId(): String? {
+        val mine = runCatching { (management.get("providers/mine") as? JsonArray)?.filterIsInstance<JsonObject>() }.getOrNull().orEmpty()
+        return mine.firstOrNull { it.string("slug") == provider && DeepSeekBalance.applies(it) }?.string("id")
     }
 
     // MARK: the Claude region (docs/claude-region-check-contract.md, iOS ConsoleModel `runnerRegion` and `checkRegionAgain`)

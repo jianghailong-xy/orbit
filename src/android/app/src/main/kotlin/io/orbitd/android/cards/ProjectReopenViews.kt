@@ -119,6 +119,6 @@ private fun ProjectReopenFolded(request: OwnerRequest, tag: String) {
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Icon(painterResource(if (done) R.drawable.ic_check_circle else R.drawable.ic_x_circle), null, Modifier.size(16.dp),
             tint = if (done) LocalOrbitColors.current.success else MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(reopenWords.outcomeLine(request), Modifier.testTag("$tag:outcome"), style = MaterialTheme.typography.bodySmall)
+        Text(outcomeByAnother(reopenWords.outcomeLine(request), request), Modifier.testTag("$tag:outcome"), style = MaterialTheme.typography.bodySmall)
     }
 }

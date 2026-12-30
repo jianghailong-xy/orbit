@@ -437,6 +437,7 @@ import {
   resolveSessionSwitch,
   switchTargetSlug,
   type EngineProviderDeps,
+  type EngineProviderResolution,
   type SessionSwitch,
 } from '../providers/engine-provider';
 import { ownsModel, withPreset } from '../providers/preset-overlay';
@@ -3334,13 +3335,13 @@ export class SessionsService {
   /**
    * Refuse, with create()'s own refusal, a start that create() would refuse: for a door that has to know
    * before it does something it cannot take back (a coordinator handoff completes the outgoing coordinator
-   * before its successor is created).
+   * before its successor is created). Answers what the start resolves to.
    */
   async assertStartResolves(
     ownerId: string,
     target: { engine?: string | null; provider?: string | null; model?: string | null; workspaceId?: string | null },
-  ): Promise<void> {
-    await this.startResolution(ownerId, target);
+  ): Promise<EngineProviderResolution> {
+    return this.startResolution(ownerId, target);
   }
 
   /**

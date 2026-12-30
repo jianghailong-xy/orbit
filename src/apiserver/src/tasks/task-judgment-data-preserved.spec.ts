@@ -4358,6 +4358,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // partial unique index on that table. No row is written, and no task, preserved relation, trigger, function, or
       // DONE fence is named.
       '2488_wiki_create_without_repository',
+      // 2489 adds three nullable columns to dingtalk_app, with no default: what a bot's new sessions run on. No row is written,
+      // and no task, preserved relation, trigger, function or DONE fence is named.
+      '2489_dingtalk_new_session_model',
       // 2500 creates `billing_account` and `billing_period`, both empty, and widens a CHECK on `managed_sandbox` by one hold.
       // No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
       '2500_billing_accounts_and_periods',

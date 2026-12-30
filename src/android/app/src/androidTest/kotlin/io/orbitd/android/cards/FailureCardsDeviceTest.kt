@@ -68,7 +68,7 @@ class FailureCardsDeviceTest {
             "Retry on Sonnet 5.5"),
         BoardRow("auth-refused", "SIGN_IN_NEEDED", "Sign in to Claude Code",
             "studio-mac's Claude Code sign-in was refused. Sign in again, then retry."),
-        BoardRow("auth-account", "SIGN_IN_NEEDED", "Claude account needs attention",
+        BoardRow("auth-account", "ACCOUNT_NEEDS_ACTION", "Claude account needs attention",
             "Claude said: \"Credit balance is too low\". Fix it in your Claude account, then retry."),
         BoardRow("setup", "SETUP_NEEDED", "studio-mac isn't ready for this run", "Claude Code isn’t installed on studio-mac"),
         BoardRow("request", "MESSAGE_REFUSED", "Claude refused this message",

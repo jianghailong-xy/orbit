@@ -80,6 +80,15 @@ public enum SessionFailureCopy {
         .policyGate: Mark(word: "Waiting for prerequisite", tone: .grey, icon: .clock),
     ]
 
+    /// AUTH's mark when the account itself needs something (a top-up, a payment method) rather than
+    /// a sign-in (shared `ACCOUNT_NEEDS_ACTION`).
+    public static let accountNeedsAction = Mark(word: "Account needs action", tone: .amber, icon: .hand)
+
+    /// Signed in, but the provider wants the account itself changed.
+    static func needsAccountAction(_ reason: SessionFailureReason?) -> Bool {
+        knownClass(reason?.class) == .auth && reason?.code == "ACCOUNT_ACTION_REQUIRED"
+    }
+
     public static let markKeys: [Class: String] = [
         .harness: OrbitL10n.Sessions.failureMarkOrbitError,
         .providerLimit: OrbitL10n.Sessions.failureMarkLimitReached,
@@ -94,6 +103,10 @@ public enum SessionFailureCopy {
     /// The mark of a failure's class, or nil when the plain red Failed stays: no class, an unknown
     /// one, an older server (shared `sessionFailureMark`).
     public static func mark(for reason: SessionFailureReason?, l10n: OrbitL10n = OrbitL10n(.en)) -> Mark? {
+        if needsAccountAction(reason) {
+            return Mark(word: l10n.t(OrbitL10n.Sessions.failureMarkAccountNeedsAction),
+                        tone: accountNeedsAction.tone, icon: accountNeedsAction.icon)
+        }
         guard let cls = knownClass(reason?.class), let base = marks[cls] else { return nil }
         guard let key = markKeys[cls] else { return base }
         return Mark(word: l10n.t(key), tone: base.tone, icon: base.icon)
@@ -113,6 +126,8 @@ public enum SessionFailureCopy {
         case switchAccountOrModel = "SWITCH_ACCOUNT_OR_MODEL"
         case retryOnModel = "RETRY_ON_MODEL"
         case openMachinesAndModels = "OPEN_MACHINES_AND_MODELS"
+        /// The key's own page, which shows its account's balance.
+        case viewKeyAndBalance = "VIEW_KEY_AND_BALANCE"
         case openTheRunner = "OPEN_THE_RUNNER"
         case startItAgain = "START_IT_AGAIN"
         case editMessage = "EDIT_MESSAGE"
@@ -131,6 +146,7 @@ public enum SessionFailureCopy {
             case .switchAccountOrModel: return OrbitL10n.Sessions.failureActionSwitchAccountOrModel
             case .retryOnModel: return OrbitL10n.Sessions.failureActionRetryOnModel
             case .openMachinesAndModels: return OrbitL10n.Sessions.failureActionOpenMachinesAndModels
+            case .viewKeyAndBalance: return OrbitL10n.Sessions.failureActionViewKeyAndBalance
             case .openTheRunner: return OrbitL10n.Sessions.failureActionOpenTheRunner
             case .startItAgain: return OrbitL10n.Sessions.failureActionStartItAgain
             case .editMessage: return OrbitL10n.Sessions.failureActionEditMessage
@@ -251,13 +267,16 @@ public enum SessionFailureCopy {
         /// AUTH: it runs on a configured key, fixed in the provider's account rather than by
         /// signing in.
         public var apiKey: Bool = false
+        /// AUTH: that key's page shows its account's balance (a DeepSeek key of the reader's own).
+        public var keyBalance: Bool = false
         /// POLICY_GATE: the line the run starts from.
         public var branch: String?
 
         public init(reason: SessionFailureReason?, error: String? = nil, provider: String? = nil,
                     engine: String? = nil, machine: String? = nil, account: String? = nil,
                     retrying: String? = nil, workRan: Bool = false, limit: String? = nil,
-                    resets: String? = nil, apiKey: Bool = false, branch: String? = nil) {
+                    resets: String? = nil, apiKey: Bool = false, keyBalance: Bool = false,
+                    branch: String? = nil) {
             self.reason = reason
             self.error = error
             self.provider = provider
@@ -269,6 +288,7 @@ public enum SessionFailureCopy {
             self.limit = limit
             self.resets = resets
             self.apiKey = apiKey
+            self.keyBalance = keyBalance
             self.branch = branch
         }
     }
@@ -288,6 +308,15 @@ public enum SessionFailureCopy {
         text?.split(separator: "\n", omittingEmptySubsequences: false)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .first { !$0.isEmpty }
+    }
+
+    /// The provider's words as a sentence quotes them: without the request id, which Show details
+    /// keeps, or the full stop (shared `quotedSaid`).
+    static func quotedSaid(_ said: String?) -> String? {
+        guard var words = firstLine(said) else { return nil }
+        words = words.replacingOccurrences(of: #"\s*\(request_id: [^()]*\)\.?$"#, with: "", options: .regularExpression)
+        if words.hasSuffix(".") { words.removeLast() }
+        return words.isEmpty ? nil : words
     }
 
     /// `acceptance command exited X; expected Y` — the TASK_CHECK sentence with its two codes.
@@ -384,7 +413,8 @@ public enum SessionFailureCopy {
                         actions: [.autoRetry, .retryOnModel],
                         autoRetryNote: armed ? retrySentence : nil)
         case .auth:
-            let actions = or(.openMachinesAndModels, .tryAgain)
+            let actions = or(needsAccountAction(input.reason) && input.keyBalance ? .viewKeyAndBalance : .openMachinesAndModels,
+                             .tryAgain)
             if code == "CREDENTIAL_REFUSED" && !input.apiKey {
                 let named = input.engine?.isEmpty == false ? input.engine! : nil
                 return Card(title: l10n.t(S.failureAuthSignInTitle,
@@ -395,10 +425,7 @@ public enum SessionFailureCopy {
                             tone: .amber,
                             actions: actions)
             }
-            let said = firstLine(input.reason?.said).map {
-                $0.hasSuffix(".") ? String($0.dropLast()) : $0
-            }
-            let saidPart = said.map {
+            let saidPart = quotedSaid(input.reason?.said).map {
                 l10n.t(S.failureAuthAccountSaid, ["provider": .text(provider), "said": .text($0)]) + " "
             } ?? ""
             return Card(title: l10n.t(S.failureAuthAccountTitle, ["provider": .text(provider)]),

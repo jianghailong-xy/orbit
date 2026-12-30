@@ -52,6 +52,11 @@ class SettingsChangeTest {
         assertEquals("7 days", SettingsFromConversation.valueLabel("coordinatorLivenessWindowSeconds", JsonPrimitive(604800)))
         assertEquals("45 seconds", SettingsFromConversation.valueLabel("coordinatorLivenessWindowSeconds", JsonPrimitive(45)))
         assertEquals("Default", SettingsFromConversation.valueLabel("theme", JsonNull))
+        val gateway = mapOf("label" to JsonPrimitive("Company gateway · Claude Code"))
+        assertEquals("Same as the workspace", SettingsFromConversation.valueLabel("dingtalkSessionModel", JsonNull))
+        assertEquals("Company gateway · Claude Code · glm-5.3", SettingsFromConversation.valueLabel("dingtalkSessionModel", JsonObject(gateway + ("model" to JsonPrimitive("glm-5.3")))))
+        assertEquals("Company gateway · Claude Code · Default model", SettingsFromConversation.valueLabel("dingtalkSessionModel", JsonObject(gateway + ("model" to JsonNull))))
+        assertEquals("Model for the DingTalk bot's new sessions", SettingsFromConversation.title("dingtalkSessionModel"))
     }
 
     @Test fun theCopyIsTheWebAndIosStrings() {

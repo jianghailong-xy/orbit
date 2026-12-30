@@ -11517,6 +11517,11 @@ model DingTalkApp {
   /// Where a direct message starts a session; null is the account's only workspace, when it has one.
   defaultWorkspaceId String?    @map("default_workspace_id") @db.Uuid
   defaultWorkspace   Workspace? @relation(fields: [defaultWorkspaceId], references: [id], onDelete: SetNull, map: "dingtalk_app_default_workspace_id_fkey")
+  /// What the sessions this app starts run on (migration 2489): an API key's or account pool's slug, an engine that runs it,
+  /// and a model. Engine and provider are set together; both null follow the workspace, and a null model is the provider's default.
+  defaultEngine   String?   @map("default_engine")
+  defaultProvider String?   @map("default_provider")
+  defaultModel    String?   @map("default_model")
   /// The DingTalk template `/group` makes a group from (migration 2458); null makes it without one.
   groupTemplateId String?   @map("group_template_id")
   lastConnectedAt DateTime? @map("last_connected_at") @db.Timestamptz(3)
