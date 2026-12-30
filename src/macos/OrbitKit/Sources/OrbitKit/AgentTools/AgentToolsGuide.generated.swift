@@ -711,6 +711,8 @@ let agentToolsGuideJSON = #"""
         "integration_request_promotion",
         "integration_retry",
         "integration_skip_merge_check",
+        "landing_hold_release",
+        "landing_hold_request",
         "landing_policy_propose_change",
         "landing_submit_candidate",
         "open_item_resolve",

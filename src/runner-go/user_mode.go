@@ -88,6 +88,10 @@ var userModeActions = map[string]string{
 		"account owner edits the landing policy themselves in the project's settings in the Orbit app",
 	"project landing-submit": "it submits as the project's coordinating session (ORBIT_SESSION_ID); submit as " +
 		"yourself with `orbit api -X POST /api/projects/PROJECT_ID/landings/candidates`",
+	"project landing-hold-request": "it asks as the project's coordinating session (ORBIT_SESSION_ID); ask as " +
+		"yourself with `orbit api -X POST /api/projects/PROJECT_ID/landings/CANDIDATE_ID/hold/request`",
+	"project landing-hold-release": "it releases as the project's coordinating session (ORBIT_SESSION_ID), and " +
+		"a person releases a hold in the Orbit app",
 
 	"session list":           "",
 	"session search":         "",

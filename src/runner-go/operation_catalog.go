@@ -4335,6 +4335,8 @@ var projectCLICapabilities = []cliCapabilitySpec{
 		Description: "Read the landing policy a project's work is verified and landed by: policyRevision, authority (AUTOMATIC or ASK_OWNER), policyText, hardGuardrails, upstreamRef and confirmedAt. Logged in as yourself it is the full view from GET /projects/:id/landing-policy; inside a session it is the landingPolicy project_get serves, null when the project has none. Read it before proposing a change with `orbit project landing-propose`."},
 	{Tool: "landing_policy_propose_change", Argv: []string{"orbit", "project", "landing-propose"}, Usage: "orbit project landing-propose PROJECT_ID (--policy-text TEXT | --policy-text-file -) --reason TEXT [--authority AUTOMATIC|ASK_OWNER] [--hard-guardrails JSON] [--json]", Arguments: []string{"[project-id] (required)", "--policy-text <text> | --policy-text-file - (required; the proposed replacement policy text)", "--reason <text> (required; why the policy should change, shown to the owner)", "--authority <AUTOMATIC|ASK_OWNER>", "--hard-guardrails <json array> ({kind: SHELL, name, command} or {kind: REQUIRE_GITHUB_PR})", "--json"}, Mutates: true, SessionOnly: true},
 	{Tool: "landing_submit_candidate", Argv: []string{"orbit", "project", "landing-submit"}, Usage: "orbit project landing-submit PROJECT_ID (--task-ids ID1,ID2 | --commits JSON) [--note TEXT] [--json]", Arguments: []string{"[project-id] (required)", "--task-ids <id,id> (the DONE tasks to land together, comma-separated)", "--commits <json array> ({sha, taskId?, ref?} explicit source commits, instead of --task-ids)", "--note <text> (why this batch is ready to land)", "--json"}, Mutates: true, SessionOnly: true},
+	{Tool: "landing_hold_request", Argv: []string{"orbit", "project", "landing-hold-request"}, Usage: "orbit project landing-hold-request PROJECT_ID --candidate-id ID [--json]", Arguments: []string{"[project-id] (required)", "--candidate-id <id> (required; the landing candidate to hold the target branch for)", "--json"}, Mutates: true, SessionOnly: true},
+	{Tool: "landing_hold_release", Argv: []string{"orbit", "project", "landing-hold-release"}, Usage: "orbit project landing-hold-release HOLD_ID [--json]", Arguments: []string{"[hold-id] (required; hold.id on the candidate in orbit project landings)", "--json"}, Mutates: true, SessionOnly: true},
 }
 
 var notifyCLICapabilities = []cliCapabilitySpec{
@@ -5322,9 +5324,18 @@ var catalogMetadata = map[string]operationMeta{
 		Object: objectProject,
 		Intent: "Submit completed tasks or commits as a landing candidate for policy-gated verification.",
 	},
+	"landing_hold_request": {
+		Object:   objectProject,
+		Intent:   "Ask the owner to hold the target branch while one landing is checked and lands.",
+		Approval: approvalKindOwner,
+	},
+	"landing_hold_release": {
+		Object: objectProject,
+		Intent: "End a hold of your own project early, so other merges go through again.",
+	},
 	"project_landing_get": {
 		Object: objectProject,
-		Intent: "Read a project's landing candidates, inspection plans, step liveness, and receipts.",
+		Intent: "Read a project's landing candidates, inspection plans, step liveness, holds, and receipts.",
 	},
 	"project_landing_policy_get": {
 		Object: objectProject,
