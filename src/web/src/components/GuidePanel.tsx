@@ -23,7 +23,7 @@ import './GuidePanel.css';
 /**
  * The guide's own panel (board docs/mocks/guide-in-ask/04 ④): docked at the window's right, 380 wide until dragged, in the same
  * slot and frame as the help drawer — a citation opens the Help center over it, and closing that comes back. The header
- * is the ✦ mark and "Assistant", new conversation (＋), past conversations (◷), close; the foot links to the Help center.
+ * is the ✦ mark and "Orbit Assistant", new conversation (＋), past conversations (◷), close; the foot links to the Help center.
  * Underneath it is the help center's Ask, unchanged: the same API, read-only.
  * Drawn by each window that has it — the app shell, Settings, Admin and /help — from the state `GuideProvider` keeps.
  */
