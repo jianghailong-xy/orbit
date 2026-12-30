@@ -1691,7 +1691,8 @@ func buildOperationCatalog() []*operation {
 				"SECRET for a credential (secretSpec, or secretSpecs for several keys); MANUAL_STEP for something only a person can do, " +
 				"such as a sign-in, a purchase or a change on their own device (steps); CONFIRM for a " +
 				"yes or no on something you are about to rely on; WIKI_CREATE to ask the owner to create a " +
-				"wiki, only from a workspace whose repository has no wiki, and only when the owner asked for " +
+				"wiki, only from a workspace whose repository has no wiki (or, for one without a repository, which is in " +
+				"no wiki itself), and only when the owner asked for " +
 				"one or this session has something worth a wiki. Never file WIKI_CREATE because a wiki_search " +
 				"found no wiki: carry on without it. For WIKI_CREATE Orbit fills in the title and the " +
 				"repository, so give only why and ifUnanswered. CHANGE to propose a setting of one of the " +

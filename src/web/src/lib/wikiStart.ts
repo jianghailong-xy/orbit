@@ -75,6 +75,8 @@ export const wikiStartConfirmed = (version: number, day: string | null, document
 /** Under the workspace in the form that makes a wiki: what the wiki will be about, and how it gets there. */
 export const wikiCreateRepositoryNote = (repository: string, t: WikiT = activeT()): string =>
   t('wiki.createRepositoryNote', { repository });
+/** The same, of a workspace with no repository. */
+export const wikiCreateFolderNote = (t: WikiT = activeT()): string => t('wiki.createFolderNote');
 
 // ── Whether it is drawn ─────────────────────────────────────────────────────────────────────────
 
@@ -193,7 +195,7 @@ export function wikiStartCard(state: WikiPlanState, context: WikiStartContext, t
 
 /**
  * The card of an account with no wiki: the same three steps, the first of which makes one — or, with no
- * workspace on a repository to make one from, says so and offers nothing to press.
+ * workspace to make one from, says so and offers nothing to press.
  */
 export function wikiStartFirstCard(workspaces: boolean, t: WikiT = activeT()): WikiStartCard {
   return {
@@ -236,6 +238,8 @@ export const wikiRepositoryTitle = (repository: string): string => repository.sp
 export interface WikiWorkspaceChoice {
   id: string;
   label: string;
+  /** The workspace's own name, without its machine: what a wiki for one with no repository is called. */
+  name?: string;
   /** Its repository (`wikiRepositoryName`), and the URL as the workspace records it. */
   repository: string | null;
   repoUrl: string | null;
@@ -273,6 +277,19 @@ export function wikiRepositoryGroups(
   return [...groups.entries()]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([repository, rows]) => ({ repository, choices: rows, hasWiki: made.has(repository) }));
+}
+
+/**
+ * The workspaces with no repository — a folder that is not a git repository, or one with no remote — each of which can
+ * have a wiki of its own. `inWiki` are the workspaces already in a wiki in use, greyed for the server's same refusal.
+ */
+export function wikiFolderChoices(
+  choices: readonly WikiWorkspaceChoice[],
+  inWiki: ReadonlySet<string> = new Set(),
+): Array<{ choice: WikiWorkspaceChoice; hasWiki: boolean }> {
+  return wikiWorkspaceChoicesInOrder(choices)
+    .filter((choice) => choice.repository === null)
+    .map((choice) => ({ choice, hasWiki: inWiki.has(choice.id) }));
 }
 
 /** The workspaces the form that makes a wiki lets one pick: those of the repositories with no wiki yet. */

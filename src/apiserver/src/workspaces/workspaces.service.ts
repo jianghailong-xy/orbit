@@ -35,6 +35,7 @@ import {
 } from '../common/runner-repo-health';
 import { MODEL_ROUTING_ENGINES } from '../tasks/model-routing';
 import { CreateWorkspaceDto, ResolveWorkspaceMachineDto, UpdateWorkspaceDto } from './dto';
+import { movesWorkDir, repoUrlNeedsGit } from './repo-url-needs-git';
 import { worktreeNeedsGit } from './worktree-needs-git';
 import { cloneRootOn, isNewFolderName, newFolderWorkDirOn, readGithub, type NewWorkspaceTarget } from '../sessions/new-workspace';
 import { activeMachines, machineView, requireMultiMachine } from './workspace-machines.service';
@@ -553,6 +554,8 @@ export class WorkspacesService {
     const current = await this.editable(ownerId, id);
     const needsGit = worktreeNeedsGit(current, dto);
     if (needsGit) throw needsGit;
+    const urlNeedsGit = repoUrlNeedsGit(current, dto);
+    if (urlNeedsGit) throw urlNeedsGit;
     await this.assertOwnedRunner(ownerId, dto.targetRunnerId);
     await this.assertOwnedRunner(ownerId, dto.runnerId);
     if (dto.landingMode !== undefined) await this.assertLandingMode(personId, current, dto.landingMode);
@@ -565,8 +568,9 @@ export class WorkspacesService {
       workDir: dto.workDir,
       // `undefined` (a patch that says nothing about the remote) leaves the column as it stands:
       // every other PATCH of this workspace must not quietly drop the one value the integration
-      // line is bootstrapped from.
-      repoUrl: dto.repoUrl,
+      // line is bootstrapped from. Another directory is another checkout, though: the address of the old one goes, and
+      // the runner's next probe records the new one's origin.
+      repoUrl: dto.repoUrl ?? (current.source === 'MACHINE' && movesWorkDir(current, dto) ? null : undefined),
       targetRunnerId: dto.targetRunnerId,
       enabled: dto.enabled,
       autoInitGit: dto.autoInitGit,

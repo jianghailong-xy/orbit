@@ -313,7 +313,7 @@ model User {
   personalAccount  Account?   @relation("PersonalAccountUser")
   accountMemberships      AccountMember[] @relation("AccountMemberUser") // the accounts this user is in, their own included (2342)
   accountMembershipsAdded AccountMember[] @relation("AccountMemberAddedBy") // the members this user added
-  billingEntries        BillingEntry[] // the amounts this administrator granted and adjusted (2489)
+  billingEntries        BillingEntry[] // the amounts this administrator granted and adjusted (2501)
   feishuMembers           FeishuMember[] // this user's Feishu identity in each team's app (2370)
   accountInvitesSent      AccountInvite[] @relation("AccountInviteInvitedBy") // the team invitations this user sent (2356)
   accountInvitesAccepted  AccountInvite[] @relation("AccountInviteAcceptedBy") // and those they accepted
@@ -608,7 +608,7 @@ enum AccountPlan {
   @@map("account_plan")
 }
 
-/// The currencies Orbit has a price list for (docs/account-balance-design.md §3.1, migration 2488).
+/// The currencies Orbit has a price list for (docs/account-balance-design.md §3.1, migration 2500).
 enum BillingCurrency {
   USD
   CNY
@@ -616,7 +616,7 @@ enum BillingCurrency {
   @@map("billing_currency")
 }
 
-/// Why an account's balance changed (docs/account-balance-design.md §6.1, migration 2489).
+/// Why an account's balance changed (docs/account-balance-design.md §6.1, migration 2501).
 enum BillingEntryKind {
   GRANT
   CHARGE
@@ -679,8 +679,8 @@ model Account {
 
   members         AccountMember[]
   invites         AccountInvite[]
-  billing         BillingAccount? // what it pays in and up to how much, and its paid periods (2488)
-  billingLimitRecords BillingLimitRecord[] // what its limits would have held or refused (2490)
+  billing         BillingAccount? // what it pays in and up to how much, and its paid periods (2500)
+  billingLimitRecords BillingLimitRecord[] // what its limits would have held or refused (2502)
   workMoveRequests WorkMoveRequest[]
   patDeviceLogins PatDeviceLogin[] // the `orbit login` requests approved in this account (2357)
   // The user a PERSONAL account is; null for a TEAM account. The two ids are the same, so this is no foreign key in the
@@ -802,7 +802,7 @@ model Account {
   @@map("account")
 }
 
-/// How an account is billed (docs/account-balance-design.md §6.1, migration 2488), made when an administrator starts its
+/// How an account is billed (docs/account-balance-design.md §6.1, migration 2500), made when an administrator starts its
 /// first plan or first changes its balance, and read only while ORBIT_BILLING_ENABLED is on. Amounts are whole millionths of the currency. Erasing the
 /// account clears `accountId` and leaves the row and its periods, which then name nobody.
 model BillingAccount {
@@ -843,7 +843,7 @@ model BillingPeriod {
   coreHourPriceMicros BigInt          @map("core_hour_price_micros")
   // An administrator's period, which the renewal job follows with the next. False once it has, or once the plan was ended.
   renews              Boolean
-  // When its last charge was written, 72 hours after it ended (2489). Nothing is charged for it after that.
+  // When its last charge was written, 72 hours after it ended (2501). Nothing is charged for it after that.
   closedAt            DateTime?       @map("closed_at") @db.Timestamptz(3)
   createdAt           DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
 
@@ -854,7 +854,7 @@ model BillingPeriod {
 }
 
 /// One change to an account's balance, which is the sum of these and is stored nowhere (docs/account-balance-design.md §6.1,
-/// migration 2489). Append-only: the trigger `billing_entry_append_only` refuses a delete and any update but the one that
+/// migration 2501). Append-only: the trigger `billing_entry_append_only` refuses a delete and any update but the one that
 /// erases the account, which clears who acted and what they wrote. `billing_entry_cause_chk` lives only in the migration.
 model BillingEntry {
   id               String           @id @default(uuid(7)) @db.Uuid
@@ -879,7 +879,7 @@ model BillingEntry {
   @@map("billing_entry")
 }
 
-/// What a limit would have held or refused while limits are only recorded (docs/account-balance-design.md §5, migration 2490):
+/// What a limit would have held or refused while limits are only recorded (docs/account-balance-design.md §5, migration 2502):
 /// one row for each decision, written with what was started all the same. None is written while limits are enforced.
 model BillingLimitRecord {
   id                String   @id @default(uuid(7)) @db.Uuid
@@ -9842,7 +9842,8 @@ model OwnerRequest {
   /// SECRET: `{ name, runnerId, envVar? , filePath? }` — never the value.
   secretSpec          Json?     @map("secret_spec")
   verifyHint          String?   @map("verify_hint")
-  /// WIKI_CREATE: the repository the wiki is for, normalized as `wiki_space.repo_url_norm` (migration 0531).
+  /// WIKI_CREATE: the repository the wiki is for, normalized as `wiki_space.repo_url_norm` (migration 0531). NULL when
+  /// the workspace has none: the wiki is then for the workspace itself (migration 2488).
   repoUrlNorm         String?   @map("repo_url_norm")
   /// WIKI_CREATE: the asking session's workspace, which the wiki's maintenance reads. History, not a foreign key.
   workspaceId         String?   @map("workspace_id") @db.Uuid

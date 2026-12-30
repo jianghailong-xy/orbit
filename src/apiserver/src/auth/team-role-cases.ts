@@ -586,7 +586,6 @@ export const VIEWER_WRITES: ReadonlyArray<{ why: string; routes: readonly string
       'PUT /admin/users/:id/cloud-runner-size',
       'PATCH /admin/user-feedback/:id',
       'PUT /admin/user-feedback/:id/sessions/:sessionId',
-      'POST /admin/user-feedback/:id/task',
       'PATCH /admin/users/:id/disabled',
       'PATCH /admin/users/:id/drive-quota',
       'DELETE /admin/users/:id/feishu',

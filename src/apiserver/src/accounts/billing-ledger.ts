@@ -113,7 +113,7 @@ export async function endBilling(tx: Tx, accountId: string, at: Date): Promise<v
 /**
  * The account is about to be erased, its runs first: every period still open gets its last charge and is closed, and its
  * entries stay without the people who acted and what they wrote, which may name somebody. Answers the entries cleared. The
- * delete of the account then clears its id from `billing_account` (2488).
+ * delete of the account then clears its id from `billing_account` (2500).
  */
 export async function eraseBilling(tx: Tx, accountId: string, at: Date): Promise<number> {
   if (billingEnabled()) {

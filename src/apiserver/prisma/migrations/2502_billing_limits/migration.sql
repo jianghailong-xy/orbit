@@ -1,4 +1,4 @@
--- 2490: the limits of a plan (docs/account-balance-design.md §5).
+-- 2502: the limits of a plan (docs/account-balance-design.md §5).
 --
 -- WHAT IT ADDS
 -- ------------
@@ -18,7 +18,7 @@
 -- -----
 -- No row is written. SHARE ROW EXCLUSIVE on "account" for the foreign key, and ACCESS EXCLUSIVE on "managed_sandbox" while
 -- its CHECK is replaced NOT VALID; both asked for 100 ms at a time and given back when one is not free, up to 100 tries 1 s
--- apart (as 2488). The CHECK is then validated under SHARE UPDATE EXCLUSIVE, which blocks no reader or writer.
+-- apart (as 2500). The CHECK is then validated under SHARE UPDATE EXCLUSIVE, which blocks no reader or writer.
 DO $$
 DECLARE
   tries integer := 0;
@@ -57,7 +57,7 @@ BEGIN
     EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
       tries := tries + 1;
       IF tries >= 100 THEN
-        RAISE EXCEPTION '2490: "account" or "managed_sandbox" was not free in 100 tries. Nothing was changed. Once what holds it has ended, mark the migration rolled back (prisma migrate resolve --rolled-back 2490_billing_limits) and deploy again.'
+        RAISE EXCEPTION '2502: "account" or "managed_sandbox" was not free in 100 tries. Nothing was changed. Once what holds it has ended, mark the migration rolled back (prisma migrate resolve --rolled-back 2502_billing_limits) and deploy again.'
           USING ERRCODE = 'lock_not_available';
       END IF;
       PERFORM pg_sleep(1);

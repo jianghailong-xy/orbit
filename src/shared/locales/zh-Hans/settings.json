@@ -635,6 +635,7 @@
   "sandboxesWhenAndResourcesAria": "{name} 的运行时间与资源占用",
   "sandboxesCoreSingle": "{num} 核",
   "sandboxesCorePlural": "{num} 核",
+  "sandboxesMemorySize": "{gb} GB 内存",
   "sandboxesDiskSize": "{gb} GB 磁盘",
   "sandboxesDiskOf": "{used} / {total}",
   "sandboxesWaitSec": "{seconds} 秒",

@@ -636,6 +636,20 @@ export function sandboxSizeLine(
   return parts.join(' · ');
 }
 
+/** A sandbox's requested CPU and memory, for a line that states its disk apart: "2 cores · 8 GB memory". */
+export function sandboxComputeLine(
+  row: Pick<SandboxView, 'cpuMillis' | 'memoryMiB'>,
+  t: Translator['t'] = englishTranslator.t,
+  locale: UiLanguage = 'en',
+): string {
+  const cores = row.cpuMillis / 1000;
+  const num = fmtOneDecimal(cores, locale);
+  return [
+    cores === 1 ? t('settings.sandboxesCoreSingle', { num }) : t('settings.sandboxesCorePlural', { num }),
+    t('settings.sandboxesMemorySize', { gb: fmtOneDecimal(row.memoryMiB / 1024, locale) }),
+  ].join(' · ');
+}
+
 export interface SandboxResourceStrip {
   cpu: string;
   memory: string;

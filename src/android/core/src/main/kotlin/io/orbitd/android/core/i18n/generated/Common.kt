@@ -383,8 +383,6 @@ object Common {
     const val guideHistory = "common.guideHistory"
     const val guideClose = "common.guideClose"
     const val guideReadingArticle = "common.guideReadingArticle"
-    const val guideLookingForArticle = "common.guideLookingForArticle"
-    const val guideHelpCenterLink = "common.guideHelpCenterLink"
     const val guideNoConversations = "common.guideNoConversations"
     const val guideStillNotSure = "common.guideStillNotSure"
     const val guideAskAbout = "common.guideAskAbout"
@@ -852,8 +850,6 @@ private fun putCommonEn3(m: MutableMap<String, List<Node>>) {
     m["common.guideHistory"] = listOf(Node.Text("Past conversations"))
     m["common.guideClose"] = listOf(Node.Text("Close assistant"))
     m["common.guideReadingArticle"] = listOf(Node.Text("Reading the help article…"))
-    m["common.guideLookingForArticle"] = listOf(Node.Text("Looking for an article?"))
-    m["common.guideHelpCenterLink"] = listOf(Node.Text("Help center ›"))
     m["common.guideNoConversations"] = listOf(Node.Text("No conversations yet."))
     m["common.guideStillNotSure"] = listOf(Node.Text("Still not sure what to do?"))
     m["common.guideAskAbout"] = listOf(Node.Text("✦ Ask the assistant about this"))
@@ -873,11 +869,11 @@ private fun putCommonEn3(m: MutableMap<String, List<Node>>) {
     m["common.guideChangeSetting"] = listOf(Node.Text("Change a setting"))
     m["common.guideResendLast"] = listOf(Node.Text("Re-send the last message"))
     m["common.guideProposed"] = listOf(Node.Text("Proposed by the assistant"))
+    m["common.guideReason"] = listOf(Node.Text("The assistant's reason: "), Node.Arg("reason"))
+    m["common.guideResend"] = listOf(Node.Text("Re-send"))
 }
 
 private fun putCommonEn4(m: MutableMap<String, List<Node>>) {
-    m["common.guideReason"] = listOf(Node.Text("The assistant's reason: "), Node.Arg("reason"))
-    m["common.guideResend"] = listOf(Node.Text("Re-send"))
     m["common.guideDismissed"] = listOf(Node.Text("Dismissed. Nothing was changed."))
     m["common.guideSettingStale"] = listOf(Node.Text("This setting changed since it was proposed. Nothing was changed."))
     m["common.guideResendStale"] = listOf(Node.Text("This card no longer applies. Nothing was sent."))
@@ -935,7 +931,7 @@ private fun putCommonEn4(m: MutableMap<String, List<Node>>) {
     m["common.feedbackHideSent"] = listOf(Node.Text("Hide what was sent"))
 }
 
-internal val commonEn: Map<String, List<Node>> = buildMap(457) {
+internal val commonEn: Map<String, List<Node>> = buildMap(455) {
     putCommonEn0(this)
     putCommonEn1(this)
     putCommonEn2(this)
@@ -1332,8 +1328,6 @@ private fun putCommonZhHans3(m: MutableMap<String, List<Node>>) {
     m["common.guideHistory"] = listOf(Node.Text("历史对话"))
     m["common.guideClose"] = listOf(Node.Text("关闭助手"))
     m["common.guideReadingArticle"] = listOf(Node.Text("正在阅读帮助文章…"))
-    m["common.guideLookingForArticle"] = listOf(Node.Text("在找帮助文章？"))
-    m["common.guideHelpCenterLink"] = listOf(Node.Text("帮助中心 ›"))
     m["common.guideNoConversations"] = listOf(Node.Text("还没有对话。"))
     m["common.guideStillNotSure"] = listOf(Node.Text("仍然不确定该怎么做？"))
     m["common.guideAskAbout"] = listOf(Node.Text("✦ 向助手询问此事"))
@@ -1353,11 +1347,11 @@ private fun putCommonZhHans3(m: MutableMap<String, List<Node>>) {
     m["common.guideChangeSetting"] = listOf(Node.Text("更改设置"))
     m["common.guideResendLast"] = listOf(Node.Text("重新发送上一条消息"))
     m["common.guideProposed"] = listOf(Node.Text("助手提出的建议"))
+    m["common.guideReason"] = listOf(Node.Text("助手的理由："), Node.Arg("reason"))
+    m["common.guideResend"] = listOf(Node.Text("重新发送"))
 }
 
 private fun putCommonZhHans4(m: MutableMap<String, List<Node>>) {
-    m["common.guideReason"] = listOf(Node.Text("助手的理由："), Node.Arg("reason"))
-    m["common.guideResend"] = listOf(Node.Text("重新发送"))
     m["common.guideDismissed"] = listOf(Node.Text("已关闭。未进行任何更改。"))
     m["common.guideSettingStale"] = listOf(Node.Text("提出建议后此设置已更改。未进行任何更改。"))
     m["common.guideResendStale"] = listOf(Node.Text("此卡片已不再适用。未发送任何内容。"))
@@ -1415,7 +1409,7 @@ private fun putCommonZhHans4(m: MutableMap<String, List<Node>>) {
     m["common.feedbackHideSent"] = listOf(Node.Text("收起发送的内容"))
 }
 
-internal val commonZhHans: Map<String, List<Node>> = buildMap(457) {
+internal val commonZhHans: Map<String, List<Node>> = buildMap(455) {
     putCommonZhHans0(this)
     putCommonZhHans1(this)
     putCommonZhHans2(this)

@@ -1,4 +1,4 @@
--- 2489: the changes to an account's balance (docs/account-balance-design.md §4, §6.1).
+-- 2501: the changes to an account's balance (docs/account-balance-design.md §4, §6.1).
 --
 -- WHAT IT ADDS
 -- ------------
@@ -19,7 +19,7 @@
 -- -----
 -- No row is written. SHARE ROW EXCLUSIVE on "user" and "billing_account" for the foreign keys, and ACCESS EXCLUSIVE on
 -- "billing_period" for a nullable column without a default; asked for 100 ms at a time and given back when one is not free,
--- up to 100 tries 1 s apart (as 2488).
+-- up to 100 tries 1 s apart (as 2500).
 
 CREATE OR REPLACE FUNCTION "billing_entry_append_only"() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -79,7 +79,7 @@ BEGIN
     EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
       tries := tries + 1;
       IF tries >= 100 THEN
-        RAISE EXCEPTION '2489: "user", "billing_account" or "billing_period" was not free in 100 tries. Nothing was changed. Once what holds it has ended, mark the migration rolled back (prisma migrate resolve --rolled-back 2489_billing_entries) and deploy again.'
+        RAISE EXCEPTION '2501: "user", "billing_account" or "billing_period" was not free in 100 tries. Nothing was changed. Once what holds it has ended, mark the migration rolled back (prisma migrate resolve --rolled-back 2501_billing_entries) and deploy again.'
           USING ERRCODE = 'lock_not_available';
       END IF;
       PERFORM pg_sleep(1);

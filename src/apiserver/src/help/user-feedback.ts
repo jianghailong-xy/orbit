@@ -1,5 +1,5 @@
-import { BadRequestException, Body, Controller, Get, GoneException, HttpCode, HttpStatus, Injectable, Logger, NotFoundException, Param, Patch, Post, Put, Query, Req, Res, UseGuards, type StreamableFile } from '@nestjs/common';
-import { CreatorType, Prisma } from '@prisma/client';
+import { BadRequestException, Body, Controller, Get, GoneException, HttpCode, HttpStatus, Injectable, NotFoundException, Param, Patch, Put, Query, Req, Res, UseGuards, type StreamableFile } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import {
   USER_FEEDBACK_NOTE_CHARS,
   USER_FEEDBACK_STATUSES,
@@ -9,6 +9,7 @@ import {
   type UserFeedbackList,
   type UserFeedbackRow,
   type UserFeedbackSession,
+  type UserFeedbackSessionReport,
   type UserFeedbackStatus,
 } from '@orbit/shared';
 import type { Response } from 'express';
@@ -18,12 +19,9 @@ import { PatForbidden } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { humanErrorBody } from '../common/human-error';
 import { PublicIdPipe } from '../common/public-id';
-import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
-import { flagDriveUsage } from '../drive/drive-usage-sql';
 import { FilesService, streamable, type OpenedFile } from '../files/files.service';
 import { PrismaService } from '../prisma/prisma.service';
-import type { CreateTaskDto } from '../tasks/dto';
-import { TasksService } from '../tasks/tasks.service';
+import { readSessionPhaseFields } from '../sessions/session-phase';
 import { AdminRoleGuard } from '../users/admin-role.guard';
 import { feedbackAnswer } from './help-ask-feedback';
 import { refuseActingSession } from './help-ask-owner-door';
@@ -31,8 +29,9 @@ import { refuseActingSession } from './help-ask-owner-door';
 /**
  * Admin → User feedback (docs/guide-in-ask-design.md §4.9, board docs/mocks/guide-in-ask 09; migration 2487): the
  * reports people sent from the assistant (help-ask-feedback.ts), read and answered by every administrator. An answer
- * is a status and a note, which the sender reads on their card. A report becomes a task only when an administrator
- * makes one of it, in their own list, not started.
+ * is a status and a note, which the sender reads on their card. The work on a report is the sessions administrators
+ * start from it (board 10), which carry it as an `orbit-feedback:` reference (tasks/reference-expansion.ts). A task
+ * made from one before that stays listed.
  */
 
 const PAGE = 50;
@@ -40,7 +39,7 @@ const PAGE = 50;
 const ROW_SELECT = {
   id: true, kind: true, title: true, status: true, page: true, attachmentIds: true, startedSessionIds: true, sentAt: true, createdAt: true,
   owner: { select: { name: true, email: true } },
-  task: { select: { id: true, title: true, ownerId: true, owner: { select: { name: true } } } },
+  task: { select: { id: true, title: true, status: true, ownerId: true, owner: { select: { name: true } } } },
 } satisfies Prisma.HelpAskFeedbackSelect;
 
 const notFound = () => new NotFoundException(humanErrorBody('no such feedback', 'server.errUserFeedbackNotFound'));
@@ -59,16 +58,14 @@ function rowOf(row: Row, adminId: string, sessions: Map<string, UserFeedbackSess
     page: row.page,
     images: row.attachmentIds.length,
     sentAt: (row.sentAt ?? row.createdAt).toISOString(),
-    task: row.task && { id: row.task.id, title: row.task.ownerId === adminId ? row.task.title : row.title, ownerName: row.task.owner.name, mine: row.task.ownerId === adminId },
+    task: row.task && { id: row.task.id, title: row.task.ownerId === adminId ? row.task.title : row.title, status: row.task.status, ownerName: row.task.owner.name, mine: row.task.ownerId === adminId },
     sessions: row.startedSessionIds.flatMap((id) => sessions.get(id) ?? []),
   };
 }
 
 @Injectable()
 export class UserFeedbacks {
-  private readonly logger = new Logger(UserFeedbacks.name);
-
-  constructor(private readonly prisma: PrismaService, private readonly tasks: TasksService, private readonly files: FilesService) {}
+  constructor(private readonly prisma: PrismaService, private readonly files: FilesService) {}
 
   /** One page of the reports in `status`, or of all, newest first, with how many stand in each. */
   async list(adminId: string, status: unknown, after: string | undefined): Promise<UserFeedbackList> {
@@ -106,14 +103,39 @@ export class UserFeedbacks {
   private async sessionsOf(rows: readonly Row[], adminId: string): Promise<Map<string, UserFeedbackSession>> {
     const ids = rows.flatMap((row) => row.startedSessionIds);
     if (ids.length === 0) return new Map();
-    const sessions = await this.prisma.session.findMany({
-      where: { id: { in: ids }, deletedAt: null },
-      select: { id: true, title: true, requestedById: true, createdAt: true, requestedBy: { select: { name: true } } },
-    });
-    return new Map(sessions.map(({ id, title, requestedById, createdAt, requestedBy }) => {
-      const mine = requestedById === adminId;
-      return [id, { id, title: mine ? title : null, startedBy: requestedBy?.name ?? null, mine, startedAt: createdAt.toISOString() }];
+    const [sessions, facts] = await Promise.all([
+      this.prisma.session.findMany({
+        where: { id: { in: ids }, deletedAt: null },
+        select: {
+          id: true, title: true, requestedById: true, createdAt: true, completedAt: true, mergeStatus: true,
+          requestedBy: { select: { name: true } }, workspace: { select: { name: true } },
+        },
+      }),
+      readSessionPhaseFields(this.prisma, ids),
+    ]);
+    return new Map(sessions.map((session) => {
+      const { id } = session;
+      const mine = session.requestedById === adminId;
+      return [id, {
+        id,
+        title: mine ? session.title : null,
+        workspace: mine ? session.workspace?.name ?? null : null,
+        startedBy: session.requestedBy?.name ?? null,
+        mine,
+        startedAt: session.createdAt.toISOString(),
+        facts: facts.get(id) ?? null,
+        merged: session.mergeStatus === 'merged',
+        completed: session.completedAt !== null,
+      }];
     }));
+  }
+
+  /** The report a session was started from, or null: what the session's page links back to. */
+  async ofSession(sessionId: string): Promise<UserFeedbackSessionReport> {
+    const report = await this.prisma.helpAskFeedback.findFirst({
+      where: { startedSessionIds: { has: sessionId } }, select: { id: true, title: true, status: true },
+    });
+    return { report: report && { ...report, status: report.status as UserFeedbackStatus } };
   }
 
   /** Records a session the administrator started, in any of their accounts, as from the report. Recorded once, however often it is sent. */
@@ -155,46 +177,6 @@ export class UserFeedbacks {
     if (!file) throw new GoneException(humanErrorBody('this image was deleted by the person who sent it', 'server.errUserFeedbackImageGone'));
     return file;
   }
-
-  /**
-   * Create task: an ordinary task in the administrator's own list, not started, with the report and copies of its
-   * screenshots. A report has one task: pressed again, or by two administrators at once, the first one's stands and
-   * the other is deleted.
-   */
-  async createTask(adminId: string, id: string): Promise<UserFeedbackDetail> {
-    const row = await this.prisma.helpAskFeedback.findUnique({
-      where: { id }, select: { ownerId: true, kind: true, title: true, description: true, attachmentIds: true, taskId: true },
-    });
-    if (!row) throw notFound();
-    if (row.taskId) return this.get(adminId, id);
-    const task = (await this.tasks.create(adminId, {
-      title: `${row.kind === 'bug' ? 'Bug' : 'Feature request'}: ${row.title}`,
-      description: row.description,
-      completionCriterion: 'OWNER_CONFIRMED',
-      acceptanceCriteria: 'The report is fixed, or there is a reason not to.',
-      autoRunWhenReady: false,
-      labels: ['feedback'],
-      idempotencyKey: `user-feedback:${id}`,
-    } as CreateTaskDto, { type: CreatorType.USER, id: adminId })) as { id: string };
-    const images = await this.prisma.attachment.findMany({
-      where: { id: { in: row.attachmentIds }, ownerId: row.ownerId, expiredAt: null },
-      orderBy: { createdAt: 'asc' },
-      select: { id: true, mimeType: true, sizeBytes: true, width: true, height: true, fileName: true, sha256: true },
-    });
-    const copies: Prisma.AttachmentCreateManyInput[] = [];
-    for (const { id: from, sha256, ...image } of images) {
-      copies.push({ ...image, ownerId: adminId, taskId: task.id, sha256: await this.files.referenceOf({ id: from, sha256 }) });
-    }
-    const linked = await withTransactionRetry(this.prisma, async (tx) => {
-      const { count } = await tx.helpAskFeedback.updateMany({ where: { id, taskId: null }, data: { taskId: task.id } });
-      if (count === 1) await tx.attachment.createMany({ data: copies });
-      return count === 1;
-    }, loggedRetry(this.logger, 'userFeedback.createTask'));
-    if (linked) await flagDriveUsage(this.prisma, [adminId]);
-    const detail = await this.get(adminId, id);
-    if (!linked && detail.task && detail.task.id !== task.id) await this.tasks.remove(adminId, task.id);
-    return detail;
-  }
 }
 
 /** /api/admin/user-feedback, for administrators signed in: no access token, and to change anything no session acting for them. */
@@ -214,6 +196,12 @@ export class UserFeedbackController {
   @Reads('actorId')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<UserFeedbackDetail> {
     return this.feedback.get(user.actorId, id);
+  }
+
+  @Get('of-session/:sessionId')
+  @ReadsNeither()
+  ofSession(@Param('sessionId', PublicIdPipe) sessionId: string): Promise<UserFeedbackSessionReport> {
+    return this.feedback.ofSession(sessionId);
   }
 
   @Get(':id/images/:attachmentId')
@@ -236,18 +224,6 @@ export class UserFeedbackController {
   ): Promise<UserFeedbackDetail> {
     refuseActingSession(request.headers);
     return this.feedback.answer(user.actorId, id, body);
-  }
-
-  @Post(':id/task')
-  @HttpCode(HttpStatus.OK)
-  @Reads('actorId')
-  createTask(
-    @CurrentUser() user: AuthUser,
-    @Param('id', PublicIdPipe) id: string,
-    @Req() request: { headers: Record<string, string | string[] | undefined> },
-  ): Promise<UserFeedbackDetail> {
-    refuseActingSession(request.headers);
-    return this.feedback.createTask(user.actorId, id);
   }
 
   @Put(':id/sessions/:sessionId')
