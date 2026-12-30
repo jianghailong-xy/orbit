@@ -1929,7 +1929,7 @@ struct AccountFooter: View {
                     }
                 }
 
-                accountSections()
+                accountMenuSections(model) { form = $0 }
 
                 OrbitMenuSection {
                     OrbitMenuSubmenu(
@@ -2076,51 +2076,6 @@ struct AccountFooter: View {
     }
 
     private var waitingDot: some View { Circle().fill(.orange).frame(width: 8, height: 8) }
-
-    /// The person's accounts, for somebody in more than one, and what they can do about them. Somebody in no team has
-    /// only Create a team.
-    @OrbitMenuBuilder private func accountSections() -> [OrbitMenuNode] {
-        let accounts = model.accounts
-        if accounts.several {
-            OrbitMenuSection {
-                for account in accounts.all {
-                    let current = account.id == accounts.current?.id
-                    OrbitMenuAction(
-                        account.name,
-                        id: "account-\(account.id)",
-                        subtitle: TeamAccounts.sheetSubtitle(account),
-                        subtitleTone: .secondary,
-                        icon: account.isTeam ? .team(account) : .avatar(photo: model.avatarImage, name: account.name, diameter: 32),
-                        checked: current ? true : nil,
-                        trailing: !current && account.waitingCount > 0 ? .waiting(account.waitingCount) : nil
-                    ) {
-                        model.switchAccount(to: account)
-                    }
-                }
-            }
-        }
-        OrbitMenuSection {
-            if accounts.several {
-                OrbitMenuAction(
-                    "Waiting on you",
-                    id: "waiting-on-you",
-                    systemImage: "bell",
-                    trailing: accounts.waitingCount > 0 ? .waiting(accounts.waitingCount) : nil
-                ) {
-                    form = .waiting
-                }
-                for team in accounts.all.filter({ $0.isTeam && $0.role >= .admin }) {
-                    OrbitMenuAction("Manage \(team.name)…", id: "manage-\(team.id)", systemImage: "person.2") {
-                        model.switchAccount(to: team)
-                        model.openTeamSettings(.members)
-                    }
-                }
-            }
-            OrbitMenuAction("Create a team", id: "create-team", systemImage: "plus") {
-                form = .createTeam
-            }
-        }
-    }
 
     private func machineMenuAction(_ row: AccountMenuLogic.MachineRow, runners: [Runner]) -> OrbitMenuAction {
         let icon: OrbitMenuIcon
