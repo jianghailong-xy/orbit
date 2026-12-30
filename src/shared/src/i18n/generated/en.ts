@@ -1095,6 +1095,7 @@ export const messages: Messages = {
   "settings.sandboxesWhenAndResourcesAria": [["text","When and resources for "],["arg","name"]],
   "settings.sandboxesCoreSingle": [["arg","num"],["text"," core"]],
   "settings.sandboxesCorePlural": [["arg","num"],["text"," cores"]],
+  "settings.sandboxesMemorySize": [["arg","gb"],["text"," GB memory"]],
   "settings.sandboxesDiskSize": [["arg","gb"],["text"," GB disk"]],
   "settings.sandboxesDiskOf": [["arg","used"],["text"," of "],["arg","total"]],
   "settings.sandboxesWaitSec": [["arg","seconds"],["text"," s"]],

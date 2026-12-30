@@ -1095,6 +1095,7 @@ export const messages: Messages = {
   "settings.sandboxesWhenAndResourcesAria": [["arg","name"],["text"," 的运行时间与资源占用"]],
   "settings.sandboxesCoreSingle": [["arg","num"],["text"," 核"]],
   "settings.sandboxesCorePlural": [["arg","num"],["text"," 核"]],
+  "settings.sandboxesMemorySize": [["arg","gb"],["text"," GB 内存"]],
   "settings.sandboxesDiskSize": [["arg","gb"],["text"," GB 磁盘"]],
   "settings.sandboxesDiskOf": [["arg","used"],["text"," / "],["arg","total"]],
   "settings.sandboxesWaitSec": [["arg","seconds"],["text"," 秒"]],

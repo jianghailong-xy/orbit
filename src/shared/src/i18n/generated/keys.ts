@@ -1096,6 +1096,7 @@ export interface MessageParams {
   "settings.sandboxesWhenAndResourcesAria": { name: string };
   "settings.sandboxesCoreSingle": { num: string };
   "settings.sandboxesCorePlural": { num: string };
+  "settings.sandboxesMemorySize": { gb: string };
   "settings.sandboxesDiskSize": { gb: string };
   "settings.sandboxesDiskOf": { used: string; total: string };
   "settings.sandboxesWaitSec": { seconds: string };
