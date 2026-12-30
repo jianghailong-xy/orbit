@@ -2988,6 +2988,7 @@ test('a session\'s Merge queued with one commit, landed through a pull request, 
   });
   const scenario = h.github.scenario(cloud.fullName);
   scenario.mergeStateStatus = 'CLEAN';
+  scenario.baseSha = UPSTREAM_TIP;
   scenario.mergeTree = () => SHA('pinned-tree');
   await h.door.reread(s.prId);
   const session = await h.prisma.session.findUniqueOrThrow({ where: { id: s.sessionId } });
