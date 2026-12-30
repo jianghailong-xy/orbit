@@ -830,7 +830,9 @@ export class ServiceLifecycle {
     const waiting = row.nextRetryAt !== null && row.nextRetryAt > this.now();
     if (row.state === 'CRASH_LOOP' && row.nextRetryAt && !waiting) {
       if (billingEnabled()) {
-        const blocked = planNotStarted(row.account, this.now()) || (await this.db.$transaction((tx) => this.overPlan(tx, row))) !== null;
+        const blocked = planNotStarted(row.account)
+          || planNotStarted(row.account, this.now())
+          || (await this.db.$transaction((tx) => this.overPlan(tx, row))) !== null;
         if (blocked) {
           await this.db.managedService.update({ where: { id, state: row.state, stopReason: row.stopReason }, data: { nextRetryAt: null } });
           return;
@@ -847,7 +849,7 @@ export class ServiceLifecycle {
     if (row.state === 'QUEUED' && row.queuedAt && this.now().getTime() - row.queuedAt.getTime() < QUEUE_RETRY_MS) return;
     if (row.state === 'AWAITING_SECRETS') {
       // One that waited for a secret starts only once its team has a plan, and if there is still enough left for it.
-      if (planNotStarted(row.account, this.now())) return;
+      if (planNotStarted(row.account)) return;
       const limit = billingEnabled() && !(await this.missingRequiredSecrets(row))
         ? await this.db.$transaction((tx) => this.overPlan(tx, row)) : null;
       if (limit) {
@@ -1583,7 +1585,7 @@ export class ServiceLifecycle {
     if (!this.enabled || !this.sandbox.preview || !account || this.accountDisabled(account) || !accountServicesEnabled(account)) {
       throw new ForbiddenException('Hosted services are unavailable for this account.');
     }
-    if (planNotStarted(account, this.now())) {
+    if (planNotStarted(account)) {
       throw new ForbiddenException({ code: TEAM_PLAN_NOT_STARTED, message: `Hosted services are unavailable: ${PLAN_NOT_STARTED_REASON}.` });
     }
   }
