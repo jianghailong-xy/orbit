@@ -283,6 +283,7 @@ export interface RecordedEvidenceDecision {
   decidedAt: Date;
   /** USER when the owner pressed the card; AGENT when a run of this session called the door. */
   decidedByType: CreatorType;
+  decidedById: string;
   /** Whether the version it answered cites a file, which is all a receipt needs to offer that version's files. */
   citesFiles: boolean;
 }
@@ -620,6 +621,7 @@ export async function readPendingEvidenceJudgments(
       note: true,
       decidedAt: true,
       decidedByType: true,
+      decidedById: true,
       task: { select: { id: true, title: true, projectId: true } },
       evidence: { select: { id: true, revision: true } },
     },
@@ -644,6 +646,7 @@ export async function readPendingEvidenceJudgments(
       note: row.note,
       decidedAt: row.decidedAt,
       decidedByType: row.decidedByType,
+      decidedById: row.decidedById,
       citesFiles: citing.has(row.evidence.id),
     })),
   };

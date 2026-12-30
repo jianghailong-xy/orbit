@@ -43,6 +43,7 @@ import io.orbitd.android.core.teams.WorkRef
 import io.orbitd.android.teams.AnsweredBy
 import io.orbitd.android.teams.AnswersToStrip
 import io.orbitd.android.teams.CardWhereLine
+import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.teams.LocalCardAnswerer
 import java.time.Instant
 import kotlinx.coroutines.launch
@@ -243,7 +244,7 @@ fun ScheduleRecordLine(record: ScheduleChangeRecord, undo: (suspend () -> String
     var undone by remember { mutableStateOf(false) }
     var said by remember { mutableStateOf<String?>(null) }
     val l10n = LocalOrbitL10n.current
-    val parts = ScheduleDisplay.changeLineParts(record, l10n = l10n)
+    val parts = ScheduleDisplay.changeLineParts(record, l10n = l10n, reader = LocalAccounts.current.reader)
     val undoable = ScheduleDisplay.recordUndoable(record) && !undone
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f), RoundedCornerShape(10.dp))
         .padding(horizontal = 12.dp, vertical = 10.dp).testTag("schedule-record-line"), verticalArrangement = Arrangement.spacedBy(4.dp)) {

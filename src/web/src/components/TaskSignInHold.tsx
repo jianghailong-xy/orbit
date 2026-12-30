@@ -1,4 +1,4 @@
-import { t as englishT, type createTranslator, type TaskSignInHold } from '@orbit/shared';
+import { signInHoldText, t as englishT, type createTranslator, type TaskSignInHold } from '@orbit/shared';
 import { Link } from 'react-router-dom';
 import { encodeId } from '../lib/idCodec';
 import { useLocale } from '../lib/locale';
@@ -14,7 +14,10 @@ type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /** "Held: Claude Code is signed out on mac". */
 export function heldReason(hold: TaskSignInHold, t: TranslateFn = englishT): string {
-  return hold.reason ? `Held: ${hold.reason}` : t('projects.taskHeldSignedOut', { engine: hold.engineLabel, runner: hold.runnerName });
+  if (hold.askedBy) return t('projects.taskHeldReason', { reason: signInHoldText(hold, t) });
+  // A server that predates `askedBy` says who in its own words.
+  return hold.reason ? t('projects.taskHeldReason', { reason: hold.reason })
+    : t('projects.taskHeldSignedOut', { engine: hold.engineLabel, runner: hold.runnerName });
 }
 
 /** The machine's Settings page with that engine's sign-in open: the app's one sign-in flow. */

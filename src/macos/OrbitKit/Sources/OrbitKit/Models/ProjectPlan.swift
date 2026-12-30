@@ -72,6 +72,8 @@ public struct ProjectBlocker: Codable, Equatable, Sendable, Identifiable {
     public let resolvedAt: String?
     /// `AUTO`, `USER` or `COORDINATOR`, once it was resolved.
     public let resolvedBy: String?
+    /// Who pressed Resolve, for `USER`.
+    public var resolvedByUserId: String? = nil
     public let resolutionNote: String?
 
     public init(id: String, kind: String, owner: String = "USER", severity: String? = nil,
@@ -119,6 +121,7 @@ public struct ProjectBlocker: Codable, Equatable, Sendable, Identifiable {
         escalatedAt = try? c.decodeIfPresent(String.self, forKey: .escalatedAt)
         resolvedAt = try c.decodeIfPresent(String.self, forKey: .resolvedAt)
         resolvedBy = try c.decodeIfPresent(String.self, forKey: .resolvedBy)
+        resolvedByUserId = try c.decodeIfPresent(String.self, forKey: .resolvedByUserId)
         resolutionNote = try c.decodeIfPresent(String.self, forKey: .resolutionNote)
     }
 }

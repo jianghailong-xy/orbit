@@ -34,6 +34,8 @@ export interface EvidenceSendBackCard {
   note: string;
   /** OWNER: the account owner pressed Send back. SESSION: a session decided (`bySessionId` when known). */
   by: 'OWNER' | 'SESSION';
+  /** The person who sent it back, with OWNER; null for a session, absent on servers that predate the field. */
+  decidedById?: string | null;
   bySessionId: string | null;
   byTitle: string | null;
 }
@@ -58,6 +60,8 @@ export interface RunQuestionCard {
   answers: Record<string, string[]> | null;
   /** SESSION: the coordinator answered it. OWNER: the account owner did. Null while unanswered. */
   answeredBy: 'SESSION' | 'OWNER' | null;
+  /** The person who answered, with OWNER. Absent on servers that predate the field. */
+  decidedById?: string | null;
 }
 
 /** How much of a run's `notify` message is stored and handed to its coordinator. */

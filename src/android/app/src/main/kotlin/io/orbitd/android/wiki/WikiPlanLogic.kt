@@ -2,6 +2,7 @@ package io.orbitd.android.wiki
 
 import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.generated.Wiki
+import io.orbitd.android.core.teams.TeamAccounts
 import java.time.Instant
 import java.time.ZoneId
 import java.util.UUID
@@ -240,7 +241,8 @@ internal object WikiPlanLogic {
     }
     data class Shown(val version: Int, val status: ShownStatus, val origin: String, val baseVersion: Int?, val proposalId: String?,
         val categories: List<ShownCategory>, val docs: List<ShownDoc>, val target: WikiPlanRange, val gate: WikiPlanGateReport?,
-        val repoCheck: WikiPlanRepoCheck?, val model: String?, val createdAt: String?, val confirmedAt: String?)
+        val repoCheck: WikiPlanRepoCheck?, val model: String?, val createdAt: String?, val confirmedAt: String?,
+        val confirmedByUserId: String? = null)
 
     private class DocRow(val index: Int, val slug: String, val category: String, val title: String, val question: String,
         val audience: List<String>, val scopeIn: List<String>, val scopeOut: List<ShownScopeOut>, val length: WikiPlanRange,
@@ -284,7 +286,7 @@ internal object WikiPlanLogic {
         val (shownCategories, docs) = numbered(categories, rows)
         return Shown(version.version, shownStatus(version.status), version.origin ?: "maintenance", version.baseVersion, version.proposalId,
             shownCategories, docs, version.target ?: WikiPlanRange(20, 35), version.gate, version.repoCheck, version.model,
-            version.createdAt, version.confirmedAt)
+            version.createdAt, version.confirmedAt, version.confirmedByUserId)
     }
 
     fun newest(state: WikiPlanState) = state.draft ?: state.confirmed
@@ -313,13 +315,18 @@ internal object WikiPlanLogic {
         return "${counted(Wiki.categoryCount, shown.categories.size, l10n)} · ${counted(Wiki.documentCount, shown.docs.size, l10n)} · " +
             counted(Wiki.sectionCount, sections, l10n)
     }
-    fun meta(shown: Shown, job: WikiPlanJob?, docs: Pair<Int, Int>?, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = wikiEnL10n): List<String> = when (shown.status) {
+    fun meta(shown: Shown, job: WikiPlanJob?, docs: Pair<Int, Int>?, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = wikiEnL10n,
+        reader: TeamAccounts.Reader? = null): List<String> = when (shown.status) {
         ShownStatus.CONFIRMED -> buildList {
             val day = shown.confirmedAt?.let { WikiModeLogic.monthDay(it, zone, l10n) }
             val byMaintenance = shown.origin == "maintenance" && shown.proposalId != null
+            val name = reader?.decidedBy(shown.confirmedByUserId, l10n)
             add(
                 if (byMaintenance) {
                     if (day != null) l10n.t(Wiki.planConfirmedOnByMaintenance, mapOf("day" to day)) else l10n.t(Wiki.planConfirmedByMaintenance)
+                } else if (name != null) {
+                    if (day != null) l10n.t(Wiki.planConfirmedOnByMember, mapOf("name" to name, "day" to day))
+                    else l10n.t(Wiki.planConfirmedByMember, mapOf("name" to name))
                 } else {
                     if (day != null) l10n.t(Wiki.planConfirmedOnByYou, mapOf("day" to day)) else l10n.t(Wiki.planConfirmedByYou)
                 },
@@ -337,7 +344,7 @@ internal object WikiPlanLogic {
         else -> buildList {
             val asked = job?.trigger == "owner"
             if (shown.origin == "owner") add(if (shown.proposalId != null)
-                l10n.t(Wiki.planOriginAccepted, mapOf("base" to (shown.baseVersion ?: 0).toString()))
+                l10n.t(if (reader?.decidedBy(null, l10n) != null) Wiki.planOriginAcceptedByMember else Wiki.planOriginAccepted, mapOf("base" to (shown.baseVersion ?: 0).toString()))
             else l10n.t(Wiki.planOriginEdit, mapOf("base" to (shown.baseVersion ?: 0).toString())))
             else if (shown.baseVersion != null) add(if (asked)
                 l10n.t(Wiki.planOriginRedraftedAsked, mapOf("base" to shown.baseVersion.toString()))
@@ -349,7 +356,8 @@ internal object WikiPlanLogic {
         }
     }
     data class VersionRow(val version: Int, val status: ShownStatus, val note: String)
-    fun versionRows(versions: List<WikiPlanVersionSummary>, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = wikiEnL10n): List<VersionRow> {
+    fun versionRows(versions: List<WikiPlanVersionSummary>, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = wikiEnL10n,
+        reader: TeamAccounts.Reader? = null): List<VersionRow> {
         val rows = versions.map { row ->
             val at = WikiDocCopy.monthDayTime(row.confirmedAt ?: row.createdAt, zone, l10n) ?: ""
             // A version an Automatic space's maintenance made from a proposal and confirmed itself (`wikiPlanByMaintenance`).
@@ -359,7 +367,9 @@ internal object WikiPlanLogic {
                 else if (row.baseVersion != null) l10n.t(Wiki.planVerRedraft) else l10n.t(Wiki.planVerFirstDraft)
             val status = shownStatus(row.status)
             val note = when (status) {
-                ShownStatus.CONFIRMED -> if (byMaintenance) l10n.t(Wiki.planVerConfirmedByMaintenance, mapOf("at" to at)) else l10n.t(Wiki.planVerConfirmed, mapOf("at" to at))
+                ShownStatus.CONFIRMED -> if (byMaintenance) l10n.t(Wiki.planVerConfirmedByMaintenance, mapOf("at" to at))
+                    else reader?.decidedBy(row.confirmedByUserId, l10n)?.let { l10n.t(Wiki.planVerConfirmedByMember, mapOf("name" to it, "at" to at)) }
+                        ?: l10n.t(Wiki.planVerConfirmed, mapOf("at" to at))
                 ShownStatus.DRAFT -> l10n.t(Wiki.planVerWaiting, mapOf("made" to made, "at" to at))
                 else -> "$made · $at"
             }

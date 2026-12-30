@@ -974,7 +974,7 @@ private fun Header(state: ProjectPageState, doc: JsonObject, connected: Boolean,
             Spacer(Modifier.weight(1f))
             openItems()
         }
-        if (ProjectDoc.status(doc) == "DONE") Text(ProjectDoneWords(LocalOrbitL10n.current).provenance(doc.text("doneBy"), doc.objects("acceptedGaps").size), Modifier.testTag("project-done-by"),
+        if (ProjectDoc.status(doc) == "DONE") Text(ProjectDoneWords(LocalOrbitL10n.current, LocalAccounts.current.reader).provenance(doc), Modifier.testTag("project-done-by"),
             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (!connected) OfflineNote()
         state.copied?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = LocalOrbitColors.current.success) }
@@ -1582,13 +1582,15 @@ private fun TrackedListScope.blockersSection(doc: JsonObject, now: Instant, enab
             }
         }
     }
-    ProjectPage.blockersResolvedSummary(blockers, l10n = l10n)?.let { summary -> add("blockers-resolved") {
+    if (ProjectPage.blockersResolvedSummary(blockers, l10n = l10n) != null) add("blockers-resolved") {
+        val reader = LocalAccounts.current.reader
+        val summary = ProjectPage.blockersResolvedSummary(blockers, l10n = l10n, reader = reader).orEmpty()
         var open by rememberSaveable { mutableStateOf(false) }
         Column {
             Text("${if (open) "▾" else "▸"} $summary", Modifier.clickable { open = !open }, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (open) blockers.objects("resolved").forEach { Text(ProjectPage.blockerResolvedLine(it, l10n = l10n), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (open) blockers.objects("resolved").forEach { Text(ProjectPage.blockerResolvedLine(it, l10n = l10n, reader = reader), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
-    } }
+    }
 }
 
 private fun TrackedListScope.queueSection(state: ProjectPageState, enabled: Boolean, open: (OrbitRoute) -> Unit, l10n: OrbitL10n,

@@ -1,6 +1,7 @@
 package io.orbitd.android.projects
 
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.teams.TeamAccounts
 import kotlinx.serialization.json.*
 import java.time.Instant
 import java.time.ZoneId
@@ -21,6 +22,7 @@ object DoneCopy {
     const val MOVED_OUT_UNNUMBERED = Projects.criteriaMovedOutUnnumbered
     const val MOVED_FROM = Projects.criteriaMovedFrom
     const val MOVED_BY_YOU = Projects.criteriaMovedByYou
+    const val MOVED_BY_MEMBER = Projects.criteriaMovedByMember
     const val CONFIRM_SHEET_SCREENSHOT = Projects.confirmSheetScreenshot
     const val CONFIRM_SHEET_ATTACH = Projects.confirmSheetAttach
     const val CONFIRM_SHEET_UPLOADING = Projects.confirmSheetUploading
@@ -63,6 +65,7 @@ object DoneCopy {
     const val CRITERION_MODE_CONFIRMATION_HINT = Projects.criteriaModeConfirmationHint
     const val CRITERION_MODE_NOT_CHANGED = Projects.criteriaModeNotChanged
     const val CRITERION_CONFIRMED_BY_YOU = Projects.criteriaConfirmedByYou
+    const val CRITERION_CONFIRMED_BY_MEMBER = Projects.criteriaConfirmedByMember
     const val CRITERION_CONFIRMED_BY_COORDINATOR = Projects.criteriaConfirmedByCoordinator
     const val CRITERION_CHECK_PASSED = Projects.criteriaCheckPassed
     const val CRITERION_CHECK_FAILED = Projects.criteriaCheckFailed
@@ -95,6 +98,7 @@ object DoneCopy {
     const val CONFIRM_SHEET_CANCEL = Common.cancel
     const val CONFIRM_SHEET_NOT_RECORDED = Projects.confirmSheetNotRecorded
     const val DONE_ROW_BY_YOU = Projects.doneRowByYou
+    const val DONE_ROW_BY_MEMBER = Projects.doneRowByMember
     const val DONE_ROW_BY_COORDINATOR = Projects.doneRowByCoordinator
     const val DONE_ROW_CHECK_PASS = Projects.doneRowCheckPass
     const val DONE_ROW_CHECK_FAILED = Projects.doneRowCheckFailed
@@ -102,6 +106,7 @@ object DoneCopy {
     const val DONE_ROW_STALE = Projects.doneRowStale
     const val DONE_ROW_CHECKING = Projects.doneRowChecking
     const val DONE_ROW_CONFIRMED_BY_YOU = Projects.doneRowConfirmedByYou
+    const val DONE_ROW_CONFIRMED_BY_MEMBER = Projects.doneRowConfirmedByMember
     const val DONE_ROW_CONFIRMED_BY_COORDINATOR = Projects.doneRowConfirmedByCoordinator
     const val DONE_ROW_CONFIRMED_BY_CHECK = Projects.doneRowConfirmedByCheck
     const val ACCEPTANCE_STANDING_MIXED = Projects.acceptStandingMixed
@@ -137,16 +142,20 @@ object DoneCopy {
 }
 
 /** What the cards decide from those words — web's projectDone.ts helpers of the same names, over the same reads. */
-open class DoneFollowUpsWords(val l10n: OrbitL10n) {
+open class DoneFollowUpsWords(val l10n: OrbitL10n, private val reader: TeamAccounts.Reader? = null) {
     private fun t(key: String, vararg params: Pair<String, Any>) = l10n.t(key, mapOf(*params))
-    private val done get() = ProjectDoneWords(l10n)
+    private val done get() = ProjectDoneWords(l10n, reader)
+    /** [byYou], or [byMember] naming the member of a team who decided, where that is not the reader. */
+    private fun byPerson(id: String?, byYou: String, byMember: String) = reader?.decidedBy(id, l10n)?.let { t(byMember, "name" to it) } ?: t(byYou)
 
     /** `movedOutLead`: "Criterion 4 moved to" — the words before the destination's linked name. */
     fun movedOutLead(moved: JsonObject) = moved.number("ordinal")?.takeIf { it > 0 }?.let { t(DoneCopy.MOVED_OUT_CRITERION, "n" to "$it") }
         ?: t(DoneCopy.MOVED_OUT_UNNUMBERED)
     /** `movedByLine`: "by you · Nov 11, 19:40". */
-    fun movedBy(movedAt: String?, format: (String?) -> String? = { done.dateTime(it) }) =
-        format(movedAt)?.let { "${t(DoneCopy.MOVED_BY_YOU)} · $it" } ?: t(DoneCopy.MOVED_BY_YOU)
+    fun movedBy(movedAt: String?, movedByUserId: String? = null, format: (String?) -> String? = { done.dateTime(it) }): String {
+        val by = byPerson(movedByUserId, DoneCopy.MOVED_BY_YOU, DoneCopy.MOVED_BY_MEMBER)
+        return format(movedAt)?.let { "$by · $it" } ?: by
+    }
     /** `screenshotCount`: "1 screenshot", "2 screenshots" — or null for none. */
     fun screenshotCount(count: Int) = if (count <= 0) null else t(DoneCopy.CRITERION_SCREENSHOTS, "count" to count)
     private fun listed(values: List<Int>) = values.joinToString(t(Sessions.ownerRequestListSeparator))
@@ -235,8 +244,9 @@ open class DoneFollowUpsWords(val l10n: OrbitL10n) {
             val standing = criterion.obj("confirmation")
             if (satisfied) {
                 val by = when (standing?.obj("current")?.text("confirmerKind")) {
-                    "COORDINATOR" -> DoneCopy.DONE_ROW_BY_COORDINATOR; "AGENT_CHECK" -> DoneCopy.DONE_ROW_CHECK_PASS; else -> DoneCopy.DONE_ROW_BY_YOU }
-                return DoneFollowUps.RowState("$met · ${t(by)}", false)
+                    "COORDINATOR" -> t(DoneCopy.DONE_ROW_BY_COORDINATOR); "AGENT_CHECK" -> t(DoneCopy.DONE_ROW_CHECK_PASS)
+                    else -> byPerson(standing?.obj("current")?.text("decidedById"), DoneCopy.DONE_ROW_BY_YOU, DoneCopy.DONE_ROW_BY_MEMBER) }
+                return DoneFollowUps.RowState("$met · $by", false)
             }
             val why = when {
                 standing?.obj("checkRunning") != null -> DoneCopy.DONE_ROW_CHECKING
@@ -254,9 +264,10 @@ open class DoneFollowUpsWords(val l10n: OrbitL10n) {
     /** `confirmationLine`: who confirmed it, when, what they said, and how many screenshots. */
     fun confirmationLine(view: JsonObject?, zone: ZoneId = ZoneId.systemDefault()): String? {
         view ?: return null
-        val who = when (view.text("confirmerKind")) { "COORDINATOR" -> DoneCopy.DONE_ROW_CONFIRMED_BY_COORDINATOR
-            "AGENT_CHECK" -> DoneCopy.DONE_ROW_CONFIRMED_BY_CHECK; else -> DoneCopy.DONE_ROW_CONFIRMED_BY_YOU }
-        return listOfNotNull(t(who), done.date(view.text("at"), zone), view.text("note")?.takeIf { it.isNotEmpty() }?.let { "“$it”" },
+        val who = when (view.text("confirmerKind")) { "COORDINATOR" -> t(DoneCopy.DONE_ROW_CONFIRMED_BY_COORDINATOR)
+            "AGENT_CHECK" -> t(DoneCopy.DONE_ROW_CONFIRMED_BY_CHECK)
+            else -> byPerson(view.text("decidedById"), DoneCopy.DONE_ROW_CONFIRMED_BY_YOU, DoneCopy.DONE_ROW_CONFIRMED_BY_MEMBER) }
+        return listOfNotNull(who, done.date(view.text("at"), zone), view.text("note")?.takeIf { it.isNotEmpty() }?.let { "“$it”" },
             screenshotCount(view.strings("attachmentIds").size)).joinToString(" · ")
     }
 
@@ -274,17 +285,19 @@ open class DoneFollowUpsWords(val l10n: OrbitL10n) {
                 met = true
                 val said = current.text("note")?.takeIf { it.isNotEmpty() }
                 note = if (current.text("confirmerKind") == "AGENT_CHECK") said?.let { t(DoneCopy.CRITERION_PASS_NOTE, "note" to it) } else said?.let { "“$it”" }
-                t(when (current.text("confirmerKind")) { "COORDINATOR" -> DoneCopy.CRITERION_CONFIRMED_BY_COORDINATOR
-                    "AGENT_CHECK" -> DoneCopy.CRITERION_CHECK_PASSED; else -> DoneCopy.CRITERION_CONFIRMED_BY_YOU })
+                when (current.text("confirmerKind")) { "COORDINATOR" -> t(DoneCopy.CRITERION_CONFIRMED_BY_COORDINATOR)
+                    "AGENT_CHECK" -> t(DoneCopy.CRITERION_CHECK_PASSED)
+                    else -> byPerson(current.text("decidedById"), DoneCopy.CRITERION_CONFIRMED_BY_YOU, DoneCopy.CRITERION_CONFIRMED_BY_MEMBER) }
             }
             state == "CHECK_FAILED" && current != null -> {
                 note = current.text("note")?.takeIf { it.isNotEmpty() }?.let { t(DoneCopy.CRITERION_FAIL_NOTE, "note" to it) }
                 t(DoneCopy.CRITERION_CHECK_FAILED)
             }
             state == "STALE" && current != null -> {
-                val who = when (current.text("confirmerKind")) { "OWNER" -> DoneCopy.CRITERION_WHO_YOU; "COORDINATOR" -> DoneCopy.CRITERION_WHO_COORDINATOR
-                    else -> DoneCopy.CRITERION_WHO_CHECK }
-                note = t(DoneCopy.CRITERION_STALE_DETAIL, "who" to t(who), "r" to "${current.number("revision") ?: ""}",
+                val who = when (current.text("confirmerKind")) {
+                    "OWNER" -> reader?.decidedBy(current.text("decidedById"), l10n)?.replaceFirstChar { it.uppercaseChar() } ?: t(DoneCopy.CRITERION_WHO_YOU)
+                    "COORDINATOR" -> t(DoneCopy.CRITERION_WHO_COORDINATOR); else -> t(DoneCopy.CRITERION_WHO_CHECK) }
+                note = t(DoneCopy.CRITERION_STALE_DETAIL, "who" to who, "r" to "${current.number("revision") ?: ""}",
                     "date" to done.date(current.text("at"), zone).orEmpty())
                 t(DoneCopy.CRITERION_STALE)
             }

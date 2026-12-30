@@ -7080,6 +7080,7 @@ export class WikiService {
         op: string;
         decision: string;
         origin: string;
+        authorUserId: string | null;
         appliedByMode: string | null;
         spotCheck: boolean;
         at: Date;
@@ -7102,6 +7103,9 @@ export class WikiService {
              o."op" AS "op",
              o."decision" AS "decision",
              c."origin" AS "origin",
+             (SELECT r."author_user_id" FROM "wiki_entry_revision" r
+               WHERE r."entry_id" = e."id" AND r."owner_id" = o."owner_id" AND r."changeset_op_id" = o."id"
+               ORDER BY r."revision" DESC LIMIT 1) AS "authorUserId",
              o."applied_by_mode" AS "appliedByMode",
              o."spot_check" AS "spotCheck",
              CASE WHEN o."applied_by_mode" IS NULL THEN o."decided_at" ELSE COALESCE(o."verified_at", c."created_at") END AS "at",
@@ -7143,6 +7147,7 @@ export class WikiService {
         op: row.op,
         decision: row.decision,
         origin: row.origin,
+        authorUserId: row.authorUserId,
         appliedByMode: row.appliedByMode,
         spotCheck: row.spotCheck,
         at: row.at.toISOString(),

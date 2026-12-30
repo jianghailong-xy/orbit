@@ -221,7 +221,7 @@ extension ProjectPage {
 
     /// How one blocker ended, and when: "Auto-resolved — its condition no longer holds (08-21 16:12)".
     public static func blockerResolution(_ blocker: ProjectBlocker, timeZone: TimeZone = .current,
-                                         l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+                                         l10n: OrbitL10n = OrbitL10n(.en), reader: TeamAccounts.Reader? = nil) -> String {
         let when = blocker.resolvedAt.flatMap(RelativeTime.parse).map { " (\(shortTime($0, timeZone)))" } ?? ""
         let note = blocker.resolutionNote?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         switch blocker.resolvedBy {
@@ -229,8 +229,9 @@ extension ProjectPage {
             return l10n.t(P.projectBlockerAutoResolved,
                           ["note": .text(note.isEmpty ? l10n.t(P.projectBlockerConditionGone) : note), "when": .text(when)])
         case "USER":
-            return l10n.t(P.projectBlockerResolvedByYou,
-                          ["note": .text(note.isEmpty ? l10n.t(P.projectBlockerNoReason) : note), "when": .text(when)])
+            return l10n.decided(P.projectBlockerResolvedByYou, P.projectBlockerResolvedByMember,
+                                by: reader?.decidedBy(blocker.resolvedByUserId, l10n: l10n),
+                                ["note": .text(note.isEmpty ? l10n.t(P.projectBlockerNoReason) : note), "when": .text(when)])
         case "COORDINATOR":
             return note.isEmpty ? l10n.t(P.projectBlockerResolvedByCoordinator, ["when": .text(when)])
                 : l10n.t(P.projectBlockerResolvedByCoordinatorNote, ["note": .text(note), "when": .text(when)])
@@ -258,19 +259,20 @@ extension ProjectPage {
 
     /// One resolved row: the blocker, then how it ended.
     public static func blockerResolvedLine(_ blocker: ProjectBlocker, timeZone: TimeZone = .current,
-                                           l10n: OrbitL10n = OrbitL10n(.en)) -> String {
-        "\(blockerName(blocker, l10n: l10n)) — \(blockerResolution(blocker, timeZone: timeZone, l10n: l10n))"
+                                           l10n: OrbitL10n = OrbitL10n(.en), reader: TeamAccounts.Reader? = nil) -> String {
+        "\(blockerName(blocker, l10n: l10n)) — \(blockerResolution(blocker, timeZone: timeZone, l10n: l10n, reader: reader))"
     }
 
     /// "4 resolved · latest: Auto-resolved — its condition no longer holds (08-21 16:12)"; nil when
     /// none were.
     public static func blockersResolvedSummary(_ blockers: ProjectBlockers,
                                                timeZone: TimeZone = .current,
-                                               l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+                                               l10n: OrbitL10n = OrbitL10n(.en),
+                                               reader: TeamAccounts.Reader? = nil) -> String? {
         guard blockers.resolvedCount > 0, let latest = blockers.resolved.first else { return nil }
         return l10n.t(P.projectBlockersResolved,
                       ["count": .number(blockers.resolvedCount),
-                       "line": .text(blockerResolution(latest, timeZone: timeZone, l10n: l10n))])
+                       "line": .text(blockerResolution(latest, timeZone: timeZone, l10n: l10n, reader: reader))])
     }
 
     /// What the resolve dialog says under its title, in the web dialog's order: which blocker, the

@@ -27,6 +27,7 @@ import { CriteriaChangeList, criteriaChangeRows } from './CriteriaChangeList';
 import { RunSettingsSummary } from './RunSettingsSummary';
 import { SessionStartProjectCard } from './StartProjectCard';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
+import { DECIDED_BY_READER, type DecidedBy, useDecidedBy } from '../lib/teamAccount';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
@@ -348,16 +349,20 @@ export function acceptanceConfirmationStaleExplanation(
  *  in the fold (`acceptanceReceiptSeal`), where it is proof rather than the headline. One sentence,
  *  whether it is drawn the second the door answers or a week later on another device
  *  (`AcceptanceConfirmationCopyParityTests`). */
-export function acceptanceConfirmedLine(confirmation: RecordedStandardSetConfirmation, t: TranslateFn = englishT): string {
-  return t('sessions.approvalReceiptStarted', { count: String(confirmation.criteriaMaterial.length) });
+export function acceptanceConfirmedLine(confirmation: RecordedStandardSetConfirmation, t: TranslateFn = englishT, decidedBy: DecidedBy = DECIDED_BY_READER): string {
+  const name = decidedBy(confirmation.confirmedById);
+  const count = String(confirmation.criteriaMaterial.length);
+  return name ? t('sessions.approvalReceiptStartedByMember', { name, count }) : t('sessions.approvalReceiptStarted', { count });
 }
 
 /** …and what every other confirmation records: the project was running already, and the press
  *  confirmed a version of its criteria rather than starting it — with what that version changed
  *  since the confirmation before it, which the record now keeps (`changes`), so every device and
  *  every reload says the same. A record older than that keeps no changes and says the count alone. */
-export function acceptanceReconfirmedLine(confirmation: RecordedStandardSetConfirmation, t: TranslateFn = englishT): string {
-  const line = t('sessions.approvalReceiptConfirmed', { count: String(confirmation.criteriaMaterial.length) });
+export function acceptanceReconfirmedLine(confirmation: RecordedStandardSetConfirmation, t: TranslateFn = englishT, decidedBy: DecidedBy = DECIDED_BY_READER): string {
+  const name = decidedBy(confirmation.confirmedById);
+  const count = String(confirmation.criteriaMaterial.length);
+  const line = name ? t('sessions.approvalReceiptConfirmedByMember', { name, count }) : t('sessions.approvalReceiptConfirmed', { count });
   const changes = confirmation.changes;
   if (!changes) return line;
   const moved = criteriaChangeSummary({
@@ -375,10 +380,10 @@ export function acceptanceReconfirmedLine(confirmation: RecordedStandardSetConfi
 
 /** Which of the two a record says: a confirmation that started the project carries what the start
  *  left it with (`startedWith`), and one that started nothing does not. */
-export function acceptanceReceiptLine(confirmation: RecordedStandardSetConfirmation, t: TranslateFn = englishT): string {
+export function acceptanceReceiptLine(confirmation: RecordedStandardSetConfirmation, t: TranslateFn = englishT, decidedBy: DecidedBy = DECIDED_BY_READER): string {
   return confirmation.startedWith
-    ? acceptanceConfirmedLine(confirmation, t)
-    : acceptanceReconfirmedLine(confirmation, t);
+    ? acceptanceConfirmedLine(confirmation, t, decidedBy)
+    : acceptanceReconfirmedLine(confirmation, t, decidedBy);
 }
 
 /** The fold's toggle, closed: what it opens and how much of it there is. */
@@ -392,14 +397,17 @@ export function acceptanceReceiptWordsGone(n: number, t: TranslateFn = englishT)
 }
 
 /** Under a record whose words were kept, once some of them have moved: which, by number. */
-export function acceptanceReceiptMovedNote(ordinals: number[], t: TranslateFn = englishT): string {
+export function acceptanceReceiptMovedNote(ordinals: number[], t: TranslateFn = englishT, name: string | null = null): string {
   const sorted = [...ordinals].sort((a, b) => a - b);
-  return sorted.length === 1
-    ? t('sessions.approvalReceiptMovedOne', { ordinal: String(sorted[0]) })
-    : t('sessions.approvalReceiptMovedMany', {
-        ordinals: sorted.slice(0, -1).join(t('sessions.ownerRequestListSeparator')),
-        last: String(sorted[sorted.length - 1]),
-      });
+  if (sorted.length === 1) {
+    const ordinal = String(sorted[0]);
+    return name ? t('sessions.approvalReceiptMovedOneByMember', { name, ordinal }) : t('sessions.approvalReceiptMovedOne', { ordinal });
+  }
+  const moved = {
+    ordinals: sorted.slice(0, -1).join(t('sessions.ownerRequestListSeparator')),
+    last: String(sorted[sorted.length - 1]),
+  };
+  return name ? t('sessions.approvalReceiptMovedManyByMember', { name, ...moved }) : t('sessions.approvalReceiptMovedMany', moved);
 }
 
 /** The last line of the fold: the version this record names, as proof. */
@@ -408,7 +416,7 @@ export function acceptanceReceiptSeal(confirmation: RecordedStandardSetConfirmat
 }
 
 /** The note under the fold's list, or null when there is nothing to say. */
-export function acceptanceReceiptNote(confirmation: RecordedStandardSetConfirmation, t: TranslateFn = englishT): string | null {
+export function acceptanceReceiptNote(confirmation: RecordedStandardSetConfirmation, t: TranslateFn = englishT, decidedBy: DecidedBy = DECIDED_BY_READER): string | null {
   const criteria = confirmation.criteria ?? [];
   if (confirmation.wordingRecorded === false) {
     const gone = criteria.filter((item) => item.text === null).length;
@@ -417,19 +425,22 @@ export function acceptanceReceiptNote(confirmation: RecordedStandardSetConfirmat
   const moved = criteria
     .filter((item) => item.since !== 'UNCHANGED' && item.ordinal !== null)
     .map((item) => item.ordinal as number);
-  return moved.length > 0 ? acceptanceReceiptMovedNote(moved, t) : null;
+  return moved.length > 0 ? acceptanceReceiptMovedNote(moved, t, decidedBy(confirmation.confirmedById)) : null;
 }
 
 /** Who made it and when, under that line — the stamp the other receipts carry (`by you at 09:15`),
  *  from the same clock. The door this card is pressed at takes the browser's own credential and
- *  refuses any request carrying an acting session, so "by you" is not a guess about who is reading:
- *  an agent is never between the press and the record. */
+ *  refuses any request carrying an acting session, so an agent is never between the press and the
+ *  record; in a team the record names the member who pressed to everybody but them. */
 export function acceptanceReceiptStamp(
   confirmation: RecordedStandardSetConfirmation,
   t: TranslateFn = englishT,
   language: UiLanguage = 'en',
+  decidedBy: DecidedBy = DECIDED_BY_READER,
 ): string {
-  return t('projects.confirmReceiptByYouAt', { time: receiptMoment(confirmation.confirmedAt, language) });
+  const name = decidedBy(confirmation.confirmedById);
+  const time = receiptMoment(confirmation.confirmedAt, language);
+  return name ? t('projects.confirmReceiptByMemberAt', { name, time }) : t('projects.confirmReceiptByYouAt', { time });
 }
 
 /**
@@ -626,6 +637,7 @@ export function AcceptanceConfirmationReceipt({
   confirmation: RecordedStandardSetConfirmation;
 }): JSX.Element {
   const { t, resolved } = useLocale();
+  const decidedBy = useDecidedBy();
   const started = confirmation.startedWith ?? null;
   return (
     <div className="approval-card settlement-receipt" id={ACCEPTANCE_RECEIPT_ID}>
@@ -638,7 +650,7 @@ export function AcceptanceConfirmationReceipt({
         </Tooltip>
       </div>
       <div className="approval-body settlement-receipt-body">
-        <p className="settlement-receipt-line">{acceptanceReceiptLine(confirmation, t)}</p>
+        <p className="settlement-receipt-line">{acceptanceReceiptLine(confirmation, t, decidedBy)}</p>
         {/* A start's record says what the project was started WITH — the settings the owner
             pressed, as the start recorded them, and which of them the owner changed from the
             coordinator's suggestion. Off the record, not off today's settings. */}
@@ -649,7 +661,7 @@ export function AcceptanceConfirmationReceipt({
             differs={started.differsFromRequest}
           />
         ) : null}
-        <p className="settlement-receipt-stamp">{acceptanceReceiptStamp(confirmation, t, resolved)}</p>
+        <p className="settlement-receipt-stamp">{acceptanceReceiptStamp(confirmation, t, resolved, decidedBy)}</p>
         <AcceptanceReceiptFold confirmation={confirmation} />
       </div>
     </div>
@@ -677,7 +689,7 @@ export function AcceptanceReceiptFold({
   const criteria = confirmation.criteria ?? [];
   if (criteria.length === 0) return null;
   const added = new Set((confirmation.changes?.added ?? []).map((change) => change.key));
-  const note = acceptanceReceiptNote(confirmation, t);
+  const note = acceptanceReceiptNote(confirmation, t, useDecidedBy());
   return (
     <details className="settlement-receipt-fold">
       <summary className="settlement-card-read">

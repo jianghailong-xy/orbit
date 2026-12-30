@@ -10,6 +10,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
@@ -17,8 +20,12 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import io.orbitd.android.core.teams.AccountRole
 import io.orbitd.android.directory.WorkspaceMachinesCopy
 import io.orbitd.android.management.ManagementFixture
+import io.orbitd.android.teams.AccountsState
+import io.orbitd.android.teams.LocalAccounts
+import io.orbitd.android.teams.accountsAs
 import io.orbitd.android.ui.OrbitTheme
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.*
@@ -59,6 +66,8 @@ class GithubFolderOptionTest {
     private val settingsOpened = CopyOnWriteArrayList<Unit>()
     private val ranOn = CopyOnWriteArrayList<List<String>>()
 
+    private var accounts by mutableStateOf(AccountsState())
+
     @Before fun reset() = ManagementFixture.reset()
 
     /** The machine's answer about a folder: `orbit-web` is there already, anything else is free. */
@@ -72,7 +81,8 @@ class GithubFolderOptionTest {
         runners: List<JsonObject> = listOf(runner)) {
         compose.setContent {
             OrbitTheme(darkTheme = false) {
-                CompositionLocalProvider(LocalUriHandler provides object : UriHandler { override fun openUri(uri: String) { opened += uri } }) {
+                CompositionLocalProvider(LocalUriHandler provides object : UriHandler { override fun openUri(uri: String) { opened += uri } },
+                    LocalAccounts provides accounts) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         Column(Modifier.verticalScroll(rememberScrollState()).padding(14.dp)) {
                             MachineSetupCard(
@@ -141,6 +151,23 @@ class GithubFolderOptionTest {
         compose.ghAwait(MachineSetupCopy.SETUP_FOLDER_HINT)
         compose.onNodeWithTag("setup-new-folder-name").assertExists()
         compose.onAllNodesWithText(MachineSetupCopy.SETUP_GITHUB_SEARCH, useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    /** Adding a machine to a team needs an ADMIN (apiserver auth/team-role-cases.ts); a personal account's is its own to add. */
+    @Test fun onlyWhoMayAddAMachineIsOfferedToConnectOne() {
+        card(FakeGithub(GithubIntegration(available = false, connected = false)))
+        listOf(null to true, AccountRole.OWNER to true, AccountRole.ADMIN to true, AccountRole.MEMBER to false, AccountRole.VIEWER to false).forEach { (role, offered) ->
+            accounts = accountsAs(role)
+            compose.waitForIdle()
+            compose.onNodeWithTag("setup-machine-picker").performClick()
+            compose.waitForIdle()
+            // The picker's own line and the machine's in its menu: the menu is open for every role.
+            val machine = compose.onAllNodesWithText("orbit@austin", substring = true).fetchSemanticsNodes().size
+            assertTrue("$role: the menu lists the machine", machine > 1)
+            assertEquals("$role", if (offered) 1 else 0, compose.onAllNodesWithText("Connect a machine…").fetchSemanticsNodes().size)
+            compose.onAllNodesWithText("orbit@austin", substring = true).onLast().performClick()
+            compose.waitForIdle()
+        }
     }
 
     /** Run on lists Orbit Cloud first wherever the machine list has it; the machine the card opened on stays the one ticked. */

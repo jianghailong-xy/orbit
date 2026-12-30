@@ -207,7 +207,7 @@ const evidenceInclude = {
   // reason a revision was sent back is every session's to read, not only the deciding session's.
   decisions: {
     take: 1,
-    select: { decision: true, note: true, decidedAt: true, decidedByType: true },
+    select: { decision: true, note: true, decidedAt: true, decidedByType: true, decidedById: true },
   },
 } satisfies Prisma.TaskCompletionEvidenceInclude;
 

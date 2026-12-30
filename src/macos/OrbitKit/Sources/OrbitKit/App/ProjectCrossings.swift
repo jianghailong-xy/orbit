@@ -129,6 +129,8 @@ public struct ProjectCrossing: Decodable, Equatable, Sendable, Identifiable {
     public var reason: String?
     public let requestedAt: String
     public let decidedAt: String?
+    /// Who answered. Nil while it waits.
+    public let decidedByUserId: String?
     public let expiresAt: String?
     /// `title` and `reason` in the owner's language (Settings › Translation); nil until translated.
     public let translation: OwnerCardTranslation?
@@ -141,7 +143,8 @@ public struct ProjectCrossing: Decodable, Equatable, Sendable, Identifiable {
                 requestedCriterion: Criterion? = nil,
                 withdrawnCriterion: Criterion? = nil, crossingKey: String, state: String, title: String,
                 reason: String? = nil, requestedAt: String, decidedAt: String? = nil,
-                expiresAt: String? = nil, translation: OwnerCardTranslation? = nil) {
+                expiresAt: String? = nil, translation: OwnerCardTranslation? = nil,
+                decidedByUserId: String? = nil) {
         self.id = id
         self.publicId = publicId
         self.fromProjectId = fromProjectId
@@ -163,6 +166,7 @@ public struct ProjectCrossing: Decodable, Equatable, Sendable, Identifiable {
         self.reason = reason
         self.requestedAt = requestedAt
         self.decidedAt = decidedAt
+        self.decidedByUserId = decidedByUserId
         self.expiresAt = expiresAt
         self.translation = translation
     }
@@ -172,7 +176,7 @@ public struct ProjectCrossing: Decodable, Equatable, Sendable, Identifiable {
         case fromProject, toProject, kind, subjectTaskId, subjectTaskPublicId, subjectTask
         case requestedBySession
         case requestedCriterion, withdrawnCriterion, crossingKey, state, title, reason
-        case requestedAt, decidedAt, expiresAt, translation
+        case requestedAt, decidedAt, decidedByUserId, expiresAt, translation
     }
 
     /// What a row cannot be answered without is required: which row, its source, what it is and
@@ -204,6 +208,7 @@ public struct ProjectCrossing: Decodable, Equatable, Sendable, Identifiable {
         translation = (try? c.decodeIfPresent(OwnerCardTranslation.self, forKey: .translation)) ?? nil
         requestedAt = (try? c.decodeIfPresent(String.self, forKey: .requestedAt)) ?? ""
         decidedAt = try? c.decodeIfPresent(String.self, forKey: .decidedAt)
+        decidedByUserId = try? c.decodeIfPresent(String.self, forKey: .decidedByUserId)
         expiresAt = try? c.decodeIfPresent(String.self, forKey: .expiresAt)
     }
 

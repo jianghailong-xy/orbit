@@ -223,9 +223,11 @@ describe('the task pages in Chinese', () => {
         <TaskStatusPill status="OPEN" queued queuedOnHold />
         <TaskStatusPill status="IN_PROGRESS" />
         <TaskSignInHoldNote hold={{ kind: 'ENGINE_SIGNED_OUT', engine: 'claude', engineLabel: 'Claude Code', runnerId: 'r', runnerName: 'mac' }} />
+        <TaskSignInHoldNote hold={{ kind: 'ENGINE_SIGNED_OUT', engine: 'claude', engineLabel: 'Claude Code', runnerId: 'r', runnerName: 'mac', askedBy: { name: 'Mei' }, reason: 'Mei is not signed in to Claude Code on mac' }} />
       </>,
       zh('sessions.displayOnHold'),
     );
+    expect(container.textContent).toContain('已搁置：Mei 未在 mac 上登录 Claude Code');
     expect(container.textContent).toContain(zh('common.statusInProgress'));
     expect(englishLeft()).toEqual([]);
   });

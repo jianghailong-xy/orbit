@@ -50,6 +50,7 @@ import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.projects.ProjectApi
 import io.orbitd.android.projects.failureReason
 import io.orbitd.android.taskprojects.canWrite
+import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.ui.LocalOrbitColors
 import io.orbitd.android.ui.OrbitTheme
 import java.time.Instant
@@ -834,7 +835,7 @@ private fun CompactLandingCandidateCard(
     }
     val elapsed = InlineLandingCalls.durationLabel(candidate.createdAt, candidate.settledAt, now, LocalOrbitL10n.current)
     val heading = when {
-        isDeclined -> listOfNotNull("× ${reviewCopy.youDeclined}", candidate.settledAt?.let { OwnerReview.receiptTime(it, now) })
+        isDeclined -> listOfNotNull("× ${reviewCopy.declinedBy(candidate, LocalAccounts.current.reader)}", candidate.settledAt?.let { OwnerReview.receiptTime(it, now) })
             .joinToString(" · ")
         agentsFixing -> "◐ ${reviewCopy.agentsFixingTitle}"
         reviewMode == OwnerReviewMode.COORDINATOR -> "◐ ${reviewCopy.coordinatorSorting}"

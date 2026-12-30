@@ -229,13 +229,16 @@ final class IPadProjectColumnShotsTests: XCTestCase {
 
 /// A loopback HTTP server: a GET by path from `routes`, 404 for the rest, one request per connection. The app's own
 /// REST session takes no `URLProtocol`, so the models read this as they read a real server. Only Open has sessions.
-private final class ColumnStubServer: @unchecked Sendable {
+/// `refused` answers a write ("POST /api/…") with a 409 and that body.
+final class ColumnStubServer: @unchecked Sendable {
     private let listener: NWListener
     private let routes: [String: Data]
+    private let refused: [String: Data]
     private let queue = DispatchQueue(label: "ipad-column-shots")
 
-    init(routes: [String: Data]) throws {
+    init(routes: [String: Data], refused: [String: Data] = [:]) throws {
         self.routes = routes
+        self.refused = refused
         listener = try NWListener(using: .tcp, on: .any)
     }
 
@@ -265,8 +268,9 @@ private final class ColumnStubServer: @unchecked Sendable {
             let target = line[1].split(separator: "?", maxSplits: 1).map(String.init)
             var body = line[0] == "GET" ? routes[target[0]] : nil
             if target[0] == "/api/sessions", target.count > 1, target[1].contains("view=completed") { body = Data("[]".utf8) }
-            let payload = body ?? Data("{}".utf8)
-            let head = "HTTP/1.1 \(body == nil ? "404 Not Found" : "200 OK")\r\nContent-Type: application/json\r\nContent-Length: \(payload.count)\r\nConnection: close\r\n\r\n"
+            let refusal = refused["\(line[0]) \(target[0])"]
+            let payload = body ?? refusal ?? Data("{}".utf8)
+            let head = "HTTP/1.1 \(refusal != nil ? "409 Conflict" : body == nil ? "404 Not Found" : "200 OK")\r\nContent-Type: application/json\r\nContent-Length: \(payload.count)\r\nConnection: close\r\n\r\n"
             connection.send(content: Data(head.utf8) + payload, completion: .contentProcessed { _ in connection.cancel() })
         }
     }

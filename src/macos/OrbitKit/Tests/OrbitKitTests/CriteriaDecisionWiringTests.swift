@@ -322,7 +322,7 @@ final class CriteriaDecisionWiringTests: XCTestCase {
         let card = try receiptCard()
         XCTAssertTrue(card.contains("title: CriteriaDecisions.Words(l10n).recordedHeading"),
                       "the heading is the record's, not the question's — the question is answered")
-        XCTAssertTrue(card.contains("CriteriaDecisions.receiptLine(settled, l10n: l10n)"),
+        XCTAssertTrue(card.contains("CriteriaDecisions.receiptLine(settled, l10n: l10n, reader: app?.teamReader)"),
                       "and the line is OrbitKit's, from the answer the row carries")
         XCTAssertFalse(card.contains("ApprovalActions"),
                        "a record has no answers left to offer")
