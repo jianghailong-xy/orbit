@@ -18,7 +18,6 @@ import {
   type UseInfiniteQueryOptions,
 } from '@tanstack/react-query';
 import {
-  ArrowRightOutlined,
   CaretDownOutlined,
   CaretRightOutlined,
   CalendarOutlined,
@@ -27,7 +26,6 @@ import {
   EllipsisOutlined,
   FileOutlined,
   FolderOutlined,
-  HistoryOutlined,
   LoadingOutlined,
   PlusOutlined,
   ReadOutlined,
@@ -61,6 +59,7 @@ import { Menu } from './ui/Menu';
 import { useConfirm } from './ui/ConfirmDialog';
 import { COMPLETE_WITH_QUESTIONS_COPY, questionsCompleteEnds } from '../lib/ownerRequests';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
+import { HeaderArrowIcon, HeaderCloseIcon, HeaderHistoryIcon, HeaderNewIcon } from './SessionHeaderIcons';
 import { ApprovalPanel } from './ApprovalPanel';
 import { useModeCapsule } from './ModeCapsule';
 import { PendingTray } from './PendingTray';
@@ -368,13 +367,13 @@ export function WikiChatPanel({
                 else activity.onOpen();
               }}
             >
-              <HistoryOutlined />
+              <HeaderHistoryIcon />
             </button>
           </Tooltip>
         )}
         <Tooltip content={currentTranslator().t('wiki.chatNew')} side="bottom">
           <button type="button" className="wk-chat-ib" aria-label={currentTranslator().t('wiki.chatNew')} onClick={() => pick(WIKI_CHAT_NEW_PARAM)}>
-            <PlusOutlined />
+            <HeaderNewIcon />
           </button>
         </Tooltip>
         <Tooltip content={currentTranslator().t('wiki.chatOpenSession')} side="bottom">
@@ -385,12 +384,12 @@ export function WikiChatPanel({
             disabled={fresh || history || viewed}
             onClick={() => navigate(`/sessions/${encodeId(sessionId!)}`)}
           >
-            <ArrowRightOutlined />
+            <HeaderArrowIcon />
           </button>
         </Tooltip>
         <Tooltip content={currentTranslator().t('wiki.chatClose')} side="bottom" align="end">
           <button type="button" className="wk-chat-ib" aria-label={currentTranslator().t('wiki.chatClose')} onClick={onClose}>
-            <CloseOutlined />
+            <HeaderCloseIcon />
           </button>
         </Tooltip>
       </div>

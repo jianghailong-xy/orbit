@@ -5,7 +5,7 @@ import { SESSION_END_SELECT, sessionStopsSandbox } from './sandbox-session-end';
 
 /**
  * What a sandbox remembers of its preview's files: the `kept_mount_*` columns of `managed_sandbox`, together one wish
- * (docs/sandbox-worktree-mount-plan.md §6.14; migration 2490; the owner's ruling 35NNj32BKxqPOO2ZU6FhB). These are its
+ * (docs/sandbox-worktree-mount-plan.md §6.14; migration 2491; the owner's ruling 35NNj32BKxqPOO2ZU6FhB). These are its
  * only writes, each in a transaction that holds the account's sandbox lock (managed-sandbox-capacity.ts), so a wake, an
  * unmount and a runner's report never cross:
  *

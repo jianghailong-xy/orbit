@@ -456,10 +456,17 @@ extension OrbitL10n {
         public static let feedbackSentAt = "common.feedbackSentAt"
         public static let feedbackShowSent = "common.feedbackShowSent"
         public static let feedbackHideSent = "common.feedbackHideSent"
+        public static let feedbackByAgent = "common.feedbackByAgent"
+        public static let feedbackMarked = "common.feedbackMarked"
+        public static let feedbackNew = "common.feedbackNew"
+        public static let feedbackUnreadStatus = "common.feedbackUnreadStatus"
+        public static let feedbackUnreadUpdate = "common.feedbackUnreadUpdate"
+        public static let guideTitleUnread = "common.guideTitleUnread"
+        public static let guideHistoryUnread = "common.guideHistoryUnread"
     }
 
     static let commonEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 455)
+        var m = [String: [Node]](minimumCapacity: 462)
         fillCommonEn0(&m)
         fillCommonEn1(&m)
         fillCommonEn2(&m)
@@ -936,10 +943,17 @@ extension OrbitL10n {
         m["common.feedbackSentAt"] = [.text("Sent by you · "), .arg("time")]
         m["common.feedbackShowSent"] = [.text("Show what was sent")]
         m["common.feedbackHideSent"] = [.text("Hide what was sent")]
+        m["common.feedbackByAgent"] = [.arg("name"), .text("'s agent")]
+        m["common.feedbackMarked"] = [.text("marked "), .arg("status")]
+        m["common.feedbackNew"] = [.text("New")]
+        m["common.feedbackUnreadStatus"] = [.arg("status"), .text(": "), .arg("title")]
+        m["common.feedbackUnreadUpdate"] = [.text("Update: "), .arg("title")]
+        m["common.guideTitleUnread"] = [.plural("count", ["one": [.text("Orbit Assistant, "), .arg("count"), .text(" unread update")], "other": [.text("Orbit Assistant, "), .arg("count"), .text(" unread updates")]])]
+        m["common.guideHistoryUnread"] = [.plural("count", ["one": [.text("Past conversations, "), .arg("count"), .text(" unread update")], "other": [.text("Past conversations, "), .arg("count"), .text(" unread updates")]])]
     }
 
     static let commonZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 455)
+        var m = [String: [Node]](minimumCapacity: 462)
         fillCommonZhHans0(&m)
         fillCommonZhHans1(&m)
         fillCommonZhHans2(&m)
@@ -1416,5 +1430,12 @@ extension OrbitL10n {
         m["common.feedbackSentAt"] = [.text("由你发送 · "), .arg("time")]
         m["common.feedbackShowSent"] = [.text("查看发送的内容")]
         m["common.feedbackHideSent"] = [.text("收起发送的内容")]
+        m["common.feedbackByAgent"] = [.arg("name"), .text(" 的智能体")]
+        m["common.feedbackMarked"] = [.text("标记为"), .arg("status")]
+        m["common.feedbackNew"] = [.text("新消息")]
+        m["common.feedbackUnreadStatus"] = [.arg("status"), .text("："), .arg("title")]
+        m["common.feedbackUnreadUpdate"] = [.text("有进展："), .arg("title")]
+        m["common.guideTitleUnread"] = [.plural("count", ["one": [.text("Orbit 助手，"), .arg("count"), .text(" 条未读进展")], "other": [.text("Orbit 助手，"), .arg("count"), .text(" 条未读进展")]])]
+        m["common.guideHistoryUnread"] = [.plural("count", ["one": [.text("历史对话，"), .arg("count"), .text(" 条未读进展")], "other": [.text("历史对话，"), .arg("count"), .text(" 条未读进展")]])]
     }
 }

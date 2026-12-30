@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { HelpAskConversation, HelpAskList, HelpAskMessage, HelpArticleMeta, HelpIndex } from '@orbit/shared';
+import type { FeedbackUnreadList, HelpAskConversation, HelpAskList, HelpAskMessage, HelpArticleMeta, HelpIndex } from '@orbit/shared';
 import { GuideProvider, useGuide, type GuideAt } from '../lib/guide';
 import { HelpDrawerProvider } from '../lib/helpDrawer';
 import { rightSlot, useSlotOccupant } from '../lib/rightSlot';
@@ -64,6 +64,7 @@ let conversation: HelpAskConversation = ANSWERED;
 let list: HelpAskList = { questions: [] };
 /** Every request the panel made, as `METHOD url`. */
 let requests: string[] = [];
+let unread: FeedbackUnreadList = { reports: [] };
 let container: HTMLDivElement;
 let root: Root | null = null;
 
@@ -77,6 +78,7 @@ beforeEach(() => {
   conversation = ANSWERED;
   list = { questions: [] };
   requests = [];
+  unread = { reports: [] };
   guideKey = true;
   Element.prototype.scrollIntoView = function scrollIntoView() {
     return Promise.resolve();
@@ -90,6 +92,8 @@ beforeEach(() => {
           ? [200, INDEX]
           : url === '/api/help/articles/a-machine-shows-offline'
             ? [200, { ...INDEX.articles[1], body: 'A machine that sleeps stops beating.' }]
+            : url === '/api/help/ask/updates'
+              ? [200, unread]
             : url === '/api/help/ask/conversations'
               ? [200, list]
               : url === '/api/help/ask' && init?.method === 'POST'
@@ -104,6 +108,8 @@ beforeEach(() => {
                       ? [200, []]
                       : url === '/api/workspaces'
                         ? [200, []]
+                        : url.endsWith('/updates/u-1/read')
+                          ? [200, {}]
                         : [404, { statusCode: 404, message: `Cannot GET ${url}` }];
       return new Response(JSON.stringify(answer[1]), { status: answer[0], headers: { 'content-type': 'application/json' } });
     }),
@@ -196,6 +202,36 @@ const drawer = () => container.querySelector<HTMLElement>('aside.help-drawer');
 const button = (name: string, within: ParentNode = container) =>
   [...within.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.getAttribute('aria-label') === name);
 const chip = () => panel()!.querySelector('[data-help-ask-chip]')?.textContent;
+
+describe('unread updates on feedback (board 11)', () => {
+  const REPORT = { askId: 's-ask', feedbackId: 'f-1', title: 'Merge spins', count: 1, status: 'resolved' as const, note: 'Fixed. Try again.' };
+  const row = () => panel()!.querySelector<HTMLElement>('.guide-unread-row');
+
+  it('is the first line of the panel, opens the report, and is gone once that was shown', async () => {
+    unread = { reports: [REPORT] };
+    list = { questions: [{ id: 's-ask', title: 'Merge is broken', origin: null, outcome: 'answered', createdAt: AT, sentTo: null }] };
+    conversation = {
+      ...ANSWERED,
+      messages: [said('user', 'Merge is broken'), { ...said('assistant', 'Here.'), card: { kind: 'send-feedback', feedbackId: 'f-1', feedback: 'bug', title: 'Merge spins', report: 'It spins' } }],
+      feedback: [{
+        id: 'f-1', state: 'sent', feedback: 'bug', title: 'Merge spins', report: 'It spins', attachmentIds: [], receivable: true, sentAt: AT, status: 'resolved',
+        updates: [{ id: 'u-1', note: 'Fixed. Try again.', status: 'resolved', by: 'Alex Li', agent: true, at: AT, read: false }],
+      }],
+    };
+    await mount();
+    expect(row()!.textContent).toContain('Resolved: Merge spins');
+    expect(row()!.textContent).toContain('Fixed. Try again.');
+    expect(requests.filter((request) => request.startsWith('POST')), 'opening the panel reads nothing').toEqual([]);
+    await click(button('Past conversations, 1 unread update', panel()!)!);
+    expect(panel()!.querySelector('.help-questions-unread')).not.toBeNull();
+    await click(button('Past conversations, 1 unread update', panel()!)!);
+    unread = { reports: [] };
+    await click(row()!);
+    expect(panel()!.querySelector('[data-guide-feedback="sent"]')!.textContent).toContain('Fixed. Try again.');
+    expect(requests).toContain('POST /api/help/ask/s-ask/feedback/f-1/updates/u-1/read');
+    expect(button('Past conversations', panel()!)).toBeTruthy();
+  });
+});
 
 describe('the panel (board 04 ④)', () => {
   it('Why? on the second tagged row opens the guide holding that failed token and its cause', async () => {

@@ -1,4 +1,4 @@
--- 2490 — a sandbox remembers that its preview wants its session's files (docs/sandbox-worktree-mount-plan.md §1.1,
+-- 2491 — a sandbox remembers that its preview wants its session's files (docs/sandbox-worktree-mount-plan.md §1.1,
 -- §6.14; the owner's ruling 35NNj32BKxqPOO2ZU6FhB of 2026-12-30).
 --
 -- Five columns on `managed_sandbox`, together one wish: whose files, over which mount, how the connection stands, since
@@ -23,7 +23,7 @@
 --
 -- NUMBERING
 -- ---------
--- 2490: on 2026-12-30 the highest number on main was 2489.
+-- 2491: on 2026-12-30 the highest number on main was 2490.
 
 DO $$ BEGIN
   CREATE TYPE "managed_sandbox_kept_mount_state" AS ENUM ('WAITING', 'CONNECTED', 'REFUSED');
@@ -46,7 +46,7 @@ BEGIN
     EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
       tries := tries + 1;
       IF tries >= 100 THEN
-        RAISE EXCEPTION '2490: managed_sandbox was not free in 100 tries. Nothing was changed. Once what holds it has ended, mark the migration rolled back (prisma migrate resolve --rolled-back 2490_sandbox_kept_mount) and deploy again.'
+        RAISE EXCEPTION '2491: managed_sandbox was not free in 100 tries. Nothing was changed. Once what holds it has ended, mark the migration rolled back (prisma migrate resolve --rolled-back 2491_sandbox_kept_mount) and deploy again.'
           USING ERRCODE = 'lock_not_available';
       END IF;
       PERFORM pg_sleep(1);

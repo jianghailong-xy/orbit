@@ -45,6 +45,7 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   'POST /help/ask/:id/actions/:actionId/dismiss',
   // The Send feedback card (design §4.9): Send is the person's own press, and also refuses an acting session.
   'POST /help/ask/:id/feedback/:feedbackId',
+  'POST /help/ask/:id/feedback/:feedbackId/updates/:updateId/read',
   'GET /account-secrets',
   'POST /account-secrets',
   'GET /account-secrets/grants',

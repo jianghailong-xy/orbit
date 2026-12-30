@@ -2612,6 +2612,10 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
     + 'and version itself; the version is read WHERE id, owner and file are the token\'s, and a forged, expired or stale '
     + 'one is the one 404 — drive-download-links.ts:78, :84; nothing in the request but the token names an object — '
     + 'drive.controller.ts:279'])),
+  'POST /feedback-updates':
+    'an agent\'s update on the one report an administrator gave its session: the token is the credential, signed with a key of its '
+    + 'own and expiring in seven days, and it names the report, the session and the administrator itself; nothing in the request '
+    + 'names an object, and a forged or expired one is the one 401 (help/feedback-updates.ts:152); it reads nothing back',
   'GET /health':
     'a constant `{status:"ok"}` that touches no table — health/health.controller.ts:27',
   'GET /preview/authorize':

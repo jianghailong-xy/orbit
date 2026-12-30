@@ -78,6 +78,8 @@ export function controlTypeFor(t: RunEventType): ControlEventType | null {
       return ControlEventType.SCHEDULE_CARDS_CHANGED;
     case RunEventType.PREFERENCES_CHANGED:
       return ControlEventType.PREFERENCES_CHANGED;
+    case RunEventType.FEEDBACK_UPDATES_CHANGED:
+      return ControlEventType.FEEDBACK_UPDATES_CHANGED;
     default:
       return null;
   }
@@ -104,7 +106,8 @@ export function isUserScopedType(t: ControlEventType): boolean {
     t === ControlEventType.DRIVE_CHANGED ||
     t === ControlEventType.DRIVE_SYNC ||
     t === ControlEventType.SCHEDULE_CARDS_CHANGED ||
-    t === ControlEventType.PREFERENCES_CHANGED
+    t === ControlEventType.PREFERENCES_CHANGED ||
+    t === ControlEventType.FEEDBACK_UPDATES_CHANGED
   );
 }
 

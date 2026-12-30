@@ -351,6 +351,8 @@ export const SHOWS_NO_WORK: ReadonlyArray<{ why: string; routes: readonly string
       'POST /help/ask/:id/actions/:actionId/approve',
       'POST /help/ask/:id/actions/:actionId/dismiss',
       'POST /help/ask/:id/feedback/:feedbackId',
+      'POST /help/ask/:id/feedback/:feedbackId/updates/:updateId/read',
+      'GET /help/ask/updates',
       'GET /runners/device/:userCode',
       'GET /runners/:id/teams',
       'GET /integrations/feishu/setup-sessions/:userCode',
@@ -394,7 +396,7 @@ export const SHOWS_NO_WORK: ReadonlyArray<{ why: string; routes: readonly string
     ],
   },
   {
-    why: "reports people sent to the server's administrators from their own Asks: a task made of one and a session started from one are named by title to the administrator whose they are, and to the others only by who has it",
+    why: "reports people sent to the server's administrators from their own Asks: a task made of one, and a session started from one or that wrote an update on it, are named by title to the administrator whose they are, and to the others only by who has it",
     routes: ['GET /admin/user-feedback', 'GET /admin/user-feedback/:id', 'GET /admin/user-feedback/:id/images/:attachmentId'],
   },
   {
