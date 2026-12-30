@@ -1112,6 +1112,28 @@ test('moving a session to another workspace: the panel, the move, its refusals a
       assert.deepEqual(await lines(id), ['Moving to mac-mini…', 'Moved from wikova to mac-mini']);
     });
 
+    await t.test('its recap is written while it moves: the switch still finishes', async () => {
+      // Ending a session asks for its last recap, so one can land at any point of the switch (sessions/recap.ts).
+      const id = await create('Recap while moving');
+      const recap = (recapText: string) => db.session.update({ where: { id }, data: { recapText, recapAt: new Date(), recapEventSeq: 1 } });
+      const answer = move(id, { machineId: pub(target.id) });
+      const { operationId: moveSyncId } = await until('the push was asked for', async () => {
+        const attempt = await attemptOf(id);
+        return attempt?.phase === 'push' && attempt;
+      });
+      await recap('Before the push');
+      const transfer = { sessionId: id, moveSyncId, moveSyncRef: `refs/orbit/session-move/${pub(id)}`, moveSyncSha: sha };
+      await sessionMoveHeartbeat(prisma, runners.wikova, leaseOwner, [{ ...transfer, status: 'pushed' }], false);
+      await until('the fetch was asked for', async () => (await attemptOf(id))?.phase !== 'push');
+      await recap('During the fetch');
+      await new Promise(resolve => setTimeout(resolve, 600)); // two polls
+      await sessionMoveHeartbeat(prisma, runners.macMini, leaseOwner, [{ ...transfer, status: 'fetched' }], false);
+      const done = await answer;
+      assert.equal(done.status, 201, done.text);
+      await onTarget(id);
+      assert.equal((await db.session.findUniqueOrThrow({ where: { id } })).recapText, 'During the fetch');
+    });
+
     await t.test('it never confirms: the session stays, says so, and a retry onto the checkout it made works', async () => {
       const id = await create('Silent target');
       limits.moveCheckoutWaitMs = 2 * REQUEST_MS;
