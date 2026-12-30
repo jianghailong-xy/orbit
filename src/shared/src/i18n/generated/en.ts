@@ -1189,6 +1189,7 @@ export const messages: Messages = {
   "settings.billingRemedyPlan": [["text","New sandboxes wait until an administrator of this Orbit server starts it."]],
   "settings.billingRemedyPlanEnded": [["text","New sandboxes wait until an administrator of this Orbit server starts a new one."]],
   "settings.billingHoursBack": [["text","Included core-hours come back on "],["arg","date"],["text","."]],
+  "settings.billingUsageMonth": [["arg","month"],["text",". Billing shows the team's core-hours by billing period."]],
   "settings.sandboxesHeld": [["text","Held: "],["arg","reason"]],
   "settings.sandboxesHoldCoreHours": [["text","too few core-hours are left"]],
   "settings.sandboxesHoldBalance": [["text","the balance is too low for extra usage"]],

@@ -63,6 +63,8 @@ export interface TeamUsage {
   totals: TeamUse & { runningSandboxes: number; cloudMachines: number; driveUsedBytes: number };
   members: TeamMemberUse[];
   unattributed: TeamUse;
+  /** Only from a server with billing on: the core-hours of `allowances` are then a billing period's, not a month's. */
+  billing?: object;
 }
 
 export const teamMembersQuery = () => ({

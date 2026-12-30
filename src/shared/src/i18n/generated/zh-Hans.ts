@@ -1189,6 +1189,7 @@ export const messages: Messages = {
   "settings.billingRemedyPlan": [["text","在此 Orbit 服务器的管理员启用套餐之前，新的沙箱需要等待。"]],
   "settings.billingRemedyPlanEnded": [["text","在此 Orbit 服务器的管理员启用新套餐之前，新的沙箱需要等待。"]],
   "settings.billingHoursBack": [["text","包含的核时将于 "],["arg","date"],["text"," 恢复。"]],
+  "settings.billingUsageMonth": [["arg","month"],["text","。团队按账单周期计算的核时见“账单”页面。"]],
   "settings.sandboxesHeld": [["text","已暂缓："],["arg","reason"]],
   "settings.sandboxesHoldCoreHours": [["text","剩余核时不足"]],
   "settings.sandboxesHoldBalance": [["text","余额不足以支付额外用量"]],

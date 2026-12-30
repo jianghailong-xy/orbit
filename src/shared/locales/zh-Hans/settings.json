@@ -720,6 +720,7 @@
   "billingRemedyPlan": "在此 Orbit 服务器的管理员启用套餐之前，新的沙箱需要等待。",
   "billingRemedyPlanEnded": "在此 Orbit 服务器的管理员启用新套餐之前，新的沙箱需要等待。",
   "billingHoursBack": "包含的核时将于 {date} 恢复。",
+  "billingUsageMonth": "{month}。团队按账单周期计算的核时见“账单”页面。",
   "sandboxesHeld": "已暂缓：{reason}",
   "sandboxesHoldCoreHours": "剩余核时不足",
   "sandboxesHoldBalance": "余额不足以支付额外用量",

@@ -1190,6 +1190,7 @@ export interface MessageParams {
   "settings.billingRemedyPlan": undefined;
   "settings.billingRemedyPlanEnded": undefined;
   "settings.billingHoursBack": { date: string };
+  "settings.billingUsageMonth": { month: string };
   "settings.sandboxesHeld": { reason: string };
   "settings.sandboxesHoldCoreHours": undefined;
   "settings.sandboxesHoldBalance": undefined;

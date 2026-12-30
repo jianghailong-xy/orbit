@@ -125,6 +125,23 @@ test("who reads what of an account's billing", { skip: !URL_, concurrency: 1, ti
     assert.doesNotMatch(reply.text, AMOUNTS);
   });
 
+  await t.test("(1c) a team's usage follows its plan, in either currency, and is nothing before and after one", async () => {
+    const usageOf = async (name: string, currency?: 'USD' | 'CNY', ended = false) => {
+      const id = idOf(await api(olga, 'POST', '/api/accounts', { name: `${name} ${RUN}` }), 'a team');
+      if (currency) {
+        const { period } = await starts(id, 'TEAM', 3, currency);
+        if (ended) await db.billingPeriod.update({ where: { id: period.id }, data: { endsAt: new Date(), renews: false } });
+      }
+      const { seats, effectiveSeats, allowances, billing } = ok(await api(inTeam(olga, id), 'GET', '/api/account/usage'), 'usage').json;
+      const { sandboxCoreHours, driveBytes, cloudMachines, runningSandboxes } = allowances;
+      return [seats, effectiveSeats, sandboxCoreHours, driveBytes, cloudMachines, runningSandboxes, billing.currency, billing.period?.includedCoreHours ?? null];
+    };
+    assert.deepEqual(await usageOf('Dollar', 'USD'), [3, 3, 600, 3 * 1024 ** 4, 3, 6, 'USD', 600]);
+    assert.deepEqual(await usageOf('Yuan', 'CNY'), [3, 3, 600, 3 * 1024 ** 4, 3, 6, 'CNY', 600]);
+    assert.deepEqual(await usageOf('Unstarted'), [null, 0, 0, 0, 0, 0, null, null]);
+    assert.deepEqual(await usageOf('Ended', 'USD', true), [null, 0, 0, 0, 0, 0, 'USD', null]);
+  });
+
   const plan = await starts(team, 'TEAM', 4, 'CNY');
   await t.test('(2) amounts are an owner’s alone', async () => {
     await uses(team, 810);

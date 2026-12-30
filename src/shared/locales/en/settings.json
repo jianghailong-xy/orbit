@@ -720,6 +720,7 @@
   "billingRemedyPlan": "New sandboxes wait until an administrator of this Orbit server starts it.",
   "billingRemedyPlanEnded": "New sandboxes wait until an administrator of this Orbit server starts a new one.",
   "billingHoursBack": "Included core-hours come back on {date}.",
+  "billingUsageMonth": "{month}. Billing shows the team's core-hours by billing period.",
   "sandboxesHeld": "Held: {reason}",
   "sandboxesHoldCoreHours": "too few core-hours are left",
   "sandboxesHoldBalance": "the balance is too low for extra usage",
