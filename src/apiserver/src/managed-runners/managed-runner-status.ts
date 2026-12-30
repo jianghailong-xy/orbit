@@ -37,6 +37,8 @@ export interface ManagedRunnerStatusInput {
   firstSessionKey?: { slug: string; engine: ManagedEngine } | null;
   /** Whether an unready managed runner may fall back to the OpenCode free-model trial (owner has no real model). */
   firstSessionTrial?: boolean;
+  /** Whether a first session starts on Orbit's own models (orbitModelsByDefault), before anything recorded. Absent: no. */
+  firstSessionOrbitModels?: boolean;
   now: Date;
   heartbeatFreshMs: number;
   /** Whether the backend the mapping runs on can stop its instance (`stopInstance`: Docker and Kubernetes), so that the
@@ -279,6 +281,7 @@ export function managedRunnerStatus(input: ManagedRunnerStatusInput): ManagedRun
         ? { engines: runner.engines ?? null, defaultRemoved: runner.defaultRemoved ?? null, capabilities: runner.capabilities ?? null }
         : null,
       input.firstSessionTrial,
+      input.firstSessionOrbitModels,
     ),
     ...(update ? { update } : {}),
     ...(resize ? { resize } : {}),

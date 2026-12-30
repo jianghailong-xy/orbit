@@ -54,6 +54,8 @@ import { freshInstanceReport, managedRunnerResizeHold, workloadIdle, type Stored
 import { DEFAULT_HEARTBEAT_FRESH_MS, managedRunnerStatus, managedRunnerUnavailableReason, ownerUpdatePending } from './managed-runner-status';
 import { ownerModels } from '../free-model-trial/free-model-trial';
 import { openCodeFreeTrialCloudOn } from '../free-model-trial/free-model-trial-cloud-switch';
+import { ORBIT_MODELS_PROVIDER_SLUG } from '../providers/orbit-models';
+import { orbitModelsByDefault } from '../providers/orbit-models-offer';
 import { managedFirstSessionKeyOf, ownerManagedKeys } from './managed-runner-supply';
 import {
   MANAGED_RUNNER_VOLUME_SWITCH_REFUSED,
@@ -158,12 +160,13 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
       runner,
       // What a first session would wait for the runner on, until READY records what it starts on: the
       // owner's first key that runner can run, never one on an engine it does not have.
-      firstSessionKey: this.gate.enabled && mapping && !mapping.initialProvider
+      firstSessionKey: this.gate.enabled && mapping && (!mapping.initialProvider || mapping.initialProvider === ORBIT_MODELS_PROVIDER_SLUG)
         ? managedFirstSessionKeyOf(await ownerManagedKeys(this.prisma, ownerId), runner)
         : null,
       firstSessionTrial: this.gate.enabled && !!mapping && !mapping.initialProvider && openCodeFreeTrialCloudOn()
         ? !(await ownerModels(this.prisma, ownerId)).real
         : false,
+      firstSessionOrbitModels: this.gate.enabled && !!mapping && await orbitModelsByDefault(this.prisma, mapping),
       now: new Date(),
       heartbeatFreshMs: this.runtime?.available ? this.runtime.profile.lifecycle.heartbeatFreshSeconds * 1000 : DEFAULT_HEARTBEAT_FRESH_MS,
       stopsInstances: mapping && this.runtime?.available ? !!this.managerOf(this.runtime, mapping).backend.stopInstance : undefined,

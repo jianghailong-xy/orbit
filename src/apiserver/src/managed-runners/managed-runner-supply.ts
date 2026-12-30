@@ -5,6 +5,8 @@ import { usedRunnerEngines } from '../common/runner-engines';
 import { openCodeFreeTrialCloudOn } from '../free-model-trial/free-model-trial-cloud-switch';
 import { openCodeInstallationError, ownerModels } from '../free-model-trial/free-model-trial';
 import type { PrismaService } from '../prisma/prisma.service';
+import { ORBIT_MODELS_PROVIDER_SLUG, orbitModelsEnabled } from '../providers/orbit-models';
+import { hasOrbitModelsCredit } from '../providers/orbit-models-credit';
 import { isBuiltinProvider, keyCredential } from '../providers/custom-provider';
 import { ADVERTISED_RUNTIMES } from '../runner-api/runner-provider-support';
 import { bringsOwnEnvCredential } from '../sessions/engine-signin-preflight';
@@ -117,6 +119,20 @@ export function managedTrialSupply(runner: ManagedSupplyRunner): typeof MANAGED_
 }
 
 /**
+ * Orbit's own models as a managed runner's supply (docs/orbit-models-design.md §7), or null: their provider's name once the
+ * owner has accepted the free credit and the runner reports OpenCode ready. Asked after a sign-in and a key, so a model of the
+ * owner's own always comes first, and before the free-model trial.
+ */
+export async function managedOrbitModelsSupply(
+  prisma: Pick<PrismaService, 'orbitModelCredit'>,
+  ownerId: string,
+  runner: ManagedSupplyRunner,
+): Promise<typeof ORBIT_MODELS_PROVIDER_SLUG | null> {
+  if (!orbitModelsEnabled() || !managedRuntimeReady(runner, AgentProvider.OPENCODE, { bringsOwnCredentials: true })) return null;
+  return !openCodeInstallationError(runner.engines) && (await hasOrbitModelsCredit(prisma, ownerId)) ? ORBIT_MODELS_PROVIDER_SLUG : null;
+}
+
+/**
  * The model key a managed runner with no runtime signed in is ready with, by the slug a first session
  * names it with, or null. It is the first of its owner's own enabled keys, in the order the owner
  * arranged them (`position`, unset last, then age), whose engine this runner reported installed,
@@ -181,14 +197,23 @@ export async function managedFirstSessionKey(
  * engines (when the managed image has that key's engine), or taken at once when it reported that key's
  * engine installed; with no such key there is none (`assertManagedFirstSessionRuntime` refuses it
  * MODEL_UNAVAILABLE).
+ *
+ * `orbitModels` says that such a session starts on Orbit's own models (orbitModelsByDefault), which holds only while the
+ * owner has no model of their own. Once they have one, an `initialProvider` of Orbit's models is no answer any more.
  */
 export function managedFirstSessionProvider(
   initialProvider: string | null,
   firstKey: { slug: string; engine: ManagedEngine } | null,
   runner: ManagedSupplyRunner | null,
   trialFallback = false,
+  orbitModels = false,
 ): string | null {
-  if (initialProvider) return initialProvider;
+  if (orbitModels) return ORBIT_MODELS_PROVIDER_SLUG;
+  if (initialProvider && initialProvider !== ORBIT_MODELS_PROVIDER_SLUG) return initialProvider;
+  if (initialProvider && runner) {
+    const [signedIn] = managedRuntimeSupply(runner);
+    if (signedIn) return signedIn;
+  }
   if (firstKey && managedKeyRunnable(runner, firstKey.engine)) return firstKey.slug;
   if (trialFallback && openCodeFreeTrialCloudOn() && (runner?.engines == null || managedTrialSupply(runner) !== null)) {
     return MANAGED_TRIAL_SUPPLY;
@@ -211,6 +236,19 @@ export async function managedUnreadyTrialDefault(
   if ((await ownerModels(prisma, ownerId)).real) return false;
   const runner = await prisma.runner.findUnique({ where: { id: runnerId }, select: { engines: true, defaultRemoved: true, capabilities: true } });
   return !runner || runner.engines == null || managedTrialSupply(runner) !== null;
+}
+
+/**
+ * What a READY managed runner recorded for its first session, as it holds now. Orbit's own models were recorded for want of a
+ * model of the owner's: once there is one, it is the engine signed in there, else null (their first key, else the floor).
+ */
+export async function managedInitialProvider(
+  prisma: Pick<PrismaService, 'runner'>,
+  { runnerId, initialProvider }: { runnerId: string; initialProvider: string | null },
+): Promise<string | null> {
+  if (initialProvider !== ORBIT_MODELS_PROVIDER_SLUG) return initialProvider;
+  const runner = await prisma.runner.findUnique({ where: { id: runnerId }, select: { engines: true, defaultRemoved: true, capabilities: true } });
+  return (runner && managedRuntimeSupply(runner)[0]) ?? null;
 }
 
 /** The owner's own enabled keys, in the owner's order, that run on a runtime counted as supply, with that runtime. */

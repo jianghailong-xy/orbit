@@ -37,6 +37,7 @@ import type { ExternalMessageFrom } from './session-message';
 import type { SessionBackgroundFields, SessionPhaseFields } from './session-phase';
 import type { SessionFailureFields } from './sessionFailureReason';
 import type { OpenCodeFreeModel } from './openCodeFreeModels';
+import type { OrbitModel } from './orbitModels';
 import type { TimelineMarkerKind } from './timelineMarkers';
 import type { GuideProbeCommand } from './help';
 
@@ -6445,6 +6446,29 @@ export interface FreeModelTrialEligibility {
   /** Every free model on offer, in failover order (OPENCODE_FREE_MODELS). */
   models: OpenCodeFreeModel[];
   /** The id a trial session starts on (OPENCODE_FREE_DEFAULT_MODEL). */
+  defaultModel: string;
+  /**
+   * Orbit's own models there (docs/orbit-models-design.md §3), on a server that has them on; absent otherwise. Their offer
+   * comes before this trial's: while `orbitModels.eligible` is true, a client shows that card and not the free-model one.
+   */
+  orbitModels?: OrbitModelsEligibility;
+}
+
+/**
+ * Whether a first message there may be offered Orbit's models. The rule is the trial's, with two differences: an Orbit Cloud
+ * runner is always one of those they are offered on, and a team's account never is, since the free credit is a person's.
+ */
+export interface OrbitModelsEligibility {
+  eligible: boolean;
+  /** Null exactly when eligible. */
+  reason: FreeModelTrialReason | 'TEAM_ACCOUNT' | null;
+  /** The person has accepted the free credit already (POST /api/orbit-models/credit), so there is no card to show: a new
+   *  session starts on Orbit's models by itself. */
+  accepted: boolean;
+  /** The provider a session names to run on them, with one of `models`. */
+  provider: string;
+  models: OrbitModel[];
+  /** The model such a session starts on when it names none. */
   defaultModel: string;
 }
 
