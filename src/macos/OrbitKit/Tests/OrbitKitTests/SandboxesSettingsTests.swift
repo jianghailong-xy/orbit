@@ -626,8 +626,8 @@ final class SandboxesSettingsTests: XCTestCase {
         XCTAssertTrue(pages.contains("case .sandboxes: return AccountSandboxes.pageDescription"))
 
         let shell = try raw("src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsMacShell.swift")
-        XCTAssertTrue(shell.contains("group(l10n.t(OrbitL10n.Settings.groupResources), pages: [.storage, .sandboxes]"))
-        XCTAssertTrue(shell.contains("$0 != .sandboxes || model.user?.sandboxesAvailable == true"))
+        XCTAssertTrue(shell.contains("group(l10n.t(OrbitL10n.Settings.groupResources), pages: SettingsMacPage.resources(model))"))
+        XCTAssertTrue(pages.contains("$0 != .sandboxes || model.user?.sandboxesAvailable == true"))
         XCTAssertTrue(shell.contains("case .sandboxes: SettingsMacSandboxesPage()"))
 
         let app = try raw("src/macos/OrbitApp/Sources/OrbitApp/AppModel.swift")
