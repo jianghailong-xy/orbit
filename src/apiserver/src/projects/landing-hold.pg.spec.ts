@@ -212,14 +212,22 @@ test('a hold is asked for, taken, timed and given back', { skip: !URL, timeout: 
     }
     await sub.test('nor its own landing, but another landing on the branch', async () => {
       const of = await world.newAccount();
-      const repo = newRepo();
-      const landingNow = await world.judged(await submitted(await newProject(repo, of)));
-      await world.pass(landingNow);
-      assert.equal((await rowOf(landingNow.id)).state, 'LANDING');
+      const landingNow = async (repo: string) => {
+        const c = await world.judged(await submitted(await newProject(repo, of)));
+        await world.pass(c);
+        assert.equal((await rowOf(c.id)).state, 'LANDING');
+        return c;
+      };
       const now = new Date();
-      const own = await start(landingNow, now);
+      const own = await start(await landingNow(newRepo()), now);
       assert.equal(own.state, 'HELD');
       await releaseHold(db, { ...by(own), now });
+      assert.equal((await holdOf(own.id)).state, 'DRAINING', 'given back while it lands, the branch is free once it has landed');
+      await reapLandingHolds(db, after(now, 3));
+      assert.equal((await holdOf(own.id)).state, 'FREE');
+
+      const repo = newRepo();
+      await landingNow(repo);
       const other = await start(await submitted(await newProject(repo, of)), now);
       assert.equal(other.state, 'TAKING');
       // No runner took that landing, so after 2 minutes it is waited for no longer.
@@ -232,7 +240,11 @@ test('a hold is asked for, taken, timed and given back', { skip: !URL, timeout: 
       await reapLandingHolds(db, after(T0, 59));
       assert.equal((await holdOf(stuck.hold.id)).state, 'TAKING');
       await reapLandingHolds(db, after(T0, 60));
-      assert.deepEqual([(await holdOf(stuck.hold.id)).state, (await holdOf(stuck.hold.id)).outcome], ['FREE', 'EXPIRED']);
+      const ended = await holdOf(stuck.hold.id);
+      assert.deepEqual([ended.state, ended.outcome], ['DRAINING', 'EXPIRED'], 'the merge is still under way');
+      await stuck.finish();
+      await reapLandingHolds(db, after(T0, 61));
+      assert.equal((await holdOf(stuck.hold.id)).state, 'FREE');
     });
   });
 

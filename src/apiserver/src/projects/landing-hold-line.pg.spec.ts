@@ -18,6 +18,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { RunnerApiController } from '../runner-api/runner-api.controller';
 import { settleQueuedCommit } from '../sessions/queued-merge';
+import { SESSION_MOVE_V1 } from '../sessions/session-move';
 import { landingHoldWorld, sha, type HoldAccount, type HoldCandidate } from '../test-support/landing-hold-world';
 import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import { WatchEvaluatorService } from '../watches/watch-evaluator.service';
@@ -46,7 +47,7 @@ test('what waits for a held branch goes in afterwards, one at a time', { skip: !
     await prisma.workspace.update({
       where: { id: account.workspaceId }, data: { repoUrl: `git@github.com:${repo.split('github.com/')[1]}.git` },
     });
-    await prisma.runner.update({ where: { id: account.runnerId }, data: { capabilities: { push: [SESSION_MERGE_RECOVERY_V1, SESSION_MERGE_BESIDE_TURN_V1] } } });
+    await prisma.runner.update({ where: { id: account.runnerId }, data: { capabilities: { push: [SESSION_MERGE_RECOVERY_V1, SESSION_MERGE_BESIDE_TURN_V1, SESSION_MOVE_V1] } } });
     const holder = await judged(await submitted(await newProject(repo, account)));
     const hold = options.hold === false ? null : await world.start(holder, new Date());
     if (hold) assert.equal(hold.state, 'HELD');
@@ -57,7 +58,7 @@ test('what waits for a held branch goes in afterwards, one at a time', { skip: !
   /** A session with a worktree branch whose tip is QUEUED. */
   const session = (account: HoldAccount, data: Partial<Prisma.SessionUncheckedCreateInput> = {}) => world.newSession(account, {
     branch: `orbit/${randomUUID().slice(0, 8)}`, isolationStatus: 'worktree', baseSha: BASE, branchSha: QUEUED,
-    mergeDefaultTarget: 'main', branchCommits: [commit(QUEUED, -60)], ...data,
+    mergeDefaultTarget: 'main', branchCommits: [commit(QUEUED, -60)], inboxLeaseOwner: lease, ...data,
   });
   const commit = (of: string, at: number) => ({ sha: of, subject: 'work', committedAt: seconds(at).toISOString() });
   const row = (id: string) => prisma.session.findUniqueOrThrow({ where: { id } });

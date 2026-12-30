@@ -184,8 +184,8 @@ test('a hold ends with its landing, and goes on through a catch-up', { skip: !UR
     await world.targetMoved(c);
     const again = await world.childOf(c);
     const checked = await judged(again);
-    await pass(checked);
     await reapLandingHolds(db);
+    await pass(checked);
     await reapLandingHolds(db, after(new Date(), 5));
     await world.land(checked);
     assert.deepEqual((await prisma.landingHold.findMany({ where: { projectId: c.project.projectId } })).map((one) => [one.id, one.state, one.outcome, one.candidateId]),
