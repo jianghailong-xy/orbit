@@ -1844,7 +1844,7 @@ extension View {
 /// signed-in user's name, and no gear (owner ruling 3, 2026-12-01); in a team, the team's mark and name, so the
 /// corner says which account this is (owner ruling, 2026-12-30). Clicking it opens the web-aligned
 /// account menu (`TasksSidePanel.tsx` `.tp-account-menu`): Profile card, the person's accounts with Create a team,
-/// Appearance submenu, Machines submenu (Orbit Cloud pinned first, OS marks, status dots, Add a machine), Model routing,
+/// Appearance submenu, Machines submenu (Orbit Cloud pinned first, OS marks, status dots, Add a machine), Resources submenu,
 /// Help center, Settings, and Sign out.
 struct AccountFooter: View {
     @Environment(AppModel.self) private var model
@@ -2004,13 +2004,28 @@ struct AccountFooter: View {
                         }
                     }
 
-                    OrbitMenuAction(
-                        l10n.t(OrbitL10n.Settings.pageModelRouting),
-                        id: "model-routing",
-                        systemImage: "list.number",
-                        trailing: .text(AccountMenuLogic.modelRoutingValue(model.user?.preferences, l10n: l10n), tone: .secondary)
-                    ) {
-                        model.openSettings(page: .routing)
+                    // Settings' Resources pages, a level down, as the web's menu has them; no row where the server has none.
+                    let resources = SettingsMacPage.resources(model)
+                    if !resources.isEmpty {
+                        OrbitMenuSubmenu(
+                            l10n.t(OrbitL10n.Settings.groupResources),
+                            id: "resources",
+                            systemImage: "cylinder.split.1x2",
+                            maxWidth: 240
+                        ) {
+                            OrbitMenuSection {
+                                for page in resources {
+                                    OrbitMenuAction(
+                                        page.title(l10n: l10n),
+                                        id: "resources-\(page.rawValue)",
+                                        icon: .system(page.symbol, tone: .quiet),
+                                        iconInLabel: true
+                                    ) {
+                                        model.openSettings(page: page)
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     OrbitMenuAction(
