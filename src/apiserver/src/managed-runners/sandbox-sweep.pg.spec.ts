@@ -20,6 +20,7 @@
  *       commands, attached clients and the session's turn and jobs (S12), and only commands for the owner's (S17);
  *   (4b2) a command that starts and ends between two sweeps counts, from its end;
  *   (4b3) a notice of a stop sent again by a restarted apiserver has the same key and the same words;
+ *   (4b4) an event whose notice could not be sent is told by a later sweep, once, unless it no longer holds or an hour passed;
  *   (4c) a sandbox with a preview outlives its session's failed turn until it is idle or reaches its TTL, and stops for
  *       each deliberate end; one with no preview, or only a revoked one, stops for any end;
  *   (4d) the owner's wake of a sandbox with a preview keeps its session, app and URL and tells the session nothing; it is
@@ -479,6 +480,74 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
       assert.ok(first, `${what}: told`);
       assert.deepEqual(again.filter((n) => n.key === first.key), [first], `${what}: the same key, the same words`);
     }
+  });
+
+  await t.test('(4b4) an event whose notice failed is told by a later sweep, once, while it still holds', async () => {
+    const w = await readyWorld();
+    const accountId = await w.account();
+    const sessionId = await w.session(accountId);
+    let down = true;
+    const tries: string[] = [];
+    const told: Array<{ key: string; text: string }> = [];
+    const notifier: SandboxNotifier = {
+      tell: async (_account, _session, key, text) => {
+        tries.push(text);
+        if (down) throw new Error('the database is away');
+        told.push({ key, text });
+      },
+    };
+    const errors: string[] = [];
+    const log = { log: () => {}, warn: () => {}, error: (message: string) => void errors.push(message) };
+    const sweep = new SandboxSweep(db, w.kube, w.lifecycle, w.readiness, { now: () => w.clock.now, log, notifier });
+    // The lifecycle does not wait for a notice, so a failure is recorded a moment after the step.
+    const untold = async (id: string) => {
+      for (let i = 0; i < 200 && !w.lifecycle.untold.has(id); i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+      assert.ok(w.lifecycle.untold.has(id), 'kept to be tried again');
+    };
+
+    const first = await w.running(accountId, sessionId);
+    await untold(first.id);
+    w.later(MINUTE);
+    await sweep.sweep();
+    assert.equal(tries.length, 2, 'tried again by the sweep');
+    // Extended meanwhile: the words stay those of the first try, which may have been kept.
+    await w.lifecycle.extend(accountId, first.id, 30);
+    down = false;
+    w.later(MINUTE);
+    await sweep.sweep();
+    await sweep.sweep();
+    assert.deepEqual(told, [{ key: `sandbox:${first.id}:running:${first.runStartedAt!.getTime()}`, text: tries[0] }], 'told once, in the same words');
+
+    // The row could not even be read for its notice.
+    const { onEvent } = w.lifecycle;
+    w.lifecycle.onEvent = () => { throw new Error('the database is away'); };
+    const second = await w.running(accountId, sessionId);
+    w.lifecycle.onEvent = onEvent;
+    await sweep.sweep();
+    assert.equal(told.filter((n) => n.key.startsWith(`sandbox:${second.id}:running:`)).length, 1, 'told by the next sweep');
+
+    // Stopped before its notice could be sent: that it runs is no longer so.
+    down = true;
+    const stopped = await w.running(accountId, sessionId);
+    await untold(stopped.id);
+    await w.lifecycle.stop(accountId, stopped.id, 'AGENT');
+    down = false;
+    await sweep.sweep();
+    assert.ok(!told.some((n) => n.key.startsWith(`sandbox:${stopped.id}:`)), 'nothing stale is told');
+    assert.ok(!w.lifecycle.untold.has(stopped.id));
+
+    // An hour of failures ends the tries.
+    down = true;
+    const never = await w.running(accountId, sessionId);
+    await untold(never.id);
+    w.supervisors.set(sandboxRunPodName(never.id), { commandsRunning: 1 });
+    w.later(59 * MINUTE);
+    await sweep.sweep();
+    assert.ok(w.lifecycle.untold.has(never.id), 'still tried at 59 minutes');
+    w.later(MINUTE);
+    await sweep.sweep();
+    assert.ok(!w.lifecycle.untold.has(never.id), 'given up after an hour');
+    assert.ok(errors.some((message) => message.includes(never.id) && message.includes('is not told any more')));
   });
 
   await t.test('(4c) a preview outlives a failed turn until IDLE or TTL, and stops for each deliberate end', async () => {
