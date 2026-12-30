@@ -159,13 +159,16 @@ final class MacSidebarAccountTests: XCTestCase {
     /// SwiftUI's elements answer these selectors without conforming to `NSAccessibilityProtocol`, so they are asked by name.
     private func read(_ root: NSObject?) -> [Node] {
         var nodes: [Node] = [], queue = [root].compactMap { $0 }, seen = Set<ObjectIdentifier>()
-        let value = NSSelectorFromString("accessibilityValue")
         while !queue.isEmpty {
             let next = queue.removeFirst()
             guard seen.insert(ObjectIdentifier(next)).inserted else { continue }
             let element: AnyObject = next
-            let texts: [String?] = [element.accessibilityLabel?(), element.accessibilityTitle?(),
-                                    next.responds(to: value) ? next.perform(value)?.takeUnretainedValue() as? String : nil]
+            // Read as objects: a menu's title can be an attributed string, and taking that for a `String` raises.
+            let texts = ["accessibilityLabel", "accessibilityTitle", "accessibilityValue"].map { name -> String? in
+                let selector = NSSelectorFromString(name)
+                let text = next.responds(to: selector) ? next.perform(selector)?.takeUnretainedValue() : nil
+                return text as? String ?? (text as? NSAttributedString)?.string
+            }
             if let text = texts.compactMap({ $0 }).first(where: { !$0.isEmpty }) {
                 let role: NSAccessibility.Role? = element.accessibilityRole?()
                 nodes.append(Node(text: text, button: role == .button, selected: element.isAccessibilitySelected?() ?? false,
