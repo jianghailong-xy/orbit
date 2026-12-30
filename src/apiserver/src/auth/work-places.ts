@@ -136,6 +136,7 @@ export const UNDER_WORK: Readonly<Record<string, string>> = {
     WHERE o.result_entry_id = c.id AND c.trust = 'proposed'`,
   wiki_note: 'c.session_id',
   // The sandbox a session works in, and what it ran there.
+  billing_limit_record: `(SELECT ${ofSandbox('b')} FROM managed_sandbox b WHERE b.id = c.sandbox_id)`,
   managed_sandbox: ofSandbox('c'),
   managed_sandbox_event: `(SELECT ${ofSandbox('b')} FROM managed_sandbox b WHERE b.id = c.sandbox_id)`,
   managed_sandbox_exec: `(SELECT ${ofSandbox('b')} FROM managed_sandbox b WHERE b.id = c.sandbox_id)`,

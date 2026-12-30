@@ -4359,7 +4359,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2488_billing_accounts_and_periods',
       // 2489 creates `billing_entry`, empty, with its append-only trigger, and adds the nullable billing_period.closed_at.
       // No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
-      '2489_billing_entries'],
+      '2489_billing_entries',
+      // 2490 creates `billing_limit_record`, empty, and widens the same CHECK on `managed_sandbox` by two holds. No row is
+      // written, and no task, preserved relation, trigger, function or DONE fence is named.
+      '2490_billing_limits'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

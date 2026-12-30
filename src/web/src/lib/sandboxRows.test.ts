@@ -324,6 +324,12 @@ describe('a queued sandbox since S35 (docs/sandbox-design.md §16.8): since when
   const hhmm = new Date(queuedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   const row = { state: 'QUEUED', queuePosition: 2, queuedAt } as unknown as AccountSandboxView;
 
+  it('says what holds one that waits for no room, in the server’s words', () => {
+    const message = 'Sandbox sbx-1 is held, and waits for no room: its plan includes too few core-hours.';
+    const held = { ...row, queuePosition: null, hold: 'CORE_HOURS', message } as AccountSandboxView;
+    expect([timeLine(held, Date.parse(queuedAt)), queuedLine(held)]).toEqual([message, message]);
+  });
+
   it('says since when it waits in the panel and in All sandboxes, and no time it stops waiting', () => {
     expect(timeLine(row, Date.parse(queuedAt))).toBe(`Waiting for room · position 2 · since ${hhmm}`);
     expect(queuedLine(row)).toBe(`Queued: waiting for room since ${hhmm}`);

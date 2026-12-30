@@ -144,6 +144,9 @@ export interface AvailableBalance {
    * available, within the cap where one is set. Nothing without a paid period, so none on Free.
    */
   extraMillicoreMs: bigint;
+  /** What stops extra usage there: its cap, or what is available. Null where there is none to stop: without a paid period, with
+   *  a cap of 0, and before any amount was granted. */
+  extraStopsAt: 'CAP' | 'BALANCE' | null;
 }
 
 /**
@@ -157,7 +160,7 @@ export async function availableBalance(
     where: { accountId },
     select: { id: true, currency: true, spendCapMicros: true, periods: { where: { closedAt: null }, orderBy: { startsAt: 'asc' }, select: PERIOD_SELECT } },
   });
-  if (!billing) return { currency: null, balanceMicros: 0n, availableMicros: 0n, usage: null, extraMillicoreMs: 0n };
+  if (!billing) return { currency: null, balanceMicros: 0n, availableMicros: 0n, usage: null, extraMillicoreMs: 0n, extraStopsAt: null };
   const { id: billingAccountId, currency, spendCapMicros } = billing;
 
   // In one statement, after the periods: a charge written meanwhile is then in the balance and off what is not charged, or in neither.
@@ -178,13 +181,14 @@ export async function availableBalance(
     availableMicros -= usage.extraCostMicros + (period.id ? sums.get(period.id) ?? 0n : 0n);
     if (period.endsAt > at) current = { period, usage };
   }
-  if (!current) return { currency, balanceMicros, availableMicros, usage: null, extraMillicoreMs: 0n };
+  if (!current) return { currency, balanceMicros, availableMicros, usage: null, extraMillicoreMs: 0n, extraStopsAt: null };
 
   const { period, usage } = current;
   const underCap = spendCapMicros === null ? availableMicros : spendCapMicros - usage.extraCostMicros;
   const payable = underCap < availableMicros ? underCap : availableMicros;
   const more = payable > 0n ? (payable * BigInt(MILLICORE_MS_PER_CORE_HOUR)) / period.coreHourPriceMicros : 0n;
-  return { currency, balanceMicros, availableMicros, usage, extraMillicoreMs: usage.extra + more };
+  const extraStopsAt = spendCapMicros === 0n || !sums.has(null) ? null : underCap < availableMicros ? 'CAP' : 'BALANCE';
+  return { currency, balanceMicros, availableMicros, usage, extraMillicoreMs: usage.extra + more, extraStopsAt };
 }
 
 /** availableBalance's `extraMillicoreMs`, for what shows an account's allowances. Undefined while billing is off. */

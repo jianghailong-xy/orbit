@@ -1340,6 +1340,11 @@ then `docker compose up -d apiserver`. With it on:
   its own runners work as before.
 - What a team waits for or is refused says that its plan has not started and that an administrator must start it.
 - Only an administrator sets a plan, seats or a spend cap. A team owner who tries is answered `403 BILLING_ADMIN_ONLY`.
+- Every account has the limits of its plan, a person without one those of Free, but they are only recorded at first:
+  nothing waits or is refused for them, a team's 2 sandboxes a seat and its members' monthly caps included. Each request
+  that would have been leaves a row in the table `billing_limit_record`. Read those for a while, then set
+  `ORBIT_BILLING_LIMITS=enforce` to apply them: a sandbox that does not fit waits, and says why; a hosted service, more
+  time for a sandbox, and a size the plan never runs are refused.
 
 **Every team that already exists is in that position too**, whatever seats it had, until you start its plan. What it has
 running when you turn billing on, or when you end its plan, is not stopped: its sandboxes, services and Cloud Machines

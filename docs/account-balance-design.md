@@ -402,6 +402,8 @@ before teams open on the hosted server.
    with no cap has no extra usage, until steps 2 and 3.
 2. **Counting and limits** (§3, §5), for sandboxes and services. First only record what would have been held or stopped,
    for one billing period. Then change the homepage (§8), then enforce.
+   *Built* so far: counting, and the limits on starting, which only record unless `ORBIT_BILLING_LIMITS=enforce`. Warning
+   and stopping what already runs is not.
    *Checks,* with a few core-minutes left: starting many at once lets through only what fits; what is running is warned
    once and stops at zero; a service counts; a 4-core request on Free is refused, not held; more time is refused; the
    agent is told the real reason; a run across a period's end is split between the two.

@@ -1,6 +1,8 @@
 import { type ManagedSandbox, ManagedSandboxState, type Prisma } from '@prisma/client';
 
-import { PLAN_NOT_STARTED_REASON } from '../accounts/allowances';
+import type { SandboxAllowanceHold } from '../accounts/allowances';
+import { limitReason, limitRemedy } from '../accounts/billing-limits';
+import { billingEnabled } from '../accounts/billing-switch';
 import { KubeApiError, type Pod, type SandboxKubeClient } from './kube-client';
 import { quantityUnits } from './managed-runner-capacity';
 import { spokenDuration } from './sandbox-deadlines';
@@ -243,7 +245,8 @@ export async function sandboxQueuedSessions(
 
 /**
  * A queued sandbox's position (§16.5): the queued requests of its deployment asked for earlier, plus one. macOS
- * sandboxes wait for a Mac and every other one for the cluster, so each is counted among its own.
+ * sandboxes wait for a Mac and every other one for the cluster, so each is counted among its own. With billing on, one that
+ * waits on its own account's allowance waits for no room, and is not counted.
  */
 export async function sandboxQueuePosition(
   db: Pick<Prisma.TransactionClient, 'managedSandbox'>,
@@ -253,6 +256,7 @@ export async function sandboxQueuePosition(
     where: {
       deploymentId: row.deploymentId,
       state: 'QUEUED',
+      ...(billingEnabled() ? { allowanceHold: null } : {}),
       kind: row.kind === 'MACOS' ? 'MACOS' : { not: 'MACOS' },
       OR: [{ requestedAt: { lt: row.requestedAt } }, { requestedAt: row.requestedAt, id: { lt: row.id } }],
     },
@@ -379,10 +383,22 @@ export function queuedNotice(sandboxId: string, position: number): string {
     + 'It waits until then unless it is stopped. Nothing was stopped to make room.';
 }
 
-/** Said in place of the sentences above of a sandbox its team's plan holds back (`allowanceHold`): no room frees it. */
-export function planHeldMessage(sandboxId: string): string {
-  return `Sandbox ${sandboxId} is held, and waits for no room: ${PLAN_NOT_STARTED_REASON}. Nothing done in this session starts it sooner. `
-    + 'It starts once the plan has and there is room, and this session is told. It waits until then unless it is stopped.';
+/**
+ * What a queued sandbox is said to be held by, or null for one that waits for room. With billing off a team's own limits are
+ * said as a wait for room.
+ */
+export const saidHold = ({ allowanceHold }: { allowanceHold: string | null }): SandboxAllowanceHold | null =>
+  (billingEnabled() || allowanceHold === 'PLAN_NOT_STARTED' ? allowanceHold as SandboxAllowanceHold | null : null);
+
+/** Said in place of the sentences above of a sandbox its account's allowance holds back (`saidHold`): no room frees it. */
+export function heldMessage(sandboxId: string, hold: string): string {
+  const held = `Sandbox ${sandboxId} is held, and waits for no room: ${limitReason(hold)}.`;
+  if (hold === 'PLAN_NOT_STARTED') {
+    return `${held} Nothing done in this session starts it sooner. `
+      + 'It starts once the plan has and there is room, and this session is told. It waits until then unless it is stopped.';
+  }
+  return `${held} ${limitRemedy(hold)} It starts by itself once that lets it and there is room, and this session is told. `
+    + 'It waits until then unless it is stopped or this session ends.';
 }
 
 /** A sandbox's `failure` when it cannot fit (§16.4): refused twice with nothing else of the deployment in the namespace. */
@@ -393,5 +409,7 @@ export const SANDBOX_CANNOT_FIT_FAILURE =
 export const SANDBOX_QUEUED_NOT_RUNNING = 'The sandbox is queued for room on Orbit Cloud: only a running sandbox takes commands.';
 
 /** The same, of a queued sandbox read with what holds it. */
-export const queuedNotRunning = ({ allowanceHold }: { allowanceHold: string | null }): string => (allowanceHold === 'PLAN_NOT_STARTED'
-  ? `The sandbox is held, because ${PLAN_NOT_STARTED_REASON}: only a running sandbox takes commands.` : SANDBOX_QUEUED_NOT_RUNNING);
+export const queuedNotRunning = (row: { allowanceHold: string | null }): string => {
+  const hold = saidHold(row);
+  return hold ? `The sandbox is held, because ${limitReason(hold)}: only a running sandbox takes commands.` : SANDBOX_QUEUED_NOT_RUNNING;
+};

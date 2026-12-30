@@ -25,7 +25,8 @@ import { sandboxRunPodName } from '../managed-runners/managed-sandbox-pods';
 import { serviceRunPodName } from '../managed-runners/managed-service-pods';
 import { serviceWorld } from '../test-support/service-world';
 import { addedSeatMillicoreMs, BILLED, MILLICORE_MS_PER_CORE_HOUR, type PaidPlan, periodAfter, periodFrom, usagePeriod } from './billing';
-import { BILLING_ENABLED_ENV } from './billing-switch';
+import { computeLimit } from './billing-limits';
+import { BILLING_ENABLED_ENV, billingEnabled } from './billing-switch';
 import { billedUsage } from './billing-usage';
 
 const at = (iso: string) => new Date(`${iso}Z`);
@@ -209,7 +210,10 @@ test('what an account used in a billing period', { skip: !process.env.COORDINATO
     };
     const team = await account('TEAM');
     await starts(team, period(january.startsAt, 'TEAM', 'USD', 1));
-    const hold = (now: Date) => sandboxAllowanceHold(db, { accountId: team, runActorId: null, at: now });
+    // What stops a sandbox of one core, which needs 10 minutes of it.
+    const hold = async (now: Date) => (billingEnabled()
+      ? (await db.$transaction((tx) => computeLimit(tx, { accountId: team, asked: 'LINUX', cpu: 1000, at: now })))?.reason ?? null
+      : sandboxAllowanceHold(db, { accountId: team, runActorId: null, at: now }));
     const now = at('2027-02-02T00:00:00');
     // 199 core-hours in January's part of the period, and one of a service's in February.
     await sandboxRun(team, 1000, at('2027-01-20T00:00:00'), at('2027-01-28T07:00:00'));
@@ -224,7 +228,7 @@ test('what an account used in a billing period', { skip: !process.env.COORDINATO
       });
       assert.equal(await hold(now), null, 'a cap of $0.04 allows one more');
       await serviceRun(team, 1000, at('2027-02-01T05:00:00'), at('2027-02-01T06:00:00'));
-      assert.equal(await hold(now), 'CORE_HOURS', 'and no more than that');
+      assert.equal(await hold(now), 'SPEND_CAP', 'and no more than that');
     });
     await switched(undefined, async () => {
       assert.equal(await hold(now), null, 'off, a new calendar month starts from nothing');

@@ -45,6 +45,37 @@ export function billingEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return read.enabled;
 }
 
+/**
+ * What the limits do while billing is on (docs/account-balance-design.md §5, billing-limits.ts). Read from the environment too.
+ *
+ *   ORBIT_BILLING_LIMITS absent, empty or `record`     each request that would be held or refused leaves a record, and goes on
+ *   ORBIT_BILLING_LIMITS=enforce                       it is held or refused
+ *   anything else                                      as `record`, and one warning in the log
+ *
+ * A team without a plan gets nothing under either. While billing is off this says nothing.
+ */
+export const BILLING_LIMITS_ENV = 'ORBIT_BILLING_LIMITS';
+
+/** The table above, as a pure function of the variable's value. */
+export function readBillingLimits(value: string | undefined): { enforced: boolean; problem: string | null } {
+  const said = (value ?? '').trim().toLowerCase();
+  if (said === 'enforce') return { enforced: true, problem: null };
+  if (said === '' || said === 'record') return { enforced: false, problem: null };
+  return { enforced: false, problem: `${BILLING_LIMITS_ENV}=${JSON.stringify(value)} is neither record nor enforce: limits are only recorded` };
+}
+
+let limitsAnnounced: string | undefined;
+
+/** Whether this process holds and refuses what is over a limit, from its environment; a problem with the value is logged once. */
+export function billingLimitsEnforced(env: NodeJS.ProcessEnv = process.env): boolean {
+  const read = readBillingLimits(env[BILLING_LIMITS_ENV]);
+  if (read.problem && read.problem !== limitsAnnounced) {
+    limitsAnnounced = read.problem;
+    log.warn(read.problem);
+  }
+  return read.enforced;
+}
+
 /** The administrator's plan routes, closed while the switch is off. Listed after the guards of the caller. */
 @Injectable()
 export class BillingEnabledGuard implements CanActivate {

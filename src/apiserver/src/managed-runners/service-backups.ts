@@ -196,6 +196,7 @@ export class ServiceBackups {
       }
       await this.lifecycle.requireRoomToClone(row);
       const restoring = await this.db.$transaction(async (tx) => {
+        if (TERMINAL_STATES.includes(row.state)) await this.lifecycle.requireWithinPlan(tx, row);
         const restore = await tx.managedServiceRestore.create({
           data: { serviceId: id, kind: 'RESTORE', backupId: copy.id, targetAt: 'at' in to ? to.at : null, withoutUndo, startedAt: this.now() },
         });
