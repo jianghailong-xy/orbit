@@ -414,6 +414,7 @@ public enum TeamAccounts {
         public static let join = "Join the team"
         public static let notNow = "Not now"
         public static let signIn = "Sign in to join the team"
+        public static let useAnotherAccount = "Use another account"
 
         /// Why it cannot be accepted, or nil for a failure worth trying again.
         public static func refusal(_ error: Error) -> (title: String, body: String)? {

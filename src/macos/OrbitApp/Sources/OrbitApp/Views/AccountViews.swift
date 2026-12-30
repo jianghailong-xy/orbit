@@ -624,6 +624,8 @@ struct TeamInviteSheet: View {
     @State private var busy = false
     @State private var failure: String?
     @State private var refusal: (title: String, body: String)?
+    /// It was sent to an address other than the one signed in.
+    @State private var isAnothers = false
 
     private typealias Copy = TeamAccounts.InviteCopy
 
@@ -642,7 +644,11 @@ struct TeamInviteSheet: View {
                 }
                 .buttonStyle(.borderedProminent).disabled(busy)
             }
-            Button { dismiss() } label: { Text(refusal == nil ? Copy.notNow : "Close").approvalActionLabel() }
+            if isAnothers {
+                Button(action: useAnotherAccount) { Text(Copy.useAnotherAccount).approvalActionLabel() }
+                    .buttonStyle(.borderedProminent)
+            }
+            Button { dismiss() } label: { Text(refusal == nil || isAnothers ? Copy.notNow : "Close").approvalActionLabel() }
                 .buttonStyle(.bordered).disabled(busy)
         }
         .controlSize(.large)
@@ -661,12 +667,19 @@ struct TeamInviteSheet: View {
         Task {
             if let error = await model.acceptInvite(invite.token) {
                 refusal = Copy.refusal(error)
+                isAnothers = APIClient.refusalCode(error) == "TEAM_INVITE_OTHER_EMAIL"
                 if refusal == nil { failure = APIClient.failureReason(error) }
                 busy = false
             } else {
                 dismiss()
             }
         }
+    }
+
+    /// Out to the sign-in with the invitation kept: it opens again once somebody is in.
+    private func useAnotherAccount() {
+        model.logout()
+        model.teamInvite = invite
     }
 }
 

@@ -347,6 +347,7 @@ object TeamAccounts {
         const val JOIN = "Join the team"
         const val NOT_NOW = "Not now"
         const val SIGN_IN = "Sign in to join the team"
+        const val USE_ANOTHER_ACCOUNT = "Use another account"
         fun joined(team: String): String = "Joined $team"
 
         /** Why it cannot be accepted, as a title and a body, or null for a failure worth trying again. */

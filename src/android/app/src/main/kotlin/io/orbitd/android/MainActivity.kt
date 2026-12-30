@@ -144,7 +144,7 @@ class MainActivity : ComponentActivity() {
             AccountAppearance(application as OrbitApplication) {
                 UpdatePromptHost((application as OrbitApplication).updates) {
                     PushNoticeHost((application as OrbitApplication).push) {
-                        TeamAccountsHost(application as OrbitApplication) {
+                        TeamAccountsHost(application as OrbitApplication, auth::logout) {
                             OrbitShell(auth, application as OrbitApplication, incoming, share, { share = null }) { address ->
                                 auth.continueWithGoogle(address) { url -> openInSignInBrowser(this@MainActivity, url) }
                             }
