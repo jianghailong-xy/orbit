@@ -332,7 +332,7 @@ export const HEARTBEAT_DELIVERIES = {
   },
   previewMounts: {
     how: 'FULL_ONLY',
-    reads: 'the previews that want their session\'s files (managed-runners/preview-mounts.ts), sent only to a managed runner, which is admitted by RunnerAuthGuard and reconciles in full on every beat',
+    reads: 'the previews that want the files of their session (managed-runners/preview-mounts.ts), sent only to a managed runner, which is admitted by RunnerAuthGuard and reconciles in full on every beat',
   },
   cursorKeyChecks: {
     how: 'IN_PROCESS',

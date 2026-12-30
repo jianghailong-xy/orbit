@@ -302,6 +302,8 @@ type SandboxWithRoutes = ManagedSandbox & {
 export class SandboxPreviews {
   /** The administrators' "Public previews" switch (§3.2), read on every request and off when no setting row exists. */
   publicPreviews: () => Promise<boolean> = async () => publicPreviewsEnabled(this.prisma as PrismaClient);
+  /** Told once a port's route is written: its sandbox may now be one whose files its session's runner keeps (preview-mounts.ts). */
+  onExposed: (sandboxId: string) => void = () => undefined;
   /** Startup health budget after `ctl configure-service` returns `starting`; specs shorten it. */
   startTimeoutMs = DEFAULT_START_TIMEOUT_MS;
   startPollMs = DEFAULT_START_POLL_MS;
@@ -443,6 +445,7 @@ export class SandboxPreviews {
         : { startCommand: nextCommand, startCwd: nextCwd };
       return { row, route: await tx.managedSandboxRoute.update({ where, data: { host, ...change, ...resetStart } }), created: false, restartCommand, claimId, joinClaimId: null };
     });
+    this.onExposed(row.id);
     const signupSite = await previewSignupSite(this.prisma, found.account, request.actorId, request.sessionId);
     if (row.state !== 'RUNNING') return previewView(route, row, this.now(), signupSite);
     if (joinClaimId) return this.awaitJoinedStart(row, route, joinClaimId, signupSite);

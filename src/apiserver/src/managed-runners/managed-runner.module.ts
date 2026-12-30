@@ -32,6 +32,7 @@ import { SandboxAdminController } from './sandbox-admin.controller';
 import { SandboxAdminSettingsService } from './sandbox-admin-setting';
 import { SandboxControl } from './sandbox-control';
 import { OwnerSandboxController, RunnerSandboxController, SandboxesAvailableGuard } from './sandbox.controller';
+import { RealtimeService } from '../realtime/realtime.service';
 import { createSandboxRuntime, SANDBOX_KUBE_CLIENT_FACTORY, SANDBOX_RUNTIME, SandboxWorkerHost, sandboxSessionNotifier } from './sandbox-worker';
 
 import { MANAGED_RUNNER_SERVICES_GATE, type ManagedRunnerServicesGate } from './managed-runner-services-gate';
@@ -111,8 +112,11 @@ import type { SandboxRuntime } from './sandbox-worker';
         { token: SANDBOX_KUBE_CLIENT_FACTORY, optional: true },
         { token: MANAGED_RUNNER_PREVIEW_GATE, optional: true },
       ],
-      useFactory: (prisma: PrismaService, moduleRef: ModuleRef, gate?: ManagedRunnerSandboxGate, runtime?: ManagedRunnerRuntime | null, kubeClient?: (profile: ManagedRunnerProfile) => SandboxKubeClient, previewGate?: ManagedRunnerPreviewGate) =>
-        createSandboxRuntime({ gate: gate ?? MANAGED_RUNNER_SANDBOX_OFF, previewGate, runtime, prisma, kubeClient, notifier: sandboxSessionNotifier(moduleRef) }),
+      useFactory: (prisma: PrismaService, moduleRef: ModuleRef, gate?: ManagedRunnerSandboxGate, runtime?: ManagedRunnerRuntime | null, kubeClient?: (profile: ManagedRunnerProfile) => SandboxKubeClient, previewGate?: ManagedRunnerPreviewGate) => {
+        const sandboxes = createSandboxRuntime({ gate: gate ?? MANAGED_RUNNER_SANDBOX_OFF, previewGate, runtime, prisma, kubeClient, notifier: sandboxSessionNotifier(moduleRef) });
+        if (sandboxes) sandboxes.lifecycle.onPreviewMounts = (runnerId) => moduleRef.get(RealtimeService, { strict: false }).notifyRunnerWake(runnerId);
+        return sandboxes;
+      },
     },
     SandboxWorkerHost,
     {
