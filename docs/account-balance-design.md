@@ -29,17 +29,17 @@ design builds on it.
 
   Extra usage is off until a monthly spend cap is set. Orbit never meters AI tokens.
 - **Usage is recorded.** `managed_sandbox_run` and `managed_service_run` hold each run's millicores, start and end.
-- **The team branch has** `Account.plan`, `seats` and `spendCapCents`, and holds a team's new sandbox in the queue
-  when its hours are used up (`sandboxAllowanceHold`, `managed-runners/managed-sandbox-capacity.ts`).
-- **Gaps on the team branch:**
-  - Free and Pro have no core-hour limit, and nothing puts an account on Pro.
-  - The limit is checked when a sandbox starts, never while it runs. One 16-core sandbox can go on for 8 hours: 128
+- **The team branch had** `Account.plan`, `seats` and `spendCapCents`, and held a team's new sandbox in the queue
+  when its hours were used up (`sandboxAllowanceHold`, `managed-runners/managed-sandbox-capacity.ts`).
+- **Gaps on the team branch then** (what has been built since is in §9):
+  - Free and Pro had no core-hour limit, and nothing put an account on Pro.
+  - The limit was checked when a sandbox started, never while it ran. One 16-core sandbox could go on for 8 hours: 128
     core-hours, $5.12.
-  - Hosted services do not count towards the limit.
-  - An owner sets their own seats and spend cap without paying. Anyone can also create a team, which is on the Team plan
-    at once. With no seats set, it gets 200 core-hours for every member who takes a seat: 20 people make 4,000 free
+  - Hosted services did not count towards the limit.
+  - An owner set their own seats and spend cap without paying. Anyone could also create a team, which was on the Team
+    plan at once. With no seats set, it got 200 core-hours for every member who took a seat: 20 people made 4,000 free
     core-hours a month.
-  - An agent whose sandbox is held is told that the cloud has no room.
+  - An agent whose sandbox was held was told that the cloud had no room.
 - **There is no payment code.**
 
 ## 2. Rules
@@ -184,8 +184,8 @@ cores.
 those stopped by the limit start again by themselves, once there is an hour left for all of them together. One that a
 person, an agent or a crash stopped stays stopped.
 
-The homepage says that at the limit "new cloud runs wait for you". Stopping running ones is new, so that text changes
-before this is switched on (§8).
+The homepage used to say only that at the limit "new cloud runs wait for you". It now also says that running sandboxes
+and hosted services stop after a warning, and which keep their files (§8).
 
 ## 6. The prepaid balance
 
@@ -398,12 +398,12 @@ before teams open on the hosted server.
    seats or a cap, and starts a period.
    *Checks:* with it off, nothing changes for anyone. With it on, an owner's request for seats is refused, and someone
    who creates a team and invites 20 people gets no cloud hours, Cloud Machine or Drive space of the Team plan.
-   *Built* in `src/apiserver/src/accounts/billing*.ts`. Usage is still counted by the UTC calendar month, and an account
-   with no cap has no extra usage, until steps 2 and 3.
+   *Built* in `src/apiserver/src/accounts/billing*.ts`. Counting by the paid period came with step 2, and extra usage
+   paid from the balance with step 3.
 2. **Counting and limits** (§3, §5), for sandboxes and services. First only record what would have been held or stopped,
    for one billing period. Then change the homepage (§8), then enforce.
-   *Built* so far: counting, and the limits on starting, which only record unless `ORBIT_BILLING_LIMITS=enforce`. Warning
-   and stopping what already runs is not.
+   *Built:* counting, the limits on starting, and warning and stopping what already runs (§5), all of which only record
+   unless `ORBIT_BILLING_LIMITS=enforce`. The homepage text is changed.
    *Checks,* with a few core-minutes left: starting many at once lets through only what fits; what is running is warned
    once and stops at zero; a service counts; a 4-core request on Free is refused, not held; more time is refused; the
    agent is told the real reason; a run across a period's end is split between the two.
