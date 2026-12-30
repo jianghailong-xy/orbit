@@ -385,3 +385,26 @@ test('coordinatorOpeningIsCurrent and delivery context key distinguish sealed an
     buildCoordinatorDeliveryContextKey(PROJECT_ID, 'lease-1', 0, false, true),
   );
 });
+
+test('a project whose folder is not a git repository is told Orbit merges nothing, sealed policy or not', () => {
+  for (const sealed of [false, true]) {
+    const forms = [
+      buildCoordinatorInstructions('Crawl the corpus', PROJECT_ID, true, false, sealed, true),
+      buildCoordinatorDeliveryInstructions(PROJECT_ID, false, sealed, true),
+    ];
+    for (const form of forms) {
+      assert.match(form, /folder is not a git repository, so Orbit merges nothing for it/);
+      assert.match(form, /say in each code task’s description which repository and branch it commits and pushes to/);
+      assert.match(form, /Request the start with no line, no landingPolicy and no merge check/);
+      assert.match(form, /they declared, no session producing/);
+      for (const gone of [
+        /landing_submit_candidate/, /LANDING_WORK_READY/, /integration line/, /integration_retry/, /Policy Gate/,
+        /no session_merge or manual push/, /their work is on main/, /include a landingPolicy/,
+      ]) assert.doesNotMatch(form, gone);
+    }
+  }
+  const opening = buildCoordinatorOpening('Crawl the corpus', PROJECT_ID, false, null, null, true, true);
+  assert.equal(coordinatorOpeningIsCurrent(opening, PROJECT_ID, false, false, true), true);
+  assert.equal(coordinatorOpeningIsCurrent(opening, PROJECT_ID, false, true, false), false,
+    'a coordinator opened with the landing words is told again');
+});

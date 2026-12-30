@@ -160,6 +160,13 @@ export interface ProjectIntegrationView<Instant = string> extends ProjectIntegra
    * that predate it.
    */
   repository?: string | null;
+  /**
+   * The project has no repository because its coordination workspace's folder is known not to be a git
+   * repository — a parent folder of several, say. Nothing lands there, so no client offers a line, a
+   * delivery, a main branch or a landing policy. False while that is not known, and absent on servers
+   * that predate it.
+   */
+  folderNotGit?: boolean;
   /** What its main branch can be chosen from; null when nothing has been reported. Absent on
    *  servers that predate it. */
   branches?: ProjectBranchCandidates<Instant> | null;

@@ -35,7 +35,7 @@ import {
   normalizeSha,
   resultLanded,
 } from './merge-receipt';
-import { branchName } from '../projects/project-criterion-landing';
+import { branchName, LIVE_BINDING_WHERE } from '../projects/project-criterion-landing';
 import { assertEngineSession } from './engine-session';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { SessionsService } from './sessions.service';
@@ -578,7 +578,7 @@ export class MergeReceiptService {
     const policyProjectId = session.task?.projectId ?? session.coordinatorForProject?.id ?? null;
     if (recordedBy === 'AGENT' && input.result === 'MERGED' && policyProjectId) {
       const line = await db.projectCodebase.findFirst({
-        where: { projectId: policyProjectId, slot: 'primary' },
+        where: { projectId: policyProjectId, ...LIVE_BINDING_WHERE },
         select: { deliveryMode: true, upstreamRef: true },
       });
       if (line?.deliveryMode === 'PLATFORM' && branchName(targetBranch) === branchName(line.upstreamRef)) {

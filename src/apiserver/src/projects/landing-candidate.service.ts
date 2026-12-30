@@ -102,7 +102,7 @@ import { readProjectLandingPolicySummary } from './project-landing-policy';
 import { IN_FLIGHT_JOB_STATES, LIVE_CANDIDATE_STATES, LIVE_CANDIDATE_STATES_SQL, RUNNER_JOB_STATES_SQL } from './in-flight-job-states';
 import { PROJECT_FUSE_PAUSED, openFuseEpisodeId } from './project-fuse';
 import { ProjectFuseService } from './project-fuse.service';
-import { branchName } from './project-criterion-landing';
+import { branchName, LIVE_BINDING_WHERE } from './project-criterion-landing';
 import { isTaskHoldingRef, shortBranchName } from './project-integration-job';
 import { ProjectMergedProducer } from './project-merged.producer';
 import { ProjectOpenItemService } from './project-open-item.service';
@@ -592,7 +592,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     }
 
     const codebase = await this.prisma.projectCodebase.findFirst({
-      where: { projectId: input.projectId, slot: 'primary' },
+      where: { projectId: input.projectId, ...LIVE_BINDING_WHERE },
       select: { id: true, canonicalRepoUrl: true, integrationRef: true, upstreamRef: true },
     });
     if (!codebase) {

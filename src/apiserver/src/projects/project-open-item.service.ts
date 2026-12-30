@@ -123,7 +123,9 @@ import { coordinatorLivenessWindowSecondsOf } from './coordinator-health';
 import { COORDINATOR_PAUSE_SELECT, conversationIsPaused } from './coordinator-evidence-queue';
 import { projectsToRecordAsDone } from './project-looks-finished';
 import { canonicalJson } from './canonical-json';
-import { branchName, mainBranchOf, taskLandingSql } from './project-criterion-landing';
+import {
+  branchName, mainBranchOf, PROJECT_FOLDER_SELECT, projectFolderNotGit, taskLandingSql,
+} from './project-criterion-landing';
 import { awaitingOwnerCandidateTitle } from './landing-candidate';
 import { hydrateLandingCandidateDtos } from './landing-candidate-dto';
 import {
@@ -206,6 +208,7 @@ import {
   readStartPlan,
   startReadiness,
   startRequestDetailLine,
+  withoutLandingSettings,
   supersedeStaleStartRequest,
 } from './project-start-request';
 import {
@@ -3969,6 +3972,7 @@ export class ProjectOpenItemService {
         id: true,
         title: true,
         coordinatorSessionId: true,
+        ...PROJECT_FOLDER_SELECT,
       },
     });
     if (!project) throw new NotFoundException('project not found');
@@ -4152,6 +4156,7 @@ export class ProjectOpenItemService {
     // Read now rather than filed with the request: the binding's own branch, once it has one, or the
     // name the project's title gives it today — what a start with no branch named would choose.
     const defaultProjectBranchName = defaultProjectBranchOf(codebase, project);
+    const folderNotGit = projectFolderNotGit(project);
     const view = rows.map((row): OpenItemRow => {
       const translation = readerId === ownerId ? row.translation : translationInto(row.translation, langs?.owner);
       const [sent] = row.deliveries;
@@ -4163,9 +4168,12 @@ export class ProjectOpenItemService {
       // A question bound to a landing candidate names it on the row, so a client can draw the
       // question inside that candidate's card without parsing the approve option's words.
       const landingApproval = question ? landingApprovalBindingOf(row.payload) : null;
-      const startRequest: ProjectStartRequest | null = row.kind === START_REQUEST_KIND
-        ? { ...(row.payload as unknown as ProjectStartRequest), defaultProjectBranchName }
-        : null;
+      const requested = row.kind === START_REQUEST_KIND ? row.payload as unknown as ProjectStartRequest : null;
+      const startRequest: ProjectStartRequest | null = requested && {
+        ...requested,
+        ...(folderNotGit ? { settings: withoutLandingSettings(requested.settings) } : {}),
+        defaultProjectBranchName,
+      };
       const doneRequest = row.kind === DONE_REQUEST_KIND
         ? (row.payload as unknown as DoneRequest)
         : null;
@@ -4177,7 +4185,7 @@ export class ProjectOpenItemService {
         detailLine: question
           ? questionDetailLine(question)
           : startRequest
-            ? startRequestDetailLine(startRequest, defaultProjectBranchName)
+            ? startRequestDetailLine(startRequest, defaultProjectBranchName, folderNotGit)
             : doneRequest
               ? doneRequestDetailLine(doneRequest)
               : detailLine(row.kind, row.payload),

@@ -66,6 +66,7 @@ function makeService(fx: Fixture = {}) {
     // an account that never turned it on.
     user: { findUnique: async () => ({ preferences: {} }) },
     project: {
+      findUnique: async () => null,
       findFirst: async () =>
         fx.project === null
           ? null

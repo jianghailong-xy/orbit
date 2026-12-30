@@ -50,6 +50,7 @@ import {
 import {
   LANDED_RESULTS,
   LANDING_SERVING_WORK_SELECT,
+  LIVE_BINDING_WHERE,
   type CriterionWithLandingFacts,
   type LandingBranches,
   criterionLanding,
@@ -217,7 +218,7 @@ export class WakeDispositionService {
         select: { confirmedAt: true },
       }),
       this.prisma.projectCodebase.findFirst({
-        where: { projectId: fact.projectId, slot: 'primary' },
+        where: { projectId: fact.projectId, ...LIVE_BINDING_WHERE },
         select: { upstreamRef: true, integrationRef: true, deliveryMode: true },
       }),
     ]);
@@ -967,7 +968,7 @@ export class WakeDispositionService {
       }),
     ]);
     const codebases = await this.prisma.projectCodebase.findMany({
-      where: { projectId: { in: ids }, slot: 'primary' },
+      where: { projectId: { in: ids }, ...LIVE_BINDING_WHERE },
       select: { projectId: true, upstreamRef: true, integrationRef: true },
     });
 
