@@ -1,11 +1,9 @@
-import { useState } from 'react';
-import { CaretDownOutlined, CheckOutlined, PlusOutlined } from '@ant-design/icons';
-import { useQuery } from '@tanstack/react-query';
+import { useState, type ReactNode } from 'react';
+import { CheckOutlined, PlusOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { useSwitchAccount } from '../../lib/accountLinks';
 import { roleAtLeast, ROLE_LABEL, useAccounts, useCurrentAccount, type Account } from '../../lib/accounts';
-import { meQuery } from '../../lib/queries';
-import { Menu, type MenuItem } from '../ui/Menu';
+import type { MenuItem } from '../ui/Menu';
 import { AccountMark } from './AccountMark';
 import { CreateTeamDialog } from './CreateTeamDialog';
 
@@ -15,29 +13,24 @@ export const WAITING_PATH = '/account/waiting';
 export const membersText = (count: number) => `${count} member${count === 1 ? '' : 's'}`;
 
 /**
- * The row at the top of the sidebar: whose account this is, and the way to the others (board 1 ②③). Somebody in no
- * team sees their name in it, and finds Create a team under it.
+ * The way to a person's other accounts, for the account menu at the foot of the sidebar (board 1 ②③): its rows, whether
+ * something waits in another account, and the dialog that Create a team opens. Somebody in no team finds only Create a
+ * team, and a server that keeps no accounts adds no row at all.
  */
-export function AccountSwitcher({ collapsed = false, onNavigate }: { collapsed?: boolean; onNavigate?: () => void }) {
+export function useAccountSwitcher(onNavigate?: () => void): { items: MenuItem[]; waitingElsewhere: boolean; dialog: ReactNode } {
   const accounts = useAccounts();
   const current = useCurrentAccount();
-  const me = useQuery(meQuery());
   const navigate = useNavigate();
   const switchTo = useSwitchAccount();
-  const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
-  // A server that keeps no accounts: the person's name, with nothing to switch to.
-  const shown: Pick<Account, 'kind' | 'name' | 'memberCount'> =
-    current ?? { kind: 'PERSONAL', name: me.data?.name || me.data?.email || 'Orbit', memberCount: 1 };
-  const elsewhere = accounts.some((account) => account.id !== current?.id && account.waitingCount > 0);
   const go = (account: Account, path?: string) => {
     onNavigate?.();
     if (account.id !== current?.id) switchTo(account, path);
     else if (path) navigate(path);
   };
   const managed = accounts.filter((account) => account.kind === 'TEAM' && roleAtLeast(account.role, 'ADMIN'));
-  const items: MenuItem[] = [
-    ...accounts.map((account) => ({
+  const items: MenuItem[] = accounts.length === 0 ? [] : [
+    ...(accounts.length > 1 ? accounts : []).map((account) => ({
       key: account.id,
       className: 'account-menu-row',
       textValue: account.name,
@@ -59,39 +52,15 @@ export function AccountSwitcher({ collapsed = false, onNavigate }: { collapsed?:
       ),
       onSelect: () => go(account),
     })),
-    { type: 'separator', key: 'actions' },
+    ...(accounts.length > 1 ? [{ type: 'separator' as const, key: 'accounts' }] : []),
     ...(accounts.length > 1 ? [{ key: 'waiting', label: 'Waiting on you', onSelect: () => { onNavigate?.(); navigate(WAITING_PATH); } }] : []),
     { key: 'create', icon: <PlusOutlined />, label: 'Create a team', onSelect: () => setCreating(true) },
     ...managed.map((team) => ({ key: `manage-${team.id}`, label: `Manage ${team.name}…`, onSelect: () => go(team, TEAM_MEMBERS_PATH) })),
+    ...(accounts.length > 1 ? [{ type: 'separator' as const, key: 'switcher' }] : []),
   ];
-  return (
-    <>
-      <Menu
-        open={open}
-        onOpenChange={setOpen}
-        popupClassName="account-menu"
-        disabled={accounts.length === 0}
-        items={items}
-        trigger={
-          <button
-            type="button"
-            className={`account-row${open ? ' open' : ''}`}
-            data-collapsed={collapsed || undefined}
-            aria-label={`Account: ${shown.name}${shown.kind === 'TEAM' ? ', team' : ', personal'}${elsewhere ? '. Something is waiting on you in another account' : ''}`}
-          >
-            <AccountMark account={shown} size={28} />
-            {!collapsed && (
-              <span className="account-names">
-                <span className="account-name">{shown.name}</span>
-                <span className="account-kind">{shown.kind === 'TEAM' ? `Team · ${membersText(shown.memberCount)}` : 'Personal'}</span>
-              </span>
-            )}
-            {elsewhere && <span className="account-dot" data-elsewhere="" aria-hidden />}
-            {!collapsed && accounts.length > 0 && <CaretDownOutlined className="account-caret" aria-hidden />}
-          </button>
-        }
-      />
-      {creating && <CreateTeamDialog onClose={() => setCreating(false)} />}
-    </>
-  );
+  return {
+    items,
+    waitingElsewhere: accounts.some((account) => account.id !== current?.id && account.waitingCount > 0),
+    dialog: creating && <CreateTeamDialog onClose={() => setCreating(false)} />,
+  };
 }

@@ -2,8 +2,10 @@ import { act, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
+import { useAccountSwitcher } from '../components/accounts/AccountSwitcher';
+import { Menu } from '../components/ui/Menu';
 import { SwitchAccountProvider, type SwitchAccount } from '../lib/accountLinks';
-import { enterAccount, setAccounts, type Account, type AccountRole } from '../lib/accounts';
+import { enterAccount, setAccounts, useCurrentAccount, type Account, type AccountRole } from '../lib/accounts';
 import { resetListScopes } from '../lib/listScope';
 import type { TeamMember } from '../lib/teamAccount';
 
@@ -17,6 +19,17 @@ export const acme = (role: AccountRole = 'MEMBER', waitingCount = 0): Account =>
 export const member = (userId: string, name: string, role: AccountRole): TeamMember =>
   ({ userId, name, role, email: `${name.toLowerCase()}@acme.test`, addedAt: '2026-12-01T00:00:00Z' });
 export const PEOPLE = [member(ME, 'Hailong', 'MEMBER'), member(MEI, 'Mei', 'ADMIN'), member(VIV, 'Viv', 'VIEWER')];
+
+/** The account menu's switcher under a button that names the account, for a test that needs no sidebar around it. */
+export function SwitcherMenu() {
+  const { items, waitingElsewhere, dialog } = useAccountSwitcher();
+  return (
+    <>
+      <Menu items={items} trigger={<button type="button" data-switcher data-elsewhere={waitingElsewhere || undefined}>{useCurrentAccount()?.name}</button>} />
+      {dialog}
+    </>
+  );
+}
 
 let root: Root | null = null;
 
