@@ -4,7 +4,7 @@
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/accounts/billing-view.pg.spec.ts
  *
- *   (1) of a team without a plan, everybody in it reads that it has not started;
+ *   (1) of a team without a plan, everybody in it reads that it has not started, or that it has ended if it had one;
  *   (2) an owner reads the balance, the cap and every amount; an ADMIN, a member, a VIEWER and an agent read the same
  *       core-hours and no amount, on this route and on `GET /account/usage`; a person who is not in the team reads nothing;
  *   (3) the history is an owner's alone, a page at a time, with each charge on the day it is for;
@@ -107,7 +107,22 @@ test("who reads what of an account's billing", { skip: !URL_, concurrency: 1, ti
     assert.equal(mine.money, null);
     const { money, ...rest } = mine;
     for (const who of others) assert.deepEqual(await read(who), rest);
+    assert.equal(mine.limit?.planEnded, undefined, 'it never had one');
     await db.managedSandbox.deleteMany({ where: { accountId: team } });
+  });
+
+  await t.test('(1b) a team whose plan was ended', async () => {
+    const before = idOf(await api(olga, 'POST', '/api/accounts', { name: `Quay ${RUN}` }), 'a team');
+    await db.accountMember.create({ data: { accountId: before, userId: people.MEMBER.userId, role: 'MEMBER' } });
+    const had = await starts(before, 'TEAM', 2, 'USD');
+    assert.equal((await read(inTeam(olga, before))).limit, null);
+    await db.billingPeriod.update({ where: { id: had.period.id }, data: { endsAt: new Date(), renews: false } });
+    const limit = { state: 'PLAN_NOT_STARTED', minutes: null, reason: 'PLAN_NOT_STARTED', remedy: 'PLAN', planEnded: true };
+    const mine = await read(inTeam(olga, before));
+    assert.deepEqual([mine.plan, mine.period, mine.limit], [null, null, limit]);
+    const reply = ok(await api(inTeam(people.MEMBER, before), 'GET', '/api/account/billing'), 'billing');
+    assert.deepEqual(reply.json.limit, limit);
+    assert.doesNotMatch(reply.text, AMOUNTS);
   });
 
   const plan = await starts(team, 'TEAM', 4, 'CNY');

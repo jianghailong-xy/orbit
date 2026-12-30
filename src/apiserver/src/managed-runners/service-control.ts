@@ -27,6 +27,7 @@ import {
   Min,
 } from 'class-validator';
 
+import { planEndedFor } from '../accounts/allowances';
 import { preferencesHolderOf, WORK_PREFERENCES } from '../auth/work-people';
 import { accountPreviewHost, PREVIEW_ACCOUNT_SITE, previewSignupSite } from '../preview/preview-domain';
 import { PrismaService } from '../prisma/prisma.service';
@@ -276,6 +277,8 @@ export interface ServiceView {
   /** Whether a restore is allowed now; the same rule `ServiceBackups.restore` uses before choosing a copy. */
   canRestore: boolean;
   stopReason: ManagedService['stopReason'];
+  /** With `stopReason` PLAN_NOT_STARTED, when the team had a plan before and it had ended. */
+  planEnded?: true;
   failure: string | null;
   createdBySessionId: string | null;
   runStartedAt: string | null;
@@ -783,6 +786,7 @@ export class ServiceControl {
       recovering,
       canRestore: restoreEligible(row, recovering),
       stopReason: row.stopReason,
+      ...(await planEndedFor(this.prisma, row.accountId, row.stopReason, row.stoppedAt ?? now) ? { planEnded: true as const } : {}),
       failure: row.failure,
       createdBySessionId: row.createdBySessionId,
       runStartedAt: row.runStartedAt?.toISOString() ?? null,

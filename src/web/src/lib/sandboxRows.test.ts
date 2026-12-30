@@ -100,6 +100,8 @@ describe('a sandbox of the account, in words', () => {
     );
     expect(historyLine({ ...stop, stopReason: 'PLAN_LIMIT' })).toBe('Stopped: no core-hours left');
     expect(historyLine({ ...stop, stopReason: 'PLAN_NOT_STARTED' })).toBe('Stopped: the plan has not started');
+    expect(stateLine({ ...kept, stopReason: 'PLAN_NOT_STARTED', planEnded: true })).toBe('Stopped: the plan has ended');
+    expect(historyLine({ ...stop, stopReason: 'PLAN_NOT_STARTED', planEnded: true })).toBe('Stopped: the plan has ended');
   });
 
   it('says when and why a deleted one went, and its disk by its size alone', () => {

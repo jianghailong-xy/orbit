@@ -211,6 +211,40 @@
     },
     "entries": []
   },
+  "teamEnded": {
+    "view": {
+      "plan": null,
+      "seats": null,
+      "nextSeats": null,
+      "renews": false,
+      "period": null,
+      "usedCoreHours": 0,
+      "extraCoreHours": 0,
+      "limit": {
+        "state": "PLAN_NOT_STARTED",
+        "minutes": null,
+        "reason": "PLAN_NOT_STARTED",
+        "remedy": "PLAN",
+        "planEnded": true
+      },
+      "held": [
+        {
+          "reason": "PLAN_NOT_STARTED",
+          "sandboxes": 2
+        }
+      ],
+      "runningKinds": [],
+      "money": {
+        "currency": "USD",
+        "planPrice": null,
+        "coreHourPrice": null,
+        "extraCost": 0,
+        "available": 0,
+        "spendCap": null
+      }
+    },
+    "entries": []
+  },
   "empty": {
     "view": {
       "plan": "PRO",

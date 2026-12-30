@@ -2,7 +2,7 @@ import { ConflictException, ForbiddenException, type Logger, NotFoundException }
 import { MANAGED_RUNNER_NOT_ELIGIBLE, MANAGED_RUNNER_SEATS_TAKEN, type ManagedRunnerReason } from '@orbit/shared';
 import { type ManagedRunner, Prisma } from '@prisma/client';
 
-import { PLAN_NOT_STARTED_REASON, teamTerms } from '../accounts/allowances';
+import { noPlanReason, planEnded, teamTerms } from '../accounts/allowances';
 import { BILLED } from '../accounts/billing';
 import { recordForTeam } from '../accounts/team-audit';
 import { roleCovers } from '../auth/team-role';
@@ -77,7 +77,7 @@ export async function noMachineReason(
   if (_count.managedRunners < seats) return null;
   // The code every client shows the server's sentence for.
   if (!started) {
-    return { code: MANAGED_RUNNER_SEATS_TAKEN, message: `This team has no Cloud Machines yet: ${PLAN_NOT_STARTED_REASON}.`, retryable: false };
+    return { code: MANAGED_RUNNER_SEATS_TAKEN, message: `This team has no Cloud Machines ${planEnded(team) ? 'now' : 'yet'}: ${noPlanReason(planEnded(team))}.`, retryable: false };
   }
   return {
     code: MANAGED_RUNNER_SEATS_TAKEN,

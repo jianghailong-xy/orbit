@@ -886,6 +886,7 @@ describe('Settings → Apps: the side panel', () => {
     services = [
       wikids({ id: 'limit', name: 'limit-app', state: 'STOPPED', stopReason: 'PLAN_LIMIT', health: null, failure: null }),
       wikids({ id: 'unstarted', name: 'team-app', state: 'STOPPED', stopReason: 'PLAN_NOT_STARTED', health: null, failure: null }),
+      wikids({ id: 'ended', name: 'ended-app', state: 'STOPPED', stopReason: 'PLAN_NOT_STARTED', planEnded: true, health: null, failure: null }),
       wikids({
         id: 'crash-blocked',
         name: 'crash-blocked-app',
@@ -901,6 +902,7 @@ describe('Settings → Apps: the side panel', () => {
     expect(row('limit').textContent).toContain('Stopped because no core-hours are left. Orbit starts it again once an hour is available.');
     expect(panel().textContent).toContain('Stopped because no core-hours are left. Orbit starts it again once an hour is available.');
     expect(row('unstarted').textContent).toContain('Stopped because the plan has not started. Orbit starts it again once the plan starts.');
+    expect(row('ended').textContent).toContain('Stopped because the plan has ended. Orbit starts it again once a new plan starts.');
     expect(row('crash-blocked').textContent).toContain('Crash loop');
     expect(row('crash-blocked').textContent).toContain("The app kept failing, and Orbit did not try it again: this team's plan has not started");
     await click(row('crash-blocked'));

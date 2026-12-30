@@ -1,7 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import type { ManagedSandboxKind, ManagedServiceState, Prisma } from '@prisma/client';
 
-import { PLAN_NOT_STARTED_REASON, planNotStarted, type SandboxAllowanceHold, TEAM_RUNNING_SANDBOXES_PER_SEAT, teamTerms } from './allowances';
+import { noPlanReason, PLAN_NOT_STARTED_REASON, planEnded, planNotStarted, type SandboxAllowanceHold, TEAM_RUNNING_SANDBOXES_PER_SEAT, teamTerms } from './allowances';
 import { BILLED, currentPeriod, MILLICORE_MS_PER_CORE_HOUR, usagePeriod } from './billing';
 import { availableBalance } from './billing-ledger';
 import { billingLimitsEnforced } from './billing-switch';
@@ -45,6 +45,8 @@ export interface ComputeAsk {
 
 export interface ComputeLimit {
   reason: SandboxAllowanceHold | 'OVER_PLAN';
+  /** With PLAN_NOT_STARTED, whether the team had a plan before. */
+  planEnded?: boolean;
   /** What it needed and what was left, where that decided it. */
   neededMillicoreMs?: bigint;
   leftMillicoreMs?: bigint;
@@ -57,7 +59,7 @@ export async function computeLimit(tx: Tx, ask: ComputeAsk): Promise<ComputeLimi
   const { accountId, at } = ask;
   const account = await tx.account.findUniqueOrThrow({ where: { id: accountId }, select: { kind: true, ...BILLED } });
   const period = usagePeriod(account.kind, account.billing, at);
-  if (!period || planNotStarted(account, at)) return { reason: 'PLAN_NOT_STARTED' };
+  if (!period || planNotStarted(account, at)) return { reason: 'PLAN_NOT_STARTED', planEnded: planEnded(account) };
 
   const team = account.kind === 'TEAM';
   const pro = currentPeriod(account.billing, at) !== null;
@@ -161,8 +163,9 @@ const REMEDY: Record<SandboxAllowanceHold, string> = {
     + `needed, or its owner can ask ${ADMINISTRATOR} for a larger plan or more seats.`,
 };
 
-/** Why something waits or was refused, as the middle of a sentence. */
-export const limitReason = (reason: string): string => WHY[reason as SandboxAllowanceHold];
+/** Why something waits or was refused, as the middle of a sentence. `ended`: the plan that is missing had started once. */
+export const limitReason = (reason: string, ended = false): string =>
+  (reason === 'PLAN_NOT_STARTED' ? noPlanReason(ended) : WHY[reason as SandboxAllowanceHold]);
 
 /** What an owner can do about it, in whole sentences. */
 export const limitRemedy = (reason: string): string => REMEDY[reason as SandboxAllowanceHold];
@@ -174,6 +177,6 @@ export const PLAN_LIMIT = 'PLAN_LIMIT';
 export function limitRefusal(limit: ComputeLimit, what: string, then = ''): ConflictException {
   const why = limit.plan
     ? `the ${limit.plan.name} plan never runs more than ${limit.plan.cores} cores at once. Ask for less cpu, or its owner can ask ${ADMINISTRATOR} for a larger plan.`
-    : [`${limitReason(limit.reason)}.`, limitRemedy(limit.reason)].filter(Boolean).join(' ');
+    : [`${limitReason(limit.reason, limit.planEnded)}.`, limitRemedy(limit.reason)].filter(Boolean).join(' ');
   return new ConflictException({ code: PLAN_LIMIT, reason: limit.reason, message: `${what}: ${why}${then && ` ${then}`}` });
 }

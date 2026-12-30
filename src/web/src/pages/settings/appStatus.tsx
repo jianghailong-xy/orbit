@@ -102,7 +102,7 @@ export function appProblem(
   }
   if (service.state === 'STOPPED' || service.state === 'STOPPING') {
     if (service.stopReason === 'PLAN_LIMIT') return { tone: 'warning', text: t('settings.servicesStoppedPlanLimit') };
-    if (service.stopReason === 'PLAN_NOT_STARTED') return { tone: 'warning', text: t('settings.servicesStoppedPlanNotStarted') };
+    if (service.stopReason === 'PLAN_NOT_STARTED') return { tone: 'warning', text: t(service.planEnded ? 'settings.servicesStoppedPlanEnded' : 'settings.servicesStoppedPlanNotStarted') };
   }
   return null;
 }

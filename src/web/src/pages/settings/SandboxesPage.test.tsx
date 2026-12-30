@@ -1136,6 +1136,16 @@ describe('what an account’s plan says on Sandboxes (docs/mocks/account-billing
     expect(text(container)).not.toMatch(/waiting for room/i);
   });
 
+  it('says that the plan has ended, for a team that had one', async () => {
+    withBilling('teamEnded');
+    const held = { ...live, id: 'held-1', state: 'QUEUED', queuePosition: null, hold: 'PLAN_NOT_STARTED', planEnded: true, message: 'Sandbox held-1 is held.' } as AccountSandboxView;
+    mockAccountPages([held]);
+    await mount();
+    expect(text(alert())).toContain("This team's plan has ended.");
+    expect(text(billOf(held))).toContain('Held: the plan has ended');
+    expect(text(container)).not.toContain('not started');
+  });
+
   it('asks for no billing and says nothing of it on a server without billing', async () => {
     await mount();
     expect(alert()).toBeNull();

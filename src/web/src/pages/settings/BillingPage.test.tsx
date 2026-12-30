@@ -138,6 +138,20 @@ describe('Settings → Billing', () => {
     expect(controls()).toEqual([]);
   });
 
+  it('a team whose plan was ended, as an owner and as a member see it', async () => {
+    const said = "This team's plan has ended. 2 sandboxes are waiting.New sandboxes wait until an administrator of this Orbit server starts a new one.";
+    await draw('teamEnded', acme('OWNER'));
+    expect(notice()).toBe(said);
+    expect(text()).toContain('No plan');
+    expect(text()).not.toContain('not started');
+    await clear();
+    const { money: _, ...seen } = STATES.teamEnded.view;
+    view = seen;
+    await drawIn(acme('MEMBER'), [OWN, acme('MEMBER')], <BillingSettingsPage />);
+    expect(notice()).toBe(said);
+    expect(text()).not.toMatch(/[$¥]/);
+  });
+
   it('nothing left', async () => {
     await draw('empty');
     expect(notice()).toBe('No money left for extra usage. 2 sandboxes are waiting.An administrator of this Orbit server can add to the balance. Included core-hours come back on Feb 14.');

@@ -64,7 +64,7 @@ export function BillingNotice({ billing, low = false }: { billing: AccountBillin
   const comesBack = billing.renews && billing.period
     ? t('settings.billingHoursBack', { date: billingDay(billing.period.endsAt, locale) })
     : null;
-  const remedy = limit.remedy && t(REMEDY_KEY[limit.remedy]);
+  const remedy = limit.remedy && t(limit.planEnded ? 'settings.billingRemedyPlanEnded' : REMEDY_KEY[limit.remedy]);
   if (limit.state === 'LOW') {
     const running = billing.runningKinds;
     return (
@@ -81,7 +81,7 @@ export function BillingNotice({ billing, low = false }: { billing: AccountBillin
     );
   }
   const title = limit.state === 'PLAN_NOT_STARTED'
-    ? t('settings.billingPlanNotStarted')
+    ? t(limit.planEnded ? 'settings.billingPlanEnded' : 'settings.billingPlanNotStarted')
     : t(EMPTY_KEY[limit.reason as keyof typeof EMPTY_KEY] ?? 'settings.billingEmptyCoreHours');
   return (
     <Alert

@@ -391,11 +391,11 @@ export const saidHold = ({ allowanceHold }: { allowanceHold: string | null }): S
   (billingEnabled() || allowanceHold === 'PLAN_NOT_STARTED' ? allowanceHold as SandboxAllowanceHold | null : null);
 
 /** Said in place of the sentences above of a sandbox its account's allowance holds back (`saidHold`): no room frees it. */
-export function heldMessage(sandboxId: string, hold: string): string {
-  const held = `Sandbox ${sandboxId} is held, and waits for no room: ${limitReason(hold)}.`;
+export function heldMessage(sandboxId: string, hold: string, planEnded = false): string {
+  const held = `Sandbox ${sandboxId} is held, and waits for no room: ${limitReason(hold, planEnded)}.`;
   if (hold === 'PLAN_NOT_STARTED') {
     return `${held} Nothing done in this session starts it sooner. `
-      + 'It starts once the plan has and there is room, and this session is told. It waits until then unless it is stopped.';
+      + `It starts once ${planEnded ? 'a new plan starts' : 'the plan has'} and there is room, and this session is told. It waits until then unless it is stopped.`;
   }
   return `${held} ${limitRemedy(hold)} It starts by itself once that lets it and there is room, and this session is told. `
     + 'It waits until then unless it is stopped or this session ends.';
@@ -409,7 +409,7 @@ export const SANDBOX_CANNOT_FIT_FAILURE =
 export const SANDBOX_QUEUED_NOT_RUNNING = 'The sandbox is queued for room on Orbit Cloud: only a running sandbox takes commands.';
 
 /** The same, of a queued sandbox read with what holds it. */
-export const queuedNotRunning = (row: { allowanceHold: string | null }): string => {
+export const queuedNotRunning = (row: { allowanceHold: string | null }, planEnded = false): string => {
   const hold = saidHold(row);
-  return hold ? `The sandbox is held, because ${limitReason(hold)}: only a running sandbox takes commands.` : SANDBOX_QUEUED_NOT_RUNNING;
+  return hold ? `The sandbox is held, because ${limitReason(hold, planEnded)}: only a running sandbox takes commands.` : SANDBOX_QUEUED_NOT_RUNNING;
 };

@@ -1,6 +1,6 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import type { AccountKind } from '@prisma/client';
-import { PLAN_NOT_STARTED_REASON, planNotStarted, SEATED_MEMBER_WHERE, TEAM_DRIVE_BYTES_PER_SEAT, teamTerms } from '../accounts/allowances';
+import { noPlanReason, planEnded, planNotStarted, SEATED_MEMBER_WHERE, TEAM_DRIVE_BYTES_PER_SEAT, teamTerms } from '../accounts/allowances';
 import { BILLED, type Billed } from '../accounts/billing';
 import { FilesService } from '../files/files.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -94,8 +94,8 @@ export class DriveQuotaService {
     return (await this.readLimit(ownerId)).limit;
   }
 
-  /** The limit, and whether it is what it is because the team's plan has not started. */
-  private async readLimit(ownerId: string): Promise<{ limit: number | null; planNotStarted: boolean }> {
+  /** The limit, and why the team has no plan where that is what makes it what it is. */
+  private async readLimit(ownerId: string): Promise<{ limit: number | null; noPlan: string | null }> {
     const account = await this.prisma.account.findUnique({
       where: { id: ownerId },
       select: {
@@ -108,7 +108,8 @@ export class DriveQuotaService {
       },
     });
     const { limitBytes, mode } = this.quotaOf(account && { ...account, seatedMembers: account._count.members });
-    return { limit: limitBytes, planNotStarted: mode === 'DEFAULT' && account !== null && planNotStarted(account) };
+    const noPlan = mode === 'DEFAULT' && account !== null && planNotStarted(account);
+    return { limit: limitBytes, noPlan: noPlan ? noPlanReason(planEnded(account)) : null };
   }
 
   /**
@@ -155,7 +156,7 @@ export class DriveQuotaService {
    */
   async assertRoom(ownerId: string, addBytes: number, sha256?: string, openBytes = 0): Promise<void> {
     if (addBytes <= 0) return;
-    const { limit, planNotStarted: noPlan } = await this.readLimit(ownerId);
+    const { limit, noPlan } = await this.readLimit(ownerId);
     if (limit === null) return;
     if ((await this.usedBytes(ownerId)) + openBytes + addBytes <= limit) return;
     const used = await this.usedBytes(ownerId, true);
@@ -171,7 +172,7 @@ export class DriveQuotaService {
       {
         code: DRIVE_STORAGE_FULL,
         message: noPlan
-          ? `This write of ${binarySize(addBytes)} was not kept: the team has no Drive space, because ${PLAN_NOT_STARTED_REASON}.`
+          ? `This write of ${binarySize(addBytes)} was not kept: the team has no Drive space, because ${noPlan}.`
           : `Drive is full: ${binarySize(used)} of ${binarySize(limit)} is in use${openBytes > 0 ? `, and ${binarySize(openBytes)} more is being written` : ''}, `
           + `so this write of ${binarySize(addBytes)} was not kept. Empty Trash or delete files to make room, or ask your `
           + 'administrator for a larger quota.',

@@ -1,5 +1,6 @@
 import type { ManagedSandboxExecState, Prisma, PrismaClient } from '@prisma/client';
 
+import { planEndedFor } from '../accounts/allowances';
 import { inSandboxAccount } from './managed-sandbox-capacity';
 import { queuedNotRunning } from './sandbox-queue';
 
@@ -151,7 +152,7 @@ async function takeAttachment(
 export async function requireExecSandbox(tx: Prisma.TransactionClient, input: { accountId: string; sandboxId: string }): Promise<void> {
   const sandbox = await tx.managedSandbox.findFirst({ where: { id: input.sandboxId, accountId: input.accountId }, select: { state: true, allowanceHold: true } });
   if (!sandbox || !(EXEC_SANDBOX_STATES as readonly string[]).includes(sandbox.state)) {
-    throw new ExecAttachRefused(409, SANDBOX_NOT_RUNNING, sandbox?.state === 'QUEUED' ? queuedNotRunning(sandbox) : `The sandbox is ${sandbox?.state ?? 'gone'}: only a running sandbox takes commands.`);
+    throw new ExecAttachRefused(409, SANDBOX_NOT_RUNNING, sandbox?.state === 'QUEUED' ? queuedNotRunning(sandbox, await planEndedFor(tx, input.accountId, sandbox.allowanceHold)) : `The sandbox is ${sandbox?.state ?? 'gone'}: only a running sandbox takes commands.`);
   }
 }
 

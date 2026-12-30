@@ -15,6 +15,8 @@ export interface BillingLimitView {
   reason: BillingHoldReason;
   /** What an administrator of the server can change to help, or null where only the next period does. */
   remedy: 'BALANCE' | 'CAP' | 'PLAN' | null;
+  /** With PLAN_NOT_STARTED, when the team had a plan before and it has ended. */
+  planEnded?: true;
 }
 
 export interface BillingMoneyView {
@@ -32,7 +34,7 @@ export interface BillingMoneyView {
 }
 
 export interface AccountBillingView {
-  /** Null for a team whose plan has not started. */
+  /** Null for a team without a plan. */
   plan: 'FREE' | 'PRO' | 'TEAM' | null;
   seats: number | null;
   /** The seats of the next period, where they are fewer. */

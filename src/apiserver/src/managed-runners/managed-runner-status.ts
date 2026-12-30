@@ -34,6 +34,8 @@ export interface ManagedRunnerStatusInput {
   ownerDisabled?: boolean;
   /** The owner is a team without a paid period while billing limits are enforced. Absent: no. */
   ownerPlanNotStarted?: boolean;
+  /** With it, whether the team had a plan before. */
+  ownerPlanEnded?: boolean;
   mapping: ManagedRunner | null;
   /** The runner row: its heartbeat (read with RUNNER_BEATS), and what its last heartbeat reported of its
    *  engines (absent: nothing yet). */
@@ -232,7 +234,7 @@ export function managedRunnerStatus(input: ManagedRunnerStatusInput): ManagedRun
   const accountReason = disabled
     ? managedRunnerAccountDisabledReason()
     : unstarted
-      ? managedRunnerPlanNotStartedReason()
+      ? managedRunnerPlanNotStartedReason(input.ownerPlanEnded)
       : null;
 
   if (!mapping) {

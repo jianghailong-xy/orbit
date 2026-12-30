@@ -1,6 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 import { PLAN_CORE_HOURS } from '@orbit/shared';
-import type { AccountKind, AccountPlan, AccountRole, Prisma } from '@prisma/client';
+import type { AccountKind, AccountPlan, AccountRole, Prisma, PrismaClient } from '@prisma/client';
 import { type Billed, coreHoursOf, currentPeriod, MILLICORE_MS_PER_CORE_HOUR } from './billing';
 import { billingEnabled } from './billing-switch';
 
@@ -111,6 +111,24 @@ export function teamTerms(team: PlanOf, seatedMembers: number, at: Date = new Da
 /** The code and the words of a refusal, or a wait, because a team has no paid period. */
 export const TEAM_PLAN_NOT_STARTED = 'TEAM_PLAN_NOT_STARTED';
 export const PLAN_NOT_STARTED_REASON = "this team's plan has not started, and an administrator of this Orbit server must start it";
+export const PLAN_ENDED_REASON = "this team's plan has ended, and an administrator of this Orbit server must start a new one";
+
+/** Why a team without a plan waits or is refused, as the middle of a sentence. The code is the same for both. */
+export const noPlanReason = (ended: boolean): string => (ended ? PLAN_ENDED_REASON : PLAN_NOT_STARTED_REASON);
+
+/** Whether an account without a plan now had one before, from the billing records already read. */
+export const planEnded = ({ billing }: Pick<PlanOf, 'billing'>): boolean => (billing?.periods.length ?? 0) > 0;
+
+/**
+ * The same as of `at`, for something held or stopped for `reason`: a team that had a plan before then had lost it. Nothing
+ * is read for another reason.
+ */
+export async function planEndedFor(
+  db: Pick<PrismaClient, 'billingPeriod'> | Pick<Prisma.TransactionClient, 'billingPeriod'>, accountId: string, reason: string | null, at: Date = new Date(),
+): Promise<boolean> {
+  if (reason !== 'PLAN_NOT_STARTED') return false;
+  return await db.billingPeriod.findFirst({ where: { billingAccount: { accountId }, startsAt: { lt: at } }, select: { id: true } }) !== null;
+}
 
 /** Why a sandbox waits on its account's or member's allowance rather than cluster room (§8.1, migrations 2433, 2500, 2502). */
 export type SandboxAllowanceHold = 'RUNNING' | 'CORE_HOURS' | 'BALANCE_EMPTY' | 'SPEND_CAP' | 'MEMBER_CAP' | 'PLAN_NOT_STARTED';

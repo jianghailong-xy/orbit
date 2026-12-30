@@ -1,3 +1,4 @@
+import { planEndedFor } from '../accounts/allowances';
 import { ACCOUNT_STATE, accountOff } from '../auth/disabled-accounts';
 import {
   accountOwnerUserIds,
@@ -289,7 +290,7 @@ export class SandboxSweep {
           if (decision.notifyOwners) {
             if (stoppedAny) {
               this.ownersUntold.set(accountId, {
-                of: 'stop', notice: sandboxBillingStoppedForOwners(decision.sandboxes, decision.stopReason, decision.depletionReason), told: new Set(),
+                of: 'stop', notice: sandboxBillingStoppedForOwners(decision.sandboxes, decision.stopReason, decision.depletionReason, decision.planEnded), told: new Set(),
               });
             } else {
               this.ownersUntold.delete(accountId);
@@ -591,7 +592,7 @@ export class SandboxSweep {
       const hold = saidHold(row);
       // With billing on, one that waited for room is told again when its account's allowance holds it after all, and by which.
       return this.send(row, `queued:${row.requestedAt.getTime()}${hold && billingEnabled() ? `:${hold}` : ''}`, hold
-        ? heldMessage(uuidToBase62(row.id), hold) : queuedNotice(uuidToBase62(row.id), await this.lifecycle.queuePosition(row)));
+        ? heldMessage(uuidToBase62(row.id), hold, await planEndedFor(this.prisma, row.accountId, hold)) : queuedNotice(uuidToBase62(row.id), await this.lifecycle.queuePosition(row)));
     } else if (event === 'FAILED') {
       return this.send(row, `failed:${row.stoppedAt?.getTime() ?? row.createdAt.getTime()}`, `Sandbox ${uuidToBase62(row.id)} failed: ${row.failure ?? 'no reason was recorded.'}`);
     } else if (event === 'NO_CAPACITY') {
@@ -600,7 +601,7 @@ export class SandboxSweep {
       const why = row.failure ?? 'Orbit Cloud has no room for it, and nothing was stopped to make room. It is still stopped with its files kept.';
       return this.send(row, `no-capacity:${row.stoppedAt?.getTime() ?? 0}`, `Sandbox ${uuidToBase62(row.id)} was not woken: ${why}`);
     } else if (event === 'STOPPED') {
-      return this.send(row, `stopped:${row.runStartedAt?.getTime() ?? 0}`, stoppedNotice(row));
+      return this.send(row, `stopped:${row.runStartedAt?.getTime() ?? 0}`, stoppedNotice(row, await planEndedFor(this.prisma, row.accountId, row.stopReason, row.stoppedAt ?? this.now())));
     } else if (isEphemeralSandbox(row.kind)) {
       return this.send(row, `oom:${row.runStartedAt?.getTime() ?? 0}`, `${row.kind === 'ANDROID' ? 'Android' : row.kind === 'MACOS' ? 'macOS' : 'Windows'} sandbox ${uuidToBase62(row.id)} ran out of memory and was discarded.`);
     } else {
@@ -724,7 +725,7 @@ export class SandboxSweep {
  * What a session is told when its sandbox stopped for a reason no one asked for (UNREQUESTED_STOPS): the sandbox, the
  * reason code, the failure sentence recorded on its row, and what to do next.
  */
-export function stoppedNotice(row: Pick<ManagedSandbox, 'id' | 'kind' | 'stopReason' | 'failure'>): string {
+export function stoppedNotice(row: Pick<ManagedSandbox, 'id' | 'kind' | 'stopReason' | 'failure'>, planEnded = false): string {
   const ephemeral = isEphemeralSandbox(row.kind);
   const name = `${row.kind === 'ANDROID' ? 'Android sandbox' : row.kind === 'WINDOWS' ? 'Windows sandbox' : row.kind === 'MACOS' ? 'macOS sandbox' : 'Sandbox'} ${uuidToBase62(row.id)}`;
   const why = row.failure ? ` ${row.failure.trim().replace(/([^.!?])$/, '$1.')}` : '';
@@ -736,9 +737,10 @@ export function stoppedNotice(row: Pick<ManagedSandbox, 'id' | 'kind' | 'stopRea
     return `${name} stopped (PLAN_LIMIT).${why} ${next}`;
   }
   if (row.stopReason === 'PLAN_NOT_STARTED') {
+    const starts = planEnded ? 'a new plan starts' : "the team's plan starts";
     const next = ephemeral
-      ? `${kept} Create a new one once the team's plan starts; it starts from a clean image.`
-      : `${kept} Once the team's plan starts, sandbox_wake starts it again.`;
+      ? `${kept} Create a new one once ${starts}; it starts from a clean image.`
+      : `${kept} Once ${starts}, sandbox_wake starts it again.`;
     return `${name} stopped (PLAN_NOT_STARTED).${why} ${next}`;
   }
   let next: string;

@@ -1053,8 +1053,10 @@ export interface MessageParams {
   "settings.sandboxesStopReasonSettings": undefined;
   "settings.sandboxesStopReasonPlanLimit": undefined;
   "settings.sandboxesStopReasonPlanNotStarted": undefined;
+  "settings.sandboxesStopReasonPlanEnded": undefined;
   "settings.servicesStoppedPlanLimit": undefined;
   "settings.servicesStoppedPlanNotStarted": undefined;
+  "settings.servicesStoppedPlanEnded": undefined;
   "settings.sandboxesPurgeReasonExpired": undefined;
   "settings.sandboxesPurgeReasonAgent": undefined;
   "settings.sandboxesPurgeReasonOwner": undefined;
@@ -3016,6 +3018,7 @@ export interface MessageParams {
   "settings.billingEmptyBalance": undefined;
   "settings.billingEmptyCap": undefined;
   "settings.billingPlanNotStarted": undefined;
+  "settings.billingPlanEnded": undefined;
   "settings.billingWaiting": { count: number };
   "settings.billingLowStops": undefined;
   "settings.billingLowWaits": undefined;
@@ -3025,6 +3028,7 @@ export interface MessageParams {
   "settings.billingRemedyBalance": undefined;
   "settings.billingRemedyCap": undefined;
   "settings.billingRemedyPlan": undefined;
+  "settings.billingRemedyPlanEnded": undefined;
   "settings.billingHoursBack": { date: string };
   "settings.sandboxesHeld": { reason: string };
   "settings.sandboxesHoldCoreHours": undefined;

@@ -13,7 +13,7 @@ import { ACCOUNT_STATE, accountOff } from '../auth/disabled-accounts';
 import { inSandboxAccount, isEphemeralSandbox } from '../managed-runners/managed-sandbox-capacity';
 import { LIVE_ROUTE, SESSION_END_SELECT, sessionStopsSandbox } from '../managed-runners/sandbox-session-end';
 import type { ServiceNotice } from '../managed-runners/service-lifecycle';
-import { PLAN_NOT_STARTED_REASON, planNotStarted } from './allowances';
+import { noPlanReason, planEnded, planNotStarted } from './allowances';
 import { BILLED, type Billed, currentPeriod, type UsagePeriod, usagePeriod } from './billing';
 import { type AvailableBalance, availableBalance } from './billing-ledger';
 import { limitReason, limitRemedy } from './billing-limits';
@@ -63,6 +63,8 @@ export interface AccountReading {
   usage: BilledUsage | null;
   balance: AvailableBalance | null;
   unstarted: boolean;
+  /** With `unstarted`, whether the team had a plan before. */
+  planEnded: boolean;
   hasPeriod: boolean;
   leftMillicoreMs: bigint;
   rateCpu: number;
@@ -168,6 +170,7 @@ export async function readAccountBilling(tx: Tx, accountId: string, at: Date): P
       usage: null,
       balance: null,
       unstarted: true,
+      planEnded: planEnded(account),
       hasPeriod: false,
       leftMillicoreMs: 0n,
       rateCpu,
@@ -193,6 +196,7 @@ export async function readAccountBilling(tx: Tx, accountId: string, at: Date): P
     usage,
     balance,
     unstarted: false,
+    planEnded: false,
     hasPeriod: true,
     leftMillicoreMs,
     rateCpu,
@@ -300,9 +304,9 @@ function spokenRemainingSpan(leftMillicoreMs: bigint, rateCpu: number): string {
 }
 
 /** Stored on `managed_sandbox.failure` right before a billing stop so `stoppedNotice` and `sandbox_list` tell the agent why. */
-export function sandboxBillingStopDetail(reason: BillingDepletionReason): string {
+export function sandboxBillingStopDetail(reason: BillingDepletionReason, ended = false): string {
   if (reason === 'PLAN_NOT_STARTED') {
-    return `This team's plan has not started, and an administrator of this Orbit server must start it.`;
+    return `T${noPlanReason(ended).slice(1)}.`;
   }
   if (reason === 'BALANCE_EMPTY') {
     return `Nothing is left of the core-hours this account's plan includes, and its balance cannot pay for more. ${limitRemedy('BALANCE_EMPTY')}`;
@@ -352,11 +356,12 @@ export function sandboxBillingWarningForOwners(
   };
 }
 
-/** Owner push notice when running sandboxes stop at zero or because the team's plan has not started. */
+/** Owner push notice when running sandboxes stop at zero or because the team has no plan. */
 export function sandboxBillingStoppedForOwners(
   sandboxes: ReadonlyArray<Pick<ManagedSandbox, 'kind'>>,
   stopReason: BillingStopReason,
   depletionReason: BillingDepletionReason,
+  ended = false,
 ): { title: string; message: string } {
   const hasEphemeral = sandboxes.some((s) => isEphemeralSandbox(s.kind));
   const hasLinux = sandboxes.some((s) => !isEphemeralSandbox(s.kind));
@@ -367,8 +372,8 @@ export function sandboxBillingStoppedForOwners(
       : 'Their files are kept for 30 days.';
   if (stopReason === 'PLAN_NOT_STARTED') {
     return {
-      title: 'Sandboxes stopped: plan not started',
-      message: `Running sandboxes stopped because ${PLAN_NOT_STARTED_REASON}. ${retention}`,
+      title: ended ? 'Sandboxes stopped: plan ended' : 'Sandboxes stopped: plan not started',
+      message: `Running sandboxes stopped because ${noPlanReason(ended)}. ${retention}`,
     };
   }
   return {
@@ -432,6 +437,7 @@ export type SandboxBillingDecision =
       sandboxes: SandboxSweepTarget[];
       stopReason: BillingStopReason;
       depletionReason: BillingDepletionReason;
+      planEnded: boolean;
       failureDetail: string;
     };
 
@@ -480,7 +486,8 @@ async function applySandboxBillingInTx(
           sandboxes: live,
           stopReason: reading.stopReason,
           depletionReason: reading.depletionReason,
-          failureDetail: sandboxBillingStopDetail(reading.depletionReason),
+          planEnded: reading.planEnded,
+          failureDetail: sandboxBillingStopDetail(reading.depletionReason, reading.planEnded),
         };
       } else if (next.sandboxRecordedStoppedAt === null && next.sandboxStoppedAt === null) {
         next.sandboxRecordedStoppedAt = at;
@@ -639,13 +646,6 @@ export async function canRestartLimitStoppedServicesInTx(
   return reading.leftMillicoreMs >= BigInt(togetherCpu) * BigInt(BILLING_RESTART_SERVICE_MS);
 }
 
-async function applyServiceBillingInTx(
-  tx: Tx,
-  deploymentId: string,
-  accountId: string,
-  servicesEnabledOnDeployment: boolean,
-  at: Date,
-): Promise<ServiceBillingDecision> {
 /** Forgets the crossings of `accountId` that are about its hosted services, so that billing on again meets them as new ones. */
 export async function clearServiceBillingMarksInTx(tx: Tx, accountId: string): Promise<void> {
   await tx.billingLimitState.updateMany({
@@ -658,6 +658,13 @@ export async function clearServiceBillingMarksInTx(tx: Tx, accountId: string): P
   });
 }
 
+async function applyServiceBillingInTx(
+  tx: Tx,
+  deploymentId: string,
+  accountId: string,
+  servicesEnabledOnDeployment: boolean,
+  at: Date,
+): Promise<ServiceBillingDecision> {
   const reading = await readAccountBilling(tx, accountId, at);
   if (reading.disabled) return { action: 'none' };
 

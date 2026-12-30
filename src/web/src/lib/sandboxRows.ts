@@ -58,24 +58,6 @@ const STOP_WORD_KEY = {
   PLAN_NOT_STARTED: 'settings.sandboxesStopReasonPlanNotStarted',
 } as const satisfies Record<NonNullable<SandboxView['stopReason']>, Parameters<Translator['t']>[0]>;
 
-export const STOP_WORDS: Record<NonNullable<SandboxView['stopReason']>, string> = {
-  AGENT: englishTranslator.t(STOP_WORD_KEY.AGENT),
-  OWNER: englishTranslator.t(STOP_WORD_KEY.OWNER),
-  ADMIN: englishTranslator.t(STOP_WORD_KEY.ADMIN),
-  SESSION_ENDED: englishTranslator.t(STOP_WORD_KEY.SESSION_ENDED),
-  TTL: englishTranslator.t(STOP_WORD_KEY.TTL),
-  IDLE: englishTranslator.t(STOP_WORD_KEY.IDLE),
-  ACCOUNT_DISABLED: englishTranslator.t(STOP_WORD_KEY.ACCOUNT_DISABLED),
-  SWITCHED_OFF: englishTranslator.t(STOP_WORD_KEY.SWITCHED_OFF),
-  LOST: englishTranslator.t(STOP_WORD_KEY.LOST),
-  OUT_OF_MEMORY: englishTranslator.t(STOP_WORD_KEY.OUT_OF_MEMORY),
-  NETWORK_UNCONFINED: englishTranslator.t(STOP_WORD_KEY.NETWORK_UNCONFINED),
-  NO_CAPACITY: englishTranslator.t(STOP_WORD_KEY.NO_CAPACITY),
-  TURNED_OFF_IN_SETTINGS: englishTranslator.t(STOP_WORD_KEY.TURNED_OFF_IN_SETTINGS),
-  PLAN_LIMIT: englishTranslator.t(STOP_WORD_KEY.PLAN_LIMIT),
-  PLAN_NOT_STARTED: englishTranslator.t(STOP_WORD_KEY.PLAN_NOT_STARTED),
-};
-
 /** Why a queued sandbox is held by its account's plan rather than waiting for room. */
 export const HOLD_REASON_KEY = {
   PLAN_NOT_STARTED: 'settings.sandboxesStopReasonPlanNotStarted',
@@ -97,8 +79,10 @@ const PURGE_WORD_KEY = {
 const resolveT = (t?: unknown): Translator['t'] => (typeof t === 'function' ? (t as Translator['t']) : englishTranslator.t);
 const resolveLocale = (locale?: unknown): UiLanguage => (locale === 'zh-Hans' || locale === 'en' ? locale : 'en');
 
-const stopReasonWord = (reason: SandboxView['stopReason'], t: Translator['t']): string => {
+/** Why a sandbox stopped. A team whose plan has ended has the code of one that never had a plan, and its own words. */
+export const stopReasonWord = ({ stopReason: reason, planEnded }: Partial<Pick<SandboxView, 'stopReason' | 'planEnded'>>, t: Translator['t'] = englishTranslator.t): string => {
   if (!reason) return '';
+  if (planEnded) return t('settings.sandboxesStopReasonPlanEnded');
   const key = STOP_WORD_KEY[reason];
   return key ? t(key) : reason;
 };
@@ -206,12 +190,12 @@ export function stateLine(row: SandboxView, tArg: Translator['t'] = englishTrans
   const t = resolveT(tArg);
   if (row.kind === 'ANDROID' && row.state === 'PURGED') {
     return row.stopReason
-      ? t('settings.sandboxesStateStoppedDeviceDiscarded', { reason: stopReasonWord(row.stopReason, t) })
+      ? t('settings.sandboxesStateStoppedDeviceDiscarded', { reason: stopReasonWord(row, t) })
       : t('settings.sandboxesStateDeviceDiscarded');
   }
   if ((row.kind === 'WINDOWS' || row.kind === 'MACOS') && row.state === 'PURGED') {
     return row.stopReason
-      ? t('settings.sandboxesStateStoppedFilesDeleted', { reason: stopReasonWord(row.stopReason, t) })
+      ? t('settings.sandboxesStateStoppedFilesDeleted', { reason: stopReasonWord(row, t) })
       : t('settings.sandboxesStateFilesDeleted');
   }
   // A reset of an Android, Windows or macOS machine is a stop with no reason, back to RUNNING with its TTL kept
@@ -219,7 +203,7 @@ export function stateLine(row: SandboxView, tArg: Translator['t'] = englishTrans
   if (isEphemeral(row) && row.state === 'STOPPING' && !row.stopReason) return t('settings.sandboxesStateResetting');
   const word = t(STATE_WORD_KEY[row.state]);
   if ((row.state === 'STOPPED' || row.state === 'CANCELLED') && row.stopReason) {
-    return `${word}: ${stopReasonWord(row.stopReason, t)}`;
+    return `${word}: ${stopReasonWord(row, t)}`;
   }
   return word;
 }
@@ -355,7 +339,7 @@ export function queuedLine(row: SandboxView, tArg: Translator['t'] = englishTran
 /** A queued sandbox on this month's by-sandbox list: "Queued · position 2", or "Held: the plan has not started". */
 export function queuedPlaceLine(row: SandboxView, tArg: Translator['t'] = englishTranslator.t): string {
   const t = resolveT(tArg);
-  if (row.hold) return t('settings.sandboxesHeld', { reason: t(HOLD_REASON_KEY[row.hold]) });
+  if (row.hold) return t('settings.sandboxesHeld', { reason: t(row.planEnded ? 'settings.sandboxesStopReasonPlanEnded' : HOLD_REASON_KEY[row.hold]) });
   return row.queuePosition
     ? t('settings.sandboxesQueuedPosition', { pos: String(row.queuePosition) })
     : t('settings.sandboxesStateQueued');
@@ -413,7 +397,7 @@ export function historyLine(event: SandboxEventView, tArg: Translator['t'] = eng
       return t('settings.sandboxesHistoryWoken');
     case 'STOPPED':
       return event.stopReason
-        ? `${t('settings.sandboxesStateStopped')}: ${stopReasonWord(event.stopReason, t)}`
+        ? `${t('settings.sandboxesStateStopped')}: ${stopReasonWord(event, t)}`
         : t('settings.sandboxesStateStopped');
     case 'FAILED':
       return event.detail

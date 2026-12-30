@@ -62,7 +62,7 @@ export async function accountBilling(db: PrismaClient, accountId: string, money:
 /** What an account is told of its limit. While limits are only recorded nothing is held or stopped but for want of a plan. */
 function limitView(reading: AccountReading, paid: boolean): BillingLimitView | null {
   const { leftMillicoreMs: left, rateCpu, depletionReason: reason } = reading;
-  if (reading.unstarted) return { state: 'PLAN_NOT_STARTED', minutes: null, reason, remedy: 'PLAN' };
+  if (reading.unstarted) return { state: 'PLAN_NOT_STARTED', minutes: null, reason, remedy: 'PLAN', ...(reading.planEnded ? { planEnded: true as const } : {}) };
   if (!billingLimitsEnforced()) return null;
   const low = rateCpu > 0 && left <= BigInt(rateCpu) * BigInt(BILLING_WARN_30M_MS);
   if (left > 0n && !low) return null;

@@ -805,14 +805,28 @@ test('running sandboxes, hosted services and unstarted-team Cloud Machines under
 
       // Messages name the unstarted plan, NOT hours running out, AND every live owner is told once despite the prior record-only pass!
       assert.equal(w.told.length, 1);
-      assert.match(w.told[0].text, /stopped \(PLAN_NOT_STARTED\).*plan has not started/i);
+      const [why, otherwise] = scenario === 'plan-ended' ? [/plan has ended/, /not started/] : [/plan has not started/, /ended/];
+      const machine = 'does not wake until an administrator starts a ' + (scenario === 'plan-ended' ? 'new plan' : 'plan');
+      const said = (text: string) => {
+        assert.match(text, why, scenario);
+        assert.doesNotMatch(text, otherwise, scenario);
+      };
+      assert.match(w.told[0].text, /stopped \(PLAN_NOT_STARTED\)/);
+      said(w.told[0].text);
+      for (const notice of w.ownerNotices.filter((n) => n.accountId === teamId)) {
+        assert.equal(notice.title, `Sandboxes stopped: plan ${scenario === 'plan-ended' ? 'ended' : 'not started'}`);
+        said(notice.message);
+      }
       assert.doesNotMatch(w.told[0].text, /core-hours.*includes/i);
       assert.deepEqual(
         w.ownerNotices.filter((n) => n.accountId === teamId).map((n) => n.userId).sort(),
         [memberId, secondOwnerId].sort(),
         `${scenario}: every live owner receives the sandbox stop notice after switching from record to enforce`,
       );
-      assert.equal(hosted.notices.some((n) => n.kind === 'STOPPED' && /plan has not started/i.test(n.message)), true);
+      assert.deepEqual(hosted.said(svc.id), [scenario === 'plan-ended'
+        ? "This team's plan has ended. Its files are kept, and Orbit starts it again once a new plan starts."
+        : "This team's plan has not started. Its files are kept, and Orbit starts it again once the plan starts."]);
+      assert.equal((await hosted.view(svc.id, teamId)).planEnded, scenario === 'plan-ended' ? true : undefined);
       assert.deepEqual(
         [...(serviceNoticeOwners.find((n) => n.accountId === teamId && n.kind === 'STOPPED')?.owners ?? [])].sort(),
         [memberId, secondOwnerId].sort(),
@@ -866,7 +880,8 @@ test('running sandboxes, hosted services and unstarted-team Cloud Machines under
       // Status names TEAM_PLAN_NOT_STARTED, and neither demand, sweepDemand nor wake wakes it!
       const st = await mr.service.status(teamId, memberId);
       assert.equal(st.reason?.code, TEAM_PLAN_NOT_STARTED, scenario);
-      assert.match(st.reason?.message ?? '', /plan has not started/i);
+      said(st.reason?.message ?? '');
+      assert.ok(st.reason?.message.includes(machine), st.reason?.message);
       assert.equal(st.usable, false);
       assert.equal(await recordManagedDemand(db as unknown as PrismaService, sleeping.runnerId, mr.now()), null);
       assert.equal((await sleepingRunnersWithDemand(db as unknown as PrismaService, 50, mr.now())).includes(sleeping.runnerId), false);
@@ -1112,7 +1127,7 @@ test('running sandboxes, hosted services and unstarted-team Cloud Machines under
     );
     assert.match(
       blockedInEnforce.failure ?? '',
-      /The app kept failing, and Orbit did not try it again:.*plan has not started.*Start it again once the limit allows\./,
+      /The app kept failing, and Orbit did not try it again:.*plan has ended.*Start it again once the limit allows\./,
       'enforce mode writes the owner-visible failure explanation on the CRASH_LOOP row',
     );
 

@@ -753,6 +753,8 @@ export interface ServiceView {
   /** Whether a restore is allowed now; matches what the restore endpoint accepts before caller checks. */
   canRestore: boolean;
   stopReason: string | null;
+  /** With `stopReason` PLAN_NOT_STARTED, when the team had a plan before and it had ended. */
+  planEnded?: true;
   failure: string | null;
   createdBySessionId: string | null;
   runStartedAt: string | null;

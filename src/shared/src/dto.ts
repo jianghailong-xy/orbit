@@ -6216,6 +6216,8 @@ export interface SandboxView {
   message?: string;
   /** While QUEUED and waiting for no room: which of its account's or member's allowances holds it. It has no position then. */
   hold?: 'RUNNING' | 'CORE_HOURS' | 'BALANCE_EMPTY' | 'SPEND_CAP' | 'MEMBER_CAP' | 'PLAN_NOT_STARTED';
+  /** With `hold` or `stopReason` PLAN_NOT_STARTED, when the team had a plan before and it had ended. */
+  planEnded?: true;
   /** Exposed preview routes on this sandbox, present when previews are enabled on the server. */
   previews?: SandboxPreviewView[];
   /** Its session was deliberately ended, so its owner cannot start its preview again (409 SANDBOX_SESSION_ENDED) until
@@ -6271,6 +6273,8 @@ export interface SandboxEventView {
   detail: string | null;
   queueOutcome?: SandboxQueueOutcome | null;
   waitedMs?: number | null;
+  /** On a `STOPPED` line for PLAN_NOT_STARTED, when the team had a plan before and it had ended. */
+  planEnded?: true;
 }
 
 /** One sandbox's core-hours in a month, or over all its runs. */

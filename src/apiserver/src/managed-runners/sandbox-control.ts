@@ -11,7 +11,7 @@ import { Prisma, type ManagedSandbox, type ManagedSandboxEvent, type ManagedSand
 import { PermissionMode, type ShellStepSandboxKind, toUuid, uuidToBase62 } from '@orbit/shared';
 import { IsIn, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 
-import { PLAN_NOT_STARTED_REASON, planNotStarted, type SandboxAllowanceHold, TEAM_PLAN_NOT_STARTED } from '../accounts/allowances';
+import { noPlanReason, planEnded, planEndedFor, planNotStarted, type SandboxAllowanceHold, TEAM_PLAN_NOT_STARTED } from '../accounts/allowances';
 import { BILLED } from '../accounts/billing';
 import { billingEnabled } from '../accounts/billing-switch';
 import { askerOf, personOfProject, SESSION_ASKER } from '../auth/work-people';
@@ -230,12 +230,14 @@ export interface SandboxView {
   message?: string;
   /** While QUEUED and waiting for no room: which of its account's or member's allowances holds it (`saidHold`). It has no position then. */
   hold?: SandboxAllowanceHold;
+  /** With `hold` or `stopReason` PLAN_NOT_STARTED, when the team had a plan before and it had ended. */
+  planEnded?: true;
   /** Present when tagged for a `SANDBOX_SMOKE` `ProjectLandingPlanStep` (Agent-First Landing §6.4). */
   landingStepId?: string;
 }
 
 /** `queuePosition` is the caller's to read (sandbox-queue.ts): it is another row's business, not this one's. */
-export function sandboxView(row: ManagedSandbox, queuePosition: number | null = null): SandboxView {
+export function sandboxView(row: ManagedSandbox, queuePosition: number | null = null, planEnded = false): SandboxView {
   const queued = row.state === 'QUEUED';
   const hold = queued ? saidHold(row) : null;
   const landingStepId = extractLandingStepIdFromPurpose(row.purpose);
@@ -263,7 +265,8 @@ export function sandboxView(row: ManagedSandbox, queuePosition: number | null = 
     runStartedAt: row.runStartedAt?.toISOString() ?? null,
     stoppedAt: row.stoppedAt?.toISOString() ?? null,
     requestedAt: row.requestedAt.toISOString(),
-    ...(hold ? { hold, message: heldMessage(uuidToBase62(row.id), hold) } : {}),
+    ...(hold ? { hold, message: heldMessage(uuidToBase62(row.id), hold, planEnded) } : {}),
+    ...(planEnded ? { planEnded } : {}),
     ...(landingStepId ? { landingStepId } : {}),
   };
 }
@@ -306,6 +309,8 @@ export interface SandboxEventView {
   /** A QUEUE_ENDED line's: how the wait for room ended, and how long the request waited in all. */
   queueOutcome: ManagedSandboxEvent['queueOutcome'];
   waitedMs: number | null;
+  /** On a STOPPED line for PLAN_NOT_STARTED, when the team had a plan before and it had ended. */
+  planEnded?: true;
 }
 
 /**
@@ -527,7 +532,7 @@ export class SandboxControl {
     if (!accountSandboxesEnabled(account)) {
       return { code: SANDBOXES_TURNED_OFF, message: 'The owner turned sandboxes off in Settings.' };
     }
-    if (account && planNotStarted(account)) return { code: TEAM_PLAN_NOT_STARTED, message: `No sandbox starts here: ${PLAN_NOT_STARTED_REASON}.` };
+    if (account && planNotStarted(account)) return { code: TEAM_PLAN_NOT_STARTED, message: `No sandbox starts here: ${noPlanReason(planEnded(account))}.` };
     return null;
   }
 
@@ -638,7 +643,9 @@ export class SandboxControl {
 
   /** A sandbox with its place in the queue, when it is in it. */
   private async view(row: ManagedSandbox): Promise<SandboxView> {
-    return sandboxView(row, row.state === 'QUEUED' ? await this.lifecycle().queuePosition(row) : null);
+    const queued = row.state === 'QUEUED';
+    const ended = await planEndedFor(this.prisma, row.accountId, queued ? row.allowanceHold : row.stopReason, queued ? new Date() : row.stoppedAt ?? new Date());
+    return sandboxView(row, queued ? await this.lifecycle().queuePosition(row) : null, ended);
   }
 
   /** A create's or a wake's receipt (§16.5): queued at the call, it says so in `message`, with its position. */
@@ -940,7 +947,7 @@ export class SandboxControl {
     if (!row) throw new NotFoundException('sandbox not found');
     const events = await this.prisma.managedSandboxEvent.findMany({ where: { sandboxId: row.id }, orderBy: [{ at: 'asc' }, { id: 'asc' }] });
     const titles = await this.sessionTitles(caller.accountId, events.map((event) => event.sessionId));
-    return events.map((event) => ({
+    return Promise.all(events.map(async (event) => ({
       id: event.id,
       kind: event.kind,
       at: event.at.toISOString(),
@@ -951,7 +958,8 @@ export class SandboxControl {
       detail: event.detail,
       queueOutcome: event.queueOutcome,
       waitedMs: event.waitedMs,
-    }));
+      ...(await planEndedFor(this.prisma, caller.accountId, event.stopReason, event.at) ? { planEnded: true as const } : {}),
+    })));
   }
 
   /**

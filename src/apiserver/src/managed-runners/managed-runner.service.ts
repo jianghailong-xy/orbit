@@ -27,6 +27,7 @@ import {
 import { heldBetaVersion } from './managed-runner-beta';
 import { compareRunnerReleaseVersions, isRunnerReleaseVersion } from '../runner-api/runner-release';
 import { generateToken, sha256 } from '../common/crypto.util';
+import { planEndedFor } from '../accounts/allowances';
 import { billingEnabled, billingLimitsEnforced } from '../accounts/billing-switch';
 import { heldFilter } from '../common/session-release';
 import { turnStateFilter } from '../sessions/session-turn-state';
@@ -161,6 +162,7 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
       noMachineReason: offered ? await noMachineReason(this.prisma, ownerId, actorId) : null,
       ownerDisabled,
       ownerPlanNotStarted: ownerUnstarted,
+      ownerPlanEnded: ownerUnstarted && await planEndedFor(this.prisma, ownerId, 'PLAN_NOT_STARTED'),
       mapping,
       runner,
       // What a first session would wait for the runner on, until READY records what it starts on: the
@@ -627,7 +629,7 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
 
   private async refuseUnstartedTeamPlan(ownerId: string): Promise<void> {
     if (billingEnabled() && billingLimitsEnforced() && await ownerPlanNotStarted(this.prisma, ownerId)) {
-      throw new ForbiddenException(managedRunnerPlanNotStartedReason());
+      throw new ForbiddenException(managedRunnerPlanNotStartedReason(await planEndedFor(this.prisma, ownerId, 'PLAN_NOT_STARTED')));
     }
   }
 

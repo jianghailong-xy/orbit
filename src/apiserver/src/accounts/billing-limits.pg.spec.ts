@@ -285,14 +285,14 @@ test('the limits of a plan', { skip: !URL_, concurrency: 1, timeout: 600_000 }, 
           await clear(accountId);
         }
 
-        // Its plan not started: held, or refused more time and a service, whatever the setting says.
+        // Its plan ended: held, or refused more time and a service, whatever the setting says.
         const team = await account('TEAM', 1);
         const running = await w.made(team);
         await db.billingPeriod.updateMany({ where: { billingAccount: { accountId: team } }, data: { endsAt: w.clock.now, renews: false } });
         const receipt = await control.create({ accountId: team, actorId: null, runnerId: null }, { purpose: 'No plan', cpu: 1, seed: 'none' });
         assert.equal(receipt.hold, 'PLAN_NOT_STARTED');
-        assert.match(receipt.message!, /is held, and waits for no room: this team's plan has not started, and an administrator of this Orbit server must start it\./);
-        await assert.rejects(w.lifecycle.extend(team, running.id, 10), refusal('PLAN_NOT_STARTED', /got no more time: this team's plan has not started/));
+        assert.match(receipt.message!, /is held, and waits for no room: this team's plan has ended, and an administrator of this Orbit server must start a new one\..*It starts once a new plan starts and there is room/);
+        await assert.rejects(w.lifecycle.extend(team, running.id, 10), refusal('PLAN_NOT_STARTED', /got no more time: this team's plan has ended/));
         await pass();
         assert.equal(await holdOf(receipt.id), 'PLAN_NOT_STARTED');
         assert.deepEqual(await records(team), []);

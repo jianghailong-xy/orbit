@@ -1340,7 +1340,8 @@ then `docker compose up -d apiserver`. With it on:
 - A team whose plan has not started has no core-hours, running sandboxes, hosted services, Cloud Machines or default
   Drive space. A Drive quota that an administrator gave it still applies. Creating the team, inviting people and using
   its own runners work as before.
-- What a team waits for or is refused says that its plan has not started and that an administrator must start it.
+- What a team waits for or is refused says that its plan has not started, or that it has ended, and that an administrator
+  must start one.
 - Only an administrator sets a plan, seats or a spend cap. A team owner who tries is answered `403 BILLING_ADMIN_ONLY`.
 - Every account has the limits of its plan, a person without one those of Free. What the limits do is set by
   `ORBIT_BILLING_LIMITS`, below.

@@ -5,7 +5,7 @@ import { DriveQuotaService } from '../drive/drive-quota.service';
 import { wakeAllowanceHeldSandboxes } from '../managed-runners/managed-sandbox-capacity';
 import { PrismaService } from '../prisma/prisma.service';
 import { ControlPlaneLeader } from '../realtime/control-plane-leader';
-import { SEATED_MEMBER_WHERE, seatsInUse, TEAM_PLAN_NOT_STARTED } from './allowances';
+import { planEnded, SEATED_MEMBER_WHERE, seatsInUse, TEAM_PLAN_NOT_STARTED } from './allowances';
 import {
   addedSeatMillicoreMs, BILLED, type Billed, billingView, type BillingView, MICROS, type PaidPlan, type Period, periodFrom,
 } from './billing';
@@ -330,6 +330,6 @@ const notFound = () => new NotFoundException('account not found');
 function started(account: Locked): Period {
   if (account.period) return account.period;
   throw new ConflictException(account.kind === 'TEAM'
-    ? { code: TEAM_PLAN_NOT_STARTED, message: "This team's plan has not started. Start it first." }
+    ? { code: TEAM_PLAN_NOT_STARTED, message: planEnded(account) ? "This team's plan has ended. Start a new one first." : "This team's plan has not started. Start it first." }
     : { code: PLAN_NOT_STARTED, message: 'This account has no paid plan. Start one first.' });
 }

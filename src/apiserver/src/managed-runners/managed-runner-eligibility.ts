@@ -85,10 +85,10 @@ export async function ownerPlanNotStarted(
 }
 
 /** What a team without a paid period reads on its existing Cloud Machine, and what wakes/actions are refused with (403). */
-export function managedRunnerPlanNotStartedReason(): ManagedRunnerReason {
+export function managedRunnerPlanNotStartedReason(ended = false): ManagedRunnerReason {
   return {
     code: TEAM_PLAN_NOT_STARTED,
-    message: "This team's plan has not started, so its Cloud Machine is put to sleep with its disk and files kept and does not wake until an administrator starts a plan. The team's own runners are unaffected.",
+    message: `This team's plan has ${ended ? 'ended' : 'not started'}, so its Cloud Machine is put to sleep with its disk and files kept and does not wake until an administrator starts a ${ended ? 'new ' : ''}plan. The team's own runners are unaffected.`,
     retryable: false,
   };
 }

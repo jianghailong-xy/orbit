@@ -49,7 +49,7 @@ import { sandboxWorld } from '../test-support/sandbox-world';
 import { serviceWorld } from '../test-support/service-world';
 import { ACCOUNT_PURGE_GRACE_DAYS, AccountPurge } from '../users/account-purge';
 import { TEAM_SEATS_FULL, TEAM_SEATS_IN_USE } from './accounts.service';
-import { PLAN_NOT_STARTED_REASON, TEAM_DRIVE_BYTES_PER_SEAT, TEAM_PLAN_NOT_STARTED } from './allowances';
+import { PLAN_ENDED_REASON, PLAN_NOT_STARTED_REASON, TEAM_DRIVE_BYTES_PER_SEAT, TEAM_PLAN_NOT_STARTED } from './allowances';
 import { BILLING_ADMIN_ONLY } from './billing';
 import { BillingService, PLAN_ALREADY_STARTED, PLAN_NOT_FOR_ACCOUNT, PLAN_SEATS_REQUIRED } from './billing.service';
 
@@ -327,10 +327,15 @@ test('with billing on, a team has what an administrator started for it', { skip:
     const ended = ok(await plan('DELETE'), 'ending it').json;
     assert.deepEqual([ended.plan, ended.period, ended.seats], [null, null, null]);
     assert.deepEqual((await usage(owner)).allowances, NOTHING);
-    assert.equal((await sandbox('Held again')).hold, 'PLAN_NOT_STARTED');
+    const held = await sandbox('Held again');
+    assert.deepEqual([held.hold, held.planEnded, held.message?.includes(PLAN_ENDED_REASON)], ['PLAN_NOT_STARTED', true, true], 'the same hold, and the words of a plan that ended');
+    await assert.rejects(requireExecSandbox(db, { accountId: team, sandboxId: held.id }), (error: Error) => error.message.includes(PLAN_ENDED_REASON));
+    assert.ok((await control.landingStepSandboxRefusal(team))?.message.includes(PLAN_ENDED_REASON));
+    refused(await upload(owner, 100), 507, DRIVE_STORAGE_FULL, PLAN_ENDED_REASON);
+    refused(await plan('DELETE'), 409, TEAM_PLAN_NOT_STARTED, "This team's plan has ended. Start a new one first.");
     const app_ = await db.managedService.findFirstOrThrow({ where: { accountId: team } });
     for (const again of [hosted.lifecycle().startService({ accountId: team }, app_.id), hosted.lifecycle().restart({ accountId: team }, app_.id)]) {
-      await assert.rejects(again, (error: { getResponse(): { code: string } }) => error.getResponse().code === TEAM_PLAN_NOT_STARTED);
+      await assert.rejects(again, (error: { getResponse(): { code: string; message: string } }) => error.getResponse().code === TEAM_PLAN_NOT_STARTED && error.getResponse().message.includes(PLAN_ENDED_REASON));
     }
     await billing.renewDue(new Date(Date.now() + 90 * DAY_MS));
     assert.equal((await period()).id, before.id, 'and it is not renewed');

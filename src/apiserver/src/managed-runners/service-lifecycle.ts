@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Logger, NotFoundException } from '@nestjs/common';
 import type { ManagedService, ManagedServiceRelease, ManagedServiceState, ManagedServiceStopReason, Prisma, PrismaClient } from '@prisma/client';
 
-import { PLAN_NOT_STARTED_REASON, planNotStarted, TEAM_PLAN_NOT_STARTED } from '../accounts/allowances';
+import { noPlanReason, planEnded, planEndedFor, planNotStarted, TEAM_PLAN_NOT_STARTED } from '../accounts/allowances';
 import { BILLED } from '../accounts/billing';
 import { type ComputeLimit, limitOf, limitRefusal } from '../accounts/billing-limits';
 import {
@@ -834,7 +834,7 @@ export class ServiceLifecycle {
     if (row.state === 'CRASH_LOOP' && row.nextRetryAt && !waiting) {
       if (billingEnabled() && billingLimitsEnforced()) {
         const limit: ComputeLimit | null = planNotStarted(row.account) || planNotStarted(row.account, this.now())
-          ? { reason: 'PLAN_NOT_STARTED' }
+          ? { reason: 'PLAN_NOT_STARTED', planEnded: planEnded(row.account) }
           : await this.db.$transaction((tx) => this.overPlan(tx, row));
         if (limit) {
           const failure = limitRefusal(
@@ -1069,7 +1069,7 @@ export class ServiceLifecycle {
       || (row.state === 'AWAITING_SECRETS' && row.currentReleaseId !== null);
     if (stopped) {
       if (row.stopNoticeAt) return [];
-      const message = unrequestedStop(row, now);
+      const message = unrequestedStop(row, now, await planEndedFor(this.db, row.accountId, row.stopReason, row.stoppedAt ?? now));
       await this.db.managedService.update({ where: { id }, data: {
         stopNoticeAt: now,
         // The stop opens the spell its automatic restart ends, so the owner hears that the app is back.
@@ -1602,7 +1602,7 @@ export class ServiceLifecycle {
       throw new ForbiddenException('Hosted services are unavailable for this account.');
     }
     if (planNotStarted(account)) {
-      throw new ForbiddenException({ code: TEAM_PLAN_NOT_STARTED, message: `Hosted services are unavailable: ${PLAN_NOT_STARTED_REASON}.` });
+      throw new ForbiddenException({ code: TEAM_PLAN_NOT_STARTED, message: `Hosted services are unavailable: ${noPlanReason(planEnded(account))}.` });
     }
   }
 
@@ -1729,7 +1729,7 @@ export class ServiceLifecycle {
 }
 
 /** Why an app stopped when its owner did not ask it to, in words for them. Null for a stop they asked for. */
-function unrequestedStop(row: ManagedService, now: Date): string | null {
+function unrequestedStop(row: ManagedService, now: Date, planEnded: boolean): string | null {
   if (row.state === 'AWAITING_SECRETS') return 'A secret it needs was removed. It starts again once the secret is set.';
   switch (row.stopReason) {
     case 'CRASH_LOOP': {
@@ -1749,7 +1749,8 @@ function unrequestedStop(row: ManagedService, now: Date): string | null {
     case 'PLAN_LIMIT':
       return 'No core-hours are left on this account. Its files are kept, and Orbit starts it again once an hour is available.';
     case 'PLAN_NOT_STARTED':
-      return "This team's plan has not started. Its files are kept, and Orbit starts it again once the plan starts.";
+      return planEnded ? "This team's plan has ended. Its files are kept, and Orbit starts it again once a new plan starts."
+        : "This team's plan has not started. Its files are kept, and Orbit starts it again once the plan starts.";
     case null:
       return row.failure ? `The new release failed. ${row.failure}` : null;
     default:
