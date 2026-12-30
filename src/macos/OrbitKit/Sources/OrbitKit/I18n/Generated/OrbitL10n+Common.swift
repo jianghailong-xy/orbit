@@ -380,8 +380,6 @@ extension OrbitL10n {
         public static let guideHistory = "common.guideHistory"
         public static let guideClose = "common.guideClose"
         public static let guideReadingArticle = "common.guideReadingArticle"
-        public static let guideLookingForArticle = "common.guideLookingForArticle"
-        public static let guideHelpCenterLink = "common.guideHelpCenterLink"
         public static let guideNoConversations = "common.guideNoConversations"
         public static let guideStillNotSure = "common.guideStillNotSure"
         public static let guideAskAbout = "common.guideAskAbout"
@@ -461,7 +459,7 @@ extension OrbitL10n {
     }
 
     static let commonEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 457)
+        var m = [String: [Node]](minimumCapacity: 455)
         fillCommonEn0(&m)
         fillCommonEn1(&m)
         fillCommonEn2(&m)
@@ -859,8 +857,6 @@ extension OrbitL10n {
         m["common.guideHistory"] = [.text("Past conversations")]
         m["common.guideClose"] = [.text("Close assistant")]
         m["common.guideReadingArticle"] = [.text("Reading the help article…")]
-        m["common.guideLookingForArticle"] = [.text("Looking for an article?")]
-        m["common.guideHelpCenterLink"] = [.text("Help center ›")]
         m["common.guideNoConversations"] = [.text("No conversations yet.")]
         m["common.guideStillNotSure"] = [.text("Still not sure what to do?")]
         m["common.guideAskAbout"] = [.text("✦ Ask the assistant about this")]
@@ -880,11 +876,11 @@ extension OrbitL10n {
         m["common.guideChangeSetting"] = [.text("Change a setting")]
         m["common.guideResendLast"] = [.text("Re-send the last message")]
         m["common.guideProposed"] = [.text("Proposed by the assistant")]
+        m["common.guideReason"] = [.text("The assistant's reason: "), .arg("reason")]
+        m["common.guideResend"] = [.text("Re-send")]
     }
 
     private static func fillCommonEn4(_ m: inout [String: [Node]]) {
-        m["common.guideReason"] = [.text("The assistant's reason: "), .arg("reason")]
-        m["common.guideResend"] = [.text("Re-send")]
         m["common.guideDismissed"] = [.text("Dismissed. Nothing was changed.")]
         m["common.guideSettingStale"] = [.text("This setting changed since it was proposed. Nothing was changed.")]
         m["common.guideResendStale"] = [.text("This card no longer applies. Nothing was sent.")]
@@ -943,7 +939,7 @@ extension OrbitL10n {
     }
 
     static let commonZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 457)
+        var m = [String: [Node]](minimumCapacity: 455)
         fillCommonZhHans0(&m)
         fillCommonZhHans1(&m)
         fillCommonZhHans2(&m)
@@ -1341,8 +1337,6 @@ extension OrbitL10n {
         m["common.guideHistory"] = [.text("历史对话")]
         m["common.guideClose"] = [.text("关闭助手")]
         m["common.guideReadingArticle"] = [.text("正在阅读帮助文章…")]
-        m["common.guideLookingForArticle"] = [.text("在找帮助文章？")]
-        m["common.guideHelpCenterLink"] = [.text("帮助中心 ›")]
         m["common.guideNoConversations"] = [.text("还没有对话。")]
         m["common.guideStillNotSure"] = [.text("仍然不确定该怎么做？")]
         m["common.guideAskAbout"] = [.text("✦ 向助手询问此事")]
@@ -1362,11 +1356,11 @@ extension OrbitL10n {
         m["common.guideChangeSetting"] = [.text("更改设置")]
         m["common.guideResendLast"] = [.text("重新发送上一条消息")]
         m["common.guideProposed"] = [.text("助手提出的建议")]
+        m["common.guideReason"] = [.text("助手的理由："), .arg("reason")]
+        m["common.guideResend"] = [.text("重新发送")]
     }
 
     private static func fillCommonZhHans4(_ m: inout [String: [Node]]) {
-        m["common.guideReason"] = [.text("助手的理由："), .arg("reason")]
-        m["common.guideResend"] = [.text("重新发送")]
         m["common.guideDismissed"] = [.text("已关闭。未进行任何更改。")]
         m["common.guideSettingStale"] = [.text("提出建议后此设置已更改。未进行任何更改。")]
         m["common.guideResendStale"] = [.text("此卡片已不再适用。未发送任何内容。")]

@@ -382,8 +382,6 @@ export interface MessageParams {
   "common.guideHistory": undefined;
   "common.guideClose": undefined;
   "common.guideReadingArticle": undefined;
-  "common.guideLookingForArticle": undefined;
-  "common.guideHelpCenterLink": undefined;
   "common.guideNoConversations": undefined;
   "common.guideStillNotSure": undefined;
   "common.guideAskAbout": undefined;

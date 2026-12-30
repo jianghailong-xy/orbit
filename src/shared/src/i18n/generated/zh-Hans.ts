@@ -381,8 +381,6 @@ export const messages: Messages = {
   "common.guideHistory": [["text","历史对话"]],
   "common.guideClose": [["text","关闭助手"]],
   "common.guideReadingArticle": [["text","正在阅读帮助文章…"]],
-  "common.guideLookingForArticle": [["text","在找帮助文章？"]],
-  "common.guideHelpCenterLink": [["text","帮助中心 ›"]],
   "common.guideNoConversations": [["text","还没有对话。"]],
   "common.guideStillNotSure": [["text","仍然不确定该怎么做？"]],
   "common.guideAskAbout": [["text","✦ 向助手询问此事"]],

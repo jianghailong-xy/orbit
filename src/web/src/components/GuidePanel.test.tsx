@@ -17,7 +17,7 @@ import { HelpDrawer } from './HelpDrawer';
 /**
  * The guide's own panel (board docs/mocks/guide-in-ask/04 ④): the ✦ mark and "Orbit Assistant" in the header, new conversation
  * (＋), past conversations (◷), close; the guide's hello, the composer asking the guide, read-only until the owner
- * approves; the foot linking to the Help center. The real panel and both providers over a stand-in server answering
+ * approves. The real panel and both providers over a stand-in server answering
  * the Ask doors, which the guide uses unchanged.
  */
 
@@ -264,7 +264,7 @@ describe('the panel (board 04 ④)', () => {
   });
 
   it('is dragged wider by its left edge, and the Help center over it opens at the same width', async () => {
-    await mount();
+    await mount({ askSession: 's-ask' });
     expect(panel()!.style.width).toBe('380px');
     const handle = container.querySelector<HTMLElement>('[aria-label="Resize Orbit Assistant"]')!;
     const pointer = (type: string, x: number) => act(async () => {
@@ -275,7 +275,7 @@ describe('the panel (board 04 ④)', () => {
     await pointer('pointerup', 500);
     expect(panel()!.style.width).toBe('480px');
 
-    await click([...panel()!.querySelectorAll('button')].find((b) => b.textContent === 'Help center ›')!);
+    await click(panel()!.querySelector<HTMLElement>('.help-ask-answer-body .help-ask-cite')!);
     expect(drawer()!.style.width).toBe('480px');
     const help = container.querySelector<HTMLElement>('[aria-label="Resize Help center"]')!;
     await act(async () => {
@@ -285,7 +285,7 @@ describe('the panel (board 04 ④)', () => {
     expect(panel()!.style.width).toBe('440px');
   });
 
-  it('says what it does, asks with "Ask the assistant", reads only and asks before changing, and links to the Help center', async () => {
+  it('says what it does, asks with "Ask the assistant", reads only and asks before changing, with no foot under the composer', async () => {
     await mount();
     expect(panel()!.querySelector('.help-ask-hero h3')!.textContent).toBe('Hi Mia. What can I help with?');
     expect(panel()!.querySelector('.help-ask-hero p')!.textContent).toBe(
@@ -295,7 +295,7 @@ describe('the panel (board 04 ④)', () => {
     expect(composer.getAttribute('placeholder')).toBe('Ask the assistant');
     expect(panel()!.querySelector('.help-ask-readonly')!.textContent).toBe('Reads only · asks before changing');
     expect(chip()).toContain('Settings → Machines');
-    expect(panel()!.querySelector('footer')!.textContent).toBe('Looking for an article?Help center ›');
+    expect(panel()!.querySelector('footer')).toBeNull();
   });
 
   it('asks on the Ask doors, unchanged, and shows the conversation it started', async () => {
@@ -390,20 +390,6 @@ describe('the panel (board 04 ④)', () => {
 });
 
 describe('the panel and the Help center link both ways (board 04 ③④)', () => {
-  it('the foot link opens the Help center over the panel, which comes back on ‹', async () => {
-    await mount();
-    const foot = panel()!.querySelector('footer')!;
-    const toHelp = [...foot.querySelectorAll('button')].find((b) => b.textContent === 'Help center ›')!;
-    await click(toHelp);
-    expect(drawer()).toBeTruthy();
-    expect(drawer()!.getAttribute('aria-label')).toBe('Help center');
-    expect(panel(), 'the panel waits under the Help center').toBeNull();
-
-    await click(drawer()!.querySelector<HTMLElement>('[aria-label="Back to Orbit Assistant"]')!);
-    expect(drawer()).toBeNull();
-    expect(panel()).toBeTruthy();
-  });
-
   it('an answer’s citation opens the article in the Help center', async () => {
     await mount({ askSession: 's-ask' });
     expect(panel()!.querySelector('.help-ask-sources')!.textContent).toContain('A machine shows Offline');

@@ -381,8 +381,6 @@ export const messages: Messages = {
   "common.guideHistory": [["text","Past conversations"]],
   "common.guideClose": [["text","Close assistant"]],
   "common.guideReadingArticle": [["text","Reading the help article…"]],
-  "common.guideLookingForArticle": [["text","Looking for an article?"]],
-  "common.guideHelpCenterLink": [["text","Help center ›"]],
   "common.guideNoConversations": [["text","No conversations yet."]],
   "common.guideStillNotSure": [["text","Still not sure what to do?"]],
   "common.guideAskAbout": [["text","✦ Ask the assistant about this"]],
