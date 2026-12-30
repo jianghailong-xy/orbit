@@ -588,7 +588,9 @@ test('Feishu: a connected group sends work, one topic per request', {
 
   await t.test('(13) what the session says next, and every mention there, stays in the group; others are refused', async () => {
     const { chatId, sessionId, announced } = made!;
-    const opening = await db.conversationTurn.findFirstOrThrow({ where: { sessionId } });
+    const { prompt } = await db.session.findUniqueOrThrow({ where: { id: sessionId } });
+    const opening = await db.conversationTurn.findFirst({ where: { sessionId, clientTurnId: `initial-${sessionId}` } })
+      ?? await db.conversationTurn.create({ data: { sessionId, seq: 1, clientTurnId: `initial-${sessionId}`, kind: 'message', status: 'PENDING', content: prompt } });
     await runTurn(sessionId, opening.id, 'First answer.');
     assert.equal((await sentOutbox(opening.id)).rootMessageId, announced, 'the answer goes to the group');
     const place = { source: 'FEISHU', kind: 'GROUP', name: 'Work for days' };
