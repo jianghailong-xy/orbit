@@ -28,6 +28,7 @@ import { answerUpgrade, routeUpgrades } from '../common/upgrade-routes';
 import { isDriveMountToken } from '../drive/drive-mount-credential';
 import { PrismaService } from '../prisma/prisma.service';
 import { admitRunner, RUNNER_OWNER_STATE } from '../runner-api/runner-auth.guard';
+import { parseMountReport } from './kept-mount';
 import type { KubeExec, KubeExecOptions } from './kube-client';
 import { authorizeManagedRunnerInstance } from './managed-runner-instance';
 import { SANDBOX_INIT, WINDOWS_CONTAINER } from './managed-sandbox-pods';
@@ -78,6 +79,7 @@ import {
   supervisorMounts,
   takeMount,
   unheldMount,
+  unmountAsked,
   unmountedMount,
   type MountAttachment,
   type SupervisorMount,
@@ -227,6 +229,8 @@ interface ExecCaller {
   via: 'runner' | 'web';
   /** A Cloud runner's mapping, when its instance authenticated: whether the mount's direct path reaches it. */
   managedRunner: string | null;
+  /** That Cloud runner's own id: whose standing mounts a preview keeps (kept-mount.ts). */
+  cloudRunnerId: string | null;
 }
 
 /**
@@ -299,10 +303,12 @@ export class ExecRelay {
     private readonly request: ExecRequest,
     private readonly attachment: ExecAttachment | MountAttachment | null,
     private readonly onEnd: (relay: ExecRelay) => void,
-    /** op=unmount: the row of the mount it unmounts. */
-    private readonly unmounting: { execId: string; mountId: string } | null = null,
+    /** op=unmount: the row of the mount it unmounts, and whether somebody asked for it, naming no mount. */
+    private readonly unmounting: { execId: string; mountId: string; asked: boolean } | null = null,
     private readonly resetRow: string | null = null,
     private readonly direct: RelayDirect = {},
+    /** The Cloud runner whose socket this is; null for any other caller. */
+    private readonly cloudRunnerId: string | null = null,
   ) {
     this.mountAt = this.mounting && attachment && 'holder' in attachment ? attachment : null;
   }
@@ -562,7 +568,10 @@ export class ExecRelay {
         const at = this.mountAt;
         if (at) {
           const unmounted = reason === 'unmounted';
-          this.record(() => endMount(this.deps.prisma, at.execId, unmounted ? 'EXITED' : 'LOST', unmounted ? null : (said ?? `The supervisor ended the mount: ${reason}.`).slice(0, 500), this.deps.now()));
+          this.record(async () => {
+            await endMount(this.deps.prisma, at.execId, unmounted ? 'EXITED' : 'LOST', unmounted ? null : (said ?? `The supervisor ended the mount: ${reason}.`).slice(0, 500), this.deps.now());
+            await this.deps.runtime.lifecycle.previewMountChanged(this.sandbox.id);
+          });
         }
         this.mountOver(reason, said, unapplied);
         return;
@@ -628,17 +637,29 @@ export class ExecRelay {
     this.end('sandbox', 'the base image has no mounts', 1000);
   }
 
-  /** A mounting runner's control message: its report of the directories it does not watch. */
+  /**
+   * A mounting runner's control message: its report of the directories it does not watch and, when its mount stands, that
+   * the files are there (plan §6.14). A mount made for a wait that is over is unmounted here, and the runner is told so.
+   */
   private mountReport(payload: Buffer): void {
-    let control: { type?: unknown; unwatched?: unknown };
-    try {
-      control = JSON.parse(payload.toString('utf8'));
-    } catch {
-      return;
-    }
-    const n = control?.unwatched;
-    if (control?.type !== 'mount-report' || typeof n !== 'number' || !Number.isInteger(n) || n < 0 || n > 0x7fffffff || !this.mountAt) return;
-    this.record(() => reportMount(this.deps.prisma, this.mountAt!, n));
+    const report = parseMountReport(payload);
+    const at = this.mountAt;
+    const request = this.request;
+    if (!report || !at || !('mountId' in request) || request.mountId === null) return;
+    const mountId = request.mountId;
+    this.record(async () => {
+      const { lifecycle } = this.deps.runtime;
+      const heard = await reportMount(this.deps.prisma, at, report, this.cloudRunnerId, this.deps.now(), lifecycle.previewMounts.on);
+      if (report.standing !== true) return;
+      if (heard === 'heard') return lifecycle.previewMountReported(this.sandbox.id);
+      if (!(await ctlUnmount(lifecycle.kube, this.sandbox.podName!, mountId))) {
+        this.deps.log.warn(`sandbox ${this.sandbox.id}: mount ${mountId} answers a wait that is over and could not be unmounted`);
+        return;
+      }
+      await endMount(this.deps.prisma, at.execId, 'EXITED', null, this.deps.now());
+      this.deps.log.log(`sandbox ${this.sandbox.id}: mount ${mountId} unmounted, it answered a wait that is over`);
+      this.mountRowSays(() => undefined);
+    });
   }
 
   // ---- mount-direct: the grant's answer, then the row held for the direct stream ---------------------------------------
@@ -743,7 +764,10 @@ export class ExecRelay {
       }
     }
     const target = this.unmounting!;
-    this.record(() => unmountedMount(this.deps.prisma, target.execId, since, this.deps.now()));
+    this.record(async () => {
+      await unmountedMount(this.deps.prisma, target.execId, since, this.deps.now(), target.asked);
+      await this.deps.runtime.lifecycle.previewMountChanged(this.sandbox.id);
+    });
     this.send(controlMessage({ type: 'unmounted', id: target.mountId, ...(unapplied ? { unapplied } : {}) }));
     this.send(controlMessage({ type: 'exit', code: 0 }));
     this.end('sandbox', 'the unmount was answered', 1000);
@@ -1227,6 +1251,10 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
       if (error instanceof ExecQueryRefused) throw new Refusal(400, { code: error.code, message: error.message });
       throw error;
     }
+    // An unmount that names no mount is one somebody asked for: the preview no longer wants its session's files, also
+    // when the sandbox is stopped, waking or has no mount yet (plan §6.14), so it counts before any refusal below.
+    const unmountAskedFor = request.op === 'unmount' && request.mountId === null;
+    if (unmountAskedFor) await unmountAsked(this.prisma, caller.accountId, sandboxId);
     if (request.op !== 'emu-reset' && (!(EXEC_SANDBOX_STATES as readonly string[]).includes(sandbox.state) || !sandbox.podName)) {
       // A queued sandbox says why it takes none (§16.1): it is waiting for room, not broken.
       const message = sandbox.state === 'QUEUED' ? SANDBOX_QUEUED_NOT_RUNNING : `The sandbox is ${sandbox.state}: only a running sandbox takes commands.`;
@@ -1235,7 +1263,7 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
 
     // A kill and an unmount are queries, not attachments: neither counts against the cap nor makes a row.
     let attachment: ExecAttachment | MountAttachment | null = null;
-    let unmounting: { execId: string; mountId: string } | null = null;
+    let unmounting: { execId: string; mountId: string; asked: boolean } | null = null;
     let resetRow: string | null = null;
     let direct: RelayDirect = {};
     try {
@@ -1285,7 +1313,7 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
           },
         };
       } else if (request.op === 'unmount') {
-        unmounting = await mountToUnmount(this.prisma, sandboxId, request.mountId);
+        unmounting = { ...(await mountToUnmount(this.prisma, sandboxId, request.mountId)), asked: unmountAskedFor };
         request = { op: 'unmount', mountId: unmounting.mountId };
       } else if (request.op !== 'kill') {
         attachment = await attachExec(
@@ -1315,7 +1343,7 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
       this.relays.delete(r);
       this.copyEnded(r);
       if (mountRow !== null && this.mountRelays.get(mountRow) === r) this.mountRelays.delete(mountRow);
-    }, unmounting, resetRow, direct);
+    }, unmounting, resetRow, direct, caller.cloudRunnerId);
     if (!socket.writable || this.stopping) {
       relay.end('client', 'the client left before the socket opened');
       socket.destroy();
@@ -1344,12 +1372,13 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
     if (!status) return;
     const outcome = await settleMount(this.prisma, row, status.mounts, now, (id) => ctlUnmount(this.deps!.runtime.lifecycle.kube, sandbox.podName!, id));
     if (outcome !== 'unchanged') this.log.log(`sandbox ${sandbox.id}: mount row ${row.id} settled before a new mount (${outcome})`);
+    if (outcome === 'lost') void this.deps!.runtime.lifecycle.previewMountChanged(sandbox.id);
   }
 
   /** The caller: a runner credential with its session rule, or the owner's web login. */
   private async authenticate(req: IncomingMessage, url: URL): Promise<ExecCaller> {
     const webToken = url.searchParams.get('access_token');
-    if (webToken !== null) return { accountId: await this.webLogin(webToken), sessionId: null, via: 'web', managedRunner: null };
+    if (webToken !== null) return { accountId: await this.webLogin(webToken), sessionId: null, via: 'web', managedRunner: null, cloudRunnerId: null };
     const header = req.headers['authorization'];
     const token = typeof header === 'string' && header.startsWith('Bearer ') ? header.slice('Bearer '.length) : req.headers['x-runner-token'];
     if (typeof token !== 'string' || token === '') throw new UnauthorizedException('missing runner token');
@@ -1366,7 +1395,7 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
       runnerId: runner.id,
       sessionHeader: typeof sessionHeader === 'string' ? sessionHeader : undefined,
     });
-    return { accountId: runner.ownerId, sessionId: session?.id ?? null, via: 'runner', managedRunner: instance?.mappingId ?? null };
+    return { accountId: runner.ownerId, sessionId: session?.id ?? null, via: 'runner', managedRunner: instance?.mappingId ?? null, cloudRunnerId: instance ? runner.id : null };
   }
 
   /** The owner's account, from a web login's access token, as the browser viewer takes it. */
@@ -1413,6 +1442,7 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
             ? await settleMount(this.prisma, row, status.mounts, now, (id) => ctlUnmount(deps.runtime.lifecycle.kube, pod, id))
             : await settleExec(this.prisma, row, status.commands, now);
           if (outcome !== 'unchanged') this.log.log(`sandbox ${sandboxId}: ${row.mountMode ? 'mount' : 'exec'} row ${row.id} settled (${outcome})`);
+          if (row.mountMode && outcome === 'lost') void deps.runtime.lifecycle.previewMountChanged(sandboxId);
         }
       }
       // A mount's peer policy outlives the mount only until here (plan §6.13.6); a stop takes it with the run Pod.
