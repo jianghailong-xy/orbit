@@ -2812,7 +2812,7 @@ private struct TaskDetailContent: View {
         let pin = runPin(task)
         let sources = pinSources(task)
         let rows = SessionProviderChoices.providers(for: pin.runEngine, sources: sources)
-            .filter { $0.kind == .pool || $0.kind == .key }
+            .filter { $0.kind == .pool || $0.kind == .key || $0.kind == .orbit }
         let firstDeepSeekKey = SessionProviderChoices.providers(for: "dsh", sources: sources).first { $0.kind == .key }
         let runner = assigneeRunner(task)
         let runnerName = runner.map { RunnerPageFormat.displayName($0, l10n: l10n) }
@@ -2820,6 +2820,7 @@ private struct TaskDetailContent: View {
                                                           runnerName: runnerName, l10n: l10n)
         let pools = rows.filter { $0.kind == .pool }
         let keys = rows.filter { $0.kind == .key }
+        let orbit = rows.filter { $0.kind == .orbit }
         return Picker(l10n.taskDetail.providerLabel, selection: Binding(
             get: { task.provider },
             set: { slug in
@@ -2864,6 +2865,13 @@ private struct TaskDetailContent: View {
                         #else
                         Text(title).tag(Optional(row.slug))
                         #endif
+                    }
+                }
+            }
+            if !orbit.isEmpty {
+                Section(l10n.t(OrbitL10n.Sessions.pickerGroupOrbit)) {
+                    ForEach(orbit) { row in
+                        Text(row.unavailable.map { "\(row.label) — \($0) →" } ?? row.label).tag(Optional(row.slug))
                     }
                 }
             }

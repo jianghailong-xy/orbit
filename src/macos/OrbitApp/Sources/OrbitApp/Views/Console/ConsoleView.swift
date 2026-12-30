@@ -3658,6 +3658,13 @@ struct TranscriptItemView: View {
                 Label(notice.shownMessage, systemImage: "clock.fill")
                     .foregroundStyle(.secondary).textSelection(.enabled)
             }
+        case .orbitModelsStop(let notice):
+            if let console, console.failureCardStands, !notice.stale {
+                // The failure card says the same of the run (web `oneCard`).
+                EmptyView()
+            } else {
+                OrbitModelsStopCardView(stop: notice.stop, live: !notice.stale, console: console).orbitCardWidth()
+            }
         case .notice(let id, let message, _, _):
             // A heads-up, not a failure — web's `.chat-notice`: the warning tone at label size,
             // behind the triangle. An account switch the conversation has moved past is history,

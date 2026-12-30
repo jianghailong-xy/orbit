@@ -166,7 +166,8 @@ final class ConsoleModel {
     }
 
     var placementBlocked: Bool {
-        draftAgent?.hasNoMachines == true || (machinePreview?.message != nil && explicitMachine == nil)
+        draftAgent?.hasNoMachines == true
+            || (machinePreview?.message != nil && explicitMachine == nil && orbitStart == nil)
     }
 
     var placementParameters: [String: String] {
@@ -1153,7 +1154,7 @@ final class ConsoleModel {
     struct DraftPending {
         /// Minted at the press, and sent again by Retry: the server answers a repeat with the first's session.
         let clientRequestId: String
-        let request: CreateSessionRequest
+        var request: CreateSessionRequest
         /// What was in the box, for Put back, and the words the bubble shows.
         let draft: String
         let text: String
@@ -1167,7 +1168,96 @@ final class ConsoleModel {
         var bubble = UserBubble(id: "draft-pending", text: p.text, attachments: p.attachments,
                                 clientTurnId: p.clientRequestId, pending: true)
         bubble.notSentReason = p.reason
+        bubble.awaitingModel = orbitHeld
         return bubble
+    }
+
+    // MARK: Orbit's own model on a first message (docs/orbit-models-design.md §3)
+
+    /// What the server last said of Orbit's models for this draft. Nil until it is read, and on a server without them.
+    private(set) var orbitModels: OrbitModelsEligibility?
+    /// The first message waits in `draftPending` for the person to choose a model.
+    private(set) var orbitHeld = false
+    /// Start free is on its way, and what it was refused with.
+    private(set) var orbitStarting = false
+    private(set) var orbitStartError: String?
+    /// The card shows the ways to connect a model of one's own.
+    var orbitConnecting = false
+    /// The draft stands on Orbit's models because nobody picked anything.
+    private var draftOnOrbit = false
+    /// `configuredProviders` holds Orbit's row from the offer, which GET /providers does not list yet.
+    private var orbitRowAdded = false
+
+    /// Orbit's models as what this draft starts on: none once another provider is picked for it, except under a message
+    /// already held for them. A new coordinator is not held for a card, so it has them only once they are accepted.
+    var orbitStart: OrbitModelsStart? {
+        guard isDraft, !isDriveDraft, let start = orbitModels?.start,
+              orbitHeld || draftPick == nil || draftPick?.provider == start.row.slug,
+              coordinatorForProjectID == nil || start.accepted else { return nil }
+        return start
+    }
+    /// The same while the free credit is still to be accepted: a first message waits under the card.
+    var orbitOffer: OrbitModelsStart? { orbitStart.flatMap { $0.accepted ? nil : $0 } }
+
+    /// Read the offer again (web's `freeModelTrialQuery`) and act on it: the draft lands on Orbit's model or leaves it,
+    /// and a held message goes once there is nothing left to ask. A failed read changes nothing.
+    func refreshOrbitOffer() async {
+        guard isDraft, !isDriveDraft, let agent = draftAgent, let runnerID,
+              let answer = try? await api.freeModelTrial(runnerID: runnerID, workspaceID: agent.id),
+              isDraft, self.runnerID == runnerID, draftAgent?.id == agent.id else { return }
+        orbitModels = answer.orbitModels
+        // A model of the person's own was connected while the message waited: read it, so the draft can land on it.
+        if orbitHeld, orbitStart == nil {
+            await refreshRunner()
+            if let providers = try? await api.providers() { adoptProviders(providers, pools: providerPools) }
+        }
+        adoptOrbitRow()
+        settleDraftDefault()
+        if orbitHeld, orbitOffer == nil { await releaseHeldMessage(orbit: orbitStart) }
+    }
+
+    /// Start free: accept the free credit, then send the held message. Refused, the message stays held.
+    func startOnOrbitModel() async {
+        guard orbitHeld, !orbitStarting else { return }
+        orbitStarting = true
+        orbitStartError = nil
+        defer { orbitStarting = false }
+        do { try await api.acceptOrbitModelsCredit() } catch {
+            orbitStartError = APIClient.failureReason(error)
+            return
+        }
+        orbitModels?.accepted = true
+        await releaseHeldMessage(orbit: orbitStart)
+    }
+
+    /// A sign-in from the card worked: the held message goes on that engine.
+    func sendHeldMessage(on engine: LoginEngine) async {
+        guard orbitHeld else { return }
+        pickDraft(engine: engine.rawValue, provider: engine.rawValue)
+        await releaseHeldMessage(orbit: nil)
+    }
+
+    /// Send the held message on Orbit's model, or on what the draft stands on now. Once: whichever of the press, a
+    /// sign-in and a fresh read comes first ends the hold.
+    private func releaseHeldMessage(orbit: OrbitModelsStart?) async {
+        guard orbitHeld, let agent = draftAgent, let held = draftPending?.request else { return }
+        orbitHeld = false
+        orbitConnecting = false
+        draftPending?.request = draftRequest(
+            agent, prompt: held.prompt, shell: false, attachmentIds: held.attachmentIds ?? [],
+            skipTranslation: held.skipTranslation == true, optimizedTranslation: held.optimizedTranslation,
+            clientRequestId: held.clientRequestId, orbit: orbit)
+        await deliverDraftPending()
+    }
+
+    /// List Orbit's models among the providers while they are offered: GET /providers does so only once accepted.
+    private func adoptOrbitRow() {
+        if orbitRowAdded { configuredProviders.removeAll { $0.slug == OrbitModels.provider } }
+        orbitRowAdded = false
+        guard isDraft, !isDriveDraft, let row = orbitModels?.start?.row,
+              !configuredProviders.contains(where: { $0.slug == row.slug }) else { return }
+        configuredProviders.append(row)
+        orbitRowAdded = true
     }
     /// One message this console sent that the server has not taken, as Retry sends it again and Put
     /// back returns it: what a restart keeps (`saved`, in `unsentStore`), and what only this launch
@@ -4082,7 +4172,8 @@ final class ConsoleModel {
     /// `rememberedDraftEngine`): carrying its reason when it can't run here.
     var rememberedDraftEngine: EngineChoice? {
         guard isDraft, let agent = draftAgent else { return nil }
-        let pick = EnginePick(engine: agent.defaultEngine(configured: configuredProviders), provider: agent.defaultProvider)
+        let pick = orbitStart?.pick
+            ?? EnginePick(engine: agent.defaultEngine(configured: configuredProviders), provider: agent.defaultProvider)
         let sources = choiceSources
         let engines = SessionProviderChoices.engines(sources: sources, preferred: [pick])
         return SessionProviderChoices.currentEngine(engine: pick.engine, provider: pick.provider, engines: engines,
@@ -4104,14 +4195,27 @@ final class ConsoleModel {
     /// workspace's own pair is the one that can't run.
     private(set) var draftFallback: EnginePick?
 
-    /// Land the draft on `draftFallbackTarget`, or back on what the workspace last ran on once that runs
-    /// again. Called whenever the target changes (AgentsView's hero).
+    /// Where the draft stands with nothing picked: on `fallback`, else on Orbit's own model, else on what the
+    /// workspace last ran on.
+    struct DraftLanding: Equatable {
+        let fallback: EnginePick?
+        let orbit: EnginePick?
+    }
+    var draftLandingTarget: DraftLanding {
+        DraftLanding(fallback: draftFallbackTarget, orbit: draftPick == nil ? orbitStart?.pick : nil)
+    }
+
+    /// Land the draft on `draftLandingTarget`. Called whenever the target changes (AgentsView's hero).
     func settleDraftDefault() {
         guard isDraft, draftPick == nil else { return }
-        let target = draftFallbackTarget
-        guard target != draftFallback else { return }
+        let landing = draftLandingTarget
+        let target = landing.fallback
+        guard target != draftFallback || (landing.orbit != nil) != draftOnOrbit else { return }
+        draftOnOrbit = landing.orbit != nil
         if let target {
             landDraft(engine: target.engine, provider: target.provider)
+        } else if let orbit = landing.orbit {
+            landDraft(engine: orbit.engine, provider: orbit.provider)
         } else if let agent = draftAgent {
             landDraft(engine: agent.defaultEngine(configured: configuredProviders), provider: agent.defaultProvider)
         }
@@ -4121,7 +4225,7 @@ final class ConsoleModel {
     /// Draft only: nothing on this machine can run what the workspace last ran on and nobody picked
     /// anything else, so the send waits while the hero says why (board frame ④).
     var draftCantRun: Bool {
-        isDraft && draftPick == nil && draftFallback == nil && rememberedDraftEngine?.unavailable != nil
+        isDraft && draftPick == nil && draftFallback == nil && orbitOffer == nil && rememberedDraftEngine?.unavailable != nil
     }
 
     /// Pick one of the runner's accounts of `slug` — an engine's own sign-in — for this draft, or
@@ -4203,6 +4307,8 @@ final class ConsoleModel {
         if let shared { sharedPools = shared }
         providerPools = pools
         configuredProviders = providers + ProviderPools.asProviders(allPools)
+        orbitRowAdded = false
+        adoptOrbitRow()
         configuredProvidersLoaded = true
     }
 
@@ -4222,7 +4328,7 @@ final class ConsoleModel {
             // `defaultModel` is the parent's, computed for the WORKSPACE's engine and provider. Once
             // this draft has been pointed somewhere else, that value belongs to a different model space
             // — resolve the picked pair's own default instead of dragging the workspace's back in.
-            let fallback = draftPick == nil && draftFallback == nil && runnerID == draftAgent?.recommendedRunnerID
+            let fallback = draftPick == nil && draftFallback == nil && !draftOnOrbit && runnerID == draftAgent?.recommendedRunnerID
                 ? defaultModel
                 : AgentDefaults.defaultModel(engine: engine, provider: provider, catalog: modelCatalog,
                                              configured: configuredProviders, runtimeDefaults: runtimeDefaultModels)
@@ -5544,6 +5650,12 @@ final class ConsoleModel {
                 staged: pendingAttachments)
             clearComposerDraft()
             pendingAttachments = []
+            // No model of the person's own, and Orbit's not accepted yet: the message waits under the card.
+            if orbitOffer != nil {
+                orbitStartError = nil
+                orbitHeld = true
+                return
+            }
             await deliverDraftPending()
             return
         }
@@ -5597,8 +5709,15 @@ final class ConsoleModel {
     private func draftRequest(_ agent: Agent, prompt: String, shell: Bool, attachmentIds: [String],
                               skipTranslation: Bool = false,
                               optimizedTranslation: String? = nil,
-                              clientRequestId: String? = nil) -> CreateSessionRequest {
-        CreateSessionRequest(
+                              clientRequestId: String? = nil,
+                              orbit: OrbitModelsStart? = nil) -> CreateSessionRequest {
+        // On Orbit's own model, named rather than left to the server's default: the workspace may still say what came
+        // before the credit was accepted. A `!cmd` before that starts as it does without them.
+        let onOrbit = orbit ?? orbitStart.flatMap { $0.accepted && provider == $0.row.slug ? $0 : nil }
+        let pick = onOrbit?.pick ?? draftPick ?? draftFallback
+        let model = onOrbit.map { start in start.row.models.contains { $0.value == modelID } ? modelID : start.model.value }
+            ?? (providerCapabilitiesResolved && !(draftOnOrbit && pick == nil) ? modelID : nil)
+        return CreateSessionRequest(
             // Send the raw effort — "" (Default) included:
             // the pill is seeded from the agent's default, so an explicit Default must stick
             // rather than fall back to the agent's effort server-side. Web parity (AgentView).
@@ -5611,9 +5730,9 @@ final class ConsoleModel {
             // credential of it (contract §3.2). Leaving both off keeps the server's
             // inherit-from-workspace path, which re-checks that pair as it starts the session.
             // A fallback travels too: the workspace's pair is the one that can't run here.
-            engine: (draftPick ?? draftFallback)?.engine,
-            provider: (draftPick ?? draftFallback)?.provider,
-            model: providerCapabilitiesResolved ? modelID : nil,
+            engine: pick?.engine,
+            provider: pick?.provider,
+            model: model,
             permissionMode: permissionMode.rawValue, effort: effort.rawValue,
             // Sent only when on, like every other override that has an "off" default: a
             // session that never touched Speed starts without the lane rather than with an

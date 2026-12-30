@@ -2973,6 +2973,14 @@ struct NewSessionView: View {
     /// Transient confirmation pill shown under the hero after switching engines (web's `.np-note`).
     @State private var engineSwitchNote: EngineSwitchNote? = nil
 
+    @Environment(\.scenePhase) private var scenePhase
+    private struct OrbitOfferRead: Equatable {
+        let runnerID: String?
+        let engines: [RunnerEngineHealth]?
+        let managed: ManagedRunnerDisplayKind?
+        let connecting: Bool
+    }
+
     private struct EngineSwitchNote: Equatable {
         let id = UUID()
         let text: String
@@ -3020,10 +3028,16 @@ struct NewSessionView: View {
                 // first bubble on, top-aligned in the engine picker's place (web `draftPending`;
                 // docs/mocks/composer-sending-bubble, board 03). `Not sent` brings Retry and Put back.
                 ScrollView {
-                    UserBubbleView(bubble: bubble)
-                        .frame(maxWidth: .infinity)
-                        .padding([.horizontal, .top], 16)
-                        .accessibilityIdentifier("draft-pending-bubble")
+                    VStack(alignment: .leading, spacing: 12) {
+                        UserBubbleView(bubble: bubble)
+                            .frame(maxWidth: .infinity)
+                            .accessibilityIdentifier("draft-pending-bubble")
+                        // Held because no model is connected: Orbit's own is offered under it.
+                        if draft.orbitHeld, let offer = draft.orbitOffer {
+                            OrbitModelOfferCard(draft: draft, modelName: offer.model.label).orbitCardWidth()
+                        }
+                    }
+                    .padding([.horizontal, .top], 16)
                 }
                 .fadesIntoComposerBand()
                 // The image cache a user bubble reads for its attachments; the live console injects it, and
@@ -3154,7 +3168,9 @@ struct NewSessionView: View {
             ComposerBand {
                 // The managed runner's state, as the live console shows it, unless it already stands
                 // in the hero's place above, or in the welcome card's first step.
-                    if let managed = draft.managed, managed.showsBanner {
+                    if let managed = draft.managed, managed.showsBanner,
+                       // Orbit's model is there to start on: the card asks, or nothing has to (web parity).
+                       !(draft.orbitStart != nil && managed.display.kind == .modelUnavailable) {
                         if managed.display.kind == .sleeping {
                             // Asleep is not a fault: the shared calm line, and sending wakes it.
                             Text(ManagedRunnerCopy.Asleep.composer(l10n))
@@ -3260,8 +3276,23 @@ struct NewSessionView: View {
         // account-last-picked refill cannot overwrite a picker action made while it was loading.
         // Lands the draft on what can run here when what the workspace last ran on can't, and back
         // once it can again (board docs/mocks/new-session-usable-default).
-        .task(id: draft.draftFallbackTarget) {
+        .task(id: draft.draftLandingTarget) {
             draft.settleDraftDefault()
+        }
+        // Whether Orbit's own model is offered here: asked for each machine, again as its engines or its managed
+        // state change, and every 5 s while the card shows other ways to connect one.
+        .task(id: OrbitOfferRead(runnerID: draft.runnerID, engines: draft.runnerEngines, managed: draft.managed?.display.kind,
+                                 connecting: draft.orbitHeld && draft.orbitConnecting)) {
+            await draft.refreshOrbitOffer()
+            while draft.orbitHeld && draft.orbitConnecting {
+                try? await Task.sleep(for: .seconds(5))
+                if Task.isCancelled { return }
+                await draft.refreshOrbitOffer()
+            }
+        }
+        // Back from the browser: a key added there is seen, and the held message goes on it.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await draft.refreshOrbitOffer() } }
         }
         .task(id: defaultEffort) {
             draft.adoptDraftDefaultEffort(defaultEffort, legacyWorkspaceDefault: agent.effort)
