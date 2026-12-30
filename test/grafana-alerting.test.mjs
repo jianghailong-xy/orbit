@@ -25,7 +25,7 @@ test('the rules cover every alert the monitoring criterion names, and the Watchd
     'orbit-machine-unreachable', 'orbit-mirror-failing',
     'orbit-nats-client-disconnected', 'orbit-nats-no-connections', 'orbit-nats-slow-consumers', 'orbit-postgres-conflicts', 'orbit-registry-5xx', 'orbit-registry-failures',
     'orbit-registry-target-down', 'orbit-registry-volume-85', 'orbit-runner-pool-80', 'orbit-runner-pool-95',
-    'orbit-sandbox-queue-length-10', 'orbit-sandbox-queued-10m', 'orbit-sandbox-queued-60m', 'orbit-sandbox-storage-80', 'orbit-standby-down', 'orbit-standby-not-in-recovery', 'orbit-standby-replay-lag',
+    'orbit-sandbox-queue-length-10', 'orbit-sandbox-queued-10m', 'orbit-sandbox-queued-60m', 'orbit-sandbox-recycled-3d', 'orbit-sandbox-recycled-7d', 'orbit-standby-down', 'orbit-standby-not-in-recovery', 'orbit-standby-replay-lag',
     'orbit-standby-wal-receiver', 'orbit-wal-archive-failing', 'orbit-watchdog', 'orbit-work-no-runner',
   ]);
 });
@@ -86,7 +86,7 @@ test('the Capacity dashboard reads every capacity family, each combined across a
   assert.equal(capacity.uid, 'orbit-capacity');
   const exprs = capacity.panels.flatMap((panel) => panel.targets.map((target) => target.expr));
   const families = [...new Set(capacityFamilies())];
-  assert.equal(families.length, 22, families.join(', '));
+  assert.equal(families.length, 23, families.join(', '));
   // A histogram (the sandbox queue's wait) is read by its buckets.
   for (const family of families) assert.ok(exprs.some((expr) => new RegExp(`\\b${family}(?:_bucket)?\\b`).test(expr)), `no panel reads ${family}`);
   for (const expr of exprs) assert.deepEqual(outsideMax(expr), [], expr);
@@ -126,7 +126,7 @@ test('the Sandboxes dashboard shows the whole sandbox quota, the queue and the P
   for (const resource of ['requests[.]cpu', 'requests[.]memory', 'limits[.]memory', 'requests[.]ephemeral-storage', 'requests[.]storage']) {
     assert.ok(quota.includes(resource), resource);
   }
-  for (const family of ['orbit_sandboxes', 'orbit_sandbox_queue_length', 'orbit_sandbox_queue_oldest_wait_seconds', 'kube_pod_info']) {
+  for (const family of ['orbit_sandboxes', 'orbit_sandbox_queue_length', 'orbit_sandbox_queue_oldest_wait_seconds', 'orbit_sandbox_recycled_youngest_age_seconds', 'kube_pod_info']) {
     assert.match(exprs.join('\n'), new RegExp(`\\b${family}\\b`), `no panel reads ${family}`);
   }
 });
@@ -331,7 +331,7 @@ test('the Kubernetes rules wait as long as they say, and stay quiet on a deploym
     // Over 85% only with less than 10 GiB free, as the disk rule: a large volume with room to spare does not alert.
     ['orbit-k8s-pvc-85', '5m', 'warning', 'max by (namespace, persistentvolumeclaim) ((1 - last_over_time(kubelet_volume_stats_available_bytes[3m]) / last_over_time(kubelet_volume_stats_capacity_bytes[3m])) and last_over_time(kubelet_volume_stats_available_bytes[3m]) < 10 * 1024 * 1024 * 1024)', 'gt', '0.85'],
     // A resource whose hard limit is 0 has no ratio.
-    ['orbit-k8s-quota-90', '15m', 'warning', 'max by (namespace, resourcequota, resource) (last_over_time(kube_resourcequota{type="used"}[5m]) / ignoring (type) (last_over_time(kube_resourcequota{type="hard"}[5m]) > 0)) unless max by (namespace, resourcequota, resource) (last_over_time(kube_resourcequota{namespace="orbit-cloud-sandboxes", resourcequota="sandbox-budget", resource="persistentvolumeclaims"}[5m]))', 'gt', '0.9'],
+    ['orbit-k8s-quota-90', '15m', 'warning', 'max by (namespace, resourcequota, resource) (last_over_time(kube_resourcequota{type="used"}[5m]) / ignoring (type) (last_over_time(kube_resourcequota{type="hard"}[5m]) > 0)) unless max by (namespace, resourcequota, resource) (last_over_time(kube_resourcequota{namespace="orbit-cloud-sandboxes", resourcequota="sandbox-budget", resource=~"requests.storage|persistentvolumeclaims"}[5m]))', 'gt', '0.9'],
     // Ready is judged on status="true" being 0, which covers both false and unknown.
     ['orbit-k8s-node-condition', '5m', 'critical', 'max by (node, condition) ((last_over_time(kube_node_status_condition{condition="Ready", status="true"}[5m]) == bool 0) or last_over_time(kube_node_status_condition{condition=~"MemoryPressure|DiskPressure", status="true"}[5m]))', 'gt', '0'],
     ['orbit-k8s-target-down', '5m', 'critical', addressed('up{job=~"kube-state-metrics|kubelet|kubelet-resource"}'), 'lt', '1'],
@@ -351,19 +351,18 @@ test('the Kubernetes rules wait as long as they say, and stay quiet on a deploym
 // Orbit Cloud's sandboxes (docs/sandbox-design.md): the ResourceQuota sandbox-budget bounds their volumes, and a create
 // or wake that does not fit queues for room. On 2026-12-14 its storage filled and every new sandbox queued with nobody
 // told. A deployment without Orbit Cloud has neither series, which must never alert.
-test('the sandbox rules alert on the sandbox-budget storage, and on the sandbox queue\'s wait and length', () => {
+test('the sandbox rules alert on stopped sandboxes deleted early, and on the sandbox queue\'s wait and length', () => {
   const rules = read(`${dir}/rules.yml`);
   const block = (uid) => {
     const start = rules.indexOf(`- uid: ${uid}\n`);
     assert.ok(start >= 0, uid);
     return rules.slice(start, rules.indexOf('\n  - orgId:', start));
   };
-  const quota = (resource) => {
-    const sel = `namespace="orbit-cloud-sandboxes", resourcequota="sandbox-budget", resource="${resource}"`;
-    return `max by (cluster, resource) (last_over_time(kube_resourcequota{${sel}, type="used"}[5m])) / max by (cluster, resource) (last_over_time(kube_resourcequota{${sel}, type="hard"}[5m]) > 0)`;
-  };
-  for (const [uid, wait, severity, expr, value] of [
-    ['orbit-sandbox-storage-80', '15m', 'warning', quota('requests.storage'), '0.8'],
+  const youngest = 'min(orbit_sandbox_recycled_youngest_age_seconds)';
+  for (const [uid, wait, severity, expr, value, compare = 'gt'] of [
+    // No sample with none deleted, which is no data and so OK: 7 and 3 days, in seconds.
+    ['orbit-sandbox-recycled-7d', '5m', 'warning', youngest, '604800', 'lt'],
+    ['orbit-sandbox-recycled-3d', '5m', 'critical', youngest, '259200', 'lt'],
     // The oldest wait is 0 with nothing queued, so it passes 600 only once a request has waited 10 minutes.
     ['orbit-sandbox-queued-10m', '1m', 'warning', 'max(orbit_sandbox_queue_oldest_wait_seconds)', '600'],
     ['orbit-sandbox-queued-60m', '1m', 'critical', 'max(orbit_sandbox_queue_oldest_wait_seconds)', '3600'],
@@ -373,12 +372,12 @@ test('the sandbox rules alert on the sandbox-budget storage, and on the sandbox 
     assert.match(rule, new RegExp(`^ {8}for: ${wait}\n {8}noDataState: OK$`, 'm'), uid);
     assert.match(rule, new RegExp(`^ {10}severity: ${severity}$`, 'm'), uid);
     assert.ok(rule.includes(`expr: '${expr}', instant: true`), `${uid} does not query ${expr}`);
-    assert.ok(rule.includes(`evaluator: {type: gt, params: [${value}]}`), `${uid} does not compare gt ${value}`);
+    assert.ok(rule.includes(`evaluator: {type: ${compare}, params: [${value}]}`), `${uid} does not compare ${compare} ${value}`);
     assert.ok(rule.includes('datasourceUid: orbit-prometheus'), uid);
     assert.doesNotMatch(rule, /watchdog/, uid);
   }
   // Grafana keeps a rule that only left the file: it has to be named for deletion. A full storage quota is no fault.
-  assert.match(rules.slice(0, rules.indexOf('\ngroups:')), /^ {4}uid: orbit-sandbox-storage-95$/m);
+  for (const uid of ['orbit-sandbox-storage-80', 'orbit-sandbox-storage-95']) assert.ok(rules.slice(0, rules.indexOf('groups:\n')).includes(`\n    uid: ${uid}\n`), uid);
 });
 
 test('Prometheus reads a Kubernetes cluster from targets directories that install and upgrade make', () => {
