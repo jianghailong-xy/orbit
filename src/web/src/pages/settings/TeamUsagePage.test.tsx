@@ -110,15 +110,15 @@ describe("a team's usage", () => {
   });
 
   it.each([
-    ['a plan', { ...ALLOWANCES }, '1 of 3'],
-    ['no plan now', { sandboxCoreHours: 0, driveBytes: 0, cloudMachines: 0, runningSandboxes: 0 }, '1 of 0'],
-  ])("holds no month's core-hours against a billing period's, with billing on and %s", async (_, allowances, machines) => {
-    answer = (month) => ({ ...(month === '2026-12' ? december() : empty(month)), allowances, billing: {} });
+    ['a plan', ALLOWANCES, {}, '1 of 3', " so far. Billing shows the team's core-hours by billing period.", ". Billing shows the team's core-hours by billing period."],
+    ['no plan now', { sandboxCoreHours: 0, driveBytes: 0, cloudMachines: 0, runningSandboxes: 0 }, null, '1 of 0', ' so far', ''],
+  ])("holds no month's core-hours against a billing period's, with billing on and %s", async (_, allowances, period, machines, thisMonth, lastMonth) => {
+    answer = (month) => ({ ...(month === '2026-12' ? december() : empty(month)), allowances, billing: { period } });
     await draw('OWNER');
-    expect(meters()[0]).toEqual(['Sandbox core-hours', "December 2026 so far. Billing shows the team's core-hours by billing period.", '412.5', undefined]);
+    expect(meters()[0]).toEqual(['Sandbox core-hours', `December 2026${thisMonth}`, '412.5', undefined]);
     expect(meters()[2][2]).toBe(machines);
     await press(button('Previous month'));
-    expect(meters()[0]).toEqual(['Sandbox core-hours', "November 2026. Billing shows the team's core-hours by billing period.", '0', undefined]);
+    expect(meters()[0]).toEqual(['Sandbox core-hours', `November 2026${lastMonth}`, '0', undefined]);
   });
 
   it("says the server's words when it cannot be read, and reads it again", async () => {

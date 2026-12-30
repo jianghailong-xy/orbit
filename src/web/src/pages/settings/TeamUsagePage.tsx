@@ -63,9 +63,9 @@ function Usage({ team }: { team: Account }) {
         <>
           <Shared
             usage={usage.data}
-            monthText={usage.data.billing
+            monthText={usage.data.billing?.period
               ? t('settings.billingUsageMonth', { month: monthText })
-              : current ? monthText : t('settings.teamUsageAgainstToday', { month: monthText })}
+              : current || usage.data.billing ? monthText : t('settings.teamUsageAgainstToday', { month: monthText })}
           />
           <ByMember usage={usage.data} />
           <p className="team-note">{t('settings.teamUsageNote')}</p>
