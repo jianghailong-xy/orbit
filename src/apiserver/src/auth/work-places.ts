@@ -105,6 +105,8 @@ export const UNDER_WORK: Readonly<Record<string, string>> = {
   email_outbox: 'c.session_id',
   feishu_message: 'c.session_id',
   feishu_outbox: 'c.session_id',
+  // As dingtalk_chat_route: the session a group follows.
+  feishu_chat_route: 'c.session_id',
   feishu_thread: 'c.session_id',
   github_pull_request: 'COALESCE(c.session_id, (SELECT l.project_id FROM project_landing l WHERE l.id = c.landing_id))',
   key_gateway_token: 'c.session_id',

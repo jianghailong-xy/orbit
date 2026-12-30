@@ -418,6 +418,9 @@ data class ProjectLandingCandidate(
     val isAgentsFixing: Boolean get() = state == LandingCandidateStates.FAILED && failureCode == "VERIFICATION_INCOMPLETE"
     /** A landing a newer one took over: "This landing moved on". */
     val isMovedOn: Boolean get() = state == LandingCandidateStates.SUPERSEDED
+    /** The Policy Agent's live session while it is still writing the plan; null once there is a plan to read. */
+    val planningSessionId: String?
+        get() = policySessionId?.takeIf { state == LandingCandidateStates.PLANNING && plan == null && it.isNotBlank() }
     /** The plan's current steps: an AMENDED step was replaced by the reviewer and is history only. */
     val currentSteps: List<ProjectLandingPlanStep> get() = plan?.steps.orEmpty().filter { !it.isAmended }
     /** The steps the reviewer replaced, each with the name of the step that replaced it (null when the amendment dropped it). */

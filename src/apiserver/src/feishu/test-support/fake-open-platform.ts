@@ -30,7 +30,8 @@ const { WebSocketServer } = require('ws') as { WebSocketServer: new (options: { 
  *
  * It knows the self-built apps a spec registers (`addApp`) and answers what Orbit asks of them: the token trade,
  * `POST /open-apis/auth/v3/tenant_access_token/internal`; the bot's own name, `GET /open-apis/bot/v3/info`; a person's name,
- * `GET /open-apis/contact/v3/users/:user_id` (`userNames`); a group and its members, `GET /open-apis/im/v1/chats/:chat_id[/members]` (`chats`); sending,
+ * `GET /open-apis/contact/v3/users/:user_id` (`userNames`); a group and its members, `GET /open-apis/im/v1/chats/:chat_id[/members]` (`chats`), and
+ * making one, `POST /open-apis/im/v1/chats` (`chatsMade`); sending,
  * replying to and updating messages under `/open-apis/im/v1/messages`; whether a person is in the app's availability scope,
  * `POST /open-apis/application/v6/applications/:app_id/visibility/check_white_black_list` (`availability`); and the long connection as the SDK speaks it
  * (task F0-2's comment has the protocol): `POST /callback/ws/endpoint` answers a `ws://` address on this same server,
@@ -127,6 +128,8 @@ export class FakeOpenPlatform {
   readonly userNames = new Map<string, string>();
   /** Groups by chat_id, as the chat API answers them; a chat_id not here is answered Feishu's refusal. */
   readonly chats = new Map<string, { name: string; external: boolean; members?: Array<{ openId: string; name: string }> }>();
+  /** Groups the bot made, as they were asked for; each is in `chats` too. */
+  readonly chatsMade: Array<{ chatId: string; name: string; ownerId: string }> = [];
   /**
    * How the availability check (§14.3) answers for each open_id: IN (on the white list), PAID (on the paid list only),
    * BLOCKED (on the white list and the black list), OUT (on neither), or SERVER_ERROR (HTTP 500 for any request that
@@ -182,6 +185,22 @@ export class FakeOpenPlatform {
         return chat === undefined
           ? { status: 400, body: FAKE_CHAT_NOT_FOUND }
           : { status: 200, body: { code: 0, msg: 'success', data: { name: chat.name, external: chat.external, chat_mode: 'group' } } };
+      }));
+    // One group per `uuid`, as Feishu keeps to within 10 hours; its owner is its only member beside the bot.
+    this.route('POST', '/open-apis/im/v1/chats', (request) =>
+      this.withToken(request, (app) => {
+        const { name, owner_id: owner } = (request.body ?? {}) as { name?: unknown; owner_id?: unknown };
+        const uuid = request.query.get('uuid');
+        if (typeof name !== 'string' || typeof owner !== 'string' || request.query.get('user_id_type') !== 'open_id') return { status: 400, body: { code: 232001, msg: 'Your request contains an invalid request parameter.' } };
+        const key = `chat:${app.platform}:${app.appId}:${uuid ?? randomBytes(8).toString('hex')}`;
+        let chatId = this.byUuid.get(key);
+        if (chatId === undefined) {
+          chatId = `oc_fake_${randomBytes(8).toString('hex')}`;
+          this.byUuid.set(key, chatId);
+          this.chatsMade.push({ chatId, name, ownerId: owner });
+          this.chats.set(chatId, { name, external: false, members: [{ openId: owner, name: this.userNames.get(owner) ?? '' }] });
+        }
+        return { status: 200, body: { code: 0, msg: 'success', data: { chat_id: chatId, name, owner_id: owner } } };
       }));
     // A group's members, two to a page, so a spec sees Orbit follow page_token.
     this.route('GET', '/open-apis/im/v1/chats/:chat_id/members', (request) =>

@@ -33,7 +33,7 @@ let refuse: Error | null;
 
 beforeEach(() => {
   pending = {
-    chatId: 'oc_team', chatName: 'Release team', expiresAt: '2099-01-01T00:00:00.000Z', connected: false,
+    chatId: 'oc_team', chatName: 'Release team', expiresAt: '2099-01-01T00:00:00.000Z', connected: false, follows: null, askedBy: 'ou_alice',
     members: [{ openId: 'ou_bob', name: 'Bob' }, { openId: 'ou_carol', name: 'Carol' }, { openId: 'ou_dan', name: null }],
   };
   posted = [];
@@ -115,6 +115,28 @@ describe('the confirm page', () => {
     }]);
     expect(container!.textContent).toContain('the Feishu settings');
     expect(toast.success).toHaveBeenCalledWith('Group connected', 'Release team can now start sessions in groups workspace.');
+  });
+
+  it('keeps the session a group follows, and asks only who may instruct it: the owner alone unless others are ticked', async () => {
+    pending = { ...pending!, connected: true, follows: { session: { id: 's-1', title: 'Fix login' }, workspaceId: 'ws-1', permissionMode: 'auto' } };
+    await open();
+    expect(container!.textContent).toContain('Fix login');
+    expect(container!.textContent).toContain('Only you can make the agent act on Build box from this group, in Auto mode.');
+    expect(radio('Accept Edits')).toBeUndefined();
+    expect(container!.textContent).not.toContain('New sessions per day');
+    await click(member('Bob'), 'Bob');
+    expect(container!.textContent).toContain('People in this group can make agents act on Build box in Auto mode.');
+    await click(button('Connect group'), 'Connect group');
+    expect(posted).toEqual([{ ticket: 't-123', allowedOpenIds: ['ou_alice', 'ou_bob'] }]);
+    expect(toast.success).toHaveBeenCalledWith('Group connected', 'Release team now follows Fix login.');
+  });
+
+  it('sends the owner alone when nobody else may instruct a group that follows a session', async () => {
+    pending = { ...pending!, follows: { session: { id: 's-1', title: null }, workspaceId: 'ws-1', permissionMode: 'default' } };
+    await open();
+    expect(container!.textContent).toContain('a session that no longer exists');
+    await click(button('Connect group'), 'Connect group');
+    expect(posted).toEqual([{ ticket: 't-123', allowedOpenIds: ['ou_alice'] }]);
   });
 
   it('opens on Auto with its warning, and confirms Auto when the mode is left alone', async () => {

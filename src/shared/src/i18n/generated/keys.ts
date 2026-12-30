@@ -2007,6 +2007,7 @@ export interface MessageParams {
   "settings.feishuScopeGroupAtMsg": undefined;
   "settings.feishuScopeMessageRead": undefined;
   "settings.feishuScopeChatRead": undefined;
+  "settings.feishuScopeChatCreate": undefined;
   "settings.feishuScopeUserBase": undefined;
   "settings.feishuScopeAppSelfManage": undefined;
   "settings.feishuAlertsHint": undefined;
@@ -14319,6 +14320,7 @@ export interface MessageParams {
   "server.errFeishuChatBotRemoved": undefined;
   "server.errFeishuChatUsesAppSettings": undefined;
   "server.errFeishuChatNotFound": undefined;
+  "server.errFeishuChatPlaceRequired": undefined;
   "server.errWorkspaceNotFound": undefined;
   "server.errSessionEnded": undefined;
   "server.errSessionInTrash": undefined;
@@ -14462,6 +14464,14 @@ export interface MessageParams {
   "server.feishuGroupDailyLimit": { limit: number };
   "server.feishuGroupGone": undefined;
   "server.feishuGroupNeutralReason": undefined;
+  "server.feishuGroupFollowing": undefined;
+  "server.feishuMakeGroupWhich": undefined;
+  "server.feishuMakeGroupGone": undefined;
+  "server.feishuMakeGroupAdminOnly": undefined;
+  "server.feishuMakeGroupHas": { name: string };
+  "server.feishuMakeGroupMade": { name: string };
+  "server.feishuMakeGroupNotMade": { reason: string };
+  "server.feishuMakeGroupUnsure": undefined;
   "server.feishuEventEngineSignedOut": undefined;
   "server.feishuEventAccountNeedsAction": undefined;
   "server.feishuEventClaudeRegionBlocked": undefined;

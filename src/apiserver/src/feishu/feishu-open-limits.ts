@@ -3,7 +3,7 @@ import type { UiLanguage } from '@orbit/shared';
 import { uiTranslator } from '../common/ui-language';
 import type { PrismaService } from '../prisma/prisma.service';
 import { sessionTurnStateSql } from '../sessions/session-turn-state';
-import { feishuDerivedUuid } from './feishu-direct.service';
+import { feishuDerivedUuid } from './feishu-derived-uuid';
 
 /**
  * What the bot says to other people while it is open (docs/feishu-bot-design.md §14.6). None of it names Orbit:

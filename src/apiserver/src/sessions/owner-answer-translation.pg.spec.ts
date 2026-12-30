@@ -140,6 +140,7 @@ test('the owner\'s typed answers reach the agent in the agent language', { skip,
     { keep: async () => [], discard: async () => undefined } as never,
     sessions,
     push,
+    {} as never,
   );
 
   const a = await account(db);

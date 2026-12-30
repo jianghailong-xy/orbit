@@ -306,6 +306,7 @@ object Server {
     const val errFeishuChatBotRemoved = "server.errFeishuChatBotRemoved"
     const val errFeishuChatUsesAppSettings = "server.errFeishuChatUsesAppSettings"
     const val errFeishuChatNotFound = "server.errFeishuChatNotFound"
+    const val errFeishuChatPlaceRequired = "server.errFeishuChatPlaceRequired"
     const val errWorkspaceNotFound = "server.errWorkspaceNotFound"
     const val errSessionEnded = "server.errSessionEnded"
     const val errSessionInTrash = "server.errSessionInTrash"
@@ -449,6 +450,14 @@ object Server {
     const val feishuGroupDailyLimit = "server.feishuGroupDailyLimit"
     const val feishuGroupGone = "server.feishuGroupGone"
     const val feishuGroupNeutralReason = "server.feishuGroupNeutralReason"
+    const val feishuGroupFollowing = "server.feishuGroupFollowing"
+    const val feishuMakeGroupWhich = "server.feishuMakeGroupWhich"
+    const val feishuMakeGroupGone = "server.feishuMakeGroupGone"
+    const val feishuMakeGroupAdminOnly = "server.feishuMakeGroupAdminOnly"
+    const val feishuMakeGroupHas = "server.feishuMakeGroupHas"
+    const val feishuMakeGroupMade = "server.feishuMakeGroupMade"
+    const val feishuMakeGroupNotMade = "server.feishuMakeGroupNotMade"
+    const val feishuMakeGroupUnsure = "server.feishuMakeGroupUnsure"
     const val feishuEventEngineSignedOut = "server.feishuEventEngineSignedOut"
     const val feishuEventAccountNeedsAction = "server.feishuEventAccountNeedsAction"
     const val feishuEventClaudeRegionBlocked = "server.feishuEventClaudeRegionBlocked"
@@ -818,6 +827,7 @@ private fun putServerEn2(m: MutableMap<String, List<Node>>) {
 private fun putServerEn3(m: MutableMap<String, List<Node>>) {
     m["server.errFeishuChatUsesAppSettings"] = listOf(Node.Text("This group uses the settings of \"Who can use the bot\". To give it its own, send \"@bot connect\" in the group."))
     m["server.errFeishuChatNotFound"] = listOf(Node.Text("No such connected group."))
+    m["server.errFeishuChatPlaceRequired"] = listOf(Node.Text("Choose the workspace, the permission mode and the limits for this group."))
     m["server.errWorkspaceNotFound"] = listOf(Node.Text("No such workspace."))
     m["server.errSessionEnded"] = listOf(Node.Text("the session has ended"))
     m["server.errSessionInTrash"] = listOf(Node.Text("the session is in Trash"))
@@ -915,10 +925,10 @@ private fun putServerEn3(m: MutableMap<String, List<Node>>) {
     m["server.feishuCardRemember"] = listOf(Node.Text("\"Always allow\" is not available in Feishu. Open it in Orbit to choose it."))
     m["server.feishuCardOpenInOrbit"] = listOf(Node.Text("Answer this in Orbit."))
     m["server.feishuOwnerConnected"] = listOf(Node.Text("You're connected as the owner of this Orbit bot."))
-    m["server.feishuOwnerExpired"] = listOf(Node.Text("This code has expired. Generate a new one in Orbit (Settings → Feishu → Connect your Feishu account) and send it here within 10 minutes."))
 }
 
 private fun putServerEn4(m: MutableMap<String, List<Node>>) {
+    m["server.feishuOwnerExpired"] = listOf(Node.Text("This code has expired. Generate a new one in Orbit (Settings → Feishu → Connect your Feishu account) and send it here within 10 minutes."))
     m["server.feishuOwnerInvalid"] = listOf(Node.Text("This code isn't valid: it may have been used already, or mistyped. Generate a new one in Orbit (Settings → Feishu → Connect your Feishu account)."))
     m["server.feishuOwnerGroup"] = listOf(Node.Text("Owner codes are only accepted in a direct message with the bot. This code no longer works: generate a new one and send it to the bot directly."))
     m["server.feishuOwnerDisconnected"] = listOf(Node.Text("You're no longer the owner of this Orbit bot. Orbit stops sending you alerts here; the app stays connected. To connect again, generate a new code in Orbit."))
@@ -927,7 +937,7 @@ private fun putServerEn4(m: MutableMap<String, List<Node>>) {
     m["server.feishuOwnerNoOwner"] = listOf(Node.Text("This bot isn't set up yet."))
     m["server.feishuOwnerStrangerCard"] = listOf(Node.Text("Only the owner of this bot can answer this card."))
     m["server.feishuDirectNonText"] = listOf(Node.Text("This kind of message isn't supported. Send text, images, files, audio or video."))
-    m["server.feishuDirectHelp"] = listOf(Node.Text("What you can send here:\n• A new message starts a session in your default workspace. It can be text, images, files, audio or video.\n• A reply to an alert, or to a session started here, goes to that session as your next message.\n• status lists what is waiting on you in Orbit.\n• disconnect stops you being the owner of this bot.\n• help shows this message."))
+    m["server.feishuDirectHelp"] = listOf(Node.Text("What you can send here:\n• A new message starts a session in your default workspace. It can be text, images, files, audio or video.\n• A reply to an alert, or to a session started here, goes to that session as your next message.\n• /group, sent as such a reply, makes a group for that session. You can add a name after it.\n• status lists what is waiting on you in Orbit.\n• disconnect stops you being the owner of this bot.\n• help shows this message."))
     m["server.feishuDirectNotLinked"] = listOf(Node.Text("This message isn't linked to an Orbit session. To start a new session, send a new message rather than a reply."))
     m["server.feishuDirectNoWorkspace"] = listOf(Node.Text("You have no workspace in Orbit yet. Create one in Orbit, then send your message again."))
     m["server.feishuDirectStarted"] = listOf(Node.Text("Started · "), Node.Arg("title"))
@@ -964,6 +974,14 @@ private fun putServerEn4(m: MutableMap<String, List<Node>>) {
     m["server.feishuGroupDailyLimit"] = listOf(Node.Plural("limit", mapOf("one" to listOf(Node.Text("Nothing was started: this group has started "), Node.Arg("limit"), Node.Text(" session today, the most its connection allows in a day. Try again after midnight UTC.")), "other" to listOf(Node.Text("Nothing was started: this group has started "), Node.Arg("limit"), Node.Text(" sessions today, the most its connection allows in a day. Try again after midnight UTC.")))))
     m["server.feishuGroupGone"] = listOf(Node.Text("Nothing was started: this group is no longer connected."))
     m["server.feishuGroupNeutralReason"] = listOf(Node.Text("the bot's owner needs to look into it"))
+    m["server.feishuGroupFollowing"] = listOf(Node.Text("This group now follows this work. Mention the bot to continue it."))
+    m["server.feishuMakeGroupWhich"] = listOf(Node.Text("I can't tell which session the group is for, so no group was made. Send /group as a reply to one of this bot's messages about that session."))
+    m["server.feishuMakeGroupGone"] = listOf(Node.Text("No group was made: this session is no longer in Orbit."))
+    m["server.feishuMakeGroupAdminOnly"] = listOf(Node.Text("No group was made: only an admin of the team this bot belongs to can make one."))
+    m["server.feishuMakeGroupHas"] = listOf(Node.Text("This session already has the group “"), Node.Arg("name"), Node.Text("”. To make another, first remove that one in Orbit (Settings → Integrations → Feishu)."))
+    m["server.feishuMakeGroupMade"] = listOf(Node.Text("I made the group “"), Node.Arg("name"), Node.Text("” for this session. Mention the bot there to continue. Only you can give it work; to let others, send \"@bot connect\" in the group."))
+    m["server.feishuMakeGroupNotMade"] = listOf(Node.Text("No group was made. Feishu said: "), Node.Arg("reason"), Node.Text(". Check that the app has the permission im:chat:create and that a version with it is published."))
+    m["server.feishuMakeGroupUnsure"] = listOf(Node.Text("Feishu didn't answer, so the group may or may not have been made. If you see it in Feishu, send \"@bot connect\" there; if not, send /group again."))
     m["server.feishuEventEngineSignedOut"] = listOf(Node.Text("Engine signed out"))
     m["server.feishuEventAccountNeedsAction"] = listOf(Node.Text("Account needs action"))
     m["server.feishuEventClaudeRegionBlocked"] = listOf(Node.Text("Claude is not available on this runner"))
@@ -1010,6 +1028,9 @@ private fun putServerEn4(m: MutableMap<String, List<Node>>) {
     m["server.feedbackNotGiven"] = listOf(Node.Text("Not given"))
     m["server.errFeedbackNotFound"] = listOf(Node.Text("no such feedback card"))
     m["server.errFeedbackBody"] = listOf(Node.Text("Feedback needs a kind, a title of at most "), Node.Arg("title"), Node.Text(" characters and a report of at most "), Node.Arg("report"), Node.Text("."))
+}
+
+private fun putServerEn5(m: MutableMap<String, List<Node>>) {
     m["server.errFeedbackNoAdmin"] = listOf(Node.Text("There is no admin on this Orbit to send it to."))
     m["server.errFeedbackSenderLimit"] = listOf(Node.Text("You can send "), Node.Arg("count"), Node.Text(" reports a day. Try again tomorrow."))
     m["server.errFeedbackDayLimit"] = listOf(Node.Text("This Orbit has received too many reports today. Try again tomorrow."))
@@ -1021,12 +1042,13 @@ private fun putServerEn4(m: MutableMap<String, List<Node>>) {
     m["server.errFeedbackUpdateLimit"] = listOf(Node.Text("Agents can add "), Node.Arg("count"), Node.Text(" updates a day to one report. Try again tomorrow."))
 }
 
-internal val serverEn: Map<String, List<Node>> = buildMap(500) {
+internal val serverEn: Map<String, List<Node>> = buildMap(509) {
     putServerEn0(this)
     putServerEn1(this)
     putServerEn2(this)
     putServerEn3(this)
     putServerEn4(this)
+    putServerEn5(this)
 }
 
 private fun putServerZhHans0(m: MutableMap<String, List<Node>>) {
@@ -1341,6 +1363,7 @@ private fun putServerZhHans2(m: MutableMap<String, List<Node>>) {
 private fun putServerZhHans3(m: MutableMap<String, List<Node>>) {
     m["server.errFeishuChatUsesAppSettings"] = listOf(Node.Text("此群聊当前使用“谁可以使用机器人”中的全局设置。如需单独配置，请在群聊中发送“@bot connect”。"))
     m["server.errFeishuChatNotFound"] = listOf(Node.Text("未找到该已连接的群聊。"))
+    m["server.errFeishuChatPlaceRequired"] = listOf(Node.Text("请为此群聊选择工作区、权限模式和用量上限。"))
     m["server.errWorkspaceNotFound"] = listOf(Node.Text("未找到该工作区。"))
     m["server.errSessionEnded"] = listOf(Node.Text("会话已结束"))
     m["server.errSessionInTrash"] = listOf(Node.Text("会话已在回收站中"))
@@ -1438,10 +1461,10 @@ private fun putServerZhHans3(m: MutableMap<String, List<Node>>) {
     m["server.feishuCardRemember"] = listOf(Node.Text("飞书中不支持“始终允许”，请在 Orbit 中打开选择。"))
     m["server.feishuCardOpenInOrbit"] = listOf(Node.Text("请在 Orbit 中处理。"))
     m["server.feishuOwnerConnected"] = listOf(Node.Text("你已绑定为此 Orbit 机器人的所有者。"))
-    m["server.feishuOwnerExpired"] = listOf(Node.Text("此绑定码已过期。请在 Orbit（设置 → 飞书 → 连接你的飞书账号）中重新生成，并在 10 分钟内发送到此处。"))
 }
 
 private fun putServerZhHans4(m: MutableMap<String, List<Node>>) {
+    m["server.feishuOwnerExpired"] = listOf(Node.Text("此绑定码已过期。请在 Orbit（设置 → 飞书 → 连接你的飞书账号）中重新生成，并在 10 分钟内发送到此处。"))
     m["server.feishuOwnerInvalid"] = listOf(Node.Text("此绑定码无效，可能已被使用或输入有误。请在 Orbit（设置 → 飞书 → 连接你的飞书账号）中重新生成。"))
     m["server.feishuOwnerGroup"] = listOf(Node.Text("绑定码仅支持在与机器人的私聊中使用。此绑定码已失效，请重新生成后直接私聊发送给机器人。"))
     m["server.feishuOwnerDisconnected"] = listOf(Node.Text("你已解除此 Orbit 机器人的所有者绑定。Orbit 将不再向此处发送提醒，应用仍保持连接。如需重新绑定，请在 Orbit 中生成新的绑定码。"))
@@ -1450,7 +1473,7 @@ private fun putServerZhHans4(m: MutableMap<String, List<Node>>) {
     m["server.feishuOwnerNoOwner"] = listOf(Node.Text("此机器人尚未完成设置。"))
     m["server.feishuOwnerStrangerCard"] = listOf(Node.Text("只有此机器人的所有者才能操作此卡片。"))
     m["server.feishuDirectNonText"] = listOf(Node.Text("暂不支持此类消息。请发送文本、图片、文件、音频或视频。"))
-    m["server.feishuDirectHelp"] = listOf(Node.Text("你可以在这里发送：\n• 直接发送新消息：在默认工作区中开启新会话。支持文本、图片、文件、音频和视频。\n• 回复提醒卡片或会话消息：作为下一条消息发送到对应会话。\n• status：查看 Orbit 中等待你处理的事项。\n• disconnect：解除你与此机器人的所有者绑定。\n• help：显示此帮助信息。"))
+    m["server.feishuDirectHelp"] = listOf(Node.Text("你可以在这里发送：\n• 直接发送新消息：在默认工作区中开启新会话。支持文本、图片、文件、音频和视频。\n• 回复提醒卡片或会话消息：作为下一条消息发送到对应会话。\n• 以上述回复方式发送 /group：为该会话创建一个群聊，后面可以加上群名。\n• status：查看 Orbit 中等待你处理的事项。\n• disconnect：解除你与此机器人的所有者绑定。\n• help：显示此帮助信息。"))
     m["server.feishuDirectNotLinked"] = listOf(Node.Text("此消息未关联到任何 Orbit 会话。如需开启新会话，请直接发送新消息而不是回复。"))
     m["server.feishuDirectNoWorkspace"] = listOf(Node.Text("你在 Orbit 中还没有工作区。请先在 Orbit 中创建一个，然后重新发送消息。"))
     m["server.feishuDirectStarted"] = listOf(Node.Text("已启动 · "), Node.Arg("title"))
@@ -1487,6 +1510,14 @@ private fun putServerZhHans4(m: MutableMap<String, List<Node>>) {
     m["server.feishuGroupDailyLimit"] = listOf(Node.Plural("limit", mapOf("one" to listOf(Node.Text("未能启动会话：此群聊今天已发起 "), Node.Arg("limit"), Node.Text(" 个会话，达到每日上限，请在 UTC 午夜后再试。")), "other" to listOf(Node.Text("未能启动会话：此群聊今天已发起 "), Node.Arg("limit"), Node.Text(" 个会话，达到每日上限，请在 UTC 午夜后再试。")))))
     m["server.feishuGroupGone"] = listOf(Node.Text("未能启动会话：此群聊已断开连接。"))
     m["server.feishuGroupNeutralReason"] = listOf(Node.Text("需要由机器人所有者处理"))
+    m["server.feishuGroupFollowing"] = listOf(Node.Text("此群聊现在跟进这项工作。@机器人 即可继续。"))
+    m["server.feishuMakeGroupWhich"] = listOf(Node.Text("无法确定要为哪个会话建群，因此没有创建。请回复机器人发出的与该会话相关的任意一条消息，并发送 /group。"))
+    m["server.feishuMakeGroupGone"] = listOf(Node.Text("没有创建群聊：该会话在 Orbit 中已不存在。"))
+    m["server.feishuMakeGroupAdminOnly"] = listOf(Node.Text("没有创建群聊：只有此机器人所属团队的管理员才能创建。"))
+    m["server.feishuMakeGroupHas"] = listOf(Node.Text("该会话已有群聊“"), Node.Arg("name"), Node.Text("”。如需另建一个，请先在 Orbit 中移除它（设置 → 集成 → 飞书）。"))
+    m["server.feishuMakeGroupMade"] = listOf(Node.Text("已为该会话创建群聊“"), Node.Arg("name"), Node.Text("”。在群里 @机器人 即可继续。目前只有你可以下达指令；如需允许其他人，请在群里发送“@bot connect”。"))
+    m["server.feishuMakeGroupNotMade"] = listOf(Node.Text("没有创建群聊。飞书返回："), Node.Arg("reason"), Node.Text("。请检查应用是否已开通 im:chat:create 权限，并已发布包含该权限的版本。"))
+    m["server.feishuMakeGroupUnsure"] = listOf(Node.Text("飞书没有响应，群聊可能已创建，也可能没有。如果你在飞书中看到了它，请在群里发送“@bot connect”；如果没有，请重新发送 /group。"))
     m["server.feishuEventEngineSignedOut"] = listOf(Node.Text("引擎已退出登录"))
     m["server.feishuEventAccountNeedsAction"] = listOf(Node.Text("账号需要处理"))
     m["server.feishuEventClaudeRegionBlocked"] = listOf(Node.Text("此运行节点不可用 Claude"))
@@ -1533,6 +1564,9 @@ private fun putServerZhHans4(m: MutableMap<String, List<Node>>) {
     m["server.feedbackNotGiven"] = listOf(Node.Text("未提供"))
     m["server.errFeedbackNotFound"] = listOf(Node.Text("没有这张反馈卡片"))
     m["server.errFeedbackBody"] = listOf(Node.Text("反馈需要类型、最多 "), Node.Arg("title"), Node.Text(" 个字符的标题，以及最多 "), Node.Arg("report"), Node.Text(" 个字符的报告。"))
+}
+
+private fun putServerZhHans5(m: MutableMap<String, List<Node>>) {
     m["server.errFeedbackNoAdmin"] = listOf(Node.Text("此 Orbit 上没有可以接收反馈的管理员。"))
     m["server.errFeedbackSenderLimit"] = listOf(Node.Text("每天最多可发送 "), Node.Arg("count"), Node.Text(" 份报告。请明天再试。"))
     m["server.errFeedbackDayLimit"] = listOf(Node.Text("今天收到的反馈太多了。请明天再试。"))
@@ -1544,10 +1578,11 @@ private fun putServerZhHans4(m: MutableMap<String, List<Node>>) {
     m["server.errFeedbackUpdateLimit"] = listOf(Node.Text("智能体每天最多可以给一条反馈添加 "), Node.Arg("count"), Node.Text(" 条进展。请明天再试。"))
 }
 
-internal val serverZhHans: Map<String, List<Node>> = buildMap(500) {
+internal val serverZhHans: Map<String, List<Node>> = buildMap(509) {
     putServerZhHans0(this)
     putServerZhHans1(this)
     putServerZhHans2(this)
     putServerZhHans3(this)
     putServerZhHans4(this)
+    putServerZhHans5(this)
 }

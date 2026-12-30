@@ -50,7 +50,7 @@ interface ClaimedRow {
  * The outbox's worker (docs/feishu-bot-design.md §7.5, `feishu_outbox`, migration 0501): on every replica, claims due
  * rows — PENDING, or FAILED with its wait over — with FOR UPDATE SKIP LOCKED, `due_at` moved on as the claim's lease and
  * the attempt counted, and replies to the chain's root message with the session's words: in its thread in a group (a
- * chat with a feishu_chat_route) or when the root is the bot's own message (feishu-bot-message.ts), with Open in Orbit in the owner's direct chat, and as the words alone in the direct
+ * chat with a feishu_chat_route), under the mention itself in a group that follows the session (§8.5), in its thread when the root is the bot's own message (feishu-bot-message.ts), with Open in Orbit in the owner's direct chat, and as the words alone in the direct
  * chat of someone else who opened the chain while the bot was open (§14.2). A row waits while an earlier row of its session
  * has still to go, so a session's replies arrive in order. Sent in either detail mode (§6.4): the conversation is the
  * owner's own, held in Feishu already.
@@ -149,23 +149,29 @@ export class FeishuOutboxService implements OnApplicationBootstrap, OnModuleDest
       // its message derived (feishu-group.service.ts), so it is known for a group's after the route was removed (§8.3).
       // As in DingTalk, a group switched off or no longer connected is sent nothing: the answer stays in Orbit.
       const route = await this.prisma.feishuChatRoute.findFirst({
-        where: { appId: row.appId, ownerId: row.ownerId, chatId: row.chatId }, select: { enabled: true },
+        where: { appId: row.appId, ownerId: row.ownerId, chatId: row.chatId }, select: { enabled: true, sessionId: true },
       });
-      const group = route !== null || row.sessionId === feishuDerivedUuid('feishu-group-session', row.appId, row.rootMessageId);
+      const chain = await this.prisma.feishuThread.findFirst({
+        where: { appId: row.appId, ownerId: row.ownerId, chatId: row.chatId, rootMessageId: row.rootMessageId },
+        select: { id: true, openAccessOpenId: true, isGroup: true },
+      });
+      const group = route !== null || chain?.isGroup === true || row.sessionId === feishuDerivedUuid('feishu-group-session', row.appId, row.rootMessageId);
       if (group && !route?.enabled) {
         await this.settle(row, 'GAVE_UP', { error: 'The group is switched off or no longer connected' });
+        return;
+      }
+      if (chain?.isGroup && route?.sessionId !== row.sessionId) {
+        await this.settle(row, 'GAVE_UP', { error: 'The group no longer follows this session' });
         return;
       }
       // A chain someone other than the owner opened while the bot was open (§14.2, O3) is read by them: the words alone,
       // with no Orbit link whatever Show Orbit in Feishu says (§15.1), as in a group, but as a reply in the direct chat
       // rather than in a topic.
-      const chain = group ? null : await this.prisma.feishuThread.findFirst({
-        where: { appId: row.appId, ownerId: row.ownerId, chatId: row.chatId, rootMessageId: row.rootMessageId },
-        select: { id: true, openAccessOpenId: true },
-      });
-      const open = chain != null && chain.openAccessOpenId !== null;
-      // A chain whose root is the bot's own message is a thread someone started on it: the answer belongs in it.
-      const inThread = group || chain?.id === feishuBotMessageChainId(row.appId, row.chatId, row.rootMessageId);
+      const open = !group && chain !== null && chain.openAccessOpenId !== null;
+      // A chain whose root is the bot's own message is a thread someone started on it: the answer belongs in it. A group
+      // that follows the session is one conversation, so there the answer is a plain reply (Feishu keeps one to a message
+      // inside a topic in that topic).
+      const inThread = (group && !chain?.isGroup) || chain?.id === feishuBotMessageChainId(row.appId, row.chatId, row.rootMessageId);
       // The owner's direct chat carries Open in Orbit, or with Show Orbit in Feishu off the words alone (§15.2).
       const owners = !group && !open;
       const linked = owners && app.showOrbit;

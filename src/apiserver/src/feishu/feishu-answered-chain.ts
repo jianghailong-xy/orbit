@@ -16,12 +16,12 @@ export async function feishuAnsweredChain(
 ): Promise<FeishuAnsweredChain | null> {
   const chain = await db.feishuThread.findFirst({
     where: { sessionId, ownerId }, orderBy: [{ lastSpokenAt: 'desc' }, { id: 'desc' }],
-    select: { appId: true, chatId: true, rootMessageId: true, openAccessOpenId: true, app: { select: { platform: true } } },
+    select: { appId: true, chatId: true, rootMessageId: true, openAccessOpenId: true, isGroup: true, app: { select: { platform: true } } },
   });
   if (!chain) return null;
   const { appId, chatId, rootMessageId } = chain;
   // A group's topic is known by its root too, after its route was removed (feishu-outbox.ts).
-  const group = sessionId === feishuDerivedUuid('feishu-group-session', appId, rootMessageId)
+  const group = chain.isGroup || sessionId === feishuDerivedUuid('feishu-group-session', appId, rootMessageId)
     || (await db.feishuChatRoute.count({ where: { appId, chatId } })) > 0;
   return { appId, chatId, rootMessageId, platform: chain.app.platform, own: !group && chain.openAccessOpenId === null };
 }

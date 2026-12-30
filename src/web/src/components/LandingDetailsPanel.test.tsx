@@ -189,6 +189,18 @@ describe('over the project column', () => {
     expect(details()).toBeNull();
   });
 
+  it('watches the reviewer while it is still writing the plan, and keeps the details', async () => {
+    latest = verifying('C1', { state: 'PLANNING', plan: null, gateVerdict: null, gateSummary: null });
+    const open = vi.fn((id: string) => go(`/sessions/${id}`));
+    await mount('/sessions/s1', WIDE, open);
+    await openDetails();
+    const watch = details()?.querySelector('[data-details-review] .candidate-link-btn');
+    expect(watch?.textContent).toBe('Watch ›');
+    await press(watch);
+    expect(open).toHaveBeenCalledWith(latest.policySessionId);
+    expect(host.contains(details())).toBe(true);
+  });
+
   it('✕ closes the side panel, the list with it', async () => {
     await mount('/sessions/s1', WIDE);
     await openDetails();

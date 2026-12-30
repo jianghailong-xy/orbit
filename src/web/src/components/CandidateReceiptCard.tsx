@@ -1253,8 +1253,24 @@ export function CandidateReceiptCard({
       ))}
     </ul>
   ) : null;
+  // Until the plan is written its box has nothing to say, but the agent writing it can be watched.
+  const planningWatch = candidate.state === 'PLANNING' && !candidate.plan && candidate.policySessionId ? (
+    <SessionLinkAction
+      sessionId={candidate.policySessionId}
+      label={`${COPY.WATCH} ›`}
+      onOpenSession={onWatchSession ?? onOpenSession}
+    />
+  ) : null;
   const fullPolicyBoxes = (
     <>
+      {planningWatch ? (
+        <div className="candidate-policy-box" data-policy-planning="true">
+          <div className="candidate-policy-box-head">
+            <span>{`✦ ${COPY.POLICY_AGENT_TURN1}`}</span>
+            {planningWatch}
+          </div>
+        </div>
+      ) : null}
       {candidate.plan ? (
         <div className="candidate-policy-box" data-policy-turn="1">
           <div className="candidate-policy-box-head">
@@ -1334,9 +1350,9 @@ export function CandidateReceiptCard({
       <div className="candidate-section-head">
         <strong>{t('projects.landingDetailsReviewer')}</strong>
         <span>{reviewFacts}</span>
-        {candidate.policySessionId ? (
+        {planningWatch ?? (candidate.policySessionId ? (
           <SessionLinkAction sessionId={candidate.policySessionId} label={`${COPY.TRANSCRIPT} ›`} onOpenSession={onOpenSession} />
-        ) : null}
+        ) : null)}
       </div>
       {signOff ? <p className={reviewOpen ? undefined : 'is-clamped'} data-policy-turn="2">{signOff}</p> : null}
       {rationale && (reviewOpen || !signOff) ? <p className={reviewOpen ? undefined : 'is-clamped'} data-policy-turn="1">{rationale}</p> : null}
@@ -1361,7 +1377,7 @@ export function CandidateReceiptCard({
     </div>
   );
   const hasReviewer = Boolean(candidate.plan || candidate.gateVerdict || candidate.gateSummary);
-  const policyBoxes = details ? (hasReviewer ? detailsReview : null) : fullPolicyBoxes;
+  const policyBoxes = details ? (hasReviewer || planningWatch ? detailsReview : null) : fullPolicyBoxes;
   const reviewerFold = details ? policyBoxes : hasReviewer ? (
     <>
       <div className="candidate-reviewer-fold" data-reviewer-fold="true">
