@@ -232,8 +232,8 @@ currency, applies to each period, and 0 means no extra usage.
 **Currency.** The balance is in the account's currency, so paying ¥50 gives ¥50.00, and exchange rates never move it.
 The order also records the tax and the total, in the currency's smallest unit. Tax is never balance.
 
-**Only Pro and Team can add money for compute**, because Free has no extra usage. Letting Free add money for Orbit models
-is an open question (orbit-models-design.md §6.3, Q3). Someone on Free without a card starts a plan with
+**Only Pro and Team can add money for compute**, because Free has no extra usage. Free can add money
+for Orbit models only (orbit-models-design.md §6.3). Someone on Free without a card starts a plan with
 one payment of exactly its price, such as ¥99 (§6.7).
 
 **Adding money is permission to spend it.** The spend cap becomes optional: with none, an account can use what is
@@ -486,8 +486,8 @@ consumer law were not.
 - Billing is under Resources in Settings, its large figure is the whole balance, and outside it only the warning on
   Sandboxes appears (§6.6).
 
-**Decided by the owner, 2026-12-30:** the balance may also pay for Orbit's own models. A person's own sign-ins and keys
-stay unmetered (§2).
+**Decided by the owner, 2026-12-30:** the balance may also pay for Orbit's own models, and Free can add money for them.
+A person's own sign-ins and keys stay unmetered (§2).
 
 **Open:**
 

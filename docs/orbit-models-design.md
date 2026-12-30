@@ -1,7 +1,7 @@
 # Orbit models: design
 
-Status: draft, revision 1 (2026-12-30), for the owner's review. Nothing here is built. §10 lists what is decided and
-what is open.
+Status: draft, revision 2 (2026-12-30), for the owner's review. Nothing here is built. §10 lists what is decided and
+what is open. Boards: `docs/mocks/orbit-models/` (01 the first message, 02 Settings → Billing).
 
 Orbit offers models of its own, on a key Orbit holds, so a person with no AI subscription and no key can work. A new
 person gets a small free credit once. After that, usage is paid from the account's prepaid balance
@@ -31,26 +31,30 @@ It is for getting started and for convenience. It is not meant to earn much on t
 
 ## 3. What a person sees
 
-**First message, with no model connected.** A card in the conversation, web first:
+**First message, with no model connected** (board 01). The message is held, and a card in the conversation says:
 
-> **Start with Orbit's model**
-> DeepSeek V4.1 Flash, with $0.50 of free use. Your messages, and the code the agent reads, go through Orbit to DeepSeek.
-> **Use it** · **Connect your own**
+> **No model is connected yet**
+> Start now on Orbit's model, **DeepSeek V4.1 Flash**. Your first $0.50 of use is free.
+> Your messages, and the code the agent reads, go through Orbit to DeepSeek. When the free use is finished, the agent stops.
+> Nothing is charged unless you turn it on.
+> **Start free** · **Connect your own**
 
-**Use it** records the acceptance, grants the credit and sends the message. The session's model reads "DeepSeek V4.1
-Flash · Orbit".
+**Start free** records the acceptance, grants the credit and sends the message. The session's model reads "Orbit · DeepSeek
+V4.1 Flash"; Orbit comes first so that a narrow screen cuts the model's name, not Orbit's.
 
-**Free credit used up.** The turn ends with "Your free credit is used up.", and **Add money** and **Connect your own**.
+**Free credit used up.** The turn ends with "Your free use is finished", and **Add money** and **Connect your own**. Add money
+opens one dialog that takes an amount and a monthly limit, and says that Orbit models are paid from the balance once the
+payment arrives.
 
-**Paying.** Settings → Billing has a section "Orbit models":
+**Paying** (board 02). Settings → Billing has a section "Orbit models":
 
-- **Pay from the balance:** off until an owner turns it on.
-- **Monthly limit:** required when it is turned on; $20 or ¥100 is filled in.
-- **When my own quota runs out, continue on Orbit models:** off.
-- **This period:** "$3.42 of $20.00", with the use of each model and session below it.
+- **Used this period**, against the monthly limit: "$3.42 of $20.00".
+- **Pay from the balance:** off until an owner turns it on, here or in the dialog above.
+- **Monthly limit:** always set while paying is on; $20 or ¥100 is filled in.
+- **Continue when my own quota runs out:** off.
+- **Each model** with its price, its sessions and a link to its use.
 
-**The model picker** shows Orbit models in a group of their own, with the current price. They are listed after the
-person's own.
+**The model picker** shows Orbit models in a group of their own, with their price, after the person's own.
 
 **Someone who connects their own model later** starts new sessions on it, not on the free credit. Once an owner has turned on
 paying, Orbit models are an ordinary choice and the last one used is remembered as today.
@@ -59,29 +63,34 @@ paying, Orbit models are an ordinary choice and the last one used is remembered 
 
 **First: DeepSeek V4.1 Flash. Then V4 Pro**, only for accounts that pay.
 
-DeepSeek's prices, read on 2026-12-30, and Orbit's at a 10% fee, in US dollars per million tokens:
+**One price at all hours, with no fee: DeepSeek's off-peak price.** In US dollars per million tokens, read on 2026-12-30:
 
-| | DeepSeek off-peak | DeepSeek peak | Orbit off-peak | Orbit peak |
-| --- | --- | --- | --- | --- |
-| Flash, input from cache | 0.003 | 0.006 | 0.0033 | 0.0066 |
-| Flash, other input | 0.15 | 0.30 | 0.165 | 0.33 |
-| Flash, output | 0.60 | 1.20 | 0.66 | 1.32 |
-| Pro, input from cache | 0.022 | 0.044 | 0.0242 | 0.0484 |
-| Pro, other input | 0.66 | 1.32 | 0.726 | 1.452 |
-| Pro, output | 1.98 | 3.96 | 2.178 | 4.356 |
+| | Input from cache | Other input | Output |
+| --- | --- | --- | --- |
+| Flash | 0.003 | 0.15 | 0.60 |
+| Pro | 0.022 | 0.66 | 1.98 |
 
-Peak is 01:00–04:00 and 06:00–10:00 UTC, Monday to Friday, except Chinese public holidays. That is 9:00–12:00 and
-14:00–18:00 in China, so many people there will mostly pay the peak price. The picker says which price applies now.
+**Orbit pays the difference.** DeepSeek charges twice as much from 01:00 to 04:00 and 06:00 to 10:00 UTC, Monday to Friday,
+except Chinese public holidays. That is 9:00–12:00 and 14:00–18:00 in China. So:
 
-**Example, not a measurement.** A session with 5 million input tokens, 90% of them from cache, and 50,000 output tokens
-on Flash costs DeepSeek's price of $0.12 off-peak or $0.24 at peak, and Orbit's of $0.13 or $0.26. The free $0.50 is about 2
-to 4 such sessions, counted at Orbit's price.
+- at those hours Orbit loses as much as the person pays: $1.00 of use costs Orbit $2.00;
+- off-peak, Orbit earns nothing;
+- the cost of taking payments comes on top, always.
+
+The loss grows with use, and a person's monthly limit is also the most Orbit can lose on them in a month, before payment
+costs. An administrator sees what was charged against what DeepSeek charged, each day, and can lower the largest monthly limit
+that new accounts may set, $100 or ¥700 to begin with.
+
+**Example, not a measurement.** A session with 5 million input tokens, 90% of them from cache, and 50,000 output tokens on
+Flash costs the person $0.12 at any hour. It costs Orbit $0.12 off-peak and $0.24 at peak. The free $0.50 is about 4 such
+sessions.
 
 - **A price list per currency**, as for compute (balance design §3.1). The yuan list is set separately
   and is not proposed yet.
 - **Every usage row stores the price it was charged at.** A price is never worked out again later.
-- **Price changes.** Orbit gives 30 days' notice of a higher fee. When DeepSeek changes its price, Orbit's follows, with
-  whatever notice DeepSeek gives; the page says so.
+- **Price changes.** When DeepSeek changes its off-peak price, Orbit's follows, with whatever notice DeepSeek gives; the page
+  says so.
+- **A row also stores what DeepSeek charged**, so the loss can be seen.
 
 **Not offered: Claude and GPT.** Anthropic's [commercial terms](https://www.anthropic.com/legal/commercial-terms) let a
 customer power its own product, but bar reselling without approval and building a competing product. OpenAI's terms were
@@ -160,8 +169,9 @@ passed on as one, and the engine tries again.
 - **$0.50 or ¥3.50, once for each person**, on their personal account. A team gets none.
 - It is a `GRANT` marked **models only**: it cannot pay for compute or a plan, and is never refunded.
 - It lasts 30 days.
-- **A limit for the whole server each day**, $50 to begin with. When it is reached, free use waits until the next UTC day
-  and says so. This is the most Orbit can lose in a day if somebody makes many accounts.
+- **A limit for the whole server each day**, $50 to begin with, counted at what DeepSeek charges Orbit. When it is reached,
+  free use waits until the next UTC day and says so. This is the most Orbit can lose in a day on free use if somebody makes
+  many accounts.
 
 ### 6.2 Balance
 
@@ -186,7 +196,7 @@ this before payment.
 | Table | Holds |
 | --- | --- |
 | `orbit_model_token` | §5.1 |
-| `orbit_model_usage` | one per request: account, person, session, model, state (`HELD`, `SETTLED`, `RELEASED`), tokens, the price used, amount held and amount charged |
+| `orbit_model_usage` | one per request: account, person, session, model, state (`HELD`, `SETTLED`, `RELEASED`), tokens, the price used, amount held, amount charged and DeepSeek's cost |
 | `billing_entry` | gains the kind `MODEL`, and a models-only mark on `GRANT` |
 | `billing_account` | gains: paying for models on or off, the monthly limit, continuing on Orbit models on or off |
 
@@ -226,7 +236,7 @@ Before the free credit opens: 1, 2, 4 and 5. Before anyone pays: all of them.
 Paying is part of this work, not an option for later. It waits only for the ledger and for payments.
 
 1. **Probe** (no product change). OpenCode through a pass-through to DeepSeek.
-   *Settles:* what usage an interrupted stream reports; which moment decides peak or off-peak; how far the input estimate
+   *Settles:* what usage an interrupted stream reports; which moment decides DeepSeek's peak price; how far the input estimate
    is off, on real sessions; which status stops the engine from retrying when money runs out.
 2. **Gateway, usage and free credit.** Behind the switch, web first, then macOS, iOS and Android.
    *Checks:* the key appears in no runner environment, log or answer; 20 requests at once on the last cent hold no more
@@ -241,8 +251,8 @@ Paying is part of this work, not an option for later. It waits only for the ledg
 5. **V4 Pro, Claude Code, and a limit for each member of a team.**
 
 **What to watch after step 2:** how many people without a model get a first answer; how many come back within 7 days; cost
-per person; and, when the credit ends, how many choose to pay, connect their own, or leave. These set the credit and the
-fee. They do not decide whether paying is built.
+per person; and, when the credit ends, how many choose to pay, connect their own, or leave. These set the size of the credit.
+They do not decide whether paying is built. After step 4, watch the share of use at peak hours, which sets the loss.
 
 ## 10. Decisions and questions
 
@@ -252,13 +262,18 @@ fee. They do not decide whether paying is built.
 - The balance may pay for them. This replaces the rule that it never pays for AI tokens.
 - People's own sign-ins and keys stay unmetered and without markup.
 - Paying from the balance is in scope.
+- No fee, and no peak price: one price at all hours (§4). Read as DeepSeek's off-peak price.
+- The free credit is $0.50 or ¥3.50 a person, and at most $50 a day for the server.
+- Free accounts can add money, for models only (§6.3).
+- OpenCode is the first engine (§5.4).
 
 **Open,** with a recommendation for each:
 
 | | Question | Recommended |
 | --- | --- | --- |
-| Q1 | The fee | 10% on DeepSeek's price, shown on the pricing page. Check it against real payment costs before step 4 |
-| Q2 | The free credit | $0.50 or ¥3.50 a person, at most $50 a day for the server |
-| Q3 | May Free accounts add money? | Yes, for models only (§6.3) |
-| Q4 | Peak and off-peak prices | Pass both on. One flat price would overcharge at night or lose money by day |
-| Q5 | The first engine | OpenCode (§5.4) |
+| Q1 | Is the free use shown as money or as sessions? (board 01, A) | Money |
+| Q2 | Where does Add money open from the conversation? (board 01, B) | A dialog over the conversation |
+| Q3 | One limit for cloud time and models, or two? (board 02, A) | Two |
+| Q4 | Does adding money from that dialog turn paying on? (board 02, B) | Yes, and the dialog says so |
+| Q5 | The yuan prices | Set before step 3 |
+| Q6 | The largest monthly limit an account may set | $100 or ¥700, since Orbit can lose as much (§4) |
