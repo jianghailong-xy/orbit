@@ -99,3 +99,33 @@ func TestClient(t *testing.T) {
 		t.Fatalf("a command after the end: %v", err)
 	}
 }
+
+// lateConn returns from Write only once the connection has ended, so the reply and the end are both there to read.
+type lateConn struct {
+	net.Conn
+	ended <-chan struct{}
+}
+
+func (c lateConn) Write(b []byte) (int, error) {
+	n, err := c.Conn.Write(b)
+	<-c.ended
+	return n, err
+}
+
+// QEMU answers "quit" and exits at once: the answer is what the command returns, however late it is looked at.
+func TestAReplyBeforeTheEndIsReturned(t *testing.T) {
+	for range 50 {
+		near, far := net.Pipe()
+		done := make(chan struct{})
+		c := &Client{conn: lateConn{near, done}, pending: map[string]chan reply{}, events: make(chan Event, 1), done: done}
+		go c.read(bufio.NewReader(near))
+		go func() {
+			_, _ = bufio.NewReader(far).ReadBytes('\n')
+			_, _ = far.Write([]byte(`{"return": {}, "id": "1"}` + "\r\n"))
+			far.Close()
+		}()
+		if err := c.Execute(t.Context(), "quit", nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

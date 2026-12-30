@@ -25,6 +25,8 @@ struct CreatedTasksCard: View {
     @Environment(\.l10n) private var l10n
     let console: ConsoleModel
     @State private var open = false
+    /// The open list's rows at their own height; nil until they are first laid out.
+    @State private var rowsHeight: CGFloat?
 
     /// The pill column, so the titles start under each other; a longer word widens its own row.
     private static let statusColumn: CGFloat = 70
@@ -32,7 +34,6 @@ struct CreatedTasksCard: View {
     private static let eyeColumn: CGFloat = 14
     /// Up to five rows show whole. Past that the list stops at about five and a half — the half row
     /// is what says it scrolls — and scrolls inside, so opening it never pushes the conversation off.
-    private static let rowsShownWhole = 5
     private static let listCap: CGFloat = 170
     /// However little room the band leaves — a Watching strip opened above takes it first — an open
     /// list keeps two rows on screen (its one, if that is all it has), so it never draws as a header
@@ -193,21 +194,17 @@ struct CreatedTasksCard: View {
 
     // MARK: - the rows
 
-    @ViewBuilder
+    /// As tall as its rows up to the cap, then it scrolls inside. The height is measured, not a
+    /// `ViewThatFits` choice, which left a blank strip under the composer (`BackgroundTrayView`).
     private func list(_ card: SessionTaskCard, staleLines: [String]) -> some View {
         let items = card.rows
-        if items.count > Self.rowsShownWhole {
-            ScrollView { rows(items, staleLines: staleLines) }
-                .frame(minHeight: Self.listFloor(items), maxHeight: Self.listCap)
-        } else {
-            // A short list keeps its natural height and scrolls inside only where the screen can't
-            // fit it — `BackgroundTrayView`'s arrangement.
-            ViewThatFits(in: .vertical) {
-                rows(items, staleLines: staleLines)
-                ScrollView { rows(items, staleLines: staleLines) }
-                    .frame(minHeight: Self.listFloor(items), maxHeight: Self.listCap)
-            }
+        return ScrollView {
+            rows(items, staleLines: staleLines)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowsHeight = $0 }
         }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(minHeight: Self.listFloor(items),
+               maxHeight: min(rowsHeight ?? CGFloat(items.count) * Self.rowHeight, Self.listCap))
     }
 
     private func rows(_ items: [SessionTaskCard.Row], staleLines: [String]) -> some View {

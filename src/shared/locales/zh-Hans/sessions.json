@@ -221,6 +221,7 @@
   "ownerRequestWikiMaintenanceOn": "{runs, plural, one {已开启 · 每天 # 次 · 最近 {days} 天} other {已开启 · 每天 # 次 · 最近 {days} 天}}",
   "ownerRequestWikiChangeSettings": "更改设置…",
   "ownerRequestWikiNotHere": "不为此仓库创建",
+  "ownerRequestWikiNotThisWorkspace": "不为此工作区创建",
   "ownerRequestCompleteTitle": "{count, plural, one {此会话有一个问题等待你处理} other {此会话有 # 个问题等待你处理}}",
   "ownerRequestCompleteDescription": "{count, plural, one {完成会话会撤回该未回答的问题，会话将按无人回答继续。} other {完成会话会撤回这些未回答的问题，会话将按无人回答继续。}}",
   "ownerRequestCompleteConfirm": "完成并撤回",

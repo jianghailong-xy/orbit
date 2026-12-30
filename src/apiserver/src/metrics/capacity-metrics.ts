@@ -26,6 +26,9 @@ import { SANDBOX_KEPT_CAP } from '../managed-runners/managed-sandbox-capacity';
  *   ResourceQuota, which it never reads (managed-runners/managed-sandbox-capacity.ts). The limits it does know are
  *   per account, `orbit_sandbox_account_limit{kind}`, and `orbit_sandbox_accounts_at_limit{kind}` counts the accounts
  *   at each.
+ * - `orbit_sandbox_recycled_youngest_age_seconds`: of the stopped sandboxes deleted to make room (purge reason RECYCLED) in the
+ *   last 24 hours, how long the one stopped most recently had been stopped. A full quota is normal, since Orbit makes
+ *   room by itself; this says what that costs, and is what the alerts read. No sample with none deleted.
  * - The no-room queue (docs/sandbox-design.md §16.7). A sandbox queued for room keeps its reservation so it is never
  *   recycled as stopped, not as compute in the cluster: `orbit_sandbox_reserved` leaves its compute out, so it stays
  *   the figure to set against the quota's. `orbit_sandbox_queue_length{kind, cause}` is the sandboxes QUEUED now,
@@ -128,6 +131,8 @@ export interface CapacityGauges {
     states: Record<string, number>;
     reserved: Record<SandboxResource, number>;
     accountsAtLimit: Record<SandboxLimitKind, number>;
+    /** The shortest stop of the sandboxes recycled in the last 24 hours; null with none. */
+    recycledYoungestAgeSeconds: number | null;
     queue: {
       length: Record<SandboxQueueKind, Record<SandboxQueueCause, number>>;
       oldestWaitSeconds: number;
@@ -252,6 +257,7 @@ interface SandboxRow {
   attachments: number;
   disk_gib: number;
   accounts_kept: number;
+  recycled_youngest_seconds: number | null;
 }
 
 interface SandboxQueueNowRow {
@@ -288,7 +294,9 @@ async function readSandboxes(db: GaugeReader): Promise<KeptSandboxGauges> {
            COALESCE(sum(reserved_disk_gib), 0)::float8 AS disk_gib,
            (SELECT count(*) FROM (
               SELECT 1 FROM managed_sandbox WHERE reserved_disk_gib > 0 AND NOT ("state" = 'FAILED' AND NOT has_run) AND "state" NOT IN ('PURGED', 'CANCELLED')
-               GROUP BY account_id HAVING count(*) >= ${SANDBOX_KEPT_CAP}) a)::int AS accounts_kept
+               GROUP BY account_id HAVING count(*) >= ${SANDBOX_KEPT_CAP}) a)::int AS accounts_kept,
+           (SELECT extract(epoch FROM min(purged_at - stopped_at)) FROM managed_sandbox
+             WHERE "state" = 'PURGED' AND purge_reason = 'RECYCLED' AND purged_at > now() - interval '24 hours')::float8 AS recycled_youngest_seconds
       FROM managed_sandbox`);
   // The requests that left the queue, from their QUEUE_ENDED lines: how each ended, and for those that ran, how long
   // they had waited, counted into the histogram's cumulative buckets.
@@ -317,6 +325,7 @@ async function readSandboxes(db: GaugeReader): Promise<KeptSandboxGauges> {
       disk: n(row?.disk_gib) * GIB,
     },
     accountsAtLimit: { kept: n(row?.accounts_kept) },
+    recycledYoungestAgeSeconds: row?.recycled_youngest_seconds ?? null,
     queue: {
       wait: {
         buckets: SANDBOX_QUEUE_WAIT_BUCKETS.map((_le, index) => n(ended?.buckets?.[index])),
@@ -532,6 +541,12 @@ export async function renderCapacityMetrics(db?: GaugeReader, sources: CapacityS
       'orbit_sandbox_accounts_at_limit',
       'Accounts at their limit of kept sandboxes.',
       SANDBOX_LIMIT_KINDS.map((kind) => [`{kind="${kind}"}`, sandboxes.accountsAtLimit[kind]]),
+    );
+    gauge(
+      lines,
+      'orbit_sandbox_recycled_youngest_age_seconds',
+      'Of the stopped sandboxes deleted to make room in the last 24 hours, how long the most recently stopped one had been stopped; no sample with none.',
+      sandboxes.recycledYoungestAgeSeconds === null ? [] : [['', sandboxes.recycledYoungestAgeSeconds]],
     );
     const { queue } = sandboxes;
     gauge(

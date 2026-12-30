@@ -3364,6 +3364,7 @@ export interface MessageParams {
   "sessions.ownerRequestWikiMaintenanceOn": { runs: number; days: string };
   "sessions.ownerRequestWikiChangeSettings": undefined;
   "sessions.ownerRequestWikiNotHere": undefined;
+  "sessions.ownerRequestWikiNotThisWorkspace": undefined;
   "sessions.ownerRequestCompleteTitle": { count: number };
   "sessions.ownerRequestCompleteDescription": { count: number };
   "sessions.ownerRequestCompleteConfirm": undefined;
@@ -11776,10 +11777,12 @@ export interface MessageParams {
   "wiki.contents": undefined;
   "wiki.createAnswer": undefined;
   "wiki.createChangeSettings": undefined;
+  "wiki.createFolderNote": undefined;
   "wiki.createMaintenance": undefined;
   "wiki.createMaintenanceText": { runs: string; days: string };
   "wiki.createNotHere": undefined;
   "wiki.createNote": undefined;
+  "wiki.createNoRepository": undefined;
   "wiki.createReadsFrom": undefined;
   "wiki.createRepository": undefined;
   "wiki.createRepositoryNote": { repository: string };

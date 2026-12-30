@@ -50,7 +50,7 @@ final class CreatedTasksWiringTests: XCTestCase {
     func testTheCardStandsBetweenTheBackgroundTrayAndTheBranchBar() throws {
         let band = code(try slice(source("Views/Console/ConsoleView.swift"),
                                   from: "ComposerBand {", to: "ComposerView(console: console)"))
-        let tray = try XCTUnwrap(band.range(of: "BackgroundTrayView(procs: console.state.background"))
+        let tray = try XCTUnwrap(band.range(of: "BackgroundTrayView(procs: console.state.backgroundProcesses"))
         let card = try XCTUnwrap(band.range(of: "CreatedTasksCard(console: console)"))
         let bar = try XCTUnwrap(band.range(of: "WorktreeBar(console: console)"))
         XCTAssertLessThan(tray.lowerBound, card.lowerBound)
@@ -256,14 +256,15 @@ final class CreatedTasksWiringTests: XCTestCase {
     /// capped and scroll inside; each list keeps two rows however little room is left.
     func testAnOpenCardKeepsItsRowsWhenAnotherOpensAboveIt() throws {
         let card = code(try source("Views/CreatedTasksCard.swift"))
-        XCTAssertEqual(card.components(separatedBy: ".frame(minHeight: Self.listFloor(items), maxHeight: Self.listCap)")
-            .count - 1, 2, "both of the list's scrolling shapes keep the floor")
-        XCTAssertFalse(card.contains(".frame(maxHeight: Self.listCap)"), "no scrolling shape without one")
+        XCTAssertTrue(card.contains(".frame(minHeight: Self.listFloor(items),"), "the list keeps the floor")
         let watching = code(try source("Views/WatchingCard.swift"))
-        XCTAssertTrue(watching.contains(".frame(minHeight: Self.listFloor, maxHeight: Self.listCap)"),
+        XCTAssertTrue(watching.contains(".frame(minHeight: min(height, Self.listFloor), maxHeight: min(height, Self.listCap))"),
                       "the strip's list scrolls inside past a cap, above a floor")
+        // A choice between bare rows and a capped list is measured as one and drawn as the other in the
+        // floating band, which left a blank strip under the composer (2026-12-30).
+        for view in [card, watching] { XCTAssertFalse(view.contains("ViewThatFits(in: .vertical)")) }
         XCTAssertTrue(code(try source("Views/WorktreeBar.swift"))
-            .contains(".frame(minHeight: CGFloat(min(procs.count, 2)) * 30, maxHeight: 320)"),
+            .contains(".frame(minHeight: CGFloat(min(procs.count, 2)) * 28,"),
                       "and the Background processes list keeps its floor too")
     }
 

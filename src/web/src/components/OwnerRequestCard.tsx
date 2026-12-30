@@ -55,6 +55,7 @@ import {
 import { accountSecretsQuery, ownerRequestsQuery, runnersQuery } from '../lib/queries';
 import { openRunnerBrowserTab } from '../lib/runnerBrowser';
 import { WIKI_CREATE_NOT_HERE, wikiCreateCardFacts } from '../lib/wikiStart';
+import { englishTranslator } from '../lib/localeState';
 import { linkId, sameResourceId } from '../lib/watches';
 import { useTeam } from '../lib/accounts';
 import { AnsweredBy, answersToMe, useAnswersToAnother, useWaitingOn } from './accounts/WorkInCharge';
@@ -1064,9 +1065,9 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
               type="button"
               className="owner-request-link owner-request-not-here"
               disabled={end.isPending || closed}
-              onClick={() => end.mutate({ to: 'decline', body: { reason: WIKI_CREATE_NOT_HERE } })}
+              onClick={() => end.mutate({ to: 'decline', body: { reason: request.repoUrlNorm ? WIKI_CREATE_NOT_HERE : englishTranslator.t('sessions.ownerRequestWikiNotThisWorkspace') } })}
             >
-              {t('sessions.ownerRequestWikiNotHere')}
+              {t(request.repoUrlNorm ? 'sessions.ownerRequestWikiNotHere' : 'sessions.ownerRequestWikiNotThisWorkspace')}
             </button>
             {changing ? <WikiCreateDialog workspaceId={request.workspaceId ?? null} onClose={() => setChanging(false)} /> : null}
           </CardActions>

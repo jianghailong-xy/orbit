@@ -17,7 +17,7 @@ public protocol TranscriptPersisting: Sendable {
 public struct FileTranscriptStore: TranscriptPersisting {
     public let directory: URL
     private let maxFiles: Int
-    private static let schemaVersion = 13
+    private static let schemaVersion = 14
 
     public init(directory: URL, maxFiles: Int = 200) {
         self.directory = directory
@@ -61,6 +61,8 @@ public struct FileTranscriptStore: TranscriptPersisting {
     /// `.autoRetry` cards instead of plain `.error` rows (as v6 did for quota `error` events). Snapshots
     /// saved under v12 keep those failures on disk as `.error` rows and never re-reduce them on reopen,
     /// so drop them once and rebuild from the tail page.
+    /// v14: a SubAgent run's row in `background` carries its kind, which keeps it out of the Background
+    /// processes list. Rows saved under v13 have none and would stay listed without a name.
     private struct Envelope: Codable { var version: Int; var reducer: TranscriptReducer }
 
     public func load(sessionID: String) -> TranscriptReducer? {

@@ -185,6 +185,20 @@ test('the capacity gauges read the pools, the sandboxes, the store and the Drive
     const recycled = (await readCapacityGauges(prisma, sources)).sandboxes!;
     assert.equal(recycled.states.cancelled - before.states.cancelled, 1);
     assert.deepEqual(delta(recycled.accountsAtLimit, before.accountsAtLimit), { kept: 1 });
+
+    // The youngest one deleted for room in the last 24 hours: not an older one, one deleted earlier, or one its agent deleted.
+    const HOUR = 3_600_000;
+    const now = Date.now();
+    const youngest = async () => (await readCapacityGauges(prisma, sources)).sandboxes!.recycledYoungestAgeSeconds;
+    await prisma.managedSandbox.updateMany({ where: { purgeReason: 'RECYCLED' }, data: { purgedAt: new Date(now - 25 * HOUR), stoppedAt: new Date(now - 26 * HOUR) } });
+    assert.equal(await youngest(), null, 'none deleted for room in the last 24 hours');
+    const gone = (purgeReason: 'RECYCLED' | 'AGENT', stoppedHours: number) => ({
+      accountId: a, deploymentId: 'capacity-metrics', imageRef: 'orbit-sandbox:latest', pvcName: `sandbox-${randomUUID()}`,
+      cpu: cpuMillis, memoryMiB, diskGiB, state: 'PURGED' as const, hasRun: true, purgeReason,
+      purgedAt: new Date(now - HOUR), stoppedAt: new Date(now - (1 + stoppedHours) * HOUR),
+    });
+    await prisma.managedSandbox.createMany({ data: [gone('RECYCLED', 200), gone('RECYCLED', 100), gone('AGENT', 2)] });
+    assert.equal(await youngest(), 100 * 3600);
   });
 
   await t.test('the sandbox queue: length, oldest wait and demand now; the wait histogram and the endings from its history', async () => {

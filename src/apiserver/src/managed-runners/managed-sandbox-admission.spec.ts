@@ -477,9 +477,11 @@ test('the quota, the StorageClass and the RuntimeClass are the ones the profile 
   const quota = json(`${SANDBOX_DIR}/resource-quota.template.json`);
   assert.equal(quota.metadata.namespace, NS);
   assert.equal(quota.metadata.name, 'sandbox-budget');
-  for (const key of ['requests.cpu', 'requests.memory', 'limits.memory', 'requests.ephemeral-storage', 'requests.storage', 'pods', 'persistentvolumeclaims']) {
+  for (const key of ['requests.cpu', 'requests.memory', 'limits.memory', 'requests.ephemeral-storage', 'requests.storage']) {
     assert.ok(quota.spec.hard[key], `the quota bounds ${key}`);
   }
+  assert.equal(quota.spec.hard['pods'], undefined, 'storage alone bounds them');
+  assert.equal(quota.spec.hard['persistentvolumeclaims'], undefined, 'storage alone bounds them');
   // The sandboxes' totals live in this object alone (§5): the operator sets each value, no profile field templates it,
   // and the manager may neither read nor write it.
   for (const [key, value] of Object.entries(quota.spec.hard as Record<string, string>)) {

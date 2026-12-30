@@ -1168,6 +1168,14 @@ The owner then removed `pods` (8) too (backup `sandbox-budget-before-drop-pods-2
 before, sandboxes queued for about 108 hours; for about 1.25 of them the Pods were all taken with CPU and memory no more than
 75% used. Ephemeral storage, 40Gi with 1 to 2 GiB a Linux sandbox, bounds the number that run at once.
 
+### The sandboxes' storage quota raised to 20Ti (2026-12-30)
+
+The owner raised `requests.storage` of `sandbox-budget` from 10Ti to 20Ti (backup
+`/root/backups/sandbox-budget-before-20ti-20261230T040716Z.json` on `hpc`). From 2026-12-17 on, 171 stopped sandboxes had been
+deleted to make room after 3.7 to 9.6 days, not 30, some of them for the volume count removed the same day. About 1 TiB of new
+volumes is asked for a day. The volumes are thin: 3520 GiB of them held about 482 GiB, and the Ceph pool `kubernetes` was 28% used
+with 7.1 TiB to go.
+
 ## Rollback
 
 The Docker profile, the owner's mapping row and the Docker volume are preserved. To roll back: delete the Kubernetes

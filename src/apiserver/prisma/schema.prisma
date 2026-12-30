@@ -9720,7 +9720,8 @@ model OwnerRequest {
   /// SECRET: `{ name, runnerId, envVar? , filePath? }` — never the value.
   secretSpec          Json?     @map("secret_spec")
   verifyHint          String?   @map("verify_hint")
-  /// WIKI_CREATE: the repository the wiki is for, normalized as `wiki_space.repo_url_norm` (migration 0531).
+  /// WIKI_CREATE: the repository the wiki is for, normalized as `wiki_space.repo_url_norm` (migration 0531). NULL when
+  /// the workspace has none: the wiki is then for the workspace itself (migration 2488).
   repoUrlNorm         String?   @map("repo_url_norm")
   /// WIKI_CREATE: the asking session's workspace, which the wiki's maintenance reads. History, not a foreign key.
   workspaceId         String?   @map("workspace_id") @db.Uuid
