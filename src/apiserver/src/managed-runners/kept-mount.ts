@@ -1,8 +1,6 @@
 import { PREVIEW_MOUNT_V1, PREVIEW_MOUNT_WAIT_MS } from '@orbit/shared';
-import type { ManagedSandbox, ManagedSandboxMountMode, Prisma } from '@prisma/client';
+import type { ManagedSandbox, ManagedSandboxMountMode, ManagedSandboxRoute, Prisma } from '@prisma/client';
 
-import { accountSandboxesEnabled, SANDBOX_SWITCH } from './managed-sandbox-capacity';
-import { accountPreviewsEnabled, claimGenerationOf, previewIsLive, previewStartInProgress, publicPreviewActive } from './sandbox-preview';
 import { SESSION_END_SELECT, sessionStopsSandbox } from './sandbox-session-end';
 
 /**
@@ -108,6 +106,44 @@ export function parseMountReport(payload: Buffer): MountReport | null {
   return { unwatched, standing, filesForMs, waitSince } as MountReport;
 }
 
+const ACCOUNT_SWITCH = { preferences: true, user: { select: { preferences: true } } } as const satisfies Prisma.AccountSelect;
+
+function switchesEnabled(account: { preferences: unknown; user?: { preferences: unknown } | null } | null): boolean {
+  const prefs = ((account?.user ?? account)?.preferences ?? {}) as { sandboxesEnabled?: unknown; previewsEnabled?: unknown };
+  return prefs.sandboxesEnabled !== false && prefs.previewsEnabled !== false;
+}
+
+function routeIsPublicNow(
+  route: Pick<ManagedSandboxRoute, 'visibility' | 'publicUntil' | 'publicUntilTurnedOff' | 'revokedAt'>,
+  now: Date,
+): boolean {
+  return route.visibility === 'PUBLIC' && route.revokedAt === null
+    && (route.publicUntilTurnedOff || (route.publicUntil !== null && route.publicUntil.getTime() > now.getTime()));
+}
+
+function routeClaimGeneration(claimId: string | null | undefined, runStartedAt: Date): number {
+  const prefix = `preview-${runStartedAt.getTime()}-`;
+  if (!claimId?.startsWith(prefix)) return 0;
+  const rest = claimId.slice(prefix.length);
+  const dash = rest.indexOf('-');
+  if (dash <= 0) return 0;
+  const parsed = Number(rest.slice(0, dash));
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 0;
+}
+
+function routeUpOrStarting(
+  route: Pick<ManagedSandboxRoute, 'revokedAt' | 'startCommand' | 'peerPublicKey' | 'peerRunStartedAt' | 'startClaimId' | 'startClaimUntil'>,
+  runStartedAt: Date,
+  now: Date,
+): boolean {
+  if (route.revokedAt !== null) return false;
+  if (route.peerPublicKey !== null && route.peerRunStartedAt?.getTime() === runStartedAt.getTime()) return true;
+  return route.startCommand !== null
+    && (route.startClaimId?.startsWith(`preview-${runStartedAt.getTime()}-`) ?? false)
+    && route.startClaimUntil !== null
+    && route.startClaimUntil.getTime() > now.getTime();
+}
+
 /**
  * A standing mount that is up said so. `stale`: it was made for a wait that is over, because somebody unmounted or a
  * later wait began, and its caller ends it. A read-only one counts only from the Cloud runner its session is on, and in
@@ -131,7 +167,7 @@ export async function keptMountReported(
     select: {
       accountId: true, kind: true, state: true, runStartedAt: true, runsForSessionId: true,
       keptMountSessionId: true, keptMountId: true, keptMountState: true, keptMountSince: true,
-      account: { select: SANDBOX_SWITCH },
+      account: { select: ACCOUNT_SWITCH },
       routes: {
         where: { revokedAt: null },
         select: {
@@ -169,14 +205,13 @@ export async function keptMountReported(
     && mount.session.id === wish.runsForSessionId
     && wish.runsForSession.ownerId === wish.accountId
     && !sessionStopsSandbox(wish)
-    && accountSandboxesEnabled(wish.account)
-    && accountPreviewsEnabled(wish.account)
+    && switchesEnabled(wish.account)
     && wish.runsForSession.assignedRunner?.capabilities.includes(PREVIEW_MOUNT_V1) === true
   ) {
-    const route = wish.routes.find((r) => !publicPreviewActive(r, now) && routeNamesWorktree(r));
+    const route = wish.routes.find((r) => !routeIsPublicNow(r, now) && routeNamesWorktree(r));
     if (route) {
-      const latestStartMs = claimGenerationOf(route.startClaimId, wish.runStartedAt);
-      const appUpOrStarting = previewIsLive(route, wish) || previewStartInProgress(route, wish, now);
+      const latestStartMs = routeClaimGeneration(route.startClaimId, wish.runStartedAt);
+      const appUpOrStarting = routeUpOrStarting(route, wish.runStartedAt, now);
       const filesBeforeStart = appUpOrStarting
         && latestStartMs > 0
         && report.filesForMs !== undefined
