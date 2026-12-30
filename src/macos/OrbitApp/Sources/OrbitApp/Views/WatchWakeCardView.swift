@@ -262,7 +262,7 @@ struct WatchWakeCardView: View {
         case .task:
             return model.tasks?.items.first { PublicID.storageKey($0.id) == key }?.title
                 ?? createdTasks?.snapshot?.items.first { PublicID.storageKey($0.id) == key }?.title
-        case .unknown:
+        case .landingHold, .unknown:
             return nil
         }
     }
@@ -273,7 +273,7 @@ struct WatchWakeCardView: View {
         switch target.kind {
         case .session: return .session(PublicID.toPublic(target.id))
         case .task: return .task(PublicID.toPublic(target.id))
-        case .unknown: return nil
+        case .landingHold, .unknown: return nil
         }
     }
 }

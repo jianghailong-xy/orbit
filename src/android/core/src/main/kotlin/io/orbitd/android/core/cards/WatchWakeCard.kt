@@ -47,6 +47,7 @@ object WatchWakeCard {
         "TASK_DONE" to Projects.watchLeafTaskDoneMet, "TASK_FAILED" to Projects.watchLeafTaskFailedMet,
         "TASK_PROGRESS_AT_LEAST" to Projects.watchLeafTaskProgressAtLeastMet, "TASK_NO_PROGRESS_FOR" to Projects.watchLeafTaskNoProgressForMet,
         "SESSION_JOB_NO_OUTPUT_FOR" to Projects.watchLeafSessionJobNoOutputForMet, "SESSION_QUIESCENT" to Projects.watchLeafSessionQuiescentMet,
+        "LANDING_HOLD_FREE" to Projects.watchLeafLandingHoldFreeMet,
     )
 
     fun targets(wake: JsonObject): List<JsonObject> = wake.objects("changedTargets").filter { it.text("kind") != null && it.text("id") != null }

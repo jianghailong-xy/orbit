@@ -27,11 +27,12 @@ public enum WatchState: String, Codable, Sendable, CaseIterable {
     }
 }
 
-/// The two kinds a watch observes. A task list or project is only ever expanded into these at
+/// The kinds a watch observes: a session, a task, or the branch a landing holds. A task list or project is only ever expanded into these at
 /// create; it is never a live set (contract §4).
 public enum WatchTargetKind: String, Codable, Sendable {
     case session = "SESSION"
     case task = "TASK"
+    case landingHold = "LANDING_HOLD"
     case unknown = "UNKNOWN"
 
     public init(from decoder: Decoder) throws {
@@ -124,6 +125,8 @@ public enum WatchLeaf: String, Codable, Sendable, CaseIterable {
     case sessionJobNoOutputFor = "SESSION_JOB_NO_OUTPUT_FOR"
     // predicateVersion 4
     case sessionQuiescent = "SESSION_QUIESCENT"
+    // predicateVersion 5
+    case landingHoldFree = "LANDING_HOLD_FREE"
     case unknown = "UNKNOWN"
 
     public init(from decoder: Decoder) throws {
@@ -141,6 +144,7 @@ public enum WatchLeaf: String, Codable, Sendable, CaseIterable {
         case .taskProgressAtLeast, .taskNoProgressFor: return 2
         case .sessionJobNoOutputFor: return 3
         case .sessionQuiescent: return 4
+        case .landingHoldFree: return 5
         case .unknown: return nil
         }
     }
@@ -153,6 +157,8 @@ public enum WatchLeaf: String, Codable, Sendable, CaseIterable {
             return .session
         case .taskTerminal, .taskFailed, .taskDone, .taskProgressAtLeast, .taskNoProgressFor:
             return .task
+        case .landingHoldFree:
+            return .landingHold
         case .unknown:
             return nil
         }

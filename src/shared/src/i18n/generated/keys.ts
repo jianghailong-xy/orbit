@@ -10091,8 +10091,14 @@ export interface MessageParams {
   "projects.watchLeafSessionQuiescentOption": undefined;
   "projects.watchLeafSessionQuiescentHint": undefined;
   "projects.watchLeafSessionQuiescentMet": undefined;
+  "projects.watchLeafLandingHoldFreeOne": undefined;
+  "projects.watchLeafLandingHoldFreeMany": undefined;
+  "projects.watchLeafLandingHoldFreeOption": undefined;
+  "projects.watchLeafLandingHoldFreeHint": undefined;
+  "projects.watchLeafLandingHoldFreeMet": undefined;
   "projects.watchNounSession": { count: number };
   "projects.watchNounTask": { count: number };
+  "projects.watchNounLandingHold": { count: number };
   "projects.watchNounTarget": { count: number };
   "projects.watchConditionUnread": undefined;
   "projects.watchConditionOne": { noun: string; does: string };
