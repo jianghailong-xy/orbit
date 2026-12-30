@@ -48,6 +48,7 @@ let gateway: OrbitModelsGatewayService;
 /** What the stand-in was sent, and how it answers the next request. */
 let sent: Sent[] = [];
 let answer: (res: ServerResponse) => void | Promise<void>;
+let failNextUsageUpdate: (() => Error | null) | undefined;
 const accounts = new Map<string, string | null>([[ACCOUNT, null]]);
 const logged: string[] = [];
 const answered: string[] = [];
@@ -72,14 +73,16 @@ before(async () => {
     });
   });
   await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve));
-  const usageRows = new Map<string, { id: string; accountId: string | null; userId: string | null; sessionId: string | null; model: string; state: string; currency: string; heldAmount: bigint; chargedAmount: bigint; holdExpiresAt: Date; endedAt: Date | null }>();
-  const matchesUsage = (row: NonNullable<ReturnType<typeof usageRows.get>>, where: Record<string, any>) =>
+  const usageRows = new Map<string, { id: string; accountId: string | null; userId: string | null; sessionId: string | null; model: string; state: string; currency: string; heldAmount: bigint; chargedAmount: bigint; holdExpiresAt: Date; expiredAt: Date | null; endedAt: Date | null }>();
+  const matchesUsage = (row: NonNullable<ReturnType<typeof usageRows.get>>, where: Record<string, any>): boolean =>
     (where.id === undefined || row.id === where.id)
     && (where.accountId === undefined || row.accountId === where.accountId)
     && (where.state === undefined || row.state === where.state)
     && (where.currency === undefined || row.currency === where.currency)
+    && (where.expiredAt === undefined || (where.expiredAt === null ? row.expiredAt === null : where.expiredAt?.not === null ? row.expiredAt !== null : row.expiredAt === where.expiredAt))
     && (!where.holdExpiresAt?.gt || row.holdExpiresAt > where.holdExpiresAt.gt)
-    && (!where.holdExpiresAt?.lte || row.holdExpiresAt <= where.holdExpiresAt.lte);
+    && (!where.holdExpiresAt?.lte || row.holdExpiresAt <= where.holdExpiresAt.lte)
+    && (!Array.isArray(where.OR) || where.OR.some((branch: Record<string, any>) => matchesUsage(row, branch)));
   const prisma = {
     orbitModelToken: {
       findUnique: async ({ where }: { where: { tokenHash: string } }) => (where.tokenHash !== sha256(TOKEN) ? null : {
@@ -123,11 +126,14 @@ before(async () => {
           heldAmount: data.heldAmount,
           chargedAmount: 0n,
           holdExpiresAt: data.holdExpiresAt,
+          expiredAt: null,
           endedAt: null,
         });
         return { id };
       },
       updateMany: async ({ where, data }: { where: Record<string, any>; data: Record<string, any> }) => {
+        const failure = failNextUsageUpdate?.();
+        if (failure) throw failure;
         let count = 0;
         for (const row of usageRows.values()) {
           if (!matchesUsage(row, where)) continue;
@@ -156,6 +162,8 @@ beforeEach(() => {
   process.env[ORBIT_MODELS_FLAG] = 'true';
   process.env[ORBIT_MODELS_KEY_ENV] = KEY;
   gateway.funds = async () => ({ currency: 'USD', gross: 50_000_000n, paying: true });
+  gateway.settleRetryDelaysMs = [5, 10, 20];
+  failNextUsageUpdate = undefined;
   sent = [];
   answer = (res) => {
     res.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -459,6 +467,46 @@ test('with the switch off every path answers exactly as one that does not exist'
     }
   }
   assert.equal(sent.length, 0);
+});
+
+test('a settlement write error retries cleanly, never emits an unhandled rejection, and logs reconciliation fields when exhausted', async () => {
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    // First settlement write fails once with a secret-bearing message; retry succeeds without leaking or rejecting.
+    let attempts = 0;
+    failNextUsageUpdate = () => {
+      attempts += 1;
+      return attempts === 1 ? Object.assign(new Error(`transient ${KEY} ${PROMPT}`), { code: '08006' }) : null;
+    };
+    const retried = await send(turn());
+    assert.equal(retried.status, 200);
+    assert.equal(retried.body, START + DELTA + END);
+    assert.equal(attempts, 2);
+    assert.equal(unhandled.length, 0);
+
+    // Every settlement attempt fails; stream still finishes cleanly, zero unhandled rejections, reconciliation logged.
+    let exhaustedAttempts = 0;
+    const logsBefore = logged.length;
+    failNextUsageUpdate = () => {
+      exhaustedAttempts += 1;
+      return Object.assign(new Error(`down ${KEY} ${ANSWER}`), { code: '53300' });
+    };
+    const failed = await send(turn());
+    assert.equal(failed.status, 200);
+    assert.equal(failed.body, START + DELTA + END);
+    assert.equal(exhaustedAttempts, 4);
+    assert.equal(unhandled.length, 0);
+    const reconLines = logged.slice(logsBefore).filter((l) => l.includes('settlement failed after 4 attempts'));
+    assert.equal(reconLines.length, 1);
+    assert.match(reconLines[0], /usage usage-\d+/);
+    assert.match(reconLines[0], /input_tokens=9 output_tokens=3 charged_amount=\d+ USD/);
+    assert.match(reconLines[0], /\(53300\)/);
+  } finally {
+    failNextUsageUpdate = undefined;
+    process.off('unhandledRejection', onUnhandled);
+  }
 });
 
 test('no line logged and no refusal names Orbit’s key, a token, a prompt or an answer', () => {

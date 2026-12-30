@@ -116,6 +116,7 @@ interface UsageRow {
   peak: boolean;
   sent_at: Date;
   hold_expires_at: Date;
+  expired_at: Date | null;
   ended_at: Date | null;
 }
 
@@ -554,6 +555,7 @@ suite('orbit_model_usage: holds, settlement, expiry, peak pricing, erasure and a
     const crashRow = await db.orbitModelUsage.findUniqueOrThrow({ where: { id: crashId } });
     assert.equal(crashRow.state, 'RELEASED');
     assert.equal(crashRow.chargedAmount, 0n);
+    assert.ok(crashRow.expiredAt, 'TTL expiry stamps expired_at');
     assert.ok(crashRow.endedAt);
     const expiryLogs = logged.slice(logsBefore).filter((l) => l.includes(crashId) && l.includes('expired after 15 minutes'));
     assert.equal(expiryLogs.length, 1);
@@ -579,19 +581,21 @@ suite('orbit_model_usage: holds, settlement, expiry, peak pricing, erasure and a
     assert.equal(afterOverrun.available, 0n);
     assert.equal((await postMessage(lowSession.token, baseBody)).status, 402);
 
-    // Settling the same request twice changes nothing (both SETTLED and RELEASED).
+    // Settling the same request twice changes nothing (both SETTLED and request-RELEASED where expired_at is null).
     const costBeforeDouble = (await db.session.findUniqueOrThrow({ where: { id: sessionId }, select: { costUsd: true } })).costUsd;
     const usageCountBefore = await db.llmUsage.count({ where: { sessionId } });
+    assert.equal((await db.orbitModelUsage.findUniqueOrThrow({ where: { id: row4.id } })).expiredAt, null);
     assert.equal(await gateway.settle({
       usageId: completeRow.id, sessionId, userId: acc.id, model: 'deepseek-flash', currency: 'USD',
       storedPrice: FLASH_USD, heldMaxTokens: completeRow.held_max_tokens, heldAmount: BigInt(completeRow.held_amount), sentAt: completeRow.sent_at,
     }, { kind: 'SETTLED', cachedInputTokens: 999_999n, inputTokens: 999_999n, outputTokens: 999_999n }), false);
     assert.equal(await gateway.settle({
-      usageId: crashId, sessionId, userId: acc.id, model: 'deepseek-flash', currency: 'USD',
-      storedPrice: FLASH_USD, heldMaxTokens: 4_000, heldAmount: 2_500n, sentAt: crashSentAt,
+      usageId: row4.id, sessionId, userId: acc.id, model: 'deepseek-flash', currency: 'USD',
+      storedPrice: FLASH_USD, heldMaxTokens: row4.held_max_tokens, heldAmount: BigInt(row4.held_amount), sentAt: row4.sent_at,
     }, { kind: 'SETTLED', cachedInputTokens: 1_000n, inputTokens: 1_000n, outputTokens: 1_000n }), false);
     assert.equal((await db.orbitModelUsage.findUniqueOrThrow({ where: { id: completeRow.id } })).chargedAmount, completeWant);
-    assert.equal((await db.orbitModelUsage.findUniqueOrThrow({ where: { id: crashId } })).state, 'RELEASED');
+    assert.equal((await db.orbitModelUsage.findUniqueOrThrow({ where: { id: row4.id } })).state, 'RELEASED');
+    assert.equal((await db.orbitModelUsage.findUniqueOrThrow({ where: { id: row4.id } })).chargedAmount, 0n);
     assert.equal((await db.session.findUniqueOrThrow({ where: { id: sessionId }, select: { costUsd: true } })).costUsd, costBeforeDouble);
     assert.equal(await db.llmUsage.count({ where: { sessionId } }), usageCountBefore);
   });
@@ -809,7 +813,185 @@ suite('orbit_model_usage: holds, settlement, expiry, peak pricing, erasure and a
     }
   });
 
-  await t.test('(7) GET /api/admin/orbit-models/usage reports daily per-currency charges and DeepSeek cost, enforces ADMIN and switch', async () => {
+  await t.test('(7) live stream past 15 minutes renews its hold, an expired hold still settles once, and max duration ends and settles', async () => {
+    const acc = await makeAccount('long-stream');
+    const { sessionId, token } = await makeSession(acc);
+    fundsByAccount.set(acc.id, { currency: 'USD', gross: 10_000_000n, paying: true });
+    const origCheck = gateway.holdCheckIntervalMs;
+    const origRenew = gateway.holdRenewMs;
+    const origMax = gateway.maxRequestMs;
+    const t0 = new Date('2026-12-30T00:00:00.000Z');
+    const atMin = (m: number) => new Date(t0.getTime() + m * 60_000);
+    let now = t0;
+    gateway.clock = () => now;
+    gateway.holdCheckIntervalMs = 15;
+    try {
+      // 1. Live stream running past 15 minutes extends hold_expires_at, resists expiry sweeps, and charges once.
+      let releaseLong!: () => void;
+      const longGate = new Promise<void>((resolve) => { releaseLong = resolve; });
+      handler = async (res) => {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.write(msgStart(2_000, 1_000) + textDelta('part1'));
+        await longGate;
+        res.end(textDelta('part2') + msgEnd(40, 2_000, 1_000));
+      };
+      const longReq = postMessage(token, baseBody);
+      await waitUntil('long stream held', async () => (await usageRowsForSession(sessionId)).length === 1);
+      const longId = (await usageRowsForSession(sessionId))[0].id;
+
+      now = atMin(6);
+      await waitUntil('hold extended past +15m at +6m', async () =>
+        (await db.orbitModelUsage.findUniqueOrThrow({ where: { id: longId } })).holdExpiresAt.getTime() > atMin(15).getTime());
+      now = atMin(12);
+      await waitUntil('hold extended past +21m at +12m', async () =>
+        (await db.orbitModelUsage.findUniqueOrThrow({ where: { id: longId } })).holdExpiresAt.getTime() > atMin(21).getTime());
+      now = atMin(18);
+      await waitUntil('hold extended past +27m at +18m', async () =>
+        (await db.orbitModelUsage.findUniqueOrThrow({ where: { id: longId } })).holdExpiresAt.getTime() > atMin(27).getTime());
+
+      const availAt18 = await availableForOrbitModels(prisma as never, { accountId: acc.id, userId: acc.id, sessionId }, now, gateway.funds);
+      assert.equal(availAt18.activeHolds, 1);
+      const longRowLive = await db.orbitModelUsage.findUniqueOrThrow({ where: { id: longId } });
+      assert.equal(availAt18.available, 10_000_000n - longRowLive.heldAmount);
+      assert.equal(await gateway.expireStaleHolds(now), 0);
+      assert.equal((await db.orbitModelUsage.findUniqueOrThrow({ where: { id: longId } })).state, 'HELD');
+
+      releaseLong();
+      assert.equal((await longReq).status, 200);
+      const longSettled = await db.orbitModelUsage.findUniqueOrThrow({ where: { id: longId } });
+      const longWant = tokensCostMicros({ cachedInput: 1_000n, input: 2_000n, output: 40n }, FLASH_USD);
+      assert.equal(longSettled.state, 'SETTLED');
+      assert.equal(longSettled.expiredAt, null);
+      assert.equal(longSettled.chargedAmount, longWant);
+      assert.equal(await db.llmUsage.count({ where: { sessionId } }), 1);
+      assert.equal((await db.session.findUniqueOrThrow({ where: { id: sessionId }, select: { costUsd: true } })).costUsd, Number(longWant) / 1_000_000);
+      assert.equal(await gateway.settle({
+        usageId: longId, sessionId, userId: acc.id, model: 'deepseek-flash', currency: 'USD',
+        storedPrice: FLASH_USD, heldMaxTokens: longSettled.heldMaxTokens, heldAmount: longSettled.heldAmount, sentAt: longSettled.sentAt,
+      }, { kind: 'SETTLED', cachedInputTokens: 99_999n, inputTokens: 99_999n, outputTokens: 99_999n }), false);
+
+      // 2. A live request whose hold DID expire before finish still settles and charges once (not free).
+      now = t0;
+      gateway.holdRenewMs = 3_600_000;
+      let releaseExpired!: () => void;
+      const expiredGate = new Promise<void>((resolve) => { releaseExpired = resolve; });
+      handler = async (res) => {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.write(msgStart(3_000, 500) + textDelta('still-here'));
+        await expiredGate;
+        res.end(msgEnd(25, 3_000, 500));
+      };
+      const expiredReq = postMessage(token, baseBody);
+      await waitUntil('second stream held', async () => (await usageRowsForSession(sessionId)).length === 2);
+      const expiredId = (await usageRowsForSession(sessionId))[1].id;
+      now = atMin(16);
+      assert.equal(await gateway.expireStaleHolds(now), 1);
+      const midExpired = await db.orbitModelUsage.findUniqueOrThrow({ where: { id: expiredId } });
+      assert.equal(midExpired.state, 'RELEASED');
+      assert.ok(midExpired.expiredAt);
+      assert.equal(midExpired.chargedAmount, 0n);
+
+      releaseExpired();
+      assert.equal((await expiredReq).status, 200);
+      const settledAfterExpiry = await db.orbitModelUsage.findUniqueOrThrow({ where: { id: expiredId } });
+      const expiredWant = tokensCostMicros({ cachedInput: 500n, input: 3_000n, output: 25n }, FLASH_USD);
+      assert.equal(settledAfterExpiry.state, 'SETTLED');
+      assert.equal(settledAfterExpiry.expiredAt, null);
+      assert.equal(settledAfterExpiry.chargedAmount, expiredWant);
+      assert.equal(await db.llmUsage.count({ where: { sessionId } }), 2);
+      assert.equal((await db.session.findUniqueOrThrow({ where: { id: sessionId }, select: { costUsd: true } })).costUsd, Number(longWant + expiredWant) / 1_000_000);
+      assert.equal(await gateway.settle({
+        usageId: expiredId, sessionId, userId: acc.id, model: 'deepseek-flash', currency: 'USD',
+        storedPrice: FLASH_USD, heldMaxTokens: settledAfterExpiry.heldMaxTokens, heldAmount: settledAfterExpiry.heldAmount, sentAt: settledAfterExpiry.sentAt,
+      }, { kind: 'SETTLED', cachedInputTokens: 99_999n, inputTokens: 99_999n, outputTokens: 99_999n }), false);
+
+      // 3. Request exceeding maxRequestMs is terminated and settled once for tokens received so far.
+      now = t0;
+      gateway.maxRequestMs = 120;
+      sent = [];
+      handler = (res) => {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.write(msgStart(1_500, 0) + textDelta('1') + textDelta('2') + textDelta('3'));
+      };
+      const timed = await postMessage(token, baseBody).catch(() => undefined);
+      assert.ok(timed === undefined || timed.status === 200);
+      await waitUntil('max-duration upstream closed', () => sent.length === 1 && sent[0].isClosed());
+      await waitUntil('max-duration row settled', async () => (await usageRowsForSession(sessionId)).length === 3 && (await usageRowsForSession(sessionId))[2].state === 'SETTLED');
+      const maxRow = (await usageRowsForSession(sessionId))[2];
+      const maxWant = tokensCostMicros({ cachedInput: 0n, input: 1_500n, output: 3n }, FLASH_USD);
+      assert.equal(maxRow.input_tokens, '1500');
+      assert.equal(maxRow.output_tokens, '3');
+      assert.equal(maxRow.charged_amount, maxWant.toString());
+    } finally {
+      gateway.clock = defaultClock;
+      gateway.holdCheckIntervalMs = origCheck;
+      gateway.holdRenewMs = origRenew;
+      gateway.maxRequestMs = origMax;
+    }
+  });
+
+  await t.test('(8) settlement DB errors cause no unhandled rejection, end the client stream, retry once, and log exhaustion', async () => {
+    const acc = await makeAccount('settle-retry');
+    const { sessionId, token } = await makeSession(acc);
+    fundsByAccount.set(acc.id, { currency: 'USD', gross: 10_000_000n, paying: true });
+    const origDelays = gateway.settleRetryDelaysMs;
+    const origUpdateMany = db.orbitModelUsage.updateMany.bind(db.orbitModelUsage);
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+    process.on('unhandledRejection', onUnhandled);
+    gateway.settleRetryDelaysMs = [10, 20, 40];
+    handler = (res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.end(msgStart(1_200, 300) + textDelta('ok') + msgEnd(15, 1_200, 300));
+    };
+    try {
+      let mode: 'once' | 'always' = 'once';
+      let attempts = 0;
+      (db.orbitModelUsage as unknown as { updateMany: typeof origUpdateMany }).updateMany = (async (args: Parameters<typeof origUpdateMany>[0]) => {
+        if ((args.data as { state?: string }).state === 'SETTLED') {
+          attempts += 1;
+          if (mode === 'always' || attempts === 1) {
+            throw Object.assign(new Error(`db error ${KEY} ${PROMPT}`), { code: mode === 'once' ? '08006' : '53300' });
+          }
+        }
+        return origUpdateMany(args);
+      }) as typeof origUpdateMany;
+
+      const first = await postMessage(token, baseBody);
+      assert.equal(first.status, 200);
+      assert.ok(first.body.includes('message_stop'));
+      assert.equal(attempts, 2);
+      assert.equal(unhandled.length, 0);
+      const want = tokensCostMicros({ cachedInput: 300n, input: 1_200n, output: 15n }, FLASH_USD);
+      const row1 = (await usageRowsForSession(sessionId))[0];
+      assert.equal(row1.state, 'SETTLED');
+      assert.equal(row1.charged_amount, want.toString());
+      assert.equal(await db.llmUsage.count({ where: { sessionId } }), 1);
+      assert.equal((await db.session.findUniqueOrThrow({ where: { id: sessionId }, select: { costUsd: true } })).costUsd, Number(want) / 1_000_000);
+
+      mode = 'always';
+      attempts = 0;
+      const logsBefore = logged.length;
+      const second = await postMessage(token, baseBody);
+      assert.equal(second.status, 200);
+      assert.ok(second.body.includes('message_stop'));
+      assert.equal(attempts, 4);
+      assert.equal(unhandled.length, 0);
+      const row2 = (await usageRowsForSession(sessionId))[1];
+      assert.equal(row2.state, 'HELD');
+      const recon = logged.slice(logsBefore).filter((l) => l.includes(row2.id) && l.includes('settlement failed after 4 attempts'));
+      assert.equal(recon.length, 1);
+      assert.ok(recon[0].includes('cached_input_tokens=300 input_tokens=1200 output_tokens=15'));
+      assert.ok(recon[0].includes(`charged_amount=${want} USD`));
+      assert.ok(recon[0].includes('(53300)'));
+    } finally {
+      (db.orbitModelUsage as unknown as { updateMany: typeof origUpdateMany }).updateMany = origUpdateMany;
+      gateway.settleRetryDelaysMs = origDelays;
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
+  await t.test('(9) GET /api/admin/orbit-models/usage reports daily per-currency charges and DeepSeek cost, enforces ADMIN and switch', async () => {
     const member = await makeAccount('non-admin', 'MEMBER');
     const pat = await pats.issue(admin.id, { name: 'admin-pat', scopes: [...PAT_SCOPES], expiresInDays: 7, createdVia: 'WEB' });
 
