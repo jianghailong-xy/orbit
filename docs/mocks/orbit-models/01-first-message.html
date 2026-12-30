@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Orbit models: the first message</title>
+<style>
+  body { margin: 0; background: #eef0f3; }
+  .b-part { font: 15px/1.55 Inter, "Liberation Sans", Arial, sans-serif; color: #1f2329; width: 1600px; box-sizing: border-box; padding: 36px 40px 40px; background: #fff; margin: 0 0 24px; }
+  h2 { font-size: 26px; margin: 0 0 4px; }
+  .b-sub { color: #646a73; margin: 0 0 22px; max-width: 1200px; }
+  .b-row { display: flex; gap: 24px; align-items: flex-start; }
+  .b-row + .b-row { margin-top: 28px; }
+  .b-col { flex: 1; min-width: 0; }
+  .b-tag { font-size: 15px; font-weight: 600; margin: 0 0 8px; }
+  .b-tag small { display: block; font-size: 13px; font-weight: 400; color: #646a73; }
+  .b-frame { position: relative; border: 1px solid #dee0e3; border-radius: 10px; overflow: hidden; box-shadow: 0 2px 10px rgba(0,0,0,.06); }
+  .b-frame img { display: block; width: 100%; }
+  .b-pin { position: absolute; transform: translate(-50%, -50%); }
+  .b-pin, .b-n { width: 24px; height: 24px; border-radius: 50%; background: #f54a45; color: #fff; font-weight: 700; font-size: 13px; line-height: 24px; text-align: center; flex: none; }
+  .b-pin { box-shadow: 0 0 0 3px #fff; }
+  ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 14px; }
+  li { display: flex; gap: 10px; }
+  .b-q { border: 1px solid #dee0e3; border-radius: 12px; padding: 16px 20px; flex: 1; }
+  .b-q h3 { margin: 0 0 8px; font-size: 17px; }
+  .b-q p { margin: 6px 0; }
+  .b-rec { color: #2f6bff; font-weight: 600; }
+  .b-small { font-size: 13px; color: #646a73; margin: 20px 0 0; }
+</style>
+</head>
+<body>
+
+<section class="b-part">
+  <h2>1. A first message with no model connected</h2>
+  <p class="b-sub">Web, light, 1160 px wide. Someone new, on Orbit Cloud, with no subscription and no key. The frames are the real pages with a prototype and sample text; nothing is built. Design: docs/orbit-models-design.md §3.</p>
+  <div class="b-row">
+    <div class="b-frame" style="width:1080px;flex:none"><img src="frames/page.png" alt=""><span class="b-pin" style="left:70.3%;top:10.7%">1</span><span class="b-pin" style="left:76%;top:22.5%">2</span><span class="b-pin" style="left:97.5%;top:37%">3</span><span class="b-pin" style="left:59%;top:49%">4</span><span class="b-pin" style="left:78%;top:43.8%">5</span></div>
+    <ul>
+      <li><span class="b-n">1</span><span><b>The message is held, not lost.</b> It is sent when the card is answered.</span></li>
+      <li><span class="b-n">2</span><span><b>The offer:</b> which model, that Orbit provides it, and how much is free.</span></li>
+      <li><span class="b-n">3</span><span><b>Where the code goes,</b> and that nothing is charged by itself. This is said before anything is sent.</span></li>
+      <li><span class="b-n">4</span><span><b>Start free</b> accepts, gives the free use and sends the message, in one press. It is asked once.</span></li>
+      <li><span class="b-n">5</span><span><b>Connect your own</b> turns the card into the sign-ins and the API key (part 2).</span></li>
+    </ul>
+  </div>
+</section>
+
+<section class="b-part">
+  <h2>2. What happens next</h2>
+  <p class="b-sub">The conversation column only. Someone who has a model of their own never sees any of this.</p>
+  <div class="b-row">
+    <div class="b-col"><p class="b-tag">Start free: it runs<small>The model says it is Orbit's</small></p><div class="b-frame"><img src="frames/running.png" alt=""></div></div>
+    <div class="b-col"><p class="b-tag">Or connect your own<small>The message stays held, then runs on that model</small></p><div class="b-frame"><img src="frames/card-connect.png" alt=""></div></div>
+  </div>
+  <div class="b-row">
+    <div class="b-col"><p class="b-tag">The free use is finished<small>It stops, even if the account has a balance</small></p><div class="b-frame"><img src="frames/credit.png" alt=""></div></div>
+    <div class="b-col"><p class="b-tag">Later, paying: the monthly limit is reached<small>Tasks wait and go on by themselves; a conversation waits for the person</small></p><div class="b-frame"><img src="frames/limit.png" alt=""></div></div>
+  </div>
+</section>
+
+<section class="b-part">
+  <h2>3. Dark, phone width, and what to decide</h2>
+  <p class="b-sub">The phone frames are the web page at 390 px, not the iPhone app.</p>
+  <div class="b-row">
+    <div class="b-col"><div><p class="b-tag">Dark<small></small></p><div class="b-frame"><img src="frames/card-dark.png" alt=""></div></div></div>
+    <div style="width:250px;flex:none"><p class="b-tag">Phone width</p><div class="b-frame"><img src="frames/card-phone.png" alt=""></div></div>
+    <div style="width:250px;flex:none"><p class="b-tag">&nbsp;</p><div class="b-frame"><img src="frames/credit-phone.png" alt=""></div></div>
+    <div class="b-col" style="display:grid;gap:16px"><div class="b-q"><h3>A. How is the free use shown?</h3><p><span class="b-rec">A1 (recommended)</span> As money: "$0.50 of use is free". It is exact, and matches Billing.</p><p>A2 As work: "about 4 sessions free". Easier to picture, but sessions differ a lot, so it would often be wrong.</p></div><div class="b-q"><h3>B. What does Add money open?</h3><p><span class="b-rec">B1 (recommended)</span> The dialog on board 02, over the conversation. The agent goes on once the payment arrives.</p><p>B2 Settings → Billing. Less to build, but the person leaves their work.</p></div></div>
+  </div>
+</section>
+</body>
+</html>
