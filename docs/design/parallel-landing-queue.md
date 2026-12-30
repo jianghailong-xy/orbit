@@ -761,7 +761,7 @@ The production data gave no reason to change these:
 
 ### 3.12 Hold main
 
-Rules, wording and the board are in [the design](../landing-hold-design.md) (its rules are cited here as R1–R10). This section settles what it leaves open, against the code at `66652bd3f4`. Built so far: the table (migration `2522`), the switch, and a hold's own life in `projects/landing-hold.ts`, from the request to its end. Nothing waits on a hold yet. The other names below are the ones to build.
+Rules, wording and the board are in [the design](../landing-hold-design.md) (its rules are cited here as R1–R10). This section settles what it leaves open, against the code at `66652bd3f4`. Built so far: the table (migrations `2522` and `2531`), the switch, a hold's own life in `projects/landing-hold.ts`, and how one is asked for, approved, extended and released: the routes, the two agent tools, what people are told, and the suggestion to the coordinator (§3.12.6). Nothing waits on a hold yet, and no client draws one. The other names below are the ones to build.
 
 #### 3.12.1 The table
 
@@ -785,6 +785,7 @@ One table, `landing_hold`. Its migration takes the first free number when it is 
 | `extension_count`, `extended_minutes`, `reminded_at` | int, int, timestamptz | `reminded_at` is cleared by an extension, so the next end is announced too |
 | `awaiting_owner_since` | timestamptz | Set when the holder's approval card reaches the owner (`reviewHolder: OWNER`), or while the coordinator's question about it is open; cleared when neither is so. One that was already waiting counts from the start of the hold |
 | `ended_at`, `freed_at` | timestamptz | When it left `HELD` or `TAKING`, and when its line was empty |
+| `result_notified_at` | timestamptz | When whoever approved was told how it ended. Set at once when they released it themselves |
 | `turn_kind`, `turn_id`, `turn_at` | text, uuid, timestamptz | The one write let through now: `SESSION_MERGE`, `PROJECT_LANDING`, `PULL_REQUEST`, `LAND_PROMOTION` or `PUSH`. Used by the line, by Merge now and by a Push the owner insists on |
 | `figures`, `delayed` | jsonb | §3.12.7 |
 
@@ -970,10 +971,12 @@ The types go in `src/shared/src/landing-hold.ts`. Times are ISO 8601; clients tu
 | `heldUntil` | `expires_at`; null before `HELD` and once it has ended |
 | `waitingCount` | "3 waiting" |
 | `movedOutsideAt` | Last time the branch moved outside Orbit under this hold |
-| `request` | Only in `REQUESTED`: `movesDuringChecks`, `checkMinutes`, `movesToday`, `defaultLimitMinutes`, `maxLimitMinutes`, and `takenBy` (a `heldFor`, or null) |
+| `request` | Only in `REQUESTED`: `movesDuringChecks`, `checkMinutes` (null when no check was ever measured), `movesLast24Hours`, `defaultLimitMinutes`, `maxLimitMinutes`, `proposedUntil` (the end time if it were approved now), and `takenBy` (a `heldFor`, or null) |
 | `actions` | What this reader may do: `approve`, `decline`, `extend`, `release` |
 
 `ProjectLandingCandidateDto.canHold` is true when the reader may start a hold directly.
+
+`movesLast24Hours` is what the design's card writes as "moved 5 times today": the server does not know the reader's time zone, so it counts the 24 hours before the request, and clients say "in the last 24 hours". It counts the moves Orbit recorded (landings, and session merges with a receipt), not a push made outside Orbit. While `takenBy` is set, `actions.approve` is false: the card says the branch is already held and offers no approval.
 
 **A queued merge**, `QueuedMergeDto`: on the session as `queuedMerge`, null when none.
 
@@ -1003,11 +1006,24 @@ Before anything is queued, `mergeHold` on the session (`{ holdId, branch, heldFo
 | `POST /landing-holds/:id/merge-first` | Approver | `kind`, `id`, `extendMinutes?` |
 | `POST /landing-holds/:id/release` | Approver, the holder's coordinator; in a team also the project's responsible person | none |
 | `GET /landing-holds/:id` | Members | Answers the line and the figures |
-| `GET /landing-holds?projectId=&state=` | Members | Answers holds, newest first, with their figures |
+| `GET /landing-holds?projectId=&state=` | Members | Answers `{ holds }`, the newest 50, newest first. Another member's private request is listed only for an approver, without its title. The figures come with §3.12.7 |
+| `POST /runner/projects/:id/landings/:candidateId/hold/request` | Coordinator session (`landing_hold_request`) | none |
+| `POST /runner/landing-holds/:id/release` | The holder's coordinator session (`landing_hold_release`) | none |
 | `POST /sessions/:id/merge` (existing) | As today | `mergeNow: true` queues it and gives it the turn; approver only |
 | `POST /sessions/:id/queued-merge/include-newer`, `…/cancel` | The person or session that asked | none |
 
 "Approver" is the owner, or in a team an `ADMIN` or `OWNER`. Those routes carry `@PatForbidden('OWNER_INTERACTIVE')` and refuse `X-Orbit-Session-Id`, like `/approve` on a candidate. A Push the owner insists on is the existing main-checkout action with `overrideHold: true`, under the same guard. The agent tools are `landing_hold_request`, `landing_hold_release` and `session_merge_cancel`.
+
+**What people are told.**
+
+| When | Who | How often |
+| --- | --- | --- |
+| A hold is asked for | Every approver | Once per request |
+| 15 minutes before the end | Whoever approved, or every approver when they no longer are one | Once per end time; an extension sets a new one. Not for a holder that has passed, whose limit no longer cuts it off |
+| A hold has ended | Whoever approved | Once, unless they released it themselves |
+| The same landing starts over a second time because the branch moved | The project's coordinator, as the wake `LANDING_HOLD_SUGGESTED` | Once per chain, and never when a hold was already asked for |
+
+The reminder and the result are claimed in the database before they are sent, so two servers never both send one, and a server that stops in between sends none.
 
 Merge now is accepted in `HELD` for a `READY` item, and refused while the holder is `LANDING` or another turn is running. It does not end the hold. The holder finds out that the branch moved as it does today, when it comes to land.
 
@@ -1016,6 +1032,8 @@ Merge now is accepted in `HELD` for a `READY` item, and refused while the holder
 | `LANDING_HOLD_DISABLED` | The repository is not switched on |
 | `LANDING_HOLD_TAKEN` | Another hold is active; the body has `takenBy` |
 | `LANDING_HOLD_OUTDATED` | The candidate or the hold has ended |
+| `LANDING_HOLD_OWNER_CHANNEL_ONLY` | A person's route, reached by a request that acts for a session |
+| `LANDING_HOLD_COORDINATOR_ONLY` | An agent's route, reached by a session that does not coordinate the project |
 | `LANDING_HOLD_ITEM_NOT_READY` | Merge now on an item still being checked (`J2`) |
 | `LANDING_HOLD_BUSY` | A turn is running, or the holder is landing |
 | `BRANCH_HELD` | Push; the body has `heldFor` and `heldUntil` |
