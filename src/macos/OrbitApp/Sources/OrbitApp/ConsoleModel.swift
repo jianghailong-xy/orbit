@@ -2581,14 +2581,16 @@ final class ConsoleModel {
     // cadence alone kept the CPU pegged for a whole watched turn — a top battery/heat hotspot.
     // 200ms still reads as live typing.)
     private var publishScheduled = false
-    private func scheduleStatePublish(deltaOnly: Bool = false) {
+    /// What of a reply that arrives in bursts is on screen (`StreamReveal`).
+    @ObservationIgnored private var streamReveal = StreamReveal()
+    private func scheduleStatePublish(deltaOnly: Bool = false, after delay: UInt64 = 200_000_000) {
         if !deltaOnly { pendingDeltaOnlyPublish = false }
         guard !holdsPublishes else { heldPublish = true; return }
         guard !publishScheduled else { return }
         publishScheduled = true
         pendingDeltaOnlyPublish = deltaOnly
         Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 200_000_000)
+            try? await Task.sleep(nanoseconds: delay)
             guard let self else { return }
             guard !self.holdsPublishes else { self.publishScheduled = false; self.heldPublish = true; return }
             let isDeltaOnly = self.pendingDeltaOnlyPublish
@@ -2620,7 +2622,17 @@ final class ConsoleModel {
             structuralStateRevision &+= 1
         }
         stateRevision &+= 1
-        state = reducer.state
+        var shown = reducer.state
+        // Away from the tail nothing on screen moves with the reply, so there is nothing to spread.
+        if readingHistory {
+            streamReveal = StreamReveal()
+        } else if streamReveal.present(&shown, onScreen: state) {
+            // The step that shows a finished reply whole changes more than its text: a full publish.
+            var finished = false
+            if case .assistant(let reply)? = reducer.state.items.last { finished = reply.isFinalized }
+            scheduleStatePublish(deltaOnly: !finished, after: StreamReveal.stepNanoseconds)
+        }
+        state = shown
         if structural {
             if state.imageSizes != imageSizes { imageSizes = state.imageSizes }
             keepQuestionTranslations()
