@@ -22,6 +22,7 @@ import {
   IOS_APP_STORE_URL,
   IOS_MIN_OS,
   MACOS_MIN_OS,
+  PRICE_LIST,
   type LatestClientsResponse,
 } from '@orbit/shared';
 import {
@@ -44,7 +45,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { EngineTile } from '../components/ProviderGallery';
 import { OrbitMark } from '../components/OrbitMark';
 import { copyText } from '../lib/clipboard';
-import { homeSeo } from '../lib/homeSeo';
+import { HOME_ORIGIN, homeSeo } from '../lib/homeSeo';
 import { homeTranslator } from '@orbit/shared/i18n/home';
 import { encodeQr, qrSvgPath } from '../lib/qrCode';
 import { runnerInstallCommandUnix, runnerInstallCommandWindows } from '../lib/runnerCopy';
@@ -1872,9 +1873,11 @@ function HomeContent({ seo }: { seo: ReturnType<typeof homeSeo> }) {
   const { language, currency } = seo;
   const scenes = useMemo(() => getScenes(t), [t]);
   const wikiSessions = useMemo(() => getWikiSessions(t), [t]);
-  const price = currency === 'CNY'
-    ? { zero: '¥0', trial: '¥1', pro: '¥99', team: '¥149', overage: '¥0.2' }
-    : { zero: '$0', trial: '$1', pro: '$15', team: '$20', overage: '$0.04' };
+  const amount = (micros: bigint) => `${currency === 'CNY' ? '¥' : '$'}${Number(micros) / 1_000_000}`;
+  const list = PRICE_LIST[currency];
+  const price = {
+    zero: amount(0n), trial: amount(list.PRO_FIRST_MONTH), pro: amount(list.PRO), team: amount(list.TEAM), overage: amount(list.CORE_HOUR),
+  };
   const navigate = useNavigate();
   const { hash } = useLocation();
   const [scene, setScene] = useState<Scene>('project');
@@ -3357,7 +3360,8 @@ function HomeContent({ seo }: { seo: ReturnType<typeof homeSeo> }) {
             </p>
           </div>
           <p className="home-aside">
-            {t('terms', price)}
+            {t('terms', price)} {t('currencyNote')}{' '}
+            <a href={`${currency === 'CNY' ? HOME_ORIGIN : homeSeo('CNY').origin}/#pricing`}>{t('otherCurrencyPrices')}</a>.
           </p>
         </section>
 
