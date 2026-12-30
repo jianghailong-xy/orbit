@@ -80,7 +80,11 @@ import { ProjectsService } from './projects.service';
  *      resumed after the item opened — and a delivery review whose task left DONE, was replaced or
  *      cancelled, each closed by the backstop with the resolution `resolveByFact` writes for that
  *      same fact — asserted against the edge, on an item of the same shape — and neither closing
- *      the ones that are still owed, including a failure whose own turn is still running.
+ *      the ones that are still owed, including a failure whose own turn is still running;
+ *  (7) a landing candidate's failure once newer candidates carry every one of its tasks: the project
+ *      list counts from the newest failure, and the backstop closes the old one. A task no newer
+ *      candidate carries, a newer candidate that was cancelled or replaced, one for another branch,
+ *      and a fix already under way each keep it owed.
  *
  * Not destructive: every case owns freshly generated ids and asserts over its own project. The
  * backstop is database-wide, so what each case reads of it is narrowed to its own project.
@@ -1192,6 +1196,114 @@ test('(6) the backstop writes the ending the task’s own edge would have writte
         const row = await reread(stack, id);
         assert.deepEqual([row.state, row.resolution], ['OPEN', null],
           `the ${what} item is owed by the edge too, and stays open`);
+      }
+    } finally {
+      await stack.db.$disconnect();
+    }
+  });
+
+// ═══ (7) a landing candidate that newer ones replaced ══════════════════════════════════════════════
+
+test('(7) a candidate failure stops counting once newer candidates carry all of its tasks',
+  { skip, timeout: 180_000 }, async () => {
+    const stack = await connect();
+    try {
+      const w = await world(stack, 'replaced-candidate');
+      const at = (hoursAgo: number) => new Date(Date.now() - hoursAgo * HOUR);
+      const landingCandidate = async (
+        state: string, sourceTaskIds: string[], hoursAgo: number, upstreamRef = w.upstreamRef,
+      ): Promise<string> => {
+        const id = randomUUID();
+        await stack.db.projectLandingCandidate.create({
+          data: {
+            id, projectId: w.projectId, ownerId: w.ownerId, codebaseId: w.codebaseId, landingId: randomUUID(),
+            serialKey: `${w.codebaseId}#${upstreamRef}`, policyRevision: 1, upstreamRef,
+            sourceTaskIds, state, createdAt: at(hoursAgo),
+          },
+        });
+        return id;
+      };
+      /** A failed candidate and the item its failure opened. */
+      const failure = async (
+        sourceTaskIds: string[], hoursAgo: number, over: Record<string, unknown> = {},
+      ): Promise<{ candidateId: string; itemId: string }> => {
+        const candidateId = await landingCandidate('FAILED', sourceTaskIds, hoursAgo);
+        const itemId = await openItem(stack, w, {
+          kind: 'INTEGRATION_CHECK_FAILED', payload: { candidateId, sourceTaskIds },
+          waitingSince: at(hoursAgo), assignedAt: at(hoursAgo), escalateAt: null, ...over,
+        });
+        return { candidateId, itemId };
+      };
+      const tasks = (n: number) => Promise.all(
+        Array.from({ length: n }, (_, i) => task(stack, w, TaskStatus.DONE, `delivered ${i}`)));
+
+      const [a, b] = await tasks(2);
+      const deliver = async ({ itemId }: { itemId: string }) => {
+        await stack.openItems.deliverForItems([itemId]);
+        await receiveOpenItem(stack.db, itemId);
+      };
+      const old = await failure([a!, b!], 192);
+      await deliver(old);
+      const newest = await failure([b!, a!], 2);
+      await deliver(newest);
+      const attention = async () =>
+        (await readProjectListAttention(stack.prisma, w.ownerId)).get(w.projectId)?.coordinatorItems;
+      const newestSince = (await stack.db.projectOpenItem.findUniqueOrThrow({ where: { id: newest.itemId } })).waitingSince;
+      assert.deepEqual(await attention(), {
+        count: 1, leadKind: 'INTEGRATION_CHECK_FAILED', oldestWaitingSince: newestSince, nextEscalationAt: null,
+      }, 'the row counts the newest failure only, and from when it failed');
+
+      // The batch sent again as two: each half landed or is on its way.
+      const [c, d] = await tasks(2);
+      const split = await failure([c!, d!], 190);
+      await landingCandidate('LANDED', [c!], 100);
+      await landingCandidate('DECLINED', [d!], 90);
+      // The failure a task's own session was blamed for, whose task is still there.
+      const [e] = await tasks(1);
+      const attributed = await failure([e!], 180, { taskId: e });
+      await landingCandidate('VERIFYING', [e!], 1);
+
+      const [f, g, h, i, j, k] = await tasks(6);
+      const kept = {
+        partly: (await failure([f!, g!], 170)).itemId,
+        cancelled: (await failure([h!], 160)).itemId,
+        otherBranch: (await failure([i!], 150)).itemId,
+        withAuthor: (await failure([j!], 140, {
+          taskId: j, workSessionId: await workSession(stack, w, j!, 'orbit/fixing'), workSessionOfferedAt: at(139),
+        })).itemId,
+        fixQueued: (await failure([k!], 130, {
+          taskId: k, handlingJobId: randomUUID(), handlingSessionId: w.coordinatorSessionId,
+          handlingReason: 'fixed, landing again', handlingStartedAt: at(129),
+        })).itemId,
+        noTasks: (await failure([], 120)).itemId,
+        newest: newest.itemId,
+      };
+      await landingCandidate('LANDED', [f!], 80);
+      await landingCandidate('CANCELLED', [h!], 70);
+      await landingCandidate('SUPERSEDED', [h!], 69);
+      await landingCandidate('LANDED', [i!], 60, 'refs/heads/another');
+      await landingCandidate('LANDED', [j!], 50);
+      await landingCandidate('LANDED', [k!], 40);
+
+      const [, owedAudit] = auditStatements();
+      assert.ok(layoutFree(owedAudit!).includes(layoutFree(openItemOwed('item').sql)),
+        'scripts/project-liveness-audit.sql spells openItemOwed as the TypeScript does');
+
+      const clock = new ProjectOpenItemEscalationService(stack.prisma, recordingPush().push);
+      quietLog(clock);
+      const closed = (await clock.reconcile()).filter((row) => row.projectId === w.projectId);
+      const replaced = [old, split, attributed];
+      assert.deepEqual(closed.map((row) => row.itemId).sort(), replaced.map((row) => row.itemId).sort());
+      for (const { itemId, candidateId } of replaced) {
+        const row = await reread(stack, itemId);
+        assert.deepEqual([row.state, row.resolution, row.resolvedBy, row.resolutionNote], [
+          'SUPERSEDED', 'PROMOTION_MOVED_ON', 'PLATFORM',
+          `backstop: candidate ${candidateId}@FAILED was replaced by newer candidates carrying all of its tasks`
+          + '; no edge closed this item when that happened',
+        ]);
+      }
+      for (const [what, id] of Object.entries(kept)) {
+        assert.equal((await reread(stack, id)).state, 'OPEN', `the ${what} failure is still owed`);
       }
     } finally {
       await stack.db.$disconnect();
