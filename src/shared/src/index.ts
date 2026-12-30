@@ -34,6 +34,7 @@ export * from './providerPresets';
 export * from './openCodeKeys';
 export * from './piKeys';
 export * from './openCodeFreeModels';
+export * from './orbitModels';
 export * from './providerEngines';
 export * from './providerTransport';
 export * from './retry';
