@@ -594,7 +594,7 @@ struct AssistantFeedbackCard: View {
             if card.updates.isEmpty, card.status == nil || card.status == .new {
                 AssistantCardHead(title: l10n.t(OrbitL10n.Common.feedbackSent))
             } else {
-                AssistantCardHead(title: l10n.t(OrbitL10n.Common.feedbackYours), tag: card.status.map { l10n.t(Self.statusKey($0)) })
+                AssistantCardHead(title: l10n.t(card.feedback == .bug ? OrbitL10n.Common.feedbackYourBug : OrbitL10n.Common.feedbackYourRequest), tag: card.status.map { l10n.t(Self.statusKey($0)) })
             }
             AssistantDivider()
             VStack(alignment: .leading, spacing: 8) {
