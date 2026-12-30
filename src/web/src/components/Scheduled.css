@@ -162,7 +162,7 @@
 /* Drag handle over the inspector's left border, with a wider hit area. */
 .sched-resizer { flex: none; width: 1px; margin-right: -1px; position: relative; z-index: 2; cursor: col-resize; }
 .sched-resizer::before { content: ''; position: absolute; inset: 0 -5px; }
-.sched-resizer:hover, .sched-page.is-resizing .sched-resizer { background: var(--brand); }
+.sched-resizer:is(:hover, :focus-visible), .sched-page.is-resizing .sched-resizer { background: var(--brand); }
 .sched-inspector-title { font-size: 19px; font-weight: 700; color: var(--text-1); line-height: 26px; margin: 0; }
 .sched-inspector-title.is-draft { color: var(--text-2); }
 /* The title is pressed to rename it, and the field it turns into holds the same type. */
