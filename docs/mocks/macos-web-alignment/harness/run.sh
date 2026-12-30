@@ -21,17 +21,14 @@ PG_PORT="${PG_PORT:-5544}"
 WEB_PORT="${WEB_PORT:-5180}"
 PAGES="${PAGES:-}"        # comma list of page keys; empty = all (pages.mjs)
 SIZES="${SIZES:-1100x720,1600x1000,1800x1000}"
-# The Following card pages (pages.mjs FOLLOWING_CARD_PAGES) are shot after their own seed, the Following state
-# pages (FOLLOWING_STATE_PAGES) after theirs, and the task panel pages (TASK_PANEL_PAGES) last of all: with no
-# PAGES all of them, otherwise the ones PAGES names. BOARD is what is left of PAGES for the first pass (empty =
-# every board page).
+# The Storage pages (pages.mjs STORAGE_PAGES) are shot after their own seed, and the task panel pages
+# (TASK_PANEL_PAGES) last of all: with no PAGES all of them, otherwise the ones PAGES names. BOARD is what is left
+# of PAGES for the first pass (empty = every board page).
 late_pages() { node --input-type=module -e "import * as P from '$HERE/pages.mjs'; const named = process.argv[1].split(',').filter(Boolean); console.log(P[process.argv[2]].map((p) => p.key).filter((k) => !named.length || named.includes(k)).join(','))" "$PAGES" "$1"; }
-CARDS=$(late_pages FOLLOWING_CARD_PAGES)
-STATES=$(late_pages FOLLOWING_STATE_PAGES)
-# Settings → Storage, its Trash and the nearly full Drive (STORAGE_PAGES), after theirs.
+# Settings → Storage, its Trash and the nearly full Drive.
 STORAGE=$(late_pages STORAGE_PAGES)
 TASKPANEL=$(late_pages TASK_PANEL_PAGES)
-BOARD=$(node --input-type=module -e "import { FOLLOWING_CARD_PAGES, FOLLOWING_STATE_PAGES, STORAGE_PAGES, TASK_PANEL_PAGES } from '$HERE/pages.mjs'; const late = [...FOLLOWING_CARD_PAGES, ...FOLLOWING_STATE_PAGES, ...STORAGE_PAGES, ...TASK_PANEL_PAGES].map((p) => p.key); console.log(process.argv[1].split(',').filter((k) => k && !late.includes(k)).join(','))" "$PAGES")
+BOARD=$(node --input-type=module -e "import { STORAGE_PAGES, TASK_PANEL_PAGES } from '$HERE/pages.mjs'; const late = [...STORAGE_PAGES, ...TASK_PANEL_PAGES].map((p) => p.key); console.log(process.argv[1].split(',').filter((k) => k && !late.includes(k)).join(','))" "$PAGES")
 rm -rf "$SHOTS" "$OUT"; mkdir -p "$SHOTS" "$OUT"
 STATUS=0
 step() { echo "==> $(date -u +%H:%M:%S) $*"; }
@@ -80,11 +77,8 @@ MAC_ARGS=(-board.server "http://127.0.0.1:$API_PORT" -board.seed "$OUT/seed.json
 # Settings' own pages: key → the Mac sidebar row the harness presses (pages.mjs SETTINGS_PAGES).
 node --input-type=module -e "import { SETTINGS_PAGES, STORAGE_PAGES } from '$HERE/pages.mjs'; console.log(JSON.stringify(Object.fromEntries([...SETTINGS_PAGES, ...STORAGE_PAGES].filter((p) => p.mac).map((p) => [p.key, p.mac]))))" > "$OUT/settings-pages.json" \
   && MAC_ARGS+=(-board.settingsPages "$OUT/settings-pages.json")
-# The Following pages: key → the tab the harness presses, what it presses in the cards, and whether it is dark.
-node --input-type=module -e "import { FOLLOWING_CARD_PAGES, FOLLOWING_STATE_PAGES } from '$HERE/pages.mjs'; console.log(JSON.stringify(Object.fromEntries([...FOLLOWING_CARD_PAGES, ...FOLLOWING_STATE_PAGES].map((p) => [p.key, { tab: p.tab, press: p.press ?? '', dark: p.dark === true }]))))" > "$OUT/following-pages.json" \
-  && MAC_ARGS+=(-board.followingPages "$OUT/following-pages.json")
 # Every page's sizes: key → the size keys it is shot at (pages.mjs `sizes`, else the board's two).
-node --input-type=module -e "import * as P from '$HERE/pages.mjs'; const all = [...P.PAGES, ...P.SETTINGS_PAGES, ...P.FOLLOWING_CARD_PAGES, ...P.FOLLOWING_STATE_PAGES, ...P.TASK_PANEL_PAGES]; console.log(JSON.stringify(Object.fromEntries(all.map((p) => [p.key, p.sizes ?? P.DEFAULT_SIZE_KEYS]))))" > "$OUT/page-sizes.json" \
+node --input-type=module -e "import * as P from '$HERE/pages.mjs'; const all = [...P.PAGES, ...P.SETTINGS_PAGES, ...P.TASK_PANEL_PAGES]; console.log(JSON.stringify(Object.fromEntries(all.map((p) => [p.key, p.sizes ?? P.DEFAULT_SIZE_KEYS]))))" > "$OUT/page-sizes.json" \
   && MAC_ARGS+=(-board.pageSizes "$OUT/page-sizes.json")
 
 # One launch of the Mac app: mac_shots <log> <a picture it must leave> [more arguments…].
@@ -113,7 +107,7 @@ mac_shots() {
 }
 web_shots() {
   # The web at the Mac window's pixel scale, so a point on one side is a point on the other.
-  SCALE=$(grep -oE "scale [0-9.]+" "$SHOTS/mac-app.log" "$SHOTS/mac-app-cards.log" "$SHOTS/mac-app-states.log" "$SHOTS/mac-app-storage.log" "$SHOTS/mac-app-task-panel.log" 2>/dev/null | head -1 | awk '{print $NF}')
+  SCALE=$(grep -oE "scale [0-9.]+" "$SHOTS/mac-app.log" "$SHOTS/mac-app-storage.log" "$SHOTS/mac-app-task-panel.log" 2>/dev/null | head -1 | awk '{print $NF}')
   step "web shots (device scale ${SCALE:-1}): ${1:-every board page}"
   WEB="http://127.0.0.1:$WEB_PORT" SEED="$OUT/seed.json" SHOTS="$SHOTS" SIZES="$SIZES" DSF="${SCALE:-1}" \
     node "$HERE/web-shots.mjs" $(echo "$1" | tr ',' ' ') >> "$SHOTS/web-shots.log" 2>&1 || { echo "web shots failed"; STATUS=1; }
@@ -126,32 +120,7 @@ if [ -z "$PAGES" ] || [ -n "$BOARD" ]; then
   web_shots "$BOARD"
 fi
 
-# The Following cards (task 3589zuCVAUraeO1Kouzm8): their watches are seeded only now, so every picture above is of
-# the board's own dataset.
-# The state pages are pictures of the cards' dataset and their own, so the cards' seed runs for them too.
 DB_URL="postgresql://orbit:orbit@127.0.0.1:$PG_PORT/orbit?schema=public"
-if [ -n "$CARDS$STATES" ]; then
-  step "seed the Following cards"
-  DATABASE_URL="$DB_URL" API="http://127.0.0.1:$API_PORT" OUT="$OUT" \
-    node "$HERE/seed-following-cards.mjs" > "$OUT/seed-following-cards.log" 2>&1 || { echo "the Following cards seed failed"; STATUS=1; }
-  tail -12 "$OUT/seed-following-cards.log"
-fi
-if [ -n "$CARDS" ]; then
-  step "Mac shots: the Following cards"
-  mac_shots "$SHOTS/mac-app-cards.log" "${CARDS%%,*}-*-mac.png" -board.pages "$CARDS" -board.keys off
-  web_shots "$CARDS"
-fi
-
-# The Following states (task 358Gy5QkQbp8vRKbtyqSK): seeded only now, so every picture above stays as it was.
-if [ -n "$STATES" ]; then
-  step "seed the Following states"
-  DATABASE_URL="$DB_URL" API="http://127.0.0.1:$API_PORT" OUT="$OUT" \
-    node "$HERE/seed-following-states.mjs" > "$OUT/seed-following-states.log" 2>&1 || { echo "the Following states seed failed"; STATUS=1; }
-  tail -12 "$OUT/seed-following-states.log"
-  step "Mac shots: the Following states"
-  mac_shots "$SHOTS/mac-app-states.log" "${STATES%%,*}-*-mac.png" -board.pages "$STATES" -board.keys off
-  web_shots "$STATES"
-fi
 
 # Settings → Storage, Trash and the nearly full Drive (task 358hsWIsWo3Rz4qc4yEs2): Trash and the quota are seeded only
 # now, so every picture above stays as it was.
@@ -166,7 +135,7 @@ if [ -n "$STORAGE" ]; then
 fi
 
 # The task panel pages (task 358ZIbjt7KJ6egGjeboqt): a running task with two runs and a failed task with one, seeded
-# only now, so every picture above stays of the board's dataset and the Following seeds alone.
+# only now, so every picture above stays as it was.
 if [ -n "$TASKPANEL" ]; then
   step "seed the task panel states"
   DATABASE_URL="$DB_URL" API="http://127.0.0.1:$API_PORT" OUT="$OUT" \
