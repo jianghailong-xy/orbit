@@ -97,10 +97,14 @@ export function CandidateHold({ candidate, projectId, now }: {
     refetchInterval: (query) => (query.state.data?.hold.state === 'FREE' ? false : 5_000),
   });
   const hold = sent?.state === 'DRAINING' ? draining.data?.hold ?? sent : sent;
+  const first = useMergeFirst();
   if (hold?.state === 'REQUESTED') return <HoldRequest key={hold.id} hold={hold} now={now} />;
-  if (hold?.state === 'TAKING' || hold?.state === 'HELD') return <HoldingRow hold={hold} candidate={candidate} now={now} />;
+  if (hold?.state === 'TAKING' || hold?.state === 'HELD') {
+    return <><HoldingRow hold={hold} candidate={candidate} now={now} onFirst={first.ask} />{first.dialog}</>;
+  }
   return (
     <>
+      {first.dialog}
       {hold ? <HoldResult hold={hold} landingOver={isCandidateTerminal(candidate.state)} /> : null}
       {candidate.canHold ? <HoldStart candidate={candidate} projectId={projectId} now={now} /> : null}
     </>
@@ -189,7 +193,9 @@ function HoldStart({ candidate, projectId, now }: { candidate: ProjectLandingCan
 }
 
 /** B · The holder's row, with the reminder over it in its last 15 minutes. */
-function HoldingRow({ hold, candidate, now }: { hold: LandingHoldDto; candidate: ProjectLandingCandidateDto; now: number }) {
+function HoldingRow({ hold, candidate, now, onFirst }: {
+  hold: LandingHoldDto; candidate: ProjectLandingCandidateDto; now: number; onFirst: (ask: MergeFirstAsk) => void;
+}) {
   const { t } = useLocale();
   const { press, run, busy, error } = useHoldAction();
   const [extending, setExtending] = useState(false);
@@ -221,7 +227,7 @@ function HoldingRow({ hold, candidate, now }: { hold: LandingHoldDto; candidate:
           <strong>{t(hold.state === 'HELD' ? 'projects.holdHolding' : 'projects.holdTaking', { branch })}</strong>{' '}
           {heldUntil ? t('projects.holdUntil', { time: holdTime(heldUntil) }) : t('projects.holdTakingNote')}
         </span>
-        <HoldLine holdId={hold.id} trigger={
+        <HoldLine holdId={hold.id} onFirst={onFirst} trigger={
           <button type="button" className="hold-link">{`${t('projects.holdWaiting', { count: hold.waitingCount })} ›`}</button>
         } />
       </div>
@@ -280,12 +286,20 @@ const nameOf = (work: { title: string | null; private: boolean }, t: ReturnType<
   (!work.private && work.title) || heldWork(work, t, true);
 
 type FirstItem = { kind: MergeFirstBody['kind']; id: string };
+/** `queue` first puts the merge in line, for one that is not in it yet; see MergeFirstDialog. */
+interface MergeFirstAsk { hold: LandingHoldDto; item: FirstItem; queue?: () => Promise<boolean> }
+
+/** Merge now for what a card or a bar shows. It belongs to the whole of it: the place, the note and the row it is asked
+ *  from go away as the merge goes in, and the server's answer has to stay until it is read. */
+export function useMergeFirst(): { ask: (ask: MergeFirstAsk) => void; dialog: ReactElement | null } {
+  const [asked, setAsked] = useState<MergeFirstAsk | null>(null);
+  return { ask: setAsked, dialog: asked ? <MergeFirstDialog {...asked} onClose={() => setAsked(null)} /> : null };
+}
 
 /** D · The whole line, in a popover opened from the waiting count or from a merge's place. */
-export function HoldLine({ holdId, trigger }: { holdId: string; trigger: ReactElement }) {
+export function HoldLine({ holdId, trigger, onFirst }: { holdId: string; trigger: ReactElement; onFirst: (ask: MergeFirstAsk) => void }) {
   const { t } = useLocale();
   const [open, setOpen] = useState(false);
-  const [first, setFirst] = useState<{ hold: LandingHoldDto; item: FirstItem } | null>(null);
   const line = useQuery({
     ...landingHoldLineQuery(holdId), enabled: open, refetchInterval: open ? 5_000 : false, refetchIntervalInBackground: false,
   });
@@ -318,7 +332,7 @@ export function HoldLine({ holdId, trigger }: { holdId: string; trigger: ReactEl
             )}
             {line.data.items.map((item) => (
               <LineItem key={`${item.kind}:${item.id ?? item.position}`} item={item}
-                onFirst={() => { setOpen(false); setFirst({ hold, item: { kind: item.kind as FirstItem['kind'], id: item.id! } }); }} />
+                onFirst={() => { setOpen(false); onFirst({ hold, item: { kind: item.kind as FirstItem['kind'], id: item.id! } }); }} />
             ))}
             {line.data.items.length === 0 ? <li className="hold-line-item hold-quiet">{t('projects.holdLineEmpty', { branch: hold.branch })}</li> : null}
           </ol>
@@ -326,7 +340,6 @@ export function HoldLine({ holdId, trigger }: { holdId: string; trigger: ReactEl
           <Alert type="error" title={t('projects.holdLineFailed')} description={(line.error as Error).message} />
         ) : <div className="hold-quiet">{t('common.loading')}</div>}
       </Popover>
-      {first ? <MergeFirstDialog {...first} onClose={() => setFirst(null)} /> : null}
     </>
   );
 }
@@ -370,9 +383,7 @@ function LineItem({ item, onFirst }: { item: LandingHoldLineItem; onFirst: () =>
  * Merge now: what it costs the holder, then the server's answer in the same dialog. `queue` first puts the merge in line,
  * for one that is not in it yet; it says whether it is in line now, or went straight in because the hold had ended.
  */
-function MergeFirstDialog({ hold, item, queue, onClose }: {
-  hold: LandingHoldDto; item: FirstItem; queue?: () => Promise<boolean>; onClose: () => void;
-}) {
+function MergeFirstDialog({ hold, item, queue, onClose }: MergeFirstAsk & { onClose: () => void }) {
   const { t } = useLocale();
   const { run, busy } = useHoldAction();
   const queued = useRef(false);
@@ -440,33 +451,32 @@ const heldLine = (hold: Pick<SessionMergeHoldDto, 'heldFor' | 'heldUntil'>, bran
     : t('projects.holdHeldFor', { branch, work: heldWork(hold.heldFor, t) });
 
 /** C, before the press: why the button queues, and Merge now for whoever may let a merge in first. */
-export function MergeHoldNote({ hold, target, sessionId, queue }: {
+export function MergeHoldNote({ hold, target, sessionId, queue, onFirst }: {
   hold: SessionMergeHoldDto; target: string; sessionId: string;
   /** Presses the bar's own merge; true when it is in line now. Absent where the bar offers no merge. */
   queue?: () => Promise<boolean>;
+  onFirst: (ask: MergeFirstAsk) => void;
 }) {
   const { t } = useLocale();
   // The hold as this reader may use it: `mergeFirst` is there only for whoever may let one in first.
   const line = useQuery({ ...landingHoldLineQuery(hold.holdId), enabled: !!queue, refetchInterval: 30_000, refetchIntervalInBackground: false });
-  const [asked, setAsked] = useState<LandingHoldDto | null>(null);
   const live = line.data?.hold;
   return (
     <div className="hold-note" data-merge-hold="true">
       <span>{heldLine(hold, hold.branch ?? target, t)}</span>
-      {(queue && live?.mergeFirst) || asked ? (
-        <button type="button" className="hold-link" onClick={() => setAsked(live!)}>{t('projects.holdMergeNow')}</button>
+      {queue && live?.mergeFirst ? (
+        <button type="button" className="hold-link" onClick={() => onFirst({ hold: live, item: { kind: 'SESSION_MERGE', id: sessionId }, queue })}>{t('projects.holdMergeNow')}</button>
       ) : null}
-      {asked ? <MergeFirstDialog hold={asked} item={{ kind: 'SESSION_MERGE', id: sessionId }} queue={queue} onClose={() => setAsked(null)} /> : null}
     </div>
   );
 }
 
 /** C, after the press: its place, which opens the line. */
-export function QueuedMergePlace({ queued }: { queued: QueuedMergeDto }) {
+export function QueuedMergePlace({ queued, onFirst }: { queued: QueuedMergeDto; onFirst: (ask: MergeFirstAsk) => void }) {
   const { t } = useLocale();
   return (
     <span className="hold-place" onClick={(event) => event.stopPropagation()}>
-      <HoldLine holdId={queued.holdId} trigger={
+      <HoldLine holdId={queued.holdId} onFirst={onFirst} trigger={
         <button type="button" className="hold-pill">{t('projects.holdQueued', { position: String(queued.position) })}</button>
       } />
     </span>

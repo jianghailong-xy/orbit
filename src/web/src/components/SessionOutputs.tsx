@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { BranchCommit, RunnerRepoHealth, MergeRecoveryAction } from '@orbit/shared';
 import { MergeOperationLine, MergeRepairStrip, mergeRecoveryChecking, mergeRecoveryFastForward } from './MergeRecoveryPanel';
 import { MainCheckoutBar } from './MainCheckout';
-import { MergeHoldNote, QueuedMergeNote, QueuedMergePlace } from './LandingHold';
+import { MergeHoldNote, QueuedMergeNote, QueuedMergePlace, useMergeFirst } from './LandingHold';
 import { pullRequestCard } from './LandingPullRequest';
 import { useMainCheckoutHost } from '../lib/mainCheckout';
 import { mergeSessionToMain, refreshSessionDiff } from '../api';
@@ -169,6 +169,7 @@ export function SessionOutputs({
   const machineNameOf = useMachineName();
   const message = useToast();
   const mainCheckout = useMainCheckoutHost();
+  const mergeFirst = useMergeFirst();
   // The changed file whose diff is shown in the drawer (null = drawer closed). Reset when the
   // open session changes so a switched-to session never inherits the previous one's open file.
   const [openFile, setOpenFile] = useState<string | null>(null);
@@ -337,6 +338,7 @@ export function SessionOutputs({
   return (
     <>
     {wedge}
+    {mergeFirst.dialog}
     <div className="wt-bar">
       {/* Clicking the row opens the review drawer (whose tree is the file browser); the
           branch-copy and action buttons stop propagation so they don't trigger it. */}
@@ -390,7 +392,7 @@ export function SessionOutputs({
             onCommit={onCommit}
           />
         )}
-        {queuedMerge ? <QueuedMergePlace queued={queuedMerge} /> : showMerge &&
+        {queuedMerge ? <QueuedMergePlace queued={queuedMerge} onFirst={mergeFirst.ask} /> : showMerge &&
           (diverged ? (
             <AdoptButton
               worktreeBranch={worktreeBranch as string}
@@ -441,7 +443,7 @@ export function SessionOutputs({
         />
       )}
       {queuedMerge ? <QueuedMergeNote queued={queuedMerge} target={mergeTargetName} sessionId={detail.id} /> : null}
-      {mergeHold ? <MergeHoldNote key={mergeHold.holdId} hold={mergeHold} target={mergeTargetName} sessionId={detail.id} queue={queueMerge} /> : null}
+      {mergeHold ? <MergeHoldNote key={mergeHold.holdId} hold={mergeHold} target={mergeTargetName} sessionId={detail.id} queue={queueMerge} onFirst={mergeFirst.ask} /> : null}
       {recovery && recoveryOperating && <MergeOperationLine action={detail.mergeRecoveryAction}
         target={recovery.targetBranch} requestedAt={detail.mergeRequestedAt} runner={detail.assignedRunner && {
           ...detail.assignedRunner,

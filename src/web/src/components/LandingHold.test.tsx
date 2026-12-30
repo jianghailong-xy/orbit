@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, type ReactNode } from 'react';
+import { act, useState, type ReactNode } from 'react';
 import type { LandingHoldDto, LandingHoldLineItem, LandingHoldSubject, ProjectLandingCandidateDto, QueuedMergeDto, SessionMergeHoldDto } from '@orbit/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, api, type SessionDetail } from '../api';
@@ -365,6 +365,31 @@ describe('Merge now', () => {
     await press('Merge first');
     expect(posts().map(([path]) => path)).toEqual(['/sessions/S/merge', '/landing-holds/H/merge-first', '/landing-holds/H/merge-first']);
     expect(posts()[2]![1]).toEqual({ kind: 'SESSION_MERGE', id: 'S' });
+  });
+
+  it('keeps the answer on screen when the bar it was asked from moves on', async () => {
+    answers['/sessions/S/merge'] = () => ({ outcome: 'QUEUED_BEHIND_HOLD' });
+    answered({});
+    let show!: (over: Partial<SessionDetail>) => void;
+    function Bar() {
+      const [over, setOver] = useState<Partial<SessionDetail>>({ mergeHold: before });
+      show = setOver;
+      return <SessionOutputs onMergeToMain={() => undefined} detail={{
+        id: 'S', isolationStatus: 'worktree', branch: 'orbit/x', changedFiles: [{ path: 'a.ts', additions: 1, deletions: 0 }], worktreeDirty: false, mergeTarget: 'develop', ...over,
+      } as unknown as SessionDetail} />;
+    }
+    await draw(<Bar />);
+    await press('Merge now instead…');
+    for (const over of [{ queuedMerge: queued() }, { mergeStatus: 'pending' as const }]) {
+      await act(async () => show(over));
+      expect(find('Merge first')).toBeDefined();
+    }
+    await press('Merge first');
+    expect(document.querySelector('[data-merge-first]')!.textContent).toBe('It is going into develop now.');
+    await act(async () => show({ mergeStatus: 'merged' }));
+    expect(document.querySelector('[data-merge-first]')).not.toBeNull();
+    await press('Close');
+    expect(document.querySelector('[data-merge-first]')).toBeNull();
   });
 
   it('is not offered to whoever may not let a merge in first', async () => {
