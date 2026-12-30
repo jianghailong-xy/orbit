@@ -10451,8 +10451,6 @@ export class RunnerApiController {
    * queued is logged — the owner's Check again is still there.
    */
   private async checkRecoveryAfterTurn(sessionId: string, check: RepairCheckAfter, endedAt: Date): Promise<void> {
-    await settleQueuedCommit(this.prisma, sessionId).catch((error) => this.logger.warn(
-      `the commit of ${sessionId}'s queued merge was not settled: ${error instanceof Error ? error.message : error}`));
     // First the merge this session asked for of itself during the turn: it is what the session wanted
     // done, and a recovery check queued ahead of it would leave it nothing to queue.
     if (check.merge) {
@@ -10474,6 +10472,8 @@ export class RunnerApiController {
           + `${error instanceof Error ? error.message : error}`);
       }
     }
+    await settleQueuedCommit(this.prisma, sessionId).catch((error) => this.logger.warn(
+      `the commit of ${sessionId}'s queued merge was not settled: ${error instanceof Error ? error.message : error}`));
   }
 
   @UseGuards(RunnerAuthGuard)
