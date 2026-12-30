@@ -235,7 +235,7 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
       targetBranch = target.branch;
     }
 
-    if (request.kind === 'push') targetBranch = pushedBranch(health);
+    if (request.kind === 'push' && landingHoldsInUse()) targetBranch = pushedBranch(health);
 
     const root = health?.root ?? request.root;
     await this.expire({ runnerId: runner.id });

@@ -2215,7 +2215,7 @@ export class SessionsService implements OnModuleDestroy {
       clientRequestId: _clientRequestId,
       ...publicSession
     } = session;
-    return withSessionState(publicSession);
+    return withSessionState(withoutQueuedMergeColumns(publicSession));
   }
 
   /** The session an earlier POST /sessions with this key made, answered as `create` answered it then (migration 1730). */
@@ -2232,7 +2232,7 @@ export class SessionsService implements OnModuleDestroy {
       clientRequestId: _clientRequestId,
       ...publicSession
     } = session;
-    return withSessionState(publicSession);
+    return withSessionState(withoutQueuedMergeColumns(publicSession));
   }
 
   /**
@@ -2655,7 +2655,7 @@ export class SessionsService implements OnModuleDestroy {
     await this.wakeManagedRunner(session.assignedRunnerId, 'session');
     this.realtime.publishSessionCreated(session.id);
     // The workspace by name too, so whoever asked sees at once where the import landed.
-    return { ...withSessionState(session), workspace: { id: workspace.id, name: workspace.name } };
+    return { ...withSessionState(withoutQueuedMergeColumns(session)), workspace: { id: workspace.id, name: workspace.name } };
   }
 
   /**
@@ -6578,8 +6578,11 @@ export class SessionsService implements OnModuleDestroy {
     const queuedMerge = await queuedMergeDto(this.prisma, viewer, session);
     const detail = withSessionCapabilities({
       ...withoutQueuedMergeColumns(rest),
-      queuedMerge,
-      mergeHold: rest.branch && !queuedMerge ? await mergeHoldDto(this.prisma, viewer, session, mergeTarget) : null,
+      // Neither field where no repository is switched on, unless a merge queued before that still waits.
+      ...(landingHoldsInUse() || queuedMerge ? {
+        queuedMerge,
+        mergeHold: rest.branch && !queuedMerge ? await mergeHoldDto(this.prisma, viewer, session, mergeTarget) : null,
+      } : {}),
       // Which chat door opened it, for the header's origin tag (@orbit/shared SESSION_ORIGIN_TAGS: From Wiki, From
       // Drive, From Scheduled, Feishu, DingTalk); null for every other session. `openedBy` itself stays internal.
       chatOrigin: sessionChatOrigin({ wikiChatSpaceId: rest.wikiChatSpaceId, openedBy, scheduleChatAt: rest.scheduleChatAt }),
@@ -6746,12 +6749,12 @@ export class SessionsService implements OnModuleDestroy {
     });
     const latestTurn = latest ? turnStateOf(latest) : null;
     if (latest && (latestTurn === 'QUEUED' || latestTurn === 'IN_FLIGHT')) {
-      return withSessionState(latest);
+      return withSessionState(withoutQueuedMergeColumns(latest));
     }
     // A repair that was not released by a failure (common/session-release.ts).
     if (latest && !releaseWasFailure(latest)) {
       const continued = await this.continueMergeRepair(ownerId, latest, mergeRecoveryContinuePrompt(recovery, preparePR));
-      if (continued) return withSessionState(continued);
+      if (continued) return withSessionState(withoutQueuedMergeColumns(continued));
     }
 
     const created = await this.create(
