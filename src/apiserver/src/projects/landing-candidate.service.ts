@@ -94,6 +94,7 @@ import {
   reapLandingHolds,
 } from './landing-hold';
 import { holdOnBranch, landingHoldsInUse, waitsFor } from './landing-hold-check';
+import { recordSkipInTx } from './landing-hold-figures';
 import { LandingHoldLineService } from './landing-hold-line.service';
 import { candidateHolds, personReading, sessionReading, type HoldReader } from './landing-hold-view';
 import { openCandidateLanding, settleCandidateLanding } from './landing-session';
@@ -2006,9 +2007,10 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         if (cancelled.count === 0) return false;
         assertValidCandidateTransition(candidate.state, 'QUEUED_TO_LAND');
       }
-      await tx.projectLandingCandidate.update({
-        where: { id: candidateId }, data: { state: 'QUEUED_TO_LAND', landSkippedAt: now }, select: { id: true },
+      const { queuedToLandAt } = await tx.projectLandingCandidate.update({
+        where: { id: candidateId }, data: { state: 'QUEUED_TO_LAND', landSkippedAt: now }, select: { queuedToLandAt: true },
       });
+      await recordSkipInTx(tx, { kind: 'PROJECT_LANDING', id: candidateId, queuedAt: queuedToLandAt! }, 'NOT_CLAIMED', now);
       return true;
     }, loggedRetry(this.logger, 'landingCandidate.takeBackLanding'));
   }

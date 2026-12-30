@@ -310,6 +310,7 @@ import {
 } from './landing-fix-turn-key';
 import { branchName } from '../projects/project-criterion-landing';
 import { landingHoldsInUse, mustWaitFor } from '../projects/landing-hold-check';
+import { recordMergeLeftInTx, recordMergeWaitsInTx, recordSkipInTx, type DelayedLeft } from '../projects/landing-hold-figures';
 import { lockHoldInTx } from '../projects/landing-hold-line';
 import { settleDeliveredIdentityAfterFinish } from '../projects/project-integration-job';
 import { INTEGRATION_ITEM_KINDS, openItemBeingRedone, openItemInWorkSessionHands, openItemOwed, openItemVisible } from '../projects/project-open-item';
@@ -11556,6 +11557,7 @@ export class SessionsService implements OnModuleDestroy {
           ...also,
         },
       });
+      await recordMergeWaitsInTx(tx, behind.id, { id, queuedAt: now, requestedBy: options.requestedBy ?? null });
       return { outcome: { behindHold: true as const }, operationId: null, queuedOn: null };
     }
     const operationId = randomUUID();
@@ -11681,11 +11683,13 @@ export class SessionsService implements OnModuleDestroy {
       }, { lock: true })) {
         return 'NOT_YET' as const;
       }
-      const leave = async (data: Prisma.SessionUncheckedUpdateInput = {}) => {
+      const waited = { id, queuedAt: session.mergeHeldAt };
+      const leave = async (left: DelayedLeft, data: Prisma.SessionUncheckedUpdateInput = {}) => {
         await tx.session.update({ where: { id }, data: { ...QUEUED_MERGE_CLEARED, ...data } });
+        await recordMergeLeftInTx(tx, waited, left, now);
         return 'LEFT' as const;
       };
-      if (session.deletedAt || session.assignedRunnerId !== session.mergeHeldRunnerId) return leave();
+      if (session.deletedAt || session.assignedRunnerId !== session.mergeHeldRunnerId) return leave('WITHDRAWN');
       const cannotGo = session.mergeStatus === 'pending' || session.commitStatus === 'pending' ? 'BUSY'
         : !runnerIsOnline(session.assignedRunner, now.getTime()) ? 'RUNNER_OFFLINE'
           : SessionsService.mergeWaitsForTurn(session) && mergeFencesTurn(session.assignedRunner?.capabilities) ? 'TURN_RUNNING'
@@ -11695,6 +11699,7 @@ export class SessionsService implements OnModuleDestroy {
         // Out of its line, it is looked at every minute; it was passed over once.
         if (holdId || !session.mergeHeldSkippedAt) {
           await tx.session.update({ where: { id }, data: { mergeHeldSkippedAt: now, mergeHeldSkippedReason: cannotGo } });
+          await recordSkipInTx(tx, { kind: 'SESSION_MERGE', ...waited }, cannotGo, now);
         }
         return session.mergeHeldSkippedAt ? 'SKIPPED_AGAIN' as const : 'SKIPPED' as const;
       }
@@ -11716,15 +11721,16 @@ export class SessionsService implements OnModuleDestroy {
           requestedBySessionId: session.mergeHeldBySessionId,
           itsTurn: true,
         });
-        if (!queued.operationId) return leave({ ...settled, mergeStatus: 'merged', mergeError: null });
+        if (!queued.operationId) return leave('ALREADY_MERGED', { ...settled, mergeStatus: 'merged', mergeError: null });
         queuedOn = queued.queuedOn;
+        await recordMergeLeftInTx(tx, waited, 'SENT', now);
         // The time a runner has to take it up counts from here.
         if (holdId) await tx.landingHold.update({ where: { id: holdId }, data: { turnAt: now }, select: { id: true } });
         return 'SENT' as const;
       } catch (error) {
         // queueMerge refuses before it writes anything, so this transaction is still good to write in.
         if (!(error instanceof HttpException)) throw error;
-        return leave({ ...settled, mergeStatus: 'error', mergeError: error.message });
+        return leave('REFUSED', { ...settled, mergeStatus: 'error', mergeError: error.message });
       }
     }, loggedRetry(this.logger, 'sessions.dispatchQueuedMerge'));
     if (queuedOn) this.realtime.notifyRunnerWake(queuedOn);
@@ -11756,8 +11762,9 @@ export class SessionsService implements OnModuleDestroy {
   /** Take a waiting merge out of the line. What is merged or running already is not undone. */
   async cancelQueuedMerge(ownerId: string, id: string, by: { personId: string } | { sessionId: string }) {
     await withTransactionRetry(this.prisma, async (tx) => {
-      await this.lockQueuedMerge(tx, ownerId, id, by);
+      const { mergeHeldAt } = await this.lockQueuedMerge(tx, ownerId, id, by);
       await tx.session.update({ where: { id }, data: QUEUED_MERGE_CLEARED });
+      await recordMergeLeftInTx(tx, { id, queuedAt: mergeHeldAt! }, 'CANCELLED', new Date());
     }, loggedRetry(this.logger, 'sessions.cancelQueuedMerge'));
     this.realtime.publishSessionUpdated(id);
     this.mergeLine?.();
