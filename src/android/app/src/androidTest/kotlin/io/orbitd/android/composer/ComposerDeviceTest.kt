@@ -605,6 +605,43 @@ class ComposerDeviceTest {
         assertEquals(2, ids.size)
     }
 
+    /** Orbit's own model for a person with none (docs/mocks/orbit-models/01-first-message): the message held under the offer, the ways to
+     * connect one, the press that sends it, and the cards that say why the free use stopped. */
+    @Test fun orbitModelsOfferAndStops() = journey("orbit-models") {
+        val engines = """"name":"Orbit Cloud","engines":[{"engine":"claude","installed":true,"auth":"no"},{"engine":"codex","installed":true,"auth":"no"},{"engine":"opencode","installed":true}]"""
+        login("""{"runnerExtra":{$engines},"providers":[],"orbitModels":{"eligible":true,"reason":null,"accepted":false,"provider":"orbit-models",
+            "models":[{"value":"deepseek-flash","label":"DeepSeek V4.1 Flash","contextWindow":1000000}],"defaultModel":"deepseek-flash"}}""")
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.startNewSession()
+        val chip = hasTestTag("composer-model") and isEnabled()
+        compose.waitUntil(20000) { compose.onAllNodes(chip and hasText("DeepSeek V4.1 Flash")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("composer-input").performTextInput("Build me a landing page for a bakery")
+        clickSendWhenEnabled()
+        compose.waitUntil(10000) { compose.onAllNodesWithTag("orbit-model-card").fetchSemanticsNodes().isNotEmpty() }
+        shellBytes("input keyevent KEYCODE_BACK"); SystemClock.sleep(800); compose.waitForIdle(); capture("orbit-offer")
+        assertEquals(0, stats()["creations"]!!.jsonArray.size)
+        compose.onNodeWithTag("orbit-model-connect").performScrollTo().performClick()
+        compose.waitForIdle(); capture("orbit-connect")
+        compose.onNodeWithTag("orbit-model-back").performScrollTo().performClick()
+        // What the session it opens is: its page reads the session's detail.
+        control("""{"extraDetail":{"engine":"opencode","provider":"orbit-models","model":"deepseek-flash","effort":null}}""")
+        compose.onNodeWithTag("orbit-model-start").performScrollTo().performClick()
+        awaitCreatedSession()
+        val sent = stats()["creations"]!!.jsonArray.single().jsonObject
+        assertEquals(listOf("opencode", "orbit-models", "deepseek-flash"), listOf("engine", "provider", "model").map { sent[it]!!.jsonPrimitive.content })
+        compose.waitUntil(10000) { compose.onAllNodes(hasTestTag("composer-model") and hasText("Orbit · DeepSeek V4.1 Flash")).fetchSemanticsNodes().isNotEmpty() }
+        SystemClock.sleep(800); compose.waitForIdle(); capture("orbit-session")
+        for ((name, code) in listOf("used-up" to "ORBIT_MODELS_CREDIT_USED_UP", "daily-limit" to "ORBIT_MODELS_FREE_DAILY_LIMIT", "ended" to "ORBIT_MODELS_CREDIT_ENDED",
+            "held" to "ORBIT_MODELS_CREDIT_HELD", "none" to "ORBIT_MODELS_CREDIT_NONE")) {
+            login("""{"runnerExtra":{$engines},"providers":[],"extraDetail":{"engine":"opencode","provider":"orbit-models","model":"deepseek-flash","effort":null},
+                "rows":[{"seq":1,"type":"user","payload":{"text":"Build me a landing page for a bakery"}},
+                {"seq":2,"type":"assistant","payload":{"text":"I have the page's first section in place. Next I will add the menu."}},
+                {"seq":3,"type":"error","payload":{"message":"OpenCode: APIError: stopped","code":"$code"}}]}""")
+            compose.waitUntil(15000) { compose.onAllNodesWithTag("orbit-models-stop:$code").fetchSemanticsNodes().isNotEmpty() }
+            SystemClock.sleep(800); compose.waitForIdle(); capture("orbit-stop-$name")
+        }
+    }
+
     @Test fun newSessionUsesWorkspaceDraftAndNavigatesAfterCreation() = journey("new-session") {
         login()
         compose.onNodeWithContentDescription("Back").performClick()
