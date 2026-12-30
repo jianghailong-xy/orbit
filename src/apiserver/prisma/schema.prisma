@@ -680,6 +680,7 @@ model Account {
   members         AccountMember[]
   invites         AccountInvite[]
   billing         BillingAccount? // what it pays in and up to how much, and its paid periods (2488)
+  billingLimitRecords BillingLimitRecord[] // what its limits would have held or refused (2490)
   workMoveRequests WorkMoveRequest[]
   patDeviceLogins PatDeviceLogin[] // the `orbit login` requests approved in this account (2357)
   // The user a PERSONAL account is; null for a TEAM account. The two ids are the same, so this is no foreign key in the
@@ -876,6 +877,31 @@ model BillingEntry {
   @@unique([billingAccountId, periodId, through])
   @@index([actorId])
   @@map("billing_entry")
+}
+
+/// What a limit would have held or refused while limits are only recorded (docs/account-balance-design.md §5, migration 2490):
+/// one row for each decision, written with what was started all the same. None is written while limits are enforced.
+model BillingLimitRecord {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  accountId         String   @map("account_id") @db.Uuid
+  // 'SANDBOX' (a create or a wake) | 'MORE_TIME' | 'SERVICE'.
+  asked             String
+  // The sandbox or the service asked for (history, no foreign key).
+  sandboxId         String?  @map("sandbox_id") @db.Uuid
+  serviceId         String?  @map("service_id") @db.Uuid
+  // 'HELD' | 'REFUSED', and why: a managed_sandbox.allowance_hold, or 'OVER_PLAN'.
+  outcome           String
+  reason            String
+  cpu               Int
+  // What starting it needed and what was left, where that decided it.
+  neededMillicoreMs BigInt?  @map("needed_millicore_ms")
+  leftMillicoreMs   BigInt?  @map("left_millicore_ms")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, createdAt])
+  @@map("billing_limit_record")
 }
 
 /// A person in an account, and their role there (docs/team-design.md §4, migration 2342). A PERSONAL account has one:
@@ -13193,7 +13219,7 @@ model ManagedSandbox {
   queuedMs              Int                        @default(0) @map("queued_ms")
   /// Why it is queued now (§16.11): set at each entry and by each refused try of a pass; null unless QUEUED (2223).
   queueCause            ManagedSandboxQueueCause?  @map("queue_cause")
-  /// Why it is held by its account's or member's allowance ('RUNNING' | 'CORE_HOURS' | 'MEMBER_CAP'); null unless QUEUED (2433).
+  /// Why it is held by its account's or member's allowance (accounts/allowances.ts#SandboxAllowanceHold); null unless QUEUED (2433).
   allowanceHold         String?                    @map("allowance_hold")
   /// The first refusal of a Pod while the namespace held no other Pod of the deployment (§16.4's cannot-fit rule);
   /// cleared by any other outcome.

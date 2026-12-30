@@ -112,6 +112,9 @@ export function teamTerms(team: PlanOf, seatedMembers: number, at: Date = new Da
 export const TEAM_PLAN_NOT_STARTED = 'TEAM_PLAN_NOT_STARTED';
 export const PLAN_NOT_STARTED_REASON = "this team's plan has not started, and an administrator of this Orbit server must start it";
 
+/** Why a sandbox waits on its account's or member's allowance rather than cluster room (§8.1, migrations 2433, 2488, 2490). */
+export type SandboxAllowanceHold = 'RUNNING' | 'CORE_HOURS' | 'BALANCE_EMPTY' | 'SPEND_CAP' | 'MEMBER_CAP' | 'PLAN_NOT_STARTED';
+
 /** Whether `account` is a team that has nothing of the Team plan now. */
 export const planNotStarted = (account: PlanOf & { kind: AccountKind }, at?: Date): boolean =>
   account.kind === 'TEAM' && !teamTerms(account, 0, at).started;
