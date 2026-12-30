@@ -19,13 +19,39 @@ import { RegistryImageResolver } from './sandbox-registry';
 import type { SandboxRuntime } from './sandbox-worker';
 import { S3ServiceBackupBucket, type ServiceBackupConfig } from './service-backup-bucket';
 import { SERVICE_BACKUPS, ServiceBackups } from './service-backups';
-import { ServiceLifecycle } from './service-lifecycle';
+import { ServiceLifecycle, type ServiceNotice } from './service-lifecycle';
 
 export const SERVICE_LIFECYCLE = Symbol('SERVICE_LIFECYCLE');
 export const SERVICE_BILLING_SWEEP_EVERY_MS = 60_000;
 
 const POLL_MS = 5_000;
 const log = new Logger('HostedServices');
+
+export async function deliverServicePushNotice(
+  prisma: Pick<PrismaClient, 'account' | 'accountMember'>,
+  push: {
+    notifyOwner(
+      accountId: string,
+      notice: { title: string; message: string; priority: 'normal' },
+      userId?: string,
+    ): Promise<{ delivered: boolean; reason?: string }>;
+  },
+  accountId: string,
+  { serviceId, kind, title, message }: ServiceNotice,
+  ownerUserIds?: readonly string[],
+  logger: Pick<Logger, 'warn'> = log,
+): Promise<void> {
+  if (!billingEnabled()) {
+    const sent = await push.notifyOwner(accountId, { title, message, priority: 'normal' });
+    if (!sent.delivered) logger.warn(`The ${kind} notice of hosted service ${serviceId} reached no device: ${sent.reason}.`);
+    return;
+  }
+  const recipients = ownerUserIds ?? await accountOwnerUserIds(prisma, accountId);
+  for (const userId of recipients) {
+    const sent = await push.notifyOwner(accountId, { title, message, priority: 'normal' }, userId);
+    if (!sent.delivered) logger.warn(`The ${kind} notice of hosted service ${serviceId} reached no device of ${userId}: ${sent.reason}.`);
+  }
+}
 
 export function createServiceLifecycle(
   prisma: PrismaClient,
@@ -43,14 +69,10 @@ export function createServiceLifecycle(
       profile.sandbox, profile.environmentId, new RegistryImageResolver(), {
         enabled: enabled && !!profile.sandbox.preview,
         backups,
-        notify: async (accountId, { serviceId, kind, title, message }, ownerUserIds) => {
+        notify: async (accountId, notice, ownerUserIds) => {
           const { PushService } = await import('../push/push.service.js');
           const push = moduleRef.get(PushService, { strict: false });
-          const recipients = ownerUserIds ?? await accountOwnerUserIds(prisma, accountId);
-          for (const userId of recipients) {
-            const sent = await push.notifyOwner(accountId, { title, message, priority: 'normal' }, userId);
-            if (!sent.delivered) log.warn(`The ${kind} notice of hosted service ${serviceId} reached no device of ${userId}: ${sent.reason}.`);
-          }
+          await deliverServicePushNotice(prisma, push, accountId, notice, ownerUserIds, log);
         },
       });
   } catch {
@@ -95,6 +117,9 @@ export class ServiceSweep {
             { serviceWarned3dAt: { not: null } },
             { serviceWarned30mAt: { not: null } },
             { serviceStoppedAt: { not: null } },
+            { serviceRecordedWarned3dAt: { not: null } },
+            { serviceRecordedWarned30mAt: { not: null } },
+            { serviceRecordedStoppedAt: { not: null } },
           ],
         },
         select: { accountId: true },
@@ -106,7 +131,10 @@ export class ServiceSweep {
       try {
         const decision = await decideServiceBilling(db, deploymentId, accountId, this.lifecycle.enabled, now);
         if (decision.action === 'stop') {
-          for (const id of decision.serviceIds) await this.lifecycle.stopForBilling(id, decision.stopReason);
+          for (const id of decision.serviceIds) {
+            await this.lifecycle.stopForBilling(id, decision.stopReason)
+              .catch(() => log.error(`Hosted service ${id} could not be stopped for billing. The next sweep will retry it.`));
+          }
         } else if (decision.action === 'warn') {
           await this.lifecycle.notify(
             accountId,
@@ -115,7 +143,10 @@ export class ServiceSweep {
             ),
           );
         } else if (decision.action === 'restart') {
-          for (const id of decision.serviceIds) await this.lifecycle.restartForBilling(id);
+          for (const id of decision.serviceIds) {
+            await this.lifecycle.restartForBilling(id)
+              .catch(() => log.error(`Hosted service ${id} could not be restarted after grant. The next sweep will retry it.`));
+          }
         }
       } catch {
         log.error(`Hosted service billing sweep failed for account ${accountId}. The next sweep will retry it.`);

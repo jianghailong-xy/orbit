@@ -1,6 +1,7 @@
 import { ACCOUNT_STATE, accountOff } from '../auth/disabled-accounts';
 import {
   accountOwnerUserIds,
+  clearSandboxBillingStoppedMark,
   decideSandboxBilling,
   sandboxBillingStoppedForOwners,
   sandboxBillingWarningForOwners,
@@ -231,7 +232,14 @@ export class SandboxSweep {
         distinct: ['accountId'],
       }),
       this.prisma.billingLimitState.findMany({
-        where: { OR: [{ sandboxWarnedAt: { not: null } }, { sandboxStoppedAt: { not: null } }] },
+        where: {
+          OR: [
+            { sandboxWarnedAt: { not: null } },
+            { sandboxStoppedAt: { not: null } },
+            { sandboxRecordedWarnedAt: { not: null } },
+            { sandboxRecordedStoppedAt: { not: null } },
+          ],
+        },
         select: { accountId: true },
       }),
     ]);
@@ -246,23 +254,37 @@ export class SandboxSweep {
           );
           await this.tellOwners(accountId, ownerNotice);
           for (const row of decision.sandboxes) {
-            if (!row.runsForSessionId || await wokenByOwner(this.prisma, row)) continue;
-            await this.tell(
-              row,
-              `billing-warn:${decision.warnedAt.getTime()}`,
-              sandboxBillingWarningForSession(row, decision.leftMillicoreMs, decision.rateCpu, decision.depletionReason),
-            );
+            try {
+              if (!row.runsForSessionId || await wokenByOwner(this.prisma, row)) continue;
+              await this.tell(
+                row,
+                `billing-warn:${decision.warnedAt.getTime()}`,
+                sandboxBillingWarningForSession(row, decision.leftMillicoreMs, decision.rateCpu, decision.depletionReason),
+              );
+            } catch (error) {
+              this.log.warn(`sandbox ${row.id}: its session could not be sent the billing warning: ${(error as Error).message}`);
+            }
           }
         } else if (decision.action === 'stop') {
+          let stoppedAny = false;
           for (const row of decision.sandboxes) {
-            await this.lifecycle.note(row, { failure: decision.failureDetail });
-            await this.stop(row, decision.stopReason, report);
+            try {
+              await this.lifecycle.note(row, { failure: decision.failureDetail });
+              await this.stop(row, decision.stopReason, report);
+              stoppedAny = true;
+            } catch (error) {
+              this.log.error(`sandbox ${row.id}: the billing stop failed on it and tries again next minute: ${(error as Error).message}`);
+            }
           }
           if (decision.notifyOwners) {
-            await this.tellOwners(
-              accountId,
-              sandboxBillingStoppedForOwners(decision.sandboxes, decision.stopReason, decision.depletionReason),
-            );
+            if (stoppedAny) {
+              await this.tellOwners(
+                accountId,
+                sandboxBillingStoppedForOwners(decision.sandboxes, decision.stopReason, decision.depletionReason),
+              );
+            } else {
+              await clearSandboxBillingStoppedMark(this.prisma, accountId);
+            }
           }
         }
       } catch (error) {

@@ -906,19 +906,28 @@ model BillingLimitRecord {
   @@map("billing_limit_record")
 }
 
-/// Which running-compute warning and record-only stop crossings have fired for an account (docs/account-balance-design.md
-/// §5, migration 2491), cleared once what is left rises above the threshold again.
+/// Which running-compute warning and stop crossings have fired for an account (docs/account-balance-design.md §5,
+/// migration 2491), keeping record-only crossings distinct from enforced notices so turning enforcement on still warns and
+/// notifies owners once before or upon stopping. Cleared once what is left rises above the threshold again.
 model BillingLimitState {
-  accountId          String    @id @map("account_id") @db.Uuid
-  sandboxWarnedAt    DateTime? @map("sandbox_warned_at") @db.Timestamptz(3)
-  sandboxWarnedCpu   Int?      @map("sandbox_warned_cpu")
-  sandboxStoppedAt   DateTime? @map("sandbox_stopped_at") @db.Timestamptz(3)
-  serviceWarned3dAt  DateTime? @map("service_warned_3d_at") @db.Timestamptz(3)
-  serviceWarned3dCpu Int?      @map("service_warned_3d_cpu")
-  serviceWarned30mAt DateTime? @map("service_warned_30m_at") @db.Timestamptz(3)
-  serviceWarned30mCpu Int?     @map("service_warned_30m_cpu")
-  serviceStoppedAt   DateTime? @map("service_stopped_at") @db.Timestamptz(3)
-  machineStoppedAt   DateTime? @map("machine_stopped_at") @db.Timestamptz(3)
+  accountId                  String    @id @map("account_id") @db.Uuid
+  sandboxWarnedAt            DateTime? @map("sandbox_warned_at") @db.Timestamptz(3)
+  sandboxWarnedCpu           Int?      @map("sandbox_warned_cpu")
+  sandboxStoppedAt           DateTime? @map("sandbox_stopped_at") @db.Timestamptz(3)
+  sandboxRecordedWarnedAt    DateTime? @map("sandbox_recorded_warned_at") @db.Timestamptz(3)
+  sandboxRecordedWarnedCpu   Int?      @map("sandbox_recorded_warned_cpu")
+  sandboxRecordedStoppedAt   DateTime? @map("sandbox_recorded_stopped_at") @db.Timestamptz(3)
+  serviceWarned3dAt          DateTime? @map("service_warned_3d_at") @db.Timestamptz(3)
+  serviceWarned3dCpu         Int?      @map("service_warned_3d_cpu")
+  serviceWarned30mAt         DateTime? @map("service_warned_30m_at") @db.Timestamptz(3)
+  serviceWarned30mCpu        Int?      @map("service_warned_30m_cpu")
+  serviceStoppedAt           DateTime? @map("service_stopped_at") @db.Timestamptz(3)
+  serviceRecordedWarned3dAt  DateTime? @map("service_recorded_warned_3d_at") @db.Timestamptz(3)
+  serviceRecordedWarned3dCpu Int?      @map("service_recorded_warned_3d_cpu")
+  serviceRecordedWarned30mAt DateTime? @map("service_recorded_warned_30m_at") @db.Timestamptz(3)
+  serviceRecordedWarned30mCpu Int?     @map("service_recorded_warned_30m_cpu")
+  serviceRecordedStoppedAt   DateTime? @map("service_recorded_stopped_at") @db.Timestamptz(3)
+  machineStoppedAt           DateTime? @map("machine_stopped_at") @db.Timestamptz(3)
 
   account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
 

@@ -12,7 +12,7 @@ import {
   canRestartLimitStoppedServicesInTx,
   LIMIT_STOPPED_SERVICE_REASONS,
 } from '../accounts/billing-running';
-import { billingEnabled } from '../accounts/billing-switch';
+import { billingEnabled, billingLimitsEnforced } from '../accounts/billing-switch';
 import { accountOff } from '../auth/disabled-accounts';
 import { redactSecrets } from '../common/secret-redaction';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
@@ -829,18 +829,26 @@ export class ServiceLifecycle {
     }
     const waiting = row.nextRetryAt !== null && row.nextRetryAt > this.now();
     if (row.state === 'CRASH_LOOP' && row.nextRetryAt && !waiting) {
-      if (billingEnabled()) {
-        const blocked = planNotStarted(row.account)
-          || planNotStarted(row.account, this.now())
-          || (await this.db.$transaction((tx) => this.overPlan(tx, row))) !== null;
-        if (blocked) {
-          await this.db.managedService.update({ where: { id, state: row.state, stopReason: row.stopReason }, data: { nextRetryAt: null } });
+      if (billingEnabled() && billingLimitsEnforced()) {
+        const limit: ComputeLimit | null = planNotStarted(row.account) || planNotStarted(row.account, this.now())
+          ? { reason: 'PLAN_NOT_STARTED' }
+          : await this.db.$transaction((tx) => this.overPlan(tx, row));
+        if (limit) {
+          const failure = limitRefusal(
+            limit,
+            'The app kept failing, and Orbit did not try it again',
+            'Start it again once the limit allows.',
+          ).message;
+          await this.db.managedService.update({
+            where: { id, state: row.state, stopReason: row.stopReason },
+            data: { nextRetryAt: null, failure },
+          });
           return;
         }
       }
       await this.db.managedService.update({ where: { id, state: row.state, stopReason: row.stopReason }, data: {
         state: 'DEPLOYING', stopReason: null, stoppedAt: null, stopNoticeAt: null, nextRetryAt: null, stateDeadlineAt: null,
-        podFailureTimes: [], crashCount: 0, crashWindowStartedAt: null,
+        podFailureTimes: [], crashCount: 0, crashWindowStartedAt: null, failure: null,
         health: 'UNHEALTHY', healthDetail: 'The app kept failing. Orbit is starting it again.',
       } });
       return;
@@ -946,6 +954,11 @@ export class ServiceLifecycle {
 
   async notify(accountId: string, notice: ServiceNotice): Promise<void> {
     if (!this.options.notify) return;
+    if (!billingEnabled()) {
+      await this.options.notify(accountId, notice)
+        .catch(() => logger.warn(`The ${notice.kind} notice of hosted service ${notice.serviceId} was not sent.`));
+      return;
+    }
     const owners = await accountOwnerUserIds(this.db, accountId).catch(() => [accountId]);
     await this.options.notify(accountId, notice, owners)
       .catch(() => logger.warn(`The ${notice.kind} notice of hosted service ${notice.serviceId} was not sent.`));

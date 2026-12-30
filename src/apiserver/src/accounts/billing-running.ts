@@ -73,11 +73,19 @@ const EMPTY_STATE: Omit<BillingLimitState, 'accountId'> = {
   sandboxWarnedAt: null,
   sandboxWarnedCpu: null,
   sandboxStoppedAt: null,
+  sandboxRecordedWarnedAt: null,
+  sandboxRecordedWarnedCpu: null,
+  sandboxRecordedStoppedAt: null,
   serviceWarned3dAt: null,
   serviceWarned3dCpu: null,
   serviceWarned30mAt: null,
   serviceWarned30mCpu: null,
   serviceStoppedAt: null,
+  serviceRecordedWarned3dAt: null,
+  serviceRecordedWarned3dCpu: null,
+  serviceRecordedWarned30mAt: null,
+  serviceRecordedWarned30mCpu: null,
+  serviceRecordedStoppedAt: null,
   machineStoppedAt: null,
 };
 
@@ -196,20 +204,43 @@ function resetCrossings(
   const next = {
     ...prev,
     sandboxStoppedAt: null,
+    sandboxRecordedStoppedAt: null,
     serviceStoppedAt: null,
+    serviceRecordedStoppedAt: null,
     machineStoppedAt: null,
   };
   if (next.sandboxWarnedAt && aboveThreshold(reading.leftMillicoreMs, reading.rateCpu, next.sandboxWarnedCpu, BILLING_WARN_30M_MS)) {
     next.sandboxWarnedAt = null;
     next.sandboxWarnedCpu = null;
   }
+  if (
+    next.sandboxRecordedWarnedAt
+    && aboveThreshold(reading.leftMillicoreMs, reading.rateCpu, next.sandboxRecordedWarnedCpu, BILLING_WARN_30M_MS)
+  ) {
+    next.sandboxRecordedWarnedAt = null;
+    next.sandboxRecordedWarnedCpu = null;
+  }
   if (next.serviceWarned30mAt && aboveThreshold(reading.leftMillicoreMs, reading.rateCpu, next.serviceWarned30mCpu, BILLING_WARN_30M_MS)) {
     next.serviceWarned30mAt = null;
     next.serviceWarned30mCpu = null;
   }
+  if (
+    next.serviceRecordedWarned30mAt
+    && aboveThreshold(reading.leftMillicoreMs, reading.rateCpu, next.serviceRecordedWarned30mCpu, BILLING_WARN_30M_MS)
+  ) {
+    next.serviceRecordedWarned30mAt = null;
+    next.serviceRecordedWarned30mCpu = null;
+  }
   if (next.serviceWarned3dAt && aboveThreshold(reading.leftMillicoreMs, reading.rateCpu, next.serviceWarned3dCpu, BILLING_WARN_3D_MS)) {
     next.serviceWarned3dAt = null;
     next.serviceWarned3dCpu = null;
+  }
+  if (
+    next.serviceRecordedWarned3dAt
+    && aboveThreshold(reading.leftMillicoreMs, reading.rateCpu, next.serviceRecordedWarned3dCpu, BILLING_WARN_3D_MS)
+  ) {
+    next.serviceRecordedWarned3dAt = null;
+    next.serviceRecordedWarned3dCpu = null;
   }
   return next;
 }
@@ -218,11 +249,19 @@ function statesEqual(a: Omit<BillingLimitState, 'accountId'>, b: Omit<BillingLim
   return a.sandboxWarnedAt?.getTime() === b.sandboxWarnedAt?.getTime()
     && a.sandboxWarnedCpu === b.sandboxWarnedCpu
     && a.sandboxStoppedAt?.getTime() === b.sandboxStoppedAt?.getTime()
+    && a.sandboxRecordedWarnedAt?.getTime() === b.sandboxRecordedWarnedAt?.getTime()
+    && a.sandboxRecordedWarnedCpu === b.sandboxRecordedWarnedCpu
+    && a.sandboxRecordedStoppedAt?.getTime() === b.sandboxRecordedStoppedAt?.getTime()
     && a.serviceWarned3dAt?.getTime() === b.serviceWarned3dAt?.getTime()
     && a.serviceWarned3dCpu === b.serviceWarned3dCpu
     && a.serviceWarned30mAt?.getTime() === b.serviceWarned30mAt?.getTime()
     && a.serviceWarned30mCpu === b.serviceWarned30mCpu
     && a.serviceStoppedAt?.getTime() === b.serviceStoppedAt?.getTime()
+    && a.serviceRecordedWarned3dAt?.getTime() === b.serviceRecordedWarned3dAt?.getTime()
+    && a.serviceRecordedWarned3dCpu === b.serviceRecordedWarned3dCpu
+    && a.serviceRecordedWarned30mAt?.getTime() === b.serviceRecordedWarned30mAt?.getTime()
+    && a.serviceRecordedWarned30mCpu === b.serviceRecordedWarned30mCpu
+    && a.serviceRecordedStoppedAt?.getTime() === b.serviceRecordedStoppedAt?.getTime()
     && a.machineStoppedAt?.getTime() === b.machineStoppedAt?.getTime();
 }
 
@@ -407,9 +446,10 @@ async function applySandboxBillingInTx(
 
   if (reading.unstarted || reading.leftMillicoreMs <= 0n) {
     if (live.length > 0) {
-      const firstStop = next.sandboxStoppedAt === null;
       if (billingLimitsEnforced()) {
+        const firstStop = next.sandboxStoppedAt === null;
         next.sandboxStoppedAt = next.sandboxStoppedAt ?? at;
+        next.sandboxRecordedStoppedAt = next.sandboxRecordedStoppedAt ?? at;
         decision = {
           action: 'stop',
           notifyOwners: firstStop,
@@ -418,8 +458,8 @@ async function applySandboxBillingInTx(
           depletionReason: reading.depletionReason,
           failureDetail: sandboxBillingStopDetail(reading.depletionReason),
         };
-      } else if (firstStop) {
-        next.sandboxStoppedAt = at;
+      } else if (next.sandboxRecordedStoppedAt === null && next.sandboxStoppedAt === null) {
+        next.sandboxRecordedStoppedAt = at;
         await tx.billingLimitRecord.createMany({
           data: live.map((row) => ({
             accountId,
@@ -437,13 +477,14 @@ async function applySandboxBillingInTx(
     running.length > 0
     && reading.rateCpu > 0
     && reading.leftMillicoreMs <= BigInt(reading.rateCpu) * BigInt(BILLING_WARN_30M_MS)
-    && next.sandboxWarnedAt === null
   ) {
     const depletionReason = reading.depletionReason as Exclude<BillingDepletionReason, 'PLAN_NOT_STARTED'>;
     const needed = BigInt(reading.rateCpu) * BigInt(BILLING_WARN_30M_MS);
-    next.sandboxWarnedAt = at;
-    next.sandboxWarnedCpu = reading.rateCpu;
-    if (billingLimitsEnforced()) {
+    if (billingLimitsEnforced() && next.sandboxWarnedAt === null) {
+      next.sandboxWarnedAt = at;
+      next.sandboxWarnedCpu = reading.rateCpu;
+      next.sandboxRecordedWarnedAt = next.sandboxRecordedWarnedAt ?? at;
+      next.sandboxRecordedWarnedCpu = next.sandboxRecordedWarnedCpu ?? reading.rateCpu;
       decision = {
         action: 'warn',
         warnedAt: at,
@@ -452,7 +493,9 @@ async function applySandboxBillingInTx(
         rateCpu: reading.rateCpu,
         depletionReason,
       };
-    } else {
+    } else if (!billingLimitsEnforced() && next.sandboxRecordedWarnedAt === null && next.sandboxWarnedAt === null) {
+      next.sandboxRecordedWarnedAt = at;
+      next.sandboxRecordedWarnedCpu = reading.rateCpu;
       await tx.billingLimitRecord.createMany({
         data: running.map((row) => ({
           accountId,
@@ -485,6 +528,13 @@ export function decideSandboxBilling(
   at: Date,
 ): Promise<SandboxBillingDecision> {
   return inSandboxAccount(prisma, accountId, (tx) => applySandboxBillingInTx(tx, deploymentId, accountId, at));
+}
+
+/** Re-arms the owner stop notice if every sandbox stop in a pass threw before completing. */
+export function clearSandboxBillingStoppedMark(prisma: PrismaClient, accountId: string): Promise<void> {
+  return inSandboxAccount(prisma, accountId, async (tx) => {
+    await tx.billingLimitState.updateMany({ where: { accountId }, data: { sandboxStoppedAt: null } });
+  });
 }
 
 // ---- hosted service sweep & auto-restart decisions --------------------------------------------------------------------
@@ -590,13 +640,14 @@ async function applyServiceBillingInTx(
     if (stoppable.length > 0) {
       if (billingLimitsEnforced()) {
         next.serviceStoppedAt = next.serviceStoppedAt ?? at;
+        next.serviceRecordedStoppedAt = next.serviceRecordedStoppedAt ?? at;
         decision = {
           action: 'stop',
           serviceIds: stoppable.map((s) => s.id),
           stopReason: reading.stopReason,
         };
-      } else if (next.serviceStoppedAt === null) {
-        next.serviceStoppedAt = at;
+      } else if (next.serviceRecordedStoppedAt === null && next.serviceStoppedAt === null) {
+        next.serviceRecordedStoppedAt = at;
         await tx.billingLimitRecord.createMany({
           data: stoppable.map((s) => ({
             accountId,
@@ -615,12 +666,16 @@ async function applyServiceBillingInTx(
     const threshold30m = BigInt(reading.rateCpu) * BigInt(BILLING_WARN_30M_MS);
     const threshold3d = BigInt(reading.rateCpu) * BigInt(BILLING_WARN_3D_MS);
 
-    if (running.length > 0 && reading.rateCpu > 0 && reading.leftMillicoreMs <= threshold30m && next.serviceWarned30mAt === null) {
-      next.serviceWarned30mAt = at;
-      next.serviceWarned30mCpu = reading.rateCpu;
-      next.serviceWarned3dAt = next.serviceWarned3dAt ?? at;
-      next.serviceWarned3dCpu = next.serviceWarned3dCpu ?? reading.rateCpu;
-      if (billingLimitsEnforced()) {
+    if (running.length > 0 && reading.rateCpu > 0 && reading.leftMillicoreMs <= threshold30m) {
+      if (billingLimitsEnforced() && next.serviceWarned30mAt === null) {
+        next.serviceWarned30mAt = at;
+        next.serviceWarned30mCpu = reading.rateCpu;
+        next.serviceWarned3dAt = next.serviceWarned3dAt ?? at;
+        next.serviceWarned3dCpu = next.serviceWarned3dCpu ?? reading.rateCpu;
+        next.serviceRecordedWarned30mAt = next.serviceRecordedWarned30mAt ?? at;
+        next.serviceRecordedWarned30mCpu = next.serviceRecordedWarned30mCpu ?? reading.rateCpu;
+        next.serviceRecordedWarned3dAt = next.serviceRecordedWarned3dAt ?? at;
+        next.serviceRecordedWarned3dCpu = next.serviceRecordedWarned3dCpu ?? reading.rateCpu;
         decision = {
           action: 'warn',
           kind: 'USAGE_LOW',
@@ -629,7 +684,15 @@ async function applyServiceBillingInTx(
           rateCpu: reading.rateCpu,
           depletionReason,
         };
-      } else {
+      } else if (
+        !billingLimitsEnforced()
+        && next.serviceRecordedWarned30mAt === null
+        && next.serviceWarned30mAt === null
+      ) {
+        next.serviceRecordedWarned30mAt = at;
+        next.serviceRecordedWarned30mCpu = reading.rateCpu;
+        next.serviceRecordedWarned3dAt = next.serviceRecordedWarned3dAt ?? at;
+        next.serviceRecordedWarned3dCpu = next.serviceRecordedWarned3dCpu ?? reading.rateCpu;
         await tx.billingLimitRecord.createMany({
           data: running.map((s) => ({
             accountId,
@@ -648,11 +711,12 @@ async function applyServiceBillingInTx(
       && reading.rateCpu > 0
       && reading.leftMillicoreMs > threshold30m
       && reading.leftMillicoreMs <= threshold3d
-      && next.serviceWarned3dAt === null
     ) {
-      next.serviceWarned3dAt = at;
-      next.serviceWarned3dCpu = reading.rateCpu;
-      if (billingLimitsEnforced()) {
+      if (billingLimitsEnforced() && next.serviceWarned3dAt === null) {
+        next.serviceWarned3dAt = at;
+        next.serviceWarned3dCpu = reading.rateCpu;
+        next.serviceRecordedWarned3dAt = next.serviceRecordedWarned3dAt ?? at;
+        next.serviceRecordedWarned3dCpu = next.serviceRecordedWarned3dCpu ?? reading.rateCpu;
         decision = {
           action: 'warn',
           kind: 'USAGE_FORECAST',
@@ -661,7 +725,13 @@ async function applyServiceBillingInTx(
           rateCpu: reading.rateCpu,
           depletionReason,
         };
-      } else {
+      } else if (
+        !billingLimitsEnforced()
+        && next.serviceRecordedWarned3dAt === null
+        && next.serviceWarned3dAt === null
+      ) {
+        next.serviceRecordedWarned3dAt = at;
+        next.serviceRecordedWarned3dCpu = reading.rateCpu;
         await tx.billingLimitRecord.createMany({
           data: running.map((s) => ({
             accountId,
