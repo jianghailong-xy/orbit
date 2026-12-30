@@ -173,18 +173,37 @@ func (s *bgJobService) stopSessionMounts() {
 		h.mounts.CompareAndDelete(key, m)
 		return true
 	})
-	if h.manager != nil {
-		h.manager.mu.Lock()
-		defer h.manager.mu.Unlock()
+	h.releaseService(s)
+}
+
+func (h *mountHost) releaseService(s *bgJobService) {
+	p := h.manager
+	if p == nil {
+		h.service.CompareAndSwap(s, nil)
+		return
 	}
-	if h.service.CompareAndSwap(s, nil) && h.manager != nil {
-		if h.manager.missing >= 10 {
-			for key, w := range h.manager.wanted {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !h.service.CompareAndSwap(s, nil) {
+		return
+	}
+	if p.ctx.Err() == nil {
+		// stopSessionMounts left listed mounts alone. A withdrawal during
+		// that scan saw a service, so finish any such handoff here.
+		h.mounts.Range(func(key, _ any) bool {
+			sandbox := key.(string)
+			if p.wanted[previewMountKey{h.sessionID, sandbox}] == nil {
+				p.dropHostlessMountLocked(h, sandbox)
+			}
+			return true
+		})
+		if p.missing >= 10 {
+			for key, w := range p.wanted {
 				if w.host == h {
-					h.manager.dropLocked(key, w)
+					p.dropLocked(key, w)
 				}
 			}
 		}
-		h.manager.pruneLocked(h)
 	}
+	p.pruneLocked(h)
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"orbit/mountfs"
 )
 
@@ -260,6 +262,87 @@ func TestPreviewMountSurvivesRunsAndReportsAgain(t *testing.T) {
 	p.wg.Wait()
 	if f.call(1).query.Get("id") != live.id || p.pool.checkoutDriven(wt.Session) {
 		t.Fatal("an empty list did not drop the mount and its checkout protection")
+	}
+}
+
+func TestPreviewMountStaysWithLiveServiceAfterWithdrawal(t *testing.T) {
+	p, f, wt := previewTestRunner(t)
+	s, stop := previewTestService(t, p, f, wt)
+	m, _ := s.mountSlot(previewTestSandbox)
+	_, live, err := m.acquire(previewTestOptions, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer := f.next(t)
+	previewReport(t, peer)
+	p.reconcile(previewList(""))
+	p.wg.Wait()
+	p.reconcile([]previewMount{})
+	p.wg.Wait()
+	if f.count() != 1 || m.serving.Load() != live {
+		t.Fatal("withdrawing the preview interrupted the live run's mount")
+	}
+	if reply := peer.reply(t, &mountfs.Message{Type: mountfs.MsgTypeRequest, Op: mountfs.OpGetattr, ID: 2, Floor: 2,
+		Body: &mountfs.RequestBody{}}); reply.Errno != 0 {
+		t.Fatal("the live run could not read its mount after withdrawal")
+	}
+	s.endSession()
+	stop()
+	if q := f.call(1).query; f.count() != 2 || q.Get("op") != "unmount" || q.Get("id") != live.id {
+		t.Fatal("the mount did not end with its run")
+	}
+}
+
+func TestPreviewMountWithdrawalDuringServiceShutdown(t *testing.T) {
+	p, f, wt := previewTestRunner(t)
+	s, _ := previewTestService(t, p, f, wt)
+	m, _ := s.mountSlot(previewTestSandbox)
+	_, live, err := m.acquire(previewTestOptions, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer := f.next(t)
+	previewReport(t, peer)
+	p.reconcile(previewList(""))
+	p.wg.Wait()
+
+	// Stop's scan has just skipped the kept slot. Before it releases its
+	// host, the heartbeat withdraws the preview while it still sees a service.
+	if !m.kept() {
+		t.Fatal("the service's shutdown scan should leave this mount in the host")
+	}
+	p.reconcile([]previewMount{})
+	p.wg.Wait()
+	if f.count() != 1 {
+		t.Fatal("withdrawal should defer to the service while it owns the host")
+	}
+	s.host().releaseService(s)
+	p.wg.Wait()
+	if q := f.call(1).query; f.count() != 2 || q.Get("op") != "unmount" || q.Get("id") != live.id {
+		t.Fatal("releasing the service stranded the withdrawn mount")
+	}
+	if p.pool.checkoutDriven(wt.Session) {
+		t.Fatal("the released preview still protects its checkout")
+	}
+}
+
+func TestMountDiagnosticsUseSafeErrorDetails(t *testing.T) {
+	const detail = "private/worktree/.env"
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{&sandboxDialError{status: 409, code: "SANDBOX_MOUNT_DIRECT_OFF", message: detail}, "HTTP 409 SANDBOX_MOUNT_DIRECT_OFF"},
+		{&directRefused{code: "SANDBOX_MOUNT_DIRECT_UNSUPPORTED", message: detail}, "SANDBOX_MOUNT_DIRECT_UNSUPPORTED"},
+		{websocket.CloseError{Code: websocket.StatusServiceRestart, Reason: detail}, "WebSocket close 1012"},
+		{&mountfs.ProtocolError{Code: mountfs.ProtoMalformedPath, Text: detail}, "protocol MALFORMED_PATH"},
+		{&mountEnd{reason: detail, message: detail}, "relay ended"},
+		{errors.New(detail), "*errors.errorString"},
+	} {
+		out := captureLogs(t, func() { mountLogf("mount diagnostic: %v", tc.err) })
+		if !strings.Contains(out, tc.want) || strings.Contains(out, detail) {
+			t.Errorf("the mount diagnostic should contain only the safe detail %q, got %q", tc.want, out)
+		}
 	}
 }
 

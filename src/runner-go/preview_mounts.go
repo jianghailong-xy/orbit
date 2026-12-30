@@ -223,30 +223,46 @@ func (p *previewMountManager) answer(key previewMountKey, w *wantedPreviewMount)
 		w.busy, w.reason = false, reason
 	}
 	p.mu.Unlock()
-	if current && reason != "" && p.wake != nil {
-		p.wake()
+	if current && reason != "" {
+		logln("sandbox", w.SandboxID, "preview mount refused:", reason)
+		if p.wake != nil {
+			p.wake()
+		}
 	}
 }
 
 func (p *previewMountManager) dropLocked(key previewMountKey, w *wantedPreviewMount) {
 	delete(p.wanted, key)
 	w.cancel()
+	if w.host.service.Load() == nil {
+		p.dropHostlessMountLocked(w.host, key.sandbox)
+	}
+	w.host.protected--
+	p.pruneLocked(w.host)
+}
+
+// The manager lock orders withdrawal against the service giving the host back.
+// Keep the checkout protected until the asynchronous unmount is finished.
+func (p *previewMountManager) dropHostlessMountLocked(h *mountHost, sandbox string) {
+	h.protected++
 	p.wg.Add(1)
 	go func() {
 		defer p.wg.Done()
-		if v, ok := w.host.mounts.Load(key.sandbox); ok {
+		if v, ok := h.mounts.Load(sandbox); ok {
 			m := v.(*sessionMount)
 			m.mu.Lock()
-			if !m.wanted() && m.record.Standing && !m.record.Pending && m.record.Options.Mode == mountRO {
+			if h.service.Load() == nil && !m.wanted() && m.record.Standing && !m.record.Pending && m.record.Options.Mode == mountRO {
 				if _, _, err := m.unmountLocked(false); err != nil {
-					logln("sandbox", m.sandbox, "could not end the preview mount")
+					logln("sandbox", m.sandbox, "could not drop the preview mount:", mountErrorClass(err))
+				} else {
+					logln("sandbox", m.sandbox, "preview mount dropped")
 				}
 			}
 			m.mu.Unlock()
 		}
 		p.mu.Lock()
-		w.host.protected--
-		p.pruneLocked(w.host)
+		h.protected--
+		p.pruneLocked(h)
 		p.mu.Unlock()
 	}()
 }
@@ -370,9 +386,11 @@ func (m *sessionMount) answerPreview(ctx context.Context, wait string) string {
 	}
 	m.generation++
 	m.record.Standing, m.record.Pending, m.record.Calls = true, false, 0
+	began := time.Now()
 	for try := 0; try < 2; try++ {
 		err := m.startLocked(opts, root, wait, ctx)
 		if err == nil {
+			logln("sandbox", m.sandbox, "preview mount restored", m.live.id, "in", time.Since(began).Round(time.Millisecond))
 			return ""
 		}
 		var dial *sandboxDialError

@@ -301,10 +301,7 @@ func (m *sessionMount) startLocked(opts mountOptions, root, waitSince string, at
 			lastClaim = claim
 			return envWithAgent(env), true
 		},
-		Refuses: func() bool { return m.svc.mountRefusal() != "" }}
-	if m.svc.manager == nil {
-		cfg.Logf = func(f string, a ...any) { logln(fmt.Sprintf(f, a...)) }
-	}
+		Refuses: func() bool { return m.svc.mountRefusal() != "" }, Logf: mountLogf}
 	var endWrites func()
 	var liveRef atomic.Pointer[liveMount]
 	if !cfg.ReadOnly {

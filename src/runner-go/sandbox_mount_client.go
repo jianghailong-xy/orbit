@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/coder/websocket"
@@ -37,6 +38,63 @@ func (e *mountEnd) Error() string {
 func requestedMountEnd(err error) bool {
 	var end *mountEnd
 	return errors.As(err, &end) && (end.reason == "unmounted" || end.reason == "superseded" || end.reason == "SANDBOX_STOPPED")
+}
+
+// Mount errors can contain peer text, filesystem paths, or commands. Log only
+// locally assigned codes and error classes.
+func mountErrorClass(err error) string {
+	var dial *sandboxDialError
+	var end *mountEnd
+	var protocol *mountfs.ProtocolError
+	var refused *directRefused
+	var errno syscall.Errno
+	var timeout net.Error
+	switch {
+	case errors.As(err, &dial):
+		switch dial.code {
+		case "SANDBOX_MOUNT_DIRECT_OFF", "SANDBOX_MOUNT_DIRECT_UNAVAILABLE", "SANDBOX_MOUNT_ENDED":
+			return fmt.Sprintf("HTTP %d %s", dial.status, dial.code)
+		}
+		return fmt.Sprintf("HTTP %d", dial.status)
+	case errors.As(err, &refused):
+		if refused.code == "SANDBOX_MOUNT_DIRECT_UNSUPPORTED" {
+			return refused.code
+		}
+		return "direct grant error"
+	case errors.As(err, &end):
+		switch end.reason {
+		case "closed", "lost", "timeout", "ended", "protocol", "unmounted", "superseded", "SANDBOX_STOPPED":
+			return end.reason
+		default:
+			return "relay ended"
+		}
+	case errors.As(err, &protocol):
+		// ProtocolError.Code is assigned by the local decoder. Its Text
+		// can include a component supplied by the peer.
+		return "protocol " + protocol.Code
+	case websocket.CloseStatus(err) != -1:
+		return fmt.Sprintf("WebSocket close %d", websocket.CloseStatus(err))
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &timeout) && timeout.Timeout():
+		return "timeout"
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		return "EOF"
+	case errors.As(err, &errno):
+		return errno.Error()
+	default:
+		return fmt.Sprintf("%T", err)
+	}
+}
+
+// The file server's other log arguments are counters, timings and mount IDs.
+func mountLogf(format string, args ...any) {
+	for i, arg := range args {
+		if err, ok := arg.(error); ok {
+			args[i] = mountErrorClass(err)
+		}
+	}
+	logln(fmt.Sprintf(format, args...))
 }
 
 type mountLink struct {
@@ -369,7 +427,7 @@ func (c *mountClient) run(ctx context.Context) error {
 		if !mountRetryable(err) {
 			return err
 		}
-		since := time.Now()
+		cause, since := mountErrorClass(err), time.Now()
 		err = retryMount(ctx, time.Now, waitMount, func(d time.Duration) time.Duration {
 			return min(time.Second, time.Duration(float64(d)*(0.8+rand.Float64()*0.4)))
 		}, func(attempt context.Context) error {
@@ -391,10 +449,12 @@ func (c *mountClient) run(ctx context.Context) error {
 					return end
 				}
 			}
+			mountLogf("[mount] %s: the stream was lost (%s); relay reattach ended after %s: %v", c.id, cause,
+				time.Since(since).Round(time.Millisecond), err)
 			return err
 		}
-		logln(fmt.Sprintf("[mount] %s: the stream was lost; attached again through the relay after %s", c.id,
-			time.Since(since).Round(time.Millisecond)))
+		mountLogf("[mount] %s: the stream was lost (%s); attached again through the relay after %s", c.id, cause,
+			time.Since(since).Round(time.Millisecond))
 		cur = link
 	}
 }
