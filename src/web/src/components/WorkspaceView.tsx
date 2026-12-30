@@ -14301,7 +14301,7 @@ export function WorkspaceView({
       {!pageSettledDoc && (
         <>
           <div className="session-project-page-card">
-            <div className="session-project-page-progress">
+            <div className={`session-project-page-progress${pagePaused ? ' paused' : ''}`}>
               {pageTaskCounts ? (
                 <>
                   <SessionProjectProgressBar counts={pageTaskCounts} runningCount={pageRunningCount} />

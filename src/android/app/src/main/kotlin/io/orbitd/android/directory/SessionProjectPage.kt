@@ -854,7 +854,7 @@ private fun ProgressCard(project: JsonObject?, members: List<DirectorySession>, 
         val running = members.count { it.isRunning() }
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (counts != null) {
-                ProjectProgressBar(counts, running, Modifier.width(66.dp))
+                ProjectProgressBar(counts, running, Modifier.width(66.dp), ProjectPause.of(project).paused)
                 val notStarted = project.text("status") == "OPEN" && ProjectDoc.started(project) == false
                 Text(if (notStarted) SessionProjectCopy.pageNotStarted(counts.total, l10n) else SessionProjectCopy.pageProgress(counts.done, counts.total, running, l10n),
                     Modifier.testTag("project-sessions-progress-line"), style = MaterialTheme.typography.labelMedium, color = muted)

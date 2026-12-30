@@ -2087,12 +2087,15 @@ describe('project sessions page', { timeout: 60_000 }, () => {
     const paused = (): HTMLElement | null => page()!.querySelector<HTMLElement>('.session-project-page-card .session-project-start.is-paused');
     await until(() => expect(paused()).not.toBeNull());
     expect(paused()!.firstElementChild!.textContent).toMatch(line);
+    const bar = (): HTMLElement | null => page()!.querySelector<HTMLElement>('.session-project-page-progress.paused .session-project-progress-bar');
+    expect(bar(), 'its bar is grey, as its row’s is').not.toBeNull();
     const press = paused()!.querySelector('button')!;
     expect(press.textContent).toBe('Resume');
     projects = [project({ startedAt: '2026-10-01T00:00:00Z' })];
     await click(press, 'Resume');
     await until(() => expect(vi.mocked(apiModule.api)).toHaveBeenCalledWith(path, expect.objectContaining({ method: 'POST' })));
     await until(() => expect(paused(), 'gone once the project moves again').toBeNull());
+    expect(bar()).toBeNull();
   });
 
   it('offers the coordinator’s request to start with what it suggests, and opens it to be answered here', async () => {

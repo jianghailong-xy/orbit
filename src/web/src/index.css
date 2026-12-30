@@ -6343,7 +6343,8 @@ button.toast--pill:focus-visible {
   background: var(--error);
 }
 /* A paused project's bar goes grey (§4.2 2b). */
-.session-project-progress.paused .session-project-progress-bar > span {
+.session-project-progress.paused .session-project-progress-bar > span,
+.session-project-page-progress.paused .session-project-progress-bar > span {
   background: var(--text-3);
 }
 .spl-spacer {

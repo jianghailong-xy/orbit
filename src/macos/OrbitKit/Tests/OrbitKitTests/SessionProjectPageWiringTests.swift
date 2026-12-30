@@ -919,6 +919,8 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertTrue(try slice(page, from: "private var progressBox: some View {", to: "\n    }").contains("pausedLine"))
         XCTAssertTrue(try slice(page, from: "private var columnProgress: some View {", to: "\n    }").contains("pausedLine"),
                       "the iPad's column has it too")
+        let bar = "SessionProjectProgressBar(counts: counts, running: runningCount, paused: SessionProjectPause(project) != nil)"
+        XCTAssertEqual(page.components(separatedBy: bar).count - 1, 2, "both layouts draw a paused project's bar grey")
         let row = try slice(page, from: "@ViewBuilder private var pausedLine: some View {", to: "private func openStart(")
         for part in ["pause.line(project, now: Date(), l10n: l10n).text", "SessionProjectCopy.Words(l10n).resume",
                      ".disabled(resuming)", "app.resumeProject(project.id, title: project.title, calls: calls)"] {

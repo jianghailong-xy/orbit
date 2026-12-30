@@ -1001,7 +1001,7 @@ struct SessionProjectPage: View {
     private var columnProgress: some View {
         VStack(alignment: .leading, spacing: 7) {
             if let counts = project?.taskCounts {
-                SessionProjectProgressBar(counts: counts, running: runningCount)
+                SessionProjectProgressBar(counts: counts, running: runningCount, paused: SessionProjectPause(project) != nil)
             }
             HStack(spacing: 8) {
                 columnTally.lineLimit(1)
@@ -1062,7 +1062,7 @@ struct SessionProjectPage: View {
     private var progressLine: some View {
         HStack(spacing: OrbitTextScale.points(10)) {
             if let counts = project?.taskCounts {
-                SessionProjectProgressBar(counts: counts, running: runningCount)
+                SessionProjectProgressBar(counts: counts, running: runningCount, paused: SessionProjectPause(project) != nil)
                     .frame(width: OrbitTextScale.points(66))
                 Text(notStarted ? SessionProjectCopy.pageNotStarted(tasks: counts.total, l10n: l10n)
                                 : SessionProjectCopy.pageProgress(done: counts.done, total: counts.total,
