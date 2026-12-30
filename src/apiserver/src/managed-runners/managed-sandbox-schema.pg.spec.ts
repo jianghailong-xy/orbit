@@ -30,7 +30,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 
 const URL = process.env.COORDINATOR_PG_URL;
-const MIGRATIONS = ['2020_managed_sandbox', '2063_managed_sandbox_lifecycle', '2071_managed_sandbox_sweep', '2074_managed_sandbox_exec_relay', '2199_managed_sandbox_purpose', '2200_managed_sandbox_history_usage', '2201_managed_sandbox_recycled', '2215_managed_sandbox_queue', '2223_managed_sandbox_queue_cause', '2224_managed_sandbox_mount', '2227_managed_sandbox_kind', '2261_managed_sandbox_kind_windows', '2262_managed_sandbox_windows_profile', '2305_managed_sandbox_cancelled_state', '2306_managed_sandbox_cancelled_backfill', '2420_managed_sandbox_kind_macos', '2421_managed_sandbox_macos_profile']
+const MIGRATIONS = ['2020_managed_sandbox', '2063_managed_sandbox_lifecycle', '2071_managed_sandbox_sweep', '2074_managed_sandbox_exec_relay', '2199_managed_sandbox_purpose', '2200_managed_sandbox_history_usage', '2201_managed_sandbox_recycled', '2215_managed_sandbox_queue', '2223_managed_sandbox_queue_cause', '2224_managed_sandbox_mount', '2227_managed_sandbox_kind', '2261_managed_sandbox_kind_windows', '2262_managed_sandbox_windows_profile', '2305_managed_sandbox_cancelled_state', '2306_managed_sandbox_cancelled_backfill', '2420_managed_sandbox_kind_macos', '2421_managed_sandbox_macos_profile', '2489_sandbox_kept_mount']
   .map((name) => path.resolve(__dirname, '../../prisma/migrations', name, 'migration.sql'));
 
 test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names them', { skip: !URL, concurrency: 1, timeout: 300_000 }, async (t) => {
@@ -68,6 +68,8 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
       'allowance_hold', 'queue_cause', 'run_actor_id',
       // The folders of its image, for an App made from it (2480).
       'image_volumes',
+      // What it remembers of its preview's files (2489).
+      'kept_mount_id', 'kept_mount_reason', 'kept_mount_session_id', 'kept_mount_since', 'kept_mount_state',
     ].sort());
     assert.deepEqual(of('managed_sandbox_exec'), [
       'attached_count', 'command_id', 'ended_at', 'exit_code', 'heartbeat_at', 'id', 'mount_end_reason', 'mount_holder', 'mount_memory_budget_bytes',
@@ -89,6 +91,7 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
     assert.deepEqual(labels('managed_sandbox_event_kind'), ['CREATED', 'STOPPED', 'WOKEN', 'FAILED', 'PURGED', 'QUEUED', 'QUEUE_ENDED']);
     assert.deepEqual(labels('managed_sandbox_queue_outcome'), ['STARTED', 'TIMED_OUT', 'CANCELLED', 'CANNOT_FIT']);
     assert.deepEqual(labels('managed_sandbox_queue_cause'), ['QUOTA', 'SCHEDULER', 'BEHIND']);
+    assert.deepEqual(labels('managed_sandbox_kept_mount_state'), ['WAITING', 'CONNECTED', 'REFUSED']);
     assert.deepEqual(labels('managed_sandbox_kind'), ['LINUX', 'ANDROID', 'WINDOWS', 'MACOS']);
     assert.deepEqual(labels('managed_sandbox_purge_reason'), ['EXPIRED', 'AGENT', 'OWNER', 'ACCOUNT_DELETED', 'RECYCLED']);
     assert.deepEqual(labels('managed_sandbox_state'), [
