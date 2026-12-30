@@ -11,6 +11,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { RUNNER_JOB_STATES } from '../projects/in-flight-job-states';
+import type { LandingCandidateCoordinatorProducer } from '../projects/landing-candidate-coordinator.producer';
 import { LandingCandidateService } from '../projects/landing-candidate.service';
 import { startHold } from '../projects/landing-hold';
 import { LandingVerifierService } from '../projects/landing-verifier.service';
@@ -61,7 +62,11 @@ async function seedAccount(prisma: PrismaClient): Promise<HoldAccount> {
 }
 
 /** The real candidate, Policy Gate and relay services over PostgreSQL, with holds switched on for the repositories made here. */
-export async function landingHoldWorld(t: TestContext, url: string) {
+export async function landingHoldWorld(t: TestContext, url: string, own: {
+  /** What stands in for the parts that tell people and coordinators; without them nobody is told. */
+  push?: (db: PrismaService) => PushService;
+  landingCoordinator?: (db: PrismaService, sessions: SessionsService) => LandingCandidateCoordinatorProducer;
+} = {}) {
   assertCoordinatorPgUrlIsIsolated(url);
   const side = new Client({ connectionString: url, connectionTimeoutMillis: 5_000 });
   await side.connect();
@@ -77,13 +82,14 @@ export async function landingHoldWorld(t: TestContext, url: string) {
   });
 
   const realtime = new Proxy({}, { get: () => () => undefined }) as unknown as RealtimeService;
-  const push = new Proxy({}, { get: () => () => Promise.resolve() }) as unknown as PushService;
+  const push = own.push?.(db) ?? new Proxy({}, { get: () => () => Promise.resolve() }) as unknown as PushService;
   const sessions = new SessionsService(db, { notifySessionQueued: () => undefined } as unknown as QueueService, realtime);
   const openItems = new ProjectOpenItemService(db, sessions, push);
   const verifiers = new LandingVerifierService(db, sessions);
   const policyGate = new PolicyGateService(db, verifiers, sessions, openItems, realtime, push);
   const newCandidateService = () => new LandingCandidateService(
     db, policyGate, verifiers, sessions, openItems, realtime, { cleanupHoldingRef: async () => undefined }, push,
+    undefined, undefined, own.landingCoordinator?.(db, sessions),
   );
   const candidates = newCandidateService();
   const warnings: string[] = [];
