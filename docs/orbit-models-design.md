@@ -74,6 +74,12 @@ paying is built, those cards offer **Connect your own** only, and their words do
 draws it. Another provider picked for the new session wins over the offer: the message goes as it does without Orbit models.
 The first-run guide's model step makes the same offer.
 
+**As built (Android).** The app had no card for OpenCode's free models, so `OrbitModelCard` is its first and it offers Orbit's
+model only. The message is held on the phone with "Not sent yet" and sent once, by **Start free** or once a model of the
+person's own is connected. A message still held when the app is closed waits as an ordinary unsent one and never goes by itself.
+`OrbitModelsStopCard` has the same five cards as the web, with **Connect your own** only. Adding an API key opens the browser. Drive's chat
+and a coordinator's first message do not make the offer.
+
 ## 4. Models and prices
 
 **First: DeepSeek V4.1 Flash. Then V4 Pro**, only for accounts that pay.
