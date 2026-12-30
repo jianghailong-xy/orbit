@@ -552,9 +552,14 @@ export class SandboxPreviews {
     const directPublicUntil = request.visibility === 'public' && request.ownerDirectPublic
       ? new Date(this.now().getTime() + checkedPublicPreviewMinutes(request.publicMinutes) * 60_000)
       : null;
+    const ownerWeb = !request.fromRunner && request.sessionId === null && command === undefined && cwd === undefined;
     const { row, route, created, restartCommand, claimId, joinClaimId, heldBack } = await inSandboxAccount(this.prisma as PrismaClient, request.accountId, async (tx) => {
       // Under the account's lock a purge takes too, so no route is made for a sandbox whose routes were just deleted.
-      const row = await tx.managedSandbox.findFirstOrThrow({ where: { id: found.id }, include: WITH_ROUTES });
+      // Only the owner's bare Start again judges the session and its mounts here, so only it reads them under the lock;
+      // for any other call `found`'s serve the view, and the app's start does not wait for them.
+      const row: SandboxWithRoutes = ownerWeb
+        ? await tx.managedSandbox.findFirstOrThrow({ where: { id: found.id }, include: WITH_ROUTES })
+        : { ...found, ...(await tx.managedSandbox.findFirstOrThrow({ where: { id: found.id }, include: { routes: true } })) };
       if (isSandboxUnkept(row)) throw gone(row);
       const routes = row.routes;
       const existing = routes.find((r) => r.port === request.port) ?? null;
@@ -600,7 +605,6 @@ export class SandboxPreviews {
           : request.visibility === 'public' && !publicPreviewActive(existing, now)
             ? { visibility: 'OWNER' as const, publicUntil: null, pendingPublicApproval: true }
             : {};
-      const ownerWeb = !request.fromRunner && request.sessionId === null && command === undefined && cwd === undefined;
       const afterRoute = { ...existing, ...change, startCommand: nextCommand, startCwd: nextCwd };
       const tryAgainWait = ownerWeb
         && request.visibility === undefined
