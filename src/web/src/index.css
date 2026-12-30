@@ -9688,14 +9688,12 @@ button.session-folder-toggle ~ .session-folder-needs ~ .session-folder-end {
   .composer-toolbar > .composer-model-pill {
     flex: none;
   }
-  /* A free trial's and Orbit's label hold the whole width there is, and nothing after them says more: they give way,
-     so Send stays inside the box. */
-  .composer-toolbar > .composer-model-pill:has(.is-free-trial) {
+  /* Orbit's own model gives way, so Send stays inside the box: its label, and below 390px its plain name on a new session. */
+  .composer-toolbar > .composer-model-pill:has(.is-orbit-model.is-free-trial) {
     flex: 0 1 auto;
   }
-  /* Below 390px any model's name does, or Send leaves the box and a first message cannot be sent. */
   @media (max-width: 389px) {
-    .composer-toolbar > .composer-model-pill {
+    .composer-toolbar > .composer-model-pill:has(.is-orbit-model) {
       flex: 0 1 auto;
     }
   }
