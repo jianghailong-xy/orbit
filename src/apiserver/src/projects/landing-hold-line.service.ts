@@ -193,8 +193,9 @@ export class LandingHoldLineService {
       if (job?.state !== 'QUEUED' || (job.landSkippedAt && job.landSkippedAt >= given)) return null;
       return lapsed ? { do: 'TAKE_BACK', kind: 'LAND_PROMOTION', id, hold } : { do: 'NOTHING' };
     }
-    // The other routes give and take back their own turns.
-    return { do: 'NOTHING' };
+    // PUSH: the owner pushed the main checkout anyway. The turn ends with the request, however it ended.
+    const push = await tx.mainCheckoutRequest.findUnique({ where: { id }, select: { state: true } });
+    return push && push.state !== 'finished' ? { do: 'NOTHING' } : null;
   }
 
   /**
