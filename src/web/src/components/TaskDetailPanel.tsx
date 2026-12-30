@@ -78,6 +78,7 @@ import {
   defaultEngineOf,
   isLoginProvider,
   modelOptionsFor,
+  ORBIT_MODELS_PROVIDER,
   providerEngines,
   sessionEngineOf,
   type ConfiguredProvider,
@@ -1150,6 +1151,7 @@ export function TaskDetailPanel({
     ...new Set([...pinCredentials, ...(pinnedOffList ? [pinnedOffList] : [])].flatMap((c) => (c.kind === 'pool' && c.notice ? [c.notice] : []))),
   ];
   const pinLabelOf = (slug: string): string => {
+    if (slug === ORBIT_MODELS_PROVIDER) return t('sessions.pickerGroupOrbit');
     const pin = pinCredentials.find((c) => c.slug === slug) ?? pinnedOffList;
     if (pin?.kind === 'login' || isLoginProvider(slug)) return assigneeRunnerName ? t('projects.taskSignInOnCapital', { runner: assigneeRunnerName }) : t('projects.taskRunnerSignInCapital');
     if (pin?.kind === 'opencode' || pin?.kind === 'pi') return pin.label;
@@ -1657,10 +1659,10 @@ export function TaskDetailPanel({
     { label: t('sessions.listEngine'), value: ENGINE_CLI_NAMES[runEngine] },
     {
       label: t('sessions.pickerProvider'),
-      // Unpinned on a key or a pool (runsWith), that credential; on an engine's own sign-in, as before.
+      // Unpinned on a key, a pool or Orbit's models (runsWith), that credential; on an engine's own sign-in, as before.
       value: pinnedProvider
         ? pinLabelOf(pinnedProvider)
-        : !pinnedEngine && unpinnedRuns?.provider && !unpinnedRuns.providerBuiltin
+        : !pinnedEngine && unpinnedRuns?.provider && (!unpinnedRuns.providerBuiltin || unpinnedRuns.provider === ORBIT_MODELS_PROVIDER)
           ? pinLabelOf(unpinnedRuns.provider)
           : capital(engineDefaultLabel),
     },
