@@ -7,6 +7,7 @@ import {
   SessionEndReason,
   SessionLifecycleState,
 } from '@orbit/shared';
+import { EventsController } from '../events/events.controller';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
 import { RealtimeService } from './realtime.service';
@@ -1052,4 +1053,37 @@ test('drive.sync reaches only its owner\'s streams that declared drive_syncs, ca
   assert.equal(declared[0].sessionId, '');
   assert.equal(undeclared.length, 0);
   assert.equal(theirs.length, 0);
+});
+
+/**
+ * A device acting in a team streams the team's account, and is told of its person's settings too (docs/team-design.md
+ * §8.2). Every type is published under the person's own id and on a session of theirs, so one added later is held to it.
+ */
+test("acting in a team, GET /events carries the person's preferences.changed and nothing else of their own account", async () => {
+  const svc = svcWith({ sessA: rowA }, 0);
+  const open = (user: { ownerId: string; actorId: string }) => {
+    const got: ControlEvent[] = [];
+    const sub = new EventsController(svc).events(user as never, 'drive_changed,drive_syncs,schedule_cards')
+      .subscribe((m) => got.push(m.data as ControlEvent));
+    return { got, sub };
+  };
+  const own = open({ ownerId: 'userA', actorId: 'userA' });
+  const inTeam = open({ ownerId: 'team1', actorId: 'userA' });
+  const other = open({ ownerId: 'team1', actorId: 'userB' });
+
+  for (const type of Object.values(RunEventType)) {
+    svc.publishForUser('userA', type, 'id-1');
+    svc.publish('sessA', { seq: 1, type, ts: 't', payload: {} });
+  }
+  // One of the team's, to show both of its streams are open, and one of everybody's, which each stream is sent once.
+  svc.publishForUser('team1', RunEventType.TAG_CHANGED, 'team-tag');
+  svc.publishForAllUsers(RunEventType.PREFERENCES_CHANGED, 'everybody');
+  await delay(50);
+  for (const { sub } of [own, inTeam, other]) sub.unsubscribe();
+
+  const said = ({ got }: typeof own) => got.map((e) => `${e.type} ${(e.data as { id?: string }).id}`).sort();
+  assert.ok(new Set(own.got.map((e) => e.type)).size > 10, 'their own account carries every kind');
+  assert.equal(said(own).filter((e) => e === 'preferences.changed id-1').length, 1, 'in their own account it is sent once');
+  assert.deepEqual(said(inTeam), ['preferences.changed everybody', 'preferences.changed id-1', 'tag.changed team-tag']);
+  assert.deepEqual(said(other), ['preferences.changed everybody', 'tag.changed team-tag']);
 });

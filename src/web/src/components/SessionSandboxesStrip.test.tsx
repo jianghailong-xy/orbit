@@ -755,4 +755,122 @@ describe('Start again on a stopped preview', () => {
     await show(row);
     expect(button('Start again')).toBeUndefined();
   });
+
+  it('beside Start again, says when the managed runner is asleep', async () => {
+    await show(scene('STOPPED', 'STOPPED', { runnerSleeping: true }));
+    expect(previewRow().textContent).toContain('Your managed runner is asleep. Start again wakes it.');
+  });
+});
+
+/** English copy from design.md section 3 (kept in settings.json). */
+const PREVIEW_COPY = {
+  startQueued: 'Waiting for room, then it starts',
+  starting: 'Starting',
+  wakingRunner: 'Waking your managed runner',
+  runnerWaitingCapacity: 'Your managed runner is waiting for a free place',
+  connectingFiles: "Connecting the app's files",
+  reconnectingFiles: "Reconnecting the app's files",
+  runnerNoAnswer: "Your managed runner did not answer yet, so the app's files are not connected. They are connected when it does.",
+  runnerNoCapacity: "There is no free place for your managed runner yet, so the app's files are not connected. They are connected when it gets one.",
+  checkoutGone: "This session's files were cleaned up on its runner. Send the session a message to bring them back, then try again.",
+  lostTooOften: "The connection to the app's files broke three times in ten minutes.",
+  otherMount: 'This sandbox has another connection to files, so the app was not started. Disconnect it, then try again.',
+  askAgent: "The app's files are not connected. Ask the agent to connect them.",
+  tryAgain: 'Try again',
+} as const;
+
+describe('preview step and failure lines (design.md section 3)', () => {
+  const live = previewPayloads.sessionList[0] as unknown as SandboxView;
+  const basePreview = live.previews![0];
+  const row = (sandbox: Partial<SandboxView>, preview: Partial<SandboxPreviewView>): SandboxView => ({
+    ...live,
+    state: 'RUNNING',
+    stopReason: null,
+    ...sandbox,
+    previews: [{ ...basePreview, state: 'STARTING', ...preview }],
+  });
+  const previewRow = () => container.querySelector<HTMLElement>('.sandbox-preview-row')!;
+  const progress = () => previewRow().querySelector('[role="status"]')?.textContent?.trim();
+  const failures = () => [...previewRow().querySelectorAll('.sandbox-preview-failure')].map((el) => el.textContent);
+  const show = async (data: SandboxView) => {
+    vi.mocked(listSandboxes).mockResolvedValue([data]);
+    await mount(previewPayloads.sessionId);
+    await open();
+  };
+  const btn = (label: string) => [...previewRow().querySelectorAll('button')].find((b) => b.textContent === label);
+
+  it.each([
+    ['sandbox waits for room', row({ state: 'QUEUED' }, { state: 'STARTING' }), PREVIEW_COPY.startQueued],
+    ['sandbox wakes', row({ state: 'WAKING' }, { state: 'STARTING' }), PREVIEW_COPY.starting],
+    ['runner wakes', row({ state: 'RUNNING' }, { filesStep: 'WAKING_RUNNER' }), PREVIEW_COPY.wakingRunner],
+    ['runner waits for capacity', row({ state: 'RUNNING' }, { filesStep: 'RUNNER_WAITING_CAPACITY' }), PREVIEW_COPY.runnerWaitingCapacity],
+    ['files connecting', row({ state: 'RUNNING' }, { filesStep: 'CONNECTING_FILES' }), PREVIEW_COPY.connectingFiles],
+    ['app starting after files connected', row({ state: 'RUNNING' }, { state: 'STARTING', filesStep: undefined }), PREVIEW_COPY.starting],
+    ['files reconnecting while live', row({ state: 'RUNNING' }, { state: 'LIVE', filesStep: 'RECONNECTING_FILES' }), PREVIEW_COPY.reconnectingFiles],
+  ])('step: %s', async (_name, data, words) => {
+    await show(data);
+    expect(progress()).toBe(words);
+  });
+
+  const reasonCases = [
+    ['RUNNER_NO_ANSWER', PREVIEW_COPY.runnerNoAnswer],
+    ['RUNNER_NO_CAPACITY', PREVIEW_COPY.runnerNoCapacity],
+    ['CHECKOUT_GONE', PREVIEW_COPY.checkoutGone],
+    ['LOST_TOO_OFTEN', PREVIEW_COPY.lostTooOften],
+    ['OTHER_MOUNT', PREVIEW_COPY.otherMount],
+    ['ASK_AGENT', PREVIEW_COPY.askAgent],
+  ] as const;
+
+  it.each(reasonCases.flatMap(([reason, text]) => [
+    [`${reason} while failed`, { filesReason: reason, state: 'FAILED' as const, failure: reason === 'CHECKOUT_GONE' ? 'Exited with code 1' : null }, text],
+    [`${reason} while live`, { filesReason: reason, state: 'LIVE' as const }, text],
+  ]))('failure line: %s', async (_name, previewOver, reasonText) => {
+    await show(row({ state: 'RUNNING' }, previewOver));
+    expect(failures()[0]).toBe(reasonText);
+    if (previewOver.failure && previewOver.filesReason) expect(failures()[1]).toBe(previewOver.failure);
+    expect(btn(PREVIEW_COPY.tryAgain)).toBeDefined();
+  });
+
+  it.each([
+    ['app failed', { state: 'FAILED' as const, failure: 'The app exited with code 1.' }],
+    ['app failed while live', { state: 'LIVE' as const, failure: 'The app exited with code 1.' }],
+  ])('failure line: %s', async (_name, previewOver) => {
+    await show(row({ state: 'RUNNING' }, previewOver));
+    expect(failures()[0]).toBe('The app exited with code 1.');
+    expect(btn(PREVIEW_COPY.tryAgain)).toBeDefined();
+  });
+
+  it('Try again calls expose with the port only', async () => {
+    vi.mocked(exposeSandbox).mockResolvedValue(previewPayloads.exposeOwner as never);
+    await show(row({ state: 'RUNNING' }, { state: 'FAILED', failure: 'The app exited with code 1.' }));
+    await act(async () => btn(PREVIEW_COPY.tryAgain)!.click());
+    await settle();
+    expect(exposeSandbox).toHaveBeenCalledWith(live.id, { port: basePreview.port });
+  });
+
+  it('says why Try again was refused', async () => {
+    vi.mocked(exposeSandbox).mockRejectedValue(new Error('Sandboxes are turned off for this account in Settings.'));
+    await show(row({ state: 'RUNNING' }, { state: 'FAILED', failure: 'The app exited with code 1.' }));
+    await act(async () => btn(PREVIEW_COPY.tryAgain)!.click());
+    await settle();
+    expect(previewRow().querySelector('[role="alert"]')?.textContent)
+      .toBe("Couldn't try again: Sandboxes are turned off for this account in Settings.");
+  });
+
+  it('reads again every three seconds while files are reconnecting on a live preview', async () => {
+    act(() => root.unmount());
+    root = createRoot(container);
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
+    vi.mocked(listSandboxes).mockResolvedValue([row({ state: 'RUNNING' }, { state: 'LIVE', filesStep: 'RECONNECTING_FILES' })]);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await act(async () => root.render(
+      <QueryClientProvider client={client}><SessionSandboxesStrip sessionId={previewPayloads.sessionId} /></QueryClientProvider>,
+    ));
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    await open();
+    const callsBefore = vi.mocked(listSandboxes).mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_100); });
+    expect(vi.mocked(listSandboxes).mock.calls.length).toBeGreaterThan(callsBefore);
+    client.clear();
+  });
 });

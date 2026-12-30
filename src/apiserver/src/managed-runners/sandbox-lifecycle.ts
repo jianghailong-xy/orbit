@@ -55,6 +55,7 @@ import {
 import { WINDOWS_DEFAULT_PROFILE, windowsCoresOf, windowsDefaultCores, windowsProfiles, type WindowsCores } from './windows-sandbox-profile';
 import { closeSandboxRun, openSandboxRun, recordSandboxEvent, wokenByOwner } from './sandbox-history';
 import { supervisorMounts, type SupervisorMount } from './sandbox-mount-records';
+import { previewMountWake, type PreviewMountPlace } from './preview-mounts';
 import { SandboxPreviews } from './sandbox-preview';
 import { LIVE_ROUTE, SESSION_END_SELECT, sessionStopsSandbox } from './sandbox-session-end';
 import { deadlineOf, sandboxDeadlines, seedingDeadlineAfterProgress, spokenDuration, type SandboxDeadlines } from './sandbox-deadlines';
@@ -375,6 +376,10 @@ export class SandboxLifecycle {
   onChange: (sandboxId: string) => void = () => undefined;
   /** Told when a sandbox became RUNNING or FAILED, ran out of memory, or stopped unasked: the sweep tells its session (§6). */
   onEvent: (row: ManagedSandbox, event: SandboxEvent) => void = () => undefined;
+  /** Told a runner whose list of previews' mounts changed, to be asked for a beat now (preview-mounts.ts). The module sets it. */
+  onPreviewMounts: (runnerId: string) => void = () => undefined;
+  /** Told a runner that a listed preview is in the first three minutes of waiting for its files, to wake it if asleep. */
+  onPreviewMountDemand: (runnerId: string) => void = () => undefined;
   /**
    * The events whose session could not be told, by sandbox, the newest only: the sweep tries each again (§6). In memory:
    * an apiserver that ends takes them with it.
@@ -425,7 +430,9 @@ export class SandboxLifecycle {
     this.macs = options.macs ?? new MacHosts(profile.sandbox.macos);
     this.macs.onAnswer = (sandboxId) => this.onChange(sandboxId);
     this.keptLimit = options.keptLimit ?? SANDBOX_KEPT_CAP;
-    this.previews = new SandboxPreviews(prisma, kube, this.deploymentId, this.sandbox, options.previewsEnabled ?? false, this.log);
+    this.previews = new SandboxPreviews(prisma, kube, this.deploymentId, this.sandbox, options.previewsEnabled ?? false, this.log, () => this.now());
+    this.previews.sandboxesEnabled = this.enabled;
+    this.previews.onExposed = (sandboxId) => void this.previewMountChanged(sandboxId);
   }
 
   // ---- the calls -------------------------------------------------------------------------------------------------
@@ -584,7 +591,41 @@ export class SandboxLifecycle {
       queue: { noRoom },
     }, sandboxSizes(this.sandbox));
     this.onChange(row.id);
+    void this.previewMountChanged(row.id);
     return row;
+  }
+
+  /** Where the previews that want their session's files are listed (preview-mounts.ts). */
+  get previewMounts(): PreviewMountPlace {
+    return { deploymentId: this.deploymentId, on: this.enabled && this.previews.on };
+  }
+
+  /**
+   * This sandbox's preview may be listed anew, or wait anew: its runner is asked for a beat now rather than at its next
+   * one, and woken if asleep while a wait is in its first three minutes. Nothing depends on it, so a failure is logged
+   * and the next beat or demand sweep brings it.
+   */
+  async previewMountChanged(sandboxId: string): Promise<void> {
+    try {
+      const wake = await previewMountWake(this.prisma, this.previewMounts, sandboxId, this.now());
+      if (wake) {
+        if (wake.wakeRunner) this.onPreviewMountDemand(wake.runnerId);
+        this.onPreviewMounts(wake.runnerId);
+      }
+    } catch (error) {
+      this.log.warn(`sandbox ${sandboxId}: its runner was not asked for a beat about its preview's files: ${(error as Error).message}`);
+    }
+  }
+
+  /**
+   * A standing mount reported in for this sandbox: tell its runner its wait is over, and start or restart a preview
+   * route that the report's transaction set to Starting. If this process dies first, the next sweep starts it.
+   */
+  async previewMountReported(sandboxId: string): Promise<void> {
+    await Promise.all([
+      this.previewMountChanged(sandboxId),
+      this.previews.startReady(sandboxId),
+    ]);
   }
 
   /**
@@ -1720,6 +1761,7 @@ export class SandboxLifecycle {
       stateDeadlineAt: deadlineOf(this.deadlines, from as DeadlineState, now, { imageBytes: row.imageSizeBytes }),
     });
     if (moved) this.onChange(row.id);
+    if (moved && from === 'WAKING') void this.previewMountChanged(row.id);
     return moved;
   }
 

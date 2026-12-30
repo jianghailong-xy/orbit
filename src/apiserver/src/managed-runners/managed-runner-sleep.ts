@@ -160,7 +160,7 @@ export async function managedRunnerResizeHold(
     prisma.session.count({ where: { ...onRunner, ...turnStateFilter(['IN_FLIGHT']) } }),
     prisma.session.count({ where: { ...onRunner, ...turnStateFilter(['QUEUED']), cancelRequestedAt: null } }),
     prisma.session.findMany({ where: { ...onRunner, ...heldFilter() }, select: { runningBgShells: true } }),
-    managedRunnerWork(prisma, mapping.runnerId),
+    managedRunnerWork(prisma, mapping.runnerId, now),
   ]);
   const recordedJobs = open.reduce((sum, s) => sum + s.runningBgShells.length, 0);
   return {
@@ -224,7 +224,7 @@ export async function managedRunnerHeartbeat(
   if (workload?.sleepReady === requestedAt && noUserWork(workload) && mapping.drainDemandRevision !== null) {
     const owners = ownerUpdateDrain(mapping);
     const forced = owners || (billingEnabled() && billingLimitsEnforced() && await ownerPlanNotStarted(prisma, mapping.ownerId, now));
-    const work = forced ? [] : await managedRunnerWork(prisma, mapping.runnerId);
+    const work = forced ? [] : await managedRunnerWork(prisma, mapping.runnerId, now);
     if (work.length === 0) {
       const { count: accepted } = await prisma.managedRunner.updateMany({
         where: {

@@ -2005,6 +2005,12 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     + 'before anything is written (conditions/conditions.service.ts:264) and again under the row lock; any other is '
     + 'refused and stored nowhere. conditions.pg.spec.ts heartbeat-refuses-foreign sends it from a machine of the same '
     + "owner and from another account's",
+  // ── a preview's worktree mount (docs/sandbox-worktree-mount-plan.md §6.14) ────────────────────────────
+  'POST /runner/heartbeat body previewMountRefusals[].sandboxId':
+    "read only from a Cloud runner (runner-api/runner-api.controller.ts:2957), and looked up only among the sandboxes of the "
+    + "runner's owner that run for a session on the calling runner (managed-runners/preview-mounts.ts:126), before anything is "
+    + 'written; any other changes nothing. preview-mounts.pg.spec.ts case 4 sends it from another Cloud runner of the same '
+    + "owner and from another account's",
   // ── scheduled tasks ──────────────────────────────────────────────────────────────────────────────
   'POST /runner/schedules header x-orbit-session-id':
     "must be a session of the runner's owner that this runner hosts, else 403 before anything is read (runner-api/runner-schedules.controller.ts:174)",
@@ -2621,8 +2627,8 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
     + 'the browser\'s nonce, and its current route owner must be the user the grant named; no other account is read or written '
     + '— preview/preview.service.ts:170',
   'GET /.orbit/stopped':
-    'Host selects only the stopped route\'s Orbit session link; no tenant response, auth cookie or signed target is returned '
-    + '— preview/preview.service.ts:208',
+    'Host selects only the stopped, starting or failed route\'s interstitial page and Orbit session link (with no reason, name, path or command); '
+    + 'no tenant response, auth cookie or signed target is returned — preview/preview.service.ts:300',
   'GET /.orbit/report':
     'Host selects a route only to render its abuse-report form; no account data or tenant content is returned '
     + '— preview/preview.service.ts:235',

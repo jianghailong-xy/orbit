@@ -78,12 +78,13 @@ type bgJobService struct {
 	sessionID string
 	// What the gate reads (background_gate.go): the session's permission mode at this moment, the engine
 	// it runs on, and where a card is filed. A nil mode refuses every job.
-	mounts   sync.Map // sandbox id to its sessionMount
-	mountCtx context.Context
-	liveMode *sessionLiveMode
-	mode     func() string
-	engine   string
-	t        *Transport
+	mountHostOnce sync.Once
+	mountHost     *mountHost
+	mountCtx      context.Context
+	liveMode      *sessionLiveMode
+	mode          func() string
+	engine        string
+	t             *Transport
 
 	// sandboxKinds is each sandbox's kind, as sandboxKindFor read it; sandboxKind, when set, reads one (the tests').
 	sandboxKinds sync.Map

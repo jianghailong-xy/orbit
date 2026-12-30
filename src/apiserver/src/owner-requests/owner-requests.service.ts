@@ -1402,6 +1402,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     actingSessionId: string | null,
     credential: AuthCredential | undefined,
     client: OwnerRequestClient | null = null,
+    actorId = ownerId,
   ): Promise<OwnerRequestView> {
     if (actingSessionId !== null || credential?.kind !== 'LOGIN') {
       throw new ForbiddenException({
@@ -1409,6 +1410,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
         message: 'Only the account owner, signed in without an acting session, can make this preview public.',
       });
     }
+    await assertAnswersRequest(this.prisma, ownerId, actorId, await this.get(ownerId, id));
     const answered = await withTransactionRetry(this.prisma, async (tx) => {
       const now = new Date();
       const [request] = await tx.$queryRaw<Array<{
@@ -1449,7 +1451,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       const settled = await tx.ownerRequest.updateMany({
         where: { id, ownerId, state: 'PENDING' },
         data: {
-          state: 'DONE', resolvedAt: now, resolvedByUserId: ownerId, resolvedClient: client,
+          state: 'DONE', resolvedAt: now, resolvedByUserId: actorId, resolvedClient: client,
           answer: { publicUntil: publicUntil.toISOString() } as Prisma.InputJsonValue,
         },
       });
@@ -1918,9 +1920,11 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     // A key can be turned off while its card waits: refused now, in Settings' own words, and the card stays.
     const sessionModel = changes.find((change) => change.key === DINGTALK_SESSION_MODEL_SETTING)?.to as SessionModelOnCard | null | undefined;
     if (sessionModel) await checkedSessionModel(this.sessions!, ownerId, sessionModel);
+    // Whose settings they are: the person who answers, or the account.
+    const settingsOf = scope === 'person' ? actorId : ownerId;
     const settled = await this.settle(ownerId, id, 'DONE', { resolvedByUserId: actorId, resolvedClient: client }, (tx, now) =>
       applySettingsChanges(tx, {
-        ownerId: scope === 'person' ? actorId : ownerId,
+        ownerId: settingsOf,
         account: scope === 'account',
         teamId: scope ? ownerId : undefined,
         actorId, personId,
@@ -1928,7 +1932,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       }, now, client));
     // Committed off, as the owner's own PATCH does it (users.controller.ts): what runs stops now, its storage kept.
     if (changes.some((change) => change.key === 'sandboxesEnabled' && change.to === false)) await this.sandboxes?.accountTurnedOff(ownerId);
-    this.realtime?.publishForUser(ownerId, RunEventType.PREFERENCES_CHANGED, ownerId);
+    this.realtime?.publishForUser(settingsOf, RunEventType.PREFERENCES_CHANGED, settingsOf);
     return settled;
   }
 

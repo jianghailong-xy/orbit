@@ -16,6 +16,7 @@ import { limitOf, limitRefusal } from '../accounts/billing-limits';
 import { billingEnabled } from '../accounts/billing-switch';
 import { askerInSession } from '../auth/work-people';
 import { loggedRetry, withTransactionRetry, type TransactionRunner } from '../common/transaction-retry';
+import { keptMountWait } from './kept-mount';
 import { recordSandboxEvent } from './sandbox-history';
 import { queuedAheadNoLarger, sandboxQueueJoined, sandboxQueuePassDue, sandboxQueueWakeAfterPodRelease } from './sandbox-queue';
 import { LIVE_ROUTE, SESSION_END_SELECT, sessionStopsSandbox } from './sandbox-session-end';
@@ -671,6 +672,8 @@ export async function wakeSandbox(
         failure: null,
         stoppedAt: null,
         purgeAt: null,
+        // Its last run's mount went with that run: a preview that wants its session's files waits for them (kept-mount.ts).
+        ...(found.keptMountSessionId === null ? {} : keptMountWait(found, at)),
       },
     });
   });

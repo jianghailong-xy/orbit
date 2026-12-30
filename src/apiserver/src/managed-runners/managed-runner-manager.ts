@@ -1449,7 +1449,7 @@ export class ManagedRunnerManager {
     const now = this.now();
     const report = await this.instanceReport(mapping, now);
     if (!report || !workloadIdle(report) || report.draining) return null;
-    if ((await managedRunnerWork(this.prisma, mapping.runnerId)).length > 0) return null;
+    if ((await managedRunnerWork(this.prisma, mapping.runnerId, now)).length > 0) return null;
     if (await this.skewedPeers()) return null;
     const { count } = await this.prisma.managedRunner.updateMany({
       where: {
@@ -1545,7 +1545,7 @@ export class ManagedRunnerManager {
     if (!report || !(asked ? noUserWork(report) : workloadIdle(report)) || report.draining) return null;
     if (asked && mapping.sleepRequestedAt && Date.parse(report.receivedAt) <= mapping.sleepRequestedAt.getTime()) return null;
     if (!asked && Date.parse(report.receivedAt) - report.idleSeconds * 1000 > now.getTime() - idleMs) return null;
-    if ((await managedRunnerWork(this.prisma, mapping.runnerId)).length > 0) return null;
+    if ((await managedRunnerWork(this.prisma, mapping.runnerId, now)).length > 0) return null;
     const { count } = await this.prisma.managedRunner.updateMany({
       where: {
         id: mapping.id,
@@ -1659,7 +1659,7 @@ export class ManagedRunnerManager {
   private async drainAbort(mapping: ManagedRunner, now: Date): Promise<DrainAbort | null> {
     const owners = ownerUpdateDrain(mapping);
     if (!owners && (mapping.desiredState === 'RUNNING' || mapping.demandRevision !== mapping.drainDemandRevision)) return 'DEMAND';
-    if (!owners && (await managedRunnerWork(this.prisma, mapping.runnerId)).length > 0) return 'WORK';
+    if (!owners && (await managedRunnerWork(this.prisma, mapping.runnerId, now)).length > 0) return 'WORK';
     const report = await this.instanceReport(mapping, now);
     if (!report) return 'TELEMETRY_MISSING';
     // Its own upkeep (a dedupe pass) is not work: one can start in the beat after the drain began, before the instance
@@ -3231,7 +3231,7 @@ export class ManagedRunnerManager {
   private async crashRetried(mapping: ManagedRunner): Promise<Step | null> {
     if (!this.slowRetryDue(mapping)) return null;
     if (await ownerAccountDisabled(this.prisma, mapping.ownerId)) return { done: 'FAILED' };
-    const work = await managedRunnerWaitingWork(this.prisma, mapping.runnerId, wasOutOfMemoryStop(mapping.fencingReceipt));
+    const work = await managedRunnerWaitingWork(this.prisma, mapping.runnerId, wasOutOfMemoryStop(mapping.fencingReceipt), this.now());
     if (work.length === 0) return { done: 'FAILED' };
     const code = (mapping.lastError as { code?: unknown }).code;
     this.log.warn(

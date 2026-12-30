@@ -984,6 +984,9 @@ export interface SessionMoveResult extends SessionMoveReport {
 
 export interface RunnerHeartbeatRequest {
   sessionMoveResults?: SessionMoveResult[];
+  /** Previews of this runner's `previewMounts` it cannot connect the files of, each repeated on every beat until the
+   *  answer no longer lists that wait. Read only from a managed runner that declares PREVIEW_MOUNT_V1. */
+  previewMountRefusals?: PreviewMountRefusal[];
   status: RunnerStatus;
   /** How many more active turns the runner can accept right now. Warm idle
    *  runtime processes do not consume this logical scheduling capacity. */
@@ -2013,6 +2016,11 @@ export interface RunnerHeartbeatResponse {
    *  docs/runner-browser-engine-sign-in-design.md): the whole list, an empty one included, on every beat of a managed
    *  runner that declares LOGIN_CLOUD_BROWSER_V1. Absent: this server says nothing, and nothing changes. */
   cloudBrowserSignIns?: CloudBrowserSignIn[];
+  /** The previews whose sandbox is to have its session's files (docs/sandbox-worktree-mount-plan.md §6.14): the whole
+   *  list, an empty one included, on every beat of a managed runner that declares PREVIEW_MOUNT_V1. A state, not an
+   *  order: a listed mount stays when its session's run ends, and one that is missing is made again. Only a PRESENT
+   *  list states anything: absent, this server could not say, and nothing changes. */
+  previewMounts?: PreviewMount[];
   /** This machine's free-space floor in MB (Runner.minFreeDiskMb), the same number the auto-run
    *  disk gate reads. Sent so the runner can apply it to work only it can see — reclaiming the
    *  session checkouts on its own disk — without keeping a second copy of the setting.
@@ -2143,6 +2151,45 @@ export const LOGIN_RUNNER_BROWSER_V1 = 'login-runner-browser/v1';
  *  (`cloudBrowserSignIns`, docs/runner-browser-engine-sign-in-design.md §9). A runner without it is not offered to them.
  *  runner-go asserts the same string. */
 export const LOGIN_CLOUD_BROWSER_V1 = 'login-cloud-browser/v1';
+
+/** Declared by a managed runner that keeps and restores the mounts `previewMounts` lists
+ *  (docs/sandbox-worktree-mount-plan.md §6.14). A runner without it is sent no list, and the server remembers no
+ *  preview's files for it. runner-go asserts the same string. */
+export const PREVIEW_MOUNT_V1 = 'preview-mount/v1';
+
+/** One preview whose sandbox is to have its session's worktree mounted, read-only, with the settings this runner saved
+ *  for that session and sandbox. */
+export interface PreviewMount {
+  sandboxId: string;
+  sessionId: string;
+  /** Present while the server waits for the files: when that wait began, to the millisecond. Every answer to the wait,
+   *  a mount report or a refusal, repeats it as it came. Absent while the server holds the files as connected: a runner
+   *  makes a mount only for a wait, and one whose mount is missing then unmounts it by its id, which begins one. */
+  waitSince?: string;
+}
+
+/** Why a runner cannot connect a preview's files. */
+export const PREVIEW_MOUNT_REFUSALS = [
+  /** The session's checkout is no longer on this runner. */
+  'CHECKOUT_GONE',
+  /** No saved settings for this session and sandbox, or none that pass the checks of a new read-only mount. */
+  'NO_SETTINGS',
+  /** The mount was lost three times in ten minutes. */
+  'LOST_TOO_OFTEN',
+  /** The sandbox has another mount. */
+  'OTHER_MOUNT',
+  /** The mount was refused or failed for any other reason, after the runner's own retries. */
+  'MOUNT_FAILED',
+] as const;
+export type PreviewMountRefusalReason = (typeof PREVIEW_MOUNT_REFUSALS)[number];
+
+/** RunnerHeartbeatRequest.previewMountRefusals: the answer to a wait that ends it without the files. */
+export interface PreviewMountRefusal {
+  sandboxId: string;
+  /** The wait it answers, as `previewMounts` gave it. An answer to an older wait is ignored. */
+  waitSince: string;
+  reason: PreviewMountRefusalReason;
+}
 
 /** RunnerHeartbeatResponse.cloudBrowserSignIns: one of the account's other runners' sign-ins the owner chose to finish
  *  in the Orbit Cloud browser. `url` while its link waits; `done` once that runner is signed in. */
@@ -6161,6 +6208,48 @@ export type SandboxPurgeReason =
  * `queueEndsAt`. `message` is on the receipt of a create or a wake that was queued at the call, or of a stop that
  * cancelled a sandbox before its first run.
  */
+/** How long Orbit holds a preview's app start back (and wakes a sleeping managed runner) while waiting for its
+ *  session's files: three minutes from the wait's start, or from when the sandbox runs if that is later. */
+export const PREVIEW_MOUNT_WAIT_MS = 3 * 60_000;
+
+/** What a running sandbox's preview is doing while connecting its session's files in the first three minutes of a wait:
+ *  - `WAKING_RUNNER`: `state === 'STARTING'`, the managed runner is asleep or starting (`"Waking your managed runner"`)
+ *  - `RUNNER_WAITING_CAPACITY`: `state === 'STARTING'`, the managed runner is `WAITING_CAPACITY` (`"Your managed runner is waiting for a free place"`)
+ *  - `CONNECTING_FILES`: `state === 'STARTING'`, the managed runner is up and connecting the mount (`"Connecting the app's files"`)
+ *  - `RECONNECTING_FILES`: `state === 'LIVE'`, the app is already up and a lost mount is being reconnected (`"Reconnecting the app's files"`)
+ *  The other steps use existing fields: Stopped (`state === 'STOPPED'`), Sandbox waits for room (`state === 'STARTING'`
+ *  with `sandbox.state === 'QUEUED'`), Sandbox wakes (`state === 'STARTING'` before `sandbox.state === 'RUNNING'`),
+ *  App starts (`state === 'STARTING'` on a `RUNNING` sandbox without `filesStep`), and Live (`state === 'LIVE'` without
+ *  `filesStep`). */
+export const SANDBOX_PREVIEW_FILES_STEPS = [
+  'WAKING_RUNNER',
+  'RUNNER_WAITING_CAPACITY',
+  'CONNECTING_FILES',
+  'RECONNECTING_FILES',
+] as const;
+export type SandboxPreviewFilesStep = (typeof SANDBOX_PREVIEW_FILES_STEPS)[number];
+
+/** Why a running sandbox's preview does not have its session's files connected, shown before `failure` and accompanied
+ *  by Try again (also when `state === 'LIVE'`):
+ *  - `RUNNER_NO_ANSWER`: three minutes passed in `WAITING` and the runner is not `WAITING_CAPACITY`
+ *  - `RUNNER_NO_CAPACITY`: three minutes passed in `WAITING` while the runner is `WAITING_CAPACITY`
+ *  - `CHECKOUT_GONE`: the runner refused with `CHECKOUT_GONE`
+ *  - `LOST_TOO_OFTEN`: the runner refused with `LOST_TOO_OFTEN`
+ *  - `OTHER_MOUNT`: another mount is live in the sandbox (or the runner refused with `OTHER_MOUNT`), so the app was not started
+ *  - `ASK_AGENT`: `NO_SETTINGS` / `MOUNT_FAILED`, or nothing to wait for (public, read-write, self-hosted, moved, woken
+ *    by another session, or made before the release) while no mount is connected
+ *  When only the app itself failed (files connected, or an app that does not use `/mnt/worktree`), `filesReason` is
+ *  absent and `failure` carries the app's own error. */
+export const SANDBOX_PREVIEW_FILES_REASONS = [
+  'RUNNER_NO_ANSWER',
+  'RUNNER_NO_CAPACITY',
+  'CHECKOUT_GONE',
+  'LOST_TOO_OFTEN',
+  'OTHER_MOUNT',
+  'ASK_AGENT',
+] as const;
+export type SandboxPreviewFilesReason = (typeof SANDBOX_PREVIEW_FILES_REASONS)[number];
+
 /** A sandbox's HTTPS preview route (apiserver managed-runners/sandbox-preview.ts `SandboxPreviewView`). */
 export interface SandboxPreviewView {
   id: string;
@@ -6177,6 +6266,13 @@ export interface SandboxPreviewView {
   cwd: string | null;
   /** Why `command` failed to start on the sandbox's present run; null otherwise. */
   failure: string | null;
+  /** Present on a stopped, wakeable preview that will reconnect its files and whose managed runner is asleep:
+   *  Start again wakes that runner (`"Your managed runner is asleep. Start again wakes it."`). */
+  runnerSleeping?: true;
+  /** Present while the sandbox runs and the preview is in the first three minutes of waiting for its files. */
+  filesStep?: SandboxPreviewFilesStep;
+  /** Present while the sandbox runs and the preview's files are not connected; shown before `failure`. */
+  filesReason?: SandboxPreviewFilesReason;
 }
 
 export interface SandboxView {
