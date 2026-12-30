@@ -331,6 +331,7 @@ model User {
   poolPlaces       ProviderPoolPerson[] // the shared pools this user is in (migration 0321)
   keyGatewayTokens KeyGatewayToken[] // Claude Code sessions on their OpenAI keys, through /api/gw/anthropic
   orbitModelTokens OrbitModelToken[] // sessions on Orbit models, through /api/gw/models
+  orbitModelUsage  OrbitModelUsage[] // per-request Orbit models usage (2490)
   refreshTokens    RefreshToken[] // long-lived rotating refresh tokens (hashed at rest)
   accessTokensCreated PersonalAccessToken[] @relation("PersonalAccessTokenCreatedBy") // issued to this person, in any account (2357)
   patDeviceLogins  PatDeviceLogin[] // the `orbit login` requests this user approved or denied (0388)
@@ -678,6 +679,7 @@ model Account {
   enrollmentTokens EnrollmentToken[]
   serviceTokens    ServiceToken[]
   orbitModelTokens OrbitModelToken[] // its sessions on Orbit models (2489)
+  orbitModelUsage  OrbitModelUsage[] // per-request Orbit models usage (2490)
   ownedSessions    Session[]         @relation("SessionOwner")
   ownedTasks       Task[] // tasks this account owns (tenant scope)
   taskRouteDecisions TaskRouteDecision[]
@@ -3270,6 +3272,7 @@ model Session {
   poolGatewayTokens     PoolGatewayToken[]
   keyGatewayTokens      KeyGatewayToken[]
   orbitModelTokens      OrbitModelToken[]
+  orbitModelUsage       OrbitModelUsage[]
   coordinatorHandoffsFrom CoordinatorHandoff[] @relation("CoordinatorHandoffFrom")
   coordinatorHandoffsTo   CoordinatorHandoff[] @relation("CoordinatorHandoffTo")
   keyGatewayUsage       KeyGatewayUsage[]
@@ -9507,6 +9510,44 @@ model OrbitModelToken {
   @@index([accountId])
   @@index([userId])
   @@map("orbit_model_token")
+}
+
+/// One model request through /api/gw/models (migration 2490, docs/orbit-models-design.md §5.3, §6.4): held before
+/// sending, settled or released once. All prices and amounts are whole millionths of `currency`. Every foreign key is
+/// ON DELETE SET NULL so usage rows outlive deleted sessions and keep nothing that names an erased account.
+model OrbitModelUsage {
+  id                   String    @id @default(uuid(7)) @db.Uuid
+  accountId            String?   @map("account_id") @db.Uuid
+  account              Account?  @relation(fields: [accountId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  userId               String?   @map("user_id") @db.Uuid
+  user                 User?     @relation(fields: [userId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  sessionId            String?   @map("session_id") @db.Uuid
+  session              Session?  @relation(fields: [sessionId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  model                String
+  state                String
+  currency             String
+  cachedInputPrice     BigInt    @map("cached_input_price")
+  inputPrice           BigInt    @map("input_price")
+  outputPrice          BigInt    @map("output_price")
+  estimatedInputTokens BigInt    @map("estimated_input_tokens")
+  heldMaxTokens        Int       @map("held_max_tokens")
+  cachedInputTokens    BigInt    @default(0) @map("cached_input_tokens")
+  inputTokens          BigInt    @default(0) @map("input_tokens")
+  outputTokens         BigInt    @default(0) @map("output_tokens")
+  heldAmount           BigInt    @map("held_amount")
+  chargedAmount        BigInt    @default(0) @map("charged_amount")
+  deepseekCost         BigInt    @default(0) @map("deepseek_cost")
+  peak                 Boolean   @default(false)
+  sentAt               DateTime  @default(now()) @map("sent_at") @db.Timestamptz(3)
+  holdExpiresAt        DateTime  @map("hold_expires_at") @db.Timestamptz(3)
+  endedAt              DateTime? @map("ended_at") @db.Timestamptz(3)
+
+  @@index([accountId, state])
+  @@index([userId])
+  @@index([sessionId])
+  @@index([holdExpiresAt])
+  @@index([sentAt])
+  @@map("orbit_model_usage")
 }
 
 /// One answer OpenAI gave a Claude Code session on an OpenAI key through /api/gw/anthropic (migration 0613):

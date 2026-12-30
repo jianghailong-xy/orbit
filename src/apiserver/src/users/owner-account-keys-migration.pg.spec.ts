@@ -66,6 +66,7 @@ const PEOPLE: Record<string, string> = {
   'key_gateway_token.user_id': 'whose allowance the session spends',
   'oauth_login_flow.link_user_id': 'who links the identity',
   'orbit_model_token.user_id': 'whose use of Orbit models the session is',
+  'orbit_model_usage.user_id': 'who used Orbit models in the request',
   'pat_device_login.decided_by_id': 'who approved or denied the login (its account_id is the account)',
   'personal_access_token.created_by_id': 'who made the token (its owner_id is the account)',
   'project.requested_by_id': 'who asked for it',

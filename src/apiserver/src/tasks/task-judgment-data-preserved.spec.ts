@@ -4361,7 +4361,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2489 creates `orbit_model_token`, the session tokens of Orbit's own models, and adds the nullable
       // account.orbit_models_user_id with no default. No row is written, and no task, preserved relation, trigger,
       // function or DONE fence is named.
-      '2489_orbit_model_token'],
+      '2489_orbit_model_token',
+      // 2490 creates `orbit_model_usage`, one row per request through /api/gw/models with SET NULL foreign keys so
+      // rows outlive deleted sessions and drop erased accounts. No row is written, and no task, preserved relation,
+      // trigger, function or DONE fence is named.
+      '2490_orbit_model_usage'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
