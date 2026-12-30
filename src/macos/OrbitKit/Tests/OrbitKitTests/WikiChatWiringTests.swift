@@ -154,9 +154,11 @@ final class WikiChatWiringTests: XCTestCase, WiringTestCase {
         let host = try slice(views, from: "struct WikiChatHost: ViewModifier {", to: "extension View {")
         XCTAssertTrue(host.contains("WikiChatLogic.fabShown(settingsOnTop: model.nav.wikiSettingsOnTop, hasSpace: true)"))
         assertOrder(host, [".overlay(alignment: .topTrailing) {", "if shown {",
-                           "PageChatButton(", "chat.openFromButton(spaceID: space.id)",
+                           "PageChatButton(", "model.pressPageChatButton(chat, scope: space.id)",
                            ".overlay(alignment: .bottomLeading) {", "if shown && !chat.presented, let card = chat.updatedCard {",
                            "WikiChatUpdatedPill(card: card, chat: chat, space: space)"], "the top-right toggle and updated pill")
+        let press = try slice(code(try appSource("AssistantStore.swift")), from: "func pressPageChatButton(", to: "\n    }")
+        XCTAssertTrue(press.contains("chat.openFromButton(spaceID: scope)"), "the shared press opens the chat")
         XCTAssertFalse(views.contains("struct WikiChatFab"), "retired bottom-right FAB")
         XCTAssertFalse(host.contains("footClearance"), "no 88pt bottom dead-zone clearance")
 
