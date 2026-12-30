@@ -23,15 +23,18 @@ import {
   type RuntimeDefaultModels,
 } from '@orbit/shared';
 
+/** What a session on Orbit's own models stores as its provider (docs/orbit-models-design.md §5.1). */
+export const ORBIT_MODELS_PROVIDER = 'orbit-models';
+
 /** One row of a model picker. `freePolicy` is there only on an OpenCode free model Orbit offers: what
  *  happens to what is sent to it, in words. `group` sorts OpenCode's own models: those its config brings (`own`),
- *  free ones that keep nothing (`safe`) and free ones that may keep or train on code (`unsafe`); `recommended`
+ *  free ones that keep nothing (`safe`) and free ones that may keep or train on code (`unsafe`); Orbit's own models are `orbit`. `recommended`
  *  marks the trial's default. */
 export type ModelOption = {
   value: string;
   label: string;
   freePolicy?: string;
-  group?: 'own' | 'safe' | 'unsafe';
+  group?: 'own' | 'orbit' | 'safe' | 'unsafe';
   recommended?: boolean;
 };
 
@@ -373,7 +376,11 @@ const rowModelOptions = (row: ConfiguredProvider, modelCatalog?: RunnerModelCata
   // A list taken from an endpoint names each model by its id: a Claude id then reads as its name, a typed label stays.
   return row.models
     .filter((m) => m.value && m.label)
-    .map((m) => ({ value: m.value, label: m.label === m.value ? claudeModelName(m.value) : m.label }));
+    .map((m) => ({
+      value: m.value,
+      label: m.label === m.value ? claudeModelName(m.value) : m.label,
+      ...(row.slug === ORBIT_MODELS_PROVIDER ? { group: 'orbit' as const } : {}),
+    }));
 };
 
 /** The runner catalogue `live` kept to what a Codex pool's accounts can run (`offeredModels`); as it is

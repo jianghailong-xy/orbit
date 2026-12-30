@@ -33,6 +33,7 @@ import {
   isLoginProvider,
   modelOptionsFor,
   noModelsKey,
+  ORBIT_MODELS_PROVIDER,
   providerEngines,
   type ConfiguredProvider,
 } from './workspaceDefaults';
@@ -67,8 +68,9 @@ export const ENGINE_SLUGS = [
 ] as const;
 
 /** Where a credential comes from: the engine's own sign-in on the runner (`login`), OpenCode's own
- *  configuration there (`opencode`), an account pool, or one of the user's keys. */
-export type ProviderChoiceKind = 'login' | 'opencode' | 'pi' | 'pool' | 'key';
+ *  configuration there (`opencode`), an account pool, one of the user's keys, or Orbit's
+ *  own models (`orbit`). */
+export type ProviderChoiceKind = 'login' | 'opencode' | 'pi' | 'pool' | 'key' | 'orbit';
 
 /** An account pool as the picker needs it: its slug, its name, and which providers it holds — and,
  *  when none of them can run, why (ProviderPool.unavailable) and the pool's id, whose page fixes it.
@@ -518,7 +520,7 @@ export function engineProviders(engine: AgentProvider, sources: ChoiceSources): 
     .map((p) => ({
       slug: p.slug,
       label: p.label,
-      kind: 'key' as const,
+      kind: p.slug === ORBIT_MODELS_PROVIDER ? ('orbit' as const) : ('key' as const),
       ...brandForProvider(p.slug, p.label, p.presetSlug),
       modelLabel: modelLabel(p.slug),
       // A picker row knows a key's preset, not its endpoint (GET /providers leaves the URL out).
@@ -676,7 +678,7 @@ export function currentProviderChoice(
   return {
     slug: provider,
     label: row?.label ?? provider,
-    kind: 'key',
+    kind: provider === ORBIT_MODELS_PROVIDER ? 'orbit' : 'key',
     ...brandForProvider(provider, row?.label ?? provider, row?.presetSlug),
     modelLabel,
     ...(row && noModelsKey(provider, configured) ? { noModels: { href: keySettingsHref(row) } } : {}),
@@ -835,7 +837,8 @@ export function draftFallback(
   const openCodeSignedIn = !!engineHealth?.some((health) => health.engine === AgentProvider.OPENCODE && health.auth === 'yes');
   const piConfigured = !!engineHealth?.some((health) => health.engine === AgentProvider.PI && health.auth === 'yes');
   const ownReady = (choice: ProviderChoice) =>
-    (choice.kind !== 'opencode' || openCodeSignedIn) && (choice.kind !== 'pi' || piConfigured);
+    // Nothing moves to Orbit's models silently (docs/orbit-models-design.md §2).
+    choice.kind !== 'orbit' && (choice.kind !== 'opencode' || openCodeSignedIn) && (choice.kind !== 'pi' || piConfigured);
   // OpenCode's and PI's own runner-local configs are always listed when installed, so never fall back
   // onto them silently without explicit auth confirmation (`auth: 'yes'`); a configured key still runs.
   const usableProvider = (choice: EngineChoice | undefined): ProviderChoice | null => {

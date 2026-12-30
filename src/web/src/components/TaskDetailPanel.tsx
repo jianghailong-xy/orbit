@@ -1127,7 +1127,7 @@ export function TaskDetailPanel({
   // the keys the engine runs. A pinned provider it does not list is kept on top, so the box still says
   // what is pinned.
   const engineDefaultKey = engineProviders(AgentProvider.DSH, choiceSources).find((c) => c.kind === 'key') ?? null;
-  const pinCredentials = engineProviders(runEngine, choiceSources).filter((c) => c.kind === 'pool' || c.kind === 'key');
+  const pinCredentials = engineProviders(runEngine, choiceSources).filter((c) => c.kind === 'pool' || c.kind === 'key' || c.kind === 'orbit');
   const pinnedOffList =
     pinnedProvider && !pinCredentials.some((c) => c.slug === pinnedProvider)
       ? currentProviderChoice(runEngine, pinnedProvider, pinCredentials, choiceSources)
@@ -2215,6 +2215,7 @@ export function TaskDetailPanel({
                       ...[
                         { label: t('settings.pageAccountPools'), rows: pinCredentials.filter((c) => c.kind === 'pool') },
                         { label: runEngine === AgentProvider.DSH ? t('projects.taskYourDeepSeekKeys') : t('projects.taskYourKeys'), rows: pinCredentials.filter((c) => c.kind === 'key') },
+                        { label: t('sessions.pickerGroupOrbit'), rows: pinCredentials.filter((c) => c.kind === 'orbit') },
                       ]
                         .filter((group) => group.rows.length > 0)
                         .map((group) => ({ label: group.label, options: group.rows.map((c) => ({ value: c.slug, label: c.label })) })),
