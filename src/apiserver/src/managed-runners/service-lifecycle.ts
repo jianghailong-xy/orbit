@@ -10,6 +10,7 @@ import {
   accountOwnerUserIds,
   type BillingStopReason,
   canRestartLimitStoppedServicesInTx,
+  clearServiceBillingMarksInTx,
   LIMIT_STOPPED_SERVICE_REASONS,
 } from '../accounts/billing-running';
 import { billingEnabled, billingLimitsEnforced } from '../accounts/billing-switch';
@@ -588,6 +589,7 @@ export class ServiceLifecycle {
   /**
    * Automatically starts a hosted service stopped by `PLAN_LIMIT` or `PLAN_NOT_STARTED` once at least one hour is left for
    * all of the account's limit-stopped hosted services and active compute together (docs/account-balance-design.md §5).
+   * With billing off there are no hours to wait for: it starts, and the account's marks of that stop go with it.
    */
   async restartForBilling(id: string): Promise<boolean> {
     return this.serial(id, async () => {
@@ -607,7 +609,8 @@ export class ServiceLifecycle {
       const missing = await this.missingRequiredSecrets(row);
       return withTransactionRetry(this.db, async (tx) => {
         await lockSandboxAccount(tx, row.accountId);
-        if (!(await canRestartLimitStoppedServicesInTx(tx, row.accountId, this.now()))) return false;
+        if (!billingEnabled()) await clearServiceBillingMarksInTx(tx, row.accountId);
+        else if (!(await canRestartLimitStoppedServicesInTx(tx, row.accountId, this.now()))) return false;
         const target = await targetRelease(tx, row);
         if (target.state === 'FAILED') {
           await tx.managedServiceRelease.update({

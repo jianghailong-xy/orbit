@@ -646,6 +646,18 @@ async function applyServiceBillingInTx(
   servicesEnabledOnDeployment: boolean,
   at: Date,
 ): Promise<ServiceBillingDecision> {
+/** Forgets the crossings of `accountId` that are about its hosted services, so that billing on again meets them as new ones. */
+export async function clearServiceBillingMarksInTx(tx: Tx, accountId: string): Promise<void> {
+  await tx.billingLimitState.updateMany({
+    where: { accountId },
+    data: {
+      serviceWarned3dAt: null, serviceWarned3dCpu: null, serviceWarned30mAt: null, serviceWarned30mCpu: null, serviceStoppedAt: null,
+      serviceRecordedWarned3dAt: null, serviceRecordedWarned3dCpu: null, serviceRecordedWarned30mAt: null, serviceRecordedWarned30mCpu: null,
+      serviceRecordedStoppedAt: null,
+    },
+  });
+}
+
   const reading = await readAccountBilling(tx, accountId, at);
   if (reading.disabled) return { action: 'none' };
 

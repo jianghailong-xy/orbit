@@ -1392,7 +1392,8 @@ whose end was recorded late is corrected by the next charge, up to 72 hours afte
 taken: a balance holds only what an administrator gave. Before you start a plan in another currency, adjust the balance
 to 0.
 
-Turning billing off again brings back the seats and the cap from before it, and keeps the billing records. While it is off
+Turning billing off again brings back the seats and the cap from before it, starts the hosted services that a limit or a
+missing plan stopped, and keeps the billing records. While it is off
 nothing is charged. If you turn it back on, the days in between are charged too, for every plan that was not ended.
 
 ## Wiki System model

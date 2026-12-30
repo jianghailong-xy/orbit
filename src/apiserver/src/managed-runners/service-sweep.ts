@@ -95,8 +95,21 @@ export class ServiceSweep {
     private readonly billingEveryMs = 0,
   ) {}
 
+  /** With billing off no limit holds: what billing stopped while it was on starts again, and nothing else is looked at. */
+  private async restartAfterBilling(): Promise<void> {
+    const { db, deploymentId } = this.lifecycle;
+    const stopped = await db.managedService.findMany({
+      where: { deploymentId, deletedAt: null, state: 'STOPPED', stopReason: { in: [...LIMIT_STOPPED_SERVICE_REASONS] } },
+      select: { id: true },
+    });
+    for (const { id } of stopped) {
+      await this.lifecycle.restartForBilling(id)
+        .catch(() => log.error(`Hosted service ${id} could not be restarted after billing was switched off. The next sweep will retry it.`));
+    }
+  }
+
   async sweepBilling(): Promise<void> {
-    if (!billingEnabled()) return;
+    if (!billingEnabled()) return this.restartAfterBilling();
     const { db, deploymentId } = this.lifecycle;
     const [services, tracked] = await Promise.all([
       db.managedService.findMany({
@@ -155,12 +168,10 @@ export class ServiceSweep {
   }
 
   async sweep(): Promise<void> {
-    if (billingEnabled()) {
-      const nowMs = this.lifecycle.now().getTime();
-      if (this.billingEveryMs <= 0 || this.lastBillingAt === undefined || Math.abs(nowMs - this.lastBillingAt) >= this.billingEveryMs) {
-        this.lastBillingAt = nowMs;
-        await this.sweepBilling();
-      }
+    const nowMs = this.lifecycle.now().getTime();
+    if (this.billingEveryMs <= 0 || this.lastBillingAt === undefined || Math.abs(nowMs - this.lastBillingAt) >= this.billingEveryMs) {
+      this.lastBillingAt = nowMs;
+      await this.sweepBilling();
     }
     const { db, deploymentId } = this.lifecycle;
     const where = {
