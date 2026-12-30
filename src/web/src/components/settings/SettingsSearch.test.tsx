@@ -434,6 +434,8 @@ describe('Settings search', () => {
     const profileHits = searchSettings('email', { runners: [], keys: [], workspaces: [] });
     expect(profileHits.map((g) => g.title)).toEqual(['Profile']);
 
+    const billing = (on: boolean) => searchSettings('billing', { runners: [], keys: [], workspaces: [], billing: on }).flatMap((g) => g.hits).map((h) => h.to);
+    expect([billing(true), billing(false)]).toEqual([['/settings/billing'], []]);
     const withoutSandboxes = searchSettings('sandbox', { runners: [], keys: [], workspaces: [], sandboxes: false }).flatMap((g) => g.hits);
     expect(withoutSandboxes.map((h) => h.to)).not.toContain('/settings/sandboxes');
   });

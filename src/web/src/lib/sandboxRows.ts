@@ -76,6 +76,16 @@ export const STOP_WORDS: Record<NonNullable<SandboxView['stopReason']>, string> 
   PLAN_NOT_STARTED: englishTranslator.t(STOP_WORD_KEY.PLAN_NOT_STARTED),
 };
 
+/** Why a queued sandbox is held by its account's plan rather than waiting for room. */
+export const HOLD_REASON_KEY = {
+  PLAN_NOT_STARTED: 'settings.sandboxesStopReasonPlanNotStarted',
+  CORE_HOURS: 'settings.sandboxesHoldCoreHours',
+  BALANCE_EMPTY: 'settings.sandboxesHoldBalance',
+  SPEND_CAP: 'settings.sandboxesHoldCap',
+  MEMBER_CAP: 'settings.sandboxesHoldMember',
+  RUNNING: 'settings.sandboxesHoldRunning',
+} as const satisfies Record<NonNullable<SandboxView['hold']>, Parameters<Translator['t']>[0]>;
+
 const PURGE_WORD_KEY = {
   EXPIRED: 'settings.sandboxesPurgeReasonExpired',
   AGENT: 'settings.sandboxesPurgeReasonAgent',
@@ -342,9 +352,10 @@ export function queuedLine(row: SandboxView, tArg: Translator['t'] = englishTran
     : t('settings.sandboxesQueuedWaiting');
 }
 
-/** A queued sandbox on this month's by-sandbox list: "Queued · position 2". */
+/** A queued sandbox on this month's by-sandbox list: "Queued · position 2", or "Held: the plan has not started". */
 export function queuedPlaceLine(row: SandboxView, tArg: Translator['t'] = englishTranslator.t): string {
   const t = resolveT(tArg);
+  if (row.hold) return t('settings.sandboxesHeld', { reason: t(HOLD_REASON_KEY[row.hold]) });
   return row.queuePosition
     ? t('settings.sandboxesQueuedPosition', { pos: String(row.queuePosition) })
     : t('settings.sandboxesStateQueued');
@@ -559,13 +570,14 @@ export function billName(
 
 /** What is adding to this month's figure: "2 running now · 3 cores · adds 3 core-hours an hour", or "Nothing running
  *  now". A queued sandbox adds nothing and is not counted as running; with any queued the line ends " · 1 waiting for
- *  room" (§16.8). */
+ *  room" (§16.8), and with any held for the account's plan or balance " · 1 held". */
 export function runningNowLine(
   count: number,
   cores: number,
   queued = 0,
   t: Translator['t'] = englishTranslator.t,
   locale: UiLanguage = 'en',
+  held = 0,
 ): string {
   const n = formatUiNumber(cores, locale, { maximumFractionDigits: 1 });
   const running =
@@ -574,7 +586,8 @@ export function runningNowLine(
       : cores === 1
         ? t('settings.sandboxesRunningNowSingleCore', { count: String(count), cores: n })
         : t('settings.sandboxesRunningNowMultiCore', { count: String(count), cores: n });
-  return queued > 0 ? t('settings.sandboxesRunningNowQueued', { running, queued: String(queued) }) : running;
+  const waiting = queued > 0 ? t('settings.sandboxesRunningNowQueued', { running, queued: String(queued) }) : running;
+  return held > 0 ? t('settings.sandboxesRunningNowHeld', { running: waiting, held: String(held) }) : waiting;
 }
 
 /** The large figure's number, "7.23": coreHoursLine's number without its unit. */

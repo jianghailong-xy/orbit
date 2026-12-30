@@ -4,8 +4,9 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AccountSandboxPage, AccountSandboxView, SandboxKind, SandboxUsageView } from '@orbit/shared';
+import type { AccountBillingView, AccountSandboxPage, AccountSandboxView, SandboxKind, SandboxUsageView } from '@orbit/shared';
 import payloads from '../../test/sandboxSettingsPayloads.json';
+import billingStates from '../../test/billingStates.json';
 import previewPayloads from '../../test/sandboxPreviewPayloads.json';
 import androidPayloads from '../../test/sandboxAndroidPayloads.json';
 import typeFilterPayloads from '../../test/sandboxTypeFilterPayloads.json';
@@ -1088,5 +1089,56 @@ describe('Settings → Sandboxes: narrowed to one type', () => {
     await click(tile('MACOS'));
     expect(text(container)).not.toMatch(/All (macOS )?sandboxes/);
     expect(text(container)).toContain("Couldn't load sandboxes.");
+  });
+});
+
+describe('what an account’s plan says on Sandboxes (docs/mocks/account-billing part 4)', () => {
+  const alert = () => container.querySelector('[role="alert"]');
+  const withBilling = (state: keyof typeof billingStates, over: Partial<AccountBillingView> = {}) => {
+    const answer = vi.mocked(api).getMockImplementation()!;
+    me = { ...captured.me, billingAvailable: true };
+    vi.mocked(api).mockImplementation((async (path: string, init?: never) =>
+      (path === '/account/billing' ? { ...billingStates[state].view, ...over } : answer(path, init))) as never);
+  };
+
+  it('warns at 30 minutes or less, and names the kinds that lose their files', async () => {
+    withBilling('low');
+    await mount();
+    expect(text(alert())).toBe('About 30 minutes of cloud time leftWhen it runs out, running sandboxes stop. macOS sandboxes lose their files; Linux ones keep them. An administrator of this Orbit server can add to the balance.');
+    expect(alert()!.querySelector('button, a')).toBeNull();
+  });
+
+  it.each([
+    [['WINDOWS', 'MACOS', 'ANDROID'], 'Windows, macOS, and Android sandboxes lose their files.'],
+    [['LINUX'], 'Linux sandboxes keep their files.'],
+    [[], 'When it runs out, new sandboxes wait.'],
+  ] as const)('of %j running says "%s"', async (runningKinds, said) => {
+    withBilling('low', { runningKinds: [...runningKinds] });
+    await mount();
+    expect(text(alert())).toContain(said);
+    expect(text(alert()).includes('lose')).toBe(said.includes('lose'));
+  });
+
+  it('says that nothing is left', async () => {
+    withBilling('empty');
+    await mount();
+    expect(text(alert())).toBe('No money left for extra usage. 2 sandboxes are waiting.An administrator of this Orbit server can add to the balance. Included core-hours come back on Feb 14.');
+  });
+
+  it('says that a sandbox is held because the plan has not started, and not that it waits for room', async () => {
+    withBilling('teamNotStarted');
+    const held = { ...live, id: 'held-1', state: 'QUEUED', queuePosition: null, hold: 'PLAN_NOT_STARTED', message: 'Sandbox held-1 is held.' } as AccountSandboxView;
+    mockAccountPages([held]);
+    await mount();
+    expect(text(alert())).toContain("This team's plan has not started.");
+    expect(text(billOf(held))).toContain('Held: the plan has not started');
+    expect(text(container.querySelector('.sandbox-hero-now'))).toBe('Nothing running now · 1 held');
+    expect(text(container)).not.toMatch(/waiting for room/i);
+  });
+
+  it('asks for no billing and says nothing of it on a server without billing', async () => {
+    await mount();
+    expect(alert()).toBeNull();
+    expect(vi.mocked(api).mock.calls.map(([path]) => path)).not.toContain('/account/billing');
   });
 });

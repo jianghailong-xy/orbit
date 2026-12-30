@@ -46,6 +46,7 @@ import {
   TeamOutlined,
   PieChartOutlined,
   UserOutlined,
+  WalletOutlined,
 } from '@ant-design/icons';
 import { managedRunnerCopy, type ManagedRunnerRow } from '@orbit/shared';
 import { api } from '../../api';
@@ -124,6 +125,7 @@ const RESOURCE_ICONS: Record<(typeof RESOURCE_PAGES)[number]['path'], ReactNode>
   '/settings/storage': <PieChartOutlined />,
   '/settings/sandboxes': <CloudServerOutlined />,
   '/settings/apps': <CloudAppIcon />,
+  '/settings/billing': <WalletOutlined />,
 };
 
 /** Integrations' rows' icons, one per connected service. */
@@ -307,11 +309,14 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
   const sandboxes = me?.sandboxesAvailable === true;
   // Services is a page only where the server has them (GET /users/me `servicesAvailable`).
   const services = me?.servicesAvailable === true;
+  // Billing is a page only where the server bills (GET /users/me `billingAvailable`).
+  const billing = me?.billingAvailable === true;
   const resourcePages = RESOURCE_PAGES.filter(
     (page) =>
       (drive || page.path !== '/settings/storage') &&
       (sandboxes || page.path !== '/settings/sandboxes') &&
-      (services || page.path !== '/settings/apps'),
+      (services || page.path !== '/settings/apps') &&
+      (billing || page.path !== '/settings/billing'),
   );
   const profileLabel = t(PROFILE_PAGE.labelKey);
   const profileName = me?.name?.trim() || me?.email || profileLabel;
@@ -380,6 +385,7 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
           audited,
           team: team ? { name: team.name, manages } : null,
           services,
+          billing,
           wikis: wikis.map(({ space, name }) => ({ slug: space.slug, name, repository: space.repoUrlNorm })),
         }, t)}
       />
