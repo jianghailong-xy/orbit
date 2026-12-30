@@ -396,12 +396,12 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'POST /integrations/dingtalk/setup-sessions/:userCode/deny': { request: (of) => ({ params: { userCode: of.dingtalkSetupUserCode } }) },
   // A report the subject sent from the assistant (Admin → User feedback): every administrator reads and answers it.
   'GET /admin/user-feedback/:id': { request: (of) => ({ params: { id: of.userFeedbackId } }) },
+  'GET /admin/user-feedback/of-session/:sessionId': { request: (of) => ({ params: { sessionId: of.sessionId } }) },
   // An image that is not the report's is refused too: help-ask-feedback.pg.spec.ts.
   'GET /admin/user-feedback/:id/images/:attachmentId': {
     request: (of) => ({ params: { id: of.userFeedbackId, attachmentId: of.userFeedbackImageId } }),
   },
   'PATCH /admin/user-feedback/:id': { request: (of) => ({ params: { id: of.userFeedbackId }, body: { status: 'planned', note: 'the census' } }) },
-  'POST /admin/user-feedback/:id/task': { request: (of) => ({ params: { id: of.userFeedbackId } }) },
   'PUT /admin/user-feedback/:id/sessions/:sessionId': { request: (of) => ({ params: { id: of.userFeedbackId, sessionId: of.sessionId } }) },
   'PATCH /admin/providers/:id': { request: (of) => ({ params: { id: of.adminProviderId }, body: { label: 'renamed by the census' } }) },
   // The wiki's support routes (contract `plan.jobs.rebuild.support`): the member's spaces read, and the administrator's

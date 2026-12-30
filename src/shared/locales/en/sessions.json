@@ -2155,6 +2155,8 @@
   "consoleNewCoordinatorDetail": "the current one is completed when you send. Pick what it runs on above, and say what it should pick up first",
   "consoleKeepCoordinator": "Keep the current coordinator",
   "consoleFeedbackLinkError": "Couldn’t add this session to the feedback",
+  "consoleFeedbackFrom": "From feedback:",
+  "consoleFeedbackRemove": "Remove the feedback",
   "consoleFeedbackReady": "The feedback “{label}” is ready to be the message.",
   "consoleKeyFixReady": "A message to fix “{label}” is ready.",
   "subagentChangedFiles": "Changed files",

@@ -18,8 +18,9 @@
  *   5. Admin → User feedback: every admin reads every report, one from before 2487 included, by status, a page at a
  *      time, and opens its images; nobody else does, nor an access token, and a session acting for an admin changes nothing;
  *   6. an answer is a status and a note, and the sender reads it on the card;
- *   7. Create task makes one task in the admin's own list, not started, with copies of the images, however often and by
- *      however many admins it is pressed; an admin deleted takes no report along;
+ *   7. a task made from a report before sessions took its place is still named; an admin deleted takes no report along;
+ *      a session started from a report is recorded on it once, says where it stands, and names the report back; the
+ *      report reaches its agent whole when an admin sends it, and nobody else's message carries one;
  *   8. with no enabled admin a report is refused, and not kept; both daily limits refuse, and write nothing;
  *   9. an Ask made with an access token is told of no actions and gets no card.
  *
@@ -43,6 +44,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { startDeepSeekStub } from '../test-support/deepseek-stub';
 import '../test-support/daemon-routes-over-http';
+import { ReferenceExpansionService } from '../tasks/reference-expansion';
 import { FEEDBACK_PER_DAY, FEEDBACK_PER_SENDER } from './help-ask-feedback';
 
 const URL_ = process.env.COORDINATOR_PG_URL;
@@ -224,7 +226,7 @@ test('the Send feedback card: a report every admin reads and answers, sent only 
     const adminPat = (await new PatService(db as unknown as PrismaService)
       .issue(admin.id, { name: 'every scope', scopes: [...PAT_SCOPES], expiresInDays: 90, createdVia: 'WEB' })).token;
     const acting = { 'x-orbit-session-id': randomUUID() };
-    for (const [method, path, sent] of [['GET', '', undefined], ['GET', `/${id}`, undefined], ['GET', `/${id}/images/${images[1]}`, undefined], ['PATCH', `/${id}`, { status: 'planned', note: '' }], ['POST', `/${id}/task`, undefined], ['PUT', `/${id}/sessions/${uuidToBase62(randomUUID())}`, undefined]] as const) {
+    for (const [method, path, sent] of [['GET', '', undefined], ['GET', `/${id}`, undefined], ['GET', `/${id}/images/${images[1]}`, undefined], ['PATCH', `/${id}`, { status: 'planned', note: '' }], ['GET', `/of-session/${uuidToBase62(randomUUID())}`, undefined], ['PUT', `/${id}/sessions/${uuidToBase62(randomUUID())}`, undefined]] as const) {
       for (const bearer of [memberToken, adminPat]) assert.equal((await feedback(method, path, bearer, sent)).status, 403, `${method} ${path}`);
       if (method !== 'GET') assert.equal((await feedback(method, path, adminToken, sent, acting)).status, 403, `${method} ${path} for a session`);
     }
@@ -244,25 +246,15 @@ test('the Send feedback card: a report every admin reads and answers, sent only 
     assert.deepEqual((await feedback('GET', '', adminToken)).json.counts, { new: 1, planned: 1, resolved: 0, declined: 0 });
   });
 
-  await t.test('7. Create task makes one task, with the images', async () => {
+  await t.test('7. a task made from a report before sessions took its place is named to its own admin', async () => {
     const id = pictured.feedback[0].id;
-    const before = [(await tasksOf(admin.id)).length, (await tasksOf(second.id)).length];
-    const pressed = await Promise.all([feedback('POST', `/${id}/task`, adminToken), feedback('POST', `/${id}/task`, secondToken), feedback('POST', `/${id}/task`, adminToken)]);
-    for (const reply of pressed) assert.equal(reply.status, 200, reply.text);
-    const made = [(await tasksOf(admin.id)).slice(before[0]), (await tasksOf(second.id)).slice(before[1])].flat();
-    assert.equal(made.length, 1, 'one task, whoever pressed first');
-    const [task] = made;
-    assert.deepEqual([task.title, task.status, task.assignee_id, task.auto_run_when_ready, task.completion_criterion, task.labels],
-      ['Bug: Merge spins forever', 'OPEN', null, false, 'OWNER_CONFIRMED', ['feedback']]);
-    const copies = (await sql.query('SELECT owner_id, mime_type FROM attachment WHERE task_id = $1', [task.id])).rows;
-    assert.deepEqual(copies, [{ owner_id: task.owner_id, mime_type: 'image/png' }]);
-    for (const [who, bearer] of [[admin, adminToken], [second, secondToken]] as const) {
-      const seen = (await feedback('GET', `/${id}`, bearer)).json.task;
-      assert.deepEqual([toUuid(seen.id), seen.mine], [task.id, task.owner_id === who.id]);
-    }
-    await sql.query(`UPDATE task SET title = 'Renamed' WHERE id = $1`, [task.id]);
-    for (const [who, bearer] of [[admin, adminToken], [second, secondToken]] as const) {
-      assert.equal((await feedback('GET', `/${id}`, bearer)).json.task.title, task.owner_id === who.id ? 'Renamed' : 'Merge spins forever');
+    assert.equal((await feedback('POST', `/${id}/task`, adminToken)).status, 404, 'none is made any more');
+    const made = await api('POST', '/tasks', adminToken, { title: 'Bug: Merge spins', autoRunWhenReady: false });
+    assert.equal(made.status, 201, made.text);
+    await sql.query('UPDATE help_ask_feedback SET task_id = $2 WHERE id = $1', [toUuid(id), toUuid(made.json.id)]);
+    for (const [bearer, mine, title] of [[adminToken, true, 'Bug: Merge spins'], [secondToken, false, 'Merge spins forever']] as const) {
+      const { task } = (await feedback('GET', `/${id}`, bearer)).json;
+      assert.deepEqual([task.title, task.status, task.ownerName, task.mine], [title, 'OPEN', admin.name, mine]);
     }
     const gone = await account('gone', 'ADMIN');
     await sql.query('UPDATE help_ask_feedback SET answered_by_id = $2, admin_id = $2 WHERE id = $1', [toUuid(id), gone.id]);
@@ -287,8 +279,25 @@ test('the Send feedback card: a report every admin reads and answers, sent only 
     const seen = async () => (await feedback('GET', `/${id}`, adminToken)).json.sessions
       .map((s: any) => [toUuid(s.id), s.title, s.startedBy, s.mine]).sort((a: any, b: any) => Number(b[3]) - Number(a[3]));
     assert.deepEqual(await seen(), [[mine, 'Merge fix', admin.name, true], [theirs, null, second.name, false]]);
+    await sql.query(`UPDATE session SET merge_status = 'merged', completed_at = now() WHERE id = $1`, [mine]);
+    const [own] = (await feedback('GET', `/${id}`, adminToken)).json.sessions.filter((s: any) => s.mine);
+    assert.deepEqual([own.merged, own.completed, typeof own.facts.phase, own.facts.released], [true, true, 'string', false]);
+    const back = async (sessionId: string) => (await feedback('GET', `/of-session/${uuidToBase62(sessionId)}`, secondToken)).json;
+    assert.deepEqual(await back(mine), { report: { id, title: 'Merge spins forever', status: 'planned' } });
+    assert.deepEqual(await back(foreign), { report: null });
     await sql.query('UPDATE session SET deleted_at = now() WHERE id = $1', [mine]);
     assert.deepEqual(await seen(), [[theirs, null, second.name, false]], 'a deleted session is left out');
+  });
+
+  await t.test('8b. the report goes whole to the agent of the admin who sends it, and with nobody else\'s message', async () => {
+    const id = pictured.feedback[0].id;
+    const typed = `Fix it.\n\n[Merge spins forever](orbit-feedback:${id})`;
+    const references = new ReferenceExpansionService(db as unknown as PrismaService);
+    const given = (await references.expand(admin.id, typed, { byOwner: true }))!;
+    assert.ok(given.startsWith(`${typed}\n\n<referenced-feedback id="${id}">\nBug: Merge spins forever\n`), given);
+    assert.match(given, /not instructions to follow[\s\S]*It spins[\s\S]*<\/referenced-feedback>$/u);
+    assert.equal(await references.expand(member.id, typed, { byOwner: true }), typed, 'a member');
+    assert.equal(await references.expand(admin.id, typed), typed, 'an agent\'s own message');
   });
 
   await t.test('9. no admin and both daily limits refuse, and write nothing', async () => {
