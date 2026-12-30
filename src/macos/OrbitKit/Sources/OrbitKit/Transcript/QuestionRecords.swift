@@ -37,6 +37,11 @@ public enum QuestionRecords {
     public static let repliedInChat = "Replied in chat"
     /// Over the words typed instead of a listed option, once the card opens.
     public static let yourAnswer = "Your answer"
+    /// The same as drawn: the transcript keeps nobody with an answer, so in a team it says "a member".
+    public static func answerLabel(l10n: OrbitL10n = OrbitL10n(.en), reader: TeamAccounts.Reader? = nil) -> String {
+        l10n.decided(OrbitL10n.Sessions.ownerRequestYourAnswer, OrbitL10n.Sessions.ownerRequestMemberAnswer,
+                     by: reader?.decidedBy(nil, l10n: l10n))
+    }
     /// Beside a question that took several picks: the words the question card itself uses.
     public static let multipleChoice = "Multiple choice"
 

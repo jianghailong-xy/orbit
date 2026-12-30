@@ -357,7 +357,7 @@ final class WikiChatWiringTests: XCTestCase, WiringTestCase {
     func testTheCardIsTheWebsCard() throws {
         let views = code(try appSource("Views/WikiChatViews.swift"))
         let card = try slice(views, from: "struct WikiDraftCardView: View {", to: "struct WikiDraftEditForm: View {")
-        assertOrder(card, ["let look = WikiChatLogic.cardLook(card, l10n: l10n)", "let face = WikiChatLogic.cardFace(card, l10n: l10n)",
+        assertOrder(card, ["let look = WikiChatLogic.cardLook(card, l10n: l10n, reader: app?.teamReader)", "let face = WikiChatLogic.cardFace(card, l10n: l10n)",
                            "stateLine(look)", "if let note = look.note {", "if look.inReview {", "Button(note) { open(.review) }",
                            "Text(note)", "if card.tainted {", "if let heading = face.heading {", "if isOpen {", "fields(face)",
                            "buttons(look)", "if let failed {", "if let result = WikiChatLogic.resultLook(card, l10n: l10n) {",

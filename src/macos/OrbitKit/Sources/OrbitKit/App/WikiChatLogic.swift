@@ -101,13 +101,15 @@ public enum WikiChatLogic {
     }
 
     /// The card's status line: `Draft · <label>` while it is open, its state after (`wikiChatCardTitle`) — an applied
-    /// card still waiting in Review (`appliedInReview`) says so rather than that it is confirmed.
-    public static func cardTitle(_ state: WikiChatDraftState, label: String, inReview: Bool = false, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+    /// card still waiting in Review (`appliedInReview`) says so rather than that it is confirmed. `name` is who
+    /// confirmed it, nil where the reader did.
+    public static func cardTitle(_ state: WikiChatDraftState, label: String, inReview: Bool = false, l10n: OrbitL10n = OrbitL10n(.en),
+                                 by name: String? = nil) -> String {
         switch state {
         case .draft:      return l10n.t(OrbitL10n.Wiki.chatCardDraft, ["label": .text(label)])
         case .replaced:   return WikiChatCopy.cardReplaced(l10n)
         case .changed:    return WikiChatCopy.cardChanged(l10n)
-        case .applied:    return inReview ? WikiChatCopy.cardAppliedInReview(l10n) : WikiChatCopy.cardApplied(l10n)
+        case .applied:    return inReview ? WikiChatCopy.cardAppliedInReview(l10n) : WikiChatCopy.cardApplied(l10n, by: name)
         case .rewritten:  return WikiChatCopy.cardRewritten(l10n)
         case .discarded:  return WikiChatCopy.cardDiscarded(l10n)
         case .notApplied: return WikiChatCopy.cardNotApplied(l10n)
@@ -888,11 +890,13 @@ public enum WikiChatLogic {
     /// The buttons the line under an applied card carries (board 42 ④'s lower row); the card carries the rest.
     static let rewriteLineActions: Set<WikiChatAction> = [.settings, .tryAgain, .seeChanges]
 
-    public static func cardLook(_ card: WikiChatDraftView, l10n: OrbitL10n = OrbitL10n(.en)) -> CardLook {
+    public static func cardLook(_ card: WikiChatDraftView, l10n: OrbitL10n = OrbitL10n(.en),
+                                reader: TeamAccounts.Reader? = nil) -> CardLook {
         let inReview = appliedInReview(card)
         let all = cardActions(card.card)
         return CardLook(
-            title: cardTitle(card.state, label: card.label, inReview: inReview, l10n: l10n),
+            title: cardTitle(card.state, label: card.label, inReview: inReview, l10n: l10n,
+                             by: reader?.decidedBy(card.decidedById, l10n: l10n)),
             tone: inReview ? .amber : tone(card.state),
             quiet: card.state != .draft && card.state != .changed,
             note: cardNote(card, inReview: inReview, l10n: l10n),

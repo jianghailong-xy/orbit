@@ -1630,6 +1630,7 @@ enum WikiDraftCardTarget: Equatable {
 /// that did not go said; and, once applied, the line its rewrite reads with Settings, Try again or See changes.
 struct WikiDraftCardView: View {
     @Environment(\.l10n) private var l10n
+    @Environment(AppModel.self) private var app: AppModel?
     let card: WikiChatDraftView
     var busy = false
     var focused = false
@@ -1641,7 +1642,7 @@ struct WikiDraftCardView: View {
     private var isOpen: Bool { card.state == .draft || card.state == .changed }
 
     var body: some View {
-        let look = WikiChatLogic.cardLook(card, l10n: l10n)
+        let look = WikiChatLogic.cardLook(card, l10n: l10n, reader: app?.teamReader)
         let face = WikiChatLogic.cardFace(card, l10n: l10n)
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 8) {

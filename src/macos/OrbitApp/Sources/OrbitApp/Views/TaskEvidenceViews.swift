@@ -117,7 +117,7 @@ struct TaskEvidenceDetails: View {
         NavigationStack {
             List {
                 Section {
-                    Text(TaskDetailLogic.evidenceMeta(row, when: { $0.flatMap { RelativeTime.format($0) }.map(l10n.agoWords) ?? "" }, l10n: l10n))
+                    Text(TaskDetailLogic.evidenceMeta(row, when: { $0.flatMap { RelativeTime.format($0) }.map(l10n.agoWords) ?? "" }, l10n: l10n, reader: model.teamReader))
                         .font(.orbitLabel).foregroundStyle(.secondary)
                 }
                 if let note = row.decision?.note, !note.isEmpty {
