@@ -19,6 +19,8 @@ final class AssistantStore {
         var includePage = true
         var leftOut: Set<String> = []
         var editing = false
+        /// An earlier draft the person opened again.
+        var opened = false
         /// Why the last send did not go through.
         var problem: String?
 

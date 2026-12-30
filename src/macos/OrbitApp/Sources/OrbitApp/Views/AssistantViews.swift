@@ -431,10 +431,10 @@ private struct AssistantExchange: View {
                     AssistantActionCard(store: store, action: action)
                 }
                 if let report = HelpAskLogic.feedback(under: exchange, in: conversation.feedback) {
-                    AssistantFeedbackCard(store: store, card: report, page: conversation.page?.label).id(report.id)
+                    AssistantFeedbackCard(store: store, card: report, cards: conversation.feedback, page: conversation.page?.label).id(report.id)
                 }
             }
-            if last, !working, !exchange.answer.isEmpty { verdict }
+            if last, !working, HelpAskLogic.asksVerdict(under: exchange, in: conversation?.feedback ?? []) { verdict }
             if last, panel.showsStillStuck { AssistantStillStuck(store: store) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

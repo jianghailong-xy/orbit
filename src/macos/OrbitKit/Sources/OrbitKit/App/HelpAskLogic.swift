@@ -271,6 +271,30 @@ public enum HelpAskLogic {
         return cards.first { $0.id == id }
     }
 
+    /// Whether a drafted report folds to one line: the conversation has a later card, so that one problem is not sent
+    /// twice, and the person has not `opened` this one again.
+    public static func foldsDraft(_ card: GuideFeedbackCard, in cards: [GuideFeedbackCard], opened: Bool) -> Bool {
+        card.state != .sent && !opened && cards.last?.id != card.id
+    }
+
+    /// A sent report's updates as its card shows them, newest first, and how many read ones it folds. `fresh` are those
+    /// that were unread when the card was drawn: an unread one is never folded, as a card on screen counts as read.
+    public static func updates(of card: GuideFeedbackCard, fresh: Set<String>, all: Bool) -> (shown: [FeedbackUpdate], earlier: Int) {
+        let shown = card.updates.reversed().filter { update in
+            all || update.id == card.updates.last?.id || !update.read || fresh.contains(update.id)
+        }
+        return (shown, card.updates.count - shown.count)
+    }
+
+    /// The update that has to be on screen for the unread ones to count as read: the oldest of them, which stands lowest.
+    public static func updateToSee(on card: GuideFeedbackCard) -> FeedbackUpdate? { card.updates.first { !$0.read } }
+
+    /// Whether an answer is asked about ("Did this answer it?", and Still stuck after a No). Under a sent report it would
+    /// read as "is the bug fixed?".
+    public static func asksVerdict(under exchange: AskExchange, in cards: [GuideFeedbackCard]) -> Bool {
+        !exchange.answer.isEmpty && feedback(under: exchange, in: cards)?.state != .sent
+    }
+
     /// The collections drawn under exchange `i`: those asked for after its question and before the next one. A discarded
     /// one is not drawn, as its output is gone.
     public static func checks(under i: Int, of exchanges: [AskExchange], in checks: [GuideCheck]) -> [GuideCheck] {

@@ -172,7 +172,71 @@ final class MacAssistantPanelTests: XCTestCase {
                 XCTAssertEqual(Array(posts().dropFirst(before)), ["POST /api/help/ask/\(ask)/\(request)"], button)
                 if button == "Dismiss" { XCTAssertNotNil(find("Dismissed. Nothing was changed.", window)) }
             }
-            XCTAssertNotNil(find("✓ Sent to the admins", window))
+            XCTAssertNotNil(find("Your bug report", window))
+            XCTAssertNotNil(find("Sent", window))
+            XCTAssertNil(find("Did this answer it?", window))
+        }
+    }
+
+    // MARK: a report
+
+    /// Newest first, a dot on each unread one, the read one folded, nobody named, and no question under it.
+    func testASentReportsUpdates() async throws {
+        try await shell { app, window, stub in
+            let panel = try XCTUnwrap(app.assistant?.panel)
+            app.toggleMacAssistant()
+            await panel.pick("a6")
+            try await pump(1.5)
+            XCTAssertNotNil(find("Your bug report", window))
+            XCTAssertNotNil(find("Resolved", window))
+            let newest = try XCTUnwrap(top("marked Resolved", window)), older = try XCTUnwrap(top("Found the cause.", window))
+            XCTAssertGreaterThan(newest, older, "the newest is not first")
+            XCTAssertNotNil(find("New", window))
+            XCTAssertNil(find("Thanks, I can see it too.", window))
+            XCTAssertNil(find("Alex Li", window))
+            XCTAssertNil(find("Did this answer it?", window))
+            XCTAssertEqual(stub.requests.filter { $0.hasSuffix("/read") }, ["POST /api/help/ask/a6/feedback/f2/updates/u3/read"])
+
+            try await press("1 earlier update", window)
+            XCTAssertLessThan(try XCTUnwrap(top("Thanks, I can see it too.", window)), older)
+            XCTAssertNil(find("1 earlier update", window))
+            try await press("Show what was sent", window)
+            XCTAssertNotNil(find("Hide what was sent", window))
+        }
+    }
+
+    /// A conversation opens at its end: an update above it is read once it is scrolled to.
+    func testAnUpdateIsReadOnlyOnceItIsOnScreen() async throws {
+        try await shell { app, window, stub in
+            let store = try XCTUnwrap(app.assistant)
+            func reads() -> [String] { stub.requests.filter { $0.hasSuffix("/read") } }
+            app.toggleMacAssistant()
+            await store.panel.pick("a7")
+            try await pump(2)
+            XCTAssertNotNil(find("Did this answer it?", window))
+            XCTAssertEqual(reads(), [], "read before it was seen")
+            store.wantedReport = "f3"
+            try await pump(1.5)
+            XCTAssertEqual(reads(), ["POST /api/help/ask/a7/feedback/f3/updates/u1/read"])
+        }
+    }
+
+    /// A draft the conversation has a later card for cannot be sent until Show opens it, and then stays open.
+    func testAnEarlierDraftFolds() async throws {
+        try await shell { app, window, _ in
+            let panel = try XCTUnwrap(app.assistant?.panel)
+            app.toggleMacAssistant()
+            await panel.pick("a6")
+            try await pump(1.5)
+            XCTAssertNotNil(find("Earlier draft, not sent", window))
+            XCTAssertNil(find("Confirm and send", window))
+            try await press("Show", window)
+            XCTAssertNil(find("Earlier draft, not sent", window))
+            XCTAssertNotNil(find("Confirm and send", window))
+            app.closeMacAssistant()
+            app.toggleMacAssistant()
+            try await pump(1)
+            XCTAssertNotNil(find("Confirm and send", window))
         }
     }
 
@@ -199,7 +263,7 @@ final class MacAssistantPanelTests: XCTestCase {
                 try await press("Apply", window)
                 try await pump(0.5)
                 try picture("\(look)-change-after-apply", window)
-                for (ask, name) in [("a2", "checks-offered"), ("a3", "checks-collected"), ("a4", "feedback"), ("a5", "sources")] {
+                for (ask, name) in [("a2", "checks-offered"), ("a3", "checks-collected"), ("a4", "feedback"), ("a6", "feedback-updates-and-earlier-draft"), ("a5", "sources")] {
                     await panel.pick(ask)
                     try await pump(1.5)
                     if ask == "a5" {
@@ -260,12 +324,36 @@ final class MacAssistantPanelTests: XCTestCase {
         """#
         func report(_ state: String) -> String { #"""
         ,"feedback":[{"id":"f1","state":"\#(state)","feedback":"bug","title":"Login sends people back to itself","receivable":true,"attachmentIds":[],
-          "report":"What I did\nSigned in from a shared link.\nWhat happened\nThe login page opened again."}]
+          "status":\#(state == "sent" ? "\"new\"" : "null"),"report":"What I did\nSigned in from a shared link.\nWhat happened\nThe login page opened again."}]
         """# }
         func feedback(_ state: String) -> Data {
             conversation("a4", "The login page loops", "That looks like a bug in Orbit. I wrote it up for your admins.",
                          card: #"{"kind":"send-feedback","feedbackId":"f1"}"#, rest: report(state))
         }
+        let twoCards = Data(#"""
+        {"id":"a6","title":"The login page loops","page":null,"status":"answered","createdAt":"\#(Self.at(9))","messages":[
+          {"role":"user","text":"The login page loops","at":"\#(Self.at(9))"},
+          {"role":"assistant","text":"I wrote it up for your admins.","at":"\#(Self.at(8))","card":{"kind":"send-feedback","feedbackId":"f1"}},
+          {"role":"user","text":"Only from a shared link","at":"\#(Self.at(7))"},
+          {"role":"assistant","text":"Then this says it better.","at":"\#(Self.at(6))","card":{"kind":"send-feedback","feedbackId":"f2"}}],
+         "feedback":[
+          {"id":"f1","state":"offered","feedback":"bug","title":"Login loops","receivable":true,"report":"What happened\nThe login page opened again."},
+          {"id":"f2","state":"sent","feedback":"bug","title":"Login sends people back to itself from a shared link","receivable":true,"status":"resolved","sentAt":"\#(Self.at(5))",
+           "report":"What I did\nSigned in from a shared link.\nWhat happened\nThe login page opened again.","updates":[
+            {"id":"u1","note":"Thanks, I can see it too.","status":null,"by":"Alex Li","agent":false,"at":"\#(Self.at(4))","read":true},
+            {"id":"u2","note":"Found the cause.","status":null,"by":"Alex Li","agent":true,"at":"\#(Self.at(3))","read":false},
+            {"id":"u3","note":null,"status":"resolved","by":"Alex Li","agent":true,"at":"\#(Self.at(2))","read":false}]}]}
+        """#.utf8)
+        let long = (1...80).map { "Line \($0)." }.joined(separator: #"\n\n"#)
+        let readLater = Data(#"""
+        {"id":"a7","title":"The login page loops","page":null,"status":"answered","createdAt":"\#(Self.at(9))","messages":[
+          {"role":"user","text":"The login page loops","at":"\#(Self.at(9))"},
+          {"role":"assistant","text":"I wrote it up.","at":"\#(Self.at(8))","card":{"kind":"send-feedback","feedbackId":"f3"}},
+          {"role":"user","text":"Something long","at":"\#(Self.at(7))"},
+          {"role":"assistant","text":"\#(long)","at":"\#(Self.at(6))"}],
+         "feedback":[{"id":"f3","state":"sent","feedback":"bug","title":"Login loops","status":"new","sentAt":"\#(Self.at(8))","report":"It loops.",
+           "updates":[{"id":"u1","note":"Found the cause.","at":"\#(Self.at(3))","read":false}]}]}
+        """#.utf8)
         let sources = conversation("a5", "How do I add a second machine?",
                                    #"Run the install command on it, then pick it for a workspace [1][2].\n\n[Machines](orbit:/settings/machines)\n\nSources:\n[1] [Add a second machine](orbit:/help/machines/add-a-machine)\n[2] [Pick where a workspace runs](orbit:/help/workspaces/pick-a-machine)"#)
         return [
@@ -288,6 +376,10 @@ final class MacAssistantPanelTests: XCTestCase {
             "/api/help/ask/a3": conversation("a3", "Why is build-box slow?", "I can't tell from here. The machine's own log and disk would say.", card: offer, rest: collected),
             "/api/help/ask/a4": feedback("offered"),
             "/api/help/ask/a5": sources,
+            "/api/help/ask/a6": twoCards,
+            "/api/help/ask/a7": readLater,
+            "POST /api/help/ask/a7/feedback/f3/updates/u1/read": Data("{}".utf8),
+            "POST /api/help/ask/a6/feedback/f2/updates/u3/read": Data("{}".utf8),
             "/api/help/ask/a5/stuck": Data(#"{"admin":{"name":"Alex Li"},"sentToAdmin":null}"#.utf8),
             "POST /api/help/feedback": Data("{}".utf8),
             "POST /api/help/ask": Data(#"{"id":"a5"}"#.utf8),
@@ -380,6 +472,12 @@ final class MacAssistantPanelTests: XCTestCase {
             queue += (children ?? []).compactMap { $0 as? NSObject }
         }
         return button?.element ?? found
+    }
+
+    /// How high the element that says `text` stands on the screen.
+    private func top(_ text: String, _ window: NSWindow) -> CGFloat? {
+        let element: AnyObject? = find(text, window)
+        return element?.accessibilityFrame?().maxY
     }
 
     private func press(_ text: String, _ window: NSWindow) async throws {

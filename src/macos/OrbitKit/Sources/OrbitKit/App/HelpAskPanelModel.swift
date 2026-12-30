@@ -120,12 +120,13 @@ public final class HelpAskPanelModel {
             && (askID == nil || (conversation != nil && !working))
     }
 
-    /// Whether Still stuck is under the newest answer: the person said No to it, or it explains a failure whose cause
+    /// Whether Still stuck is under the newest answer: the person said No to it and it is not a report they sent, or it explains a failure whose cause
     /// Orbit could not name.
     public var showsStillStuck: Bool {
         guard let askID, let conversation, !working, let last = exchanges.last else { return false }
         if let failure = conversation.failure, failure.failureKind == nil, exchanges.count == 1 { return true }
         return votes[HelpAskLogic.answerID(askID: askID, exchange: last)] == false
+            && HelpAskLogic.asksVerdict(under: last, in: conversation.feedback)
     }
 
     // MARK: opening and moving

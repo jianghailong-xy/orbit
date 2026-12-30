@@ -348,6 +348,26 @@ final class HelpAskPanelModelTests: XCTestCase {
         XCTAssertEqual(asks, 1)
     }
 
+    func testASentReportIsNotAskedAboutAndTakesStillStuckAway() async {
+        func reported(_ state: String) -> HelpAskConversation {
+            conversation("answered", messages: """
+            {"role":"user","text":"Q","at":"2026-01-01T00:00:00.000Z"},
+            {"role":"assistant","text":"A","at":"2026-01-01T00:00:01.000Z","card":{"kind":"send-feedback","feedbackId":"f1"}}
+            """, more: #","feedback":[{"id":"f1","state":"\#(state)","receivable":true}]"#)
+        }
+        let api = FakeHelpAsk([reported("offered")])
+        let model = model(api)
+        await model.open()
+        await model.pick("s1")
+        await model.vote(model.exchanges[0], helpful: false)
+        XCTAssertTrue(model.showsStillStuck)
+        XCTAssertTrue(HelpAskLogic.asksVerdict(under: model.exchanges[0], in: model.conversation?.feedback ?? []))
+        await api.answer([.success(reported("sent"))])
+        await model.reload()
+        XCTAssertFalse(model.showsStillStuck)
+        XCTAssertFalse(HelpAskLogic.asksVerdict(under: model.exchanges[0], in: model.conversation?.feedback ?? []))
+    }
+
     func testAReportIsSentAndItsUpdatesAreRead() async {
         let api = FakeHelpAsk([conversation("answered", more: """
         ,"feedback":[{"id":"f0","state":"offered","receivable":true},{"id":"f1","state":"sent","updates":[{"id":"u1","read":true},{"id":"u2","read":false}]}]

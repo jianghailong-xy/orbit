@@ -243,6 +243,31 @@ final class HelpAskLogicTests: XCTestCase {
         XCTAssertEqual(made.indices.map { HelpAskLogic.checkOffer(under: $0, of: made, in: read)?.machineId }, [nil, nil, "r1"])
     }
 
+    func testASentReportsUpdatesRunNewestFirstWithTheReadOnesFolded() throws {
+        func card(_ read: [Bool]) throws -> GuideFeedbackCard {
+            let updates = read.enumerated().map { #"{"id":"\#($0 + 1)","read":\#($1)}"# }.joined(separator: ",")
+            return try decode(GuideFeedbackCard.self, #"{"id":"f1","state":"sent","updates":[\#(updates)]}"#)
+        }
+        func shown(_ card: GuideFeedbackCard, fresh: Set<String> = [], all: Bool = false) -> String {
+            let updates = HelpAskLogic.updates(of: card, fresh: fresh, all: all)
+            return updates.shown.map(\.id).joined(separator: " ") + " +\(updates.earlier)"
+        }
+        let unread = try card([true, true, false, false]), read = try card([true, true, true, true])
+        XCTAssertEqual(shown(unread), "4 3 +2")
+        XCTAssertEqual(HelpAskLogic.updateToSee(on: unread)?.id, "3", "the oldest unread one stands lowest")
+        XCTAssertEqual(shown(unread, all: true), "4 3 2 1 +0")
+        XCTAssertEqual(shown(read, fresh: ["3", "4"]), "4 3 +2", "read while on screen, they stay")
+        XCTAssertEqual(shown(read), "4 +3")
+        XCTAssertNil(HelpAskLogic.updateToSee(on: read))
+        XCTAssertEqual(shown(try card([])), " +0")
+    }
+
+    func testADraftFoldsOnceTheConversationHasALaterCard() throws {
+        let cards = try decode([GuideFeedbackCard].self, #"[{"id":"f1","state":"offered"},{"id":"f2","state":"sent"},{"id":"f3","state":"offered"}]"#)
+        XCTAssertEqual(cards.map { HelpAskLogic.foldsDraft($0, in: cards, opened: false) }, [true, false, false])
+        XCTAssertFalse(HelpAskLogic.foldsDraft(cards[0], in: cards, opened: true))
+    }
+
     func testReadsAgainOnlyWhileSomethingMoves() throws {
         func interval(_ json: String) throws -> TimeInterval? { HelpAskLogic.pollInterval(try decode(HelpAskConversation.self, json)) }
         XCTAssertEqual(try interval(#"{"id":"1","status":"working"}"#), 0.3)

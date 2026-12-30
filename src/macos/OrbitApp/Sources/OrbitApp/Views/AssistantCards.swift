@@ -455,11 +455,16 @@ struct AssistantFeedbackCard: View {
     @Environment(\.l10n) private var l10n
     let store: AssistantStore
     let card: GuideFeedbackCard
+    /// Every report of the conversation: an unsent one before the last of them folds.
+    let cards: [GuideFeedbackCard]
     /// What the page this conversation was opened from is called.
     let page: String?
     @State private var showsSent = false
-    /// The updates that were unread when the card was drawn: New stays above them while the person reads.
+    @State private var showsAll = false
+    /// The updates that were unread when the card was drawn: their dots stay while the person reads.
     @State private var fresh: Set<String> = []
+    /// The updates that stand on screen now.
+    @State private var onScreen: Set<String> = []
 
     static func statusKey(_ status: UserFeedbackStatus) -> String {
         switch status {
@@ -474,7 +479,7 @@ struct AssistantFeedbackCard: View {
         if card.state == .sent {
             sent
         } else if !store.putAway.contains(card.id) {
-            drafted
+            if HelpAskLogic.foldsDraft(card, in: cards, opened: store.edits(of: card).opened) { earlierDraft } else { drafted }
         }
     }
 
@@ -482,16 +487,21 @@ struct AssistantFeedbackCard: View {
         l10n.t(kind == .request ? OrbitL10n.Common.feedbackRequest : OrbitL10n.Common.feedbackBug)
     }
 
-    private func headline(_ kind: GuideFeedbackKind?, _ title: String) -> some View {
-        Text(l10n.t(OrbitL10n.Common.feedbackSentLine, ["kind": .text(kindName(kind)), "title": .text(title)]))
-            .font(AssistantType.card.weight(.semibold))
-            .foregroundStyle(AssistantInk.text1)
-    }
-
     // MARK: before it is sent
 
     private var draft: Binding<AssistantStore.ReportEdits> {
         Binding(get: { store.edits(of: card) }, set: { store.reports[card.id] = $0 })
+    }
+
+    /// One line in place of a draft the conversation has a later card for.
+    private var earlierDraft: some View {
+        HStack(spacing: 8) {
+            AssistantNote(l10n.t(OrbitL10n.Common.feedbackEarlierDraft)).frame(maxWidth: .infinity, alignment: .leading)
+            Button(l10n.t(OrbitL10n.Common.feedbackEarlierShow)) { draft.wrappedValue.opened = true }
+                .buttonStyle(AssistantLinkButton())
+        }
+        .assistantCardRow()
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(AssistantInk.border, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
     }
 
     @ViewBuilder private var drafted: some View {
@@ -512,7 +522,9 @@ struct AssistantFeedbackCard: View {
                     field(OrbitL10n.Common.feedbackTitleAria, text: draft.title, limit: GuideFeedbackCard.titleLimit, lines: 1...3)
                     field(OrbitL10n.Common.feedbackReportAria, text: draft.report, limit: GuideFeedbackCard.reportLimit, lines: 4...16)
                 } else {
-                    headline(edits.kind, edits.title)
+                    Text(l10n.t(OrbitL10n.Common.feedbackSentLine, ["kind": .text(kindName(edits.kind)), "title": .text(edits.title)]))
+                        .font(AssistantType.card.weight(.semibold))
+                        .foregroundStyle(AssistantInk.text1)
                     report(edits.report)
                 }
                 if !images.isEmpty { AssistantImages(ids: images) { draft.wrappedValue.leftOut.insert($0) } }
@@ -590,29 +602,27 @@ struct AssistantFeedbackCard: View {
     // MARK: once it is sent
 
     private var sent: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if card.updates.isEmpty, card.status == nil || card.status == .new {
-                AssistantCardHead(title: l10n.t(OrbitL10n.Common.feedbackSent))
-            } else {
-                AssistantCardHead(title: l10n.t(OrbitL10n.Common.feedbackYours), tag: card.status.map { l10n.t(Self.statusKey($0)) })
+        let updates = HelpAskLogic.updates(of: card, fresh: fresh, all: showsAll)
+        return VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .top, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        AssistantNote(l10n.t(card.feedback == .request ? OrbitL10n.Common.feedbackYourRequest : OrbitL10n.Common.feedbackYourBug))
+                        Text(card.title).font(AssistantType.card.weight(.semibold)).foregroundStyle(AssistantInk.text1).textSelection(.enabled)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if let status = card.status { statusTag(status) }
+                }
+                ForEach(updates.shown) { update in
+                    self.update(update, last: update.id == updates.shown.last?.id, earlier: updates.earlier)
+                }
             }
+            .assistantCardRow()
             AssistantDivider()
             VStack(alignment: .leading, spacing: 8) {
-                headline(card.feedback, card.title)
-                let firstNew = card.updates.first { fresh.contains($0.id) }?.id
-                ForEach(card.updates) { update in
-                    if update.id == firstNew {
-                        HStack(spacing: 8) {
-                            Text(l10n.t(OrbitL10n.Common.feedbackNew)).font(AssistantType.note)
-                            Rectangle().frame(height: 1).opacity(0.35)
-                        }
-                        .foregroundStyle(AssistantInk.error)
-                    }
-                    self.update(update)
-                }
-                FlowLayout(spacing: 4) {
+                HStack(spacing: 8) {
                     AssistantNote(l10n.t(OrbitL10n.Common.feedbackSentAt, ["time": .text(HelpAskLogic.time(card.sentAt, l10n: l10n))]))
-                    AssistantNote("·")
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     Button(l10n.t(showsSent ? OrbitL10n.Common.feedbackHideSent : OrbitL10n.Common.feedbackShowSent)) { showsSent.toggle() }
                         .buttonStyle(AssistantLinkButton())
                 }
@@ -627,26 +637,74 @@ struct AssistantFeedbackCard: View {
         .onChange(of: card.updates, initial: true) { _, updates in
             fresh.formUnion(updates.filter { !$0.read }.map(\.id))
         }
+        // Not in passing: a conversation is drawn at its top before it scrolls to its end.
+        .task(id: seen) {
+            guard seen != nil else { return }
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            // On its own: reading them changes `seen`, which ends this task.
+            Task { await store.panel.markUpdatesRead(card) }
+        }
     }
 
-    private func update(_ update: FeedbackUpdate) -> some View {
-        let by = update.by.map { update.agent ? l10n.t(OrbitL10n.Common.feedbackByAgent, ["name": .text($0)]) : $0 }
-        let marked = update.status.map { l10n.t(OrbitL10n.Common.feedbackMarked, ["status": .text(l10n.t(Self.statusKey($0)))]) }
-        return VStack(alignment: .leading, spacing: 1) {
-            if let note = update.note, !note.isEmpty {
-                Text(note).font(AssistantType.card).foregroundStyle(AssistantInk.text1).textSelection(.enabled)
-            }
-            AssistantNote([by, HelpAskLogic.time(update.at, l10n: l10n), marked].compactMap { $0 }.joined(separator: " · "))
+    /// The update whose being on screen makes the unread ones read, while it is.
+    private var seen: String? {
+        HelpAskLogic.updateToSee(on: card).flatMap { onScreen.contains($0.id) ? $0.id : nil }
+    }
+
+    /// Where the report stands. While nobody has decided on it, that it was sent.
+    private func statusTag(_ status: UserFeedbackStatus) -> some View {
+        let ink: Color
+        switch status {
+        case .new, .declined: ink = AssistantInk.text2
+        case .planned: ink = AssistantInk.warning
+        case .resolved: ink = AssistantInk.successSolid
         }
-        .padding(.leading, 10)
-        .overlay(alignment: .leading) { (fresh.contains(update.id) ? AssistantInk.brand : AssistantInk.border).frame(width: 2) }
-        // Read once it is on screen: the newest is the last thing said on the card.
+        return Text(l10n.t(status == .new ? OrbitL10n.Common.feedbackSent : Self.statusKey(status)))
+            .font(AssistantType.tag)
+            .foregroundStyle(ink)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 2)
+            .background(ink.opacity(0.13), in: Capsule())
+            .fixedSize()
+    }
+
+    private func update(_ update: FeedbackUpdate, last: Bool, earlier: Int) -> some View {
+        let unread = !update.read || fresh.contains(update.id)
+        let marked = update.status.map { l10n.t(OrbitL10n.Common.feedbackMarked, ["status": .text(l10n.t(Self.statusKey($0)))]) }
+        let note = update.note.flatMap { $0.isEmpty ? nil : $0 }
+        return VStack(alignment: .leading, spacing: 1) {
+            if let text = note ?? marked {
+                Text(text).font(AssistantType.card).foregroundStyle(AssistantInk.text1).textSelection(.enabled)
+            }
+            FlowLayout(spacing: 4) {
+                AssistantNote([HelpAskLogic.time(update.at, l10n: l10n), note == nil ? nil : marked].compactMap { $0 }.joined(separator: " · "))
+                if last, earlier > 0 {
+                    AssistantNote("·")
+                    Button(l10n.t(OrbitL10n.Common.feedbackEarlier, ["count": .number(earlier)])) { showsAll = true }
+                        .buttonStyle(AssistantLinkButton())
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, 16)
+        .overlay(alignment: .topLeading) {
+            Circle().fill(unread ? AssistantInk.error : AssistantInk.border)
+                .frame(width: 7, height: 7)
+                .padding(.top, 5)
+                .accessibilityElement()
+                .accessibilityLabel(l10n.t(OrbitL10n.Common.feedbackNew))
+                .accessibilityHidden(!unread)
+        }
+        .overlay(alignment: .topLeading) {
+            // Down to the next dot, across the gap between the two.
+            if !last { AssistantInk.borderSubtle.frame(width: 1).padding(.top, 16).padding(.leading, 3).padding(.bottom, -11) }
+        }
         .onGeometryChange(for: Bool.self) { geometry in
             guard let shown = geometry.bounds(of: .scrollView) else { return false }
             return shown.contains(CGPoint(x: geometry.size.width / 2, y: geometry.size.height / 2))
-        } action: { onScreen in
-            guard onScreen, !update.read, update.id == card.updates.last?.id else { return }
-            Task { await store.panel.markUpdatesRead(card) }
+        } action: { visible in
+            if visible { onScreen.insert(update.id) } else { onScreen.remove(update.id) }
         }
     }
 }
