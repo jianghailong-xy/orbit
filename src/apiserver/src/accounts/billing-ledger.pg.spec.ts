@@ -29,6 +29,7 @@ import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '.
 import { MILLICORE_MS_PER_CORE_HOUR, type PaidPlan, periodFrom } from './billing';
 import { availableBalance, chargeMoments, chargeNow, endBilling, eraseBilling, PERIOD_CLOSES_AFTER_MS } from './billing-ledger';
 import { BALANCE_CURRENCY, BALANCE_NOT_EMPTY, BillingService } from './billing.service';
+import { computeLimit } from './billing-limits';
 import { BILLING_ENABLED_ENV } from './billing-switch';
 import { billedUsage } from './billing-usage';
 
@@ -255,9 +256,9 @@ test('what an account is charged, and what it has available', { skip: !URL_, con
     const cap = (id: string, spendCapMicros: bigint | null) => db.billingAccount.update({ where: { accountId: id }, data: { spendCapMicros } });
 
     const free = await account();
-    assert.deepEqual(await availableBalance(db, free), { currency: null, balanceMicros: 0n, availableMicros: 0n, usage: null, extraMillicoreMs: 0n });
+    assert.deepEqual(await availableBalance(db, free), { currency: null, balanceMicros: 0n, availableMicros: 0n, usage: null, extraMillicoreMs: 0n, extraStopsAt: null });
     await billing.grant(free, adminId, 10, 'CNY', 'Before a plan');
-    assert.deepEqual(await availableBalance(db, free), { currency: 'CNY', balanceMicros: 10_000_000n, availableMicros: 10_000_000n, usage: null, extraMillicoreMs: 0n }, 'none on Free');
+    assert.deepEqual(await availableBalance(db, free), { currency: 'CNY', balanceMicros: 10_000_000n, availableMicros: 10_000_000n, usage: null, extraMillicoreMs: 0n, extraStopsAt: null }, 'none on Free');
 
     const pro = await account();
     await starts(pro, startsAt);
@@ -281,16 +282,17 @@ test('what an account is charged, and what it has available', { skip: !URL_, con
     assert.deepEqual([(await availableBalance(db, pro)).availableMicros, await extra(pro)], [-400_001n, hours(10)], 'nor does a balance below 0');
 
     const team = await account('TEAM');
-    const hold = () => sandboxAllowanceHold(db, { accountId: team, runActorId: null, at: new Date() });
+    // What stops a sandbox of one core, which needs 10 minutes of it (billing-limits.ts).
+    const hold = async () => (await db.$transaction((tx) => computeLimit(tx, { accountId: team, asked: 'LINUX', cpu: 1000, at: new Date() })))?.reason ?? null;
     await billing.grant(team, adminId, 1, 'USD', 'Before its plan');
     assert.deepEqual([await extra(team), await hold()], [0n, 'PLAN_NOT_STARTED'], 'a balance is no plan');
     await starts(team, startsAt, { plan: 'TEAM', seats: 1 });
     await run(team, 10_000, after(startsAt, DAY_MS), after(startsAt, DAY_MS + 20 * HOUR_MS));
     assert.deepEqual([await extra(team), await hold()], [hours(25), null]);
-    await run(team, 1000, after(startsAt, 3 * DAY_MS), after(startsAt, 3 * DAY_MS + 25 * HOUR_MS - 90));
-    assert.equal(await hold(), null, 'the last millionth is still there');
-    await run(team, 1000, after(startsAt, 3 * DAY_MS), after(startsAt, 3 * DAY_MS + 90));
-    assert.equal(await hold(), 'CORE_HOURS');
+    await run(team, 1000, after(startsAt, 3 * DAY_MS), after(startsAt, 3 * DAY_MS + 25 * HOUR_MS - HOUR_MS / 6));
+    assert.equal(await hold(), null, 'exactly 10 minutes are left');
+    await run(team, 1000, after(startsAt, 3 * DAY_MS), after(startsAt, 3 * DAY_MS + 1));
+    assert.equal(await hold(), 'BALANCE_EMPTY');
     await billing.grant(team, adminId, 0.01, 'USD', 'A little more');
     assert.equal(await hold(), null);
   });
