@@ -796,4 +796,30 @@ describe("a session on Orbit's model", { timeout: 60_000 }, () => {
     await waitForUi(() => expect(mounted().querySelector('[data-orbit-stop]')).not.toBeNull());
     expect(mounted().querySelectorAll('[data-orbit-stop], .failure-card')).toHaveLength(1);
   });
+
+  const failedOn = (code: string, message: string) => {
+    session = {
+      ...SESSION_BASE, status: 'FAILED', provider: 'orbit-models', engine: 'opencode', model: 'deepseek-flash', error: message,
+      failureReason: { class: 'PROVIDER_LIMIT', code, said: message },
+    };
+    events = [IDLE[0], { seq: 2, type: 'error', turnId: 'turn-1', ts: '2026-10-15T09:41:00Z', payload: { code, message } }];
+  };
+
+  it.each([
+    'ORBIT_MODELS_CREDIT_USED_UP', 'ORBIT_MODELS_CREDIT_ENDED', 'ORBIT_MODELS_CREDIT_NONE', 'ORBIT_MODELS_CREDIT_HELD',
+    'ORBIT_MODELS_FREE_DAILY_LIMIT',
+  ])('asks for no message under the stop card of a session that %s failed', async (code) => {
+    failedOn(code, 'the gateway said so');
+    await mountSession(() => expect(composer()).not.toBeNull());
+    await waitForUi(() => expect(mounted().querySelector(`[data-orbit-stop="${code}"]`)).not.toBeNull());
+    expect(mounted().textContent).not.toContain('Session failed');
+    expect(mounted().textContent).not.toContain('Send a message to resume');
+  });
+
+  it('keeps the line under any other failure', async () => {
+    failedOn('PROVIDER_QUOTA', 'the provider said so');
+    await mountSession(() => expect(composer()).not.toBeNull());
+    await waitForUi(() => expect(mounted().textContent).toContain('Session failed.'));
+    expect(mounted().querySelector('[data-orbit-stop]')).toBeNull();
+  });
 });

@@ -372,7 +372,7 @@ import { FreeModelCard, OrbitModelCard } from './FreeModelCard';
 import { readModelStepChoice } from '../lib/firstRunModelStep';
 import { ConnectModelDialog } from './ConnectModelDialog';
 import { freeModelTrialQuery, freeTrialPillLabel, trialModelOf } from '../lib/freeModelTrial';
-import { acceptOrbitModelsCredit, ORBIT_MODELS_PROVIDER, orbitModelLabel, orbitModelsStart } from '../lib/orbitModels';
+import { acceptOrbitModelsCredit, isOrbitModelsStop, ORBIT_MODELS_PROVIDER, orbitModelLabel, orbitModelsStart } from '../lib/orbitModels';
 import { startHistoryImport } from '../lib/claudeHistoryImport';
 import { ManagedRunnerNotice } from './ManagedRunnerNotice';
 import { useNewAccount } from './WelcomeCard';
@@ -15996,7 +15996,9 @@ export function WorkspaceView({
                 !scheduleRunCard &&
                 isSessionTerminal(selectedSession ?? selected) &&
                 // A move let it go; nothing tells its reader it ended (sessionReleasedByMove).
-                !sessionReleasedByMove(selectedSession ?? selected) && (
+                !sessionReleasedByMove(selectedSession ?? selected) &&
+                // Under the card that says Orbit's models stopped it, a message would only stop the same way.
+                !isOrbitModelsStop(failed?.failureReason?.code) && (
                 <div className="chat-note">
                   {sessionEndedBanner(
                     selectedSession ?? selected,
