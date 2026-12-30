@@ -72,13 +72,10 @@ rich text, direct and in a group. Whether a picture reaches a bot in a group at 
 
 ## 3. Part B: model for new sessions
 
-**Setting.** Settings → Integrations → DingTalk gets one row under the default workspace:
-
-```text
-Model for new sessions                                  [ Company key · Claude Code · <model>  v ]
-Sessions this bot starts use it. Leave it unset to follow
-the workspace. Sessions already running keep theirs.
-```
+**Setting.** Settings → Integrations → DingTalk gets one row, "Model for new sessions", under the default workspace
+(`docs/mocks/dingtalk-model/01-model-setting.png`). Its list starts with "Same as the workspace", which is today's behaviour, then the keys and the
+pools. With one chosen, Engine and Model appear below it: the engine starts as the key's own default, and the model as "Default model". If
+the choice is later turned off or removed, the row says so and that the bot cannot start new sessions.
 
 **Data.** `dingtalk_app` gets `default_engine`, `default_provider` and `default_model`. Engine and provider are set and cleared together; the
 model may be null, which is the key's own default. `PATCH /integrations/dingtalk` takes
