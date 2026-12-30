@@ -4,7 +4,7 @@
 //   npm run test:k3s-backup
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
@@ -82,6 +82,16 @@ test('a backup counts once it was read back and opened, and leaves nothing plain
   assert.equal(metric('waiting_for_upload'), 0);
   assert.ok(Math.abs(metric('last_verified_timestamp_seconds') - Date.now() / 1000) < 60);
   assert.deepEqual(readdirSync(at('tmp')), []);
+});
+
+test('the folders above the files keep their modes, so putting them back cannot close /etc', () => {
+  chmodSync(at('root/etc'), 0o755);
+  chmodSync(at('root/var/lib/rancher'), 0o711);
+  assert.equal(run().status, 0);
+  mkdirSync(at('out'));
+  assert.equal(spawnSync('bash', ['-c', '"$0" -d -i key "$1" | tar -xzpf - -C "$2"', at('bin/age'), at('spool', spool()[0]), at('out')]).status, 0);
+  const mode = (file) => (statSync(at('out/files', file)).mode & 0o777).toString(8);
+  assert.deepEqual([mode('etc'), mode('var/lib/rancher')], ['755', '711']);
 });
 
 test('a copy that comes back damaged is a failure, and the retry stores no second one', () => {

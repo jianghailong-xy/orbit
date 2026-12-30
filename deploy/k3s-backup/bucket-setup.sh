@@ -25,7 +25,8 @@ put() { owner -o /dev/null -X PUT -H "Content-MD5: $(openssl md5 -binary "$1" | 
 cat >"$T/create.xml" <<'X'
 <CreateBucketConfiguration><LocationConstraint>default:k3s-backup</LocationConstraint></CreateBucketConfiguration>
 X
-owner -o /dev/null -X PUT -H 'x-amz-bucket-object-lock-enabled: true' --data-binary "@$T/create.xml" "$ENDPOINT/$BUCKET"
+owner -o /dev/null "$ENDPOINT/$BUCKET?location" 2>/dev/null ||
+  owner -o /dev/null -X PUT -H 'x-amz-bucket-object-lock-enabled: true' --data-binary "@$T/create.xml" "$ENDPOINT/$BUCKET"
 cat >"$T/policy.json" <<P
 {"Version": "2012-10-17", "Statement": [
   {"Sid": "AddAndRead", "Effect": "Allow", "Principal": {"AWS": ["arn:aws:iam:::user/k3s-backup-writer"]},

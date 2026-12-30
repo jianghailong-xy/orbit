@@ -80,7 +80,10 @@ P
   while read -r p; do
     [[ -z $p || $p = '#'* || -e $ROOT/$p || -L $ROOT/$p ]] || { echo "missing: /$p" >&2; return 1; }
   done <"$CONF/files"
-  grep -v '^#' "$CONF/files" | tar -C "$ROOT/" --exclude=server-staged -cpf - -T - | tar -C "$bundle/files" -xpf -
+  grep -v '^#' "$CONF/files" >"$work/list"
+  # The folders above each file, by themselves: otherwise a restore makes them up, with modes of its own.
+  { cat "$work/list"; echo "$db"; } | awk -F/ '{ p = ""; for (i = 1; i < NF; i++) { p = p $i; print p; p = p "/" } }' | sort -u >"$work/parents"
+  tar -C "$ROOT/" --exclude=server-staged -cpf - --no-recursion -T "$work/parents" --recursion -T "$work/list" | tar -C "$bundle/files" -xpf -
   {
     echo "taken=$(date -u +%FT%TZ)"
     echo "host=$(hostname)"

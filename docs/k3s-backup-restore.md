@@ -184,8 +184,14 @@ cluster change is lost.** This case needs the owner's recovery key: the check ke
 8. **Fetch the backup with the recovery key**, kept in `/run` only while it is needed. `k3s-ceph-restore` and `env` come
    from this repository.
 9. **Put the files back.** Install the k3s version that the backup's `about.txt` names and check its SHA-256 there,
-   without starting it. Copy the restored `files/` to `/`, except `etc/fstab` and the database. Bring up `wg1`, mount
-   `/mnt/develop`, and enable the firewall and the database mount.
+   without starting it. Then copy everything except `etc/fstab` and the database. Do not use `cp -a files/. /`: it
+   would also change the mode of `/`.
+
+   ```bash
+   tar -C /run/k3s-restore/files --exclude=etc/fstab --exclude=state.db -cpf - etc usr var | tar -C / --no-overwrite-dir -xpf -
+   ```
+
+   Bring up `wg1`, mount `/mnt/develop`, and enable the firewall and the database mount.
 10. **Choose the database.** Check the live one read-only:
 
     ```bash
