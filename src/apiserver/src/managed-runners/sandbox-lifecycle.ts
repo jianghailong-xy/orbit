@@ -1715,9 +1715,9 @@ export class SandboxLifecycle {
   }
 
   /**
-   * A queued request that cannot fit, in the cluster or in its account's plan, ends without running (§16.4); since S35 nothing else ends one for its wait. As
-   * before the queue, a create is FAILED with SANDBOX_NO_CAPACITY, its reservation released and its volume deleted
-   * next; a wake is STOPPED with NO_CAPACITY, its volume kept and a purge date 30 days on.
+   * A queued request that cannot fit, in the cluster or in its account's plan, ends without running (§16.4); since S35
+   * nothing else ends one for its wait. As before the queue, a create is FAILED with SANDBOX_NO_CAPACITY, its reservation
+   * released and its volume deleted next; a wake is STOPPED with NO_CAPACITY, its volume kept and a purge date 30 days on.
    */
   private async endQueued(row: ManagedSandbox, failure = SANDBOX_CANNOT_FIT_FAILURE): Promise<void> {
     const now = this.now();
