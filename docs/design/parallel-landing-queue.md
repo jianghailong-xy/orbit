@@ -1088,13 +1088,15 @@ Who approved a hold, its times, its limit, its extensions and how it ended are c
 | --- | --- |
 | `kind`, `id`, `queuedAt` | Which write, and its place in the line. Together they identify the entry |
 | `skips` | A list, one entry for each reason its turn passed it over: `reason`, `count`, `firstAt`, `lastAt` |
-| `projectId` | Of a `PROJECT_LANDING`, noted once it has passed its checks and waits for the branch. The holder's own project is not noted |
+| `projectId` | Of a `PROJECT_LANDING`, noted once it has passed its checks and waits for the branch; the holder's own project is not noted. Of a `LAND_PROMOTION` too, and of a `PULL_REQUEST`, where it is null when a session merges through it |
 | `requestedBy` | Of a `SESSION_MERGE`: `USER` or `AGENT` |
-| `leftAt`, `left` | Of a `SESSION_MERGE`: when and how it left the line, null while it waits. `SENT` to a runner, `ALREADY_MERGED`, `REFUSED` by a gate, `CANCELLED`, or `WITHDRAWN` with its session. How a merge that was sent then ended is in its receipt |
+| `leftAt`, `left` | Of all but a `PROJECT_LANDING`: when and how it left the line, null while it waits. `SENT` to a runner, or merged by GitHub when Orbit asked; `ALREADY_MERGED`, for a pull request by somebody on GitHub; `REFUSED` by a gate; `CANCELLED`; or `WITHDRAWN` with its session, or because the pull request was closed or nobody waits for it any more. How a merge that was sent then ended is in its receipt |
 
 - A merge that was sent and that no runner took up is waiting again: `leftAt` is cleared and its wait goes on from `queuedAt`.
 - One still waiting when the next hold begins keeps its one entry, with the hold it met first, so its wait is counted once and the later hold does not count it.
-- What a merge does itself is recorded in the transaction that does it. Waiting landings, and merges withdrawn with their session, are noted by the pass over the line, which runs after each change and once a minute.
+- What a session merge does itself is recorded in the transaction that does it. Waiting landings, pull requests and `LAND_PROMOTION` jobs, how the last two left, and merges withdrawn with their session, are noted by the pass over the line, which runs after each change and once a minute. The times are those on their own rows, not the pass's. A `LAND_PROMOTION` that a runner has is closed when it ends, because its runner may give it back until then.
+- A skip is recorded with the write that takes the turn back: `NOT_MERGED` of a pull request, `NOT_CLAIMED` of a landing and a `LAND_PROMOTION`.
+- A Push on the main checkout does not wait, so it is never in `delayed`. One the owner insisted on is in `letFirst`.
 - No title is stored.
 
 **Reading them.** `scripts/landing-hold-figures.sql` answers for one repository and one time range. It runs in a read-only transaction and writes nothing:
@@ -1112,8 +1114,8 @@ A hold belongs to the range it was taken in (`since` included, `until` not), wit
 
 1. **One row with the two figures of the trial.** `answer` says in words what they stand on, and when no hold was taken in the range it says that; the figures are then empty.
    - `catch_ups_landed_pct`: of the catch-ups that ran under a hold and have ended, the share that landed. The bar is at least 70. A catch-up that ran without a hold is not in it. First rounds, and catch-ups that have not ended, are counted apart.
-   - `median_merge_wait_minutes`: the median of `leftAt − queuedAt` over the session merges that were sent. The bar is under 45. A skipped merge counts until it was finally sent. Merges that left the line another way, and those still waiting, are counted apart.
-2. **One row for each hold**: who approved it, its times, `held_minutes` (`ended_at − held_at`), its limit and extensions, how it ended, its rounds, the session merges and projects it delayed, how many were skipped, and how often Merge now was used.
+   - `median_merge_wait_minutes`: the median of `leftAt − queuedAt` over the session merges that were sent. The bar is under 45. A skipped merge counts until it was finally sent. Merges that left the line another way, and those still waiting, are counted apart. Pull requests and `LAND_PROMOTION` jobs that waited are counted as `pull_requests_delayed` and `promotions_delayed` and are never in the median: the trial is judged on session merges.
+2. **One row for each hold**: who approved it, its times, `held_minutes` (`ended_at − held_at`), its limit and extensions, how it ended, its rounds, the session merges, pull requests, `LAND_PROMOTION` jobs and other projects it delayed, how many were skipped, and how often Merge now was used.
 3. **One row for each write that waited**: how long, why it was skipped, and when Merge now let it in.
 
 A merge let through because its repository could not be matched is not in these figures. Neither is a write made outside Orbit.

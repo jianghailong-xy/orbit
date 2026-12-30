@@ -15,7 +15,8 @@
 --                                  its hold counts by how it ended.
 --        median_merge_wait_minutes from asking for a session merge to handing it to a runner that took it up, over the
 --                                  merges that were (bar: under 45). Those cancelled, refused or withdrawn, those already in
---                                  the branch, and those still waiting are counted apart.
+--                                  the branch, and those still waiting are counted apart. So are the pull requests and
+--                                  LAND_PROMOTION jobs that waited: the trial is judged on session merges alone.
 --   2. One row for each hold.
 --   3. One row for each write that waited.
 --
@@ -52,6 +53,10 @@ WITH asked AS (
          ) FILTER (WHERE d->>'left' = 'SENT') AS median_minutes
     FROM hold, jsonb_array_elements(hold.delayed) d
    WHERE d->>'kind' = 'SESSION_MERGE'
+), others AS (
+  SELECT count(*) FILTER (WHERE d->>'kind' = 'PULL_REQUEST') AS pull_requests,
+         count(*) FILTER (WHERE d->>'kind' = 'LAND_PROMOTION') AS promotions
+    FROM hold, jsonb_array_elements(hold.delayed) d
 ), counted AS (
   SELECT count(*) AS holds,
          (SELECT count(*) FROM landing_hold h, asked WHERE h.repo_key = asked.repo_key AND h.taking_at IS NOT NULL) AS holds_ever
@@ -63,6 +68,7 @@ SELECT asked.repo_key AS repository, asked.since, asked.until, counted.holds::in
        catch_ups::int, catch_ups_landed::int, catch_ups_undecided::int, first_rounds::int, first_rounds_landed::int,
        delayed::int AS merges_delayed, sent::int AS merges_sent, left_unsent::int AS merges_left_unsent,
        still_waiting::int AS merges_still_waiting,
+       pull_requests::int AS pull_requests_delayed, promotions::int AS promotions_delayed,
        CASE WHEN counted.holds = 0 AND holds_ever = 0 THEN 'No hold was ever taken in this repository, so there is nothing to judge. Check how the repository is written.'
             WHEN counted.holds = 0 THEN format('No hold was taken in this range, so there is nothing to judge. The repository has %s at other times.', holds_ever)
             ELSE concat_ws(' ',
@@ -71,7 +77,7 @@ SELECT asked.repo_key AS repository, asked.since, asked.until, counted.holds::in
               CASE WHEN sent = 0 THEN 'No session merge was sent after waiting, so there is no median wait.'
                    ELSE format('The median is over %s session merges.', sent) END)
        END AS answer
-  FROM asked, counted, rounds, merges;
+  FROM asked, counted, rounds, merges, others;
 
 WITH asked AS (
   SELECT COALESCE('https://github.com/' || lower(substring(url FROM 'github\.com[:/]+([^/]+/[^/]+)$')), url) AS repo_key,
@@ -86,7 +92,10 @@ SELECT h.id AS hold_id, h.branch_ref AS branch, h.project_id, h.approved_by_id, 
        (SELECT string_agg(concat(r->>'kind', ' ', COALESCE(r->>'result', 'UNDECIDED')), ', ' ORDER BY n)
           FROM jsonb_array_elements(h.figures->'rounds') WITH ORDINALITY AS rounds(r, n)) AS rounds,
        (SELECT count(*)::int FROM jsonb_array_elements(h.delayed) d WHERE d->>'kind' = 'SESSION_MERGE') AS merges_delayed,
-       (SELECT count(DISTINCT d->>'projectId')::int FROM jsonb_array_elements(h.delayed) d) AS projects_delayed,
+       (SELECT count(*)::int FROM jsonb_array_elements(h.delayed) d WHERE d->>'kind' = 'PULL_REQUEST') AS pull_requests_delayed,
+       (SELECT count(*)::int FROM jsonb_array_elements(h.delayed) d WHERE d->>'kind' = 'LAND_PROMOTION') AS promotions_delayed,
+       (SELECT count(DISTINCT d->>'projectId')::int FROM jsonb_array_elements(h.delayed) d
+         WHERE d->>'projectId' <> h.project_id::text) AS projects_delayed,
        (SELECT count(*)::int FROM jsonb_array_elements(h.delayed) d WHERE d->'skips' <> '[]') AS skipped,
        jsonb_array_length(COALESCE(h.figures->'letFirst', '[]')) AS merge_now
   FROM landing_hold h
@@ -101,7 +110,7 @@ WITH asked AS (
 )
 SELECT h.id AS hold_id, d->>'kind' AS kind, d->>'id' AS id, d->>'projectId' AS project_id, d->>'requestedBy' AS requested_by,
        (d->>'queuedAt')::timestamptz AS queued_at, (d->>'leftAt')::timestamptz AS left_at,
-       CASE WHEN d->>'kind' = 'SESSION_MERGE' THEN COALESCE(d->>'left', 'WAITING') END AS "left",
+       CASE WHEN d->>'kind' <> 'PROJECT_LANDING' THEN COALESCE(d->>'left', 'WAITING') END AS "left",
        round((extract(epoch FROM (d->>'leftAt')::timestamptz - (d->>'queuedAt')::timestamptz) / 60)::numeric, 1)::float8 AS waited_minutes,
        (SELECT string_agg(concat(s->>'reason', ' x', s->>'count'), ', ' ORDER BY s->>'firstAt') FROM jsonb_array_elements(d->'skips') s) AS skipped,
        (SELECT min(f->>'allowedAt')::timestamptz FROM jsonb_array_elements(h.figures->'letFirst') f

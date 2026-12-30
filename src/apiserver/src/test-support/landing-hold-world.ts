@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import type { TestContext } from 'node:test';
 
 import { Logger } from '@nestjs/common';
@@ -40,6 +42,17 @@ const CAPABILITIES = [
 export interface HoldAccount { ownerId: string; runnerId: string; workspaceId: string }
 export interface HoldProject { account: HoldAccount; projectId: string; codebaseId: string; taskId: string; repoUrl: string }
 export interface HoldCandidate { project: HoldProject; id: string; commit?: string; tree?: string; base?: string }
+
+/** scripts/landing-hold-figures.sql as it is shipped, with psql's three variables filled in, and its three answers. */
+export async function landingHoldFigures(sql: Client, given: { repo: string; since: Date; until: Date }) {
+  const values: Record<string, string> = { repo: given.repo, since: given.since.toISOString(), until: given.until.toISOString() };
+  const shipped = readFileSync(path.resolve(__dirname, '../../../../scripts/landing-hold-figures.sql'), 'utf8');
+  const results = await sql.query(shipped.replace(/:'(repo|since|until)'/g, (_, name: string) => sql.escapeLiteral(values[name]!))) as unknown as
+    Array<{ command: string; rows: Array<Record<string, any>> }>;
+  const [summary, holds, delayed] = results.filter((one) => one.command === 'SELECT').map((one) => one.rows);
+  assert.equal(summary!.length, 1, 'the summary is there whatever was found');
+  return { summary: summary![0]!, holds: holds!, delayed: delayed! };
+}
 
 async function seedAccount(prisma: PrismaClient): Promise<HoldAccount> {
   const [ownerId, runnerId, workspaceId] = [randomUUID(), randomUUID(), randomUUID()];

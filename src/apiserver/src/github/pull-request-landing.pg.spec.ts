@@ -130,7 +130,7 @@ import { ProjectPromotionService } from '../projects/project-promotion.service';
 import { reapLandingHolds, releaseHold } from '../projects/landing-hold';
 import type { LandingHoldLineService } from '../projects/landing-hold-line.service';
 import { candidateHolds, landingHoldDtos, personReading } from '../projects/landing-hold-view';
-import { after, landingHoldWorld } from '../test-support/landing-hold-world';
+import { after, landingHoldFigures, landingHoldWorld } from '../test-support/landing-hold-world';
 import { recordSessionMergePullRequest } from '../projects/pull-request-landing';
 import { landingFixMessage, readLandingFixFacts } from '../projects/landing-fix-turn';
 import { queueTaskBranchCandidate } from '../projects/project-integration-job';
@@ -3612,4 +3612,80 @@ test('(32) a hold being taken waits for the merge Orbit has asked GitHub for, an
   await reapLandingHolds(world.db, after(second.mergingAt!, 2));
   assert.equal((await world.holdOf(again.id)).state, 'HELD', 'then it is given up on');
   await second.answer();
+});
+
+test('(33) a pull request and a LAND_PROMOTION that waited are in the figures of the hold, and not in the median', { skip: !URL_, concurrency: 1, timeout: 300_000 }, async (t) => {
+  const { h, world, ownerId, cloud, holder, door, pushed, forPullRequest, pull, release } = await mainToHold(t, 'held-figures');
+  const now = new Date();
+  const [goes, closed] = [await pushed('Goes in later'), await pushed('Closed while it waits')];
+  const hold = await world.start(holder, new Date());
+  await door.advance([goes.pullRequestId]);
+  await door.advance([closed.pullRequestId]);
+  const [lands, dropped] = [await h.queuedLanding(ownerId, cloud, 'Lands later'), await h.queuedLanding(ownerId, cloud, 'Stopped while it waits')];
+  // How long ago each took its place, so that whole minutes are exact.
+  await h.prisma.githubPullRequest.update({ where: { id: goes.pullRequestId }, data: { mergeHeldAt: after(now, -30) } });
+  await h.prisma.projectIntegrationJob.update({ where: { id: lands.jobId }, data: { createdAt: after(now, -20) } });
+  const figures = () => landingHoldFigures(world.side, { repo: holder.project.repoUrl, since: after(now, -60), until: after(now, 60) });
+  const waits = async () => {
+    const { delayed } = await figures();
+    return [goes.pullRequestId, closed.pullRequestId, lands.jobId, dropped.jobId].map((id) => {
+      const [one, ...more] = delayed.filter((entry) => entry.id === id);
+      assert.deepEqual(more, [], 'one wait is one entry');
+      return [one!.kind, one!.left, one!.left === 'SENT' ? Math.floor(one!.waited_minutes) : null, one!.skipped];
+    });
+  };
+  /** 90 seconds went by and what has the turn has not gone. */
+  const lapses = async () => {
+    await h.prisma.landingHold.update({ where: { id: hold.id }, data: { turnAt: new Date(Date.now() - 91_000) } });
+    await world.line.advance();
+  };
+
+  await world.line.advance();
+  assert.deepEqual(await waits(), [
+    ['PULL_REQUEST', 'WAITING', null, null], ['PULL_REQUEST', 'WAITING', null, null],
+    ['LAND_PROMOTION', 'WAITING', null, null], ['LAND_PROMOTION', 'WAITING', null, null],
+  ]);
+  Object.assign(h.github.pulls.find((one) => one.headSha === closed.head)!, { state: 'CLOSED', closedBy: 'somebody' });
+  await door.reread(closed.pullRequestId);
+  await h.prisma.$transaction((tx) => stopInFlightJob(tx, { projectId: dropped.projectId, jobId: dropped.jobId, now: new Date(), cause: 'TASK_REOPEN' }));
+  await world.line.advance();
+  const left = [['PULL_REQUEST', 'WITHDRAWN', null, null], ['LAND_PROMOTION', 'CANCELLED', null, null]];
+  assert.deepEqual((await waits()).filter((_, index) => index % 2 === 1), left);
+
+  // Each has its turn and cannot go: GitHub does not merge the one, and no runner takes up the other.
+  const scenario = h.github.scenario(cloud.fullName);
+  scenario.refuses = ['merge', 'rebase', 'squash'];
+  await release(hold.id);
+  await world.line.advance();
+  assert.equal((await world.holdOf(hold.id)).turnId, goes.pullRequestId);
+  await lapses();
+  assert.equal((await world.holdOf(hold.id)).turnId, lands.jobId);
+  await lapses();
+  assert.equal((await world.holdOf(hold.id)).state, 'FREE');
+  const skipped = (state: string, minutes: Array<number | null>) => [
+    ['PULL_REQUEST', state, minutes[0], 'NOT_MERGED x1'], left[0], ['LAND_PROMOTION', state, minutes[1], 'NOT_CLAIMED x1'], left[1],
+  ];
+  assert.deepEqual(await waits(), skipped('WAITING', [null, null]), 'their waits go on');
+
+  // They meet the next hold, and go in after it. Their waits stay with the hold they met first.
+  scenario.refuses = [];
+  const next = await world.start(await world.submitted(await world.newProject(holder.project.repoUrl, holder.project.account)), new Date());
+  await world.line.advance();
+  assert.deepEqual((await world.holdOf(next.id)).delayed, []);
+  await release(next.id);
+  await world.line.advance();
+  assert.equal((await pull(goes.pullRequestId)).state, 'MERGED');
+  const command = (await h.beat(cloud.runnerId, true)).find((one) => one.jobId === lands.jobId);
+  assert.ok(command, 'handed out on its turn');
+  await world.line.advance();
+  assert.equal((await waits())[2]![1], 'WAITING', 'its runner may still give it back');
+  await forPullRequest(command);
+  await world.line.advance();
+  assert.deepEqual(await waits(), skipped('SENT', [30, 20]));
+
+  const { summary, holds } = await figures();
+  assert.deepEqual([summary.holds, summary.pull_requests_delayed, summary.promotions_delayed], [2, 2, 2]);
+  assert.deepEqual([summary.merges_delayed, summary.merges_sent, summary.median_merge_wait_minutes], [0, 0, null], 'the trial is judged on session merges alone');
+  assert.deepEqual(holds.map((one) => [one.merges_delayed, one.pull_requests_delayed, one.promotions_delayed, one.projects_delayed, one.skipped]),
+    [[0, 2, 2, 4, 2], [0, 0, 0, 0, 0]]);
 });

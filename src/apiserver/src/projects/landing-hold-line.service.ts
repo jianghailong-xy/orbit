@@ -11,7 +11,7 @@ import { mergeQueueTurnId, queuedMergeResult, queuedMergeSkipped, type QueuedMer
 import { QUEUED_MERGE_CLAIM_MS, moveMergeToLine } from '../sessions/queued-merge';
 import { SessionsService } from '../sessions/sessions.service';
 import { LANDING_HOLD_LOST_WRITE_MS, assertSwitchedOn, checkedMinutes, lockHeldBranchInTx, outdated, withLetFirst } from './landing-hold';
-import { holdsWithOpenMerges, recordLandingsWaitInTx, recordWithdrawnMergesInTx } from './landing-hold-figures';
+import { holdsWithOpenWaits, recordLeftInTx, recordLineWaitsInTx, recordSkipInTx } from './landing-hold-figures';
 import { lineOf, lockHoldInTx, mergesOutOfLine, nextInLine, unclaimedMergesInto, writeUnderWay, type LineItem } from './landing-hold-line';
 import { branchName } from './project-criterion-landing';
 
@@ -80,7 +80,7 @@ export class LandingHoldLineService {
         });
       }
       await this.sendOutOfLine(now ?? new Date());
-      await this.closeWithdrawn(now ?? new Date());
+      await this.closeLeft(now ?? new Date());
       await this.tellResults();
     } catch (error) {
       this.logger.warn(`the lines of held branches were not worked off: ${(error as Error)?.message ?? error}`);
@@ -207,7 +207,7 @@ export class LandingHoldLineService {
     return withTransactionRetry(this.prisma, async (tx): Promise<Step> => {
       const hold = await lockHoldInTx(tx, holdId);
       if (!hold || !['TAKING', 'HELD', 'DRAINING'].includes(hold.state)) return { do: 'NOTHING' };
-      await recordLandingsWaitInTx(tx, hold, await lineOf(tx, hold));
+      await recordLineWaitsInTx(tx, hold, await lineOf(tx, hold));
       if (hold.turnKind) {
         const turn = await this.turnStands(tx, hold, now);
         if (turn) return turn;
@@ -289,12 +289,10 @@ export class LandingHoldLineService {
       back = await this.landings?.takeBack(id, now) ?? false;
     } else if (kind === 'PULL_REQUEST') {
       told = !!(await this.prisma.githubPullRequest.findUnique({ where: { id }, select: { mergeSkippedAt: true } }))?.mergeSkippedAt;
-      back = (await this.prisma.githubPullRequest.updateMany({
-        where: { id, state: 'OPEN', mergeHeldAt: { not: null } }, data: { mergeSkippedAt: now },
-      })).count > 0;
+      back = await this.passOver(kind, id, now);
     } else if (kind === 'LAND_PROMOTION') {
       told = !!(await this.prisma.projectIntegrationJob.findUnique({ where: { id }, select: { landSkippedAt: true } }))?.landSkippedAt;
-      back = (await this.prisma.projectIntegrationJob.updateMany({ where: { id, state: 'QUEUED' }, data: { landSkippedAt: now } })).count > 0;
+      back = await this.passOver(kind, id, now);
     } else {
       const sent = await this.prisma.session.findUnique({ where: { id }, select: { mergeOperationId: true, mergeHeldSkippedAt: true } });
       told = !!sent?.mergeHeldSkippedAt;
@@ -303,6 +301,24 @@ export class LandingHoldLineService {
     }
     if (back && !told) await this.tellSkipped(kind, id, hold);
     return back;
+  }
+
+  /** Marks a pull request or a job that did not go on its turn, and the hold's record of it, unless it went meanwhile. */
+  private passOver(kind: 'PULL_REQUEST' | 'LAND_PROMOTION', id: string, now: Date): Promise<boolean> {
+    return withTransactionRetry(this.prisma, async (tx) => {
+      if (kind === 'PULL_REQUEST') {
+        const [pull] = await tx.githubPullRequest.updateManyAndReturn({
+          where: { id, state: 'OPEN', mergeHeldAt: { not: null } }, data: { mergeSkippedAt: now }, select: { mergeHeldAt: true },
+        });
+        if (pull) await recordSkipInTx(tx, { kind, id, queuedAt: pull.mergeHeldAt! }, 'NOT_MERGED', now);
+        return pull !== undefined;
+      }
+      const [job] = await tx.projectIntegrationJob.updateManyAndReturn({
+        where: { id, state: 'QUEUED' }, data: { landSkippedAt: now }, select: { createdAt: true },
+      });
+      if (job) await recordSkipInTx(tx, { kind, id, queuedAt: job.createdAt }, 'NOT_CLAIMED', now);
+      return job !== undefined;
+    }, loggedRetry(this.logger, 'landingHoldLine.passOver'));
   }
 
   /**
@@ -348,11 +364,11 @@ export class LandingHoldLineService {
     }
   }
 
-  /** A merge that went with its session is out of the line without a word to the hold, so its record is closed here. */
-  private async closeWithdrawn(now: Date): Promise<void> {
-    for (const holdId of await holdsWithOpenMerges(this.prisma)) {
+  /** What went out of the line without a word to the hold has its record closed here (landing-hold-figures.ts). */
+  private async closeLeft(now: Date): Promise<void> {
+    for (const holdId of await holdsWithOpenWaits(this.prisma)) {
       await this.quietly(`the record of landing hold ${holdId}`, () => withTransactionRetry(
-        this.prisma, (tx) => recordWithdrawnMergesInTx(tx, holdId, now), loggedRetry(this.logger, 'landingHoldLine.closeWithdrawn'),
+        this.prisma, (tx) => recordLeftInTx(tx, holdId, now), loggedRetry(this.logger, 'landingHoldLine.closeLeft'),
       ));
     }
   }
