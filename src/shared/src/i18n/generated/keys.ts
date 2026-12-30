@@ -935,6 +935,7 @@ export interface MessageParams {
   "settings.sandboxesPreviewFilesOtherMount": undefined;
   "settings.sandboxesPreviewFilesAskAgent": undefined;
   "settings.sandboxesPreviewTryAgain": undefined;
+  "settings.sandboxesPreviewTryAgainFailed": { reason: string };
   "settings.sandboxesPreviewStartCommand": undefined;
   "settings.sandboxesPreviewNoCommand": undefined;
   "settings.sandboxesPreviewSessionEnded": undefined;

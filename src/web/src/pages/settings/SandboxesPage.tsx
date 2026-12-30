@@ -669,7 +669,7 @@ function SandboxRow({
   );
 }
 
-function ActivePreviewsSection({
+export function ActivePreviewsSection({
   rows,
   loaded,
   onRefresh,
@@ -715,8 +715,7 @@ function ActivePreviewsSection({
     onError: (error: Error) => toast.error(error.message),
   });
   const tryPreviewAgain = useMutation({
-    mutationFn: ({ sandboxId, port, visibility }: { sandboxId: string; port: number; visibility: 'owner' | 'public' }) =>
-      exposeSandbox(sandboxId, { port, visibility }),
+    mutationFn: ({ sandboxId, port }: { sandboxId: string; port: number }) => exposeSandbox(sandboxId, { port }),
     onSuccess: () => onRefresh(),
     onError: (error: Error) => toast.error(error.message),
   });
@@ -785,13 +784,7 @@ function ActivePreviewsSection({
                     <Button
                       size="small"
                       disabled={!canWork || tryPreviewAgain.isPending}
-                      onClick={() =>
-                        tryPreviewAgain.mutate({
-                          sandboxId: row.id,
-                          port: preview.port,
-                          visibility: isPublic ? 'public' : 'owner',
-                        })
-                      }
+                      onClick={() => tryPreviewAgain.mutate({ sandboxId: row.id, port: preview.port })}
                     >
                       {t('settings.sandboxesPreviewTryAgain')}
                     </Button>

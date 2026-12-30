@@ -327,11 +327,7 @@ function SandboxPreviewRow({ sandbox, preview }: { sandbox: SandboxView; preview
     ]),
   });
   const tryAgain = useMutation({
-    mutationFn: () =>
-      exposeSandbox(sandboxId, {
-        port: preview.port,
-        visibility: preview.visibility === 'public' && preview.publicUntil ? 'public' : 'owner',
-      }),
+    mutationFn: () => exposeSandbox(sandboxId, { port: preview.port }),
     onSettled: () => Promise.all([
       client.invalidateQueries({ queryKey: [QUERY_KEY] }),
       client.invalidateQueries({ queryKey: ['sessions'] }),
@@ -343,6 +339,7 @@ function SandboxPreviewRow({ sandbox, preview }: { sandbox: SandboxView; preview
   const progress = previewProgressLine(sandbox, preview, t);
   const failureLines = previewFailureLines(preview, t);
   const startError = stopped ? startAgain.error?.message ?? (sandbox.state === 'FAILED' ? failureReason(sandbox) : null) : null;
+  const tryAgainError = tryAgain.error?.message ?? null;
   const isPublic = preview.visibility === 'public' && preview.publicUntil !== null;
   const chip = isPublic
     ? t('settings.sandboxesPreviewPublicUntil', { time: formatPublicUntil(preview.publicUntil!, locale) })
@@ -423,6 +420,11 @@ function SandboxPreviewRow({ sandbox, preview }: { sandbox: SandboxView; preview
       {startError && (
         <div className="sandbox-preview-note is-error" role="alert">
           {t('settings.sandboxesPreviewStartFailed', { reason: startError })}
+        </div>
+      )}
+      {tryAgainError && (
+        <div className="sandbox-preview-note is-error" role="alert">
+          {t('settings.sandboxesPreviewTryAgainFailed', { reason: tryAgainError })}
         </div>
       )}
     </div>

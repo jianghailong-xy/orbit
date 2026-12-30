@@ -812,29 +812,49 @@ describe('preview step and failure lines (design.md section 3)', () => {
     expect(progress()).toBe(words);
   });
 
-  it.each([
-    ['runner did not answer', { filesReason: 'RUNNER_NO_ANSWER' as const }, PREVIEW_COPY.runnerNoAnswer, true],
-    ['runner has no capacity', { filesReason: 'RUNNER_NO_CAPACITY' as const }, PREVIEW_COPY.runnerNoCapacity, false],
-    ['checkout gone', { filesReason: 'CHECKOUT_GONE' as const, failure: 'Exited with code 1', state: 'FAILED' as const }, PREVIEW_COPY.checkoutGone, false],
-    ['lost three times', { filesReason: 'LOST_TOO_OFTEN' as const, state: 'LIVE' as const }, PREVIEW_COPY.lostTooOften, true],
-    ['another mount', { filesReason: 'OTHER_MOUNT' as const, state: 'FAILED' as const }, PREVIEW_COPY.otherMount, false],
-    ['ask the agent', { filesReason: 'ASK_AGENT' as const, state: 'FAILED' as const }, PREVIEW_COPY.askAgent, false],
-    ['app itself fails', { state: 'FAILED' as const, failure: 'The app exited with code 1.' }, 'The app exited with code 1.', true],
-  ])('failure: %s', async (_name, previewOver, reasonText, offersTryAgain) => {
+  const reasonCases = [
+    ['RUNNER_NO_ANSWER', PREVIEW_COPY.runnerNoAnswer],
+    ['RUNNER_NO_CAPACITY', PREVIEW_COPY.runnerNoCapacity],
+    ['CHECKOUT_GONE', PREVIEW_COPY.checkoutGone],
+    ['LOST_TOO_OFTEN', PREVIEW_COPY.lostTooOften],
+    ['OTHER_MOUNT', PREVIEW_COPY.otherMount],
+    ['ASK_AGENT', PREVIEW_COPY.askAgent],
+  ] as const;
+
+  it.each(reasonCases.flatMap(([reason, text]) => [
+    [`${reason} while failed`, { filesReason: reason, state: 'FAILED' as const, failure: reason === 'CHECKOUT_GONE' ? 'Exited with code 1' : null }, text],
+    [`${reason} while live`, { filesReason: reason, state: 'LIVE' as const }, text],
+  ]))('failure line: %s', async (_name, previewOver, reasonText) => {
     await show(row({ state: 'RUNNING' }, previewOver));
     expect(failures()[0]).toBe(reasonText);
-    if (previewOver.failure && previewOver.filesReason) {
-      expect(failures()[1]).toBe(previewOver.failure);
-    }
-    expect(!!btn(PREVIEW_COPY.tryAgain)).toBe(offersTryAgain);
+    if (previewOver.failure && previewOver.filesReason) expect(failures()[1]).toBe(previewOver.failure);
+    expect(btn(PREVIEW_COPY.tryAgain)).toBeDefined();
   });
 
-  it('Try again calls expose on the preview port', async () => {
+  it.each([
+    ['app failed', { state: 'FAILED' as const, failure: 'The app exited with code 1.' }],
+    ['app failed while live', { state: 'LIVE' as const, failure: 'The app exited with code 1.' }],
+  ])('failure line: %s', async (_name, previewOver) => {
+    await show(row({ state: 'RUNNING' }, previewOver));
+    expect(failures()[0]).toBe('The app exited with code 1.');
+    expect(btn(PREVIEW_COPY.tryAgain)).toBeDefined();
+  });
+
+  it('Try again calls expose with the port only', async () => {
     vi.mocked(exposeSandbox).mockResolvedValue(previewPayloads.exposeOwner as never);
     await show(row({ state: 'RUNNING' }, { state: 'FAILED', failure: 'The app exited with code 1.' }));
     await act(async () => btn(PREVIEW_COPY.tryAgain)!.click());
     await settle();
-    expect(exposeSandbox).toHaveBeenCalledWith(live.id, { port: basePreview.port, visibility: 'owner' });
+    expect(exposeSandbox).toHaveBeenCalledWith(live.id, { port: basePreview.port });
+  });
+
+  it('says why Try again was refused', async () => {
+    vi.mocked(exposeSandbox).mockRejectedValue(new Error('Sandboxes are turned off for this account in Settings.'));
+    await show(row({ state: 'RUNNING' }, { state: 'FAILED', failure: 'The app exited with code 1.' }));
+    await act(async () => btn(PREVIEW_COPY.tryAgain)!.click());
+    await settle();
+    expect(previewRow().querySelector('[role="alert"]')?.textContent)
+      .toBe("Couldn't try again: Sandboxes are turned off for this account in Settings.");
   });
 
   it('reads again every three seconds while files are reconnecting on a live preview', async () => {

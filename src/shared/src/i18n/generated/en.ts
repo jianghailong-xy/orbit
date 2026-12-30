@@ -934,6 +934,7 @@ export const messages: Messages = {
   "settings.sandboxesPreviewFilesOtherMount": [["text","This sandbox has another connection to files, so the app was not started. Disconnect it, then try again."]],
   "settings.sandboxesPreviewFilesAskAgent": [["text","The app's files are not connected. Ask the agent to connect them."]],
   "settings.sandboxesPreviewTryAgain": [["text","Try again"]],
+  "settings.sandboxesPreviewTryAgainFailed": [["text","Couldn't try again: "],["arg","reason"]],
   "settings.sandboxesPreviewStartCommand": [["text","Start command:"]],
   "settings.sandboxesPreviewNoCommand": [["text","No start command was saved. Start again wakes the sandbox, but the agent must start its app."]],
   "settings.sandboxesPreviewSessionEnded": [["text","This session was ended, which stops its sandboxes. Send it a message to reopen it, then start the preview again."]],

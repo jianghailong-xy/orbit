@@ -474,6 +474,7 @@
   "sandboxesPreviewFilesOtherMount": "This sandbox has another connection to files, so the app was not started. Disconnect it, then try again.",
   "sandboxesPreviewFilesAskAgent": "The app's files are not connected. Ask the agent to connect them.",
   "sandboxesPreviewTryAgain": "Try again",
+  "sandboxesPreviewTryAgainFailed": "Couldn't try again: {reason}",
   "sandboxesPreviewStartCommand": "Start command:",
   "sandboxesPreviewNoCommand": "No start command was saved. Start again wakes the sandbox, but the agent must start its app.",
   "sandboxesPreviewSessionEnded": "This session was ended, which stops its sandboxes. Send it a message to reopen it, then start the preview again.",

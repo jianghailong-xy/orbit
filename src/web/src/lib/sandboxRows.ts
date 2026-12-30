@@ -400,11 +400,11 @@ export function previewStatusLine(
   return t('settings.sandboxesPreviewStateStopped');
 }
 
-/** Expose again when the server's `filesReason` or app failure calls for Try again (design.md §3 table 2). */
+/** Beside every files failure and every app failure while the preview is not revoked (design.md §3 table 2). */
 export function previewShowsTryAgain(preview: SandboxPreviewView): boolean {
-  if (preview.state === 'REVOKED') return false;
-  if (preview.filesReason === 'RUNNER_NO_ANSWER' || preview.filesReason === 'LOST_TOO_OFTEN') return true;
-  if (!preview.filesReason && preview.failure && (preview.state === 'FAILED' || preview.state === 'LIVE')) return true;
+  if (preview.state === 'REVOKED' || preview.state === 'STOPPED') return false;
+  if (preview.filesReason) return true;
+  if (preview.failure) return true;
   return false;
 }
 
