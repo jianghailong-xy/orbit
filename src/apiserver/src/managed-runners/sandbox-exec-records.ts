@@ -173,6 +173,19 @@ export async function endExec(prisma: Db, execId: string, state: Exclude<Managed
   await prisma.managedSandboxExec.updateMany({ where: { id: execId, state: 'RUNNING' }, data: { state, exitCode, endedAt: now } });
 }
 
+/**
+ * When a command or copy last ran in the sandbox, or null. Not `managed_sandbox.last_exec_at`: a held mount's beat moves
+ * that too, and a mount is no activity (S12).
+ */
+export async function lastCommandAt(prisma: Db, sandboxId: string): Promise<Date | null> {
+  const { _max } = await prisma.managedSandboxExec.aggregate({
+    where: { sandboxId, mountMode: null },
+    _max: { startedAt: true, heartbeatAt: true, endedAt: true },
+  });
+  const times = [_max.startedAt, _max.heartbeatAt, _max.endedAt].filter((at) => at !== null).map((at) => at.getTime());
+  return times.length > 0 ? new Date(Math.max(...times)) : null;
+}
+
 /** A run the supervisor refused to start (no such directory, the network not yet confined): nothing ran, no record. */
 export async function dropExec(prisma: Db, execId: string): Promise<void> {
   await prisma.managedSandboxExec.deleteMany({ where: { id: execId, commandId: null, state: 'RUNNING' } });

@@ -1677,7 +1677,7 @@
     {
       "type": "timeseries",
       "title": "Sandbox quota: storage",
-      "description": "Bytes of volume storage the sandboxes' claims request, used and the hard limit, over time. The volumes are thin Ceph RBD images in the pool kubernetes, so the limit can promise more than Ceph holds: read it beside the Ceph pool's use. The operator sets the ResourceQuota with kubectl edit resourcequota sandbox-budget -n orbit-cloud-sandboxes. A sandbox create or wake that would pass it queues for room (Sandbox queue: length). The alerts warn at 80% and page at 95%.",
+      "description": "Bytes of volume storage the sandboxes' claims request, used and the hard limit, over time. The volumes are thin Ceph RBD images in the pool kubernetes, so the limit can promise more than Ceph holds: read it beside the Ceph pool's use. The operator sets the ResourceQuota with kubectl edit resourcequota sandbox-budget -n orbit-cloud-sandboxes. When it is full, Orbit deletes the sandboxes stopped the longest to make room, and the create or wake queues meanwhile (Sandbox queue: length). An alert warns at 80%.",
       "datasource": {
         "type": "prometheus",
         "uid": "orbit-prometheus"
