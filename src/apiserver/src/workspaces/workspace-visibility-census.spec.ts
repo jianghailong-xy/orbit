@@ -60,6 +60,7 @@ const ALLOWED: Readonly<Record<string, { sites: number; why: string }>> = {
   'tasks/tasks.service.ts#lockPlanExecutionIdentity RAW': { sites: 1, why: 'a lock of a plan\'s named assignee rows, by id; the assignee door refuses the hidden one' },
   'tasks/tasks.service.ts#deliverOneMention RAW': { sites: 1, why: 'a mention\'s target workspace, already resolved with the hidden one left out (resolveMentionedWorkspaces)' },
   'projects/project-integration-line.ts#readMainBranchMemory RAW': { sites: 1, why: 'a project\'s integration joined to its coordinator\'s workspace, which the coordinator doors keep from being the hidden one' },
+  'projects/project-integration-line.ts#folderNotGit RAW': { sites: 1, why: 'a project\'s coordinator workspace by id, which the coordinator doors keep from being the hidden one' },
   'projects/project-integration-line.ts#readBranchCandidates RAW': { sites: 1, why: 'a project\'s integration joined to its tasks\' workspaces, never the hidden one (S5)' },
   'projects/project-integration-line.ts#coordinationRepository RAW': { sites: 1, why: 'a project\'s coordinator workspace by id, which the coordinator doors keep from being the hidden one' },
   'workspaces/workspace-provider.ts#lastProviderByWorkspace RAW': { sites: 1, why: 'the seed of the workspaces a caller named, by id: the Drive chat\'s own seed reads the hidden one' },

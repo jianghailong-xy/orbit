@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><title>DingTalk bot: Model for new sessions</title>
+<!-- Drawn with the product's own stylesheets. Labels inside the cards are the copy to ship; the captions are notes. -->
+<link rel="stylesheet" href="../../../src/web/src/index.css">
+<link rel="stylesheet" href="../../../src/web/src/components/ui/foundation.css">
+<link rel="stylesheet" href="../../../src/web/src/components/ui/Card.css">
+<link rel="stylesheet" href="../../../src/web/src/components/ui/Badge.css">
+<link rel="stylesheet" href="../../../src/web/src/components/ui/Floating.css">
+<link rel="stylesheet" href="../../../src/web/src/components/ui/Select.css">
+<link rel="stylesheet" href="../../../src/web/src/components/ui/ChoiceControls.css">
+<style>
+html,body{height:auto;overflow:visible;background:var(--bg-page,#f5f5f4)}
+body{margin:0;width:1500px;font-family:var(--orbit-font-family)}
+.board{display:grid;grid-template-columns:700px 700px;gap:36px 40px;padding:36px 30px 44px;align-items:start}
+.board h1{grid-column:1/-1;margin:0;font-size:24px;color:var(--text-1)} .board h1 small{display:block;margin-top:6px;font-size:14px;font-weight:400;color:var(--text-2)}
+.cap{margin:0 0 10px;font-size:15px;font-weight:600;color:var(--text-1)} .cap small{display:block;font-weight:400;font-size:13px;color:var(--text-2);margin-top:3px}
+.shot{position:relative}
+.shot.tall{min-height:560px}
+.admin-signin-row>div:first-child{min-width:0}
+.orbit-select{flex:none;width:240px}
+.pick{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+.pick label{display:grid;gap:6px;font-size:12px;color:var(--text-2)} .pick .orbit-select{width:100%}
+.orbit-select-popup.pop{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:5;background:var(--bg-raised);box-sizing:border-box}
+.pop .orbit-select-list{max-height:none}
+.new{box-shadow:0 0 0 2px var(--accent,#d97757);border-radius:10px;padding:12px;margin:-12px}
+.tag{position:absolute;right:14px;z-index:6;background:var(--accent,#d97757);color:#fff;font-size:11px;font-weight:600;border-radius:6px;padding:1px 7px}
+</style></head><body><div class="board" id="b"></div>
+<script>
+const sel=(v,{empty,open,list}={})=>`<span class="orbit-select"${empty?' data-empty':''}${open?' data-open':''}><button class="orbit-select-trigger"${open?' aria-expanded="true"':''}><span class="orbit-choice-value">${v}</span><span class="orbit-choice-arrow"><svg viewBox="64 64 896 896" width="12" height="12" fill="currentColor"><path d="M884 256h-75c-5.100 0-9.900 2.500-12.900 6.600L512 654.200 227.900 262.600c-3-4.100-7.800-6.600-12.900-6.600h-75c-6.500 0-10.300 7.400-6.500 12.700l352.600 486.100c12.800 17.600 39 17.600 51.700 0l352.600-486.100c3.900-5.300.1-12.700-6.400-12.700z"/></svg></span></button>${list?`<div class="orbit-select-popup pop"><div class="orbit-select-list">${list}</div></div>`:''}</span>`;
+const row=(l,h,c)=>`<div class="admin-signin-row"><div><div class="admin-signin-label">${l}</div><div class="admin-signin-hint">${h}</div></div>${c}</div>`;
+const HINT='Sessions this bot starts use it, in your direct chat and in groups. Sessions already running keep theirs.';
+const model=(acc,o={},more='')=>`<div class="new">${row('Model for new sessions',HINT,sel(acc,o))}${more}</div>`;
+const pick=(e,m,o={})=>`<div class="pick"><label>Engine${sel(e)}</label><label>Model${sel(m,o)}</label></div>`;
+const card=(body)=>`<section class="orbit-card feishu-card"><div class="orbit-card-head"><h2 class="orbit-card-title">Your app</h2><span class="orbit-badge orbit-badge-success">Connected</span></div><div class="orbit-card-body feishu-fields">${row('Default workspace','A direct message that starts a session starts it here. With none chosen, Orbit uses your only workspace, or asks you to choose when you have several.',sel('orbit-web'))}${body}${row('Send alerts to DingTalk','Off by default. On, approvals, finished and failed sessions, owner items and other alerts are sent to you in your chat with the bot.','<span class="orbit-switch" data-size="middle" data-unchecked style="flex:none"><span class="orbit-switch-thumb" data-unchecked></span></span>')}</div></section>`;
+const opt=(t,s)=>`<div class="orbit-select-option"${s?' data-selected':''}>${t}</div>`, grp=t=>`<div class="orbit-select-group-label">${t}</div>`;
+const panel=(n,t,s,h,tall)=>`<div class="shot${tall?' tall':''}"><p class="cap">${n} ${t}<small>${s}</small></p>${h}</div>`;
+b.innerHTML=`<h1>钉钉机器人：选择新会话使用的模型<small>位置：Settings → Integrations → DingTalk → Your app，在“Default workspace”下面加一项（橙框）。卡片里的英文是上线文案，中文是说明。</small></h1>`
++panel('①','没有设置（默认）','和现在一样：引擎和 key 跟随工作区里你上次手动开的会话。',card(model('Same as the workspace')))
++panel('②','选择 key 或账号池','列出账号里已有的 API key 和账号池；机器上登录的账号不在这里。',card(model('Same as the workspace',{open:1,list:opt('Same as the workspace',1)+grp('API keys')+opt('Company gateway')+opt('Anthropic')+grp('Account pools')+opt('Company Codex pool')})),1)
++panel('③','再选模型','选了 key 才出现下面两项。引擎默认用这个 key 自己的；模型可以不指定，用 key 的默认模型。',card(model('Company gateway',{},pick('Claude Code','Default model',{open:1,list:opt('Default model',1)+opt('glm-5.3')+opt('deepseek-v4-pro')+opt('kimi-k3')+opt('qwen4-max')}))),1)
++panel('④','选中的 key 后来被停用','不会偷偷换成别的账号。设置页说明原因，钉钉里也会回复会话没有启动。',card(model('Company gateway',{},pick('Claude Code','glm-5.3')+`<div class="admin-signin-warning" role="alert" style="margin-top:12px">Company gateway is turned off, so this bot can't start new sessions. Turn it on again in Machines &amp; models, or choose another here.</div>`)));
+</script></body></html>

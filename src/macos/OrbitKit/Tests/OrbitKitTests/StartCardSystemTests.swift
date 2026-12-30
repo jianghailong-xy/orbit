@@ -289,4 +289,36 @@ final class StartCardSystemTests: XCTestCase {
         pending.linePending = true
         XCTAssertEqual(StartProject.settingRows(pending).map(\.key), [.atMost])
     }
+
+    /// A folder that is not a git repository: whatever the request suggested about landing is neither
+    /// drawn nor sent, and How it runs says why.
+    func testAFolderThatIsNotAGitRepositoryHasNothingAboutLanding() throws {
+        let view = try JSONDecoder().decode(ProjectIntegrationView.self, from: Data(
+            #"{"line":null,"locked":false,"integratingCount":0,"queuedCount":0,"mergeCheckOnTip":"UNKNOWN","deliveryMode":"PLATFORM","folderNotGit":true}"#.utf8))
+        XCTAssertTrue(view.folderNotGit)
+        let settings = ProjectStartSettings(line: .main, upstreamRef: "refs/heads/release", automatic: true,
+                                            maxConcurrentTasks: 4)
+        let draft = StartSettingsDraft(settings, standing: view)
+        XCTAssertTrue(draft.linePending)
+        XCTAssertEqual(StartProject.settingRows(draft).map(\.key), [.atMost])
+        XCTAssertEqual(draft.maxConcurrentTasks, 4)
+        let body = StartProject.body(request: ProjectStartRequest(settings: settings, why: "", criteriaDigest: "d"),
+                                     draft: draft, requestId: nil)
+        XCTAssertNil(body.line)
+        XCTAssertNil(body.upstreamRef)
+        XCTAssertNil(body.deliveryMode)
+        XCTAssertNil(body.landingPolicy)
+
+        let summary = RunSettings.summary(view, projectID: "p", maxConcurrentTasks: 4)
+        XCTAssertEqual(summary.title, "Not a git repository")
+        XCTAssertTrue(summary.line.contains("the agents commit and push in each one themselves"))
+        XCTAssertEqual(RunSettings.pauseFootnote(pausedAt: nil, now: Date(), folderNotGit: true),
+                       "Stops new tasks and wake-ups. Running tasks finish.")
+        // The receipt of a start there says only how many run at once.
+        let recorded = ProjectStartSettings.parse(.object(["maxConcurrentTasks": .int(4), "folderNotGit": .bool(true)]))
+        XCTAssertEqual(recorded.map { RunSettings.line($0) }, "4 tasks at a time")
+        // A server that predates the field says nothing, and nothing is hidden.
+        let old = try JSONDecoder().decode(ProjectIntegrationView.self, from: Data(#"{"line":"MAIN"}"#.utf8))
+        XCTAssertFalse(old.folderNotGit)
+    }
 }

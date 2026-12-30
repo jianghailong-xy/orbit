@@ -22,6 +22,8 @@
  *   (13) with Settings › Translation on, a message that starts a session (with and without /new) reaches the agent in the
  *       agent's language with the owner's words kept beside it; one that cannot be translated starts nothing and is
  *       refused in the chat; each handled twice does it once; with Translation off it goes as written.
+ *   (15) with a model chosen for new sessions, they run on it; one that could not start is refused when it is saved, and one
+ *       that no longer can is refused in the chat, with nothing else run in its place.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/dingtalk/dingtalk-direct.pg.spec.ts
  */
@@ -450,5 +452,63 @@ test('DingTalk: the owner starts and continues sessions by direct message, and a
 
   await t.test('(14) the answer to an unknown quote says whose message to quote', () => {
     assert.match(SAYS.unknownQuote, /Quote one of this bot's replies, not a message of your own/);
+  });
+
+  await t.test('(15) a new session runs on the model chosen for them, and on nothing else once it cannot', async () => {
+    const m = await chat.account('model');
+    const key = await chat.providerKey(m, 'mine');
+    const theirs = await chat.providerKey(other, 'theirs');
+    const patch = (newSessionModel: unknown) => chat.settings(m, 'PATCH', { newSessionModel });
+    const saved = async () => (await chat.settings(m, 'GET')).json.app.newSessionModel;
+    const started = async (text: string) => {
+      const row = await dm(m, `/new ${text}`);
+      assert.equal(row.decision, 'START', row.answer ?? '');
+      const { engine, provider, model } = await db.session.findUniqueOrThrow({ where: { id: row.sessionId! } });
+      return { engine, provider, model };
+    };
+    assert.equal(await saved(), null);
+    const asBefore = await started('Unset');
+    assert.notEqual(asBefore.provider, key.slug);
+
+    const chosen = { engine: 'claude', provider: key.slug, model: 'glm-5.3-air' };
+    const reply = await patch(chosen);
+    assert.equal(reply.status, 200, reply.text);
+    assert.deepEqual(reply.json.app.newSessionModel, chosen);
+    assert.deepEqual(await started('Chosen'), chosen);
+    // Other changes leave it alone.
+    assert.deepEqual((await chat.settings(m, 'PATCH', { enabled: true })).json.app.newSessionModel, chosen);
+
+    // Refused when saved, and what was saved stays.
+    for (const [what, bad] of [
+      ['a model the key does not offer', { ...chosen, model: 'claude-opus-5' }],
+      ['an engine the key does not run on', { ...chosen, engine: 'codex' }],
+      ['no such engine', { ...chosen, engine: 'nothing' }],
+      ['another account’s key', { ...chosen, provider: theirs.slug }],
+      ['an engine’s own sign-in', { engine: 'claude', provider: 'claude', model: null }],
+      ['no model named, not even null', { engine: 'claude', provider: key.slug }],
+      ['no provider', { engine: 'claude', model: null }],
+      ['not an object', 'claude'],
+    ] as const) {
+      const refused = await patch(bad);
+      assert.equal(refused.status, 400, `${what}: ${refused.text}`);
+      assert.deepEqual(await saved(), chosen, what);
+    }
+
+    // No model is the key's own default, which dispatch resolves.
+    assert.equal((await patch({ ...chosen, model: null })).status, 200);
+    assert.deepEqual(await started('The default model'), { ...chosen, model: null });
+
+    // Turned off, then removed: said in the chat, and no session is made on something else.
+    const before = (await sessions(m)).length;
+    await db.modelProvider.update({ where: { id: key.id }, data: { enabled: false } });
+    const off = await dm(m, '/new Turned off');
+    assert.match(off.answer ?? '', /^The session was not started: provider not available/);
+    await db.modelProvider.delete({ where: { id: key.id } });
+    assert.match((await dm(m, '/new Removed')).answer ?? '', /^The session was not started: provider not available/);
+    assert.equal((await sessions(m)).length, before);
+
+    assert.equal((await patch(null)).status, 200);
+    assert.equal(await saved(), null);
+    assert.notEqual((await started('Unset again')).provider, key.slug);
   });
 });

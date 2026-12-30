@@ -66,7 +66,7 @@ public enum SessionDisplayState: String, Equatable, Sendable, CaseIterable {
 }
 
 /// One fact that is not activity, drawn as its own mark after the state word, never in place of the
-/// state icon. Declared in drawing order. The eight failure marks (docs/mocks/session-failure-cards)
+/// state icon. Declared in drawing order. The nine failure marks (docs/mocks/session-failure-cards)
 /// are a failed session's class said in place of Failed; their words, tones and icons are the shared
 /// copy table's (`SessionFailureCopy.marks`), which the golden file pins.
 public enum SessionMark: String, Equatable, Sendable, CaseIterable {
@@ -75,6 +75,7 @@ public enum SessionMark: String, Equatable, Sendable, CaseIterable {
     case limitReached = "LIMIT_REACHED"
     case providerUnavailable = "PROVIDER_UNAVAILABLE"
     case signInNeeded = "SIGN_IN_NEEDED"
+    case accountNeedsAction = "ACCOUNT_NEEDS_ACTION"
     case setupNeeded = "SETUP_NEEDED"
     case messageRefused = "MESSAGE_REFUSED"
     case checkFailed = "CHECK_FAILED"
@@ -88,6 +89,7 @@ public enum SessionMark: String, Equatable, Sendable, CaseIterable {
         case .limitReached: cls = .providerLimit
         case .providerUnavailable: cls = .providerUnavailable
         case .signInNeeded: cls = .auth
+        case .accountNeedsAction: return SessionFailureCopy.accountNeedsAction
         case .setupNeeded: cls = .setup
         case .messageRefused: cls = .request
         case .checkFailed: cls = .taskCheck
@@ -238,7 +240,7 @@ public enum SessionDisplay {
         case .harness: return .orbitError
         case .providerLimit: return .limitReached
         case .providerUnavailable: return .providerUnavailable
-        case .auth: return .signInNeeded
+        case .auth: return SessionFailureCopy.needsAccountAction(reason) ? .accountNeedsAction : .signInNeeded
         case .setup: return .setupNeeded
         case .request: return .messageRefused
         case .taskCheck: return .checkFailed

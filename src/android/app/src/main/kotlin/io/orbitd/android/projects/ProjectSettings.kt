@@ -58,7 +58,28 @@ internal fun RunSettingsSection(state: ProjectPageState, doc: JsonObject, now: I
     val l10n = LocalOrbitL10n.current
     Column(Modifier.testTag("project-settings"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val policy = state.landingPolicy
-        if (policy != null) {
+        if (RunSettings.folderNotGit(state.integration)) {
+            // The folder is not a git repository: nothing lands, so there is no landing to set.
+            SectionHead(l10n.t(Projects.startHowItRuns), l10n.t(Projects.startRunAppliesFromNextTask))
+            Column(Modifier.testTag("project-not-git"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(l10n.t(Projects.startRunNotGit), fontWeight = FontWeight.SemiBold)
+                Note(l10n.t(Projects.startRunNotGitHint))
+            }
+            HorizontalDivider()
+            Column(Modifier.testTag("project-coordinator"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(l10n.t(Projects.startRunCoordinator))
+                Note(l10n.t(Projects.startRunNotGitCoordinator))
+            }
+            HorizontalDivider()
+            AtMostSetting(state, doc, enabled, stepConcurrency)
+            HorizontalDivider()
+            val paused = doc.text("pausedAt") != null
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { pause(!paused) }, enabled = enabled, modifier = Modifier.testTag("project-pause"),
+                    contentPadding = PaddingValues(0.dp)) { Text(l10n.t(if (paused) Projects.startRunResume else Projects.startRunPause)) }
+                Note(RunSettings.pauseFootnote(doc.text("pausedAt"), now, l10n = l10n, notGit = true))
+            }
+        } else if (policy != null) {
             LandingPolicySettingsSection(policy, state.integration, now, enabled, updateLandingPolicy)
             HorizontalDivider()
             SectionHead(l10n.t(Projects.startHowItRuns), l10n.t(Projects.startRunAppliesFromNextTask))
@@ -349,6 +370,7 @@ private fun OwnerStartCard(doc: JsonObject, digest: String, state: ProjectPageSt
                 }
             }
         }, onViewTasks = viewTasks, branches = ProjectMainBranch.branches(state.integration), lastChoice = ProjectMainBranch.lastChoice(state.integration),
+        notGit = RunSettings.folderNotGit(state.integration),
         graph = graph, close = close, closeTag = "project-start-cancel") }
 }
 
@@ -426,6 +448,7 @@ internal fun RequestedStartSheet(api: ProjectApi, id: String, enabled: Boolean, 
                         }
                     }
                 }, onViewTasks = viewTasks, branches = ProjectMainBranch.branches(integration), lastChoice = ProjectMainBranch.lastChoice(integration),
+                notGit = RunSettings.folderNotGit(integration),
                 graph = parsed, close = close, closeTag = "project-start-request-cancel", translationFoot = if (translated != null) ({
                     CardTranslationFoot(showOriginal, { showOriginal = !showOriginal })
                 }) else null) }

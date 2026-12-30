@@ -1,6 +1,7 @@
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import {
+  DINGTALK_SESSION_MODEL_SETTING,
   isTieredSettingKey,
   SETTING_ROWS,
   SETTING_TIER_KEYS,
@@ -8,6 +9,7 @@ import {
   settingLink,
   settingValueInForce,
   widensAgentReach,
+  type DingTalkSessionModel,
   type SettingTier,
   type TieredSettingKey,
 } from '@orbit/shared';
@@ -21,7 +23,7 @@ import { UpdatePreferencesDto } from '../users/dto';
 
 /** One proposed change as the card and its payload hold it: the value in force when filed, and the new one. */
 export interface SettingsChangeEntry {
-  key: TieredSettingKey | 'newWorkVisibility';
+  key: TieredSettingKey | 'newWorkVisibility' | typeof DINGTALK_SESSION_MODEL_SETTING;
   from: unknown;
   to: unknown;
   tier: SettingTier;
@@ -36,6 +38,24 @@ export interface SettingsChangePayload<Key extends SettingsChangeEntry['key'] = 
 
 /** A proposal that cannot be filed as sent; the route answers 400 with its message. */
 export class SettingsProposalInvalid extends Error {}
+
+/** A choice of the DingTalk bot's model as its card shows it: `label` names the key or pool and the engine. */
+export type SessionModelOnCard = DingTalkSessionModel & { label: string };
+
+/**
+ * `dingtalkSessionModel` as it was proposed: null follows the workspace again, and an engine or a model left out is the
+ * provider's own. Whether a session could start on it is `checkedSessionModel`'s.
+ */
+export function proposedSessionModel(value: unknown): { engine: string | null; provider: string; model: string | null } | null {
+  if (value === null) return null;
+  const { engine = null, provider, model = null, ...rest } = (typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  const text = (v: unknown) => typeof v === 'string' && v.trim() !== '' && v.length <= 500;
+  if (!text(provider) || (engine !== null && !text(engine)) || (model !== null && !text(model)) || Object.keys(rest).length > 0) {
+    throw new SettingsProposalInvalid(`${DINGTALK_SESSION_MODEL_SETTING} takes null, or { provider, engine, model }: a slug provider_list gives, `
+      + 'and optionally the engine to run it on and one of its models');
+  }
+  return { engine, provider, model } as { engine: string | null; provider: string; model: string | null };
+}
 
 /**
  * What a refusal adds when a key names a runner's own setting. A runner's settings are not the account's Settings: an
@@ -89,6 +109,11 @@ export function sameSettingValue(key: SettingsChangeEntry['key'], a: unknown, b:
 }
 
 function canonical(key: SettingsChangeEntry['key'], value: unknown): string {
+  // Its card carries the names the choice had when it was filed; the choice is the rest.
+  if (key === DINGTALK_SESSION_MODEL_SETTING && value) {
+    const { engine, provider, model } = value as DingTalkSessionModel;
+    return JSON.stringify([engine, provider, model]);
+  }
   if (key === 'subagentBlockedProviders' && Array.isArray(value)) return JSON.stringify([...new Set(value)].sort());
   if (value && typeof value === 'object' && !Array.isArray(value)) {
     return JSON.stringify(Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))));
@@ -120,7 +145,7 @@ export function settingsChangeEntries(
 
 /** Step 3: the keys only the owner may change this way (design §3.2). Any one refuses the whole proposal. */
 export function wideningKeys(entries: readonly SettingsChangeEntry[]): TieredSettingKey[] {
-  return entries.flatMap((entry) => entry.key !== 'newWorkVisibility' && widensAgentReach(entry.key, entry.from, entry.to) ? [entry.key] : []);
+  return entries.flatMap((entry) => isTieredSettingKey(entry.key) && widensAgentReach(entry.key, entry.from, entry.to) ? [entry.key] : []);
 }
 
 /**
@@ -148,7 +173,7 @@ export function settingScope(key: TieredSettingKey): 'person' | 'account' {
 }
 
 export interface SettingView {
-  key: TieredSettingKey;
+  key: TieredSettingKey | typeof DINGTALK_SESSION_MODEL_SETTING;
   scope: 'person' | 'account';
   tier: SettingTier;
   value: unknown;
@@ -169,3 +194,14 @@ export function settingsView(preferences: Readonly<Record<string, unknown>>): Se
     link: settingLink(key),
   })));
 }
+
+const SESSION_MODEL_TITLE = "Model for the DingTalk bot's new sessions";
+
+/** The DingTalk bot's model for new sessions, for an account that has a bot. */
+export const sessionModelView = (value: DingTalkSessionModel | null): SettingView => ({
+  key: DINGTALK_SESSION_MODEL_SETTING, scope: 'account', tier: 2, value, title: SESSION_MODEL_TITLE, path: '/settings/integrations/dingtalk', link: null,
+});
+
+/** What a change is called in the server's own words. */
+export const settingTitleOf = (key: SettingsChangeEntry['key']): string =>
+  key === DINGTALK_SESSION_MODEL_SETTING ? SESSION_MODEL_TITLE : key === 'newWorkVisibility' ? 'Visibility of new work' : SETTING_ROWS[key].title;

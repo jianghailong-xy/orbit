@@ -7,8 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TasksSidePanel } from './TasksSidePanel';
 
 /**
- * Model routing in the account menu: a row right above Settings that opens Settings → Providers → Model routing,
- * its end column saying how routing runs now — Off, or the Optimize For it routes by.
+ * Resources in the account menu (docs/mocks/account-menu-resources, A): a row under Machines whose level lists the
+ * Resources pages Settings lists on this server.
  */
 
 vi.mock('../api', async (importOriginal) => ({
@@ -27,13 +27,19 @@ function RouterProbe() {
   return null;
 }
 
-function serve(preferences: Record<string, unknown>) {
+function serve(has: { drive: boolean; sandboxes: boolean; services: boolean }) {
   vi.mocked(api).mockImplementation((async (path: string) => {
     if (path === '/projects/sidebar') return [];
     if (path === '/runners') return [];
     if (path === '/workspaces') return [];
     if (path === '/sessions/counts') return [];
-    if (path === '/users/me') return { id: 'me', name: 'Me', email: 'me@example.com', role: 'MEMBER', avatarUpdatedAt: null, preferences };
+    if (path === '/auth/capabilities') return { managedRunners: { enabled: false }, documents: { enabled: has.drive } };
+    if (path === '/users/me') {
+      return {
+        id: 'me', name: 'Me', email: 'me@example.com', role: 'MEMBER', avatarUpdatedAt: null, preferences: {},
+        sandboxesAvailable: has.sandboxes, servicesAvailable: has.services,
+      };
+    }
     if (path === '/wiki/spaces') return [];
     throw new Error(`unstubbed ${path}`);
   }) as never);
@@ -72,16 +78,23 @@ async function openAccountMenu(): Promise<void> {
   await settle();
 }
 
-/** The fixed destinations at the top of the expanded panel, by label. */
-const topEntries = () =>
-  [...container!.querySelectorAll('.tp-section .tp-item .tp-label')].map((label) => label.textContent);
+const rows = (menu: string) => [...document.querySelectorAll<HTMLElement>(`[role="menu"].${menu} [role="menuitem"]`)];
+const resourcesRow = () => rows('tp-account-menu').find((row) => row.textContent === 'Resources');
 
-/** The account menu's plain rows, top to bottom, by label (the profile row aside; Appearance opens a submenu, so
- *  it is not one). */
-const menuRows = () =>
-  [...document.querySelectorAll('[role="menu"].tp-account-menu [role="menuitem"]:not(.tp-account-profile):not([aria-haspopup])')].map(
-    (row) => row.textContent,
-  );
+async function press(row: HTMLElement): Promise<void> {
+  await act(async () => {
+    row.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  });
+  await settle();
+}
+
+async function openResources(): Promise<HTMLElement[]> {
+  await press(resourcesRow()!);
+  await act(async () => {
+    await vi.waitFor(() => expect(rows('tp-account-submenu').length).toBeGreaterThan(0), { timeout: 5_000, interval: 20 });
+  });
+  return rows('tp-account-submenu');
+}
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -111,40 +124,42 @@ afterEach(async () => {
   vi.mocked(api).mockReset();
 });
 
-const routingRow = () =>
-  [...document.querySelectorAll<HTMLElement>('[role="menu"].tp-account-menu [role="menuitem"]')].find((row) =>
-    row.textContent?.startsWith('Model routing'),
-  );
-
-describe('Model routing in the account menu', () => {
-  it('sits right above Help center and Settings, saying the mode it routes by, Balance for an account that never chose', async () => {
-    serve({});
+describe('Resources in the account menu', () => {
+  it("sits under Machines and lists Settings' Resources pages, each with its icon", async () => {
+    serve({ drive: true, sandboxes: true, services: true });
     await visit('/projects');
     await openAccountMenu();
-    expect(menuRows()).toEqual(['MachinesNone', 'Model routingBalance', 'Download apps', 'Help center', 'Settings', 'Log out']);
+    const labels = rows('tp-account-menu').map((row) => row.textContent);
+    expect(labels.indexOf('Resources')).toBe(labels.indexOf('MachinesNone') + 1);
+    const pages = await openResources();
+    expect(pages.map((row) => row.textContent)).toEqual(['Storage', 'Sandboxes', 'Apps']);
+    expect(pages.every((row) => row.querySelector('svg'))).toBe(true);
   });
 
-  it('says the Optimize For the account chose, and Off while Route by tier is off', async () => {
-    serve({ optimizeFor: 'intelligence' });
+  it.each([
+    ['Storage', '/settings/storage'],
+    ['Sandboxes', '/settings/sandboxes'],
+    ['Apps', '/settings/apps'],
+  ])('opens %s at %s', async (label, path) => {
+    serve({ drive: true, sandboxes: true, services: true });
     await visit('/projects');
     await openAccountMenu();
-    expect(routingRow()?.textContent).toBe('Model routingIntelligence');
-    await act(async () => root!.unmount());
-    root = null;
-    document.body.innerHTML = '';
-
-    serve({ modelRouting: false, optimizeFor: 'cost' });
-    await visit('/projects');
-    await openAccountMenu();
-    expect(routingRow()?.textContent).toBe('Model routingOff');
+    await press((await openResources()).find((row) => row.textContent === label)!);
+    expect(pathname).toBe(path);
   });
 
-  it('opens Settings → Providers → Model routing', async () => {
-    serve({});
+  it('leaves out the pages this server does not have', async () => {
+    serve({ drive: false, sandboxes: true, services: false });
     await visit('/projects');
     await openAccountMenu();
-    await act(async () => routingRow()!.click());
-    await settle();
-    expect(pathname).toBe('/settings/providers/routing');
+    expect((await openResources()).map((row) => row.textContent)).toEqual(['Sandboxes']);
+  });
+
+  it('is not there at all on a server with none of them', async () => {
+    serve({ drive: false, sandboxes: false, services: false });
+    await visit('/projects');
+    await openAccountMenu();
+    expect(rows('tp-account-menu').some((row) => row.textContent === 'Settings')).toBe(true);
+    expect(resourcesRow()).toBeUndefined();
   });
 });

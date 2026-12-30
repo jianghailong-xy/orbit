@@ -1,9 +1,9 @@
 import Foundation
 
 /// Pure presentation rules for the macOS account menu (`AccountFooter`, mirroring the web's
-/// `.tp-account-menu` in `TasksSidePanel.tsx`): the profile header, Appearance choices, Machines
-/// summary & list (Orbit Cloud pinned first, OS marks, ready/offline/managed state),
-/// and Model routing status. Kept in OrbitKit so every rule is unit-tested independently of SwiftUI.
+/// `.tp-account-menu` in `TasksSidePanel.tsx`): the profile header, Appearance choices, and Machines
+/// summary & list (Orbit Cloud pinned first, OS marks, ready/offline/managed state).
+/// Kept in OrbitKit so every rule is unit-tested independently of SwiftUI.
 public enum AccountMenuLogic {
 
     // MARK: - Profile row
@@ -209,11 +209,5 @@ public enum AccountMenuLogic {
         combined.append(localRow)
         combined.append(contentsOf: remainingOwn)
         return MachinesMenu(rows: combined, onlineCount: onlineCount, summary: summary)
-    }
-
-    // MARK: - Model routing
-
-    public static func modelRoutingValue(_ preferences: UserPreferences?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
-        ModelRouting.rowValue(preferences, l10n: l10n)
     }
 }

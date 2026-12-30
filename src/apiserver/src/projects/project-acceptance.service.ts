@@ -58,7 +58,8 @@ import {
   type StartLineSettings,
 } from './project-integration-line';
 import { tellCoordinatorProjectStarted } from './project-started';
-import { START_REQUEST_KIND, answerStartRequests } from './project-start-request';
+import { PROJECT_FOLDER_SELECT, projectFolderNotGit } from './project-criterion-landing';
+import { START_REQUEST_KIND, answerStartRequests, withoutLandingSettings } from './project-start-request';
 import { ALWAYS_AUTOMATIC_SETTING, refuseAutomaticOff } from './project-always-automatic';
 import {
   DONE_REQUEST_KIND,
@@ -697,7 +698,12 @@ export class ProjectAcceptanceService {
       });
       if (requestId !== null && !request) throw new NotFoundException('start request not found');
 
-      const suggested = (request?.payload as unknown as ProjectStartRequest | undefined)?.settings;
+      const requested = (request?.payload as unknown as ProjectStartRequest | undefined)?.settings;
+      // What the card left out as meaningless here is not sealed or recorded behind the owner's back.
+      const folderNotGit = projectFolderNotGit(await tx.project.findUnique({
+        where: { id: projectId }, select: PROJECT_FOLDER_SELECT,
+      }));
+      const suggested = requested && folderNotGit ? withoutLandingSettings(requested) : requested;
       const asked = await settingsFor(tx, project);
       // The landing check the owner started with as the coordinator proposed it stays the
       // coordinator's to change; one the owner wrote on the card, or with no request, is theirs.
@@ -728,6 +734,7 @@ export class ProjectAcceptanceService {
         ...((asked.landingPolicy ?? suggested?.landingPolicy) !== undefined
           ? { landingPolicy: asked.landingPolicy ?? suggested?.landingPolicy }
           : {}),
+        ...(folderNotGit ? { folderNotGit: true } : {}),
       };
 
       const at = new Date();

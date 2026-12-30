@@ -6,6 +6,7 @@ import { IN_FLIGHT_CANDIDATE_STATES, IN_FLIGHT_JOB_STATES } from './in-flight-jo
 import {
   LANDED_RESULTS,
   LANDING_SERVING_WORK_SELECT,
+  LIVE_BINDING_WHERE,
   readLandingBranches,
   readLandingJobsByTask,
   taskHasNothingToLand,
@@ -191,7 +192,7 @@ export async function readSealedUncoveredStagedTasks(
       select: { id: true },
     }),
     prisma.projectCodebase.findFirst({
-      where: { projectId, slot: 'primary' },
+      where: { projectId, ...LIVE_BINDING_WHERE },
       select: { id: true, integrationRef: true, upstreamRef: true, deliveryMode: true },
     }),
   ]);

@@ -2400,6 +2400,11 @@ object Settings {
     const val dingtalkConnectAccount = "settings.dingtalkConnectAccount"
     const val dingtalkOwnerHint = "settings.dingtalkOwnerHint"
     const val dingtalkDefaultWorkspaceHint = "settings.dingtalkDefaultWorkspaceHint"
+    const val dingtalkSessionModel = "settings.dingtalkSessionModel"
+    const val dingtalkSessionModelHint = "settings.dingtalkSessionModelHint"
+    const val dingtalkSessionModelWorkspace = "settings.dingtalkSessionModelWorkspace"
+    const val dingtalkSessionModelOff = "settings.dingtalkSessionModelOff"
+    const val dingtalkSessionModelGone = "settings.dingtalkSessionModelGone"
     const val dingtalkGroupTemplate = "settings.dingtalkGroupTemplate"
     const val dingtalkGroupTemplateHint = "settings.dingtalkGroupTemplateHint"
     const val dingtalkGroupTemplateSaved = "settings.dingtalkGroupTemplateSaved"
@@ -4977,13 +4982,18 @@ private fun putSettingsEn23(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkConnectAccount"] = listOf(Node.Text("Connect your DingTalk account"))
     m["settings.dingtalkOwnerHint"] = listOf(Node.Text("Orbit only takes direct messages from this DingTalk account, and sends its sessions’ replies there. Whoever sends the bot a code you generate here becomes the owner, so keep the code to yourself."))
     m["settings.dingtalkDefaultWorkspaceHint"] = listOf(Node.Text("A direct message that starts a session starts it here. With none chosen, Orbit uses your only workspace, or asks you to choose when you have several."))
+    m["settings.dingtalkSessionModel"] = listOf(Node.Text("Model for new sessions"))
+    m["settings.dingtalkSessionModelHint"] = listOf(Node.Text("Sessions this bot starts use it, in your direct chat and in groups. Sessions already running keep theirs."))
+    m["settings.dingtalkSessionModelWorkspace"] = listOf(Node.Text("Same as the workspace"))
+    m["settings.dingtalkSessionModelOff"] = listOf(Node.Arg("provider"), Node.Text(" is turned off, so this bot can't start new sessions. Turn it on again in Machines & models, or choose another here."))
+}
+
+private fun putSettingsEn24(m: MutableMap<String, List<Node>>) {
+    m["settings.dingtalkSessionModelGone"] = listOf(Node.Arg("provider"), Node.Text(" was removed, so this bot can't start new sessions. Choose another here."))
     m["settings.dingtalkGroupTemplate"] = listOf(Node.Text("Group template ID (optional)"))
     m["settings.dingtalkGroupTemplateHint"] = listOf(Node.Text("Send /group in your direct chat with the bot, and it makes a group for that session. With a template whose bots include this one, the bot joins on its own. Without a template, the bot asks DingTalk to let it join; if DingTalk refuses, you add it yourself."))
     m["settings.dingtalkGroupTemplateSaved"] = listOf(Node.Text("Group template saved"))
     m["settings.dingtalkGroupTemplateCleared"] = listOf(Node.Text("Groups are made without a template now"))
-}
-
-private fun putSettingsEn24(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkBadgeNeedsSecret"] = listOf(Node.Text("Needs its Client Secret"))
     m["settings.dingtalkBadgeConnecting"] = listOf(Node.Text("Connecting"))
     m["settings.dingtalkAppRemoved"] = listOf(Node.Text("DingTalk app removed"))
@@ -5079,14 +5089,14 @@ private fun putSettingsEn24(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkSetupCodeAria"] = listOf(Node.Text("DingTalk setup code"))
     m["settings.dingtalkSetupProgressAria"] = listOf(Node.Text("DingTalk setup progress"))
     m["settings.dingtalkTrackerStep1Saved"] = listOf(Node.Text("DingTalk app "), Node.Arg("clientId"), Node.Text(" is saved."))
+}
+
+private fun putSettingsEn25(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkTrackerStep1Staged"] = listOf(Node.Text("Your agent staged a DingTalk app and is waiting for your approval."))
     m["settings.dingtalkTrackerStep1Default"] = listOf(Node.Text("Your agent creates an internal app in DingTalk, adds a robot in Stream mode, grants its permissions, and stages its Client ID."))
     m["settings.dingtalkTrackerStep2Done"] = listOf(Node.Text("Approved and saved with your encrypted Client Secret."))
     m["settings.dingtalkTrackerStep2Pending"] = listOf(Node.Text("Open the link your agent gives you, check the verification code, and enter the Client Secret."))
     m["settings.dingtalkTrackerStep3Title"] = listOf(Node.Text("Connected to DingTalk"))
-}
-
-private fun putSettingsEn25(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkTrackerStep3WaitApproval"] = listOf(Node.Text("Once approved, Orbit connects to your app."))
     m["settings.dingtalkTrackerStep3Connected"] = listOf(Node.Text("Orbit is connected. Your agent can now publish the app."))
     m["settings.dingtalkTrackerStep3Connecting"] = listOf(Node.Text("Connecting to DingTalk…"))
@@ -5094,7 +5104,7 @@ private fun putSettingsEn25(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkTroublePromptHint"] = listOf(Node.Text("Paste this into your coding agent to diagnose and fix DingTalk setup issues:"))
 }
 
-internal val settingsEn: Map<String, List<Node>> = buildMap(2505) {
+internal val settingsEn: Map<String, List<Node>> = buildMap(2510) {
     putSettingsEn0(this)
     putSettingsEn1(this)
     putSettingsEn2(this)
@@ -7589,13 +7599,18 @@ private fun putSettingsZhHans23(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkConnectAccount"] = listOf(Node.Text("连接你的钉钉账号"))
     m["settings.dingtalkOwnerHint"] = listOf(Node.Text("Orbit 仅接收此钉钉账号发送的私聊消息，并将对应会话的回复发回此处。向机器人发送此处生成的绑定码的人将成为所有者，请妥善保管绑定码。"))
     m["settings.dingtalkDefaultWorkspaceHint"] = listOf(Node.Text("通过私聊发起的新会话将在此工作区启动。未选择时，Orbit 会使用你唯一的工作区；若有多个工作区，则会请你在对话中选择。"))
+    m["settings.dingtalkSessionModel"] = listOf(Node.Text("新会话使用的模型"))
+    m["settings.dingtalkSessionModelHint"] = listOf(Node.Text("此机器人发起的会话（私聊和群聊）都会使用它。正在进行的会话保持不变。"))
+    m["settings.dingtalkSessionModelWorkspace"] = listOf(Node.Text("与工作区相同"))
+    m["settings.dingtalkSessionModelOff"] = listOf(Node.Arg("provider"), Node.Text(" 已停用，此机器人无法发起新会话。请在“机器与模型”中重新启用，或在这里另选一个。"))
+}
+
+private fun putSettingsZhHans24(m: MutableMap<String, List<Node>>) {
+    m["settings.dingtalkSessionModelGone"] = listOf(Node.Arg("provider"), Node.Text(" 已被移除，此机器人无法发起新会话。请在这里另选一个。"))
     m["settings.dingtalkGroupTemplate"] = listOf(Node.Text("群模板 ID（可选）"))
     m["settings.dingtalkGroupTemplateHint"] = listOf(Node.Text("在与机器人的私聊中发送 /group，机器人就会为该会话创建一个群。如果模板中包含此机器人，它会自动入群；不使用模板时，机器人会请求钉钉让它入群；如果钉钉拒绝，需要你自己添加。"))
     m["settings.dingtalkGroupTemplateSaved"] = listOf(Node.Text("群模板已保存"))
     m["settings.dingtalkGroupTemplateCleared"] = listOf(Node.Text("现在创建群时不使用模板"))
-}
-
-private fun putSettingsZhHans24(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkBadgeNeedsSecret"] = listOf(Node.Text("需要重新输入 Client Secret"))
     m["settings.dingtalkBadgeConnecting"] = listOf(Node.Text("连接中"))
     m["settings.dingtalkAppRemoved"] = listOf(Node.Text("钉钉应用已移除"))
@@ -7691,14 +7706,14 @@ private fun putSettingsZhHans24(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkSetupCodeAria"] = listOf(Node.Text("钉钉配置码"))
     m["settings.dingtalkSetupProgressAria"] = listOf(Node.Text("钉钉配置进度"))
     m["settings.dingtalkTrackerStep1Saved"] = listOf(Node.Text("钉钉应用 "), Node.Arg("clientId"), Node.Text(" 已保存。"))
+}
+
+private fun putSettingsZhHans25(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkTrackerStep1Staged"] = listOf(Node.Text("代理已暂存一个钉钉应用，正在等待你的批准。"))
     m["settings.dingtalkTrackerStep1Default"] = listOf(Node.Text("代理将在钉钉中创建企业内部应用、添加 Stream 模式的机器人、授予权限并暂存 Client ID。"))
     m["settings.dingtalkTrackerStep2Done"] = listOf(Node.Text("已批准并使用加密的 Client Secret 保存。"))
     m["settings.dingtalkTrackerStep2Pending"] = listOf(Node.Text("打开代理提供的链接，核对验证码并填写 Client Secret。"))
     m["settings.dingtalkTrackerStep3Title"] = listOf(Node.Text("已连接到钉钉"))
-}
-
-private fun putSettingsZhHans25(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkTrackerStep3WaitApproval"] = listOf(Node.Text("批准后，Orbit 会连接你的应用。"))
     m["settings.dingtalkTrackerStep3Connected"] = listOf(Node.Text("Orbit 已连接。代理现在可以发布应用。"))
     m["settings.dingtalkTrackerStep3Connecting"] = listOf(Node.Text("正在连接钉钉…"))
@@ -7706,7 +7721,7 @@ private fun putSettingsZhHans25(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkTroublePromptHint"] = listOf(Node.Text("将以下内容粘贴到你的编程代理中，以诊断并修复钉钉配置问题："))
 }
 
-internal val settingsZhHans: Map<String, List<Node>> = buildMap(2505) {
+internal val settingsZhHans: Map<String, List<Node>> = buildMap(2510) {
     putSettingsZhHans0(this)
     putSettingsZhHans1(this)
     putSettingsZhHans2(this)

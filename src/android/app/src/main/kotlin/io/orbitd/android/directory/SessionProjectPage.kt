@@ -56,6 +56,7 @@ import io.orbitd.android.projects.ProjectPage
 import io.orbitd.android.projects.ProjectPageState
 import io.orbitd.android.projects.ProjectSettledCard
 import io.orbitd.android.projects.RequestedStartSheet
+import io.orbitd.android.projects.RunSettings
 import io.orbitd.android.projects.StartProjectCopy
 import io.orbitd.android.projects.StartProjectWords
 import io.orbitd.android.projects.ProjectDoneWords
@@ -881,7 +882,7 @@ private fun StartLine(row: StartProjectCopy.PageRow, integration: JsonObject?, o
                     }
                     // Directly into the main branch the start card opens with, off the integration read the landing line holds.
                     row.row.obj("startRequest")?.obj("settings")?.let {
-                        Text(SessionProjectCopy.startSuggestion(it, StartProjectCopy.startMainBranch(it.text("upstreamRef"), integration), l10n), Modifier.padding(start = 15.dp),
+                        Text(SessionProjectCopy.startSuggestion(it, StartProjectCopy.startMainBranch(it.text("upstreamRef"), integration), l10n, RunSettings.folderNotGit(integration)), Modifier.padding(start = 15.dp),
                             style = MaterialTheme.typography.labelMedium, color = muted)
                     }
                 }

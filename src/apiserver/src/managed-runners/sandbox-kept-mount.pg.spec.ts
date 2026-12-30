@@ -1,6 +1,6 @@
 /**
  * What a sandbox remembers of its preview's files (kept-mount.ts, sandbox-mount-records.ts, sandbox-exec.ts;
- * docs/sandbox-worktree-mount-plan.md §6.14, migration 2489), over a real PostgreSQL that `scripts/run-pg-spec.sh`
+ * docs/sandbox-worktree-mount-plan.md §6.14, migration 2490), over a real PostgreSQL that `scripts/run-pg-spec.sh`
  * migrates from empty, the production SandboxExecService on a real HTTP server, and the lifecycle, sweep and fake
  * sandbox namespace of test-support/sandbox-world:
  *

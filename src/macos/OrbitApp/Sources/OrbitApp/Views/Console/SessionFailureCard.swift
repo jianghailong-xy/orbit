@@ -29,6 +29,7 @@ struct SessionFailureCardView: View {
             // when a turn settles, so the card asks for it once, when it appears (as the
             // auto-retry card does).
             .task { await console.refreshRetryState() }
+            .task { await console.loadFailedBalanceKey() }
     }
 
     @ViewBuilder
@@ -184,6 +185,9 @@ struct SessionFailureCardView: View {
         case .openMachinesAndModels, .openTheRunner:
             guard let runnerID = console.runnerID else { return nil }
             return { app.route(to: .runner(runnerID)) }
+        case .viewKeyAndBalance:
+            guard let runnerID = console.runnerID, let keyID = console.failedBalanceKeyID else { return nil }
+            return { Task { await app.openProviderKey(keyID, runnerID: runnerID) } }
         case .startItAgain:
             if console.taskID != nil {
                 return { Task { await console.startRefusedRunAgain() } }

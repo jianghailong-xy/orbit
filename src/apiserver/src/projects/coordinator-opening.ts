@@ -31,6 +31,11 @@ const READ_FIRST_FROM_DIGEST =
   + 'the project’s goal and instructions. The digest is dated and a handoff note, when there is one, is the previous '
   + 'conversation’s own words: where a later read disagrees with either, the later read wins.\n\n';
 
+/** Said in place of the landing policy a repository's project is asked to propose. */
+const NO_LANDING_POLICY =
+  'Request the start with no line, no landingPolicy and no merge check: they are about merging into a repository, and '
+  + 'this project’s folder is not one.\n\n';
+
 /**
  * The standing instructions for a project's coordination session.
  *
@@ -95,19 +100,29 @@ const READ_FIRST_FROM_DIGEST =
  * as if it did not exist. It is part of the rendered text, and so of the delivery context key — every reader passes the same owner's switch, so turning it on or off
  * re-delivers the instructions on the coordinator's next turn, and an opening rendered under the
  * other value is not current (`coordinatorOpeningIsCurrent`). Absent is off.
+ *
+ * `folderNotGit` (`projectFolderNotGit`) wins over a sealed policy: a policy sealed there governs a
+ * landing that never happens, and its "no manual push" would stop the only way work is delivered.
  */
 function renderCoordinatorInstructions(
   projectIdentity: string,
   modelRouting: boolean,
   readFirst: string = READ_FIRST,
   policySealed = false,
+  folderNotGit = false,
 ): string {
   return (
     `You coordinate ${projectIdentity}: this is its coordinator session.\n\n`
     + 'This session is for following the project’s progress and coordinating its tasks, not for doing their work '
     + 'yourself — the implementation is left to each task’s own session.\n\n'
     + readFirst
-    + (policySealed
+    + (folderNotGit
+      ? 'The account owner has authorized this project to move forward by itself. Tasks set to auto-run are started by '
+        + 'Orbit itself; anything on a task that needs you is delivered to this session as a message. This project’s '
+        + 'folder is not a git repository, so Orbit merges nothing for it: where it holds repositories, each task’s own '
+        + 'session commits and pushes in them. Moving forward rests on your own judgment, not on asking the account '
+        + 'owner one question at a time — which kinds of matter do need the account owner is written below.\n\n'
+      : policySealed
       ? 'The account owner has authorized this project to move forward by itself. Tasks set to auto-run are started by '
         + 'Orbit itself. On this sealed-policy project, code tasks auto-stage without checks and Orbit wakes you with '
         + 'LANDING_WORK_READY when staged work is ready to land. You decide when to submit staged work to main via '
@@ -154,7 +169,7 @@ function renderCoordinatorInstructions(
     + 'Orbit runs a ready check first: if it fails, it says why, reason by reason, and records nothing; only if it passes '
     + 'does a start card appear in front of the account owner. '
     + 'Wait until Orbit tells you the project has started before starting tasks.\n\n'
-    + 'For a project backed by a repository, include a landingPolicy in project_request_start: before asking, read '
+    + (folderNotGit ? NO_LANDING_POLICY : 'For a project backed by a repository, include a landingPolicy in project_request_start: before asking, read '
     + 'how the repository is verified (wiki_search on the Repo Wiki, and what this project’s work needs checked) and '
     + 'write a concise plain-English policyText saying what has to be verified before work lands, the authority '
     + '(AUTOMATIC to land when the policy passes, ASK_OWNER to ask the account owner before merging) and any '
@@ -163,7 +178,7 @@ function renderCoordinatorInstructions(
     + 'Landing Policy, not by a fixed merge-check string, so send it rather than the legacy mergeCheckCommand. Once '
     + 'the project has started, the Landing Policy is sealed and the account owner’s alone to edit: to change it, propose '
     + 'the change with landing_policy_propose_change, which puts a LANDING_POLICY_CHANGE card in front of the account '
-    + 'owner; nothing changes until they confirm it.\n\n'
+    + 'owner; nothing changes until they confirm it.\n\n')
     + 'For new work that turns up in this session, first ask whether it is part of this project: if it is, record it as '
     + 'a task under this project. If it really is a separate undertaking, you may open a new project with '
     + 'project_create using newCoordinator: true and a self-contained brief carrying the context and decisions. '
@@ -196,7 +211,8 @@ function renderCoordinatorInstructions(
     + 'as a proposal, and the account owner approves or refuses it on a card. Once a criterion’s words have moved, the '
     + 'tasks serving it declare it again with task_update (criterionKey), or it stops counting as met.\n\n'
     + 'Orbit never compares a criterion’s words with the work. It records this project DONE by itself once the tasks '
-    + 'serving every criterion are done by the completion criteria they declared, their work is on main, no session '
+    + `serving every criterion are done by the completion criteria they declared, ${
+      folderNotGit ? '' : 'their work is on main, '}no session `
     + 'producing a criterion’s evidence also wrote it, and the account owner’s confirmation names the criteria as they '
     + 'stand. The words are for whoever judges the work, so words that no longer describe it hold nothing up: this '
     + 'project can be recorded DONE against a sentence nobody met. When the words and the work part, file the change. '
@@ -206,7 +222,15 @@ function renderCoordinatorInstructions(
     + 'read the evidence and decide CONFIRM or SEND_BACK with task_evidence_decide, and a SEND_BACK says what the '
     + 'next revision has to prove. Do not declare OWNER_CONFIRMED on a task unless the project criterion it serves '
     + 'itself says the account owner confirms it (its verificationMethod starts with OWNER_CONFIRMED).\n\n'
-    + (policySealed
+    + (folderNotGit
+      ? 'When a task under this project is DONE, nothing is merged and no landing is queued: Orbit cannot see the '
+        + 'repositories inside this folder. So the push is part of the work: say in each code task’s description which '
+        + 'repository and branch it commits and pushes to, going by this project’s instructions, and have its evidence '
+        + 'name the pushed commits. Where the instructions name no branch, or say not to push, follow them or ask with '
+        + 'ask_owner. Two tasks that change the same repository share one checkout: link them with dependsOnTaskIds '
+        + 'unless their files do not overlap. merge_receipt is optional here and only keeps a note: no criterion waits '
+        + 'for it.\n\n'
+      : policySealed
       ? 'When a code task under this project is DONE, its work auto-stages on the project’s integration line without '
         + 'checks and Orbit wakes this session with LANDING_WORK_READY. Submit staged work to main with '
         + 'landing_submit_candidate when you are ready for it to land; the independent Policy Gate then verifies the '
@@ -265,12 +289,14 @@ export function buildCoordinatorInstructions(
   modelRouting = false,
   successor = false,
   policySealed = false,
+  folderNotGit = false,
 ): string {
   return renderCoordinatorInstructions(
     `project “${title}” (id: ${uuidToBase62(projectId)})`,
     modelRouting,
     successor ? READ_FIRST_FROM_DIGEST : READ_FIRST,
     policySealed,
+    folderNotGit,
   );
 }
 
@@ -347,12 +373,14 @@ export function buildCoordinatorDeliveryInstructions(
   projectId: string,
   modelRouting = false,
   policySealed = false,
+  folderNotGit = false,
 ): string {
   return renderCoordinatorInstructions(
     `the project (id: ${uuidToBase62(projectId)})`,
     modelRouting,
     READ_FIRST,
     policySealed,
+    folderNotGit,
   );
 }
 
@@ -371,6 +399,7 @@ export function buildCoordinatorDeliveryContextKey(
   contextEpoch: number,
   modelRouting = false,
   policySealed = false,
+  folderNotGit = false,
 ): string {
   return createHash('sha256')
     .update([
@@ -378,7 +407,7 @@ export function buildCoordinatorDeliveryContextKey(
       projectId,
       leaseGeneration,
       String(contextEpoch),
-      buildCoordinatorDeliveryInstructions(projectId, modelRouting, policySealed),
+      buildCoordinatorDeliveryInstructions(projectId, modelRouting, policySealed, folderNotGit),
     ].join('\0'))
     .digest('hex');
 }
@@ -409,8 +438,11 @@ export function buildCoordinatorOpening(
   handoff?: CoordinatorOpeningHandoff | null,
   origin?: CoordinatorOpeningOrigin | null,
   policySealed = false,
+  folderNotGit = false,
 ): string {
-  const opening = [buildCoordinatorInstructions(title, projectId, modelRouting, !!handoff, policySealed)];
+  const opening = [buildCoordinatorInstructions(
+    title, projectId, modelRouting, !!handoff, policySealed, folderNotGit,
+  )];
   if (handoff) {
     opening.push(handoff.digest);
     if (handoff.note) opening.push(renderHandoffNote(handoff.note));
@@ -481,8 +513,9 @@ export function coordinatorOpeningIsCurrent(
   projectId: string,
   modelRouting = false,
   policySealed = false,
+  folderNotGit = false,
 ): boolean {
-  const delivered = buildCoordinatorDeliveryInstructions(projectId, modelRouting, policySealed);
+  const delivered = buildCoordinatorDeliveryInstructions(projectId, modelRouting, policySealed, folderNotGit);
   // The body either side of the read-first paragraph: a successor's opening says that paragraph
   // differently (it reports from its digest), and is current all the same.
   const readFirst = delivered.indexOf(READ_FIRST);
@@ -499,8 +532,9 @@ export function wrapCoordinatorDeliveryContext(
   projectId: string,
   modelRouting = false,
   policySealed = false,
+  folderNotGit = false,
 ): string {
-  const coordinatorInstructions = buildCoordinatorDeliveryInstructions(projectId, modelRouting, policySealed);
+  const coordinatorInstructions = buildCoordinatorDeliveryInstructions(projectId, modelRouting, policySealed, folderNotGit);
   // This deliberately remains user-level context, matching the project-page opening. Project
   // title is agent-writable data and must never be promoted into a system/developer instruction.
   return (
@@ -517,6 +551,7 @@ export function appendCoordinatorDeliveryContext(
   project: { id: string } | null | undefined,
   modelRouting = false,
   policySealed = false,
+  folderNotGit = false,
 ): string | undefined {
   if (
     !project
@@ -528,5 +563,5 @@ export function appendCoordinatorDeliveryContext(
   // title is agent-writable data and must never be promoted into a system/developer instruction.
   // The stored ConversationTurn remains exactly what the person typed; this expansion is the same
   // delivery-time pattern used for #references and pending list events.
-  return wrapCoordinatorDeliveryContext(content, project.id, modelRouting, policySealed);
+  return wrapCoordinatorDeliveryContext(content, project.id, modelRouting, policySealed, folderNotGit);
 }

@@ -50,7 +50,11 @@ function SettingsChangeBody({ request }: { request: OwnerRequest }): JSX.Element
   const apply = useMutation({
     mutationFn: () =>
       api<OwnerRequest>(`/owner-requests/${encodeURIComponent(request.id)}/apply-settings`, { method: 'POST' }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: meQuery().queryKey }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: meQuery().queryKey });
+      // The DingTalk bot's model is on its own page, which may be open.
+      void qc.invalidateQueries({ queryKey: ['integrations', 'dingtalk'] });
+    },
     onError: (error) => {
       // The server's machine code (ApiError.code), read off the error so a test's api double need not build one.
       if ((error as { code?: string }).code === 'SETTINGS_STALE') setStale(true);

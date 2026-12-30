@@ -107,6 +107,14 @@ export async function directChat(t: TestContext, url: string, scale: number) {
     };
   }
   type Account = Awaited<ReturnType<typeof account>>;
+  /** An API key of the account's, on an endpoint that keeps its own model list. */
+  const providerKey = (a: Account, name: string) => db.modelProvider.create({
+    data: {
+      ownerId: a.ownerId, slug: `key-${name}-${run}`, label: `Key ${name}`, runtime: 'claude', baseUrl: 'https://gateway.invalid/anthropic',
+      apiKeyEnc: encryptSecret('key'), defaultModel: 'glm-5.3',
+      models: [{ value: 'glm-5.3', label: 'GLM 5.3' }, { value: 'glm-5.3-air', label: 'GLM 5.3 Air' }],
+    },
+  });
 
   const event = (a: Account, msgId: string) => db.dingTalkInboundEvent.findFirst({ where: { appId: a.appId, msgId } });
   let seq = 0;
@@ -242,7 +250,7 @@ export async function directChat(t: TestContext, url: string, scale: number) {
   };
 
   return {
-    sql, db, fake, servers, server, start, logs, account, event, push, processed, dm, again, queue, settled, post, age, session,
+    sql, db, fake, servers, server, start, logs, account, providerKey, event, push, processed, dm, again, queue, settled, post, age, session,
     runTurn, complete, firstTurn, click,
     /** A runner, the first account's unless another's is named, as `orbit mcp` calls it. */
     runner: (method: string, path: string, body?: unknown, headers: Record<string, string> = {}, as = firstRunner) =>

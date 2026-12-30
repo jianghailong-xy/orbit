@@ -6185,6 +6185,15 @@ final class AppModel {
         push(.runnerEngine(runnerID: runnerID, engine: engine))
     }
 
+    /// One of the account's own keys' page, from outside Machines & models: over the machine's record, as an
+    /// engine's page goes. The keys are read first, because the page draws the key out of that list.
+    func openProviderKey(_ providerID: String, runnerID: String) async {
+        await agents?.loadOwnKeys()
+        route(to: .runner(runnerID))
+        push(.providerDetail(providerID: providerID))
+        await agents?.loadDeepSeekBalances()
+    }
+
     /// A task a route opened in Tasks, moved over its project's page once its row says it has one.
     ///
     /// Tasks' every-task scope is the tasks outside projects (2026-09-26), so a project's task routed

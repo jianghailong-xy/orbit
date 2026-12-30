@@ -71,10 +71,11 @@
   cursor: pointer;
 }
 
-/* The shared session composer in the Assistant's pane: 16px side margin, matching .help-ask-scroll's padding. */
+/* The shared session composer in the Assistant's pane: 16px side margin, matching .help-ask-scroll's padding, and 16px under it,
+   matching .workspace-view's, so it stands level with the session's beside it. */
 .help-ask-pane > .composer-box {
   flex: none;
-  margin: 8px 16px 12px;
+  margin: 8px 16px 16px;
 }
 .help-ask-chip-page {
   flex: none;

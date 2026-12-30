@@ -4358,9 +4358,12 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // partial unique index on that table. No row is written, and no task, preserved relation, trigger, function, or
       // DONE fence is named.
       '2488_wiki_create_without_repository',
-      // 2489 adds five nullable columns with no default to managed_sandbox, and their enum: what a sandbox remembers of its
+      // 2489 adds three nullable columns to dingtalk_app, with no default: what a bot's new sessions run on. No row is written,
+      // and no task, preserved relation, trigger, function or DONE fence is named.
+      '2489_dingtalk_new_session_model',
+      // 2490 adds five nullable columns with no default to managed_sandbox, and their enum: what a sandbox remembers of its
       // preview's files. No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
-      '2489_sandbox_kept_mount'],
+      '2490_sandbox_kept_mount'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

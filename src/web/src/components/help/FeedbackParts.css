@@ -7,9 +7,7 @@
 .feedback-status[data-status='planned'] { background: var(--warning-bg); color: var(--warning); }
 .feedback-status[data-status='resolved'] { background: var(--success-bg); color: var(--success); }
 .feedback-status[data-status='declined'] { background: var(--bg-hover); color: var(--text-2); }
-.feedback-card { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 8px 11px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-base); color: var(--text-1); text-align: left; text-decoration: none; }
-.chat-user a.feedback-card { color: var(--text-1); text-decoration: none; }
-a.feedback-card:hover { border-color: var(--brand); }
+.feedback-card { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 8px 11px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-base); color: var(--text-1); text-align: left; }
 .feedback-card-icon { display: grid; flex: none; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--brand-tint); color: var(--brand); font-size: 15px; }
 .feedback-card-words { flex: 1; min-width: 0; line-height: 1.4; }
 .feedback-card-words b, .feedback-card-words small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -17,9 +15,4 @@ a.feedback-card:hover { border-color: var(--brand); }
 .feedback-card-words small { color: var(--text-3); font-size: 12px; }
 .feedback-card-remove { flex: none; padding: 6px; border: 0; background: none; color: var(--text-3); font-size: 11px; cursor: pointer; }
 .feedback-card-remove:hover { color: var(--text-1); }
-.chat-user .feedback-card { margin-bottom: 8px; }
-.chat-user .feedback-card:last-child { margin-bottom: 0; }
-.session-feedback-line { display: flex; align-items: center; gap: 8px; padding: 7px 20px; border-bottom: 1px solid var(--border-subtle); background: var(--bg-subtle); color: var(--text-2); font-size: 12.5px; }
-.session-feedback-line > span { flex: none; }
-.session-feedback-line > a { flex: 1; min-width: 0; overflow: hidden; color: var(--brand); text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
-.session-feedback-line > a:hover { text-decoration: underline; }
+.feedback-start .feedback-status { margin-left: auto; }

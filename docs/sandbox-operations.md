@@ -1480,6 +1480,11 @@ What is copied, how often, and what limits a delete: [cloud-services-design.md ย
 and the archive of Orbit's database ([postgres-backup-restore.md](postgres-backup-restore.md)). Without either, every copy is
 unreadable once that host is lost.
 
+**Losing two places at once.** In production, Ceph holds both the Apps' disks and the archive of Orbit's database. If Ceph and
+the apiserver's host are lost together, the disks, the database, its archive and so the sets' keys are all gone, and every App
+backup in the bucket is unreadable, even with `PROVIDER_SECRET_KEY` kept elsewhere. Only a copy of the database archive in a
+third place prevents this, and none is set up today.
+
 1. Publish an `orbit-sandbox-base` whose label `org.orbit.sandbox-init.features` contains `service-backup-v1` and `service-wal-v1`,
    pull it on the nodes, and set `sandbox.baseImage` to its digest.
 2. Check the bucket: private, used for nothing else, with a lock of 15 days on every object, and a key that can read and write the
@@ -1490,7 +1495,9 @@ unreadable once that host is lost.
 
 `service-budget` needs room for one more Pod and one more PVC of the largest App's size, or two of each when Apps are copied at the
 same time. A copy that found no room says so in `backup.lastFailure`. Turning backups off is removing the five values: nothing is
-copied, tested or deleted from the bucket from then on.
+copied, tested or deleted from the bucket from then on. First check that no restore is running: if the apiserver is recreated
+without the values during one, that App stays down until its owner stops it and starts it again (it then has the data from
+before), or until the values are put back and the restore is tried again.
 
 **Databases of the Postgres preset** also send their log every half minute ([ยง9.10](cloud-services-design.md#910-the-database-within-5-minutes-and-a-restore-to-a-chosen-minute-as-built-step-5)).
 `backup.database` of an App says how far it is complete. One deployed before `service-wal-v1` has no log until a deploy that names

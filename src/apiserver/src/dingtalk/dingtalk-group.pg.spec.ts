@@ -180,6 +180,15 @@ test('DingTalk: a connected group starts and continues sessions, within what its
     assert.deepEqual([row.decision, row.sessionId, row.answer], ['QUOTED', s, null]);
     assert.deepEqual(await read(), made);
     await allIdle();
+
+    // The model chosen for the bot's new sessions is a group's too.
+    const key2 = await chat.providerKey(alice, 'group');
+    const chosen = { engine: 'claude', provider: key2.slug, model: 'glm-5.3-air' };
+    assert.equal((await chat.settings(alice, 'PATCH', { newSessionModel: chosen })).status, 200);
+    const on = await db.session.findUniqueOrThrow({ where: { id: await starts('On the chosen model', BOB) } });
+    assert.deepEqual({ engine: on.engine, provider: on.provider, model: on.model }, chosen);
+    assert.equal((await chat.settings(alice, 'PATCH', { newSessionModel: null })).status, 200);
+    await allIdle();
   });
 
   await t.test('(3) rule 3: what the session asks goes to the owner’s own chat, never to the group', async () => {

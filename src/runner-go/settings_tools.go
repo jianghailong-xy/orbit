@@ -30,7 +30,8 @@ const settingsGetDescription = "Read the Settings that this conversation can pro
 	"every key with its value in force, scope (person or account), tier, and the title, page (path) and orbit-settings: link of its Settings " +
 	"row (link is null for keys without a Settings row; do not invent a link when null). Tier 1 is personal (theme, " +
 	"translation, notifications and the like); tier 2 is defaults for new work, which apply to new sessions only; " +
-	"tier 3 is agent reach, of which only the direction that gives agents less reach can be proposed. In a team, Visibility of new work is the member’s own default for new sessions, tasks, projects and schedules. Reads only. " +
+	"tier 3 is agent reach, of which only the direction that gives agents less reach can be proposed. In a team, Visibility of new work is the member’s own default for new sessions, tasks, projects and schedules. " +
+	"For an account with a DingTalk bot, dingtalkSessionModel is what the sessions the bot starts run on (null: the same as the workspace). Reads only. " +
 	"Call it before settings_propose, to see what is already set and what the key is called."
 
 func settingsProposeDescription() string {
@@ -65,7 +66,9 @@ func settingsToolDescriptors(obj func(map[string]interface{}, ...string) map[str
 					"type": "object",
 					"description": "The settings to change: each key as settings_get names it, with the value it " +
 						"should become, typed as settings_get shows it (true, \"zh-Hans\", 3, [\"codex\"]). A key " +
-						"settings_get does not list cannot be proposed.",
+						"settings_get does not list cannot be proposed. dingtalkSessionModel is proposed alone and takes null, or " +
+						"{\"provider\": slug, \"engine\": engine, \"model\": model}: an API key or account pool from provider_list; " +
+						"engine and model may be left out for its own defaults.",
 				},
 				"why": map[string]interface{}{
 					"type":        "string",
@@ -193,6 +196,11 @@ Options:
                     ["codex"]), and as a string otherwise (zh-Hans)
   --why TEXT        What the person asked for. Required; the card shows it as your words
   --json
+
+The model a DingTalk bot starts sessions on is one setting, proposed alone. The provider is an
+API key's or account pool's slug from 'orbit provider list'; engine and model may be left out
+for its own defaults, and null follows the workspace again:
+  --set 'dingtalkSessionModel={"provider":"my-key","engine":"claude","model":"glm-5.3"}'
 
 Files a card and returns at once with the request, status PENDING. In a team, propose person
 and account settings separately. The member confirms their person settings, and an ADMIN or

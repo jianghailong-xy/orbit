@@ -215,8 +215,11 @@ export const sessionProjectCopy = (t: TranslateFn = englishT) => ({
   startSuggestion: (
     settings: Pick<ProjectStartSettings, 'line' | 'maxConcurrentTasks' | 'upstreamRef'>,
     main: string = mainBranchName(settings.upstreamRef),
+    /** The project's folder is not a git repository: nothing lands, so only the count is left. */
+    folderNotGit = false,
   ) =>
-    settings.line === 'MAIN'
+    folderNotGit ? t('sessions.projectSuggestNotGit', { count: String(settings.maxConcurrentTasks) })
+    : settings.line === 'MAIN'
       ? t('sessions.projectSuggestMain', { branch: main, count: String(settings.maxConcurrentTasks) })
       : t('sessions.projectSuggestBranch', { count: String(settings.maxConcurrentTasks) }),
   startReview: t('sessions.projectStartReview'),

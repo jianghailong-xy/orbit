@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { CONTINUE_MESSAGE } from '@orbit/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Runner } from './TasksSidePanel';
@@ -71,6 +71,14 @@ function OpenTask() {
   return <output data-open-task>{useTaskOverPage()}</output>;
 }
 
+/** Every address the page went to: with no router around it, the session page here outlives a press that leaves it and
+ *  may put its own address back. */
+const visited: string[] = [];
+function At() {
+  visited.push(useLocation().pathname);
+  return null;
+}
+
 class FakeEventSource {
   onmessage: ((e: { data: string }) => void) | null = null;
   onerror: (() => void) | null = null;
@@ -84,6 +92,7 @@ describe('the failure card on the session page', { timeout: 60_000 }, () => {
   let events: ReturnType<typeof event>[] = [];
   let session: ReturnType<typeof failed>;
   let login: Record<string, unknown> = { status: 'idle' };
+  let keys: Record<string, unknown>[] = [];
 
   const page = (): HTMLDivElement => container!;
   const cards = () => [...page().querySelectorAll<HTMLElement>('.failure-card')];
@@ -118,6 +127,7 @@ describe('the failure card on the session page', { timeout: 60_000 }, () => {
           <MemoryRouter initialEntries={[`/sessions/${SESSION_PUBLIC}`]}>
             <WorkspaceView runner={RUNNER} />
             <OpenTask />
+            <At />
           </MemoryRouter>
         </QueryClientProvider>,
       );
@@ -130,6 +140,8 @@ describe('the failure card on the session page', { timeout: 60_000 }, () => {
     vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
     vi.stubGlobal('EventSource', FakeEventSource);
     login = { status: 'idle' };
+    keys = [];
+    visited.length = 0;
     apiMock.mockReset();
     vi.mocked(getSession).mockReset();
     vi.mocked(getSessionEventPage).mockReset();
@@ -149,7 +161,8 @@ describe('the failure card on the session page', { timeout: 60_000 }, () => {
         return reply([{ id: WORKSPACE_PUBLIC, name: 'orbit-develop', runnerId: RUNNER_ID, createdAt: '2026-01-01T00:00:00Z',
           lastProvider: 'claude', lastEngine: 'claude', runner: { id: RUNNER_ID, name: 'studio-mac', displayName: 'studio-mac' } }]);
       }
-      if (path === '/providers') return reply([]);
+      if (path === '/providers') return reply(keys);
+      if (path === '/providers/mine') return reply(keys);
       if (path === `/runners/${RUNNER_ID}/login`) return reply(login);
       if (path.startsWith(`/sessions/${SESSION_PUBLIC}`)) {
         if (path.includes('/events/page')) return reply({ events, hasMore: false });
@@ -310,6 +323,27 @@ describe('the failure card on the session page', { timeout: 60_000 }, () => {
       expect(cards()[0].textContent).toContain('Claude account needs attention');
       expect(cards()[0].dataset.signedIn).toBeUndefined();
     });
+  });
+
+  it('opens the DeepSeek key whose account is out of balance, not the list of keys', async () => {
+    const KEY_ID = '0195c0de-0000-7000-8000-0000000000b6';
+    const error = 'Insufficient Balance (request_id: bcc470f5-7ea2-4d10-8005-ee80cff05115)';
+    keys = [{
+      id: KEY_ID, slug: 'deepseek-1', label: 'DeepSeek', runtime: 'claude', engines: ['claude', 'opencode'], models: [],
+      presetSlug: 'deepseek', baseUrl: 'https://api.deepseek.com/anthropic', hasApiKey: true, enabled: true,
+    }];
+    await mount(
+      failed(error, {
+        provider: 'deepseek-1', engine: 'opencode',
+        failureReason: { class: 'AUTH', code: 'ACCOUNT_ACTION_REQUIRED', said: error, canRetry: true },
+      }),
+      [asked, failedWith(error)],
+    );
+    await waitFor(() => expect(button('View key and balance')?.dataset.primary).toBe('true'));
+    expect(cards()).toHaveLength(1);
+    expect(said('request_id')).toBe(0);
+    await act(async () => button('View key and balance')!.click());
+    await waitFor(() => expect(visited).toContain(`/settings/providers/keys/${encodeId(KEY_ID)}`));
   });
 
   it('opens the prerequisite of a run a project rule stopped before it started', async () => {

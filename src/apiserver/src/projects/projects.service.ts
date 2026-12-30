@@ -221,6 +221,8 @@ import { CRITERION_SATISFIED_BY, type CriterionSatisfiedByValue } from './projec
 import {
   type CriterionLanding,
   landingBranchesFor,
+  PROJECT_FOLDER_SELECT,
+  projectFolderNotGit,
 } from './project-criterion-landing';
 import {
   readCriterionLandingReasonFacts,
@@ -2654,6 +2656,11 @@ export class ProjectsService {
           where: { id: seed.personId ?? ownerId },
           select: { preferences: true },
         })),
+        false,
+        false,
+        projectFolderNotGit(await this.prisma.project.findUnique({
+          where: { id: project.id }, select: PROJECT_FOLDER_SELECT,
+        })),
       ),
       // Keep the transition first in the serialized tool result. Project payloads can contain long
       // acceptance definitions, and the role change is what the currently-running turn must see.
@@ -5074,6 +5081,7 @@ export class ProjectsService {
         // delivery reads (`coordinator-opening.ts`).
         ...WORK_PREFERENCES,
         ...WORK_PEOPLE,
+        ...PROJECT_FOLDER_SELECT,
         originSessionId: true,
         coordinatorSessionId: true,
         coordinatorWorkspaceId: true,
@@ -5211,6 +5219,7 @@ export class ProjectsService {
               brief: options?.brief,
             } : null,
             policySealed,
+            projectFolderNotGit(project),
           ),
         },
         // The opening is the platform's own words, not the owner's (0493, design §3.5).

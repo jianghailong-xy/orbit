@@ -33,6 +33,7 @@ extension SessionMark {
         case .limitReached:           return l10n.t(OrbitL10n.Sessions.failureMarkLimitReached)
         case .providerUnavailable:    return l10n.t(OrbitL10n.Sessions.failureMarkProviderUnavailable)
         case .signInNeeded:           return l10n.t(OrbitL10n.Sessions.failureMarkSignInNeeded)
+        case .accountNeedsAction:     return l10n.t(OrbitL10n.Sessions.failureMarkAccountNeedsAction)
         case .setupNeeded:            return l10n.t(OrbitL10n.Sessions.failureMarkSetupNeeded)
         case .messageRefused:         return l10n.t(OrbitL10n.Sessions.failureMarkMessageRefused)
         case .checkFailed:            return l10n.t(OrbitL10n.Sessions.failureMarkCheckFailed)

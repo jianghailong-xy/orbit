@@ -2854,6 +2854,11 @@ export interface MessageParams {
   "settings.dingtalkConnectAccount": undefined;
   "settings.dingtalkOwnerHint": undefined;
   "settings.dingtalkDefaultWorkspaceHint": undefined;
+  "settings.dingtalkSessionModel": undefined;
+  "settings.dingtalkSessionModelHint": undefined;
+  "settings.dingtalkSessionModelWorkspace": undefined;
+  "settings.dingtalkSessionModelOff": { provider: string };
+  "settings.dingtalkSessionModelGone": { provider: string };
   "settings.dingtalkGroupTemplate": undefined;
   "settings.dingtalkGroupTemplateHint": undefined;
   "settings.dingtalkGroupTemplateSaved": undefined;
@@ -3769,6 +3774,7 @@ export interface MessageParams {
   "sessions.projectStartAsked": { ago: string };
   "sessions.projectSuggestMain": { branch: string; count: string };
   "sessions.projectSuggestBranch": { count: string };
+  "sessions.projectSuggestNotGit": { count: string };
   "sessions.projectSuggestWhenCommits": { count: string };
   "sessions.projectStartReview": undefined;
   "sessions.projectStartNotAsked": undefined;
@@ -4090,6 +4096,7 @@ export interface MessageParams {
   "sessions.approvalSettingsDefault": undefined;
   "sessions.approvalSettingsDefaultModels": undefined;
   "sessions.approvalSettingsDefaultEffort": undefined;
+  "sessions.approvalSettingsDingTalkModel": undefined;
   "sessions.approvalSettingsSubagentProviders": undefined;
   "sessions.approvalSettingsLivenessWindow": undefined;
   "sessions.approvalSettingsDurationDays": { count: number };
@@ -5314,6 +5321,7 @@ export interface MessageParams {
   "sessions.consoleKeepCoordinator": undefined;
   "sessions.consoleFeedbackLinkError": undefined;
   "sessions.consoleFeedbackFrom": undefined;
+  "sessions.consoleFeedbackOpen": undefined;
   "sessions.consoleFeedbackRemove": undefined;
   "sessions.consoleFeedbackReady": { label: string };
   "sessions.consoleKeyFixReady": { label: string };
@@ -6259,6 +6267,7 @@ export interface MessageParams {
   "sessions.failureMarkLimitReached": undefined;
   "sessions.failureMarkProviderUnavailable": undefined;
   "sessions.failureMarkSignInNeeded": undefined;
+  "sessions.failureMarkAccountNeedsAction": undefined;
   "sessions.failureMarkSetupNeeded": undefined;
   "sessions.failureMarkMessageRefused": undefined;
   "sessions.failureMarkCheckFailed": undefined;
@@ -6272,6 +6281,7 @@ export interface MessageParams {
   "sessions.failureActionSwitchAccountOrModel": undefined;
   "sessions.failureActionRetryOnModel": { model: string };
   "sessions.failureActionOpenMachinesAndModels": undefined;
+  "sessions.failureActionViewKeyAndBalance": undefined;
   "sessions.failureActionOpenTheRunner": undefined;
   "sessions.failureActionStartItAgain": undefined;
   "sessions.failureActionEditMessage": undefined;
@@ -7974,6 +7984,10 @@ export interface MessageParams {
   "projects.startRunAgentPushConfirm": undefined;
   "projects.startRunCoordinator": undefined;
   "projects.startRunNotCode": undefined;
+  "projects.startRunNotGit": undefined;
+  "projects.startRunNotGitHint": undefined;
+  "projects.startRunNotGitCoordinator": undefined;
+  "projects.startRunNotGitPauseHint": undefined;
   "projects.startRunAtMost": undefined;
   "projects.startRunAutomaticOnNoLine": undefined;
   "projects.startOpensCoordinator": undefined;

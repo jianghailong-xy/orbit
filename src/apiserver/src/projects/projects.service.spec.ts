@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { LIVE_BINDING_WHERE } from './project-criterion-landing';
 import { test } from 'node:test';
 import { Prisma } from '@prisma/client';
 import { ProjectStatus, uuidToBase62 } from '@orbit/shared';
@@ -367,7 +368,7 @@ test('the sidebar reads queued and running integration work once for the whole p
     projectCodebase: {
       findMany: async (args: any) => {
         bindingReads += 1;
-        assert.deepEqual(args.where, { projectId: { in: ids }, slot: 'primary' });
+        assert.deepEqual(args.where, { projectId: { in: ids }, ...LIVE_BINDING_WHERE });
         return [{ projectId: ids[0], upstreamRef: 'main', integrationRef: 'refs/heads/project/bg',
           integrationRefSource: 'EXPLICIT', integrationStartedAt: null,
           mergeCheckCommand: null, mergeCheckTimeoutSeconds: null }];

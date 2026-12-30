@@ -69,7 +69,7 @@ final class SessionFailureCardShotsTests: XCTestCase {
     /// them (the board's second fix: the mark never wraps onto a third line).
     private func frameMarks() throws {
         let marks: [SessionMark] = [.failed, .retrying, .orbitError, .limitReached, .providerUnavailable,
-                                    .signInNeeded, .setupNeeded, .messageRefused, .checkFailed,
+                                    .signInNeeded, .accountNeedsAction, .setupNeeded, .messageRefused, .checkFailed,
                                     .waitingForPrerequisite]
         for scheme in [ColorScheme.light, .dark] {
             for (device, width) in [("mac", CGFloat(760)), ("phone", CGFloat(390))] {

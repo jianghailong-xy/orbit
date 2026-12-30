@@ -1629,7 +1629,8 @@ button.toast--pill:focus-visible {
   align-items: center;
   gap: 8px;
 }
-.tp-account-machine-os > .anticon {
+.tp-account-machine-os > .anticon,
+.tp-account-machine-os > svg {
   color: var(--text-3);
 }
 /* Log out: the label in the menu's own danger colour, its icon in --error, as the replaced menu drew them (the
@@ -26697,6 +26698,9 @@ a.evidence-decision-receipt-title:hover {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 28px;
 }
+.project-run-settings-grid.is-single {
+  grid-template-columns: minmax(0, 1fr);
+}
 .project-run-settings-group {
   min-width: 0;
 }
@@ -28229,6 +28233,22 @@ a.evidence-decision-receipt-title:hover {
 .feishu-fields {
   display: grid;
   gap: 20px;
+}
+.dingtalk-session-model {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 12px;
+}
+.dingtalk-session-model > div {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.dingtalk-session-model-warning {
+  margin-top: 12px;
 }
 .feishu-hint {
   color: var(--text-3);

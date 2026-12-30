@@ -115,7 +115,8 @@ internal data class WatchSessionGlyph(val symbol: String?, val tone: Tone, val l
         /** A session's mark in its own colour, under OrbitKit's symbol for it (`SessionMark.symbol`). */
         fun of(mark: SessionMark, l10n: OrbitL10n = WATCH_EN): WatchSessionGlyph = WatchSessionGlyph(
             when (mark) {
-                SessionMark.NEEDS_YOU, SessionMark.SIGN_IN_NEEDED, SessionMark.SETUP_NEEDED, SessionMark.MESSAGE_REFUSED -> "hand.raised.fill"
+                SessionMark.NEEDS_YOU, SessionMark.SIGN_IN_NEEDED, SessionMark.ACCOUNT_NEEDS_ACTION, SessionMark.SETUP_NEEDED,
+                SessionMark.MESSAGE_REFUSED -> "hand.raised.fill"
                 SessionMark.FAILED, SessionMark.ORBIT_ERROR, SessionMark.CHECK_FAILED -> "xmark"
                 SessionMark.RETRYING -> "arrow.clockwise"
                 SessionMark.ON_HOLD -> "pause"

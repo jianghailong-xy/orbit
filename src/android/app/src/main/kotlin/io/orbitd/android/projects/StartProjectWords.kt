@@ -77,12 +77,14 @@ open class StartProjectWords(val l10n: OrbitL10n) {
     val changeThemLater get() = t(Projects.startChangeThemLater)
     /** Request with no line (web `START_NO_LINE`). */
     val landsWhenATaskCommits get() = t(Projects.startNoLine)
+    /** …and for a folder that is not a git repository, why there is no such setting. */
+    val notGitHint get() = t(Projects.startRunNotGitHint)
     /** Whose settings these are: the coordinator's suggestion when one asked. Every project is Automatic, so it no longer names it. */
     fun howItRunsNote(asked: Boolean): String = t(if (asked) Projects.startSettingsSuggestedNote else Projects.startChangeLater)
     /** How a start's record says what it was pressed with, in one read-only line: "project/cards · Main branch: main ·
      * At most 2 tasks at a time". [branch] is the project branch, named when tasks land on it. */
-    fun settingsLine(draft: StartProjectCopy.Draft, branch: String): String = listOfNotNull(
-        when (draft.line) { null -> landsWhenATaskCommits; "MAIN" -> RunSettings.lineMain(draft.main, l10n); else -> branch },
+    fun settingsLine(draft: StartProjectCopy.Draft, branch: String, notGit: Boolean = false): String = listOfNotNull(
+        when (draft.line) { null -> landsWhenATaskCommits.takeUnless { notGit }; "MAIN" -> RunSettings.lineMain(draft.main, l10n); else -> branch },
         draft.upstream?.let { "${t(Projects.startRunMainBranch)}: $it" },
         "${t(Projects.startRunAtMost)} ${draft.maxConcurrentTasks} ${RunSettings.tasksAtATime(draft.maxConcurrentTasks, l10n)}",
     ).joinToString(" · ")

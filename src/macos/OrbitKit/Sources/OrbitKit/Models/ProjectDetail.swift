@@ -894,6 +894,10 @@ public struct ProjectIntegrationView: Codable, Equatable, Sendable {
     /// `project/<title slug>-<8 chars of the id>`. Equals `ref` once the line is on a project
     /// branch. Nil from a server that predates it.
     public var defaultProjectBranch: String? = nil
+    /// The project's folder is known not to be a git repository, and nothing landed for it: Orbit
+    /// merges nothing there, so no client draws a setting about landing. False from a server that
+    /// predates it.
+    public var folderNotGit: Bool = false
 
     public init(line: IntegrationLine? = nil, ref: String? = nil, upstreamRef: String? = nil,
                 upstreamChosenAt: String? = nil, lastMainBranch: ProjectLastMainBranch? = nil,
@@ -966,6 +970,7 @@ public struct ProjectIntegrationView: Codable, Equatable, Sendable {
         inFlightJobs = try? c.decodeIfPresent([ProjectIntegrationJob].self, forKey: .inFlightJobs)
         deliveryMode = (try? c.decodeIfPresent(DeliveryMode.self, forKey: .deliveryMode)) ?? nil
         defaultProjectBranch = (try? c.decodeIfPresent(String.self, forKey: .defaultProjectBranch)) ?? nil
+        folderNotGit = ((try? c.decodeIfPresent(Bool.self, forKey: .folderNotGit)) ?? nil) ?? false
     }
 
     /// The project branch as a client names it: the line's own ref once it is on one, else the

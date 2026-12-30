@@ -2852,7 +2852,7 @@ later `waitSince`. A refusal of an older wait is ignored, and so is one that com
 its files, whatever state the sandbox is in and whether or not it has a mount. The runner therefore passes every such
 unmount on. Each unmount the runner makes for itself names its mount, and the server then waits for the files again.
 
-**What the server keeps**, in five columns of `managed_sandbox` (migration 2489), written under the account's sandbox
+**What the server keeps**, in five columns of `managed_sandbox` (migration 2490), written under the account's sandbox
 lock (`managed-runners/kept-mount.ts`):
 
 | What happens | The preview's files |

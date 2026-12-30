@@ -13,6 +13,14 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
     case teamMembers, teamVisibility, teamPushing
     var id: String { rawValue }
 
+    /// The Resources pages this server has: Settings' nav and the account menu list the same ones.
+    @MainActor static func resources(_ model: AppModel) -> [SettingsMacPage] {
+        [.storage, .sandboxes].filter {
+            ($0 != .storage || model.drive?.shown == true)
+                && ($0 != .sandboxes || model.user?.sandboxesAvailable == true)
+        }
+    }
+
     func title(l10n: OrbitL10n) -> String {
         switch self {
         case .general: return l10n.t(OrbitL10n.Settings.pageGeneral)
