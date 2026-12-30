@@ -72,6 +72,12 @@ export const SANDBOX_SWEEP_EVERY_MS = 60_000;
 export const SANDBOX_IDLE_MS = 15 * 60_000;
 /** A TTL or idle stop is told to the session this long before it (§6). */
 export const SANDBOX_NOTICE_BEFORE_MS = 5 * 60_000;
+/**
+ * How a notice says that. Never the minutes left: an apiserver that restarted sends the notice again under the same key,
+ * and `createTurn` takes it for the same turn only when the text is the same. The clients read it from between "in" and
+ * the next comma (orbitWrittenNotice.ts, OrbitEvent.swift, OrbitEvent.kt).
+ */
+const NOTICE_IN = `in at most ${SANDBOX_NOTICE_BEFORE_MS / 60_000} minutes`;
 /** A Pod no row knows is deleted once it has been seen so for this long (§6). */
 export const SANDBOX_ORPHAN_POD_GRACE_MS = 10 * 60_000;
 
@@ -368,13 +374,13 @@ export class SandboxSweep {
         ? `Call sandbox_extend to give it more time, up to ${cap.toISOString()} (8 hours from this run's start).`
         : row.kind === 'ANDROID' ? 'Create a new device for another run.' : ephemeral ? 'Create a new sandbox for another run.' : 'It has had the 8 hours one run may have; wake it again after it stops for a new run.';
       await this.tell(row, `ttl:${ttlStop.getTime()}`,
-        `Sandbox ${uuidToBase62(row.id)} stops at ${ttlStop.toISOString()}, in ${minutesUntil(ttlStop, now)}, when its TTL runs out. ${retention} ${extend}`);
+        `Sandbox ${uuidToBase62(row.id)} stops at ${ttlStop.toISOString()}, ${NOTICE_IN}, when its TTL runs out. ${retention} ${extend}`);
       return;
     }
     if (idleStop.getTime() - now.getTime() <= SANDBOX_NOTICE_BEFORE_MS) {
       await this.tell(row, `idle:${lastActiveAt.getTime()}`,
         `Sandbox ${uuidToBase62(row.id)} has been idle since ${lastActiveAt.toISOString()}: no command runs in it, no client is attached, and this session has no turn or job running. `
-        + `It stops at ${idleStop.toISOString()}, in ${minutesUntil(idleStop, now)}, unless something runs in it. ${ephemeral ? retention : 'Its files are kept, and sandbox_wake starts it again.'}`);
+        + `It stops at ${idleStop.toISOString()}, ${NOTICE_IN}, unless something runs in it. ${ephemeral ? retention : 'Its files are kept, and sandbox_wake starts it again.'}`);
     }
   }
 
@@ -541,11 +547,6 @@ export function stoppedNotice(row: Pick<ManagedSandbox, 'id' | 'kind' | 'stopRea
 export function runningImage(imageRef: string, imageDigest: string | null): string {
   if (!imageDigest || imageRef.endsWith(`@${imageDigest}`)) return imageRef;
   return `${imageRef} (${imageDigest})`;
-}
-
-function minutesUntil(at: Date, now: Date): string {
-  const minutes = Math.max(1, Math.round((at.getTime() - now.getTime()) / 60_000));
-  return minutes === 1 ? '1 minute' : `${minutes} minutes`;
 }
 
 function gib(mib: number): string {

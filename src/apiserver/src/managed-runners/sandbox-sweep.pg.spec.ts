@@ -19,6 +19,7 @@
  *   (4) TTL and idle: notices five minutes before; sandbox_extend up to 8 hours and refused past it; idle counts
  *       commands, attached clients and the session's turn and jobs (S12), and only commands for the owner's (S17);
  *   (4b2) a command that starts and ends between two sweeps counts, from its end;
+ *   (4b3) a notice of a stop sent again by a restarted apiserver has the same key and the same words;
  *   (4c) a sandbox with a preview outlives its session's failed turn until it is idle or reaches its TTL, and stops for
  *       each deliberate end; one with no preview, or only a revoked one, stops for any end;
  *   (4d) the owner's wake of a sandbox with a preview keeps its session, app and URL and tells the session nothing; it is
@@ -52,6 +53,7 @@ import { SandboxControl } from './sandbox-control';
 import { attachExec, endExec } from './sandbox-exec-records';
 import { SANDBOX_KEEP_DAYS, SANDBOX_TTL_OVER_MAX, SANDBOXES_OFF } from './sandbox-lifecycle';
 import { SANDBOX_NETWORK_UNPROVEN, SANDBOX_RUNTIME_MISSING, SANDBOX_STORAGE_MISSING } from './sandbox-readiness';
+import { SandboxSweep, type SandboxNotifier } from './sandbox-sweep';
 import type { SandboxRuntime } from './sandbox-worker';
 
 const URL = process.env.COORDINATOR_PG_URL;
@@ -339,7 +341,7 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
     assert.ok(ttlNotice, 'told five minutes before its TTL');
     assert.equal(ttlNotice.sessionId, sessionId);
     assert.match(ttlNotice.text, new RegExp(`^Sandbox ${uuidToBase62(ttl.id)} stops at `));
-    assert.match(ttlNotice.text, /stops at .*, in 5 minutes, when its TTL runs out\. Its files are kept\. Call sandbox_extend/);
+    assert.match(ttlNotice.text, /stops at .*, in at most 5 minutes, when its TTL runs out\. Its files are kept\. Call sandbox_extend/);
     await w.sweepNow();
     assert.equal(w.told.filter((n) => n.key === ttlNotice.key).length, 1, 'once');
     const extended = await w.lifecycle.extend(accountId, ttl.id, 360);
@@ -382,7 +384,7 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
     const idleNotice = w.told.find((n) => n.key === `sandbox:${idle.id}:idle:${activeAt.getTime()}`);
     assert.ok(idleNotice, 'told at 10 idle minutes');
     assert.match(idleNotice.text, new RegExp(`^Sandbox ${uuidToBase62(idle.id)} has been idle since `));
-    assert.match(idleNotice.text, /has been idle since .*It stops at .*, in 5 minutes, unless something runs in it\. Its files are kept/);
+    assert.match(idleNotice.text, /has been idle since .*It stops at .*, in at most 5 minutes, unless something runs in it\. Its files are kept/);
     w.later(5 * MINUTE);
     assert.deepEqual((await w.sweepNow()).stopped, [{ id: idle.id, reason: 'IDLE' }]);
     await stoppedKeepingStorage(w, idle.id, 'IDLE');
@@ -456,6 +458,27 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
     assert.ok(idleNotice(second), 'told again for the new stop time');
     w.later(MINUTE);
     assert.deepEqual((await w.sweepNow()).stopped, [{ id: sandbox.id, reason: 'IDLE' }], "stopped 15 minutes after the last command's end");
+  });
+
+  await t.test('(4b3) a restarted apiserver sends a stop notice again word for word, so it is one turn', async () => {
+    const w = await readyWorld();
+    const accountId = await w.account();
+    const sessionId = await w.session(accountId);
+    const idle = await w.running(accountId, sessionId);
+    const ttl = await w.running(accountId, sessionId, { ttlMinutes: 15 });
+    w.supervisors.set(sandboxRunPodName(ttl.id), { commandsRunning: 1 });
+    w.later(10 * MINUTE);
+    await w.sweepNow();
+    // Two minutes later a new process, which does not remember what it told, sweeps.
+    w.later(2 * MINUTE);
+    const again: typeof w.told = [];
+    const notifier: SandboxNotifier = { tell: async (account, session, key, text) => void again.push({ accountId: account, sessionId: session, key, text }) };
+    await new SandboxSweep(db, w.kube, w.lifecycle, w.readiness, { now: () => w.clock.now, log: { log: () => {}, warn: () => {}, error: () => {} }, notifier }).sweep();
+    for (const what of [`${idle.id}:idle`, `${ttl.id}:ttl`]) {
+      const first = w.told.find((n) => n.key.startsWith(`sandbox:${what}:`));
+      assert.ok(first, `${what}: told`);
+      assert.deepEqual(again.filter((n) => n.key === first.key), [first], `${what}: the same key, the same words`);
+    }
   });
 
   await t.test('(4c) a preview outlives a failed turn until IDLE or TTL, and stops for each deliberate end', async () => {
