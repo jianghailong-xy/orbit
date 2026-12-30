@@ -562,6 +562,8 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
   },
   'POST /runner/sessions/:id/interrupt': { as: SESSION, request: (of) => ({ params: { id: of.runner.interruptSessionId }, body: {} }) },
   'POST /runner/sessions/:id/merge': { as: SESSION, request: (of) => ({ params: { id: of.sessionId }, body: {} }) },
+  'POST /runner/sessions/:id/queued-merge/cancel': { as: SESSION, request: (of) => ({ params: { id: of.sessionId } }) },
+  'POST /runner/sessions/:id/queued-merge/include-newer': { as: SESSION, request: (of) => ({ params: { id: of.sessionId } }) },
   'POST /runner/sessions/:id/merge-receipts': {
     as: ['runner', 'session'],
     request: (of) => ({
@@ -1112,6 +1114,8 @@ const ownSessionRequests: Readonly<Record<string, (mine: RunnerTenant) => Tenant
   'POST /runner/session-requests/:id/reply': (mine) => ({ params: { id: mine.runner.replyRequestId }, body: { message: 'answered by the census' } }),
   'POST /runner/sessions/:id/interrupt': (mine) => ({ params: { id: mine.runner.interruptSessionId }, body: {} }),
   'POST /runner/sessions/:id/merge': (mine) => ({ params: { id: mine.sessionId }, body: {} }),
+  'POST /runner/sessions/:id/queued-merge/cancel': (mine) => ({ params: { id: mine.sessionId } }),
+  'POST /runner/sessions/:id/queued-merge/include-newer': (mine) => ({ params: { id: mine.sessionId } }),
   'POST /runner/sessions/:id/end': (mine) => ({ params: { id: mine.runner.endSessionId } }),
   'POST /runner/sessions/:id/complete-session': (mine) => ({ params: { id: mine.runner.completedSessionId } }),
   'POST /runner/sessions/:id/move': (mine) => ({ params: { id: mine.sessionId }, body: { workspaceId: mine.workspaceId } }),

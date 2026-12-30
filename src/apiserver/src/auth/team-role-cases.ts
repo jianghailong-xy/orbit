@@ -341,6 +341,8 @@ export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, re
     'DELETE /sessions/:id/guests/:userId',
     'POST /sessions/:id/interrupt',
     'POST /sessions/:id/merge',
+    'POST /sessions/:id/queued-merge/cancel',
+    'POST /sessions/:id/queued-merge/include-newer',
     'POST /sessions/:id/merge-failure/dismiss',
     'POST /sessions/:id/merge-receipts',
     'POST /sessions/:id/merge-repair',

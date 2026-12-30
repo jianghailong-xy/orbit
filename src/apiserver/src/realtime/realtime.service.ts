@@ -5,6 +5,8 @@ import { sessionQueuedReason } from '../sessions/queued-reason-sql';
 import { KEEP_BACKGROUND_WORK_END_CONTENT } from '../sessions/running-work';
 import { readMergeRecovery, type MergeRecoveryAction, type SessionPhaseFields } from '@orbit/shared';
 import { pinnedMergeCommand } from '../sessions/pinned-merge';
+import { moveMergeToLine } from '../sessions/queued-merge';
+import { landingHoldsInUse } from '../projects/landing-hold-check';
 import { readOneSessionPhaseFields } from '../sessions/session-phase';
 import { readCreatedTasksActive, readOneSessionBackgroundFields } from '../sessions/task-work-carrier';
 import { sandboxQueuedSessions } from '../managed-runners/sandbox-queue';
@@ -2216,6 +2218,7 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
         mergeTarget: true,
         mergeTargets: true,
         mergeRequestedBy: true,
+        mergeRequestedAt: true,
         mergeRecovery: true,
         mergeRecoveryAction: true,
         mergeOperationId: true,
@@ -2251,6 +2254,14 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
             data: { mergeOperationOwner: leaseOwner, mergeRequestedAt: new Date() },
           });
           if (claim.count === 0) return null;
+          // Marked and committed, then looked: whoever takes a hold commits it and then looks for this mark, so one of the
+          // two sees the other (docs/design/parallel-landing-queue.md §3.12.2). Nothing was sent to the runner yet.
+          if (landingHoldsInUse() && s.mergeOperationOwner === null && await moveMergeToLine(this.prisma, {
+            sessionId: s.id, operationId: s.mergeOperationId!, claim: { leaseOwner, requestedAt: s.mergeRequestedAt },
+          })) {
+            this.publishSessionUpdated(s.id);
+            return null;
+          }
           const recovery = readMergeRecovery(s.mergeRecovery);
           const recoveryFields = s.mergeRecoveryAction ? {
             recoveryAction: s.mergeRecoveryAction as MergeRecoveryAction,

@@ -3,16 +3,17 @@ import { Prisma, type LandingHold } from '@prisma/client';
 
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import type { PrismaService } from '../prisma/prisma.service';
-import { runnerPresenceSql } from '../runners/runner-presence';
+import { lockHoldInTx, nextInLine, writeUnderWay } from './landing-hold-line';
 import { ownerReviewHolderOf } from './landing-owner-review';
-import { branchName, landingRepositoryIdentity, landingRepositoryIdentitySql, receiptTargetBranches } from './project-criterion-landing';
+import { branchName, landingRepositoryIdentity } from './project-criterion-landing';
 
 /**
  * Hold main: one landing keeps its target branch to itself while it is checked
  * (docs/landing-hold-design.md, docs/design/parallel-landing-queue.md §3.12).
  *
  * A hold belongs to a landing candidate and its catch-ups. This module is its life: asked for, taken, held, ended.
- * Whether a person or session may ask, start, extend or release is its caller's to decide. Nothing waits on a hold yet.
+ * Whether a person or session may ask, start, extend or release is its caller's to decide. What waits for the branch, and
+ * how it goes in afterwards, is landing-hold-line.ts; whether a write has to wait, landing-hold-check.ts.
  *
  *   REQUESTED ─approve─▶ TAKING ─writes under way finished─▶ HELD ─▶ DRAINING ─▶ FREE
  *       └─declined, or its landing ended─▶ CLOSED      (either may end)
@@ -366,6 +367,14 @@ export async function approveHold(prisma: PrismaService, input: {
   });
 }
 
+/** Before any row lock: one start of a hold on this branch, or one landing let into it, at a time. */
+export async function lockHeldBranchInTx(
+  tx: Prisma.TransactionClient, line: { ownerId: string; repoKey: string; branchRef: string },
+): Promise<void> {
+  await tx.$executeRaw`
+    SELECT pg_advisory_xact_lock(4002522, hashtext(${`${line.ownerId} ${line.repoKey} ${line.branchRef}`}))`;
+}
+
 /**
  * REQUESTED → TAKING, then straight on to HELD when no write is under way. The advisory lock makes two starts on one
  * branch take turns, so the second is told who has it; `landing_hold_active_key` is what makes two holds impossible.
@@ -380,13 +389,13 @@ async function takeHold(
   const now = input.now ?? new Date();
   const line = { ownerId: target.ownerId, repoKey: target.repoKey, branchRef: target.branchRef };
   const taken = await withTransactionRetry(prisma, async (tx) => {
-    await tx.$executeRaw`
-      SELECT pg_advisory_xact_lock(4002522, hashtext(${`${line.ownerId} ${line.repoKey} ${line.branchRef}`}))`;
+    await lockHeldBranchInTx(tx, line);
     await lockHolderInTx(tx, { id: target.id, projectId: target.projectId, ownerId: target.ownerId });
     const request = await requestInTx(tx, now);
     // Pressed twice: it has the branch already.
     if (request.state !== 'REQUESTED') return request;
-    await freeEndedHolds(tx, now, line);
+    const ended = await tx.landingHold.findFirst({ where: { ...line, state: 'DRAINING' }, select: { id: true } });
+    if (ended) await freeWhenIdle(tx, ended, now);
     const other = await tx.landingHold.findFirst({
       where: { ...line, state: { in: ACTIVE_STATES } },
       select: { id: true, projectId: true, candidateId: true },
@@ -427,62 +436,11 @@ async function readHold(prisma: PrismaService, input: { ownerId: string; holdId:
 
 // ── Taking the branch ────────────────────────────────────────────────────────────────────────────
 
-/** A write to the branch that has begun, and when its runner was last heard from. */
-interface WriteUnderWay {
-  kind: 'LANDING' | 'SESSION_MERGE' | 'PUSH';
-  id: string;
-  seenAt: Date | null;
-}
-
-/**
- * The writes to this branch already under way in the account: landings being merged, session merges a runner has
- * claimed, and pushes from a main checkout. The holder's own landing is not one of them. A session merge that has not
- * named its target may be going to this branch, so it counts. A landing no runner has claimed yet is as old as its job.
- */
-async function writesUnderWay(prisma: PrismaService, hold: LandingHold): Promise<WriteUnderWay[]> {
-  const refs = receiptTargetBranches(hold.branchRef);
-  const identity = (column: string) => Prisma.raw(landingRepositoryIdentitySql(column));
-  return prisma.$queryRaw<WriteUnderWay[]>`
-    SELECT 'LANDING' AS "kind", job."id",
-           CASE WHEN job."state" = 'QUEUED' THEN job."updated_at" ELSE ${runnerPresenceSql('r')} END AS "seenAt"
-      FROM "project_integration_job" job
-      JOIN "project_codebase" codebase ON codebase."id" = job."codebase_id"
-      LEFT JOIN "runner" r ON r."id" = job."runner_id"
-     WHERE job."owner_id" = ${hold.ownerId}::uuid
-       AND job."kind" IN ('LAND_CANDIDATE', 'LAND_PROMOTION')
-       AND (job."state" = 'RUNNING' OR (job."state" = 'QUEUED' AND job."kind" = 'LAND_CANDIDATE'))
-       AND job."target_ref" = ANY(${refs}::text[])
-       AND job."landing_id" IS DISTINCT FROM (SELECT "landing_id" FROM "project_landing_candidate" WHERE "id" = ${hold.candidateId}::uuid)
-       AND ${identity('codebase."canonical_repo_url"')} = ${hold.repoKey}
-    UNION ALL
-    SELECT 'SESSION_MERGE', s."id", ${runnerPresenceSql('r')}
-      FROM "session" s
-      JOIN "workspace" w ON w."id" = s."workspace_id"
-      LEFT JOIN "runner" r ON r."id" = s."assigned_runner_id"
-     WHERE s."owner_id" = ${hold.ownerId}::uuid
-       AND s."merge_status" = 'pending'
-       AND s."merge_operation_owner" IS NOT NULL
-       AND COALESCE(s."merge_recovery_action", 'apply') = 'apply'
-       AND (s."merge_target" IS NULL OR s."merge_target" = ANY(${refs}::text[]))
-       AND ${identity('w."repo_url"')} = ${hold.repoKey}
-    UNION ALL
-    SELECT 'PUSH', push."id", ${runnerPresenceSql('r')}
-      FROM "main_checkout_request" push
-      JOIN "workspace" w ON w."id" = push."workspace_id"
-      LEFT JOIN "runner" r ON r."id" = push."runner_id"
-     WHERE push."owner_id" = ${hold.ownerId}::uuid
-       AND push."kind" = 'push'
-       AND push."state" = 'claimed'
-       AND ${identity('w."repo_url"')} = ${hold.repoKey}`;
-}
-
 /** TAKING → HELD once every write that was under way has finished or lost its runner. The limit counts from here. */
 async function settleTakingHold(prisma: PrismaService, holdId: string, now: Date): Promise<void> {
   const hold = await prisma.landingHold.findFirst({ where: { id: holdId, state: 'TAKING' } });
   if (!hold) return;
-  const heardSince = now.getTime() - LANDING_HOLD_LOST_WRITE_MS;
-  const waiting = (await writesUnderWay(prisma, hold)).some((write) => write.seenAt !== null && write.seenAt.getTime() > heardSince);
-  if (waiting) return;
+  if (await writeUnderWay(prisma, hold, new Date(now.getTime() - LANDING_HOLD_LOST_WRITE_MS))) return;
   await prisma.landingHold.updateMany({
     where: { id: hold.id, state: 'TAKING' },
     data: { state: 'HELD', heldAt: now, expiresAt: new Date(now.getTime() + hold.limitMinutes! * 60_000) },
@@ -511,7 +469,7 @@ export async function releaseHold(prisma: PrismaService, input: { ownerId: strin
   });
   const hold = await readHold(prisma, input);
   if (hold.state === 'REQUESTED' || hold.state === 'CLOSED') throw outdated('This landing does not hold the branch.');
-  await freeEndedHolds(prisma, now, { ownerId: hold.ownerId, repoKey: hold.repoKey, branchRef: hold.branchRef });
+  await freeIdleHolds(prisma, now, { ownerId: hold.ownerId, repoKey: hold.repoKey, branchRef: hold.branchRef });
   return readHold(prisma, input);
 }
 
@@ -538,13 +496,26 @@ export async function extendHold(prisma: PrismaService, input: {
 
 // ── The reaper ───────────────────────────────────────────────────────────────────────────────────
 
-/** DRAINING → FREE: nothing waits on a hold yet, so a branch is free as soon as its hold has ended. */
-async function freeEndedHolds(
-  db: Prisma.TransactionClient,
-  now: Date,
-  line: { ownerId?: string; repoKey?: string; branchRef?: string } = {},
+/**
+ * DRAINING → FREE where nothing waits for the branch and nothing is moving it. A line that has something in it is worked
+ * off by LandingHoldLineService, which frees the branch at its end.
+ */
+async function freeIdleHolds(
+  prisma: PrismaService, now: Date, line: { ownerId?: string; repoKey?: string; branchRef?: string } = {},
 ): Promise<void> {
-  await db.landingHold.updateMany({ where: { ...line, state: 'DRAINING' }, data: { state: 'FREE', freedAt: now } });
+  const ended = await prisma.landingHold.findMany({ where: { ...line, state: 'DRAINING' }, select: { id: true } });
+  for (const { id } of ended) {
+    await withTransactionRetry(prisma, (tx) => freeWhenIdle(tx, { id }, now), loggedRetry(logger, 'landingHold.free'));
+  }
+}
+
+/** The same for one hold. Its row is locked first, and a merge joins a line under that lock, so none is missed. */
+async function freeWhenIdle(tx: Prisma.TransactionClient, which: { id: string }, now: Date): Promise<void> {
+  const hold = await lockHoldInTx(tx, which.id);
+  if (hold?.state !== 'DRAINING' || hold.turnKind !== null) return;
+  if (await writeUnderWay(tx, hold, new Date(now.getTime() - LANDING_HOLD_LOST_WRITE_MS))) return;
+  if (await nextInLine(tx, hold)) return;
+  await tx.landingHold.update({ where: { id: hold.id }, data: { state: 'FREE', freedAt: now }, select: { id: true } });
 }
 
 /**
@@ -564,7 +535,7 @@ export async function reapLandingHolds(prisma: PrismaService, now = new Date()):
       logger.warn(`landing hold ${id} was not looked after: ${(error as Error)?.message ?? error}`);
     }
   }
-  await freeEndedHolds(prisma, now);
+  await freeIdleHolds(prisma, now);
 }
 
 async function reapHold(prisma: PrismaService, holdId: string, repoKeys: Set<string>, now: Date): Promise<void> {

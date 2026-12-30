@@ -43,6 +43,7 @@ import { ModuleRef } from '@nestjs/core';
 import {
   type ConversationTurn,
   Prisma,
+  type LandingHold,
   type Session,
   SessionDispatchOrigin,
   SessionRunSource,
@@ -259,7 +260,7 @@ import { PatRefusal, refuseOwnerFieldsToToken } from '../auth/pat-scope.decorato
 import {
   askerInSession, askerOf, askerSql, openingSenderOf, personOf, preferencesHolderOf, SESSION_ASKER, WORK_PEOPLE, WORK_PREFERENCES,
 } from '../auth/work-people';
-import { newWorkVisibility, hiddenWork, seenSql, seenWhere, seesAll, viewerFrom, viewerKey, visibleWhere, workAmong, type WorkReader, type WorkSeen, type WorkViewer } from '../auth/work-visibility';
+import { NOBODY, newWorkVisibility, hiddenWork, seenSql, seenWhere, seesAll, viewerFrom, viewerKey, visibleWhere, workAmong, type WorkReader, type WorkSeen, type WorkViewer } from '../auth/work-visibility';
 import type { AuthCredential } from '../common/current-user.decorator';
 import { AGY_HOOKS_TRUST_TOOL_NAME, AGY_HOOKS_USE_BYPASS_MESSAGE, recordAgyHookTrust } from './agy-hook-trust';
 import { orchestrationEnabled } from '../common/orchestration-switch';
@@ -308,8 +309,13 @@ import {
   deterministicTurnAttachmentCopyId,
 } from './landing-fix-turn-key';
 import { branchName } from '../projects/project-criterion-landing';
+import { landingHoldsInUse, mustWaitFor } from '../projects/landing-hold-check';
+import { lockHoldInTx } from '../projects/landing-hold-line';
 import { settleDeliveredIdentityAfterFinish } from '../projects/project-integration-job';
 import { INTEGRATION_ITEM_KINDS, openItemBeingRedone, openItemInWorkSessionHands, openItemOwed, openItemVisible } from '../projects/project-open-item';
+import {
+  QUEUED_MERGE_CLEARED, mergeHoldDto, queuedBehindHold, queuedCommit, queuedMergeBranch, queuedMergeDto, withoutQueuedMergeColumns,
+} from './queued-merge';
 import { landingContainerStatus, readSourceLanding } from '../projects/landing-session';
 import { readLandingIntegrationLog, type IntegrationLogSelectors } from '../projects/project-integration-log';
 import {
@@ -6564,8 +6570,13 @@ export class SessionsService implements OnModuleDestroy {
     // Not stored per session: what the assigned runner last reported for this engine.
     const engineVersion = (engine
       && sanitizeRunnerEngines(session.assignedRunner?.engines)?.find((e) => e.engine === engine)?.version) || null;
+    // A merge that waits for a held branch, or the hold one pressed now would wait for (sessions/queued-merge.ts).
+    const viewer = { ownerId, people: [personId] };
+    const queuedMerge = await queuedMergeDto(this.prisma, viewer, session);
     const detail = withSessionCapabilities({
-      ...rest,
+      ...withoutQueuedMergeColumns(rest),
+      queuedMerge,
+      mergeHold: rest.branch && !queuedMerge ? await mergeHoldDto(this.prisma, viewer, session, mergeTarget) : null,
       // Which chat door opened it, for the header's origin tag (@orbit/shared SESSION_ORIGIN_TAGS: From Wiki, From
       // Drive, From Scheduled, Feishu, DingTalk); null for every other session. `openedBy` itself stays internal.
       chatOrigin: sessionChatOrigin({ wikiChatSpaceId: rest.wikiChatSpaceId, openedBy, scheduleChatAt: rest.scheduleChatAt }),
@@ -11250,6 +11261,8 @@ export class SessionsService implements OnModuleDestroy {
       requestedBy?: MergeRequester;
       /** The person who pressed: the landing is theirs to decide, so in a team the one the session answers to. */
       requestedById?: string;
+      /** The session it is asked from, when an agent asks. */
+      requestedBySessionId?: string;
       /** The commit this merge was first queued with, for one that is run again: see queueMerge. */
       pinnedSourceSha?: string;
       /** The session asked to merge ITSELF, which it can only do from inside one of its own turns: a
@@ -11281,6 +11294,11 @@ export class SessionsService implements OnModuleDestroy {
     // Have that runner heartbeat now instead of at its next 30s tick: whoever pressed Merge is
     // watching a spinner. Only a nudge; a lost wake leaves the merge to that tick.
     if (queuedOn) this.realtime.notifyRunnerWake(queuedOn);
+    if (workspaceId && typeof workspaceId === 'object' && 'behindHold' in workspaceId) {
+      this.realtime.publishSessionUpdated(id);
+      const answer = await this.queuedBehindHoldAnswer(ownerId, id, options);
+      if (answer) return answer;
+    }
     if (workspaceId && typeof workspaceId === 'object' && 'afterTurn' in workspaceId) {
       // Nothing is queued yet, so there is nothing to wait for either: the turn this request came from
       // is the one being waited out, and holding its tool call open would hold that turn open with it.
@@ -11303,7 +11321,7 @@ export class SessionsService implements OnModuleDestroy {
       // Nothing was queued and nothing will be executed: the receipt that already says this landed
       // IS the answer. Handing it back rather than re-running the merge is the whole of CP4's
       // "重复投递的同一回执只生效一次" at the request end of the wire.
-      const landed = workspaceId.alreadyLanded;
+      const landed = workspaceId.alreadyLanded!;
       const receipt = await this.prisma.sessionMergeReceipt.findFirst({
         where: { id: landed.receiptId, ownerId },
       });
@@ -11330,13 +11348,13 @@ export class SessionsService implements OnModuleDestroy {
     }
     // Remember a target the owner picked in their Merge menu on the workspace, so every session of it
     // defaults there. No other merge writes it back — see `rememberTarget` above.
-    if (options.rememberTarget && target && workspaceId) {
+    if (options.rememberTarget && target && typeof workspaceId === 'string') {
       await this.prisma.workspace.update({
         where: { id: workspaceId },
         data: { defaultMergeTarget: target },
       });
     }
-    if (wait !== null) return this.awaitMergeConclusion(ownerId, id, operationId, wait);
+    if (wait !== null) return this.awaitMergeConclusion(ownerId, id, operationId, wait, options);
     // The Merge button's answer stays `{ ok: true }` byte for byte: it watches the realtime stream.
     if (options.requestedBy !== 'AGENT') return { ok: true };
     // An agent reads `ok: true` as "merged" (see awaitMergeConclusion), so its door is told outright:
@@ -11370,7 +11388,10 @@ export class SessionsService implements OnModuleDestroy {
     target: string | null,
     options: {
       recoveryAction?: MergeRecoveryAction; previewId?: string; requestedBy?: MergeRequester; requestedById?: string | null;
+      requestedBySessionId?: string | null;
       selfRequest?: boolean;
+      /** It waited for a held branch and goes now (dispatchQueuedMerge). */
+      itsTurn?: boolean;
       /** The commit to merge rather than the branch's tip (sessions/pinned-merge.ts). Not for a recovery action. */
       pinnedSourceSha?: string | null;
     },
@@ -11408,7 +11429,19 @@ export class SessionsService implements OnModuleDestroy {
     if (session.commitStatus === 'pending') {
       throw new ConflictException('wait for the pending worktree commit to finish');
     }
-    if (SessionsService.mergeWaitsForTurn(session) && await this.mergeFencesTurnOn(tx, session.assignedRunnerId)) {
+    const landsOnTarget = !options.recoveryAction || options.recoveryAction === 'apply';
+    const recoveryTarget = options.recoveryAction ? readMergeRecovery(session.mergeRecovery)?.targetBranch ?? null : null;
+    let behind: LandingHold | null = null;
+    if (landsOnTarget && !options.itsTurn) {
+      const branch = target ?? recoveryTarget ?? session.mergeDefaultTarget;
+      if (session.mergeHeldAt) {
+        SessionsService.assertSameQueuedMerge(session, branch, options.previewId ?? null);
+        return { outcome: { behindHold: true as const }, operationId: null, queuedOn: null };
+      }
+      behind = await this.holdMergeWaitsFor(tx, session, branch);
+    }
+    // A merge that waits for its turn in line needs nothing of the turn running now.
+    if (!behind && SessionsService.mergeWaitsForTurn(session) && await this.mergeFencesTurnOn(tx, session.assignedRunnerId)) {
       // A session merging itself asks from inside its own turn, so "wait for the turn" can never be
       // answered by asking again. The request is kept instead, and mergeAfterOwnTurn queues it when the
       // turn ends. Anyone else can wait for the turn and ask then.
@@ -11467,8 +11500,7 @@ export class SessionsService implements OnModuleDestroy {
     // — the API server has no repository, and a gate that guessed there would be refusing on a
     // value it invented. Those two are decided by the runner against `requiredSourceSha`, and by
     // the receipt writer when a caller claims a landing and names the commit it landed.
-    const effectiveTargetBranch =
-      target ?? (options.recoveryAction ? readMergeRecovery(session.mergeRecovery)?.targetBranch ?? '' : '');
+    const effectiveTargetBranch = target ?? recoveryTarget ?? '';
     const gate = await mergeDispatchGate(tx, {
       ownerId,
       sessionId: id,
@@ -11500,12 +11532,38 @@ export class SessionsService implements OnModuleDestroy {
     }
 
     await this.assertRunnerTakes(tx, session, onlyPersonOf(session));
+    if (behind) {
+      const now = new Date();
+      // A verified checkpoint's commit is the one this task may land, so it is the one queued.
+      const verified = gate.decision === 'ALLOWED' && gate.checkpointId ? gate.sourceSha : null;
+      const fixed = options.recoveryAction ? recovery?.sourceSha : pinnedSha ?? verified;
+      await tx.session.update({
+        where: { id },
+        data: {
+          ...QUEUED_MERGE_CLEARED,
+          mergeHeldAt: now,
+          mergeHeldHoldId: behind.id,
+          mergeHeldTarget: target ?? recoveryTarget,
+          mergeHeldSha: fixed ?? session.branchSha,
+          mergeHeldShaAskedAt: fixed ? null : now,
+          mergeHeldBy: options.requestedBy ?? null,
+          mergeHeldById: options.requestedById ?? null,
+          mergeHeldBySessionId: options.requestedBySessionId ?? null,
+          mergeHeldRunnerId: session.assignedRunnerId,
+          mergeHeldPreviewId: options.recoveryAction ? options.previewId ?? null : null,
+          mergeAfterTurnAt: null,
+          mergeAfterTurnTarget: null,
+          ...also,
+        },
+      });
+      return { outcome: { behindHold: true as const }, operationId: null, queuedOn: null };
+    }
     const operationId = randomUUID();
     await tx.session.update({
       where: { id },
       data: {
         mergeStatus: 'pending',
-        mergeTarget: target ?? (options.recoveryAction ? readMergeRecovery(session.mergeRecovery)?.targetBranch ?? null : null),
+        mergeTarget: target ?? recoveryTarget,
         mergeRecoveryAction: options.recoveryAction ?? null,
         // A merge being queued answers one a session asked for after its turn as well.
         ...(!options.recoveryAction ? { mergeRecovery: Prisma.DbNull, mergeAfterTurnAt: null, mergeAfterTurnTarget: null } : {}),
@@ -11514,6 +11572,10 @@ export class SessionsService implements OnModuleDestroy {
         // queued itself (a check after a repair turn), which lands nothing.
         mergeRequestedBy: options.requestedBy ?? null,
         mergeRequestedById: options.requestedById ?? null,
+        mergeRequestedBySessionId: options.requestedBySessionId ?? null,
+        ...(options.itsTurn
+          ? { ...QUEUED_MERGE_CLEARED, mergeWaitedHoldId: session.mergeHeldHoldId, mergeWaitedSince: session.mergeHeldAt }
+          : landsOnTarget ? { mergeWaitedHoldId: null, mergeWaitedSince: null } : {}),
         mergeOperationId: operationId,
         // Always written, so a merge that names no commit never inherits an earlier one's.
         mergePinnedSha: pinnedSha,
@@ -11534,6 +11596,187 @@ export class SessionsService implements OnModuleDestroy {
       },
     });
     return { outcome: session.workspaceId, operationId, queuedOn: session.assignedRunnerId };
+  }
+
+  // ── A merge that waits for a held branch (sessions/queued-merge.ts) ─────────────────────────────
+
+  /** Told that a merge left the line, or that the one whose turn it is has settled (projects/landing-hold-line.service.ts). */
+  private mergeLine?: () => void;
+  setMergeLine(advance: () => void): void {
+    this.mergeLine = advance;
+  }
+
+  /** A runner has reported how a merge ended, so another one may have its turn now. */
+  mergeSettled(): void {
+    if (landingHoldsInUse()) this.mergeLine?.();
+  }
+
+  /** The hold a merge of this session into `branch` waits for (projects/landing-hold-check.ts), its row locked. */
+  private async holdMergeWaitsFor(
+    tx: Prisma.TransactionClient, session: Pick<Session, 'id' | 'ownerId' | 'workspaceId'>, branch: string | null,
+  ): Promise<LandingHold | null> {
+    if (!landingHoldsInUse() || !session.workspaceId) return null;
+    const workspace = await tx.workspace.findUnique({ where: { id: session.workspaceId }, select: { repoUrl: true } });
+    return mustWaitFor(tx, {
+      ownerId: session.ownerId, repoUrl: workspace?.repoUrl, branch, kind: 'SESSION_MERGE', id: session.id,
+    }, { lock: true });
+  }
+
+  /** Asking again is answered with the merge already queued, unless it asks for another one. */
+  private static assertSameQueuedMerge(session: Session, branch: string | null, previewId: string | null): void {
+    const queued = queuedMergeBranch(session);
+    const elsewhere = queued !== null && branch !== null && branchName(queued) !== branchName(branch);
+    if (!elsewhere && (previewId === null || previewId === session.mergeHeldPreviewId)) return;
+    throw new ConflictException({
+      code: 'MERGE_ALREADY_QUEUED',
+      message: `A merge of this session${queued ? ` into ${branchName(queued)}` : ''} is already waiting. Cancel it first.`,
+    });
+  }
+
+  /** What a merge that waits is answered with; null when it left the line meanwhile. */
+  private async queuedBehindHoldAnswer(
+    ownerId: string, id: string, by: { requestedBy?: MergeRequester; requestedById?: string; requestedBySessionId?: string },
+  ) {
+    const session = await this.prisma.session.findFirst({ where: { id, ownerId }, include: { workspace: { select: { repoUrl: true } } } });
+    if (!session) return null;
+    const viewer = { ownerId, people: [by.requestedById ?? await askerInSession(this.prisma, by.requestedBySessionId ?? id) ?? NOBODY] };
+    const queued = await queuedMergeDto(this.prisma, viewer, session);
+    return queued && queuedBehindHold(id, queued, by.requestedBy === 'AGENT');
+  }
+
+  /**
+   * Send a merge that waited, now that its turn has come: the hold's turn is this merge (`holdId`), or no hold has its
+   * branch any more (null). Every gate a merge pressed now meets is met again (docs/design/parallel-landing-queue.md
+   * §3.12.3). `SENT`: it is `pending`, like any merge. `SKIPPED`: it cannot go now and keeps its place. `LEFT`: it is in
+   * no line any more; a refusal is recorded as a failed merge, because nobody is waiting on a response to read it from.
+   * `NOT_YET`: its commit is still being confirmed, or its branch is held again.
+   */
+  async dispatchQueuedMerge(id: string, holdId: string | null, now = new Date()): Promise<'SENT' | 'SKIPPED' | 'LEFT' | 'NOT_YET'> {
+    let queuedOn: string | null = null;
+    let asleep: string | null = null;
+    const outcome = await withTransactionRetry(this.prisma, async (tx) => {
+      queuedOn = null;
+      asleep = null;
+      await tx.$queryRaw`SELECT id FROM "session" WHERE id = ${id}::uuid FOR UPDATE`;
+      const session = await tx.session.findUnique({
+        where: { id },
+        include: {
+          workspace: { select: { repoUrl: true } },
+          assignedRunner: { select: { status: true, capabilities: true, ...RUNNER_BEATS } },
+        },
+      });
+      if (!session?.mergeHeldAt) return 'LEFT' as const;
+      if (holdId) {
+        const hold = await lockHoldInTx(tx, holdId);
+        if (hold?.turnKind !== 'SESSION_MERGE' || hold.turnId !== id) return 'NOT_YET' as const;
+      } else if (await mustWaitFor(tx, {
+        ownerId: session.ownerId, repoUrl: session.workspace?.repoUrl, branch: queuedMergeBranch(session), kind: 'SESSION_MERGE', id,
+      }, { lock: true })) {
+        return 'NOT_YET' as const;
+      }
+      const leave = async (data: Prisma.SessionUncheckedUpdateInput = {}) => {
+        await tx.session.update({ where: { id }, data: { ...QUEUED_MERGE_CLEARED, ...data } });
+        return 'LEFT' as const;
+      };
+      if (session.deletedAt || session.assignedRunnerId !== session.mergeHeldRunnerId) return leave();
+      const cannotGo = session.mergeStatus === 'pending' || session.commitStatus === 'pending' ? 'BUSY'
+        : !runnerIsOnline(session.assignedRunner, now.getTime()) ? 'RUNNER_OFFLINE'
+          : SessionsService.mergeWaitsForTurn(session) && mergeFencesTurn(session.assignedRunner?.capabilities) ? 'TURN_RUNNING'
+            : null;
+      if (cannotGo) {
+        if (cannotGo === 'RUNNER_OFFLINE') asleep = session.assignedRunnerId;
+        // Out of its line, it is looked at every minute; it was passed over once.
+        if (holdId || !session.mergeHeldSkippedAt) {
+          await tx.session.update({ where: { id }, data: { mergeHeldSkippedAt: now, mergeHeldSkippedReason: cannotGo } });
+        }
+        return 'SKIPPED' as const;
+      }
+      // The runner has yet to report the tip it was asked for. Its next report is due within half a minute.
+      if (session.mergeHeldShaAskedAt && now.getTime() - session.mergeHeldShaAskedAt.getTime() < 60_000) return 'NOT_YET' as const;
+      // Whoever asked is told how it ended, also when it never starts.
+      const settled = {
+        mergeRequestedBy: session.mergeHeldBy, mergeRequestedById: session.mergeHeldById,
+        mergeRequestedBySessionId: session.mergeHeldBySessionId, mergeOperationId: null,
+        mergeWaitedHoldId: session.mergeHeldHoldId, mergeWaitedSince: session.mergeHeldAt,
+      };
+      try {
+        if (session.mergeHeldById) await assertInCharge(tx, session.ownerId, session.mergeHeldById, { sessionId: id });
+        const queued = await this.queueMerge(tx, session.ownerId, id, session.mergeHeldTarget, {
+          ...(session.mergeHeldPreviewId
+            ? { recoveryAction: 'apply', previewId: session.mergeHeldPreviewId } : { pinnedSourceSha: queuedCommit(session) }),
+          requestedBy: session.mergeHeldBy === 'USER' || session.mergeHeldBy === 'AGENT' ? session.mergeHeldBy : undefined,
+          requestedById: session.mergeHeldById,
+          requestedBySessionId: session.mergeHeldBySessionId,
+          itsTurn: true,
+        });
+        if (!queued.operationId) return leave({ ...settled, mergeStatus: 'merged', mergeError: null });
+        queuedOn = queued.queuedOn;
+        // The time a runner has to take it up counts from here.
+        if (holdId) await tx.landingHold.update({ where: { id: holdId }, data: { turnAt: now }, select: { id: true } });
+        return 'SENT' as const;
+      } catch (error) {
+        // queueMerge refuses before it writes anything, so this transaction is still good to write in.
+        if (!(error instanceof HttpException)) throw error;
+        return leave({ ...settled, mergeStatus: 'error', mergeError: error.message });
+      }
+    }, loggedRetry(this.logger, 'sessions.dispatchQueuedMerge'));
+    if (queuedOn) this.realtime.notifyRunnerWake(queuedOn);
+    // A Cloud Runner asleep is woken, and the merge goes in once it is there.
+    if (asleep) await this.wakeManagedRunner(asleep, 'session');
+    if (outcome !== 'NOT_YET') this.realtime.publishSessionUpdated(id);
+    return outcome;
+  }
+
+  /** The session row of a merge that waits, locked, for whoever asked for it or is in charge of the session. */
+  private async lockQueuedMerge(
+    tx: Prisma.TransactionClient, ownerId: string, id: string, by: { personId: string } | { sessionId: string },
+  ): Promise<Session> {
+    await tx.$queryRaw`SELECT id FROM "session" WHERE id = ${id}::uuid AND "owner_id" = ${ownerId}::uuid FOR UPDATE`;
+    const session = await tx.session.findFirst({ where: { id, ownerId } });
+    if (!session) throw new NotFoundException('session not found');
+    assertEngineSessionRow(session);
+    if (!session.mergeHeldAt) {
+      throw new ConflictException({ code: 'NO_QUEUED_MERGE', message: 'No merge of this session is waiting.' });
+    }
+    if ('personId' in by) {
+      if (by.personId !== session.mergeHeldById) await assertInCharge(tx, ownerId, by.personId, { sessionId: id });
+    } else if (by.sessionId !== id && by.sessionId !== session.mergeHeldBySessionId) {
+      throw new ForbiddenException('Only the session that asked for this merge, or the one it merges, may change it.');
+    }
+    return session;
+  }
+
+  /** Take a waiting merge out of the line. What is merged or running already is not undone. */
+  async cancelQueuedMerge(ownerId: string, id: string, by: { personId: string } | { sessionId: string }) {
+    await withTransactionRetry(this.prisma, async (tx) => {
+      await this.lockQueuedMerge(tx, ownerId, id, by);
+      await tx.session.update({ where: { id }, data: QUEUED_MERGE_CLEARED });
+    }, loggedRetry(this.logger, 'sessions.cancelQueuedMerge'));
+    this.realtime.publishSessionUpdated(id);
+    this.mergeLine?.();
+    return { ok: true as const, cancelled: true as const };
+  }
+
+  /** Let a waiting merge take in the commits made since it was queued. It keeps its place. */
+  async includeNewerCommits(ownerId: string, id: string, by: { personId: string } | { sessionId: string }) {
+    await withTransactionRetry(this.prisma, async (tx) => {
+      const session = await this.lockQueuedMerge(tx, ownerId, id, by);
+      if (session.mergeHeldPreviewId) {
+        throw new ConflictException('This merge is for a checked candidate. Cancel it and check the branch again to include newer commits.');
+      }
+      const gate = await mergeDispatchGate(tx, {
+        ownerId, sessionId: id, taskId: session.taskId, targetBranch: queuedMergeBranch(session) ?? '',
+        effectiveTargetBranch: session.mergeHeldTarget ?? '', requestedBy: 'personId' in by ? 'USER' : 'AGENT',
+      });
+      if (gate.decision === 'ALLOWED' && gate.checkpointId && gate.sourceSha !== session.branchSha) {
+        throw new ConflictException(`BRANCH_TIP_MISMATCH: the verified checkpoint of this task is ${gate.sourceSha?.slice(0, 12)}`);
+      }
+      await tx.session.update({ where: { id }, data: { mergeHeldSha: session.branchSha, mergeHeldShaAskedAt: new Date() } });
+    }, loggedRetry(this.logger, 'sessions.includeNewerCommits'));
+    this.realtime.publishSessionUpdated(id);
+    const session = await this.prisma.session.findFirstOrThrow({ where: { id, ownerId }, include: { workspace: { select: { repoUrl: true } } } });
+    const person = 'personId' in by ? by.personId : await askerInSession(this.prisma, by.sessionId) ?? NOBODY;
+    return { ok: true as const, queuedMerge: await queuedMergeDto(this.prisma, { ownerId, people: [person] }, session) };
   }
 
   /**
@@ -11658,7 +11901,7 @@ export class SessionsService implements OnModuleDestroy {
         where: { id },
         select: {
           ownerId: true, ...TURN_STATE_SELECT, ...RELEASE_WORK_SELECT, cancelRequestedAt: true, mergeStatus: true,
-          mergeAfterTurnAt: true, mergeAfterTurnTarget: true,
+          mergeAfterTurnAt: true, mergeAfterTurnTarget: true, mergeHeldAt: true,
         },
       });
       if (!session.mergeAfterTurnAt) return 'NOTHING_OWED' as const;
@@ -11680,7 +11923,13 @@ export class SessionsService implements OnModuleDestroy {
       }
       try {
         const queued = await this.queueMerge(tx, session.ownerId, id, session.mergeAfterTurnTarget,
-          { requestedBy: 'AGENT' });
+          { requestedBy: 'AGENT', requestedBySessionId: id });
+        if (queued.outcome && typeof queued.outcome === 'object' && 'behindHold' in queued.outcome) {
+          // Queueing it cleared the request; one that was in the line already answers it.
+          if (session.mergeHeldAt) await clear();
+          wrote = true;
+          return 'QUEUED' as const;
+        }
         if (!queued.operationId) {
           await clear();
           return 'ANSWERED' as const;
@@ -11719,7 +11968,8 @@ export class SessionsService implements OnModuleDestroy {
         where: { id },
         select: {
           ownerId: true, ...TURN_STATE_SELECT, cancelRequestedAt: true, mergeStatus: true,
-          mergePullRequestId: true, mergeRequestedBy: true, mergeRequestedById: true, mergePinnedSha: true,
+          mergePullRequestId: true, mergeRequestedBy: true, mergeRequestedById: true, mergeRequestedBySessionId: true,
+          mergePinnedSha: true,
         },
       });
       if (session.mergeStatus !== 'pull_request' || session.mergePullRequestId !== pullRequestId) return 'MOVED_ON' as const;
@@ -11734,9 +11984,11 @@ export class SessionsService implements OnModuleDestroy {
         : undefined;
       try {
         const queued = await this.queueMerge(tx, session.ownerId, id, target, {
-          requestedBy, requestedById: session.mergeRequestedById, pinnedSourceSha: session.mergePinnedSha,
+          requestedBy, requestedById: session.mergeRequestedById, requestedBySessionId: session.mergeRequestedBySessionId,
+          pinnedSourceSha: session.mergePinnedSha,
         });
         queuedOn = queued.queuedOn;
+        if (queued.outcome && typeof queued.outcome === 'object' && 'behindHold' in queued.outcome) return 'QUEUED' as const;
         return queued.operationId ? 'QUEUED' as const : 'MOVED_ON' as const;
       } catch (error) {
         // queueMerge refuses before it writes anything, so this transaction is still good to write in.
@@ -11878,13 +12130,19 @@ export class SessionsService implements OnModuleDestroy {
     sessionId: string,
     operationId: string | null,
     waitSeconds: number,
+    by: { requestedBy?: MergeRequester; requestedById?: string; requestedBySessionId?: string } = {},
   ) {
     const deadline = Date.now() + waitSeconds * 1000;
     for (;;) {
       const session = await this.prisma.session.findFirst({
         where: { id: sessionId, ownerId },
-        select: { mergeStatus: true },
+        select: { mergeStatus: true, mergeHeldAt: true },
       });
+      // The branch was held after this merge was asked for and before a runner took it up: it waits in line now.
+      if (session?.mergeHeldAt) {
+        const answer = await this.queuedBehindHoldAnswer(ownerId, sessionId, by);
+        if (answer) return answer;
+      }
       // The runner's report writes the receipt and this column in ONE transaction, so a status that
       // has left `pending` means whatever receipt this merge produced is already readable.
       const mergeStatus = session?.mergeStatus ?? null;
@@ -12129,6 +12387,7 @@ export class SessionsService implements OnModuleDestroy {
         where: { id },
         data: {
           branch: target,
+          ...QUEUED_MERGE_CLEARED,
           // The adopted branch has its own fork point + merge state: clear the stale ones (they
           // described the old branch) so the runner's next report re-derives the diff base.
           baseSha: null,
@@ -12335,7 +12594,7 @@ export class SessionsService implements OnModuleDestroy {
       /** A completed or trashed session is out of the auto-retry sweep for good: its arm could never fire. */
       retryAt?: null;
       retryClaimedAt?: null;
-    } = {};
+    } & Partial<typeof QUEUED_MERGE_CLEARED> = {};
     let finalCompletedAt = session.completedAt ?? session.archivedAt;
     let finalDeletedAt = session.deletedAt;
     if (lifecycle === 'completedAt' && finalCompletedAt == null) {
@@ -12348,6 +12607,8 @@ export class SessionsService implements OnModuleDestroy {
     }
     if (lifecycle === 'deletedAt' && session.deletedAt == null) {
       lifecycleData.deletedAt = now;
+      // A merge that waits for a held branch leaves the line with it.
+      if (session.mergeHeldAt) Object.assign(lifecycleData, QUEUED_MERGE_CLEARED);
       lifecycleData.retryAt = null;
       lifecycleData.retryClaimedAt = null;
       finalDeletedAt = now;
@@ -15762,6 +16023,8 @@ export class SessionsService implements OnModuleDestroy {
         mergeRecovery: Prisma.DbNull,
         mergeRecoveryAction: null,
         mergeRequestedAt: null,
+        // A merge that waits for a held branch leaves the line: its commit is on the machine it was queued on.
+        ...QUEUED_MERGE_CLEARED,
         mergeOperationId: null,
         mergeOperationOwner: null,
         mergedAt: null,

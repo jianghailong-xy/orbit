@@ -1,0 +1,293 @@
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { Prisma, type LandingHold, type Session } from '@prisma/client';
+import type { QueuedMergeSkip } from '@orbit/shared';
+
+import { personOf } from '../auth/work-people';
+import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
+import { PrismaService } from '../prisma/prisma.service';
+import { PushService } from '../push/push.service';
+import { answerersOf } from '../push/work-recipient';
+import { mergeQueueTurnId, queuedMergeResult, queuedMergeSkipped, type QueuedMergeOutcome } from '../sessions/merge-queue-turn';
+import { QUEUED_MERGE_CLAIM_MS, moveMergeToLine } from '../sessions/queued-merge';
+import { SessionsService } from '../sessions/sessions.service';
+import { LANDING_HOLD_LOST_WRITE_MS } from './landing-hold';
+import { lockHoldInTx, mergesOutOfLine, nextInLine, unclaimedMergesInto, writeUnderWay } from './landing-hold-line';
+import { branchName } from './project-criterion-landing';
+
+/** How LandingCandidateService lands a waiting candidate whose turn it is, and takes back one no runner took up. */
+export interface LandingTurns {
+  land(serialKey: string): Promise<unknown>;
+  takeBack(candidateId: string, now: Date): Promise<boolean>;
+}
+
+type Step =
+  | { do: 'NOTHING' | 'FREED' }
+  | { do: 'SEND' | 'TAKE_BACK'; kind: 'SESSION_MERGE' | 'PROJECT_LANDING'; id: string; hold: LandingHold };
+
+/** A line longer than this goes on at the next pass. */
+const STEPS_PER_PASS = 100;
+
+/**
+ * Lets in what waited for a branch, one at a time and in the order it was asked for, once its hold has ended
+ * (docs/landing-hold-design.md R7, docs/design/parallel-landing-queue.md §3.12.2). The hold row says whose turn it is.
+ * One step chooses it with that row alone locked; a transaction of its own then sends it. Both are repeated by the pass of
+ * the once-a-minute reaper, which reads only the database, so nothing is lost to a restart between them, and every way a
+ * merge can settle is noticed. The branch is free when nothing is left that can go.
+ */
+@Injectable()
+export class LandingHoldLineService {
+  private readonly logger = new Logger(LandingHoldLineService.name);
+  private landings?: LandingTurns;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly sessions?: SessionsService,
+    @Optional() private readonly push?: PushService,
+  ) {
+    this.sessions?.setMergeLine?.(() => void this.advance());
+  }
+
+  setLandings(turns: LandingTurns): void {
+    this.landings = turns;
+  }
+
+  /**
+   * One pass over every line, and over the merges that belong to none any more. It does not depend on the switch: a
+   * repository taken off it lets its queued merges in, in order. Never throws.
+   */
+  async advance(now?: Date): Promise<void> {
+    try {
+      const holds = await this.prisma.landingHold.findMany({
+        where: { state: { in: ['TAKING', 'HELD', 'DRAINING'] } }, orderBy: [{ takingAt: 'asc' }, { id: 'asc' }],
+      });
+      for (const hold of holds) {
+        await this.quietly(`landing hold ${hold.id}`, async () => {
+          for (const merge of await unclaimedMergesInto(this.prisma, hold)) {
+            await moveMergeToLine(this.prisma, { sessionId: merge.id, operationId: merge.operationId, now });
+          }
+          await this.work(hold.id, now);
+        });
+      }
+      await this.sendOutOfLine(now ?? new Date());
+      await this.tellResults();
+    } catch (error) {
+      this.logger.warn(`the lines of held branches were not worked off: ${(error as Error)?.message ?? error}`);
+    }
+  }
+
+  private async quietly(what: string, work: () => Promise<void>): Promise<void> {
+    await work().catch((error) => this.logger.warn(`${what} was not looked after: ${(error as Error)?.message ?? error}`));
+  }
+
+  /** The turns of one hold, until one is under way or nothing is left. */
+  private async work(holdId: string, at?: Date): Promise<void> {
+    for (let steps = 0; steps < STEPS_PER_PASS; steps += 1) {
+      const now = at ?? new Date();
+      const step = await this.nextStep(holdId, now);
+      if (!('kind' in step)) return;
+      const { kind, id, hold } = step;
+      if (step.do === 'TAKE_BACK') {
+        if (await this.takeBack(kind, id, now)) await this.tellSkipped(kind, id, hold);
+        continue;
+      }
+      if (kind === 'PROJECT_LANDING') {
+        const candidate = await this.prisma.projectLandingCandidate.findUnique({ where: { id }, select: { serialKey: true } });
+        if (candidate) await this.landings?.land(candidate.serialKey);
+        const after = await this.prisma.projectLandingCandidate.findUnique({ where: { id }, select: { state: true } });
+        // Landing now, or another account's landing has the serial line: the next pass looks again.
+        if (after?.state === 'LANDING' || after?.state === 'QUEUED_TO_LAND') return;
+        continue;
+      }
+      const sent = await this.sessions?.dispatchQueuedMerge(id, holdId, now) ?? 'NOT_YET';
+      if (sent === 'SENT' || sent === 'NOT_YET') return;
+      if (sent === 'SKIPPED') await this.tellSkipped(kind, id, hold);
+    }
+  }
+
+  /** Clears a turn that has ended, then chooses the next one, or frees the branch. The hold alone is locked. */
+  private nextStep(holdId: string, now: Date): Promise<Step> {
+    return withTransactionRetry(this.prisma, async (tx): Promise<Step> => {
+      const hold = await lockHoldInTx(tx, holdId);
+      if (!hold || !['TAKING', 'HELD', 'DRAINING'].includes(hold.state)) return { do: 'NOTHING' };
+      if (hold.turnKind) {
+        const turn = await this.turnStands(tx, hold, now);
+        if (turn) return turn;
+        await tx.landingHold.update({
+          where: { id: hold.id }, data: { turnKind: null, turnId: null, turnAt: null }, select: { id: true },
+        });
+      }
+      if (hold.state !== 'DRAINING') return { do: 'NOTHING' };
+      if (await writeUnderWay(tx, hold, new Date(now.getTime() - LANDING_HOLD_LOST_WRITE_MS))) return { do: 'NOTHING' };
+      const next = await nextInLine(tx, hold);
+      if (!next) {
+        await tx.landingHold.update({ where: { id: hold.id }, data: { state: 'FREE', freedAt: now }, select: { id: true } });
+        return { do: 'FREED' };
+      }
+      await tx.landingHold.update({
+        where: { id: hold.id }, data: { turnKind: next.kind, turnId: next.id, turnAt: now }, select: { id: true },
+      });
+      return { do: 'SEND', kind: next.kind, id: next.id, hold };
+    }, loggedRetry(this.logger, 'landingHoldLine.nextStep'));
+  }
+
+  /** What to do about the turn that was given; null once it has ended, however it did. */
+  private async turnStands(tx: Prisma.TransactionClient, hold: LandingHold, now: Date): Promise<Step | null> {
+    const [id, given] = [hold.turnId!, hold.turnAt!];
+    const lapsed = now.getTime() - given.getTime() >= QUEUED_MERGE_CLAIM_MS;
+    if (hold.turnKind === 'SESSION_MERGE') {
+      const session = await tx.session.findUnique({
+        where: { id },
+        select: { mergeHeldAt: true, mergeHeldSkippedAt: true, mergeStatus: true, mergeOperationOwner: true, mergeWaitedHoldId: true },
+      });
+      if (session?.mergeHeldAt) {
+        const passedOver = session.mergeHeldSkippedAt !== null && session.mergeHeldSkippedAt >= given;
+        return passedOver ? null : { do: 'SEND', kind: 'SESSION_MERGE', id, hold };
+      }
+      if (session?.mergeStatus !== 'pending' || session.mergeWaitedHoldId === null) return null;
+      return session.mergeOperationOwner === null && lapsed ? { do: 'TAKE_BACK', kind: 'SESSION_MERGE', id, hold } : { do: 'NOTHING' };
+    }
+    if (hold.turnKind === 'PROJECT_LANDING') {
+      const candidate = await tx.projectLandingCandidate.findUnique({ where: { id }, select: { state: true, landSkippedAt: true } });
+      if (candidate?.state !== 'QUEUED_TO_LAND' && candidate?.state !== 'LANDING') return null;
+      if (candidate.state === 'QUEUED_TO_LAND' && candidate.landSkippedAt && candidate.landSkippedAt >= given) return null;
+      if (lapsed) {
+        const claimed = await tx.$queryRaw<unknown[]>`
+          SELECT 1 FROM "project_integration_job" job JOIN "project_landing_candidate" c ON c."landing_id" = job."landing_id"
+           WHERE c."id" = ${id}::uuid AND job."kind" = 'LAND_CANDIDATE' AND job."state" IN ('RUNNING', 'PULL_REQUEST')`;
+        return claimed.length > 0 ? { do: 'NOTHING' } : { do: 'TAKE_BACK', kind: 'PROJECT_LANDING', id, hold };
+      }
+      return candidate.state === 'LANDING' ? { do: 'NOTHING' } : { do: 'SEND', kind: 'PROJECT_LANDING', id, hold };
+    }
+    // The other routes give and take back their own turns.
+    return { do: 'NOTHING' };
+  }
+
+  /** Nobody took it up in 90 seconds: back to its place, unless a runner is taking it up right now. */
+  private async takeBack(kind: 'SESSION_MERGE' | 'PROJECT_LANDING', id: string, now: Date): Promise<boolean> {
+    if (kind === 'PROJECT_LANDING') return await this.landings?.takeBack(id, now) ?? false;
+    const session = await this.prisma.session.findUnique({ where: { id }, select: { mergeOperationId: true } });
+    return !!session?.mergeOperationId
+      && moveMergeToLine(this.prisma, { sessionId: id, operationId: session.mergeOperationId, skipped: 'NOT_CLAIMED', now });
+  }
+
+  /**
+   * The merges whose branch nobody holds any more, one at a time per branch: passed over in their line, left waiting when
+   * the switch was turned off, or for a branch that turned out to be another one.
+   */
+  private async sendOutOfLine(now: Date): Promise<void> {
+    const waiting = await mergesOutOfLine(this.prisma);
+    if (waiting.length === 0) return;
+    const underWay = await this.prisma.session.findMany({
+      where: { mergeStatus: 'pending', mergeWaitedHoldId: { not: null } },
+      select: { ownerId: true, workspace: { select: { repoUrl: true } } },
+    });
+    const busy = new Set(underWay.map((session) => `${session.ownerId} ${session.workspace?.repoUrl ?? ''}`));
+    for (const { id, ownerId, repoUrl } of waiting) {
+      const line = `${ownerId} ${repoUrl ?? ''}`;
+      if (busy.has(line)) continue;
+      await this.quietly(`queued merge of session ${id}`, async () => {
+        const before = await this.prisma.session.findUnique({ where: { id }, select: { mergeHeldSkippedAt: true, mergeHeldHoldId: true } });
+        const sent = await this.sessions?.dispatchQueuedMerge(id, null, now);
+        if (sent === 'SENT') busy.add(line);
+        if (sent === 'SKIPPED' && before?.mergeHeldSkippedAt === null && before.mergeHeldHoldId) {
+          const hold = await this.prisma.landingHold.findUnique({ where: { id: before.mergeHeldHoldId } });
+          if (hold) await this.tellSkipped('SESSION_MERGE', id, hold);
+        }
+      });
+    }
+  }
+
+  // ── Whoever asked ──────────────────────────────────────────────────────────────────────────────
+
+  /** Tell whoever asked how a merge that waited ended, once each: `merge_waited_hold_id` is cleared after it was told. */
+  private async tellResults(): Promise<void> {
+    const settled = await this.prisma.session.findMany({
+      where: { mergeWaitedHoldId: { not: null }, OR: [{ mergeStatus: null }, { mergeStatus: { not: 'pending' } }] },
+    });
+    for (const session of settled) {
+      await this.quietly(`the result of session ${session.id}'s queued merge`, async () => {
+        const branch = await this.branchOf(session.mergeTarget ?? session.mergeDefaultTarget, session.mergeWaitedHoldId!);
+        const outcome = await this.outcomeOf(session);
+        const said = queuedMergeResult({ title: session.title, branch, outcome, agent: false });
+        // A turn is one per key, so telling an agent twice is telling it once; a person is told by whoever clears the mark.
+        const woken = await this.wake(session, mergeQueueTurnId(session.id, session.mergeOperationId ?? `${session.mergeWaitedSince!.getTime()}`),
+          queuedMergeResult({ title: session.title, branch, outcome, agent: true }).message);
+        const { count } = await this.prisma.session.updateMany({
+          where: { id: session.id, mergeWaitedHoldId: session.mergeWaitedHoldId, mergeOperationId: session.mergeOperationId },
+          data: { mergeWaitedHoldId: null, mergeWaitedSince: null },
+        });
+        if (count > 0 && !woken) await this.tellPerson(session, session.mergeRequestedById, said);
+      });
+    }
+  }
+
+  private async outcomeOf(session: Session): Promise<QueuedMergeOutcome> {
+    const receipt = session.mergeOperationId ? await this.prisma.sessionMergeReceipt.findFirst({
+      where: { sessionId: session.id, detail: { path: ['operationId'], equals: session.mergeOperationId } }, orderBy: { createdAt: 'desc' },
+    }) : null;
+    if (receipt?.result === 'MERGED' || receipt?.result === 'ALREADY_MERGED') {
+      return { status: 'merged', sourceSha: receipt.sourceSha, targetSha: receipt.targetShaAfter, error: null };
+    }
+    const status = session.mergeStatus === 'merged' || session.mergeStatus === 'conflict' || session.mergeStatus === 'pull_request'
+      ? session.mergeStatus : 'error';
+    return { status, sourceSha: receipt?.sourceSha ?? session.mergedSourceSha, targetSha: null, error: session.mergeError };
+  }
+
+  private async tellSkipped(kind: 'SESSION_MERGE' | 'PROJECT_LANDING', id: string, hold: LandingHold): Promise<void> {
+    const branch = branchName(hold.branchRef);
+    if (kind === 'PROJECT_LANDING') {
+      const landing = await this.prisma.projectLandingCandidate.findUnique({
+        where: { id }, select: { ownerId: true, projectId: true },
+      });
+      if (!landing) return;
+      const project = await this.prisma.project.findUnique({ where: { id: landing.projectId }, select: { title: true } });
+      const [person] = await answerersOf(this.prisma, landing.ownerId, [{ projectId: landing.projectId }]);
+      await this.notify(landing.ownerId, person ?? landing.ownerId,
+        queuedMergeSkipped({ title: project?.title ?? null, branch, reason: 'NOT_CLAIMED', agent: false }));
+      return;
+    }
+    const session = await this.prisma.session.findUnique({ where: { id } });
+    if (!session?.mergeHeldSkippedAt) return;
+    const reason = session.mergeHeldSkippedReason as QueuedMergeSkip;
+    const asked = { ...session, mergeRequestedBy: session.mergeHeldBy, mergeRequestedBySessionId: session.mergeHeldBySessionId };
+    const woken = await this.wake(asked, mergeQueueTurnId(id, `skipped-${session.mergeHeldSkippedAt.getTime()}`),
+      queuedMergeSkipped({ title: session.title, branch, reason, agent: true }).message);
+    if (!woken) await this.tellPerson(session, session.mergeHeldById, queuedMergeSkipped({ title: session.title, branch, reason, agent: false }));
+  }
+
+  private async branchOf(target: string | null, holdId: string): Promise<string> {
+    if (target) return branchName(target);
+    const hold = await this.prisma.landingHold.findUnique({ where: { id: holdId }, select: { branchRef: true } });
+    return hold ? branchName(hold.branchRef) : 'main';
+  }
+
+  /**
+   * The agent that asked for this merge is told in a turn of its own session. An agent that did not ask is never woken, and
+   * neither is one whose session has finished: then the person it works for is told instead. Answers whether it was woken.
+   */
+  private async wake(
+    session: Pick<Session, 'id' | 'ownerId' | 'mergeRequestedBy' | 'mergeRequestedBySessionId'>, clientTurnId: string, content: string,
+  ): Promise<boolean> {
+    if (session.mergeRequestedBy !== 'AGENT' || !this.sessions) return false;
+    const asker = await this.prisma.session.findFirst({
+      where: { id: session.mergeRequestedBySessionId ?? session.id, ownerId: session.ownerId }, select: { id: true, finishedAt: true, deletedAt: true },
+    });
+    if (!asker || asker.finishedAt || asker.deletedAt) return false;
+    try {
+      await this.sessions.createTurn(session.ownerId, asker.id, { clientTurnId, content, intent: 'NEXT_TURN' });
+      return true;
+    } catch (error) {
+      this.logger.warn(`session ${asker.id} was not told about its queued merge: ${(error as Error)?.message ?? error}`);
+      return false;
+    }
+  }
+
+  private async tellPerson(session: Session, personId: string | null, said: { title: string; message: string }): Promise<void> {
+    await this.notify(session.ownerId, personId ?? personOf(session) ?? session.ownerId, said);
+  }
+
+  private async notify(ownerId: string, personId: string, said: { title: string; message: string }): Promise<void> {
+    await this.push?.notifyOwner(ownerId, { ...said, priority: 'normal' }, personId)
+      .catch((error) => this.logger.warn(`queued merge notice not sent: ${(error as Error)?.message ?? error}`));
+  }
+}

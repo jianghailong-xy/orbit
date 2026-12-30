@@ -818,7 +818,8 @@ export class ScheduleRunsService {
       await this.settleLanding(run.id, 'NO_COMMITS');
       return;
     }
-    if (session.mergeStatus === 'pending') {
+    // Waiting for a held branch, it is still on its way in.
+    if (session.mergeStatus === 'pending' || session.mergeHeldAt) {
       await this.settleLanding(run.id, 'MERGING');
       return;
     }

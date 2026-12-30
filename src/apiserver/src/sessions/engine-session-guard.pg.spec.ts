@@ -306,6 +306,8 @@ const USER_DRIVERS: Readonly<Record<string, Drive>> = {
   'POST /sessions/:id/interrupt': (s, w, id) => s.sessions.interrupt(w.ownerId, id),
   'POST /sessions/:id/end': (s, w, id) => s.sessions.end(w.ownerId, id),
   'POST /sessions/:id/merge': (s, w, id) => s.sessions.mergeToMain(w.ownerId, id),
+  'POST /sessions/:id/queued-merge/cancel': (s, w, id) => s.sessions.cancelQueuedMerge(w.ownerId, id, { personId: w.ownerId }),
+  'POST /sessions/:id/queued-merge/include-newer': (s, w, id) => s.sessions.includeNewerCommits(w.ownerId, id, { personId: w.ownerId }),
   'POST /sessions/:id/merge-repair': (s, w, id) => s.sessions.startMergeRepair(w.ownerId, id),
   'POST /sessions/:id/merge-receipts': (s, w, id) =>
     s.receipts.record(w.ownerId, id, { result: 'ERROR', sourceSha: 'a'.repeat(40), targetBranch: 'main' }, 'USER'),
@@ -429,6 +431,8 @@ const RUNNER_DRIVERS: Readonly<Record<string, Drive>> = {
     s.runnerSessions.interruptSession({ id: w.runnerId, ownerId: w.ownerId } as never, undefined, randomUUID(), undefined, id),
   'POST /runner/sessions/:id/merge': (s, w, id) =>
     s.runnerSessions.mergeSession({ id: w.runnerId, ownerId: w.ownerId } as never, undefined, randomUUID(), undefined, id, {}),
+  'POST /runner/sessions/:id/queued-merge/cancel': (s, w, id) => s.sessions.cancelQueuedMerge(w.ownerId, id, { sessionId: id }),
+  'POST /runner/sessions/:id/queued-merge/include-newer': (s, w, id) => s.sessions.includeNewerCommits(w.ownerId, id, { sessionId: id }),
   'POST /runner/sessions/:id/merge-receipts': (s, w, id) =>
     s.runnerSessions.recordMergeReceipt({ id: w.runnerId, ownerId: w.ownerId } as never, undefined, id, {
       result: 'MERGED', sourceBranch: 'census', sourceSha: 'a'.repeat(40), targetBranch: 'main', targetShaAfter: 'b'.repeat(40),

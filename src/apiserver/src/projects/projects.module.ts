@@ -8,6 +8,7 @@ import { CoordinatorHandoffController } from './coordinator-handoff.controller';
 import { CoordinatorHandoffService } from './coordinator-handoff.service';
 import { LandingCandidateController } from './landing-candidate.controller';
 import { LandingCandidateService } from './landing-candidate.service';
+import { LandingHoldLineService } from './landing-hold-line.service';
 import { LandingVerifierService } from './landing-verifier.service';
 import { PolicyGateService } from './policy-gate.service';
 import { ProjectDoneNotYetController } from './project-done-not-yet.controller';
@@ -87,6 +88,8 @@ import { IntegrationJobRelay } from '../runner-api/integration-job-relay';
     LandingVerifierService,
     PolicyGateService,
     LandingCandidateService,
+    // Lets in what waited for a held branch (docs/landing-hold-design.md R7).
+    LandingHoldLineService,
   ],
   exports: [
     ProjectHandoffModule,
@@ -110,6 +113,7 @@ import { IntegrationJobRelay } from '../runner-api/integration-job-relay';
     LandingVerifierService,
     PolicyGateService,
     LandingCandidateService,
+    LandingHoldLineService,
   ],
 })
 export class ProjectsModule {}

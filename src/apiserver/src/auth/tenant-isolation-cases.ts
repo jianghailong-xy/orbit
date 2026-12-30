@@ -897,6 +897,8 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'POST /sessions/:id/interrupt': { request: (of) => ({ params: { id: of.sessionId }, body: {} }) },
   'POST /sessions/:id/end': { request: (of) => ({ params: { id: of.sessionId } }) },
   'POST /sessions/:id/merge': { request: (of) => ({ params: { id: of.sessionId }, body: {} }) },
+  'POST /sessions/:id/queued-merge/cancel': { request: (of) => ({ params: { id: of.sessionId } }) },
+  'POST /sessions/:id/queued-merge/include-newer': { request: (of) => ({ params: { id: of.sessionId } }) },
   'POST /sessions/:id/merge-repair': { request: (of) => ({ params: { id: of.sessionId }, body: {} }) },
   'GET /sessions/:id/merge-receipts': { request: (of) => ({ params: { id: of.sessionId } }) },
   'POST /sessions/:id/merge-receipts': {

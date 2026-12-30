@@ -71,6 +71,7 @@ import {
 import { TasksService } from '../tasks/tasks.service';
 import { MergeReceiptService } from '../sessions/merge-receipt.service';
 import { mergeFailureMessage, pinnedMergeLeftCommits } from '../sessions/pinned-merge';
+import { settleQueuedCommit } from '../sessions/queued-merge';
 import {
   bgJobActivityAfterReports,
   sameBgJobActivity,
@@ -10450,6 +10451,8 @@ export class RunnerApiController {
    * queued is logged — the owner's Check again is still there.
    */
   private async checkRecoveryAfterTurn(sessionId: string, check: RepairCheckAfter, endedAt: Date): Promise<void> {
+    await settleQueuedCommit(this.prisma, sessionId).catch((error) => this.logger.warn(
+      `the commit of ${sessionId}'s queued merge was not settled: ${error instanceof Error ? error.message : error}`));
     // First the merge this session asked for of itself during the turn: it is what the session wanted
     // done, and a recovery check queued ahead of it would leave it nothing to queue.
     if (check.merge) {
@@ -13095,6 +13098,7 @@ export class RunnerApiController {
     // gets a slot now instead of on the next ≤5s poll. Not on `released`: the operation is
     // still pending and a successor process re-runs it.
     if (!released) this.queue.notifySessionQueued(runner.id);
+    if (!released) this.sessions?.mergeSettled();
     return { ok: true };
   }
 
@@ -13308,6 +13312,7 @@ export class RunnerApiController {
     if (updated.count > 0 && dto.branchMerged === true) {
       await this.clearLandedMergeFailure(sessionId, runner.id);
     }
+    if (updated.count > 0) await settleQueuedCommit(this.prisma, sessionId);
     // Only persist the patches once we've confirmed the session is still live (count > 0);
     // a no-op update means it finalized, so its committed diff must stay authoritative.
     if (updated.count > 0 && dto.changedDiff !== undefined) {

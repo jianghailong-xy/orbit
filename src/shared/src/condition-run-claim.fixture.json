@@ -149,6 +149,7 @@
         "mcp__orbit__session_end",
         "mcp__orbit__session_interrupt",
         "mcp__orbit__session_merge",
+        "mcp__orbit__session_merge_cancel",
         "mcp__orbit__session_move",
         "mcp__orbit__session_reply",
         "mcp__orbit__session_send",
