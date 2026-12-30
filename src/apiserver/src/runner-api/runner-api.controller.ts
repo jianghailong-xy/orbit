@@ -2959,6 +2959,7 @@ export class RunnerApiController {
       try {
         for (const { sandboxId, reason } of await takePreviewMountRefusals(this.prisma, reader, dto?.previewMountRefusals)) {
           this.logger.log(`runner ${runner.id}: sandbox ${sandboxId} has its preview without its session's files (${reason})`);
+          void this.sandboxRuntime.lifecycle.previews.startReady(sandboxId);
         }
       } catch (error) {
         this.logger.warn(`runner ${runner.id}: preview mount refusals not taken this heartbeat (${(error as { code?: string })?.code ?? (error as Error)?.name})`);

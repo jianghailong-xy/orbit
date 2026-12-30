@@ -2623,8 +2623,8 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
     + 'the browser\'s nonce, and its current route owner must be the user the grant named; no other account is read or written '
     + '— preview/preview.service.ts:170',
   'GET /.orbit/stopped':
-    'Host selects only the stopped route\'s Orbit session link; no tenant response, auth cookie or signed target is returned '
-    + '— preview/preview.service.ts:208',
+    'Host selects only the stopped, starting or failed route\'s interstitial page and Orbit session link (with no reason, name, path or command); '
+    + 'no tenant response, auth cookie or signed target is returned — preview/preview.service.ts:300',
   'GET /.orbit/report':
     'Host selects a route only to render its abuse-report form; no account data or tenant content is returned '
     + '— preview/preview.service.ts:235',

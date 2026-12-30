@@ -648,10 +648,10 @@ export class ExecRelay {
     if (!report || !at || !('mountId' in request) || request.mountId === null) return;
     const mountId = request.mountId;
     this.record(async () => {
-      const heard = await reportMount(this.deps.prisma, at, report, this.cloudRunnerId);
-      if (report.standing !== true) return;
       const { lifecycle } = this.deps.runtime;
-      if (heard === 'heard') return lifecycle.previewMountChanged(this.sandbox.id);
+      const heard = await reportMount(this.deps.prisma, at, report, this.cloudRunnerId, this.deps.now(), lifecycle.previewMounts.on);
+      if (report.standing !== true) return;
+      if (heard === 'heard') return lifecycle.previewMountReported(this.sandbox.id);
       if (!(await ctlUnmount(lifecycle.kube, this.sandbox.podName!, mountId))) {
         this.deps.log.warn(`sandbox ${this.sandbox.id}: mount ${mountId} answers a wait that is over and could not be unmounted`);
         return;

@@ -6204,6 +6204,48 @@ export type SandboxPurgeReason =
  * `queueEndsAt`. `message` is on the receipt of a create or a wake that was queued at the call, or of a stop that
  * cancelled a sandbox before its first run.
  */
+/** How long Orbit holds a preview's app start back (and wakes a sleeping managed runner) while waiting for its
+ *  session's files: three minutes from the wait's start, or from when the sandbox runs if that is later. */
+export const PREVIEW_MOUNT_WAIT_MS = 3 * 60_000;
+
+/** What a running sandbox's preview is doing while connecting its session's files in the first three minutes of a wait:
+ *  - `WAKING_RUNNER`: `state === 'STARTING'`, the managed runner is asleep or starting (`"Waking your managed runner"`)
+ *  - `RUNNER_WAITING_CAPACITY`: `state === 'STARTING'`, the managed runner is `WAITING_CAPACITY` (`"Your managed runner is waiting for a free place"`)
+ *  - `CONNECTING_FILES`: `state === 'STARTING'`, the managed runner is up and connecting the mount (`"Connecting the app's files"`)
+ *  - `RECONNECTING_FILES`: `state === 'LIVE'`, the app is already up and a lost mount is being reconnected (`"Reconnecting the app's files"`)
+ *  The other steps use existing fields: Stopped (`state === 'STOPPED'`), Sandbox waits for room (`state === 'STARTING'`
+ *  with `sandbox.state === 'QUEUED'`), Sandbox wakes (`state === 'STARTING'` before `sandbox.state === 'RUNNING'`),
+ *  App starts (`state === 'STARTING'` on a `RUNNING` sandbox without `filesStep`), and Live (`state === 'LIVE'` without
+ *  `filesStep`). */
+export const SANDBOX_PREVIEW_FILES_STEPS = [
+  'WAKING_RUNNER',
+  'RUNNER_WAITING_CAPACITY',
+  'CONNECTING_FILES',
+  'RECONNECTING_FILES',
+] as const;
+export type SandboxPreviewFilesStep = (typeof SANDBOX_PREVIEW_FILES_STEPS)[number];
+
+/** Why a running sandbox's preview does not have its session's files connected, shown before `failure` and accompanied
+ *  by Try again (also when `state === 'LIVE'`):
+ *  - `RUNNER_NO_ANSWER`: three minutes passed in `WAITING` and the runner is not `WAITING_CAPACITY`
+ *  - `RUNNER_NO_CAPACITY`: three minutes passed in `WAITING` while the runner is `WAITING_CAPACITY`
+ *  - `CHECKOUT_GONE`: the runner refused with `CHECKOUT_GONE`
+ *  - `LOST_TOO_OFTEN`: the runner refused with `LOST_TOO_OFTEN`
+ *  - `OTHER_MOUNT`: another mount is live in the sandbox (or the runner refused with `OTHER_MOUNT`), so the app was not started
+ *  - `ASK_AGENT`: `NO_SETTINGS` / `MOUNT_FAILED`, or nothing to wait for (public, read-write, self-hosted, moved, woken
+ *    by another session, or made before the release) while no mount is connected
+ *  When only the app itself failed (files connected, or an app that does not use `/mnt/worktree`), `filesReason` is
+ *  absent and `failure` carries the app's own error. */
+export const SANDBOX_PREVIEW_FILES_REASONS = [
+  'RUNNER_NO_ANSWER',
+  'RUNNER_NO_CAPACITY',
+  'CHECKOUT_GONE',
+  'LOST_TOO_OFTEN',
+  'OTHER_MOUNT',
+  'ASK_AGENT',
+] as const;
+export type SandboxPreviewFilesReason = (typeof SANDBOX_PREVIEW_FILES_REASONS)[number];
+
 /** A sandbox's HTTPS preview route (apiserver managed-runners/sandbox-preview.ts `SandboxPreviewView`). */
 export interface SandboxPreviewView {
   id: string;
@@ -6220,6 +6262,13 @@ export interface SandboxPreviewView {
   cwd: string | null;
   /** Why `command` failed to start on the sandbox's present run; null otherwise. */
   failure: string | null;
+  /** Present on a stopped, wakeable preview that will reconnect its files and whose managed runner is asleep:
+   *  Start again wakes that runner (`"Your managed runner is asleep. Start again wakes it."`). */
+  runnerSleeping?: true;
+  /** Present while the sandbox runs and the preview is in the first three minutes of waiting for its files. */
+  filesStep?: SandboxPreviewFilesStep;
+  /** Present while the sandbox runs and the preview's files are not connected; shown before `failure`. */
+  filesReason?: SandboxPreviewFilesReason;
 }
 
 export interface SandboxView {

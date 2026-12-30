@@ -1,7 +1,7 @@
 import { PREVIEW_MOUNT_REFUSALS, PREVIEW_MOUNT_V1, toUuid, type PreviewMount } from '@orbit/shared';
 import type { ManagedSandboxMountMode, Prisma, PrismaClient } from '@prisma/client';
 
-import { keptMountRefused } from './kept-mount';
+import { keptMountRefused, keptMountWaitOverdue, routeNamesWorktree } from './kept-mount';
 import { accountSandboxesEnabled, inSandboxAccount, SANDBOX_SWITCH } from './managed-sandbox-capacity';
 import { accountPreviewsEnabled, publicPreviewActive } from './sandbox-preview';
 import { SESSION_END_SELECT, sessionStopsSandbox } from './sandbox-session-end';
@@ -27,11 +27,8 @@ export interface PreviewMountPlace {
 /** The states a listed sandbox is in: it runs, or it is waking and waits for no room. */
 const LISTED_STATES = ['WAKING', 'SEEDING', 'RUNNING'] as const;
 
-/** The worktree's place in the sandbox, in a command or a directory: how Orbit knows that an app needs its files. */
-const NAMES_WORKTREE = /\/mnt\/worktree(?![\w-])/;
-
 const LISTED_SELECT = {
-  id: true, keptMountSessionId: true, keptMountId: true, keptMountState: true, keptMountSince: true, runsForSessionId: true,
+  id: true, state: true, runStartedAt: true, keptMountSessionId: true, keptMountId: true, keptMountState: true, keptMountSince: true, runsForSessionId: true,
   account: { select: SANDBOX_SWITCH },
   routes: {
     where: { revokedAt: null },
@@ -60,8 +57,7 @@ async function listed(prisma: Db, place: PreviewMountPlace, where: Prisma.Manage
     && row.runsForSession.ownerId === row.accountId
     && !sessionStopsSandbox(row)
     && accountSandboxesEnabled(row.account) && accountPreviewsEnabled(row.account)
-    && row.routes.some((route) => route.startCommand !== null && !publicPreviewActive(route, now)
-      && (NAMES_WORKTREE.test(route.startCommand) || NAMES_WORKTREE.test(route.startCwd ?? ''))));
+    && row.routes.some((route) => !publicPreviewActive(route, now) && routeNamesWorktree(route)));
 }
 
 /** `previewMounts` for one runner: every preview of its sessions that is to have its files. */
@@ -74,11 +70,25 @@ export async function previewMountsFor(prisma: Db, place: PreviewMountPlace, run
   }));
 }
 
-/** The runner to ask for a beat now that this sandbox changed: its session's, when it is listed and that runner reads the list. */
-export async function previewMountRunner(prisma: Db, place: PreviewMountPlace, sandboxId: string, now: Date): Promise<string | null> {
+/** The runner to ask for a beat now that this sandbox changed, and whether a sleeping managed runner is to be woken for it. */
+export async function previewMountWake(
+  prisma: Db,
+  place: PreviewMountPlace,
+  sandboxId: string,
+  now: Date,
+): Promise<{ runnerId: string; wakeRunner: boolean } | null> {
   const [row] = await listed(prisma, place, { id: sandboxId }, now);
   const session = row?.runsForSession;
-  return session?.assignedRunner?.capabilities.includes(PREVIEW_MOUNT_V1) ? session.assignedRunnerId : null;
+  if (!row || !session?.assignedRunnerId || !session.assignedRunner?.capabilities.includes(PREVIEW_MOUNT_V1)) return null;
+  return {
+    runnerId: session.assignedRunnerId,
+    wakeRunner: row.keptMountState === 'WAITING' && !keptMountWaitOverdue(row, now),
+  };
+}
+
+/** The runner to ask for a beat now that this sandbox changed: its session's, when it is listed and that runner reads the list. */
+export async function previewMountRunner(prisma: Db, place: PreviewMountPlace, sandboxId: string, now: Date): Promise<string | null> {
+  return (await previewMountWake(prisma, place, sandboxId, now))?.runnerId ?? null;
 }
 
 /**

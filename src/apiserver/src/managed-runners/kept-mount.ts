@@ -1,4 +1,7 @@
-import type { ManagedSandbox, ManagedSandboxMountMode, Prisma } from '@prisma/client';
+import { PREVIEW_MOUNT_V1, PREVIEW_MOUNT_WAIT_MS } from '@orbit/shared';
+import type { ManagedSandbox, ManagedSandboxMountMode, ManagedSandboxRoute, Prisma } from '@prisma/client';
+
+import { SESSION_END_SELECT, sessionStopsSandbox } from './sandbox-session-end';
 
 /**
  * What a sandbox remembers of its preview's files: the `kept_mount_*` columns of `managed_sandbox`, together one wish
@@ -18,7 +21,26 @@ import type { ManagedSandbox, ManagedSandboxMountMode, Prisma } from '@prisma/cl
  */
 
 type Tx = Pick<Prisma.TransactionClient, 'managedSandbox'>;
+type ReportTx = Pick<Prisma.TransactionClient, 'managedSandbox' | 'managedSandboxRoute'>;
 type Wish = Pick<ManagedSandbox, 'keptMountSince'>;
+
+/** The worktree's place in the sandbox, in a command or a directory: how Orbit knows that an app needs its files. */
+export const NAMES_WORKTREE = /\/mnt\/worktree(?![\w-])/;
+
+/** Whether a preview route's saved start command or working directory names `/mnt/worktree`. */
+export function routeNamesWorktree(route: { startCommand: string | null; startCwd: string | null }): boolean {
+  return route.startCommand !== null && (NAMES_WORKTREE.test(route.startCommand) || NAMES_WORKTREE.test(route.startCwd ?? ''));
+}
+
+/** Whether a wait for the preview's files is past its three-minute limit (counted from the sandbox's run if later). */
+export function keptMountWaitOverdue(
+  wish: Pick<ManagedSandbox, 'state' | 'runStartedAt' | 'keptMountState' | 'keptMountSince'>,
+  now: Date,
+): boolean {
+  if (wish.keptMountState !== 'WAITING' || wish.keptMountSince === null) return false;
+  if (wish.state !== 'RUNNING' || wish.runStartedAt === null) return false;
+  return now.getTime() - Math.max(wish.keptMountSince.getTime(), wish.runStartedAt.getTime()) >= PREVIEW_MOUNT_WAIT_MS;
+}
 
 /** No wish. */
 const NO_WISH = { keptMountSessionId: null, keptMountId: null, keptMountState: null, keptMountSince: null, keptMountReason: null } as const;
@@ -27,6 +49,21 @@ const NO_WISH = { keptMountSessionId: null, keptMountId: null, keptMountState: n
 export function keptMountWait(wish: Wish, now: Date) {
   const since = wish.keptMountSince && wish.keptMountSince >= now ? new Date(wish.keptMountSince.getTime() + 1) : now;
   return { keptMountState: 'WAITING', keptMountSince: since, keptMountReason: null } as const;
+}
+
+/**
+ * The owner's Try again on a qualifying preview whose files are not connected: joins a wait that has not yet reached
+ * three minutes, or replaces an overdue or refused one with a new wait.
+ */
+export async function keptMountTryAgain<T extends Pick<ManagedSandbox, 'id' | 'state' | 'runStartedAt' | 'keptMountState' | 'keptMountSince' | 'keptMountReason'>>(
+  tx: Tx,
+  row: T,
+  now: Date,
+): Promise<T> {
+  if (row.keptMountState === 'WAITING' && !keptMountWaitOverdue(row, now)) return row;
+  const wait = keptMountWait(row, now);
+  await tx.managedSandbox.update({ where: { id: row.id }, data: wait });
+  return { ...row, ...wait };
 }
 
 /** Forget it, on the sandboxes of `where` that have one. */
@@ -69,24 +106,88 @@ export function parseMountReport(payload: Buffer): MountReport | null {
   return { unwatched, standing, filesForMs, waitSince } as MountReport;
 }
 
+const ACCOUNT_SWITCH = { preferences: true, user: { select: { preferences: true } } } as const satisfies Prisma.AccountSelect;
+
+function switchesEnabled(account: { preferences: unknown; user?: { preferences: unknown } | null } | null): boolean {
+  const prefs = ((account?.user ?? account)?.preferences ?? {}) as { sandboxesEnabled?: unknown; previewsEnabled?: unknown };
+  return prefs.sandboxesEnabled !== false && prefs.previewsEnabled !== false;
+}
+
+function routeIsPublicNow(
+  route: Pick<ManagedSandboxRoute, 'visibility' | 'publicUntil' | 'publicUntilTurnedOff' | 'revokedAt'>,
+  now: Date,
+): boolean {
+  return route.visibility === 'PUBLIC' && route.revokedAt === null
+    && (route.publicUntilTurnedOff || (route.publicUntil !== null && route.publicUntil.getTime() > now.getTime()));
+}
+
+function routeClaimGeneration(claimId: string | null | undefined, runStartedAt: Date): number {
+  const prefix = `preview-${runStartedAt.getTime()}-`;
+  if (!claimId?.startsWith(prefix)) return 0;
+  const rest = claimId.slice(prefix.length);
+  const dash = rest.indexOf('-');
+  if (dash <= 0) return 0;
+  const parsed = Number(rest.slice(0, dash));
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 0;
+}
+
+function routeUpOrStarting(
+  route: Pick<ManagedSandboxRoute, 'revokedAt' | 'startCommand' | 'peerPublicKey' | 'peerRunStartedAt' | 'startClaimId' | 'startClaimUntil'>,
+  runStartedAt: Date,
+  now: Date,
+): boolean {
+  if (route.revokedAt !== null) return false;
+  if (route.peerPublicKey !== null && route.peerRunStartedAt?.getTime() === runStartedAt.getTime()) return true;
+  return route.startCommand !== null
+    && (route.startClaimId?.startsWith(`preview-${runStartedAt.getTime()}-`) ?? false)
+    && route.startClaimUntil !== null
+    && route.startClaimUntil.getTime() > now.getTime();
+}
+
 /**
  * A standing mount that is up said so. `stale`: it was made for a wait that is over, because somebody unmounted or a
- * later wait began, and its caller ends it. A read-only one counts only from the Cloud runner its session is on.
+ * later wait began, and its caller ends it. A read-only one counts only from the Cloud runner its session is on, and in
+ * the same transaction sets a qualifying running preview back to Starting unless it is a reconnect of the same mount or
+ * its files were already there before the app's latest start.
  */
 export async function keptMountReported(
-  tx: Tx,
+  tx: ReportTx,
   mount: { sandboxId: string; mountId: string; mode: ManagedSandboxMountMode; session: { id: string; assignedRunnerId: string | null } | null },
-  waitSince: string | undefined,
+  report: Pick<MountReport, 'waitSince' | 'filesForMs'>,
   cloudRunnerId: string | null,
+  now = new Date(),
+  previewsOn = true,
 ): Promise<'heard' | 'stale'> {
   if (mount.mode === 'READ_WRITE') {
     await clearKeptMount(tx, { id: mount.sandboxId });
     return 'heard';
   }
-  const wish = await tx.managedSandbox.findUniqueOrThrow({ where: { id: mount.sandboxId }, select: { keptMountSessionId: true, keptMountSince: true } });
+  const wish = await tx.managedSandbox.findUniqueOrThrow({
+    where: { id: mount.sandboxId },
+    select: {
+      accountId: true, kind: true, state: true, runStartedAt: true, runsForSessionId: true,
+      keptMountSessionId: true, keptMountId: true, keptMountState: true, keptMountSince: true,
+      account: { select: ACCOUNT_SWITCH },
+      routes: {
+        where: { revokedAt: null },
+        select: {
+          id: true, visibility: true, publicUntil: true, publicUntilTurnedOff: true, revokedAt: true,
+          startCommand: true, startCwd: true, peerPublicKey: true, peerRunStartedAt: true,
+          startClaimId: true, startClaimUntil: true,
+        },
+      },
+      runsForSession: {
+        select: {
+          ...SESSION_END_SELECT, ownerId: true, assignedRunnerId: true,
+          assignedRunner: { select: { capabilities: true } },
+        },
+      },
+    },
+  });
   const same = mount.session !== null && wish.keptMountSessionId === mount.session.id;
-  if (waitSince !== undefined && !(same && wish.keptMountSince?.toISOString() === waitSince)) return 'stale';
+  if (report.waitSince !== undefined && !(same && wish.keptMountSince?.toISOString() === report.waitSince)) return 'stale';
   if (mount.session === null || cloudRunnerId === null || mount.session.assignedRunnerId !== cloudRunnerId) return 'heard';
+  const sameMount = wish.keptMountState === 'CONNECTED' && wish.keptMountId === mount.mountId;
   await tx.managedSandbox.update({
     where: { id: mount.sandboxId },
     data: {
@@ -94,6 +195,36 @@ export async function keptMountReported(
       ...(same ? {} : { keptMountSince: null }),
     },
   });
+  if (
+    !sameMount
+    && previewsOn
+    && wish.kind === 'LINUX'
+    && wish.state === 'RUNNING'
+    && wish.runStartedAt !== null
+    && wish.runsForSession !== null
+    && mount.session.id === wish.runsForSessionId
+    && wish.runsForSession.ownerId === wish.accountId
+    && !sessionStopsSandbox(wish)
+    && switchesEnabled(wish.account)
+    && wish.runsForSession.assignedRunner?.capabilities.includes(PREVIEW_MOUNT_V1) === true
+  ) {
+    const route = wish.routes.find((r) => !routeIsPublicNow(r, now) && routeNamesWorktree(r));
+    if (route) {
+      const latestStartMs = routeClaimGeneration(route.startClaimId, wish.runStartedAt);
+      const appUpOrStarting = routeUpOrStarting(route, wish.runStartedAt, now);
+      const filesBeforeStart = appUpOrStarting
+        && latestStartMs > 0
+        && report.filesForMs !== undefined
+        && report.filesForMs > 0
+        && now.getTime() - report.filesForMs <= latestStartMs;
+      if (!filesBeforeStart) {
+        await tx.managedSandboxRoute.update({
+          where: { id: route.id },
+          data: { peerPublicKey: null, peerRunStartedAt: null, startFailure: null, startClaimUntil: null },
+        });
+      }
+    }
+  }
   return 'heard';
 }
 

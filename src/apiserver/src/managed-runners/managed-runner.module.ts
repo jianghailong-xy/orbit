@@ -114,7 +114,12 @@ import type { SandboxRuntime } from './sandbox-worker';
       ],
       useFactory: (prisma: PrismaService, moduleRef: ModuleRef, gate?: ManagedRunnerSandboxGate, runtime?: ManagedRunnerRuntime | null, kubeClient?: (profile: ManagedRunnerProfile) => SandboxKubeClient, previewGate?: ManagedRunnerPreviewGate) => {
         const sandboxes = createSandboxRuntime({ gate: gate ?? MANAGED_RUNNER_SANDBOX_OFF, previewGate, runtime, prisma, kubeClient, notifier: sandboxSessionNotifier(moduleRef) });
-        if (sandboxes) sandboxes.lifecycle.onPreviewMounts = (runnerId) => moduleRef.get(RealtimeService, { strict: false }).notifyRunnerWake(runnerId);
+        if (sandboxes) {
+          sandboxes.lifecycle.onPreviewMounts = (runnerId) => moduleRef.get(RealtimeService, { strict: false }).notifyRunnerWake(runnerId);
+          sandboxes.lifecycle.onPreviewMountDemand = (runnerId) => {
+            void moduleRef.get(ManagedRunnerDemandService, { strict: false }).requested(runnerId, 'preview');
+          };
+        }
         return sandboxes;
       },
     },
