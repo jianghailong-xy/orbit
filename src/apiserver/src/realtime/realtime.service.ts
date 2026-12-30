@@ -1564,9 +1564,14 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
       scheduleCards?: boolean;
       /** Who the stream is for, asked for each event, when they do not see all of the account's work. */
       viewer?: () => Promise<WorkViewer>;
+      /** The person the stream is for, when `userId` is a team they act in: their own `preferences.changed` is sent
+       *  too, and nothing else of their personal account's (docs/team-design.md §8.2). */
+      personId?: string;
     } = {},
   ): Observable<ControlEvent> {
-    const { viewer } = options;
+    const { viewer, personId } = options;
+    const ofPerson = (m: HubMessage) =>
+      personId !== undefined && m.event.type === RunEventType.PREFERENCES_CHANGED && m.runId === `${RealtimeService.USER_SCOPE}${personId}`;
     const events$ = this.hub.asObservable().pipe(
       filter((m) => controlTypeFor(m.event.type) !== null),
       // `drive.changed` only for a stream that declared it (`?hints=drive_changed`), for the same reason.
@@ -1575,7 +1580,7 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
       filter((m) => options.driveSyncs === true || m.event.type !== RunEventType.DRIVE_SYNC),
       // `schedule_cards.changed` only for a stream that declared it (`?hints=schedule_cards`), like the hints below.
       filter((m) => options.scheduleCards === true || m.event.type !== RunEventType.SCHEDULE_CARDS_CHANGED),
-      mergeMap((m) => this.toControlEvent(userId, m)),
+      mergeMap((m) => this.toControlEvent(ofPerson(m) ? personId! : userId, m)),
       filter((e): e is ControlEvent => e !== null),
     );
     const seen$ = viewer
