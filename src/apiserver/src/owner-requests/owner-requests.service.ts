@@ -1402,6 +1402,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     actingSessionId: string | null,
     credential: AuthCredential | undefined,
     client: OwnerRequestClient | null = null,
+    actorId = ownerId,
   ): Promise<OwnerRequestView> {
     if (actingSessionId !== null || credential?.kind !== 'LOGIN') {
       throw new ForbiddenException({
@@ -1409,6 +1410,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
         message: 'Only the account owner, signed in without an acting session, can make this preview public.',
       });
     }
+    await assertAnswersRequest(this.prisma, ownerId, actorId, await this.get(ownerId, id));
     const answered = await withTransactionRetry(this.prisma, async (tx) => {
       const now = new Date();
       const [request] = await tx.$queryRaw<Array<{
@@ -1449,7 +1451,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       const settled = await tx.ownerRequest.updateMany({
         where: { id, ownerId, state: 'PENDING' },
         data: {
-          state: 'DONE', resolvedAt: now, resolvedByUserId: ownerId, resolvedClient: client,
+          state: 'DONE', resolvedAt: now, resolvedByUserId: actorId, resolvedClient: client,
           answer: { publicUntil: publicUntil.toISOString() } as Prisma.InputJsonValue,
         },
       });
