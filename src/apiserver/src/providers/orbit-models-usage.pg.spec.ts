@@ -21,7 +21,7 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createServer, request as httpRequest, type Server, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { connect, type AddressInfo } from 'node:net';
 import test from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -922,6 +922,33 @@ suite('orbit_model_usage: holds, settlement, expiry, peak pricing, erasure and a
       assert.equal(maxRow.input_tokens, '1500');
       assert.equal(maxRow.output_tokens, '3');
       assert.equal(maxRow.charged_amount, maxWant.toString());
+
+      // 4. The limit on an answer DeepSeek has sent whole to a client that reads nothing: settled at the limit, while the
+      //    client is still there.
+      gateway.maxRequestMs = 1_500;
+      sent = [];
+      handler = async (res) => {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        // One event larger than the sockets hold, so the client's side is full; then the end, which the gateway has but is not read.
+        res.write(msgStart(1_500, 0) + textDelta('x'.repeat(8 * 1024 * 1024)));
+        await sleep(200);
+        res.end(msgEnd(7, 1_500, 0));
+      };
+      const payload = JSON.stringify(baseBody);
+      let clientClosed = false;
+      const slow = connect(Number(new URL(base).port), '127.0.0.1');
+      slow.on('close', () => { clientClosed = true; });
+      slow.on('error', () => undefined);
+      slow.pause();
+      slow.write(`POST /api/gw/models/v1/messages HTTP/1.1\r\nhost: orbit\r\nx-api-key: ${token}\r\ncontent-type: application/json\r\ncontent-length: ${Buffer.byteLength(payload)}\r\n\r\n${payload}`);
+      const slowRow = async () => (await usageRowsForSession(sessionId))[3];
+      await waitUntil('the unread answer settled at the limit', async () => (await slowRow())?.state === 'SETTLED');
+      assert.equal(clientClosed, false, 'the client had not left');
+      assert.equal(sent[0].isClosed(), false, 'DeepSeek had sent the whole answer');
+      const settledSlow = await slowRow();
+      assert.equal(settledSlow.input_tokens, '1500');
+      assert.equal(settledSlow.output_tokens, '1');
+      slow.destroy();
     } finally {
       gateway.clock = defaultClock;
       gateway.holdCheckIntervalMs = origCheck;

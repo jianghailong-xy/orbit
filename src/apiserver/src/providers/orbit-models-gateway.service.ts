@@ -718,10 +718,10 @@ function relayMessagesStream(
     response.on('error', () => {
       void finish(false);
     });
+    // After 'end' this changes nothing. Without one the answer was cut, or the time limit destroyed one that DeepSeek had
+    // sent whole and a slow client had not read, which 'end' never follows.
     response.on('close', () => {
-      if (!response.complete && !finished) {
-        void finish(false);
-      }
+      void finish(false);
     });
     res.once('close', () => {
       if (!res.writableFinished) response.destroy();
