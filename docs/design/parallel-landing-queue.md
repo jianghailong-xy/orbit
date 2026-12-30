@@ -761,7 +761,7 @@ The production data gave no reason to change these:
 
 ### 3.12 Hold main
 
-Rules, wording and the board are in [the design](../landing-hold-design.md) (its rules are cited here as R1–R10). This section settles what it leaves open, against the code at `66652bd3f4`. Built so far: the table (migration `2522`), the switch, and a hold's own life in `projects/landing-hold.ts`, from the request to its end. Nothing waits on a hold yet. The other names below are the ones to build.
+Rules, wording and the board are in [the design](../landing-hold-design.md) (its rules are cited here as R1–R10). This section settles what it leaves open, against the code at `66652bd3f4`. Built so far: the table (migration `2522`), the switch, a hold's own life in `projects/landing-hold.ts`, the check in `projects/landing-hold-check.ts`, and the line in `projects/landing-hold-line.service.ts` for project landings and session merges (migration `2532`). Pull requests, pushes and `LAND_PROMOTION` do not ask the check yet, and the holder's Prepare is still handed out during `TAKING`. The other names below are the ones to build.
 
 #### 3.12.1 The table
 
@@ -865,17 +865,21 @@ It is an intent on the session, like `merge_after_turn_at`, and `merge_status` i
 | --- | --- |
 | `merge_held_at` | The ticket. Non-null means queued |
 | `merge_held_hold_id` | The hold it waits for |
-| `merge_held_target` | The branch asked for; null while the runner has not named it |
-| `merge_held_sha` | The commit to merge |
+| `merge_held_target` | The branch asked for; null when none was named, and then `merge_default_target` once the runner has reported it |
+| `merge_held_sha`, `merge_held_sha_asked_at` | The commit to merge. The second is set until a later report has confirmed the first |
 | `merge_held_by`, `merge_held_by_id` | As `merge_requested_by`, `merge_requested_by_id` |
-| `merge_held_recovery` | True for a recovery Apply |
+| `merge_held_by_session_id` | The session that asked, when an agent did: the one that is woken. Once sent, `merge_requested_by_session_id` |
+| `merge_held_runner_id` | The runner the session was on when it was queued |
+| `merge_held_preview_id` | The checked candidate a recovery Apply puts in; null for an ordinary merge |
 | `merge_held_skipped_at`, `merge_held_skipped_reason` | Its turn came and it could not go: `RUNNER_OFFLINE`, `NOT_CLAIMED`, `TURN_RUNNING`, `BUSY` (a merge or commit is `pending`) |
+
+Once it is sent, `merge_waited_hold_id` and `merge_waited_since` keep the hold and the ticket until whoever asked has been told how it ended. A landing passed over in the line is marked with `project_landing_candidate.land_skipped_at`.
 
 **Where it is written.** In `queueMerge`, after the gates that run today and before the step that would write `pending`. What an earlier attempt left in `merge_status` stays until the merge is dispatched.
 
 **With `merge_after_turn_at`.** The hold is looked at first. A session that merges itself during its turn on an older runner is queued at once, because a queued merge does not need the turn to end, and `merge_after_turn_at` is cleared as any queued merge clears it. If `merge_after_turn_at` was already set when the hold began, the end of the turn calls `queueMerge`, which puts it in the line then.
 
-**The commit.** `merge_held_sha` is `session.branch_sha` when the merge is queued: the last tip the runner reported, which can be about 30 s old. A runner that can merge a named commit (new capability `merge-pinned-commit/v1`) is asked for the real tip and the row is corrected once. The number of newer commits is read from `branch_commits`. Including them sets `merge_held_sha` to the newest reported tip and keeps the ticket.
+**The commit.** `merge_held_sha` is `session.branch_sha` when the merge is queued: the last tip the runner reported, which can be about 30 s old. A runner that can merge a named commit (new capability `merge-pinned-commit/v1`) reports its commits with their times within half a minute, and the row is corrected once: to the newest commit made by the time the merge was asked for. The number of newer commits is read from `branch_commits`. Including them sets `merge_held_sha` to the newest reported tip and keeps the ticket.
 
 - With the capability, the runner merges `merge_held_sha`, not the tip of the branch.
 - Without it, the commit is sent as `requiredSourceSha`. If the branch has moved, the runner answers `BRANCH_TIP_MISMATCH`, nothing is merged, and the requester is asked to queue it again (design §8).
