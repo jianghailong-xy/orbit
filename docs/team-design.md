@@ -107,6 +107,10 @@ How a person sees which account they are in (switcher, cues, cards): board `docs
 there by the owner on 2026-12-21:
 
 - Signing in opens the account last used on that device. There is no picker.
+- On the web and the Mac, the bottom-left corner names the account: the person in their own account, the team while in
+  one. Its menu holds the switcher and Create a team, and the Orbit name stays at the top (decided 2026-12-30, after
+  the built app was seen). iPhone, iPad and Android name the account at the top of the drawer, whose foot has no
+  account menu.
 - A team's colour is derived from its name, so it needs no column, no setting and no role to pick it.
 - "Waiting on you" lists the current account's items and points to the other accounts with their counts. There is
   no list merged across accounts, which keeps every list inside one account's filter.

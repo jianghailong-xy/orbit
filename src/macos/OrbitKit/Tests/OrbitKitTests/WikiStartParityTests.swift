@@ -803,8 +803,9 @@ final class WikiStartParityTests: XCTestCase {
                    in: Self.dialog)
         assertSays(dialog, "const chosen = picked ?? wikiWorkspaceDefault(offered, { current, from: fromWorkspace(offered) });", in: Self.dialog)
         assertSays(dialog, "const chosen = picked ?? wikiWorkspaceDefault(offered, { current: asked, from: fromWorkspace(offered) });", in: Self.dialog)
-        assertSays(dialog, "workspaceNote={choice?.repository ? wikiCreateRepositoryNote(choice.repository) : currentTranslator().t('wiki.repoFromNote')}", in: Self.dialog)
-        assertOrder(dialog, ["title: wikiRepositoryTitle(choice!.repository!),", "repoUrl: choice!.repoUrl!,", "maintenance,"], "what makes a wiki")
+        assertSays(dialog, "workspaceNote={choice?.repository ? wikiCreateRepositoryNote(choice.repository) : choice ? wikiCreateFolderNote() : currentTranslator().t('wiki.repoFromNote')}", in: Self.dialog)
+        assertOrder(dialog, ["title: choice!.repository ? wikiRepositoryTitle(choice!.repository) : choice!.name || choice!.label,",
+                             "...(choice!.repository ? { repoUrl: choice!.repoUrl! } : {}),", "maintenance,"], "what makes a wiki")
 
         let settings = try native("Views/WikiSettingsView.swift")
         assertSays(settings, ".sheet(isPresented: $settingUp) { WikiSetUpSheet(wiki: wiki, space: space) }", in: "WikiSettingsView.swift")
@@ -833,7 +834,7 @@ final class WikiStartParityTests: XCTestCase {
                             "model.showToast(WikiCopy.settingsSaved(l10n))", "await wiki.loadSpaceWorkspaces(space)"], "Set up maintenance")
         let create = try slice(settings, from: "struct WikiCreateSheet: View {", to: "struct WikiSettingsView: View {")
         assertSays(dialog, "const groups = wikiRepositoryGroups(choices, (spaces.data ?? []).map((space) => space.repoUrlNorm));", in: Self.dialog)
-        assertSays(dialog, "const offered = wikiCreateOffered(groups);", in: Self.dialog)
+        assertSays(dialog, "const offered = [...wikiCreateOffered(groups), ...folders.filter((row) => !row.hasWiki).map((row) => row.choice)];", in: Self.dialog)
         assertSays(dialog, "const asked = offered.find((row) => sameId(row.id, workspaceId))?.id ?? null;", in: Self.dialog)
         assertOrder(create, ["WikiStartLogic.repositoryGroups(model.wikiWorkspaceChoices, wikis: wiki.spaces.map(\\.repoUrlNorm))",
                              "let offered = WikiStartLogic.createOffered(groups)",
@@ -857,7 +858,7 @@ final class WikiStartParityTests: XCTestCase {
     /// space. An address that names no wiki is the web's alone: a native page has none.
     func testAnAccountWithNoWikiGetsTheCard() throws {
         let card = try web(Self.card)
-        assertSays(card, "const card = wikiStartFirstCard(!read || choices.some((choice) => choice.repository !== null));", in: Self.card)
+        assertSays(card, "const card = wikiStartFirstCard(!read || choices.length > 0);", in: Self.card)
         assertSays(card, "<WikiStartSteps card={card} busy={false} onAction={() => setCreating(true)}", in: Self.card)
 
         let screens = try native("Views/WikiScreens.swift")
@@ -909,7 +910,7 @@ final class WikiStartParityTests: XCTestCase {
                           "{t('sessions.ownerRequestWikiOffline')}", "<Fact label={t('sessions.ownerRequestWikiMaintenance')}>",
                           "t('sessions.ownerRequestWikiMaintenanceOn'"], "the web's facts")
         assertOrder(web, ["onClick={() => end.mutate({ to: 'create-wiki', body: {} })}", "{t('sessions.ownerRequestWikiChangeSettings')}",
-                          "onClick={() => end.mutate({ to: 'decline', body: { reason: WIKI_CREATE_NOT_HERE } })}",
+                          "onClick={() => end.mutate({ to: 'decline', body: { reason: request.repoUrlNorm ? WIKI_CREATE_NOT_HERE : englishTranslator.t('sessions.ownerRequestWikiNotThisWorkspace') } })}",
                           "<WikiCreateDialog workspaceId={request.workspaceId ?? null}"], "the web's buttons")
 
         let card = try native("Views/OwnerRequestViews.swift")

@@ -25,7 +25,7 @@ struct SettingsChangeCardView: View {
     var body: some View {
         Group {
             if request.state == .declined {
-                folded(l10n.t(OrbitL10n.Sessions.ownerRequestDeclined), symbol: "xmark.circle.fill", tint: .red)
+                folded(l10n.t(OrbitL10n.Sessions.ownerRequestDeclined) + appModel.byAnother(request, l10n), symbol: "xmark.circle.fill", tint: .red)
             } else if request.state == .done {
                 VStack(alignment: .leading, spacing: 4) {
                     SettingsChangeDoneLine(request: request)
@@ -54,7 +54,7 @@ struct SettingsChangeCardView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(SettingsChangeCopy.heading(entries.count, l10n: l10n)).font(.headline)
             details
-            if declining { declineForm } else { actions }
+            CardAnswer { if declining { declineForm } else { actions } }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -206,7 +206,7 @@ struct SettingsChangeDoneLine: View {
     var body: some View {
         let undoBody = SettingsFromConversation.undoBody(request: request, user: appModel.user)
         HStack(spacing: 6) {
-            Text(SettingsChangeCopy.changed(SettingsFromConversation.entries(request.payload).count, l10n: l10n))
+            Text(SettingsChangeCopy.changed(SettingsFromConversation.entries(request.payload).count, l10n: l10n) + appModel.byAnother(request, l10n))
             if undone {
                 Text("·").foregroundStyle(.secondary)
                 Text(l10n.t(OrbitL10n.Sessions.approvalSettingsUndone)).foregroundStyle(.secondary)
