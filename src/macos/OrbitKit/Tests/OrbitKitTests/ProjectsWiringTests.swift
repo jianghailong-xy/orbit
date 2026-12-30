@@ -335,6 +335,16 @@ final class ProjectsWiringTests: XCTestCase {
                                    "OrbitMenuAction(AppSection.settings.title(l10n: l10n)", "model.openSettings(page: .general)",
                                    "OrbitL10n.Auth.signOut", "role: .destructive"],
                           "the web-aligned account menu")
+        // The accounts stand between the profile and the rest; the foot itself is the person, or the team on screen.
+        try assertInOrder(footer, ["model.openSettings(page: .profile)", "accountSections()", "AccountMenuLogic.appearanceTitle(l10n: l10n)"],
+                          "the accounts in the menu")
+        XCTAssertTrue(footer.contains("if let team = accounts.team { AccountMark(account: team) } else { AccountAvatar(name: person) }"))
+        XCTAssertTrue(footer.contains(".orbitTooltip(collapsed ? display : \"\", side: .trailing)"), "the rail names it in a tooltip")
+        XCTAssertFalse(main.contains("Settings · Help"))
+        for mac in [main, code(try appSource("Views/CollapsedSidebarRail.swift"))] {
+            XCTAssertFalse(mac.contains("AccountSwitchRow"), "no account row at the top (owner ruling, 2026-12-30)")
+            XCTAssertTrue(mac.contains(".overlay(alignment: .top) { TeamColorLine() }"), "the team's colour line stays")
+        }
         XCTAssertFalse(footer.contains("Button { model.selectedSection = .settings }"),
                        "no gear beside the account (owner ruling 3): Settings is in the menu, and ⌘,")
         XCTAssertTrue(footer.contains("for row in machines.rows"),
