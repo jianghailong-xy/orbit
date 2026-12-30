@@ -266,15 +266,16 @@ final class MarkdownTests: XCTestCase {
 
     // MARK: - splitStreamingMarkdown (progressive streaming)
 
-    /// Assert the split matches, and always that it's lossless (`stable + tail + fence == source`) — the
+    /// Assert the split matches, and always that it's lossless (the parts add up to the source) — the
     /// parts render adjacently, so a dropped or duplicated character would corrupt the reply.
-    private func assertSplit(_ source: String, stable: String, tail: String, fence: String = "",
+    private func assertSplit(_ source: String, stable: String, tail: String, open: String = "", undecided: String = "",
                              file: StaticString = #filePath, line: UInt = #line) {
-        let (s, t, f) = splitStreamingMarkdown(source)
-        XCTAssertEqual(String(s), stable, "stable", file: file, line: line)
-        XCTAssertEqual(String(t), tail, "tail", file: file, line: line)
-        XCTAssertEqual(String(f), fence, "fence", file: file, line: line)
-        XCTAssertEqual(String(s) + String(t) + String(f), source, "lossless", file: file, line: line)
+        let parts = splitStreamingMarkdown(source)
+        XCTAssertEqual(String(parts.stable), stable, "stable", file: file, line: line)
+        XCTAssertEqual(String(parts.tail), tail, "tail", file: file, line: line)
+        XCTAssertEqual(String(parts.open), open, "open", file: file, line: line)
+        XCTAssertEqual(String(parts.undecided), undecided, "undecided", file: file, line: line)
+        XCTAssertEqual(String(parts.stable + parts.tail + parts.open + parts.undecided), source, "lossless", file: file, line: line)
     }
 
     func testSplitEmptyAndNoBoundaryYet() {
@@ -296,23 +297,23 @@ final class MarkdownTests: XCTestCase {
 
     func testSplitOpenFenceIsItsOwnPart() {
         assertSplit("intro\n\n```py\ncode\n",
-                    stable: "intro\n\n", tail: "", fence: "```py\ncode\n")
+                    stable: "intro\n\n", tail: "", open: "```py\ncode\n")
         // A blank line *inside* the open fence is not a block boundary.
         assertSplit("intro\n\n```py\ndef f():\n\n    return 1\n",
-                    stable: "intro\n\n", tail: "", fence: "```py\ndef f():\n\n    return 1\n")
+                    stable: "intro\n\n", tail: "", open: "```py\ndef f():\n\n    return 1\n")
         // A paragraph right above the fence is still plain text.
-        assertSplit("run this:\n```sh\nls", stable: "", tail: "run this:\n", fence: "```sh\nls")
+        assertSplit("run this:\n```sh\nls", stable: "", tail: "run this:\n", open: "```sh\nls")
     }
 
     func testAnOpenFenceDrawsTheBlockItClosesAs() {
         let code = MarkdownBlock.code(language: "text", code: "Zadig\n├── Reforge")
-        XCTAssertEqual(parseMarkdownBlocks(String(splitStreamingMarkdown("```text\nZadig\n├── Reforge").fence)), [code])
+        XCTAssertEqual(parseMarkdownBlocks(String(splitStreamingMarkdown("```text\nZadig\n├── Reforge").open)), [code])
         XCTAssertEqual(parseMarkdownBlocks(String(splitStreamingMarkdown("```text\nZadig\n├── Reforge\n```").stable)), [code])
     }
 
     func testSplitFenceClosesOnlyAtItsOwnMark() {
-        assertSplit("````md\n```py\nx\n```\n\ny", stable: "", tail: "", fence: "````md\n```py\nx\n```\n\ny")
-        assertSplit("~~~\n```\n", stable: "", tail: "", fence: "~~~\n```\n")
+        assertSplit("````md\n```py\nx\n```\n\ny", stable: "", tail: "", open: "````md\n```py\nx\n```\n\ny")
+        assertSplit("~~~\n```\n", stable: "", tail: "", open: "~~~\n```\n")
         // Inline code in three backticks opens nothing.
         assertSplit("```ls``` lists\n\nnext", stable: "```ls``` lists\n\n", tail: "next")
     }
@@ -332,6 +333,29 @@ final class MarkdownTests: XCTestCase {
         // Before the blank line the heading is raw tail; once it lands the heading is stable.
         assertSplit("## Title", stable: "", tail: "## Title")
         assertSplit("## Title\n\nbody", stable: "## Title\n\n", tail: "body")
+    }
+
+    func testSplitATableIsDrawnAsOneFromItsSecondLine() {
+        // Its first line waits, undrawn, for the line that decides it.
+        assertSplit("intro\n\n| a |", stable: "intro\n\n", tail: "", undecided: "| a |")
+        assertSplit("| a |\n", stable: "", tail: "", undecided: "| a |\n")
+        assertSplit("| a |\n|--", stable: "", tail: "", undecided: "| a |\n|--")
+        assertSplit("| a |\n|---|\n", stable: "", tail: "", open: "| a |\n|---|\n")
+        assertSplit("see:\n| a |\n|---|\n| 1", stable: "", tail: "see:\n", open: "| a |\n|---|\n| 1")
+        assertSplit("| a |\n|---|\n| 1 |\n\nnext", stable: "| a |\n|---|\n| 1 |\n\n", tail: "next")
+        assertSplit("| a |\n|---|\n```sh\nls", stable: "| a |\n|---|\n", tail: "", open: "```sh\nls")
+    }
+
+    func testSplitALineWithBarsThatIsNoTableIsPlainText() {
+        assertSplit("| a |\nprose", stable: "", tail: "| a |\nprose")
+        assertSplit("a | b\nprose", stable: "", tail: "a | b\nprose")
+        assertSplit("| a |\n\nprose", stable: "| a |\n\n", tail: "prose")
+    }
+
+    func testAnOpenTableDrawsAsATable() {
+        let open = String(splitStreamingMarkdown("| a | b |\n|---|---|\n| 1 | 2 |\n| 3").open)
+        guard case .table? = parseMarkdownBlocks(open).first else { return XCTFail("drawn as \(parseMarkdownBlocks(open))") }
+        XCTAssertEqual(parseMarkdownBlocks(open).count, 1)
     }
 
     // MARK: bold that CJK punctuation leaves drawn with its stars
