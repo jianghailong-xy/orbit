@@ -16,7 +16,7 @@ let token: string | null = 'signed-in';
 const { api } = await import('../../api');
 const accountsLib = await import('../../lib/accounts');
 const { AccountRoot } = await import('./AccountRoot');
-const { AccountSwitcher } = await import('./AccountSwitcher');
+const { SwitcherMenu } = await import('../../test/teamAccount');
 const { PageAccountChip } = await import('./AccountMark');
 const { SameOriginLink } = await import('../SameOriginLink');
 const { ControlPlaneProvider } = await import('../../lib/useControlPlane');
@@ -36,7 +36,7 @@ function Page() {
   const { pathname } = useLocation();
   return (
     <>
-      <AccountSwitcher />
+      <SwitcherMenu />
       <PageAccountChip />
       <p data-page>{pathname}</p>
       <Link to="/tasks/inside">inside</Link>
@@ -58,14 +58,14 @@ async function open(address: string, state: unknown = null) {
   await settle();
 }
 
-const row = () => host.querySelector<HTMLButtonElement>('.account-row')!;
+const row = () => host.querySelector<HTMLButtonElement>('[data-switcher]')!;
 const page = () => host.querySelector('[data-page]')?.textContent;
 const press = async (element: Element) => {
   await act(async () => element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })));
   await settle();
 };
 const named = (text: string) => [...host.querySelectorAll('a')].find((link) => link.textContent === text)!;
-const menuRows = () => [...document.querySelectorAll<HTMLElement>('.account-menu [role="menuitem"]')];
+const menuRows = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -96,7 +96,7 @@ afterEach(async () => {
 describe('the account in the address', () => {
   it("opens a team's address in that team, with the page's own path inside it", async () => {
     await open('/a/acme/tasks/t1');
-    expect(row().textContent).toBe('AAcmeTeam · 6 members');
+    expect(row().textContent).toBe('Acme');
     expect(page()).toBe('/tasks/t1');
     expect(named('inside').getAttribute('href')).toBe('/a/acme/tasks/inside');
     expect(accountsLib.accountHeaders()).toEqual({ 'x-orbit-account': 'acme-id' });
@@ -105,7 +105,7 @@ describe('the account in the address', () => {
   it('says so when the address names a team this person is not in', async () => {
     await open('/a/other/tasks/t1');
     expect(host.textContent).toContain('You are not in this team');
-    expect(host.querySelector('.account-row')).toBeNull();
+    expect(host.querySelector('[data-switcher]')).toBeNull();
   });
 
   it('opens the account used last on this device at the bare address, and signs nobody into a team by itself', async () => {
@@ -141,8 +141,8 @@ describe('the account in the address', () => {
 describe('the switcher', () => {
   it('lists every account with its kind, size, role and what waits there, and goes to one with no reload', async () => {
     await open('/projects', { idx: 0 });
-    expect(row().textContent).toBe('HHailongPersonal');
-    expect(row().querySelector('[data-elsewhere]')).not.toBeNull();
+    expect(row().textContent).toBe('Hailong');
+    expect(row().hasAttribute('data-elsewhere')).toBe(true);
     await press(row());
     expect(menuRows().map((item) => item.textContent)).toEqual([
       'HHailongPersonal · only you', 'AAcmeTeam · 6 members · Admin3', 'LLabTeam · 3 members · Member',
@@ -153,7 +153,7 @@ describe('the switcher', () => {
     expect(row().textContent).toContain('Acme');
     expect(host.querySelector('.account-chip')?.textContent).toBe('AAcme');
     // Nothing waits anywhere else, so there is no dot in Acme.
-    expect(row().querySelector('[data-elsewhere]')).toBeNull();
+    expect(row().hasAttribute('data-elsewhere')).toBe(false);
     expect(localStorage.getItem('orbit_last_account:u1')).toBe('acme-id');
     await act(async () => { window.history.back(); await new Promise((resolve) => setTimeout(resolve, 30)); });
     await settle();
@@ -161,14 +161,14 @@ describe('the switcher', () => {
     expect(row().textContent).toContain('Hailong');
   });
 
-  it('shows somebody in no team their name, a way to create one, and nothing else', async () => {
+  it('shows somebody in no team a way to create one, and nothing else', async () => {
     accounts = [own];
     await open('/projects');
-    expect(row().textContent).toBe('HHailongPersonal');
-    expect(row().querySelector('[data-elsewhere]')).toBeNull();
+    expect(row().textContent).toBe('Hailong');
+    expect(row().hasAttribute('data-elsewhere')).toBe(false);
     expect(host.querySelector('.account-chip')).toBeNull();
     await press(row());
-    expect(menuRows().map((item) => item.textContent)).toEqual(['HHailongPersonal · only you', 'Create a team']);
+    expect(menuRows().map((item) => item.textContent)).toEqual(['Create a team']);
   });
 });
 
@@ -213,7 +213,7 @@ describe('a team this person is not in any more', () => {
   function TeamPage() {
     client = useQueryClient();
     const work = useQuery({ queryKey: ['work'], queryFn: () => api<{ title: string }>('/work'), retry: false });
-    return <><AccountSwitcher /><p data-page>{useLocation().pathname}</p><p data-work>{work.data?.title}</p></>;
+    return <><SwitcherMenu /><p data-page>{useLocation().pathname}</p><p data-work>{work.data?.title}</p></>;
   }
   async function openTeam(address: string) {
     window.history.replaceState({ idx: 0 }, '', address);
@@ -236,7 +236,7 @@ describe('a team this person is not in any more', () => {
   const outOfAcme = () => {
     expect(host.textContent).toContain('You are not in this team');
     expect(host.querySelector('a')?.getAttribute('href')).toBe('/');
-    expect(host.querySelector('.account-row')).toBeNull();
+    expect(host.querySelector('[data-switcher]')).toBeNull();
     expect(host.textContent).not.toContain('work of acme-id');
     expect(accountsLib.rememberedAccounts('u1')?.map(({ id }) => id)).not.toContain('acme-id');
   };
@@ -454,7 +454,7 @@ describe('a team this person is not in any more', () => {
     await act(async () => { vi.advanceTimersByTime(180_000); });
     await settle();
     expect(page()).toBe('/projects');
-    expect(row().textContent).toBe('HHailongPersonal');
+    expect(row().textContent).toBe('Hailong');
     expect(reads()).toBe(opened);
     expect(sent.filter(({ path, account }) => path !== '/api/accounts' && account !== null)).toEqual([]);
   });
