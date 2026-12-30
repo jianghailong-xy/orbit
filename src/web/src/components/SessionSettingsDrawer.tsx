@@ -11,6 +11,7 @@ import {
   putShareLink,
   restartSession,
   turnOffShareLink,
+  type ApiError,
   type SessionDetail,
 } from '../api';
 import { copyText } from '../lib/clipboard';
@@ -263,7 +264,9 @@ export function SessionSettingsDrawer({
       ]);
     },
     onError: (error: Error, { id }) => {
-      message.error(error.message);
+      // The new machine is still checking out. The session itself says how that ends.
+      if ((error as ApiError).code === 'MACHINE_SWITCH_RUNNING') message.info(error.message);
+      else message.error(error.message);
       void qc.invalidateQueries({ queryKey: ['session', id, 'move-targets'], exact: true });
     },
   });
