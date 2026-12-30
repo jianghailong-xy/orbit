@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { GUIDE_FEEDBACK_KINDS, GUIDE_FEEDBACK_REPORT_CHARS, GUIDE_FEEDBACK_TITLE_CHARS, type FeedbackUnreadList, type FeedbackUpdate, type GuideFeedbackCard } from '@orbit/shared';
+import { GUIDE_FEEDBACK_KINDS, GUIDE_FEEDBACK_REPORT_CHARS, GUIDE_FEEDBACK_TITLE_CHARS, type FeedbackUnreadList, type GuideFeedbackCard } from '@orbit/shared';
 import { feedbackUnreadQuery, helpAskQuery, readFeedbackUpdates, sendGuideFeedback } from '../../lib/help/helpAsk';
 import { useLocale } from '../../lib/locale';
 import { AttachmentImage } from '../Transcript';
@@ -10,13 +10,13 @@ import { FEEDBACK_STATUS_KEY, FeedbackReport, FeedbackStatus } from './FeedbackP
 // The guide's Send feedback card in its panel (docs/mocks/guide-in-ask boards 08 and 09; docs/guide-in-ask-design.md §4.9): a
 // bug report or a feature request the guide filled in from the conversation. The person reads it, who gets it and what
 // goes with it, and confirms; Edit opens the words for a change. Nothing is sent before they confirm. What the
-// admins and their agents tell them afterwards is on the same card (board 11).
+// admins and their agents tell them afterwards is on the same card (boards 11 and 12).
 
 /**
  * What the person has done to a card they have not sent yet, by card. The panel unmounts its conversation when it is
  * closed or shows another one, and their edits must still be there when they come back.
  */
-interface Edits { feedback: GuideFeedbackCard['feedback']; title: string; report: string; includePage: boolean; leftOut: string[]; editing: boolean; closed: boolean }
+interface Edits { feedback: GuideFeedbackCard['feedback']; title: string; report: string; includePage: boolean; leftOut: string[]; editing: boolean; closed: boolean; opened: boolean }
 const kept = new Map<string, Edits>();
 
 /** The card the panel was asked to show (`showGuideFeedback`), until it has. */
@@ -32,10 +32,16 @@ export function showGuideFeedback(feedbackId: string) {
 /** Tall enough for the whole draft, up to a height that still leaves the buttons in view. */
 const rowsFor = (report: string) => Math.min(16, Math.max(4, report.split('\n').length + 1));
 
-export function GuideFeedbackView({ askId, card, pageLabel }: { askId: string; card: GuideFeedbackCard; pageLabel: string | null }) {
+export function GuideFeedbackView({ askId, card, pageLabel, superseded }: {
+  askId: string;
+  card: GuideFeedbackCard;
+  pageLabel: string | null;
+  /** The conversation has a later card: while unsent, this one folds to a line, so that one problem is not sent twice. */
+  superseded: boolean;
+}) {
   const { t, resolved } = useLocale();
   const qc = useQueryClient();
-  const [draft, setDraft] = useState<Edits>(() => kept.get(card.id) ?? { feedback: card.feedback, title: card.title, report: card.report, includePage: true, leftOut: [], editing: false, closed: false });
+  const [draft, setDraft] = useState<Edits>(() => kept.get(card.id) ?? { feedback: card.feedback, title: card.title, report: card.report, includePage: true, leftOut: [], editing: false, closed: false, opened: false });
   const edit = (change: Partial<Edits>) => {
     const next = { ...draft, ...change };
     kept.set(card.id, next);
@@ -44,6 +50,7 @@ export function GuideFeedbackView({ askId, card, pageLabel }: { askId: string; c
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [shown, setShown] = useState(false);
+  const [allUpdates, setAllUpdates] = useState(false);
   const kindName = (kind: GuideFeedbackCard['feedback']) => t(kind === 'bug' ? 'common.feedbackBug' : 'common.feedbackRequest');
   /** The time, with the day unless it is today. */
   const time = (at: string | null) => {
@@ -52,25 +59,47 @@ export function GuideFeedbackView({ askId, card, pageLabel }: { askId: string; c
     return new Date(at).toLocaleString(resolved, { ...day, hour: '2-digit', minute: '2-digit' });
   };
   const el = useUpdatesRead(askId, card);
-  // Which updates were unread when the card was drawn: New stays above them while the person reads.
+  // Which updates were unread when the card was drawn: their dots stay while the person reads.
   const fresh = useRef(new Set<string>());
   if (card.state === 'sent') {
     for (const update of card.updates) if (!update.read) fresh.current.add(update.id);
-    const firstNew = card.updates.find((update) => fresh.current.has(update.id))?.id;
+    const newest = [...card.updates].reverse();
+    // An unread one is never folded: a card on screen counts as read.
+    const visible = allUpdates ? newest : newest.filter((update, i) => i === 0 || fresh.current.has(update.id));
+    const earlier = newest.length - visible.length;
     return (
       <div ref={el} className="guide-card guide-feedback" data-guide-feedback="sent">
-        {card.updates.length > 0 || card.status !== 'new' ? (
-          <div className="guide-card-head"><span>{t('common.feedbackYours')}</span>{card.status && <FeedbackStatus status={card.status} />}</div>
-        ) : (
-          <div className="guide-card-head guide-feedback-sent">{t('common.feedbackSent')}</div>
+        <div className="guide-feedback-top">
+          <div className="guide-feedback-name">
+            <span className="guide-feedback-kind">{t(card.feedback === 'bug' ? 'common.feedbackYourBug' : 'common.feedbackYourRequest')}</span>
+            {card.title}
+          </div>
+          {card.status === 'new' ? <span className="feedback-status" data-status="sent">{t('common.feedbackSent')}</span> : card.status && <FeedbackStatus status={card.status} />}
+        </div>
+        {visible.length > 0 && (
+          <div className="guide-feedback-updates">
+            {visible.map((update, i) => {
+              const marked = update.status && t('common.feedbackMarked', { status: t(FEEDBACK_STATUS_KEY[update.status]) });
+              return (
+                <div key={update.id} className="guide-feedback-update" data-fresh={fresh.current.has(update.id) || undefined}>
+                  {fresh.current.has(update.id) && <span className="guide-feedback-dot" role="img" aria-label={t('common.feedbackNew')} />}
+                  {update.note ?? marked}
+                  <span className="guide-card-note">
+                    {[time(update.at), update.note && marked].filter(Boolean).join(' · ')}
+                    {earlier > 0 && i === visible.length - 1 && (
+                      <>
+                        {' · '}
+                        <button type="button" className="guide-card-link" onClick={() => setAllUpdates(true)}>{t('common.feedbackEarlier', { count: earlier })}</button>
+                      </>
+                    )}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
         )}
-        <div className="guide-card-title">{t('common.feedbackSentLine', { kind: kindName(card.feedback), title: card.title })}</div>
-        {card.updates.map((update) => (
-          <Update key={update.id} update={update} time={time(update.at)} firstNew={update.id === firstNew} fresh={fresh.current.has(update.id)} />
-        ))}
-        <div className="guide-card-note">
-          {t('common.feedbackSentAt', { time: time(card.sentAt) })}
-          {' · '}
+        <div className="guide-feedback-when">
+          <span>{t('common.feedbackSentAt', { time: time(card.sentAt) })}</span>
           <button type="button" className="guide-card-link" aria-expanded={shown} onClick={() => setShown(!shown)}>
             {t(shown ? 'common.feedbackHideSent' : 'common.feedbackShowSent')}
           </button>
@@ -83,6 +112,14 @@ export function GuideFeedbackView({ askId, card, pageLabel }: { askId: string; c
     );
   }
   if (draft.closed) return null;
+  if (superseded && !draft.opened) {
+    return (
+      <div className="guide-feedback-earlier" data-guide-feedback="earlier">
+        <span>{t('common.feedbackEarlierDraft')}</span>
+        <button type="button" className="guide-card-link" onClick={() => edit({ opened: true })}>{t('common.feedbackEarlierShow')}</button>
+      </div>
+    );
+  }
 
   const { editing } = draft;
   const empty = !draft.title.trim() || !draft.report.trim();
@@ -184,22 +221,6 @@ export function GuideFeedbackView({ askId, card, pageLabel }: { askId: string; c
   );
 }
 
-function Update({ update, time, firstNew, fresh }: { update: FeedbackUpdate; time: string; firstNew: boolean; fresh: boolean }) {
-  const { t } = useLocale();
-  const by = update.by && (update.agent ? t('common.feedbackByAgent', { name: update.by }) : update.by);
-  return (
-    <>
-      {firstNew && <div className="guide-feedback-new">{t('common.feedbackNew')}</div>}
-      <div className="guide-feedback-update" data-fresh={fresh || undefined}>
-        {update.note}
-        <span className="guide-card-note">
-          {[by, time, update.status && t('common.feedbackMarked', { status: t(FEEDBACK_STATUS_KEY[update.status]) })].filter(Boolean).join(' · ')}
-        </span>
-      </div>
-    </>
-  );
-}
-
 /** Marks the card's updates read once the card is on screen, and brings the card there when the panel was asked for it. */
 function useUpdatesRead(askId: string, card: GuideFeedbackCard) {
   const qc = useQueryClient();
@@ -234,8 +255,8 @@ function useUpdatesRead(askId: string, card: GuideFeedbackCard) {
       observer.disconnect();
       void read();
     });
-    // The newest one is the last thing said on the card.
-    observer.observe([...el.current.querySelectorAll('.guide-feedback-update')].at(-1) ?? el.current);
+    // The oldest unread one stands below the others.
+    observer.observe([...el.current.querySelectorAll('[data-fresh]')].at(-1) ?? el.current);
     return () => observer.disconnect();
   }, [askId, card.id, lastUnread, qc]);
   return el;
