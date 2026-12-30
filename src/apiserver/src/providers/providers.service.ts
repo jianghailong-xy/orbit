@@ -52,12 +52,14 @@ import { ownsNoModels, withPreset } from './preset-overlay';
 import { keyCredential, keyRowEngine, usableProviderScope } from './custom-provider';
 import { cursorKeyCheckers, cursorKeyCheckRelay } from './cursor-key-check-relay';
 import { RUNNER_BEATS } from '../runners/runner-presence';
-import { openCodeKeyModel, regionSiblings } from '@orbit/shared';
+import { openCodeKeyModel, ORBIT_MODELS, regionSiblings } from '@orbit/shared';
 import { storedCredential } from './engine-provider';
 import { geminiApiModel, isInternalHost } from './held-key';
 import { keyFingerprint } from './provider-engine-resolution';
 import { LANDING_PROVIDER_SLUG, pickFreeSlug, slugBase } from './provider-slug';
-import { ORBIT_MODELS_PROVIDER_SLUG } from './orbit-models';
+import { ORBIT_MODELS_PROVIDER_SLUG, orbitModelsEnabled } from './orbit-models';
+import { hasOrbitModelsCredit } from './orbit-models-credit';
+import { ownerModels } from '../free-model-trial/free-model-trial';
 import { ACCOUNT_MODELS_SELECT, keyCanRun, offeredModelsField, poolOfferedModels } from './codex-pool-models';
 import { assertEngineSession } from '../sessions/engine-session';
 import { usablePoolScope } from './usable-pools';
@@ -115,6 +117,22 @@ export interface UsableProvider {
   /** A Codex pool's: the only models of the runner's Codex catalogue its accounts' plans allow, when that is
    *  known (codex-pool-models.ts). Absent: the whole catalogue. */
   offeredModels?: string[];
+  /** Orbit's own models': whether the owner accepted their free credit. Until then every door refuses them, and only the
+   *  owner can accept it, in the app. Absent on every other entry. */
+  accepted?: boolean;
+}
+
+/** Orbit's own models (docs/orbit-models-design.md) as the provider lists name them. */
+function orbitModelsEntry() {
+  return {
+    slug: ORBIT_MODELS_PROVIDER_SLUG,
+    label: 'Orbit',
+    runtime: AgentProvider.OPENCODE as string,
+    engines: [AgentProvider.OPENCODE],
+    builtin: false,
+    models: ORBIT_MODELS.map((model) => ({ ...model })),
+    defaultModel: ORBIT_MODELS[0].value,
+  };
 }
 
 /** Why a Cursor key check came to NO_RUNNER: no runner of the caller's can check one, those that can are
@@ -436,7 +454,7 @@ export class ProvidersService {
     // machine running the session: a runner reports the account its own CLI is logged into, which
     // is a different account from a BYOK key. id/ownerId/baseUrl/apiKeyEnc are selected only to
     // ask that credential and are dropped here — this payload stays keyless and endpointless.
-    return rows.map(({ id, ownerId, baseUrl, apiKeyEnc, ...picker }) => {
+    const pickers = rows.map(({ id, ownerId, baseUrl, apiKeyEnc, ...picker }) => {
       // Every engine this key runs on, its default first (docs/provider-engine-contract.md §6.3):
       // whether it holds a Claude subscription token is this side's to say, holding the key.
       const engines = keyEngines({ ...picker, baseUrl, apiKeyEnc });
@@ -449,6 +467,10 @@ export class ProvidersService {
         runsOnOpenCode: engines.includes(AgentProvider.OPENCODE),
       };
     });
+    // Orbit's own models, after the person's own, once they accepted the free credit; the offer is GET /api/free-model-trial's.
+    if (!orbitModelsEnabled() || !(await hasOrbitModelsCredit(this.prisma, userId))) return pickers;
+    const { builtin: _builtin, ...orbit } = orbitModelsEntry();
+    return [...pickers, { ...orbit, presetSlug: null, followsPreset: false, planUsage: null, runsOnOpenCode: true }];
   }
 
   /**
@@ -543,7 +565,19 @@ export class ProvidersService {
           ...offeredModelsField(offered),
         };
       }),
+      ...await this.orbitModelsUsable(ownerId),
     ];
+  }
+
+  /**
+   * Orbit's own models in listUsable: for an account that accepted their free credit, and for a person they are offered to,
+   * saying that nobody has. An agent reads that here and tells its owner; it cannot accept the credit itself.
+   */
+  private async orbitModelsUsable(ownerId: string): Promise<UsableProvider[]> {
+    if (!orbitModelsEnabled()) return [];
+    if (await hasOrbitModelsCredit(this.prisma, ownerId)) return [{ ...orbitModelsEntry(), accepted: true }];
+    const person = await this.prisma.user.findUnique({ where: { id: ownerId }, select: { id: true } });
+    return person && !(await ownerModels(this.prisma, ownerId)).real ? [{ ...orbitModelsEntry(), accepted: false }] : [];
   }
 
   /** Admin management list: the SHARED (ownerId null) providers only — never another

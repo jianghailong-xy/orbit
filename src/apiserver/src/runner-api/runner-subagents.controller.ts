@@ -107,6 +107,7 @@ import {
   remoteSubagentExec,
   rewriteRemoteSubagentEvent,
   runOfTarget,
+  sessionOnOrbitModels,
   STOPPED_BEFORE_CLAIM_RESULT,
   SUBAGENT_RELAY_BATCH_MAX,
   subagentPerson,
@@ -1284,6 +1285,7 @@ export class RunnerSubagentsController {
           dto: { toolUseId: row.toolUseId, type: row.type, definitionSource: row.definitionSource },
           planUsage: this.planUsage,
           parent: { engine: failed?.engine ?? decision.engine ?? 'claude', provider: failed?.provider ?? decision.provider ?? 'claude', model: '', effort: null },
+          onOrbitModels: await sessionOnOrbitModels(tx, row.sessionId),
           runnerLabel: `${decision.workspace?.name ?? 'target'}'s runner`,
           strictNamedModel: true,
         });

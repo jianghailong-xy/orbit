@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { Runner } from '@prisma/client';
 import { CreateModelProviderDto, TestStoredProviderDto, UpdateModelProviderDto } from '../providers/dto';
+import { ORBIT_MODELS_PROVIDER_SLUG } from '../providers/orbit-models';
 import { ProviderPlanUsageService } from '../providers/plan-usage.service';
 import { ProvidersService } from '../providers/providers.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -52,10 +53,11 @@ export class RunnerProvidersController {
     const { ownerId } = runner;
     if (workspace === undefined) return this.providers.listUsable(ownerId);
     const personal = seesAll(viewerFrom(viewer));
-    const hosted = personal ? null : sessionHosted(runner.id, caller);
-    const asking = hosted && await this.prisma!.session.findFirst({ where: { ...hosted, ownerId }, select: { requestedById: true } });
+    const hosted = sessionHosted(runner.id, caller);
+    const asking = hosted && await this.prisma!.session.findFirst({ where: { ...hosted, ownerId }, select: { requestedById: true, provider: true } });
     return workspaceProviderView(this.prisma!, {
       ownerId, requestedById: personal ? ownerId : asking?.requestedById ?? null, workspace, planUsage: this.planUsage ?? null,
+      onOrbitModels: asking?.provider === ORBIT_MODELS_PROVIDER_SLUG,
     });
   }
 

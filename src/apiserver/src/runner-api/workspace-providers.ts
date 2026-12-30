@@ -2,6 +2,8 @@ import { multiMachineReads, primaryAutoMachine } from '../workspaces/workspace-m
 import { HttpException, HttpStatus } from '@nestjs/common';
 import { AgentProvider, toUuid } from '@orbit/shared';
 import type { Prisma } from '@prisma/client';
+import { ORBIT_MODELS_PROVIDER_SLUG, orbitModelsEnabled } from '../providers/orbit-models';
+import { hasOrbitModelsCredit } from '../providers/orbit-models-credit';
 import { runnersIn } from '../runners/added-runner';
 import { RUNNER_BEATS, runnerIsOnline } from '../runners/runner-presence';
 import { subagentCandidateRefusal, subagentPairVerdicts } from '../tasks/model-routing';
@@ -74,6 +76,8 @@ export async function workspaceProviderView(
     /** Whose session asks: what it delegates there runs on that person's login (providers/runner-logins.ts). */
     requestedById: string | null;
     workspace: string;
+    /** Whether that session runs on Orbit's own models, which alone may delegate to them. */
+    onOrbitModels?: boolean;
     planUsage?: SubagentPlanUsageReader | null;
     now?: Date;
   },
@@ -104,6 +108,7 @@ export async function workspaceProviderView(
     // Nothing is routed here: only the reads and the pair checks of the input are used.
     dto: { toolUseId: '', type: 'general', definitionSource: 'builtin' },
     parent: { engine: seed.engine ?? seed.provider, provider: seed.provider, model: '', effort: null },
+    onOrbitModels: args.onOrbitModels === true,
     planUsage: args.planUsage ?? null,
     now: args.now,
     runnerLabel: runnerName,
@@ -138,6 +143,13 @@ export async function workspaceProviderView(
       });
     }
   });
+  // Orbit's own models, named where the account has them, to a session that may not delegate to them too.
+  if (!args.onOrbitModels && orbitModelsEnabled() && await hasOrbitModelsCredit(db, args.ownerId)) {
+    pairs.push({
+      provider: ORBIT_MODELS_PROVIDER_SLUG, engine: AgentProvider.OPENCODE, builtin: false, usable: false,
+      reason: 'A SubAgent runs on Orbit models only from a session that is already on them', models: [],
+    });
+  }
   // The default as a remote delegate judges it: the first provider of that slug, on the seed's engine.
   const start = seed.engine ? pairs.find((pair) => pair.provider === seed.provider && pair.engine === seed.engine) : undefined;
   if (start) start.default = true;
