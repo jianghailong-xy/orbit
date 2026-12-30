@@ -4,6 +4,7 @@ import { generateToken, sha256 } from '../common/crypto.util';
 import type { PrismaService } from '../prisma/prisma.service';
 import { upstreamUrlRefusal } from './gateway-upstream';
 import { catalogModels } from './model-catalog';
+import { ORBIT_MODELS_PROVIDER_SLUG } from './orbit-models';
 import { POOL_GATEWAY_TOKEN_TTL_MS } from './shared-pool';
 import { spenderOf, type SpendingWork } from '../auth/work-people';
 
@@ -94,6 +95,13 @@ export async function gatewayBooksSpend(
   db: Prisma.TransactionClient | PrismaService,
   session: { id: string; provider: string | null; engine: string | null },
 ): Promise<boolean> {
+  if (session.provider === ORBIT_MODELS_PROVIDER_SLUG) {
+    const token = await db.orbitModelToken.findFirst({
+      where: { sessionId: session.id },
+      select: { id: true },
+    });
+    return token !== null;
+  }
   if (session.engine !== AgentProvider.CLAUDE || !session.provider) return false;
   const token = await db.keyGatewayToken.findFirst({
     where: { sessionId: session.id, provider: { slug: session.provider } },

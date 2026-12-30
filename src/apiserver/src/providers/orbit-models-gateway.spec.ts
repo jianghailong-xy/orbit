@@ -72,6 +72,14 @@ before(async () => {
     });
   });
   await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  const usageRows = new Map<string, { id: string; accountId: string | null; userId: string | null; sessionId: string | null; model: string; state: string; currency: string; heldAmount: bigint; chargedAmount: bigint; holdExpiresAt: Date; endedAt: Date | null }>();
+  const matchesUsage = (row: NonNullable<ReturnType<typeof usageRows.get>>, where: Record<string, any>) =>
+    (where.id === undefined || row.id === where.id)
+    && (where.accountId === undefined || row.accountId === where.accountId)
+    && (where.state === undefined || row.state === where.state)
+    && (where.currency === undefined || row.currency === where.currency)
+    && (!where.holdExpiresAt?.gt || row.holdExpiresAt > where.holdExpiresAt.gt)
+    && (!where.holdExpiresAt?.lte || row.holdExpiresAt <= where.holdExpiresAt.lte);
   const prisma = {
     orbitModelToken: {
       findUnique: async ({ where }: { where: { tokenHash: string } }) => (where.tokenHash !== sha256(TOKEN) ? null : {
@@ -86,6 +94,51 @@ before(async () => {
       },
       findUniqueOrThrow: async ({ where }: { where: { id: string } }) => ({ orbitModelsUserId: accounts.get(where.id) }),
     },
+    session: {
+      findUnique: async () => null,
+      update: async () => ({ id: SESSION }),
+    },
+    orbitModelUsage: {
+      findMany: async ({ where }: { where: Record<string, any> }) => [...usageRows.values()].filter((row) => matchesUsage(row, where)),
+      aggregate: async ({ where }: { where: Record<string, any> }) => {
+        const matched = [...usageRows.values()].filter((row) => matchesUsage(row, where));
+        return {
+          _count: { _all: matched.length },
+          _sum: {
+            heldAmount: matched.reduce((sum, row) => sum + row.heldAmount, 0n),
+            chargedAmount: matched.reduce((sum, row) => sum + row.chargedAmount, 0n),
+          },
+        };
+      },
+      create: async ({ data }: { data: Record<string, any> }) => {
+        const id = `usage-${usageRows.size + 1}`;
+        usageRows.set(id, {
+          id,
+          accountId: data.accountId ?? null,
+          userId: data.userId ?? null,
+          sessionId: data.sessionId ?? null,
+          model: data.model,
+          state: data.state,
+          currency: data.currency,
+          heldAmount: data.heldAmount,
+          chargedAmount: 0n,
+          holdExpiresAt: data.holdExpiresAt,
+          endedAt: null,
+        });
+        return { id };
+      },
+      updateMany: async ({ where, data }: { where: Record<string, any>; data: Record<string, any> }) => {
+        let count = 0;
+        for (const row of usageRows.values()) {
+          if (!matchesUsage(row, where)) continue;
+          Object.assign(row, data);
+          count += 1;
+        }
+        return { count };
+      },
+    },
+    $executeRaw: async () => 0,
+    $transaction: async <T>(fn: (tx: unknown) => Promise<T>): Promise<T> => fn(prisma),
   } as unknown as PrismaService;
   gateway = new OrbitModelsGatewayService(prisma, `http://127.0.0.1:${(upstream.address() as AddressInfo).port}/anthropic`);
 
@@ -102,7 +155,7 @@ before(async () => {
 beforeEach(() => {
   process.env[ORBIT_MODELS_FLAG] = 'true';
   process.env[ORBIT_MODELS_KEY_ENV] = KEY;
-  gateway.refusesUnmetered = false;
+  gateway.funds = async () => ({ currency: 'USD', gross: 50_000_000n, paying: true });
   sent = [];
   answer = (res) => {
     res.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -376,16 +429,14 @@ test('a token is refused for a session other than its own, and so is one nobody 
   assert.equal(sent.length, 1);
 });
 
-test('as deployed the gateway refuses every request, since none is metered, and so it does with no key', async () => {
+test('as deployed the gateway refuses every request with 402 billing_error because available funds default to zero, and 403 with no key', async () => {
   const deployed = new OrbitModelsGatewayService({} as PrismaService, 'http://127.0.0.1:1');
-  assert.equal(deployed.refusesUnmetered, true);
-  gateway.refusesUnmetered = deployed.refusesUnmetered;
-  for (const path of [MESSAGES, `${MESSAGES}/count_tokens`]) {
-    const got = await send(turn(), { path });
-    assert.equal(got.status, 403);
-    assert.equal(got.headers['x-should-retry'], 'false');
-  }
-  gateway.refusesUnmetered = false;
+  gateway.funds = deployed.funds;
+  const got = await send(turn());
+  assert.equal(got.status, 402);
+  assert.equal(errorOf(got).type, 'billing_error');
+  assert.equal(got.headers['x-should-retry'], 'false');
+  gateway.funds = async () => ({ currency: 'USD', gross: 50_000_000n, paying: true });
   delete process.env[ORBIT_MODELS_KEY_ENV];
   assert.equal((await send(turn())).status, 403);
   assert.equal(sent.length, 0);

@@ -4,9 +4,11 @@ import { Agent as HttpsAgent } from 'node:https';
 import { StringDecoder } from 'node:string_decoder';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { ORBIT_MODELS, orbitModel } from '@orbit/shared';
+import { ORBIT_MODEL_PRICES, ORBIT_MODELS, orbitModel, type OrbitModelsCurrency } from '@orbit/shared';
 import { ACCOUNT_DISABLED, ACCOUNT_STATE, accountOff } from '../auth/disabled-accounts';
+import { askerInSession } from '../auth/work-people';
 import { sha256 } from '../common/crypto.util';
+import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { anthropicError, toSse } from './anthropic-gateway';
 import {
@@ -27,7 +29,22 @@ import {
   ORBIT_MODELS_PROVIDER_SLUG,
   orbitModelsKey,
 } from './orbit-models';
-import { estimateOrbitModelsInput, orbitModelsRequest } from './orbit-models-request';
+import { estimateOrbitModelsInput, ORBIT_MODELS_MAX_TOKENS, orbitModelsRequest } from './orbit-models-request';
+import {
+  availableForOrbitModels,
+  defaultOrbitModelsFunds,
+  isDeepSeekPeakRequest,
+  maxOutputTokensThatFit,
+  ORBIT_MODELS_ACCOUNT_LOCK_NS,
+  ORBIT_MODELS_FREE_CONCURRENCY,
+  ORBIT_MODELS_HOLD_TTL_MS,
+  ORBIT_MODELS_MIN_MAX_TOKENS,
+  ORBIT_MODELS_PAID_CONCURRENCY,
+  tokensCostMicros,
+  toStoredPrice,
+  type OrbitModelsFundsReader,
+  type OrbitModelStoredPrice,
+} from './orbit-models-usage';
 import { exchangeUpstream, parseJson, rateLimitWait, readAll, readBody, relayStream, type RelayConversion } from './pool-gateway.service';
 
 /**
@@ -47,10 +64,31 @@ export interface OrbitModelsCaller {
   upstreamUserId: string | null;
 }
 
+export interface OrbitModelsHold {
+  usageId: string;
+  sessionId: string;
+  userId: string;
+  model: string;
+  currency: OrbitModelsCurrency;
+  storedPrice: OrbitModelStoredPrice;
+  heldMaxTokens: number;
+  heldAmount: bigint;
+  sentAt: Date;
+}
+
+export type OrbitModelsSettleOutcome =
+  | { kind: 'RELEASED' }
+  | { kind: 'SETTLED'; cachedInputTokens: bigint; inputTokens: bigint; outputTokens: bigint };
+
+type HoldResult =
+  | { ok: true; hold: OrbitModelsHold }
+  | { ok: false; failure: OrbitModelsFailure; reason: string };
+
 /**
- * The /api/gw/models gateway (docs/orbit-models-design.md §5.2): a session on Orbit models sends Anthropic Messages
- * here with an `orbit-gwm-` token, and this sends them on to DeepSeek with Orbit's key, for a model on Orbit's list
- * and no other. The relay is the other gateways' (pool-gateway.service.ts, anthropic-gateway.service.ts).
+ * The /api/gw/models gateway (docs/orbit-models-design.md §5.2, §5.3): a session on Orbit models sends Anthropic Messages
+ * here with an `orbit-gwm-` token, and this holds funds under the account's lock, sends the request on to DeepSeek with
+ * Orbit's key for a model on Orbit's list and no other, and settles once when the stream ends. The relay is the other
+ * gateways' (pool-gateway.service.ts, anthropic-gateway.service.ts).
  *
  * Nothing a person or an engine wrote is logged or stored, and nothing DeepSeek says in an error is passed on or
  * logged but its kind: its message could name Orbit's key or repeat the prompt.
@@ -59,11 +97,12 @@ export interface OrbitModelsCaller {
 export class OrbitModelsGatewayService {
   private readonly log = new Logger('OrbitModelsGateway');
   private readonly agent = new HttpsAgent({ keepAlive: true, maxSockets: 2_500 });
-  /**
-   * Refuses every request, because none is held for or charged yet (design §5.3): the task that adds that replaces
-   * this. No setting turns it off. Not private: a spec does, to reach what is behind it.
-   */
-  refusesUnmetered = true;
+  /** Reads gross available credit/balance; defaults to zero until free credit and balance tasks wire theirs in. */
+  funds: OrbitModelsFundsReader = defaultOrbitModelsFunds;
+  /** Price table read when placing a new hold; stored verbatim on the usage row so later changes alter no old row. */
+  prices: typeof ORBIT_MODEL_PRICES = ORBIT_MODEL_PRICES;
+  /** Clock for hold expiry and peak-hour cost classification; specs override it to test boundaries deterministically. */
+  clock: () => Date = () => new Date();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -105,11 +144,6 @@ export class OrbitModelsGatewayService {
   async forward(req: Request, res: Response, caller: OrbitModelsCaller): Promise<void> {
     const started = Date.now();
     const line = (what: string) => this.log.log(`session ${caller.sessionId}: ${what} in ${Date.now() - started}ms`);
-    if (this.refusesUnmetered) {
-      answerFailure(res, UNAVAILABLE);
-      line('refused, not metered');
-      return;
-    }
     const key = orbitModelsKey();
     if (!key) {
       answerFailure(res, UNAVAILABLE);
@@ -148,16 +182,248 @@ export class OrbitModelsGatewayService {
       return;
     }
     const request = orbitModelsRequest(body, model.value, await this.upstreamUserId(caller));
-    // Gone while its request was being read: nothing is asked for it.
+    // Gone while its request was being read: nothing is held or asked for it.
     if (res.destroyed) return;
-    await this.relay(res, key, request, model.contextWindow, (what) => line(`model ${model.value}: ${what}`));
+    const estimatedInputTokens = estimateOrbitModelsInput(request);
+    const askedMaxTokens = typeof request.max_tokens === 'number' ? request.max_tokens : ORBIT_MODELS_MAX_TOKENS;
+    const held = await this.hold(caller, model.value, estimatedInputTokens, askedMaxTokens, this.clock());
+    if (!held.ok) {
+      if (held.failure.retryAfter !== undefined) res.setHeader('retry-after', String(held.failure.retryAfter));
+      if (!res.destroyed) answerFailure(res, held.failure);
+      line(`model ${model.value}: refused, ${held.reason}`);
+      return;
+    }
+    const { hold } = held;
+    if (res.destroyed) {
+      await this.settle(hold, { kind: 'RELEASED' });
+      line(`model ${model.value}: released before sending, the client went away`);
+      return;
+    }
+    if (hold.heldMaxTokens < askedMaxTokens) {
+      request.max_tokens = hold.heldMaxTokens;
+      const thinking = request.thinking as Record<string, unknown> | undefined;
+      if (thinking && typeof thinking.budget_tokens === 'number' && thinking.budget_tokens >= hold.heldMaxTokens) {
+        thinking.budget_tokens = hold.heldMaxTokens - 1;
+      }
+    }
+    await this.relay(res, key, request, model.contextWindow, estimatedInputTokens, hold, (what) => line(`model ${model.value}: ${what}`));
+  }
+
+  /**
+   * Expires holds left in HELD past their 15-minute TTL after a server crash (design §5.3). Each expired row is
+   * released via a compare-and-set so concurrent sweeps log each expired hold at most once.
+   */
+  async expireStaleHolds(now: Date = this.clock()): Promise<number> {
+    const stale = await this.prisma.orbitModelUsage.findMany({
+      where: { state: 'HELD', holdExpiresAt: { lte: now } },
+      select: { id: true, sessionId: true, model: true, heldAmount: true, currency: true },
+      orderBy: { holdExpiresAt: 'asc' },
+      take: 100,
+    });
+    let released = 0;
+    for (const row of stale) {
+      const { count } = await this.prisma.orbitModelUsage.updateMany({
+        where: { id: row.id, state: 'HELD' },
+        data: { state: 'RELEASED', endedAt: now },
+      });
+      if (count === 1) {
+        released += 1;
+        this.log.warn(`hold ${row.id} (session ${row.sessionId ?? 'deleted'}, model ${row.model}) expired after 15 minutes; released ${row.heldAmount} ${row.currency}`);
+      }
+    }
+    return released;
+  }
+
+  /**
+   * Places a hold under the account's advisory lock before any request reaches DeepSeek (design §5.3, §5.5).
+   * Stale holds expire outside the transaction so no existing usage row is locked before the new row's session FK.
+   */
+  private async hold(
+    caller: OrbitModelsCaller,
+    model: string,
+    estimatedInputTokens: number,
+    askedMaxTokens: number,
+    now: Date,
+  ): Promise<HoldResult> {
+    await this.expireStaleHolds(now);
+    return withTransactionRetry(this.prisma, async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${ORBIT_MODELS_ACCOUNT_LOCK_NS}, hashtext(${caller.accountId}))`;
+      const status = await availableForOrbitModels(tx, caller, now, this.funds);
+      const priceEntry = this.prices[status.currency]?.[model];
+      if (!priceEntry) return { ok: false, failure: UNAVAILABLE, reason: 'no price for currency' };
+      const storedPrice = toStoredPrice(priceEntry);
+      const est = BigInt(estimatedInputTokens);
+      const fullHold = tokensCostMicros({ cachedInput: 0n, input: est, output: BigInt(askedMaxTokens) }, storedPrice);
+      const billingRefusal = (budget: bigint): OrbitModelsFailure => ({
+        status: 402,
+        type: 'billing_error',
+        message: status.refusalMessage ?? (budget <= 0n
+          ? 'Your free use is finished.'
+          : 'Not enough Orbit models credit or balance remains for this request (at least 4,000 output tokens must fit).'),
+        cliRetries: false,
+        effect: null,
+      });
+      // Running out of money never answers 429 (§5.5): check unheld balance before concurrency.
+      if (status.unheld < fullHold && maxOutputTokensThatFit(status.unheld, est, storedPrice, askedMaxTokens) < ORBIT_MODELS_MIN_MAX_TOKENS) {
+        return { ok: false, failure: billingRefusal(status.unheld), reason: 'insufficient funds' };
+      }
+      const limit = status.paying ? ORBIT_MODELS_PAID_CONCURRENCY : ORBIT_MODELS_FREE_CONCURRENCY;
+      if (status.activeHolds >= limit) {
+        return {
+          ok: false,
+          failure: {
+            status: 429,
+            type: 'rate_limit_error',
+            message: `Orbit models allow at most ${limit} requests at once on this account. Try again in a moment.`,
+            cliRetries: true,
+            effect: null,
+          },
+          reason: `at concurrency limit (${limit})`,
+        };
+      }
+      let heldMaxTokens = askedMaxTokens;
+      let heldAmount = fullHold;
+      if (status.available < fullHold) {
+        const fits = maxOutputTokensThatFit(status.available, est, storedPrice, askedMaxTokens);
+        if (fits < ORBIT_MODELS_MIN_MAX_TOKENS) {
+          return { ok: false, failure: billingRefusal(status.available), reason: 'below 4,000 max_tokens floor' };
+        }
+        heldMaxTokens = fits;
+        heldAmount = tokensCostMicros({ cachedInput: 0n, input: est, output: BigInt(heldMaxTokens) }, storedPrice);
+      }
+      const row = await tx.orbitModelUsage.create({
+        data: {
+          accountId: caller.accountId,
+          userId: caller.userId,
+          sessionId: caller.sessionId,
+          model,
+          state: 'HELD',
+          currency: status.currency,
+          cachedInputPrice: storedPrice.cachedInput,
+          inputPrice: storedPrice.input,
+          outputPrice: storedPrice.output,
+          estimatedInputTokens: est,
+          heldMaxTokens,
+          heldAmount,
+          sentAt: now,
+          holdExpiresAt: new Date(now.getTime() + ORBIT_MODELS_HOLD_TTL_MS),
+        },
+        select: { id: true },
+      });
+      return {
+        ok: true,
+        hold: {
+          usageId: row.id,
+          sessionId: caller.sessionId,
+          userId: caller.userId,
+          model,
+          currency: status.currency,
+          storedPrice,
+          heldMaxTokens,
+          heldAmount,
+          sentAt: now,
+        },
+      };
+    }, loggedRetry(this.log, 'orbitModels.hold'));
+  }
+
+  /**
+   * Settles or releases a held request once using a compare-and-set on `state = 'HELD'`. Calling it a second time
+   * changes nothing in `orbit_model_usage`, `session.cost_usd`, or `usage`.
+   */
+  async settle(hold: OrbitModelsHold, outcome: OrbitModelsSettleOutcome, endedAt: Date = this.clock()): Promise<boolean> {
+    if (outcome.kind === 'RELEASED') {
+      const { count } = await this.prisma.orbitModelUsage.updateMany({
+        where: { id: hold.usageId, state: 'HELD' },
+        data: { state: 'RELEASED', endedAt },
+      });
+      return count === 1;
+    }
+    const tokens = {
+      cachedInput: outcome.cachedInputTokens,
+      input: outcome.inputTokens,
+      output: outcome.outputTokens,
+    };
+    const chargedAmount = tokensCostMicros(tokens, hold.storedPrice);
+    const baseUsd = hold.currency === 'USD'
+      ? hold.storedPrice
+      : toStoredPrice(this.prices.USD[hold.model] ?? { cachedInput: 0, input: 0, output: 0 });
+    const peak = isDeepSeekPeakRequest(hold.sentAt, endedAt);
+    const deepseekPrice: OrbitModelStoredPrice = peak
+      ? { cachedInput: baseUsd.cachedInput * 2n, input: baseUsd.input * 2n, output: baseUsd.output * 2n }
+      : baseUsd;
+    const deepseekCost = tokensCostMicros(tokens, deepseekPrice);
+    if (tokens.output > BigInt(hold.heldMaxTokens)) {
+      this.log.warn(`session ${hold.sessionId}: model ${hold.model} answered ${tokens.output} output tokens above held max_tokens ${hold.heldMaxTokens}`);
+    }
+    const { count } = await this.prisma.orbitModelUsage.updateMany({
+      where: { id: hold.usageId, state: 'HELD' },
+      data: {
+        state: 'SETTLED',
+        cachedInputTokens: tokens.cachedInput,
+        inputTokens: tokens.input,
+        outputTokens: tokens.output,
+        chargedAmount,
+        deepseekCost,
+        peak,
+        endedAt,
+      },
+    });
+    if (count !== 1) return false;
+    const usdChargedMicros = hold.currency === 'USD' ? chargedAmount : tokensCostMicros(tokens, baseUsd);
+    await this.recordSessionUsage(hold, tokens, usdChargedMicros);
+    return true;
+  }
+
+  /**
+   * Mirrors `AnthropicGatewayService#record`: adds the settled cost to `session.cost_usd` and writes a `usage` row.
+   * Failures (such as a session deleted mid-request) are logged and never undo settlement.
+   */
+  private async recordSessionUsage(
+    hold: OrbitModelsHold,
+    tokens: { cachedInput: bigint; input: bigint; output: bigint },
+    usdChargedMicros: bigint,
+  ): Promise<void> {
+    const costUsd = Number(usdChargedMicros) / 1_000_000;
+    try {
+      const actorId = (typeof this.prisma.session?.findUnique === 'function'
+        ? await askerInSession(this.prisma, hold.sessionId)
+        : undefined) ?? hold.userId ?? null;
+      await this.prisma.session.update({
+        where: { id: hold.sessionId },
+        data: {
+          costUsd: { increment: costUsd },
+          llmUsage: {
+            create: {
+              actorId,
+              model: hold.model,
+              inputTokens: tokens.input,
+              cacheReadInputTokens: tokens.cachedInput,
+              outputTokens: tokens.output,
+              costUsd,
+            },
+          },
+        },
+        select: { id: true },
+      });
+    } catch (e) {
+      this.log.warn(`session ${hold.sessionId}: could not record usage: ${(e as Error).message}`);
+    }
   }
 
   /**
    * Sends the request and passes the answer back as it arrives. A client that goes away stops it, but not before
    * DeepSeek's `message_start`: a request cut earlier is usually billed in full, and one cut there was not (§11.1).
    */
-  private async relay(res: Response, key: string, request: Record<string, unknown>, contextWindow: number, line: (what: string) => void): Promise<void> {
+  private async relay(
+    res: Response,
+    key: string,
+    request: Record<string, unknown>,
+    contextWindow: number,
+    inputTokensEstimate: number,
+    hold: OrbitModelsHold,
+    line: (what: string) => void,
+  ): Promise<void> {
     const payload = Buffer.from(JSON.stringify(request), 'utf8');
     const fail = (failure: OrbitModelsFailure, what: string) => {
       if (failure.retryAfter !== undefined) res.setHeader('retry-after', String(failure.retryAfter));
@@ -165,7 +431,8 @@ export class OrbitModelsGatewayService {
       line(what);
     };
     const said = (status: number | null, type: unknown, message: unknown, headers: IncomingHttpHeaders) =>
-      upstreamFailure(status, type, message, headers, { contextWindow, inputTokensEstimate: estimateOrbitModelsInput(request) });
+      upstreamFailure(status, type, message, headers, { contextWindow, inputTokensEstimate });
+    let settled = false;
     try {
       const response = await exchangeUpstream(this.agent, 'POST', `${this.upstream}/v1/messages`, {
         'content-type': 'application/json',
@@ -177,28 +444,48 @@ export class OrbitModelsGatewayService {
       const status = response.statusCode ?? 502;
       if (status >= 300) {
         const error = (parseJson(await readAll(response)) as { error?: { type?: unknown; message?: unknown } } | undefined)?.error;
+        settled = true;
+        await this.settle(hold, { kind: 'RELEASED' });
         fail(said(status, error?.type, error?.message, response.headers), `DeepSeek answered ${status} ${kind(error?.type)}`);
         return;
       }
       const early = await earlyFailure(response, messagesFirstWord);
       if (early) {
         response.destroy();
+        settled = true;
+        await this.settle(hold, { kind: 'RELEASED' });
         fail(said(null, early.code, early.message, response.headers), `DeepSeek failed before output, ${kind(early.code)}`);
         return;
       }
       if (res.destroyed) {
         response.destroy();
+        settled = true;
+        await this.settle(hold, { kind: 'RELEASED' });
         line('stopped before output, the client went away');
         return;
       }
       const passed = new MessagesPassThrough((type, message) => said(null, type, message, response.headers));
+      let outcome: OrbitModelsSettleOutcome = { kind: 'RELEASED' };
       await relayStream(response, res, (_used, complete) => {
+        if (passed.failed) response.destroy();
+        outcome = passed.outcome();
         line(passed.failed ? `DeepSeek failed during output, ${kind(passed.failed)}` : complete ? 'answered' : 'cut off');
       }, passed);
+      settled = true;
+      await this.settle(hold, outcome);
     } catch (e) {
       // Only the code: the error itself can hold the request.
       const code = (e as NodeJS.ErrnoException).code ?? 'no code';
+      if (!settled) {
+        settled = true;
+        await this.settle(hold, { kind: 'RELEASED' });
+      }
       fail(said(null, undefined, undefined, {}), `DeepSeek not reached or lost, ${code}`);
+    } finally {
+      if (!settled) {
+        settled = true;
+        await this.settle(hold, { kind: 'RELEASED' });
+      }
     }
   }
 
@@ -285,9 +572,15 @@ const messagesFirstWord: FirstWord = (event) => {
   return { code: String(error.type ?? 'api_error'), message: String(error.message ?? '') };
 };
 
+/** A token count from an SSE usage payload: a non-negative integer as BigInt. */
+function countBig(value: unknown): bigint {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? BigInt(Math.floor(value)) : 0n;
+}
+
 /**
- * DeepSeek's stream as it is passed back: every event as it came, as soon as it is whole, but an `error`, which is
- * told in Orbit's words (upstreamFailure).
+ * DeepSeek's stream as it is passed back: every event as it came, as soon as it is whole, except an `error`, which is
+ * told in Orbit's words (upstreamFailure). Tracks `message_start` input, `content_block_delta` count and final
+ * `message_delta` usage so interrupted and complete streams settle per design §5.3.
  */
 class MessagesPassThrough implements RelayConversion {
   readonly contentType = 'text/event-stream; charset=utf-8';
@@ -295,6 +588,13 @@ class MessagesPassThrough implements RelayConversion {
   failed?: string;
   private readonly decoder = new StringDecoder('utf8');
   private pending = '';
+  private startInputTokens = 0n;
+  private startCachedInputTokens = 0n;
+  private contentBlockDeltas = 0n;
+  private sawFinalDelta = false;
+  private finalInputTokens?: bigint;
+  private finalCachedInputTokens?: bigint;
+  private finalOutputTokens = 0n;
 
   constructor(private readonly failure: (type: unknown, message: unknown) => OrbitModelsFailure) {}
 
@@ -309,13 +609,65 @@ class MessagesPassThrough implements RelayConversion {
     return this.pass(this.pending + this.decoder.end());
   }
 
+  outcome(): OrbitModelsSettleOutcome {
+    if (this.sawFinalDelta && !this.failed) {
+      return {
+        kind: 'SETTLED',
+        cachedInputTokens: this.finalCachedInputTokens ?? this.startCachedInputTokens,
+        inputTokens: this.finalInputTokens ?? this.startInputTokens,
+        outputTokens: this.finalOutputTokens,
+      };
+    }
+    if (this.contentBlockDeltas > 0n) {
+      return {
+        kind: 'SETTLED',
+        cachedInputTokens: this.sawFinalDelta
+          ? (this.finalCachedInputTokens ?? this.startCachedInputTokens)
+          : this.startCachedInputTokens,
+        inputTokens: this.sawFinalDelta
+          ? (this.finalInputTokens ?? this.startInputTokens)
+          : this.startInputTokens,
+        outputTokens: this.sawFinalDelta ? this.finalOutputTokens : this.contentBlockDeltas,
+      };
+    }
+    return { kind: 'RELEASED' };
+  }
+
   private pass(event: string): string {
-    if (!/^event:\s*error|"type"\s*:\s*"error"/m.test(event)) return event;
     const data = event.split(/\r?\n/).filter((l) => l.startsWith('data:')).map((l) => l.slice(5)).join('\n');
-    const parsed = parseJson(Buffer.from(data)) as { type?: unknown; error?: { type?: unknown; message?: unknown } } | undefined;
-    if (parsed && parsed.type !== 'error') return event;
-    this.failed = String(parsed?.error?.type ?? 'api_error');
-    const { type, message } = this.failure(this.failed, parsed?.error?.message);
-    return toSse([{ type: 'error', error: { type, message } }]);
+    const parsed = data ? (parseJson(Buffer.from(data)) as Record<string, unknown> | undefined) : undefined;
+    if (parsed && typeof parsed === 'object') {
+      if (parsed.type === 'message_start') {
+        const usage = (parsed.message as Record<string, unknown> | undefined)?.usage as Record<string, unknown> | undefined;
+        if (usage) {
+          this.startInputTokens = countBig(usage.input_tokens) + countBig(usage.cache_creation_input_tokens);
+          this.startCachedInputTokens = countBig(usage.cache_read_input_tokens);
+        }
+      } else if (parsed.type === 'content_block_delta') {
+        this.contentBlockDeltas += 1n;
+      } else if (parsed.type === 'message_delta') {
+        const usage = parsed.usage as Record<string, unknown> | undefined;
+        if (usage && typeof usage === 'object') {
+          this.sawFinalDelta = true;
+          this.finalOutputTokens = countBig(usage.output_tokens);
+          if (usage.input_tokens !== undefined || usage.cache_creation_input_tokens !== undefined) {
+            this.finalInputTokens = countBig(usage.input_tokens) + countBig(usage.cache_creation_input_tokens);
+          }
+          if (usage.cache_read_input_tokens !== undefined) {
+            this.finalCachedInputTokens = countBig(usage.cache_read_input_tokens);
+          }
+        }
+      } else if (parsed.type === 'error') {
+        const err = (parsed.error ?? {}) as { type?: unknown; message?: unknown };
+        this.failed = String(err.type ?? 'api_error');
+        const { type, message } = this.failure(this.failed, err.message);
+        return toSse([{ type: 'error', error: { type, message } }]);
+      }
+    } else if (/^event:\s*error\b/m.test(event) && data) {
+      this.failed = 'api_error';
+      const { type, message } = this.failure(this.failed, undefined);
+      return toSse([{ type: 'error', error: { type, message } }]);
+    }
+    return event;
   }
 }

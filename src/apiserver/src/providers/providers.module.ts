@@ -23,6 +23,7 @@ import { ModelTierNotices } from './model-tier-notices';
 import { ProviderPlanUsageService } from './plan-usage.service';
 import { OrbitModelsGatewayController } from './orbit-models-gateway.controller';
 import { DEEPSEEK_ANTHROPIC_BASE, ORBIT_MODELS_UPSTREAM, OrbitModelsGatewayService } from './orbit-models-gateway.service';
+import { OrbitModelsHoldSweep } from './orbit-models-hold-sweep';
 import { PoolGatewayController } from './pool-gateway.controller';
 import { OPENAI_API_BASE, POOL_GATEWAY_UPSTREAM, PoolGatewayService } from './pool-gateway.service';
 import { PoolLoginGatewayService } from './pool-login-gateway.service';
@@ -73,8 +74,9 @@ import { SharedPoolsService } from './shared-pools.service';
     // Claude Code on an OpenAI key (docs/claude-engine-openai-gateway-design.md §4.1): to the key's own endpoint.
     AnthropicGatewayService,
     AnthropicLoginGatewayService,
-    // Orbit's own models (docs/orbit-models-design.md §5.2): to DeepSeek and nowhere else.
+    // Orbit's own models (docs/orbit-models-design.md §5.2, §5.3): to DeepSeek and nowhere else.
     OrbitModelsGatewayService,
+    OrbitModelsHoldSweep,
     { provide: ORBIT_MODELS_UPSTREAM, useValue: DEEPSEEK_ANTHROPIC_BASE },
     // Account health (docs/routing-account-health-design.md §6): what runs taught Orbit about an account. Exported
     // for the run-end ingest that writes it and the router that reads it.

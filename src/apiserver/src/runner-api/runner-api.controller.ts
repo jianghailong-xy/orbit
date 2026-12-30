@@ -657,6 +657,7 @@ import { providerDispatchWhereOn } from '../providers/custom-provider';
 import { dispatchKeyRow, workspaceHoldsDshKey } from '../providers/engine-provider';
 import { sessionProviderExec } from './session-provider-exec';
 import { gatewayBooksSpend, withKeyGatewayToken } from '../providers/key-gateway';
+import { ORBIT_MODELS_PROVIDER_SLUG } from '../providers/orbit-models';
 import { cursorKeyCheckRelay } from '../providers/cursor-key-check-relay';
 import { CursorKeyCheckDto, CursorKeyCheckResultDto } from '../providers/dto';
 import { ProvidersService } from '../providers/providers.service';
@@ -9071,7 +9072,7 @@ export class RunnerApiController {
       // Claude Code on an OpenAI key (design §5.5, D8): the gateway booked each answer's priced usage as it
       // passed, so the CLI's own figure — its guess from Anthropic's prices — is not booked again. Its totals
       // are still kept below, for the next completion to be measured from.
-      const gatewayBooked = totalsBase !== null
+      const gatewayBooked = (totalsBase !== null || current.provider === ORBIT_MODELS_PROVIDER_SLUG)
         && (await gatewayBooksSpend(tx, { id: sessionId, provider: current.provider, engine: current.engine }));
       const settledByItsRun =
         completedTurn?.senderSessionId != null && dto.status === RunStatus.SUCCEEDED && !noEngineTurnRan;
@@ -9929,7 +9930,7 @@ export class RunnerApiController {
           costUsd: mu.costUSD ?? 0,
         }));
         if (rows.length > 0) await tx.llmUsage.createMany({ data: rows });
-      } else if (!totalsBase && dto.usage && current.model) {
+      } else if (!totalsBase && !gatewayBooked && dto.usage && current.model) {
         // Codex reports tokenUsage.last, not the resumed thread's cumulative total.
         await tx.llmUsage.create({
           data: {

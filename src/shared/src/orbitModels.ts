@@ -34,3 +34,21 @@ export const ORBIT_MODEL_PRICES: { USD: Readonly<Record<string, OrbitModelPrice>
   USD: { 'deepseek-flash': { cachedInput: 3_000, input: 150_000, output: 600_000 } },
   CNY: null,
 };
+
+export type OrbitModelsCurrency = 'USD' | 'CNY';
+
+/** One UTC day's settled Orbit models use, for administrators (docs/orbit-models-design.md §4, §5.3). */
+export interface OrbitModelsAdminDay {
+  /** YYYY-MM-DD in UTC. */
+  day: string;
+  requests: number;
+  peakRequests: number;
+  /** Settled charges in whole millionths per currency, serialized as decimal strings (never summed across currencies). */
+  charges: Record<string, string>;
+  /** DeepSeek's estimated USD cost in whole millionths, serialized as a decimal string. */
+  deepseekCostUsd: string;
+}
+
+export interface OrbitModelsAdminUsage {
+  days: OrbitModelsAdminDay[];
+}

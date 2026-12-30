@@ -74,7 +74,7 @@ suite('orbit_model_token, on real PostgreSQL', { timeout: 600_000 }, async (t) =
   });
   await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve));
   const gateway = new OrbitModelsGatewayService(prisma, `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`);
-  gateway.refusesUnmetered = false;
+  gateway.funds = async () => ({ currency: 'USD', gross: 50_000_000n, paying: true });
 
   @Module({ controllers: [OrbitModelsGatewayController], providers: [{ provide: OrbitModelsGatewayService, useValue: gateway }] })
   class Doors {}
