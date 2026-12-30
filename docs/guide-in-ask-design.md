@@ -2,7 +2,7 @@
 
 **Status:** **proposed** (2026-12-17), nothing built. Boards: [`docs/mocks/guide-in-ask`](mocks/guide-in-ask/README.md)
 (01 stages 0–1 and setup, 02 stages 2–3 and the decisions, 03 entrances, 04 the guide's own entrance: three options, 05 a new account's first run in the guide, 06 the entrance button, 07 the assistant that sets up, manages and
-troubleshoots). §8 lists the owner's decisions and the ones still open (Q7, Q10, Q12–Q14). Being built as an Orbit project (2026-12-17).
+troubleshoots). §8 lists the owner's decisions and the ones still open (Q10, Q12–Q14). Being built as an Orbit project (2026-12-17).
 
 **Stages 3 and 2 are built, on the web (2026-12-18)**, in the order Q5 set.
 
@@ -19,8 +19,19 @@ troubleshoots). §8 lists the owner's decisions and the ones still open (Q7, Q10
   actions are a setting change, a re-send of a failed session's last message, and a command to copy. A setting
   changed from a card is marked with its Ask (`changedByGuide` on `GET /users/me`), and its Settings row reads
   "Set from the guide". Spec: `help-ask-actions.pg.spec.ts`.
-- **Not built:** the cards on the native clients (they have no guide panel; Q7), and "make the first workspace",
-  which §4.3 says is not an action.
+- **Not built:** "make the first workspace", which §4.3 says is not an action.
+
+**The assistant is in the macOS, iOS and Android apps (2026-12-30; Q7).** Board:
+[`docs/mocks/assistant-native`](mocks/assistant-native/01-board.png). It is the web's assistant on the same API, so a
+conversation started in one client is listed, opened and continued in the others.
+
+- **In the apps:** asking and following up, past conversations, images, a proposed change to apply or dismiss, machine
+  checks, Still stuck, and feedback. The entrance is ✦: beside the avatar at the sidebar's foot on macOS, and left of
+  Settings at the drawer's foot on iPhone, iPad and Android. It shows only when `GET /auth/capabilities` answers
+  `helpAsk.enabled: true`.
+- **Left out of the first version:** help articles inside the apps (a source link opens the web Help center in a
+  browser), and a new account's first run in the guide (§4.5).
+- **Later:** **Why?** on the apps' failure cards (§4.2).
 
 **Revision 3 (2026-12-18).** The owner's direction: the Help center is for reading docs; the guide is there to guide
 you; they work together. The guide is no longer a tab inside the Help drawer: it gets its own panel and
@@ -305,7 +316,7 @@ through onboarding: a model, then a workspace, and no further (board 05). Revise
 - **Ways out.** **Skip setup** opens today's setup card (Q10). Without a DeepSeek key there is no guide (Q1 = A), and
   with managed runners off there is no Orbit Cloud: either way a new account lands as today (the setup card, or the
   welcome card at `/runners/register`).
-- **Native clients** keep their own setup cards until they get the guide (Q7).
+- **Native clients** keep their own setup cards and do not run a new account's setup in the guide (Q7).
 
 The cards are Orbit's own except step 1's inline rendering of Connect a model, which is new; the chat around them is new.
 
@@ -322,7 +333,7 @@ help. This design keeps that decision.
 | 2 | **Why?** on the Feishu alert card, beside Open in Orbit; it opens Orbit in the browser with the drawer on Ask. A push notification has no button: a tap opens the object's screen, whose Why? applies. | the alert's account or machine |
 | 3 | **Ask about this step**, shown only when a setup step is stuck; on a new account, the setup itself runs in the guide (§4.5) | the step's state |
 | 4 | **The guide's own entrance**, always visible: a sidebar row, a button beside the avatar, or a button at the top right of each page (board 04, Q8) | the current page |
-| 5 | macOS Help menu (⌘?, Ask Orbit…); Help in iPhone and Android Settings, after Q7 | the current screen |
+| 5 | macOS Help menu (⌘?, Ask Orbit…); Help in iPhone and Android Settings. Not built: the apps' entrance is their own ✦ button (Q7) | the current screen |
 
 Every entrance opens the guide's own panel. Ask never answers inside Feishu or a notification: the panel stays its one
 surface.
@@ -603,8 +614,8 @@ how far it is and change the status, and the sender hears of it in their assista
   because the token is in the transcript. Attaching the report again gives a new one. Agents may add 20 updates a day to a report.
 - **No confirmation card** (owner, 2026-12-30): the update is sent at once. That the agent writes only when asked, and no
   names, code or internal links, is an instruction to it and not enforced.
-- **Not in this version:** the sender answering an update, phone notifications and email, and the native apps, which have
-  no assistant.
+- **Not in this version:** the sender answering an update, phone notifications and email. The native apps had
+  no assistant then; since 2026-12-30 their feedback cards show updates too.
 
 **Report on GitHub is removed** from Still stuck: its review pane, styles and strings, the report half of
 `stillStuck.ts`, `HelpAskStuck.report`, `releaseRepository`, `privateNamesOf` and the workspace read behind it, the
@@ -685,7 +696,7 @@ Ask's actions, or Ask could offer it where it applies, but that is §8 Q2, not s
 | Q4 | Does any raw upstream error text stay in Ask's prompt? | **Decided 2026-12-17: A.** No, classified causes only; an unknown cause gets a generic answer and Still stuck. Not chosen: B, trimmed raw text. |
 | Q5 | What comes after stage 0? | **Decided 2026-12-17: A.** Why? (stage 1), then probes (stage 3), then action cards (stage 2): Fable's order. Not chosen: B, the smallest action card first (Carbon's order). |
 | Q6 | For stage 2, where does an Ask's card live? | **Decided 2026-12-17: A.** The guide files its own approval request: an Ask origin for owner requests (migration). Not chosen: B, a session that files it. |
-| Q7 | When do the native clients get a help center? | **A:** with stage 1. **B (recommended):** after the web has shown stage 1 works; meanwhile their failure cards deep-link to the web help center, as macOS's menu already does. |
+| Q7 | When do the native clients get a help center? | **Decided 2026-12-30, for the assistant: B**, after the web. The macOS, iOS and Android apps have the assistant, as [`docs/mocks/assistant-native`](mocks/assistant-native/01-board.png) draws it. They leave out help articles (a source link opens the web Help center in a browser) and first-run onboarding; **Why?** on their failure cards comes later. Not chosen: A, with stage 1. |
 | Q8 | Where is the guide's always-visible entrance? (board 04) | **Decided 2026-12-18: B**, a ✦ button beside the avatar. Not chosen: A, a row in the sidebar's top group; C, a button at the top right of each page. |
 | Q9 | What is the guide called? | **Decided 2026-12-18: no separate name.** It is "the guide" in copy and "Guide" on its panel, with the ✦ mark. Not chosen: Beacon, Compass, Tower, Relay (board 04 ⑤). **Changed 2026-12-23 (owner): people see "Assistant"** (its tooltip and panel title) and "the assistant" in copy, because "Guide" read like a document beside the Help center. Code, the `/guide` path and this document keep the name guide; the boards were drawn before the change. |
 | Q10 | After **Skip setup** on the first run (board 05), does the guide open again at the next sign-in? | **C (recommended):** remembered in this browser only, like step 1's choice (owner, after the second review). **A:** no; the skip is stored on the account. **B:** yes, until a workspace exists; nothing is kept. |
