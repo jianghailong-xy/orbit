@@ -883,6 +883,7 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
     // A report the subject sent from the assistant, with one screenshot (Admin → User feedback).
     const userFeedbackId = randomUUID();
     const userFeedbackImageId = randomUUID();
+    const userFeedbackUpdateId = randomUUID();
     await db.attachment.create({ data: { id: userFeedbackImageId, ownerId: adminSubject.userId, mimeType: 'image/png', sizeBytes: 6, data: Buffer.from('census') } });
     await db.helpAskConversation.create({
       data: {
@@ -890,7 +891,7 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
         feedback: {
           create: {
             id: userFeedbackId, ownerId: adminSubject.userId, kind: 'bug', title: 'census', report: 'census', description: 'census',
-            attachmentIds: [userFeedbackImageId], sentAt: new Date(),
+            attachmentIds: [userFeedbackImageId], sentAt: new Date(), updates: { create: { id: userFeedbackUpdateId, note: 'census' } },
           },
         },
       },
@@ -1097,6 +1098,7 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
       adminSubjectId: adminSubject.userId,
       adminSubjectTokenId,
       userFeedbackId,
+      userFeedbackUpdateId,
       userFeedbackImageId,
       adminProviderId: await adminProvider(`${name}-admin-provider`),
       driveFolderId: driveFolder.id,

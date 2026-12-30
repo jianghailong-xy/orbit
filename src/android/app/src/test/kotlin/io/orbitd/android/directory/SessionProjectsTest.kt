@@ -611,10 +611,30 @@ class SessionProjectsTest {
         assertEquals(Target.Session("coordinator"), out?.target)
     }
 
-    @Test fun aLandingYieldsToACoordinatorMidTurnAHeldExceptionAndAnApproval() {
+    /** Web: "comes before a held exception, whose age is not this landing’s, unless a merge conflict holds the job". */
+    @Test fun aLandingComesBeforeAHeldExceptionUnlessAMergeConflictHoldsTheJob() {
+        landingNow()
+        val held = held("INTEGRATION_CHECK_FAILED", ago(8 * 1440))
+        val candidate = buildJsonObject { put("candidateId", "c1"); put("state", "VERIFYING"); put("upstreamRef", "main"); put("taskCount", 2)
+            put("startedAt", ago(38)); putJsonObject("stepProgress") { put("completed", 4); put("total", 5) }; put("quiet", false) }
+        val verifying = JsonObject(queued() + ("activeCandidate" to candidate))
+        val coordinator = session("coordinator", role = "COORDINATOR")
+        val out = row(listOf(coordinator), landingProject(verifying, held))
+        assertEquals(SessionLine("Merge check · verifying (4/5) · 38m", Tone.RUNNING), out?.line)
+        assertEquals(Target.Session("coordinator"), out?.target)
+        assertEquals("Merge check · verifying (4/5) · 38m",
+            row(listOf(session("coordinator", role = "COORDINATOR", state = "RUNNING", tool = "Edit")), landingProject(verifying, held))?.line?.text)
+        assertEquals("Merge to main · queued · 13m", row(listOf(coordinator), landingProject(queued(), held))?.line?.text)
+        val job = JsonObject(inFlight("QUEUED", ago(13), "LAND_TASK", "P5") + ("blockingReason" to buildJsonObject { put("code", "WAITING_MAIN_SYNC") }))
+        assertEquals("Checks failed · 8d", row(listOf(coordinator), landingProject(integration(1, job), held))?.line?.text)
+        assertEquals("Merge check · verifying (4/5) · 38m",
+            row(listOf(coordinator), landingProject(JsonObject(verifying + ("inFlight" to job)), held))?.line?.text)
+    }
+
+    @Test fun aLandingYieldsToACoordinatorMidTurnAndAnApprovalAndLeavesAnExceptionAloneOnceNothingLands() {
         landingNow()
         assertEquals("Running Edit…", row(listOf(session("coordinator", role = "COORDINATOR", state = "RUNNING", tool = "Edit")), landingProject(queued()))?.line?.text)
-        assertEquals("Checks failed · 12m", row(listOf(session("coordinator", role = "COORDINATOR")), landingProject(queued(), held("INTEGRATION_CHECK_FAILED", ago(12))))?.line?.text)
+        assertEquals("Checks failed · 12m", row(listOf(session("coordinator", role = "COORDINATOR")), landingProject(integration(0), held("INTEGRATION_CHECK_FAILED", ago(12))))?.line?.text)
         assertEquals(Tone.APPROVAL, row(listOf(session("coordinator", role = "COORDINATOR", approvals = 1)), landingProject(queued()))?.line?.tone)
     }
 

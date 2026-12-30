@@ -501,8 +501,8 @@ frames everything as an unanswered question, can be sent once per Ask, and offer
    card says it goes to the admins of this Orbit and lists what is sent: their name and email, the page (which they can
    leave out), Orbit's version, the images they gave in the conversation (each can be left out), and the report, which
    can name their machines and sessions.
-4. **Confirm and send** sends it, and the card reads "Sent to the admins". Nothing is sent before that press. Once an
-   admin answers, the card shows the status, the note, and who answered when.
+4. **Confirm and send** sends it, and the card reads "Sent to the admins". Nothing is sent before that press. What the
+   admins tell them afterwards comes to their assistant ("Updates" below).
 
 **Images.** Pasted or dropped on the assistant's field: PNG, JPEG, WebP or GIF, 5 MB each, at most four to a message.
 They are the sender's own attachments, and the line beside Send says they are read. The model is given the newest four
@@ -549,7 +549,7 @@ removes the only scrubbing Ask has. The sent card shows the text as it was sent.
   fence longer than any run of backticks in it, and makes the title one line. The fence also stops a report from loading
   an image or showing a disguised link on the admin's task page. This lowers the risk; it does not remove it.
 - **Once per card:** a table `help_ask_feedback` (migrations 2483 and 2487), keyed by the card's id, holding the
-  report, the page, the client, the images and the answer. A second press answers with the row that is there.
+  report, the page, the client, the images and the status. A second press answers with the row that is there.
   `GET /help/ask/:id` returns the state, so a reload still reads "Sent".
 - **Only the report and its images are sent, not the conversation.** The card says so. An image must be one given in
   that Ask. Keys and tokens are taken out of the text only; nothing reads the images for them.
@@ -559,8 +559,7 @@ removes the only scrubbing Ask has. The sent card shows the text as it was sent.
 
 - The page lists reports by status, **New**, **Planned**, **Resolved**, **Declined**, and opens on New. The Admin nav
   shows how many are new. Reports sent before the page existed are listed as New, with the task already made of them.
-- An answer is a status and an optional note, and the sender reads both on their card. Of two admins, the later one
-  stands.
+- What they tell the sender is a list of updates, below.
 - **New session** (owner, 2026-12-29; board 10, 2026-12-30) opens the New Session page with the report attached, and one
   sentence of instruction to change, through the same hand-off as Fix with an agent on a key (`lib/keyFixPrompt.ts`).
   The admin picks the workspace and the model there; nothing starts before they send it. The message ends in an
@@ -573,8 +572,34 @@ removes the only scrubbing Ask has. The sent card shows the text as it was sent.
   sees that there is one and whose it is; its title and link are for its owner, who alone can open it.
 - **There is no Create task** (owner, 2026-12-30): the sessions are the work. A task made before that stays listed.
 - A session that is merged or completed does not change the report's status, which the sender reads.
-- Only an admin signed in: no access token, and no session acting for them may answer or record a session. Images are read
+- Only an admin signed in: no access token, and no session acting for them may write, delete or record a session. Images are read
   through the report, so an admin reaches none of the sender's other files.
+
+**Updates** (owner, 2026-12-30; board 11, migration 2490; `help/feedback-updates.ts`). An admin's agent can comment, say
+how far it is and change the status, and the sender hears of it in their assistant.
+
+- **An update** is a note of at most 1,000 characters, a change of status, or both. Keys and tokens are taken out of the
+  note. The report keeps all of them, on the sender's card and on the admins' page, with who wrote it, when, and for the
+  admins whether it was read. The same update sent twice running is kept once. An admin can delete one, which leaves the
+  status where it is. An answer given before this became the first update, already read.
+- **The sender** has a red dot on ✦ and the update as the first line of the panel, one line per report, until its card has
+  been on screen; opening the panel alone does not read it. ◷ and its rows carry the dot too. Reading is per person, so it
+  clears on every device (`POST /help/ask/:id/feedback/:feedbackId/updates/:updateId/read`). The stream's
+  `feedback.updates_changed` makes the dot live; `GET /help/ask/updates` is what it reads, and it is read again every five
+  minutes, because a stream opened in a team account does not carry a person's own events.
+- **What makes a dot** is any update the person did not write by hand: an admin who reported something themselves still
+  hears from their agent.
+- **The agent** has no MCP tool and no CLI command for this: it is needed too seldom for every session to carry one. When
+  an admin's own message carries a report, the text the server adds (`tasks/reference-expansion.ts`) ends in a plain web
+  request with a token (`help/feedback-update-links.ts`), `POST /api/feedback-updates`. The token is signed, stored
+  nowhere, and names the report, the session and the admin. It adds updates to that one report and opens nothing else.
+- **When the token stops:** after 7 days, when the session is completed or deleted, or when the admin is no longer an
+  enabled admin. It also does not work while the session has a public link, on it or on its task or project, or a guest,
+  because the token is in the transcript. Attaching the report again gives a new one. Agents may add 20 updates a day to a report.
+- **No confirmation card** (owner, 2026-12-30): the update is sent at once. That the agent writes only when asked, and no
+  names, code or internal links, is an instruction to it and not enforced.
+- **Not in this version:** the sender answering an update, phone notifications and email, and the native apps, which have
+  no assistant.
 
 **Report on GitHub is removed** from Still stuck: its review pane, styles and strings, the report half of
 `stillStuck.ts`, `HelpAskStuck.report`, `releaseRepository`, `privateNamesOf` and the workspace read behind it, the

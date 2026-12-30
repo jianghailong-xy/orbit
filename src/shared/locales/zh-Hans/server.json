@@ -468,5 +468,6 @@
   "errUserFeedbackNotFound": "没有这条反馈",
   "errUserFeedbackImageGone": "这张图片已被发送人删除",
   "errUserFeedbackStatus": "status 必须是 new、planned、resolved 或 declined",
-  "errUserFeedbackAnswer": "回复需要状态，说明最多 {max} 个字符。"
+  "errUserFeedbackUpdate": "一条进展需要不超过 {max} 个字的说明、状态变更，或两者都有。",
+  "errFeedbackUpdateLimit": "智能体每天最多可以给一条反馈添加 {count} 条进展。请明天再试。"
 }

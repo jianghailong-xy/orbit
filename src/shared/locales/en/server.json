@@ -468,5 +468,6 @@
   "errUserFeedbackNotFound": "no such feedback",
   "errUserFeedbackImageGone": "this image was deleted by the person who sent it",
   "errUserFeedbackStatus": "status must be new, planned, resolved or declined",
-  "errUserFeedbackAnswer": "An answer needs a status and a note of at most {max} characters."
+  "errUserFeedbackUpdate": "An update needs a note of at most {max} characters, a changed status, or both.",
+  "errFeedbackUpdateLimit": "Agents can add {count} updates a day to one report. Try again tomorrow."
 }

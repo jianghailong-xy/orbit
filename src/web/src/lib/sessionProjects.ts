@@ -461,6 +461,14 @@ export function sessionProjectLandingLine(
   };
 }
 
+/** Whether the landing line speaks of a queued job a merge conflict holds: the coordinator's exception is then
+ *  why nothing moves, so it keeps the row. A live candidate is what the line speaks of instead of the job. */
+const landingHeldByConflict = (integration: ProjectListIntegration | null | undefined): boolean => {
+  const candidate = integration?.activeCandidate;
+  if (candidate && !TERMINAL_CANDIDATE_STATES.has(candidate.state)) return false;
+  return integration?.inFlight?.state === 'QUEUED' && integration.inFlight.blockingReason?.code === 'WAITING_MAIN_SYNC';
+};
+
 /**
  * Whether the title bar's Project sessions button spins (owner 2026-11-17,
  * docs/mocks/project-sessions-button-running, option C; iOS `AppModel.projectActive`): anything the
@@ -732,6 +740,7 @@ export function sessionProjectRow<T extends SessionProjectSession>(
     : [];
   const summaryOwnerLine = summaryOwnerItemLine(summaryOwnerItems, main, Boolean(fuse?.paused), t);
   const landing = sessionProjectLandingLine(summary?.integration, opts.now ?? Date.now(), main, t);
+  const held = summary?.attention?.coordinatorItems;
   let line: SessionProjectLine;
   let target: SessionProjectRow<T>['target'];
   if (coordinatorLine?.tone === 'approval') {
@@ -752,8 +761,12 @@ export function sessionProjectRow<T extends SessionProjectSession>(
       ? { text: copy.coordinatorFailed, tone: 'failed' }
       : { text: copy.coordinatorRetrying, tone: 'preview' };
     target = { kind: 'session', id: coordinator!.id };
-  } else if (coordinator && summary?.attention?.coordinatorItems) {
-    const held = summary.attention.coordinatorItems;
+  } else if (landing && held && !landingHeldByConflict(summary?.integration)) {
+    // An exception stays open until its work lands, so its age says nothing about the landing under way
+    // (docs/mocks/project-row-landing-first).
+    line = landing;
+    target = coordinator ? { kind: 'session', id: coordinator.id } : { kind: 'project', id: projectId };
+  } else if (coordinator && held) {
     line = { text: [sessionProjectLeadWord(held.leadKind, t), elapsedLabel(held.oldestWaitingSince, opts.now ?? Date.now(), t)].filter(Boolean).join(' · '), tone: 'running' };
     target = { kind: 'session', id: coordinator.id };
   } else if (coordinator && coordinatorLine && !opts.runnerOffline && opts.motion(coordinator) === 'spinner') {

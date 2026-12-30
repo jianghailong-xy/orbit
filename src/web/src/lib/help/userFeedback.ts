@@ -1,9 +1,9 @@
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
-import type { UserFeedbackAnswerBody, UserFeedbackDetail, UserFeedbackList, UserFeedbackSessionReport, UserFeedbackStatus } from '@orbit/shared';
+import type { UserFeedbackDetail, UserFeedbackList, UserFeedbackSessionReport, UserFeedbackStatus, UserFeedbackUpdateBody } from '@orbit/shared';
 import { api } from '../../api';
 
-// Admin → User feedback (docs/mocks/guide-in-ask board 09): the reports people sent from the assistant, and an
-// administrator's answers to them.
+// Admin → User feedback (docs/mocks/guide-in-ask board 09): the reports people sent from the assistant, and what
+// the administrators tell their senders (board 11).
 
 export const USER_FEEDBACK_KEY = ['admin', 'user-feedback'] as const;
 
@@ -24,13 +24,17 @@ export const userFeedbackQuery = (id: string) =>
   queryOptions({
     queryKey: [...USER_FEEDBACK_KEY, 'one', id] as const,
     queryFn: () => api<UserFeedbackDetail>(`/admin/user-feedback/${encodeURIComponent(id)}`),
-    // Where its sessions stand.
-    meta: { entities: ['session'] },
+    // Where its sessions stand, and an agent's update or the sender reading one.
+    meta: { entities: ['session', 'feedback'] },
   });
 
-/** PATCH /api/admin/user-feedback/:id: the status and the note the sender reads. */
-export const answerUserFeedback = (id: string, body: UserFeedbackAnswerBody) =>
-  api<UserFeedbackDetail>(`/admin/user-feedback/${encodeURIComponent(id)}`, { method: 'PATCH', body });
+/** POST /api/admin/user-feedback/:id/updates: a note, a change of status, or both, for the sender. */
+export const addUserFeedbackUpdate = (id: string, body: UserFeedbackUpdateBody) =>
+  api<UserFeedbackDetail>(`/admin/user-feedback/${encodeURIComponent(id)}/updates`, { method: 'POST', body });
+
+/** DELETE /api/admin/user-feedback/:id/updates/:updateId: takes it off the sender's card. */
+export const deleteUserFeedbackUpdate = (id: string, updateId: string) =>
+  api<UserFeedbackDetail>(`/admin/user-feedback/${encodeURIComponent(id)}/updates/${encodeURIComponent(updateId)}`, { method: 'DELETE' });
 
 /** GET /api/admin/user-feedback/of-session/:sessionId: the report a session was started from. */
 export const sessionFeedbackQuery = (sessionId: string) =>

@@ -27,6 +27,8 @@ export async function until<T>(what: string, probe: () => Promise<T> | T, ms = 3
   }
 }
 
+const STARTED = 'Started a new session';
+
 /** What a spec says of a message beyond its text. */
 export interface MessageOptions {
   /** The id the quote carries; null for a quote without one. */
@@ -140,7 +142,15 @@ export async function directChat(t: TestContext, url: string, scale: number) {
     const row = await event(a, msgId);
     return row?.processedAt && row.attempts >= attempts ? row : null;
   }).catch(async (error: Error) => orExplain(new Error(`${error.message}: ${(await event(a, msgId))?.error}`)));
-  const dm = async (a: Account, text: string, o: MessageOptions = {}) => processed(a, await push(a, text, o));
+  /** A message handled, and the word that its session started out of the way of what a spec says of later sends. */
+  const dm = async (a: Account, text: string, o: MessageOptions = {}) => {
+    const row = await processed(a, await push(a, text, o));
+    if (row.decision !== 'START' || row.answer !== null) return row;
+    for (const until = Date.now() + 3_000; Date.now() < until; await sleep(25)) {
+      if (!(await db.dingTalkOutbox.count({ where: { sessionId: row.sessionId!, text: { startsWith: STARTED }, status: { in: ['PENDING', 'SENDING'] } } }))) break;
+    }
+    return row;
+  };
   /** Route a processed message once more, as after a worker that died before it stamped the row. */
   async function again(a: Account, msgId: string) {
     const { attempts } = (await event(a, msgId))!;
@@ -204,11 +214,11 @@ export async function directChat(t: TestContext, url: string, scale: number) {
   const firstRunner: Runner = { runnerId, runnerToken };
   const runnerRoute = (as: Runner, sessionId: string, rest: string, body: unknown) =>
     call(server(), 'POST', `/api/runner/sessions/${uuidToBase62(sessionId)}/${rest}`, as.runnerToken, body);
-  const complete = (sessionId: string, turnId: string, as = firstRunner) => runnerRoute(as, sessionId, 'turn-complete', {
-    turnId, leaseOwner: leases.get(sessionId)!.owner, status: 'SUCCEEDED', result: 'done', numTurns: 1, costUsd: 0,
+  const complete = (sessionId: string, turnId: string, as = firstRunner, over: Record<string, unknown> = {}) => runnerRoute(as, sessionId, 'turn-complete', {
+    turnId, leaseOwner: leases.get(sessionId)!.owner, status: 'SUCCEEDED', result: 'done', numTurns: 1, costUsd: 0, ...over,
   });
-  /** A runner's half of a turn: the session and the turn handed to it, its text, then turn-complete's answer. */
-  async function runTurn(sessionId: string, turnId: string, text: string, as = firstRunner) {
+  /** A runner's half of a turn: the session and the turn handed to it, its text (null for none), then turn-complete's answer; `over` for one that failed. */
+  async function runTurn(sessionId: string, turnId: string, text: string | null, as = firstRunner, over: Record<string, unknown> = {}) {
     let lease = leases.get(sessionId);
     if (!lease) {
       lease = { owner: randomUUID(), generation: randomUUID() };
@@ -233,12 +243,14 @@ export async function directChat(t: TestContext, url: string, scale: number) {
       `UPDATE "conversation_turn" SET "status" = 'IN_FLIGHT', "delivered_at" = now(), "lease_deadline_at" = now() + interval '5 minutes',
               "lease_generation" = $2::uuid WHERE "id" = $1::uuid`,
       [turnId, lease.generation]);
-    const posted = await runnerRoute(as, sessionId, 'events', {
-      leaseOwner: lease.owner,
-      events: [{ seq: ++eventSeq, type: 'assistant', turnId, ts: new Date().toISOString(), payload: { text } }],
-    });
-    assert.equal(posted.status, 202, posted.text);
-    return complete(sessionId, turnId, as);
+    if (text !== null) {
+      const posted = await runnerRoute(as, sessionId, 'events', {
+        leaseOwner: lease.owner,
+        events: [{ seq: ++eventSeq, type: 'assistant', turnId, ts: new Date().toISOString(), payload: { text } }],
+      });
+      assert.equal(posted.status, 202, posted.text);
+    }
+    return complete(sessionId, turnId, as, over);
   }
   /** The turn of a session's prompt, as the claim lays it down. */
   const firstTurn = async (sessionId: string): Promise<string> => {
@@ -248,6 +260,9 @@ export async function directChat(t: TestContext, url: string, scale: number) {
     const { prompt } = await db.session.findUniqueOrThrow({ where: { id: sessionId } });
     return (await db.conversationTurn.create({ data: { sessionId, seq: 1, clientTurnId, kind: 'message', status: 'PENDING', content: prompt } })).id;
   };
+
+  const markdown = (path: string, group?: string) => fake.requestsTo(path).filter((r) => !group || r.body.openConversationId === group)
+    .map((r) => (JSON.parse(r.body.msgParam as string) as { text: string }).text);
 
   return {
     sql, db, fake, servers, server, start, logs, account, providerKey, event, push, processed, dm, again, queue, settled, post, age, session,
@@ -262,11 +277,12 @@ export async function directChat(t: TestContext, url: string, scale: number) {
     turns: (sessionId: string) => db.conversationTurn.findMany({ where: { sessionId, clientTurnId: { startsWith: 'dingtalk:' } }, orderBy: { seq: 'asc' } }),
     sessions: (a: Account) => db.session.findMany({ where: { ownerId: a.ownerId }, orderBy: { createdAt: 'asc' } }),
     app: (a: Account) => db.dingTalkApp.findUniqueOrThrow({ where: { id: a.appId } }),
-    /** What was sent to the owner through the send API: the markdown of each. */
-    sent: () => fake.requestsTo(SEND_TO_USERS_PATH).map((r) => (JSON.parse(r.body.msgParam as string) as { text: string }).text),
-    /** What was sent to a group through the send API: the markdown of each. */
-    sentToGroup: (chat: string) => fake.requestsTo(SEND_TO_GROUP_PATH).filter((r) => r.body.openConversationId === chat)
-      .map((r) => (JSON.parse(r.body.msgParam as string) as { text: string }).text),
+    /** What was sent to the owner through the send API: the markdown of each, without the word that a session started. */
+    sent: () => markdown(SEND_TO_USERS_PATH).filter((text) => !text.includes(STARTED)),
+    /** What was sent to a group through the send API, the same way. */
+    sentToGroup: (chat: string) => markdown(SEND_TO_GROUP_PATH, chat).filter((text) => !text.includes(STARTED)),
+    /** The words that a session started, to the owner or to a group. */
+    started: (group?: string) => markdown(group ? SEND_TO_GROUP_PATH : SEND_TO_USERS_PATH, group).filter((text) => text.includes(STARTED)),
     /** Orbit's own API, as the account signed in. */
     api: (a: Account, method: string, path: string, body?: unknown) => call(server(), method, path, a.bearer, body),
     settings: (a: Account, method = 'GET', body?: unknown, rest = '') => call(server(), method, `/api/integrations/dingtalk${rest}`, a.bearer, body),

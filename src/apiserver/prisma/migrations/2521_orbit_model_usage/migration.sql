@@ -1,4 +1,4 @@
--- 2491 — Orbit models: hold, settle and usage record per request (docs/orbit-models-design.md §5.3, §6.4).
+-- 2521 — Orbit models: hold, settle and usage record per request (docs/orbit-models-design.md §5.3, §6.4).
 --
 -- WHAT IT ADDS
 -- ============
@@ -15,7 +15,7 @@
 -- LOCKS
 -- =====
 -- The foreign keys take SHARE ROW EXCLUSIVE on `account`, `user` and `session`, each for a moment. All are asked for
--- in short tries, as 2490 asks for its own, so no request queues behind a wait for a long transaction. The table is
+-- in short tries, as 2520 asks for its own, so no request queues behind a wait for a long transaction. The table is
 -- new and empty. Every statement can run twice.
 --
 -- BACKWARD COMPATIBLE

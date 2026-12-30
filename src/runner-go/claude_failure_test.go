@@ -52,6 +52,12 @@ var claudeFailureSamples = []failureSample{
 		kind: failureTransport, text: "Failed to authenticate. API Error: 403 Attention Required! | Cloudflare",
 	},
 	{
+		// Verbatim from a FAILED session on a gateway key on 2026-12-30 (session.error), its request id replaced.
+		where: "session.error 2026-12-30 (gateway account overdue)",
+		said:  `Failed to authenticate. API Error: 401 {"code":401,"msg":"account overdue bills","request_id":"3bdaa974-0000-4000-8000-000000000000"}`,
+		kind:  failureAccountAction,
+	},
+	{
 		where: "events.ts isAuthErrorText / claude.go isAuthError", said: claudeOAuthExpired,
 		kind: failureCredentialRefused, text: claudeOAuthExpired,
 	},

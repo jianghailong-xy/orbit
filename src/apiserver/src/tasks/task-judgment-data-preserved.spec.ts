@@ -4361,14 +4361,17 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2489 adds three nullable columns to dingtalk_app, with no default: what a bot's new sessions run on. No row is written,
       // and no task, preserved relation, trigger, function or DONE fence is named.
       '2489_dingtalk_new_session_model',
-      // 2490 creates `orbit_model_token`, the session tokens of Orbit's own models, and adds the nullable
+      // 2490 creates `help_ask_feedback_update`, what the admins told the sender of a report, and copies each earlier answer
+      // into it. No task, preserved relation, trigger, function or DONE fence is named.
+      '2490_feedback_updates',
+      // 2520 creates `orbit_model_token`, the session tokens of Orbit's own models, and adds the nullable
       // account.orbit_models_user_id with no default. No row is written, and no task, preserved relation, trigger,
       // function or DONE fence is named.
-      '2490_orbit_model_token',
-      // 2491 creates `orbit_model_usage`, one row per request through /api/gw/models with SET NULL foreign keys so
+      '2520_orbit_model_token',
+      // 2521 creates `orbit_model_usage`, one row per request through /api/gw/models with SET NULL foreign keys so
       // rows outlive deleted sessions and drop erased accounts. No row is written, and no task, preserved relation,
       // trigger, function or DONE fence is named.
-      '2491_orbit_model_usage'],
+      '2521_orbit_model_usage'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
