@@ -480,7 +480,8 @@ import {
   resumeBlockedRefusal, sessionRecoveryBody, sessionRefusal, spawnDiskBelowFloorRefusal, spawnRunnerOfflineRefusal,
 } from './session-recovery';
 import { isClaudeRegionError } from '../runners/runner-region';
-import { managedFirstSessionKey } from '../managed-runners/managed-runner-supply';
+import { ORBIT_MODELS_PROVIDER_SLUG } from '../providers/orbit-models';
+import { managedFirstSessionKey, managedInitialProvider } from '../managed-runners/managed-runner-supply';
 import { SANDBOX_NOT_AT_REST, sandboxQueuedSessions } from '../managed-runners/sandbox-queue';
 import {
   MANAGED_RUNNER_DEMAND,
@@ -1789,17 +1790,17 @@ export class SessionsService implements OnModuleDestroy {
     // resolved rather than trusted: a command-line caller typed it, and no picker checked it first.
     // A workspace made with this session has no id for workspace-provider to seed yet. Give an
     // unnamed start on a managed runner the same initial provider as an existing empty workspace.
-    let newWorkspaceProvider: string | undefined;
-    if (newWorkspace && !asked.engine && !asked.provider && !opts?.anchor) {
-      const managed = await this.prisma.managedRunner.findUnique({
-        where: { runnerId: newWorkspace.runnerId }, select: { initialProvider: true },
-      });
-      if (managed) newWorkspaceProvider = managed.initialProvider ?? await managedFirstSessionKey(this.prisma, ownerId, newWorkspace.runnerId) ?? undefined;
-    }
-    // A workspace made with this session has none to seed the free-model trial from either (trial-default.ts).
+    // It has none to seed the free-model trial, or Orbit's own models, from either (trial-default.ts).
     const trialSeed = newWorkspace && !asked.engine && !asked.provider && !opts?.anchor
       ? await newWorkspaceTrialSeed(this.prisma, ownerId, newWorkspace.runnerId)
       : null;
+    let newWorkspaceProvider: string | undefined;
+    if (newWorkspace && !asked.engine && !asked.provider && !opts?.anchor && trialSeed?.provider !== ORBIT_MODELS_PROVIDER_SLUG) {
+      const managed = await this.prisma.managedRunner.findUnique({
+        where: { runnerId: newWorkspace.runnerId }, select: { runnerId: true, initialProvider: true },
+      });
+      if (managed) newWorkspaceProvider = await managedInitialProvider(this.prisma, managed) ?? await managedFirstSessionKey(this.prisma, ownerId, newWorkspace.runnerId) ?? undefined;
+    }
     // §3.2: a session opened from a folder's page is filed in that folder, which has to be one of
     // the caller's folders in the workspace this session is created in. A plain read: a folder
     // never changes workspace, and one deleted before the INSERT fails its foreign key there.

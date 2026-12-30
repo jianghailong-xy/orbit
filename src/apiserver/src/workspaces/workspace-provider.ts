@@ -1,6 +1,8 @@
 import { Prisma, type ManagedRunner } from '@prisma/client';
 import { AgentProvider, OPENCODE_FREE_DEFAULT_MODEL } from '@orbit/shared';
-import { managedFirstSessionKey, managedUnreadyTrialDefault } from '../managed-runners/managed-runner-supply';
+import { managedFirstSessionKey, managedInitialProvider, managedUnreadyTrialDefault } from '../managed-runners/managed-runner-supply';
+import { ORBIT_MODELS_PROVIDER_SLUG } from '../providers/orbit-models';
+import { ORBIT_MODELS_SEED, orbitModelsByDefault } from '../providers/orbit-models-offer';
 import { legacySessionEngine, recordedEngine } from '../providers/session-engine';
 import { applyTrialDefault, consentedWorkspaces } from './trial-default';
 
@@ -132,7 +134,8 @@ export const DEFAULT_AGENT_PROVIDER: AgentProviderSeed = {
  * The free-model trial adds two rules for the workspaces of owners who accepted it (trial-default.ts): with no
  * real model the trial is the start; with one, a trial session never is. They are read and applied around the
  * query below, which stays 0670's; only an owner with a real model whose newest session was a trial has the
- * index walked again, past the trials, to the newest one that was none.
+ * index walked again, past the trials, to the newest one that was none. Orbit's own models (docs/orbit-models-design.md §3)
+ * follow the same two rules for the owners who accepted their free credit, and come before the trial.
  */
 export async function lastProviderByWorkspace(
   // A caller inside a transaction can hand over its own client.
@@ -208,6 +211,11 @@ export async function lastProviderByWorkspace(
       }
       continue;
     }
+    // A managed runner READY on Orbit's own models, for as long as they are the owner's default (applyTrialDefault).
+    if (r.managed_owner_id && r.provider === ORBIT_MODELS_PROVIDER_SLUG) {
+      seeds.set(r.workspace_id, ORBIT_MODELS_SEED);
+      continue;
+    }
     // A managed runner READY on one of its owner's model keys: that key, on the engine its row names.
     if (r.managed_owner_id && !recordedEngine(r.provider)) {
       const engine = await legacySessionEngine(prisma, { provider: r.provider, providerBuiltin: false, ownerId: r.managed_owner_id });
@@ -238,8 +246,8 @@ async function historySeed(prisma: Prisma.TransactionClient, r: HistoryRow): Pro
 }
 
 /**
- * The newest person-opened session of each workspace that is no free-model trial (absent = none). The same
- * LATERAL on the same partial index, `free_trial` filtered off the rows it walks.
+ * The newest person-opened session of each workspace that is no free-model trial and not on Orbit's own models (absent = none). The same
+ * LATERAL on the same partial index, both filtered off the rows it walks.
  */
 async function lastUntrialledByWorkspace(
   prisma: Prisma.TransactionClient,
@@ -253,7 +261,7 @@ async function lastUntrialledByWorkspace(
       SELECT engine, provider, model, provider_builtin, owner_id
       FROM "session"
       WHERE workspace_id = a.id AND task_id IS NULL AND parent_session_id IS NULL
-        AND kind = 'CONVERSATION' AND opened_by = 'PERSON' AND NOT free_trial
+        AND kind = 'CONVERSATION' AND opened_by = 'PERSON' AND NOT free_trial AND provider <> ${ORBIT_MODELS_PROVIDER_SLUG}
       ORDER BY created_at DESC
       LIMIT 1
     ) s
@@ -272,8 +280,11 @@ async function lastUntrialledByWorkspace(
  */
 export async function managedRunnerSeed(
   prisma: Prisma.TransactionClient,
-  { ownerId, runnerId, initialProvider }: Pick<ManagedRunner, 'ownerId' | 'runnerId' | 'initialProvider'>,
+  mapping: Pick<ManagedRunner, 'ownerId' | 'runnerId' | 'initialProvider'>,
 ): Promise<AgentProviderSeed> {
+  const { ownerId, runnerId } = mapping;
+  if (await orbitModelsByDefault(prisma, mapping)) return ORBIT_MODELS_SEED;
+  const initialProvider = await managedInitialProvider(prisma, mapping);
   if (initialProvider) {
     const engine = recordedEngine(initialProvider);
     if (engine) return { engine, provider: initialProvider, providerBuiltin: true, model: null };

@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import type { EngineProviderSeedAnchor } from '../providers/engine-provider';
+import { ORBIT_MODELS_PROVIDER_SLUG } from '../providers/orbit-models';
 import { legacySessionEngine, recordedEngine } from '../providers/session-engine';
 import { agentProviderSeed, type AgentProviderSeed, type SeedMachine } from './workspace-provider';
 
@@ -13,8 +14,9 @@ import { agentProviderSeed, type AgentProviderSeed, type SeedMachine } from './w
  *  • an MCP child naming no engine: its parent session.
  *
  * Null when there is no anchor — a task outside a project, a project with no coordinator session
- * (none ever opened, or the one it names is gone or trashed) — and the caller falls back to the workspace seed
- * (workspace-provider.ts). An anchor carries the session it came from, so a refusal names it (§2.3,
+ * (none ever opened, or the one it names is gone or trashed), or a session on Orbit's own models — and the caller falls back
+ * to the workspace seed (workspace-provider.ts), which names those for as long as the account has no model of its own
+ * (docs/orbit-models-design.md §3). An anchor carries the session it came from, so a refusal names it (§2.3,
  * engine-provider.ts `fromAnchor`).
  */
 export type AnchorSeed = AgentProviderSeed & { anchor: EngineProviderSeedAnchor };
@@ -43,7 +45,8 @@ async function anchorOf(
   row: AnchorSessionRow,
   role: string,
   inheritModel = false,
-): Promise<AnchorSeed> {
+): Promise<AnchorSeed | null> {
+  if (row.provider === ORBIT_MODELS_PROVIDER_SLUG) return null;
   // The engine it ran on: recorded, else derived by the rules a seed is (workspace-provider.ts).
   const engine = recordedEngine(row.engine) ?? await legacySessionEngine(db, row);
   return {
@@ -87,7 +90,8 @@ export async function taskRunAnchors(
     });
     for (const row of rows) {
       const session = row.project?.coordinatorSession;
-      if (session) anchors.set(row.id, await anchorOf(db, session, ANCHOR_ROLE.coordinator, true));
+      const anchor = session && await anchorOf(db, session, ANCHOR_ROLE.coordinator, true);
+      if (anchor) anchors.set(row.id, anchor);
     }
   }
   return anchors;

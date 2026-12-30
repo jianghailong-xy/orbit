@@ -5,7 +5,9 @@ import { ownerModels, signedInEngines, trialOnRunner, type OwnerModels } from '.
 import { LOGIN_ENGINES } from '../common/runner-engines';
 import { accountPoolRuntime, keyHasNoModelFor, usableProviderScope } from '../providers/custom-provider';
 import { resolvedCredentialEngines } from '../providers/engine-provider';
-import { LANDING_PROVIDER_SLUG } from '../providers/provider-slug';
+import { ORBIT_MODELS_PROVIDER_SLUG, orbitModelsEnabled } from '../providers/orbit-models';
+import { ORBIT_MODELS_SEED, orbitModelsByDefault, orbitModelsOnRunner } from '../providers/orbit-models-offer';
+import { COMPATIBILITY_GUARD_SLUGS } from '../providers/providers.service';
 import { bringsOwnEnvCredential } from '../sessions/engine-signin-preflight';
 import { visibleWorkspaceSql } from './visible-workspace';
 import type { AgentProviderSeed, SeedMachine } from './workspace-provider';
@@ -20,10 +22,14 @@ import { usablePoolScope } from '../providers/usable-pools';
  *    starts on a trial because the last session was one. The newest person-opened session that was none keeps its say
  *    while its credential is one of those; else the new session starts on the real credential itself.
  *
- * Only a workspace of an owner who has accepted the trial is read here: a trial session cannot exist without that.
+ * Orbit's own models (docs/orbit-models-design.md §3) are the default by the same two rules, for an owner who has accepted
+ * their free credit, and before the trial: with no real model a new session starts on them, and with one it never does
+ * because the last session was on them.
+ *
+ * Only a workspace of an owner who has accepted one of the two is read here: such a session cannot exist without that.
  */
 
-/** A workspace of an owner who accepted the trial. */
+/** A workspace of an owner who accepted the trial, or Orbit models' free credit. */
 export interface ConsentedWorkspace {
   workspaceId: string;
   ownerId: string;
@@ -33,9 +39,13 @@ export interface ConsentedWorkspace {
   managed: boolean;
   /** Its newest person-opened session (lastProviderByWorkspace's predicate, off the same index) is a trial. */
   lastTrial: boolean;
+  /** The owner accepted the trial. */
+  trial: boolean;
+  /** The owner accepted Orbit models' free credit. */
+  credit: boolean;
 }
 
-/** Which of these workspaces belong to an owner who accepted the trial, with what the two rules read. */
+/** Which of these workspaces belong to an owner who accepted either, with what the two rules read. */
 export async function consentedWorkspaces(db: Prisma.TransactionClient, ids: string[], machine?: SeedMachine): Promise<ConsentedWorkspace[]> {
   const runner = machine ? Prisma.sql`${machine.runnerId}::uuid` : Prisma.sql`w.runner_id`;
   const rows = await db.$queryRaw<Array<{
@@ -45,13 +55,17 @@ export async function consentedWorkspaces(db: Prisma.TransactionClient, ids: str
     env: unknown;
     managed: boolean;
     last_trial: boolean | null;
+    trial: boolean;
+    credit: boolean;
   }>>(Prisma.sql`
     WITH a(id) AS (SELECT unnest(ARRAY[${Prisma.join(ids)}]::uuid[]))
     SELECT a.id AS workspace_id, w.owner_id::text AS consented_owner_id, (${runner})::text AS runner_id, w.env,
-           EXISTS (SELECT 1 FROM managed_runner m WHERE m.runner_id = ${runner}) AS managed, s.free_trial AS last_trial
+           EXISTS (SELECT 1 FROM managed_runner m WHERE m.runner_id = ${runner}) AS managed, s.free_trial AS last_trial,
+           u.free_model_trial_consented_at IS NOT NULL AS trial, c.user_id IS NOT NULL AS credit
     FROM a
     JOIN workspace w ON w.id = a.id AND ${visibleWorkspaceSql('w')}
-    JOIN "user" u ON u.id = w.owner_id AND u.free_model_trial_consented_at IS NOT NULL
+    JOIN "user" u ON u.id = w.owner_id
+    LEFT JOIN orbit_model_credit c ON c.user_id = u.id
     LEFT JOIN LATERAL (
       SELECT free_trial
       FROM "session"
@@ -60,6 +74,7 @@ export async function consentedWorkspaces(db: Prisma.TransactionClient, ids: str
       ORDER BY created_at DESC
       LIMIT 1
     ) s ON true
+    WHERE u.free_model_trial_consented_at IS NOT NULL OR c.user_id IS NOT NULL
   `);
   // A row that names no owner is not one of these (a test double answering every raw read alike).
   return rows.filter((r) => !!r.consented_owner_id).map((r) => ({
@@ -69,6 +84,8 @@ export async function consentedWorkspaces(db: Prisma.TransactionClient, ids: str
     env: machine ? machine.env : r.env,
     managed: r.managed,
     lastTrial: r.last_trial === true,
+    trial: r.trial,
+    credit: r.credit,
   }));
 }
 
@@ -82,7 +99,7 @@ export const TRIAL_SEED: AgentProviderSeed = {
 
 /**
  * Rewrite the history seeds of consented owners' workspaces by the two rules above. `earlier` reads the newest
- * person-opened session that was no trial, for the workspaces whose newest one was.
+ * person-opened session that was neither a trial nor on Orbit models, for the workspaces whose newest one was.
  */
 export async function applyTrialDefault(
   db: Prisma.TransactionClient,
@@ -96,16 +113,22 @@ export async function applyTrialDefault(
     let owner = owners.get(workspace.ownerId);
     if (!owner) owners.set(workspace.ownerId, owner = await ownerModels(db, workspace.ownerId));
     const runner = owner.runners.find((row) => row.id === workspace.runnerId);
-    if (runner && trialOnRunner(owner, runner, workspace.managed, workspace).eligible) {
+    const onOrbitModels = seeds.get(workspace.workspaceId)?.provider === ORBIT_MODELS_PROVIDER_SLUG;
+    if (orbitModelsEnabled() && workspace.credit && runner && orbitModelsOnRunner(owner, runner, workspace.managed, workspace).eligible) {
+      seeds.set(workspace.workspaceId, ORBIT_MODELS_SEED);
+    } else if (workspace.trial && runner && trialOnRunner(owner, runner, workspace.managed, workspace).eligible) {
       seeds.set(workspace.workspaceId, TRIAL_SEED);
-    } else if (workspace.lastTrial) {
+    } else if (workspace.lastTrial || onOrbitModels) {
       if (owner.real || envEngine(workspace.env)) {
         replace.push({ workspace, owner });
         continue;
       }
-      // No real model and no trial offered here now: the history stands, still a trial's.
+      // No real model and no trial offered here now: the history stands, still a trial's. Orbit models switched off are
+      // nothing to start on: the floor.
       const history = seeds.get(workspace.workspaceId);
-      if (history) seeds.set(workspace.workspaceId, { ...history, freeTrial: true });
+      if (onOrbitModels) {
+        if (!orbitModelsEnabled()) seeds.delete(workspace.workspaceId);
+      } else if (history) seeds.set(workspace.workspaceId, { ...history, freeTrial: true });
     }
   }
   if (replace.length === 0) return;
@@ -123,12 +146,13 @@ export async function applyTrialDefault(
   }
 }
 
-/** The trial seed for a session whose workspace is not written yet (made by the same request), or null. */
+/** The same for a session whose workspace is not written yet (made by the same request): the seed of either, or null. */
 export async function newWorkspaceTrialSeed(
   db: Prisma.TransactionClient,
   ownerId: string,
   runnerId: string,
 ): Promise<AgentProviderSeed | null> {
+  if (await orbitModelsByDefault(db, { ownerId, runnerId })) return ORBIT_MODELS_SEED;
   const account = await db.user.findUnique({ where: { id: ownerId }, select: { freeModelTrialConsentedAt: true } });
   if (!account?.freeModelTrialConsentedAt) return null;
   const [owner, managed] = await Promise.all([
@@ -180,7 +204,7 @@ async function realCredentialSeed(
 
   const { ownerId } = workspace;
   const keys = await db.modelProvider.findMany({
-    where: { AND: [await usableProviderScope(db, ownerId), { enabled: true, slug: { not: LANDING_PROVIDER_SLUG } }] },
+    where: { AND: [await usableProviderScope(db, ownerId), { enabled: true, slug: { notIn: COMPATIBILITY_GUARD_SLUGS } }] },
     orderBy: [{ position: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }, { id: 'asc' }],
   });
   for (const row of [...keys.filter((k) => k.ownerId === ownerId), ...keys.filter((k) => k.ownerId !== ownerId)]) {
