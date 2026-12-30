@@ -2903,7 +2903,6 @@ export interface MessageParams {
   "settings.dingtalkSetupStep3PermDesc": undefined;
   "settings.dingtalkSetupStep3CardPermDesc": undefined;
   "settings.dingtalkSetupStep3GroupPermDesc": undefined;
-  "settings.dingtalkSetupStep3JoinGroupPermDesc": undefined;
   "settings.dingtalkSendAlerts": undefined;
   "settings.dingtalkAlertsHint": undefined;
   "settings.dingtalkAnswerApprovals": undefined;

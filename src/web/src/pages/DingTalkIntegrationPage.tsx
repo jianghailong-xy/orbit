@@ -609,7 +609,6 @@ const PERMISSION_DESCRIPTIONS = {
   qyapi_robot_sendmsg: 'settings.dingtalkSetupStep3PermDesc',
   'AICard.Instance.Write': 'settings.dingtalkSetupStep3CardPermDesc',
   qyapi_chat_manage: 'settings.dingtalkSetupStep3GroupPermDesc',
-  'Robot.GroupOrgRobot.Write': 'settings.dingtalkSetupStep3JoinGroupPermDesc',
 } as const satisfies Record<(typeof DINGTALK_APP_PERMISSIONS)[number], string>;
 
 /** What to do in DingTalk's developer console, in the order its documentation gives. */

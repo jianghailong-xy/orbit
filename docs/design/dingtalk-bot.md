@@ -210,7 +210,8 @@ asks for a quote. The name is the session's title unless given, cut to what Ding
 - **Without one**, the default: the old API's `POST https://oapi.dingtalk.com/chat/create`, names up to 20 characters. It was seen to take
   a group of one member (2026-12-28), and the bot is not in it.
 - **Adding the bot.** When it is not in the group, `POST /v1.0/robot/groups/orgRobots/add` is asked to add it. DingTalk's SDK has that call and its documentation
-  does not. It needs `Robot.GroupOrgRobot.Write`, as its refusal in a real organization said (2026-12-30). The SDK's other one, `/v1.0/im/conversations/robots`, answered
+  does not. It needs `Robot.GroupOrgRobot.Write`, as its refusal in a real organization said (2026-12-30), and the
+  permission page of that app did not offer it, so the setup steps do not ask for it. The SDK's other one, `/v1.0/im/conversations/robots`, answered
   `ServiceUnavailable` there. Refused, the owner is told why and adds the bot by hand.
 - Making a group needs `qyapi_chat_manage` either way. A refusal is answered with DingTalk's own words.
 - **Once.** The old API makes a second group when asked again, so the message is given the answer "may or may not have been made" before the

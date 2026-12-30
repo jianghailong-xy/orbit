@@ -2435,7 +2435,6 @@ extension OrbitL10n {
         public static let dingtalkSetupStep3PermDesc = "settings.dingtalkSetupStep3PermDesc"
         public static let dingtalkSetupStep3CardPermDesc = "settings.dingtalkSetupStep3CardPermDesc"
         public static let dingtalkSetupStep3GroupPermDesc = "settings.dingtalkSetupStep3GroupPermDesc"
-        public static let dingtalkSetupStep3JoinGroupPermDesc = "settings.dingtalkSetupStep3JoinGroupPermDesc"
         public static let dingtalkSendAlerts = "settings.dingtalkSendAlerts"
         public static let dingtalkAlertsHint = "settings.dingtalkAlertsHint"
         public static let dingtalkAnswerApprovals = "settings.dingtalkAnswerApprovals"
@@ -2502,7 +2501,7 @@ extension OrbitL10n {
     }
 
     static let settingsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2498)
+        var m = [String: [Node]](minimumCapacity: 2497)
         fillSettingsEn0(&m)
         fillSettingsEn1(&m)
         fillSettingsEn2(&m)
@@ -5038,7 +5037,6 @@ extension OrbitL10n {
         m["settings.dingtalkSetupStep3PermDesc"] = [.text("Send messages as the robot")]
         m["settings.dingtalkSetupStep3CardPermDesc"] = [.text("Send approval cards")]
         m["settings.dingtalkSetupStep3GroupPermDesc"] = [.text("Make groups with /group (optional)")]
-        m["settings.dingtalkSetupStep3JoinGroupPermDesc"] = [.text("Let the bot join the groups /group makes (optional)")]
         m["settings.dingtalkSendAlerts"] = [.text("Send alerts to DingTalk")]
         m["settings.dingtalkAlertsHint"] = [.text("Off by default. On, approvals, finished and failed sessions, owner items and other alerts are sent to you in your chat with the bot, tool inputs and the agent's words included, and all of it is stored on DingTalk's servers. Each alert may count toward your organization's monthly quota of API calls.")]
         m["settings.dingtalkAnswerApprovals"] = [.text("Answer approvals in DingTalk")]
@@ -5105,7 +5103,7 @@ extension OrbitL10n {
     }
 
     static let settingsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2498)
+        var m = [String: [Node]](minimumCapacity: 2497)
         fillSettingsZhHans0(&m)
         fillSettingsZhHans1(&m)
         fillSettingsZhHans2(&m)
@@ -7641,7 +7639,6 @@ extension OrbitL10n {
         m["settings.dingtalkSetupStep3PermDesc"] = [.text("以机器人身份发送消息")]
         m["settings.dingtalkSetupStep3CardPermDesc"] = [.text("发送审批卡片")]
         m["settings.dingtalkSetupStep3GroupPermDesc"] = [.text("通过 /group 创建群（可选）")]
-        m["settings.dingtalkSetupStep3JoinGroupPermDesc"] = [.text("让机器人加入 /group 创建的群（可选）")]
         m["settings.dingtalkSendAlerts"] = [.text("向钉钉发送通知")]
         m["settings.dingtalkAlertsHint"] = [.text("默认关闭。开启后，审批、已完成和失败的会话、待办事项及其他通知将发送到你与机器人的私聊，其中包含工具输入和代理的原话，这些内容都会保存在钉钉的服务器上。每条通知都可能计入组织每月的 API 调用额度。")]
         m["settings.dingtalkAnswerApprovals"] = [.text("在钉钉中处理审批")]

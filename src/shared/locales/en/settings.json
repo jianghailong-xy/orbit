@@ -2433,7 +2433,6 @@
   "dingtalkSetupStep3PermDesc": "Send messages as the robot",
   "dingtalkSetupStep3CardPermDesc": "Send approval cards",
   "dingtalkSetupStep3GroupPermDesc": "Make groups with /group (optional)",
-  "dingtalkSetupStep3JoinGroupPermDesc": "Let the bot join the groups /group makes (optional)",
   "dingtalkSendAlerts": "Send alerts to DingTalk",
   "dingtalkAlertsHint": "Off by default. On, approvals, finished and failed sessions, owner items and other alerts are sent to you in your chat with the bot, tool inputs and the agent's words included, and all of it is stored on DingTalk's servers. Each alert may count toward your organization's monthly quota of API calls.",
   "dingtalkAnswerApprovals": "Answer approvals in DingTalk",

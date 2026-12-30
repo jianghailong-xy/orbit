@@ -2902,7 +2902,6 @@ export const messages: Messages = {
   "settings.dingtalkSetupStep3PermDesc": [["text","以机器人身份发送消息"]],
   "settings.dingtalkSetupStep3CardPermDesc": [["text","发送审批卡片"]],
   "settings.dingtalkSetupStep3GroupPermDesc": [["text","通过 /group 创建群（可选）"]],
-  "settings.dingtalkSetupStep3JoinGroupPermDesc": [["text","让机器人加入 /group 创建的群（可选）"]],
   "settings.dingtalkSendAlerts": [["text","向钉钉发送通知"]],
   "settings.dingtalkAlertsHint": [["text","默认关闭。开启后，审批、已完成和失败的会话、待办事项及其他通知将发送到你与机器人的私聊，其中包含工具输入和代理的原话，这些内容都会保存在钉钉的服务器上。每条通知都可能计入组织每月的 API 调用额度。"]],
   "settings.dingtalkAnswerApprovals": [["text","在钉钉中处理审批"]],

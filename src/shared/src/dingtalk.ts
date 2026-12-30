@@ -13,8 +13,8 @@ export const DINGTALK_CLIENT_SECRET_MAX_LENGTH = 256;
 /** The longest group template ID the settings take. */
 export const DINGTALK_GROUP_TEMPLATE_ID_MAX_LENGTH = 200;
 
-/** The permissions the app needs, as the developer console names them: to send messages, to send approval cards, and for `/group` to make a group and join it. */
-export const DINGTALK_APP_PERMISSIONS = ['qyapi_robot_sendmsg', 'AICard.Instance.Write', 'qyapi_chat_manage', 'Robot.GroupOrgRobot.Write'] as const;
+/** The permissions the app needs, as the developer console names them: to send messages, to send approval cards, and for `/group` to make a group. */
+export const DINGTALK_APP_PERMISSIONS = ['qyapi_robot_sendmsg', 'AICard.Instance.Write', 'qyapi_chat_manage'] as const;
 
 /**
  * Orbit's one Stream connection of an app (§3.2): CONNECTING, CONNECTED, RETRYING after a failure or while DingTalk

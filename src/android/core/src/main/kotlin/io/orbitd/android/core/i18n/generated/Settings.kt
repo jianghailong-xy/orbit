@@ -2438,7 +2438,6 @@ object Settings {
     const val dingtalkSetupStep3PermDesc = "settings.dingtalkSetupStep3PermDesc"
     const val dingtalkSetupStep3CardPermDesc = "settings.dingtalkSetupStep3CardPermDesc"
     const val dingtalkSetupStep3GroupPermDesc = "settings.dingtalkSetupStep3GroupPermDesc"
-    const val dingtalkSetupStep3JoinGroupPermDesc = "settings.dingtalkSetupStep3JoinGroupPermDesc"
     const val dingtalkSendAlerts = "settings.dingtalkSendAlerts"
     const val dingtalkAlertsHint = "settings.dingtalkAlertsHint"
     const val dingtalkAnswerApprovals = "settings.dingtalkAnswerApprovals"
@@ -5011,7 +5010,6 @@ private fun putSettingsEn24(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkSetupStep3PermDesc"] = listOf(Node.Text("Send messages as the robot"))
     m["settings.dingtalkSetupStep3CardPermDesc"] = listOf(Node.Text("Send approval cards"))
     m["settings.dingtalkSetupStep3GroupPermDesc"] = listOf(Node.Text("Make groups with /group (optional)"))
-    m["settings.dingtalkSetupStep3JoinGroupPermDesc"] = listOf(Node.Text("Let the bot join the groups /group makes (optional)"))
     m["settings.dingtalkSendAlerts"] = listOf(Node.Text("Send alerts to DingTalk"))
     m["settings.dingtalkAlertsHint"] = listOf(Node.Text("Off by default. On, approvals, finished and failed sessions, owner items and other alerts are sent to you in your chat with the bot, tool inputs and the agent's words included, and all of it is stored on DingTalk's servers. Each alert may count toward your organization's monthly quota of API calls."))
     m["settings.dingtalkAnswerApprovals"] = listOf(Node.Text("Answer approvals in DingTalk"))
@@ -5077,7 +5075,7 @@ private fun putSettingsEn24(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkTroublePromptHint"] = listOf(Node.Text("Paste this into your coding agent to diagnose and fix DingTalk setup issues:"))
 }
 
-internal val settingsEn: Map<String, List<Node>> = buildMap(2498) {
+internal val settingsEn: Map<String, List<Node>> = buildMap(2497) {
     putSettingsEn0(this)
     putSettingsEn1(this)
     putSettingsEn2(this)
@@ -7612,7 +7610,6 @@ private fun putSettingsZhHans24(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkSetupStep3PermDesc"] = listOf(Node.Text("以机器人身份发送消息"))
     m["settings.dingtalkSetupStep3CardPermDesc"] = listOf(Node.Text("发送审批卡片"))
     m["settings.dingtalkSetupStep3GroupPermDesc"] = listOf(Node.Text("通过 /group 创建群（可选）"))
-    m["settings.dingtalkSetupStep3JoinGroupPermDesc"] = listOf(Node.Text("让机器人加入 /group 创建的群（可选）"))
     m["settings.dingtalkSendAlerts"] = listOf(Node.Text("向钉钉发送通知"))
     m["settings.dingtalkAlertsHint"] = listOf(Node.Text("默认关闭。开启后，审批、已完成和失败的会话、待办事项及其他通知将发送到你与机器人的私聊，其中包含工具输入和代理的原话，这些内容都会保存在钉钉的服务器上。每条通知都可能计入组织每月的 API 调用额度。"))
     m["settings.dingtalkAnswerApprovals"] = listOf(Node.Text("在钉钉中处理审批"))
@@ -7678,7 +7675,7 @@ private fun putSettingsZhHans24(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkTroublePromptHint"] = listOf(Node.Text("将以下内容粘贴到你的编程代理中，以诊断并修复钉钉配置问题："))
 }
 
-internal val settingsZhHans: Map<String, List<Node>> = buildMap(2498) {
+internal val settingsZhHans: Map<String, List<Node>> = buildMap(2497) {
     putSettingsZhHans0(this)
     putSettingsZhHans1(this)
     putSettingsZhHans2(this)
