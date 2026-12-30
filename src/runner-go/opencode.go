@@ -55,6 +55,13 @@ func openCodeTurnError(result openCodeTurnResult) string {
 	return result.Error
 }
 
+// openCodeFailureRules is OpenCode's table (§5.3), matched on the provider's own words, which OpenCode relays as they
+// are. Each row's recorded sample is in opencode_failure_session_test.go.
+var openCodeFailureRules = []failureRule{
+	// The key works, but its account has no money left (DeepSeek's 402): a person has to top it up.
+	{Prefix: "Insufficient Balance", Kind: failureAccountAction},
+}
+
 // openCodeTurnFailureOf is a failed turn's error as OpenCode's table classifies it; unclassified for any other turn.
 func openCodeTurnFailureOf(result openCodeTurnResult) engineFailure {
 	if result.Status != stFailed {
