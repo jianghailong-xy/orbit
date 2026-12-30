@@ -3154,6 +3154,35 @@ model Session {
   /// The branch a merge with no `mergeTarget` goes into, as the runner resolves it in this session's repo: main, else
   /// master (migration 2530). NULL until a runner that declares merge-pinned-commit/v1 has reported it.
   mergeDefaultTarget   String?   @map("merge_default_target")
+  /// A merge into a held branch, waiting for its turn (migration 2532, projects/landing-hold.ts, sessions/queued-merge.ts):
+  /// when it joined the line, which is its place and never changes. Not NULL is what "queued" means; `mergeStatus` is not
+  /// 'pending' meanwhile, so the session goes on working.
+  mergeHeldAt               DateTime? @map("merge_held_at") @db.Timestamptz(3)
+  /// The hold it found the branch under. History, without a relation.
+  mergeHeldHoldId           String?   @map("merge_held_hold_id") @db.Uuid
+  /// The branch asked for; NULL when none was named, and then it is `mergeDefaultTarget` once that is known.
+  mergeHeldTarget           String?   @map("merge_held_target")
+  /// The commit it goes in with.
+  mergeHeldSha              String?   @map("merge_held_sha")
+  /// Set until a later report of the runner has confirmed `mergeHeldSha`: the moment whose tip was meant.
+  mergeHeldShaAskedAt       DateTime? @map("merge_held_sha_asked_at") @db.Timestamptz(3)
+  /// Who asked, as `mergeRequestedBy` and `mergeRequestedById`, and the session that asked when an agent did.
+  mergeHeldBy               String?   @map("merge_held_by")
+  mergeHeldById             String?   @map("merge_held_by_id") @db.Uuid
+  mergeHeldBySessionId      String?   @map("merge_held_by_session_id") @db.Uuid
+  /// The runner the session was on when it queued.
+  mergeHeldRunnerId         String?   @map("merge_held_runner_id") @db.Uuid
+  /// The checked candidate a recovery Apply puts in; NULL for an ordinary merge.
+  mergeHeldPreviewId        String?   @map("merge_held_preview_id")
+  /// Its turn came and it could not go: RUNNER_OFFLINE | NOT_CLAIMED | TURN_RUNNING | BUSY. It keeps its place.
+  mergeHeldSkippedAt        DateTime? @map("merge_held_skipped_at") @db.Timestamptz(3)
+  mergeHeldSkippedReason    String?   @map("merge_held_skipped_reason")
+  /// The session that asked for the operation in `mergeOperationId`, when an agent did (migration 2532).
+  mergeRequestedBySessionId String?   @map("merge_requested_by_session_id") @db.Uuid
+  /// The hold that operation waited for, until whoever asked has been told how it ended (migration 2532).
+  mergeWaitedHoldId         String?   @map("merge_waited_hold_id") @db.Uuid
+  /// Its `mergeHeldAt`: the place it goes back to when no runner takes the operation.
+  mergeWaitedSince          DateTime? @map("merge_waited_since") @db.Timestamptz(3)
   // Candidate merge targets the runner reported for this session's repo (local branches
   // minus Orbit's own orbit/* session branches), populating the dropdown. Refreshed each
   // heartbeat while live and at completion; empty for older runners (dropdown hidden).
@@ -5636,6 +5665,8 @@ model ProjectLandingCandidate {
   /// Its place in the serial line's queue (2355): when this work was first ready to land. Written once, and
   /// carried to its Smart Catch-Up child, so a candidate that has to catch up keeps its place.
   queuedToLandAt     DateTime? @map("queued_to_land_at") @db.Timestamptz(3)
+  /// Its turn in the line of a held branch came and no runner took it in 90 seconds (migration 2532). It keeps its place.
+  landSkippedAt             DateTime? @map("land_skipped_at") @db.Timestamptz(3)
   /// What lets it land without asking again (2355): OWNER | AUTOMATIC | INHERITED_OWNER_APPROVAL.
   queuedBy           String?   @map("queued_by")
   /// Retired by 2355 (`queuedToLandAt`, `queuedBy`); never read or written. Kept while an older apiserver may select them.
@@ -9987,7 +10018,7 @@ model WatchTarget {
   watchId String @map("watch_id") @db.Uuid
   watch   Watch  @relation(fields: [watchId], references: [id], onDelete: Cascade)
 
-  /// `SESSION` | `TASK` — the only watchable kinds.
+  /// `SESSION` | `TASK` | `LANDING_HOLD` (migration 2534) — the only watchable kinds.
   targetKind String @map("target_kind")
   /// Deliberately carries NO foreign key. A deleted target becomes GONE and leaves the set; a
   /// cascade would erase the evidence for the UNRESOLVABLE conclusion on the way to reaching it.

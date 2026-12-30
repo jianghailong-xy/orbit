@@ -4369,7 +4369,16 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2522_landing_hold',
       // 2530 adds two nullable session columns without a default: the commit a queued merge puts in, and the branch a merge
       // with no target goes into. No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
-      '2530_session_merge_pinned_commit'],
+      '2530_session_merge_pinned_commit',
+      // 2532 adds nullable columns without a default to `session` (a merge waiting for a held branch) and one to
+      // `project_landing_candidate`. No row is written, and no task, preserved relation, trigger, function or DONE fence is
+      // named.
+      '2532_session_queued_merge',
+      // 2533 adds one partial index on `session`. No row is written; no task, trigger, function or DONE fence is named.
+      '2533_session_queued_merge_idx',
+      // 2534 lets `watch_target` name a landing hold: one CHECK with one more word. No row is written; no task, preserved
+      // relation, trigger, function or DONE fence is named.
+      '2534_watch_landing_hold'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
