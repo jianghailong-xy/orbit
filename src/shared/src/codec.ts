@@ -191,6 +191,8 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'landingCandidateId',
   'sourceTaskIds',
   'catchUpFromId',
+  // The first candidate of a chain of catch-ups, which its hold on the branch belongs to (`landing_hold`, 2522).
+  'rootCandidateId',
   // The candidate that resubmitted a DECLINED candidate's work (read-derived, never a column).
   'replacedByCandidateId',
   'policySessionId',

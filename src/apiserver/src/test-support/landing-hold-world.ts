@@ -3,7 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { TestContext } from 'node:test';
 
 import { Logger } from '@nestjs/common';
-import { type LandingHold, type Prisma, type PrismaClient, RunnerStatus, SessionDispatchOrigin, TaskCompletionCriterion, TaskStatus } from '@prisma/client';
+import { type LandingHold, type Prisma, type PrismaClient, RunnerStatus, SessionDispatchOrigin, TaskCompletionCriterion } from '@prisma/client';
 import { AgentProvider, INTEGRATION_PULL_REQUEST_CAPABILITY, LANDING_STEP_SANDBOX_CAPABILITY } from '@orbit/shared';
 import { Client } from 'pg';
 
@@ -39,6 +39,27 @@ export interface HoldAccount { ownerId: string; runnerId: string; workspaceId: s
 export interface HoldProject { account: HoldAccount; projectId: string; codebaseId: string; taskId: string; repoUrl: string }
 export interface HoldCandidate { project: HoldProject; id: string; commit?: string; tree?: string; base?: string }
 
+async function seedAccount(prisma: PrismaClient): Promise<HoldAccount> {
+  const [ownerId, runnerId, workspaceId] = [randomUUID(), randomUUID(), randomUUID()];
+  await prisma.user.create({
+    data: { id: ownerId, email: `landing-hold-${ownerId}@test.invalid`, name: 'landing-hold', passwordHash: 'x' },
+  });
+  await prisma.runner.create({
+    data: {
+      id: runnerId, ownerId, name: 'landing-hold', tokenHash: randomUUID(), status: RunnerStatus.ONLINE, maxConcurrent: 32,
+      capabilities: CAPABILITIES, capabilitiesReportedAt: new Date(), lastHeartbeatAt: new Date(), heartbeatLeaseOwner: randomUUID(),
+    },
+  });
+  await prisma.workspace.create({
+    data: {
+      id: workspaceId, ownerId, runnerId, name: 'landing-hold', enabled: true, workDir: '/srv/hold',
+      repoUrl: 'https://github.com/acme/hold.git', source: 'GITHUB', githubRepoId: BigInt(Date.now()), githubInstallationId: 990011n,
+    },
+  });
+  await reconcileMachineFromWorkspace(prisma, workspaceId);
+  return { ownerId, runnerId, workspaceId };
+}
+
 /** The real candidate, Policy Gate and relay services over PostgreSQL, with holds switched on for the repositories made here. */
 export async function landingHoldWorld(t: TestContext, url: string) {
   assertCoordinatorPgUrlIsIsolated(url);
@@ -70,26 +91,7 @@ export async function landingHoldWorld(t: TestContext, url: string) {
     log() {}, warn: (line: string) => void warnings.push(line), error: (line: string) => void warnings.push(line), debug() {}, verbose() {},
   } as unknown as Logger;
 
-  async function newAccount(): Promise<HoldAccount> {
-    const [ownerId, runnerId, workspaceId] = [randomUUID(), randomUUID(), randomUUID()];
-    await prisma.user.create({
-      data: { id: ownerId, email: `landing-hold-${ownerId}@test.invalid`, name: 'landing-hold', passwordHash: 'x' },
-    });
-    await prisma.runner.create({
-      data: {
-        id: runnerId, ownerId, name: 'landing-hold', tokenHash: randomUUID(), status: RunnerStatus.ONLINE, maxConcurrent: 32,
-        capabilities: CAPABILITIES, capabilitiesReportedAt: new Date(), lastHeartbeatAt: new Date(), heartbeatLeaseOwner: randomUUID(),
-      },
-    });
-    await prisma.workspace.create({
-      data: {
-        id: workspaceId, ownerId, runnerId, name: 'landing-hold', enabled: true, workDir: '/srv/hold',
-        repoUrl: 'https://github.com/acme/hold.git', source: 'GITHUB', githubRepoId: BigInt(Date.now()), githubInstallationId: 990011n,
-      },
-    });
-    await reconcileMachineFromWorkspace(prisma, workspaceId);
-    return { ownerId, runnerId, workspaceId };
-  }
+  const newAccount = () => seedAccount(prisma);
   const account = await newAccount();
 
   const newSession = (of: HoldAccount, data: Partial<Prisma.SessionUncheckedCreateInput> = {}) => prisma.session.create({
@@ -130,7 +132,7 @@ export async function landingHoldWorld(t: TestContext, url: string) {
     });
     const task = await prisma.task.create({
       data: {
-        ownerId, projectId, creatorType: 'USER', creatorId: ownerId, title: 'hold', status: TaskStatus.DONE,
+        ownerId, projectId, creatorType: 'USER', creatorId: ownerId, title: 'hold',
         completionCriterion: TaskCompletionCriterion.OWNER_CONFIRMED, deliveredSha: sha(), deliveredBaseSha: sha(),
         deliveredBranch: 'orbit/hold', deliveredAt: new Date(),
       },
