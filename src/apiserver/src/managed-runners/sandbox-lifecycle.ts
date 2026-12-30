@@ -1465,7 +1465,7 @@ export class SandboxLifecycle {
         deploymentId: this.deploymentId,
         state: 'QUEUED',
         queuedFrom: 'PROVISIONING',
-        allowanceHold: null,
+        ...(billingEnabled() ? { allowanceHold: null } : {}),
         OR: [{ requestedAt: { lt: asking.requestedAt } }, { requestedAt: asking.requestedAt, id: { lt: asking.id } }],
       },
       select: { diskGiB: true },
@@ -1831,7 +1831,7 @@ export class SandboxLifecycle {
               select: { id: true },
             })).map(({ id }) => id),
       );
-      const limited = billingEnabled() && billingLimitsEnforced();
+      const billed = billingEnabled();
       // The skip (§16.2): what was not given room in this pass, by the kind of room it waits for.
       const waiting: Record<SandboxRoom | 'kvm', SandboxAsk[]> = { compute: [], volume: [], kvm: [] };
       let macsFull = false;
@@ -1841,14 +1841,14 @@ export class SandboxLifecycle {
         return macsConsoleLocked;
       };
       for (const row of [...queued.filter(({ kind }) => kind !== 'MACOS'), ...queued.filter(({ kind }) => kind === 'MACOS')]) {
-        if (row.allowanceHold !== null || teamAccounts.has(row.accountId) || limited) {
+        if (row.allowanceHold !== null || teamAccounts.has(row.accountId) || (billed && billingLimitsEnforced())) {
           if (!(await this.renewPassLease())) break;
-          let held = true;
-          try {
-            held = await this.heldByAllowanceInQueue(row);
-          } catch (error) {
-            this.log.error(`sandbox ${row.id}: its account's allowance could not be read and is on the next pass: ${(error as Error).message}`);
-          }
+          const held = billed
+            ? await this.heldByPlanInQueue(row).catch((error: Error) => {
+              this.log.error(`sandbox ${row.id}: its account's allowance could not be read and is on the next pass: ${error.message}`);
+              return true;
+            })
+            : await this.heldByAllowanceInQueue(row);
           if (held) {
             pass.tried.push(row.id);
             continue;
@@ -1923,12 +1923,40 @@ export class SandboxLifecycle {
   }
 
   /**
-   * Re-checks a queued sandbox against its account's and member's allowances under the account's lock (§8.1). While
+   * Re-checks a queued team sandbox against its team's and member's allowances under the account's lock (§8.1). While
    * held, it stays QUEUED without blocking other accounts' sandboxes in `waiting`; once free, `allowanceHold` is cleared
-   * so it is counted before the next queued sandbox of the same account is checked, and a create that took no volume yet
-   * recycles for it as it would have at the call. One held for a session that has ended is stopped, never let go.
+   * so its active slot is counted before the next queued sandbox of the same team is checked.
    */
   private async heldByAllowanceInQueue(row: ManagedSandbox): Promise<boolean> {
+    const now = this.now();
+    return inSandboxAccount(this.prisma, row.accountId, async (tx) => {
+      const fresh = await tx.managedSandbox.findFirst({ where: { id: row.id, state: 'QUEUED' } });
+      if (!fresh) return false;
+      const hold = await sandboxAllowanceHold(tx, {
+        accountId: fresh.accountId,
+        excludeSandboxId: fresh.id,
+        runActorId: fresh.runActorId,
+        at: now,
+      });
+      if (hold !== null) {
+        if (fresh.allowanceHold !== hold || fresh.queueCause !== 'QUOTA') {
+          await this.move(tx, fresh, { allowanceHold: hold, queueCause: 'QUOTA', queueEmptyRefusedAt: null });
+        }
+        return true;
+      }
+      if (fresh.allowanceHold !== null) {
+        await this.move(tx, fresh, { allowanceHold: null });
+      }
+      return false;
+    });
+  }
+
+  /**
+   * The same with billing on, against its account's plan and its member's cap (billing-limits.ts). A create that took no volume
+   * yet recycles for it once it is let go, as it would have at the call. One held for a session that has ended is stopped, never
+   * let go, and one whose hold is new or another is told to its session.
+   */
+  private async heldByPlanInQueue(row: ManagedSandbox): Promise<boolean> {
     const at = this.now();
     const checked = await inSandboxAccount(this.prisma, row.accountId, async (tx) => {
       const fresh = await tx.managedSandbox.findFirst({
@@ -1938,16 +1966,13 @@ export class SandboxLifecycle {
       const { accountId, runActorId, allowanceHold: before } = fresh;
       if (before !== null && sessionStopsSandbox(fresh)) return { held: true, sessionEnded: true };
       // While limits are only recorded, this request's record was written when it was asked for, unless it was held then.
-      const limit = billingEnabled()
-        ? await limitOf(tx, { accountId, asked: fresh.kind, cpu: fresh.cpu, sandboxId: fresh.id, runActorId, at }, before === null)
-        : null;
+      const limit = await limitOf(tx, { accountId, asked: fresh.kind, cpu: fresh.cpu, sandboxId: fresh.id, runActorId, at }, before === null);
       if (limit?.reason === 'OVER_PLAN') return { held: true, tooLarge: limit };
-      const hold = billingEnabled() ? limit?.reason ?? null : await sandboxAllowanceHold(tx, { accountId, excludeSandboxId: fresh.id, runActorId, at });
-      if (hold !== null) {
-        if (before !== hold || fresh.queueCause !== 'QUOTA') {
-          await this.move(tx, fresh, { allowanceHold: hold, queueCause: 'QUOTA', queueEmptyRefusedAt: null });
+      if (limit) {
+        if (before !== limit.reason || fresh.queueCause !== 'QUOTA') {
+          await this.move(tx, fresh, { allowanceHold: limit.reason, queueCause: 'QUOTA', queueEmptyRefusedAt: null });
         }
-        return { held: true, tell: before !== hold };
+        return { held: true, tell: before !== limit.reason };
       }
       if (before === null) return { held: false };
       const recycled = fresh.queuedFrom === 'RESOLVING' ? await recycleAtKeptLimit(tx, fresh, this.keptLimit, at) : null;

@@ -4,7 +4,7 @@ import type { ManagedSandboxKind, ManagedServiceState, Prisma } from '@prisma/cl
 import { PLAN_NOT_STARTED_REASON, planNotStarted, type SandboxAllowanceHold, TEAM_RUNNING_SANDBOXES_PER_SEAT, teamTerms } from './allowances';
 import { BILLED, currentPeriod, MILLICORE_MS_PER_CORE_HOUR, usagePeriod } from './billing';
 import { availableBalance } from './billing-ledger';
-import { billingEnabled, billingLimitsEnforced } from './billing-switch';
+import { billingLimitsEnforced } from './billing-switch';
 import { billedUsage } from './billing-usage';
 
 /**
@@ -151,12 +151,6 @@ const WHY: Record<SandboxAllowanceHold, string> = {
   RUNNING: 'with what this account runs already, it is more than its plan allows at once',
 };
 
-/** Billing off, only a team is ever held, and its owner sets its seats and its spend cap. */
-const REMEDY_WITHOUT_BILLING: Partial<Record<SandboxAllowanceHold, string>> = {
-  CORE_HOURS: 'More come with the next calendar month. Before then an owner of the team can raise its spend cap or its seats.',
-  RUNNING: 'A team runs 2 sandboxes for each seat. Stop one that is no longer needed, or an owner of the team can add seats.',
-};
-
 const REMEDY: Record<SandboxAllowanceHold, string> = {
   PLAN_NOT_STARTED: '',
   CORE_HOURS: `More come with its next period. Before then its owner can ask ${ADMINISTRATOR} for a larger plan, or for extra usage on a paid one.`,
@@ -171,8 +165,7 @@ const REMEDY: Record<SandboxAllowanceHold, string> = {
 export const limitReason = (reason: string): string => WHY[reason as SandboxAllowanceHold];
 
 /** What an owner can do about it, in whole sentences. */
-export const limitRemedy = (reason: string): string =>
-  (!billingEnabled() && REMEDY_WITHOUT_BILLING[reason as SandboxAllowanceHold]) || REMEDY[reason as SandboxAllowanceHold];
+export const limitRemedy = (reason: string): string => REMEDY[reason as SandboxAllowanceHold];
 
 /** The code of a refusal for a limit. Its `reason` says which. */
 export const PLAN_LIMIT = 'PLAN_LIMIT';

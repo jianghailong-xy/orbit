@@ -312,11 +312,12 @@ export async function recycleAtKeptLimit(
   now: Date,
 ): Promise<ManagedSandbox | null> {
   // One that was cancelled or failed before it first ran is never kept (§6), even while its volume is still being
-  // deleted; nor is a purged one whose volume is. A create that its account's allowance holds has no volume yet.
+  // deleted; nor is a purged one whose volume is. With billing on, nor is a create that its account's allowance holds: it has no
+  // volume yet, and nothing was recycled for it.
   const kept = await tx.managedSandbox.count({
     where: {
       accountId: account.accountId, reservedDiskGiB: { gt: 0 },
-      NOT: { OR: [SANDBOX_UNKEPT_WHERE, { allowanceHold: { not: null }, queuedFrom: 'RESOLVING' }] },
+      NOT: billingEnabled() ? { OR: [SANDBOX_UNKEPT_WHERE, { allowanceHold: { not: null }, queuedFrom: 'RESOLVING' }] } : SANDBOX_UNKEPT_WHERE,
     },
   });
   if (kept < keptLimit) return null;
@@ -518,8 +519,8 @@ export async function createSandbox(
     const hold = await holdOnStart(tx, {
       accountId: row.accountId, sandboxId: row.id, kind: row.kind ?? 'LINUX', cpu: size.cpuMillis, runActorId, at: now,
     });
-    // One that is held takes no volume yet, so nothing is recycled for it until it is let go (sandbox-lifecycle.ts).
-    const recycled = fixed || hold ? null : await recycleAtKeptLimit(tx, row, keptLimit, now);
+    // With billing on, nothing is recycled for one that is held until it is let go (sandbox-lifecycle.ts, `heldByPlanInQueue`).
+    const recycled = fixed || (hold && billingEnabled()) ? null : await recycleAtKeptLimit(tx, row, keptLimit, now);
     // The compute gate, at the call (§16.2): behind an earlier queued request that is no larger, or while the canary
     // waits for room, or when the team's/member's allowance holds it back, it is written QUEUED and asks Kubernetes for nothing.
     const clusterQueued = !hold && queue !== undefined
