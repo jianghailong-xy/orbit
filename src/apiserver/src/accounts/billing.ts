@@ -1,21 +1,13 @@
+import { PLAN_CORE_HOURS, PRICE_LIST } from '@orbit/shared';
 import type { AccountKind, AccountPlan, BillingCurrency, Prisma } from '@prisma/client';
 
 /**
- * What a plan costs and includes, and the periods it runs in (docs/account-balance-design.md §3, §3.1). Everything here is
- * a pure function of rows already read. What a team may use of its period is allowances.ts#teamTerms; billing.service.ts
- * writes the rows.
+ * The periods a plan runs in (docs/account-balance-design.md §3), on the price list of @orbit/shared. Everything here is a
+ * pure function of rows already read. What a team may use of its period is allowances.ts#teamTerms, what an account has used
+ * of it billing-usage.ts#billedUsage; billing.service.ts writes the rows.
  */
 
 export type PaidPlan = Exclude<AccountPlan, 'FREE'>;
-
-/** The price list, in whole millionths of the currency: a month of each plan (of one seat, for TEAM) and an extra core-hour. */
-export const PRICE_LIST: Record<BillingCurrency, Record<PaidPlan | 'CORE_HOUR', bigint>> = {
-  USD: { PRO: 15_000_000n, TEAM: 20_000_000n, CORE_HOUR: 40_000n },
-  CNY: { PRO: 99_000_000n, TEAM: 149_000_000n, CORE_HOUR: 200_000n },
-};
-
-/** The core-hours a month of each plan includes: of one seat, for TEAM. */
-export const PLAN_CORE_HOURS: Record<AccountPlan, number> = { FREE: 10, PRO: 100, TEAM: 200 };
 
 /** 1000 millicores × 3,600,000 ms = 1 core-hour. */
 export const MILLICORE_MS_PER_CORE_HOUR = 3_600_000_000;
@@ -29,6 +21,9 @@ export const PERIOD_SELECT = {
 } as const satisfies Prisma.BillingPeriodSelect;
 
 export type Period = Prisma.BillingPeriodGetPayload<{ select: typeof PERIOD_SELECT }>;
+
+/** What counting usage reads of a period (billing-usage.ts). */
+export type UsagePeriod = Pick<Period, 'startsAt' | 'endsAt' | 'includedMillicoreMs' | 'coreHourPriceMicros'>;
 
 /** What every reader of an account's plan selects of it: its billing records with the latest period. */
 export const BILLED = {
@@ -96,6 +91,16 @@ export function freePeriod(billed: Billed | undefined, at: Date): { startsAt: Da
   return { startsAt: paidUntil && paidUntil > month && paidUntil <= at ? paidUntil : month, endsAt: monthAfter(month, 1) };
 }
 
+/**
+ * The period an account's usage counts against as of `at`: its paid one, or Free's for a person without one. Null for a team
+ * without one, which has nothing. Free is sold no extra usage, so its price is 0 and no usage under it costs anything.
+ */
+export function usagePeriod(kind: AccountKind, billed: Billed | undefined, at: Date): UsagePeriod | null {
+  const paid = currentPeriod(billed, at);
+  if (paid || kind !== 'PERSONAL') return paid;
+  return { ...freePeriod(billed, at), includedMillicoreMs: planMillicoreMs('FREE', null), coreHourPriceMicros: 0n };
+}
+
 /** 403 when an OWNER asks for what only an administrator sets while billing is on. */
 export const BILLING_ADMIN_ONLY = 'BILLING_ADMIN_ONLY';
 
@@ -113,10 +118,9 @@ export interface BillingView {
 
 export function billingView(kind: AccountKind, billed: Billed | undefined, at: Date = new Date()): BillingView {
   const paid = currentPeriod(billed, at);
-  const free = !paid && kind === 'PERSONAL' ? { ...freePeriod(billed, at), includedMillicoreMs: planMillicoreMs('FREE', null) } : null;
-  const period = paid ?? free;
+  const period = usagePeriod(kind, billed, at);
   return {
-    plan: paid?.plan ?? (free ? 'FREE' : null),
+    plan: paid?.plan ?? (period ? 'FREE' : null),
     currency: billed?.currency ?? null,
     spendCap: billed && billed.spendCapMicros !== null ? Number(billed.spendCapMicros) / MICROS : null,
     period: period && {

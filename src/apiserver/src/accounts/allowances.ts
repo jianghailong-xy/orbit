@@ -1,6 +1,7 @@
 import { ConflictException } from '@nestjs/common';
+import { PLAN_CORE_HOURS } from '@orbit/shared';
 import type { AccountKind, AccountPlan, AccountRole, Prisma } from '@prisma/client';
-import { type Billed, coreHoursOf, currentPeriod, MILLICORE_MS_PER_CORE_HOUR, PLAN_CORE_HOURS } from './billing';
+import { type Billed, coreHoursOf, currentPeriod, MILLICORE_MS_PER_CORE_HOUR } from './billing';
 import { billingEnabled } from './billing-switch';
 
 /**
