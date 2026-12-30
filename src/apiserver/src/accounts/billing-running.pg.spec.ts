@@ -37,7 +37,7 @@ import { sandboxRunPodName, sandboxUnpackPodName } from '../managed-runners/mana
 import { SandboxControl } from '../managed-runners/sandbox-control';
 import type { SandboxCreateRequest } from '../managed-runners/sandbox-lifecycle';
 import type { SandboxRuntime } from '../managed-runners/sandbox-worker';
-import { ServiceSweep } from '../managed-runners/service-sweep';
+import { deliverServicePushNotice, ServiceSweep } from '../managed-runners/service-sweep';
 import type { PrismaService } from '../prisma/prisma.service';
 import { decideSessionSource } from '../projects/session-source';
 import { QueueService } from '../queue/queue.service';
@@ -107,11 +107,11 @@ test('running sandboxes, hosted services and unstarted-team Cloud Machines under
   syncClocks(w.clock.now);
   await w.sweepNow();
 
-  const serviceNoticeOwners: Array<{ accountId: string; kind: string; owners: readonly string[] }> = [];
+  const serviceNoticeOwners: Array<{ accountId: string; kind: string; owners: readonly string[] | undefined }> = [];
   const origNotify = (hosted.lifecycle() as unknown as { options: { notify?: (a: string, n: { kind: string }, o?: readonly string[]) => Promise<void> } }).options.notify;
   (hosted.lifecycle() as unknown as { options: { notify?: (a: string, n: { kind: string }, o?: readonly string[]) => Promise<void> } }).options.notify =
     async (accountId, notice, owners) => {
-      serviceNoticeOwners.push({ accountId, kind: notice.kind, owners: owners ?? [] });
+      serviceNoticeOwners.push({ accountId, kind: notice.kind, owners });
       await origNotify?.(accountId, notice);
     };
 
@@ -268,7 +268,7 @@ test('running sandboxes, hosted services and unstarted-team Cloud Machines under
     assert.equal(hosted.notices[0].kind, 'USAGE_FORECAST');
     assert.match(hosted.notices[0].title, /within 3 days/);
     assert.deepEqual(
-      [...serviceNoticeOwners.filter((n) => n.accountId === teamId && n.kind === 'USAGE_FORECAST')[0].owners].sort(),
+      [...(serviceNoticeOwners.filter((n) => n.accountId === teamId && n.kind === 'USAGE_FORECAST')[0].owners ?? [])].sort(),
       [ownerA, ownerB].sort(),
       'both live OWNERs of the team receive the service warning, and the MEMBER does not',
     );
@@ -679,6 +679,7 @@ test('running sandboxes, hosted services and unstarted-team Cloud Machines under
 
     for (const scenario of ['plan-ended', 'never-had-plan'] as const) {
       const memberId = await person(`TeamOwner-${scenario}`);
+      const secondOwnerId = await person(`TeamOwner2-${scenario}`);
       const teamId = randomUUID();
       await db.account.create({
         data: {
@@ -686,7 +687,12 @@ test('running sandboxes, hosted services and unstarted-team Cloud Machines under
           preferences: { servicesEnabled: true, acceptBetaUpdates: true },
         },
       });
-      await db.accountMember.create({ data: { accountId: teamId, userId: memberId, role: 'OWNER' } });
+      await db.accountMember.createMany({
+        data: [
+          { accountId: teamId, userId: memberId, role: 'OWNER' },
+          { accountId: teamId, userId: secondOwnerId, role: 'OWNER' },
+        ],
+      });
       mr.runnerSide.engines = [signedInReport('claude', [memberId])];
 
       if (scenario === 'plan-ended') {
@@ -781,11 +787,12 @@ test('running sandboxes, hosted services and unstarted-team Cloud Machines under
       w.told.length = 0;
       w.ownerNotices.length = 0;
       hosted.notices.length = 0;
+      serviceNoticeOwners.length = 0;
       await db.managedSandbox.update({ where: { id: sb.id }, data: { lastActiveAt: w.clock.now } });
 
       const swept = await w.sweepNow();
       await serviceSweep.sweep();
-        assert.deepEqual(swept.stopped, [{ id: sb.id, reason: 'PLAN_NOT_STARTED' }], scenario);
+      assert.deepEqual(swept.stopped, [{ id: sb.id, reason: 'PLAN_NOT_STARTED' }], scenario);
       const stoppedSb = await settleStoppedSandbox(sb.id, 'STOPPED');
       const stoppedSvc = await hosted.read(svc.id);
       assert.deepEqual([stoppedSb.state, stoppedSb.stopReason, Boolean(stoppedSb.pvcName)], ['STOPPED', 'PLAN_NOT_STARTED', true]);
@@ -793,11 +800,21 @@ test('running sandboxes, hosted services and unstarted-team Cloud Machines under
       assert.equal(await openSandboxRuns(sb.id), 0);
       assert.equal(await openServiceRuns(svc.id), 0);
 
-      // Messages name the unstarted plan, NOT hours running out!
+      // Messages name the unstarted plan, NOT hours running out, AND every live owner is told once despite the prior record-only pass!
       assert.equal(w.told.length, 1);
       assert.match(w.told[0].text, /stopped \(PLAN_NOT_STARTED\).*plan has not started/i);
       assert.doesNotMatch(w.told[0].text, /core-hours.*includes/i);
+      assert.deepEqual(
+        w.ownerNotices.filter((n) => n.accountId === teamId).map((n) => n.userId).sort(),
+        [memberId, secondOwnerId].sort(),
+        `${scenario}: every live owner receives the sandbox stop notice after switching from record to enforce`,
+      );
       assert.equal(hosted.notices.some((n) => n.kind === 'STOPPED' && /plan has not started/i.test(n.message)), true);
+      assert.deepEqual(
+        [...(serviceNoticeOwners.find((n) => n.accountId === teamId && n.kind === 'STOPPED')?.owners ?? [])].sort(),
+        [memberId, secondOwnerId].sort(),
+        `${scenario}: every live owner receives the hosted service stop notice after switching from record to enforce`,
+      );
 
       // Queue a turn on the Cloud Machine AND a turn on the team's self-hosted runner:
       const cloudTurn = await queuePendingTurn(teamId, memberId, readyMapping.runnerId, cloudWorkspace.id);
@@ -885,5 +902,300 @@ test('running sandboxes, hosted services and unstarted-team Cloud Machines under
       await hosted.lifecycle().stop({ accountId: teamId }, svc.id, 'OWNER');
       await mr.putToSleep(teamId).catch(() => undefined);
     }
+  });
+
+  await t.test('(8) billing-off vs billing-on team service push notices, record-to-enforce rollout crossings, crash-loop retry in record vs enforce, and per-sandbox stop fault isolation', async () => {
+    // --- A. Team hosted-service notice with billing OFF vs billing ON ---
+    setEnv(BILLING_ENABLED_ENV, 'true');
+    setEnv(BILLING_LIMITS_ENV, 'enforce');
+    const noticeTeam = await makeAccount('TEAM', 2);
+    const [owner1, owner2, regularMember] = [await person('NoticeOwner1'), await person('NoticeOwner2'), await person('NoticeMember')];
+    await db.accountMember.createMany({
+      data: [
+        { accountId: noticeTeam, userId: owner1, role: 'OWNER' },
+        { accountId: noticeTeam, userId: owner2, role: 'OWNER' },
+        { accountId: noticeTeam, userId: regularMember, role: 'MEMBER' },
+      ],
+    });
+    const teamApp = await startService(noticeTeam, 'team-notice-app');
+
+    const pushCalls: Array<{ accountId: string; userId: string | undefined; title: string }> = [];
+    const fakePush = {
+      notifyOwner: async (accountId: string, notice: { title: string; message: string; priority: 'normal' }, userId?: string) => {
+        pushCalls.push({ accountId, userId, title: notice.title });
+        return { delivered: true };
+      },
+    };
+
+    // With billing OFF: ServiceLifecycle.notify passes ownerUserIds = undefined, and deliverServicePushNotice makes ONE
+    // notifyOwner(accountId, payload) call with no per-member userId (unchanged from pre-billing).
+    setEnv(BILLING_ENABLED_ENV, undefined);
+    serviceNoticeOwners.length = 0;
+    pushCalls.length = 0;
+    await hosted.lifecycle().stop({ accountId: noticeTeam }, teamApp.id, 'AGENT');
+    await hosted.settled(teamApp.id, 'STOPPED');
+    const offRecorded = serviceNoticeOwners.filter((n) => n.accountId === noticeTeam && n.kind === 'STOPPED');
+    assert.equal(offRecorded.length, 1);
+    assert.equal(offRecorded[0].owners, undefined, 'billing off: ServiceLifecycle.notify passes no owner list');
+    await deliverServicePushNotice(db, fakePush, noticeTeam, hosted.notices.at(-1)!, offRecorded[0].owners);
+    assert.deepEqual(
+      pushCalls.map((c) => [c.accountId, c.userId]),
+      [[noticeTeam, undefined]],
+      'billing off: exactly one notifyOwner(accountId, ...) call with undefined userId',
+    );
+
+    // With billing ON: ServiceLifecycle.notify resolves every live OWNER, and deliverServicePushNotice notifies each OWNER once.
+    setEnv(BILLING_ENABLED_ENV, 'true');
+    await hosted.lifecycle().startService({ accountId: noticeTeam }, teamApp.id);
+    await hosted.settled(teamApp.id, 'RUNNING');
+    serviceNoticeOwners.length = 0;
+    pushCalls.length = 0;
+    await hosted.lifecycle().stop({ accountId: noticeTeam }, teamApp.id, 'AGENT');
+    await hosted.settled(teamApp.id, 'STOPPED');
+    const onRecorded = serviceNoticeOwners.filter((n) => n.accountId === noticeTeam && n.kind === 'STOPPED');
+    assert.equal(onRecorded.length, 1);
+    assert.deepEqual([...(onRecorded[0].owners ?? [])].sort(), [owner1, owner2].sort());
+    await deliverServicePushNotice(db, fakePush, noticeTeam, hosted.notices.at(-1)!, onRecorded[0].owners);
+    assert.deepEqual(
+      pushCalls.map((c) => [c.accountId, c.userId]).sort((a, b) => (a[1] ?? '').localeCompare(b[1] ?? '')),
+      [[noticeTeam, owner1], [noticeTeam, owner2]].sort((a, b) => (a[1] ?? '').localeCompare(b[1] ?? '')),
+      'billing on: notifyOwner is called once for each live OWNER and not for MEMBER',
+    );
+
+    // --- B. Record-only -> enforce rollout preserves warnings (3d and 30m) and stop notices ---
+    const rolloutTeam = await makeAccount('TEAM', 1); // 200 core-hours
+    const [roOwnerA, roOwnerB] = [await person('RolloutOwnerA'), await person('RolloutOwnerB')];
+    await db.accountMember.createMany({
+      data: [
+        { accountId: rolloutTeam, userId: roOwnerA, role: 'OWNER' },
+        { accountId: rolloutTeam, userId: roOwnerB, role: 'OWNER' },
+      ],
+    });
+    const roSess = await parkedSandboxSession(db, rolloutTeam, undefined, roOwnerA);
+    const roSb = await startSandbox(rolloutTeam, roSess);
+    const roSvc = await startService(rolloutTeam, 'rollout-app');
+
+    // 1) Cross <= 3d (~70h left at 2 cores = 140 core-hours) in RECORD mode, then switch to ENFORCE: still warns once!
+    setEnv(BILLING_LIMITS_ENV, 'record');
+    await burn(rolloutTeam, coreHours(60));
+    hosted.notices.length = 0;
+    serviceNoticeOwners.length = 0;
+    await serviceSweep.sweep();
+    assert.equal(hosted.notices.length, 0, 'record mode at <=3d sends no notice');
+    assert.equal(await db.billingLimitRecord.count({ where: { accountId: rolloutTeam, outcome: 'WARNED_3D' } }), 1);
+
+    setEnv(BILLING_LIMITS_ENV, 'enforce');
+    await serviceSweep.sweep();
+    assert.equal(hosted.notices.length, 1, 'switching to enforce after recorded WARNED_3D still warns owners once');
+    assert.equal(hosted.notices[0].kind, 'USAGE_FORECAST');
+    hosted.notices.length = 0;
+    await serviceSweep.sweep();
+    assert.equal(hosted.notices.length, 0, 'no second 3d warning in enforce');
+
+    // 2) Cross <= 30m (~20m left at 2 cores = 40 core-minutes) in RECORD mode, then switch to ENFORCE: warns session and all owners once!
+    setEnv(BILLING_LIMITS_ENV, 'record');
+    await burn(rolloutTeam, coreHours(139) + coreMinutes(20));
+    w.told.length = 0;
+    w.ownerNotices.length = 0;
+    hosted.notices.length = 0;
+    serviceNoticeOwners.length = 0;
+    await db.managedSandbox.update({ where: { id: roSb.id }, data: { lastActiveAt: w.clock.now } });
+    await w.sweepNow();
+    await serviceSweep.sweep();
+    assert.equal(w.told.length, 0);
+    assert.equal(w.ownerNotices.length, 0);
+    assert.equal(hosted.notices.length, 0);
+    assert.equal(await db.billingLimitRecord.count({ where: { accountId: rolloutTeam, outcome: 'WARNED' } }), 2);
+
+    setEnv(BILLING_LIMITS_ENV, 'enforce');
+    await db.managedSandbox.update({ where: { id: roSb.id }, data: { lastActiveAt: w.clock.now } });
+    await w.sweepNow();
+    await serviceSweep.sweep();
+    assert.equal(w.told.length, 1, 'recorded WARNED then enforced still warns the sandbox session once');
+    assert.deepEqual(
+      w.ownerNotices.filter((n) => n.accountId === rolloutTeam).map((n) => n.userId).sort(),
+      [roOwnerA, roOwnerB].sort(),
+      'recorded WARNED then enforced still warns every live owner once',
+    );
+    assert.equal(hosted.notices.length, 1, 'recorded WARNED then enforced still warns service owners once');
+    assert.equal(hosted.notices[0].kind, 'USAGE_LOW');
+
+    w.told.length = 0;
+    w.ownerNotices.length = 0;
+    hosted.notices.length = 0;
+    await db.managedSandbox.update({ where: { id: roSb.id }, data: { lastActiveAt: w.clock.now } });
+    await w.sweepNow();
+    await serviceSweep.sweep();
+    assert.equal(w.told.length, 0, 'enforced 30m warning does not repeat');
+    assert.equal(w.ownerNotices.length, 0);
+    assert.equal(hosted.notices.length, 0);
+
+    // 3) Cross <= 0 in RECORD mode, then switch to ENFORCE: stops both and tells every live owner once!
+    setEnv(BILLING_LIMITS_ENV, 'record');
+    await burn(rolloutTeam, coreHours(2));
+    await db.managedSandbox.update({ where: { id: roSb.id }, data: { lastActiveAt: w.clock.now } });
+    await w.sweepNow();
+    await serviceSweep.sweep();
+    assert.equal((await sandboxRow(roSb.id)).state, 'RUNNING');
+    assert.equal((await hosted.read(roSvc.id)).state, 'RUNNING');
+    assert.equal(await db.billingLimitRecord.count({ where: { accountId: rolloutTeam, outcome: 'STOPPED' } }), 2);
+
+    setEnv(BILLING_LIMITS_ENV, 'enforce');
+    w.told.length = 0;
+    w.ownerNotices.length = 0;
+    hosted.notices.length = 0;
+    serviceNoticeOwners.length = 0;
+    await db.managedSandbox.update({ where: { id: roSb.id }, data: { lastActiveAt: w.clock.now } });
+    await w.sweepNow();
+    await serviceSweep.sweep();
+    await settleStoppedSandbox(roSb.id, 'STOPPED');
+    assert.equal((await sandboxRow(roSb.id)).stopReason, 'PLAN_LIMIT');
+    assert.equal((await hosted.read(roSvc.id)).stopReason, 'PLAN_LIMIT');
+    assert.deepEqual(
+      w.ownerNotices.filter((n) => n.accountId === rolloutTeam).map((n) => n.userId).sort(),
+      [roOwnerA, roOwnerB].sort(),
+      'recorded STOPPED then enforced still tells every live owner once for sandboxes',
+    );
+    assert.deepEqual(
+      [...(serviceNoticeOwners.find((n) => n.accountId === rolloutTeam && n.kind === 'STOPPED')?.owners ?? [])].sort(),
+      [roOwnerA, roOwnerB].sort(),
+      'recorded STOPPED then enforced still tells every live owner once for hosted services',
+    );
+
+    // --- C. CRASH_LOOP retry in record-only mode vs enforce mode ---
+    const crashTeamId = randomUUID();
+    const crashOwner = await person('CrashOwner');
+    await db.account.create({
+      data: { id: crashTeamId, kind: 'TEAM', name: 'CrashTeam', slug: crashTeamId, plan: 'TEAM', preferences: { servicesEnabled: true } },
+    });
+    await db.accountMember.create({ data: { accountId: crashTeamId, userId: crashOwner, role: 'OWNER' } });
+    await billing.startPlan(crashTeamId, adminId, 'TEAM', 1, 'USD');
+    const crashSvc = await startService(crashTeamId, 'crash-retry-app');
+    // End the team's plan so planNotStarted(account) is true.
+    await billing.endPlan(crashTeamId, adminId);
+    const targetNow = Math.max(Date.now() + 1000, w.clock.now.getTime());
+    syncClocks(new Date(targetNow));
+
+    // Put the previously live service into CRASH_LOOP with a due retry.
+    await hosted.lifecycle().stop({ accountId: crashTeamId }, crashSvc.id, 'OWNER');
+    await hosted.settled(crashSvc.id, 'STOPPED');
+    await db.managedService.update({
+      where: { id: crashSvc.id },
+      data: { state: 'CRASH_LOOP', stopReason: 'CRASH_LOOP', nextRetryAt: new Date(w.clock.now.getTime() - 1000), failure: null },
+    });
+
+    // In record-only mode, the due CRASH_LOOP retry is NOT blocked and brings the service back to RUNNING!
+    setEnv(BILLING_LIMITS_ENV, 'record');
+    const retriedInRecord = await hosted.settled(crashSvc.id, 'RUNNING');
+    assert.equal(retriedInRecord.state, 'RUNNING', 'record-only mode retries a due CRASH_LOOP service even without a team plan');
+
+    // Now put it back in CRASH_LOOP with a due retry under ENFORCE mode: the retry IS blocked and failure explains why!
+    setEnv(BILLING_LIMITS_ENV, 'enforce');
+    await hosted.lifecycle().stop({ accountId: crashTeamId }, crashSvc.id, 'OWNER');
+    await hosted.settled(crashSvc.id, 'STOPPED');
+    await db.managedService.update({
+      where: { id: crashSvc.id },
+      data: { state: 'CRASH_LOOP', stopReason: 'CRASH_LOOP', nextRetryAt: new Date(w.clock.now.getTime() - 1000), failure: null },
+    });
+    await serviceSweep.sweep();
+    const blockedInEnforce = await hosted.read(crashSvc.id);
+    assert.deepEqual(
+      [blockedInEnforce.state, blockedInEnforce.stopReason, blockedInEnforce.nextRetryAt],
+      ['CRASH_LOOP', 'CRASH_LOOP', null],
+      'enforce mode blocks the CRASH_LOOP retry and clears nextRetryAt',
+    );
+    assert.match(
+      blockedInEnforce.failure ?? '',
+      /The app kept failing, and Orbit did not try it again:.*plan has not started.*Start it again once the limit allows\./,
+      'enforce mode writes the owner-visible failure explanation on the CRASH_LOOP row',
+    );
+
+    // --- D. SandboxSweep.billingLimits fault isolation when note() throws for one sandbox ---
+    setEnv(BILLING_ENABLED_ENV, 'true');
+    setEnv(BILLING_LIMITS_ENV, 'enforce');
+    const faultTeam = await makeAccount('TEAM', 2);
+    const [faultOwnerA, faultOwnerB] = [await person('FaultOwnerA'), await person('FaultOwnerB')];
+    await db.accountMember.createMany({
+      data: [
+        { accountId: faultTeam, userId: faultOwnerA, role: 'OWNER' },
+        { accountId: faultTeam, userId: faultOwnerB, role: 'OWNER' },
+      ],
+    });
+    const [faultSess1, faultSess2] = [
+      await parkedSandboxSession(db, faultTeam, undefined, faultOwnerA),
+      await parkedSandboxSession(db, faultTeam, undefined, faultOwnerB),
+    ];
+    const sbFailOnce = await startSandbox(faultTeam, faultSess1);
+    const sbHealthy = await startSandbox(faultTeam, faultSess2);
+    await burn(faultTeam, coreHours(405)); // 0 left
+
+    const realNote = w.lifecycle.note.bind(w.lifecycle);
+    let threwForFirst = false;
+    w.lifecycle.note = (async (row: Pick<ManagedSandbox, 'id'>, data: Parameters<typeof realNote>[1]) => {
+      if (!threwForFirst && row.id === sbFailOnce.id && 'failure' in data) {
+        threwForFirst = true;
+        throw new Error('simulated note failure on first sandbox');
+      }
+      return realNote(row, data);
+    }) as typeof w.lifecycle.note;
+
+    try {
+      w.ownerNotices.length = 0;
+      await db.managedSandbox.updateMany({ where: { id: { in: [sbFailOnce.id, sbHealthy.id] } }, data: { lastActiveAt: w.clock.now } });
+      const firstPass = await w.sweepNow();
+      assert.equal(threwForFirst, true);
+      assert.deepEqual(firstPass.stopped, [{ id: sbHealthy.id, reason: 'PLAN_LIMIT' }], 'second sandbox still stops on the first pass');
+      await settleStoppedSandbox(sbHealthy.id, 'STOPPED');
+      assert.deepEqual(
+        w.ownerNotices.filter((n) => n.accountId === faultTeam).map((n) => n.userId).sort(),
+        [faultOwnerA, faultOwnerB].sort(),
+        'owners still get their stop notice when one sandbox fails to stop and another stops',
+      );
+      assert.equal((await sandboxRow(sbFailOnce.id)).state, 'RUNNING', 'failed sandbox stays for retry on next sweep');
+    } finally {
+      w.lifecycle.note = realNote;
+    }
+
+    w.ownerNotices.length = 0;
+    const secondPass = await w.sweepNow();
+    assert.deepEqual(secondPass.stopped, [{ id: sbFailOnce.id, reason: 'PLAN_LIMIT' }], 'next sweep stops the remaining sandbox');
+    await settleStoppedSandbox(sbFailOnce.id, 'STOPPED');
+    assert.equal(
+      w.ownerNotices.filter((n) => n.accountId === faultTeam).length,
+      0,
+      'owners are not sent a duplicate stop notice on the retry pass',
+    );
+
+    // And when the ONLY running sandbox of an account throws on the first pass, sandboxStoppedAt is cleared so owners
+    // still receive their stop notice on the retry pass!
+    const singleFaultAcct = await makeAccount('PRO');
+    const singleFaultSess = await parkedSandboxSession(db, singleFaultAcct);
+    const singleSb = await startSandbox(singleFaultAcct, singleFaultSess);
+    await burn(singleFaultAcct, coreHours(105));
+    let singleThrew = false;
+    w.lifecycle.note = (async (row: Pick<ManagedSandbox, 'id'>, data: Parameters<typeof realNote>[1]) => {
+      if (!singleThrew && row.id === singleSb.id && 'failure' in data) {
+        singleThrew = true;
+        throw new Error('simulated note failure on sole sandbox');
+      }
+      return realNote(row, data);
+    }) as typeof w.lifecycle.note;
+    try {
+      w.ownerNotices.length = 0;
+      await db.managedSandbox.update({ where: { id: singleSb.id }, data: { lastActiveAt: w.clock.now } });
+      const failedPass = await w.sweepNow();
+      assert.deepEqual(failedPass.stopped, []);
+      assert.equal(w.ownerNotices.filter((n) => n.accountId === singleFaultAcct).length, 0);
+    } finally {
+      w.lifecycle.note = realNote;
+    }
+    const retryPass = await w.sweepNow();
+    assert.deepEqual(retryPass.stopped, [{ id: singleSb.id, reason: 'PLAN_LIMIT' }]);
+    await settleStoppedSandbox(singleSb.id, 'STOPPED');
+    assert.equal(
+      w.ownerNotices.filter((n) => n.accountId === singleFaultAcct).length,
+      1,
+      'owner still receives the stop notice once when the sole sandbox succeeds on the retry pass',
+    );
   });
 });
