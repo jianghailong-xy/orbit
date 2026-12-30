@@ -825,7 +825,7 @@ While a hold is `TAKING`, the holder's own `PREPARE_CANDIDATE` is not handed out
 | Route | Its mark | If it then finds the branch held |
 | --- | --- | --- |
 | Candidate | State `LANDING` | Cannot happen: promotion and approval take the same advisory lock |
-| Session merge, a schedule's `LAND`, recovery Apply | `merge_operation_owner`, set by `drainMergeRequests` | Gives up the claim and moves the merge to the line, before any command is sent |
+| Session merge, a schedule's `LAND`, recovery Apply | `merge_operation_owner`, set by `drainMergeRequests`: first to an id that says the hold was not looked at yet, and to the runner's own once it was. Only a merge under the runner's own id is handed out | Gives up the claim and moves the merge to the line, before any command is sent |
 | Pull request Orbit merges | `merging_at` | Clears it and sets `merge_held_at` |
 | Push on the main checkout | Its `main_checkout_request` row, looked at again when it is handed to the runner | Finishes it as refused, naming the holder and the end time. The runner is also told every held branch of the repository, since only it knows the checkout's upstream now, and refuses a push to one itself |
 | `LAND_PROMOTION` (projects without a sealed policy) | The claimed job | Gives it back as `releaseIntegrationJob` does. A job already seen to wait is not claimed at all |

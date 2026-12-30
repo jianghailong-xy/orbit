@@ -4872,6 +4872,9 @@ func checkoutHasNothingToLoseReason(path, branch string, inDependencies, branchK
 // of this host's runner on 2026-11-01 registered 144 of them, for 160 checkouts). Its checkout comes
 // back when the claim does (restoreAbsentCheckout).
 func (p *sessionPool) checkoutDriven(id string) bool {
+	if p.previewMounts.protectsCheckout(id) {
+		return true
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if s := p.sessions[id]; s != nil && (s.active || s.resident) {

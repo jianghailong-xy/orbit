@@ -916,9 +916,9 @@ export const RUNNER_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
   'POST /runner/projects/:id/landings/candidates':
     "verifies project ownership by (projectId, runner.ownerId) (projects/landing-candidate.service.ts:183), requires X-Orbit-Session-Id to match project.coordinatorSessionId and be active under runner.ownerId (projects/landing-candidate.service.ts:518), validates all referenced taskIds strictly under (id, runner.ownerId, projectId) answering 404 for another account's ids, and verifies every source commit is reachable on this project's holding/staging refs; stage-task-fluid-topology.pg.spec.ts exercises coordinator submission and boundaries",
   'POST /runner/projects/:id/landings/:candidateId/hold/request':
-    "the project is read by (projectId, runner.ownerId) (projects/landing-hold.service.ts:174), 404 for another account's, X-Orbit-Session-Id must be its active coordinator session (projects/landing-hold.service.ts:182), and the candidate is then read strictly by (candidateId, projectId, runner.ownerId) (projects/landing-hold.ts:318); projects/landing-hold-access.pg.spec.ts sends another account's",
+    "the project is read by (projectId, runner.ownerId) (projects/landing-hold.service.ts:174), 404 for another account's, X-Orbit-Session-Id must be its active coordinator session (projects/landing-hold.service.ts:182), and the candidate is then read strictly by (candidateId, projectId, runner.ownerId) (projects/landing-hold.ts:339); projects/landing-hold-access.pg.spec.ts sends another account's",
   'POST /runner/landing-holds/:id/release':
-    "the hold is read by (id, runner.ownerId), 404 for another account's, then X-Orbit-Session-Id must be the active coordinator session of its project (projects/landing-hold.service.ts:182), and the write is a compare-and-set on (id, runner.ownerId, TAKING or HELD) (projects/landing-hold.ts:585); projects/landing-hold-access.pg.spec.ts sends another account's",
+    "the hold is read by (id, runner.ownerId), 404 for another account's, then X-Orbit-Session-Id must be the active coordinator session of its project (projects/landing-hold.service.ts:182), and the write is a compare-and-set on (id, runner.ownerId, TAKING or HELD) (projects/landing-hold.ts:577); projects/landing-hold-access.pg.spec.ts sends another account's",
   'POST /runner/projects/:id/landings/:candidateId/policy-gate/plan':
     "verifies X-Orbit-Session-Id is a live POLICY_GATE session of runner.ownerId (projects/policy-gate.service.ts:345) and locks project_landing_candidate strictly by (candidateId, projectId, runner.ownerId) (projects/policy-gate.service.ts:415); another account's project or candidate answers 403/404 with nothing written; policy-gate-orchestration.pg.spec.ts exercises tenant and session boundaries",
   'POST /runner/projects/:id/landings/:candidateId/policy-gate/verdict':
@@ -2017,6 +2017,12 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     + 'before anything is written (conditions/conditions.service.ts:264) and again under the row lock; any other is '
     + 'refused and stored nowhere. conditions.pg.spec.ts heartbeat-refuses-foreign sends it from a machine of the same '
     + "owner and from another account's",
+  // ── a preview's worktree mount (docs/sandbox-worktree-mount-plan.md §6.14) ────────────────────────────
+  'POST /runner/heartbeat body previewMountRefusals[].sandboxId':
+    "read only from a Cloud runner (runner-api/runner-api.controller.ts:2961), and looked up only among the sandboxes of the "
+    + "runner's owner that run for a session on the calling runner (managed-runners/preview-mounts.ts:126), before anything is "
+    + 'written; any other changes nothing. preview-mounts.pg.spec.ts case 4 sends it from another Cloud runner of the same '
+    + "owner and from another account's",
   // ── scheduled tasks ──────────────────────────────────────────────────────────────────────────────
   'POST /runner/schedules header x-orbit-session-id':
     "must be a session of the runner's owner that this runner hosts, else 403 before anything is read (runner-api/runner-schedules.controller.ts:174)",
@@ -2637,8 +2643,8 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
     + 'the browser\'s nonce, and its current route owner must be the user the grant named; no other account is read or written '
     + '— preview/preview.service.ts:170',
   'GET /.orbit/stopped':
-    'Host selects only the stopped route\'s Orbit session link; no tenant response, auth cookie or signed target is returned '
-    + '— preview/preview.service.ts:208',
+    'Host selects only the stopped, starting or failed route\'s interstitial page and Orbit session link (with no reason, name, path or command); '
+    + 'no tenant response, auth cookie or signed target is returned — preview/preview.service.ts:300',
   'GET /.orbit/report':
     'Host selects a route only to render its abuse-report form; no account data or tenant content is returned '
     + '— preview/preview.service.ts:235',

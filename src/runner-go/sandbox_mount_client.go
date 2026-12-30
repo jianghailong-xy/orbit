@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/coder/websocket"
@@ -37,6 +38,63 @@ func (e *mountEnd) Error() string {
 func requestedMountEnd(err error) bool {
 	var end *mountEnd
 	return errors.As(err, &end) && (end.reason == "unmounted" || end.reason == "superseded" || end.reason == "SANDBOX_STOPPED")
+}
+
+// Mount errors can contain peer text, filesystem paths, or commands. Log only
+// locally assigned codes and error classes.
+func mountErrorClass(err error) string {
+	var dial *sandboxDialError
+	var end *mountEnd
+	var protocol *mountfs.ProtocolError
+	var refused *directRefused
+	var errno syscall.Errno
+	var timeout net.Error
+	switch {
+	case errors.As(err, &dial):
+		switch dial.code {
+		case "SANDBOX_MOUNT_DIRECT_OFF", "SANDBOX_MOUNT_DIRECT_UNAVAILABLE", "SANDBOX_MOUNT_ENDED":
+			return fmt.Sprintf("HTTP %d %s", dial.status, dial.code)
+		}
+		return fmt.Sprintf("HTTP %d", dial.status)
+	case errors.As(err, &refused):
+		if refused.code == "SANDBOX_MOUNT_DIRECT_UNSUPPORTED" {
+			return refused.code
+		}
+		return "direct grant error"
+	case errors.As(err, &end):
+		switch end.reason {
+		case "closed", "lost", "timeout", "ended", "protocol", "unmounted", "superseded", "SANDBOX_STOPPED":
+			return end.reason
+		default:
+			return "relay ended"
+		}
+	case errors.As(err, &protocol):
+		// ProtocolError.Code is assigned by the local decoder. Its Text
+		// can include a component supplied by the peer.
+		return "protocol " + protocol.Code
+	case websocket.CloseStatus(err) != -1:
+		return fmt.Sprintf("WebSocket close %d", websocket.CloseStatus(err))
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &timeout) && timeout.Timeout():
+		return "timeout"
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		return "EOF"
+	case errors.As(err, &errno):
+		return errno.Error()
+	default:
+		return fmt.Sprintf("%T", err)
+	}
+}
+
+// The file server's other log arguments are counters, timings and mount IDs.
+func mountLogf(format string, args ...any) {
+	for i, arg := range args {
+		if err, ok := arg.(error); ok {
+			args[i] = mountErrorClass(err)
+		}
+	}
+	logln(fmt.Sprintf(format, args...))
 }
 
 type mountLink struct {
@@ -109,8 +167,8 @@ func (l *mountLink) WriteFragment(p []byte) error {
 	return l.conn.Write(l.ctx, websocket.MessageBinary, append([]byte{sandboxKindMount}, p...))
 }
 func (l *mountLink) Close() error { return l.conn.CloseNow() }
-func (l *mountLink) report(unwatched int) error {
-	p, _ := json.Marshal(map[string]any{"type": "mount-report", "unwatched": unwatched})
+func (l *mountLink) report(report mountReport) error {
+	p, _ := json.Marshal(report)
 	ctx, cancel := context.WithTimeout(l.ctx, time.Second)
 	defer cancel()
 	return l.conn.Write(ctx, websocket.MessageBinary, append([]byte{sandboxKindControl}, p...))
@@ -167,14 +225,17 @@ func retryMount(ctx context.Context, now func() time.Time, wait func(context.Con
 }
 
 type mountClient struct {
-	exec      *sandboxExecClient
-	server    *mountfs.Server
-	id, mode  string
-	ready     chan struct{}
-	readyOnce sync.Once
-	key       [32]byte // K and the mount id: the direct path's TLS keys come from them (contract §11)
-	mountID   [16]byte
-	offered   atomic.Bool
+	exec           *sandboxExecClient
+	server         *mountfs.Server
+	id, mode       string
+	ready          chan struct{}
+	readyOnce      sync.Once
+	key            [32]byte // K and the mount id: the direct path's TLS keys come from them (contract §11)
+	mountID        [16]byte
+	offered        atomic.Bool
+	previewReports bool
+	reportInfo     atomic.Pointer[mountReportInfo]
+	reportNow      chan struct{}
 	// directDial opens the TCP connection of the direct path; nil is a net.Dialer. Tests replace it.
 	directDial func(ctx context.Context, addr string) (net.Conn, error)
 }
@@ -182,7 +243,33 @@ type mountClient struct {
 // mountTransport is the link that carries the mount's stream now: the relay's or the direct one.
 type mountTransport interface {
 	lostError() error
-	report(unwatched int) error
+	report(mountReport) error
+}
+
+type mountReport struct {
+	Type       string `json:"type"`
+	Unwatched  int    `json:"unwatched"`
+	Standing   *bool  `json:"standing,omitempty"`
+	FilesForMs *int64 `json:"filesForMs,omitempty"`
+	WaitSince  string `json:"waitSince,omitempty"`
+}
+
+type mountReportInfo struct {
+	standing  bool
+	waitSince string
+}
+
+// Only run writes to the current control socket. A promotion or another heartbeat
+// asking for the files schedules a fresh report on whichever socket is current.
+func (c *mountClient) requestReport(standing bool, waitSince string) {
+	if !c.previewReports {
+		return
+	}
+	c.reportInfo.Store(&mountReportInfo{standing: standing, waitSince: waitSince})
+	select {
+	case c.reportNow <- struct{}{}:
+	default:
+	}
 }
 
 func (c *mountClient) connect(ctx, attempt context.Context, reattach bool) (*mountLink, <-chan struct{}, error) {
@@ -228,10 +315,13 @@ func (c *mountClient) run(ctx context.Context) error {
 		return err
 	}
 	tree := c.server.TreeDone()
+	ready := c.ready
+	var filesSince time.Time
 	// Refresh the unwatched count as directories appear and disappear.
 	reports := time.NewTicker(time.Second)
 	defer reports.Stop()
 	lastReport := -1
+	var lastInfo *mountReportInfo
 	var cur mountTransport = link
 	// The direct path (plan §6.13), once the tree is in and the apiserver offered it: directLoop
 	// offers streams and new control sockets; only this loop attaches, claims and falls back.
@@ -266,6 +356,9 @@ func (c *mountClient) run(ctx context.Context) error {
 				return end
 			case <-tree:
 				tree = nil
+			case <-ready:
+				ready = nil
+			case <-c.reportNow:
 			case <-reports.C:
 			case ds := <-streams:
 				// Going direct is a reattach: the server detaches the relay's link once the
@@ -280,6 +373,7 @@ func (c *mountClient) run(ctx context.Context) error {
 				if r.stream == direct && direct != nil {
 					direct.setControl(r.ctl)
 					direct.claim()
+					lastReport = -1
 					r.taken <- true
 				} else {
 					r.ctl.close()
@@ -296,15 +390,27 @@ func (c *mountClient) run(ctx context.Context) error {
 				}
 			}
 			if err == nil {
-				if tree == nil {
+				if tree == nil && ready == nil {
+					if filesSince.IsZero() {
+						filesSince = time.Now()
+					}
 					if streams == nil && c.offered.Load() {
 						streams, regrants = make(chan *directStream), make(chan *directRegrant)
 						go c.directLoop(dctx, streams, regrants)
 					}
 					n, _, _ := c.server.Unwatched()
-					if n != lastReport {
-						if cur.report(n) == nil {
-							lastReport = n
+					info := c.reportInfo.Load()
+					if n != lastReport || info != lastInfo {
+						report := mountReport{Type: "mount-report", Unwatched: n}
+						if c.previewReports {
+							if info == nil {
+								continue // the service has not committed the standing state yet
+							}
+							age := time.Since(filesSince).Milliseconds()
+							report.Standing, report.FilesForMs, report.WaitSince = &info.standing, &age, info.waitSince
+						}
+						if cur.report(report) == nil {
+							lastReport, lastInfo = n, info
 						}
 					}
 				}
@@ -321,7 +427,7 @@ func (c *mountClient) run(ctx context.Context) error {
 		if !mountRetryable(err) {
 			return err
 		}
-		why, since := err, time.Now()
+		cause, since := mountErrorClass(err), time.Now()
 		err = retryMount(ctx, time.Now, waitMount, func(d time.Duration) time.Duration {
 			return min(time.Second, time.Duration(float64(d)*(0.8+rand.Float64()*0.4)))
 		}, func(attempt context.Context) error {
@@ -343,10 +449,12 @@ func (c *mountClient) run(ctx context.Context) error {
 					return end
 				}
 			}
+			mountLogf("[mount] %s: the stream was lost (%s); relay reattach ended after %s: %v", c.id, cause,
+				time.Since(since).Round(time.Millisecond), err)
 			return err
 		}
-		logln(fmt.Sprintf("[mount] %s: the stream was lost (%v); attached again through the relay after %s", c.id, why,
-			time.Since(since).Round(time.Millisecond)))
+		mountLogf("[mount] %s: the stream was lost (%s); attached again through the relay after %s", c.id, cause,
+			time.Since(since).Round(time.Millisecond))
 		cur = link
 	}
 }
@@ -356,7 +464,7 @@ func newMountClient(c *sandboxExecClient, s *mountfs.Server, cfg mountfs.Config)
 		mode = "read-only"
 	}
 	return &mountClient{exec: c, server: s, id: hex.EncodeToString(cfg.MountID[:]), mode: mode, ready: make(chan struct{}),
-		key: cfg.K, mountID: cfg.MountID}
+		key: cfg.K, mountID: cfg.MountID, reportNow: make(chan struct{}, 1)}
 }
 
 // Any session or the owner can unmount. Cleanup and recovery always name their

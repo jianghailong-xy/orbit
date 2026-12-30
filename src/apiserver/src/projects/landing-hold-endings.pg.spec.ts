@@ -32,11 +32,17 @@ test('a hold ends with its landing, and goes on through a catch-up', { skip: !UR
   const decided = (c: HoldCandidate) => ({
     ownerId, projectId: c.project.projectId, candidateId: c.id, actingSessionId: undefined,
   });
+  // A hold is written under a savepoint, whose number is not its transaction's, so xmin does not tell: a trigger notes it.
+  await prisma.$executeRaw`CREATE TABLE hold_spec_writes (at bigserial, row_id uuid, tx xid8)`;
+  await prisma.$executeRaw`CREATE FUNCTION hold_spec_note() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN INSERT INTO hold_spec_writes (row_id, tx) VALUES (NEW."id", pg_current_xact_id()); RETURN NULL; END $$`;
+  await prisma.$executeRaw`CREATE TRIGGER hold_spec_note AFTER UPDATE ON "project_landing_candidate" FOR EACH ROW EXECUTE FUNCTION hold_spec_note()`;
+  await prisma.$executeRaw`CREATE TRIGGER hold_spec_note AFTER UPDATE ON "landing_hold" FOR EACH ROW EXECUTE FUNCTION hold_spec_note()`;
   /** The transactions that last wrote a candidate and a hold. */
   async function writtenBy(candidateId: string, holdId: string) {
     const [row] = await prisma.$queryRaw<Array<{ candidate: string; hold: string }>>`
-      SELECT (SELECT xmin::text FROM "project_landing_candidate" WHERE "id" = ${candidateId}::uuid) AS "candidate",
-             (SELECT xmin::text FROM "landing_hold" WHERE "id" = ${holdId}::uuid) AS "hold"`;
+      SELECT (SELECT tx::text FROM hold_spec_writes WHERE row_id = ${candidateId}::uuid ORDER BY at DESC LIMIT 1) AS "candidate",
+             (SELECT tx::text FROM hold_spec_writes WHERE row_id = ${holdId}::uuid ORDER BY at DESC LIMIT 1) AS "hold"`;
     return row!;
   }
 
@@ -289,5 +295,89 @@ test('a hold ends with its landing, and goes on through a catch-up', { skip: !UR
     await prisma.projectLandingCandidate.update({ where: { id: child.id }, data: { state: 'CANCELLED', settledAt: new Date() } });
     await reapLandingHolds(db);
     assert.equal((await holdOf(hold.id)).outcome, 'CANCELLED');
+  });
+
+  // ── A hold that cannot follow its landing ──────────────────────────────────────────────────────
+
+  /** Runs `work` while nothing can read or write `landing_hold`. */
+  async function withoutHolds(work: () => Promise<unknown>) {
+    await prisma.$executeRaw`ALTER TABLE "landing_hold" RENAME TO "landing_hold_gone"`;
+    try {
+      await work();
+    } finally {
+      await prisma.$executeRaw`ALTER TABLE "landing_hold_gone" RENAME TO "landing_hold"`;
+    }
+  }
+  /** Runs `work` while every UPDATE of a hold raises: `raise` is the body of the trigger. */
+  async function withFailingHolds(raise: string, work: () => Promise<unknown>) {
+    await prisma.$executeRawUnsafe(`CREATE FUNCTION hold_spec_raise() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ${raise} END $$`);
+    await prisma.$executeRaw`CREATE TRIGGER hold_spec_raise BEFORE UPDATE ON "landing_hold" FOR EACH ROW EXECUTE FUNCTION hold_spec_raise()`;
+    try {
+      await work();
+    } finally {
+      await prisma.$executeRaw`DROP TRIGGER hold_spec_raise ON "landing_hold"`;
+      await prisma.$executeRaw`DROP FUNCTION hold_spec_raise()`;
+    }
+  }
+
+  for (const on of [false, true]) {
+    await t.test(`with the switch ${on ? 'on' : 'off'}, a landing lands and ends also when no hold can be read`, async () => {
+      const [lands, stops, conflicts] = [await landing(), await submitted(), await submitted()];
+      const repos = process.env.ORBIT_LANDING_HOLD_REPOS;
+      if (!on) delete process.env.ORBIT_LANDING_HOLD_REPOS;
+      try {
+        await withoutHolds(async () => {
+          await world.land(lands);
+          await world.candidates.cancelCandidateForOwner(decided(stops));
+          await world.candidates.onPrepareCompleted({ ownerId, candidateId: conflicts.id, outcome: 'CONFLICT', conflicts: ['a.ts'] });
+        });
+      } finally {
+        process.env.ORBIT_LANDING_HOLD_REPOS = repos;
+      }
+      const states = await Promise.all([lands, stops, conflicts].map(async (c) => (await rowOf(c.id)).state));
+      assert.deepEqual(states, ['LANDED', 'CANCELLED', 'CONFLICT']);
+    });
+  }
+
+  await t.test('a hold that cannot be written stays as it was, figures included, and still ends at its limit', async () => {
+    const now = new Date();
+    const c = await landing();
+    const hold = await start(c, now, 60);
+    const before = await holdOf(hold.id);
+    assert.equal(before.state, 'HELD');
+    await withFailingHolds(`RAISE EXCEPTION 'this hold cannot be written';`, () => world.land(c));
+    assert.equal((await rowOf(c.id)).state, 'LANDED');
+    assert.deepEqual(await holdOf(hold.id), before);
+    // Whatever keeps it from following its landing for good, the limit ends it.
+    await withFailingHolds(
+      `IF NEW."outcome" = 'LANDED' OR NEW."figures" IS DISTINCT FROM OLD."figures" THEN RAISE EXCEPTION 'it cannot follow'; END IF; RETURN NEW;`,
+      async () => {
+        await reapLandingHolds(db, after(now, 59));
+        assert.equal((await holdOf(hold.id)).state, 'HELD');
+        await reapLandingHolds(db, after(now, 60));
+      },
+    );
+    assert.equal((await holdOf(hold.id)).outcome, 'EXPIRED');
+  });
+
+  await t.test('a conflict with another transaction is tried again as a whole, and the hold ends with its landing', async () => {
+    const c = await landing();
+    const hold = await start(c);
+    // A sequence keeps its count when the transaction that moved it is rolled back.
+    await prisma.$executeRaw`CREATE SEQUENCE hold_spec_tries`;
+    try {
+      await withFailingHolds(
+        `IF nextval('hold_spec_tries') = 1 THEN RAISE EXCEPTION 'could not serialize access' USING ERRCODE = 'serialization_failure'; END IF; RETURN NEW;`,
+        () => world.land(c),
+      );
+      const [{ tries }] = await prisma.$queryRaw<[{ tries: number }]>`SELECT last_value::int AS "tries" FROM hold_spec_tries`;
+      assert.ok(tries > 1, `the hold was written ${tries} time(s)`);
+    } finally {
+      await prisma.$executeRaw`DROP SEQUENCE hold_spec_tries`;
+    }
+    assert.equal((await rowOf(c.id)).state, 'LANDED');
+    assert.equal((await holdOf(hold.id)).outcome, 'LANDED');
+    const by = await writtenBy(c.id, hold.id);
+    assert.equal(by.hold, by.candidate);
   });
 });

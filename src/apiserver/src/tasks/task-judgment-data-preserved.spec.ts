@@ -4367,6 +4367,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2491 adds a nullable column to feishu_chat_route and a default-false flag to feishu_thread. No row is written, and no task,
       // preserved relation, trigger, function or DONE fence is named: its session_id is only a pointer.
       '2491_feishu_make_group',
+      // 2492 adds five nullable columns with no default to managed_sandbox, and their enum: what a sandbox remembers of its
+      // preview's files. No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
+      '2492_sandbox_kept_mount',
       // 2522 creates `landing_hold`, one landing holding its target branch, with a foreign key to `project` and its
       // indexes. No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
       '2522_landing_hold',
