@@ -208,8 +208,9 @@ function makeStartClaimId(
   runStartedAt: Date,
   now: Date,
   previousClaims: ReadonlyArray<string | null | undefined> = [],
+  minPreviousGeneration = 0,
 ): string {
-  let prev = 0;
+  let prev = minPreviousGeneration;
   for (const claim of previousClaims) prev = Math.max(prev, claimGenerationOf(claim, runStartedAt));
   const generation = Math.max(now.getTime(), prev + 1);
   return `${runClaimPrefix(runStartedAt)}${generation}-${randomUUID()}`;
@@ -482,6 +483,7 @@ export class SandboxPreviews {
   startTimeoutMs = DEFAULT_START_TIMEOUT_MS;
   startPollMs = DEFAULT_START_POLL_MS;
   private readonly backgroundStarts = new Set<Promise<void>>();
+  private lastClaimGeneration = 0;
 
   constructor(
     private readonly prisma: Db,
@@ -496,6 +498,16 @@ export class SandboxPreviews {
 
   private claimLeaseUntil(now: Date): Date {
     return new Date(now.getTime() + this.startTimeoutMs + 2 * CTL_TIMEOUT_MS);
+  }
+
+  private nextClaimId(
+    runStartedAt: Date,
+    now: Date,
+    previousClaims: ReadonlyArray<string | null | undefined> = [],
+  ): string {
+    const claimId = makeStartClaimId(runStartedAt, now, previousClaims, this.lastClaimGeneration);
+    this.lastClaimGeneration = Math.max(this.lastClaimGeneration, claimGenerationOf(claimId, runStartedAt));
+    return claimId;
   }
 
   /** Waits for any detached command starts kicked off by `reconcile` (for tests and orderly teardown). */
@@ -567,7 +579,7 @@ export class SandboxPreviews {
       const previousClaims = routes.map((r) => r.startClaimId);
       if (!existing) {
         const claimId = row.state === 'RUNNING' && row.runStartedAt !== null && nextCommand !== null
-          ? makeStartClaimId(row.runStartedAt, now, previousClaims)
+          ? this.nextClaimId(row.runStartedAt, now, previousClaims)
           : null;
         const startFields = {
           startCommand: nextCommand,
@@ -614,7 +626,7 @@ export class SandboxPreviews {
       const nextRow = tryAgainWait ? await keptMountTryAgain(tx, row, now) : row;
       const restartCommand = !heldBack && nextCommand !== null && (command !== undefined || cwd !== undefined || !previewIsLive(existing, nextRow));
       const claimId = restartCommand && nextRow.state === 'RUNNING' && nextRow.runStartedAt !== null
-        ? makeStartClaimId(nextRow.runStartedAt, now, previousClaims)
+        ? this.nextClaimId(nextRow.runStartedAt, now, previousClaims)
         : null;
       const resetStart = heldBack
         ? {
@@ -858,7 +870,7 @@ export class SandboxPreviews {
   private async claimStart(row: ManagedSandbox, route: ManagedSandboxRoute): Promise<string | null> {
     if (!row.runStartedAt) return null;
     const now = this.now();
-    const claimId = makeStartClaimId(row.runStartedAt, now, [route.startClaimId]);
+    const claimId = this.nextClaimId(row.runStartedAt, now, [route.startClaimId]);
     const { count } = await this.prisma.managedSandboxRoute.updateMany({
       where: {
         id: route.id,

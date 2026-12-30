@@ -142,17 +142,17 @@ function workSql(runner: Prisma.Sql, now: Date) {
        AND sb."kept_mount_session_id" = sb."runs_for_session_id"
        AND sb."kept_mount_since" IS NOT NULL
        AND (sb."state" <> 'RUNNING' OR sb."run_started_at" IS NULL
-            OR ${now} < GREATEST(sb."kept_mount_since", sb."run_started_at") + interval '3 minutes')
+            OR ${now}::timestamptz < GREATEST(sb."kept_mount_since", sb."run_started_at") + interval '3 minutes')
        AND s."owner_id" = sb."account_id"
        AND s."deleted_at" IS NULL AND s."completed_at" IS NULL AND s."archived_at" IS NULL
-       AND NOT ((s."finished_at" IS NOT NULL OR ${sessionTurnStateSql('s')} = 'ABANDONED')
-                AND s."end_reason" IN ('ended', 'completed', 'deleted', 'task_done', 'task_cancelled'))
+       AND NOT ((s."finished_at" IS NOT NULL OR COALESCE(${sessionTurnStateSql('s')}::text, '') = 'ABANDONED')
+                AND COALESCE(s."end_reason", '') IN ('ended', 'completed', 'deleted', 'task_done', 'task_cancelled'))
        AND COALESCE((CASE WHEN u."id" IS NOT NULL THEN u."preferences" ELSE a."preferences" END)->>'sandboxesEnabled', '') <> 'false'
        AND COALESCE((CASE WHEN u."id" IS NOT NULL THEN u."preferences" ELSE a."preferences" END)->>'previewsEnabled', '') <> 'false'
        AND EXISTS (SELECT 1 FROM "managed_sandbox_route" rt
          WHERE rt."sandbox_id" = sb."id" AND rt."revoked_at" IS NULL AND rt."start_command" IS NOT NULL
            AND NOT (rt."visibility" = 'PUBLIC'
-                    AND (rt."public_until_turned_off" OR (rt."public_until" IS NOT NULL AND rt."public_until" > ${now})))
+                    AND (rt."public_until_turned_off" OR (rt."public_until" IS NOT NULL AND rt."public_until" > ${now}::timestamptz)))
            AND (rt."start_command" ~ '/mnt/worktree(?![A-Za-z0-9_-])'
                 OR COALESCE(rt."start_cwd", '') ~ '/mnt/worktree(?![A-Za-z0-9_-])')))`,
     // An Orbit Cloud sandbox running for one of the runner's sessions (docs/sandbox-design.md §6): one that holds compute
