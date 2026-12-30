@@ -3,7 +3,14 @@ import { StrictMode, useMemo } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { SessionSandboxesStrip, sessionSandboxesKey } from '../src/components/SessionSandboxesStrip';
+import '../src/components/ui/root.css';
+import '../src/components/ui/Overlay.css';
+import '../src/components/ReviewCard.css';
+import 'highlight.js/styles/github.css';
+import '../src/components/ui/reset.css';
 import '../src/index.css';
+import '../src/components/ui/foundation.css';
+import '../src/components/settings/Settings.css';
 import { ActivePreviewsSection } from '../src/pages/settings/SandboxesPage';
 import { setStripMock } from './mock-api';
 import { SESSION_ID, SETTINGS_SCENE, STRIP_SCENES } from './scenes';
@@ -49,10 +56,11 @@ function StripHarness() {
 
 function SettingsHarness() {
   const client = useMemo(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }), []);
+  const frame = params.get('frame') === 'phone' ? 390 : 720;
   return (
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <div className="settings-main" data-evidence-root style={{ maxWidth: 720, padding: 16 }}>
+        <div className="settings-main" data-evidence-root style={{ maxWidth: frame, padding: 16 }}>
           <ActivePreviewsSection rows={SETTINGS_SCENE} loaded onRefresh={() => undefined} />
         </div>
       </MemoryRouter>

@@ -140,10 +140,10 @@ describe('the Sandboxes row', () => {
     expect(head.querySelector('.sandbox-purpose')!.getAttribute('title')).toBe(running.purpose);
     expect(head.querySelector('.sandbox-image')).toBeNull();
     expect(head.textContent).not.toContain('orbit-sandbox');
-    // Under it: `Linux · orbit-sandbox`, then the disk, when its run started and the time left.
+    // Under it: `Linux · orbit-sandbox`, then its CPU, memory and disk, when its run started and the time left.
     expect(head.querySelector('[data-os="linux"]')).not.toBeNull();
     expect(row.querySelector('.sandbox-facts .sandbox-image')!.textContent).toBe('orbit-sandbox');
-    expect(row.querySelector('.sandbox-facts')!.textContent).toMatch(/^Linux · orbit-sandbox · 1\.2 GB of 10 GB · started \d{1,2}:\d{2} · (\d+h )?\d+m left$/);
+    expect(row.querySelector('.sandbox-facts')!.textContent).toMatch(/^Linux · orbit-sandbox · 1 core · 4 GB memory · 1\.2 GB of 10 GB · started \d{1,2}:\d{2} · (\d+h )?\d+m left$/);
     // Not the registry, and not the digest.
     expect(row.textContent).not.toContain('registry.invalid');
     expect(row.textContent).not.toContain('@');
@@ -158,9 +158,9 @@ describe('the Sandboxes row', () => {
     const head = row.querySelector('.bg-shell-head')!;
     expect(head.querySelector('.bg-shell-cmd')!.textContent).toBe('Linux · postgres:17');
     expect(head.querySelector('.sandbox-purpose')).toBeNull();
-    // The image is said once: the line under it is the disk and how long it is kept alone.
+    // The image is said once: the line under it is its size and how long its disk is kept alone.
     expect(row.querySelector('.sandbox-facts .sandbox-image')).toBeNull();
-    expect(row.querySelector('.sandbox-facts')!.textContent).toMatch(/^4 GB of 20 GB · Disk kept until [A-Z][a-z]{2} \d+, \d{4}$/);
+    expect(row.querySelector('.sandbox-facts')!.textContent).toMatch(/^2 cores · 8 GB memory · 4 GB of 20 GB · Disk kept until [A-Z][a-z]{2} \d+, \d{4}$/);
     expect(row.textContent!.split('postgres:17').length - 1).toBe(1);
     // An apiserver from before the field leaves it out altogether: the same fallback.
     const { purpose: _purpose, ...older } = stopped;
@@ -366,7 +366,7 @@ describe('the Sandboxes row, a sandbox waiting for room', () => {
     const row = rowOf(waiting);
     expect(row.querySelector('.sandbox-state')!.textContent).toBe('Queued');
     expect(row.querySelector('.sandbox-facts')!.textContent).toMatch(
-      new RegExp(`^Linux · postgres:17 · ${waiting.diskGiB} GB disk · Waiting for room · position 2 · since ${since(waiting.queuedAt!)}$`),
+      new RegExp(`^Linux · postgres:17 · 1 core · 4 GB memory · ${waiting.diskGiB} GB disk · Waiting for room · position 2 · since ${since(waiting.queuedAt!)}$`),
     );
     expect(since(waiting.queuedAt!)).toMatch(/^\d\d:\d\d$/);
   });
@@ -492,7 +492,7 @@ describe('Windows sandboxes in the session panel', () => {
     const live = byPurpose(session, 'Run the runner-go tests on Windows');
     const row = rowOf(live);
     expect(row.dataset.sandboxState).toBe('RUNNING');
-    expect(row.querySelector('.sandbox-facts')!.textContent).toMatch(/^Windows · win11-dev · (\d+h )?\d+m left$/);
+    expect(row.querySelector('.sandbox-facts')!.textContent).toMatch(/^Windows · win11-dev · 2 cores · 8 GB memory · (\d+h )?\d+m left$/);
     await act(async () => row.querySelector('button')!.click());
     const popup = document.body.querySelector('.orbit-popconfirm')!;
     expect(popup.textContent).toContain('Stopping this Windows sandbox deletes its files and installed programs.');
@@ -508,7 +508,7 @@ describe('Windows sandboxes in the session panel', () => {
     expect(queued.queuePosition).toBe(2);
     const row = rowOf(queued);
     expect(row.querySelector('.sandbox-state')!.textContent).toBe('Queued');
-    expect(row.querySelector('.sandbox-facts')!.textContent).toMatch(/^Windows · win11-dev · Waiting for room · position 2 · since \d\d:\d\d$/);
+    expect(row.querySelector('.sandbox-facts')!.textContent).toMatch(/^Windows · win11-dev · 2 cores · 8 GB memory · Waiting for room · position 2 · since \d\d:\d\d$/);
     expect(row.querySelector('button')?.textContent).toBe('Stop waiting');
     expect(container.querySelector('.bg-tray-count')?.textContent).toBe('1 running · 1 queued');
   });
@@ -530,8 +530,8 @@ describe('Windows sandboxes in the session panel', () => {
     const owner = rowOf(byPurpose(session, 'Check the Edge WebView2 login page'));
     expect(ttl.querySelector('.sandbox-state')!.textContent).toMatch(/^Stopped: its time ran out · Files deleted \d+(m|h) ago$/);
     expect(owner.querySelector('.sandbox-state')!.textContent).toMatch(/^Stopped: stopped by you · Files deleted \d+(m|h) ago$/);
-    expect(ttl.querySelector('.sandbox-facts')!.textContent).toBe('Windows · win11-dev');
-    expect(owner.querySelector('.sandbox-facts')!.textContent).toBe('Windows · win11-dev');
+    expect(ttl.querySelector('.sandbox-facts')!.textContent).toBe('Windows · win11-dev · 2 cores · 8 GB memory');
+    expect(owner.querySelector('.sandbox-facts')!.textContent).toBe('Windows · win11-dev · 2 cores · 8 GB memory');
     expect([ttl, owner].every((row) => !row.querySelector('button'))).toBe(true);
   });
 });
@@ -553,7 +553,7 @@ describe('macOS sandboxes in the session panel', () => {
     return rows().map((row) => [row.querySelector('.sandbox-purpose')!.textContent, row.querySelector('.sandbox-state')!.textContent,
       row.querySelector('.sandbox-facts')!.textContent!.replace(/since \d\d:\d\d/, 'since 17:26').replace(/started \d\d:\d\d · /, ''), row.querySelector('button')?.textContent ?? null]);
   }
-  const M = 'macOS · macos26-dev';
+  const M = 'macOS · macos26-dev · 4 cores · 6 GB memory';
   const QUEUE = 'Reproduce the launchd restart loop on macOS 26';
   const BUILD = 'Build OrbitKit on macOS 26';
   const SAFARI = ['Check the Safari login page', 'Stopped: stopped by you · Files deleted 45m ago', M, null];
@@ -586,7 +586,7 @@ describe('macOS sandboxes in the session panel', () => {
     vi.mocked(listSandboxes).mockResolvedValue([{ ...failed, kind: 'WINDOWS', profile: 'win11-dev' }]);
     await mount(macosPayloads.sessionId);
     await open();
-    expect(rows()[0].querySelector('.sandbox-facts')!.textContent).toBe('Windows · win11-dev');
+    expect(rows()[0].querySelector('.sandbox-facts')!.textContent).toBe('Windows · win11-dev · 4 cores · 6 GB memory');
   });
 });
 

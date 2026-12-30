@@ -648,6 +648,7 @@
   "sandboxesWhenAndResourcesAria": "When and resources for {name}",
   "sandboxesCoreSingle": "{num} core",
   "sandboxesCorePlural": "{num} cores",
+  "sandboxesMemorySize": "{gb} GB memory",
   "sandboxesDiskSize": "{gb} GB disk",
   "sandboxesDiskOf": "{used} of {total}",
   "sandboxesWaitSec": "{seconds} s",

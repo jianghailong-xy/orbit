@@ -6,7 +6,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setAccounts } from '../lib/accounts';
 import { readKeyFixHandoff } from '../lib/keyFixPrompt';
-import type { UserFeedbackDetail, UserFeedbackRow } from '@orbit/shared';
+import type { UserFeedbackDetail, UserFeedbackRow, UserFeedbackSession } from '@orbit/shared';
 
 vi.mock('../api', async (original) => ({
   ...(await original<typeof import('../api')>()), api: vi.fn(), fetchUserFeedbackImageUrl: vi.fn(async () => 'blob:shot'),
@@ -19,7 +19,7 @@ const { api, fetchUserFeedbackImageUrl } = await import('../api');
 const apiMock = vi.mocked(api);
 const { AdminUserFeedbackDetailPage, AdminUserFeedbackPage } = await import('./AdminUserFeedbackPage');
 
-/** Admin → User feedback (docs/mocks/guide-in-ask board 09 parts 1 and 2). */
+/** Admin → User feedback (docs/mocks/guide-in-ask board 09 part 1 and board 10). */
 
 const ROW: UserFeedbackRow = {
   id: 'f1', feedback: 'bug', title: 'Pasting an image does nothing', status: 'new', sender: { name: 'Mia Chen', email: 'mia@example.com' },
@@ -39,7 +39,6 @@ beforeEach(() => {
   };
   apiMock.mockImplementation((async (path: string, opts?: { method?: string; body?: unknown }) => {
     calls.push({ path, method: opts?.method, body: opts?.body });
-    if (path === '/admin/user-feedback/f1/task') return (detail = { ...detail, task: { id: 't1', title: 'Bug: Pasting', ownerName: 'Alex Li', mine: true } });
     if (path === '/admin/user-feedback/f1') {
       if (opts?.method === 'PATCH') {
         const { status, note } = opts.body as { status: 'planned'; note: string };
@@ -129,37 +128,39 @@ describe('Admin → User feedback', () => {
     expect(button('Save')!.disabled).toBe(true);
   });
 
-  it('makes one task of it, which it then opens', async () => {
-    await open('/admin/user-feedback/f1');
-    await press(button('Create task'));
-    expect(calls.filter((call) => call.method === 'POST')).toEqual([{ path: '/admin/user-feedback/f1/task', method: 'POST', body: undefined }]);
-    expect(button('Create task')).toBeUndefined();
-    expect(container.querySelector('a[href="/tasks/t1"]')?.textContent).toBe('Open task');
-  });
-
   it('opens New Session with the report and the screenshots that are still there, and starts nothing', async () => {
     await open('/admin/user-feedback/f1');
     await press(button('New session'));
     const handed = readKeyFixHandoff()!;
-    expect(handed.text).toContain('Find out what causes this bug and fix it.');
-    expect(handed.text).toContain('Pasting an image does nothing');
-    expect(handed.text).toContain('`Mia Chen` sent this report.');
-    expect(handed.feedback).toEqual({ id: 'f1', images: [{ id: 'copy-i1', mime: 'image/png', name: 'screenshot-1.png' }] });
+    expect(handed.text).toBe('Find out what causes this bug and fix it.');
+    expect(handed.feedback).toEqual({ id: 'f1', title: 'Pasting an image does nothing', kind: 'bug', sender: 'Mia Chen', images: [{ id: 'copy-i1', mime: 'image/png', name: 'screenshot-1.png' }] });
     expect(container.querySelector('[data-page="home"]')).not.toBeNull();
     expect(calls.filter((call) => call.method && call.method !== 'GET')).toEqual([]);
   });
 
-  it('names the sessions started from it, and links only the reader’s own', async () => {
+  it('lists the sessions started from it with where each stands, and links only the reader’s own', async () => {
     const at = '2026-12-29T10:00:00.000Z';
+    const facts = { phase: 'IDLE', released: false, lastTurnOutcome: 'SUCCEEDED', waitingOn: null, holdReason: null, endReason: null, workFinished: false, failureReason: null } as unknown as UserFeedbackSession['facts'];
+    const session = { title: null, workspace: 'orbit', startedBy: 'Alex Li', mine: true, startedAt: at, facts, merged: false, completed: false };
     detail = { ...detail, sessions: [
-      { id: 's1', title: 'Fix pasting', startedBy: 'Alex Li', mine: true, startedAt: at },
-      { id: 's2', title: null, startedBy: 'Bo Sun', mine: false, startedAt: at },
+      { ...session, id: 's1', title: 'Fix pasting', facts: { ...facts!, phase: 'RUNNING' } },
+      { ...session, id: 's2', title: 'Which images', facts: { ...facts!, waitingOn: 'PERSON' } },
+      { ...session, id: 's3', title: 'First try', merged: true, completed: true },
+      { ...session, id: 's4', workspace: null, startedBy: 'Bo Sun', mine: false, facts: { ...facts!, waitingOn: 'PERSON' }, completed: true },
     ] };
     await open('/admin/user-feedback/f1');
-    const links = [...container.querySelectorAll('.user-feedback-sessions a')];
-    expect(links.map((a) => a.textContent)).toEqual(['Fix pasting']);
-    expect(links[0].getAttribute('href')).toMatch(/^\/sessions\//);
-    expect(container.querySelector('.user-feedback-sessions')!.textContent).toContain('Bo Sun started a session');
+    const rows = [...container.querySelectorAll('.user-feedback-work')];
+    expect(rows.map((row) => [row.querySelector('.user-feedback-work-title')?.textContent, row.querySelector('.user-feedback-standing')?.textContent, row.tagName])).toEqual([
+      ['Fix pasting', 'Running', 'A'], ['Which images', 'Needs you', 'A'], ['First try', 'Merged', 'A'], ['Started by Bo Sun', 'Completed', 'DIV'],
+    ]);
+    expect(rows[0].getAttribute('href')).toMatch(/^\/sessions\//);
+    expect(rows[0].textContent).toContain('You · orbit · ');
+  });
+
+  it('says so when no session was started, and offers no task', async () => {
+    await open('/admin/user-feedback/f1');
+    expect(container.textContent).toContain('None yet. A session you start here is linked to this report.');
+    expect(container.textContent).not.toContain('Create task');
   });
 
   it('links to a task and a session in whichever of the administrator’s accounts has them', async () => {
@@ -168,8 +169,8 @@ describe('Admin → User feedback', () => {
     try {
       detail = {
         ...detail,
-        task: { id: 't1', title: 'Bug: Pasting', ownerName: 'Alex Li', mine: true },
-        sessions: [{ id: 's1', title: 'Fix pasting', startedBy: 'Alex Li', mine: true, startedAt: '2026-12-29T10:00:00.000Z' }],
+        task: { id: 't1', title: 'Bug: Pasting', status: 'OPEN', ownerName: 'Alex Li', mine: true },
+        sessions: [{ id: 's1', title: 'Fix pasting', workspace: 'orbit', startedBy: 'Alex Li', mine: true, startedAt: '2026-12-29T10:00:00.000Z', facts: null, merged: false, completed: false }],
       };
       await open('/admin/user-feedback/f1');
       expect(container.querySelectorAll('a[data-written-link]')).toHaveLength(2);

@@ -4354,6 +4354,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // admin_id be NULL. It writes that table's rows alone; its foreign key to `task` stays, and no trigger, function
       // or DONE fence is touched.
       '2487_user_feedback',
+      // 2488 relaxes one owner_request CHECK (a WIKI_CREATE card may name a workspace with no repository) and adds one
+      // partial unique index on that table. No row is written, and no task, preserved relation, trigger, function, or
+      // DONE fence is named.
+      '2488_wiki_create_without_repository',
       // 2489 adds five nullable columns with no default to managed_sandbox, and their enum: what a sandbox remembers of its
       // preview's files. No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
       '2489_sandbox_kept_mount'],

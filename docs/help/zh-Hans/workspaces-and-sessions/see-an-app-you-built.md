@@ -21,7 +21,7 @@ summary: 在任何设备上打开 Agent 在 Orbit Cloud 上做好的网页应用
 
 在 **Orbit Cloud 托管 Runner** 上，只要沙箱仍在运行，链接就可用；Agent 回合失败不会断开文件连接，预览会在沙箱停止或你结束、完成、删除会话时停止。**Sandboxes** 行里的 **Start again** 会自动重新连接文件并在同一链接上启动应用，不需要 Agent 或模型。那一行会显示当前在等什么（例如 **Connecting the app's files**）。如果失败，原因旁边的 **Try again** 作用相同。
 
-在 **你自己的机器** 上，或对 **此功能发布之前** 做的预览，Orbit 不会替你重连文件。请在沙箱仍在运行时让 Agent 连接文件，再按 **Start again** 或 **Try again**。
+在 **你自己的机器** 上，或对 **此功能发布之前** 做的预览，Orbit 不会替你重连文件。Agent 的回合彻底失败时链接也会停止。请让 Agent 重新启动它；链接地址不变。
 
 ## 它什么时候停止
 

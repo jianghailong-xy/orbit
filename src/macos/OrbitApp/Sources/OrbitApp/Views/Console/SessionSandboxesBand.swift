@@ -140,9 +140,10 @@ struct SandboxListCard: View {
         }
     }
 
-    /// Its system and image (a row with no purpose is headed by them), its disk, and the time left or how long it is kept.
+    /// Its system and image (a row with no purpose is headed by them), its CPU and memory, its disk, and the time left or how long it is kept.
     private func facts(_ row: SessionSandbox, below: Bool) -> Text {
-        let said = [l10n.sandboxDisk(row), l10n.sandboxTime(row, now: now), row.failureLine, below ? l10n.sandboxState(row, now: now) : nil]
+        let said = [row.computeLine(l10n: l10n), l10n.sandboxDisk(row), l10n.sandboxTime(row, now: now), row.failureLine,
+                    below ? l10n.sandboxState(row, now: now) : nil]
             .compactMap { $0 }.joined(separator: " · ")
         guard row.purposeLine != nil else { return Text(said) }
         return sandboxMachineLead(kind: row.kind, detail: row.machineDetail, strong: row.deleted ? .secondary : .primary,

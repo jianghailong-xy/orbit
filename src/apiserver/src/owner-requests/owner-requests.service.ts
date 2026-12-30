@@ -139,7 +139,7 @@ import {
   browserSignInTitle,
   WIKI_CREATE_DECLINED,
   WIKI_CREATE_LOOKBACK_DAYS,
-  WIKI_CREATE_NO_REPOSITORY,
+  WIKI_CREATE_NO_WORKSPACE,
   normalizeOwnerRequest,
   secretKeysOf,
   wikiCreateDeclinedMessage,
@@ -322,9 +322,9 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
    * the request it already filed, in whatever state it is now, and the owner is told once. `created` says which.
    *
    * A WIKI_CREATE (docs/wiki-explicit-creation-design.md §3.6) is for the asking session's workspace's repository, read
-   * here with its title: refused when the workspace has no repository, when the repository has a wiki in use
+   * here with its title, or for the workspace itself when it has none: refused when it has a wiki in use
    * (WIKI_SPACE_EXISTS) or when the owner declined a wiki for it before (WIKI_CREATE_DECLINED). One card waits per
-   * repository (`owner_request_wiki_create_pending_key`): filing again, from any session, answers that one, untold.
+   * repository (`owner_request_wiki_create_pending_key`), or per workspace without one: filing again, from any session, answers that one, untold.
    */
   async file(
     ownerId: string,
@@ -427,7 +427,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     // A WIKI_CREATE meeting the card already waiting for its repository answers that card, and the owner is not told again.
     if (wikiCreate) {
       const open = await this.prisma.ownerRequest.findFirst({
-        where: { ownerId, kind: 'WIKI_CREATE', state: 'PENDING', repoUrlNorm: wikiCreate.repoUrlNorm },
+        where: { ownerId, kind: 'WIKI_CREATE', state: 'PENDING', repoUrlNorm: wikiCreate.repoUrlNorm, ...(wikiCreate.repoUrlNorm === null ? { workspaceId: wikiCreate.workspaceId } : {}) },
         select: VIEW,
       });
       if (open && filedBySession(open)) return { ...open, created: false };
@@ -1188,36 +1188,40 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * What a WIKI_CREATE is for, or why it may not be filed (design §3.6): the asking session's workspace's repository,
-   * which has no wiki in use and was never declined one. Asked before anything is written.
+   * What a WIKI_CREATE is for, or why it may not be filed (design §3.6): the asking session's workspace's repository — or
+   * the workspace itself, when it has none — which has no wiki in use and was never declined one. Asked before anything
+   * is written.
    */
   private async wikiCreateFiling(
     ownerId: string,
     workspaceId: string | null,
-  ): Promise<{ repoUrlNorm: string; workspaceId: string; title: string }> {
+  ): Promise<{ repoUrlNorm: string | null; workspaceId: string; title: string }> {
     const workspace = workspaceId
-      ? await this.prisma.workspace.findFirst({ where: { id: workspaceId, ownerId }, select: { id: true, repoUrl: true } })
+      ? await this.prisma.workspace.findFirst({ where: { id: workspaceId, ownerId }, select: { id: true, name: true, repoUrl: true } })
       : null;
-    const repoUrlNorm = workspace?.repoUrl ? normalizeRepoUrl(workspace.repoUrl) : null;
-    if (!workspace || repoUrlNorm === null) {
+    if (!workspace) {
       throw new ConflictException({
-        code: WIKI_CREATE_NO_REPOSITORY,
-        message: 'This session\'s workspace has no repository, so there is no wiki to ask for.',
+        code: WIKI_CREATE_NO_WORKSPACE,
+        message: 'This session is in no workspace, so there is no wiki to ask for.',
       });
     }
-    const inUse = await this.prisma.wikiSpace.count({ where: { ownerId, repoUrlNorm, deletedAt: null } });
+    const repoUrlNorm = workspace.repoUrl ? normalizeRepoUrl(workspace.repoUrl) : null;
+    const subject = repoUrlNorm === null ? 'workspace' : 'repository';
+    const inUse = repoUrlNorm === null
+      ? await this.prisma.wikiSpaceWorkspace.count({ where: { ownerId, workspaceId: workspace.id, leftOutAt: null, space: { deletedAt: null } } })
+      : await this.prisma.wikiSpace.count({ where: { ownerId, repoUrlNorm, deletedAt: null } });
     if (inUse > 0) {
-      throw new ConflictException({ code: 'WIKI_SPACE_EXISTS', message: 'This repository already has a wiki.' });
+      throw new ConflictException({ code: 'WIKI_SPACE_EXISTS', message: `This ${subject} already has a wiki.` });
     }
     const declined = await this.prisma.ownerRequest.findFirst({
-      where: { ownerId, kind: 'WIKI_CREATE', state: 'DECLINED', repoUrlNorm },
+      where: { ownerId, kind: 'WIKI_CREATE', state: 'DECLINED', repoUrlNorm, ...(repoUrlNorm === null ? { workspaceId: workspace.id } : {}) },
       orderBy: { resolvedAt: 'asc' },
       select: { resolvedAt: true },
     });
     if (declined) {
-      throw new ConflictException({ code: WIKI_CREATE_DECLINED, message: wikiCreateDeclinedMessage(declined.resolvedAt!) });
+      throw new ConflictException({ code: WIKI_CREATE_DECLINED, message: wikiCreateDeclinedMessage(declined.resolvedAt!, subject) });
     }
-    return { repoUrlNorm, workspaceId: workspace.id, title: wikiCreateTitle(repoUrlNorm) };
+    return { repoUrlNorm, workspaceId: workspace.id, title: wikiCreateTitle(repoUrlNorm ?? workspace.name) };
   }
 
   /**
@@ -1811,12 +1815,16 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
         message: `this request is already ${request.state}; an ended request is final and nothing was written`,
       });
     }
-    const repository = request.repoUrlNorm!;
+    const repository = request.repoUrlNorm;
+    const folder = repository
+      ? null
+      : await this.prisma.workspace.findFirst({ where: { id: request.workspaceId!, ownerId, deletedAt: null }, select: { name: true } });
+    if (!repository && !folder) throw new NotFoundException('no such workspace');
     const space = await this.wiki.createSpace(
       ownerId,
       {
-        title: wikiRepositoryName(repository),
-        repoUrl: `https://${repository}`,
+        title: repository ? wikiRepositoryName(repository) : folder!.name,
+        ...(repository ? { repoUrl: `https://${repository}` } : {}),
         maintenance: {
           enabled: true,
           workspaceId: request.workspaceId!,
@@ -1979,7 +1987,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Every PENDING WIKI_CREATE whose repository now has a wiki in use, however it was made, settled DONE with that wiki
+   * Every PENDING WIKI_CREATE whose repository — or workspace, for one without — now has a wiki in use, however it was made, settled DONE with that wiki
    * (design §3.6: "the card reads DONE once the repository has an in-use space"), each with its delivery to the asking
    * session — the owner's list and reads and the expiry sweep call it, so a card whose wiki came from the Create wiki
    * form never reads PENDING and never expires. One compare-and-set on PENDING, so concurrent calls settle each card once.
@@ -1993,7 +2001,11 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
           FROM "wiki_space" AS s
          WHERE r."kind" = 'WIKI_CREATE' AND r."state" = 'PENDING'
            AND (${ownerId}::uuid IS NULL OR r."owner_id" = ${ownerId}::uuid)
-           AND s."owner_id" = r."owner_id" AND s."repo_url_norm" = r."repo_url_norm" AND s."deleted_at" IS NULL
+           AND s."owner_id" = r."owner_id" AND s."deleted_at" IS NULL
+           AND (s."repo_url_norm" = r."repo_url_norm"
+                OR (r."repo_url_norm" IS NULL AND EXISTS (
+                  SELECT 1 FROM "wiki_space_workspace" AS m
+                   WHERE m."space_id" = s."id" AND m."workspace_id" = r."workspace_id" AND m."left_out_at" IS NULL)))
         RETURNING r."id", r."asked_by_session_id" AS "askedBySessionId"`;
       await enqueueResolutions(tx, rows.map((row) => row.id));
       return rows;

@@ -27,7 +27,7 @@ Ask the agent: "I want to see my changes as I edit." It gives you a link that fo
 
 On an **Orbit Cloud runner**, the link stays up while the sandbox runs. A failed agent turn does not disconnect the files; the preview stops when the sandbox stops or you end, complete or delete the session. **Start again** on the Sandboxes row reconnects those files by itself, then starts the app again at the same link. No agent or model is needed. The row says what it is waiting for (for example **Connecting the app's files**). If something fails, **Try again** beside the reason does the same.
 
-On **your own machine**, or for a preview made **before** this was released, Orbit does not reconnect the files for you. Ask the agent to connect them while the sandbox is still running, then use **Start again** or **Try again**.
+On **your own machine**, or for a preview made **before** this was released, Orbit does not reconnect the files for you. The link also stops when the agent's run fails for good. Ask the agent to start it again; the link stays the same.
 
 ## When it stops
 

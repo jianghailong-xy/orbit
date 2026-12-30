@@ -278,7 +278,8 @@ they edit, it mounts the worktree read-only and runs the app's dev server on the
   starts or joins a files wait.
 - **Self-hosted runners and older previews:** files are connected only while the agent keeps a mount up. Previews created
   before the kept-mount release, or any preview without saved mount settings, may start without files until the agent
-  mounts again. Nothing is reinstalled and the URL stays the same.
+  mounts again. The preview also stops when the agent's run fails for good; ask the agent to start it again. Nothing is
+  reinstalled and the URL stays the same.
 
 `sandbox_expose` takes a `command` from runner `0.2.5-beta.7` on.
 

@@ -49,32 +49,21 @@ extension OrbitL10n {
         public static let userFeedbackImages = "admin.userFeedbackImages"
         public static let userFeedbackTaskLine = "admin.userFeedbackTaskLine"
         public static let userFeedbackMore = "admin.userFeedbackMore"
-        public static let userFeedbackScreenshots = "admin.userFeedbackScreenshots"
-        public static let userFeedbackStatus = "admin.userFeedbackStatus"
+        public static let userFeedbackReply = "admin.userFeedbackReply"
+        public static let userFeedbackSessionsTitle = "admin.userFeedbackSessionsTitle"
+        public static let userFeedbackSessionsNone = "admin.userFeedbackSessionsNone"
+        public static let userFeedbackYou = "admin.userFeedbackYou"
+        public static let userFeedbackMerged = "admin.userFeedbackMerged"
+        public static let userFeedbackTaskOther = "admin.userFeedbackTaskOther"
         public static let userFeedbackNoteAria = "admin.userFeedbackNoteAria"
         public static let userFeedbackNotePlaceholder = "admin.userFeedbackNotePlaceholder"
         public static let userFeedbackNoteHint = "admin.userFeedbackNoteHint"
-        public static let userFeedbackAnsweredBy = "admin.userFeedbackAnsweredBy"
         public static let userFeedbackSaved = "admin.userFeedbackSaved"
         public static let userFeedbackSaveError = "admin.userFeedbackSaveError"
-        public static let userFeedbackTask = "admin.userFeedbackTask"
-        public static let userFeedbackTaskNone = "admin.userFeedbackTaskNone"
-        public static let userFeedbackTaskOther = "admin.userFeedbackTaskOther"
-        public static let userFeedbackCreateTask = "admin.userFeedbackCreateTask"
-        public static let userFeedbackCreateTaskError = "admin.userFeedbackCreateTaskError"
-        public static let userFeedbackOpenTask = "admin.userFeedbackOpenTask"
-        public static let userFeedbackSession = "admin.userFeedbackSession"
         public static let userFeedbackSessions = "admin.userFeedbackSessions"
         public static let userFeedbackSessionOther = "admin.userFeedbackSessionOther"
-        public static let userFeedbackSessionHint = "admin.userFeedbackSessionHint"
         public static let userFeedbackNewSession = "admin.userFeedbackNewSession"
         public static let userFeedbackSessionImagesError = "admin.userFeedbackSessionImagesError"
-        public static let userFeedbackSentBy = "admin.userFeedbackSentBy"
-        public static let userFeedbackName = "admin.userFeedbackName"
-        public static let userFeedbackEmail = "admin.userFeedbackEmail"
-        public static let userFeedbackWhen = "admin.userFeedbackWhen"
-        public static let userFeedbackPage = "admin.userFeedbackPage"
-        public static let userFeedbackVersion = "admin.userFeedbackVersion"
         public static let sandboxesDesc = "admin.sandboxesDesc"
         public static let sandboxesLoadError = "admin.sandboxesLoadError"
         public static let sandboxesLargestLabel = "admin.sandboxesLargestLabel"
@@ -599,7 +588,7 @@ extension OrbitL10n {
     }
 
     static let adminEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 595)
+        var m = [String: [Node]](minimumCapacity: 584)
         fillAdminEn0(&m)
         fillAdminEn1(&m)
         fillAdminEn2(&m)
@@ -658,32 +647,21 @@ extension OrbitL10n {
         m["admin.userFeedbackImages"] = [.plural("count", ["one": [.arg("count"), .text(" screenshot")], "other": [.arg("count"), .text(" screenshots")]])]
         m["admin.userFeedbackTaskLine"] = [.text("Task: "), .arg("title")]
         m["admin.userFeedbackMore"] = [.text("Show more")]
-        m["admin.userFeedbackScreenshots"] = [.text("Screenshots")]
-        m["admin.userFeedbackStatus"] = [.text("Status")]
+        m["admin.userFeedbackReply"] = [.text("Reply to "), .arg("name")]
+        m["admin.userFeedbackSessionsTitle"] = [.text("Sessions")]
+        m["admin.userFeedbackSessionsNone"] = [.text("None yet. A session you start here is linked to this report.")]
+        m["admin.userFeedbackYou"] = [.text("You")]
+        m["admin.userFeedbackMerged"] = [.text("Merged")]
+        m["admin.userFeedbackTaskOther"] = [.arg("name"), .text(" has a task for this")]
         m["admin.userFeedbackNoteAria"] = [.text("Note to the sender")]
         m["admin.userFeedbackNotePlaceholder"] = [.text("Add a note (optional)")]
         m["admin.userFeedbackNoteHint"] = [.arg("name"), .text(" sees the status and this note.")]
-        m["admin.userFeedbackAnsweredBy"] = [.text("Last changed by "), .arg("name"), .text(" · "), .arg("time")]
         m["admin.userFeedbackSaved"] = [.text("Saved")]
         m["admin.userFeedbackSaveError"] = [.text("Couldn’t save it")]
-        m["admin.userFeedbackTask"] = [.text("Task")]
-        m["admin.userFeedbackTaskNone"] = [.text("None yet. A task goes to your own list and does not start by itself.")]
-        m["admin.userFeedbackTaskOther"] = [.arg("name"), .text(" has a task for this: "), .arg("title")]
-        m["admin.userFeedbackCreateTask"] = [.text("Create task")]
-        m["admin.userFeedbackCreateTaskError"] = [.text("Couldn’t create the task")]
-        m["admin.userFeedbackOpenTask"] = [.text("Open task")]
-        m["admin.userFeedbackSession"] = [.text("Session")]
         m["admin.userFeedbackSessions"] = [.plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]])]
-        m["admin.userFeedbackSessionOther"] = [.arg("name"), .text(" started a session")]
-        m["admin.userFeedbackSessionHint"] = [.text("Opens a new session with this report and its screenshots filled in. Nothing starts until you send it.")]
+        m["admin.userFeedbackSessionOther"] = [.text("Started by "), .arg("name")]
         m["admin.userFeedbackNewSession"] = [.text("New session")]
         m["admin.userFeedbackSessionImagesError"] = [.text("Some screenshots couldn’t be added")]
-        m["admin.userFeedbackSentBy"] = [.text("Sent by")]
-        m["admin.userFeedbackName"] = [.text("Name")]
-        m["admin.userFeedbackEmail"] = [.text("Email")]
-        m["admin.userFeedbackWhen"] = [.text("When")]
-        m["admin.userFeedbackPage"] = [.text("Page")]
-        m["admin.userFeedbackVersion"] = [.text("Version")]
         m["admin.sandboxesDesc"] = [.text("How large an Orbit Cloud sandbox may be on this server.")]
         m["admin.sandboxesLoadError"] = [.text("Couldn’t load the sandbox settings: "), .arg("error")]
         m["admin.sandboxesLargestLabel"] = [.text("Largest sandbox (CPU cores)")]
@@ -710,9 +688,6 @@ extension OrbitL10n {
         m["admin.sandboxesColPublicUntil"] = [.text("Public until")]
         m["admin.sandboxesRevoke"] = [.text("Revoke")]
         m["admin.sandboxUsageMenu"] = [.text("Sandbox usage…")]
-    }
-
-    private static func fillAdminEn1(_ m: inout [String: [Node]]) {
         m["admin.sandboxUsageTitle"] = [.text("Sandbox usage")]
         m["admin.sandboxUsageLoadError"] = [.text("Couldn’t load the sandbox usage: "), .arg("error")]
         m["admin.sandboxUsageMonthSoFar"] = [.arg("month"), .text(" so far")]
@@ -724,6 +699,9 @@ extension OrbitL10n {
         m["admin.sandboxUsageFootNote"] = [.text("A core-hour is one CPU core a sandbox asked for, for one hour it ran. Days and months in UTC.")]
         m["admin.signInDesc"] = [.text("How people sign in to this server. A password always works; Google is optional.")]
         m["admin.signInLoadError"] = [.text("Couldn’t load the sign-in settings: "), .arg("error")]
+    }
+
+    private static func fillAdminEn1(_ m: inout [String: [Node]]) {
         m["admin.signInSaveSuccess"] = [.text("Sign-in settings saved")]
         m["admin.signInSaveError"] = [.text("Couldn't save the sign-in settings")]
         m["admin.signInRedirectCopied"] = [.text("Redirect URI copied")]
@@ -813,9 +791,6 @@ extension OrbitL10n {
         m["admin.githubRegisterStep1"] = [.tag(0, [.text("Create a GitHub App")]), .text(" under your organization: Settings → Developer settings → GitHub Apps → New GitHub App. "), .tag(1, [.text("Open GitHub")])]
         m["admin.githubRegisterStep2"] = [.tag(0, [.text("Callback URL:")]), .text(" the one above. Turn on "), .tag(1, [.text("Request user authorization (OAuth) during installation")]), .text(". Leave "), .tag(2, [.text("Expire user authorization tokens")]), .text(" on.")]
         m["admin.githubRegisterStep3"] = [.tag(0, [.text("Webhook:")]), .text(" turn it off. Orbit doesn’t need one.")]
-    }
-
-    private static func fillAdminEn2(_ m: inout [String: [Node]]) {
         m["admin.githubRegisterStep4"] = [.tag(0, [.text("Repository permissions:")]), .text(" "), .tag(1, [.text("Contents: Read and write")]), .text(" "), .tag(2, [.text("Metadata: Read-only")]), .text(" "), .tag(3, [.text("Pull requests: Read and write")]), .text(" "), .tag(4, [.text("Checks: Read-only")]), .text(" "), .tag(5, [.text("Commit statuses: Read-only")]), .text(" "), .tag(6, [.text("Actions: Read-only")]), .text(" "), .tag(7, [.text("Workflows: Read and write")]), .text(". Nothing else — no account or organization permissions. "), .tag(8, [.text("Workflows: Read and write")]), .text(" lets Orbit push changes to CI workflow files, and workflows can read the repository’s secrets. Leave it out if you don’t want that. A landing that changes a workflow file is then refused by GitHub.")]
         m["admin.githubRegisterStep5"] = [.tag(0, [.text("Where can this app be installed:")]), .text(" Any account, so people can install it on their own repositories.")]
         m["admin.githubRegisterStep6"] = [.text("Create it, then "), .tag(0, [.text("generate a private key")]), .text(" and a "), .tag(1, [.text("client secret")]), .text(", and enter them with the App ID and Client ID above.")]
@@ -827,6 +802,9 @@ extension OrbitL10n {
         m["admin.modelTiersSwitchOnToast"] = [.arg("title"), .text(" is on")]
         m["admin.modelTiersSwitchOffToast"] = [.arg("title"), .text(" is off")]
         m["admin.modelTiersSwitchErrorTitle"] = [.text("Couldn’t change "), .arg("title")]
+    }
+
+    private static func fillAdminEn2(_ m: inout [String: [Node]]) {
         m["admin.modelTiersSwitchErrorStillOff"] = [.arg("error"), .text(". It is still off.")]
         m["admin.modelTiersSwitchErrorStillOn"] = [.arg("error"), .text(". It is still on.")]
         m["admin.modelTiersAdaptiveOffNotice"] = [.text("Adaptive tiers is off. Orbit isn’t judging runs; routing uses the table as it stands.")]
@@ -916,9 +894,6 @@ extension OrbitL10n {
         m["admin.modelTiersColSide"] = [.text("Side")]
         m["admin.modelTiersColPassed"] = [.text("Passed")]
         m["admin.modelTiersColWeighted"] = [.text("Weighted")]
-    }
-
-    private static func fillAdminEn3(_ m: inout [String: [Node]]) {
         m["admin.modelTiersColEffectiveSize"] = [.text("Effective size")]
         m["admin.modelTiersColRate"] = [.text("Rate")]
         m["admin.modelTiersCheckedLast"] = [.text("Checked once a day · last checked "), .arg("ago")]
@@ -930,6 +905,9 @@ extension OrbitL10n {
         m["admin.modelTiersListPair"] = [.arg("a"), .text(" and "), .arg("b")]
         m["admin.modelTiersListMore"] = [.arg("head"), .text(" and "), .arg("last")]
         m["admin.modelTiersNotJudgedYet"] = [.text("Not judged yet")]
+    }
+
+    private static func fillAdminEn3(_ m: inout [String: [Node]]) {
         m["admin.modelTiersFirstCheckHint"] = [.text("The first check runs within a day of deployment")]
         m["admin.modelTiersSinceDay"] = [.text("since "), .arg("date")]
         m["admin.modelTiersRunsStillOpen"] = [.plural("count", ["one": [.text("1 run still open")], "other": [.arg("count"), .text(" runs still open")]])]
@@ -1019,9 +997,6 @@ extension OrbitL10n {
         m["admin.modelTiersEventShownWorseTailList"] = [.text("It keeps "), .arg("held"), .text(", ranks last at "), .arg("last"), .text(" and gets no more exploration runs at "), .arg("tier"), .text(".")]
         m["admin.modelTiersEventUndoPromote"] = [.text("Undid the promotion of "), .arg("date"), .text(". Orbit waits 30 days and counts only new runs.")]
         m["admin.modelTiersEventUndoDemote"] = [.text("Undid the demotion of "), .arg("date"), .text(". Orbit waits 30 days and counts only new runs.")]
-    }
-
-    private static func fillAdminEn4(_ m: inout [String: [Node]]) {
         m["admin.modelTiersEventUndoGeneric"] = [.text("Undid an automatic change. Orbit waits 30 days and counts only new runs.")]
         m["admin.modelTiersEventPutBack"] = [.text("Routed automatically again. Orbit waits 30 days and counts only new runs.")]
         m["admin.modelTiersEventLock"] = [.text("Orbit neither tries nor moves it.")]
@@ -1033,6 +1008,9 @@ extension OrbitL10n {
         m["admin.modelTiersAccOwner"] = [.text("owner confirmation")]
         m["admin.modelTiersAccOther"] = [.text("other acceptance")]
         m["admin.modelTiersSrcHint"] = [.text("coordinator’s hint")]
+    }
+
+    private static func fillAdminEn4(_ m: inout [String: [Node]]) {
         m["admin.modelTiersSrcRule"] = [.text("task rule")]
         m["admin.modelTiersSrcDefault"] = [.text("mode minimum")]
         m["admin.modelTiersSrcEscalate"] = [.text("escalation")]
@@ -1122,9 +1100,6 @@ extension OrbitL10n {
         m["admin.usersViewAs"] = [.text("View as")]
         m["admin.usersViewAsError"] = [.text("Couldn't view Orbit as "), .arg("email")]
         m["admin.usersStartViewing"] = [.text("Start viewing")]
-    }
-
-    private static func fillAdminEn5(_ m: inout [String: [Node]]) {
         m["admin.usersAccessTokens"] = [.text("Access tokens")]
         m["admin.usersDriveQuotaMenu"] = [.text("Drive quota…")]
         m["admin.usersCloudRunnerSizeMenu"] = [.text("Cloud Runner size…")]
@@ -1136,6 +1111,9 @@ extension OrbitL10n {
         m["admin.usersColUser"] = [.text("User")]
         m["admin.usersColSignIn"] = [.text("Sign-in")]
         m["admin.usersColStatus"] = [.text("Status")]
+    }
+
+    private static func fillAdminEn5(_ m: inout [String: [Node]]) {
         m["admin.usersColDrive"] = [.text("Drive")]
         m["admin.usersColSandbox"] = [.text("Sandbox")]
         m["admin.usersColSandboxMonth"] = [.text("Sandbox ("), .arg("month"), .text(")")]
@@ -1223,7 +1201,7 @@ extension OrbitL10n {
     }
 
     static let adminZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 595)
+        var m = [String: [Node]](minimumCapacity: 584)
         fillAdminZhHans0(&m)
         fillAdminZhHans1(&m)
         fillAdminZhHans2(&m)
@@ -1282,32 +1260,21 @@ extension OrbitL10n {
         m["admin.userFeedbackImages"] = [.plural("count", ["one": [.arg("count"), .text(" 张截图")], "other": [.arg("count"), .text(" 张截图")]])]
         m["admin.userFeedbackTaskLine"] = [.text("任务："), .arg("title")]
         m["admin.userFeedbackMore"] = [.text("显示更多")]
-        m["admin.userFeedbackScreenshots"] = [.text("截图")]
-        m["admin.userFeedbackStatus"] = [.text("状态")]
+        m["admin.userFeedbackReply"] = [.text("回复 "), .arg("name")]
+        m["admin.userFeedbackSessionsTitle"] = [.text("会话")]
+        m["admin.userFeedbackSessionsNone"] = [.text("还没有会话。从这里开始的会话会关联到这份反馈。")]
+        m["admin.userFeedbackYou"] = [.text("你")]
+        m["admin.userFeedbackMerged"] = [.text("已合并")]
+        m["admin.userFeedbackTaskOther"] = [.arg("name"), .text(" 为此创建了一个任务")]
         m["admin.userFeedbackNoteAria"] = [.text("给发送人的说明")]
         m["admin.userFeedbackNotePlaceholder"] = [.text("添加说明（可选）")]
         m["admin.userFeedbackNoteHint"] = [.arg("name"), .text(" 会看到状态和这段说明。")]
-        m["admin.userFeedbackAnsweredBy"] = [.text("上次修改："), .arg("name"), .text(" · "), .arg("time")]
         m["admin.userFeedbackSaved"] = [.text("已保存")]
         m["admin.userFeedbackSaveError"] = [.text("无法保存")]
-        m["admin.userFeedbackTask"] = [.text("任务")]
-        m["admin.userFeedbackTaskNone"] = [.text("还没有任务。任务会进入你自己的列表，不会自动开始。")]
-        m["admin.userFeedbackTaskOther"] = [.arg("name"), .text(" 已为此创建任务："), .arg("title")]
-        m["admin.userFeedbackCreateTask"] = [.text("创建任务")]
-        m["admin.userFeedbackCreateTaskError"] = [.text("无法创建任务")]
-        m["admin.userFeedbackOpenTask"] = [.text("打开任务")]
-        m["admin.userFeedbackSession"] = [.text("会话")]
         m["admin.userFeedbackSessions"] = [.plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]])]
-        m["admin.userFeedbackSessionOther"] = [.arg("name"), .text(" 开了一个会话")]
-        m["admin.userFeedbackSessionHint"] = [.text("打开一个新会话，并填入这份反馈和截图。发送之前不会开始。")]
+        m["admin.userFeedbackSessionOther"] = [.text("由 "), .arg("name"), .text(" 开始")]
         m["admin.userFeedbackNewSession"] = [.text("新建会话")]
         m["admin.userFeedbackSessionImagesError"] = [.text("部分截图无法添加")]
-        m["admin.userFeedbackSentBy"] = [.text("发送人")]
-        m["admin.userFeedbackName"] = [.text("姓名")]
-        m["admin.userFeedbackEmail"] = [.text("邮箱")]
-        m["admin.userFeedbackWhen"] = [.text("时间")]
-        m["admin.userFeedbackPage"] = [.text("页面")]
-        m["admin.userFeedbackVersion"] = [.text("版本")]
         m["admin.sandboxesDesc"] = [.text("此服务器上单个 Orbit Cloud 沙箱允许的最大规格。")]
         m["admin.sandboxesLoadError"] = [.text("无法加载沙箱设置："), .arg("error")]
         m["admin.sandboxesLargestLabel"] = [.text("最大沙箱（CPU 核数）")]
@@ -1334,9 +1301,6 @@ extension OrbitL10n {
         m["admin.sandboxesColPublicUntil"] = [.text("公开截止时间")]
         m["admin.sandboxesRevoke"] = [.text("撤销")]
         m["admin.sandboxUsageMenu"] = [.text("沙箱用量…")]
-    }
-
-    private static func fillAdminZhHans1(_ m: inout [String: [Node]]) {
         m["admin.sandboxUsageTitle"] = [.text("沙箱用量")]
         m["admin.sandboxUsageLoadError"] = [.text("无法加载沙箱用量："), .arg("error")]
         m["admin.sandboxUsageMonthSoFar"] = [.arg("month"), .text("（本月至今）")]
@@ -1348,6 +1312,9 @@ extension OrbitL10n {
         m["admin.sandboxUsageFootNote"] = [.text("1 核时指沙箱申请 1 核 CPU 运行 1 小时。日期与月份按 UTC 统计。")]
         m["admin.signInDesc"] = [.text("用户如何登录此服务器。密码登录始终可用，Google 登录为可选项。")]
         m["admin.signInLoadError"] = [.text("无法加载登录设置："), .arg("error")]
+    }
+
+    private static func fillAdminZhHans1(_ m: inout [String: [Node]]) {
         m["admin.signInSaveSuccess"] = [.text("登录设置已保存")]
         m["admin.signInSaveError"] = [.text("无法保存登录设置")]
         m["admin.signInRedirectCopied"] = [.text("已复制回调地址")]
@@ -1437,9 +1404,6 @@ extension OrbitL10n {
         m["admin.githubRegisterStep1"] = [.text("在你的组织下"), .tag(0, [.text("创建 GitHub App")]), .text("：Settings → Developer settings → GitHub Apps → New GitHub App。"), .tag(1, [.text("打开 GitHub")])]
         m["admin.githubRegisterStep2"] = [.tag(0, [.text("Callback URL：")]), .text("填写上方地址。勾选 "), .tag(1, [.text("Request user authorization (OAuth) during installation")]), .text("。保持 "), .tag(2, [.text("Expire user authorization tokens")]), .text(" 开启。")]
         m["admin.githubRegisterStep3"] = [.tag(0, [.text("Webhook：")]), .text("关闭，Orbit 不需要 Webhook。")]
-    }
-
-    private static func fillAdminZhHans2(_ m: inout [String: [Node]]) {
         m["admin.githubRegisterStep4"] = [.tag(0, [.text("仓库权限（Repository permissions）：")]), .tag(1, [.text("Contents: Read and write")]), .text(" "), .tag(2, [.text("Metadata: Read-only")]), .text(" "), .tag(3, [.text("Pull requests: Read and write")]), .text(" "), .tag(4, [.text("Checks: Read-only")]), .text(" "), .tag(5, [.text("Commit statuses: Read-only")]), .text(" "), .tag(6, [.text("Actions: Read-only")]), .text(" "), .tag(7, [.text("Workflows: Read and write")]), .text("。无需其他任何账号或组织权限。"), .tag(8, [.text("Workflows: Read and write")]), .text(" 允许 Orbit 推送 CI 工作流文件变更，工作流可读取仓库密钥；若不需要可不勾选，此后修改工作流文件的合入会被 GitHub 拒绝。")]
         m["admin.githubRegisterStep5"] = [.tag(0, [.text("可安装范围（Where can this app be installed）：")]), .text("选择 Any account，以便用户安装到自己的仓库。")]
         m["admin.githubRegisterStep6"] = [.text("创建完成后，"), .tag(0, [.text("生成私钥")]), .text("和"), .tag(1, [.text("客户端密钥")]), .text("，连同 App ID 与客户端 ID 一并填入上方。")]
@@ -1451,6 +1415,9 @@ extension OrbitL10n {
         m["admin.modelTiersSwitchOnToast"] = [.arg("title"), .text("已开启")]
         m["admin.modelTiersSwitchOffToast"] = [.arg("title"), .text("已关闭")]
         m["admin.modelTiersSwitchErrorTitle"] = [.text("无法更改"), .arg("title")]
+    }
+
+    private static func fillAdminZhHans2(_ m: inout [String: [Node]]) {
         m["admin.modelTiersSwitchErrorStillOff"] = [.arg("error"), .text("。当前仍为关闭状态。")]
         m["admin.modelTiersSwitchErrorStillOn"] = [.arg("error"), .text("。当前仍为开启状态。")]
         m["admin.modelTiersAdaptiveOffNotice"] = [.text("自适应分级已关闭。Orbit 不会评估运行结果，路由将直接按当前分级表执行。")]
@@ -1540,9 +1507,6 @@ extension OrbitL10n {
         m["admin.modelTiersColSide"] = [.text("分组")]
         m["admin.modelTiersColPassed"] = [.text("通过数")]
         m["admin.modelTiersColWeighted"] = [.text("加权数")]
-    }
-
-    private static func fillAdminZhHans3(_ m: inout [String: [Node]]) {
         m["admin.modelTiersColEffectiveSize"] = [.text("有效样本量")]
         m["admin.modelTiersColRate"] = [.text("通过率")]
         m["admin.modelTiersCheckedLast"] = [.text("每天检查一次 · 上次检查于 "), .arg("ago")]
@@ -1554,6 +1518,9 @@ extension OrbitL10n {
         m["admin.modelTiersListPair"] = [.arg("a"), .text(" 和 "), .arg("b")]
         m["admin.modelTiersListMore"] = [.arg("head"), .text(" 和 "), .arg("last")]
         m["admin.modelTiersNotJudgedYet"] = [.text("尚未评估")]
+    }
+
+    private static func fillAdminZhHans3(_ m: inout [String: [Node]]) {
         m["admin.modelTiersFirstCheckHint"] = [.text("首次检查将在部署后一天内运行")]
         m["admin.modelTiersSinceDay"] = [.text("自 "), .arg("date"), .text(" 起")]
         m["admin.modelTiersRunsStillOpen"] = [.plural("count", ["one": [.text("1 次运行仍在进行")], "other": [.arg("count"), .text(" 次运行仍在进行")]])]
@@ -1643,9 +1610,6 @@ extension OrbitL10n {
         m["admin.modelTiersEventShownWorseTailList"] = [.text("保留 "), .arg("held"), .text(" 档，在 "), .arg("last"), .text(" 档排末位，且不再在 "), .arg("tier"), .text(" 档获得探索运行。")]
         m["admin.modelTiersEventUndoPromote"] = [.text("已撤销 "), .arg("date"), .text(" 的升档。Orbit 将等待 30 天并仅统计新运行。")]
         m["admin.modelTiersEventUndoDemote"] = [.text("已撤销 "), .arg("date"), .text(" 的降档。Orbit 将等待 30 天并仅统计新运行。")]
-    }
-
-    private static func fillAdminZhHans4(_ m: inout [String: [Node]]) {
         m["admin.modelTiersEventUndoGeneric"] = [.text("已撤销一项自动调整。Orbit 将等待 30 天并仅统计新运行。")]
         m["admin.modelTiersEventPutBack"] = [.text("已恢复自动路由。Orbit 将等待 30 天并仅统计新运行。")]
         m["admin.modelTiersEventLock"] = [.text("Orbit 不会对其进行试用或调档。")]
@@ -1657,6 +1621,9 @@ extension OrbitL10n {
         m["admin.modelTiersAccOwner"] = [.text("用户确认")]
         m["admin.modelTiersAccOther"] = [.text("其他验收方式")]
         m["admin.modelTiersSrcHint"] = [.text("协调员建议")]
+    }
+
+    private static func fillAdminZhHans4(_ m: inout [String: [Node]]) {
         m["admin.modelTiersSrcRule"] = [.text("任务规则")]
         m["admin.modelTiersSrcDefault"] = [.text("模式最低档")]
         m["admin.modelTiersSrcEscalate"] = [.text("失败升级")]
@@ -1746,9 +1713,6 @@ extension OrbitL10n {
         m["admin.usersViewAs"] = [.text("模拟查看")]
         m["admin.usersViewAsError"] = [.text("无法以 "), .arg("email"), .text(" 的身份查看 Orbit")]
         m["admin.usersStartViewing"] = [.text("开始查看")]
-    }
-
-    private static func fillAdminZhHans5(_ m: inout [String: [Node]]) {
         m["admin.usersAccessTokens"] = [.text("访问令牌")]
         m["admin.usersDriveQuotaMenu"] = [.text("网盘配额…")]
         m["admin.usersCloudRunnerSizeMenu"] = [.text("云执行器规格…")]
@@ -1760,6 +1724,9 @@ extension OrbitL10n {
         m["admin.usersColUser"] = [.text("用户")]
         m["admin.usersColSignIn"] = [.text("登录方式")]
         m["admin.usersColStatus"] = [.text("状态")]
+    }
+
+    private static func fillAdminZhHans5(_ m: inout [String: [Node]]) {
         m["admin.usersColDrive"] = [.text("网盘")]
         m["admin.usersColSandbox"] = [.text("沙箱")]
         m["admin.usersColSandboxMonth"] = [.text("沙箱（"), .arg("month"), .text("）")]
