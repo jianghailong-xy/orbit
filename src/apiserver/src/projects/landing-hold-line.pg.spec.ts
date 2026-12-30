@@ -327,7 +327,7 @@ test('what waits for a held branch goes in afterwards, one at a time', { skip: !
       } });
       await prisma.session.update({ where: { id }, data: { turnState: 'IN_FLIGHT' } });
       await api.turnComplete({ id: account.runnerId } as never, id,
-        { turnId, status: RunStatus.SUCCEEDED, isolationStatus: 'worktree', defaultMergeTarget } as never);
+        { turnId, leaseOwner: lease, status: RunStatus.SUCCEEDED, isolationStatus: 'worktree', defaultMergeTarget } as never);
     };
     await names(toMain.id, 'main');
     await names(toMaster.id, 'master');
@@ -442,7 +442,7 @@ test('what waits for a held branch goes in afterwards, one at a time', { skip: !
     const looked = async () => {
       await prisma.watch.updateMany({ where: { id: watchId, state: 'ACTIVE' }, data: { nextEvaluateAt: new Date(Date.now() - 1000) } });
       await evaluator.drain();
-      return { state: (await prisma.watch.findUniqueOrThrow({ where: { id: watchId } })).state, firings: await prisma.watchDelivery.count({ where: { watchId } }) };
+      return { state: (await prisma.watch.findUniqueOrThrow({ where: { id: watchId } })).state, firings: await prisma.watchDelivery.count({ where: { match: { watchId } } }) };
     };
     assert.deepEqual(await looked(), { state: 'ACTIVE', firings: 0 });
     await release(scene);
@@ -450,8 +450,8 @@ test('what waits for a held branch goes in afterwards, one at a time', { skip: !
     assert.equal((await holdOf(hold.id)).state, 'DRAINING');
     assert.deepEqual(await looked(), { state: 'ACTIVE', firings: 0 }, 'the hold has ended and a merge is still going in');
     await runnerMerges(account, waiting.id);
-    assert.deepEqual(await looked(), { state: 'TRIGGERED', firings: 1 });
-    assert.deepEqual(await looked(), { state: 'TRIGGERED', firings: 1 });
+    assert.deepEqual(await looked(), { state: 'MATCHED', firings: 1 });
+    assert.deepEqual(await looked(), { state: 'MATCHED', firings: 1 });
   });
 
   await t.test('a hold that cannot be read, or a repository that cannot be matched, keeps nothing waiting', async () => {
