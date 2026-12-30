@@ -1,0 +1,38 @@
+import XCTest
+
+/// The Orbit Assistant on iPhone and iPad (docs/mocks/assistant-native, section 2), read as text because OrbitApp does not
+/// compile on Linux: where its entrance is and when, and that closing the sheet drops nothing. What the panel keeps and
+/// reads is `HelpAskPanelModelTests`'.
+final class AssistantSheetWiringTests: XCTestCase, WiringTestCase {
+    func testTheEntranceIsLeftOfSettingsAndOnlyWhereTheServerHasAnAssistant() throws {
+        let shell = code(try appSource("Views/CompactShell.swift"))
+        let bar = try slice(shell, from: "private var actionBar: some View {", to: "\n    }\n")
+        let entrance = try XCTUnwrap(bar.range(of: "if model.assistantAvailable {\n                assistantButton"), "ungated, or gone")
+        let settings = try XCTUnwrap(bar.range(of: "model.settingsPresented = true"))
+        XCTAssertLessThan(entrance.lowerBound, settings.lowerBound)
+        XCTAssertEqual(shell.components(separatedBy: "assistantButton").count, 3, "drawn once, behind that check")
+
+        let store = code(try appSource("AssistantStore.swift"))
+        XCTAssertTrue(store.contains("var assistantAvailable: Bool { HelpAskLogic.available("))
+        let open = try slice(store, from: "func openAssistant() {", to: "\n    }")
+        XCTAssertTrue(open.contains("guard assistantAvailable, let assistant else { return }"))
+    }
+
+    /// The words are the panel's and the images the store's, so neither goes with the sheet's views.
+    func testClosingTheSheetKeepsTheDraft() throws {
+        let store = code(try appSource("AssistantStore.swift"))
+        let close = try slice(store, from: "func closeAssistant() {", to: "\n    }")
+        XCTAssertTrue(close.contains("if let panel = assistant?.panel, panel.isOpen { panel.close() }"))
+        XCTAssertTrue(store.contains("private var staged: [String: [PendingAttachment]]"))
+        let composer = code(try appSource("Views/AssistantComposer.swift"))
+        XCTAssertTrue(composer.contains("text: $panel.text"))
+        XCTAssertTrue(composer.contains("store.images"))
+    }
+
+    func testBothShellsHostTheSheetAndGoingToAPageClosesIt() throws {
+        XCTAssertTrue(code(try repoSource("src/ios/Sources/OrbitiOSApp.swift")).contains(".assistantSheet(model)"))
+        let app = code(try appSource("AppModel.swift"))
+        let presented = try slice(app, from: "var settingsPresented: Bool {", to: "\n    }")
+        XCTAssertTrue(presented.contains("closeAssistant()"), "a page opened under the sheet would not be seen")
+    }
+}
