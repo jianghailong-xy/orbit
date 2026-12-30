@@ -12,13 +12,13 @@ const newRows = [
   ['bug', '会话列表滚动到底部后不再加载更早的会话', 'Leo Wang · 5 小时前 · 2 张截图'],
   ['request', '希望任务列表可以按负责人筛选', 'Nora Lin · 昨天'],
 ];
-const composer = (name, cur, note, mk = '') => `<div class="cmp">${mk}<div class="ta${note ? ' has' : ''}">${note || '写一条进展…'}</div><div class="cb"><div class="rad">${Object.entries(ST).map(([k, l]) => `<span class="${k === cur ? 'on' : ''}"><i></i>${l}</span>`).join('')}</div><span class="hint">${name} 会看到状态和每条进展。</span><span class="btn${note ? '' : ' off'}">发送进展</span></div></div>`;
-const detail = ({ k, title, meta, body, sess, ups, name, cur, note, back, mk = {} }) => `<section class="det"><div class="ds"><div class="dc">
-${back ? '<div class="bk">‹&ensp;用户反馈</div>' : ''}<div class="dh">${mk.head ?? ''}<div><h2>${kind(k)}${title}</h2><p>${meta}</p></div><span class="btn">新建会话</span></div>
+const composer = (name, note, mk = '') => `<div class="cmp">${mk}<div class="ta${note ? ' has' : ''}">${note || '写一条进展…'}</div><div class="cb"><span class="hint">${name} 会看到每条进展。</span><span class="btn${note ? '' : ' off'}">发送进展</span></div></div>`;
+const detail = ({ k, title, meta, body, sess, ups, name, cur, note, back, menu, mk = {} }) => `<section class="det"><div class="ds"><div class="dc">
+${back ? '<div class="bk">‹&ensp;用户反馈</div>' : ''}<div class="dh">${mk.head ?? ''}<div><h2>${kind(k)}${title}</h2><p>${meta}</p></div><div class="ac"><span class="sb ${cur}"><i></i>${ST[cur]}<em>▾</em></span><span class="btn">新建会话</span>${menu ? `<div class="mn">${Object.entries(ST).map(([k, l]) => `<div class="${k === cur ? 'on' : ''}"><i class="${k}"></i>${l}<em>${k === cur ? '✓' : ''}</em></div>`).join('')}</div>` : ''}</div></div>
 <div class="body">${body}</div>
 <div class="sec">${mk.sess ?? ''}<h3>会话</h3>${sess}</div>
 <div class="sec">${mk.ups ?? ''}<h3>发给 ${name} 的进展</h3>${ups}</div></div></div>
-<div class="dc">${composer(name, cur, note, mk.cmp)}</div></section>`;
+<div class="dc">${composer(name, note, mk.cmp)}</div></section>`;
 const ses = (t, m, s, c) => `<div class="se"><i class="${c}"></i><div><b>${t}</b><small>${m}</small></div><span class="${c}">${s}</span><em>›</em></div>`;
 const up = (t, m) => `<div class="up">${t}<small>${m}</small></div>`;
 const body1 = '<b>目前的困难</b>钉钉助手只能用默认模型，想换成公司账号的模型；回复不能边生成边显示；在钉钉上发图片会收到 “Orbit reads text messages only for now, so this one was not sent to any session.”<b>我想要的</b>能换成公司账号的模型；回复能边生成边显示；能接收我发的图片';
@@ -30,9 +30,9 @@ const f2 = `<div class="win" style="width:1160px;height:830px">${list('all', [3,
   row(false, ...newRows[0], 'new'), row(false, ...newRows[1], 'new'), row(false, ...newRows[2], 'new'),
   row(true, 'bug', '助手读不到我贴的图片', 'Mia Chen · 昨天 · 1 个会话', 'planned'), row(false, 'request', '云盘文件支持批量下载', 'Omar Diaz · 2 天前', 'planned'),
   row(false, 'bug', '深色模式下代码块看不清', 'Leo Wang · 3 天前 · 1 张截图 · 1 个会话', 'resolved'), row(false, 'request', '支持导出会话为 PDF', 'Nora Lin · 4 天前', 'declined')].join(''))}${detail({
-  k: 'bug', title: '助手读不到我贴的图片', meta: 'Mia Chen · mia@example.com · 2026年12月29日 14:20 · Sessions · web/0.2.5-beta.6', body: '<b>发生了什么</b>在助手里贴了一张报错截图，它说看不到图片。<b>期望的结果</b>能读到图片，并根据图片回答。', name: 'Mia Chen', cur: 'resolved', note: '已修复。请刷新页面后再试一次。',
+  k: 'bug', title: '助手读不到我贴的图片', meta: 'Mia Chen · mia@example.com · 2026年12月29日 14:20 · Sessions · web/0.2.5-beta.6', body: '<b>发生了什么</b>在助手里贴了一张报错截图，它说看不到图片。<b>期望的结果</b>能读到图片，并根据图片回答。', name: 'Mia Chen', cur: 'planned', menu: true, note: '修复今天会发布，发布后告诉你。',
   sess: ses('Assistant image reading', '你 · orbit-ws01 · 2026年12月29日 14:32', '已合并', 'ok'),
-  ups: up('收到，已经复现，安排在这周修。', '你 · 2026年12月29日 14:35 · 标记为已计划 · 已读') + up('找到原因了，修复正在测试。', '你的智能体 · <a>Assistant image reading</a> · 2026年12月29日 16:09 · 未读') })}</div>`;
+  ups: up('收到，已经复现，安排在这周修。', '你 · 2026年12月29日 14:35 · 已读') + up('', '你 · 2026年12月29日 14:36 · 标记为已计划 · 已读') + up('找到原因了，修复正在测试。', '你的智能体 · <a>Assistant image reading</a> · 2026年12月29日 16:09 · 未读') })}</div>`;
 const f3 = `<div class="win nar" style="width:460px;height:830px">${detail({ ...d1, back: true })}</div>`;
 const note = (n, t, d) => `<div class="it"><span class="mk s">${n}</span><div><b>${t}</b>${d}</div></div>`;
 writeFileSync(new URL('board.html', import.meta.url), `<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>User feedback: list and detail</title><style>
@@ -54,12 +54,14 @@ nav{flex:0 0 250px;padding:18px 12px;border-right:1px solid var(--bs)}.bk{color:
 .sec{position:relative;margin-top:22px;padding-top:16px;border-top:1px solid var(--bs)}.sec h3{margin:0 0 8px;font-size:13px}.none{margin:0;color:var(--t3);font-size:13px}
 .se{display:flex;align-items:center;gap:12px;padding:6px 0}.se div{flex:1}.se b{display:block;font-weight:500}.se small,.up small{display:block;color:var(--t3);font-size:12.5px}.se i{width:8px;height:8px;border-radius:50%;background:var(--br)}.se i.ok{background:#1a7f37}.se .run{color:var(--br);font-size:12.5px}.se .ok{color:#1a7f37;font-size:12.5px}.se i.run,.se i.ok{font-size:0}.se em{color:var(--t3);font-style:normal}
 .up{margin-bottom:13px;padding-left:12px;border-left:2px solid var(--b)}.up small{margin-top:2px}.up a{color:var(--br)}
-.cmp{position:relative;margin:12px 0 22px;border:1px solid var(--b);border-radius:12px;padding:12px 14px}.ta{min-height:48px;color:var(--t4)}.ta.has{color:var(--t1)}.cb{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.rad{display:flex;gap:14px;font-size:13px}.rad span{display:flex;align-items:center;gap:6px;white-space:nowrap}.rad i{width:14px;height:14px;border:1px solid var(--b);border-radius:50%}.rad .on{color:var(--br);font-weight:600}.rad .on i{border:4.5px solid var(--br)}.hint{flex:1;text-align:right;color:var(--t3);font-size:12px;white-space:nowrap}
-.nar .dc{padding-left:18px;padding-right:18px}.nar .bk{padding:0 0 10px}.nar .dh{flex-direction:column;gap:12px}.nar .hint{text-align:left}
+.cmp{position:relative;margin:12px 0 22px;border:1px solid var(--b);border-radius:12px;padding:12px 14px}.ta{min-height:48px;color:var(--t4)}.ta.has{color:var(--t1)}.cb{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.ac{position:relative;flex:none;display:flex;gap:8px}.sb{display:flex;align-items:center;gap:7px;padding:4px 11px;border:1px solid var(--b);border-radius:8px;white-space:nowrap}.sb em,.mn em{color:var(--t3);font-style:normal}.sb i,.mn i{width:8px;height:8px;border-radius:50%;background:var(--br)}.sb.planned i,.mn i.planned{background:#fa8c16}.mn i.resolved{background:#2ea121}.mn i.declined{background:var(--t4)}
+.mn{position:absolute;z-index:3;left:0;top:38px;width:150px;padding:5px;border:1px solid var(--b);border-radius:10px;background:#fff;box-shadow:0 6px 20px #0002}.mn div{display:flex;align-items:center;gap:9px;padding:6px 9px;border-radius:6px}.mn .on{background:#f5f6f7}.mn em{margin-left:auto}
+.hint{flex:1;color:var(--t3);font-size:12px;white-space:nowrap}
+.nar .dc{padding-left:18px;padding-right:18px}.nar .bk{padding:0 0 10px}.nar .dh{flex-direction:column;gap:12px}
 .mk{position:absolute;z-index:2;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#e5484d;color:#fff;font-size:12px;font-weight:700}.mk.s{position:static;flex:none}
 .notes{display:grid;grid-template-columns:repeat(4,1fr);gap:24px;margin-top:18px}.it{display:flex;gap:10px;color:var(--t2);font-size:13.5px}.it b{display:block;color:var(--t1)}
 </style></head><body><div class="board"><h1>用户反馈：左边列表，右边详情</h1><p class="lede">Admin → 用户反馈。Web，浅色主题。人名和邮箱是虚构的。</p>
 <div class="cap">1 · 打开页面<small>默认选中第一条</small></div>${f1}
-<div class="notes">${note(1, '问题列表', '按状态筛选，点一条就在右边打开，不离开页面。列表和详情各自滚动。')}${note(2, '问题详情', '标题、原文、截图和会话依次往下排，不再套卡片。“新建会话”留在标题右边。')}${note(3, '评论区在下面', '发给提交人的进展接在会话后面，按时间从旧到新。')}${note(4, '输入框固定在底部', '反馈再长也不用滚到底才能回复。状态和进展一起发送，和现在一样。')}</div>
-<div class="two"><div><div class="cap">2 · 已有进展，正在回复<small>筛选“全部”时，列表显示每条的状态；此处省略左侧导航</small></div>${f2}</div><div><div class="cap">3 · 窄窗口<small>一次只显示一列</small></div>${f3}</div></div>
+<div class="notes">${note(1, '问题列表', '按状态筛选，点一条就在右边打开，不离开页面。列表和详情各自滚动。')}${note(2, '问题详情', '标题、原文、截图和会话依次往下排，不再套卡片。状态在标题右边，点开就能改，选了立即生效。')}${note(3, '评论区在下面', '发给提交人的进展接在会话后面，按时间从旧到新。')}${note(4, '输入框固定在底部', '只写进展，不带状态。反馈再长也不用滚到底才能回复。')}</div>
+<div class="two"><div><div class="cap">2 · 已有进展，正在改状态<small>筛选“全部”时，列表显示每条的状态；此处省略左侧导航</small></div>${f2}</div><div><div class="cap">3 · 窄窗口<small>一次只显示一列</small></div>${f3}</div></div>
 </div></body></html>`);
