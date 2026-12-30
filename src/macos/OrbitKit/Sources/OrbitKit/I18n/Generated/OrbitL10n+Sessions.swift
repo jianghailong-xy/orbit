@@ -1537,6 +1537,7 @@ extension OrbitL10n {
         public static let pickerGroupOwn = "sessions.pickerGroupOwn"
         public static let pickerGroupSafe = "sessions.pickerGroupSafe"
         public static let pickerGroupUnsafe = "sessions.pickerGroupUnsafe"
+        public static let pickerGroupOrbit = "sessions.pickerGroupOrbit"
         public static let pickerRecommended = "sessions.pickerRecommended"
         public static let pickerRuntimeDefault = "sessions.pickerRuntimeDefault"
         public static let pickerNoReportedModels = "sessions.pickerNoReportedModels"
@@ -2992,6 +2993,23 @@ extension OrbitL10n {
         public static let freeTrialKeptMayTrain = "sessions.freeTrialKeptMayTrain"
         public static let freeTrialKeptRetained = "sessions.freeTrialKeptRetained"
         public static let freeTrialCaveat = "sessions.freeTrialCaveat"
+        public static let orbitOfferTry = "sessions.orbitOfferTry"
+        public static let orbitOfferFine = "sessions.orbitOfferFine"
+        public static let orbitOfferStart = "sessions.orbitOfferStart"
+        public static let orbitOfferBack = "sessions.orbitOfferBack"
+        public static let orbitOfferFailed = "sessions.orbitOfferFailed"
+        public static let orbitModelLabel = "sessions.orbitModelLabel"
+        public static let orbitModelPrice = "sessions.orbitModelPrice"
+        public static let orbitStopFinishedTitle = "sessions.orbitStopFinishedTitle"
+        public static let orbitStopFinishedBody = "sessions.orbitStopFinishedBody"
+        public static let orbitStopEndedTitle = "sessions.orbitStopEndedTitle"
+        public static let orbitStopEndedBody = "sessions.orbitStopEndedBody"
+        public static let orbitStopNoneTitle = "sessions.orbitStopNoneTitle"
+        public static let orbitStopNoneBody = "sessions.orbitStopNoneBody"
+        public static let orbitStopHeldTitle = "sessions.orbitStopHeldTitle"
+        public static let orbitStopHeldBody = "sessions.orbitStopHeldBody"
+        public static let orbitStopDailyTitle = "sessions.orbitStopDailyTitle"
+        public static let orbitStopDailyBody = "sessions.orbitStopDailyBody"
         public static let connectModelTitle = "sessions.connectModelTitle"
         public static let connectModelSignInGroup = "sessions.connectModelSignInGroup"
         public static let connectModelKeyGroup = "sessions.connectModelKeyGroup"
@@ -3234,7 +3252,7 @@ extension OrbitL10n {
     }
 
     static let sessionsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 3230)
+        var m = [String: [Node]](minimumCapacity: 3248)
         fillSessionsEn0(&m)
         fillSessionsEn1(&m)
         fillSessionsEn2(&m)
@@ -4853,6 +4871,7 @@ extension OrbitL10n {
         m["sessions.pickerGroupOwn"] = [.text("Your models")]
         m["sessions.pickerGroupSafe"] = [.text("Keeps nothing")]
         m["sessions.pickerGroupUnsafe"] = [.text("May keep or train on your code")]
+        m["sessions.pickerGroupOrbit"] = [.text("Orbit models")]
         m["sessions.pickerRecommended"] = [.text("Recommended")]
         m["sessions.pickerRuntimeDefault"] = [.text("Runtime default")]
         m["sessions.pickerNoReportedModels"] = [.text("This provider has not reported available models.")]
@@ -4916,10 +4935,10 @@ extension OrbitL10n {
         m["sessions.consoleModeWhyNot"] = [.text(", not "), .arg("asked")]
         m["sessions.consoleModeWhyScheduled"] = [.text(" — scheduled runs always use Auto")]
         m["sessions.consoleModeWhyCondition"] = [.text(" — runs started by a condition always use Default")]
-        m["sessions.consoleModeByWeb"] = [.text("by you, on the web")]
     }
 
     private static func fillSessionsEn16(_ m: inout [String: [Node]]) {
+        m["sessions.consoleModeByWeb"] = [.text("by you, on the web")]
         m["sessions.consoleModeByIphone"] = [.text("by you, on iPhone")]
         m["sessions.consoleModeByMac"] = [.text("by you, on Mac")]
         m["sessions.consoleModeByAndroid"] = [.text("by you, on Android")]
@@ -5019,10 +5038,10 @@ extension OrbitL10n {
         m["sessions.messageRequestReplied"] = [.text("Replied")]
         m["sessions.messageRequestNoReply"] = [.text("Closed: went idle without replying")]
         m["sessions.messageRequestEnded"] = [.text("Closed: this session ended")]
-        m["sessions.messageRequestExpired"] = [.text("Closed: the deadline passed")]
     }
 
     private static func fillSessionsEn17(_ m: inout [String: [Node]]) {
+        m["sessions.messageRequestExpired"] = [.text("Closed: the deadline passed")]
         m["sessions.messageRequestUndelivered"] = [.text("Closed: never delivered")]
         m["sessions.messageReplyFrom"] = [.text("Reply from")]
         m["sessions.messageOutcomeNoReply"] = [.text("No reply")]
@@ -5122,10 +5141,10 @@ extension OrbitL10n {
         m["sessions.subagentSpoken"] = [.text("Agents: "), .arg("band")]
         m["sessions.subagentRuns"] = [.plural("count", ["one": [.arg("count"), .text(" run")], "other": [.arg("count"), .text(" runs")]])]
         m["sessions.transcriptJobKilled"] = [.text("killed")]
-        m["sessions.transcriptJobStopTitle"] = [.text("Stop this job?")]
     }
 
     private static func fillSessionsEn18(_ m: inout [String: [Node]]) {
+        m["sessions.transcriptJobStopTitle"] = [.text("Stop this job?")]
         m["sessions.transcriptJobQuiet"] = [.text("quiet "), .arg("span")]
         m["sessions.transcriptJobNewOutput"] = [.text("new output")]
         m["sessions.transcriptJobExit"] = [.text("exit "), .arg("code")]
@@ -5225,10 +5244,10 @@ extension OrbitL10n {
         m["sessions.transcriptCapacitySentenceSplit"] = [.arg("headline"), .text(": "), .arg("split"), .text(". "), .arg("then")]
         m["sessions.transcriptCapacityRunningTurn"] = [.arg("count"), .text(" running a turn")]
         m["sessions.transcriptCapacityAgentsAhead"] = [.plural("count", ["one": [.arg("count"), .text(" agent")], "other": [.arg("count"), .text(" agents")]]), .text(" waiting ahead in FIFO")]
-        m["sessions.approvalMergeBranch"] = [.text("Branch")]
     }
 
     private static func fillSessionsEn19(_ m: inout [String: [Node]]) {
+        m["sessions.approvalMergeBranch"] = [.text("Branch")]
         m["sessions.approvalMergeChecks"] = [.text("Checks")]
         m["sessions.approvalMergeCriteria"] = [.text("Criteria")]
         m["sessions.approvalMergeLands"] = [.text("Lands")]
@@ -5328,10 +5347,10 @@ extension OrbitL10n {
         m["sessions.consoleFolderLoadFailed"] = [.text("Couldn’t load sessions.")]
         m["sessions.consoleFolderRefreshFailed"] = [.text("Couldn’t refresh.")]
         m["sessions.consoleShowAll"] = [.text("Show all "), .arg("count")]
-        m["sessions.consoleSessionStatus"] = [.text("Session status")]
     }
 
     private static func fillSessionsEn20(_ m: inout [String: [Node]]) {
+        m["sessions.consoleSessionStatus"] = [.text("Session status")]
         m["sessions.consoleLoadingConversation"] = [.text("Loading conversation")]
         m["sessions.consolePickedComplete"] = [.text("Complete "), .arg("count")]
         m["sessions.consolePickedTrash"] = [.text("Move "), .arg("count"), .text(" to Trash")]
@@ -5431,10 +5450,10 @@ extension OrbitL10n {
         m["sessions.consoleModelFailed"] = [.text("Couldn't change the model")]
         m["sessions.consoleModeFailed"] = [.text("Couldn't change the mode")]
         m["sessions.consoleEffortFailed"] = [.text("Couldn't change the effort")]
-        m["sessions.consoleSpeedFailed"] = [.text("Couldn't change the speed")]
     }
 
     private static func fillSessionsEn21(_ m: inout [String: [Node]]) {
+        m["sessions.consoleSpeedFailed"] = [.text("Couldn't change the speed")]
         m["sessions.consoleAccountFailed"] = [.text("Couldn't switch the account")]
         m["sessions.consolePickSlashCommand"] = [.text("Pick a slash command before sending")]
         m["sessions.consoleUnknownCommand"] = [.text("/"), .arg("command"), .text(" isn't in this runner's catalog — sending anyway")]
@@ -5534,10 +5553,10 @@ extension OrbitL10n {
         m["sessions.transcriptBandLines"] = [.arg("added"), .text(" lines added, "), .arg("deleted"), .text(" removed")]
         m["sessions.transcriptBandMerging"] = [.text("Merging…")]
         m["sessions.transcriptPhotoSave"] = [.text("Save to Photos")]
-        m["sessions.transcriptPhotoSaved"] = [.text("Saved to Photos")]
     }
 
     private static func fillSessionsEn22(_ m: inout [String: [Node]]) {
+        m["sessions.transcriptPhotoSaved"] = [.text("Saved to Photos")]
         m["sessions.transcriptPhotoSaveFailed"] = [.text("Couldn't Save Image")]
         m["sessions.transcriptPhotoDenied"] = [.text("Can't Save to Photos")]
         m["sessions.transcriptPhotoAllow"] = [.text("Allow Orbit to add photos in Settings.")]
@@ -5637,10 +5656,10 @@ extension OrbitL10n {
         m["sessions.consoleHandoffKeep"] = [.text("Keep this coordinator")]
         m["sessions.consoleHandoffRunsOn"] = [.text("New coordinator runs on")]
         m["sessions.consoleHandoffSame"] = [.text("Same as this one")]
-        m["sessions.consoleHandoffRunsOnDetail"] = [.text("Pick another if this one's model or provider has stopped working.")]
     }
 
     private static func fillSessionsEn23(_ m: inout [String: [Node]]) {
+        m["sessions.consoleHandoffRunsOnDetail"] = [.text("Pick another if this one's model or provider has stopped working.")]
         m["sessions.consoleHandoffPickModel"] = [.text("Pick a model…")]
         m["sessions.consoleHandoffFailedChoice"] = [.arg("label"), .text(" (this one) · "), .arg("reason")]
         m["sessions.consoleHandoffQuotaUsedUp"] = [.text("Quota used up")]
@@ -5740,10 +5759,10 @@ extension OrbitL10n {
         m["sessions.consoleMergeChooseBranch"] = [.text("Choose a branch to merge into")]
         m["sessions.consoleMergeSelected"] = [.text("selected")]
         m["sessions.consoleMergeNoBranches"] = [.text("No matching branches")]
-        m["sessions.consoleMergeTypedNote"] = [.text("If it doesn’t exist yet, merging creates it from main.")]
     }
 
     private static func fillSessionsEn24(_ m: inout [String: [Node]]) {
+        m["sessions.consoleMergeTypedNote"] = [.text("If it doesn’t exist yet, merging creates it from main.")]
         m["sessions.consoleMerged"] = [.text("✓ Merged")]
         m["sessions.consoleMergedArrow"] = [.text("✓ Merged → "), .arg("target")]
         m["sessions.consoleMergeAlreadyIn"] = [.text("This branch is already in "), .arg("target")]
@@ -5843,10 +5862,10 @@ extension OrbitL10n {
         m["sessions.transcriptLineCount"] = [.plural("count", ["one": [.arg("total"), .text(" line")], "other": [.arg("total"), .text(" lines")]])]
         m["sessions.transcriptLineOf"] = [.text("Line "), .arg("line"), .text(" of "), .arg("total")]
         m["sessions.transcriptLineHud"] = [.text("Line "), .arg("line"), .text(" / "), .arg("total")]
-        m["sessions.transcriptFindPlaceholder"] = [.text("Find in session…")]
     }
 
     private static func fillSessionsEn25(_ m: inout [String: [Node]]) {
+        m["sessions.transcriptFindPlaceholder"] = [.text("Find in session…")]
         m["sessions.transcriptFindSearching"] = [.text("Searching…")]
         m["sessions.transcriptFindNewestFirst"] = [.text("Newest first")]
         m["sessions.transcriptFindOlder"] = [.text("older history")]
@@ -5946,10 +5965,10 @@ extension OrbitL10n {
         m["sessions.transcriptCancelFailed"] = [.text("Couldn't cancel the message")]
         m["sessions.transcriptSandboxActionFailed"] = [.text("The sandbox action failed.")]
         m["sessions.composerWindowDaily"] = [.text("Daily")]
-        m["sessions.composerWindowMonthly"] = [.text("Monthly")]
     }
 
     private static func fillSessionsEn26(_ m: inout [String: [Node]]) {
+        m["sessions.composerWindowMonthly"] = [.text("Monthly")]
         m["sessions.composerWindowAnnual"] = [.text("Annual")]
         m["sessions.composerWindowUsage"] = [.text("Usage")]
         m["sessions.composerWindowSecondary"] = [.text("Secondary usage")]
@@ -6049,10 +6068,10 @@ extension OrbitL10n {
         m["sessions.composerResetCountUnknown"] = [.text("Count unavailable")]
         m["sessions.composerResetExpiryUnknown"] = [.text("Expiry not reported")]
         m["sessions.composerResetExpiresEarliest"] = [.text("Earliest listed expires "), .arg("date"), .text(" · partial list")]
-        m["sessions.composerResetExpiresNext"] = [.text("Next expires "), .arg("date")]
     }
 
     private static func fillSessionsEn27(_ m: inout [String: [Node]]) {
+        m["sessions.composerResetExpiresNext"] = [.text("Next expires "), .arg("date")]
         m["sessions.composerResetExpires"] = [.text("Expires "), .arg("date")]
         m["sessions.composerResetNeverExpiresListed"] = [.text("Listed credits don't expire · partial list")]
         m["sessions.composerResetNeverExpires"] = [.text("Doesn't expire")]
@@ -6152,10 +6171,10 @@ extension OrbitL10n {
         m["sessions.composerReplyGraphKept"] = [.text("Leaving the graph alone: "), .arg("title")]
         m["sessions.composerReplyLeftOpen"] = [.text("Leaving this open: "), .arg("title")]
         m["sessions.composerReplyChecked"] = [.text("Checking it after all: "), .arg("title")]
-        m["sessions.composerReplyCheckKept"] = [.text("Leaving the check as it is: "), .arg("title")]
     }
 
     private static func fillSessionsEn28(_ m: inout [String: [Node]]) {
+        m["sessions.composerReplyCheckKept"] = [.text("Leaving the check as it is: "), .arg("title")]
         m["sessions.composerReplyKept"] = [.text("Keeping it: "), .arg("title")]
         m["sessions.composerReplyLoginsKept"] = [.text("Keeping the saved logins: "), .arg("title")]
         m["sessions.composerReplyAsItIs"] = [.text("Leaving it as it is: "), .arg("title")]
@@ -6255,10 +6274,10 @@ extension OrbitL10n {
         m["sessions.deliveryLineLanded"] = [.plural("count", ["one": [.text("The only criterion landed")], "other": [.text("All "), .arg("count"), .text(" criteria landed")]])]
         m["sessions.deliveryLineLandedHeld"] = [.plural("count", ["one": [.text("The only criterion landed, Done held back")], "other": [.text("All "), .arg("count"), .text(" criteria landed, Done held back")]])]
         m["sessions.deliveryLineLandedDone"] = [.plural("count", ["one": [.text("The only criterion landed, recorded Done")], "other": [.text("All "), .arg("count"), .text(" criteria landed, recorded Done")]])]
-        m["sessions.deliveryLineLooksFinished"] = [.text("Looks finished, not recorded Done")]
     }
 
     private static func fillSessionsEn29(_ m: inout [String: [Node]]) {
+        m["sessions.deliveryLineLooksFinished"] = [.text("Looks finished, not recorded Done")]
         m["sessions.deliveryLineSettledUnmerged"] = [.plural("count", ["one": [.text("Settled with work not on main: "), .arg("count"), .text(" commit")], "other": [.text("Settled with work not on main: "), .arg("count"), .text(" commits")]])]
         m["sessions.deliveryLineMerged"] = [.plural("count", ["one": [.text("Merged into main: "), .arg("count"), .text(" task")], "other": [.text("Merged into main: "), .arg("count"), .text(" tasks")]])]
         m["sessions.deliveryLineLandingWorkReady"] = [.plural("count", ["one": [.text("Staged work ready to land: "), .arg("count"), .text(" task")], "other": [.text("Staged work ready to land: "), .arg("count"), .text(" tasks")]])]
@@ -6350,6 +6369,26 @@ extension OrbitL10n {
         m["sessions.freeTrialKeptMayTrain"] = [.text("They may use it to improve the model.")]
         m["sessions.freeTrialKeptRetained"] = [.text("They keep it and use it to improve the model.")]
         m["sessions.freeTrialCaveat"] = [.text("Free models can be slower and less capable.")]
+        m["sessions.orbitOfferTry"] = [.text("Start now on Orbit's model, "), .arg("model"), .text(". Your first "), .arg("amount"), .text(" of use is free.")]
+        m["sessions.orbitOfferFine"] = [.text("Your messages, and the code the agent reads, go through Orbit to DeepSeek. When the free use is finished, the agent stops. Nothing is charged unless you turn it on.")]
+        m["sessions.orbitOfferStart"] = [.text("Start free")]
+        m["sessions.orbitOfferBack"] = [.text("Back to Orbit's model")]
+        m["sessions.orbitOfferFailed"] = [.text("Orbit's model did not start: "), .arg("error")]
+        m["sessions.orbitModelLabel"] = [.text("Orbit · "), .arg("model")]
+        m["sessions.orbitModelPrice"] = [.arg("input"), .text(" input, "), .arg("cached"), .text(" cached input, "), .arg("output"), .text(" output per million tokens")]
+        m["sessions.orbitStopFinishedTitle"] = [.text("Your free use is finished")]
+    }
+
+    private static func fillSessionsEn30(_ m: inout [String: [Node]]) {
+        m["sessions.orbitStopFinishedBody"] = [.text("The agent stopped and its work so far is kept. Nothing was charged. Connect your own model to go on.")]
+        m["sessions.orbitStopEndedTitle"] = [.text("Your free use has ended")]
+        m["sessions.orbitStopEndedBody"] = [.text("It lasts "), .arg("days"), .text(" days. The agent stopped and its work so far is kept. Nothing was charged. Connect your own model to go on.")]
+        m["sessions.orbitStopNoneTitle"] = [.text("This account has no free use of Orbit's model")]
+        m["sessions.orbitStopNoneBody"] = [.text("The agent stopped and its work so far is kept. Nothing was charged. Connect your own model to go on.")]
+        m["sessions.orbitStopHeldTitle"] = [.text("The rest of your free use is held by work still running")]
+        m["sessions.orbitStopHeldBody"] = [.text("The agent stopped and its work so far is kept. Send a message when that work finishes, or connect your own model.")]
+        m["sessions.orbitStopDailyTitle"] = [.text("Orbit's free use has reached its limit for today")]
+        m["sessions.orbitStopDailyBody"] = [.text("The limit is for everyone's free use together. The agent stopped and its work so far is kept. Send a message after 00:00 UTC, or connect your own model.")]
         m["sessions.connectModelTitle"] = [.text("Connect a model")]
         m["sessions.connectModelSignInGroup"] = [.text("Sign in on this machine")]
         m["sessions.connectModelKeyGroup"] = [.text("Or use a key")]
@@ -6359,9 +6398,6 @@ extension OrbitL10n {
         m["sessions.connectModelFoot"] = [.text("Account pools and keys you already have are in Settings › Providers.")]
         m["sessions.connectModelFor"] = [.text("for "), .arg("machine"), .text(" · your message stays here")]
         m["sessions.mentionSending"] = [.text("sending…")]
-    }
-
-    private static func fillSessionsEn30(_ m: inout [String: [Node]]) {
         m["sessions.mentionQueued"] = [.text("queued")]
         m["sessions.mentionDelivered"] = [.text("delivered")]
         m["sessions.mentionBlocked"] = [.text("not delivered yet")]
@@ -6444,6 +6480,9 @@ extension OrbitL10n {
         m["sessions.agentToolsSkillOffered"] = [.text("Offered. ")]
         m["sessions.listSearchWikiEmptyIn"] = [.text("Nothing in "), .arg("wiki"), .text(" matches “"), .arg("query"), .text("”.")]
         m["sessions.listSearchWikiFailed"] = [.text("Search failed")]
+    }
+
+    private static func fillSessionsEn31(_ m: inout [String: [Node]]) {
         m["sessions.listSearchWikiScopeHint"] = [.text("⌫ searches all wikis")]
         m["sessions.listSearchWikiNoResults"] = [.text("No results")]
         m["sessions.listSearchWikiTop"] = [.text("Top "), .arg("count"), .text(" entries")]
@@ -6462,9 +6501,6 @@ extension OrbitL10n {
         m["sessions.folderCollapse"] = [.text("Collapse "), .arg("name")]
         m["sessions.folderExpand"] = [.text("Expand "), .arg("name")]
         m["sessions.approvalBatchWaitsOutside"] = [.plural("count", ["one": [.arg("count"), .text(" waits on a task outside this batch")], "other": [.arg("count"), .text(" wait on tasks outside this batch")]])]
-    }
-
-    private static func fillSessionsEn31(_ m: inout [String: [Node]]) {
         m["sessions.repliedToHeading"] = [.text("Replying to")]
         m["sessions.openItemKindCheckUnavailable"] = [.text("The check could not run")]
         m["sessions.openItemHowLostCheckout"] = [.text("Its checkout was not ready in time, so the engine never started and the attempt was taken back")]
@@ -6547,6 +6583,9 @@ extension OrbitL10n {
         m["sessions.failureSetupDefault"] = [.arg("machine"), .text(" couldn’t start this run")]
         m["sessions.failureRequestTitle"] = [.arg("provider"), .text(" refused this message")]
         m["sessions.failureRequestBody"] = [.text("Sending it again will get the same answer. Change the message and send it.")]
+    }
+
+    private static func fillSessionsEn32(_ m: inout [String: [Node]]) {
         m["sessions.failureTaskCheckTitle"] = [.text("The task's check failed")]
         m["sessions.failureTaskCheckBodyExited"] = [.text("The command exited with "), .arg("actual"), .text(". The task expects "), .arg("expected"), .text(".")]
         m["sessions.failureTaskCheckBodyDefault"] = [.text("The command didn't exit the way the task expects.")]
@@ -6565,9 +6604,6 @@ extension OrbitL10n {
         m["sessions.timelineMarkerKindQuestion"] = [.text("Question")]
         m["sessions.timelineMarkerKindRuling"] = [.text("Ruling")]
         m["sessions.timelineMarkerKindModeChange"] = [.text("Mode change")]
-    }
-
-    private static func fillSessionsEn32(_ m: inout [String: [Node]]) {
         m["sessions.timelineMarkerKindCriteriaDecision"] = [.text("Criteria decision")]
         m["sessions.timelineMarkerKindEvidenceDecision"] = [.text("Evidence decision")]
         m["sessions.timelineMarkerKindAcceptance"] = [.text("Acceptance")]
@@ -6601,7 +6637,7 @@ extension OrbitL10n {
     }
 
     static let sessionsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 3230)
+        var m = [String: [Node]](minimumCapacity: 3248)
         fillSessionsZhHans0(&m)
         fillSessionsZhHans1(&m)
         fillSessionsZhHans2(&m)
@@ -8220,6 +8256,7 @@ extension OrbitL10n {
         m["sessions.pickerGroupOwn"] = [.text("你的模型")]
         m["sessions.pickerGroupSafe"] = [.text("不保留任何内容")]
         m["sessions.pickerGroupUnsafe"] = [.text("可能保留你的代码或用于训练")]
+        m["sessions.pickerGroupOrbit"] = [.text("Orbit 模型")]
         m["sessions.pickerRecommended"] = [.text("推荐")]
         m["sessions.pickerRuntimeDefault"] = [.text("运行时默认")]
         m["sessions.pickerNoReportedModels"] = [.text("此提供商尚未上报可用模型。")]
@@ -8283,10 +8320,10 @@ extension OrbitL10n {
         m["sessions.consoleModeWhyNot"] = [.text("，而非"), .arg("asked")]
         m["sessions.consoleModeWhyScheduled"] = [.text(" — 定时运行始终使用自动模式")]
         m["sessions.consoleModeWhyCondition"] = [.text(" — 由条件触发的运行始终使用默认模式")]
-        m["sessions.consoleModeByWeb"] = [.text("你在网页上")]
     }
 
     private static func fillSessionsZhHans16(_ m: inout [String: [Node]]) {
+        m["sessions.consoleModeByWeb"] = [.text("你在网页上")]
         m["sessions.consoleModeByIphone"] = [.text("你在 iPhone 上")]
         m["sessions.consoleModeByMac"] = [.text("你在 Mac 上")]
         m["sessions.consoleModeByAndroid"] = [.text("你在 Android 上")]
@@ -8386,10 +8423,10 @@ extension OrbitL10n {
         m["sessions.messageRequestReplied"] = [.text("已回复")]
         m["sessions.messageRequestNoReply"] = [.text("已关闭：未回复便进入空闲")]
         m["sessions.messageRequestEnded"] = [.text("已关闭：此会话已结束")]
-        m["sessions.messageRequestExpired"] = [.text("已关闭：已过截止时间")]
     }
 
     private static func fillSessionsZhHans17(_ m: inout [String: [Node]]) {
+        m["sessions.messageRequestExpired"] = [.text("已关闭：已过截止时间")]
         m["sessions.messageRequestUndelivered"] = [.text("已关闭：始终未送达")]
         m["sessions.messageReplyFrom"] = [.text("回复来自")]
         m["sessions.messageOutcomeNoReply"] = [.text("没有回复")]
@@ -8489,10 +8526,10 @@ extension OrbitL10n {
         m["sessions.subagentSpoken"] = [.text("智能体："), .arg("band")]
         m["sessions.subagentRuns"] = [.plural("count", ["one": [.arg("count"), .text(" 次运行")], "other": [.arg("count"), .text(" 次运行")]])]
         m["sessions.transcriptJobKilled"] = [.text("已终止")]
-        m["sessions.transcriptJobStopTitle"] = [.text("停止此后台任务？")]
     }
 
     private static func fillSessionsZhHans18(_ m: inout [String: [Node]]) {
+        m["sessions.transcriptJobStopTitle"] = [.text("停止此后台任务？")]
         m["sessions.transcriptJobQuiet"] = [.text("已静默 "), .arg("span")]
         m["sessions.transcriptJobNewOutput"] = [.text("有新输出")]
         m["sessions.transcriptJobExit"] = [.text("退出码 "), .arg("code")]
@@ -8592,10 +8629,10 @@ extension OrbitL10n {
         m["sessions.transcriptCapacitySentenceSplit"] = [.arg("headline"), .text("："), .arg("split"), .text("。"), .arg("then")]
         m["sessions.transcriptCapacityRunningTurn"] = [.arg("count"), .text(" 个正在运行轮次")]
         m["sessions.transcriptCapacityAgentsAhead"] = [.plural("count", ["one": [.arg("count"), .text(" 个智能体")], "other": [.arg("count"), .text(" 个智能体")]]), .text("排在前面")]
-        m["sessions.approvalMergeBranch"] = [.text("分支")]
     }
 
     private static func fillSessionsZhHans19(_ m: inout [String: [Node]]) {
+        m["sessions.approvalMergeBranch"] = [.text("分支")]
         m["sessions.approvalMergeChecks"] = [.text("检查")]
         m["sessions.approvalMergeCriteria"] = [.text("验收标准")]
         m["sessions.approvalMergeLands"] = [.text("合入")]
@@ -8695,10 +8732,10 @@ extension OrbitL10n {
         m["sessions.consoleFolderLoadFailed"] = [.text("无法加载会话。")]
         m["sessions.consoleFolderRefreshFailed"] = [.text("无法刷新。")]
         m["sessions.consoleShowAll"] = [.text("显示全部 "), .arg("count"), .text(" 个")]
-        m["sessions.consoleSessionStatus"] = [.text("会话状态")]
     }
 
     private static func fillSessionsZhHans20(_ m: inout [String: [Node]]) {
+        m["sessions.consoleSessionStatus"] = [.text("会话状态")]
         m["sessions.consoleLoadingConversation"] = [.text("正在加载对话")]
         m["sessions.consolePickedComplete"] = [.text("完成 "), .arg("count"), .text(" 个")]
         m["sessions.consolePickedTrash"] = [.text("将 "), .arg("count"), .text(" 个移到废纸篓")]
@@ -8798,10 +8835,10 @@ extension OrbitL10n {
         m["sessions.consoleModelFailed"] = [.text("无法更改模型")]
         m["sessions.consoleModeFailed"] = [.text("无法更改权限模式")]
         m["sessions.consoleEffortFailed"] = [.text("无法更改推理强度")]
-        m["sessions.consoleSpeedFailed"] = [.text("无法更改速度")]
     }
 
     private static func fillSessionsZhHans21(_ m: inout [String: [Node]]) {
+        m["sessions.consoleSpeedFailed"] = [.text("无法更改速度")]
         m["sessions.consoleAccountFailed"] = [.text("无法切换账号")]
         m["sessions.consolePickSlashCommand"] = [.text("请先选择一个斜杠命令再发送")]
         m["sessions.consoleUnknownCommand"] = [.text("此运行器的命令目录中没有 /"), .arg("command"), .text("，仍会发送")]
@@ -8901,10 +8938,10 @@ extension OrbitL10n {
         m["sessions.transcriptBandLines"] = [.text("新增 "), .arg("added"), .text(" 行，删除 "), .arg("deleted"), .text(" 行")]
         m["sessions.transcriptBandMerging"] = [.text("正在合并…")]
         m["sessions.transcriptPhotoSave"] = [.text("存储到照片")]
-        m["sessions.transcriptPhotoSaved"] = [.text("已存储到照片")]
     }
 
     private static func fillSessionsZhHans22(_ m: inout [String: [Node]]) {
+        m["sessions.transcriptPhotoSaved"] = [.text("已存储到照片")]
         m["sessions.transcriptPhotoSaveFailed"] = [.text("无法存储图片")]
         m["sessions.transcriptPhotoDenied"] = [.text("无法存储到照片")]
         m["sessions.transcriptPhotoAllow"] = [.text("请在“设置”中允许 Orbit 添加照片。")]
@@ -9004,10 +9041,10 @@ extension OrbitL10n {
         m["sessions.consoleHandoffKeep"] = [.text("保留此协调者")]
         m["sessions.consoleHandoffRunsOn"] = [.text("新协调者使用")]
         m["sessions.consoleHandoffSame"] = [.text("与此协调者相同")]
-        m["sessions.consoleHandoffRunsOnDetail"] = [.text("如果此协调者的模型或提供商已无法使用，请选择其他的。")]
     }
 
     private static func fillSessionsZhHans23(_ m: inout [String: [Node]]) {
+        m["sessions.consoleHandoffRunsOnDetail"] = [.text("如果此协调者的模型或提供商已无法使用，请选择其他的。")]
         m["sessions.consoleHandoffPickModel"] = [.text("选择模型…")]
         m["sessions.consoleHandoffFailedChoice"] = [.arg("label"), .text("（此协调者）· "), .arg("reason")]
         m["sessions.consoleHandoffQuotaUsedUp"] = [.text("配额已用完")]
@@ -9107,10 +9144,10 @@ extension OrbitL10n {
         m["sessions.consoleMergeChooseBranch"] = [.text("选择要合并到的分支")]
         m["sessions.consoleMergeSelected"] = [.text("已选")]
         m["sessions.consoleMergeNoBranches"] = [.text("没有匹配的分支")]
-        m["sessions.consoleMergeTypedNote"] = [.text("如果该分支还不存在，合并时会从 main 创建。")]
     }
 
     private static func fillSessionsZhHans24(_ m: inout [String: [Node]]) {
+        m["sessions.consoleMergeTypedNote"] = [.text("如果该分支还不存在，合并时会从 main 创建。")]
         m["sessions.consoleMerged"] = [.text("✓ 已合并")]
         m["sessions.consoleMergedArrow"] = [.text("✓ 已合并 → "), .arg("target")]
         m["sessions.consoleMergeAlreadyIn"] = [.text("此分支已在 "), .arg("target"), .text(" 中")]
@@ -9210,10 +9247,10 @@ extension OrbitL10n {
         m["sessions.transcriptLineCount"] = [.plural("count", ["one": [.arg("total"), .text(" 行")], "other": [.arg("total"), .text(" 行")]])]
         m["sessions.transcriptLineOf"] = [.text("第 "), .arg("line"), .text(" 行，共 "), .arg("total"), .text(" 行")]
         m["sessions.transcriptLineHud"] = [.text("第 "), .arg("line"), .text(" / "), .arg("total"), .text(" 行")]
-        m["sessions.transcriptFindPlaceholder"] = [.text("在会话中查找…")]
     }
 
     private static func fillSessionsZhHans25(_ m: inout [String: [Node]]) {
+        m["sessions.transcriptFindPlaceholder"] = [.text("在会话中查找…")]
         m["sessions.transcriptFindSearching"] = [.text("正在搜索…")]
         m["sessions.transcriptFindNewestFirst"] = [.text("最新的在前")]
         m["sessions.transcriptFindOlder"] = [.text("更早的历史")]
@@ -9313,10 +9350,10 @@ extension OrbitL10n {
         m["sessions.transcriptCancelFailed"] = [.text("无法取消该消息")]
         m["sessions.transcriptSandboxActionFailed"] = [.text("沙盒操作失败。")]
         m["sessions.composerWindowDaily"] = [.text("每日")]
-        m["sessions.composerWindowMonthly"] = [.text("每月")]
     }
 
     private static func fillSessionsZhHans26(_ m: inout [String: [Node]]) {
+        m["sessions.composerWindowMonthly"] = [.text("每月")]
         m["sessions.composerWindowAnnual"] = [.text("每年")]
         m["sessions.composerWindowUsage"] = [.text("用量")]
         m["sessions.composerWindowSecondary"] = [.text("次要用量")]
@@ -9416,10 +9453,10 @@ extension OrbitL10n {
         m["sessions.composerResetCountUnknown"] = [.text("数量未知")]
         m["sessions.composerResetExpiryUnknown"] = [.text("未上报到期时间")]
         m["sessions.composerResetExpiresEarliest"] = [.text("已列出的额度最早于 "), .arg("date"), .text(" 到期 · 列表不完整")]
-        m["sessions.composerResetExpiresNext"] = [.text("下一个于 "), .arg("date"), .text(" 到期")]
     }
 
     private static func fillSessionsZhHans27(_ m: inout [String: [Node]]) {
+        m["sessions.composerResetExpiresNext"] = [.text("下一个于 "), .arg("date"), .text(" 到期")]
         m["sessions.composerResetExpires"] = [.arg("date"), .text(" 到期")]
         m["sessions.composerResetNeverExpiresListed"] = [.text("已列出的额度不会过期 · 列表不完整")]
         m["sessions.composerResetNeverExpires"] = [.text("不会过期")]
@@ -9519,10 +9556,10 @@ extension OrbitL10n {
         m["sessions.composerReplyGraphKept"] = [.text("保持任务图不变："), .arg("title")]
         m["sessions.composerReplyLeftOpen"] = [.text("暂不解决："), .arg("title")]
         m["sessions.composerReplyChecked"] = [.text("仍然进行检查："), .arg("title")]
-        m["sessions.composerReplyCheckKept"] = [.text("保持检查设置不变："), .arg("title")]
     }
 
     private static func fillSessionsZhHans28(_ m: inout [String: [Node]]) {
+        m["sessions.composerReplyCheckKept"] = [.text("保持检查设置不变："), .arg("title")]
         m["sessions.composerReplyKept"] = [.text("保留："), .arg("title")]
         m["sessions.composerReplyLoginsKept"] = [.text("保留已保存的登录状态："), .arg("title")]
         m["sessions.composerReplyAsItIs"] = [.text("保持原样："), .arg("title")]
@@ -9622,10 +9659,10 @@ extension OrbitL10n {
         m["sessions.deliveryLineLanded"] = [.plural("count", ["one": [.text("唯一的验收标准已落地")], "other": [.text("全部 "), .arg("count"), .text(" 条验收标准已落地")]])]
         m["sessions.deliveryLineLandedHeld"] = [.plural("count", ["one": [.text("唯一的验收标准已落地，暂未记为已完成")], "other": [.text("全部 "), .arg("count"), .text(" 条验收标准已落地，暂未记为已完成")]])]
         m["sessions.deliveryLineLandedDone"] = [.plural("count", ["one": [.text("唯一的验收标准已落地，已记为已完成")], "other": [.text("全部 "), .arg("count"), .text(" 条验收标准已落地，已记为已完成")]])]
-        m["sessions.deliveryLineLooksFinished"] = [.text("看起来已完成，尚未记为已完成")]
     }
 
     private static func fillSessionsZhHans29(_ m: inout [String: [Node]]) {
+        m["sessions.deliveryLineLooksFinished"] = [.text("看起来已完成，尚未记为已完成")]
         m["sessions.deliveryLineSettledUnmerged"] = [.plural("count", ["one": [.text("已结束，但有工作未进入 main："), .arg("count"), .text(" 个提交")], "other": [.text("已结束，但有工作未进入 main："), .arg("count"), .text(" 个提交")]])]
         m["sessions.deliveryLineMerged"] = [.plural("count", ["one": [.text("已合并到 main："), .arg("count"), .text(" 个任务")], "other": [.text("已合并到 main："), .arg("count"), .text(" 个任务")]])]
         m["sessions.deliveryLineLandingWorkReady"] = [.plural("count", ["one": [.text("暂存改动已就绪待合入："), .arg("count"), .text(" 个任务")], "other": [.text("暂存改动已就绪待合入："), .arg("count"), .text(" 个任务")]])]
@@ -9717,6 +9754,26 @@ extension OrbitL10n {
         m["sessions.freeTrialKeptMayTrain"] = [.text("对方可能会将其用于改进模型。")]
         m["sessions.freeTrialKeptRetained"] = [.text("对方会保留数据并将其用于改进模型。")]
         m["sessions.freeTrialCaveat"] = [.text("免费模型可能速度较慢、能力较弱。")]
+        m["sessions.orbitOfferTry"] = [.text("立即使用 Orbit 的模型 "), .arg("model"), .text(" 开始。前 "), .arg("amount"), .text(" 用量免费。")]
+        m["sessions.orbitOfferFine"] = [.text("你的消息以及智能体读取的代码会经由 Orbit 发送至 DeepSeek。免费用量用完后，智能体会停止。除非你主动开启，否则不会产生任何费用。")]
+        m["sessions.orbitOfferStart"] = [.text("免费开始")]
+        m["sessions.orbitOfferBack"] = [.text("返回 Orbit 的模型")]
+        m["sessions.orbitOfferFailed"] = [.text("Orbit 的模型未能启动："), .arg("error")]
+        m["sessions.orbitModelLabel"] = [.text("Orbit · "), .arg("model")]
+        m["sessions.orbitModelPrice"] = [.text("每百万 token：输入 "), .arg("input"), .text("，缓存输入 "), .arg("cached"), .text("，输出 "), .arg("output")]
+        m["sessions.orbitStopFinishedTitle"] = [.text("你的免费用量已用完")]
+    }
+
+    private static func fillSessionsZhHans30(_ m: inout [String: [Node]]) {
+        m["sessions.orbitStopFinishedBody"] = [.text("智能体已停止，目前的工作已保留。未产生任何费用。连接自己的模型即可继续。")]
+        m["sessions.orbitStopEndedTitle"] = [.text("你的免费用量已到期")]
+        m["sessions.orbitStopEndedBody"] = [.text("有效期为 "), .arg("days"), .text(" 天。智能体已停止，目前的工作已保留。未产生任何费用。连接自己的模型即可继续。")]
+        m["sessions.orbitStopNoneTitle"] = [.text("此账号没有 Orbit 模型的免费用量")]
+        m["sessions.orbitStopNoneBody"] = [.text("智能体已停止，目前的工作已保留。未产生任何费用。连接自己的模型即可继续。")]
+        m["sessions.orbitStopHeldTitle"] = [.text("剩余的免费用量正被仍在运行的工作占用")]
+        m["sessions.orbitStopHeldBody"] = [.text("智能体已停止，目前的工作已保留。待那些工作完成后再发送消息，或连接自己的模型。")]
+        m["sessions.orbitStopDailyTitle"] = [.text("Orbit 的免费用量已达到今日上限")]
+        m["sessions.orbitStopDailyBody"] = [.text("该上限由所有人的免费用量共用。智能体已停止，目前的工作已保留。请在 00:00 UTC 之后再发送消息，或连接自己的模型。")]
         m["sessions.connectModelTitle"] = [.text("连接模型")]
         m["sessions.connectModelSignInGroup"] = [.text("在此机器上登录")]
         m["sessions.connectModelKeyGroup"] = [.text("或使用密钥")]
@@ -9726,9 +9783,6 @@ extension OrbitL10n {
         m["sessions.connectModelFoot"] = [.text("已有的账号池和密钥位于“设置 › 提供商”。")]
         m["sessions.connectModelFor"] = [.text("用于 "), .arg("machine"), .text(" · 你的消息将保留在此处")]
         m["sessions.mentionSending"] = [.text("发送中…")]
-    }
-
-    private static func fillSessionsZhHans30(_ m: inout [String: [Node]]) {
         m["sessions.mentionQueued"] = [.text("已排队")]
         m["sessions.mentionDelivered"] = [.text("已送达")]
         m["sessions.mentionBlocked"] = [.text("暂未送达")]
@@ -9811,6 +9865,9 @@ extension OrbitL10n {
         m["sessions.agentToolsSkillOffered"] = [.text("已提供。")]
         m["sessions.listSearchWikiEmptyIn"] = [.arg("wiki"), .text(" 中没有匹配“"), .arg("query"), .text("”的内容。")]
         m["sessions.listSearchWikiFailed"] = [.text("搜索失败")]
+    }
+
+    private static func fillSessionsZhHans31(_ m: inout [String: [Node]]) {
         m["sessions.listSearchWikiScopeHint"] = [.text("⌫ 搜索所有知识库")]
         m["sessions.listSearchWikiNoResults"] = [.text("没有结果")]
         m["sessions.listSearchWikiTop"] = [.text("前 "), .arg("count"), .text(" 个条目")]
@@ -9829,9 +9886,6 @@ extension OrbitL10n {
         m["sessions.folderCollapse"] = [.text("收起 "), .arg("name")]
         m["sessions.folderExpand"] = [.text("展开 "), .arg("name")]
         m["sessions.approvalBatchWaitsOutside"] = [.plural("count", ["one": [.arg("count"), .text(" 个任务等待批次外的任务")], "other": [.arg("count"), .text(" 个任务等待批次外的任务")]])]
-    }
-
-    private static func fillSessionsZhHans31(_ m: inout [String: [Node]]) {
         m["sessions.repliedToHeading"] = [.text("回复")]
         m["sessions.openItemKindCheckUnavailable"] = [.text("无法运行检查")]
         m["sessions.openItemHowLostCheckout"] = [.text("工作目录未能及时准备就绪，引擎未启动，本次尝试已收回")]
@@ -9914,6 +9968,9 @@ extension OrbitL10n {
         m["sessions.failureSetupDefault"] = [.arg("machine"), .text(" 无法启动本次运行")]
         m["sessions.failureRequestTitle"] = [.arg("provider"), .text(" 拒绝了这条消息")]
         m["sessions.failureRequestBody"] = [.text("再次发送仍会得到相同结果。请修改消息后再发送。")]
+    }
+
+    private static func fillSessionsZhHans32(_ m: inout [String: [Node]]) {
         m["sessions.failureTaskCheckTitle"] = [.text("任务检查失败")]
         m["sessions.failureTaskCheckBodyExited"] = [.text("命令退出码为 "), .arg("actual"), .text("，任务预期为 "), .arg("expected"), .text("。")]
         m["sessions.failureTaskCheckBodyDefault"] = [.text("命令未按任务预期的方式退出。")]
@@ -9932,9 +9989,6 @@ extension OrbitL10n {
         m["sessions.timelineMarkerKindQuestion"] = [.text("提问")]
         m["sessions.timelineMarkerKindRuling"] = [.text("裁定")]
         m["sessions.timelineMarkerKindModeChange"] = [.text("模式变更")]
-    }
-
-    private static func fillSessionsZhHans32(_ m: inout [String: [Node]]) {
         m["sessions.timelineMarkerKindCriteriaDecision"] = [.text("验收标准决策")]
         m["sessions.timelineMarkerKindEvidenceDecision"] = [.text("证据决策")]
         m["sessions.timelineMarkerKindAcceptance"] = [.text("验收确认")]
