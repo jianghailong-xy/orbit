@@ -1,6 +1,7 @@
 # DingTalk bot: images, model choice and streamed replies
 
-> **Status:** Draft, revision 1 (2026-12-30). Nothing is built. Waiting for review and the owner's decisions (§6).
+> **Status:** Draft, revision 2 (2026-12-30), after a review by Claude Fable 5.2 and Gemini 4 Carbon (§7). Nothing is built. Waiting for
+> the owner's decisions (§6).
 > **Builds on:** `docs/design/dingtalk-bot.md` (cited as "Bot §n", facts as F1 to F12).
 
 ## 0. Summary
@@ -12,7 +13,7 @@ while they are written, and pictures sent to the bot. They are built and release
 |---|---|---|
 | A. Images | A picture sent to the bot reaches the session, as in Feishu | Small |
 | B. Model | Settings has "Model for new sessions" for the bot | Medium |
-| C. Streaming | In a direct chat the reply is a card that fills in while the agent writes. Off by default | Large |
+| C. Streaming | In a direct chat a card shows the reply while it is written; the reply itself still comes as a message. Off by default | Medium |
 
 ## 1. What happens today
 
@@ -30,27 +31,40 @@ while they are written, and pictures sent to the bot. They are built and release
 (`development/robot-message-type`):
 
 - `msgtype: "picture"`, `content.downloadCode`: one image, no words.
-- `msgtype: "richText"`, `content.richText[]`: items with `text`, and items with `type: "picture"` and a `downloadCode`. The words are joined.
+- `msgtype: "richText"`, `content.richText[]`: items with `text`, and items with `type: "picture"` and a `downloadCode`. The words are joined
+  with a space, so `/new` in one item does not run into the next.
 
 `text` stays null only for a message with neither words nor images. A picture alone has `text: ''`. The checks for "nothing to send" in
-`planDirect` and in the group's `plan` look at both. `/new` with images starts a session with them.
+`planDirect` and in the group's `plan` look at both. `/new` with images and no words starts a session with the images alone: today's
+`NEW_SESSION.exec(text)?.[1]?.trim() ?? text` would send the word "/new" as the prompt, so that line changes too.
 
 **Fetch.** `POST /v1.0/robot/messageFiles/download` with `downloadCode` and `robotCode` answers a temporary `downloadUrl`. The documented
-permission is `qyapi_robot_sendmsg`, which the app has already. The exchange goes through `DingTalkClient`, so through the limiter. The file itself
-is then fetched from `downloadUrl`: https only, no access token sent, at most `MAX_UPLOAD_BYTES` (25 MB).
+permission is `qyapi_robot_sendmsg`, which the app has already. The exchange goes through `DingTalkClient`, so through the limiter, and may count
+against the quota (F1): one call per image, at most 9 images per message.
+
+The file is then fetched from `downloadUrl` with no token, no redirects, at most `MAX_UPLOAD_BYTES` (25 MB), and never from a private or
+link-local address. DingTalk's own example is an `http://` address, so `http` cannot simply be refused. What a real organization answers is
+looked at first: if it is `https`, or the same address works over `https`, only `https` is allowed.
 
 **Keep.** The half of `FeishuAttachments` after the download (temporary file, size limit, type from the first bytes, `createAttachment`) moves to a
 shared helper that both bots use. An attachment's id is derived from the app, `msgId` and the image's place in the message, so a message handled
 again downloads nothing twice and its turn compares equal.
 
-**When.** In `carryOut`, before the session or turn is written, within 45 s, inside the inbox's 60 s lease. If any image cannot be fetched, the
-message is refused whole with the reason, and what was kept is discarded. A group's wording does not name Orbit.
+**When.** In `carryOut`, after the words are translated and before the session or turn is written. One deadline of 25 s covers the exchanges and
+the downloads together; `DingTalkClient` takes an `AbortSignal` for it. That leaves room in the inbox's 60 s lease for the rest. If any image
+cannot be fetched, the message is refused whole with the reason, and what was kept is discarded, in `start` and in `continue`. A group's wording
+does not name Orbit.
+
+**A window that exists already.** `sessions.create` writes the session first and links its attachments after. A crash between the two leaves a
+session without its images, and one opened with an image alone without its first turn. Every caller of `create` has this window. It is not
+widened here, and closing it belongs in `create`, as a task of its own.
 
 **Not in this part:** files, audio and video. DingTalk delivers them in direct chats only. They keep the `unsupported` answer, reworded to
 say text and images.
 
-**Checks:** specs for both shapes, a picture without words, `/new` with a picture, a quote with a picture, redelivery, a worker that dies between the
-download and the turn, a file over the limit, an expired code. Then one picture and one rich text on a real organization, direct and in a group.
+**Checks:** specs for both shapes, a picture without words, `/new` with only a picture, a quote with a picture, redelivery, a worker that dies between
+the download and the turn, a file over the limit, an expired code, a redirect, a private address. Then on a real organization: one picture and one
+rich text, direct and in a group. Whether a picture reaches a bot in a group at all is not documented.
 
 ## 3. Part B: model for new sessions
 
@@ -62,102 +76,104 @@ Sessions this bot starts use it. Leave it unset to follow
 the workspace. Sessions already running keep theirs.
 ```
 
-**Data.** `dingtalk_app` gets `default_engine`, `default_provider` and `default_model`, all nullable, set and cleared together. `PATCH
-/integrations/dingtalk` takes `newSessionModel: { engine, provider, model } | null`.
+**Data.** `dingtalk_app` gets `default_engine`, `default_provider` and `default_model`. Engine and provider are set and cleared together; the
+model may be null, which is the key's own default. `PATCH /integrations/dingtalk` takes
+`newSessionModel: { engine, provider, model: string | null } | null`.
+
+**Which choices.** The account's API keys and account pools only, from `lib/sessionProviderChoices.ts`. An engine's sign-in on a machine is not
+offered: a group can run on another machine, where the same choice would mean that machine's sign-in, or none.
 
 **Behaviour.**
 
-- Saving checks the choice with `SessionsService.assertStartResolves`, the resolution `create` itself makes.
-- `start` passes the three to `sessions.create`. This covers direct messages and groups that start sessions. A group that follows one session
-  starts none, so nothing changes there.
-- If the choice no longer resolves (key removed or disabled), the chat gets the existing "The session was not started: ..." and nothing else runs in
-  its place. A silent switch could send work to an account the owner did not choose.
-- The choices come from `lib/sessionProviderChoices.ts`, as in the new-session screen, for the default workspace's machine. With no default
-  workspace, only keys and pools are offered, because a sign-in belongs to a machine.
+- Saving checks two things. `SessionsService.assertStartResolves` checks that the provider exists, is enabled and runs the engine. It checks the model
+  for Codex pools only, so the save also requires the model to be one the key or pool offers.
+- What depends on the machine (is the engine installed, is it recent enough) is known only when a session starts. `create` refuses then, and the
+  chat gets the existing "The session was not started: ...".
+- `start` passes the three to `sessions.create`, for direct messages and for groups that start sessions. A group that follows one session starts
+  none, so nothing changes there.
+- If the choice no longer resolves, nothing else runs in its place. A silent switch could send work to an account the owner did not choose.
 
-**What "company account" covers.** This part covers a company's API key or an account pool that is already in the Orbit account. It does not
-choose between several sign-ins of one engine on a machine: the workspace's own setting still does. An Orbit *team* account is separate work:
-`DingTalkDirectService` names no person for the sessions it starts (`requestedById`), and in a team there is nobody to assume.
+**What "company account" covers.** A company's API key or an account pool that is already in the Orbit account. Not a company sign-in on a machine,
+which the workspace's own settings choose, and not an Orbit *team* account.
 
-**Checks:** a spec for each of: unset is as today; set is what the session gets, model included; removed key is refused in the chat; a group session;
-a web test for the row.
+**Teams, found on the way.** A team's admin can connect a DingTalk app today, but its sessions cannot start: `DingTalkDirectService` names no
+person, `create` falls back to the account's id as `creator_id`, and a team's id is no user's. Feishu solved this with a binding per member
+(`docs/feishu-bot-design.md` §5.3). Until DingTalk has that, connecting one in a team should be refused with a clear sentence. That is a
+separate fix, and does not wait for this design.
+
+**Checks:** a spec for each of: unset is as today; set is what the session gets, model included; a null model; a model the key does not offer is
+refused at save; a removed key is refused in the chat; a group session; a web test for the row.
 
 ## 4. Part C: streamed replies
 
 ### 4.1 What the owner sees
 
 With "Show replies as they are written" on, in the direct chat only: when the first words of a reply arrive, the bot posts a card with the
-session's title and the words so far. The card is redrawn while the agent writes. When the turn ends it shows the final reply and "Open in Orbit".
-Quoting it continues the session. If streaming fails at any point, the reply arrives as today's message.
+session's title and the words so far, and redraws it while the agent writes. When the turn ends the card says "Finished. The reply is sent as
+a message.", and the reply arrives as it does today.
+
+So there are two items in the chat, the card and the message. Revision 1 turned the card into the reply. Both reviewers showed how that loses or
+doubles replies (§7), and the repair would touch the outbox's rules for crashes, retries and quotes. With the card as progress only,
+**the reply's path does not change at all**: nothing that goes wrong with a card can lose, delay or repeat a reply.
 
 ### 4.2 Which API
 
 The JSON card calls the bot already uses for approvals (F7): `createAndDeliver` once, then `instances/update` with `flowStatus: "INPUTTING"` and at
-the end `"FINISH"`. Same permission, `AICard.Instance.Write`. An update is applied once per `outUpdateId` (F10). DingTalk's other way, a
-template card with a streaming component, needs a template in every owner's organization, which Bot §4 already turned down.
+the end `"FINISH"`. Same permission, `AICard.Instance.Write`. The card is sent with its notification off, so the phone's banner comes with the
+reply, as now. DingTalk's other way, a template card with a streaming component, needs a template in every owner's organization, which Bot §4
+already turned down.
 
-### 4.3 Who does what
+### 4.3 How it works
 
-```text
-direct message -> turn written -> dingtalk_stream row (turn, app, chat)
-                                       |
-                       one worker holds the row's lease
-                       and listens to the session's live stream
-                                       |
-              first words -> create card -> updates (paced, §4.4)
-                                       |
-turn-complete -> dingtalk_outbox row (as today) -> outbox worker
-                       card there?  yes: final text, FINISH
-                                    no: normal message, as today
-```
+`DingTalkProgress` is a small in-memory watcher in the process that handled the direct message. There is no new table and no worker pool.
 
-- **`dingtalk_stream`** has one row per streamed turn: `turn_id` (unique), app, session, chat, `card_id` (the card's `outTrackId`), `state`, a lease and
-  a count of updates. It is written with the turn a direct message writes. Turns from anywhere else are not streamed.
-- **The worker** runs on any replica and subscribes with `RealtimeService.streamForRun`. That matters: a runner on the runner link sends its live
-  text only for a session somebody watches, so listening to local publications would miss it. It takes events of its own turn only, adds up
-  `text_delta`, and starts over at each `assistant` event, so the card shows the text being written now, as the final reply is the turn's last
-  assistant text.
-- **The outbox owns the final text.** `registerDingTalkReply` gives its row the stream's `card_id` as id, as an approval's row already is its card's
-  `outTrackId`. `dingtalk_message` then has one id from the card's creation on, and rule 4 of Bot §5 counts it. Finishing the card sets
-  `posted_at` again, so an unquoted message sent after the reply is judged as it is today.
-- **No update after the final one.** The outbox worker takes the stream row (`CLOSED`) before it finishes the card. If an update is on its
-  way, it waits for that update's answer or its 15 s timeout.
+1. After `start` or `continue` wrote the message, it subscribes with `RealtimeService.streamForRun(sessionId)`, without `owner`. The turn it follows is
+   `openingTurnId(sessionId)` for a new session, whose turn row is made only when a runner claims it, and the written turn's id otherwise. A message
+   that was steered into a running turn starts no card: that turn has its own, if it came from this chat.
+2. It adds up `text_delta` of its turn. At an `assistant` event the text so far stays on the card until new words come.
+3. At the first words it creates the card. Taken, the card's `carrierId` goes into `dingtalk_message` with `posted_at` set, so quoting the card continues
+   the session and rule 4 of Bot §5 counts it. Refused or unanswered, the watcher stops.
+4. It redraws the card as §4.4 allows, one call at a time, so an older text can never overwrite a newer one.
+5. When the turn ends, for whatever reason, or the session does, it draws the closing line once and unsubscribes. The line is the same for a
+   stopped or failed turn, with "Any reply" for "The reply", since the watcher does not know which it was.
+
+**Limits.** At most 50 watchers per process. One that has seen no text of its turn for 10 minutes stops waiting, and one ends after an hour in any case,
+with "Still working. The reply is sent as a message." Without a watcher there is simply no card.
+
+**When no card appears, although it is on.**
+
+- A runner on plain HTTPS sends partial text only to the apiserver it posts to (`publishBatch`). With several apiservers, the watcher may be on
+  another one and sees nothing. Runners on the link reach every apiserver.
+- The process stopped between the message and the first words, for example at a deploy.
+
+**A known blemish.** If the process stops while a card is out, the card keeps its last text and "Writing…" for good. The reply still comes.
+
+**Sub-agents.** The runner marks a sub-agent's `assistant` text with `parentToolUseId`, but not its `text_delta` (`claude.go`). Whether Claude Code sends such deltas has to
+be checked; if it does, the runner marks them and the watcher leaves them out.
 
 ### 4.4 Pacing and the quota
 
 A standard organization has 10,000 calls a month for all its apps, and cards are not on the list of exempt calls. In S0 none had counted after 15
 hours, in one organization (F1, Bot §7.1). So:
 
-- Redraw after 1, 2, 4 and 8 seconds, then every 15 seconds, only when the text changed, and at most 20 times per reply. With the create and the
-  finish that is at most 22 calls, or about 450 of the longest replies a month if every call counts.
-- An update that is refused or finds the limiter busy is dropped, not retried: the next one carries all the text.
-- While the organization is over its quota, or DingTalk refuses this server's address, nothing is streamed.
-- At most 50 turns are streamed at once by one replica. Others get the normal message.
+- Redraw after 1, 2, 4 and 8 seconds, then every 15 seconds, only when the text changed, and at most 20 times per reply. With the create, the
+  closing line and the reply itself that is at most 23 calls, or about 430 of the longest replies a month if every call counts.
+- A redraw that is refused, or that the limiter would make wait, is dropped and not retried: the next one carries all the text. Progress never takes a
+  reply's turn at the limiter.
+- While the organization is over its quota, or DingTalk refuses this server's address, no card is made.
 
-### 4.5 Failures
-
-| What happens | Result |
-|---|---|
-| The create is refused | Row `FAILED`; the reply goes as a normal message |
-| The create gets no answer | Row `UNKNOWN`, no updates. The outbox tries to finish the card by its `outTrackId`: taken means the card is there; refused means it is not, and the message is sent |
-| The worker dies | Its lease ends. Another replica does not resume: the card stays as it is until the outbox finishes it |
-| Finishing the card is refused for good | The reply is sent as a normal message. The card keeps its unfinished text |
-| The turn ends with no reply (stopped, failed, no text) | A sweep finishes the card with "Stopped before it finished. Open it in Orbit." |
-
-### 4.6 Costs of the choice
-
-- The phone's banner comes with the first words, not with the finished reply.
-- A card is not a chat message: copying and searching its text may work less well. To be seen on a real client.
-
-### 4.7 To find out first (S0-C, on a real organization)
+### 4.5 To find out first (S0-C, on a real organization)
 
 1. Does `instances/update` redraw a Markdown component smoothly at these intervals, on iPhone, Android and desktop?
 2. Do 200 updates move the paid API counter after a day?
 3. How long can the Markdown be, and how do an open code fence and a table look halfway?
-4. What does an update of an `outTrackId` that was never created answer? (§4.5 rests on it.)
-5. Does quoting a streamed card carry its `carrierId`?
+4. Does turning the card's notification off really keep the phone quiet?
+5. Is the card followed by the message acceptable to read, or is it clutter?
 
 If 1 fails, or 2 shows that every update counts, part C stops here and the owner decides again.
+
+**Checks:** specs for a new session's first turn, a follow-up, a steered message, a turn that fails, is stopped or is retried, a create that is
+refused or gets no answer, the limits, and in each of them that the reply arrives exactly as it does with the switch off.
 
 ## 5. Order and releases
 
@@ -165,8 +181,8 @@ If 1 fails, or 2 shows that every update counts, part C stops here and the owner
 |---|---|---|
 | 1 | Part A | A picture sent in DingTalk is seen by the agent on a real organization |
 | 2 | Part B | A direct message starts a session on the chosen key and model |
-| 3 | S0-C | §4.7 has answers in this document |
-| 4 | Part C | Each row of §4.5 has a spec; used by the owner's account first |
+| 3 | S0-C | §4.5 has answers in this document |
+| 4 | Part C | The specs of §4 pass; used by the owner's account first |
 
 Each step can be released alone. A and B do not depend on each other.
 
@@ -176,9 +192,24 @@ Each step can be released alone. A and B do not depend on each other.
 |---|---|---|
 | D1 | What is the user's "company account"? | Ask them. Build B for keys and pools now, which other users need as well |
 | D2 | One model for direct messages and groups, or one per group? | One for the bot. Per group when somebody asks |
-| D3 | Is streaming on or off at first? | Off, until §4.7 answers the quota question |
+| D3 | Is streaming on or off at first? | Off, until §4.5 answers the quota question |
 | D4 | Streaming in groups? | Not in this version |
+| D5 | A progress card and then the reply, or one card that becomes the reply? | The first. The second reads better but puts replies at risk; it can follow once the first is in use |
+| D6 | Teams: refuse connecting a DingTalk app until members can be bound? | Yes, as a fix of its own |
 
 ## 7. Review record
 
-Not reviewed yet.
+Both reviewers read revision 1 against the code and DingTalk's docs on 2026-12-30, separately. Both approved A and B with changes and rejected C.
+
+| Point | Revision 1 | Outcome |
+|---|---|---|
+| C: the card becomes the reply | A `dingtalk_stream` table, a leased worker, the outbox finishing the card | Both: replies could be lost or doubled when a create goes unanswered, races the final text, or the worker dies. Fable proposed a card for progress only; Carbon proposed one card, kept in the outbox's own row. Revision 2 takes Fable's, with Carbon's in-memory watcher |
+| C: a new session's first turn | Keyed on the turn's id | Both: that turn has no row yet. `openingTurnId` names it |
+| C: partial text | `streamForRun` reaches every replica | Carbon: not for a runner on HTTPS. Accepted and written down |
+| B: which choices | Sign-ins of the default workspace's machine too | Both: keys and pools only, and the model may be null |
+| B: the check at save | `assertStartResolves` is enough | Both: it checks the model for Codex pools only |
+| B: teams | Separate work | Carbon: a team can connect an app today and every message then fails |
+| A: `downloadUrl` | https only | Both: DingTalk's example is `http`. Redirects and private addresses are refused |
+| A: time | 45 s for downloads | Both: too long beside the 60 s lease. 25 s in all, after translating |
+| A: `/new` with a picture | Said to work | Carbon: would have sent "/new" as the prompt |
+| A: `create` links attachments late | Not mentioned | Carbon wants it closed here; revision 2 leaves it to a task of its own |
