@@ -280,6 +280,7 @@ extension OrbitL10n {
         public static let errFeishuChatBotRemoved = "server.errFeishuChatBotRemoved"
         public static let errFeishuChatUsesAppSettings = "server.errFeishuChatUsesAppSettings"
         public static let errFeishuChatNotFound = "server.errFeishuChatNotFound"
+        public static let errFeishuChatPlaceRequired = "server.errFeishuChatPlaceRequired"
         public static let errWorkspaceNotFound = "server.errWorkspaceNotFound"
         public static let errSessionEnded = "server.errSessionEnded"
         public static let errSessionInTrash = "server.errSessionInTrash"
@@ -423,6 +424,14 @@ extension OrbitL10n {
         public static let feishuGroupDailyLimit = "server.feishuGroupDailyLimit"
         public static let feishuGroupGone = "server.feishuGroupGone"
         public static let feishuGroupNeutralReason = "server.feishuGroupNeutralReason"
+        public static let feishuGroupFollowing = "server.feishuGroupFollowing"
+        public static let feishuMakeGroupWhich = "server.feishuMakeGroupWhich"
+        public static let feishuMakeGroupGone = "server.feishuMakeGroupGone"
+        public static let feishuMakeGroupAdminOnly = "server.feishuMakeGroupAdminOnly"
+        public static let feishuMakeGroupHas = "server.feishuMakeGroupHas"
+        public static let feishuMakeGroupMade = "server.feishuMakeGroupMade"
+        public static let feishuMakeGroupNotMade = "server.feishuMakeGroupNotMade"
+        public static let feishuMakeGroupUnsure = "server.feishuMakeGroupUnsure"
         public static let feishuEventEngineSignedOut = "server.feishuEventEngineSignedOut"
         public static let feishuEventAccountNeedsAction = "server.feishuEventAccountNeedsAction"
         public static let feishuEventClaudeRegionBlocked = "server.feishuEventClaudeRegionBlocked"
@@ -480,7 +489,7 @@ extension OrbitL10n {
     }
 
     static let serverEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 476)
+        var m = [String: [Node]](minimumCapacity: 485)
         fillServerEn0(&m)
         fillServerEn1(&m)
         fillServerEn2(&m)
@@ -775,6 +784,7 @@ extension OrbitL10n {
         m["server.errFeishuChatBotRemoved"] = [.text("The bot was removed from this group. Add it back and send \"@bot connect\" in the group to connect it again.")]
         m["server.errFeishuChatUsesAppSettings"] = [.text("This group uses the settings of \"Who can use the bot\". To give it its own, send \"@bot connect\" in the group.")]
         m["server.errFeishuChatNotFound"] = [.text("No such connected group.")]
+        m["server.errFeishuChatPlaceRequired"] = [.text("Choose the workspace, the permission mode and the limits for this group.")]
         m["server.errWorkspaceNotFound"] = [.text("No such workspace.")]
         m["server.errSessionEnded"] = [.text("the session has ended")]
         m["server.errSessionInTrash"] = [.text("the session is in Trash")]
@@ -795,10 +805,10 @@ extension OrbitL10n {
         m["server.feishuApprovalsNeedReply"] = [.plural("count", ["one": [.arg("count"), .text(" approval needs your reply")], "other": [.arg("count"), .text(" approvals need your reply")]])]
         m["server.feishuApprovalsCount"] = [.plural("count", ["one": [.arg("count"), .text(" approval")], "other": [.arg("count"), .text(" approvals")]])]
         m["server.feishuStatusFinished"] = [.text("Finished")]
-        m["server.feishuStatusFailed"] = [.text("Failed")]
     }
 
     private static func fillServerEn3(_ m: inout [String: [Node]]) {
+        m["server.feishuStatusFailed"] = [.text("Failed")]
         m["server.feishuAgentSentMessage"] = [.text("The agent sent you a message")]
         m["server.feishuNeedsYourReplyTool"] = [.text("Needs your reply · "), .arg("tool")]
         m["server.feishuAgentAskedQuestion"] = [.text("The agent asked you a question")]
@@ -884,7 +894,7 @@ extension OrbitL10n {
         m["server.feishuOwnerNoOwner"] = [.text("This bot isn't set up yet.")]
         m["server.feishuOwnerStrangerCard"] = [.text("Only the owner of this bot can answer this card.")]
         m["server.feishuDirectNonText"] = [.text("This kind of message isn't supported. Send text, images, files, audio or video.")]
-        m["server.feishuDirectHelp"] = [.text("What you can send here:\n• A new message starts a session in your default workspace. It can be text, images, files, audio or video.\n• A reply to an alert, or to a session started here, goes to that session as your next message.\n• status lists what is waiting on you in Orbit.\n• disconnect stops you being the owner of this bot.\n• help shows this message.")]
+        m["server.feishuDirectHelp"] = [.text("What you can send here:\n• A new message starts a session in your default workspace. It can be text, images, files, audio or video.\n• A reply to an alert, or to a session started here, goes to that session as your next message.\n• /group, sent as such a reply, makes a group for that session. You can add a name after it.\n• status lists what is waiting on you in Orbit.\n• disconnect stops you being the owner of this bot.\n• help shows this message.")]
         m["server.feishuDirectNotLinked"] = [.text("This message isn't linked to an Orbit session. To start a new session, send a new message rather than a reply.")]
         m["server.feishuDirectNoWorkspace"] = [.text("You have no workspace in Orbit yet. Create one in Orbit, then send your message again.")]
         m["server.feishuDirectStarted"] = [.text("Started · "), .arg("title")]
@@ -898,10 +908,10 @@ extension OrbitL10n {
         m["server.feishuDirectWorkspaceGone"] = [.text("That workspace is no longer in Orbit. Send a new message to choose another.")]
         m["server.feishuDirectWorkspaceChosen"] = [.text("Default workspace: "), .arg("name")]
         m["server.feishuOpenDirectStarted"] = [.text("Started · "), .arg("title")]
-        m["server.feishuOpenDirectNotLinked"] = [.text("This message isn't linked to a session. To start a new session, send a new message rather than a reply.")]
     }
 
     private static func fillServerEn4(_ m: inout [String: [Node]]) {
+        m["server.feishuOpenDirectNotLinked"] = [.text("This message isn't linked to a session. To start a new session, send a new message rather than a reply.")]
         m["server.feishuOpenDirectNotStarted"] = [.text("Nothing was started: "), .arg("reason"), .text(".")]
         m["server.feishuOpenDirectNotSent"] = [.text("This wasn't sent to the session: "), .arg("reason"), .text(".")]
         m["server.feishuOpenNotAvailable"] = [.text("You can't use this bot. Ask its owner to make the app available to you in Feishu.")]
@@ -924,6 +934,14 @@ extension OrbitL10n {
         m["server.feishuGroupDailyLimit"] = [.plural("limit", ["one": [.text("Nothing was started: this group has started "), .arg("limit"), .text(" session today, the most its connection allows in a day. Try again after midnight UTC.")], "other": [.text("Nothing was started: this group has started "), .arg("limit"), .text(" sessions today, the most its connection allows in a day. Try again after midnight UTC.")]])]
         m["server.feishuGroupGone"] = [.text("Nothing was started: this group is no longer connected.")]
         m["server.feishuGroupNeutralReason"] = [.text("the bot's owner needs to look into it")]
+        m["server.feishuGroupFollowing"] = [.text("This group now follows this work. Mention the bot to continue it.")]
+        m["server.feishuMakeGroupWhich"] = [.text("I can't tell which session the group is for, so no group was made. Send /group as a reply to one of this bot's messages about that session.")]
+        m["server.feishuMakeGroupGone"] = [.text("No group was made: this session is no longer in Orbit.")]
+        m["server.feishuMakeGroupAdminOnly"] = [.text("No group was made: only an admin of the team this bot belongs to can make one.")]
+        m["server.feishuMakeGroupHas"] = [.text("This session already has the group “"), .arg("name"), .text("”. To make another, first remove that one in Orbit (Settings → Integrations → Feishu).")]
+        m["server.feishuMakeGroupMade"] = [.text("I made the group “"), .arg("name"), .text("” for this session. Mention the bot there to continue. Only you can give it work; to let others, send \"@bot connect\" in the group.")]
+        m["server.feishuMakeGroupNotMade"] = [.text("No group was made. Feishu said: "), .arg("reason"), .text(". Check that the app has the permission im:chat:create and that a version with it is published.")]
+        m["server.feishuMakeGroupUnsure"] = [.text("Feishu didn't answer, so the group may or may not have been made. If you see it in Feishu, send \"@bot connect\" there; if not, send /group again.")]
         m["server.feishuEventEngineSignedOut"] = [.text("Engine signed out")]
         m["server.feishuEventAccountNeedsAction"] = [.text("Account needs action")]
         m["server.feishuEventClaudeRegionBlocked"] = [.text("Claude is not available on this runner")]
@@ -981,7 +999,7 @@ extension OrbitL10n {
     }
 
     static let serverZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 476)
+        var m = [String: [Node]](minimumCapacity: 485)
         fillServerZhHans0(&m)
         fillServerZhHans1(&m)
         fillServerZhHans2(&m)
@@ -1276,6 +1294,7 @@ extension OrbitL10n {
         m["server.errFeishuChatBotRemoved"] = [.text("机器人已被移出此群聊。请将其重新拉入群聊并发送“@bot connect”以重新连接。")]
         m["server.errFeishuChatUsesAppSettings"] = [.text("此群聊当前使用“谁可以使用机器人”中的全局设置。如需单独配置，请在群聊中发送“@bot connect”。")]
         m["server.errFeishuChatNotFound"] = [.text("未找到该已连接的群聊。")]
+        m["server.errFeishuChatPlaceRequired"] = [.text("请为此群聊选择工作区、权限模式和用量上限。")]
         m["server.errWorkspaceNotFound"] = [.text("未找到该工作区。")]
         m["server.errSessionEnded"] = [.text("会话已结束")]
         m["server.errSessionInTrash"] = [.text("会话已在回收站中")]
@@ -1296,10 +1315,10 @@ extension OrbitL10n {
         m["server.feishuApprovalsNeedReply"] = [.plural("count", ["one": [.arg("count"), .text(" 项审批等待你的回复")], "other": [.arg("count"), .text(" 项审批等待你的回复")]])]
         m["server.feishuApprovalsCount"] = [.plural("count", ["one": [.arg("count"), .text(" 项审批")], "other": [.arg("count"), .text(" 项审批")]])]
         m["server.feishuStatusFinished"] = [.text("已完成")]
-        m["server.feishuStatusFailed"] = [.text("已失败")]
     }
 
     private static func fillServerZhHans3(_ m: inout [String: [Node]]) {
+        m["server.feishuStatusFailed"] = [.text("已失败")]
         m["server.feishuAgentSentMessage"] = [.text("智能体给你发来一条消息")]
         m["server.feishuNeedsYourReplyTool"] = [.text("等待你的回复 · "), .arg("tool")]
         m["server.feishuAgentAskedQuestion"] = [.text("智能体向你提出了一个问题")]
@@ -1385,7 +1404,7 @@ extension OrbitL10n {
         m["server.feishuOwnerNoOwner"] = [.text("此机器人尚未完成设置。")]
         m["server.feishuOwnerStrangerCard"] = [.text("只有此机器人的所有者才能操作此卡片。")]
         m["server.feishuDirectNonText"] = [.text("暂不支持此类消息。请发送文本、图片、文件、音频或视频。")]
-        m["server.feishuDirectHelp"] = [.text("你可以在这里发送：\n• 直接发送新消息：在默认工作区中开启新会话。支持文本、图片、文件、音频和视频。\n• 回复提醒卡片或会话消息：作为下一条消息发送到对应会话。\n• status：查看 Orbit 中等待你处理的事项。\n• disconnect：解除你与此机器人的所有者绑定。\n• help：显示此帮助信息。")]
+        m["server.feishuDirectHelp"] = [.text("你可以在这里发送：\n• 直接发送新消息：在默认工作区中开启新会话。支持文本、图片、文件、音频和视频。\n• 回复提醒卡片或会话消息：作为下一条消息发送到对应会话。\n• 以上述回复方式发送 /group：为该会话创建一个群聊，后面可以加上群名。\n• status：查看 Orbit 中等待你处理的事项。\n• disconnect：解除你与此机器人的所有者绑定。\n• help：显示此帮助信息。")]
         m["server.feishuDirectNotLinked"] = [.text("此消息未关联到任何 Orbit 会话。如需开启新会话，请直接发送新消息而不是回复。")]
         m["server.feishuDirectNoWorkspace"] = [.text("你在 Orbit 中还没有工作区。请先在 Orbit 中创建一个，然后重新发送消息。")]
         m["server.feishuDirectStarted"] = [.text("已启动 · "), .arg("title")]
@@ -1399,10 +1418,10 @@ extension OrbitL10n {
         m["server.feishuDirectWorkspaceGone"] = [.text("该工作区在 Orbit 中已不存在，请发送新消息以选择其他工作区。")]
         m["server.feishuDirectWorkspaceChosen"] = [.text("默认工作区："), .arg("name")]
         m["server.feishuOpenDirectStarted"] = [.text("已启动 · "), .arg("title")]
-        m["server.feishuOpenDirectNotLinked"] = [.text("此消息未关联到任何会话。如需开启新会话，请直接发送新消息而不是回复。")]
     }
 
     private static func fillServerZhHans4(_ m: inout [String: [Node]]) {
+        m["server.feishuOpenDirectNotLinked"] = [.text("此消息未关联到任何会话。如需开启新会话，请直接发送新消息而不是回复。")]
         m["server.feishuOpenDirectNotStarted"] = [.text("未能启动会话："), .arg("reason"), .text("。")]
         m["server.feishuOpenDirectNotSent"] = [.text("未能将此消息发送到会话："), .arg("reason"), .text("。")]
         m["server.feishuOpenNotAvailable"] = [.text("你暂时无法使用此机器人，请联系所有者在飞书中向你开放应用可见范围。")]
@@ -1425,6 +1444,14 @@ extension OrbitL10n {
         m["server.feishuGroupDailyLimit"] = [.plural("limit", ["one": [.text("未能启动会话：此群聊今天已发起 "), .arg("limit"), .text(" 个会话，达到每日上限，请在 UTC 午夜后再试。")], "other": [.text("未能启动会话：此群聊今天已发起 "), .arg("limit"), .text(" 个会话，达到每日上限，请在 UTC 午夜后再试。")]])]
         m["server.feishuGroupGone"] = [.text("未能启动会话：此群聊已断开连接。")]
         m["server.feishuGroupNeutralReason"] = [.text("需要由机器人所有者处理")]
+        m["server.feishuGroupFollowing"] = [.text("此群聊现在跟进这项工作。@机器人 即可继续。")]
+        m["server.feishuMakeGroupWhich"] = [.text("无法确定要为哪个会话建群，因此没有创建。请回复机器人发出的与该会话相关的任意一条消息，并发送 /group。")]
+        m["server.feishuMakeGroupGone"] = [.text("没有创建群聊：该会话在 Orbit 中已不存在。")]
+        m["server.feishuMakeGroupAdminOnly"] = [.text("没有创建群聊：只有此机器人所属团队的管理员才能创建。")]
+        m["server.feishuMakeGroupHas"] = [.text("该会话已有群聊“"), .arg("name"), .text("”。如需另建一个，请先在 Orbit 中移除它（设置 → 集成 → 飞书）。")]
+        m["server.feishuMakeGroupMade"] = [.text("已为该会话创建群聊“"), .arg("name"), .text("”。在群里 @机器人 即可继续。目前只有你可以下达指令；如需允许其他人，请在群里发送“@bot connect”。")]
+        m["server.feishuMakeGroupNotMade"] = [.text("没有创建群聊。飞书返回："), .arg("reason"), .text("。请检查应用是否已开通 im:chat:create 权限，并已发布包含该权限的版本。")]
+        m["server.feishuMakeGroupUnsure"] = [.text("飞书没有响应，群聊可能已创建，也可能没有。如果你在飞书中看到了它，请在群里发送“@bot connect”；如果没有，请重新发送 /group。")]
         m["server.feishuEventEngineSignedOut"] = [.text("引擎已退出登录")]
         m["server.feishuEventAccountNeedsAction"] = [.text("账号需要处理")]
         m["server.feishuEventClaudeRegionBlocked"] = [.text("此运行节点不可用 Claude")]

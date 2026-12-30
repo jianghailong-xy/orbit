@@ -3,7 +3,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { DingTalkLimiter } from './dingtalk-limiter';
 import {
-  ADD_BOT_PATH, BOT_MESSAGE_TOPIC, CARD_CLICK_TOPIC, CREATE_CARD_PATH, CREATE_GROUP_PATH, CREATE_TEMPLATE_GROUP_PATH, OPEN_CONNECTION_PATH, SEND_TO_GROUP_PATH, SEND_TO_USERS_PATH, TOKEN_PATH, UPDATE_CARD_PATH,
+  BOT_MESSAGE_TOPIC, CARD_CLICK_TOPIC, CREATE_CARD_PATH, CREATE_GROUP_PATH, CREATE_TEMPLATE_GROUP_PATH, OPEN_CONNECTION_PATH, SEND_TO_GROUP_PATH, SEND_TO_USERS_PATH, TOKEN_PATH, UPDATE_CARD_PATH,
   dingtalkApiOrigin, dingtalkOldApiOrigin, readAnswer, readCardDelivery, readNewGroup, undeliveredTo,
 } from './dingtalk-protocol';
 
@@ -177,12 +177,6 @@ export class DingTalkClient {
     if (!answer.ok) return answer;
     const conversationId = readNewGroup(answer.body);
     return conversationId === null ? { ok: false, kind: 'unknown', reason: 'an answer without the group’s id' } : { ok: true, conversationId };
-  }
-
-  /** Add the app's bot to a group (ADD_BOT_PATH). Whether it is in it then is for a message there to show. */
-  async addBot(app: DingTalkCredentials & { robotCode: string | null }, conversationId: string): Promise<{ ok: true } | DingTalkFailure> {
-    const answer = await this.withToken(app, ADD_BOT_PATH, { openConversationId: conversationId, robotCode: app.robotCode ?? app.clientId });
-    return answer.ok ? { ok: true } : answer;
   }
 
   /**

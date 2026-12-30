@@ -132,32 +132,42 @@ export class SetFeishuAdminDto implements FeishuAdminChange {
 /** An open_id as Feishu writes one. */
 const OPEN_ID = /^ou_[A-Za-z0-9_-]{1,128}$/;
 
-/** `POST /integrations/feishu/chats/confirm`: the group a ticket names, connected with the owner's choices (§8.1). */
+/** A field left out: null is refused, not taken for that. */
+const given = (_: object, value: unknown): boolean => value !== undefined;
+
+/**
+ * `POST /integrations/feishu/chats/confirm`: the group a ticket names, connected with the owner's choices (§8.1). Whether all of
+ * them are needed depends on the group (§8.5), so FeishuChatRouteService.confirm says it.
+ */
 export class ConfirmFeishuChatDto implements FeishuChatConfirm {
   @IsString()
   @MaxLength(128)
   ticket!: string;
 
+  @ValidateIf(given)
   @IsPublicId()
-  workspaceId!: string;
+  workspaceId?: string;
 
+  @ValidateIf(given)
   @IsEnum(PermissionMode)
-  permissionMode!: PermissionMode;
+  permissionMode?: PermissionMode;
 
   @IsArray()
   @ArrayMaxSize(FEISHU_CHAT_ALLOWED_MAX)
   @Matches(OPEN_ID, { each: true, message: 'each allowed sender must be a Feishu open_id (ou_…)' })
   allowedOpenIds!: string[];
 
+  @ValidateIf(given)
   @IsInt()
   @Min(1)
   @Max(FEISHU_CHAT_MAX_CONCURRENT_LIMIT)
-  maxConcurrentSessions!: number;
+  maxConcurrentSessions?: number;
 
+  @ValidateIf(given)
   @IsInt()
   @Min(1)
   @Max(FEISHU_CHAT_SESSIONS_PER_DAY_LIMIT)
-  sessionsPerDay!: number;
+  sessionsPerDay?: number;
 }
 
 /** `PATCH /integrations/feishu/chats/:id`: switch a connected group off or on, or change what it was confirmed with. */

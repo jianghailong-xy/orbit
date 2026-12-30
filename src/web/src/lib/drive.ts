@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { queryOptions } from '@tanstack/react-query';
 import { formatUiDate, formatUiNumber, type UiLanguage } from '@orbit/shared';
 import { api, ApiError, authedFetch, type ShareLink } from '../api';
+import { extension, isMarkdown } from './fileExtension';
 import { englishTranslator, type Translator } from './locale';
 
 /**
@@ -368,11 +369,6 @@ export function formatWhen(
   });
 }
 
-const extension = (name: string): string => {
-  const dot = name.lastIndexOf('.');
-  return dot > 0 ? name.slice(dot + 1).toLowerCase() : '';
-};
-
 const PICTURES: Record<string, string> = {
   png: 'image/png',
   jpg: 'image/jpeg',
@@ -387,7 +383,7 @@ const PICTURES: Record<string, string> = {
 /** The picture type a name says, for the preview; the store answers every file as bytes. */
 export const pictureType = (name: string): string | null => PICTURES[extension(name)] ?? null;
 
-export const isMarkdown = (name: string): boolean => ['md', 'markdown', 'mdown', 'mkd'].includes(extension(name));
+export { isMarkdown };
 
 const TEXT = new Set(
   (

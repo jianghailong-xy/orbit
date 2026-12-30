@@ -180,7 +180,7 @@ model FeishuApp {                     // feishu_app，每个账号至多一行
    企业租户里发布应用通常要管理员审核。
 2. 开通权限（名称以控制台为准，F0 第一步逐条核对）：以应用身份发消息（`im:message:send_as_bot`）；读取用户发给
    机器人的单聊消息（`im:message.p2p_msg:readonly`）；接收群里 @机器人 的消息（`im:message.group_at_msg:readonly`）；
-   获取单聊、群组消息（`im:message:readonly`，下载消息里的图片和文件用）；获取群信息（`im:chat:readonly`）；获取用户基本信息（`contact:user.base:readonly`，显示名字用）；管理应用自身资源
+   获取单聊、群组消息（`im:message:readonly`，下载消息里的图片和文件用）；获取群信息（`im:chat:readonly`）；创建群（`im:chat:create`，可选，`/group` 用，见 8.5）；获取用户基本信息（`contact:user.base:readonly`，显示名字用）；管理应用自身资源
    （`application:application:self_manage`，开放模式下核实发送者在可用范围内用，见 14.3）。
    **不申请**「读取群内所有消息」：群里只有 @机器人 的消息才会到 Orbit。
 3. 把 App ID / App Secret 填进 Orbit，等状态变成已连接。
@@ -377,7 +377,7 @@ migration 2370); `feishu_app.owner_open_id` belongs to personal accounts only.
    `feishu/feishu-quoted-message.ts`，迁移 2378）；回执没有可引用的内容，不附。
 2. **私聊里的新消息**（不是回复）：在默认 workspace 开新会话。机器人回复这条消息，发回执
    `Started · <title>`，下一行写用的 key 和模型（`Running on <key> · <model>`），不写 workspace 名，此后这条消息链就对应 S。没设默认 workspace 时回一张卡让主人选，选完记住。
-3. **命令**（英文、整句匹配）：`help`、`status`（等我处理的会话与 owner item，每条带 Open）、`disconnect`；
+3. **命令**（英文、整句匹配；`/group` 见 §8.5，作为回复发送）：`help`、`status`（等我处理的会话与 owner item，每条带 Open）、`disconnect`；
    绑定码本身也算一条命令。
 4. **图片、文件、语音、视频和富文本**：文字作为消息，文件下载后作为这条消息的附件（`feishu/feishu-attachments.ts`），只发文件也算一条消息。
    群里 @机器人 的富文本同样处理。附件 id 由消息和文件 key 推出，同一事件处理两次不会存两份。单个文件上限 25 MB；
@@ -543,6 +543,25 @@ migration 2370); `feishu_app.owner_open_id` belongs to personal accounts only.
 5. 每条路由有并发与每日上限。
 6. 主人在 Orbit 里能看到每个群会话及其发送者，随时可以停止或解除。
 7. 建议给群路由单独一个只含非敏感目录的 workspace，必要时用单独的 runner 用户（`architecture.md` 的信任边界）。
+
+### 8.5 `/group`：机器人为一个会话建群（2026-12-31，所有者要求，与钉钉一致）
+
+主人在私聊里回复某个会话的消息（提醒卡片、回执或回答），内容为 `/group [群名]`，机器人就建一个私有群，并让这个群只跟进该会话。
+
+- **哪个会话**：只看被回复的消息（同 §7.3 第 1 条的归属规则）。不是回复、或归属不明时不建群，只提示要回复哪类消息：
+  飞书私聊里每条新消息都是一个新会话，没有「当前会话」可猜。
+- **建群**：`POST /open-apis/im/v1/chats`，群主是主人，机器人作为创建者自动在群里。群名默认取会话标题，最多 60 个字符。
+  需要 `im:chat:create`（可选权限；没有时回飞书的原话并提示补权限、发布新版本）。
+- **只建一次**：`uuid` 由消息派生，飞书 10 小时内对同一 `uuid` 只建一个群；路由行的 id 也由消息派生。事件重放得到同一个群、同一句回答。
+  飞书不响应时用同一 `uuid` 最多问 3 次，仍无结果就说「可能已建，也可能没有」。
+- **数据**：`feishu_chat_route.session_id`（迁移 2491，可空，无外键）非空即「跟进一个会话」；`feishu_thread.is_group` 标记这类群里的链，
+  因为会话早于群存在，不能像 §8.2 那样由根消息推出，路由删除后仍须认得它是群（不带 Orbit 链接、不算主人私聊）。
+- **群里的消息**：每次 @ 都是该会话的一轮，在话题里也一样，从不新开会话，也不占用 §8.1 的两个上限。回答是对那条消息的普通回复，不开话题。
+- **回答去哪里**：仍按 §7.5 回到最近说话的链。机器人建群后在群里说的第一句话就是一条链，所以之后的回答进群；主人在私聊里回复该会话时，
+  那一轮在私聊里答。
+- **谁能用**：默认只有主人（允许名单里只有主人的 open_id）。在群里发 `@<bot> connect` 会打开确认页，页面只问谁可以下达指令，会话、
+  工作区与权限模式不变。团队应用里只有 ADMIN 能建，且会话须对发送者可见。
+- 会话进了 Trash 或被删除：群里回答「没有发送」，不会变成新开会话的群。一个会话已有启用中的群时不再建第二个。
 
 ### 8.4 与 tea-cli 派发器的关系
 

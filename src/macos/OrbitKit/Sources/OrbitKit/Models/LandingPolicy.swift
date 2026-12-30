@@ -864,6 +864,11 @@ public struct ProjectLandingCandidate: Codable, Equatable, Sendable, Identifiabl
     public var isAgentsFixing: Bool { state == .failed && failureCode == "VERIFICATION_INCOMPLETE" }
     /// A landing a newer one took over: "This landing moved on".
     public var isMovedOn: Bool { state == .superseded }
+    /// The Policy Agent's live session while it is still writing the plan; nil once there is a plan to read.
+    public var planningSessionId: String? {
+        guard state == .planning, plan == nil, let id = policySessionId, !id.isEmpty else { return nil }
+        return id
+    }
     /// The plan's current steps: an AMENDED step was replaced by the reviewer and is history only.
     public var currentSteps: [ProjectLandingPlanStep] { (plan?.steps ?? []).filter { $0.status != .amended } }
     /// The steps the reviewer replaced, each with the name of the step that replaced it (nil when the amendment dropped it).

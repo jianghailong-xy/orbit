@@ -355,6 +355,16 @@ test('Feishu: an app acts only on its own account — naming another account\'s 
     assert.deepEqual(await bState(), bBefore);
   });
 
+  await t.test('[isolation:direct-make-group] `/group` on B\'s alert card or chain names no session, and makes no group', async () => {
+    const bBefore = await bState();
+    const nothing = await message(APP_A, A_OWNER, { id: B_DM, type: 'p2p' }, '/group', { root: `om_nothing_${RUN}` });
+    assert.match(textOf(nothing.sent)[0]!, /^I can't tell which session the group is for/);
+    for (const root of [B_CARD, B_CHAIN]) {
+      await sameAsNothing(await message(APP_A, A_OWNER, { id: B_DM, type: 'p2p' }, '/group', { root }), nothing, bBefore);
+    }
+    assert.deepEqual(fake.chatsMade, []);
+  });
+
   await t.test('[isolation:direct-start] a default workspace that is B\'s opens nothing in it: answered as no default', async () => {
     const bBefore = await bState();
     // No route lets A's app hold B's workspace (the settings PATCH and the picker both refuse it); written here directly,

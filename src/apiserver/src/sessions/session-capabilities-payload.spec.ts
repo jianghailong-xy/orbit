@@ -127,6 +127,8 @@ test('UI list and detail payloads include the same derived capabilities', async 
     scheduleChangeRequest: { findMany: async () => [] },
     projectOpenItem: { findMany: async () => [] },
     dingTalkThread: { findMany: async () => [] },
+    feishuThread: { findFirst: async () => null },
+    feishuDeploymentSetting: { findUnique: async () => null },
   } as never;
   const service = new SessionsService(prisma, {} as never, {} as never);
 
@@ -207,6 +209,8 @@ test('the session list and detail carry the SOURCE snapshot the never-started ca
     scheduleChangeRequest: { findMany: async () => [] },
     projectOpenItem: { findMany: async () => [] },
     dingTalkThread: { findMany: async () => [] },
+    feishuThread: { findFirst: async () => null },
+    feishuDeploymentSetting: { findUnique: async () => null },
   } as never;
   const service = new SessionsService(prisma, {} as never, {} as never);
 
@@ -265,6 +269,8 @@ test('a session that resolves no SOURCE reports UNBOUND with null refusal keys',
     scheduleChangeRequest: { findMany: async () => [] },
     projectOpenItem: { findMany: async () => [] },
     dingTalkThread: { findMany: async () => [] },
+    feishuThread: { findFirst: async () => null },
+    feishuDeploymentSetting: { findUnique: async () => null },
   } as never;
   const service = new SessionsService(prisma, {} as never, {} as never);
 
@@ -289,6 +295,8 @@ test('merge recovery is offered only by a capable assigned runner', async () => 
         : [{ projectMembership: null }]),
       session: { findFirst: async () => row, findMany: async () => [] },
       dingTalkThread: { findMany: async () => [] },
+      feishuThread: { findFirst: async () => null },
+      feishuDeploymentSetting: { findUnique: async () => null },
       ...noAnswersOwed(),
       projectIntegrationJob: { findFirst: async () => null },
       coordinatorHandoff: { findFirst: async () => null },
@@ -303,6 +311,8 @@ test('merge recovery is offered only by a capable assigned runner', async () => 
       : [{ projectMembership: null }]),
     session: { findFirst: async () => ({ ...row, assignedRunner: null }), findMany: async () => [] },
     dingTalkThread: { findMany: async () => [] },
+    feishuThread: { findFirst: async () => null },
+    feishuDeploymentSetting: { findUnique: async () => null },
     ...noAnswersOwed(),
     projectIntegrationJob: { findFirst: async () => null },
     coordinatorHandoff: { findFirst: async () => null },
@@ -323,6 +333,8 @@ test('session detail resolves the embedded workspace key against its actual runn
       : [{ projectMembership: null }]),
     session: { findFirst: async () => ({ ...row, assignedRunner: runner, workspace }), findMany: async () => [] },
     dingTalkThread: { findMany: async () => [] },
+    feishuThread: { findFirst: async () => null },
+    feishuDeploymentSetting: { findUnique: async () => null },
     ...noAnswersOwed(),
     projectIntegrationJob: { findFirst: async () => null },
     coordinatorHandoff: { findFirst: async () => null },
@@ -355,6 +367,8 @@ test('session detail says which credential the runner runs built-in Antigravity 
       : [{ projectMembership: null }]),
     session: { findFirst: async () => ({ ...row, assignedRunner: runner, workspace }), findMany: async () => [] },
     dingTalkThread: { findMany: async () => [] },
+    feishuThread: { findFirst: async () => null },
+    feishuDeploymentSetting: { findUnique: async () => null },
     ...noAnswersOwed(),
     projectIntegrationJob: { findFirst: async () => null },
     coordinatorHandoff: { findFirst: async () => null },
@@ -401,6 +415,8 @@ test('session detail serves its runner’s engines as the runner list does, a De
       : [{ projectMembership: null }]),
     session: { findFirst: async () => ({ ...row, requestedById: 'owner-1', assignedRunner: runner, workspace }), findMany: async () => [] },
     dingTalkThread: { findMany: async () => [] },
+    feishuThread: { findFirst: async () => null },
+    feishuDeploymentSetting: { findUnique: async () => null },
     ...noAnswersOwed(),
     projectIntegrationJob: { findFirst: async () => null },
     coordinatorHandoff: { findFirst: async () => null },
