@@ -364,29 +364,33 @@ func (m *sessionMount) startLocked(opts mountOptions, root, waitSince string, at
 	}()
 	select {
 	case <-live.ready:
-		if ctx.Err() != nil {
-			<-live.done
-			return ctx.Err()
-		}
-		if m.record.Standing && waitSince == "" {
-			before := m.record.Restore
-			m.rememberStanding()
-			if err := m.save(); err != nil {
-				m.record.Restore = before
-				cancel()
-				<-live.done
-				return err
-			}
-		}
-		stop() // the mount is ready and outlives this individual attempt
-		c.requestReport(m.record.Standing, waitSince)
-		return nil
 	case <-live.done:
-		return live.err
-	case <-ctx.Done():
-		<-live.done
-		return live.err
+		select {
+		case <-live.ready:
+			// A daemon that went away just after mounted reached us
+			// is a loss of a live mount. afterEnd accounts for it.
+		default:
+			return live.err
+		}
 	}
+	if attempt.Err() != nil || m.ctx.Err() != nil || m.unmountAsked() {
+		cancel()
+		<-live.done
+		return context.Canceled
+	}
+	stop() // a ready mount outlives its individual attempt
+	if m.record.Standing && waitSince == "" {
+		before := m.record.Restore
+		m.rememberStanding()
+		if err := m.save(); err != nil {
+			m.record.Restore = before
+			cancel()
+			<-live.done
+			return err
+		}
+	}
+	c.requestReport(m.record.Standing, waitSince)
+	return nil
 }
 
 func (m *sessionMount) acquire(opts mountOptions, standing bool) (mountResult, *liveMount, error) {
@@ -656,8 +660,13 @@ func (m *sessionMount) afterEnd(live *liveMount) bool {
 	m.live = nil
 	m.record.Calls = 0
 	m.record.EndReason = live.err.Error()
+	preview := live.restoredFor != "" || (m.record.Standing && m.record.Options.Mode == mountRO && m.wanted())
+	if preview && errors.Is(live.err, context.Canceled) {
+		// A withdrawn wait can cancel OPEN after it published its id.
+		// Leave the id and standing intent for reconciliation to retire.
+		return false
+	}
 	recover := m.record.Standing && !requestedMountEnd(live.err)
-	preview := m.record.Standing && m.record.Options.Mode == mountRO && m.wanted()
 	if preview {
 		m.lostStanding = recover
 		if recover && live.reportInfo.Load() != nil {
