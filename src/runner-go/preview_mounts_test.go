@@ -320,6 +320,28 @@ func TestPreviewMountRestoresOnAProcessRestart(t *testing.T) {
 	}
 }
 
+func TestPreviewMountWithNoRecordWaitsForServerToNoticeTheLoss(t *testing.T) {
+	p, f, _ := previewTestRunner(t)
+	id := strings.Repeat("a", 32)
+	f.row(id, "RUNNING")
+	for i := 0; i < 2; i++ {
+		p.reconcile(previewList(""))
+		p.wg.Wait()
+		if f.count() != 0 || len(p.refusals()) != 0 {
+			t.Fatal("the runner acted on a connected entry without a saved mount id")
+		}
+	}
+	// The server's settle pass found that the supervisor no longer has the
+	// mount, and published a wait for the lost preview.
+	f.row(id, "LOST")
+	p.reconcile(previewList(previewTestWait))
+	p.wg.Wait()
+	want := []previewMountRefusal{{previewTestSandbox, previewTestWait, previewNoSettings}}
+	if f.count() != 0 || !slices.Equal(p.refusals(), want) {
+		t.Fatalf("expected NO_SETTINGS for the server's wait without a mount or unmount, got %v", p.refusals())
+	}
+}
+
 func TestPreviewMountRefusesAndRepeatsTheWait(t *testing.T) {
 	for _, tc := range []struct {
 		name, raw, reason string
@@ -419,6 +441,37 @@ func TestPreviewMountRetriesAndNewWaitResetsLosses(t *testing.T) {
 	}
 	if f.count() != 3 || len(p.refusals()) != 0 {
 		t.Fatal("expected OPEN, exact-id cleanup and one more OPEN")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.record.Attempts) != 0 {
+		t.Fatal("the newer wait carried over the count after a refusal")
+	}
+}
+
+func TestPreviewMountWaitFromPressOrWakeResetsLosses(t *testing.T) {
+	p, f, _ := previewTestRunner(t)
+	m := p.testSlot()
+	m.record.Restore = &mountRestore{Mode: mountRO, Exclude: []string{".env"}, Local: []string{}}
+	now := time.Now()
+	m.record.Attempts = []time.Time{now.Add(-time.Minute), now}
+	m.lastWait = previewTestWait
+	if err := m.save(); err != nil {
+		t.Fatal(err)
+	}
+	// A press and a wake both send a fresh wait. This process saw no loss
+	// that the new wait could be answering.
+	newWait := "2026-12-30T01:02:04.456Z"
+	p.reconcile(previewList(newWait))
+	peer := f.next(t)
+	p.wg.Wait()
+	if previewReport(t, peer).WaitSince != newWait || len(p.refusals()) != 0 {
+		t.Fatal("the new wait did not get its mount")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.record.Attempts) != 0 {
+		t.Fatal("the new wait inherited the earlier loss count")
 	}
 }
 
