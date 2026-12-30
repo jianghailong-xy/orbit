@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
 import { Agent as HttpsAgent } from 'node:https';
 import { StringDecoder } from 'node:string_decoder';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { ORBIT_MODEL_PRICES, ORBIT_MODELS, orbitModel, type OrbitModelsCurrency } from '@orbit/shared';
@@ -37,7 +38,9 @@ import {
   maxOutputTokensThatFit,
   ORBIT_MODELS_ACCOUNT_LOCK_NS,
   ORBIT_MODELS_FREE_CONCURRENCY,
+  ORBIT_MODELS_HOLD_RENEW_MS,
   ORBIT_MODELS_HOLD_TTL_MS,
+  ORBIT_MODELS_MAX_REQUEST_MS,
   ORBIT_MODELS_MIN_MAX_TOKENS,
   ORBIT_MODELS_PAID_CONCURRENCY,
   tokensCostMicros,
@@ -103,6 +106,14 @@ export class OrbitModelsGatewayService {
   prices: typeof ORBIT_MODEL_PRICES = ORBIT_MODEL_PRICES;
   /** Clock for hold expiry and peak-hour cost classification; specs override it to test boundaries deterministically. */
   clock: () => Date = () => new Date();
+  /** How often an active request extends `hold_expires_at`; specs may shorten `holdCheckIntervalMs` or adjust this. */
+  holdRenewMs = ORBIT_MODELS_HOLD_RENEW_MS;
+  /** How frequently the active-request timer checks `clock()` for hold renewal or max duration. */
+  holdCheckIntervalMs = 60 * 1000;
+  /** Wall-clock ceiling for a single request before it is ended and settled once. */
+  maxRequestMs = ORBIT_MODELS_MAX_REQUEST_MS;
+  /** Backoff delays between settlement write retries before logging reconciliation fields without rethrowing. */
+  settleRetryDelaysMs: readonly number[] = [50, 150, 400];
 
   constructor(
     private readonly prisma: PrismaService,
@@ -222,16 +233,29 @@ export class OrbitModelsGatewayService {
     });
     let released = 0;
     for (const row of stale) {
-      const { count } = await this.prisma.orbitModelUsage.updateMany({
-        where: { id: row.id, state: 'HELD' },
-        data: { state: 'RELEASED', endedAt: now },
-      });
+      const { count } = await this.prisma.orbitModelUsage.updateMany({ where: { id: row.id, state: 'HELD', holdExpiresAt: { lte: now } }, data: { state: 'RELEASED', expiredAt: now, endedAt: now } });
       if (count === 1) {
         released += 1;
         this.log.warn(`hold ${row.id} (session ${row.sessionId ?? 'deleted'}, model ${row.model}) expired after 15 minutes; released ${row.heldAmount} ${row.currency}`);
       }
     }
     return released;
+  }
+
+  /**
+   * Extends `hold_expires_at` by the full 15-minute TTL while a request is still alive so only a dead server's hold
+   * expires. Transient DB errors are logged and never interrupt or crash the stream.
+   */
+  async renewHold(usageId: string, now: Date = this.clock()): Promise<boolean> {
+    try {
+      const { count } = await this.prisma.orbitModelUsage.updateMany({ where: { id: usageId, state: 'HELD' }, data: { holdExpiresAt: new Date(now.getTime() + ORBIT_MODELS_HOLD_TTL_MS) } });
+      return count === 1;
+    } catch (err) {
+      const errCode = (err as { code?: unknown })?.code;
+      const reason = typeof errCode === 'string' ? errCode : (err as Error)?.name || 'error';
+      this.log.warn(`hold ${usageId}: could not extend hold expiry (${reason})`);
+      return false;
+    }
   }
 
   /**
@@ -328,50 +352,74 @@ export class OrbitModelsGatewayService {
   }
 
   /**
-   * Settles or releases a held request once using a compare-and-set on `state = 'HELD'`. Calling it a second time
-   * changes nothing in `orbit_model_usage`, `session.cost_usd`, or `usage`.
+   * Settles or releases a held request once using a compare-and-set on `state = 'HELD'` or an expired hold
+   * (`state = 'RELEASED' AND expired_at IS NOT NULL`) so a live request that ran past expiry still settles once,
+   * while an already-settled or request-released row (`expired_at IS NULL`) changes nothing.
+   *
+   * Retries failed settlement writes with bounded backoff and catches exhaustion without throwing, logging only
+   * reconciliation identifiers, token counts, and amounts so a DB outage never crashes Node or drops a charge silently.
    */
   async settle(hold: OrbitModelsHold, outcome: OrbitModelsSettleOutcome, endedAt: Date = this.clock()): Promise<boolean> {
-    if (outcome.kind === 'RELEASED') {
-      const { count } = await this.prisma.orbitModelUsage.updateMany({
-        where: { id: hold.usageId, state: 'HELD' },
-        data: { state: 'RELEASED', endedAt },
-      });
-      return count === 1;
-    }
-    const tokens = {
-      cachedInput: outcome.cachedInputTokens,
-      input: outcome.inputTokens,
-      output: outcome.outputTokens,
+    const where = {
+      id: hold.usageId,
+      OR: [{ state: 'HELD' }, { state: 'RELEASED', expiredAt: { not: null } }],
     };
-    const chargedAmount = tokensCostMicros(tokens, hold.storedPrice);
-    const baseUsd = hold.currency === 'USD'
-      ? hold.storedPrice
-      : toStoredPrice(this.prices.USD[hold.model] ?? { cachedInput: 0, input: 0, output: 0 });
-    const peak = isDeepSeekPeakRequest(hold.sentAt, endedAt);
-    const deepseekPrice: OrbitModelStoredPrice = peak
-      ? { cachedInput: baseUsd.cachedInput * 2n, input: baseUsd.input * 2n, output: baseUsd.output * 2n }
-      : baseUsd;
-    const deepseekCost = tokensCostMicros(tokens, deepseekPrice);
-    if (tokens.output > BigInt(hold.heldMaxTokens)) {
-      this.log.warn(`session ${hold.sessionId}: model ${hold.model} answered ${tokens.output} output tokens above held max_tokens ${hold.heldMaxTokens}`);
+    const tokens = outcome.kind === 'SETTLED'
+      ? { cachedInput: outcome.cachedInputTokens, input: outcome.inputTokens, output: outcome.outputTokens }
+      : { cachedInput: 0n, input: 0n, output: 0n };
+    let chargedAmount = 0n;
+    let deepseekCost = 0n;
+    let baseUsd: OrbitModelStoredPrice = hold.storedPrice;
+    let peak = false;
+    if (outcome.kind === 'SETTLED') {
+      chargedAmount = tokensCostMicros(tokens, hold.storedPrice);
+      baseUsd = hold.currency === 'USD'
+        ? hold.storedPrice
+        : toStoredPrice(this.prices.USD[hold.model] ?? { cachedInput: 0, input: 0, output: 0 });
+      peak = isDeepSeekPeakRequest(hold.sentAt, endedAt);
+      const deepseekPrice: OrbitModelStoredPrice = peak
+        ? { cachedInput: baseUsd.cachedInput * 2n, input: baseUsd.input * 2n, output: baseUsd.output * 2n }
+        : baseUsd;
+      deepseekCost = tokensCostMicros(tokens, deepseekPrice);
+      if (tokens.output > BigInt(hold.heldMaxTokens)) {
+        this.log.warn(`session ${hold.sessionId}: model ${hold.model} answered ${tokens.output} output tokens above held max_tokens ${hold.heldMaxTokens}`);
+      }
     }
-    const { count } = await this.prisma.orbitModelUsage.updateMany({
-      where: { id: hold.usageId, state: 'HELD' },
-      data: {
-        state: 'SETTLED',
-        cachedInputTokens: tokens.cachedInput,
-        inputTokens: tokens.input,
-        outputTokens: tokens.output,
-        chargedAmount,
-        deepseekCost,
-        peak,
-        endedAt,
-      },
-    });
+    const data = outcome.kind === 'RELEASED'
+      ? { state: 'RELEASED', expiredAt: null, endedAt }
+      : {
+          state: 'SETTLED',
+          expiredAt: null,
+          cachedInputTokens: tokens.cachedInput,
+          inputTokens: tokens.input,
+          outputTokens: tokens.output,
+          chargedAmount,
+          deepseekCost,
+          peak,
+          endedAt,
+        };
+    let count = 0;
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        ({ count } = await this.prisma.orbitModelUsage.updateMany({ where, data }));
+        break;
+      } catch (err) {
+        const errCode = (err as { code?: unknown })?.code;
+        const reason = typeof errCode === 'string' ? errCode : (err as Error)?.name || 'error';
+        if (attempt < this.settleRetryDelaysMs.length) {
+          this.log.warn(`usage ${hold.usageId} (session ${hold.sessionId}, model ${hold.model}): settlement write failed on attempt ${attempt + 1} (${reason}), retrying`);
+          await sleep(this.settleRetryDelaysMs[attempt]);
+          continue;
+        }
+        this.log.error(`usage ${hold.usageId} (session ${hold.sessionId}, model ${hold.model}): settlement failed after ${attempt + 1} attempts (${reason}); outcome=${outcome.kind} cached_input_tokens=${tokens.cachedInput} input_tokens=${tokens.input} output_tokens=${tokens.output} charged_amount=${chargedAmount} ${hold.currency} deepseek_cost=${deepseekCost} USD`);
+        return false;
+      }
+    }
     if (count !== 1) return false;
-    const usdChargedMicros = hold.currency === 'USD' ? chargedAmount : tokensCostMicros(tokens, baseUsd);
-    await this.recordSessionUsage(hold, tokens, usdChargedMicros);
+    if (outcome.kind === 'SETTLED') {
+      const usdChargedMicros = hold.currency === 'USD' ? chargedAmount : tokensCostMicros(tokens, baseUsd);
+      await this.recordSessionUsage(hold, tokens, usdChargedMicros);
+    }
     return true;
   }
 
@@ -433,57 +481,94 @@ export class OrbitModelsGatewayService {
     const said = (status: number | null, type: unknown, message: unknown, headers: IncomingHttpHeaders) =>
       upstreamFailure(status, type, message, headers, { contextWindow, inputTokensEstimate });
     let settled = false;
+    let timedOut = false;
+    let upstreamResponse: IncomingMessage | undefined;
+    let rejectBeforeHeaders: ((err: Error) => void) | undefined;
+    let lastRenewAt = hold.sentAt.getTime();
+    let renewing: Promise<unknown> | undefined;
+    let renewTimer: ReturnType<typeof setInterval> | undefined;
+    let maxTimer: ReturnType<typeof setTimeout> | undefined;
+    const stopTimers = () => {
+      if (renewTimer) clearInterval(renewTimer);
+      if (maxTimer) clearTimeout(maxTimer);
+    };
+    const triggerMaxDuration = () => {
+      if (settled || timedOut) return;
+      timedOut = true;
+      stopTimers();
+      this.log.warn(`session ${hold.sessionId}: model ${hold.model}: ended after reaching max request duration (${this.maxRequestMs}ms)`);
+      if (upstreamResponse) upstreamResponse.destroy();
+      else rejectBeforeHeaders?.(Object.assign(new Error('max request duration exceeded'), { code: 'ETIMEDOUT' }));
+    };
+    const tickHold = () => {
+      if (settled || timedOut) return;
+      const now = this.clock();
+      if (now.getTime() - hold.sentAt.getTime() >= this.maxRequestMs) {
+        triggerMaxDuration();
+        return;
+      }
+      if (now.getTime() - lastRenewAt >= this.holdRenewMs && !renewing) {
+        lastRenewAt = now.getTime();
+        renewing = this.renewHold(hold.usageId, now).finally(() => { renewing = undefined; });
+      }
+    };
+    const finishHold = async (outcome: OrbitModelsSettleOutcome) => {
+      stopTimers();
+      if (settled) return;
+      settled = true;
+      await renewing;
+      await this.settle(hold, outcome);
+    };
+    renewTimer = setInterval(tickHold, Math.max(10, Math.min(this.holdRenewMs, this.holdCheckIntervalMs)));
+    renewTimer.unref();
+    maxTimer = setTimeout(triggerMaxDuration, Math.max(1, this.maxRequestMs));
+    maxTimer.unref();
     try {
-      const response = await exchangeUpstream(this.agent, 'POST', `${this.upstream}/v1/messages`, {
+      const upstreamPromise = exchangeUpstream(this.agent, 'POST', `${this.upstream}/v1/messages`, {
         'content-type': 'application/json',
         accept: 'text/event-stream',
         'anthropic-version': '2023-06-01',
         'x-api-key': key,
         'content-length': String(payload.length),
       }, payload, null);
+      upstreamPromise.then((late) => { if (timedOut) late.destroy(); }, () => undefined);
+      const beforeHeadersTimeout = new Promise<never>((_resolve, reject) => { rejectBeforeHeaders = reject; });
+      const response = await Promise.race([upstreamPromise, beforeHeadersTimeout]);
+      upstreamResponse = response;
       const status = response.statusCode ?? 502;
       if (status >= 300) {
         const error = (parseJson(await readAll(response)) as { error?: { type?: unknown; message?: unknown } } | undefined)?.error;
-        settled = true;
-        await this.settle(hold, { kind: 'RELEASED' });
+        await finishHold({ kind: 'RELEASED' });
         fail(said(status, error?.type, error?.message, response.headers), `DeepSeek answered ${status} ${kind(error?.type)}`);
         return;
       }
       const early = await earlyFailure(response, messagesFirstWord);
       if (early) {
         response.destroy();
-        settled = true;
-        await this.settle(hold, { kind: 'RELEASED' });
+        await finishHold({ kind: 'RELEASED' });
         fail(said(null, early.code, early.message, response.headers), `DeepSeek failed before output, ${kind(early.code)}`);
         return;
       }
       if (res.destroyed) {
         response.destroy();
-        settled = true;
-        await this.settle(hold, { kind: 'RELEASED' });
+        await finishHold({ kind: 'RELEASED' });
         line('stopped before output, the client went away');
         return;
       }
       const passed = new MessagesPassThrough((type, message) => said(null, type, message, response.headers));
       await relayMessagesStream(response, res, passed, async (complete) => {
         if (passed.failed) response.destroy();
-        settled = true;
-        await this.settle(hold, passed.outcome());
-        line(passed.failed ? `DeepSeek failed during output, ${kind(passed.failed)}` : complete ? 'answered' : 'cut off');
-      });
+        await finishHold(passed.outcome());
+        line(timedOut ? 'ended after max request duration' : passed.failed ? `DeepSeek failed during output, ${kind(passed.failed)}` : complete ? 'answered' : 'cut off');
+      }, tickHold);
     } catch (e) {
       // Only the code: the error itself can hold the request.
       const code = (e as NodeJS.ErrnoException).code ?? 'no code';
-      if (!settled) {
-        settled = true;
-        await this.settle(hold, { kind: 'RELEASED' });
-      }
-      fail(said(null, undefined, undefined, {}), `DeepSeek not reached or lost, ${code}`);
+      await finishHold({ kind: 'RELEASED' });
+      fail(said(null, undefined, undefined, {}), timedOut ? 'ended after max request duration' : `DeepSeek not reached or lost, ${code}`);
     } finally {
-      if (!settled) {
-        settled = true;
-        await this.settle(hold, { kind: 'RELEASED' });
-      }
+      stopTimers();
+      await finishHold({ kind: 'RELEASED' });
     }
   }
 
@@ -589,6 +674,7 @@ function relayMessagesStream(
   res: Response,
   passed: MessagesPassThrough,
   onFinish: (complete: boolean) => Promise<void>,
+  onActivity?: () => void,
 ): Promise<void> {
   return new Promise((resolve) => {
     relayHead(res, response);
@@ -602,19 +688,27 @@ function relayMessagesStream(
       finished = true;
       try {
         await onFinish(complete);
+      } catch {
+        // settle() catches and logs DB failures; swallow any unexpected error so stream listeners never emit unhandled rejections.
       } finally {
         if (complete && !res.destroyed) {
           if (tail) res.end(tail);
           else res.end();
+        } else if (!complete && !res.destroyed) {
+          res.destroy();
         }
         resolve();
       }
     };
     response.on('data', (chunk: Buffer) => {
+      onActivity?.();
       const out = passed.push(chunk);
       if (out.length > 0 && !res.write(out)) {
         response.pause();
-        res.once('drain', () => response.resume());
+        res.once('drain', () => {
+          onActivity?.();
+          response.resume();
+        });
       }
     });
     response.on('end', () => {
@@ -622,12 +716,10 @@ function relayMessagesStream(
       void finish(true, tail);
     });
     response.on('error', () => {
-      res.destroy();
       void finish(false);
     });
     response.on('close', () => {
       if (!response.complete && !finished) {
-        res.destroy();
         void finish(false);
       }
     });

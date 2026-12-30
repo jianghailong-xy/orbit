@@ -9541,6 +9541,7 @@ model OrbitModelUsage {
   peak                 Boolean   @default(false)
   sentAt               DateTime  @default(now()) @map("sent_at") @db.Timestamptz(3)
   holdExpiresAt        DateTime  @map("hold_expires_at") @db.Timestamptz(3)
+  expiredAt            DateTime? @map("expired_at") @db.Timestamptz(3)
   endedAt              DateTime? @map("ended_at") @db.Timestamptz(3)
 
   @@index([accountId, state])

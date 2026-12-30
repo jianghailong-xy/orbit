@@ -12,6 +12,12 @@ export const ORBIT_MODELS_MIN_MAX_TOKENS = 4_000;
 /** How long an unsettled hold stays reserved after a server crash (§5.3). */
 export const ORBIT_MODELS_HOLD_TTL_MS = 15 * 60 * 1000;
 
+/** How often a live streaming request extends `hold_expires_at` so only a dead server's hold expires (§5.3). */
+export const ORBIT_MODELS_HOLD_RENEW_MS = 5 * 60 * 1000;
+
+/** Maximum wall-clock duration a single streamed request may run before it is ended and settled (§5.3). */
+export const ORBIT_MODELS_MAX_REQUEST_MS = 60 * 60 * 1000;
+
 /** Concurrent requests allowed per account on free credit vs when paying from the balance (§5.5). */
 export const ORBIT_MODELS_FREE_CONCURRENCY = 4;
 export const ORBIT_MODELS_PAID_CONCURRENCY = 16;

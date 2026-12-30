@@ -5,8 +5,8 @@
 --   `orbit_model_usage` — one row per model request sent through /api/gw/models: account, person, session, model,
 --   state (HELD, SETTLED, RELEASED), currency, the prices used at hold time, estimated input tokens, lowered
 --   max_tokens held, reported tokens, amount held, amount charged, DeepSeek's cost at the hour it ran (peak or
---   off-peak), and when it was sent, expires and ended. All prices and amounts are whole millionths of the currency
---   in BIGINT.
+--   off-peak), and when it was sent, expires, expired (distinguishing TTL expiry after a crash from a hold released
+--   by its own request) and ended. All prices and amounts are whole millionths of the currency in BIGINT.
 --
 --   All three foreign keys use ON DELETE SET NULL: deleting a session leaves its usage rows behind so they can still
 --   be charged to the account; erasing an account clears account_id, user_id and session_id so no row names the erased
@@ -50,9 +50,11 @@ BEGIN
         "peak"                   BOOLEAN NOT NULL DEFAULT FALSE,
         "sent_at"                TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
         "hold_expires_at"        TIMESTAMPTZ(3) NOT NULL,
+        "expired_at"             TIMESTAMPTZ(3),
         "ended_at"               TIMESTAMPTZ(3),
         CONSTRAINT "orbit_model_usage_pkey" PRIMARY KEY ("id"),
         CONSTRAINT "orbit_model_usage_state_check" CHECK ("state" IN ('HELD', 'SETTLED', 'RELEASED')),
+        CONSTRAINT "orbit_model_usage_expired_state_check" CHECK ("expired_at" IS NULL OR "state" = 'RELEASED'),
         CONSTRAINT "orbit_model_usage_currency_check" CHECK ("currency" IN ('USD', 'CNY')),
         CONSTRAINT "orbit_model_usage_amounts_non_negative" CHECK (
           "cached_input_price" >= 0 AND "input_price" >= 0 AND "output_price" >= 0

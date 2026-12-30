@@ -166,6 +166,13 @@ A new conversation sends two requests at the same moment, the answer and its tit
 **The input-estimate error** is the only way a request can cost more than its hold. In the probe 1 request of 106 did, by
 about 6,500 tokens, or $0.001. The densest text tried would make the input 2.1 times its estimate (§11.3).
 
+While a streamed request is alive, the gateway extends `hold_expires_at` every 5 minutes so only a dead server's hold
+expires, and ends and settles any request that reaches 60 minutes. Rows released by the expiry sweep stamp `expired_at`
+to tell them apart from holds released by their own request, so a live request that still finishes after its hold
+expired settles and charges once while a crashed request stays released at zero. Settlement retries database errors with
+short backoff, never emits an unhandled rejection, and logs the usage row's id, token counts, and amount (no prompt or
+answer text) for reconciliation if every retry fails.
+
 A request sent or ended in peak hours counts at the peak price (§11.2). DeepSeek's API exposes only the account's current
 remaining balance (`GET /user/balance`, `src/apiserver/src/providers/deepseek-balance.ts`), with no per-day or per-request
 spend endpoint for an API key, so no automated 2% daily comparison job can run against DeepSeek. Instead,
