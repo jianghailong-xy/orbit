@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 51 |
-| `user` | 717 |
+| `user` | 719 |
 | `admin` | 75 |
-| `runner` | 310 |
+| `runner` | 311 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1157** |
+| **Total** | **1160** |
 
 ## Public routes
 
@@ -173,6 +173,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/account/approvals` | — | `WaitingApprovalsController.list` |
 | `POST` | `/api/account/approvals/:approvalId/decision` | body `Object`; path `approvalId` | `WaitingApprovalsController.decide` |
 | `GET` | `/api/account/audit-log` | query `before` | `AccountController.auditLog` |
+| `GET` | `/api/account/billing` | — | `AccountController.billing` |
+| `GET` | `/api/account/billing/entries` | query `before` | `AccountController.billingEntries` |
 | `POST` | `/api/account/invites` | body `InviteMemberDto` | `AccountController.invite` |
 | `DELETE` | `/api/account/invites/:id` | path `id` | `AccountController.revokeInvite` |
 | `POST` | `/api/account/leave` | — | `AccountController.leave` |
@@ -960,6 +962,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/runner/agents` | — | `RunnerAgentsController.listWorkspaces` |
 | `POST` | `/api/runner/agents` | body `Object` | `RunnerAgentsController.createWorkspace` |
 | `PATCH` | `/api/runner/agents/:id` | body `Object`; path `id` | `RunnerAgentsController.updateWorkspace` |
+| `GET` | `/api/runner/billing` | — | `RunnerBillingController.read` |
 | `GET` | `/api/runner/browser` | — | `RunnerBrowserController.status` |
 | `POST` | `/api/runner/browser/clear` | body `Object` | `RunnerBrowserController.clear` |
 | `POST` | `/api/runner/browser/open` | body `Object` | `RunnerBrowserController.open` |

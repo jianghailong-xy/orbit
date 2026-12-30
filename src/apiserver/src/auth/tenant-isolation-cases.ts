@@ -2044,6 +2044,8 @@ export const TENANT_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     "looked for only among the members of the caller's own team, under its lock, before anything is written; anybody else "
     + 'is the 404 of an id that names nobody (managed-runners/team-machines.ts:138); team-machines.pg.spec.ts sends a '
     + "stranger's and a former member's",
+  'GET /account/billing/entries query before':
+    'only a place in the order of ids: the rows are read by the account first, and the one it names is not looked up (accounts/billing-view.ts:80)',
   'GET /account/audit-log query before':
     'only a place in the order of ids: the rows are read by the account first, and the one it names is not looked up (accounts/team-audit.ts:204)',
   'POST /wiki/changesets/:id/revert body opId':
