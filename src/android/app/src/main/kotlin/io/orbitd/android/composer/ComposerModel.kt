@@ -306,6 +306,11 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
                     putJsonArray("attachmentIds") { draft.attachments.forEach { add(it.remoteId!!) } }
                     door?.turnExtra?.invoke()?.forEach { (k, v) -> put(k, v) }
                 }, optimizedTranslation)
+                // A person with no model of their own starts on Orbit's: at once after they accepted the free credit, else once they
+                // answer the offer the message waits under.
+                while (orbitRead?.isActive == true) orbitRead?.join()
+                val orbit = if (endpoint == "create" && !shell) state.value.orbitStart else null
+                val holds = orbit?.accepted == false
                 // For restored drafts whose upload completed in a prior process, seed the image cache from the local draft bytes before showing PendingSend.
                 draft.attachments.forEach { att ->
                     val remote = att.remoteId
@@ -313,20 +318,78 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
                         seedImage(remote) { runCatching { attachmentBytes(att.id) }.getOrNull() }
                     }
                 }
-                val pending = PendingSend(id, endpoint, body, draft.text, draft.attachments, afterSeq = seenSeq)
+                val pending = PendingSend(id, endpoint, if (orbit == null) body else if (holds) OrbitModels.unnamed(body) else orbit.over(body),
+                    draft.text, draft.attachments, afterSeq = seenSeq)
                 // The words leave the box for their bubble; whatever was typed or attached since the press stays.
-                mutable.update { it.copy(draft = it.draft.afterSend(draft).copy(pending = pending), sending = bubbled(endpoint), notSentReason = null) }
+                mutable.update { it.copy(draft = it.draft.afterSend(draft).copy(pending = pending, held = holds), sending = bubbled(endpoint) && !holds,
+                    notSentReason = null, orbitRefused = null) }
                 try { persist() } catch (e: Exception) {
                     // Nothing has left the device.
                     restoreUnsent(pending)
                     throw e
                 }
-                transmit(pending, firstAttempt = true)
+                if (holds) heldHere = true else transmit(pending, firstAttempt = true)
                 // The optimized text is spent.
                 optimizer { it.sent() }
             } finally { mutable.update { it.copy(busy = false, waiting = false, sending = false) } }
         }
     }
+    // Orbit's own models (docs/orbit-models-design.md §3; web WorkspaceView `orbitStart`, `releaseHeld`).
+    private var orbitRead: Job? = null
+    private var orbitRunner: String? = null
+    /** The held message was sent in this run of the app. One an earlier run left is not sent without a press. */
+    private var heldHere = false
+
+    /** Asks whether a first message on [runnerId] is offered Orbit's models: as the page opens, when it is back in front, and while it
+     * shows the ways to connect a model. A read that fails keeps what is known of this machine. */
+    fun readOrbitOffer(runnerId: String) {
+        if (target == null || target.workspaceId.isEmpty() || target.chat != null || target.coordinatorFor != null) return
+        orbitRead?.cancel()
+        if (orbitRunner != runnerId) { orbitRunner = runnerId; mutable.update { it.copy(orbit = null) } }
+        orbitRead = scope.launch {
+            val orbit = try { api.orbitStart(runnerId) } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { return@launch }
+            withTimeoutOrNull(10_000) { state.first { it.loaded } } ?: return@launch
+            mutable.update { it.copy(orbit = orbit) }
+            // Answered elsewhere while the message waited: accepted, it goes on Orbit's model; a model connected, as any message goes.
+            if (state.value.draft.held && orbit?.accepted != false) releaseHeld(pressed = false) { orbit?.over(it) ?: it }
+        }
+    }
+
+    /** The card's Start free: the free credit, then the held message. A refusal leaves it held, with why on the card. */
+    fun startOnOrbit() {
+        val orbit = state.value.orbit ?: return
+        if (state.value.orbitStarting || !state.value.draft.held) return
+        mutable.update { it.copy(orbitStarting = true, orbitRefused = null) }
+        scope.launch {
+            try {
+                api.acceptOrbitCredit()
+                mutable.update { it.copy(orbit = orbit.copy(accepted = true)) }
+                releaseHeld(pressed = true) { orbit.over(it) }
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (e: Exception) { mutable.update { it.copy(orbitRefused = failure(e)) } }
+            finally { mutable.update { it.copy(orbitStarting = false) } }
+        }
+    }
+
+    /** A sign-in from the card landed: the held message goes on that engine. */
+    fun signedInForHeld(engine: String) = releaseHeld(pressed = true) {
+        JsonObject(it + mapOf("engine" to JsonPrimitive(engine), "provider" to JsonPrimitive(engine)))
+    }
+
+    /** Sends the held message, once: whoever takes the hold off sends it. One left by an earlier run, with no press now, becomes an
+     * ordinary Not sent message instead. */
+    private fun releaseHeld(pressed: Boolean, named: (JsonObject) -> JsonObject) {
+        val sends = pressed || heldHere
+        var taken: PendingSend? = null
+        mutable.update { now ->
+            taken = now.draft.pending?.takeIf { now.draft.held }?.let { it.copy(body = named(it.body)) }
+            if (taken == null) now else now.copy(draft = now.draft.copy(pending = taken, held = false), busy = sends, sending = sends, error = null)
+        }
+        val pending = taken ?: return
+        heldHere = false
+        launch { try { persist(); if (sends) transmit(pending) } finally { if (sends) mutable.update { it.copy(busy = false, sending = false) } } }
+    }
+
     /** A message the box never held — the auto-retry card's Continue (A07-12) — sent as anything typed is: written to the outbox
      * before the POST, replayed under the same clientTurnId, and handed back to the box only if the server refuses it. With [model] —
      * the provider-error card's "Continue on <model>" — it goes out on that model, which the session then stays on. */
@@ -364,7 +427,7 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
             }
             return
         }
-        val pending = state.value.draft.pending ?: return
+        val pending = state.value.draft.pending?.takeUnless { state.value.draft.held } ?: return
         // A chat door's create has no idempotency contract: never replay it into a second chat. POST /sessions does (clientRequestId).
         if (!bubbled(pending.endpoint)) return
         // The bubble reads Sending… again from the press, under the same key.
@@ -379,7 +442,7 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
         mutable.update { now ->
             if (now.draft.pending != pending) return@update now
             val under = if (pending.text.isBlank()) now.draft else now.draft.under(pending.text)
-            now.copy(draft = under.copy(pending = null, attachments = now.draft.attachments + pending.attachments.filter { a ->
+            now.copy(draft = under.copy(pending = null, held = false, attachments = now.draft.attachments + pending.attachments.filter { a ->
                 now.draft.attachments.none { it.id == a.id } }), notSentReason = null)
         }
         launch { persist() }
@@ -400,7 +463,7 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
         }
     }
     private fun restoreUnsent(pending: PendingSend) {
-        mutable.update { it.copy(draft = it.draft.copy(pending = null, text = pending.text + it.draft.text,
+        mutable.update { it.copy(draft = it.draft.copy(pending = null, held = false, text = pending.text + it.draft.text,
             selectionStart = pending.text.length, selectionEnd = pending.text.length,
             attachments = pending.attachments + it.draft.attachments)) }
     }
