@@ -2388,7 +2388,7 @@
   "dingtalkSessionModelOff": "{provider} is turned off, so this bot can't start new sessions. Turn it on again in Machines & models, or choose another here.",
   "dingtalkSessionModelGone": "{provider} was removed, so this bot can't start new sessions. Choose another here.",
   "dingtalkGroupTemplate": "Group template ID (optional)",
-  "dingtalkGroupTemplateHint": "Send /group in your direct chat with the bot, and it makes a group for that session. With a template whose bots include this one, the bot joins on its own. Without a template, the bot asks DingTalk to let it join; if DingTalk refuses, you add it yourself.",
+  "dingtalkGroupTemplateHint": "Send /group in your direct chat with the bot, and it makes a group for that session. With a template whose bots include this one, the bot joins on its own. Without a template, you add the bot to the group yourself.",
   "dingtalkGroupTemplateSaved": "Group template saved",
   "dingtalkGroupTemplateCleared": "Groups are made without a template now",
   "dingtalkBadgeNeedsSecret": "Needs its Client Secret",

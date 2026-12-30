@@ -2857,7 +2857,7 @@ export const messages: Messages = {
   "settings.dingtalkSessionModelOff": [["arg","provider"],["text"," is turned off, so this bot can't start new sessions. Turn it on again in Machines & models, or choose another here."]],
   "settings.dingtalkSessionModelGone": [["arg","provider"],["text"," was removed, so this bot can't start new sessions. Choose another here."]],
   "settings.dingtalkGroupTemplate": [["text","Group template ID (optional)"]],
-  "settings.dingtalkGroupTemplateHint": [["text","Send /group in your direct chat with the bot, and it makes a group for that session. With a template whose bots include this one, the bot joins on its own. Without a template, the bot asks DingTalk to let it join; if DingTalk refuses, you add it yourself."]],
+  "settings.dingtalkGroupTemplateHint": [["text","Send /group in your direct chat with the bot, and it makes a group for that session. With a template whose bots include this one, the bot joins on its own. Without a template, you add the bot to the group yourself."]],
   "settings.dingtalkGroupTemplateSaved": [["text","Group template saved"]],
   "settings.dingtalkGroupTemplateCleared": [["text","Groups are made without a template now"]],
   "settings.dingtalkBadgeNeedsSecret": [["text","Needs its Client Secret"]],

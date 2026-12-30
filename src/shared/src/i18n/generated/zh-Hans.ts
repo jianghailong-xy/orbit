@@ -2857,7 +2857,7 @@ export const messages: Messages = {
   "settings.dingtalkSessionModelOff": [["arg","provider"],["text"," 已停用，此机器人无法发起新会话。请在“机器与模型”中重新启用，或在这里另选一个。"]],
   "settings.dingtalkSessionModelGone": [["arg","provider"],["text"," 已被移除，此机器人无法发起新会话。请在这里另选一个。"]],
   "settings.dingtalkGroupTemplate": [["text","群模板 ID（可选）"]],
-  "settings.dingtalkGroupTemplateHint": [["text","在与机器人的私聊中发送 /group，机器人就会为该会话创建一个群。如果模板中包含此机器人，它会自动入群；不使用模板时，机器人会请求钉钉让它入群；如果钉钉拒绝，需要你自己添加。"]],
+  "settings.dingtalkGroupTemplateHint": [["text","在与机器人的私聊中发送 /group，机器人就会为该会话创建一个群。如果模板中包含此机器人，它会自动入群；不使用模板时，需要你自己把机器人添加到群中。"]],
   "settings.dingtalkGroupTemplateSaved": [["text","群模板已保存"]],
   "settings.dingtalkGroupTemplateCleared": [["text","现在创建群时不使用模板"]],
   "settings.dingtalkBadgeNeedsSecret": [["text","需要重新输入 Client Secret"]],

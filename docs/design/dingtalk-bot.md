@@ -209,10 +209,9 @@ asks for a quote. The name is the session's title unless given, cut to what Ding
   characters. The bots of the template join with the group.
 - **Without one**, the default: the old API's `POST https://oapi.dingtalk.com/chat/create`, names up to 20 characters. It was seen to take
   a group of one member (2026-12-28), and the bot is not in it.
-- **Adding the bot.** When it is not in the group, `POST /v1.0/robot/groups/orgRobots/add` is asked to add it. DingTalk's SDK has that call and its documentation
-  does not. It needs `Robot.GroupOrgRobot.Write`, as its refusal in a real organization said (2026-12-30), and the
-  permission page of that app did not offer it, so the setup steps do not ask for it. The SDK's other one, `/v1.0/im/conversations/robots`, answered
-  `ServiceUnavailable` there. Refused, the owner is told why and adds the bot by hand.
+- **Adding the bot** is the owner's, by hand, and the answer says where. DingTalk's SDK has two calls for it and its documentation neither. Both were
+  tried in a real organization (2026-12-30): `/v1.0/im/conversations/robots` answered `ServiceUnavailable`, and
+  `/v1.0/robot/groups/orgRobots/add` asks for `Robot.GroupOrgRobot.Write`, which the console gave the app no way to be granted.
 - Making a group needs `qyapi_chat_manage` either way. A refusal is answered with DingTalk's own words.
 - **Once.** The old API makes a second group when asked again, so the message is given the answer "may or may not have been made" before the
   call and the real one after it. Handled again after a crash, it asks for nothing.
@@ -220,7 +219,7 @@ asks for a quote. The name is the session's title unless given, cut to what Ding
   stays in the direct chat, and the first message in the group from someone allowed switches it on.
 - A session with a group that is on or waiting gets no second one.
 
-Not tried on a real organization yet: adding the bot, and whether this app's bot can be in a template.
+Not tried on a real organization yet: whether this app's bot can be in a template.
 
 ## 6. Sending
 
