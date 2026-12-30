@@ -109,6 +109,12 @@ final class MachineSetupWiringTests: XCTestCase {
         XCTAssertTrue(try app("Views/SkillsRunnersView.swift").contains("if model.accounts.manages { RunnerAddSection { addingRunner = true } }"))
         try assertInOrder(try app("Views/MachineSetupCard.swift"), ["if app.accounts.manages {", "OrbitL10n.Projects.machineSetupConnect"],
                           "Connect a machine in the setup card's picker")
+        let pane = try app("Views/RunnerControlPane.swift")
+        try assertInOrder(pane, ["mayConnect: model.accounts.manages", "} else if mayConnect {", "connectSections", "TeamAccounts.adminOnly(teamName)"],
+                          "This Mac says who can connect it instead")
+        try assertInOrder(try app("Views/MenuBarContent.swift"),
+                          ["mayConnect: model.accounts.manages", "} else if snapshot.hasLocalRunner || mayConnect {", "Button(action: onStart)"],
+                          "the menu bar's Connect this Mac; Start on a connected one stays")
     }
 
     /// The page is the same one on every shell.

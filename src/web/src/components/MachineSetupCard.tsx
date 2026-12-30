@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode 
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { MANAGED_RUNNER_COPY_KEYS, managedSetupState, newFolderRootFor, type LoginEngine } from '@orbit/shared';
 import { githubIntegrationQuery } from '../lib/githubIntegration';
+import { useManagesAccount } from '../lib/accounts';
 import { encodeId } from '../lib/idCodec';
 import type { ManagedRunner } from '../lib/managedRunner';
 import { useClaudeHistory } from '../lib/claudeHistoryImport';
@@ -143,6 +144,7 @@ export function MachineSetupCard({
   const machineLabelId = useId();
   const machineTriggerId = useId();
   const navigate = useNavigate();
+  const manages = useManagesAccount();
   const runOnId = useId();
   const machineNameOf = useMachineName();
   const github = useQuery(githubIntegrationQuery());
@@ -289,8 +291,12 @@ export function MachineSetupCard({
                     },
                   })),
                 },
-                { type: 'separator', key: 'connect-separator' },
-                { key: 'connect', icon: <PlusOutlined />, label: `${t('projects.machineSetupConnect')}…`, onSelect: () => navigate('/runners/register') },
+                ...(manages
+                  ? [
+                      { type: 'separator' as const, key: 'connect-separator' },
+                      { key: 'connect', icon: <PlusOutlined />, label: `${t('projects.machineSetupConnect')}…`, onSelect: () => navigate('/runners/register') },
+                    ]
+                  : []),
               ]}
             />
           </div>
