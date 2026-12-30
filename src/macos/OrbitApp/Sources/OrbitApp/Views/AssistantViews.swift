@@ -587,6 +587,7 @@ private struct AssistantStillStuck: View {
                                   ["name": .text(admin.name)]),
                     trailing: sent == nil ? "chevron.right" : "checkmark") {
                     AvatarMonogram(name: sent?.adminName ?? admin.name, diameter: 22, font: .orbitMicroLabel.weight(.semibold))
+                        .accessibilityHidden(true)
                 } action: {
                     Task { await panel.askAdmin() }
                 }
