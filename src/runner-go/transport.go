@@ -135,6 +135,7 @@ func init() {
 		landingStepSandboxKindsCapabilityV1,
 		landingFastCarryCapabilityV1,
 		sessionMergePullRequestCapabilityV1,
+		mergePinnedCommitCapabilityV1,
 		pushAsMeCapabilityV1,
 		codexAccountLoginCapabilityV1,
 		antigravityGoogleLoginCapabilityV1,
