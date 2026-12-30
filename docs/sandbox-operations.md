@@ -350,7 +350,8 @@ deployment.
 - **So a stopped sandbox is kept for 30 days at most,** not always. Storage at its total is normal and needs no
   action. For how long they are really kept, look at the age of the oldest claim (`$S get pvc
   --sort-by=.metadata.creationTimestamp`). To keep them longer, raise `requests.storage`.
-  Do not add the storage class's own `requests.storage` key: a refusal that names it deletes nothing. A refused Pod (CPU, memory, Pods) deletes nothing.
+  Do not add the storage class's own `requests.storage` key: a refusal that names it deletes nothing. A refused Pod (CPU, memory, ephemeral
+  storage) deletes nothing.
 - **Metrics.** `orbit_sandbox_account_limit{kind="kept"}` is 1000, and `orbit_sandbox_accounts_at_limit{kind="kept"}`
   counts the accounts at it: for each of those, every create recycles one sandbox.
 
@@ -638,8 +639,8 @@ owner settles production licensing ([design §9](windows-sandbox-design.md#9-ope
    Check: `ls /var/lib/kubelet/seccomp/profiles/orbit-win-passt.json` and
    `grep -c orbit-win-passt /sys/kernel/security/apparmor/profiles` (at least 1).
 3. **Ephemeral-storage quota.** A Windows Pod requests 16 GiB of ephemeral storage, so the quota's 8Gi refuses every
-   one. `.3` runs `requests.ephemeral-storage` and `limits.ephemeral-storage` at **40Gi** (owner, 2026-12-13). CPU,
-   memory and Pods stay as they are. Keep the annotation in step with the values:
+   one. `.3` runs `requests.ephemeral-storage` and `limits.ephemeral-storage` at **40Gi** (owner, 2026-12-13). CPU
+   and memory stay as they are. Keep the annotation in step with the values:
 
    ```bash
    $S get resourcequota sandbox-budget -o json > sandbox-budget-before.json   # the backup

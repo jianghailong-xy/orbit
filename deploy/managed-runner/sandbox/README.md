@@ -57,9 +57,12 @@ the runner manager's.
   resourcequota sandbox-budget -n orbit-cloud-sandboxes`; a change applies to the next Pod or volume made, with no
   apiserver restart:
   - `__QUOTA_CPU__`, `__QUOTA_MEMORY__` (`requests.memory`), `__QUOTA_MEMORY_LIMIT__` (`limits.memory`), `__QUOTA_EPHEMERAL_STORAGE__`,
-    `__QUOTA_STORAGE__` (the volumes of all kept sandboxes, running and stopped) and `__QUOTA_PODS__`: what all
+    and `__QUOTA_STORAGE__` (the volumes of all kept sandboxes, running and stopped): what all
     sandboxes together may hold. On .3 the owner set memory to `32Gi` (2026-12-04; `24Gi` from 2026-12-02) and ephemeral
     storage to `40Gi` (2026-12-13, for Windows sandboxes, which take 16 GiB each); the other values are the .3 operator's (Q8).
+
+  Do not bound the number of Pods (`pods`; .3 had 8 until the owner removed it on 2026-12-30): small sandboxes reach it
+  with CPU and memory still free, and ephemeral storage bounds their number already.
 
   Bound the volumes by `requests.storage` alone (owner, 2026-12-30). A count of them (`persistentvolumeclaims`) fills
   first and deletes stopped sandboxes while storage is still free. The storage class's own key
@@ -97,7 +100,7 @@ the runner manager's.
   apiserver's log: `sandbox <id> of account <id> (<n> GiB, last stopped <time>) was deleted to make room for sandbox
   <id>`. So a stopped sandbox is kept up to 30 days, and less when the budget is full: to keep stopped sandboxes
   their 30 days, size `__QUOTA_STORAGE__` for them. A refusal naming any other resource (CPU,
-  memory, Pods) deletes nothing.
+  memory, ephemeral storage) deletes nothing.
 
   **A wake with more CPU grows the volume** (design S26): the manager raises the claim's `requests.storage` to the
   new CPU × `diskGiBPerCore` before the run Pod starts, and the quota counts the larger request then. Refused on
