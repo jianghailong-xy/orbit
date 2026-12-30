@@ -249,7 +249,7 @@ test('the Send feedback card: a report every admin reads and answers, sent only 
   await t.test('7. a task made from a report before sessions took its place is named to its own admin', async () => {
     const id = pictured.feedback[0].id;
     assert.equal((await feedback('POST', `/${id}/task`, adminToken)).status, 404, 'none is made any more');
-    const made = await api('POST', '/tasks', adminToken, { title: 'Bug: Merge spins', autoRunWhenReady: false });
+    const made = await api('POST', '/tasks', adminToken, { title: 'Bug: Merge spins', completionCriterion: 'EVIDENCE_JUDGMENT', autoRunWhenReady: false });
     assert.equal(made.status, 201, made.text);
     await sql.query('UPDATE help_ask_feedback SET task_id = $2 WHERE id = $1', [toUuid(id), toUuid(made.json.id)]);
     for (const [bearer, mine, title] of [[adminToken, true, 'Bug: Merge spins'], [secondToken, false, 'Merge spins forever']] as const) {
@@ -283,7 +283,8 @@ test('the Send feedback card: a report every admin reads and answers, sent only 
     const [own] = (await feedback('GET', `/${id}`, adminToken)).json.sessions.filter((s: any) => s.mine);
     assert.deepEqual([own.merged, own.completed, typeof own.facts.phase, own.facts.released], [true, true, 'string', false]);
     const back = async (sessionId: string) => (await feedback('GET', `/of-session/${uuidToBase62(sessionId)}`, secondToken)).json;
-    assert.deepEqual(await back(mine), { report: { id, title: 'Merge spins forever', status: 'planned' } });
+    const { report } = await back(mine);
+    assert.deepEqual([report.id, report.title, report.status], [id, 'Merge spins forever', 'planned']);
     assert.deepEqual(await back(foreign), { report: null });
     await sql.query('UPDATE session SET deleted_at = now() WHERE id = $1', [mine]);
     assert.deepEqual(await seen(), [[theirs, null, second.name, false]], 'a deleted session is left out');
