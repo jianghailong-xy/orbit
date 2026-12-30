@@ -326,6 +326,7 @@ struct ScheduleEnvelopeCardView: View {
 /// where it was made. Undo goes through the door the record names; one already undone keeps its line.
 struct ScheduleRecordLineView: View {
     @Environment(\.l10n) private var l10n
+    @Environment(AppModel.self) private var app: AppModel?
     let record: ScheduleChangeRecord
     let undo: (() async -> String?)?
     let open: (() -> Void)?
@@ -336,7 +337,7 @@ struct ScheduleRecordLineView: View {
     @State private var said: String?
 
     var body: some View {
-        let parts = ScheduleDisplay.changeLineParts(record, l10n: l10n)
+        let parts = ScheduleDisplay.changeLineParts(record, l10n: l10n, reader: app?.teamReader)
         let undoable = ScheduleDisplay.recordUndoable(record) && !undone
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {

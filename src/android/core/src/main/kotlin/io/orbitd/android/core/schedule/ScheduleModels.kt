@@ -323,6 +323,8 @@ data class ScheduleChangeRecord(
     val askedText: String? = null,
     val createdAt: String = "2026-11-14T10:00:00.000Z",
     val undo: ScheduleUndoDoor? = null,
+    /** The person whose Allow applied it; null for a change no card asked about, and from a server that predates it. */
+    val allowedByUserId: String? = null,
 ) {
     val id: String get() = "$scheduleId@$revision"
 
@@ -342,6 +344,7 @@ data class ScheduleChangeRecord(
                 askedText = o.scheduleText("askedText"),
                 createdAt = o.scheduleText("createdAt") ?: "",
                 undo = ScheduleUndoDoor.parse(o["undo"]),
+                allowedByUserId = o.scheduleText("allowedByUserId"),
             )
         }
     }

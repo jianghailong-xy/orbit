@@ -603,6 +603,8 @@ final class MacOrbitMenuLevelState {
     var entries: [OrbitMenuRenderEntry]
     var highlightedID: String?
     var openSubmenuID: String?
+    /// The row an arrow key went to, which a menu taller than its card scrolls into view.
+    var steppedID: String?
     var rowFrames: [String: CGRect] = [:]
 
     init(entries: [OrbitMenuRenderEntry]) {
@@ -719,7 +721,11 @@ final class MacOrbitMenuController {
 
         let effectiveMaxWidth = min(maxWidth, max(visible.width - 16, OrbitTokens.Menu.defaultMinWidth))
         let effectiveMinWidth = min(max(minWidth ?? OrbitTokens.Menu.defaultMinWidth, anchorRect.width), effectiveMaxWidth)
-        let availableHeight = max(140, min(maxHeight, visible.height - 24))
+        // A menu with no cap of its own is as tall as its window has room for on its side, and scrolls past that.
+        let gap = OrbitTokens.Menu.anchorGap + 8
+        let room = maxHeight.isFinite ? maxHeight
+            : side == .top ? parentWindow.frame.maxY - anchorRect.maxY - gap : anchorRect.minY - parentWindow.frame.minY - gap
+        let availableHeight = max(140, min(room, visible.height - 24))
 
         let state = MacOrbitMenuLevelState(entries: entries)
         let (cardSize, scrollable) = measureCard(
@@ -1132,6 +1138,7 @@ final class MacOrbitMenuController {
             } else {
                 active.state.highlightedID = ids.first
             }
+            active.state.steppedID = active.state.highlightedID
             return true
         case 126: // Up Arrow
             guard !ids.isEmpty else { return true }
@@ -1140,12 +1147,15 @@ final class MacOrbitMenuController {
             } else {
                 active.state.highlightedID = ids.last
             }
+            active.state.steppedID = active.state.highlightedID
             return true
         case 115: // Home
             active.state.highlightedID = ids.first
+            active.state.steppedID = ids.first
             return true
         case 119: // End
             active.state.highlightedID = ids.last
+            active.state.steppedID = ids.last
             return true
         case 124: // Right Arrow
             guard let id = active.state.highlightedID,
@@ -1292,8 +1302,13 @@ struct MacOrbitMenuCard: View {
         let shape = RoundedRectangle(cornerRadius: OrbitTokens.Menu.cornerRadius, style: .continuous)
         Group {
             if scrollable {
-                ScrollView(.vertical) {
-                    itemsStack
+                ScrollViewReader { scroll in
+                    ScrollView(.vertical) {
+                        itemsStack
+                    }
+                    .onChange(of: state.steppedID) { _, id in
+                        if let id { scroll.scrollTo(id) }
+                    }
                 }
             } else {
                 itemsStack

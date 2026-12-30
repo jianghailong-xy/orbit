@@ -128,7 +128,7 @@ final class WikiCopyParityTests: XCTestCase {
             ("WIKI_QUOTE_VERIFIED", WikiCopy.quoteVerified),
             ("WIKI_QUOTE_UNVERIFIED", WikiCopy.quoteUnverified),
             ("WIKI_HISTORY_PROPOSED_BY", WikiCopy.historyProposedBy),
-            ("WIKI_HISTORY_CONFIRMED_BY", WikiCopy.historyConfirmedBy),
+            ("WIKI_HISTORY_CONFIRMED_BY", { WikiCopy.historyConfirmedBy($0) }),
             ("WIKI_HISTORY_MAINTENANCE", WikiCopy.historyMaintenance),
             ("WIKI_HISTORY_SYSTEM", WikiCopy.historySystem),
             ("WIKI_REVIEW_ACCEPT", WikiCopy.accept),

@@ -1,4 +1,4 @@
-import { delegateEndReceipt, delegateLaunchReceipt, toolResultText, type SubagentRunView, type SubagentSlotWait } from '@orbit/shared';
+import { delegateEndReceipt, delegateLaunchReceipt, routeReasonText, t as englishT, toolResultText, type createTranslator, type SubagentRunView, type SubagentSlotWait } from '@orbit/shared';
 import { useEffect, useMemo, useReducer } from 'react';
 import { getSessionSubagents } from '../api';
 import type { RunEvent } from '../components/Transcript';
@@ -286,11 +286,11 @@ export function subagentWhy(run: SubagentRunView | undefined): string | null {
 }
 
 /** What the Why line opens to: every reason the router gave, then every candidate it removed with its reason. */
-export function subagentWhyDetails(run: SubagentRunView | undefined): { reasons: string[]; removed: string[] } {
+export function subagentWhyDetails(run: SubagentRunView | undefined, t: ReturnType<typeof createTranslator>['t'] = englishT): { reasons: string[]; removed: string[] } {
   const removed = (run?.removed ?? []).map((c) => {
     const engine = c.engine && c.engine !== c.provider ? ` (${c.engine})` : '';
     const model = c.model ? `, ${c.model}${c.effort ? ` · ${c.effort}` : ''}` : '';
-    return `${c.provider}${engine}${model}: ${c.reason}`;
+    return `${c.provider}${engine}${model}: ${routeReasonText(c.reason, t)}`;
   });
   return { reasons: run?.why ? run.reasons : [], removed };
 }

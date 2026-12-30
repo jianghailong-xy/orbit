@@ -29,7 +29,7 @@ import {
  * chose to the answer door — the one place an answer is given.
  */
 
-vi.mock('../api', () => ({ api: vi.fn() }));
+vi.mock('../api', () => ({ api: vi.fn(), tokenUserId: () => null }));
 const { api } = await import('../api');
 const apiMock = vi.mocked(api);
 

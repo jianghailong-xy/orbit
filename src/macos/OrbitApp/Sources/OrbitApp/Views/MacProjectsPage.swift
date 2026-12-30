@@ -283,6 +283,7 @@ struct MacProjectsPage: View {
 /// counts, and when it last moved over how many tasks it holds.
 private struct MacProjectRow: View {
     @Environment(\.l10n) private var l10n
+    @Environment(AppModel.self) private var app: AppModel?
     let project: ProjectSummary
     let now: Date
     let showsStatus: Bool
@@ -347,7 +348,7 @@ private struct MacProjectRow: View {
                 badge(statusTag, ink: OrbitTokens.Palette.brandStrong,
                       fill: OrbitTokens.Palette.brandTint)
             }
-            if let provenance = project.doneProvenance {
+            if let provenance = project.doneProvenance(reader: app?.teamReader, l10n: l10n) {
                 Text(provenance)
                     .font(.orbitFine)
                     .foregroundStyle(OrbitTokens.Palette.text3)

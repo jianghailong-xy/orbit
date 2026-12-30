@@ -112,9 +112,9 @@ beforeEach(() => {
   apiMock.mockImplementation(async (path: string, init?: { method?: string; body?: unknown }) => {
     const method = init?.method ?? 'GET';
     if (method !== 'GET') writes.push({ path, method, body: init?.body });
-    if (path.endsWith('/reopen-project')) return reopenRequest({ state: 'DONE', resolvedAt: new Date(NOW).toISOString() });
+    if (path.endsWith('/reopen-project')) return reopenRequest({ state: 'DONE', resolvedByUserId: 'me', resolvedAt: new Date(NOW).toISOString() });
     if (path.endsWith('/decline')) {
-      return reopenRequest({ state: 'DECLINED', resolutionNote: (init?.body as { reason: string }).reason });
+      return reopenRequest({ state: 'DECLINED', resolvedByUserId: 'me', resolutionNote: (init?.body as { reason: string }).reason });
     }
     return { requests: open };
   });
@@ -177,19 +177,19 @@ describe('PROJECT_REOPEN card', () => {
     });
     await press(button('Decline'));
     expect(writes).toEqual([{ path: `/owner-requests/${REQUEST_ID}/decline`, method: 'POST', body: { reason: 'Put it in a new project.' } }]);
-    expect(words(host)).toBe('Declined: Put it in a new project. View details');
+    expect(words(host)).toBe('Declined: Put it in a new project. · by you View details');
   });
 
   it('an answered request in the transcript is one line', async () => {
     await mount(
-      <OwnerRequestResolved request={reopenRequest({ state: 'DONE', resolvedAt: new Date(NOW).toISOString() })} now={NOW} />,
+      <OwnerRequestResolved request={reopenRequest({ state: 'DONE', resolvedByUserId: 'me', resolvedAt: new Date(NOW).toISOString() })} now={NOW} />,
     );
     expect(words(host)).toMatch(/^↺ Reopened “Share to Orbit” · /);
     await act(async () => root!.unmount());
     root = null;
     host.remove();
-    await mount(<OwnerRequestResolved request={reopenRequest({ state: 'DECLINED', resolutionNote: 'No.' })} now={NOW} />);
-    expect(words(host)).toBe('Declined: No. View details');
+    await mount(<OwnerRequestResolved request={reopenRequest({ state: 'DECLINED', resolvedByUserId: 'me', resolutionNote: 'No.' })} now={NOW} />);
+    expect(words(host)).toBe('Declined: No. · by you View details');
   });
 });
 

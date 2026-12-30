@@ -13,6 +13,7 @@ import { inAccount } from '../lib/accounts';
 import './ui/Typography.css';
 import { useLocale, renderSegments } from '../lib/locale';
 import { t as englishT, type createTranslator, type PlainMessageKey } from '@orbit/shared';
+import { DECIDED_BY_READER, type DecidedBy, useDecidedBy } from '../lib/teamAccount';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
@@ -57,6 +58,8 @@ export interface ProjectBlocker {
   /** When it became USER-owned by escalation, or null (`project-blocker-resolution.ts` serves it). */
   escalatedAt?: string | null;
   resolvedAt: string | null;
+  /** The person who resolved it, with `resolvedBy` USER. */
+  resolvedByUserId?: string | null;
   resolvedBy: 'AUTO' | 'USER' | 'COORDINATOR' | null;
   resolutionNote: string | null;
 }
@@ -273,14 +276,17 @@ function shortTime(iso: string): string {
 }
 
 /** How one blocker ended, and when: "Auto-resolved — the work landed on main (09-07 11:46)". */
-export function resolutionLine(blocker: ProjectBlocker, t: TranslateFn = englishT): string {
+export function resolutionLine(blocker: ProjectBlocker, t: TranslateFn = englishT, decidedBy: DecidedBy = DECIDED_BY_READER): string {
   const when = blocker.resolvedAt ? ` (${shortTime(blocker.resolvedAt)})` : '';
   const note = blocker.resolutionNote?.trim();
   switch (blocker.resolvedBy) {
     case 'AUTO':
       return t('projects.projectBlockerAutoResolved', { note: note || t('projects.projectBlockerConditionGone'), when });
-    case 'USER':
-      return t('projects.projectBlockerResolvedByYou', { note: note || t('projects.projectBlockerNoReason'), when });
+    case 'USER': {
+      const name = decidedBy(blocker.resolvedByUserId);
+      const said = { note: note || t('projects.projectBlockerNoReason'), when };
+      return name ? t('projects.projectBlockerResolvedByMember', { name, ...said }) : t('projects.projectBlockerResolvedByYou', said);
+    }
     case 'COORDINATOR':
       return note ? t('projects.projectBlockerResolvedByCoordinatorNote', { note, when }) : t('projects.projectBlockerResolvedByCoordinator', { when });
     default:
@@ -583,6 +589,7 @@ export function ProjectBlockersCard({
   now?: number;
 }) {
   const { t, segments } = useLocale();
+  const decidedBy = useDecidedBy();
   const [resolving, setResolving] = useState<ProjectBlocker | null>(null);
   const open = blockers?.open ?? [];
   if (open.length === 0) return null;
@@ -619,7 +626,7 @@ export function ProjectBlockersCard({
       {blockers && blockers.resolvedCount > 0 && latest ? (
         <details className="project-blockers-resolved">
           <summary>
-            {renderSegments(segments('projects.projectBlockersResolved', { count: String(blockers.resolvedCount), line: resolutionLine(latest, t) }), {
+            {renderSegments(segments('projects.projectBlockersResolved', { count: String(blockers.resolvedCount), line: resolutionLine(latest, t, decidedBy) }), {
               0: (children) => <i>{children}</i>,
             })}
           </summary>
@@ -628,7 +635,7 @@ export function ProjectBlockersCard({
               <li key={blocker.id}>
                 {[blockerHeadline(blocker, t).title, blocker.subjectTitle].filter(Boolean).join(' · ')}
                 {' — '}
-                {resolutionLine(blocker, t)}
+                {resolutionLine(blocker, t, decidedBy)}
               </li>
             ))}
           </ul>

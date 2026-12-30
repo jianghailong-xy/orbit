@@ -2,6 +2,10 @@ package io.orbitd.android.projects
 
 import io.orbitd.android.core.cards.OwnerReview
 import io.orbitd.android.core.cards.text
+import io.orbitd.android.core.teams.AccountMember
+import io.orbitd.android.core.teams.AccountMembers
+import io.orbitd.android.core.teams.AccountRole
+import io.orbitd.android.core.teams.TeamAccounts
 import java.time.Instant
 import java.time.ZoneOffset
 import kotlinx.serialization.json.*
@@ -187,6 +191,21 @@ class CrossingCardsTest {
             CrossingCards.receipt(mixed, CrossingCards.Answerer.HERE, pressedAt = Instant.parse("2026-11-10T11:58:00Z"), now = now, zone = utc)!!.line)
         assertEquals("Answered at another end", CrossingCards.receipt(mixed, CrossingCards.Answerer.ELSEWHERE, now = now, zone = utc)!!.line)
         assertNull(CrossingCards.receipt(batch(row("a")), CrossingCards.Answerer.HERE))
+    }
+
+    @Test fun aTeamReadsWhoAnswered() {
+        val members = AccountMembers(listOf(AccountMember("mei", AccountRole.MEMBER, name = "Mei"), AccountMember("lee", AccountRole.MEMBER, name = "Lee")))
+        fun line(reader: String, at: String?, vararg states: String) = CrossingCards.receipt(
+            CrossingBatch(states.mapIndexed { i, state -> JsonObject(row("r$i", state = state, decidedAt = at) + ("decidedByUserId" to JsonPrimitive("mei"))) }),
+            CrossingCards.Answerer.HERE, now = now, zone = utc, reader = TeamAccounts.Reader(reader, "Acme", members))!!.line
+        val at = "2026-11-10T09:34:00.000Z"
+        val clock = OwnerReview.receiptTime(at, now, utc)
+        for ((states, verb) in listOf(arrayOf("APPLIED") to "Approved", arrayOf("DENIED") to "Refused", arrayOf("APPLIED", "DENIED") to "Answered")) {
+            assertEquals("Decision recorded · ✓ $verb by you at $clock", line("mei", at, *states))
+            assertEquals("Decision recorded · ✓ $verb by Mei at $clock", line("lee", at, *states))
+        }
+        // No time was kept, so nobody was either.
+        assertEquals("Decision recorded · ✓ Approved by a member", line("lee", null, "APPLIED"))
     }
 
     @Test fun answeredHereElsewhereOrNeverSeen() {

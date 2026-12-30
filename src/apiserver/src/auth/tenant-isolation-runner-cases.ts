@@ -916,9 +916,9 @@ export const RUNNER_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
   'POST /runner/projects/:id/landings/candidates':
     "verifies project ownership by (projectId, runner.ownerId) (projects/landing-candidate.service.ts:183), requires X-Orbit-Session-Id to match project.coordinatorSessionId and be active under runner.ownerId (projects/landing-candidate.service.ts:518), validates all referenced taskIds strictly under (id, runner.ownerId, projectId) answering 404 for another account's ids, and verifies every source commit is reachable on this project's holding/staging refs; stage-task-fluid-topology.pg.spec.ts exercises coordinator submission and boundaries",
   'POST /runner/projects/:id/landings/:candidateId/hold/request':
-    "the project is read by (projectId, runner.ownerId) (projects/landing-hold.service.ts:139), 404 for another account's, X-Orbit-Session-Id must be its active coordinator session (projects/landing-hold.service.ts:147), and the candidate is then read strictly by (candidateId, projectId, runner.ownerId) (projects/landing-hold.ts:318); projects/landing-hold-access.pg.spec.ts sends another account's",
+    "the project is read by (projectId, runner.ownerId) (projects/landing-hold.service.ts:163), 404 for another account's, X-Orbit-Session-Id must be its active coordinator session (projects/landing-hold.service.ts:171), and the candidate is then read strictly by (candidateId, projectId, runner.ownerId) (projects/landing-hold.ts:364); projects/landing-hold-access.pg.spec.ts sends another account's",
   'POST /runner/landing-holds/:id/release':
-    "the hold is read by (id, runner.ownerId), 404 for another account's, then X-Orbit-Session-Id must be the active coordinator session of its project (projects/landing-hold.service.ts:147), and the write is a compare-and-set on (id, runner.ownerId, TAKING or HELD) (projects/landing-hold.ts:585); projects/landing-hold-access.pg.spec.ts sends another account's",
+    "the hold is read by (id, runner.ownerId), 404 for another account's, then X-Orbit-Session-Id must be the active coordinator session of its project (projects/landing-hold.service.ts:171), and the write is a compare-and-set on (id, runner.ownerId, TAKING or HELD) (projects/landing-hold.ts:602); projects/landing-hold-access.pg.spec.ts sends another account's",
   'POST /runner/projects/:id/landings/:candidateId/policy-gate/plan':
     "verifies X-Orbit-Session-Id is a live POLICY_GATE session of runner.ownerId (projects/policy-gate.service.ts:345) and locks project_landing_candidate strictly by (candidateId, projectId, runner.ownerId) (projects/policy-gate.service.ts:415); another account's project or candidate answers 403/404 with nothing written; policy-gate-orchestration.pg.spec.ts exercises tenant and session boundaries",
   'POST /runner/projects/:id/landings/:candidateId/policy-gate/verdict':
@@ -969,7 +969,7 @@ export const RUNNER_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
   // landing subject with a work session of its task, so A's own request could not be answered by the route here.
   'GET /runner/landings/:id':
     "the calling session is read by (id, the runner's owner, this runner, a work session of a task) and the landing by "
-    + "(session id, the runner's owner, that task, its project) (sessions/sessions.service.ts:3454, 3463); anything else is "
+    + "(session id, the runner's owner, that task, its project) (sessions/sessions.service.ts:3674, 3680); anything else is "
     + "404 LANDING_NOT_THIS_SESSIONS_TASK and nothing is written; landing-fix-reads.pg.spec.ts case 5 sends its own landing, "
     + "another task's, another session's id, another runner and a session of no task",
   'GET /runner/help-ask/:read':
@@ -988,15 +988,15 @@ export const RUNNER_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
   'DELETE /runner/schedules/:id':
     "the schedule is read FOR UPDATE by (id, the runner's owner) and nothing else, so another account's id answers 404 SCHEDULE_NOT_FOUND before anything is written (schedules/schedules.service.ts:889)",
   'POST /runner/schedules/:id/run':
-    "the schedule is locked only when its owner is the runner's owner, else 404 SCHEDULE_NOT_FOUND before anything is written (schedules/schedule-runs.service.ts:888)",
+    "the schedule is locked only when its owner is the runner's owner, else 404 SCHEDULE_NOT_FOUND before anything is written (schedules/schedule-runs.service.ts:1141, :1684)",
   'GET /runner/conditions/:id':
     "read by (id, the runner's owner) and nothing else, 404 CONDITION_NOT_FOUND for another account's id (conditions/conditions.service.ts:445)",
   'POST /runner/schedule-runs/:id/stop':
-    "the run's schedule is locked only when its owner is the runner's owner, else 404 SCHEDULE_RUN_NOT_FOUND before anything is written (schedules/schedule-runs.service.ts:717, :888)",
+    "the run's schedule is locked only when its owner is the runner's owner, else 404 SCHEDULE_RUN_NOT_FOUND before anything is written (schedules/schedule-runs.service.ts:1193, :1684)",
   'POST /runner/main-checkout/:id/snapshot':
-    'the read is found by (id, the calling runner) only, so another machine\'s id answers 404 and nothing is stored (workspaces/main-checkout.service.ts:330); main-checkout.pg.spec.ts "the read goes through the runner" sends it from another runner',
+    'the read is found by (id, the calling runner) only, so another machine\'s id answers 404 and nothing is stored (workspaces/main-checkout.service.ts:429); main-checkout.pg.spec.ts "the read goes through the runner" sends it from another runner',
   'POST /runner/main-checkout/:id/result':
-    'the action is found by (id, the calling runner) only, 404 for another machine\'s, and every write after is keyed by that row (workspaces/main-checkout.service.ts:347)',
+    'the action is found by (id, the calling runner) only, 404 for another machine\'s, and every write after is keyed by that row (workspaces/main-checkout.service.ts:446)',
   // ── criteria met by confirmation (0545) ────────────────────────────────────────────────────────
   'POST /runner/projects/:id/criteria/:criterionId/confirmations': 'the criterion is read by (id, the project, the runner\'s owner as the project\'s owner) before anything is read or written, so another account\'s project or criterion answers 404 (projects/project-criterion-confirmation.service.ts:244), and the acting session must be that project\'s coordinator (403 otherwise)',
   'POST /runner/projects/:id/criteria/:criterionId/confirmations/withdraw': 'the criterion is read by (id, the project, the runner\'s owner as the project\'s owner) before anything is read or written, so another account\'s project or criterion answers 404 (projects/project-criterion-confirmation.service.ts:244), and the acting session must be that project\'s coordinator (403 otherwise)',
@@ -1965,9 +1965,9 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
   'POST /runner/projects/:id/landings/candidates header x-orbit-session-id':
     "looked up strictly under (id, runner.ownerId, deletedAt = null, finishedAt = null) and required to match project.coordinatorSessionId (projects/landing-candidate.service.ts:518); another account's session answers 403 LANDING_SUBMIT_COORDINATOR_ONLY with nothing written",
   'POST /runner/projects/:id/landings/:candidateId/hold/request header x-orbit-session-id':
-    "looked up under (id, runner.ownerId, deletedAt = null, finishedAt = null) and required to be the project's coordinator session (projects/landing-hold.service.ts:147); another account's session answers 403 LANDING_HOLD_COORDINATOR_ONLY with nothing written",
+    "looked up under (id, runner.ownerId, deletedAt = null, finishedAt = null) and required to be the project's coordinator session (projects/landing-hold.service.ts:171); another account's session answers 403 LANDING_HOLD_COORDINATOR_ONLY with nothing written",
   'POST /runner/landing-holds/:id/release header x-orbit-session-id':
-    "looked up under (id, runner.ownerId, deletedAt = null, finishedAt = null) and required to be the coordinator session of the hold's project (projects/landing-hold.service.ts:147); another account's session answers 403 LANDING_HOLD_COORDINATOR_ONLY with nothing written",
+    "looked up under (id, runner.ownerId, deletedAt = null, finishedAt = null) and required to be the coordinator session of the hold's project (projects/landing-hold.service.ts:171); another account's session answers 403 LANDING_HOLD_COORDINATOR_ONLY with nothing written",
   'POST /runner/projects/:id/landings/candidates taskIds[]':
     "queried strictly under (id, runner.ownerId, projectId) (projects/landing-candidate.service.ts:310); another account's taskId answers 404 with nothing written",
   'POST /runner/projects/:id/landings/candidates commits[].taskId':
@@ -2003,7 +2003,7 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     "compared with the merge operation of a session already found as the runner owner's own (github/push-as-me.service.ts:136); "
     + "it names nothing of its own, and one that is not that session's current operation answers 403 PUSH_AS_ME_REFUSED",
   'GET /runner/landings/:id header x-orbit-session-id':
-    "the calling session is taken only as a work session of the runner's owner on this runner (sessions/sessions.service.ts:3454), "
+    "the calling session is taken only as a work session of the runner's owner on this runner (sessions/sessions.service.ts:3674), "
     + 'so another account\'s session there finds nothing and the read answers 404 LANDING_NOT_THIS_SESSIONS_TASK, writing nothing; '
     + 'landing-fix-reads.pg.spec.ts case 5 sends it from another runner and as a session of no task',
   // ── the managed runner browser (docs/runner-browser-design.md §5) ─────────────────────────────────────
@@ -2049,13 +2049,13 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
   'POST /runner/guide-probe-result body outputs[].workspaceId':
     'never looked up: compared with the workspace ids the collection itself asked about, and an output naming any other is dropped (help/help-ask-probes.ts:139)',
   'POST /runner/main-checkout/:id/result body requestId':
-    'never looked up: compared with the requestId of the row the calling runner\'s own id named, and refused 400 when it differs (workspaces/main-checkout.service.ts:745)',
+    'never looked up: compared with the requestId of the row the calling runner\'s own id named, and refused 400 when it differs (workspaces/main-checkout.service.ts:913)',
   ...Object.fromEntries(['heldFor.projectId', 'heldFor.candidateId'].map((field) => [
     `POST /runner/main-checkout/:id/result body ${field}`,
-    'never read: the result is copied field by field without heldFor, which only the control plane fills in, from the hold on the branch of the row\'s own owner (workspaces/main-checkout.service.ts:909, :458); main-checkout.pg.spec.ts "push while main is held" sends one',
+    'never read: the result is copied field by field without heldFor, which only the control plane fills in, from the hold on the branch of the row\'s own owner (workspaces/main-checkout.service.ts:923-941, :455-460); main-checkout.pg.spec.ts "push while main is held" sends one',
   ])),
   'POST /runner/main-checkout/:id/result body targetSessionId':
-    'never looked up nor written anywhere it names: kept on the result as the runner reported it, and read only to title the line, by id, in the row\'s own initiating session\'s transaction (workspaces/main-checkout.service.ts:483)',
+    'never looked up nor written anywhere it names: kept on the result as the runner reported it, and read only to title the line, by id, in the row\'s own initiating session\'s transaction (workspaces/main-checkout.service.ts:635)',
   // ── criteria met by confirmation (0545) ────────────────────────────────────────────────────────
   'POST /runner/projects/:id/criteria/:criterionId/confirmations header x-orbit-session-id': 'compared with the coordinator pointer of a project read by (id, the runner\'s owner): a session of another account is never that pointer, so it is refused 403 (projects/project-criterion-confirmation.service.ts:259)',
   'POST /runner/projects/:id/criteria/:criterionId/confirmations/withdraw header x-orbit-session-id': 'compared with the coordinator pointer of a project read by (id, the runner\'s owner): a session of another account is never that pointer, so it is refused 403 (projects/project-criterion-confirmation.service.ts:259)',
@@ -2232,7 +2232,7 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     + '(background-job-wake.ts:147)',
   'POST /runner/sessions/:id/turn-complete body runtimeSessionId':
     'the engine\'s own id for its conversation, stored on the session the path names; the one reader that compared it '
-    + 'across accounts, the transcript import, compares within the account (sessions.service.ts:1449)',
+    + 'across accounts, the transcript import, compares within the account (sessions.service.ts:2597-2601)',
   'POST /runner/sessions/:id/finalize body claudeSessionId':
     'the engine\'s own id for its conversation, under its older name, stored as the next field is '
     + '(runner-api.controller.ts:6151)',
@@ -2600,7 +2600,7 @@ export const SHARED_BY_HAND: Readonly<Record<string, string>> = {
     + 'share-links.service.ts:428), the one 404 otherwise, before the stream reads or subscribes to anything',
   'GET /shared/:token/events/:seq':
     'a position in the link\'s own session\'s transcript, not an object: read WHERE session_id = the link\'s '
-    + '(sessions.service.ts:3719)',
+    + '(sessions.service.ts:7201)',
   'GET /shared/:token/docs/:slug':
     'a document slug of the link\'s own wiki space, not an object a caller can name: the space is the link\'s '
     + '(share-links.service.ts:378), and the slug is looked up among that space\'s own written documents — any '

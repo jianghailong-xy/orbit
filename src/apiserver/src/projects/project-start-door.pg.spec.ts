@@ -728,6 +728,7 @@ test('the owner starts a project in one write, once', {
       projectId: locked.id,
       projectTitle: 'locked-line 的项目',
       criteriaCount: 2,
+      confirmedById: ownerId,
       held: [{ id: locked.heldId, title: HELD }],
       heldCount: 1,
       settings: {

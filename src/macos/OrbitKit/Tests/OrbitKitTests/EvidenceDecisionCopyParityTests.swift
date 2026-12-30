@@ -365,7 +365,7 @@ final class EvidenceDecisionCopyParityTests: XCTestCase {
         XCTAssertEqual(EvidenceDecisions.receiptMeta(decided), "· rev 8 · by you")
         assertContains(web, "`· ${t('projects.evidenceDecisionRev', { revision: decided.evidenceRevision })} · ${byWho}`",
                        "the compact receipt's meta")
-        assertContains(web, "t(decided.decidedByType === 'AGENT' ? 'projects.evidenceReceiptByAgent' : 'projects.evidenceReceiptByYou')",
+        assertContains(web, "name ? t('projects.evidenceReceiptByMember', { name }) : t('projects.evidenceReceiptByYou')",
                        "who answered it")
 
         let sentBack = RecordedEvidenceDecision(

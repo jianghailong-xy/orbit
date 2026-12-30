@@ -18,7 +18,10 @@
  * so it shares the migrated database with every other spec. It drops nothing.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { Client } from 'pg';
 
@@ -504,5 +507,35 @@ test('0259 · the Watch data model', { skip, concurrency: 1, timeout: 300_000 },
       `SELECT count(*)::text AS n FROM "watch" WHERE "id" = $1`, [id('100')]);
     assert.equal(left.rows[0].n, '0',
       'an observation nobody can be told about is not an observation');
+  });
+
+  await t.test('2534 waits for a busy watch_target and applies once it is free, also a second time', async () => {
+    const migration = readFileSync(
+      path.resolve(__dirname, '../../prisma/migrations/2534_watch_landing_hold/migration.sql'), 'utf8');
+    const kinds = async () => (await client.query<{ def: string }>(
+      `SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'watch_target_kind_chk' AND convalidated`)).rows;
+    const migrated = await kinds();
+    assert.match(migrated[0]!.def, /LANDING_HOLD/);
+    // As it stood before 2534.
+    await client.query(`ALTER TABLE "watch_target" DROP CONSTRAINT "watch_target_kind_chk",
+      ADD CONSTRAINT "watch_target_kind_chk" CHECK ("target_kind" IN ('SESSION', 'TASK'))`);
+    const [holder, deploy] = [await connect(), await connect()];
+    try {
+      await holder.query('BEGIN');
+      await holder.query('LOCK TABLE "watch_target" IN ACCESS SHARE MODE');
+      let ended = false;
+      const applied = deploy.query(migration).then(() => null, (error: Error) => error).finally(() => { ended = true; });
+      // Longer than the 2 s it once asked for the lock.
+      await sleep(4_000);
+      assert.equal(ended, false, 'the migration ended while the table was held');
+      await holder.query('COMMIT');
+      assert.equal(await applied, null);
+      assert.deepEqual(await kinds(), migrated);
+      await deploy.query(migration);
+      assert.deepEqual(await kinds(), migrated);
+    } finally {
+      await holder.end();
+      await deploy.end();
+    }
   });
 });

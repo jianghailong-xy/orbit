@@ -292,17 +292,25 @@ export function holdUnreadable(error: unknown): null {
 /**
  * Bring a candidate's hold in line with the candidate, in the transaction that wrote it: every write that ends a
  * candidate, replaces it, or moves it into or out of AWAITING_OWNER calls this last. A candidate a catch-up replaced
- * hands its hold on, with the same limit; one that ended ends it. The caller holds the candidate's row. With a hold that
- * cannot be read the candidate goes on alone, and the minute's pass (`reapLandingHolds`) catches the hold up.
+ * hands its hold on, with the same limit; one that ended ends it. The caller holds the candidate's row.
+ *
+ * The candidate's write stands whatever happens here: a hold that cannot be read or written is left as it was, and ends at
+ * its limit. A conflict with another transaction is thrown, so that the whole transaction is tried again.
  */
 export async function followCandidateInTx(tx: Prisma.TransactionClient, candidateId: string, now = new Date()): Promise<void> {
-  // Only the reading may fail on its own: what is written below is undone with the candidate's own write.
-  const readable = await orWithoutHolds(tx, false, async () => {
-    await tx.landingHold.findFirst();
-    return true;
-  });
-  if (!readable) return;
-  await recordRoundEndInTx(tx, candidateId, now);
+  await tx.$executeRaw`SAVEPOINT landing_hold_follow`;
+  try {
+    await recordRoundEndInTx(tx, candidateId, now);
+    await moveHoldWithCandidateInTx(tx, candidateId, now);
+    await tx.$executeRaw`RELEASE SAVEPOINT landing_hold_follow`;
+  } catch (error) {
+    if (classifyTransactionFault(error).retryable) throw error;
+    logger.warn(`the hold of landing candidate ${candidateId} could not follow it, so the landing goes on without: ${(error as Error)?.message ?? error}`);
+    await tx.$executeRaw`ROLLBACK TO SAVEPOINT landing_hold_follow`;
+  }
+}
+
+async function moveHoldWithCandidateInTx(tx: Prisma.TransactionClient, candidateId: string, now: Date): Promise<void> {
   const hold = await lockLiveHoldInTx(tx, candidateId);
   if (!hold) return;
   const candidate = await tx.projectLandingCandidate.findUnique({

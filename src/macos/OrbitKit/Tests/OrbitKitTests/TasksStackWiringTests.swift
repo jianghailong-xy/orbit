@@ -268,4 +268,12 @@ final class TasksStackWiringTests: XCTestCase {
         XCTAssertTrue(close.contains("tasks.selectScope(scope)"),
                       "onto the list that was picked")
     }
+
+    /// A list whose only tasks are the ones under Happening now is not an empty one: both shells say so only once
+    /// neither part has a row.
+    func testAListIsEmptyOnlyWithNothingUnderHappeningNow() throws {
+        let condition = "if tasks.visible.isEmpty && tasks.visiblePinned.isEmpty {"
+        XCTAssertTrue(try appSource("Views/TasksView.swift").contains(condition))
+        XCTAssertTrue(try appSource("Views/MacTasksTable.swift").contains(condition))
+    }
 }

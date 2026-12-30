@@ -48,6 +48,7 @@ import {
 import { DEFAULT_MAIN_BRANCH, RUN_DELIVERY_ANCHOR, mainBranchName, revealRunDelivery } from '../lib/projectStart';
 import { useProjectIntegration } from '../lib/pollOwner';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
+import { useDecidedBy } from '../lib/teamAccount';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
@@ -466,6 +467,7 @@ function MergedRows({
 }): JSX.Element | null {
   const { t } = useLocale();
   const merged = promotion.merged;
+  const name = useDecidedBy()(merged?.byUserId);
   if (!merged) return null;
   const source = shortRef(promotion.sourceRef);
   const ordinals = landingCriteria(project);
@@ -475,7 +477,7 @@ function MergedRows({
       <Row k={t('sessions.approvalMergeCommit')}>
         <span className="promotion-mono">{shortSha(merged.sha)}</span>
         {` · ${t('projects.promoteMergeOf', { source })} · ${
-          merged.automatic ? t('projects.promoteByOrbit') : t('projects.mergeByYou')
+          merged.automatic ? t('projects.promoteByOrbit') : name ? t('projects.mergeByMember', { name }) : t('projects.mergeByYou')
         } · ${cardAgo(merged.at, now, t)}`}
       </Row>
       <Row k={t('projects.promoteNowOn', { branch: mainBranchName(promotion.upstreamRef) })}>

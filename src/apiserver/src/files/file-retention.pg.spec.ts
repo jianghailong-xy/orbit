@@ -1266,7 +1266,7 @@ test('Documents retention', { skip: !URL, concurrency: 1, timeout: 900_000 }, as
     assert.equal(receipt(withFile).citesFiles, true);
     assert.equal(receipt(withoutFile).citesFiles, false);
     assert.deepEqual(Object.keys(receipt(withFile)).sort(), [
-      'citesFiles', 'decidedAt', 'decidedByType', 'decision', 'evidenceRevision', 'note', 'projectId', 'projectPublicId', 'taskId', 'taskPublicId', 'title',
+      'citesFiles', 'decidedAt', 'decidedById', 'decidedByPublicId', 'decidedByType', 'decision', 'evidenceRevision', 'note', 'projectId', 'projectPublicId', 'taskId', 'taskPublicId', 'title',
     ], 'no citation, no envelope');
   });
 

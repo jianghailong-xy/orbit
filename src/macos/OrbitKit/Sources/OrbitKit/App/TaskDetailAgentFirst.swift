@@ -116,7 +116,7 @@ public enum TaskActivityItem: Equatable, Sendable, Identifiable {
     case filed(at: String?)
     case run(SessionRef)
     case evidenceSubmitted(revision: String, at: String?)
-    case evidenceDecided(revision: String, accepted: Bool, byOwner: Bool, at: String?)
+    case evidenceDecided(revision: String, accepted: Bool, byOwner: Bool, at: String?, decidedById: String? = nil)
     case comment(TaskComment)
 
     public var id: String {
@@ -124,7 +124,7 @@ public enum TaskActivityItem: Equatable, Sendable, Identifiable {
         case .filed: return "filed"
         case .run(let session): return "run-\(session.id)"
         case .evidenceSubmitted(let revision, _): return "evidence-\(revision)"
-        case .evidenceDecided(let revision, _, _, _): return "decision-\(revision)"
+        case .evidenceDecided(let revision, _, _, _, _): return "decision-\(revision)"
         case .comment(let comment): return "comment-\(comment.id)"
         }
     }
@@ -134,7 +134,7 @@ public enum TaskActivityItem: Equatable, Sendable, Identifiable {
         case .filed(let at): return at
         case .run(let session): return session.createdAt
         case .evidenceSubmitted(_, let at): return at
-        case .evidenceDecided(_, _, _, let at): return at
+        case .evidenceDecided(_, _, _, let at, _): return at
         case .comment(let comment): return comment.createdAt
         }
     }
@@ -213,26 +213,32 @@ extension TaskDetailLogic {
 
     /// The line beside the chip: which version, and who decided it when, or when it was submitted.
     public static func evidenceMeta(_ row: TaskEvidenceRevision, when: (String?) -> String,
-                                    l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+                                    l10n: OrbitL10n = OrbitL10n(.en), reader: TeamAccounts.Reader? = nil) -> String {
         guard let decision = row.decision else {
             return l10n.t(OrbitL10n.Projects.taskEvidenceMetaSubmitted,
                           ["revision": .text(row.revision), "time": .text(when(row.submittedAt))])
         }
         let byOwner = decision.decidedByType == "USER"
-        let key = decision.decision == "CONFIRM"
-            ? (byOwner ? OrbitL10n.Projects.taskEvidenceMetaAcceptedYou : OrbitL10n.Projects.taskEvidenceMetaAcceptedAgent)
-            : (byOwner ? OrbitL10n.Projects.taskEvidenceMetaSentBackYou : OrbitL10n.Projects.taskEvidenceMetaSentBackAgent)
-        return l10n.t(key, ["revision": .text(row.revision), "time": .text(when(decision.decidedAt))])
+        let accepted = decision.decision == "CONFIRM"
+        let params: [String: OrbitL10n.Argument] = ["revision": .text(row.revision), "time": .text(when(decision.decidedAt))]
+        guard byOwner else {
+            return l10n.t(accepted ? OrbitL10n.Projects.taskEvidenceMetaAcceptedAgent : OrbitL10n.Projects.taskEvidenceMetaSentBackAgent, params)
+        }
+        return l10n.decided(accepted ? OrbitL10n.Projects.taskEvidenceMetaAcceptedYou : OrbitL10n.Projects.taskEvidenceMetaSentBackYou,
+                            accepted ? OrbitL10n.Projects.taskEvidenceMetaAcceptedMember : OrbitL10n.Projects.taskEvidenceMetaSentBackMember,
+                            by: reader?.decidedBy(decision.decidedById, l10n: l10n), params)
     }
 
     /// Who decided it and when, after `evidenceOutcome`'s word; or when it was submitted.
     public static func evidenceDecidedLine(_ row: TaskEvidenceRevision, when: (String?) -> String,
-                                           l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+                                           l10n: OrbitL10n = OrbitL10n(.en), reader: TeamAccounts.Reader? = nil) -> String {
         guard let decision = row.decision else {
             return l10n.t(OrbitL10n.Projects.taskEvidenceSubmittedAt, ["time": .text(when(row.submittedAt))])
         }
-        return l10n.t(decision.decidedByType == "USER" ? OrbitL10n.Projects.taskEvidenceByYou : OrbitL10n.Projects.taskEvidenceByAgent,
-                      ["time": .text(when(decision.decidedAt))])
+        let time: [String: OrbitL10n.Argument] = ["time": .text(when(decision.decidedAt))]
+        guard decision.decidedByType == "USER" else { return l10n.t(OrbitL10n.Projects.taskEvidenceByAgent, time) }
+        return l10n.decided(OrbitL10n.Projects.taskEvidenceByYou, OrbitL10n.Projects.taskEvidenceByMember,
+                            by: reader?.decidedBy(decision.decidedById, l10n: l10n), time)
     }
 
     /// What the card says the work came to: the claim's first paragraph, which agents are asked to write for the owner.
@@ -337,7 +343,8 @@ extension TaskDetailLogic {
             items.append(.evidenceSubmitted(revision: row.revision, at: row.submittedAt))
             if let decision = row.decision {
                 items.append(.evidenceDecided(revision: row.revision, accepted: decision.decision == "CONFIRM",
-                                              byOwner: decision.decidedByType == "USER", at: decision.decidedAt))
+                                              byOwner: decision.decidedByType == "USER", at: decision.decidedAt,
+                                              decidedById: decision.decidedById))
             }
         }
         for comment in task.comments ?? [] { items.append(.comment(comment)) }
@@ -350,16 +357,22 @@ extension TaskDetailLogic {
     }
 
     /// An evidence entry's words on the timeline.
-    public static func activityText(_ item: TaskActivityItem, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
-        activitySegments(item, l10n: l10n).map { $0.map(\.plainText).joined() }
+    public static func activityText(_ item: TaskActivityItem, l10n: OrbitL10n = OrbitL10n(.en),
+                                    reader: TeamAccounts.Reader? = nil) -> String? {
+        activitySegments(item, l10n: l10n, reader: reader).map { $0.map(\.plainText).joined() }
     }
 
     /// The same, with the bold part as tag 0 (the web's `<strong>`).
-    public static func activitySegments(_ item: TaskActivityItem, l10n: OrbitL10n = OrbitL10n(.en)) -> [OrbitL10n.Segment]? {
+    public static func activitySegments(_ item: TaskActivityItem, l10n: OrbitL10n = OrbitL10n(.en),
+                                        reader: TeamAccounts.Reader? = nil) -> [OrbitL10n.Segment]? {
         switch item {
         case .evidenceSubmitted(let revision, _):
             return l10n.segments(OrbitL10n.Projects.taskActivitySubmitted, ["revision": .text(revision)])
-        case .evidenceDecided(let revision, let accepted, let byOwner, _):
+        case .evidenceDecided(let revision, let accepted, let byOwner, _, let decidedById):
+            if byOwner, let name = reader?.decidedBy(decidedById, l10n: l10n) {
+                return l10n.segments(accepted ? OrbitL10n.Projects.taskActivityAcceptedMember : OrbitL10n.Projects.taskActivitySentBackMember,
+                                     ["revision": .text(revision), "name": .text(name)])
+            }
             let key = accepted
                 ? (byOwner ? OrbitL10n.Projects.taskActivityAcceptedYou : OrbitL10n.Projects.taskActivityAcceptedAgent)
                 : (byOwner ? OrbitL10n.Projects.taskActivitySentBackYou : OrbitL10n.Projects.taskActivitySentBackAgent)

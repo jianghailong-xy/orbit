@@ -373,7 +373,7 @@ final class PromotionPlacementTests: XCTestCase {
                                 to: "private struct PromotionTasksRow: View")
         XCTAssertTrue(sheet.contains("PromotionCards.title(promotion, l10n: l10n)"),
                       "the record draws OrbitKit's heading rather than one composed here")
-        XCTAssertTrue(sheet.contains("PromotionCards.mergedLine(promotion, l10n: l10n)"),
+        XCTAssertTrue(sheet.contains("PromotionCards.mergedLine(promotion, l10n: l10n, reader: app?.teamReader)"),
                       "and OrbitKit's line, which is the one naming the commit that landed")
         XCTAssertTrue(sheet.contains("PromotionCards.nowOnMainLine(promotion, l10n: l10n)"),
                       "and what is on main now, by the tasks' names")

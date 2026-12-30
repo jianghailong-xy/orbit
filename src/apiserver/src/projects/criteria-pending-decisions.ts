@@ -738,6 +738,8 @@ export interface SettledCriteriaDecision {
   intentId: string;
   decision: CriteriaDecision;
   decidedAt: Date;
+  /** Who answered: a team's other members read their name on the receipt. */
+  decidedById: string;
   /** The seal the answer was given against. */
   baseSeal: string;
   /** The seal standing afterwards: `baseSeal` again for a REJECT, moved by an APPROVE. */
@@ -1116,7 +1118,7 @@ export async function recentlySettledCriteriaDecisions(
     orderBy: [{ decidedAt: 'desc' }, { intentId: 'desc' }],
     take: SETTLED_CRITERIA_DECISIONS_LIMIT,
     select: {
-      intentId: true, decision: true, decidedAt: true, baseSeal: true, resultingSeal: true,
+      intentId: true, decision: true, decidedAt: true, decidedById: true, baseSeal: true, resultingSeal: true,
       // The diff the answer was given against, for the rows that have one. Selected here rather
       // than fetched per card: it is on the row the answer is already being read off.
       diffSnapshot: true,

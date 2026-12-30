@@ -40,6 +40,7 @@ import {
 } from './wiki';
 import { wikiArticleCount, wikiCount, wikiIndexInitial, wikiPinyinCollator, wikiPlainWords, WIKI_INDEX_LETTERS } from './wikiArticles';
 import { wikiMonthDay } from './wikiReviewMode';
+import { DECIDED_BY_READER, type DecidedBy } from './teamAccount';
 
 type WikiT = Translator['t'];
 const enT: WikiT = englishTranslator.t;
@@ -400,9 +401,9 @@ export function wikiRecordName(note: Pick<WikiDocFootnoteView, 'kind' | 'seq' | 
   }
 }
 
-function withdrawClause(reason: Exclude<WikiDocWithdrawReason, 'out_of_scope'>, t: WikiT): string {
+function withdrawClause(reason: Exclude<WikiDocWithdrawReason, 'out_of_scope'>, t: WikiT, name: string | null): string {
   switch (reason) {
-    case 'rejected': return t('wiki.withdrawRejected');
+    case 'rejected': return name ? t('wiki.withdrawRejectedByMember', { name }) : t('wiki.withdrawRejected');
     case 'retired': return t('wiki.withdrawRetired');
     case 'superseded': return t('wiki.withdrawSuperseded');
     case 'anchor_changed': return t('wiki.withdrawAnchorChanged');
@@ -435,6 +436,7 @@ export function wikiMarkNote(
   doc: Pick<WikiDocView, 'footnotes' | 'entries'>,
   t: WikiT = activeT(),
   lang: UiLanguage = activeLang(),
+  decidedBy: DecidedBy = DECIDED_BY_READER,
 ): WikiMarkNote | null {
   const mark = wikiSentenceMark(sentence);
   if (mark === 'unsourced') {
@@ -466,7 +468,7 @@ export function wikiMarkNote(
     const entry = doc.entries.find((row) => row.id === sentence.withdrawn!.entryId);
     const name = entry ? `「${entry.title}」` : t('wiki.anEntryQuoteFallback');
     const day = wikiMonthDay(sentence.withdrawn.at, lang);
-    const clause = withdrawClause(sentence.withdrawn.reason, t);
+    const clause = withdrawClause(sentence.withdrawn.reason, t, decidedBy(null));
     return {
       title: t('wiki.markWithdrawnTitle'),
       text: day
@@ -777,10 +779,13 @@ export function wikiFootnotesSummary(footnotes: ReadonlyArray<Pick<WikiDocFootno
 // ── The entries under the document (mock 23 ⑧) ──────────────────────────────────────────────────
 
 /** An entry's line after `via` in the footnote list, and its own row's note: what happened to it. */
-export function wikiViaEntryStatus(entry: Pick<WikiDocViaEntry, 'status'>, t: WikiT = activeT()): string | null {
+export function wikiViaEntryStatus(entry: Pick<WikiDocViaEntry, 'status'>, t: WikiT = activeT(), decidedBy: DecidedBy = DECIDED_BY_READER): string | null {
+  // The entry keeps nobody's name: a team says a member did.
   switch (entry.status) {
-    case 'rejected':
-      return t('wiki.viaRejectedByYou');
+    case 'rejected': {
+      const name = decidedBy(null);
+      return name ? t('wiki.viaRejectedByMember', { name }) : t('wiki.viaRejectedByYou');
+    }
     case 'retired':
       return t('wiki.viaRetired');
     case 'superseded':
@@ -798,8 +803,9 @@ export function wikiViaEntryNote(
   entry: Pick<WikiDocViaEntry, 'id' | 'status'>,
   doc: Pick<WikiDocView, 'sections'>,
   t: WikiT = activeT(),
+  decidedBy: DecidedBy = DECIDED_BY_READER,
 ): string | null {
-  const status = wikiViaEntryStatus(entry, t);
+  const status = wikiViaEntryStatus(entry, t, decidedBy);
   const withdrawn: number[] = [];
   let count = 0;
   for (const section of doc.sections) {

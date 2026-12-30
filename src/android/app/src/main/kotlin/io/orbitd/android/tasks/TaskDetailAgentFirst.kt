@@ -3,6 +3,7 @@ package io.orbitd.android.tasks
 import io.orbitd.android.core.cards.*
 import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.teams.TeamAccounts
 import kotlinx.serialization.json.*
 import java.time.Duration
 import java.time.Instant
@@ -20,7 +21,9 @@ sealed interface TaskActivityItem {
         override val at get() = session.text("createdAt"); override val key get() = "run-${session.text("id")}"
     }
     data class EvidenceSubmitted(val revision: String, override val at: String?) : TaskActivityItem { override val key get() = "evidence-$revision" }
-    data class EvidenceDecided(val revision: String, val accepted: Boolean, val byOwner: Boolean, override val at: String?) : TaskActivityItem {
+    data class EvidenceDecided(val revision: String, val accepted: Boolean, val byOwner: Boolean, override val at: String?,
+        /** The person who decided, with [byOwner]. */
+        val decidedById: String? = null) : TaskActivityItem {
         override val key get() = "decision-$revision"
     }
     data class Comment(val comment: JsonObject) : TaskActivityItem {
@@ -99,19 +102,26 @@ fun TaskDetailLogic.evidenceOutcome(row: JsonObject, l10n: OrbitL10n = ENGLISH_T
 }
 
 /** The line beside the chip: which version, and who decided it when, or when it was submitted. */
-fun TaskDetailLogic.evidenceMeta(row: JsonObject, `when`: (String?) -> String, l10n: OrbitL10n = ENGLISH_TASK_WORDS): String {
+fun TaskDetailLogic.evidenceMeta(row: JsonObject, `when`: (String?) -> String, l10n: OrbitL10n = ENGLISH_TASK_WORDS,
+    reader: TeamAccounts.Reader? = null): String {
     val revision = evidenceRevision(row)
     val decision = row.obj("decision")
         ?: return l10n.t(Projects.taskEvidenceMetaSubmitted, mapOf("revision" to revision, "time" to `when`(row.text("submittedAt"))))
     val you = decision.text("decidedByType") == "USER"
+    val name = if (you) reader?.decidedBy(decision.text("decidedById"), l10n) else null
+    if (name != null) return l10n.t(if (decision.text("decision") == "CONFIRM") Projects.taskEvidenceMetaAcceptedMember else Projects.taskEvidenceMetaSentBackMember,
+        mapOf("revision" to revision, "name" to name, "time" to `when`(decision.text("decidedAt"))))
     val key = if (decision.text("decision") == "CONFIRM") { if (you) Projects.taskEvidenceMetaAcceptedYou else Projects.taskEvidenceMetaAcceptedAgent }
         else { if (you) Projects.taskEvidenceMetaSentBackYou else Projects.taskEvidenceMetaSentBackAgent }
     return l10n.t(key, mapOf("revision" to revision, "time" to `when`(decision.text("decidedAt"))))
 }
 
 /** Who decided it and when, after `evidenceOutcome`'s word; or when it was submitted. */
-fun TaskDetailLogic.evidenceDecidedLine(row: JsonObject, `when`: (String?) -> String, l10n: OrbitL10n = ENGLISH_TASK_WORDS): String {
+fun TaskDetailLogic.evidenceDecidedLine(row: JsonObject, `when`: (String?) -> String, l10n: OrbitL10n = ENGLISH_TASK_WORDS,
+    reader: TeamAccounts.Reader? = null): String {
     val decision = row.obj("decision") ?: return l10n.t(Projects.taskEvidenceSubmittedAt, mapOf("time" to `when`(row.text("submittedAt"))))
+    val name = if (decision.text("decidedByType") == "USER") reader?.decidedBy(decision.text("decidedById"), l10n) else null
+    if (name != null) return l10n.t(Projects.taskEvidenceByMember, mapOf("name" to name, "time" to `when`(decision.text("decidedAt"))))
     return l10n.t(if (decision.text("decidedByType") == "USER") Projects.taskEvidenceByYou else Projects.taskEvidenceByAgent,
         mapOf("time" to `when`(decision.text("decidedAt"))))
 }
@@ -204,7 +214,7 @@ fun TaskDetailLogic.activity(task: JsonObject, evidence: List<JsonObject>): List
         items += TaskActivityItem.EvidenceSubmitted(revision, row.text("submittedAt"))
         row.obj("decision")?.let { decision ->
             items += TaskActivityItem.EvidenceDecided(revision, decision.text("decision") == "CONFIRM", decision.text("decidedByType") == "USER",
-                decision.text("decidedAt"))
+                decision.text("decidedAt"), decision.text("decidedById"))
         }
     }
     task.objects("comments").forEach { items += TaskActivityItem.Comment(it) }
@@ -213,9 +223,11 @@ fun TaskDetailLogic.activity(task: JsonObject, evidence: List<JsonObject>): List
 }
 
 /** An evidence entry's words on the timeline. */
-fun TaskDetailLogic.activityText(item: TaskActivityItem, l10n: OrbitL10n = ENGLISH_TASK_WORDS): String? = when (item) {
+fun TaskDetailLogic.activityText(item: TaskActivityItem, l10n: OrbitL10n = ENGLISH_TASK_WORDS, reader: TeamAccounts.Reader? = null): String? = when (item) {
     is TaskActivityItem.EvidenceSubmitted -> l10n.t(Projects.taskActivitySubmitted, mapOf("revision" to item.revision))
-    is TaskActivityItem.EvidenceDecided -> l10n.t(when {
+    is TaskActivityItem.EvidenceDecided -> (if (item.byOwner) reader?.decidedBy(item.decidedById, l10n) else null)?.let {
+        l10n.t(if (item.accepted) Projects.taskActivityAcceptedMember else Projects.taskActivitySentBackMember, mapOf("revision" to item.revision, "name" to it))
+    } ?: l10n.t(when {
         item.accepted && item.byOwner -> Projects.taskActivityAcceptedYou
         item.accepted -> Projects.taskActivityAcceptedAgent
         item.byOwner -> Projects.taskActivitySentBackYou
