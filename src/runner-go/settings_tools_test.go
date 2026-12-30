@@ -314,6 +314,19 @@ func TestSettingsCLISendsWhatTheToolSends(t *testing.T) {
 		t.Errorf("settings propose printed %s", out.String())
 	}
 
+	// The DingTalk bot's model: an object, or null to follow the workspace again.
+	for value, sent := range map[string]interface{}{
+		`{"provider":"my-key","model":"glm-5.3"}`: map[string]interface{}{"provider": "my-key", "model": "glm-5.3"},
+		"null": nil,
+	} {
+		if err := cmdSettingsCLI([]string{"propose", "--set", "dingtalkSessionModel=" + value, "--why", "You asked.", "--json"}, &out); err != nil {
+			t.Fatal(err)
+		}
+		if want := map[string]interface{}{"dingtalkSessionModel": sent}; !reflect.DeepEqual(fake.body["changes"], want) {
+			t.Errorf("dingtalkSessionModel=%s sent %#v", value, fake.body["changes"])
+		}
+	}
+
 	// A refusal is the command's error, with the server's code.
 	fake.refuse.status, fake.refuse.body = http.StatusConflict, `{"code":"SETTINGS_ALREADY_SET","message":"Every setting proposed already has that value; nothing was filed."}`
 	if err := cmdSettingsCLI([]string{"propose", "--set", "theme=dark", "--why", "x"}, &out); err == nil || !strings.Contains(err.Error(), "SETTINGS_ALREADY_SET") {
