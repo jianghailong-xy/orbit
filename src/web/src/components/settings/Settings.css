@@ -1821,7 +1821,7 @@ button.sandbox-type[aria-pressed='true'] {
   white-space: normal;
 }
 /* So is why one waits: what its account's plan holds says the reason and what helps. */
-.sandbox-trouble-row[data-sandbox-state='QUEUED'] .sandbox-account-facts {
+.sandbox-account-row[data-sandbox-state='QUEUED'] .sandbox-account-facts {
   white-space: normal;
 }
 .sandbox-account-facts a {
