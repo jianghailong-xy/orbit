@@ -790,8 +790,11 @@ test('push while main is held: refused with who holds it and until when; normal 
   assert.equal(after.status, 'pending');
   const [normal] = await handed();
   assert.equal(normal!.command.heldBranches, undefined);
-  await pushed(normal!);
+  // Who holds a branch is the control plane's to say, not a runner's.
+  await pushed(normal!, { heldFor: { projectId: randomUUID(), candidateId: randomUUID(), title: 'made up', private: false }, heldUntil: new Date().toISOString() });
   assert.equal(await stateOf(after.requestId), 'finished');
+  const { result } = await w.prisma.mainCheckoutRequest.findFirstOrThrow({ where: { requestId: after.requestId } });
+  assert.deepEqual([(result as { heldFor?: unknown }).heldFor, (result as { heldUntil?: unknown }).heldUntil], [undefined, undefined]);
 });
 
 test('push asked for before main was held: refused when it is handed out, and by the runner when its upstream is held', { skip }, async (t) => {
