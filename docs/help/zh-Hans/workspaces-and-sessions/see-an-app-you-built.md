@@ -19,11 +19,9 @@ summary: 在任何设备上打开 Agent 在 Orbit Cloud 上做好的网页应用
 
 告诉 Agent：“我想边改边看效果。”它会给你一个跟随会话文件的链接，保存的改动通常一两秒内就会显示。这个链接同样只有你能打开。
 
-沙箱停止、Agent 的运行彻底失败或会话结束后，它就不再工作，但链接不变。
+在 **Orbit Cloud 托管 Runner** 上，只要沙箱仍在运行，链接就可用；Agent 回合失败不会断开文件连接，预览会在沙箱停止或你结束、完成、删除会话时停止。**Sandboxes** 行里的 **Start again** 会自动重新连接文件并在同一链接上启动应用，不需要 Agent 或模型。那一行会显示当前在等什么（例如 **Connecting the app's files**）。如果失败，原因旁边的 **Try again** 作用相同。
 
-在 **Orbit Cloud 托管 Runner** 上，会话 **Sandboxes** 行里的 **Start again** 会自动重新连接这些文件，然后在同一链接上再次启动应用，不需要 Agent 或模型。那一行会显示当前在等什么（例如 **Connecting the app's files**）。如果失败，原因旁边有 **Try again**，作用相同。
-
-在 **你自己的机器** 上，或对 **此功能发布之前** 做的预览，Orbit 不会替你重连文件：请让 Agent 连接文件，再按 **Start again** 或 **Try again**。
+在 **你自己的机器** 上，或对 **此功能发布之前** 做的预览，Orbit 不会替你重连文件。请在沙箱仍在运行时让 Agent 连接文件，再按 **Start again** 或 **Try again**。
 
 ## 它什么时候停止
 
@@ -41,7 +39,7 @@ summary: 在任何设备上打开 Agent 在 Orbit Cloud 上做好的网页应用
 2. 按输入框上方的 **Sandboxes**。
 3. 在应用那一行按 **Start again**。
 
-它通常在一分钟内启动，链接不变，并再运行两小时。如果 Orbit Cloud 已满，那一行会显示 **Waiting for room, then it starts**。如果托管 Runner 当时在休眠，**Start again** 会唤醒它，按钮旁有说明。这不需要 Agent 或模型，所以模型用量用完时也能用——在 Orbit Cloud Runner 上，[边改边看](#边改边看)的链接也适用。
+它通常在一分钟内启动，链接不变，并再运行两小时。如果 Orbit Cloud 已满，那一行会显示 **Waiting for room, then it starts**。如果托管 Runner 当时在休眠，**Start again** 会唤醒它，按钮旁有说明。这不需要 Agent 或模型，所以模型用量用完时也能用，在 Orbit Cloud Runner 上 [边改边看](#边改边看) 的链接也适用。
 
 - 如果那一行说没有保存启动命令，**Start again** 会唤醒沙箱，但你需要让 Agent 启动应用。
 - 如果它说会话已结束，先给会话发一条消息重新打开它。

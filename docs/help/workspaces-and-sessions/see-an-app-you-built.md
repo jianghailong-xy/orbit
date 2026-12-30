@@ -25,11 +25,9 @@ A link that starts with `http://localhost` does not work: it names the agent's m
 
 Ask the agent: "I want to see my changes as I edit." It gives you a link that follows the session's files, and a saved change usually shows up in a second or two. Only you can open that link too.
 
-It works until the sandbox stops, the agent's run fails for good or the session ends. The link stays the same.
+On an **Orbit Cloud runner**, the link stays up while the sandbox runs. A failed agent turn does not disconnect the files; the preview stops when the sandbox stops or you end, complete or delete the session. **Start again** on the Sandboxes row reconnects those files by itself, then starts the app again at the same link. No agent or model is needed. The row says what it is waiting for (for example **Connecting the app's files**). If something fails, **Try again** beside the reason does the same.
 
-On an **Orbit Cloud runner**, **Start again** on the session's Sandboxes row reconnects those files by itself, then starts the app again at the same link—no agent or model. The row says what it is waiting for (for example **Connecting the app's files**). If something fails, **Try again** beside the reason does the same.
-
-On **your own machine**, or for a preview made **before** this was released, Orbit does not reconnect the files for you: ask the agent to connect them, then use **Start again** or **Try again**.
+On **your own machine**, or for a preview made **before** this was released, Orbit does not reconnect the files for you. Ask the agent to connect them while the sandbox is still running, then use **Start again** or **Try again**.
 
 ## When it stops
 
@@ -47,7 +45,7 @@ The link then shows **This preview is stopped**. If you still see the app, your 
 2. Press **Sandboxes** above the composer.
 3. On the app's row, press **Start again**.
 
-It usually starts within a minute, at the same link, and runs for two more hours. If Orbit Cloud is full, the row says **Waiting for room, then it starts**. If your managed runner was asleep, **Start again** wakes it; the row says so beside the button. No agent or model is needed, so this works when your model is out of usage— including a link that [follows your changes](#see-your-changes-as-you-edit) on an Orbit Cloud runner.
+It usually starts within a minute, at the same link, and runs for two more hours. If Orbit Cloud is full, the row says **Waiting for room, then it starts**. If your managed runner was asleep, **Start again** wakes it; the row says so beside the button. No agent or model is needed, so this works when your model is out of usage, including a link that [follows your changes](#see-your-changes-as-you-edit) on an Orbit Cloud runner.
 
 - If the row says that no start command was saved, **Start again** wakes the sandbox, but you have to ask the agent to start the app.
 - If it says that the session was ended, send the session a message to reopen it first.
