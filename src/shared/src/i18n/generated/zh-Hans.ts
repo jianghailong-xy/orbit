@@ -375,7 +375,7 @@ export const messages: Messages = {
   "common.helpAskUnclassifiedCause": [["text","原因尚未识别"]],
   "common.helpQuestionsEmptyHint": [["text","点击“询问助手”，或 Orbit 中头像旁的 ✦。"]],
   "common.helpNoArticlesMatch": [["text","没有匹配的文章"]],
-  "common.guideTitle": [["text","助手"]],
+  "common.guideTitle": [["text","Orbit 助手"]],
   "common.guideWhy": [["text","✦ 为什么？"]],
   "common.guideNewConversation": [["text","新对话"]],
   "common.guideHistory": [["text","历史对话"]],

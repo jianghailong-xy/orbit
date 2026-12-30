@@ -382,7 +382,7 @@ describe('an article page', () => {
     await act(async () => ask.querySelector<HTMLButtonElement>('.guide-pill')!.click());
     await settle();
     const panel = container.querySelector<HTMLElement>('aside.guide-panel')!;
-    expect(panel.getAttribute('aria-label')).toBe('Assistant');
+    expect(panel.getAttribute('aria-label')).toBe('Orbit Assistant');
     expect(panel.querySelector('[data-help-pane="ask"]')?.getAttribute('data-help-article')).toBe('machine-offline');
     expect(panel.querySelector('[data-help-ask-chip]')!.textContent).toContain('Article: A machine shows Offline');
   });
@@ -599,7 +599,7 @@ describe('the /help home', () => {
   it('signed in, Ask the assistant opens the guide’s panel docked beside the page, and Esc closes it', async () => {
     signIn();
     await visit('/help');
-    const guide = () => container.querySelector('aside.guide-panel[aria-label="Assistant"]');
+    const guide = () => container.querySelector('aside.guide-panel[aria-label="Orbit Assistant"]');
     expect(guide(), 'closed until asked').toBeNull();
 
     await act(async () => (container.querySelector('.help-ask') as HTMLButtonElement).click());
@@ -609,7 +609,7 @@ describe('the /help home', () => {
     expect(shell.lastElementChild).toBe(guide());
     // Only the panel's drag handle stands between them.
     const handle = guide()!.previousElementSibling;
-    expect(handle?.getAttribute('aria-label')).toBe('Resize Assistant');
+    expect(handle?.getAttribute('aria-label')).toBe('Resize Orbit Assistant');
     expect(handle?.previousElementSibling?.classList.contains('help-main')).toBe(true);
     expect(guide()!.querySelector('[data-help-pane]')?.getAttribute('data-help-pane')).toBe('ask');
 

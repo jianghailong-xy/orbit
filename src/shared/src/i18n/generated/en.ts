@@ -375,7 +375,7 @@ export const messages: Messages = {
   "common.helpAskUnclassifiedCause": [["text","Cause not classified"]],
   "common.helpQuestionsEmptyHint": [["text","Press Ask the assistant, or ✦ beside your avatar in Orbit."]],
   "common.helpNoArticlesMatch": [["text","No articles match"]],
-  "common.guideTitle": [["text","Assistant"]],
+  "common.guideTitle": [["text","Orbit Assistant"]],
   "common.guideWhy": [["text","✦ Why?"]],
   "common.guideNewConversation": [["text","New conversation"]],
   "common.guideHistory": [["text","Past conversations"]],

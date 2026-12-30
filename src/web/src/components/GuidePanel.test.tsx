@@ -15,7 +15,7 @@ import { GuidePanel } from './GuidePanel';
 import { HelpDrawer } from './HelpDrawer';
 
 /**
- * The guide's own panel (board docs/mocks/guide-in-ask/04 ④): the ✦ mark and "Assistant" in the header, new conversation
+ * The guide's own panel (board docs/mocks/guide-in-ask/04 ④): the ✦ mark and "Orbit Assistant" in the header, new conversation
  * (＋), past conversations (◷), close; the guide's hello, the composer asking the guide, read-only until the owner
  * approves; the foot linking to the Help center. The real panel and both providers over a stand-in server answering
  * the Ask doors, which the guide uses unchanged.
@@ -247,12 +247,12 @@ describe('the panel (board 04 ④)', () => {
     expect([...container.querySelectorAll('button')].filter((b) => b.textContent === '✦ Why?')).toEqual([]);
   });
 
-  it('has the ✦ mark and "Assistant" in the header, with new conversation, past conversations and close', async () => {
+  it('has the ✦ mark and "Orbit Assistant" in the header, with new conversation, past conversations and close', async () => {
     await mount();
-    expect(panel()!.getAttribute('aria-label')).toBe('Assistant');
+    expect(panel()!.getAttribute('aria-label')).toBe('Orbit Assistant');
     const head = panel()!.querySelector('header')!;
     expect(head.querySelector('.guide-mark')!.textContent).toBe('✦');
-    expect(head.querySelector('h2')!.textContent).toBe('✦Assistant');
+    expect(head.querySelector('h2')!.textContent).toBe('✦Orbit Assistant');
     expect([...head.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))).toEqual([
       'New conversation',
       'Past conversations',
@@ -266,7 +266,7 @@ describe('the panel (board 04 ④)', () => {
   it('is dragged wider by its left edge, and the Help center over it opens at the same width', async () => {
     await mount();
     expect(panel()!.style.width).toBe('380px');
-    const handle = container.querySelector<HTMLElement>('[aria-label="Resize Assistant"]')!;
+    const handle = container.querySelector<HTMLElement>('[aria-label="Resize Orbit Assistant"]')!;
     const pointer = (type: string, x: number) => act(async () => {
       handle.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, isPrimary: true, clientX: x }));
     });
@@ -281,7 +281,7 @@ describe('the panel (board 04 ④)', () => {
     await act(async () => {
       help.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, bubbles: true }));
     });
-    await click(button('Back to Assistant')!);
+    await click(button('Back to Orbit Assistant')!);
     expect(panel()!.style.width).toBe('440px');
   });
 
@@ -399,7 +399,7 @@ describe('the panel and the Help center link both ways (board 04 ③④)', () =>
     expect(drawer()!.getAttribute('aria-label')).toBe('Help center');
     expect(panel(), 'the panel waits under the Help center').toBeNull();
 
-    await click(drawer()!.querySelector<HTMLElement>('[aria-label="Back to Assistant"]')!);
+    await click(drawer()!.querySelector<HTMLElement>('[aria-label="Back to Orbit Assistant"]')!);
     expect(drawer()).toBeNull();
     expect(panel()).toBeTruthy();
   });
@@ -411,7 +411,7 @@ describe('the panel and the Help center link both ways (board 04 ③④)', () =>
     expect(drawer()!.querySelector('[data-help-pane="article"]')?.getAttribute('data-help-slug')).toBe('a-machine-shows-offline');
     expect(panel()).toBeNull();
 
-    await click(drawer()!.querySelector<HTMLElement>('[aria-label="Back to Assistant"]')!);
+    await click(drawer()!.querySelector<HTMLElement>('[aria-label="Back to Orbit Assistant"]')!);
     expect(panel()!.querySelector('[data-help-ask-session]')?.getAttribute('data-help-ask-session')).toBe('s-ask');
   });
 });
