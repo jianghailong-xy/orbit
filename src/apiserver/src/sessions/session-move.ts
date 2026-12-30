@@ -46,6 +46,8 @@ export const MOVE_REFUSAL = {
   /** The move itself only takes a released session, and `POST /sessions/:id/move` releases an idle one first; this
    *  is a session that a new message woke up again in between. */
   END: 'The session is working again. Try again when it’s idle.',
+  /** Something changed the session while the new machine fetched its branch: a message, or an edit of the session. */
+  CHANGED: 'The session or machine changed during the move. Try again.',
   /** The move asked the session's runner to let it go, and the runner was still committing what the session left
    *  uncommitted when the move stopped waiting. */
   RELEASE_TIMED_OUT: 'The session’s work is still being saved, so it wasn’t moved. Try again in a moment.',

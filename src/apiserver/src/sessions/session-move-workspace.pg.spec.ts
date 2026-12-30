@@ -45,6 +45,7 @@ import { uuidToBase62 } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { endStreams } from '../common/graceful-stop';
 import { publicIdHeaders } from '../common/public-id-headers';
 import { PublicIdExceptionFilter } from '../common/public-id.filter';
 import { PublicIdInterceptor } from '../common/public-id.interceptor';
@@ -1157,11 +1158,24 @@ test('moving a session to another workspace: the panel, the move, its refusals a
       assert.deepEqual(await lines(id), ['Moving to mac-mini…', "Couldn't move to mac-mini"]);
     });
 
-    await t.test('the apiserver stops: the switch ends at once and can be made again', async () => {
+    await t.test('the session is already running again: its runner is handed the failure line to number', async () => {
+      const id = await create('Running again');
+      const running = await start(id);
+      await db.session.update({ where: { id }, data: { turnState: 'IN_FLIGHT', endReason: null, finishedAt: null } });
+      const answer = await running.answer;
+      assert.equal(answer.status, 409, answer.text);
+      assert.equal(answer.json.message, 'The session or machine changed during the move. Try again.');
+      await onSource(id);
+      assert.deepEqual(await lines(id), ['Moving to mac-mini…'], 'a line written past a live runner takes its next number');
+      const [turn] = await db.conversationTurn.findMany({ where: { sessionId: id } });
+      assert.deepEqual([turn.kind, turn.status, turn.content], ['notice', 'PENDING', JSON.stringify({ notice: "Couldn't move to mac-mini" })]);
+    });
+
+    await t.test('the apiserver is killed: its attempt lapses and the switch can be made again', async () => {
       const id = await create('Stopped server');
       const cut = await start(id);
       await stillMoving(cut.answer);
-      // An apiserver that is killed cannot clean up. Its attempt stops being renewed, and blocks no longer than before.
+      // It cannot clean up. Its attempt is no longer renewed, so it blocks the next switch for at most REQUEST_MS.
       const held = await attemptOf(id);
       assert.ok(held!.expiresAt.getTime() <= Date.now() + REQUEST_MS, 'the attempt outlives its server');
       await db.sessionMachineMove.update({ where: { sessionId: id }, data: { expiresAt: new Date(0), operationId: 'dead-server' } });
@@ -1171,6 +1185,20 @@ test('moving a session to another workspace: the panel, the move, its refusals a
       await again.confirm();
       assert.equal((await again.answer).status, 201);
       await onTarget(id);
+    });
+
+    // Last: a stop is for the whole process.
+    await t.test('the apiserver is stopped: the running switch is taken back before the database closes', async () => {
+      const id = await create('Stopped server');
+      const cut = await start(id);
+      await stillMoving(cut.answer);
+      endStreams();
+      await sessions.onModuleDestroy();
+      assert.equal(await attemptOf(id), null, 'nothing is left to block the next switch');
+      await cut.confirm();
+      const kept = await onSource(id);
+      assert.notEqual(kept.finished_at, null);
+      assert.deepEqual(await lines(id), ['Moving to mac-mini…', "Couldn't move to mac-mini"]);
     });
   });
 });
