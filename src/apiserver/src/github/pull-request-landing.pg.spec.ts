@@ -89,6 +89,8 @@
  *  (31) A LAND_PROMOTION job is not handed out while main is held, and is in its turn afterwards, behind the pull request
  *       that waited longer. One claimed in the instant the hold was taken is given back.
  *  (32) A hold being taken waits for a merge Orbit has asked GitHub for, and gives up on it after 2 minutes.
+ *  (34) With no repository switched on, or a hold that cannot be read, a pull request merges as soon as GitHub allows and a
+ *       LAND_PROMOTION job is handed out at once, whatever hold is there.
  */
 process.env.PROVIDER_SECRET_KEY = process.env.PROVIDER_SECRET_KEY || `pull-request-landing-pg-${Math.random()}`;
 process.env.PUBLIC_ORIGIN = 'https://orbit.example.test';
@@ -3688,4 +3690,38 @@ test('(33) a pull request and a LAND_PROMOTION that waited are in the figures of
   assert.deepEqual([summary.merges_delayed, summary.merges_sent, summary.median_merge_wait_minutes], [0, 0, null], 'the trial is judged on session merges alone');
   assert.deepEqual(holds.map((one) => [one.merges_delayed, one.pull_requests_delayed, one.promotions_delayed, one.projects_delayed, one.skipped]),
     [[0, 2, 2, 4, 2], [0, 0, 0, 0, 0]]);
+});
+
+test('(34) with the switch unset, or a hold that cannot be read, a pull request merges at once and a LAND_PROMOTION job is handed out', { skip: !URL_, concurrency: 1, timeout: 300_000 }, async (t) => {
+  const { h, world, ownerId, cloud, holder, door, pushed, pull, merges } = await mainToHold(t, 'switched-off');
+  const goesIn = async (title: string) => {
+    const before = merges().length;
+    // `pushed` asserts that the job is handed out at the next heartbeat.
+    const { pullRequestId, jobId, head } = await pushed(title);
+    await door.advance([pullRequestId]);
+    const merged = await pull(pullRequestId);
+    assert.deepEqual([merged.state, merged.mergeHeldAt, merged.mergeSkippedAt], ['MERGED', null, null], title);
+    assert.deepEqual(merges().slice(before), [head], `${title}: GitHub is asked once`);
+    assert.equal((await h.job(jobId)).state, 'LANDED');
+    return merged;
+  };
+  const hold = await world.start(holder, new Date());
+  assert.equal(hold.state, 'HELD');
+
+  const repos = process.env.ORBIT_LANDING_HOLD_REPOS;
+  delete process.env.ORBIT_LANDING_HOLD_REPOS;
+  assert.equal((await goesIn('The switch is unset')).mergingAt, null);
+  assert.deepEqual(await world.holdOf(hold.id), hold, 'the hold from before is neither used nor changed');
+
+  process.env.ORBIT_LANDING_HOLD_REPOS = repos;
+  await h.prisma.$executeRaw`ALTER TABLE "landing_hold" RENAME TO "landing_hold_gone"`;
+  try {
+    await goesIn('The hold cannot be read');
+  } finally {
+    await h.prisma.$executeRaw`ALTER TABLE "landing_hold_gone" RENAME TO "landing_hold"`;
+  }
+
+  // The same landing does wait where the hold can be read, so what went in above is not the test's doing.
+  await h.queuedLanding(ownerId, cloud, 'Main is held');
+  assert.deepEqual(await h.beat(cloud.runnerId, true), []);
 });

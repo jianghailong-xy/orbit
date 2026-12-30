@@ -1860,6 +1860,19 @@ test('LAND: reports wait for the turn, then queue the ordinary merge check and r
   assert.equal((await runOf(run.id)).summary, landed.summary, 'replay does not append again');
 });
 
+test('LAND: with no repository switched on for holds, a merge that waits on its pull request is asked for on each pass, as before', { skip }, async () => {
+  assert.equal(process.env.ORBIT_LANDING_HOLD_REPOS, undefined);
+  const { w, run, sessionId } = await landFixture('land-pull-request');
+  await runs.report(w.ownerId, sessionId, { outcome: 'CHANGED', key: 'engine@pull', summary: 'Bumped the engine.' });
+  await db.session.update({ where: { id: sessionId }, data: { turnState: null } });
+  await runs.landReportedRuns();
+  const { mergeOperationId } = await db.session.findUniqueOrThrow({ where: { id: sessionId } });
+  await db.session.update({ where: { id: sessionId }, data: { mergeStatus: 'pull_request' } });
+  await runs.landReportedRuns();
+  const again = await db.session.findUniqueOrThrow({ where: { id: sessionId } });
+  assert.deepEqual([again.mergeStatus, again.mergeOperationId !== mergeOperationId, (await runOf(run.id)).landingStatus], ['pending', true, 'MERGING']);
+});
+
 test('LAND: after the report, a leftover watch or the owner\'s Stop still lands; an end asked for does not', { skip }, async () => {
   for (const after of ['watch', 'stop', 'end'] as const) {
     const { w, run, sessionId } = await landFixture(`land-after-${after}`);
