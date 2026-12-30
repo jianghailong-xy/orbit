@@ -30,6 +30,7 @@ import { resolveFeishuLocale } from './feishu-locale';
 import { alertWords, quoteOf } from './feishu-quoted-message';
 import { messageContentOf, type FeishuMessageFile } from './feishu-message-content';
 import { openSlotStarted, releaseOpenSlot, reserveOpenSlot, type FeishuOpenRequest } from './feishu-open-limits';
+import { FeishuChatRouteService, feishuMakeGroupReplies } from './feishu-chat-route.service';
 import { FeishuOutbound, feishuDedupeUuid } from './feishu-outbound';
 import { feishuViewerOf } from './feishu-member';
 import { credentialsOf, FeishuOwnerService, type FeishuOwnerApp } from './feishu-owner.service';
@@ -124,6 +125,9 @@ export function directCommandOf(text: string): 'help' | 'status' | null {
   return word === 'help' || word === 'status' ? word : null;
 }
 
+/** `/group`, alone or with the group's name (§8.5). */
+const NEW_GROUP = /^\/group(?:\s+([\s\S]+))?$/i;
+
 /**
  * The clientTurnId of a turn a Feishu event writes: derived from the app and the event, so the event handled twice
  * names the same turn. Prefixed, never a bare derived UUID: that is the key of a turn Orbit wrote itself
@@ -164,6 +168,7 @@ export function refusalWords(error: HttpException, locale: UiLanguage = 'en'): s
  *     message back in the inbox, which then starts it as any new message. A refusal
  *     before the session is written (no runner, a disabled workspace, a signed-out engine) is answered and nothing is
  *     made.
+ *   - `/group [name]`, sent as such a reply, makes a group that follows S (§8.5, FeishuChatRouteService.makeGroup).
  *   - `help` and `status` answer; a kind of message the bot cannot read (a sticker, a card)
  *     is answered `FEISHU_DIRECT_REPLIES.unsupported`.
  *   - The images, files, audio and video of a message go with its words as attachments (FeishuAttachments). One that
@@ -185,6 +190,7 @@ export class FeishuDirectService {
     private readonly attachments: FeishuAttachments,
     @Inject(forwardRef(() => SessionsService)) private readonly sessions: SessionsService,
     @Inject(forwardRef(() => PushService)) private readonly push: PushService,
+    private readonly chats: FeishuChatRouteService,
   ) {}
 
   /** One direct message from the owner, not an owner code or `disconnect`. */
@@ -195,6 +201,11 @@ export class FeishuDirectService {
     const replies = feishuDirectReplies(resolvedLocale);
     if (message.text === null) {
       await this.owner.replyTo(app, message.messageId, replies.nonText);
+      return;
+    }
+    const group = NEW_GROUP.exec(message.text);
+    if (group) {
+      await this.group(app, actor, message, group[1], resolvedLocale);
       return;
     }
     if (message.rootId || message.parentId) {
@@ -425,6 +436,15 @@ export class FeishuDirectService {
       toast: { type: 'success', content: replies.workspaceChosen(workspace.name) },
       card: { type: 'raw', data: renderWorkspaceChosenCard(workspace.name, resolvedLocale, requeued.count > 0) },
     };
+  }
+
+  /** `/group`: a group for the session the message replies to, which has to be one the sender sees. */
+  private async group(app: FeishuDirectApp, actor: FeishuActor, message: DirectMessage, name: string | undefined, locale: UiLanguage): Promise<void> {
+    const sessionId = await this.sessionOfChain(app, message);
+    const answer = !sessionId || (await hiddenWork(this.prisma, feishuViewerOf(actor), [sessionId])).has(sessionId)
+      ? feishuMakeGroupReplies(locale).which
+      : await this.chats.makeGroup(app, actor, message.messageId, sessionId, name, locale);
+    if (answer) await this.owner.replyTo(app, message.messageId, answer);
   }
 
   /** A reply: a turn of the session its chain belongs to (§7.3, 1). */
