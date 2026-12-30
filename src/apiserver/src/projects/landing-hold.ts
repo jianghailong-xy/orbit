@@ -3,6 +3,7 @@ import { Prisma, type LandingHold } from '@prisma/client';
 
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import type { PrismaService } from '../prisma/prisma.service';
+import { figuresWithRound, recordRoundEndInTx } from './landing-hold-figures';
 import { lockHoldInTx, nextInLine, writeUnderWay } from './landing-hold-line';
 import { ownerReviewHolderOf } from './landing-owner-review';
 import { branchName, landingRepositoryIdentity, landingRepositoryIdentitySql, receiptTargetBranches } from './project-criterion-landing';
@@ -269,6 +270,7 @@ async function waitsForOwner(
  * hands its hold on, with the same limit; one that ended ends it. The caller holds the candidate's row.
  */
 export async function followCandidateInTx(tx: Prisma.TransactionClient, candidateId: string, now = new Date()): Promise<void> {
+  await recordRoundEndInTx(tx, candidateId, now);
   const hold = await lockLiveHoldInTx(tx, candidateId);
   if (!hold) return;
   const candidate = await tx.projectLandingCandidate.findUnique({
@@ -282,7 +284,10 @@ export async function followCandidateInTx(tx: Prisma.TransactionClient, candidat
     if (catchUp) {
       await tx.landingHold.update({
         where: { id: hold.id },
-        data: { candidateId: catchUp.id, awaitingOwnerSince: null },
+        data: {
+          candidateId: catchUp.id, awaitingOwnerSince: null,
+          ...(hold.state === 'HELD' ? { figures: await figuresWithRound(tx, hold, catchUp.id, now) } : {}),
+        },
         select: { id: true },
       });
       return;
@@ -515,10 +520,18 @@ async function settleTakingHold(prisma: PrismaService, holdId: string, now: Date
   const hold = await prisma.landingHold.findFirst({ where: { id: holdId, state: 'TAKING' } });
   if (!hold) return;
   if (await writeUnderWay(prisma, hold, new Date(now.getTime() - LANDING_HOLD_LOST_WRITE_MS))) return;
-  await prisma.landingHold.updateMany({
-    where: { id: hold.id, state: 'TAKING' },
-    data: { state: 'HELD', heldAt: now, expiresAt: new Date(now.getTime() + hold.limitMinutes! * 60_000) },
-  });
+  await withTransactionRetry(prisma, async (tx) => {
+    const taking = await lockHoldInTx(tx, holdId);
+    if (taking?.state !== 'TAKING') return;
+    await tx.landingHold.update({
+      where: { id: holdId },
+      data: {
+        state: 'HELD', heldAt: now, expiresAt: new Date(now.getTime() + taking.limitMinutes! * 60_000),
+        figures: await figuresWithRound(tx, taking, taking.candidateId, now),
+      },
+      select: { id: true },
+    });
+  }, loggedRetry(logger, 'landingHold.settleTaking'));
 }
 
 // ── A person's or coordinator's words about it ───────────────────────────────────────────────────

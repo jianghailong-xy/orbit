@@ -761,7 +761,7 @@ The production data gave no reason to change these:
 
 ### 3.12 Hold main
 
-Rules, wording and the board are in [the design](../landing-hold-design.md) (its rules are cited here as R1–R10). This section settles what it leaves open, against the code at `66652bd3f4`. Built so far: the table (migrations `2522` and `2531`), the switch, a hold's own life in `projects/landing-hold.ts`, how one is asked for, approved, extended and released (the routes, the two agent tools, what people are told, and the suggestion to the coordinator, §3.12.6), the check in `projects/landing-hold-check.ts`, and the line in `projects/landing-hold-line.service.ts` for project landings, session merges, pull requests and `LAND_PROMOTION` jobs (migrations `2532` and `2535`), Merge now for session merges and project landings (`POST /landing-holds/:id/merge-first`), and the answer to a Push. The holder's Prepare is still handed out during `TAKING`, and no client draws a hold. The other names below are the ones to build.
+Rules, wording and the board are in [the design](../landing-hold-design.md) (its rules are cited here as R1–R10). This section settles what it leaves open, against the code at `66652bd3f4`. Built so far: the table (migrations `2522` and `2531`), the switch, a hold's own life in `projects/landing-hold.ts`, how one is asked for, approved, extended and released (the routes, the two agent tools, what people are told, and the suggestion to the coordinator, §3.12.6), the check in `projects/landing-hold-check.ts`, and the line in `projects/landing-hold-line.service.ts` for project landings, session merges, pull requests and `LAND_PROMOTION` jobs (migrations `2532` and `2535`), Merge now for session merges and project landings (`POST /landing-holds/:id/merge-first`), the answer to a Push, and the figures (§3.12.7). The holder's Prepare is still handed out during `TAKING`, and no client draws a hold. The other names below are the ones to build.
 
 #### 3.12.1 The table
 
@@ -1015,8 +1015,8 @@ Before anything is queued, `mergeHold` on the session (`{ holdId, branch, heldFo
 | `POST /landing-holds/:id/extend` | Approver | `minutes` (30) |
 | `POST /landing-holds/:id/merge-first` | Approver | `kind`, `id`, `extendMinutes?` |
 | `POST /landing-holds/:id/release` | Approver, the holder's coordinator; in a team also the project's responsible person | none |
-| `GET /landing-holds/:id` | Members | Answers the line and the figures |
-| `GET /landing-holds?projectId=&state=` | Members | Answers `{ holds }`, the newest 50, newest first. Another member's private request is listed only for an approver, without its title. The figures come with §3.12.7 |
+| `GET /landing-holds/:id` | Members | Answers the line |
+| `GET /landing-holds?projectId=&state=` | Members | Answers `{ holds }`, the newest 50, newest first. Another member's private request is listed only for an approver, without its title. The figures are read with a script, not here (§3.12.7) |
 | `POST /runner/projects/:id/landings/:candidateId/hold/request` | Coordinator session (`landing_hold_request`) | none |
 | `POST /runner/landing-holds/:id/release` | The holder's coordinator session (`landing_hold_release`) | none |
 | `POST /sessions/:id/merge` (existing) | As today | `mergeNow: true` queues it and gives it the turn; approver only |
@@ -1070,26 +1070,53 @@ Here `heldFor` is the title alone, as on the design's board. `heldUntil` is null
 
 #### 3.12.7 The figures
 
-Times and the outcome are columns of `landing_hold`. The rest is written in the transaction that causes it, with the hold row locked, and never recomputed from sessions, which may be deleted.
+Who approved a hold, its times, its limit, its extensions and how it ended are columns of `landing_hold`. The rest is on the same row, in two JSON columns written by `projects/landing-hold-figures.ts` with the row locked, and is never worked out again from sessions, which may be deleted.
 
 `figures`:
 
 | Key | Meaning |
 | --- | --- |
-| `catchUps`, `catchUpsLanded` | Catch-up candidates that were the holder while it was `HELD`, and how many of them landed |
-| `firstRounds`, `firstRoundsLanded` | The same for a root candidate the owner gave a hold directly |
-| `movedOutside` | Times the holder found the branch moved by a commit Orbit did not write |
+| `rounds` | A list, one entry for each round of checks the holder was in while the hold was `HELD`: `candidateId`, `kind` (`CATCH_UP`, or `FIRST` for a landing held before it ever had to start over), `startedAt`, `endedAt`, `result` (`LANDED`, `STARTED_OVER` when the branch had moved, `FAILED`, `CONFLICT`, `CANCELLED`; null until it has ended) |
 | `letFirst` | A list, one entry for each item let in past the hold by Merge now, and for each push the owner insisted on: `kind`, `id`, `allowedById`, `allowedAt`. It records the permission; how the merge ended is in its receipt |
 
-`delayed`, one entry for each write that waited: `kind`, `id`, `requestedBy`, `queuedAt`, `dispatchedAt`, `settledAt`, `result` (`MERGED`, `CONFLICT`, `ERROR`, `REFUSED`, `CATCHING_UP`, `PULL_REQUEST`, `CANCELLED`), `skips` and `letFirst`. No title is stored: the reader looks it up under its own access rules.
+- A landing carried onto the moved branch without a new check (`FAST_CARRIED`) stays in its round.
+- A round goes on when its hold ends before it does, at the limit or by a release, and its result is recorded when it comes. An open pull request is not a result yet.
 
-Read back, for one hold and for a period:
+`delayed`, one entry for each write that waited:
 
-- **Length held** = `ended_at − held_at`. **Time others waited** = `freed_at − taking_at`.
-- **Catch-ups that landed** = sum of `catchUpsLanded` / sum of `catchUps`. The trial's bar is at least 70%. First rounds are listed apart.
-- **Median wait of direct merges** = median of `dispatchedAt − queuedAt` over `delayed` entries of kind `SESSION_MERGE`. The bar is under 45 minutes. A skipped merge counts until it was finally dispatched. Cancelled merges and those still waiting are counted apart, not left out silently.
+| Key | Meaning |
+| --- | --- |
+| `kind`, `id`, `queuedAt` | Which write, and its place in the line. Together they identify the entry |
+| `skips` | A list, one entry for each reason its turn passed it over: `reason`, `count`, `firstAt`, `lastAt` |
+| `projectId` | Of a `PROJECT_LANDING`, noted once it has passed its checks and waits for the branch. The holder's own project is not noted |
+| `requestedBy` | Of a `SESSION_MERGE`: `USER` or `AGENT` |
+| `leftAt`, `left` | Of a `SESSION_MERGE`: when and how it left the line, null while it waits. `SENT` to a runner, `ALREADY_MERGED`, `REFUSED` by a gate, `CANCELLED`, or `WITHDRAWN` with its session. How a merge that was sent then ended is in its receipt |
 
-A merge let through because its repository could not be matched is not in these figures. Neither is a write made outside Orbit, except as `movedOutside`.
+- A merge that was sent and that no runner took up is waiting again: `leftAt` is cleared and its wait goes on from `queuedAt`.
+- One still waiting when the next hold begins keeps its one entry, with the hold it met first, so its wait is counted once and the later hold does not count it.
+- What a merge does itself is recorded in the transaction that does it. Waiting landings, and merges withdrawn with their session, are noted by the pass over the line, which runs after each change and once a minute.
+- No title is stored.
+
+**Reading them.** `scripts/landing-hold-figures.sql` answers for one repository and one time range. It runs in a read-only transaction and writes nothing:
+
+```bash
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 \
+  -v repo=https://github.com/<owner>/<repository> \
+  -v since=2027-01-04T00:00:00Z -v until=2027-01-06T00:00:00Z \
+  -f scripts/landing-hold-figures.sql
+```
+
+On a Compose host, `docker exec -i orbit-postgres psql -U orbit -d orbit` with the same options and `-f - < scripts/landing-hold-figures.sql`. Reading production needs the owner's permission, as any read of it does.
+
+A hold belongs to the range it was taken in (`since` included, `until` not), with everything that waited for it. The script answers three tables:
+
+1. **One row with the two figures of the trial.** `answer` says in words what they stand on, and when no hold was taken in the range it says that; the figures are then empty.
+   - `catch_ups_landed_pct`: of the catch-ups that ran under a hold and have ended, the share that landed. The bar is at least 70. A catch-up that ran without a hold is not in it. First rounds, and catch-ups that have not ended, are counted apart.
+   - `median_merge_wait_minutes`: the median of `leftAt − queuedAt` over the session merges that were sent. The bar is under 45. A skipped merge counts until it was finally sent. Merges that left the line another way, and those still waiting, are counted apart.
+2. **One row for each hold**: who approved it, its times, `held_minutes` (`ended_at − held_at`), its limit and extensions, how it ended, its rounds, the session merges and projects it delayed, how many were skipped, and how often Merge now was used.
+3. **One row for each write that waited**: how long, why it was skipped, and when Merge now let it in.
+
+A merge let through because its repository could not be matched is not in these figures. Neither is a write made outside Orbit.
 
 ---
 

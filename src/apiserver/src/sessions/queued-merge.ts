@@ -9,6 +9,7 @@ import type { WorkViewer } from '../auth/work-visibility';
 import type { PrismaService } from '../prisma/prisma.service';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { holdOnBranch, landingHoldsInUse, mustWaitFor } from '../projects/landing-hold-check';
+import { recordMergeWaitsInTx, recordSkipInTx } from '../projects/landing-hold-figures';
 import { lineOf } from '../projects/landing-hold-line';
 import { holdSubjects } from '../projects/landing-hold-view';
 import { branchName } from '../projects/project-criterion-landing';
@@ -134,6 +135,7 @@ export async function moveMergeToLine(prisma: PrismaService, input: {
     if (!holdId) return false;
     const recovery = session.mergeRecoveryAction ? readMergeRecovery(session.mergeRecovery) : null;
     const askedAt = input.claim?.requestedAt ?? session.mergeRequestedAt ?? now;
+    const queuedAt = session.mergeWaitedSince ?? askedAt;
     await tx.session.update({
       where: { id: session.id },
       data: {
@@ -142,7 +144,7 @@ export async function moveMergeToLine(prisma: PrismaService, input: {
         mergeOperationOwner: null,
         mergeWaitedHoldId: null,
         mergeWaitedSince: null,
-        mergeHeldAt: session.mergeWaitedSince ?? askedAt,
+        mergeHeldAt: queuedAt,
         mergeHeldHoldId: holdId,
         mergeHeldTarget: session.mergeTarget,
         mergeHeldSha: recovery?.sourceSha ?? session.mergePinnedSha ?? session.branchSha,
@@ -156,6 +158,8 @@ export async function moveMergeToLine(prisma: PrismaService, input: {
       },
       select: { id: true },
     });
+    await recordMergeWaitsInTx(tx, holdId, { id: session.id, queuedAt, requestedBy: session.mergeRequestedBy });
+    if (input.skipped) await recordSkipInTx(tx, { kind: 'SESSION_MERGE', id: session.id, queuedAt }, input.skipped, now);
     return true;
   }, loggedRetry(logger, 'queuedMerge.moveToLine'));
 }

@@ -11,6 +11,7 @@ import { mergeQueueTurnId, queuedMergeResult, queuedMergeSkipped, type QueuedMer
 import { QUEUED_MERGE_CLAIM_MS, moveMergeToLine } from '../sessions/queued-merge';
 import { SessionsService } from '../sessions/sessions.service';
 import { LANDING_HOLD_LOST_WRITE_MS, assertSwitchedOn, checkedMinutes, lockHeldBranchInTx, outdated, withLetFirst } from './landing-hold';
+import { holdsWithOpenMerges, recordLandingsWaitInTx, recordWithdrawnMergesInTx } from './landing-hold-figures';
 import { lineOf, lockHoldInTx, mergesOutOfLine, nextInLine, unclaimedMergesInto, writeUnderWay, type LineItem } from './landing-hold-line';
 import { branchName } from './project-criterion-landing';
 
@@ -79,6 +80,7 @@ export class LandingHoldLineService {
         });
       }
       await this.sendOutOfLine(now ?? new Date());
+      await this.closeWithdrawn(now ?? new Date());
       await this.tellResults();
     } catch (error) {
       this.logger.warn(`the lines of held branches were not worked off: ${(error as Error)?.message ?? error}`);
@@ -205,6 +207,7 @@ export class LandingHoldLineService {
     return withTransactionRetry(this.prisma, async (tx): Promise<Step> => {
       const hold = await lockHoldInTx(tx, holdId);
       if (!hold || !['TAKING', 'HELD', 'DRAINING'].includes(hold.state)) return { do: 'NOTHING' };
+      await recordLandingsWaitInTx(tx, hold, await lineOf(tx, hold));
       if (hold.turnKind) {
         const turn = await this.turnStands(tx, hold, now);
         if (turn) return turn;
@@ -342,6 +345,15 @@ export class LandingHoldLineService {
           if (hold) await this.tellSkipped('SESSION_MERGE', id, hold);
         }
       });
+    }
+  }
+
+  /** A merge that went with its session is out of the line without a word to the hold, so its record is closed here. */
+  private async closeWithdrawn(now: Date): Promise<void> {
+    for (const holdId of await holdsWithOpenMerges(this.prisma)) {
+      await this.quietly(`the record of landing hold ${holdId}`, () => withTransactionRetry(
+        this.prisma, (tx) => recordWithdrawnMergesInTx(tx, holdId, now), loggedRetry(this.logger, 'landingHoldLine.closeWithdrawn'),
+      ));
     }
   }
 
