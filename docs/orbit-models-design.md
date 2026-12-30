@@ -90,7 +90,7 @@ sessions.
 - **Every usage row stores the price it was charged at.** A price is never worked out again later.
 - **Price changes.** When DeepSeek changes its off-peak price, Orbit's follows, with whatever notice DeepSeek gives; the page
   says so.
-- **A row also stores what DeepSeek charged**, so the loss can be seen.
+- **A row also stores what DeepSeek charged**, so the loss can be seen, and when the request was sent and ended (§11.2).
 
 **Not offered: Claude and GPT.** Anthropic's [commercial terms](https://www.anthropic.com/legal/commercial-terms) let a
 customer power its own product, but bar reselling without approval and building a competing product. OpenAI's terms were
@@ -162,7 +162,8 @@ A new conversation sends two requests at the same moment, the answer and its tit
 about 6,500 tokens, or $0.001. The densest text tried would make the input 2.1 times its estimate (§11.3).
 
 A daily job compares the total with DeepSeek's own usage and tells an administrator when they differ by more than 2%. DeepSeek
-charges a request 2 to 4 minutes after it ends, so the job waits before it reads a day.
+charges a request 2 to 4 minutes after it ends, so the job waits before it reads a day. A request sent or ended in peak hours
+counts at the peak price (§11.2).
 
 ### 5.4 Engine
 
@@ -258,7 +259,8 @@ it is on main. Step 4 needs real payments, which no project covers yet.
 
 1. **Probe** (no product change). OpenCode through a pass-through to DeepSeek.
    *Settles:* what usage an interrupted stream reports; which moment decides DeepSeek's peak price; how far the input estimate
-   is off, on real sessions; which status stops the engine from retrying when money runs out. *Answered* in §11.
+   is off, on real sessions; which status stops the engine from retrying when money runs out. *Answered* in
+   §11, except the moment, which has an assumption.
 2. **Gateway, usage and free credit.** Behind the switch, web first, then macOS, iOS and Android.
    *Checks:* the key appears in no runner environment, log or answer; 20 requests at once on the last cent hold no more
    than there is; an unknown model name is refused; each row of the table in §5.3; the server's daily limit; an account
@@ -297,9 +299,9 @@ They do not decide whether paying is built. After step 4, watch the share of use
 
 ## 11. What the probe measured
 
-2026-12-30, 01:47 to 04:05 UTC. OpenCode 2.7.0, the package the Cloud image pins, ran against a throwaway pass-through to
+2026-12-30, 01:47 to 06:05 UTC. OpenCode 2.7.0, the package the Cloud image pins, ran against a throwaway pass-through to
 `https://api.deepseek.com/anthropic` with the model `deepseek-flash`. Only counts were kept. What DeepSeek billed was read from
-the account's balance, which moves in steps of ¥0.01; one other user of the account made small charges at times, so the
+the account's balance, which moves in steps of ¥0.01; other use of the account made small charges at times, so the
 billed figures are good to about ¥0.04. Two passes are left out: one read the balance before the charges had arrived, and
 during the other the account's other use was larger than the test.
 
@@ -334,10 +336,21 @@ At peak prices, with about 70,000 input tokens that were not cached, unless the 
 
 ### 11.2 Which moment decides the peak price
 
-**Not settled yet.** DeepSeek's [price page](https://api-docs.deepseek.com/quick_start/pricing) gives the hours and does not say
-which moment counts. A first measurement across 04:00 UTC could not tell: only one answer crossed the boundary.
+**Not settled.** DeepSeek's [price page](https://api-docs.deepseek.com/quick_start/pricing) gives the hours and does not say
+which moment counts, so it was measured across two price changes.
 
-**Until it is settled, a usage row records DeepSeek's cost at the peak price when the request was sent or ended in peak hours.**
+| Boundary | Answers that crossed it | At the price when sent | At the price when ended | What the balance showed |
+| --- | --- | --- | --- | --- |
+| 04:00 UTC, peak to off-peak | 1 of 8; the others stopped early | ¥0.13 | ¥0.06 | too small to tell from other use |
+| 06:00 UTC, off-peak to peak | 12 of 14, 12,000 tokens each | ¥0.58 | ¥1.15 | ¥2.26 in the two minutes they were due |
+
+The second leans towards the price when the request **ends**, but other use of the account was at least ¥1.06 in those two
+minutes, more than the ¥0.57 between the two answers. It is not proof.
+
+**The assumption to use: a usage row records DeepSeek's cost at the peak price when the request was sent or ended in peak
+hours.** The surprise can then only be a smaller bill. It touches only requests that cross one of the four changes a working
+day, and never what a person pays (§4). The gateway stores both times, so its daily comparison, on an account nothing else
+uses, can settle it.
 
 ### 11.3 How far the input estimate is off
 
