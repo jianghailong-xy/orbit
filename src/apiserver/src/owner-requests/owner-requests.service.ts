@@ -1918,9 +1918,11 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     // A key can be turned off while its card waits: refused now, in Settings' own words, and the card stays.
     const sessionModel = changes.find((change) => change.key === DINGTALK_SESSION_MODEL_SETTING)?.to as SessionModelOnCard | null | undefined;
     if (sessionModel) await checkedSessionModel(this.sessions!, ownerId, sessionModel);
+    // Whose settings they are: the person who answers, or the account.
+    const settingsOf = scope === 'person' ? actorId : ownerId;
     const settled = await this.settle(ownerId, id, 'DONE', { resolvedByUserId: actorId, resolvedClient: client }, (tx, now) =>
       applySettingsChanges(tx, {
-        ownerId: scope === 'person' ? actorId : ownerId,
+        ownerId: settingsOf,
         account: scope === 'account',
         teamId: scope ? ownerId : undefined,
         actorId, personId,
@@ -1928,7 +1930,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       }, now, client));
     // Committed off, as the owner's own PATCH does it (users.controller.ts): what runs stops now, its storage kept.
     if (changes.some((change) => change.key === 'sandboxesEnabled' && change.to === false)) await this.sandboxes?.accountTurnedOff(ownerId);
-    this.realtime?.publishForUser(ownerId, RunEventType.PREFERENCES_CHANGED, ownerId);
+    this.realtime?.publishForUser(settingsOf, RunEventType.PREFERENCES_CHANGED, settingsOf);
     return settled;
   }
 
