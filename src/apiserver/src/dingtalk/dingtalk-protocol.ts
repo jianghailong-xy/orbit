@@ -32,8 +32,8 @@ export const CREATE_TEMPLATE_GROUP_PATH = '/v1.0/im/sceneGroup/create';
 export const CREATE_GROUP_PATH = '/chat/create';
 /**
  * Install an organization's own bot in a group. DingTalk's SDK has it (robot_1.0, AddOrgRobotInstanceToGroup) and its
- * documentation does not, so what it needs is not known and it may be refused. The SDK's other call for this
- * (im_1.0, AddRobotToConversation) answered ServiceUnavailable for an internal app's bot (2026-12-30).
+ * documentation does not. It needs the permission Robot.GroupOrgRobot.Write, and a refusal for want of it links to where that
+ * is granted. The SDK's other call (im_1.0, AddRobotToConversation) answered ServiceUnavailable (2026-12-30).
  */
 export const ADD_BOT_PATH = '/v1.0/robot/groups/orgRobots/add';
 /** The longest name each gives a group. */

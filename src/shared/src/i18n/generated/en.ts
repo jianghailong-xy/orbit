@@ -2902,6 +2902,7 @@ export const messages: Messages = {
   "settings.dingtalkSetupStep3PermDesc": [["text","Send messages as the robot"]],
   "settings.dingtalkSetupStep3CardPermDesc": [["text","Send approval cards"]],
   "settings.dingtalkSetupStep3GroupPermDesc": [["text","Make groups with /group (optional)"]],
+  "settings.dingtalkSetupStep3JoinGroupPermDesc": [["text","Let the bot join the groups /group makes (optional)"]],
   "settings.dingtalkSendAlerts": [["text","Send alerts to DingTalk"]],
   "settings.dingtalkAlertsHint": [["text","Off by default. On, approvals, finished and failed sessions, owner items and other alerts are sent to you in your chat with the bot, tool inputs and the agent's words included, and all of it is stored on DingTalk's servers. Each alert may count toward your organization's monthly quota of API calls."]],
   "settings.dingtalkAnswerApprovals": [["text","Answer approvals in DingTalk"]],

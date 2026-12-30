@@ -35,6 +35,7 @@ Under permission management (权限管理), search for and grant:
 - `qyapi_robot_sendmsg`: send messages as the robot
 - `AICard.Instance.Write`: send approval cards
 - `qyapi_chat_manage`: make groups with `/group` (optional)
+- `Robot.GroupOrgRobot.Write`: let the robot join the groups `/group` makes (optional)
 
 ### 1d. Read the Client ID, not the Client Secret
 On the app's credentials page (凭证与基础信息), note the **Client ID** (formerly AppKey, such as `dingabcdefghijklmnop`). Leave the **Client Secret** for the person to copy into Orbit in step 2.
