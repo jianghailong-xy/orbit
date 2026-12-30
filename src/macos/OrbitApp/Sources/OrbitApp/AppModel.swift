@@ -3098,6 +3098,10 @@ final class AppModel {
                                         firstOnlineMachine: agents?.firstOnlineMachine)
     }
 
+    /// The sidebar's and the drawer's Set up rows. Setting one up makes a workspace, which in a team is an owner's or
+    /// admin's to do, so nobody else has the rows.
+    var machinesToSetUp: [MachineToSetUp] { accounts.manages ? agents?.machinesToSetUp ?? [] : [] }
+
     /// ⌘N, File ▸ New Session and the drawer's New session: open the draft composer for
     /// `currentAgentID`, navigating into the Agents section. Mirrors the "New session" button in
     /// `AgentPanes`, filing into the open user folder when one is showing for that workspace.

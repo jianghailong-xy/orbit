@@ -12,6 +12,8 @@ import macosPayloads from '../test/sandboxMacosPayloads.json';
 import windowsPayloads from '../test/sandboxWindowsPayloads.json';
 import { routeId } from '../lib/idCodec';
 import { historyTime, imageName, machineLabel, purposeLine, SANDBOX_REVEAL_EVENT, stateLine, timeLine } from '../lib/sandboxRows';
+import { enterAccount, setAccounts } from '../lib/accounts';
+import { acme, OWN } from '../test/teamAccount';
 import { SessionSandboxesStrip } from './SessionSandboxesStrip';
 
 /**
@@ -96,6 +98,8 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   document.body.innerHTML = '';
+  setAccounts(null);
+  enterAccount(null);
   vi.useRealTimers();
 });
 
@@ -872,5 +876,46 @@ describe('preview step and failure lines (design.md section 3)', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(3_100); });
     expect(vi.mocked(listSandboxes).mock.calls.length).toBeGreaterThan(callsBefore);
     client.clear();
+  });
+});
+
+/** What changes a sandbox needs a MEMBER, and opening a preview an ADMIN (apiserver auth/team-role-cases.ts). */
+describe('what each role is offered', () => {
+  const live = previewPayloads.sessionList[0] as unknown as SandboxView;
+  const preview = { ...live.previews![0], command: null };
+  const ALL = {
+    RUNNING: ['Stop', 'Open', 'Copy URL', 'Make public', 'Remove'],
+    QUEUED: ['Stop waiting', 'Open', 'Copy URL', 'Make public', 'Remove'],
+    STOPPED: ['Start again', 'Open', 'Copy URL', 'Make public', 'Remove'],
+    FAILED: ['Stop', 'Try again', 'Open', 'Copy URL', 'Make public', 'Remove'],
+  };
+  const without = (...labels: string[]) => (label: string) => !labels.includes(label);
+
+  it.each([
+    ['a personal account', OWN, () => true],
+    ['an OWNER', acme('OWNER'), () => true],
+    ['an ADMIN', acme('ADMIN'), () => true],
+    ['a MEMBER', acme('MEMBER'), without('Open')],
+    ['a VIEWER', acme('VIEWER'), (label: string) => label === 'Copy URL'],
+  ] as const)('%s', async (_who, account, offered) => {
+    setAccounts([OWN, acme(account.role)]);
+    enterAccount(account);
+    for (const state of ['RUNNING', 'QUEUED', 'STOPPED', 'FAILED'] as const) {
+      vi.mocked(listSandboxes).mockResolvedValue([{
+        // FAILED is the preview's: its sandbox runs on.
+        ...live, state: state === 'FAILED' ? 'RUNNING' : state, stopReason: state === 'STOPPED' ? 'IDLE' : null,
+        previews: [{
+          ...preview, state: state === 'RUNNING' ? 'LIVE' : state === 'QUEUED' ? 'STARTING' : state,
+          failure: state === 'FAILED' ? 'The app stopped.' : null, runnerSleeping: state === 'STOPPED',
+        }],
+      }]);
+      await mount(previewPayloads.sessionId);
+      await open();
+      expect([...rows()[0].querySelectorAll('button')].map((b) => b.textContent), state).toEqual(ALL[state].filter(offered));
+      // The sentence about Start again goes with the button.
+      expect(rows()[0].textContent!.includes('Start again')).toBe(state === 'STOPPED' && offered('Start again'));
+      act(() => root.unmount());
+      root = createRoot(container);
+    }
   });
 });

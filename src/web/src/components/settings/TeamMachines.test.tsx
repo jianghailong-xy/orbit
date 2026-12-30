@@ -240,6 +240,30 @@ describe('having none', () => {
   });
 });
 
+describe('Add a machine in the Machines group', () => {
+  const adds = () => $$('.settings-nav-add, a[href="/settings/machines/new"]', $('[role="group"][aria-label="Machines"]') ?? document.createElement('i')).length;
+
+  it.each([
+    ['a personal account', OWN, true],
+    ['an OWNER', acme('OWNER'), true],
+    ['an ADMIN', acme('ADMIN'), true],
+    ['a MEMBER', acme('MEMBER'), false],
+    ['a VIEWER', acme('VIEWER'), false],
+  ] as const)('%s', async (_who, account, offered) => {
+    await open(account, BUILD);
+    expect(listed()).toContain('acme-build');
+    expect(adds()).toBe(offered ? 1 : 0);
+
+    // With no machine at all the group is the way to add one, or is not there.
+    runners = [];
+    status = refused('MANAGED_RUNNER_NOT_ELIGIBLE', 'Not here.');
+    await draw(account, '/settings/machines/new');
+    expect(listed()).toEqual(offered ? ['Add a machine'] : []);
+    expect($('[role="group"][aria-label="Machines"]') !== null).toBe(offered);
+    expect(adds()).toBe(offered ? 2 : 0);
+  });
+});
+
 describe("sign-ins on a team's runner", () => {
   const row = (engine: string) => $(`.machine-engines [data-engine="${engine}"]`)!;
   const items = (menu: Element) => $$('[role="menuitem"]', menu).map((item) => item.textContent);

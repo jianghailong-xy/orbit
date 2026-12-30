@@ -220,6 +220,25 @@ class TeamAccountsShellTest {
         assertTrue("never asked of the account it was opened from: $asked", asked.none { it.startsWith("GET sessions/$inLab -") })
     }
 
+    /** ㉔: an invitation for another address leads to the sign-in, and is kept for whoever signs in next. */
+    @Test fun anInvitationForAnotherAddressLeadsToTheSignIn() {
+        NavShell.inAccount = { _, api -> when (api.path.joinToString("/")) {
+            "accounts" -> ok("[${own()}]")
+            "accounts/invites/accept" -> ApiResponse(409, """{"code":"TEAM_INVITE_OTHER_EMAIL","message":"Refused"}""".encodeToByteArray())
+            else -> null
+        } }
+        signIn()
+        compose.runOnIdle { app().accounts.invite = "tok" }
+        await { exists(hasText("Join the team")) }
+        compose.onAllNodesWithText("Use another account").assertCountEquals(0)
+        compose.onNodeWithText("Join the team").performScrollTo().performClick()
+        await { exists(hasText("This invitation is for another address")) }
+        compose.onNodeWithText("Not now").assertExists()
+        compose.onNodeWithText("Use another account").performScrollTo().performClick()
+        await { app().session.state.value is AuthState.SignedOut && exists(hasText("Sign in to join the team")) }
+        assertEquals("tok", app().accounts.invite)
+    }
+
     // The server.
 
     private fun own() = """{"id":"u1","kind":"PERSONAL","name":"Owner","slug":"owner","role":"OWNER","memberCount":1,"waitingCount":0}"""
