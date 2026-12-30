@@ -3,6 +3,10 @@ package io.orbitd.android.core.cards
 import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.protocol.Wire
+import io.orbitd.android.core.teams.AccountMember
+import io.orbitd.android.core.teams.AccountMembers
+import io.orbitd.android.core.teams.AccountRole
+import io.orbitd.android.core.teams.TeamAccounts
 import java.time.Instant
 import java.time.ZoneOffset
 import org.junit.Assert.*
@@ -150,7 +154,7 @@ class OwnerRequestsTest {
         assertEquals("运行器 mini，环境变量 STRIPE_API_KEY", OwnerRequests.destination(secret.secretSpec!!, "mini", zh))
         val declined = secret.copy(state = "DECLINED", resolutionNote = "No", resolvedByUserId = "u", resolvedClient = "web")
         assertEquals("已拒绝：“No”", OwnerRequests.outcomeLine(declined, "mini", zh))
-        assertEquals("由你处理 · 来自 " + zh.t(io.orbitd.android.core.i18n.generated.Sessions.ownerRequestDeviceWeb), OwnerRequests.byLine(declined, now, ZoneOffset.UTC, zh))
+        assertEquals("由你处理 · 来自 " + zh.t(io.orbitd.android.core.i18n.generated.Sessions.ownerRequestDeviceWeb), OwnerRequests.byLine(declined, null, now, ZoneOffset.UTC, zh))
         assertTrue(OwnerRequests.chatContext(secret).startsWith("The owner pressed Chat about this"))
         assertEquals("Not now", OwnerRequests.notNow)
     }
@@ -184,16 +188,33 @@ class OwnerRequestsTest {
         assertEquals("Expired before anyone answered", OwnerRequests.outcomeLine(asked.copy(state = "EXPIRED"), "mini"))
     }
 
+    /** In a team only whoever answered reads "by you"; everybody else reads that member's name (docs/team-design.md §5). */
+    @Test fun inATeamTheResolvedLineNamesTheMemberWhoAnswered() {
+        val done = secret.copy(state = "DONE", resolvedAt = "2026-11-10T07:59:00Z", resolvedByUserId = "mei", resolvedClient = "android")
+        val members = AccountMembers(listOf(AccountMember("me", AccountRole.ADMIN, name = "Hailong"), AccountMember("mei", AccountRole.MEMBER, name = "Mei")))
+        fun by(request: OwnerRequest, reader: String?, known: AccountMembers? = members) =
+            OwnerRequests.byLine(request, TeamAccounts.Reader(reader, "Acme", known), now, ZoneOffset.UTC)
+        assertEquals("by you · 7:59\u202FAM · via Android", by(done, "mei"))
+        assertEquals("by Mei · 7:59\u202FAM · via Android", by(done, "me"))
+        assertEquals("by a former member · 7:59\u202FAM · via Android", by(done.copy(resolvedByUserId = "gone"), "me"))
+        assertEquals("before the members are read", "by another member · 7:59\u202FAM · via Android", by(done, "me", null))
+        assertEquals("by the session that asked · 7:59\u202FAM", by(done.copy(resolvedByUserId = null, resolvedClient = null), "me"))
+        assertEquals("", by(done.copy(state = "EXPIRED", resolvedAt = null, resolvedClient = null), "me"))
+        assertEquals("by Mei", OwnerRequests.byAnother(done, TeamAccounts.Reader("me", "Acme", members)))
+        assertNull(OwnerRequests.byAnother(done, TeamAccounts.Reader("mei", "Acme", members)))
+        assertNull("a person's own account", OwnerRequests.byAnother(done, null))
+    }
+
     @Test fun theResolvedLineSaysHowWhoAndWhen() {
         val done = secret.copy(state = "DONE", resolvedAt = "2026-11-10T07:59:00Z", resolvedByUserId = "u", resolvedClient = "android")
         assertEquals("Delivered to mini as STRIPE_API_KEY", OwnerRequests.outcomeLine(done, "mini"))
-        assertEquals("by you · 7:59\u202FAM · via Android", OwnerRequests.byLine(done, now, ZoneOffset.UTC))
+        assertEquals("by you · 7:59\u202FAM · via Android", OwnerRequests.byLine(done, null, now, ZoneOffset.UTC))
         val decision = done.copy(kind = "DECISION", options = listOf(OwnerRequestOption("Ship"), OwnerRequestOption("Wait")),
             answer = OwnerRequestAnswer(1, " soon "))
         assertEquals("Wait: “soon”", OwnerRequests.outcomeLine(decision, "mini"))
         assertEquals("Declined: “no”", OwnerRequests.outcomeLine(done.copy(state = "DECLINED", resolutionNote = "no"), "mini"))
         assertEquals("Expired before anyone answered", OwnerRequests.outcomeLine(done.copy(state = "EXPIRED"), "mini"))
-        assertEquals("", OwnerRequests.byLine(done.copy(state = "EXPIRED", resolvedAt = null, resolvedClient = null), now))
+        assertEquals("", OwnerRequests.byLine(done.copy(state = "EXPIRED", resolvedAt = null, resolvedClient = null), null, now))
         val removing = OwnerRequestSecretGrant("REMOVING", runnerOnline = false, runnerLastSeenAt = "2026-11-10T06:00:00Z")
         assertEquals("Removal pending: mini has not been online since 6:00\u202FAM", OwnerRequests.grantLine(removing, "mini", now, ZoneOffset.UTC))
         assertTrue(OwnerRequests.removalToTell(removing))

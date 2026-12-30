@@ -464,6 +464,17 @@ test('a team: made, its people invited by email, and each role held to what it m
     ok(await api(admin, 'POST', `/api/owner-requests/${accountSetting}/apply-account-settings`), 'admin applies the account setting');
     const preferences = (await db.account.findUniqueOrThrow({ where: { id: teamId } })).preferences as Record<string, unknown>;
     assert.equal(preferences.coordinatorLivenessWindowSeconds, 3600);
+    // The team's DingTalk bot is the account's too: a member asks, an admin decides.
+    const slug = `team-gateway-${randomUUID().slice(0, 8)}`;
+    const key = await db.modelProvider.create({ data: { slug, label: 'Team gateway', runtime: 'claude', baseUrl: 'https://gateway.invalid', apiKeyEnc: 'not read here', models: [{ value: 'glm-5.3', label: 'GLM 5.3' }], defaultModel: 'glm-5.3', ownerId: teamId } });
+    const app = await db.dingTalkApp.create({ data: { ownerId: teamId, clientId: `team-${randomUUID()}`, clientSecretEnc: 'not read here' } });
+    const botModel = await propose({ dingtalkSessionModel: { provider: slug } });
+    assert.equal((await apply(member, botModel)).status, 403);
+    assert.equal((await db.dingTalkApp.findUniqueOrThrow({ where: { id: app.id } })).defaultProvider, null);
+    ok(await api(admin, 'POST', `/api/owner-requests/${botModel}/apply-account-settings`), 'admin applies the bot model');
+    assert.equal((await db.dingTalkApp.findUniqueOrThrow({ where: { id: app.id } })).defaultProvider, slug);
+    await db.dingTalkApp.delete({ where: { id: app.id } });
+    await db.modelProvider.delete({ where: { id: key.id } });
     ok(await api(member, 'PATCH', `/api/account/members/${member.userId}/visibility-default`, { visibility: 'PRIVATE' }), 'restore default');
   });
 

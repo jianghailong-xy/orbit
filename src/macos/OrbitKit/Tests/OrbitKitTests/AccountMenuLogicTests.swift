@@ -212,17 +212,4 @@ final class AccountMenuLogicTests: XCTestCase {
         XCTAssertNil(emptyMenu.rows[0].runnerID)
         XCTAssertEqual(emptyMenu.summary, "None")
     }
-
-    // MARK: - Model routing
-
-    func testModelRoutingValueMatchesPreferences() throws {
-        let defaultUser = try decodeUser(#"{"id":"u1","email":"a@b.c"}"#)
-        XCTAssertEqual(AccountMenuLogic.modelRoutingValue(defaultUser.preferences), "Balance")
-
-        let cost = try decodeUser(#"{"id":"u1","email":"a@b.c","preferences":{"optimizeFor":"cost"}}"#)
-        XCTAssertEqual(AccountMenuLogic.modelRoutingValue(cost.preferences), "Cost")
-
-        let off = try decodeUser(#"{"id":"u1","email":"a@b.c","preferences":{"modelRouting":false,"optimizeFor":"intelligence"}}"#)
-        XCTAssertEqual(AccountMenuLogic.modelRoutingValue(off.preferences), "Off")
-    }
 }

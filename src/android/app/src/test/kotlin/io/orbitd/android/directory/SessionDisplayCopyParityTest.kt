@@ -38,13 +38,13 @@ class SessionDisplayCopyParityTest {
     }
 
     @Test fun theMarksAreTheWebsInTheWebsOrder() {
-        // The six base marks web's MARKS declares with string keys, then the eight failure marks from sessionFailureCopy —
+        // The six base marks web's MARKS declares with string keys, then the nine failure marks from sessionFailureCopy —
         // read from the golden table both share, so a drift between the two files is caught here too.
         val golden = File(root, "src/shared/src/sessionFailureCopy.golden.json").also {
             assertTrue("the golden failure-copy table is missing", it.isFile) }.readText()
         val failureMarks = Regex("^    \"([A-Z_]+)\": \\{", RegexOption.MULTILINE)
             .findAll(golden.substringAfter("\"marks\"").substringBefore("\"classMarks\"")).map { it.groupValues[1] }.toList()
-        assertEquals("the golden table's marks changed", 8, failureMarks.size)
+        assertEquals("the golden table's marks changed", 9, failureMarks.size)
         SessionMark.entries.take(6).forEach { mark ->
             val line = "  ${mark.name}: { key: '${key("SessionMark.${mark.name}")}', tone: '${mark.tone.name.lowercase()}' },"
             assertTrue("sessionDisplay.ts no longer says \"$line\"", web.contains(line))

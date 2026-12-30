@@ -144,9 +144,12 @@ public enum SessionProjectCopy {
     /// (`StartProject.mainBranch(suggested:standing:)`), or — where no integration read is at hand —
     /// the one the request suggests.
     public static func startSuggestion(_ settings: ProjectStartSettings, main: String? = nil,
+                                       folderNotGit: Bool = false,
                                        l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let main = main ?? RunSettings.mainBranchName(settings.upstreamRef)
         let count = OrbitL10n.Argument.number(settings.maxConcurrentTasks)
+        // The project's folder is not a git repository: nothing lands, so only the count is left.
+        if folderNotGit { return l10n.t(OrbitL10n.Sessions.projectSuggestNotGit, ["count": count]) }
         if settings.line == nil { return l10n.t(OrbitL10n.Sessions.projectSuggestWhenCommits, ["count": count]) }
         return settings.line == .main
             ? l10n.t(OrbitL10n.Sessions.projectSuggestMain, ["branch": .text(main), "count": count])

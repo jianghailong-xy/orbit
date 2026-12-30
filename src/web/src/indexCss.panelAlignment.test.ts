@@ -194,7 +194,7 @@ export function assertPanelAlignmentCss(indexSource: string, helpAskSource: stri
   const scrollPadding = effectiveDeclarations(helpRules, '.help-ask-scroll').get('padding');
   const composerMargin = effectiveDeclarations(helpRules, '.help-ask-pane > .composer-box').get('margin');
   expect(scrollPadding).toBe('0 16px 12px');
-  expect(composerMargin).toBe('8px 16px 12px');
+  expect(composerMargin).toBe('8px 16px 16px');
 }
 
 describe('Assistant and Help panel alignment CSS rules (§4.8, board 07 part 5)', () => {

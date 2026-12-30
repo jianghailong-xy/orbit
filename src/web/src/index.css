@@ -766,11 +766,10 @@ button.toast--pill:focus-visible {
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 56px;
+  height: 52px;
   flex: none;
-  padding: 0 12px 0 8px;
+  padding: 0 16px;
 }
-/* The Mac's brand row still takes its sizes from these two (scripts/gen-mac-tokens.mjs); nothing here draws them. */
 .tp-brand-logo {
   font-size: 22px;
   line-height: 1;
@@ -1508,12 +1507,6 @@ button.toast--pill:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: -2px;
 }
-.tp-user-mark {
-  flex: none;
-  width: 24px;
-  height: 24px;
-  color: var(--text-1);
-}
 .tp-user-name {
   flex: 1;
   min-width: 0;
@@ -1636,7 +1629,8 @@ button.toast--pill:focus-visible {
   align-items: center;
   gap: 8px;
 }
-.tp-account-machine-os > .anticon {
+.tp-account-machine-os > .anticon,
+.tp-account-machine-os > svg {
   color: var(--text-3);
 }
 /* Log out: the label in the menu's own danger colour, its icon in --error, as the replaced menu drew them (the
@@ -1834,6 +1828,8 @@ button.toast--pill:focus-visible {
   }
   .app-nav.collapsed .tp-scroll,
   .app-nav.collapsed .tp-resizer,
+  .app-nav.collapsed .tp-brand-logo,
+  .app-nav.collapsed .tp-brand-name,
   .app-nav.collapsed .tp-user-name {
     display: none;
   }
@@ -1850,21 +1846,24 @@ button.toast--pill:focus-visible {
   .app-nav.collapsed .tp-rail::-webkit-scrollbar {
     display: none;
   }
-  /* The account's mark over the button: its shape and colour still say whose account this is. */
   .app-nav.collapsed .tp-brand {
-    flex-direction: column;
     justify-content: center;
-    gap: 2px;
-    height: auto;
-    padding: 6px 0 0;
+    padding: 0;
   }
   .app-nav.collapsed .tp-collapse-btn {
     margin-left: 0;
   }
   .app-nav.collapsed .tp-user-trigger {
+    position: relative;
     flex: none;
     width: 100%;
     justify-content: center;
+  }
+  .app-nav.collapsed .tp-user-trigger .account-dot {
+    position: absolute;
+    top: 4px;
+    right: 2px;
+    box-shadow: 0 0 0 2px var(--bg-sunken);
   }
   /* The rail keeps the footer narrow: the avatar over the guide's ✦, both centred. */
   .app-nav.collapsed .tp-user {
@@ -26699,6 +26698,9 @@ a.evidence-decision-receipt-title:hover {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 28px;
 }
+.project-run-settings-grid.is-single {
+  grid-template-columns: minmax(0, 1fr);
+}
 .project-run-settings-group {
   min-width: 0;
 }
@@ -28231,6 +28233,22 @@ a.evidence-decision-receipt-title:hover {
 .feishu-fields {
   display: grid;
   gap: 20px;
+}
+.dingtalk-session-model {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 12px;
+}
+.dingtalk-session-model > div {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.dingtalk-session-model-warning {
+  margin-top: 12px;
 }
 .feishu-hint {
   color: var(--text-3);

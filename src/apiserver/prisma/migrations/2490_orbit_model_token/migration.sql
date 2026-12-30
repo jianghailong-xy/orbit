@@ -1,4 +1,4 @@
--- 2489 — Orbit models: the session token of /api/gw/models (docs/orbit-models-design.md §5.1, §5.2).
+-- 2490 — Orbit models: the session token of /api/gw/models (docs/orbit-models-design.md §5.1, §5.2).
 --
 -- WHAT IT ADDS
 -- ============

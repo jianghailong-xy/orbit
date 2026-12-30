@@ -1040,7 +1040,7 @@ private fun TrackedListScope.integrationLineSection(state: ProjectPageState, doc
     val facts = ProjectPage.integrationFacts(view, now, l10n)
     val lineText = when {
         facts != null -> "${if (view.text("line") == "PROJECT_BRANCH") "⎇" else "↓"} ${facts.joinToString(" · ")}"
-        view["line"].let { it == null || it is JsonNull } && ProjectDoc.started(doc) == false -> {
+        view["line"].let { it == null || it is JsonNull } && ProjectDoc.started(doc) == false && !RunSettings.folderNotGit(view) -> {
             val suggestion = state.openItems?.obj("startRequest")?.obj("startRequest")?.obj("settings")
             "⎇ ${RunSettings.undecidedLine(suggestion?.text("line"), StartProjectCopy.startMainBranch(suggestion?.text("upstreamRef"), view), l10n)}"
         }

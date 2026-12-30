@@ -1339,6 +1339,8 @@ object StartProjectCopy : StartProjectWords(OrbitL10n(UiLanguage.EN)) {
              * that says how the work reaches it offers that choice — opened on what the project already chose when that is AGENT_PUSH
              * on a line that stays main, and otherwise on PLATFORM, the default. */
             fun of(settings: Settings, view: JsonObject? = null): Draft {
+                // A folder that is not a git repository: nothing lands, so whatever was suggested about landing is left out.
+                if (RunSettings.folderNotGit(view)) return Draft(null, settings.maxConcurrentTasks)
                 val policyDraft = settings.landingPolicy?.let { lp ->
                     LandingPolicyDraft(
                         authority = lp.authority ?: LandingAuthorities.ASK_OWNER,
@@ -1403,6 +1405,9 @@ object StartProjectCopy : StartProjectWords(OrbitL10n(UiLanguage.EN)) {
 
 object RunSettings {
     fun shown(started: Boolean?) = started != false
+    /** The project's folder is known not to be a git repository, and nothing landed for it: Orbit merges nothing there, so no setting
+     * about landing is drawn. False while the read has not answered, and from a server that predates it. */
+    fun folderNotGit(view: JsonObject?) = view?.flag("folderNotGit") == true
     val tasksLandOn get() = en.t(Projects.startRunTasksLandOn)
     val lineProjectBranch get() = en.t(Projects.startRunLineProjectBranch)
     val lineProjectBranchHint get() = en.t(Projects.startRunLineProjectBranchHint)
@@ -1530,9 +1535,10 @@ object RunSettings {
     fun mainBranchLocked(since: String?, main: String, l10n: OrbitL10n = en) =
         since?.let { l10n.t(Projects.startRunMainBranchLockedSince, mapOf("since" to it, "main" to main)) }
             ?: l10n.t(Projects.startRunMainBranchLocked, mapOf("main" to main))
-    fun pauseFootnote(pausedAt: String?, now: Instant, main: String = defaultMainBranch, l10n: OrbitL10n = en): String {
-        val since = pausedAt?.let { ProjectTime.ago(it, now, l10n) } ?: return pauseHint(main, l10n)
-        return "${l10n.t(Projects.startRunPausedSince, mapOf("since" to since))} ${pauseHint(main, l10n)}"
+    fun pauseFootnote(pausedAt: String?, now: Instant, main: String = defaultMainBranch, l10n: OrbitL10n = en, notGit: Boolean = false): String {
+        val hint = if (notGit) l10n.t(Projects.startRunNotGitPauseHint) else pauseHint(main, l10n)
+        val since = pausedAt?.let { ProjectTime.ago(it, now, l10n) } ?: return hint
+        return "${l10n.t(Projects.startRunPausedSince, mapOf("since" to since))} $hint"
     }
     /** One control, one write; null when nothing would change. A line moved off main while the agent pushes takes the delivery back
      * to Orbit's in the same write, which is what the door asks of it (409 `DELIVERY_MODE_NEEDS_MAIN_LINE` otherwise). */

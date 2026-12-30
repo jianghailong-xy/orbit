@@ -1095,6 +1095,7 @@ struct ProjectDetailView: View {
         if let requests = model.ownerRequests, document.status != .open {
             ForEach(OwnerRequests.pendingReopens(requests.known, projectID: document.id)) { request in
                 ProjectReopenCardView(model: requests, request: request, onProjectPage: true)
+                    .answeredBy(request.decider, work: model.projectWork(document.id))
             }
         }
     }
@@ -1188,7 +1189,7 @@ struct ProjectDetailView: View {
         if let facts = ProjectPage.integrationFacts(view, now: now, l10n: l10n) {
             return (facts.joined(separator: " · "), view.line == .projectBranch)
         }
-        guard view.line == nil, document.started == false else { return nil }
+        guard view.line == nil, !view.folderNotGit, document.started == false else { return nil }
         // A project nobody has started: the start decides where its tasks land — and, once its
         // coordinator has asked, which line the coordinator suggests.
         let suggestion = store.openItems?.startRequest?.startRequest?.settings
@@ -2227,7 +2228,9 @@ struct ProjectDetailView: View {
     @ViewBuilder
     private func runSettingsSection(_ store: ProjectDetailModel, _ document: ProjectDocument,
                                     now: Date) -> some View {
-        if RunSettings.shown(started: document.started) {
+        if RunSettings.shown(started: document.started), let view = store.integration, view.folderNotGit {
+            notGitSettingsSection(store, view, document: document, now: now)
+        } else if RunSettings.shown(started: document.started) {
             pageSection {
                 if store.landingPolicy != nil || store.integration != nil {
                     ProjectLandingSettingsView(
@@ -2290,6 +2293,27 @@ struct ProjectDetailView: View {
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("project-run-settings-summary")
+    }
+
+    /// How it runs for a project whose folder is not a git repository: nothing lands there, so the
+    /// block says why and keeps what is left to set — how many run at once, and Pause.
+    private func notGitSettingsSection(_ store: ProjectDetailModel, _ view: ProjectIntegrationView,
+                                       document: ProjectDocument, now: Date) -> some View {
+        pageSection {
+            runSettingsSummary(store, view, document: document)
+                .id(Self.howItRunsAnchor)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(RunSettings.Words(l10n).coordinator)
+                Text(l10n.t(OrbitL10n.Projects.startRunNotGitCoordinator))
+                    .font(.orbitLabel)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            atMostSetting(store, document: document)
+            pauseSetting(store, document: document, main: RunSettings.defaultMainBranch, folderNotGit: true, now: now)
+        } header: {
+            sectionHeader(StartProject.Words(l10n).howItRuns, detail: RunSettings.HowItRunsWords(l10n).appliesFromNextTask)
+        }
     }
 
     /// Tasks land on: while nothing has landed, the two lines to choose from, each with what choosing
@@ -2514,7 +2538,7 @@ struct ProjectDetailView: View {
     /// once, and says since when it has been paused, and that it stops merges into the main branch
     /// the project stands on.
     private func pauseSetting(_ store: ProjectDetailModel, document: ProjectDocument, main: String,
-                              now: Date) -> some View {
+                              folderNotGit: Bool = false, now: Date) -> some View {
         let paused = document.pausedAt != nil
         return VStack(alignment: .leading, spacing: 4) {
             Button(paused ? RunSettings.resume : RunSettings.pause) {
@@ -2522,7 +2546,8 @@ struct ProjectDetailView: View {
             }
             .buttonStyle(.borderless)
             .disabled(store.busy)
-            Text(RunSettings.pauseFootnote(pausedAt: document.pausedAt, now: now, main: main, l10n: l10n))
+            Text(RunSettings.pauseFootnote(pausedAt: document.pausedAt, now: now, main: main,
+                                           folderNotGit: folderNotGit, l10n: l10n))
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

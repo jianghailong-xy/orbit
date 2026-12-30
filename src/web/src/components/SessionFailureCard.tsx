@@ -28,6 +28,8 @@ export interface SessionFailureNames {
   /** The account (or machine) whose limit it is; none for a configured key, whose provider says it. */
   account?: string | null;
   apiKey: boolean;
+  /** That key's page shows its account's balance. */
+  keyBalance?: boolean;
 }
 
 /** `at 6:20 PM` today, `on Wed, Aug 6, 1:00 PM` beyond it. */
@@ -134,6 +136,7 @@ export function SessionFailureCard({
         machine: names.machine,
         account: names.account,
         apiKey: names.apiKey,
+        keyBalance: names.keyBalance,
         retrying,
         workRan,
         limit: failureLimitName(error, t),

@@ -1596,6 +1596,10 @@ extension OrbitL10n {
         public static let startRunAgentPushConfirm = "projects.startRunAgentPushConfirm"
         public static let startRunCoordinator = "projects.startRunCoordinator"
         public static let startRunNotCode = "projects.startRunNotCode"
+        public static let startRunNotGit = "projects.startRunNotGit"
+        public static let startRunNotGitHint = "projects.startRunNotGitHint"
+        public static let startRunNotGitCoordinator = "projects.startRunNotGitCoordinator"
+        public static let startRunNotGitPauseHint = "projects.startRunNotGitPauseHint"
         public static let startRunAtMost = "projects.startRunAtMost"
         public static let startRunAutomaticOnNoLine = "projects.startRunAutomaticOnNoLine"
         public static let startOpensCoordinator = "projects.startOpensCoordinator"
@@ -5121,7 +5125,7 @@ extension OrbitL10n {
     }
 
     static let projectsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 5117)
+        var m = [String: [Node]](minimumCapacity: 5121)
         fillProjectsEn0(&m)
         fillProjectsEn1(&m)
         fillProjectsEn2(&m)
@@ -6818,14 +6822,18 @@ extension OrbitL10n {
         m["projects.startRunAgentPushConfirm"] = [.text("Let the agent push")]
         m["projects.startRunCoordinator"] = [.text("Coordinator")]
         m["projects.startRunNotCode"] = [.text("Not code")]
+        m["projects.startRunNotGit"] = [.text("Not a git repository")]
+        m["projects.startRunNotGitHint"] = [.text("This folder is not a git repository, so Orbit doesn’t merge any work here. If it holds repositories, the agents commit and push in each one themselves. Name the branch in the project’s instructions.")]
+        m["projects.startRunNotGitCoordinator"] = [.text("The coordinator runs it for you: it decides when each task is done and handles failed tasks. The criteria and anything irreversible stay yours.")]
+        m["projects.startRunNotGitPauseHint"] = [.text("Stops new tasks and wake-ups. Running tasks finish.")]
         m["projects.startRunAtMost"] = [.text("At most")]
+    }
+
+    private static func fillProjectsEn16(_ m: inout [String: [Node]]) {
         m["projects.startRunAutomaticOnNoLine"] = [.text("The coordinator decides when each task is done.")]
         m["projects.startOpensCoordinator"] = [.text("This project has no coordinator yet. Orbit opens one where its tasks run when it starts.")]
         m["projects.startComesToYou"] = [.text("Comes to you")]
         m["projects.startYouConfirm"] = [.text("you confirm it")]
-    }
-
-    private static func fillProjectsEn16(_ m: inout [String: [Node]]) {
         m["projects.startCriteriaChanges"] = [.text("Any change to the criteria")]
         m["projects.startSettingsSuggested"] = [.text("These settings are the coordinator’s suggestion.")]
         m["projects.startChangeThemLater"] = [.text("You can change any of them later on the project page.")]
@@ -6922,13 +6930,13 @@ extension OrbitL10n {
         m["projects.usageNoReadingUnanswered"] = [.text("No quota reading — the sign-in check didn’t answer.")]
         m["projects.usageSignInToSee"] = [.text("Sign in to see quota")]
         m["projects.runnerAccountReSignIn"] = [.text("Re-sign in")]
+    }
+
+    private static func fillProjectsEn17(_ m: inout [String: [Node]]) {
         m["projects.runnerAccountResumeNow"] = [.text("Resume now")]
         m["projects.runnerAccountChangePause"] = [.text("Change pause duration…")]
         m["projects.runnerAccountPause"] = [.text("Pause account…")]
         m["projects.runnerAccountRemove"] = [.text("Remove account")]
-    }
-
-    private static func fillProjectsEn17(_ m: inout [String: [Node]]) {
         m["projects.runnerAccountsSignedOut"] = [.arg("signedOut"), .text(" signed out")]
         m["projects.runnerPiKeysHint"] = [.text("Runs on your configured API keys, or uses runner-local "), .tag(0, [.text("~/.pi/agent")]), .text(" configuration on that machine.")]
         m["projects.runnerOpenCodeKeysHint"] = [.text("Runs on your configured API keys. For OpenCode's own providers, run "), .tag(0, [.text("opencode auth login")]), .text(" on that machine.")]
@@ -7025,13 +7033,13 @@ extension OrbitL10n {
         m["projects.taskSharedJudgedCheck"] = [.text("Judged by an independent check — a separate verification task decides.")]
         m["projects.taskSharedJudgedEvidence"] = [.text("Judged by submitted evidence — an independent session confirms it.")]
         m["projects.taskSharedJudgedOwner"] = [.text("Judged by the account owner, who confirms it in Orbit.")]
+    }
+
+    private static func fillProjectsEn18(_ m: inout [String: [Node]]) {
         m["projects.taskSharedConnected"] = [.arg("connected"), .text(" connected · "), .arg("upstream"), .text(" upstream · "), .arg("downstream"), .text(" downstream")]
         m["projects.taskConnectedLoaded"] = [.arg("connected"), .text(" connected loaded · "), .arg("upstream"), .text(" upstream · "), .arg("downstream"), .text(" downstream")]
         m["projects.taskNoDependencies"] = [.text("No dependencies")]
         m["projects.taskNeeds"] = [.text("Needs")]
-    }
-
-    private static func fillProjectsEn18(_ m: inout [String: [Node]]) {
         m["projects.taskUnblocks"] = [.text("Unblocks")]
         m["projects.taskSharedNeedsElsewhere"] = [.plural("count", ["one": [.arg("count"), .text(" prerequisite in another project")], "other": [.arg("count"), .text(" prerequisites in another project")]])]
         m["projects.taskSharedUnblocksElsewhere"] = [.plural("count", ["one": [.arg("count"), .text(" task in another project")], "other": [.arg("count"), .text(" tasks in another project")]])]
@@ -7128,13 +7136,13 @@ extension OrbitL10n {
         m["projects.taskOpenCodeSignIn"] = [.text("OpenCode's own sign-in")]
         m["projects.taskPiConfig"] = [.text("Pi's own config")]
         m["projects.taskSignInOn"] = [.text("sign-in on "), .arg("runner")]
+    }
+
+    private static func fillProjectsEn19(_ m: inout [String: [Node]]) {
         m["projects.taskRunnerSignIn"] = [.text("runner sign-in")]
         m["projects.taskOwnSignIn"] = [.text("own sign-in")]
         m["projects.taskSignInOnCapital"] = [.text("Sign-in on "), .arg("runner")]
         m["projects.taskRunnerSignInCapital"] = [.text("Runner sign-in")]
-    }
-
-    private static func fillProjectsEn19(_ m: inout [String: [Node]]) {
         m["projects.taskMentionTriggered"] = [.text("Notified and triggered "), .arg("names")]
         m["projects.taskMentionNoRunner"] = [.arg("names"), .text(" not bound to a runner — recorded but not triggered")]
         m["projects.taskChangeAssigneeFailed"] = [.text("Couldn't change the assignee")]
@@ -7231,13 +7239,13 @@ extension OrbitL10n {
         m["projects.taskInMain"] = [.text("In "), .arg("branch")]
         m["projects.taskAhead"] = [.arg("count"), .text(" ahead")]
         m["projects.taskCommitsLeft"] = [.text("Left")]
+    }
+
+    private static func fillProjectsEn20(_ m: inout [String: [Node]]) {
         m["projects.taskMoreCommits"] = [.arg("count"), .text(" more")]
         m["projects.taskDoneMeans"] = [.text("Done means")]
         m["projects.taskCriteriaAndBrief"] = [.text("Criteria text · Brief")]
         m["projects.taskRunNumber"] = [.text("Run "), .arg("number")]
-    }
-
-    private static func fillProjectsEn20(_ m: inout [String: [Node]]) {
         m["projects.taskHereSuffix"] = [.text(" · this conversation")]
         m["projects.taskActivity"] = [.text("Activity")]
         m["projects.taskActivityCount"] = [.text("Activity · "), .arg("count")]
@@ -7334,13 +7342,13 @@ extension OrbitL10n {
         m["projects.landingChangeDecline"] = [.text("Decline")]
         m["projects.landingChangeKeep"] = [.text("Keep it")]
         m["projects.landingChangeChat"] = [.text("Chat about this")]
+    }
+
+    private static func fillProjectsEn21(_ m: inout [String: [Node]]) {
         m["projects.landingChangeDeclinePlaceholder"] = [.text("Why? The coordinator reads this.")]
         m["projects.landingChangeProposedPolicy"] = [.text("Proposed policy")]
         m["projects.landingChangeViewChanges"] = [.text("Changes")]
         m["projects.landingChangeViewProposed"] = [.text("Proposed")]
-    }
-
-    private static func fillProjectsEn21(_ m: inout [String: [Node]]) {
         m["projects.landingChangeViewPrevious"] = [.text("Previous")]
         m["projects.landingChangeTextUnchanged"] = [.text("Policy text unchanged")]
         m["projects.landingChangeReasonLead"] = [.text("Coordinator says")]
@@ -7437,13 +7445,13 @@ extension OrbitL10n {
         m["projects.landingReviewCoordinatorAsks"] = [.text("Coordinator asks")]
         m["projects.landingReviewRecommended"] = [.text("Recommended")]
         m["projects.landingReviewAnswer"] = [.text("Answer")]
+    }
+
+    private static func fillProjectsEn22(_ m: inout [String: [Node]]) {
         m["projects.landingReviewYourAnswerStage"] = [.text("Your answer")]
         m["projects.landingReviewYourDecisionStage"] = [.text("Your decision")]
         m["projects.landingReviewUntrustedTitle"] = [.text("The diff tried to steer the reviewer")]
         m["projects.landingReviewUntrustedLead"] = [.text("The diff tried to steer the reviewer.")]
-    }
-
-    private static func fillProjectsEn22(_ m: inout [String: [Node]]) {
         m["projects.landingReviewUntrustedTail"] = [.text("Agents don't handle this one; only you decide.")]
         m["projects.landingReviewDeclineEllipsis"] = [.text("Decline…")]
         m["projects.landingReviewDeclineTitle"] = [.text("Decline this landing?")]
@@ -7540,13 +7548,13 @@ extension OrbitL10n {
         m["projects.runnerNeverNeedsAuth"] = [.arg("engine"), .text(" needs authentication")]
         m["projects.runnerNeverReadyStart"] = [.text("This runner is ready. Start it again to run the task.")]
         m["projects.runnerNeverReadySend"] = [.text("This runner is ready. Send your message again to continue.")]
+    }
+
+    private static func fillProjectsEn23(_ m: inout [String: [Node]]) {
         m["projects.runnerNeverNotInstalled"] = [.arg("engine"), .text(" isn’t installed on "), .arg("machine")]
         m["projects.machineSetupChooseStart"] = [.text("Choose where your workspace starts.")]
         m["projects.machineSetupSource"] = [.text("Workspace source")]
         m["projects.machineSetupFromMachine"] = [.text("From a machine")]
-    }
-
-    private static func fillProjectsEn23(_ m: inout [String: [Node]]) {
         m["projects.machineSetupGithubSub"] = [.text("Clone from GitHub. You can attach more machines to this workspace later.")]
         m["projects.machineSetupLocalSub"] = [.text("Uses a folder on this machine. Stays on this machine.")]
         m["projects.machineSetupConnect"] = [.text("Connect a machine")]
@@ -7643,13 +7651,13 @@ extension OrbitL10n {
         m["projects.landingCheckResumes"] = [.text("Landings resume automatically when this open item is resolved.")]
         m["projects.landingCheckBaselineBody"] = [.text("The project branch with the latest main fails its checks without this task.")]
         m["projects.landingCheckHeld"] = [.text("Landings on hold")]
+    }
+
+    private static func fillProjectsEn24(_ m: inout [String: [Node]]) {
         m["projects.landingCheckUpstream"] = [.text("Upstream")]
         m["projects.landingCheckTip"] = [.text("Project tip")]
         m["projects.landingCheckBaseline"] = [.text("Combined baseline")]
         m["projects.landingCheckViewHeld"] = [.text("View held tasks")]
-    }
-
-    private static func fillProjectsEn24(_ m: inout [String: [Node]]) {
         m["projects.landingBaselineTitle"] = [.text("Baseline checks failing on "), .arg("branch")]
         m["projects.landingBaselinePasses"] = [.text("Checked the project branch with main, without this task · passes")]
         m["projects.landingBaselineAlsoFails"] = [.text("Checked the project branch with main, without this task · also fails")]
@@ -7746,13 +7754,13 @@ extension OrbitL10n {
         m["projects.criteriaDecisionUnbound"] = [.text("intent "), .arg("id"), .text(" · no key of this card is live")]
         m["projects.criteriaReplySessionGone"] = [.text("not sent — the proposing session no longer exists")]
         m["projects.criteriaReplySessionEnded"] = [.text("not sent — the proposing session had ended and ran no task")]
+    }
+
+    private static func fillProjectsEn25(_ m: inout [String: [Node]]) {
         m["projects.criteriaReplyDeliveryFailed"] = [.text("not sent — the reply could not be delivered")]
         m["projects.criteriaReplyNotSent"] = [.text("not sent")]
         m["projects.criteriaReplyWhere"] = [.text(" ("), .arg("title"), .text(") at "), .arg("time")]
         m["projects.criteriaDecisionApprovedByYou"] = [.text("✓ Approved by you at "), .arg("time")]
-    }
-
-    private static func fillProjectsEn25(_ m: inout [String: [Node]]) {
         m["projects.criteriaDecisionRefusedByYou"] = [.text("✓ Refused by you at "), .arg("time")]
         m["projects.criteriaSettledOneReworded"] = [.text("criterion "), .arg("ordinal"), .text(" reworded")]
         m["projects.criteriaSettledOneAdded"] = [.text("criterion "), .arg("ordinal"), .text(" added")]
@@ -7849,13 +7857,13 @@ extension OrbitL10n {
         m["projects.landingPageTimedOut"] = [.text("Timed out")]
         m["projects.landingPageUpdateUnavailable"] = [.text("Update unavailable")]
         m["projects.landingPageTaskAcceptance"] = [.text("Task acceptance")]
+    }
+
+    private static func fillProjectsEn26(_ m: inout [String: [Node]]) {
         m["projects.landingPageMergeCheck"] = [.text("Merge check")]
         m["projects.landingPageLandingCheck"] = [.text("Landing check")]
         m["projects.landingPageRunning"] = [.text("running")]
         m["projects.landingPageChecksFailed"] = [.text("checks failed")]
-    }
-
-    private static func fillProjectsEn26(_ m: inout [String: [Node]]) {
         m["projects.landingPageNothingPushedClause"] = [.text("nothing was pushed")]
         m["projects.landingPageStoppedWithAnError"] = [.text("Stopped with an error")]
         m["projects.landingPageCouldNotMerge"] = [.text("Could not merge")]
@@ -7952,13 +7960,13 @@ extension OrbitL10n {
         m["projects.landingSaidDidNotLandWhy"] = [.text("Did not land "), .tag(0, [.arg("task")]), .text(": "), .arg("why"), .text(".")]
         m["projects.landingSaidStopped"] = [.text("Stopped landing "), .tag(0, [.arg("task")]), .text(".")]
         m["projects.landingSaidReadyToLand"] = [.text("Ready to land "), .tag(0, [.arg("task")])]
+    }
+
+    private static func fillProjectsEn27(_ m: inout [String: [Node]]) {
         m["projects.landingSaidAwaitingApproval"] = [.text(" · awaiting your approval")]
         m["projects.landingSaidLanding"] = [.text("Landing "), .tag(0, [.arg("task")])]
         m["projects.landingSaidSteps"] = [.plural("count", ["one": [.arg("count"), .text(" step")], "other": [.arg("count"), .text(" steps")]])]
         m["projects.landingSaidGeneration"] = [.text("Generation "), .arg("number"), .text(" · "), .arg("steps")]
-    }
-
-    private static func fillProjectsEn27(_ m: inout [String: [Node]]) {
         m["projects.landingFromTaskDone"] = [.text("From the task · Done")]
         m["projects.landingFromCoordinatorRerun"] = [.text("From the coordinator · Rerun")]
         m["projects.landingFromYouRerun"] = [.text("From you · Rerun")]
@@ -8055,13 +8063,13 @@ extension OrbitL10n {
         m["projects.projectCoordinatorCannotOpen"] = [.text("The coordinator cannot be opened")]
         m["projects.projectCoordinatorNotOpened"] = [.text("Coordinator could not be opened")]
         m["projects.projectRestoreFailed"] = [.text("Could not restore")]
+    }
+
+    private static func fillProjectsEn28(_ m: inout [String: [Node]]) {
         m["projects.projectChooseCoordinationWorkspace"] = [.text("Choose the coordination workspace")]
         m["projects.projectStartCoordinatorHere"] = [.text("Start coordinator here")]
         m["projects.projectCoordinatorOpensHere"] = [.text("The conversation opens here now. You can move it to another workspace later.")]
         m["projects.projectWorkReadyByHand"] = [.text("Ready · set to start by hand")]
-    }
-
-    private static func fillProjectsEn28(_ m: inout [String: [Node]]) {
         m["projects.projectWorkBlockedByHand"] = [.text("Blocked · set to start by hand")]
         m["projects.projectWorkReadyAutomatic"] = [.text("Ready · automatic dispatch")]
         m["projects.projectWorkReadyNow"] = [.text("Ready · can start now")]
@@ -8158,13 +8166,13 @@ extension OrbitL10n {
         m["projects.projectCopyNotMet"] = [.text("Not met by its work")]
         m["projects.projectMarkdownCopied"] = [.text("Markdown copied")]
         m["projects.projectMarkdownCopyFailed"] = [.text("Couldn't copy the Markdown")]
+    }
+
+    private static func fillProjectsEn29(_ m: inout [String: [Node]]) {
         m["projects.projectSharedTooltip"] = [.text("Anyone with the link can view this project — open its sharing settings")]
         m["projects.projectSharedLive"] = [.text("Shared · Live")]
         m["projects.projectShare"] = [.text("Share")]
         m["projects.projectLinkCopied"] = [.text("Link copied")]
-    }
-
-    private static func fillProjectsEn29(_ m: inout [String: [Node]]) {
         m["projects.projectLinkCopyFailed"] = [.text("Couldn't copy the link")]
         m["projects.projectCopyLinkAction"] = [.text("Copy link")]
         m["projects.projectShareEllipsis"] = [.text("Share…")]
@@ -8261,13 +8269,13 @@ extension OrbitL10n {
         m["projects.projectNeedsStart"] = [.text("Needs you · Ready to start")]
         m["projects.projectNeedsClose"] = [.text("Needs you · Ready to close")]
         m["projects.projectBlockerCount"] = [.plural("count", ["one": [.arg("count"), .text(" blocker")], "other": [.arg("count"), .text(" blockers")]])]
+    }
+
+    private static func fillProjectsEn30(_ m: inout [String: [Node]]) {
         m["projects.projectAutoRemediation"] = [.text("Auto-remediation")]
         m["projects.projectCoordinatorOwned"] = [.text("Coordinator-owned")]
         m["projects.projectNeedYou"] = [.arg("count"), .text(" need you")]
         m["projects.projectSettledStillOpen"] = [.arg("settled"), .text("/"), .arg("total"), .text(" tasks settled · project still open")]
-    }
-
-    private static func fillProjectsEn30(_ m: inout [String: [Node]]) {
         m["projects.projectQuietRunning"] = [.text("Running · no activity "), .arg("days"), .text("d")]
         m["projects.projectQuietReady"] = [.text("Ready · no activity "), .arg("days"), .text("d")]
         m["projects.projectRunReasonTurn"] = [.text("Turn in progress")]
@@ -8364,13 +8372,13 @@ extension OrbitL10n {
         m["projects.projectCoordinatorStatusLabel"] = [.text("Coordinator status: "), .arg("label")]
         m["projects.projectLabelledValue"] = [.arg("label"), .text(": "), .arg("name")]
         m["projects.projectUnavailableDisabled"] = [.text("It runs in "), .tag(0, [.arg("workspace")]), .text(", which is disabled — and a coordinator cannot be opened anywhere else.")]
+    }
+
+    private static func fillProjectsEn31(_ m: inout [String: [Node]]) {
         m["projects.projectUnavailableDisabledUnnamed"] = [.text("It runs in its workspace, which is disabled — and a coordinator cannot be opened anywhere else.")]
         m["projects.projectUnavailableTrashed"] = [.text("It runs in "), .tag(0, [.arg("workspace")]), .text(", which is in Trash — and a coordinator cannot be opened anywhere else.")]
         m["projects.projectUnavailableTrashedUnnamed"] = [.text("It runs in its workspace, which is in Trash — and a coordinator cannot be opened anywhere else.")]
         m["projects.projectUnavailableUnbound"] = [.text("It runs in "), .tag(0, [.arg("workspace")]), .text(", which is not bound to a runner — and a coordinator cannot be opened anywhere else.")]
-    }
-
-    private static func fillProjectsEn31(_ m: inout [String: [Node]]) {
         m["projects.projectUnavailableUnboundUnnamed"] = [.text("It runs in its workspace, which is not bound to a runner — and a coordinator cannot be opened anywhere else.")]
         m["projects.projectUnavailableForgotten"] = [.text("This project no longer records the workspace its coordinator ran in, so there is nowhere to reopen it.")]
         m["projects.projectUnavailableNow"] = [.text("The coordinator cannot be opened right now.")]
@@ -8467,13 +8475,13 @@ extension OrbitL10n {
         m["projects.projectBlockerResolveTitle"] = [.text("Resolve this blocker")]
         m["projects.projectBlockerRecords"] = [.text("Accepting records your name and note")]
         m["projects.projectBlockerResolve"] = [.text("Resolve")]
+    }
+
+    private static func fillProjectsEn32(_ m: inout [String: [Node]]) {
         m["projects.projectBlockerYourDecision"] = [.text("Your decision")]
         m["projects.projectBlockerFiles"] = [.text("Files this blocker names")]
         m["projects.projectBlockerWhatVerified"] = [.text("What did you verify?")]
         m["projects.projectBlockerWhyGone"] = [.text("Why is it no longer blocking?")]
-    }
-
-    private static func fillProjectsEn32(_ m: inout [String: [Node]]) {
         m["projects.projectBlockerNotRecorded"] = [.text("That resolution was not recorded")]
         m["projects.projectBlockers"] = [.text("Blockers")]
         m["projects.projectBlockersOpen"] = [.arg("count"), .text(" open")]
@@ -8570,13 +8578,13 @@ extension OrbitL10n {
         m["projects.projectTagSuperseded"] = [.text("Superseded")]
         m["projects.projectTagFixing"] = [.text("Fixing")]
         m["projects.projectBeingFixedIn"] = [.text("Being fixed in")]
+    }
+
+    private static func fillProjectsEn33(_ m: inout [String: [Node]]) {
         m["projects.projectFixingNothing"] = [.text("In progress · nothing for you to do unless it fails.")]
         m["projects.projectItemConflict"] = [.text("Merge conflict — needs a fix on the task branch")]
         m["projects.projectItemChecksFailed"] = [.text("Checks failed on the combined tree")]
         m["projects.projectItemIntegrationError"] = [.text("Integration error")]
-    }
-
-    private static func fillProjectsEn33(_ m: inout [String: [Node]]) {
         m["projects.projectItemTaskFailed"] = [.text("Task failed")]
         m["projects.projectReviewExemption"] = [.text("Kept the judgment method Orbit questioned")]
         m["projects.projectTheProjectBranch"] = [.text("the project branch")]
@@ -8673,13 +8681,13 @@ extension OrbitL10n {
         m["projects.projectFactFiles"] = [.text("Files")]
         m["projects.projectFactItsReason"] = [.text("Its reason")]
         m["projects.projectFactDeclared"] = [.text("Declared")]
+    }
+
+    private static func fillProjectsEn34(_ m: inout [String: [Node]]) {
         m["projects.projectFactNoPaths"] = [.text("no paths")]
         m["projects.projectFactAfterFix"] = [.text("After a fix")]
         m["projects.projectFactAfterFixBody"] = [.text("push to the task branch — Orbit re-integrates and re-checks on its own")]
         m["projects.projectFactCheck"] = [.text("Check")]
-    }
-
-    private static func fillProjectsEn34(_ m: inout [String: [Node]]) {
         m["projects.projectFactAfter"] = [.text("after "), .arg("span")]
         m["projects.projectFactBranch"] = [.text("Branch")]
         m["projects.projectFactHow"] = [.text("How")]
@@ -8776,13 +8784,13 @@ extension OrbitL10n {
         m["projects.confirmTaskPreviewMeta"] = [.text("Review the report and what confirming changes")]
         m["projects.confirmTaskHeading"] = [.text("Confirm this task is done?")]
         m["projects.confirmTaskSendBackLabel"] = [.text("What's missing?")]
+    }
+
+    private static func fillProjectsEn35(_ m: inout [String: [Node]]) {
         m["projects.confirmTaskSendBackHint"] = [.text("Your next message goes to this agent. The task stays open.")]
         m["projects.confirmTaskReplyingTo"] = [.text("Replying to: ")]
         m["projects.confirmTaskWhatCounts"] = [.text("WHAT COUNTS AS DONE")]
         m["projects.confirmTaskAgentSaid"] = [.text("WHAT THE AGENT SAID")]
-    }
-
-    private static func fillProjectsEn35(_ m: inout [String: [Node]]) {
         m["projects.confirmTaskNoCriteria"] = [.text("Nobody wrote down what counts as done.")]
         m["projects.confirmTaskNoReport"] = [.text("The agent finished without saying anything.")]
         m["projects.confirmTaskYours"] = [.text("You decide when this is done")]
@@ -8879,13 +8887,13 @@ extension OrbitL10n {
         m["projects.listOutsideProjects"] = [.text("Tasks outside projects. "), .tag(0, [.arg("tasks")]), .text(" tasks in "), .arg("projects"), .text(" projects are on their project pages.")]
         m["projects.listProjectsLink"] = [.text("Projects ›")]
         m["projects.listSelected"] = [.arg("count"), .text(" selected")]
+    }
+
+    private static func fillProjectsEn36(_ m: inout [String: [Node]]) {
         m["projects.listStopTitle"] = [.text("Stop selected tasks?")]
         m["projects.listStopBody"] = [.text("Cancels each selected task's running or queued run.")]
         m["projects.listSetAssignee"] = [.text("Set assignee")]
         m["projects.listDeleteTitle"] = [.plural("count", ["one": [.text("Delete "), .arg("count"), .text(" selected task?")], "other": [.text("Delete "), .arg("count"), .text(" selected tasks?")]])]
-    }
-
-    private static func fillProjectsEn36(_ m: inout [String: [Node]]) {
         m["projects.listDeleteBody"] = [.text("Runs still in flight are stopped. This action cannot be undone.")]
         m["projects.listSearch"] = [.text("Search tasks")]
         m["projects.listLabelDone"] = [.arg("done"), .text("/"), .arg("total"), .text(" done")]
@@ -8982,13 +8990,13 @@ extension OrbitL10n {
         m["projects.watchLeafSessionJobNoOutputForHint"] = [.text("A job it started with bg_run has written no output for a set time.")]
         m["projects.watchLeafSessionJobNoOutputForMet"] = [.text("had a quiet job")]
         m["projects.watchLeafSessionQuiescentOne"] = [.text("finishes all its work")]
+    }
+
+    private static func fillProjectsEn37(_ m: inout [String: [Node]]) {
         m["projects.watchLeafSessionQuiescentMany"] = [.text("finish all their work")]
         m["projects.watchLeafSessionQuiescentOption"] = [.text("Finishes all its work")]
         m["projects.watchLeafSessionQuiescentHint"] = [.text("Its turn is over, nothing it started still runs, and nothing is set to wake it.")]
         m["projects.watchLeafSessionQuiescentMet"] = [.text("finished all their work")]
-    }
-
-    private static func fillProjectsEn37(_ m: inout [String: [Node]]) {
         m["projects.watchNounSession"] = [.plural("count", ["one": [.text("session")], "other": [.text("sessions")]])]
         m["projects.watchNounTask"] = [.plural("count", ["one": [.text("task")], "other": [.text("tasks")]])]
         m["projects.watchNounTarget"] = [.plural("count", ["one": [.text("target")], "other": [.text("targets")]])]
@@ -9085,13 +9093,13 @@ extension OrbitL10n {
         m["projects.watchFollowedBy"] = [.text("Followed by")]
         m["projects.watchFollowedByCount"] = [.text("Followed by ("), .arg("count"), .text(")")]
         m["projects.watchFollowTask"] = [.text("Follow task")]
+    }
+
+    private static func fillProjectsEn38(_ m: inout [String: [Node]]) {
         m["projects.watchLoading"] = [.text("Loading watches…")]
         m["projects.watchLoadFailed"] = [.text("Couldn’t load watches.")]
         m["projects.watchNoneOnTask"] = [.text("Nothing is watching this task.")]
         m["projects.watchOnSession"] = [.text("Watches on this session")]
-    }
-
-    private static func fillProjectsEn38(_ m: inout [String: [Node]]) {
         m["projects.watchFollowedByChip"] = [.text("Followed by "), .arg("count")]
         m["projects.watchFollowSessionHint"] = [.text("Follow this session: be notified, or resume another session, when it reaches a condition")]
         m["projects.watchFollow"] = [.text("Follow")]
@@ -9188,13 +9196,13 @@ extension OrbitL10n {
         m["projects.landingTaskError"] = [.text("Landing error")]
         m["projects.landingTaskCancelled"] = [.text("Landing cancelled")]
         m["projects.landingTaskSuperseded"] = [.text("Landing superseded")]
+    }
+
+    private static func fillProjectsEn39(_ m: inout [String: [Node]]) {
         m["projects.landingTaskObserved"] = [.text("Observed")]
         m["projects.landingTaskPullRequest"] = [.text("Pull request open")]
         m["projects.landingTaskOn"] = [.text("On "), .arg("main")]
         m["projects.landingTaskNoReportYet"] = [.text("No report yet")]
-    }
-
-    private static func fillProjectsEn39(_ m: inout [String: [Node]]) {
         m["projects.landingTaskStatus"] = [.text("Task "), .arg("status")]
         m["projects.landingTaskGeneration"] = [.text("generation "), .arg("number")]
         m["projects.landingTaskStoppedWhile"] = [.text("stopped while "), .arg("step")]
@@ -9291,13 +9299,13 @@ extension OrbitL10n {
         m["projects.crossingCriterionName"] = [.text("Criterion "), .arg("ordinal")]
         m["projects.crossingCountToTakeOut"] = [.plural("count", ["one": [.arg("count"), .text(" task to take out of "), .arg("source")], "other": [.arg("count"), .text(" tasks to take out of "), .arg("source")]])]
         m["projects.crossingCountTakenOut"] = [.plural("count", ["one": [.arg("count"), .text(" task taken out of "), .arg("source")], "other": [.arg("count"), .text(" tasks taken out of "), .arg("source")]])]
+    }
+
+    private static func fillProjectsEn40(_ m: inout [String: [Node]]) {
         m["projects.crossingCountKept"] = [.plural("count", ["one": [.arg("count"), .text(" task kept in "), .arg("source")], "other": [.arg("count"), .text(" tasks kept in "), .arg("source")]])]
         m["projects.crossingCountTasks"] = [.plural("count", ["one": [.arg("count"), .text(" task from "), .arg("source")], "other": [.arg("count"), .text(" tasks from "), .arg("source")]])]
         m["projects.crossingCountDependencies"] = [.plural("count", ["one": [.arg("count"), .text(" dependency from "), .arg("source")], "other": [.arg("count"), .text(" dependencies from "), .arg("source")]])]
         m["projects.crossingForCriteria"] = [.plural("count", ["one": [.text("for criterion "), .arg("criteria")], "other": [.text("for criteria "), .arg("criteria")]])]
-    }
-
-    private static func fillProjectsEn40(_ m: inout [String: [Node]]) {
         m["projects.crossingTakeOut"] = [.plural("count", ["one": [.text("Take it out")], "other": [.text("Take them out")]])]
         m["projects.crossingKeepHere"] = [.plural("count", ["one": [.text("Keep it here")], "other": [.text("Keep them here")]])]
         m["projects.crossingAnswersNotRecorded"] = [.plural("count", ["one": [.text("1 answer was not recorded")], "other": [.arg("count"), .text(" answers were not recorded")]])]
@@ -9394,13 +9402,13 @@ extension OrbitL10n {
         m["projects.promoteThen"] = [.text("checks re-run and this card comes back as “Merge "), .arg("source"), .text(" into "), .arg("branch"), .text("?”")]
         m["projects.promoteGoesToYouAfter"] = [.text("goes to you if untouched for "), .arg("span")]
         m["projects.promoteGoesToYouLate"] = [.text("goes to you when it runs out of time")]
+    }
+
+    private static func fillProjectsEn41(_ m: inout [String: [Node]]) {
         m["projects.promoteWaiting"] = [.text("waiting "), .arg("span")]
         m["projects.promoteChatBanner"] = [.text("About this merge: "), .arg("heading")]
         m["projects.promoteRechecking"] = [.text("Re-checking…")]
         m["projects.promoteNotMerged"] = [.arg("source"), .text(" was not merged")]
-    }
-
-    private static func fillProjectsEn41(_ m: inout [String: [Node]]) {
         m["projects.promoteReadyMeta"] = [.text("Ready to merge · review checks and included work")]
         m["projects.promoteStateConfirmed"] = [.text("confirmed")]
         m["projects.promoteStateRechecking"] = [.text("rechecking")]
@@ -9497,13 +9505,13 @@ extension OrbitL10n {
         m["projects.runnerKeysAlsoRunMany"] = [.text("("), .arg("vendors"), .text(") also run "), .arg("engines"), .text(" here.")]
         m["projects.runnerKeysNoneOne"] = [.text("("), .arg("vendors"), .text(") — none of the engines installed here runs it.")]
         m["projects.runnerKeysNoneMany"] = [.text("("), .arg("vendors"), .text(") — none of the engines installed here runs them.")]
+    }
+
+    private static func fillProjectsEn42(_ m: inout [String: [Node]]) {
         m["projects.runnerKeyCheckFailed"] = [.text("Couldn't check the key")]
         m["projects.runnerKeyRejected"] = [.text("Rejected by Cursor")]
         m["projects.runnerKeyPasteNew"] = [.text("Paste a new key")]
         m["projects.runnerKeyUnreachable"] = [.text("Couldn’t reach Cursor to check this key")]
-    }
-
-    private static func fillProjectsEn42(_ m: inout [String: [Node]]) {
         m["projects.runnerCloneOn"] = [.text("On "), .tag(0, [.arg("machine")]), .text(". "), .arg("starts")]
         m["projects.startSettingsSuggestedNote"] = [.text("These settings are the coordinator’s suggestion. You can change any of them later on the project page.")]
         m["projects.mergeRecoveryReviewSync"] = [.text("Review synchronization into "), .arg("branch")]
@@ -9600,13 +9608,13 @@ extension OrbitL10n {
         m["projects.listAscending"] = [.text("Ascending")]
         m["projects.listGroupActive"] = [.text("Active")]
         m["projects.listConsoleMissing"] = [.text("Orbit didn't return the list's steering session.")]
+    }
+
+    private static func fillProjectsEn43(_ m: inout [String: [Node]]) {
         m["projects.taskDeleteMessage"] = [.text("This can't be undone. Finished run sessions are kept; a run still in flight is stopped.")]
         m["projects.taskDeleteAction"] = [.text("Delete task")]
         m["projects.taskLoadFailedTitle"] = [.text("Task couldn't be loaded")]
         m["projects.taskUnavailable"] = [.text("This task is no longer available.")]
-    }
-
-    private static func fillProjectsEn43(_ m: inout [String: [Node]]) {
         m["projects.taskNoPermission"] = [.text("You don't have permission to access this task.")]
         m["projects.taskTheAgent"] = [.text("The agent")]
         m["projects.taskTheAgentLower"] = [.text("the agent")]
@@ -9703,13 +9711,13 @@ extension OrbitL10n {
         m["projects.worktreeFileImageNotOpened"] = [.text("The image could not be opened.")]
         m["projects.worktreeSignInToSeeChanges"] = [.text("Sign in to Orbit to see these changes.")]
         m["projects.worktreeSignInToSeeCheckout"] = [.text("Sign in to Orbit to see this checkout.")]
+    }
+
+    private static func fillProjectsEn44(_ m: inout [String: [Node]]) {
         m["projects.worktreeNoLongerAvailable"] = [.text("This session's worktree is no longer available.")]
         m["projects.worktreeChangesTitled"] = [.text("Worktree changes — "), .arg("title")]
         m["projects.worktreeUntitled"] = [.text("Untitled")]
         m["projects.worktreeCopyBranchNameMenu"] = [.text("Copy Branch Name")]
-    }
-
-    private static func fillProjectsEn44(_ m: inout [String: [Node]]) {
         m["projects.worktreeDiffModePicker"] = [.text("View")]
         m["projects.worktreeDiffModeHelp"] = [.text("Unified (⌥⌘1) or Split (⌥⌘2)")]
         m["projects.worktreeDiffPosition"] = [.arg("index"), .text(" of "), .arg("total")]
@@ -9806,13 +9814,13 @@ extension OrbitL10n {
         m["projects.landingAuditTabSkippedCount"] = [.text("Skipped ("), .arg("count"), .text(")")]
         m["projects.landingAuditTitle"] = [.text("Landing Audit · "), .arg("sha")]
         m["projects.landingAuditPassed"] = [.arg("count"), .text(" passed")]
+    }
+
+    private static func fillProjectsEn45(_ m: inout [String: [Node]]) {
         m["projects.landingAuditReusedCount"] = [.text("("), .arg("count"), .text(" reused)")]
         m["projects.landingAuditQueued"] = [.arg("count"), .text(" queued")]
         m["projects.landingAuditShell"] = [.arg("count"), .text(" shell")]
         m["projects.landingAuditAgent"] = [.arg("count"), .text(" agent")]
-    }
-
-    private static func fillProjectsEn45(_ m: inout [String: [Node]]) {
         m["projects.landingAuditFindings"] = [.plural("count", ["one": [.arg("count"), .text(" static finding")], "other": [.arg("count"), .text(" static findings")]])]
         m["projects.landingAuditFindingsHeader"] = [.text("STATIC DIFF FINDINGS ("), .arg("count"), .text(")")]
         m["projects.landingAuditSkippedRow"] = [.plural("count", ["one": [.arg("count"), .text(" check intentionally skipped")], "other": [.arg("count"), .text(" checks intentionally skipped")]])]
@@ -9909,13 +9917,13 @@ extension OrbitL10n {
         m["projects.listSortAscendingLabel"] = [.text("Sort ascending")]
         m["projects.listRemoveCreatedInFilter"] = [.text("Remove the Created in filter")]
         m["projects.listTasksValue"] = [.arg("count"), .text(" tasks")]
+    }
+
+    private static func fillProjectsEn46(_ m: inout [String: [Node]]) {
         m["projects.listTasksValueRunning"] = [.arg("count"), .text(" tasks, running")]
         m["projects.listTasksValueCompleted"] = [.arg("count"), .text(" tasks, completed")]
         m["projects.taskActions"] = [.text("Task actions")]
         m["projects.taskBlockedFailedTip"] = [.text("A prerequisite failed or was cancelled")]
-    }
-
-    private static func fillProjectsEn46(_ m: inout [String: [Node]]) {
         m["projects.taskDetailsAppearHere"] = [.text("Task details appear here.")]
         m["projects.taskSelectNamed"] = [.text("Select "), .arg("title")]
         m["projects.taskSelectPrompt"] = [.text("Select a task")]
@@ -10012,13 +10020,13 @@ extension OrbitL10n {
         m["projects.projectNativeLoadFailed"] = [.text("The project couldn't be loaded")]
         m["projects.projectNativeNoticeTitle"] = [.text("Couldn't do that")]
         m["projects.projectNativeThisProject"] = [.text("this project")]
+    }
+
+    private static func fillProjectsEn47(_ m: inout [String: [Node]]) {
         m["projects.projectNativeCoordinatorOpenFailed"] = [.text("Couldn't open the coordinator: "), .arg("reason"), .text(".")]
         m["projects.projectNativeCoordinatorReplaceFailed"] = [.text("Couldn't start a new coordinator: "), .arg("reason"), .text(".")]
         m["projects.projectNativeFuseResumeFailed"] = [.text("Couldn't resume the coordinator: "), .arg("reason"), .text(".")]
         m["projects.projectNativeTaskStartFailed"] = [.text("Couldn't start the task: "), .arg("reason"), .text(".")]
-    }
-
-    private static func fillProjectsEn47(_ m: inout [String: [Node]]) {
         m["projects.projectNativeStatusChangeFailed"] = [.text("Couldn't change the project's status: "), .arg("reason"), .text(".")]
         m["projects.projectNativeDeleteFailed"] = [.text("Couldn't delete the project: "), .arg("reason"), .text(".")]
         m["projects.projectNativeBlockerResolveFailed"] = [.text("Couldn't resolve the blocker: "), .arg("reason"), .text(".")]
@@ -10115,13 +10123,13 @@ extension OrbitL10n {
         m["projects.runnerLocalNotThisServer"] = [.text("This Mac is not connected to this server.")]
         m["projects.runnerLocalActionBusy"] = [.text("Wait for the current runner action to finish.")]
         m["projects.runnerLocalConfigUnwritable"] = [.text("Can't write ~/.orbit/config.json — "), .arg("reason")]
+    }
+
+    private static func fillProjectsEn48(_ m: inout [String: [Node]]) {
         m["projects.runnerLocalProxySavedWhenStarts"] = [.text("Proxy settings saved. They will apply when the service starts.")]
         m["projects.runnerLocalProxyDisabled"] = [.text("Proxy disabled.")]
         m["projects.runnerLocalPlistUnreadable"] = [.text("Couldn't read the installed LaunchAgent plist.")]
         m["projects.runnerLocalProxySaveFailed"] = [.text("Couldn't save proxy settings — "), .arg("reason")]
-    }
-
-    private static func fillProjectsEn48(_ m: inout [String: [Node]]) {
         m["projects.runnerLocalProxySavedNextStart"] = [.text("Proxy settings saved. They will apply on next start.")]
         m["projects.runnerLocalProxyCleared"] = [.text("Proxy cleared.")]
         m["projects.runnerLocalProxyApplyingWait"] = [.text("Applying proxy settings. Active sessions can take up to a minute to finish.")]
@@ -10218,13 +10226,13 @@ extension OrbitL10n {
         m["projects.runStartTaskFoot"] = [.text("No engine ran — the task is still open.")]
         m["projects.runStartMessageFoot"] = [.text("No engine ran — your message is still here.")]
         m["projects.runStartDiedBody"] = [.arg("machine"), .text(" started the engine, and it stopped before reporting ready — nothing about your message caused it.")]
+    }
+
+    private static func fillProjectsEn49(_ m: inout [String: [Node]]) {
         m["projects.runStartUpgradeBody"] = [.arg("machine"), .text(" runs Orbit runner "), .arg("version"), .text("; "), .arg("engine"), .text(" needs "), .arg("needs"), .text(". The runner updates itself when no session is running on it, and this run starts then.")]
         m["projects.runStartVersionOrNewer"] = [.arg("version"), .text(" or newer")]
         m["projects.runStartNewerRelease"] = [.text("a newer release")]
         m["projects.runStartNotInstalled"] = [.arg("engine"), .text(" isn't installed on "), .arg("machine")]
-    }
-
-    private static func fillProjectsEn49(_ m: inout [String: [Node]]) {
         m["projects.backgroundShow"] = [.text("Show background processes")]
         m["projects.scheduledSelectHint"] = [.text("Select a scheduled task to see its details.")]
         m["projects.watchFollowFailed"] = [.text("Couldn't follow the watch — "), .arg("reason"), .text(".")]
@@ -10321,13 +10329,13 @@ extension OrbitL10n {
         m["projects.briefRestQuietClearLabel"] = [.text("Quiet for a day or more, clear filter")]
         m["projects.briefRestMovedBanner"] = [.text("Projects that moved today, with nothing waiting on you")]
         m["projects.briefRestQuietBanner"] = [.text("Projects quiet for a day or more, with nothing waiting on you")]
+    }
+
+    private static func fillProjectsEn50(_ m: inout [String: [Node]]) {
         m["projects.briefGroupUnderWayTitle"] = [.text("Work already under way")]
         m["projects.briefGroupUnderWayNote"] = [.text("blockers, questions, merges and other items on running projects · longest wait first")]
         m["projects.briefGroupNotStartedTitle"] = [.text("Not started yet")]
         m["projects.briefGroupNotStartedNote"] = [.text("Start requests · longest wait first")]
-    }
-
-    private static func fillProjectsEn50(_ m: inout [String: [Node]]) {
         m["projects.briefFirstShown"] = [.text("first "), .arg("limit"), .text(" shown")]
         m["projects.briefShowAll"] = [.text("Show all "), .arg("count"), .text(" ›")]
         m["projects.briefReplyToCoordinator"] = [.text("Reply to coordinator")]
@@ -10424,13 +10432,13 @@ extension OrbitL10n {
         m["projects.landedLandingsCount"] = [.text("Landings · "), .arg("count")]
         m["projects.landedEnlarge"] = [.text("Enlarge "), .arg("name")]
         m["projects.landingDetailsChecks"] = [.text("Checks")]
+    }
+
+    private static func fillProjectsEn51(_ m: inout [String: [Node]]) {
         m["projects.landingDetailsFailed"] = [.arg("count"), .text(" failed")]
         m["projects.landingDetailsDecision"] = [.plural("count", ["one": [.arg("count"), .text(" needs a decision")], "other": [.arg("count"), .text(" need a decision")]])]
         m["projects.landingDetailsRunning"] = [.arg("count"), .text(" running")]
         m["projects.landingDetailsWaiting"] = [.arg("count"), .text(" waiting")]
-    }
-
-    private static func fillProjectsEn51(_ m: inout [String: [Node]]) {
         m["projects.landingDetailsNeverRan"] = [.arg("count"), .text(" never ran")]
         m["projects.landingDetailsOnMain"] = [.arg("count"), .text(" already failing on main")]
         m["projects.landingDetailsPassed"] = [.arg("count"), .text(" passed")]
@@ -10451,7 +10459,7 @@ extension OrbitL10n {
     }
 
     static let projectsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 5117)
+        var m = [String: [Node]](minimumCapacity: 5121)
         fillProjectsZhHans0(&m)
         fillProjectsZhHans1(&m)
         fillProjectsZhHans2(&m)
@@ -12148,14 +12156,18 @@ extension OrbitL10n {
         m["projects.startRunAgentPushConfirm"] = [.text("让代理推送")]
         m["projects.startRunCoordinator"] = [.text("协调者")]
         m["projects.startRunNotCode"] = [.text("非代码")]
+        m["projects.startRunNotGit"] = [.text("非 git 仓库")]
+        m["projects.startRunNotGitHint"] = [.text("此文件夹不是 git 仓库，因此 Orbit 不会在这里合并任何工作。如果其中包含仓库，代理会自行在每个仓库中提交并推送。请在项目说明中写明分支。")]
+        m["projects.startRunNotGitCoordinator"] = [.text("协调者为你运行项目：判断每个任务何时完成，并处理失败的任务。验收标准和任何不可逆的操作仍由你决定。")]
+        m["projects.startRunNotGitPauseHint"] = [.text("停止新任务和唤醒。运行中的任务会继续完成。")]
         m["projects.startRunAtMost"] = [.text("最多")]
+    }
+
+    private static func fillProjectsZhHans16(_ m: inout [String: [Node]]) {
         m["projects.startRunAutomaticOnNoLine"] = [.text("协调者判断每个任务何时完成。")]
         m["projects.startOpensCoordinator"] = [.text("此项目还没有协调者。项目开始时，Orbit 会在任务运行的位置打开一个。")]
         m["projects.startComesToYou"] = [.text("需要你处理")]
         m["projects.startYouConfirm"] = [.text("由你确认")]
-    }
-
-    private static func fillProjectsZhHans16(_ m: inout [String: [Node]]) {
         m["projects.startCriteriaChanges"] = [.text("验收标准的任何更改")]
         m["projects.startSettingsSuggested"] = [.text("这些设置由协调者建议。")]
         m["projects.startChangeThemLater"] = [.text("之后可以在项目页面更改其中任何一项。")]
@@ -12252,13 +12264,13 @@ extension OrbitL10n {
         m["projects.usageNoReadingUnanswered"] = [.text("没有配额读数 — 登录检查未返回结果。")]
         m["projects.usageSignInToSee"] = [.text("登录后可查看配额")]
         m["projects.runnerAccountReSignIn"] = [.text("重新登录")]
+    }
+
+    private static func fillProjectsZhHans17(_ m: inout [String: [Node]]) {
         m["projects.runnerAccountResumeNow"] = [.text("立即恢复")]
         m["projects.runnerAccountChangePause"] = [.text("更改暂停时长…")]
         m["projects.runnerAccountPause"] = [.text("暂停账号…")]
         m["projects.runnerAccountRemove"] = [.text("移除账号")]
-    }
-
-    private static func fillProjectsZhHans17(_ m: inout [String: [Node]]) {
         m["projects.runnerAccountsSignedOut"] = [.arg("signedOut"), .text(" 个已退出登录")]
         m["projects.runnerPiKeysHint"] = [.text("使用你配置的 API 密钥运行，或使用该机器上运行器本地的 "), .tag(0, [.text("~/.pi/agent")]), .text(" 配置。")]
         m["projects.runnerOpenCodeKeysHint"] = [.text("使用你配置的 API 密钥运行。如需使用 OpenCode 自带的提供商，请在该机器上运行 "), .tag(0, [.text("opencode auth login")]), .text("。")]
@@ -12355,13 +12367,13 @@ extension OrbitL10n {
         m["projects.taskSharedJudgedCheck"] = [.text("由独立检查判定：由单独的验证任务决定。")]
         m["projects.taskSharedJudgedEvidence"] = [.text("由提交的证据判定：由独立会话确认。")]
         m["projects.taskSharedJudgedOwner"] = [.text("由账号所有者判定，并在 Orbit 中确认。")]
+    }
+
+    private static func fillProjectsZhHans18(_ m: inout [String: [Node]]) {
         m["projects.taskSharedConnected"] = [.arg("connected"), .text(" 个关联 · "), .arg("upstream"), .text(" 个上游 · "), .arg("downstream"), .text(" 个下游")]
         m["projects.taskConnectedLoaded"] = [.text("已加载 "), .arg("connected"), .text(" 个关联 · "), .arg("upstream"), .text(" 个上游 · "), .arg("downstream"), .text(" 个下游")]
         m["projects.taskNoDependencies"] = [.text("没有依赖关系")]
         m["projects.taskNeeds"] = [.text("依赖")]
-    }
-
-    private static func fillProjectsZhHans18(_ m: inout [String: [Node]]) {
         m["projects.taskUnblocks"] = [.text("解除阻塞")]
         m["projects.taskSharedNeedsElsewhere"] = [.plural("count", ["one": [.text("其他项目中的 "), .arg("count"), .text(" 个前置任务")], "other": [.text("其他项目中的 "), .arg("count"), .text(" 个前置任务")]])]
         m["projects.taskSharedUnblocksElsewhere"] = [.plural("count", ["one": [.text("其他项目中的 "), .arg("count"), .text(" 个任务")], "other": [.text("其他项目中的 "), .arg("count"), .text(" 个任务")]])]
@@ -12458,13 +12470,13 @@ extension OrbitL10n {
         m["projects.taskOpenCodeSignIn"] = [.text("OpenCode 自身的登录")]
         m["projects.taskPiConfig"] = [.text("Pi 自身的配置")]
         m["projects.taskSignInOn"] = [.arg("runner"), .text(" 上的登录账号")]
+    }
+
+    private static func fillProjectsZhHans19(_ m: inout [String: [Node]]) {
         m["projects.taskRunnerSignIn"] = [.text("运行器登录账号")]
         m["projects.taskOwnSignIn"] = [.text("自身登录账号")]
         m["projects.taskSignInOnCapital"] = [.arg("runner"), .text(" 上的登录账号")]
         m["projects.taskRunnerSignInCapital"] = [.text("运行器登录账号")]
-    }
-
-    private static func fillProjectsZhHans19(_ m: inout [String: [Node]]) {
         m["projects.taskMentionTriggered"] = [.text("已通知并触发 "), .arg("names")]
         m["projects.taskMentionNoRunner"] = [.arg("names"), .text(" 未绑定运行器，已记录但未触发")]
         m["projects.taskChangeAssigneeFailed"] = [.text("无法更改负责人")]
@@ -12561,13 +12573,13 @@ extension OrbitL10n {
         m["projects.taskInMain"] = [.text("已在 "), .arg("branch"), .text(" 中")]
         m["projects.taskAhead"] = [.text("领先 "), .arg("count"), .text(" 个")]
         m["projects.taskCommitsLeft"] = [.text("剩余")]
+    }
+
+    private static func fillProjectsZhHans20(_ m: inout [String: [Node]]) {
         m["projects.taskMoreCommits"] = [.text("还有 "), .arg("count"), .text(" 个")]
         m["projects.taskDoneMeans"] = [.text("完成标准")]
         m["projects.taskCriteriaAndBrief"] = [.text("标准原文 · 说明")]
         m["projects.taskRunNumber"] = [.text("第 "), .arg("number"), .text(" 次运行")]
-    }
-
-    private static func fillProjectsZhHans20(_ m: inout [String: [Node]]) {
         m["projects.taskHereSuffix"] = [.text(" · 当前对话")]
         m["projects.taskActivity"] = [.text("动态")]
         m["projects.taskActivityCount"] = [.text("动态 · "), .arg("count")]
@@ -12664,13 +12676,13 @@ extension OrbitL10n {
         m["projects.landingChangeDecline"] = [.text("拒绝")]
         m["projects.landingChangeKeep"] = [.text("保留")]
         m["projects.landingChangeChat"] = [.text("就此聊聊")]
+    }
+
+    private static func fillProjectsZhHans21(_ m: inout [String: [Node]]) {
         m["projects.landingChangeDeclinePlaceholder"] = [.text("为什么？协调者会看到。")]
         m["projects.landingChangeProposedPolicy"] = [.text("提议的策略")]
         m["projects.landingChangeViewChanges"] = [.text("更改")]
         m["projects.landingChangeViewProposed"] = [.text("提议的")]
-    }
-
-    private static func fillProjectsZhHans21(_ m: inout [String: [Node]]) {
         m["projects.landingChangeViewPrevious"] = [.text("之前的")]
         m["projects.landingChangeTextUnchanged"] = [.text("策略文本未更改")]
         m["projects.landingChangeReasonLead"] = [.text("协调者说")]
@@ -12767,13 +12779,13 @@ extension OrbitL10n {
         m["projects.landingReviewCoordinatorAsks"] = [.text("协调者询问")]
         m["projects.landingReviewRecommended"] = [.text("推荐")]
         m["projects.landingReviewAnswer"] = [.text("回答")]
+    }
+
+    private static func fillProjectsZhHans22(_ m: inout [String: [Node]]) {
         m["projects.landingReviewYourAnswerStage"] = [.text("你的回答")]
         m["projects.landingReviewYourDecisionStage"] = [.text("你的决定")]
         m["projects.landingReviewUntrustedTitle"] = [.text("差异内容试图左右审阅者")]
         m["projects.landingReviewUntrustedLead"] = [.text("差异内容试图左右审阅者。")]
-    }
-
-    private static func fillProjectsZhHans22(_ m: inout [String: [Node]]) {
         m["projects.landingReviewUntrustedTail"] = [.text("智能体不处理这一项，只有你能决定。")]
         m["projects.landingReviewDeclineEllipsis"] = [.text("拒绝…")]
         m["projects.landingReviewDeclineTitle"] = [.text("拒绝此次合入？")]
@@ -12870,13 +12882,13 @@ extension OrbitL10n {
         m["projects.runnerNeverNeedsAuth"] = [.arg("engine"), .text(" 需要身份验证")]
         m["projects.runnerNeverReadyStart"] = [.text("此运行器已就绪。重新开始即可运行任务。")]
         m["projects.runnerNeverReadySend"] = [.text("此运行器已就绪。重新发送你的消息即可继续。")]
+    }
+
+    private static func fillProjectsZhHans23(_ m: inout [String: [Node]]) {
         m["projects.runnerNeverNotInstalled"] = [.arg("machine"), .text(" 上未安装 "), .arg("engine")]
         m["projects.machineSetupChooseStart"] = [.text("选择工作区的起点。")]
         m["projects.machineSetupSource"] = [.text("工作区来源")]
         m["projects.machineSetupFromMachine"] = [.text("从机器")]
-    }
-
-    private static func fillProjectsZhHans23(_ m: inout [String: [Node]]) {
         m["projects.machineSetupGithubSub"] = [.text("从 GitHub 克隆。之后可以为此工作区关联更多机器。")]
         m["projects.machineSetupLocalSub"] = [.text("使用此机器上的文件夹，并保留在此机器上。")]
         m["projects.machineSetupConnect"] = [.text("连接机器")]
@@ -12973,13 +12985,13 @@ extension OrbitL10n {
         m["projects.landingCheckResumes"] = [.text("此待处理事项解决后，合入会自动恢复。")]
         m["projects.landingCheckBaselineBody"] = [.text("项目分支加上最新的 main，在不含此任务的情况下未通过检查。")]
         m["projects.landingCheckHeld"] = [.text("暂停的合入")]
+    }
+
+    private static func fillProjectsZhHans24(_ m: inout [String: [Node]]) {
         m["projects.landingCheckUpstream"] = [.text("上游")]
         m["projects.landingCheckTip"] = [.text("项目最新提交")]
         m["projects.landingCheckBaseline"] = [.text("合并后的基线")]
         m["projects.landingCheckViewHeld"] = [.text("查看暂停的任务")]
-    }
-
-    private static func fillProjectsZhHans24(_ m: inout [String: [Node]]) {
         m["projects.landingBaselineTitle"] = [.arg("branch"), .text(" 上的基线检查未通过")]
         m["projects.landingBaselinePasses"] = [.text("已检查项目分支加 main（不含此任务）· 通过")]
         m["projects.landingBaselineAlsoFails"] = [.text("已检查项目分支加 main（不含此任务）· 同样未通过")]
@@ -13076,13 +13088,13 @@ extension OrbitL10n {
         m["projects.criteriaDecisionUnbound"] = [.text("意图 "), .arg("id"), .text(" · 此卡片没有有效的密钥")]
         m["projects.criteriaReplySessionGone"] = [.text("未发送：提出更改的会话已不存在")]
         m["projects.criteriaReplySessionEnded"] = [.text("未发送：提出更改的会话已结束，且没有运行任务")]
+    }
+
+    private static func fillProjectsZhHans25(_ m: inout [String: [Node]]) {
         m["projects.criteriaReplyDeliveryFailed"] = [.text("未发送：回复无法送达")]
         m["projects.criteriaReplyNotSent"] = [.text("未发送")]
         m["projects.criteriaReplyWhere"] = [.text("（"), .arg("title"), .text("），"), .arg("time")]
         m["projects.criteriaDecisionApprovedByYou"] = [.text("✓ 你于 "), .arg("time"), .text(" 批准")]
-    }
-
-    private static func fillProjectsZhHans25(_ m: inout [String: [Node]]) {
         m["projects.criteriaDecisionRefusedByYou"] = [.text("✓ 你于 "), .arg("time"), .text(" 拒绝")]
         m["projects.criteriaSettledOneReworded"] = [.text("第 "), .arg("ordinal"), .text(" 条标准已改写")]
         m["projects.criteriaSettledOneAdded"] = [.text("第 "), .arg("ordinal"), .text(" 条标准已新增")]
@@ -13179,13 +13191,13 @@ extension OrbitL10n {
         m["projects.landingPageTimedOut"] = [.text("已超时")]
         m["projects.landingPageUpdateUnavailable"] = [.text("无法获取更新")]
         m["projects.landingPageTaskAcceptance"] = [.text("任务验收")]
+    }
+
+    private static func fillProjectsZhHans26(_ m: inout [String: [Node]]) {
         m["projects.landingPageMergeCheck"] = [.text("合并检查")]
         m["projects.landingPageLandingCheck"] = [.text("合入检查")]
         m["projects.landingPageRunning"] = [.text("运行中")]
         m["projects.landingPageChecksFailed"] = [.text("检查未通过")]
-    }
-
-    private static func fillProjectsZhHans26(_ m: inout [String: [Node]]) {
         m["projects.landingPageNothingPushedClause"] = [.text("没有推送任何内容")]
         m["projects.landingPageStoppedWithAnError"] = [.text("因错误停止")]
         m["projects.landingPageCouldNotMerge"] = [.text("无法合并")]
@@ -13282,13 +13294,13 @@ extension OrbitL10n {
         m["projects.landingSaidDidNotLandWhy"] = [.text("未能合入 "), .tag(0, [.arg("task")]), .text("："), .arg("why"), .text("。")]
         m["projects.landingSaidStopped"] = [.text("已停止合入 "), .tag(0, [.arg("task")]), .text("。")]
         m["projects.landingSaidReadyToLand"] = [.text("可以合入 "), .tag(0, [.arg("task")])]
+    }
+
+    private static func fillProjectsZhHans27(_ m: inout [String: [Node]]) {
         m["projects.landingSaidAwaitingApproval"] = [.text(" · 等待你批准")]
         m["projects.landingSaidLanding"] = [.text("正在合入 "), .tag(0, [.arg("task")])]
         m["projects.landingSaidSteps"] = [.plural("count", ["one": [.arg("count"), .text(" 个步骤")], "other": [.arg("count"), .text(" 个步骤")]])]
         m["projects.landingSaidGeneration"] = [.text("第 "), .arg("number"), .text(" 代 · "), .arg("steps")]
-    }
-
-    private static func fillProjectsZhHans27(_ m: inout [String: [Node]]) {
         m["projects.landingFromTaskDone"] = [.text("来自任务 · 完成")]
         m["projects.landingFromCoordinatorRerun"] = [.text("来自协调者 · 重新运行")]
         m["projects.landingFromYouRerun"] = [.text("来自你 · 重新运行")]
@@ -13385,13 +13397,13 @@ extension OrbitL10n {
         m["projects.projectCoordinatorCannotOpen"] = [.text("协调者无法打开")]
         m["projects.projectCoordinatorNotOpened"] = [.text("未能打开协调者")]
         m["projects.projectRestoreFailed"] = [.text("无法恢复")]
+    }
+
+    private static func fillProjectsZhHans28(_ m: inout [String: [Node]]) {
         m["projects.projectChooseCoordinationWorkspace"] = [.text("选择协调工作区")]
         m["projects.projectStartCoordinatorHere"] = [.text("在此启动协调者")]
         m["projects.projectCoordinatorOpensHere"] = [.text("会话将立即在此打开，之后可以移到其他工作区。")]
         m["projects.projectWorkReadyByHand"] = [.text("就绪 · 设为手动启动")]
-    }
-
-    private static func fillProjectsZhHans28(_ m: inout [String: [Node]]) {
         m["projects.projectWorkBlockedByHand"] = [.text("受阻 · 设为手动启动")]
         m["projects.projectWorkReadyAutomatic"] = [.text("就绪 · 自动派发")]
         m["projects.projectWorkReadyNow"] = [.text("就绪 · 可立即开始")]
@@ -13488,13 +13500,13 @@ extension OrbitL10n {
         m["projects.projectCopyNotMet"] = [.text("其工作尚未达成")]
         m["projects.projectMarkdownCopied"] = [.text("已复制 Markdown")]
         m["projects.projectMarkdownCopyFailed"] = [.text("无法复制 Markdown")]
+    }
+
+    private static func fillProjectsZhHans29(_ m: inout [String: [Node]]) {
         m["projects.projectSharedTooltip"] = [.text("任何拥有链接的人都可以查看此项目，点击打开共享设置")]
         m["projects.projectSharedLive"] = [.text("已共享 · 生效中")]
         m["projects.projectShare"] = [.text("分享")]
         m["projects.projectLinkCopied"] = [.text("已复制链接")]
-    }
-
-    private static func fillProjectsZhHans29(_ m: inout [String: [Node]]) {
         m["projects.projectLinkCopyFailed"] = [.text("无法复制链接")]
         m["projects.projectCopyLinkAction"] = [.text("复制链接")]
         m["projects.projectShareEllipsis"] = [.text("分享…")]
@@ -13591,13 +13603,13 @@ extension OrbitL10n {
         m["projects.projectNeedsStart"] = [.text("待你处理 · 可以开始")]
         m["projects.projectNeedsClose"] = [.text("待你处理 · 可以收尾")]
         m["projects.projectBlockerCount"] = [.plural("count", ["one": [.arg("count"), .text(" 项阻塞")], "other": [.arg("count"), .text(" 项阻塞")]])]
+    }
+
+    private static func fillProjectsZhHans30(_ m: inout [String: [Node]]) {
         m["projects.projectAutoRemediation"] = [.text("自动修复")]
         m["projects.projectCoordinatorOwned"] = [.text("由协调者负责")]
         m["projects.projectNeedYou"] = [.arg("count"), .text(" 项待你处理")]
         m["projects.projectSettledStillOpen"] = [.arg("settled"), .text("/"), .arg("total"), .text(" 个任务已了结 · 项目仍开启")]
-    }
-
-    private static func fillProjectsZhHans30(_ m: inout [String: [Node]]) {
         m["projects.projectQuietRunning"] = [.text("运行中 · "), .arg("days"), .text(" 天没有活动")]
         m["projects.projectQuietReady"] = [.text("就绪 · "), .arg("days"), .text(" 天没有活动")]
         m["projects.projectRunReasonTurn"] = [.text("轮次进行中")]
@@ -13694,13 +13706,13 @@ extension OrbitL10n {
         m["projects.projectCoordinatorStatusLabel"] = [.text("协调者状态："), .arg("label")]
         m["projects.projectLabelledValue"] = [.arg("label"), .text("："), .arg("name")]
         m["projects.projectUnavailableDisabled"] = [.text("它在 "), .tag(0, [.arg("workspace")]), .text(" 中运行，但该工作区已停用，而协调者无法在其他地方打开。")]
+    }
+
+    private static func fillProjectsZhHans31(_ m: inout [String: [Node]]) {
         m["projects.projectUnavailableDisabledUnnamed"] = [.text("它在自己的工作区中运行，但该工作区已停用，而协调者无法在其他地方打开。")]
         m["projects.projectUnavailableTrashed"] = [.text("它在 "), .tag(0, [.arg("workspace")]), .text(" 中运行，但该工作区在废纸篓中，而协调者无法在其他地方打开。")]
         m["projects.projectUnavailableTrashedUnnamed"] = [.text("它在自己的工作区中运行，但该工作区在废纸篓中，而协调者无法在其他地方打开。")]
         m["projects.projectUnavailableUnbound"] = [.text("它在 "), .tag(0, [.arg("workspace")]), .text(" 中运行，但该工作区未绑定运行器，而协调者无法在其他地方打开。")]
-    }
-
-    private static func fillProjectsZhHans31(_ m: inout [String: [Node]]) {
         m["projects.projectUnavailableUnboundUnnamed"] = [.text("它在自己的工作区中运行，但该工作区未绑定运行器，而协调者无法在其他地方打开。")]
         m["projects.projectUnavailableForgotten"] = [.text("此项目已不再记录其协调者所在的工作区，因此没有地方可以重新打开它。")]
         m["projects.projectUnavailableNow"] = [.text("协调者现在无法打开。")]
@@ -13797,13 +13809,13 @@ extension OrbitL10n {
         m["projects.projectBlockerResolveTitle"] = [.text("解除此阻塞")]
         m["projects.projectBlockerRecords"] = [.text("接受后会记录你的姓名和备注")]
         m["projects.projectBlockerResolve"] = [.text("解除")]
+    }
+
+    private static func fillProjectsZhHans32(_ m: inout [String: [Node]]) {
         m["projects.projectBlockerYourDecision"] = [.text("你的决定")]
         m["projects.projectBlockerFiles"] = [.text("此阻塞涉及的文件")]
         m["projects.projectBlockerWhatVerified"] = [.text("你验证了什么？")]
         m["projects.projectBlockerWhyGone"] = [.text("为什么它不再构成阻塞？")]
-    }
-
-    private static func fillProjectsZhHans32(_ m: inout [String: [Node]]) {
         m["projects.projectBlockerNotRecorded"] = [.text("此解除操作未能记录")]
         m["projects.projectBlockers"] = [.text("阻塞")]
         m["projects.projectBlockersOpen"] = [.arg("count"), .text(" 项未解除")]
@@ -13900,13 +13912,13 @@ extension OrbitL10n {
         m["projects.projectTagSuperseded"] = [.text("已被取代")]
         m["projects.projectTagFixing"] = [.text("修复中")]
         m["projects.projectBeingFixedIn"] = [.text("正在修复于")]
+    }
+
+    private static func fillProjectsZhHans33(_ m: inout [String: [Node]]) {
         m["projects.projectFixingNothing"] = [.text("进行中 · 除非失败，否则你无需处理。")]
         m["projects.projectItemConflict"] = [.text("合并冲突：需要在任务分支上修复")]
         m["projects.projectItemChecksFailed"] = [.text("合并后的代码树未通过检查")]
         m["projects.projectItemIntegrationError"] = [.text("集成出错")]
-    }
-
-    private static func fillProjectsZhHans33(_ m: inout [String: [Node]]) {
         m["projects.projectItemTaskFailed"] = [.text("任务失败")]
         m["projects.projectReviewExemption"] = [.text("保留了 Orbit 提出疑问的判定方式")]
         m["projects.projectTheProjectBranch"] = [.text("项目分支")]
@@ -14003,13 +14015,13 @@ extension OrbitL10n {
         m["projects.projectFactFiles"] = [.text("文件")]
         m["projects.projectFactItsReason"] = [.text("它的理由")]
         m["projects.projectFactDeclared"] = [.text("已声明")]
+    }
+
+    private static func fillProjectsZhHans34(_ m: inout [String: [Node]]) {
         m["projects.projectFactNoPaths"] = [.text("没有路径")]
         m["projects.projectFactAfterFix"] = [.text("修复之后")]
         m["projects.projectFactAfterFixBody"] = [.text("推送到任务分支，Orbit 会自动重新集成并重新检查")]
         m["projects.projectFactCheck"] = [.text("检查")]
-    }
-
-    private static func fillProjectsZhHans34(_ m: inout [String: [Node]]) {
         m["projects.projectFactAfter"] = [.text("用时 "), .arg("span")]
         m["projects.projectFactBranch"] = [.text("分支")]
         m["projects.projectFactHow"] = [.text("原因")]
@@ -14106,13 +14118,13 @@ extension OrbitL10n {
         m["projects.confirmTaskPreviewMeta"] = [.text("查看报告以及确认后的影响")]
         m["projects.confirmTaskHeading"] = [.text("确认此任务已完成？")]
         m["projects.confirmTaskSendBackLabel"] = [.text("还缺什么？")]
+    }
+
+    private static func fillProjectsZhHans35(_ m: inout [String: [Node]]) {
         m["projects.confirmTaskSendBackHint"] = [.text("你的下一条消息会发送给此代理，任务保持未完成。")]
         m["projects.confirmTaskReplyingTo"] = [.text("正在回复：")]
         m["projects.confirmTaskWhatCounts"] = [.text("完成的标准")]
         m["projects.confirmTaskAgentSaid"] = [.text("代理的说明")]
-    }
-
-    private static func fillProjectsZhHans35(_ m: inout [String: [Node]]) {
         m["projects.confirmTaskNoCriteria"] = [.text("没有人写下完成的标准。")]
         m["projects.confirmTaskNoReport"] = [.text("代理结束时没有留下任何说明。")]
         m["projects.confirmTaskYours"] = [.text("由你决定何时算完成")]
@@ -14209,13 +14221,13 @@ extension OrbitL10n {
         m["projects.listOutsideProjects"] = [.text("这里是不属于任何项目的任务。另有 "), .arg("projects"), .text(" 个项目中的 "), .tag(0, [.arg("tasks")]), .text(" 个任务在各自的项目页面上。")]
         m["projects.listProjectsLink"] = [.text("项目 ›")]
         m["projects.listSelected"] = [.text("已选择 "), .arg("count"), .text(" 个")]
+    }
+
+    private static func fillProjectsZhHans36(_ m: inout [String: [Node]]) {
         m["projects.listStopTitle"] = [.text("停止所选任务？")]
         m["projects.listStopBody"] = [.text("取消每个所选任务正在进行或排队中的运行。")]
         m["projects.listSetAssignee"] = [.text("设置负责人")]
         m["projects.listDeleteTitle"] = [.plural("count", ["one": [.text("删除所选的 "), .arg("count"), .text(" 个任务？")], "other": [.text("删除所选的 "), .arg("count"), .text(" 个任务？")]])]
-    }
-
-    private static func fillProjectsZhHans36(_ m: inout [String: [Node]]) {
         m["projects.listDeleteBody"] = [.text("仍在进行的运行会被停止。此操作无法撤销。")]
         m["projects.listSearch"] = [.text("搜索任务")]
         m["projects.listLabelDone"] = [.text("已完成 "), .arg("done"), .text("/"), .arg("total")]
@@ -14312,13 +14324,13 @@ extension OrbitL10n {
         m["projects.watchLeafSessionJobNoOutputForHint"] = [.text("它用 bg_run 启动的后台任务在设定时间内没有写出任何输出。")]
         m["projects.watchLeafSessionJobNoOutputForMet"] = [.text("有后台任务不再输出")]
         m["projects.watchLeafSessionQuiescentOne"] = [.text("完成全部工作")]
+    }
+
+    private static func fillProjectsZhHans37(_ m: inout [String: [Node]]) {
         m["projects.watchLeafSessionQuiescentMany"] = [.text("完成全部工作")]
         m["projects.watchLeafSessionQuiescentOption"] = [.text("完成全部工作")]
         m["projects.watchLeafSessionQuiescentHint"] = [.text("本轮已结束，它启动的工作都已停止，也没有任何唤醒安排。")]
         m["projects.watchLeafSessionQuiescentMet"] = [.text("已完成全部工作")]
-    }
-
-    private static func fillProjectsZhHans37(_ m: inout [String: [Node]]) {
         m["projects.watchNounSession"] = [.plural("count", ["one": [.text("会话")], "other": [.text("会话")]])]
         m["projects.watchNounTask"] = [.plural("count", ["one": [.text("任务")], "other": [.text("任务")]])]
         m["projects.watchNounTarget"] = [.plural("count", ["one": [.text("目标")], "other": [.text("目标")]])]
@@ -14415,13 +14427,13 @@ extension OrbitL10n {
         m["projects.watchFollowedBy"] = [.text("关注者")]
         m["projects.watchFollowedByCount"] = [.text("关注者（"), .arg("count"), .text("）")]
         m["projects.watchFollowTask"] = [.text("关注任务")]
+    }
+
+    private static func fillProjectsZhHans38(_ m: inout [String: [Node]]) {
         m["projects.watchLoading"] = [.text("正在加载监控…")]
         m["projects.watchLoadFailed"] = [.text("无法加载监控。")]
         m["projects.watchNoneOnTask"] = [.text("没有监控在关注此任务。")]
         m["projects.watchOnSession"] = [.text("关注此会话的监控")]
-    }
-
-    private static func fillProjectsZhHans38(_ m: inout [String: [Node]]) {
         m["projects.watchFollowedByChip"] = [.text("关注者 "), .arg("count")]
         m["projects.watchFollowSessionHint"] = [.text("关注此会话：当它满足某个条件时通知你，或继续另一个会话")]
         m["projects.watchFollow"] = [.text("关注")]
@@ -14518,13 +14530,13 @@ extension OrbitL10n {
         m["projects.landingTaskError"] = [.text("合入错误")]
         m["projects.landingTaskCancelled"] = [.text("合入已取消")]
         m["projects.landingTaskSuperseded"] = [.text("合入已被取代")]
+    }
+
+    private static func fillProjectsZhHans39(_ m: inout [String: [Node]]) {
         m["projects.landingTaskObserved"] = [.text("已观察到")]
         m["projects.landingTaskPullRequest"] = [.text("拉取请求已打开")]
         m["projects.landingTaskOn"] = [.text("在 "), .arg("main"), .text(" 上")]
         m["projects.landingTaskNoReportYet"] = [.text("尚无汇报")]
-    }
-
-    private static func fillProjectsZhHans39(_ m: inout [String: [Node]]) {
         m["projects.landingTaskStatus"] = [.text("任务 "), .arg("status")]
         m["projects.landingTaskGeneration"] = [.text("第 "), .arg("number"), .text(" 代")]
         m["projects.landingTaskStoppedWhile"] = [.text("停在："), .arg("step")]
@@ -14621,13 +14633,13 @@ extension OrbitL10n {
         m["projects.crossingCriterionName"] = [.text("第 "), .arg("ordinal"), .text(" 条标准")]
         m["projects.crossingCountToTakeOut"] = [.plural("count", ["one": [.text("要从 "), .arg("source"), .text(" 移出 "), .arg("count"), .text(" 个任务")], "other": [.text("要从 "), .arg("source"), .text(" 移出 "), .arg("count"), .text(" 个任务")]])]
         m["projects.crossingCountTakenOut"] = [.plural("count", ["one": [.text("已从 "), .arg("source"), .text(" 移出 "), .arg("count"), .text(" 个任务")], "other": [.text("已从 "), .arg("source"), .text(" 移出 "), .arg("count"), .text(" 个任务")]])]
+    }
+
+    private static func fillProjectsZhHans40(_ m: inout [String: [Node]]) {
         m["projects.crossingCountKept"] = [.plural("count", ["one": [.arg("count"), .text(" 个任务保留在 "), .arg("source")], "other": [.arg("count"), .text(" 个任务保留在 "), .arg("source")]])]
         m["projects.crossingCountTasks"] = [.plural("count", ["one": [.text("来自 "), .arg("source"), .text(" 的 "), .arg("count"), .text(" 个任务")], "other": [.text("来自 "), .arg("source"), .text(" 的 "), .arg("count"), .text(" 个任务")]])]
         m["projects.crossingCountDependencies"] = [.plural("count", ["one": [.text("来自 "), .arg("source"), .text(" 的 "), .arg("count"), .text(" 个依赖")], "other": [.text("来自 "), .arg("source"), .text(" 的 "), .arg("count"), .text(" 个依赖")]])]
         m["projects.crossingForCriteria"] = [.plural("count", ["one": [.text("对应标准 "), .arg("criteria")], "other": [.text("对应标准 "), .arg("criteria")]])]
-    }
-
-    private static func fillProjectsZhHans40(_ m: inout [String: [Node]]) {
         m["projects.crossingTakeOut"] = [.plural("count", ["one": [.text("移出")], "other": [.text("移出")]])]
         m["projects.crossingKeepHere"] = [.plural("count", ["one": [.text("保留在这里")], "other": [.text("保留在这里")]])]
         m["projects.crossingAnswersNotRecorded"] = [.plural("count", ["one": [.text("1 个回答未记录")], "other": [.arg("count"), .text(" 个回答未记录")]])]
@@ -14724,13 +14736,13 @@ extension OrbitL10n {
         m["projects.promoteThen"] = [.text("重新运行检查，此卡片会以“将 "), .arg("source"), .text(" 合并到 "), .arg("branch"), .text("？”再次出现")]
         m["projects.promoteGoesToYouAfter"] = [.text("若 "), .arg("span"), .text(" 内无人处理则交给你")]
         m["projects.promoteGoesToYouLate"] = [.text("超时后交给你")]
+    }
+
+    private static func fillProjectsZhHans41(_ m: inout [String: [Node]]) {
         m["projects.promoteWaiting"] = [.text("已等待 "), .arg("span")]
         m["projects.promoteChatBanner"] = [.text("关于此合并："), .arg("heading")]
         m["projects.promoteRechecking"] = [.text("正在重新检查…")]
         m["projects.promoteNotMerged"] = [.arg("source"), .text(" 未合并")]
-    }
-
-    private static func fillProjectsZhHans41(_ m: inout [String: [Node]]) {
         m["projects.promoteReadyMeta"] = [.text("可以合并 · 查看检查和包含的工作")]
         m["projects.promoteStateConfirmed"] = [.text("已确认")]
         m["projects.promoteStateRechecking"] = [.text("正在重新检查")]
@@ -14827,13 +14839,13 @@ extension OrbitL10n {
         m["projects.runnerKeysAlsoRunMany"] = [.text("（"), .arg("vendors"), .text("）也可在此运行 "), .arg("engines"), .text("。")]
         m["projects.runnerKeysNoneOne"] = [.text("（"), .arg("vendors"), .text("）— 此处安装的引擎都无法使用它。")]
         m["projects.runnerKeysNoneMany"] = [.text("（"), .arg("vendors"), .text("）— 此处安装的引擎都无法使用它们。")]
+    }
+
+    private static func fillProjectsZhHans42(_ m: inout [String: [Node]]) {
         m["projects.runnerKeyCheckFailed"] = [.text("无法检查密钥")]
         m["projects.runnerKeyRejected"] = [.text("已被 Cursor 拒绝")]
         m["projects.runnerKeyPasteNew"] = [.text("粘贴新密钥")]
         m["projects.runnerKeyUnreachable"] = [.text("无法连接 Cursor 检查此密钥")]
-    }
-
-    private static func fillProjectsZhHans42(_ m: inout [String: [Node]]) {
         m["projects.runnerCloneOn"] = [.text("在 "), .tag(0, [.arg("machine")]), .text(" 上。"), .arg("starts")]
         m["projects.startSettingsSuggestedNote"] = [.text("这些设置由协调者建议。之后可以在项目页面更改其中任何一项。")]
         m["projects.mergeRecoveryReviewSync"] = [.text("审阅同步到 "), .arg("branch"), .text(" 的更改")]
@@ -14930,13 +14942,13 @@ extension OrbitL10n {
         m["projects.listAscending"] = [.text("升序")]
         m["projects.listGroupActive"] = [.text("进行中")]
         m["projects.listConsoleMissing"] = [.text("Orbit 没有返回该列表的统筹会话。")]
+    }
+
+    private static func fillProjectsZhHans43(_ m: inout [String: [Node]]) {
         m["projects.taskDeleteMessage"] = [.text("此操作无法撤销。已结束的运行会话会保留；仍在进行的运行会被停止。")]
         m["projects.taskDeleteAction"] = [.text("删除任务")]
         m["projects.taskLoadFailedTitle"] = [.text("无法加载任务")]
         m["projects.taskUnavailable"] = [.text("此任务已不可用。")]
-    }
-
-    private static func fillProjectsZhHans43(_ m: inout [String: [Node]]) {
         m["projects.taskNoPermission"] = [.text("你没有访问此任务的权限。")]
         m["projects.taskTheAgent"] = [.text("智能体")]
         m["projects.taskTheAgentLower"] = [.text("智能体")]
@@ -15033,13 +15045,13 @@ extension OrbitL10n {
         m["projects.worktreeFileImageNotOpened"] = [.text("无法打开这张图片。")]
         m["projects.worktreeSignInToSeeChanges"] = [.text("登录 Orbit 以查看这些更改。")]
         m["projects.worktreeSignInToSeeCheckout"] = [.text("登录 Orbit 以查看此检出目录。")]
+    }
+
+    private static func fillProjectsZhHans44(_ m: inout [String: [Node]]) {
         m["projects.worktreeNoLongerAvailable"] = [.text("此会话的工作树已不可用。")]
         m["projects.worktreeChangesTitled"] = [.text("工作树变更 — "), .arg("title")]
         m["projects.worktreeUntitled"] = [.text("未命名")]
         m["projects.worktreeCopyBranchNameMenu"] = [.text("复制分支名称")]
-    }
-
-    private static func fillProjectsZhHans44(_ m: inout [String: [Node]]) {
         m["projects.worktreeDiffModePicker"] = [.text("视图")]
         m["projects.worktreeDiffModeHelp"] = [.text("统一视图 (⌥⌘1) 或并排视图 (⌥⌘2)")]
         m["projects.worktreeDiffPosition"] = [.arg("index"), .text(" / "), .arg("total")]
@@ -15136,13 +15148,13 @@ extension OrbitL10n {
         m["projects.landingAuditTabSkippedCount"] = [.text("已跳过（"), .arg("count"), .text("）")]
         m["projects.landingAuditTitle"] = [.text("合入审计 · "), .arg("sha")]
         m["projects.landingAuditPassed"] = [.arg("count"), .text(" 项通过")]
+    }
+
+    private static func fillProjectsZhHans45(_ m: inout [String: [Node]]) {
         m["projects.landingAuditReusedCount"] = [.text("（"), .arg("count"), .text(" 项复用）")]
         m["projects.landingAuditQueued"] = [.arg("count"), .text(" 项排队中")]
         m["projects.landingAuditShell"] = [.arg("count"), .text(" 项 shell")]
         m["projects.landingAuditAgent"] = [.arg("count"), .text(" 项智能体")]
-    }
-
-    private static func fillProjectsZhHans45(_ m: inout [String: [Node]]) {
         m["projects.landingAuditFindings"] = [.plural("count", ["one": [.arg("count"), .text(" 项静态发现")], "other": [.arg("count"), .text(" 项静态发现")]])]
         m["projects.landingAuditFindingsHeader"] = [.text("静态差异发现（"), .arg("count"), .text("）")]
         m["projects.landingAuditSkippedRow"] = [.plural("count", ["one": [.arg("count"), .text(" 项检查被有意跳过")], "other": [.arg("count"), .text(" 项检查被有意跳过")]])]
@@ -15239,13 +15251,13 @@ extension OrbitL10n {
         m["projects.listSortAscendingLabel"] = [.text("升序排列")]
         m["projects.listRemoveCreatedInFilter"] = [.text("移除“创建于”筛选")]
         m["projects.listTasksValue"] = [.arg("count"), .text(" 个任务")]
+    }
+
+    private static func fillProjectsZhHans46(_ m: inout [String: [Node]]) {
         m["projects.listTasksValueRunning"] = [.arg("count"), .text(" 个任务，运行中")]
         m["projects.listTasksValueCompleted"] = [.arg("count"), .text(" 个任务，已完成")]
         m["projects.taskActions"] = [.text("任务操作")]
         m["projects.taskBlockedFailedTip"] = [.text("有前置任务失败或已取消")]
-    }
-
-    private static func fillProjectsZhHans46(_ m: inout [String: [Node]]) {
         m["projects.taskDetailsAppearHere"] = [.text("任务详情会显示在这里。")]
         m["projects.taskSelectNamed"] = [.text("选择 "), .arg("title")]
         m["projects.taskSelectPrompt"] = [.text("选择一个任务")]
@@ -15342,13 +15354,13 @@ extension OrbitL10n {
         m["projects.projectNativeLoadFailed"] = [.text("无法加载这个项目")]
         m["projects.projectNativeNoticeTitle"] = [.text("无法完成该操作")]
         m["projects.projectNativeThisProject"] = [.text("这个项目")]
+    }
+
+    private static func fillProjectsZhHans47(_ m: inout [String: [Node]]) {
         m["projects.projectNativeCoordinatorOpenFailed"] = [.text("无法打开协调者："), .arg("reason"), .text("。")]
         m["projects.projectNativeCoordinatorReplaceFailed"] = [.text("无法启动新的协调者："), .arg("reason"), .text("。")]
         m["projects.projectNativeFuseResumeFailed"] = [.text("无法恢复协调者："), .arg("reason"), .text("。")]
         m["projects.projectNativeTaskStartFailed"] = [.text("无法启动任务："), .arg("reason"), .text("。")]
-    }
-
-    private static func fillProjectsZhHans47(_ m: inout [String: [Node]]) {
         m["projects.projectNativeStatusChangeFailed"] = [.text("无法更改项目状态："), .arg("reason"), .text("。")]
         m["projects.projectNativeDeleteFailed"] = [.text("无法删除项目："), .arg("reason"), .text("。")]
         m["projects.projectNativeBlockerResolveFailed"] = [.text("无法解除阻碍："), .arg("reason"), .text("。")]
@@ -15445,13 +15457,13 @@ extension OrbitL10n {
         m["projects.runnerLocalNotThisServer"] = [.text("这台 Mac 未连接到此服务器。")]
         m["projects.runnerLocalActionBusy"] = [.text("请等待运行器当前的操作完成。")]
         m["projects.runnerLocalConfigUnwritable"] = [.text("无法写入 ~/.orbit/config.json — "), .arg("reason")]
+    }
+
+    private static func fillProjectsZhHans48(_ m: inout [String: [Node]]) {
         m["projects.runnerLocalProxySavedWhenStarts"] = [.text("代理设置已保存，将在服务启动时生效。")]
         m["projects.runnerLocalProxyDisabled"] = [.text("代理已停用。")]
         m["projects.runnerLocalPlistUnreadable"] = [.text("无法读取已安装的 LaunchAgent plist。")]
         m["projects.runnerLocalProxySaveFailed"] = [.text("无法保存代理设置 — "), .arg("reason")]
-    }
-
-    private static func fillProjectsZhHans48(_ m: inout [String: [Node]]) {
         m["projects.runnerLocalProxySavedNextStart"] = [.text("代理设置已保存，将在下次启动时生效。")]
         m["projects.runnerLocalProxyCleared"] = [.text("代理已清除。")]
         m["projects.runnerLocalProxyApplyingWait"] = [.text("正在应用代理设置。进行中的会话最多可能需要一分钟才能结束。")]
@@ -15548,13 +15560,13 @@ extension OrbitL10n {
         m["projects.runStartTaskFoot"] = [.text("没有引擎运行，任务仍未关闭。")]
         m["projects.runStartMessageFoot"] = [.text("没有引擎运行，你的消息仍在这里。")]
         m["projects.runStartDiedBody"] = [.arg("machine"), .text(" 启动了引擎，但引擎在报告就绪之前就停止了。这与你的消息无关。")]
+    }
+
+    private static func fillProjectsZhHans49(_ m: inout [String: [Node]]) {
         m["projects.runStartUpgradeBody"] = [.arg("machine"), .text(" 正在运行 Orbit 运行器 "), .arg("version"), .text("；"), .arg("engine"), .text(" 需要"), .arg("needs"), .text("。没有会话运行时，运行器会自动更新，届时此次运行将启动。")]
         m["projects.runStartVersionOrNewer"] = [.text(" "), .arg("version"), .text(" 或更高版本")]
         m["projects.runStartNewerRelease"] = [.text("更新的版本")]
         m["projects.runStartNotInstalled"] = [.arg("machine"), .text(" 上未安装 "), .arg("engine")]
-    }
-
-    private static func fillProjectsZhHans49(_ m: inout [String: [Node]]) {
         m["projects.backgroundShow"] = [.text("展开后台进程")]
         m["projects.scheduledSelectHint"] = [.text("选择一个定时任务以查看详情。")]
         m["projects.watchFollowFailed"] = [.text("无法关注该监控："), .arg("reason"), .text("。")]
@@ -15651,13 +15663,13 @@ extension OrbitL10n {
         m["projects.briefRestQuietClearLabel"] = [.text("已静默一天或更久，清除筛选")]
         m["projects.briefRestMovedBanner"] = [.text("今天有进展且无需你处理的项目")]
         m["projects.briefRestQuietBanner"] = [.text("已静默一天或更久且无需你处理的项目")]
+    }
+
+    private static func fillProjectsZhHans50(_ m: inout [String: [Node]]) {
         m["projects.briefGroupUnderWayTitle"] = [.text("已在推进的工作")]
         m["projects.briefGroupUnderWayNote"] = [.text("进行中项目上的阻塞项、提问、合并与其他事项 · 按等待最久排序")]
         m["projects.briefGroupNotStartedTitle"] = [.text("尚未开始")]
         m["projects.briefGroupNotStartedNote"] = [.text("启动请求 · 按等待最久排序")]
-    }
-
-    private static func fillProjectsZhHans50(_ m: inout [String: [Node]]) {
         m["projects.briefFirstShown"] = [.text("仅显示前 "), .arg("limit"), .text(" 项")]
         m["projects.briefShowAll"] = [.text("显示全部 "), .arg("count"), .text(" 项 ›")]
         m["projects.briefReplyToCoordinator"] = [.text("回复协调者")]
@@ -15754,13 +15766,13 @@ extension OrbitL10n {
         m["projects.landedLandingsCount"] = [.text("合入记录 · "), .arg("count")]
         m["projects.landedEnlarge"] = [.text("放大 "), .arg("name")]
         m["projects.landingDetailsChecks"] = [.text("检查")]
+    }
+
+    private static func fillProjectsZhHans51(_ m: inout [String: [Node]]) {
         m["projects.landingDetailsFailed"] = [.arg("count"), .text(" 个未通过")]
         m["projects.landingDetailsDecision"] = [.plural("count", ["one": [.arg("count"), .text(" 个需要决定")], "other": [.arg("count"), .text(" 个需要决定")]])]
         m["projects.landingDetailsRunning"] = [.arg("count"), .text(" 个运行中")]
         m["projects.landingDetailsWaiting"] = [.arg("count"), .text(" 个等待中")]
-    }
-
-    private static func fillProjectsZhHans51(_ m: inout [String: [Node]]) {
         m["projects.landingDetailsNeverRan"] = [.arg("count"), .text(" 个未运行")]
         m["projects.landingDetailsOnMain"] = [.arg("count"), .text(" 个在主分支上已失败")]
         m["projects.landingDetailsPassed"] = [.arg("count"), .text(" 个已通过")]

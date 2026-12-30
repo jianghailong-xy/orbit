@@ -2,7 +2,7 @@ import { guideObjectLabel } from '@orbit/shared';
 import { createPortal } from 'react-dom';
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CloseOutlined, HistoryOutlined, LeftOutlined, PlusOutlined } from '@ant-design/icons';
+import { HeaderBackIcon, HeaderCloseIcon, HeaderHistoryIcon, HeaderNewIcon } from './SessionHeaderIcons';
 import { SidePanel } from './ui/SidePanel';
 import { PANEL_BREAKPOINT, useSideFit } from '../lib/panelLayout';
 import { useHelpPanelWidth } from '../lib/helpPanelWidth';
@@ -133,7 +133,7 @@ function OpenGuidePanel() {
         {below?.backLabel && (
           <Tooltip content={t('common.helpDrawerBackTo', { label: below.backLabel })}>
             <button type="button" className="help-drawer-icon" aria-label={t('common.helpDrawerBackTo', { label: below.backLabel })} onClick={back}>
-              <LeftOutlined />
+              <HeaderBackIcon />
             </button>
           </Tooltip>
         )}
@@ -143,7 +143,7 @@ function OpenGuidePanel() {
         </h2>
         <Tooltip content={t('common.guideNewConversation')}>
           <button type="button" className="help-drawer-icon" aria-label={t('common.guideNewConversation')} onClick={guide.newConversation}>
-            <PlusOutlined />
+            <HeaderNewIcon />
           </button>
         </Tooltip>
         <Tooltip content={t('common.guideHistory')}>
@@ -154,12 +154,12 @@ function OpenGuidePanel() {
             aria-pressed={guide.history}
             onClick={() => guide.showHistory(!guide.history)}
           >
-            <HistoryOutlined />
+            <HeaderHistoryIcon />
           </button>
         </Tooltip>
         <Tooltip content={t('common.close')}>
           <button type="button" className="help-drawer-icon" aria-label={t('common.guideClose')} onClick={guide.closeGuide}>
-            <CloseOutlined />
+            <HeaderCloseIcon />
           </button>
         </Tooltip>
       </header>

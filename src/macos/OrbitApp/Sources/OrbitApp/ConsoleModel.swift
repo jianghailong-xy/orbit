@@ -460,6 +460,16 @@ final class ConsoleModel {
         return conversationStarted
     }
 
+    /// The account's own DeepSeek key this session's account was refused on, whose page shows the balance;
+    /// read when the failure card appears (`loadFailedBalanceKey`).
+    private(set) var failedBalanceKeyID: String?
+
+    func loadFailedBalanceKey() async {
+        guard SessionFailureCopy.knownClass(sessionFailureReason?.class) == .auth,
+              !ProviderEngines.isEngine(outageProvider), let keys = try? await api.personalProviders() else { return }
+        failedBalanceKeyID = keys.first { $0.slug == outageProvider && DeepSeekBalance.applies(to: $0) }?.providerID
+    }
+
     /// The input `SessionFailureCopy.card` renders this failure from, on the view's clock — web's
     /// `SessionFailureCard` facts: who and where its sentences name, and whether a retry is armed.
     func failureCardInput(now: Date, l10n: OrbitL10n = OrbitL10n(.en)) -> SessionFailureCopy.CardInput {
@@ -486,6 +496,7 @@ final class ConsoleModel {
             limit: SessionFailureCopy.limitName(sessionError, l10n: l10n),
             resets: resets,
             apiKey: apiKey,
+            keyBalance: apiKey && failedBalanceKeyID != nil,
             branch: sessionSourceRefusalDetail?.ref)
     }
 

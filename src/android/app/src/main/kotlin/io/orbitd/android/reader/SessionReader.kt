@@ -1935,6 +1935,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                             composerFocused = true; composeFocus++
                         },
                         openMachines = { open(OrbitRoute(Destination.SETTINGS, "machines")) },
+                        openKey = { key -> open(OrbitRoute(Destination.SETTINGS, "machines-and-models", recordId = "key:$key")) },
                         openRunner = { runner -> open(OrbitRoute(Destination.RUNNER, runner)) },
                         openTask = { taskId -> open(OrbitRoute(Destination.TASK, taskId)) },
                         jumpToTurn = { turnId -> state.window.events.lastOrNull { it.turnId == turnId }?.let { model.show(it.seq) } })

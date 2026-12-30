@@ -129,7 +129,7 @@ func TestOpenCodeFailedTurnSendsItsOwnErrorBesideTheReply(t *testing.T) {
 			if len(errorEvents) != 1 || errorEvents[0] != c.error {
 				t.Fatalf("ERROR events = %q, want [%q]", errorEvents, c.error)
 			}
-			// OpenCode's table classifies nothing yet, and the admission says whether the agent had answered.
+			// OpenCode's table names none of these errors, and the admission says whether the agent had answered.
 			if req.Failure != nil {
 				t.Fatalf("failure = %+v, want none", req.Failure)
 			}
@@ -137,5 +137,34 @@ func TestOpenCodeFailedTurnSendsItsOwnErrorBesideTheReply(t *testing.T) {
 				t.Fatalf("admission = %v, want %v", req.Admission, c.admission)
 			}
 		})
+	}
+}
+
+// openCodeFailureSamples is one recorded error per row of openCodeFailureRules.
+var openCodeFailureSamples = []failureSample{
+	{
+		// Verbatim from a FAILED session on 2026-12-30 whose provider account had run out of money.
+		where: "session.error 2026-12-30 (out of balance)",
+		said:  "Insufficient Balance (request_id: bcc470f5-7ea2-4d10-8005-ee80cff05115)",
+		kind:  failureAccountAction, text: "Insufficient Balance (request_id: bcc470f5-7ea2-4d10-8005-ee80cff05115)",
+	},
+}
+
+func TestOpenCodeFailureRulesFromRecordedErrors(t *testing.T) {
+	assertEveryRuleSampled(t, openCodeFailureRules, openCodeFailureSamples, func(s failureSample) engineFailure {
+		return openCodeTurnFailureOf(openCodeTurnResult{Status: stFailed, Error: s.said})
+	})
+}
+
+// Through the session loop: the account's refusal reaches /turn-complete classified, its words unedited.
+func TestOpenCodeOutOfBalanceTurnReportsAccountAction(t *testing.T) {
+	said := openCodeFailureSamples[0].said
+	done, _ := runOpenCodeSessionTurn(t, `printf '%s\n' '{"type":"error","sessionID":"ses_fail","error":{"name":"APIError","data":{"message":"`+said+`","statusCode":402}}}'
+`)
+	if done.Status != stFailed || done.Error != said {
+		t.Fatalf("turn-complete = %+v", done)
+	}
+	if done.Failure == nil || done.Failure.Kind != failureAccountAction || done.Failure.Said != said {
+		t.Fatalf("failure = %+v, want %s", done.Failure, failureAccountAction)
 	}
 }

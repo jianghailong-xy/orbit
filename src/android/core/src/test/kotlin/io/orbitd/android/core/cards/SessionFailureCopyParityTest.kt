@@ -41,6 +41,7 @@ class SessionFailureCopyParityTest {
             limit = row.text("limit"),
             resets = row.text("resets"),
             apiKey = (row["apiKey"] as? JsonPrimitive)?.booleanOrNull == true,
+            keyBalance = (row["keyBalance"] as? JsonPrimitive)?.booleanOrNull == true,
             branch = row.text("branch"),
         )
     }
@@ -76,6 +77,10 @@ class SessionFailureCopyParityTest {
         assertEquals(classMarks.keys.toList(), SessionFailureCopy.CLASSES)
         for ((cls, mark) in classMarks) {
             assertEquals(cls, mark.jsonPrimitive.content, SessionFailureCopy.markOf(cls)?.name)
+        }
+        for ((code, mark) in golden["codeMarks"]!!.jsonObject) {
+            assertEquals(code, mark.jsonPrimitive.content, SessionFailureCopy.markOf("AUTH", code)?.name)
+            assertNull(code, SessionFailureCopy.markOf("SOMETHING_NEWER", code))
         }
         val actions = golden["actions"]!!.jsonObject
         assertEquals(actions.keys.toList(), SessionFailureCopy.Action.entries.map { it.name })

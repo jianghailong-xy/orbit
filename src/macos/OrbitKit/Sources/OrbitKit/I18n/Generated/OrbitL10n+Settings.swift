@@ -2384,6 +2384,11 @@ extension OrbitL10n {
         public static let dingtalkConnectAccount = "settings.dingtalkConnectAccount"
         public static let dingtalkOwnerHint = "settings.dingtalkOwnerHint"
         public static let dingtalkDefaultWorkspaceHint = "settings.dingtalkDefaultWorkspaceHint"
+        public static let dingtalkSessionModel = "settings.dingtalkSessionModel"
+        public static let dingtalkSessionModelHint = "settings.dingtalkSessionModelHint"
+        public static let dingtalkSessionModelWorkspace = "settings.dingtalkSessionModelWorkspace"
+        public static let dingtalkSessionModelOff = "settings.dingtalkSessionModelOff"
+        public static let dingtalkSessionModelGone = "settings.dingtalkSessionModelGone"
         public static let dingtalkGroupTemplate = "settings.dingtalkGroupTemplate"
         public static let dingtalkGroupTemplateHint = "settings.dingtalkGroupTemplateHint"
         public static let dingtalkGroupTemplateSaved = "settings.dingtalkGroupTemplateSaved"
@@ -2496,7 +2501,7 @@ extension OrbitL10n {
     }
 
     static let settingsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2492)
+        var m = [String: [Node]](minimumCapacity: 2497)
         fillSettingsEn0(&m)
         fillSettingsEn1(&m)
         fillSettingsEn2(&m)
@@ -4978,6 +4983,11 @@ extension OrbitL10n {
         m["settings.dingtalkConnectAccount"] = [.text("Connect your DingTalk account")]
         m["settings.dingtalkOwnerHint"] = [.text("Orbit only takes direct messages from this DingTalk account, and sends its sessions’ replies there. Whoever sends the bot a code you generate here becomes the owner, so keep the code to yourself.")]
         m["settings.dingtalkDefaultWorkspaceHint"] = [.text("A direct message that starts a session starts it here. With none chosen, Orbit uses your only workspace, or asks you to choose when you have several.")]
+        m["settings.dingtalkSessionModel"] = [.text("Model for new sessions")]
+        m["settings.dingtalkSessionModelHint"] = [.text("Sessions this bot starts use it, in your direct chat and in groups. Sessions already running keep theirs.")]
+        m["settings.dingtalkSessionModelWorkspace"] = [.text("Same as the workspace")]
+        m["settings.dingtalkSessionModelOff"] = [.arg("provider"), .text(" is turned off, so this bot can't start new sessions. Turn it on again in Machines & models, or choose another here.")]
+        m["settings.dingtalkSessionModelGone"] = [.arg("provider"), .text(" was removed, so this bot can't start new sessions. Choose another here.")]
         m["settings.dingtalkGroupTemplate"] = [.text("Group template ID (optional)")]
         m["settings.dingtalkGroupTemplateHint"] = [.text("Send /group in your direct chat with the bot, and it makes a group for that session. With a template whose bots include this one, the bot joins on its own. Without a template, the bot asks DingTalk to let it join; if DingTalk refuses, you add it yourself.")]
         m["settings.dingtalkGroupTemplateSaved"] = [.text("Group template saved")]
@@ -4990,14 +5000,14 @@ extension OrbitL10n {
         m["settings.dingtalkClientIdLabel"] = [.text("Client ID")]
         m["settings.dingtalkClientSecretLabel"] = [.text("Client Secret")]
         m["settings.dingtalkLastConnectedLabel"] = [.text("Last connected")]
+    }
+
+    private static func fillSettingsEn24(_ m: inout [String: [Node]]) {
         m["settings.dingtalkLastMessageLabel"] = [.text("Last message")]
         m["settings.dingtalkTestMessageLabel"] = [.text("Test message")]
         m["settings.dingtalkTestSentDetail"] = [.text("Look for it in your chat with the bot.")]
         m["settings.dingtalkTestGoesTo"] = [.text("Goes to "), .arg("owner"), .text(" in their chat with the bot.")]
         m["settings.dingtalkDefaultOwnerName"] = [.text("the app's owner")]
-    }
-
-    private static func fillSettingsEn24(_ m: inout [String: [Node]]) {
         m["settings.dingtalkRemoveAppTitle"] = [.text("Remove this DingTalk app from Orbit?")]
         m["settings.dingtalkRemoveAppDesc"] = [.text("Orbit forgets its Client ID and Client Secret. The app itself stays in DingTalk's developer console.")]
         m["settings.dingtalkYourAccount"] = [.text("Your DingTalk account")]
@@ -5093,7 +5103,7 @@ extension OrbitL10n {
     }
 
     static let settingsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2492)
+        var m = [String: [Node]](minimumCapacity: 2497)
         fillSettingsZhHans0(&m)
         fillSettingsZhHans1(&m)
         fillSettingsZhHans2(&m)
@@ -7575,6 +7585,11 @@ extension OrbitL10n {
         m["settings.dingtalkConnectAccount"] = [.text("连接你的钉钉账号")]
         m["settings.dingtalkOwnerHint"] = [.text("Orbit 仅接收此钉钉账号发送的私聊消息，并将对应会话的回复发回此处。向机器人发送此处生成的绑定码的人将成为所有者，请妥善保管绑定码。")]
         m["settings.dingtalkDefaultWorkspaceHint"] = [.text("通过私聊发起的新会话将在此工作区启动。未选择时，Orbit 会使用你唯一的工作区；若有多个工作区，则会请你在对话中选择。")]
+        m["settings.dingtalkSessionModel"] = [.text("新会话使用的模型")]
+        m["settings.dingtalkSessionModelHint"] = [.text("此机器人发起的会话（私聊和群聊）都会使用它。正在进行的会话保持不变。")]
+        m["settings.dingtalkSessionModelWorkspace"] = [.text("与工作区相同")]
+        m["settings.dingtalkSessionModelOff"] = [.arg("provider"), .text(" 已停用，此机器人无法发起新会话。请在“机器与模型”中重新启用，或在这里另选一个。")]
+        m["settings.dingtalkSessionModelGone"] = [.arg("provider"), .text(" 已被移除，此机器人无法发起新会话。请在这里另选一个。")]
         m["settings.dingtalkGroupTemplate"] = [.text("群模板 ID（可选）")]
         m["settings.dingtalkGroupTemplateHint"] = [.text("在与机器人的私聊中发送 /group，机器人就会为该会话创建一个群。如果模板中包含此机器人，它会自动入群；不使用模板时，机器人会请求钉钉让它入群；如果钉钉拒绝，需要你自己添加。")]
         m["settings.dingtalkGroupTemplateSaved"] = [.text("群模板已保存")]
@@ -7587,14 +7602,14 @@ extension OrbitL10n {
         m["settings.dingtalkClientIdLabel"] = [.text("Client ID")]
         m["settings.dingtalkClientSecretLabel"] = [.text("Client Secret")]
         m["settings.dingtalkLastConnectedLabel"] = [.text("上次连接")]
+    }
+
+    private static func fillSettingsZhHans24(_ m: inout [String: [Node]]) {
         m["settings.dingtalkLastMessageLabel"] = [.text("最近消息")]
         m["settings.dingtalkTestMessageLabel"] = [.text("测试消息")]
         m["settings.dingtalkTestSentDetail"] = [.text("请在与机器人的聊天中查看。")]
         m["settings.dingtalkTestGoesTo"] = [.text("将发送给 "), .arg("owner"), .text(" 与机器人的私聊窗口。")]
         m["settings.dingtalkDefaultOwnerName"] = [.text("应用所有者")]
-    }
-
-    private static func fillSettingsZhHans24(_ m: inout [String: [Node]]) {
         m["settings.dingtalkRemoveAppTitle"] = [.text("要从 Orbit 中移除此钉钉应用吗？")]
         m["settings.dingtalkRemoveAppDesc"] = [.text("Orbit 将清除其 Client ID 和 Client Secret。应用本身仍保留在钉钉开发者后台。")]
         m["settings.dingtalkYourAccount"] = [.text("你的钉钉账号")]

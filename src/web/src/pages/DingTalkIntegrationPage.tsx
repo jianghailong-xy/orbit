@@ -35,6 +35,7 @@ import { workspacesQuery } from '../lib/queries';
 import { useToast } from '../lib/toast';
 import { DingTalkAgentCard, DingTalkSetupApprovalCard, DingTalkSetupProgress } from './DingTalkAgentSetup';
 import { dingtalkChatsQuery } from './DingTalkConnectGroupPage';
+import { SessionModelField } from './DingTalkSessionModel';
 import { feishuSetupCodeOf } from './FeishuAgentSetup';
 import { modeLabel } from './FeishuConnectGroupPage';
 
@@ -188,6 +189,13 @@ function AppSummary({
             options={(workspaces.data ?? []).map((w: { id: string; name: string }) => ({ value: w.id, label: w.name }))}
           />
         </div>
+        <SessionModelField
+          chosen={app.newSessionModel}
+          workspaceId={app.defaultWorkspaceId}
+          disabled={!canManage}
+          loading={change.isPending && change.variables?.newSessionModel !== undefined}
+          onChange={(newSessionModel) => change.mutate({ newSessionModel })}
+        />
         <GroupTemplateField key={app.groupTemplateId ?? ''} saved={app.groupTemplateId ?? ''} canManage={canManage} />
         <div className="admin-signin-row">
           <div>

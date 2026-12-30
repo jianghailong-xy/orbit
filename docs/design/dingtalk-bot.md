@@ -136,6 +136,9 @@ Details the rules leave open, as built in S2:
 - A quote revives a session that has ended, as a message from the App does. One in Trash is refused.
 - A new session starts in the default workspace chosen in Settings, or the account's only workspace. With several and none chosen, the bot
   asks for a choice and starts nothing.
+- It runs on the key or account pool, engine and model chosen in Settings ("Model for new sessions"), else on what the workspace last
+  started on. A choice that can no longer start a session is refused in the chat, and nothing else is run in its place
+  (`dingtalk-images-model-streaming.md` §3).
 - With Settings › Translation on, the message that starts a session is translated before the session is created, as a later message is
   before its turn is written: the agent gets the translation, and Orbit shows the owner's own words. When it cannot be translated,
   nothing is created or sent and the bot says so in the chat. It is not held as the App's opening is: the hold and its Retry are

@@ -166,6 +166,22 @@ describe('the SETTINGS_CHANGE card', () => {
     expect(words(card.querySelector('.settings-change-foot'))).toBe('Only these change. You can change them back in Settings.');
   });
 
+  it('names the key, engine and model of a change to the DingTalk bot, and no page', async () => {
+    const to = { engine: 'claude', provider: 'gateway', model: 'glm-5.3', label: 'Company gateway · Claude Code' };
+    const request = (from: unknown, next: unknown) => settingsRequest({
+      title: 'Change 1 setting?', payload: { changes: [{ key: 'dingtalkSessionModel', from, to: next, tier: 2 }] },
+    });
+    await mount(<OwnerRequestCard request={request(null, to)} now={NOW} />);
+    expect(words(host.querySelector('.settings-change-row'))).toBe(
+      "Model for the DingTalk bot's new sessions Same as the workspace → Company gateway · Claude Code · glm-5.3 Applies to new sessions only.",
+    );
+    expect(host.querySelector('.settings-change-path')).toBeNull();
+    await act(async () => root!.unmount());
+    host.remove();
+    await mount(<OwnerRequestCard request={request(to, { ...to, model: null })} now={NOW} />);
+    expect(words(host.querySelector('.settings-change-to'))).toBe('Company gateway · Claude Code · Default model');
+  });
+
   it('offers Save changes (Enter) and 💬 Chat about this, and never Always allow', async () => {
     await mount(<OwnerRequestCard request={settingsRequest()} now={NOW} />);
     expect(buttons()).toEqual(['Save changes Enter', '💬 Chat about this']);

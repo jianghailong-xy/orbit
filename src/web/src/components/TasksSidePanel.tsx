@@ -6,6 +6,7 @@ import {
   CheckOutlined,
   ClockCircleOutlined,
   CloudOutlined,
+  DatabaseOutlined,
   DesktopOutlined,
   DownloadOutlined,
   ExclamationCircleFilled,
@@ -17,7 +18,6 @@ import {
   MenuUnfoldOutlined,
   MoonOutlined,
   MoreOutlined,
-  OrderedListOutlined,
   PlusOutlined,
   QuestionCircleOutlined,
   SettingOutlined,
@@ -119,11 +119,11 @@ import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 import { HELP_PATH } from '../lib/helpDrawer';
 import { useGuide } from '../lib/guide';
 import { useGuideAvailable } from '../lib/guideSwitch';
-import { MODEL_ROUTING_PAGE } from '../pages/settings/settingsIndex';
+import { availableResourcePages } from '../pages/settings/settingsIndex';
+import { RESOURCE_ICONS } from './settings/resourceIcons';
 import { useTeam } from '../lib/accounts';
-import { teamVars } from './accounts/AccountMark';
-import { AccountSwitcher } from './accounts/AccountSwitcher';
-import { OrbitMark } from './OrbitMark';
+import { AccountMark, teamVars } from './accounts/AccountMark';
+import { useAccountSwitcher } from './accounts/AccountSwitcher';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
@@ -452,6 +452,11 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   // Nor a Files row on a server without Drive (ORBIT_DRIVE_ENABLED), nor while that is still being read.
   const drive = useDriveEnabled();
   const topItems = TOP.filter((t) => (t.key !== 'wiki' || wikiShown(wikiSpaces)) && (t.key !== 'drive' || drive.enabled));
+  const resourcePages = availableResourcePages({
+    drive: drive.enabled,
+    sandboxes: me.data?.sandboxesAvailable === true,
+    services: me.data?.servicesAvailable === true,
+  });
 
   // The open workspace comes from /workspaces/<id>; behind a /sessions/<id> link, resolve
   // it from that session so its row highlights there too. The session query reuses
@@ -467,6 +472,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   const sessionId = routeId(useMatch('/sessions/:id')?.params.id);
   const narrow = useIsMobile();
   const team = useTeam();
+  const switcher = useAccountSwitcher(onNavigate);
   const sessionQ = useQuery({
     ...sessionQuery(sessionId),
     // Keep the previous session's data while the next one loads so activeWorkspaceId
@@ -927,9 +933,25 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
       data-team={team ? '' : undefined}
       style={{ ...teamVars(team), width: collapsed ? undefined : sidebarWidth }}
     >
-      {/* Whose account this is, where the Orbit name was: the switcher, and a team's colour over it (docs/mocks/team-accounts 1). */}
       <div className="tp-brand">
-        <AccountSwitcher collapsed={collapsed && !narrow} onNavigate={onNavigate} />
+        <span className="tp-brand-logo">
+          <svg width={22} height={22} viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="og-nav" x1="14" y1="12" x2="50" y2="54" gradientUnits="userSpaceOnUse">
+                <stop stopColor="#5b8bff" />
+                <stop offset="1" stopColor="#3370ff" />
+              </linearGradient>
+            </defs>
+            <g transform="rotate(-26 32 32)">
+              <ellipse cx="32" cy="32" rx="28" ry="12.5" stroke="url(#og-nav)" strokeWidth="3.4" opacity="0.6" />
+              <circle cx="56" cy="25.6" r="5.4" fill="url(#og-nav)" />
+            </g>
+            <rect x="19" y="20" width="26" height="24" rx="6" fill="url(#og-nav)" />
+            <path d="M25 27.5 L30 32 L25 36.5" stroke="#fff" strokeWidth="2.9" strokeLinecap="round" strokeLinejoin="round" />
+            <line x1="33" y1="35.8" x2="39.5" y2="35.8" stroke="#fff" strokeWidth="2.9" strokeLinecap="round" />
+          </svg>
+        </span>
+        <span className="tp-brand-name">Orbit</span>
         <Tooltip side="bottom" content={collapsed ? t('common.expandSidebar') : t('common.collapseSidebar')}>
           <button
             type="button"
@@ -1250,6 +1272,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
               onSelect: () => navigate('/settings/profile'),
             },
             { type: 'separator', key: 'identity' },
+            ...switcher.items,
             {
               key: 'appearance',
               icon: <BgColorsOutlined />,
@@ -1374,30 +1397,28 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                   ),
                   onSelect: () => navigate('/settings/machines/new'),
                 },
-            // Model routing, one step from anywhere: its end column says how routing runs now, Off or the Optimize For
-            // it routes by (absent means on, and Balance).
-            {
-              key: 'model-routing',
-              icon: <OrderedListOutlined />,
-              textValue: t(MODEL_ROUTING_PAGE.labelKey),
-              label: (
-                <span className="tp-account-appearance-label">
-                  <span>{t(MODEL_ROUTING_PAGE.labelKey)}</span>
-                  <span className="tp-account-current-theme">
-                    {me.data?.preferences?.modelRouting === false
-                      ? t('common.off')
-                      : t(
-                          me.data?.preferences?.optimizeFor === 'cost'
-                            ? 'settings.optimizeCost'
-                            : me.data?.preferences?.optimizeFor === 'intelligence'
-                              ? 'settings.optimizeIntelligence'
-                              : 'settings.optimizeBalance',
-                        )}
-                  </span>
-                </span>
-              ),
-              onSelect: () => navigate(MODEL_ROUTING_PAGE.path),
-            },
+            // Settings' Resources pages, a level down (docs/mocks/account-menu-resources, A). No row where the server has none.
+            ...(resourcePages.length > 0
+              ? [
+                  {
+                    key: 'resources',
+                    icon: <DatabaseOutlined />,
+                    label: t('settings.groupResources'),
+                    children: resourcePages.map((page) => ({
+                      key: page.path,
+                      textValue: t(page.labelKey),
+                      label: (
+                        <span className="tp-account-machine-os">
+                          {RESOURCE_ICONS[page.path]}
+                          {t(page.labelKey)}
+                        </span>
+                      ),
+                      onSelect: () => navigate(page.path),
+                    })),
+                    popupClassName: 'tp-account-submenu',
+                  },
+                ]
+              : []),
             // Native client downloads (Mac, iPhone/iPad, Android), one click from the account menu.
             {
               key: 'download-apps',
@@ -1444,13 +1465,27 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
             <button
               type="button"
               className={`tp-user-trigger ${accountMenuOpen ? 'open' : ''}`}
-              aria-label={t('common.accountMenu', { name: me.data?.name || me.data?.email || t('settings.groupProfile') })}
+              aria-label={`${t('common.accountMenu', { name: team?.name || me.data?.name || me.data?.email || t('settings.groupProfile') })}${switcher.waitingElsewhere ? '. Something is waiting on you in another account' : ''}`}
             >
-              <OrbitMark className="tp-user-mark" />
-              <span className="tp-user-name">Settings · Help</span>
+              {/* Whose account this is: the person in their own, the team while in one (docs/mocks/team-accounts 1). */}
+              {team ? (
+                <AccountMark account={team} size={32} />
+              ) : (
+                <Avatar
+                  size={32}
+                  src={avatar.data}
+                  icon={<UserOutlined />}
+                  style={{ background: 'var(--brand)', flex: 'none' }}
+                />
+              )}
+              {(team || me.data) && (
+                <span className="tp-user-name">{team?.name || me.data?.name || me.data?.email}</span>
+              )}
+              {switcher.waitingElsewhere && <span className="account-dot" data-elsewhere="" aria-hidden />}
             </button>
           }
         />
+        {switcher.dialog}
         {/* The guide's entrance (board docs/mocks/guide-in-ask/04 B): its ✦ mark beside the avatar, opening and
             closing the guide's own panel. On the collapsed rail it stacks under the avatar. Not drawn on a server
             with no guide (no DeepSeek key, lib/guideSwitch). */}

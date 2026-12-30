@@ -1,12 +1,12 @@
 import { BadRequestException } from '@nestjs/common';
-import { HELP_ASK_IMAGES, toUuid } from '@orbit/shared';
+import { HELP_ASK_IMAGES, toUuid, type HelpAskMessage } from '@orbit/shared';
 import { COMPOSER_IMAGE_TYPES, MAX_COMPOSER_IMAGE_BYTES } from '../attachments/attachments.media';
 import { humanErrorBody } from '../common/human-error';
+import type { FilesService } from '../files/files.service';
 import type { PrismaService } from '../prisma/prisma.service';
 
 // The images a person puts in an Ask (docs/guide-in-ask-design.md §4.9, board 09 part 3): uploaded as any composer's are
-// (POST /attachments), named by their ids on the question, and sent on only with a feedback report. The model never
-// receives them.
+// (POST /attachments), named by their ids on the question, given to the model with it, and sent on with a feedback report.
 
 const refused = () => new BadRequestException(humanErrorBody(
   `attachmentIds must name at most ${HELP_ASK_IMAGES} of your own PNG, JPEG, WebP or GIF images of up to 5 MB`,
@@ -38,4 +38,17 @@ export async function questionImages(prisma: PrismaService, ownerId: string, bod
   });
   if (found !== ids.length) throw refused();
   return ids;
+}
+
+/**
+ * The conversation's newest HELP_ASK_IMAGES images as data URLs by attachment id, for the model. No more than one
+ * question may carry: at 5 MB each they stay under DeepSeek's 48 MiB request. One whose bytes are gone is left out.
+ */
+export async function readConversationImages(files: FilesService, ownerId: string, messages: readonly HelpAskMessage[]): Promise<Map<string, string>> {
+  const ids = messages.flatMap((m) => m.attachmentIds ?? []).slice(-HELP_ASK_IMAGES);
+  const read = await Promise.all(ids.map(async (id) => {
+    const file = await files.read({ id, ownerId }).catch(() => null);
+    return file ? [[id, `data:${file.mimeType};base64,${file.data.toString('base64')}`] as const] : [];
+  }));
+  return new Map(read.flat());
 }

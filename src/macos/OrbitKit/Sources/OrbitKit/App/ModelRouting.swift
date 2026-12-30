@@ -325,7 +325,7 @@ public enum ModelRouting {
 
     public static var subagentsFoot: String { en.t(OrbitL10n.Settings.modelRoutingSubagentsFoot) }
 
-    /// What Settings' row to the page says of it, as the web's account menu does: Off while Route by tier is off, else
+    /// What Settings' row to the page says of it: Off while Route by tier is off, else
     /// the Optimize For it routes by (Balance for an account that never chose).
     public static func rowValue(_ preferences: UserPreferences?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         guard preferences?.smartModelSelection ?? true else { return l10n.t(OrbitL10n.Common.off) }

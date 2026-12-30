@@ -17,7 +17,7 @@ export const ORBIT_MODELS_FREE_CONCURRENCY = 4;
 export const ORBIT_MODELS_PAID_CONCURRENCY = 16;
 
 /** First key of the per-account transaction advisory lock taken before checking funds and inserting a hold. */
-export const ORBIT_MODELS_ACCOUNT_LOCK_NS = 4002490;
+export const ORBIT_MODELS_ACCOUNT_LOCK_NS = 4002491;
 
 export interface OrbitModelStoredPrice {
   cachedInput: bigint;

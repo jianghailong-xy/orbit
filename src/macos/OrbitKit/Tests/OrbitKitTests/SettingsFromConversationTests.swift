@@ -73,6 +73,12 @@ final class SettingsFromConversationTests: XCTestCase {
         XCTAssertEqual(SettingsFromConversation.valueLabel("defaultPermissionMode", .string("acceptEdits")), "Accept Edits")
         XCTAssertEqual(SettingsFromConversation.valueLabel("subagentBlockedProviders", .array([])), "None")
         XCTAssertEqual(SettingsFromConversation.valueLabel("cardFreeTaskCreates", .int(3)), "3")
+        XCTAssertEqual(SettingsFromConversation.valueLabel("dingtalkSessionModel", .null), "Same as the workspace")
+        XCTAssertEqual(SettingsFromConversation.valueLabel("dingtalkSessionModel", .object([
+            "label": .string("Company gateway · Claude Code"), "model": .string("glm-5.3")])), "Company gateway · Claude Code · glm-5.3")
+        XCTAssertEqual(SettingsFromConversation.valueLabel("dingtalkSessionModel", .object([
+            "label": .string("Company gateway · Claude Code"), "model": .null])), "Company gateway · Claude Code · Default model")
+        XCTAssertEqual(SettingsFromConversation.title("dingtalkSessionModel"), "Model for the DingTalk bot's new sessions")
         XCTAssertEqual(SettingsFromConversation.valueLabel("coordinatorLivenessWindowSeconds", .int(300)), "5 min")
         XCTAssertEqual(SettingsFromConversation.valueLabel("coordinatorLivenessWindowSeconds", .int(7_200)), "2 hours")
         XCTAssertEqual(SettingsFromConversation.valueLabel("coordinatorLivenessWindowSeconds", .int(86_400)), "1 day")

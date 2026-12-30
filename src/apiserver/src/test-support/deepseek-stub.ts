@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 /** One chat call the stub was sent: its bearer and its body. */
 export interface DeepSeekStubCall {
   authorization: string | undefined;
-  body: { model?: string; messages?: Array<{ role: string; content: string }> } & Record<string, unknown>;
+  body: { model?: string; messages?: Array<{ role: string; content: any }> } & Record<string, unknown>;
 }
 
 /**

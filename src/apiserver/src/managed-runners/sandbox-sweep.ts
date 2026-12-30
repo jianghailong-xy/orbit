@@ -72,6 +72,14 @@ export const SANDBOX_SWEEP_EVERY_MS = 60_000;
 export const SANDBOX_IDLE_MS = 15 * 60_000;
 /** A TTL or idle stop is told to the session this long before it (§6). */
 export const SANDBOX_NOTICE_BEFORE_MS = 5 * 60_000;
+/**
+ * How a notice says that. Never the minutes left: an apiserver that restarted sends the notice again under the same key,
+ * and `createTurn` takes it for the same turn only when the text is the same. The clients read it from between "in" and
+ * the next comma (orbitWrittenNotice.ts, OrbitEvent.swift, OrbitEvent.kt).
+ */
+const NOTICE_IN = `in at most ${SANDBOX_NOTICE_BEFORE_MS / 60_000} minutes`;
+/** An event's notice that could not be sent is tried again every sweep for this long, then given up. */
+export const SANDBOX_UNTOLD_FOR_MS = 60 * 60_000;
 /** A Pod no row knows is deleted once it has been seen so for this long (§6). */
 export const SANDBOX_ORPHAN_POD_GRACE_MS = 10 * 60_000;
 
@@ -110,6 +118,8 @@ export class SandboxSweep {
   private readonly reportedPvcs = new Set<string>();
   /** Notices given, by key: a turn's own key makes a repeat harmless, and this keeps it from being asked for. */
   private readonly told = new Set<string>();
+  /** The words of a notice that failed, by its key: sent again as they were, since the first send may have been kept. */
+  private readonly unsent = new Map<string, string>();
 
   constructor(
     private readonly prisma: PrismaClient,
@@ -132,6 +142,7 @@ export class SandboxSweep {
 
   async sweep(): Promise<SandboxSweepReport> {
     const report: SandboxSweepReport = { stopped: [], unmounted: [], orphanPodsDeleted: [], orphanPvcsReported: [] };
+    await this.tellUntold();
     if (this.lifecycle.enabled && this.readiness) {
       await this.readiness.checkClasses();
       if (this.readiness.canaryIsDue()) void this.readiness.startCanary();
@@ -351,7 +362,14 @@ export class SandboxSweep {
       report.stopped.push({ id: row.id, reason });
       this.log.log(after.state === 'CANCELLED' ? `sandbox ${row.id} was cancelled (${reason})` : `sandbox ${row.id} is stopping (${reason})`);
     }
-    if (after.stopReason === reason && UNREQUESTED_STOPS.includes(reason) && !(await wokenByOwner(this.prisma, after))) await this.tellEvent(after, 'STOPPED');
+    if (after.stopReason !== reason || !UNREQUESTED_STOPS.includes(reason)) return;
+    try {
+      if (await wokenByOwner(this.prisma, after)) return;
+    } catch (error) {
+      this.notTold(after.id, 'STOPPED', error);
+      return;
+    }
+    await this.tellEvent(after, 'STOPPED');
   }
 
   /** §6: five minutes before a TTL or an idle stop, the session it runs for is told, once for each stop time. */
@@ -368,55 +386,96 @@ export class SandboxSweep {
         ? `Call sandbox_extend to give it more time, up to ${cap.toISOString()} (8 hours from this run's start).`
         : row.kind === 'ANDROID' ? 'Create a new device for another run.' : ephemeral ? 'Create a new sandbox for another run.' : 'It has had the 8 hours one run may have; wake it again after it stops for a new run.';
       await this.tell(row, `ttl:${ttlStop.getTime()}`,
-        `Sandbox ${uuidToBase62(row.id)} stops at ${ttlStop.toISOString()}, in ${minutesUntil(ttlStop, now)}, when its TTL runs out. ${retention} ${extend}`);
+        `Sandbox ${uuidToBase62(row.id)} stops at ${ttlStop.toISOString()}, ${NOTICE_IN}, when its TTL runs out. ${retention} ${extend}`);
       return;
     }
     if (idleStop.getTime() - now.getTime() <= SANDBOX_NOTICE_BEFORE_MS) {
       await this.tell(row, `idle:${lastActiveAt.getTime()}`,
         `Sandbox ${uuidToBase62(row.id)} has been idle since ${lastActiveAt.toISOString()}: no command runs in it, no client is attached, and this session has no turn or job running. `
-        + `It stops at ${idleStop.toISOString()}, in ${minutesUntil(idleStop, now)}, unless something runs in it. ${ephemeral ? retention : 'Its files are kept, and sandbox_wake starts it again.'}`);
+        + `It stops at ${idleStop.toISOString()}, ${NOTICE_IN}, unless something runs in it. ${ephemeral ? retention : 'Its files are kept, and sandbox_wake starts it again.'}`);
     }
   }
 
   /**
    * The lifecycle's events (§6, §16.5): RUNNING or FAILED after a create or a wake, a stop for memory, a sandbox that
    * joined the queue for room after its receipt said otherwise, and a wake that left the queue without running, told
-   * to the session. Each is sent once.
+   * to the session. Each is sent once; one that could not be sent is tried again by the next sweeps (`tellUntold`).
    */
   private async tellEvent(row: ManagedSandbox, event: SandboxEvent): Promise<void> {
+    const before = this.lifecycle.untold.get(row.id);
+    this.lifecycle.untold.delete(row.id);
+    try {
+      await this.sendEvent(row, event);
+    } catch (error) {
+      this.notTold(row.id, event, error, before?.event === event ? before.since : undefined);
+    }
+  }
+
+  private notTold(sandboxId: string, event: SandboxEvent, error: unknown, since = this.now()): void {
+    this.lifecycle.untold.set(sandboxId, { event, since });
+    this.log.warn(`sandbox ${sandboxId}: its session was not told (${event}), tried again next minute: ${(error as Error).message}`);
+  }
+
+  /** The events whose notice failed, once more each, while they are still so: a sandbox that moved on is not told of. */
+  private async tellUntold(): Promise<void> {
+    for (const [id, { event, since }] of [...this.lifecycle.untold]) {
+      if (this.now().getTime() - since.getTime() >= SANDBOX_UNTOLD_FOR_MS) {
+        this.lifecycle.untold.delete(id);
+        this.log.error(`sandbox ${id}: its session was not told (${event}) in an hour of tries, and is not told any more`);
+        continue;
+      }
+      try {
+        const row = await this.prisma.managedSandbox.findUnique({ where: { id } });
+        if (row && stillSo(row, event) && !(await wokenByOwner(this.prisma, row))) await this.tellEvent(row, event);
+        else this.lifecycle.untold.delete(id);
+      } catch (error) {
+        this.notTold(id, event, error, since);
+      }
+    }
+  }
+
+  private async sendEvent(row: ManagedSandbox, event: SandboxEvent): Promise<void> {
     if (!row.runsForSessionId) return;
     if (event === 'RUNNING') {
       const seed = row.seedFailure ? ` Its checkout was not copied in: ${row.seedFailure}` : row.seedRequested ? ` Its checkout is in ${row.kind === 'MACOS' ? '/Users/orbit/work' : '/work'}.` : '';
       const waited = row.queuedMs > 0 ? ` It waited ${spokenWait(row.queuedMs)} for room.` : '';
-      await this.tell(row, `running:${row.runStartedAt?.getTime() ?? 0}`,
+      await this.send(row, `running:${row.runStartedAt?.getTime() ?? 0}`,
         `Sandbox ${uuidToBase62(row.id)} is running, ${runningImage(row.imageRef, row.imageDigest)}, until ${row.stopsAt?.toISOString() ?? 'its TTL'}.${seed}${waited}`);
     } else if (event === 'QUEUED') {
       if (row.state !== 'QUEUED') return;
-      await this.tell(row, `queued:${row.requestedAt.getTime()}`, queuedNotice(uuidToBase62(row.id), await this.lifecycle.queuePosition(row)));
+      await this.send(row, `queued:${row.requestedAt.getTime()}`, queuedNotice(uuidToBase62(row.id), await this.lifecycle.queuePosition(row)));
     } else if (event === 'FAILED') {
-      await this.tell(row, `failed:${row.stoppedAt?.getTime() ?? row.createdAt.getTime()}`, `Sandbox ${uuidToBase62(row.id)} failed: ${row.failure ?? 'no reason was recorded.'}`);
+      await this.send(row, `failed:${row.stoppedAt?.getTime() ?? row.createdAt.getTime()}`, `Sandbox ${uuidToBase62(row.id)} failed: ${row.failure ?? 'no reason was recorded.'}`);
     } else if (event === 'NO_CAPACITY') {
       // A wake that left the queue without running, because it cannot fit: its `failure` says so (§16.4). Since S35
       // nothing ends one for its wait, so the notices of a request that reached the limit are gone (§16.5).
       const why = row.failure ?? 'Orbit Cloud has no room for it, and nothing was stopped to make room. It is still stopped with its files kept.';
-      await this.tell(row, `no-capacity:${row.stoppedAt?.getTime() ?? 0}`, `Sandbox ${uuidToBase62(row.id)} was not woken: ${why}`);
+      await this.send(row, `no-capacity:${row.stoppedAt?.getTime() ?? 0}`, `Sandbox ${uuidToBase62(row.id)} was not woken: ${why}`);
     } else if (event === 'STOPPED') {
-      await this.tell(row, `stopped:${row.runStartedAt?.getTime() ?? 0}`, stoppedNotice(row));
+      await this.send(row, `stopped:${row.runStartedAt?.getTime() ?? 0}`, stoppedNotice(row));
     } else if (isEphemeralSandbox(row.kind)) {
-      await this.tell(row, `oom:${row.runStartedAt?.getTime() ?? 0}`, `${row.kind === 'ANDROID' ? 'Android' : row.kind === 'MACOS' ? 'macOS' : 'Windows'} sandbox ${uuidToBase62(row.id)} ran out of memory and was discarded.`);
+      await this.send(row, `oom:${row.runStartedAt?.getTime() ?? 0}`, `${row.kind === 'ANDROID' ? 'Android' : row.kind === 'MACOS' ? 'macOS' : 'Windows'} sandbox ${uuidToBase62(row.id)} ran out of memory and was discarded.`);
     } else {
-      await this.tell(row, `oom:${row.runStartedAt?.getTime() ?? 0}`,
+      await this.send(row, `oom:${row.runStartedAt?.getTime() ?? 0}`,
         `Sandbox ${uuidToBase62(row.id)} ran out of memory at ${gib(row.memoryMiB)} and stopped; its files are kept. `
         + `Wake it with more cpu (sandbox_wake cpu): memory follows CPU at ${sandboxSizes(this.lifecycle.sandbox).memoryGiBPerCore} GiB per core.`);
     }
   }
 
-  private async tell(row: Pick<ManagedSandbox, 'id' | 'accountId' | 'runsForSessionId'>, what: string, text: string): Promise<void> {
+  private async send(row: Pick<ManagedSandbox, 'id' | 'accountId' | 'runsForSessionId'>, what: string, text: string): Promise<void> {
     const key = `sandbox:${row.id}:${what}`;
     if (!this.notifier || !row.runsForSessionId || this.told.has(key)) return;
+    const words = this.unsent.get(key) ?? text;
+    this.unsent.set(key, words);
+    await this.notifier.tell(row.accountId, row.runsForSessionId, key, words);
+    this.unsent.delete(key);
+    this.told.add(key);
+  }
+
+  /** A stop's notice, which the next sweep works out and sends again while the stop is still ahead. */
+  private async tell(row: Pick<ManagedSandbox, 'id' | 'accountId' | 'runsForSessionId'>, what: string, text: string): Promise<void> {
     try {
-      await this.notifier.tell(row.accountId, row.runsForSessionId, key, text);
-      this.told.add(key);
+      await this.send(row, what, text);
     } catch (error) {
       this.log.warn(`sandbox ${row.id}: its session was not told (${what}), tried again next minute: ${(error as Error).message}`);
     }
@@ -543,9 +602,11 @@ export function runningImage(imageRef: string, imageDigest: string | null): stri
   return `${imageRef} (${imageDigest})`;
 }
 
-function minutesUntil(at: Date, now: Date): string {
-  const minutes = Math.max(1, Math.round((at.getTime() - now.getTime()) / 60_000));
-  return minutes === 1 ? '1 minute' : `${minutes} minutes`;
+/** Whether what an event said of a sandbox still holds. */
+function stillSo(row: Pick<ManagedSandbox, 'state' | 'stopReason'>, event: SandboxEvent): boolean {
+  if (event === 'STOPPED') return row.stopReason !== null && UNREQUESTED_STOPS.includes(row.stopReason);
+  if (event === 'OUT_OF_MEMORY' || event === 'NO_CAPACITY') return row.stopReason === event;
+  return row.state === event;
 }
 
 function gib(mib: number): string {

@@ -37,6 +37,7 @@ import {
   NotFoundException,
   Optional,
   ServiceUnavailableException,
+  OnModuleDestroy,
 } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import {
@@ -437,6 +438,7 @@ import {
   resolveSessionSwitch,
   switchTargetSlug,
   type EngineProviderDeps,
+  type EngineProviderResolution,
   type SessionSwitch,
 } from '../providers/engine-provider';
 import { ownsModel, withPreset } from '../providers/preset-overlay';
@@ -460,6 +462,7 @@ import {
   type TranscriptPage,
   type TranscriptRecordKind,
 } from './transcript-around';
+import { announceSystemLine, writeSystemLine } from './session-system-line';
 import {
   collectSearchableTimelineMarkers,
   matchTimelineMarkers,
@@ -567,6 +570,7 @@ import {
   moveTargetOf,
   runnerLabel,
   sessionMoveVerdict,
+  unchangedButRecap,
 } from './session-move';
 import {
   RUNNER_BEATS,
@@ -1262,7 +1266,7 @@ function mergeRepairOf<T extends { lastTurnOutcome: unknown; importSourceCwd: un
 }
 
 @Injectable()
-export class SessionsService {
+export class SessionsService implements OnModuleDestroy {
   private readonly logger = new Logger(SessionsService.name);
   /** The snapshots `listOpenSince` answers a cursor against — see open-list-delta.ts. */
   private readonly openListDelta = new OpenListDeltaStore();
@@ -3334,13 +3338,13 @@ export class SessionsService {
   /**
    * Refuse, with create()'s own refusal, a start that create() would refuse: for a door that has to know
    * before it does something it cannot take back (a coordinator handoff completes the outgoing coordinator
-   * before its successor is created).
+   * before its successor is created). Answers what the start resolves to.
    */
   async assertStartResolves(
     ownerId: string,
     target: { engine?: string | null; provider?: string | null; model?: string | null; workspaceId?: string | null },
-  ): Promise<void> {
-    await this.startResolution(ownerId, target);
+  ): Promise<EngineProviderResolution> {
+    return this.startResolution(ownerId, target);
   }
 
   /**
@@ -15417,10 +15421,15 @@ export class SessionsService {
   }
 
   /** The attempt is committed with the end intent. Neither runner waits on an open transaction.
-   * A released source (including a retry) pushes through the heartbeat instead of ending again. */
+   * A released source (including a retry) pushes through the heartbeat instead of ending again.
+   *
+   * The request waits as long as a client does (moveReleaseWaitMs). A first checkout on the new machine can take
+   * longer, so the switch goes on without the request, up to moveCheckoutWaitMs, and the session says how it ended.
+   * The answer is then a 409, since installed clients draw any 2xx as "Moved from …" and show a 409's own words. */
   private async switchMachine(ownerId: string, id: string, workspaceId: string, dto: MoveSessionDto, person: string) {
     const operationId = randomUUID();
-    const expiresAt = new Date(Date.now() + SessionsService.moveReleaseWaitMs);
+    const answerBy = Date.now() + SessionsService.moveReleaseWaitMs;
+    const expiresAt = new Date(answerBy);
     const attempt = await withTransactionRetry(this.prisma, async tx => {
       await tx.$queryRaw`SELECT id FROM "session" WHERE id = ${id}::uuid AND owner_id = ${ownerId}::uuid FOR UPDATE`;
       const subject = await this.readMoveSubject(tx, ownerId, id);
@@ -15453,38 +15462,65 @@ export class SessionsService {
       if (!inserted.count) throw new ConflictException('A machine switch is already in progress.');
       // The locked half of endOpen, so takeover-leases can never see MOVED without the attempt.
       const end = held ? await this.transitionEndLocked(tx, ownerId, id, SessionEndReason.MOVED) : null;
-      return { source, target, folderId, end, session };
+      const before = await tx.session.findUniqueOrThrow({ where: { id } });
+      return { source, target, folderId, end, before };
     }, loggedRetry(this.logger, 'sessions.switchMachine'));
-    const { source, target, folderId, end, session } = attempt;
+    const { source, target, folderId, end, before } = attempt;
     const key = { sessionId: id, operationId };
-    try {
+    let withTarget = () => {};
+    const stillMoving = new Promise<void>(resolve => { withTarget = resolve; }).then(async () => {
+      await new Promise(resolve => setTimeout(resolve, answerBy - Date.now()).unref());
+      throw new ConflictException({
+        code: 'MACHINE_SWITCH_RUNNING',
+        message: `Still moving to ${target.runnerName}. The conversation will say whether it moved.`,
+      });
+    });
+    const run = async () => {
       if (end?.changed) this.publishEndIntent(id, end);
       else this.realtime.notifyRunnerWake(source.runnerId);
-      const waitFor = async (phase: 'pushed' | 'fetched') => {
-        while (!isStopping() && Date.now() < expiresAt.getTime()) {
-          const row = await this.prisma.sessionMachineMove.findFirst({ where: key });
+      const waitFor = async (phase: 'pushed' | 'fetched', until: number, released?: Session) => {
+        while (!isStopping() && Date.now() < until) {
+          const row = await this.prisma.sessionMachineMove.findFirst({
+            where: key, include: { session: { select: { updatedAt: true } } },
+          });
           if (!row) break;
           if (row.error) throw new ConflictException(row.error);
+          // A message took the session back: the last transaction would refuse it, so say so now.
+          if (released && row.session.updatedAt.getTime() !== released.updatedAt.getTime()
+            && !unchangedButRecap(released, await this.prisma.session.findUniqueOrThrow({ where: { id } }))) {
+            throw new ConflictException(MOVE_REFUSAL.CHANGED);
+          }
           if (row.phase === phase && row.ref && row.sha) return { ref: row.ref, sha: row.sha };
+          // Kept alive from here rather than given the whole limit at once: the attempt of an apiserver that was
+          // killed then blocks the next switch no longer than moveReleaseWaitMs.
+          if (released && row.expiresAt.getTime() - Date.now() < SessionsService.moveReleaseWaitMs / 2) {
+            await this.prisma.sessionMachineMove.updateMany({
+              where: key, data: { expiresAt: new Date(Date.now() + SessionsService.moveReleaseWaitMs) },
+            });
+          }
           await new Promise(resolve => setTimeout(resolve, SessionsService.MOVE_RELEASE_POLL_MS));
         }
         throw new ConflictException(phase === 'pushed' ? MOVE_REFUSAL.RELEASE_TIMED_OUT
           : `${target.runnerName} did not confirm the session branch in time.`);
       };
-      const tip = await waitFor('pushed');
+      const tip = await waitFor('pushed', answerBy);
       const released = await this.prisma.session.findUniqueOrThrow({ where: { id } });
       if (!isReleased(released) || released.assignedRunnerId !== source.runnerId
-        || released.workspaceMachineId !== session.workspaceMachineId || released.workspaceId !== workspaceId
-        || released.branch !== session.branch || released.folderId !== session.folderId
-        || (end ? released.endReason !== SessionEndReason.MOVED : released.updatedAt.getTime() !== session.updatedAt.getTime())) {
+        || released.workspaceMachineId !== before.workspaceMachineId || released.workspaceId !== workspaceId
+        || released.branch !== before.branch || released.folderId !== before.folderId
+        || (end ? released.endReason !== SessionEndReason.MOVED : !unchangedButRecap(before, released))) {
         throw new ConflictException(MOVE_REFUSAL.END);
       }
-      await this.machineMoveLine(id, `Moving to ${target.runnerName}…`);
+      await this.machineMoveLine(key, `Moving to ${target.runnerName}…`);
       await this.prisma.sessionMachineMove.update({
-        where: key, data: { runnerId: target.runnerId, workDir: target.workDir, phase: 'fetch' },
+        where: key, data: {
+          runnerId: target.runnerId, workDir: target.workDir, phase: 'fetch',
+          expiresAt: new Date(Date.now() + SessionsService.moveReleaseWaitMs),
+        },
       });
+      withTarget();
       this.realtime.notifyRunnerWake(target.runnerId);
-      await waitFor('fetched');
+      await waitFor('fetched', Date.now() + SessionsService.moveCheckoutWaitMs, released);
       await withTransactionRetry(this.prisma, async tx => {
         const { workspace, folder } = await this.lockMoveRows(tx, ownerId, id, workspaceId, folderId);
         const consumed = await tx.sessionMachineMove.deleteMany({
@@ -15494,43 +15530,58 @@ export class SessionsService {
         await this.moveToWorkspaceLocked(tx, ownerId, id, {
           workspaceId, held: !!workspace, machineId: target.machineId,
           sync: {
-            ...tip, person, updatedAt: released.updatedAt, sourceRunnerId: source.runnerId, branch: session.branch!,
+            ...tip, person, released, sourceRunnerId: source.runnerId, branch: before.branch!,
             runnerId: target.runnerId, workDir: target.workDir,
           },
         }, folder, folderId);
       }, loggedRetry(this.logger, 'sessions.switchMachine'));
-    } catch (error) {
+    };
+    const switching = run().then(async () => {
+      this.realtime.publishSessionUpdated(id);
+      await this.machineMoveLine(key, `Moved from ${runnerLabel(source.runner)} to ${target.runnerName}`);
+      return { id, workspaceId, folderId };
+    }, async error => {
+      // The request that would have carried the reason may be gone.
+      this.logger.warn(`Session ${id} did not move to ${target.runnerName}: ${error}`);
       await this.prisma.sessionMachineMove.deleteMany({ where: key });
-      await this.machineMoveLine(id, `Couldn't move to ${target.runnerName}`);
+      await this.machineMoveLine(key, `Couldn't move to ${target.runnerName}`);
       throw error;
-    }
-    this.realtime.publishSessionUpdated(id);
-    await this.machineMoveLine(id, `Moved from ${runnerLabel(source.runner)} to ${target.runnerName}`);
-    return { id, workspaceId, folderId };
+    });
+    this.machineSwitches.add(switching);
+    const settled = () => { this.machineSwitches.delete(switching); };
+    switching.then(settled, settled);
+    return Promise.race([switching, stillMoving]);
   }
 
-  /** A live runner owns its event sequence. Append only after release, under the same lock as a restart. */
-  private async machineMoveLine(sessionId: string, notice: string) {
-    const event = await withTransactionRetry(this.prisma, async tx => {
-      const [released] = await tx.$queryRaw<{ id: string }[]>`
-        SELECT id FROM "session" WHERE id = ${sessionId}::uuid AND finished_at IS NOT NULL FOR UPDATE`;
-      if (!released) return;
-      const last = await tx.runEvent.findFirst({ where: { sessionId }, orderBy: { seq: 'desc' }, select: { seq: true } });
-      const seq = (last?.seq ?? 0) + 1;
-      const payload = { notice };
-      const type = RunEventType.SYSTEM;
-      const { createdAt } = await tx.runEvent.create({ data: { sessionId, seq, type, payload } });
-      return { seq, type, payload, ts: createdAt.toISOString() };
-    }, loggedRetry(this.logger, 'sessions.machineMoveLine')).catch(error => {
+  /** Switches still running, most of them without a request to hold the stop back (switchMachine). */
+  private readonly machineSwitches = new Set<Promise<unknown>>();
+
+  /** Each running switch sees the stop at its next poll. Wait while it takes its attempt back and says so. */
+  async onModuleDestroy(): Promise<void> {
+    await Promise.allSettled(this.machineSwitches);
+  }
+
+  /** One line of a switch. A message can have the session working again by now, and a live runner numbers its own
+   *  events: writeSystemLine hands it the line then. */
+  private async machineMoveLine({ sessionId, operationId }: { sessionId: string; operationId: string }, notice: string) {
+    const written = await withTransactionRetry(this.prisma,
+      tx => writeSystemLine(tx, sessionId, `machine-move:${operationId}:${notice}`, { notice }),
+      loggedRetry(this.logger, 'sessions.machineMoveLine'),
+    ).catch(error => {
       // A notice must not change a committed switch into an apparent failure or hide a runner's refusal.
       this.logger.warn(`Could not record the machine switch notice for ${sessionId}: ${error}`);
+      return null;
     });
-    if (event) this.realtime.publish(sessionId, event);
+    announceSystemLine(this.realtime, written);
   }
 
   /** How long a move waits for the session's runner to let it go (releaseForMove). Below the 60 seconds an
    *  Apple client's request waits for an answer by default. Not readonly: a spec shortens it. */
   static moveReleaseWaitMs = 45_000;
+  /** How long a machine switch waits for the new machine to fetch and check out the branch. The first live switch
+   *  (2026-12-30) took 52 seconds from the release, and a larger repository or a slower disk takes several times
+   *  that. No request waits this long, and a message ends the wait at once. Not readonly: a spec shortens it. */
+  static moveCheckoutWaitMs = 10 * 60_000;
   private static readonly MOVE_RELEASE_POLL_MS = 250;
 
   /**
@@ -15625,7 +15676,7 @@ export class SessionsService {
     ownerId: string,
     id: string,
     to: { workspaceId: string; held: boolean; machineId?: string; sync?: {
-      person: string; updatedAt: Date; sourceRunnerId: string; branch: string; runnerId: string; workDir: string; ref: string; sha: string;
+      person: string; released: Session; sourceRunnerId: string; branch: string; runnerId: string; workDir: string; ref: string; sha: string;
     } },
     folder: { ownerId: string; workspaceId: string } | undefined,
     folderId: string | null,
@@ -15661,9 +15712,9 @@ export class SessionsService {
       if (refusal) throw new ConflictException(refusal);
       if (!isReleased(session) || session.workspaceId !== to.workspaceId
         || session.assignedRunnerId !== to.sync.sourceRunnerId || session.branch !== to.sync.branch
-        || session.updatedAt.getTime() !== to.sync.updatedAt.getTime()
+        || !unchangedButRecap(to.sync.released, await tx.session.findUniqueOrThrow({ where: { id } }))
         || target.runnerId !== to.sync.runnerId || target.workDir !== to.sync.workDir) {
-        throw new ConflictException('The session or machine changed during the move. Try again.');
+        throw new ConflictException(MOVE_REFUSAL.CHANGED);
       }
     } else {
       const refusal = moveTargetRefusal({ runtime, assignedRunnerId: session.assignedRunnerId }, target);
@@ -15770,7 +15821,6 @@ export class SessionsService {
     folderId: true,
     sessionKind: true,
     workspaceMachineId: true,
-    updatedAt: true,
     assignedRunnerId: true,
     branch: true,
     // A handoff not taken yet: a move keeps the flag as it is (session-move.ts handoffAfterMove).

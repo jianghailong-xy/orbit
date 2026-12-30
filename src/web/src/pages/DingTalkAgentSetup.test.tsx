@@ -25,7 +25,7 @@ const PAGE = '/settings/integrations/dingtalk';
 const CODE = 'WXYZ4-8K2QP';
 const saved = (over: Partial<DingTalkAppSettings> = {}): DingTalkAppSettings => ({
   clientId: 'ding-x', hasSecret: true, secretUnreadable: false, enabled: true, ownerStaffId: null, ownerName: null, connection: 'CONNECTED',
-  defaultWorkspaceId: null, alertsInDingTalk: false, approvalsInDingTalk: false, undelivered: [], nextAttemptAt: null, lastConnectedAt: null,
+  defaultWorkspaceId: null, newSessionModel: null, alertsInDingTalk: false, approvalsInDingTalk: false, undelivered: [], nextAttemptAt: null, lastConnectedAt: null,
   lastMessageAt: null, lastError: null, quotaExceededAt: null, createdAt: '2026-12-28T07:00:00.000Z', updatedAt: '2026-12-28T07:00:00.000Z', ...over,
 });
 const staged = (over: Partial<DingTalkSetupLookupResponse> = {}): DingTalkSetupLookupResponse => ({
@@ -98,7 +98,7 @@ beforeEach(() => {
     if (refuse && options.method === 'POST') throw refuse;
     if (path === '/integrations/dingtalk') return structuredClone(server);
     if (path === '/users/me') return { id: 'u1', email: 'owner@example.com', name: 'Owner' };
-    if (path === '/workspaces') return [];
+    if (path === '/workspaces' || path === '/runners' || path.startsWith('/providers')) return [];
     if (path === '/integrations/dingtalk/chats') return { routes: [], pending: null };
     if (path === '/integrations/dingtalk/agent-setup') return { sessionId: '01a2558a-9eb7-735a-ad90-28ff41781ad1', workspaceId: 'ws-1', workspaceName: 'cloud', title: 'Set up DingTalk bot' };
     if (path === `/integrations/dingtalk/setup-sessions/${CODE}` && request) return request;

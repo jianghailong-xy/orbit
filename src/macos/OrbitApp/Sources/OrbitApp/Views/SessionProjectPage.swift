@@ -1106,7 +1106,8 @@ struct SessionProjectPage: View {
                             // Directly into the main branch the start card opens with, off the
                             // integration read the landing line under it holds.
                             Text(SessionProjectCopy.startSuggestion(settings, main: StartProject.mainBranch(
-                                suggested: settings.upstreamRef, standing: app.projectSessionsIntegration), l10n: l10n))
+                                suggested: settings.upstreamRef, standing: app.projectSessionsIntegration),
+                                folderNotGit: app.projectSessionsIntegration?.folderNotGit == true, l10n: l10n))
                                 .font(.orbitMeta).foregroundStyle(.secondary)
                                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                                 .padding(.leading, OrbitTextScale.points(15))
@@ -1784,7 +1785,8 @@ private struct RequestedStartProjectSheet: View {
     private var card: some View {
         if let row = shownRow, let document = store.document, let confirmation = store.confirmation,
            let request = row.startRequest {
-            let draft = edited ?? StartSettingsDraft(request.settings)
+            let draft = edited ?? StartSettingsDraft(request.settings, standing:
+                model.projectSessionsIntegration?.folderNotGit == true ? model.projectSessionsIntegration : nil)
             StartProjectCard(
                 projectID: document.id,
                 projectTitle: document.title,

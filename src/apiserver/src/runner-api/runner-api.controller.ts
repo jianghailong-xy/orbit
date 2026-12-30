@@ -65,7 +65,9 @@ import {
   recordActualPermissionMode,
   recordEngineReportedModes,
 } from '../sessions/actual-permission-mode';
-import { branchName } from '../projects/project-criterion-landing';
+import {
+  branchName, PROJECT_FOLDER_SELECT, projectFolderNotGit,
+} from '../projects/project-criterion-landing';
 import { TasksService } from '../tasks/tasks.service';
 import { MergeReceiptService } from '../sessions/merge-receipt.service';
 import {
@@ -7198,7 +7200,7 @@ export class RunnerApiController {
             // instruction text is delivered, and so is part of the context key — read here and in
             // turnComplete alike, so both sides compute the same key.
             coordinatorForProject: {
-              select: { id: true, ...WORK_PREFERENCES },
+              select: { id: true, ...WORK_PREFERENCES, ...PROJECT_FOLDER_SELECT },
             },
             // A wiki chat's messages carry its notes (appendWikiChatNotes, below).
             wikiChatSpaceId: true,
@@ -7482,6 +7484,7 @@ export class RunnerApiController {
                 sessionContext.coordinatorForProject && preferencesHolderOf(sessionContext.coordinatorForProject),
               ),
               policySealed,
+              projectFolderNotGit(sessionContext.coordinatorForProject),
             );
           } else if (t.kind !== 'steer' && sessionContext.coordinatorForProject) {
             const { id: projectId } = sessionContext.coordinatorForProject;
@@ -7490,12 +7493,14 @@ export class RunnerApiController {
               where: { projectId },
               select: { confirmedAt: true },
             }))?.confirmedAt != null;
+            const folderNotGit = projectFolderNotGit(sessionContext.coordinatorForProject);
             const contextKey = buildCoordinatorDeliveryContextKey(
               projectId,
               leaseGeneration,
               sessionContext.coordinatorContextEpoch,
               modelRouting,
               policySealed,
+              folderNotGit,
             );
             if (sessionContext.coordinatorContextAckKey !== contextKey) {
               // A dedicated project-page coordinator's initial turn already IS the canonical
@@ -7507,9 +7512,13 @@ export class RunnerApiController {
                 !runtimeStarted
                 && t.clientTurnId === `initial-${sessionId}`
                 && sessionContext.titleBeforeProjectManagement == null
-                && coordinatorOpeningIsCurrent(sessionContext.prompt, projectId, modelRouting, policySealed);
+                && coordinatorOpeningIsCurrent(
+                  sessionContext.prompt, projectId, modelRouting, policySealed, folderNotGit,
+                );
               if (!openingAlreadyPresent) {
-                content = wrapCoordinatorDeliveryContext(content, projectId, modelRouting, policySealed);
+                content = wrapCoordinatorDeliveryContext(
+                  content, projectId, modelRouting, policySealed, folderNotGit,
+                );
               }
               if (t.coordinatorContextKey !== contextKey) {
                 await tx.conversationTurn.updateMany({
@@ -8565,7 +8574,7 @@ export class RunnerApiController {
           inboxLeaseGeneration: true,
           coordinatorContextEpoch: true,
           coordinatorForProject: {
-            select: { id: true, ...WORK_PREFERENCES },
+            select: { id: true, ...WORK_PREFERENCES, ...PROJECT_FOLDER_SELECT },
           },
           mergeStatus: true,
           mergedSourceSha: true,
@@ -8668,6 +8677,7 @@ export class RunnerApiController {
               current.coordinatorContextEpoch,
               modelRoutingEnabled(preferencesHolderOf(current.coordinatorForProject)),
               policySealed,
+              projectFolderNotGit(current.coordinatorForProject),
             )
           : null;
       const acknowledgedCoordinatorContextKey =

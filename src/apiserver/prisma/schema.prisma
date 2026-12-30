@@ -331,7 +331,7 @@ model User {
   poolPlaces       ProviderPoolPerson[] // the shared pools this user is in (migration 0321)
   keyGatewayTokens KeyGatewayToken[] // Claude Code sessions on their OpenAI keys, through /api/gw/anthropic
   orbitModelTokens OrbitModelToken[] // sessions on Orbit models, through /api/gw/models
-  orbitModelUsage  OrbitModelUsage[] // per-request Orbit models usage (2490)
+  orbitModelUsage  OrbitModelUsage[] // per-request Orbit models usage (2491)
   refreshTokens    RefreshToken[] // long-lived rotating refresh tokens (hashed at rest)
   accessTokensCreated PersonalAccessToken[] @relation("PersonalAccessTokenCreatedBy") // issued to this person, in any account (2357)
   patDeviceLogins  PatDeviceLogin[] // the `orbit login` requests this user approved or denied (0388)
@@ -659,7 +659,7 @@ model Account {
   // erases it. TEAM only, and never cleared; a person's close is `User.closedAt`.
   closedAt            DateTime?   @map("closed_at") @db.Timestamptz(3)
   // The random id DeepSeek knows the account by on Orbit models (docs/orbit-models-design.md §5.2), made at its first
-  // request (2489). It names nobody outside this row.
+  // request (2490). It names nobody outside this row.
   orbitModelsUserId   String?     @map("orbit_models_user_id") @db.Uuid
 
   preferences         Json @default("{}")
@@ -678,8 +678,8 @@ model Account {
   runners          Runner[]
   enrollmentTokens EnrollmentToken[]
   serviceTokens    ServiceToken[]
-  orbitModelTokens OrbitModelToken[] // its sessions on Orbit models (2489)
-  orbitModelUsage  OrbitModelUsage[] // per-request Orbit models usage (2490)
+  orbitModelTokens OrbitModelToken[] // its sessions on Orbit models (2490)
+  orbitModelUsage  OrbitModelUsage[] // per-request Orbit models usage (2491)
   ownedSessions    Session[]         @relation("SessionOwner")
   ownedTasks       Task[] // tasks this account owns (tenant scope)
   taskRouteDecisions TaskRouteDecision[]
@@ -9491,7 +9491,7 @@ model KeyGatewayToken {
   @@map("key_gateway_token")
 }
 
-/// What a session on Orbit models sends to /api/gw/models in place of a key (migration 2489,
+/// What a session on Orbit models sends to /api/gw/models in place of a key (migration 2490,
 /// docs/orbit-models-design.md §5.1): one session, of one person, in one account. KeyGatewayToken's twin, in a table of
 /// its own because Orbit's key is in no `model_provider` row. Only the SHA-256 of the token is kept.
 model OrbitModelToken {
@@ -9512,7 +9512,7 @@ model OrbitModelToken {
   @@map("orbit_model_token")
 }
 
-/// One model request through /api/gw/models (migration 2490, docs/orbit-models-design.md §5.3, §6.4): held before
+/// One model request through /api/gw/models (migration 2491, docs/orbit-models-design.md §5.3, §6.4): held before
 /// sending, settled or released once. All prices and amounts are whole millionths of `currency`. Every foreign key is
 /// ON DELETE SET NULL so usage rows outlive deleted sessions and keep nothing that names an erased account.
 model OrbitModelUsage {
@@ -11433,6 +11433,11 @@ model DingTalkApp {
   /// Where a direct message starts a session; null is the account's only workspace, when it has one.
   defaultWorkspaceId String?    @map("default_workspace_id") @db.Uuid
   defaultWorkspace   Workspace? @relation(fields: [defaultWorkspaceId], references: [id], onDelete: SetNull, map: "dingtalk_app_default_workspace_id_fkey")
+  /// What the sessions this app starts run on (migration 2489): an API key's or account pool's slug, an engine that runs it,
+  /// and a model. Engine and provider are set together; both null follow the workspace, and a null model is the provider's default.
+  defaultEngine   String?   @map("default_engine")
+  defaultProvider String?   @map("default_provider")
+  defaultModel    String?   @map("default_model")
   /// The DingTalk template `/group` makes a group from (migration 2458); null makes it without one.
   groupTemplateId String?   @map("group_template_id")
   lastConnectedAt DateTime? @map("last_connected_at") @db.Timestamptz(3)

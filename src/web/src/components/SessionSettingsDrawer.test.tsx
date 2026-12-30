@@ -415,4 +415,16 @@ describe('Machine', () => {
     expect(toast.error).toHaveBeenCalledWith('Stop the session first.');
     expect(picker()).toBeTruthy();
   });
+
+  it('claims neither a failure nor a move when the switch outlasts its request', async () => {
+    api.getSessionMoveTargets.mockResolvedValue(targets(CURRENT, TARGET));
+    const running = 'Still moving to Orbit Cloud. The conversation will say whether it moved.';
+    api.moveSessionMachine.mockRejectedValue(Object.assign(new Error(running), { status: 409, code: 'MACHINE_SWITCH_RUNNING' }));
+    await chooseTarget();
+    await click(button('Move')!);
+    expect(toast.info).toHaveBeenCalledWith(running);
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(button('Machine: HPC')).toBeTruthy();
+    expect(body().textContent).not.toContain('Moved from');
+  });
 });
