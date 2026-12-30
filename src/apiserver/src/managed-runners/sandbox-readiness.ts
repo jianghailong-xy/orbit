@@ -122,6 +122,10 @@ class SandboxCanary {
   private running?: Promise<void>;
   /** The canary Pod this process is running now: not an orphan to the sweep. */
   currentCanaryPod: string | null = null;
+  /** This process is stopping: no canary starts, and one that runs ends now. */
+  private stopping = false;
+  private endPoll!: () => void;
+  private readonly stopAsked = new Promise<void>((resolve) => { this.endPoll = resolve; });
   private readonly now: () => Date;
   private readonly log: Pick<Logger, 'log' | 'warn' | 'error'>;
   private readonly sleep: (ms: number) => Promise<void>;
@@ -213,6 +217,16 @@ class SandboxCanary {
     return this.running;
   }
 
+  /**
+   * This process is stopping: start no further canary, and delete the Pod of the one that runs. No other process would
+   * before the orphan grace (sandbox-sweep.ts), and until then a Pending one holds quota and a KVM slot.
+   */
+  async stop(): Promise<void> {
+    this.stopping = true;
+    this.endPoll();
+    await this.running;
+  }
+
   /** The canary has no room: it waits, which is no failure, and what the network was found to be stands (§16.6). */
   private waitForRoom(): void {
     if (!this.waiting) {
@@ -235,6 +249,7 @@ class SandboxCanary {
       this.canaryDue = true;
       return;
     }
+    if (this.stopping) return;
     const startedAt = this.now();
     this.canaryStartedAt = startedAt;
     this.canaryDue = false;
@@ -259,6 +274,10 @@ class SandboxCanary {
       await this.kube.pods.create(pod);
       created = true;
       const ended = await this.awaitCanary(name);
+      if (ended === 'stopped') {
+        this.canaryDue = true;
+        return;
+      }
       noRoom = ended === 'no-room';
       outcome = ended === 'no-room' ? { ok: false, why: 'the scheduler had no room for the canary Pod' } : ended;
     } catch (error) {
@@ -305,10 +324,11 @@ class SandboxCanary {
    * failure. One the scheduler has reported Unschedulable for 30 seconds (§16.11) is waiting for room, as one the
    * quota refuses is (§16.6): `no-room`, and the scheduler's message goes to the operator's log.
    */
-  private async awaitCanary(name: string): Promise<Check | 'no-room'> {
+  private async awaitCanary(name: string): Promise<Check | 'no-room' | 'stopped'> {
     const waitMs = this.kvmProbe ? (this.kvmProbe.deadlineSeconds + 60) * 1000 : CANARY_WAIT_MS;
     const until = Date.now() + waitMs;
     for (;;) {
+      if (this.stopping) return 'stopped';
       const pod = await this.kube.pods.get(name);
       if (!pod) return { ok: false, why: 'the canary Pod disappeared before it ended' };
       if (pod.status?.phase === 'Succeeded') return { ok: true };
@@ -318,7 +338,7 @@ class SandboxCanary {
         return 'no-room';
       }
       if (Date.now() >= until) return { ok: false, why: `the canary Pod did not end within ${waitMs / 1000} s (${pod.status?.phase ?? 'no phase'})` };
-      await this.sleep(CANARY_POLL_MS);
+      await Promise.race([this.sleep(CANARY_POLL_MS), this.stopAsked]);
     }
   }
 
@@ -452,6 +472,11 @@ export class SandboxReadiness extends SandboxCanary {
   windowsBreached(name: string | null, id: string, targets: string[]): void {
     const checks = name !== null && this.windowsChecks.has(name as WindowsProfileName) ? [this.windowsChecks.get(name as WindowsProfileName)!] : [...this.windowsChecks.values()];
     for (const check of checks) check.breached(id, targets);
+  }
+
+  /** Ends every canary this process runs in the cluster, Linux, Android and Windows. A Mac's is not among them. */
+  override async stop(): Promise<void> {
+    await Promise.all([super.stop(), ...[...this.androidChecks.values(), ...this.windowsChecks.values()].map((check) => check.stop())]);
   }
 
   ownsCanary(name: string): boolean {

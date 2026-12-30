@@ -232,3 +232,27 @@ test('a first Windows canary the quota refuses waits for room: creates may queue
   assert.equal(gate.windowsCanaryPending('win11-dev'), true, 'a queue pass runs the waiting canary first');
   await gate.refreshWindows();
 });
+
+test('a stopping apiserver deletes the canary Pod it runs and starts no other', async () => {
+  const w = world();
+  w.sandbox.windows = w.windows;
+  w.sandbox.android = testAndroidProfile();
+  const deleted: string[] = [];
+  w.kube.pods.delete = async name => { deleted.push(name); };
+  let polled!: () => void;
+  const polling = new Promise<void>(resolve => { polled = resolve; });
+  w.kube.pods.get = async name => {
+    polled();
+    return { ...w.pods.find(p => p.metadata.name === name)!, status: { phase: 'Pending' } };
+  };
+  const gate = w.readiness();
+  // Android's canary runs, and Windows' waits its turn behind it, as when a deploy replaces the apiserver.
+  const sweeps = [gate.refreshAndroid(), gate.refreshWindows()];
+  await polling;
+  await gate.stop();
+  await Promise.all(sweeps);
+  assert.equal(w.pods.length, 1);
+  assert.deepEqual(deleted, [w.pods[0].metadata.name]);
+  await gate.refreshWindows();
+  assert.equal(w.pods.length, 1);
+});
