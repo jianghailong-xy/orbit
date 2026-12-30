@@ -323,6 +323,17 @@ test('what an account is charged, and what it has available', { skip: !URL_, con
     assert.equal((await billing.startPlan(mine, adminId, 'PRO', null, 'CNY')).currency, 'CNY');
     await billing.grant(mine, adminId, 7, 'CNY', 'A trial');
     assert.deepEqual((({ currency, balanceMicros }) => ({ currency, balanceMicros }))(await availableBalance(db, mine)), { currency: 'CNY', balanceMicros: 7_000_000n });
+
+    // A balance of 0 that a corrected run is still to change, 72 hours after its period ended.
+    const late = await account();
+    await starts(late, new Date(Date.now() - 5 * DAY_MS));
+    const crashed = await run(late, 10_000, new Date(Date.now() - 4 * DAY_MS), new Date(Date.now() - 4 * DAY_MS + 15 * HOUR_MS));
+    await billing.endPlan(late, adminId);
+    await billing.adjust(late, adminId, 2, 'USD', 'Written off');
+    await ends(crashed, new Date(Date.now() - 4 * DAY_MS + 11 * HOUR_MS));
+    await assert.rejects(billing.startPlan(late, adminId, 'PRO', null, 'CNY'), (error: { getResponse(): { code: string; message: string } }) =>
+      error.getResponse().code === BALANCE_NOT_EMPTY && /corrected.*72 hours/.test(error.getResponse().message));
+    assert.equal((await billing.startPlan(late, adminId, 'PRO', null, 'USD')).currency, 'USD', 'the same currency need not wait');
   });
 
   await t.test('(7) with billing off no entry is written', async () => {

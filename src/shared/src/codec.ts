@@ -894,6 +894,8 @@ export const NEVER_PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'accountId',
   // `billing_period.billing_account_id` (2488): the billing record a period belongs to. No request and no answer carries it.
   'billingAccountId',
+  // `billing_entry.period_id` (2489): the billing period a charge is for. The same.
+  'periodId',
   // An open-item handover records the coordinator session that made the decision.  It is
   // provenance for the audit trail, not a caller-addressable session reference.
   'handedOverBySessionId',

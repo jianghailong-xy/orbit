@@ -55,9 +55,10 @@ interface Locked {
 
 /**
  * What an administrator does to an account's plan and balance while billing is on, the renewal of the periods they started
- * and the charges for extra usage (docs/account-balance-design.md §3, §4, §6.1; billing-ledger.ts). Every write takes the account's row first (rank 12, common/lock-order.ts) and
- * reads its period again under it, and (account, period start) is unique, so two at once make one period. Each change is
- * recorded in Activity with the administrator who made it; a renewal and a charge are nobody's and are not recorded.
+ * and the charges for extra usage (docs/account-balance-design.md §3, §4, §6.1; billing-ledger.ts). Every write takes the
+ * account's row first (rank 12, common/lock-order.ts) and reads its period again under it, and (account, period start) is
+ * unique, so two at once make one period. Each change is recorded in Activity with the administrator who made it; a renewal
+ * and a charge are nobody's and are not recorded.
  */
 @Injectable()
 export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
@@ -190,7 +191,9 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
       if (balanceMicros !== 0n || availableMicros !== 0n) {
         throw new ConflictException({
           code: BALANCE_NOT_EMPTY,
-          message: `This account's balance is ${Number(balanceMicros) / MICROS} ${account.billing.currency}. Adjust it to 0 before starting a plan in ${currency}.`,
+          message: balanceMicros === 0n
+            ? `A run of this account's last plan was corrected, and what that changes is charged 72 hours after the plan ended. Start a plan in ${currency} after that.`
+            : `This account's balance is ${Number(balanceMicros) / MICROS} ${account.billing.currency}. Adjust it to 0 before starting a plan in ${currency}.`,
         });
       }
     }
