@@ -101,6 +101,8 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'runsForSessionId',
   'createdByRunnerId',
   'runActorId',
+  // `managed_sandbox.kept_mount_session_id` (2489): the session whose files a preview needs. An address, as `runsForSessionId`.
+  'keptMountSessionId',
   // `managed_sandbox_route_auth_code.route_id` (2379): the preview route a sign-in code is for. An address, as `sandboxId`.
   'routeId',
   'id',
