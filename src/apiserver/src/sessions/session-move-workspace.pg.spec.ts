@@ -44,7 +44,7 @@ import { HttpAdapterHost, NestFactory, Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaClient, RunnerStatus, SessionDispatchOrigin } from '@prisma/client';
 import { SESSION_MACHINE_MOVE_V1, sessionMoveHeartbeat } from './session-machine-move';
-import { AgentProvider, MAIN_CHECKOUT_GIT_CAPABILITY, RunEventType, RunStatus, SESSION_RELEASE_V1 } from '@orbit/shared';
+import { AgentProvider, MAIN_CHECKOUT_GIT_CAPABILITY, RunEventType, RunStatus, SESSION_RELEASE_V1, SessionEndReason } from '@orbit/shared';
 import { uuidToBase62 } from '@orbit/shared';
 import { Client } from 'pg';
 
@@ -55,6 +55,8 @@ import { PublicIdExceptionFilter } from '../common/public-id.filter';
 import { PublicIdInterceptor } from '../common/public-id.interceptor';
 import { TransientDbConflictFilter } from '../common/transient-db-conflict.filter';
 import { WorkspaceAliasInterceptor } from '../common/workspace-alias.interceptor';
+import { lockSandboxAccount } from '../managed-runners/managed-sandbox-capacity';
+import { previewMountsFor } from '../managed-runners/preview-mounts';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { PrismaService } from '../prisma/prisma.service';
 import { QueueService } from '../queue/queue.service';
@@ -306,6 +308,19 @@ test('moving a session to another workspace: the panel, the move, its refusals a
   const row = async (id: string): Promise<Json> =>
     (await sql.query('SELECT * FROM session WHERE id = $1::uuid', [id])).rows[0];
 
+  /** A sandbox whose preview wants the files of `sessionId` (managed-runners/kept-mount.ts), and what it remembers of it. */
+  const keeping = async (sessionId: string): Promise<string> => (await db.managedSandbox.create({
+    data: {
+      accountId: ownerId, runsForSessionId: sessionId, deploymentId: `move-${RUN}`, imageRef: 'debian:13', cpu: 500, memoryMiB: 1024, diskGiB: 8, pvcName: `sandbox-${randomUUID()}`,
+      state: 'STOPPED', keptMountSessionId: sessionId, keptMountId: 'a'.repeat(32), keptMountState: 'WAITING', keptMountSince: new Date(),
+    },
+  })).id;
+  const kept = async (sandboxId: string) => {
+    const s = await db.managedSandbox.findUniqueOrThrow({ where: { id: sandboxId } });
+    return [s.keptMountSessionId, s.keptMountId, s.keptMountState, s.keptMountSince, s.keptMountReason];
+  };
+  const FORGOTTEN = [null, null, null, null, null];
+
   /** What the service announced, oldest first. The hub itself is stream-for-user.spec's subject. */
   const published: string[] = [];
   const announced = (): string[] => published.splice(0);
@@ -512,6 +527,7 @@ test('moving a session to another workspace: the panel, the move, its refusals a
       folderId: here, claudeAccount: SLOT, claudeAccountPinned: true, codexAccount: 'default', codexAccountPinned: true,
     });
     const before = await row(id);
+    const [sandbox, bystander] = [await keeping(id), await keeping(await conversation('Stays'))];
     // Its own runner keeps its checkout: the session is still wikova's.
     assert.deepEqual(await removable(runners.wikova, [id]), []);
 
@@ -521,6 +537,8 @@ test('moving a session to another workspace: the panel, the move, its refusals a
     assert.equal(after.workspace_id, ws.site);
     assert.equal(after.folder_id, null, 'no folder named: none');
     assert.equal(after.assigned_runner_id, runners.macMini);
+    assert.deepEqual(await kept(sandbox), FORGOTTEN, "its preview's files are not here any more");
+    assert.equal((await kept(bystander))[2], 'WAITING', "another session's are where they were");
     assert.equal(after.branch, before.branch);
     for (const column of OLD_CHECKOUT) assert.equal(after[column], null, `${column} still describes the old checkout`);
     // An account id names a slot on one machine: cleared, to follow the new workspace.
@@ -1163,6 +1181,7 @@ test('moving a session to another workspace: the panel, the move, its refusals a
     }
 
     const old = await row(idle);
+    const idleSandbox = await keeping(idle);
     const pending = move(idle, body);
     const moveSyncId = await waitFor(idle, 'release');
     assert.equal((await row(idle)).end_reason, 'moved');
@@ -1182,6 +1201,7 @@ test('moving a session to another workspace: the panel, the move, its refusals a
       assert.deepEqual(await sessionMoveHeartbeat(prisma, runners.macMini, leaseOwner, [{ ...result, ...stale }], false), fetch);
     }
     assert.equal((await row(idle)).assigned_runner_id, runners.wikova);
+    assert.equal((await kept(idleSandbox))[2], 'WAITING', 'not moved yet');
     announced();
     assert.deepEqual(await sessionMoveHeartbeat(prisma, runners.macMini, leaseOwner, [result], false), []);
     const done = await pending;
@@ -1189,6 +1209,7 @@ test('moving a session to another workspace: the panel, the move, its refusals a
     const after = await row(idle);
     assert.equal(after.assigned_runner_id, runners.macMini);
     assert.equal(after.workspace_machine_id, target.id);
+    assert.deepEqual(await kept(idleSandbox), FORGOTTEN, 'a switch of machine forgets them too');
     assert.equal(after.folder_id, here);
     assert.equal(after.branch, old.branch);
     assert.equal(after.move_sync_ref, tip.moveSyncRef);
@@ -1373,6 +1394,60 @@ test('moving a session to another workspace: the panel, the move, its refusals a
       await until('the switch ended', async () => (await lines(id)).length === 2);
       await onTarget(id);
       assert.deepEqual(await lines(id), ['Moving to mac-mini…', 'Moved from wikova to mac-mini']);
+    });
+
+    await t.test("a live-edit preview's files: the old machine's until the switch finishes, however late, and kept if it does not", async () => {
+      const previews = { deploymentId: `move-${RUN}`, on: true };
+      const listed = async (id: string, runnerId: string) =>
+        (await previewMountsFor(db, previews, { id: runnerId, ownerId }, new Date())).filter(mount => mount.sessionId === id).map(mount => mount.sandboxId);
+      // Released by a move, as a switch leaves an idle session: only a session its person ended stops its preview.
+      const released = (title: string) => conversation(title, { workspaceMachineId: source.id, endReason: SessionEndReason.MOVED });
+      const previewed = async (id: string) => {
+        const sandboxId = await keeping(id);
+        await db.managedSandbox.update({ where: { id: sandboxId }, data: { state: 'RUNNING', runStartedAt: new Date(), keptMountState: 'CONNECTED' } });
+        await db.managedSandboxRoute.create({
+          data: { sandboxId, port: 3000, host: `${randomUUID()}.preview.invalid`, startCommand: 'npm run dev', startCwd: '/mnt/worktree/app' },
+        });
+        return sandboxId;
+      };
+
+      const id = await released('Preview, slow target');
+      const [sandbox, bystander] = [await previewed(id), await previewed(await released('Stays with its preview'))];
+      const before = await kept(sandbox);
+      const slow = await start(id);
+      await stillMoving(slow.answer);
+      assert.deepEqual(await kept(sandbox), before, 'nothing is forgotten while the new machine fetches');
+      assert.deepEqual(await listed(id, runners.wikova), [sandbox], 'the released session is still on the old machine, which keeps the files there');
+      // The end of the switch waits for a wake, an unmount or a report of the account's sandboxes, and holds no row while it does.
+      await db.$transaction(async tx => {
+        await lockSandboxAccount(tx, ownerId);
+        await slow.confirm();
+        await until('the switch waits for the sandboxes', async () => (await sql.query(
+          `SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
+        )).rowCount);
+        await tx.$queryRaw`SELECT id FROM "session" WHERE id = ${id}::uuid FOR UPDATE NOWAIT`;
+        await tx.$queryRaw`SELECT session_id FROM "session_machine_move" WHERE session_id = ${id}::uuid FOR UPDATE NOWAIT`;
+        await onSource(id);
+        assert.deepEqual(await kept(sandbox), before);
+      }, { timeout: 20_000 });
+      await until('the switch ended', async () => (await lines(id)).length === 2);
+      await onTarget(id);
+      assert.deepEqual(await kept(sandbox), FORGOTTEN, 'the files are on another machine now');
+      assert.deepEqual([await listed(id, runners.wikova), await listed(id, runners.macMini)], [[], []], 'neither machine is to connect any');
+      assert.equal((await kept(bystander))[2], 'CONNECTED', "another session's stay");
+
+      const stays = await released('Preview, silent target');
+      const stayed = await previewed(stays);
+      const wanted = await kept(stayed);
+      limits.moveCheckoutWaitMs = 2 * REQUEST_MS;
+      const silent = await start(stays);
+      await stillMoving(silent.answer);
+      await until('the failure was written', async () => (await lines(stays)).length === 2);
+      limits.moveCheckoutWaitMs = 30_000;
+      assert.deepEqual(await silent.confirm(), []);
+      await onSource(stays);
+      assert.deepEqual(await kept(stayed), wanted, 'a switch that did not happen forgets nothing');
+      assert.deepEqual(await listed(stays, runners.wikova), [stayed]);
     });
 
     await t.test('its recap is written while it moves: the switch still finishes', async () => {

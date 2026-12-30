@@ -90,15 +90,15 @@ const (
 		"such as `mkdir -p /tmp/app && tar -c --exclude='.env*' --exclude=.git --exclude=node_modules . | tar -x -C /tmp/app`, and copy it with `orbit sandbox cp /tmp/app <id>:/work`; " +
 		"install and build inside the sandbox with bg_run {sandbox}; write one start script there that starts the database, then runs the server in the foreground, and that can run again after a wake " +
 		"(Postgres does not run as root: start it as the postgres user); then sandbox_expose with the server's port and that script as the command, such as `bash /work/app/start.sh`."
-	liveEditRecipe = "Live edits, when the user wants to see changes as they are made (for a finished result use the recipes above): " +
+	liveEditRecipe = "Live edits let the user see changes as they are made. For a finished result use the recipes above. For live edits, " +
 		"first look for secret files (not source code), ignored ones too: `find . -name node_modules -prune -o -type f -print | grep -iE '\\.env|secret|credential|token|npmrc|\\.(pem|key|p12)$'`. " +
 		"sandbox_create with no seed; sandbox_mount with readOnly true, local [`APP/node_modules`] and exclude [`.env`, `.env.*`, `*.pem`, `*.key`] plus every other secret file found, by name; " +
 		"install with bg_run {sandbox}: `cd /mnt/worktree/APP && npm ci`; sandbox_expose with port 5173, cwd `/mnt/worktree/APP` and command " +
 		"`exec env CHOKIDAR_USEPOLLING=1 CHOKIDAR_INTERVAL=300 __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=.orbitd.app node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5173 --strictPort`. " +
 		"No file events reach a mount, so the dev server must poll (interval 1000 for a large app). The allowed host and flags are Vite's: give another dev server its own polling and allowed-host settings, " +
 		"and put its build folder in local too. For a plain page, install vite in /work/tools and run it from there, with a --config file there that sets cacheDir to /work/vite-cache. Never run `python3 -m http.server` on a mount: it serves every file."
-	liveEditRecovery = "Live edits end when the sandbox stops, a run fails for good or the session ends. To recover: sandbox_wake if stopped, then the same sandbox_mount and sandbox_expose; no reinstall, same link. " +
-		"Tell the user so in one sentence: \"Your edits show up here until the sandbox stops or this session ends; then ask me to start it again.\""
+	liveEditRecovery = "On Orbit Cloud runners, live edits survive failed runs. Start again reconnects the files at the same link. For older previews or other runners, use sandbox_wake if stopped, then the same sandbox_mount and sandbox_expose. " +
+		"After an unmount, Start again needs the agent to mount read-only again."
 )
 
 // guideStep is one step of a recipe: a catalogued operation, why it is there, and the arguments that make
@@ -395,7 +395,7 @@ var guideTopics = []guideTopic{
 		Asks:   []string{"Run the database tests as root on a clean Linux machine.", "Check this on a machine with Postgres.", "Build me a web app I can open on my phone.", "I want to see my changes as I edit."},
 		Intent: "Run a check on cloud computing resources in an isolated Orbit Cloud sandbox, apart from this machine: untrusted code, root, another OS, a service such as Postgres, or a heavy check such as a full test suite. Cite the job. Or show the user a web app at a link they can open.",
 		Steps: []guideStep{
-			{Op: "sandbox_list", Optional: true, Why: "A sandbox you already made may be running, or stopped and wakeable: read before creating another."},
+			{Op: "sandbox_list", Optional: true, Why: "Look for a running or wakeable sandbox before creating one."},
 			{Op: "sandbox_create", Why: "purpose is required: the owner's title. Answers RESOLVING; woken when RUNNING or FAILED. For a web app preview leave seed out. seed checkout copies into /work (C:\\work on Windows, /Users/orbit/work on macOS)."},
 			{Op: "sandbox_wake", Optional: true, Why: "Bring a stopped sandbox back as it was; the wake does not reseed /work and does not restart its services."},
 			{Op: "sandbox_mount", Optional: true, Why: "Expose this session's worktree at /mnt/worktree for the run. Choose readOnly, or use bg_run with mount for one command."},
