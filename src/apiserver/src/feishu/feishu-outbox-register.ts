@@ -13,7 +13,8 @@ function messageOf(error: unknown): string {
  * reads the chain spoken in last (feishu_thread, of the session's own account) and the turn's last assistant text — the
  * workspace's own words, not a sub-agent's — and writes nothing when either is missing. `turn_id` is unique, so a
  * re-posted completion writes nothing more; a turn whose first completion had no words (it was handed out again) is
- * registered by the completion that has them.
+ * registered by the completion that has them. A turn that failed is FeishuFailures' to answer: its last text may be an
+ * engine's raw error.
  *
  * It never throws: a failure is logged and the turn-complete that called it answers as it would have. Nothing here
  * talks to Feishu; FeishuOutboxService (feishu-outbox.ts) does, on any replica.
@@ -40,6 +41,7 @@ export async function registerFeishuReply(
         ORDER BY "seq" DESC
         LIMIT 1
       ) AS e
+      WHERE NOT EXISTS (SELECT 1 FROM "conversation_turn" AS f WHERE f."id" = ${turn.turnId}::uuid AND f."outcome" = 'FAILED')
       ON CONFLICT ("turn_id") DO NOTHING`;
   } catch (error) {
     logger.warn(`turn ${turn.turnId} of session ${turn.sessionId}: its Feishu reply was not registered: ${messageOf(error)}`);

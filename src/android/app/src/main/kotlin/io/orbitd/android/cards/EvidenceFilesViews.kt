@@ -73,13 +73,16 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import io.orbitd.android.R
 import io.orbitd.android.attachments.decodeAttachmentImage
+import io.orbitd.android.attachments.TextFilePreview
 import io.orbitd.android.attachments.handOffFile
 import io.orbitd.android.core.auth.AuthSession
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.*
 import io.orbitd.android.core.protocol.Wire
+import io.orbitd.android.navigation.OrbitRoute
 import io.orbitd.android.text.LocalReaderResources
 import io.orbitd.android.text.ReaderResources
+import io.orbitd.android.text.rememberReaderLinkHandler
 import io.orbitd.android.ui.LocalOrbitColors
 import io.orbitd.android.ui.OrbitTheme
 import java.io.IOException
@@ -98,8 +101,9 @@ import io.orbitd.android.ui.OrbitDropdownMenu
  * the criterion, the Evidence files page it opens, and the viewer a thumbnail opens.
  *
  * ONLY A RASTER IMAGE IS EVER DRAWN. Every byte here was written by whoever submitted the evidence. `EvidenceFiles.isPicture` is the one
- * test for what is decoded, and what is decoded is decoded by BitmapFactory into pixels and nothing else. Everything else, SVG and HTML
- * included, is a tile that can be saved through the system's own save screen or shared: no web view draws it and no other app is asked to open it.
+ * test for what is decoded, and what is decoded is decoded by BitmapFactory into pixels and nothing else. A Markdown file opens as text in the
+ * reader a conversation's file link opens. Everything else, SVG and HTML included, is a tile that can be saved through the system's own save
+ * screen or shared: no web view draws it and no other app is asked to open it.
  *
  * WHAT OUTLIVES THE BYTES. The list and the summaries are read from rows, so an expired file keeps its name, its size, its sha256 and its
  * report here. Only its picture goes.
@@ -385,7 +389,7 @@ internal fun EvidenceFilesArea(key: String, task: String, revision: String, cita
  * Hosted by the reader beside the review, as a sheet from the bottom, so the rail's rows cannot dismiss it.
  */
 @Composable
-fun EvidenceFilesSheet(cards: SessionCardsModel) {
+fun EvidenceFilesSheet(cards: SessionCardsModel, open: (OrbitRoute) -> Unit) {
     val store = cards.evidenceFiles
     val key = store.openCard ?: return
     val (_, session) = cardSession() ?: return
@@ -398,13 +402,14 @@ fun EvidenceFilesSheet(cards: SessionCardsModel) {
         if (session.fresh) LaunchedEffect(key) { store.close() }
         return
     }
-    EvidenceFilesSheet(store, task, revision, card.source.objects("citations"), resources)
+    EvidenceFilesSheet(store, task, revision, card.source.objects("citations"), resources, open)
 }
 
-/** The page of one version, over whatever opened it. */
+/** The page of one version, over whatever opened it. [open]: where an Orbit link inside a Markdown file goes. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun EvidenceFilesSheet(store: EvidenceFilesStore, task: String, revision: String, citations: List<JsonObject>, resources: ReaderResources) {
+internal fun EvidenceFilesSheet(store: EvidenceFilesStore, task: String, revision: String, citations: List<JsonObject>, resources: ReaderResources,
+    open: (OrbitRoute) -> Unit) {
     val fileWords = EvidenceFileWords(LocalOrbitL10n.current)
     val version = remember(store, task, revision) { store.version(task, revision) }
     // A list that could not be read gets another try as its page opens.
@@ -419,9 +424,14 @@ internal fun EvidenceFilesSheet(store: EvidenceFilesStore, task: String, revisio
                 }
             }
             HorizontalDivider()
+            val link = rememberReaderLinkHandler(resources, open)
             val listed = version.list?.files.orEmpty()
             EvidenceFilesPage(store, task, revision, version, remember(citations, listed) { EvidenceFiles.reports(citations, listed) },
-                remember(resources, store) { EvidencePictures(resources, store) }, store.scope)
+                remember(resources, store) { EvidencePictures(resources, store) }, store.scope) { file ->
+                val source = "orbit-attachment:${file.id}"
+                resources.rememberFileMetadata(source, EvidenceFiles.saveName(file), file.mimeType)
+                link(source)
+            }
         }
     }
 }
@@ -492,7 +502,8 @@ private fun FileDoorsMenu(expanded: Boolean, enabled: Boolean, dismiss: () -> Un
 }
 
 @Composable
-private fun EvidenceFilesPage(store: EvidenceFilesStore, task: String, revision: String, version: EvidenceFileVersion, reports: List<EvidenceTestReport>, pictures: EvidencePictures, conversation: CoroutineScope) {
+private fun EvidenceFilesPage(store: EvidenceFilesStore, task: String, revision: String, version: EvidenceFileVersion, reports: List<EvidenceTestReport>, pictures: EvidencePictures, conversation: CoroutineScope,
+    read: (EvidenceFile) -> Unit) {
     val fileWords = EvidenceFileWords(LocalOrbitL10n.current)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -540,7 +551,7 @@ private fun EvidenceFilesPage(store: EvidenceFilesStore, task: String, revision:
                     }, Modifier.padding(top = 8.dp).testTag("evidence-files:group:${group.name}"), style = small)
                 }
                 items(group.files, { "file:${it.id}" }) { file ->
-                    PageTile(file, pictures, doors.busy, file.id in store.pinning, view = { viewing = file.id }, save = { save(file) }, share = { doors.share(file) }, pin = { pin(file) })
+                    PageTile(file, pictures, doors.busy, file.id in store.pinning, view = { viewing = file.id }, read = { read(file) }, save = { save(file) }, share = { doors.share(file) }, pin = { pin(file) })
                 }
             }
             if (list?.nextOffset != null) item(span = { GridItemSpan(maxLineSpan) }) {
@@ -602,15 +613,17 @@ private fun PinFace(pinned: Boolean, modifier: Modifier = Modifier) {
     }
 }
 
-/** A tile on the page. A picture opens the viewer, and any other file with bytes offers its two doors, because neither an SVG nor a page
- * may be opened. An expired one does neither, and says what it was.
+/** A tile on the page. A picture opens the viewer, a Markdown file its reader, and any other file with bytes offers its two doors, because
+ * neither an SVG nor a page may be opened. An expired one does none of these, and says what it was.
  *
- * A picture is pinned from the viewer, so here it only says that it is. Everything else has no viewer: its pin is on the tile, as long as the server offers one. */
+ * A picture is pinned from the viewer, so here it only says that it is. Everything else keeps its pin on the tile, as long as the server offers one. */
 @Composable
-private fun PageTile(file: EvidenceFile, pictures: EvidencePictures, busy: Boolean, pinning: Boolean, view: () -> Unit, save: () -> Unit, share: () -> Unit, pin: () -> Unit) {
+private fun PageTile(file: EvidenceFile, pictures: EvidencePictures, busy: Boolean, pinning: Boolean, view: () -> Unit, read: () -> Unit, save: () -> Unit, share: () -> Unit, pin: () -> Unit) {
     val fileWords = EvidenceFileWords(LocalOrbitL10n.current)
     val gone = EvidenceFiles.isGone(file)
     val picture = EvidenceFiles.isPicture(file) && file.id !in pictures.failed
+    // By its name alone: an HTML page labelled as Markdown still only has its two doors.
+    val markdown = !gone && !EvidenceFiles.isPicture(file) && TextFilePreview.namesMarkdown(EvidenceFiles.saveName(file))
     val name = EvidenceFiles.name(file)
     val tag = "evidence-files:tile:${file.id}"
     var doors by remember { mutableStateOf(false) }
@@ -619,10 +632,11 @@ private fun PageTile(file: EvidenceFile, pictures: EvidencePictures, busy: Boole
             val press = when {
                 gone -> Modifier
                 picture -> Modifier.clickable(role = Role.Button, onClick = view).semantics { contentDescription = name }
+                markdown -> Modifier.clickable(role = Role.Button, onClick = read).semantics { contentDescription = name }
                 else -> Modifier.clickable(role = Role.Button) { doors = true }.semantics { contentDescription = fileWords.downloadName(name) }
             }
             Tile(Modifier.fillMaxWidth().clip(tileShape).then(press).testTag(tag), dashed = gone) { TileFace(file, pictures) }
-            if (!gone && !picture) FileDoorsMenu(doors, !busy, { doors = false }, save, share)
+            if (!gone && !picture && !markdown) FileDoorsMenu(doors, !busy, { doors = false }, save, share)
             val pinned = EvidenceFiles.isPinned(file)
             if (picture) {
                 if (pinned) PinFace(true, Modifier.align(Alignment.TopEnd).padding(6.dp).testTag("$tag:pinned").semantics { contentDescription = fileWords.pinned })

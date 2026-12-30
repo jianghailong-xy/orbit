@@ -11,9 +11,9 @@ import UniformTypeIdentifiers
 // `EvidenceFiles.tsx`. Every word and every reading of a row is `EvidenceFiles`, in OrbitKit.
 //
 // ONLY A RASTER IMAGE IS EVER DRAWN. Every byte here was written by whoever submitted the evidence.
-// `EvidenceFiles.isPicture` is the one test for what is asked for as a picture, and everything else, SVG
-// and HTML included, is a tile that saves or shares the file. Nothing here opens a file or renders one in
-// a web view.
+// `EvidenceFiles.isPicture` is the one test for what is asked for as a picture. A Markdown file opens as
+// text in the app's own Markdown reader. Everything else, SVG and HTML included, is a tile that saves or
+// shares the file, and nothing here renders one in a web view.
 
 /// The version a page is about. The page reads its list from the console, by this address.
 struct EvidenceFilesTarget: Identifiable {
@@ -443,9 +443,15 @@ private struct EvidenceViewerTarget: Identifiable {
 struct EvidenceFilesPage: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.l10n) private var l10n
+    @Environment(AppModel.self) private var app: AppModel?
     let console: ConsoleModel
     let target: EvidenceFilesTarget
     @State private var viewing: EvidenceViewerTarget?
+    #if os(iOS)
+    @State private var reading: TextFilePreviewTarget?
+    #else
+    @State private var reading: FilePreviewRequest?
+    #endif
     @State private var saveFailed = false
     @State private var pinFailed: String?
 
@@ -481,10 +487,16 @@ struct EvidenceFilesPage: View {
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .fullScreenCover(item: $viewing) { viewer($0) }
+        .textFilePreview($reading, app: app)
         #else
         .frame(minWidth: 520, minHeight: 560)
         .sheet(item: $viewing) { viewer($0) }
+        .sheet(item: $reading) { FilePreviewDialogSheet(file: $0) }
         #endif
+        // What the reader needs for a file's own pictures and links: this page sits outside the transcript's
+        // environment, and the transcript's own viewer is under it.
+        .environment(console.attachments)
+        .environment(\.openTextFilePreview, nil)
     }
 
     private func viewer(_ viewing: EvidenceViewerTarget) -> some View {
@@ -533,7 +545,7 @@ struct EvidenceFilesPage: View {
                 ForEach(group.files) { file in
                     EvidencePageTile(file: file, store: console.attachments,
                                      pinning: console.pinningEvidenceFiles.contains(file.id),
-                                     onView: { view($0, in: list) }, onSave: save, onPin: pin)
+                                     onView: { view($0, in: list) }, onRead: openMarkdown, onSave: save, onPin: pin)
                 }
             }
         }
@@ -568,6 +580,29 @@ struct EvidenceFilesPage: View {
         viewing = EvidenceViewerTarget(pictures: pictures, index: index)
     }
 
+    /// A Markdown file in the reader a conversation opens one in. On a Mac that reads the bytes itself; on a
+    /// phone it is handed them, and a file that turns out not to be text goes to the share sheet.
+    private func openMarkdown(_ file: EvidenceFile) {
+        PlatformHaptics.tap()
+        let name = EvidenceFiles.saveName(file)
+        #if os(iOS)
+        Task {
+            guard let data = await console.attachments.data(for: file.id) else {
+                saveFailed = true
+                return
+            }
+            if let preview = TextFilePreview(data: data, fileName: name), preview.isMarkdown {
+                reading = TextFilePreviewTarget(preview: preview, data: data, title: name)
+            } else if !FileHandoff.deliver(data, named: name) {
+                saveFailed = true
+            }
+        }
+        #else
+        reading = FilePreviewRequest(key: "attachment:\(file.id)", name: name, path: EvidenceFiles.name(file),
+                                     mime: file.mimeType, source: .attachment(id: file.id), kind: .markdown)
+        #endif
+    }
+
     private func save(_ file: EvidenceFile) {
         PlatformHaptics.tap()
         Task {
@@ -585,17 +620,19 @@ struct EvidenceFilesPage: View {
     }
 }
 
-/// A tile on the page. A picture opens the viewer and any other file with bytes is saved, because neither
-/// an SVG nor a page may be opened. An expired one does neither, and says what it was.
+/// A tile on the page. A picture opens the viewer, a Markdown file its reader, and any other file with bytes
+/// is saved, because neither an SVG nor a page may be opened. An expired one does none of these, and says
+/// what it was.
 ///
-/// A picture is pinned from the viewer, so here it only says that it is. Everything else has no viewer: its
-/// pin is on the tile, as long as the server offers one.
+/// A picture is pinned from the viewer, so here it only says that it is. Everything else keeps its pin on the
+/// tile, as long as the server offers one.
 private struct EvidencePageTile: View {
     @Environment(\.l10n) private var l10n
     let file: EvidenceFile
     let store: AttachmentImageStore
     let pinning: Bool
     let onView: (EvidenceFile) -> Void
+    let onRead: (EvidenceFile) -> Void
     let onSave: (EvidenceFile) -> Void
     let onPin: (EvidenceFile) -> Void
 
@@ -621,19 +658,21 @@ private struct EvidencePageTile: View {
     var body: some View {
         let name = EvidenceFiles.name(file)
         let picture = EvidenceFiles.isPicture(file) && !store.isNotPicture(file.id)
+        let markdown = EvidenceFiles.isMarkdown(file)
+        let label = picture || markdown ? name : EvidenceFiles.downloadName(name, l10n: l10n)
         VStack(alignment: .leading, spacing: 4) {
             Group {
                 if EvidenceFiles.isGone(file) {
                     EvidenceFileTile(file: file, store: store)
                 } else {
                     Button {
-                        if picture { onView(file) } else { onSave(file) }
+                        if picture { onView(file) } else if markdown { onRead(file) } else { onSave(file) }
                     } label: {
                         EvidenceFileTile(file: file, store: store).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(picture ? name : EvidenceFiles.downloadName(name, l10n: l10n))
-                    .help(picture ? name : EvidenceFiles.downloadName(name, l10n: l10n))
+                    .accessibilityLabel(label)
+                    .help(label)
                 }
             }
             .overlay(alignment: .topTrailing) { corner(picture: picture) }

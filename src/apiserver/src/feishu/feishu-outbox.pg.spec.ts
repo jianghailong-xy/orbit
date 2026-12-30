@@ -18,7 +18,10 @@
  *   (5) in a group chat (a chain whose chat has a feishu_chat_route) the reply goes in the thread, with the words alone:
  *       no Open in Orbit, no Orbit link; and it is sent with the app in TITLES_ONLY as in FULL (§6.4);
  *   (6) with Show Orbit in Feishu off (§15.2), a direct chat's reply is a plain text message, the words alone: no
- *       Open in Orbit line and no Orbit link.
+ *       Open in Orbit line and no Orbit link;
+ *   (7) a turn that fails is told, with or without a text of its own, never with its raw error: the owner's direct chat in
+ *       plain words, in place of the alert's card; a group and somebody else's direct chat only that it failed. A message
+ *       the server sends again is said to be one, once.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/feishu/feishu-outbox.pg.spec.ts
  */
@@ -150,7 +153,7 @@ test('Feishu: a session\'s replies go back to its chain, and turn-complete never
    * The runner's half of one turn: the session held by an engine process of this runner, the turn handed out to it,
    * its events (assistant text as the engine streamed it), then /turn-complete. Returns turn-complete's answer.
    */
-  async function runTurn(sessionId: string, turnId: string, events: Array<{ text: string; parentToolUseId?: string }>) {
+  async function runTurn(sessionId: string, turnId: string, events: Array<{ text: string; parentToolUseId?: string }>, over: Record<string, unknown> = {}) {
     let lease = leases.get(sessionId);
     if (!lease) {
       lease = { owner: randomUUID(), generation: randomUUID() };
@@ -187,7 +190,7 @@ test('Feishu: a session\'s replies go back to its chain, and turn-complete never
       });
       assert.equal(posted.status, 202, posted.text);
     }
-    return complete(sessionId, turnId);
+    return complete(sessionId, turnId, over);
   }
   /** What the runner's inbox hands an engine that already holds the session (a turn of it ran above). */
   async function deliver(sessionId: string): Promise<{ turnId: string; content: string }> {
@@ -202,8 +205,8 @@ test('Feishu: a session\'s replies go back to its chain, and turn-complete never
     assert.equal(fetched.status, 200, fetched.text);
     return JSON.parse(fetched.text);
   }
-  const complete = (sessionId: string, turnId: string) => runner('POST', route(sessionId, 'turn-complete'), {
-    turnId, leaseOwner: leases.get(sessionId)!.owner, status: 'SUCCEEDED', result: 'done', numTurns: 1, costUsd: 0,
+  const complete = (sessionId: string, turnId: string, over: Record<string, unknown> = {}) => runner('POST', route(sessionId, 'turn-complete'), {
+    turnId, leaseOwner: leases.get(sessionId)!.owner, status: 'SUCCEEDED', result: 'done', numTurns: 1, costUsd: 0, ...over,
   });
   const turnStatus = async (turnId: string) => (await db.conversationTurn.findUniqueOrThrow({ where: { id: turnId } })).status;
 
@@ -421,5 +424,83 @@ test('Feishu: a session\'s replies go back to its chain, and turn-complete never
     const body = JSON.stringify(reply!.body);
     assert.ok(!body.includes('Open in Orbit') && !body.includes('/sessions/') && !body.includes(uuidToBase62(session!.id)), 'no Orbit link');
     await db.feishuApp.update({ where: { appId: X.appId }, data: { showOrbit: true } });
+  });
+
+  await t.test('(7) a failed turn is told in plain words to the owner, in place of the card, and to others only as failed', async () => {
+    await db.feishuApp.update({ where: { appId: X.appId }, data: { alertsInFeishu: true } });
+    const key = await db.modelProvider.create({
+      data: {
+        ownerId, slug: `key-${RUN}`, label: 'Company gateway', runtime: 'claude', baseUrl: 'https://gateway.invalid/anthropic',
+        apiKeyEnc: encryptSecret('key'), defaultModel: 'glm-5.3', models: [{ value: 'glm-5.3', label: 'GLM 5.3' }],
+      },
+    });
+    const raw = 'Failed to authenticate. API Error: 401 {"code":401,"msg":"account overdue bills","request_id":"r-1"}';
+    const refused = { status: 'FAILED', result: raw, error: raw, failure: { kind: 'ACCOUNT_ACTION_REQUIRED', said: raw }, admission: true };
+    const broke = { status: 'FAILED', result: null, error: 'engine exited', failureCode: 'ENGINE_EXITED', admission: true, numTurns: 0 };
+    const made = async (chatId: string, openAccessOpenId: string | null = null) => {
+      const session = await db.session.create({
+        data: {
+          ownerId, creatorId: ownerId, workspaceId: workspace.id, assignedRunnerId: runnerId, title: 'fails', prompt: 'x', provider: key.slug, engine: 'claude',
+          turnState: null, numTurns: 1, dispatchOrigin: SessionDispatchOrigin.USER, runSource: SessionRunSource.MANUAL,
+        },
+      });
+      const root = `om_fails_${randomUUID()}`;
+      await db.feishuThread.create({ data: { ownerId, appId: X.appId, chatId, rootMessageId: root, sessionId: session.id, openAccessOpenId } });
+      return { id: session.id, root };
+    };
+    let turnSeq = 0;
+    const fail = async (sessionId: string, text: string | null, over: Record<string, unknown>) => {
+      const turn = await db.conversationTurn.create({ data: { sessionId, seq: 1_000 + ++turnSeq, clientTurnId: randomUUID(), kind: 'message', status: 'PENDING', content: 'go' } });
+      const done = await runTurn(sessionId, turn.id, text === null ? [] : [{ text }], over);
+      assert.equal(done.status, 200, done.text);
+      return turn.id;
+    };
+    /** What the chain was sent, once `count` of its rows went out. */
+    const told = async (s: { id: string; root: string }, count: number) => {
+      await until(`${count} sent of ${s.id}`, async () => (await db.feishuOutbox.count({ where: { sessionId: s.id, status: 'SENT' } })) >= count)
+        .catch((error) => { throw new Error(`${(error as Error).message}; the apiserver said:\n${said()}`); });
+      await sleep(500);
+      return repliesTo(s.root).filter((m) => (m.body as { msg_type: string }).msg_type === 'interactive').map((m) => contentOf(m).body.elements);
+    };
+    const cards = (sessionId: string) => db.feishuMessage.count({ where: { sessionId, kind: 'failed' } });
+
+    for (const text of [raw, null]) {
+      const mine = await made(CHAT);
+      const turnId = await fail(mine.id, text, refused);
+      const [elements, ...more] = await told(mine, 1);
+      assert.equal(elements[0].content,
+        'Failed · Company gateway account needs attention\n\nCompany gateway said: "account overdue bills". Fix it in your Company gateway account, then retry.');
+      assert.equal(elements[1].text.content, 'Open in Orbit');
+      await complete(mine.id, turnId, refused);
+      await sleep(300);
+      assert.deepEqual([more.length, repliesTo(mine.root).length, await cards(mine.id)], [0, 1, 0], 'told once, and by no card too');
+    }
+
+    const others = { group: await made(GROUP), somebody: await made(`oc_p2p_bob_${RUN}`, 'ou_bob') };
+    for (const [who, s] of Object.entries(others)) {
+      await fail(s.id, raw, refused);
+      assert.deepEqual(await told(s, 1), [[{ tag: 'markdown', content: 'This run failed.' }]], `${who}: no reason, no link`);
+      await until(`the owner's card for ${who}`, async () => (await cards(s.id)) === 1);
+    }
+
+    // The engine broke before anything ran: the server sends the message again.
+    const opened = await dm('Breaks');
+    const mine = { id: feishuDerivedUuid('feishu-session', X.appId, opened.messageId), root: opened.messageId };
+    const group = await made(GROUP);
+    const first = await db.conversationTurn.findFirst({ where: { sessionId: mine.id } })
+      ?? await db.conversationTurn.create({ data: { sessionId: mine.id, seq: 1, clientTurnId: `initial-${mine.id}`, kind: 'message', status: 'PENDING', content: 'Breaks' } });
+    assert.equal((await runTurn(mine.id, first.id, [], broke)).status, 200);
+    assert.match((await told(mine, 1))[0][0].content, /^Failed · Orbit hit a problem\n\n.* Trying again in about 1 min\.$/);
+    await fail(group.id, null, broke);
+    assert.equal((await told(group, 1))[0][0].content, 'This run hit a problem. It will be tried again in about 1 min.');
+    assert.deepEqual([await cards(mine.id), await cards(group.id)], [0, 0], 'it is not over yet');
+    const again = await dm('Try it now', { root: mine.root });
+    const next = await db.conversationTurn.findFirst({ where: { sessionId: mine.id, content: 'Try it now' } });
+    assert.ok(next, `the reply is a turn, not answered with ${JSON.stringify(repliesTo(again.messageId).map(contentOf))}`);
+    await db.session.update({ where: { id: mine.id }, data: { retryAt: null, retryAttempts: 1 } });
+    assert.equal((await runTurn(mine.id, next.id, [], broke)).status, 200);
+    const last = (await told(mine, 2))[1][0].content;
+    assert.match(last, /^Failed · Orbit hit a problem\n\n/);
+    assert.doesNotMatch(last, /Trying again/);
   });
 });

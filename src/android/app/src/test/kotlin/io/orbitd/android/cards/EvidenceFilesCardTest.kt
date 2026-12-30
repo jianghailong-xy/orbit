@@ -67,7 +67,8 @@ internal object EvidenceFilesServer {
     const val REPORT = "34T8efFileReportJson01"
     const val PAGE = "34T8efFileNotesPage001"
     const val VECTOR = "34T8efFileNotesVector1"
-    private val ids = listOf(WORKSPACE, COORD, PROJECT, TASK, LIGHT_OPEN, LIGHT_SHUT, DARK_OPEN, DARK_SHUT, DESK_OPEN, DESK_SHUT, WEBKIT_OPEN, WEBKIT_SHUT, REPORT, PAGE, VECTOR)
+    const val NOTES = "34T8efFileNotesAudit01"
+    private val ids = listOf(WORKSPACE, COORD, PROJECT, TASK, LIGHT_OPEN, LIGHT_SHUT, DARK_OPEN, DARK_SHUT, DESK_OPEN, DESK_SHUT, WEBKIT_OPEN, WEBKIT_SHUT, REPORT, PAGE, VECTOR, NOTES)
 
     @Volatile var citations = ""
     /** The route's pages by offset; with none, the route says it could not answer. */
@@ -602,6 +603,23 @@ class EvidenceFilesCardTest {
         assertEquals("content", stream.scheme)
         assertEquals("the private hand-off provider", "${compose.activity.packageName}.attachments", stream.authority)
         assertTrue(stream.toString().endsWith("/page.html"))
+    }
+
+    /** Read on the press and not before, and drawn as Markdown; a page labelled as Markdown still has only its two doors. */
+    @Test fun aMarkdownFileOpensInTheReader() {
+        serveNotes()
+        server.bytes[EvidenceFilesServer.NOTES] = "# Audit\n\nEverything matched.".encodeToByteArray()
+        server.pages = mapOf(0 to server.page(listOf(
+            server.file(EvidenceFilesServer.NOTES, "notes/audit.md", mimeType = "text/markdown", sizeBytes = 29),
+            server.file(EvidenceFilesServer.PAGE, "notes/page.html", mimeType = "text/markdown", sizeBytes = 13))))
+        openPage()
+        await { exists(hasTestTag(tileOnPage(EvidenceFilesServer.NOTES))) }
+        assertEquals(emptyList<String>(), server.attachmentReads())
+        compose.onNodeWithContentDescription("notes/audit.md").performClick()
+        await { exists(hasTestTag("attachment-markdown")) }
+        await { exists(hasText("Everything matched.", substring = true), unmerged = true) }
+        assertFalse(exists(hasTestTag("evidence-files:download")))
+        assertTrue(exists(hasContentDescription(EvidenceFiles.downloadName("notes/page.html"))))
     }
 
     @Test fun anSvgOrAPageIsNoPartOfTheViewersSet() {

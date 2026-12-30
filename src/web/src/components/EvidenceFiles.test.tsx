@@ -439,6 +439,48 @@ describe('only a raster image is drawn', () => {
   });
 });
 
+describe('a Markdown file', () => {
+  const NOTES = file('notes', { name: 'notes/audit.md', mimeType: 'text/markdown', sizeBytes: 16 * 1024 });
+  const reader = (): HTMLElement | null => document.querySelector<HTMLElement>('.file-preview-markdown');
+
+  it('opens rendered on a press, read only then, and is saved from the reader', async () => {
+    serve(page([NOTES]));
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('# Audit\n\n- one'));
+    URL.createObjectURL = vi.fn(() => 'blob:test/saved');
+    const node = await mount(card());
+    await openPage(node);
+    expect(bytesMock).not.toHaveBeenCalled();
+    await click(tile('Preview notes/audit.md'));
+    expect(reader()?.querySelector('h1')?.textContent).toBe('Audit');
+    expect(reader()?.querySelector('li')?.textContent).toBe('one');
+    expect(saveMock).not.toHaveBeenCalled();
+    const download = [...document.querySelectorAll<HTMLButtonElement>('.chat-html-preview button')]
+      .find((button) => button.textContent === EVIDENCE_FILE_DOWNLOAD)!;
+    await click(download);
+    expect(saveMock.mock.calls[0][1]).toBe('audit.md');
+    fetchMock.mockRestore();
+  });
+
+  it('says so when it cannot be read', async () => {
+    serve(page([NOTES]));
+    const node = await mount(card());
+    await openPage(node);
+    bytesMock.mockImplementation(async () => { throw new Error('attachment notes: 404'); });
+    await click(tile('Preview notes/audit.md'));
+    expect(reader()).toBeNull();
+    expect(document.querySelector('.chat-html-preview-state')?.textContent).toContain("Couldn't load audit.md.");
+  });
+
+  it('is one by its name: a page labelled as Markdown is still only saved', async () => {
+    serve(page([file('page', { name: 'notes/page.html', mimeType: 'text/markdown' })]));
+    const node = await mount(card());
+    await openPage(node);
+    await click(tile(`${EVIDENCE_FILE_DOWNLOAD} notes/page.html`));
+    expect(reader()).toBeNull();
+    expect(saveMock).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('expired files', () => {
   const NOON = '2026-12-02T12:00:00.000Z';
   const EXPIRED = FILES.map((each) => ({ ...each, expiredAt: NOON }));
