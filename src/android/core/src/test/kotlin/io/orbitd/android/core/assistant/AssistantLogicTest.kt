@@ -1,68 +1,47 @@
 package io.orbitd.android.core.assistant
 
+import io.orbitd.android.core.cards.fixture
+import io.orbitd.android.core.cards.obj
+import io.orbitd.android.core.cards.objects
+import io.orbitd.android.core.cards.text
 import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.protocol.Wire
 import java.time.Instant
 import java.time.ZoneOffset
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The answer parser and the link rules on the web's own cases (src/web/src/lib/help/helpAsk.test.ts, helpContent.test.ts). */
+/** The answer parser on the cases every client shares (help-ask-answer.fixture.json), and the link rules on the web's (helpContent.test.ts). */
 class AssistantLogicTest {
     private val en = OrbitL10n(UiLanguage.EN)
 
-    // parseAnswer
+    /** The cases every client reads the same way. */
+    private val shared = fixture("help-ask-answer.fixture.json")
+    private fun each(cases: String, check: (JsonObject) -> Unit) = shared.objects(cases).also { assertTrue(it.isNotEmpty()) }.forEach(check)
 
-    @Test fun aSourceListWithoutAHeadingClosesTheAnswer() {
-        val parsed = AssistantLogic.parseAnswer("It sleeps [1].\n\n[1] [A machine shows Offline](orbit:/help/machines-and-engines/a-machine-shows-offline)")
-        assertEquals(listOf(AssistantSource(1, "A machine shows Offline", "/help/machines-and-engines/a-machine-shows-offline")), parsed.sources)
-        assertEquals("It sleeps [1](cite:1).", parsed.body)
+    @Test fun eachSharedAnswerReadsAsOnTheWeb() = each("answers") { case ->
+        val name = case.text("name")
+        val parsed = AssistantLogic.parseAnswer(case.text("text")!!)
+        assertEquals(name, case.text("body"), parsed.body)
+        assertEquals(name, case.objects("sources").map { AssistantSource(it["n"]!!.jsonPrimitive.int, it.text("title")!!, it.text("path")!!) }, parsed.sources)
+        assertEquals(name, case.objects("buttons").map { AssistantLinkButton(it.text("label")!!, it.text("href")!!) }, parsed.buttons)
     }
 
-    @Test fun aNumberNoSourceNamesStaysAsItWas() {
-        val parsed = AssistantLogic.parseAnswer("I don't know: the articles do not say [3].")
-        assertEquals(emptyList<AssistantSource>(), parsed.sources)
-        assertEquals("I don't know: the articles do not say [3].", parsed.body)
+    @Test fun eachSharedDraftReadsAsOnTheWeb() = each("drafts") { case ->
+        assertEquals(case.text("name"), case.text("body"), AssistantLogic.parseDraft(case.text("text")!!).body)
     }
-
-    @Test fun eachInAppLinkIsOneButtonAndKeepsItsWords() {
-        val parsed = AssistantLogic.parseAnswer("Open [build-box](orbit:/settings/machines/r1), then [build-box](orbit:/settings/machines/r1) again. See https://x.test.")
-        assertEquals(listOf(AssistantLinkButton("build-box", "orbit:/settings/machines/r1")), parsed.buttons)
-        assertEquals("Open build-box, then build-box again. See https://x.test.", parsed.body)
-    }
-
-    @Test fun aLineOfInAppLinksAloneBecomesTheButtons() {
-        val parsed = AssistantLogic.parseAnswer("It sleeps.\n\n[Open build-box](orbit:/settings/machines/r1) · [Register a machine](orbit:/settings/machines/new)\n\nThat is all.")
-        assertEquals(listOf("Open build-box", "Register a machine"), parsed.buttons.map { it.label })
-        assertEquals("It sleeps.\n\nThat is all.", parsed.body)
-    }
-
-    @Test fun twoNumbersTogetherAreTwoCitations() {
-        val parsed = AssistantLogic.parseAnswer("Run orbit doctor [1][2].\n\nSources:\n[1] [A](orbit:/help/x/a)\n[2] [B](orbit:/help/x/b)")
-        assertEquals("Run orbit doctor [1](cite:1) [2](cite:2).", parsed.body)
-    }
-
-    @Test fun aBoldHeadingAndAListMarkerRead() {
-        val parsed = AssistantLogic.parseAnswer("Yes [1].\n\n**Sources:**\n- [1] [Connect a model](orbit:/help/get-started/connect-a-model)")
-        assertEquals(listOf("/help/get-started/connect-a-model"), parsed.sources.map { it.path })
-        assertEquals("Yes [1](cite:1).", parsed.body)
-    }
-
-    @Test fun aChineseHeadingReads() {
-        val parsed = AssistantLogic.parseAnswer("机器已离线 [1]。\n\n参考来源：\n[1] [机器显示为离线](orbit:/help/machines-and-engines/machine-offline)")
-        assertEquals(listOf(AssistantSource(1, "机器显示为离线", "/help/machines-and-engines/machine-offline")), parsed.sources)
-        assertEquals("机器已离线 [1](cite:1)。", parsed.body)
-    }
-
-    // parseDraft
 
     @Test fun aDraftShowsNothingHalfWrittenAtAnyPointAndOnlyAddsWords() {
-        val answer = "It is **offline** [1]. [Open build-box](orbit:/settings/machines/m1) and check.\n\nSources:\n[1] [A machine shows Offline](orbit:/help/machines-and-engines/machine-offline)"
+        val streamed = shared.obj("streamed")!!
+        val answer = streamed.text("text")!!
         var before = ""
         for (end in 1..answer.length) {
             val draft = AssistantLogic.parseDraft(answer.take(end))
@@ -71,11 +50,7 @@ class AssistantLogicTest {
             assertTrue("$before → ${draft.body}", draft.body.startsWith(before.trimEnd()))
             before = draft.body
         }
-        assertEquals("It is **offline** [1](cite:1). Open build-box and check.", before)
-    }
-
-    @Test fun aDraftHoldsBackAChineseHeading() {
-        assertEquals("机器离线。", AssistantLogic.parseDraft("机器离线。\n\n参考来").body)
+        assertEquals(streamed.text("body"), before)
     }
 
     @Test fun onlyACitationLinkHasASourceNumber() {
@@ -107,20 +82,13 @@ class AssistantLogicTest {
 
     // The conversation
 
-    private fun said(role: String, text: String, at: String, error: String? = null, card: String? = null) =
-        AssistantMessage(role, text, at, error, card = card?.let { Wire.json.parseToJsonElement(it) })
+    private fun said(role: String, text: String, at: String) = AssistantMessage(role, text, at)
 
     @Test fun eachQuestionIsPairedWithItsAnswerOrWhyThereIsNone() {
-        val exchanges = AssistantLogic.exchanges(listOf(
-            said("user", "First?", "1"), said("assistant", "First answer", "1", card = """{"kind":"change-setting","actionId":"a1"}"""),
-            said("user", "Second?", "2"), said("assistant", "", "2", error = "DeepSeek answered 503. Ask again in a moment."),
-            said("user", "Third?", "3"),
-        ))
-        assertEquals(listOf(
-            AssistantExchange("First?", emptyList(), 0, "1", "First answer", null, AssistantCard.Change("a1")),
-            AssistantExchange("Second?", emptyList(), 2, "2", "", "DeepSeek answered 503. Ask again in a moment."),
-            AssistantExchange("Third?", emptyList(), 4, "3"),
-        ), exchanges)
+        val case = shared.obj("exchanges")!!
+        val messages = Wire.json.decodeFromJsonElement(ListSerializer(AssistantMessage.serializer()), case["messages"]!!)
+        assertEquals(case.objects("exchanges").map { AssistantExchange(it.text("question")!!, emptyList(), it["index"]!!.jsonPrimitive.int, it.text("at")!!,
+            it.text("answer")!!, it.text("error"), AssistantCard.of(it["card"])) }, AssistantLogic.exchanges(messages))
     }
 
     @Test fun aCollectionStandsUnderTheQuestionItWasAskedAfter() {

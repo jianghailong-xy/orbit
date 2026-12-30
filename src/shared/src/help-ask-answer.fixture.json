@@ -1,7 +1,7 @@
 {
   "about": [
     "How the Orbit Assistant's conversation reads: one set of cases for every client that parses it. The web's",
-    "lib/help/helpAsk.test.ts and OrbitKit's HelpAskLogicTests both read this file.",
+    "lib/help/helpAsk.test.ts, OrbitKit's HelpAskLogicTests and Android's AssistantLogicTest read this file.",
     "`answers`: a whole answer, as parseAnswer reads it. `drafts`: an answer still being written, as parseDraft shows",
     "it. `streamed`: an answer whose every prefix must show nothing half-written and only ever add words.",
     "`exchanges`: messages, and the exchanges they make. `suggestions`: the questions a new conversation offers."
