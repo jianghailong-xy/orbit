@@ -1,7 +1,7 @@
 // The wide session header's two glyphs (docs/mocks/session-header-share-more): a horizontal ⋯ and the
 // share symbol: an open tray with an up arrow (docs/mocks/session-header-share-tray). Drive's chat panel draws its
 // New chat + in the same hand (owner 12-02), and so do the assistant's and the Help center's panel headers
-// (docs/mocks/assistant-header-icons A).
+// (docs/mocks/assistant-header-icons A), and the Wiki's, Drive's and Scheduled's chat header (docs/mocks/macos-chat-header-icons).
 export function HeaderMoreIcon() {
   return (
     <svg width="1em" height="1em" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false">
@@ -87,6 +87,25 @@ export function HeaderCloseIcon() {
       focusable="false"
     >
       <path d="m3.2 3.2 9.6 9.6M12.8 3.2l-9.6 9.6" />
+    </svg>
+  );
+}
+
+export function HeaderArrowIcon() {
+  return (
+    <svg
+      width="1em"
+      height="1em"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.35"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M2.4 8h11.2M9.2 3.6 13.6 8l-4.4 4.4" />
     </svg>
   );
 }
