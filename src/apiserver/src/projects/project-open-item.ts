@@ -1012,6 +1012,9 @@ export function openItemVisible(alias: string): Prisma.Sql {
  *    a takeover (which moves the generation) or any terminal state answers it;
  *  - an INTEGRATION_* item about a candidate, while the candidate is live (`LIVE_PROMOTION_STATES`,
  *    BLOCKED among them: a blocked candidate is what such an item waits on somebody to fix);
+ *  - an INTEGRATION_* item about a landing candidate that failed, until newer candidates carry every
+ *    one of its tasks (`openItemCandidateReplaced`); an item that also names a task is held to the
+ *    next rule as well;
  *  - an INTEGRATION_* item about a task's landing, while the task is neither cancelled nor replaced —
  *    the two facts `resolveByFact` answers it with. A task that LANDED is deliberately not among
  *    them: the item is about landing on this project's line, and that the work reached some other
@@ -1076,6 +1079,7 @@ export function openItemOwed(alias: string): Prisma.Sql {
         SELECT 1 FROM "project_promotion" owed_promotion
          WHERE owed_promotion."id" = ${item}."promotion_id"
            AND owed_promotion."state" IN (${live}))
+      WHEN ${openItemCandidateReplaced(alias)} THEN false
       WHEN ${item}."task_id" IS NOT NULL AND ${item}."kind" IN (${integration}) THEN EXISTS (
         SELECT 1 FROM "task" owed_task
          WHERE owed_task."id" = ${item}."task_id"
@@ -1110,6 +1114,36 @@ export function openItemOwed(alias: string): Prisma.Sql {
                           AND resumed_turn."created_at" > (${item}."waiting_since" AT TIME ZONE 'UTC')))))
       ELSE true
     END)`;
+}
+
+/**
+ * Whether an INTEGRATION_* item is about a landing candidate that newer ones replaced: each of its tasks is carried by
+ * a later candidate for the same branch, in one submission or several. A later one that was cancelled or superseded
+ * carries nothing. A failure the later candidate meets has an item of its own.
+ *
+ * Not while a fix of this failure is under way, with the author's session or in a queued landing: that landing ends
+ * the item, and reads it OPEN until then (`settledStagingSql`). Parameter-free.
+ */
+export function openItemCandidateReplaced(alias: string): Prisma.Sql {
+  const item = Prisma.raw(`"${alias}"`);
+  const integration = Prisma.raw(INTEGRATION_ITEM_KINDS.map((kind) => `'${kind}'`).join(', '));
+  return Prisma.sql`(${item}."kind" IN (${integration})
+        AND ${item}."handling_job_id" IS NULL
+        AND NOT ${openItemInWorkSessionHands(alias)}
+        AND EXISTS (
+          SELECT 1 FROM "project_landing_candidate" failed_candidate
+           WHERE failed_candidate."project_id" = ${item}."project_id"
+             AND failed_candidate."id"::text = ${item}."payload"->>'candidateId'
+             AND cardinality(failed_candidate."source_task_ids") > 0
+             AND NOT EXISTS (
+               SELECT 1 FROM unnest(failed_candidate."source_task_ids") carried("task_id")
+                WHERE NOT EXISTS (
+                  SELECT 1 FROM "project_landing_candidate" newer
+                   WHERE newer."project_id" = failed_candidate."project_id"
+                     AND newer."serial_key" = failed_candidate."serial_key"
+                     AND newer."created_at" > failed_candidate."created_at"
+                     AND newer."state" NOT IN ('CANCELLED', 'SUPERSEDED')
+                     AND carried."task_id" = ANY(newer."source_task_ids")))))`;
 }
 
 /**

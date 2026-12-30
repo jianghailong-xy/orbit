@@ -77,6 +77,7 @@ import io.orbitd.android.watch.watchKey
 import io.orbitd.android.wiki.WikiDate
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -705,7 +706,8 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
                             catch (failure: Exception) { "${ProjectDoneWords(l10n).notReopened} — ${failureReason(failure, l10n)}" }
                         })
                     }
-                } else ProgressCard(project, members, state, openStart = { startSheet = it })
+                } else ProgressCard(project, members, state, now, openStart = { startSheet = it },
+                    resume = { title, pause -> SessionActions(api, app) { app.realtime.refreshDirectory() }.resumeProject(projectId, title, pause) })
             }
             val mergeSlot = ProjectMergeTakeover.resolve(
                 candidates = listOfNotNull(merge.activeCandidate),
@@ -842,7 +844,8 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
 /** The progress card (iOS `progressCard`): the mini bar and "done/total done · running" — "Not started · N tasks" for a project
  * nobody has started — then the start. The landing left it on 2026-10-11 for a card of its own under it. */
 @Composable
-private fun ProgressCard(project: JsonObject?, members: List<DirectorySession>, state: ProjectSessionsState, openStart: (StartSheet) -> Unit) {
+private fun ProgressCard(project: JsonObject?, members: List<DirectorySession>, state: ProjectSessionsState, now: Instant, openStart: (StartSheet) -> Unit,
+    resume: (String, ProjectPause) -> Job) {
     val l10n = LocalOrbitL10n.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).background(muted.copy(alpha = 0.1f), RoundedCornerShape(12.dp))
@@ -851,7 +854,7 @@ private fun ProgressCard(project: JsonObject?, members: List<DirectorySession>, 
         val running = members.count { it.isRunning() }
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (counts != null) {
-                ProjectProgressBar(counts, running, Modifier.width(66.dp))
+                ProjectProgressBar(counts, running, Modifier.width(66.dp), ProjectPause.of(project).paused)
                 val notStarted = project.text("status") == "OPEN" && ProjectDoc.started(project) == false
                 Text(if (notStarted) SessionProjectCopy.pageNotStarted(counts.total, l10n) else SessionProjectCopy.pageProgress(counts.done, counts.total, running, l10n),
                     Modifier.testTag("project-sessions-progress-line"), style = MaterialTheme.typography.labelMedium, color = muted)
@@ -859,6 +862,38 @@ private fun ProgressCard(project: JsonObject?, members: List<DirectorySession>, 
                 Modifier.testTag("project-sessions-progress-line"), style = MaterialTheme.typography.labelMedium, color = muted)
         }
         project?.let { StartProjectCopy.pageRow(it.text("status") ?: "UNKNOWN", ProjectDoc.started(it), state.openItems) }?.let { StartLine(it, state.integration, openStart) }
+        PausedLine(project, now, resume)
+    }
+}
+
+/** A paused project's line and its Resume, under the progress line where the start sits while nobody has started it (iOS
+ * `pausedLine`, web `SessionProjectPausedRow`): the row's own words and call. */
+@Composable
+private fun PausedLine(project: JsonObject?, now: Instant, resume: (String, ProjectPause) -> Job) {
+    val l10n = LocalOrbitL10n.current
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val scope = rememberCoroutineScope()
+    var resuming by remember { mutableStateOf(false) }
+    val pause = ProjectPause.of(project)
+    val line = pause.line(project?.obj("buckets")?.number("running") ?: 0, now, l10n) ?: return
+    // A limit pause whose episode the server did not name, and no pause of the owner's: nothing here lifts it.
+    if (pause.fuseEpisodeId == null && pause.pausedAt == null) return
+    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp).testTag("project-sessions-paused"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(painterResource(R.drawable.ic_pause), null, Modifier.size(11.dp), tint = muted)
+                Text(line.text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            }
+            // A daily-limit pause stops the coordinator only, so it does not claim this.
+            if (!pause.fusePaused) Text(ProjectPauseCopy.pausedDetail(0, l10n), Modifier.padding(start = 15.dp),
+                style = MaterialTheme.typography.labelMedium, color = muted)
+        }
+        Button(onClick = {
+            resuming = true
+            scope.launch { try { resume(project?.text("title").orEmpty(), pause).join() } finally { resuming = false } }
+        }, enabled = !resuming, modifier = Modifier.fillMaxWidth().testTag("project-sessions-resume")) {
+            Text(ProjectPauseCopy.resume(l10n), fontWeight = FontWeight.SemiBold)
+        }
     }
 }
 

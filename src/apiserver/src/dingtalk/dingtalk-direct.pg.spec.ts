@@ -26,7 +26,9 @@
  *       that no longer can is refused in the chat, with nothing else run in its place;
  *   (16) a session that starts is said at once, once, with what it runs on; a quote of that continues it, which says nothing more;
  *   (17) a turn that fails is answered in plain words, with or without a text of its own, never with its raw error; one the
- *       server sends again is said to be, and its last failure follows.
+ *       server sends again is said to be, and its last failure follows;
+ *   (18) /switch makes the linked session the current one, also one that ended or was never in the chat, and gives it no turn;
+ *       without a link, or with one that is unknown, in Trash or followed by a group, nothing is switched.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/dingtalk/dingtalk-direct.pg.spec.ts
  */
@@ -247,7 +249,7 @@ test('DingTalk: the owner starts and continues sessions by direct message, and a
     assert.equal(started.decision, 'START');
     assert.equal((await turns(ended)).length, 0);
 
-    const endedLater = await session(other, 'ended after it posted', { ended: true, spokenAgo: 0 });
+    const endedLater = await session(other, 'ended after it posted', { ended: true, spokenAgo: 1 });
     const key = await post(other, endedLater);
     const before = await db.conversationTurn.count();
     await startsOne(await dm(other, 'thanks'), other, before);
@@ -323,6 +325,10 @@ test('DingTalk: the owner starts and continues sessions by direct message, and a
     await db.dingTalkMessage.create({ data: { id: randomUUID(), appId: alice.appId, conversationId: alice.chat, sessionId: theirs, messageKey: `forged-${RUN}`, postedAt: new Date(0) } });
     const forged = await dm(alice, 'yes', { quote: `forged-${RUN}` });
     assert.match(forged.answer ?? '', /^Your message was not sent: /);
+
+    // [isolation:switch] a link to their session switches to nothing.
+    await nowhere(await dm(alice, `/switch https://orbit.test/sessions/${uuidToBase62(theirs)}`), SAYS.switchUnknown, before);
+    assert.equal(await db.dingTalkThread.count({ where: { appId: alice.appId, sessionId: theirs } }), 0);
 
     // [isolation:start] a default workspace that is another account's is not used, and cannot be chosen.
     assert.equal((await chat.settings(alice, 'PATCH', { defaultWorkspaceId: other.workspaceId })).status, 404);
@@ -579,5 +585,61 @@ test('DingTalk: the owner starts and continues sessions by direct message, and a
     const all = await told(sessionId!, 2);
     assert.match(all[1], /^Failed · Orbit hit a problem\n\n/);
     assert.doesNotMatch(all[1], /Trying again/);
+  });
+
+  await t.test('(18) /switch makes the linked session the current one', async () => {
+    const g = await chat.account('gina');
+    const link = (id: string, before = '') => `https://orbit.test${before}/sessions/${uuidToBase62(id)}`;
+    /** A session the chat has not seen, as one started in Orbit. */
+    const elsewhere = async (title: string, o: { ended?: boolean } = {}) => {
+      const id = await session(g, title, o);
+      await db.dingTalkThread.deleteMany({ where: { sessionId: id } });
+      return id;
+    };
+    const switchTo = async (text: string, id: string) => {
+      const before = await db.conversationTurn.count();
+      const row = await dm(g, text);
+      assert.deepEqual([row.decision, row.sessionId, row.answer], ['NONE', null, null]);
+      assert.equal(await db.conversationTurn.count(), before, 'no session got a turn');
+      return until('the switch said', async () => (await db.dingTalkMessage.findFirst({ where: { sessionId: id, messageKey: { not: null } } }))?.messageKey);
+    };
+
+    const live = await elsewhere('started in Orbit');
+    const current = (await dm(g, 'Something of its own')).sessionId!;
+    await age(g, 60);
+    const key = await switchTo(`/switch ${link(live)}?from=copy`, live);
+    const next = await dm(g, 'go on');
+    assert.deepEqual([next.decision, next.sessionId], ['CURRENT', live]);
+    assert.deepEqual((await turns(live)).map((x) => x.content), ['go on']);
+    assert.equal((await db.dingTalkOutbox.findFirstOrThrow({ where: { sessionId: live } })).text, SAYS.switched);
+    assert.equal((await dm(g, 'and this', { quote: key })).sessionId, live, 'a quote of the confirmation continues it');
+
+    // Back to the first, under the older form of link; routed twice, it is said once.
+    await age(g, 60);
+    const said = await db.dingTalkOutbox.count({ where: { sessionId: current } });
+    const back = await dm(g, `/SWITCH ${link(current, '/workspaces/orbit')}`);
+    await again(g, back.msgId);
+    assert.equal(await db.dingTalkOutbox.count({ where: { sessionId: current } }), said + 1);
+    assert.equal((await dm(g, 'back here')).sessionId, current);
+
+    // One that has ended runs again with the next message.
+    await age(g, 60);
+    const ended = await elsewhere('ended in Orbit', { ended: true });
+    await switchTo(`/switch ${link(ended)}`, ended);
+    assert.equal((await dm(g, 'one more thing')).sessionId, ended);
+    assert.equal((await db.session.findUniqueOrThrow({ where: { id: ended } })).finishedAt, null, 'revived');
+
+    // Refused, and the current one stays.
+    const trashed = await elsewhere('in Trash');
+    await sql.query('UPDATE session SET deleted_at = now() WHERE id = $1', [trashed]);
+    const followed = await elsewhere('followed by a group');
+    await db.dingTalkChatRoute.create({ data: { appId: g.appId, conversationId: 'group-gina', sessionId: followed, workspaceId: g.workspaceId, permissionMode: 'default', confirmedAt: new Date(), enabled: true } });
+    const before = await db.conversationTurn.count();
+    for (const [text, words] of [
+      ['/switch', SAYS.switchUsage], ['/switch the other one', SAYS.switchUsage], [`/switch ${link(randomUUID())}`, SAYS.switchUnknown],
+      [`/switch ${link(trashed)}`, SAYS.switchUnknown], [`/switch ${link(followed)}`, SAYS.switchFollowed],
+    ] as const) await nowhere(await dm(g, text), words, before);
+    await age(g, 60);
+    assert.equal((await dm(g, 'still here')).sessionId, ended);
   });
 });

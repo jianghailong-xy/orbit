@@ -262,12 +262,14 @@ import {
   sessionProjectCopy,
   PROJECT_ROW_FULL_SWIPE,
   projectAbbreviation,
+  projectPauseLine,
   projectStateAction,
   listShowsProjects,
   projectSessionsButtonActive,
   sessionProjectListing,
   type ProjectRowPause,
   type ProjectStateAction,
+  type SessionProjectLine,
   type SessionProjectRow,
   type SessionProjectEntry,
 } from '../lib/sessionProjects';
@@ -2068,6 +2070,34 @@ function SessionProjectStartRow({ start, projectId }: { start: StartPageRow; pro
   );
 }
 
+/** A paused project's line and its Resume, under the progress line where the start's row sits while
+ *  nobody has started it. */
+function SessionProjectPausedRow({ line, pause, resuming, onResume }: {
+  line: SessionProjectLine;
+  pause: ProjectRowPause;
+  resuming: boolean;
+  onResume: () => void;
+}) {
+  const { t } = useLocale();
+  const copy = sessionProjectCopy(t);
+  return (
+    <div className="session-project-start is-paused">
+      <div>
+        <div className="session-project-start-line">
+          <PauseOutlined className="session-project-pause-glyph" aria-hidden="true" />
+          <span className="session-project-start-title">{line.text}</span>
+        </div>
+        {/* A daily-limit pause stops the coordinator only, so it does not claim this. */}
+        {pause.kind === 'owner' ? (
+          <div className="session-project-start-suggestion">{copy.pausedStill(0)}</div>
+        ) : null}
+      </div>
+      <button type="button" className="session-project-start-press is-primary" disabled={resuming} onClick={onResume}>
+        {copy.resume}
+      </button>
+    </div>
+  );
+}
 
 /** A project's icon and two lines, as a session row has them: the Projects glyph (the spinner while a
  *  member runs, a dot while one waits on you), the title and time, then the
@@ -5097,6 +5127,8 @@ export function WorkspaceView({
   // sidebar's `startedAt` and the open items, also read for the latest Not yet answer.
   const pageStarted = pageProject ? projectStarted(pageProject) : null;
   const pageNotStarted = pageProject?.status === 'OPEN' && pageStarted === false;
+  // Paused: the same card says how and since when, with Resume under it — the row's own line and call.
+  const pagePaused = projectPauseLine(pageProject, Date.now(), t);
   const pageOpenItemsQ = useQuery({
     ...projectOpenItemsQuery(openProjectId ?? ''),
     enabled: !!openProjectId,
@@ -14269,7 +14301,7 @@ export function WorkspaceView({
       {!pageSettledDoc && (
         <>
           <div className="session-project-page-card">
-            <div className="session-project-page-progress">
+            <div className={`session-project-page-progress${pagePaused ? ' paused' : ''}`}>
               {pageTaskCounts ? (
                 <>
                   <SessionProjectProgressBar counts={pageTaskCounts} runningCount={pageRunningCount} />
@@ -14282,6 +14314,10 @@ export function WorkspaceView({
               ) : pageStatus ? <span>{projectWords.pageStatus(pageStatus)}</span> : null}
             </div>
             {pageStart ? <SessionProjectStartRow start={pageStart} projectId={projectId} /> : null}
+            {pagePaused?.pause ? (
+              <SessionProjectPausedRow line={pagePaused.line} pause={pagePaused.pause} resuming={projectPauseMut.isPending}
+                onResume={() => projectPauseMut.mutate({ projectId, door: 'resume', pause: pagePaused.pause })} />
+            ) : null}
           </div>
         </>
       )}

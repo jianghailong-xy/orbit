@@ -251,7 +251,7 @@ P4 与 P5 的两个取值不是回退（SR19 说的回退是"换一序"），而
 | **G3** | selector 解析 | ref 值 selector：该 ref 在权威处存在 | `BASE_REF_NOT_FOUND` |
 | **G4** | 对象可得 | 解析出的 SHA（或 SHA 值 selector 的 SHA）在本机是一个**存在的 commit 对象**（必要时先从权威 fetch） | `BASE_SHA_UNAVAILABLE` |
 | **G5** | 依赖包含 | `sourceRequiredContains` 的每一个 SHA 都被基线包含（`merge-base --is-ancestor`） | `DEPENDENCY_BASE_NOT_LANDED` |
-| **G6** | 隔离可得 | 执行位置是 git checkout，且该运行有分支可隔离（`enableWorktree` 未关） | `WORKTREE_REQUIRED` |
+| **G6** | 隔离可得 | 执行位置是 git checkout，且该运行有分支可隔离（pinned 运行总有分支，不看 `enableWorktree`） | `WORKTREE_REQUIRED` |
 | **G7** | 检出可建 | 能在该基线上创建或恢复独立 worktree（磁盘有空间、路径无残留、分支未被别的检出占用） | `CHECKOUT_FAILED` |
 
 **SR22**：G5 对**每一个** selector 生效，包括 P1/P2/P3 这三种 SHA 值 selector。D4 的定序不豁免依赖检查，它只是决定了**在哪个基线上**做这个检查。
@@ -435,7 +435,7 @@ apiserver 没有 checkout，runner 有。因此 ref→SHA 的解析必须在 run
 | `BASE_REF_NOT_FOUND` | 解析 | 409 | G3：ref 值 selector 的 ref 在权威处不存在 | `ref`, `refAuthority`, 权威处已有的近似 ref | `FIX_REF` |
 | `BASE_SHA_UNAVAILABLE` | 解析 | 409 | G4：SHA 在本机不是一个存在的 commit 对象，且从权威取不到 | `sha`, `sourceKind`, 取过哪些来源 | `RESTORE_COMMIT` |
 | `DEPENDENCY_BASE_NOT_LANDED` | 解析 | 409 | G5：`requiredContains` 中有 SHA 未被基线包含 | 每个缺失的 `{ taskId, sha }` + 基线 SHA | `SYNC_INTEGRATION_LINE` |
-| `WORKTREE_REQUIRED` | 解析 | 409 | G6：隔离本身不可得（执行位置非 git 仓库 / `enableWorktree` 关 / pinned 运行无分支可隔离） | `workspaceId`, 子因中的哪一个 | `ENABLE_ISOLATION` |
+| `WORKTREE_REQUIRED` | 解析 | 409 | G6：隔离本身不可得（执行位置非 git 仓库 / pinned 运行无分支可隔离） | `workspaceId`, 子因中的哪一个 | `ENABLE_ISOLATION` |
 | `CHECKOUT_FAILED` | 检出 | 409 | G7：隔离配置没问题，但 worktree 创建/恢复失败（`ENOSPC`、路径残留、`git worktree add` 报错、旧检出无法 retire） | git 原始 stderr、失败的路径 | `FIX_RUNNER_CHECKOUT` |
 | `SOURCE_PROTOCOL_UNSUPPORTED` | 派发 | 409 | SR35：候选 runner 不支持 `source-pin/v1` | `runnerId`, 缺失的能力名 | `UPGRADE_RUNNER` |
 | `SOURCE_PIN_IMMUTABLE` | 写入 | 409 | 改已冻结的 selector 或 pin（SR11）；往 verification 任务写 `pinnedRevision`（SR16） | 目标列名, 当前 `sourceState` | `START_NEW_RUN` |
@@ -456,6 +456,8 @@ apiserver 没有 checkout，runner 有。因此 ref→SHA 的解析必须在 run
 > 实现记（2026-09-24）：**解析期**的拒绝（`BASE_REF_NOT_FOUND` 一族，G2/G3/G4 在 fetch 那一步判出）走的是**另一扇门**，而且此前只写会话：runner 把 refusal POST 给第 3 步的 `/source/pin`，控制面写 `session.source_state='REFUSED'` + `source_refusal_code` + `source_refusal_detail` 就返回了 —— 任务行、评论、唤醒台账一概没有。2026-09-23 的项目 `34TsjwkAMVVkeEUwi2IAJ` 就是这样：一条下游任务的开工起点是集成线 `refs/heads/project/…`，而那条分支从未被创建（上一条成果的集成作业抢跑，在会话做出收尾提交之前就终态答了「已经落地」，于是这条线一直不存在），runner 的 `git fetch` 拿到 `fatal: couldn't find remote ref`，会话停在 REFUSED 空转 5.5 小时，任务行 `dispatch_refusal` 为空、零待办零唤醒。现在同一个 `/source/pin` 在**赢下那次 CAS 的同一个事务里**把拒绝也记到任务上（同一列、同一形状、同一 TASK_DISPATCH_REFUSED 事实、同一条评论与同一个 next-step 文案），赢不下 CAS 的那次什么都不写 —— 所以「重发一次丢回复的请求」仍然只留下一条记录。**拒绝本身没有放宽**：G1–G6 的谓词一个字都没动，补的只是拒绝之后的痕迹。SR50 的 `SOURCE_UNRESOLVED` blocker 仍然没有写入方。
 
 > 实现记（2026-10-07）：SR50 的两个写入方到此齐了，上面两条实现记末尾那句"没有写入方"作废。**解析期**的拒绝在 `/source/pin` 赢下那次 CAS 的同一个事务里写（`raiseSourceUnresolvedBlocker`，随后 `recordDispatchRefusal`）；**检出期**的拒绝（G4/G5/G6，runner 在 pin 冻结之后判出）在 `/finalize` 收尾这次运行的同一个事务里写同一条。两扇门写出的行同形：键是 `<kind>:<code>:<ref>`，detail 是 `{code, fixAction, ref, taskIds}`，`requiredAction` 取 §10.1 第六列那一步的同一句话（不是第二份文案），顺序也都是先 blocker 后任务 —— 那不是偏好而是锁序：blocker 的外键取 `project` 的 rank 40，任务行是 rank 50。一条线一个码只留一条已开的行（0125 的部分唯一索引），所以同一条线被两个任务拒绝、或同一个任务被拒两次，都还是那一条；任务不在任何项目里就没有行可挂，拒绝仍写在任务上。**拒绝本身没有放宽**：`/finalize` 那条路的谓词一个字都没动，补的只是拒绝之后的痕迹。断言在 `task-dispatch-refusal-visible.pg.spec.ts`。
+
+> 实现记（2026-12-30）：`enableWorktree` 只决定不带 SOURCE 的会话。带 SOURCE 的运行（项目任务、fork）创建时总有自己的分支；此前在关着隔离的 workspace 上，项目任务每次启动都被 `WORKTREE_REQUIRED` 拒绝。显式 `worktree: false` 仍然没有分支。
 
 > 实现记（2026-12-20）：G6 拆出 G7 与 `CHECKOUT_FAILED`。此前 `WORKTREE_REQUIRED` 一个码盖住两类谓词：隔离**配置**不可得（非 git 仓库 / `enableWorktree` 关 / 无分支可隔离）与检出**环境**失败（`ENOSPC`、路径残留、`git worktree add` 报错、旧检出无法 retire）——后者让云/隔离会话收到"去开隔离"的误导建议，还在项目页开 `SOURCE_UNRESOLVED` 的 CRITICAL blocker，尽管没有任何一条线要人改。现在 runner 只对配置子因发 `WORKTREE_REQUIRED`，环境子因发 `CHECKOUT_FAILED`（fixAction `FIX_RUNNER_CHECKOUT`，不落 blocker，见 SR50 的例外）；`session_source_refusal_code_chk` 由迁移 2321 加宽收进新码。兼容：旧 runner 对环境故障仍发 `WORKTREE_REQUIRED`——PINNED 会话上按原样记录（无法与配置子因区分）；Legacy（`UNBOUND`）会话上它只可能是环境故障（Legacy 路径没有隔离闸，配置不满足时是**降级**到 shared 而不是拒绝），控制面在 `readDispatchRefusal` 里把它归类为 `CHECKOUT_FAILED`；web 的 RunNeverStartedCard 对 `UNBOUND` 会话也只从 error 行认 G6/G7 这两个检出期码，其余长得像码的 error 仍按机器原因处理，macOS/Android 卡片同步新增 `FIX_RUNNER_CHECKOUT` 的文案。
 

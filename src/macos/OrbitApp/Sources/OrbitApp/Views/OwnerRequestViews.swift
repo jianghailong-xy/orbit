@@ -807,7 +807,9 @@ struct OwnerRequestCard: View {
             Spacer(minLength: 0)
             #endif
             // The reason goes to the agent in English whatever language the button is in.
-            Button(l10n.t(OrbitL10n.Sessions.ownerRequestWikiNotHere)) { run { try await model.decline(request, reason: WikiStartCopy.notHere) } }
+            Button(l10n.t(request.repoUrlNorm == nil ? OrbitL10n.Sessions.ownerRequestWikiNotThisWorkspace : OrbitL10n.Sessions.ownerRequestWikiNotHere)) {
+                run { try await model.decline(request, reason: request.repoUrlNorm == nil ? WikiStartCopy.notThisWorkspace : WikiStartCopy.notHere) }
+            }
                 .requestLink()
                 .disabled(busy || closed)
                 .accessibilityIdentifier("owner-request-not-here")

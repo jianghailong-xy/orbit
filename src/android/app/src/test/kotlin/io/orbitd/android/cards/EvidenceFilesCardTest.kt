@@ -14,6 +14,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.core.content.FileProvider
 import io.orbitd.android.MainActivity
 import io.orbitd.android.OrbitApplication
+import io.orbitd.android.awaitSignedIn
 import io.orbitd.android.core.auth.*
 import io.orbitd.android.core.cards.EvidenceFile
 import io.orbitd.android.core.cards.EvidenceFileList
@@ -989,7 +990,7 @@ class EvidenceFilesCardTest {
         compose.waitUntil(60_000) { app().session.state.value is AuthState.SignedOut }
         app().realtime.setNetwork(true, "fixture")
         runBlocking { app().session.login(ServerAddress.parse("https://t8.test"), "owner@t8.test", "fixture") }
-        compose.waitUntil(60_000) { app().session.state.value is AuthState.SignedIn && app().realtime.state.value.directoryFresh }
+        compose.awaitSignedIn()
         compose.activityRule.scenario.onActivity {
             val launch = it.intent
             MainActivity::class.java.getDeclaredMethod("onNewIntent", Intent::class.java).apply { isAccessible = true }

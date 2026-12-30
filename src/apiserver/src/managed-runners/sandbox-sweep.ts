@@ -404,16 +404,22 @@ export class SandboxSweep {
   private async tellEvent(row: ManagedSandbox, event: SandboxEvent): Promise<void> {
     const before = this.lifecycle.untold.get(row.id);
     this.lifecycle.untold.delete(row.id);
+    const again = before?.event === event;
     try {
-      await this.sendEvent(row, event);
+      if (await this.sendEvent(row, event) && again) this.toldAtLast(row.id, event);
     } catch (error) {
-      this.notTold(row.id, event, error, before?.event === event ? before.since : undefined);
+      this.notTold(row.id, event, error, again ? before.since : undefined);
     }
   }
 
   private notTold(sandboxId: string, event: SandboxEvent, error: unknown, since = this.now()): void {
     this.lifecycle.untold.set(sandboxId, { event, since });
     this.log.warn(`sandbox ${sandboxId}: its session was not told (${event}), tried again next minute: ${(error as Error).message}`);
+  }
+
+  /** Ends the warnings that a notice was not told, under the same name: without it, a notice was dropped or is still tried. */
+  private toldAtLast(sandboxId: string, what: string): void {
+    this.log.log(`sandbox ${sandboxId}: its session was told (${what}) after an earlier try failed`);
   }
 
   /** The events whose notice failed, once more each, while they are still so: a sandbox that moved on is not told of. */
@@ -434,48 +440,51 @@ export class SandboxSweep {
     }
   }
 
-  private async sendEvent(row: ManagedSandbox, event: SandboxEvent): Promise<void> {
-    if (!row.runsForSessionId) return;
+  /** Whether this call sent it: not when there is no one to tell, or it was told before. */
+  private async sendEvent(row: ManagedSandbox, event: SandboxEvent): Promise<boolean> {
+    if (!row.runsForSessionId) return false;
     if (event === 'RUNNING') {
       const seed = row.seedFailure ? ` Its checkout was not copied in: ${row.seedFailure}` : row.seedRequested ? ` Its checkout is in ${row.kind === 'MACOS' ? '/Users/orbit/work' : '/work'}.` : '';
       const waited = row.queuedMs > 0 ? ` It waited ${spokenWait(row.queuedMs)} for room.` : '';
-      await this.send(row, `running:${row.runStartedAt?.getTime() ?? 0}`,
+      return this.send(row, `running:${row.runStartedAt?.getTime() ?? 0}`,
         `Sandbox ${uuidToBase62(row.id)} is running, ${runningImage(row.imageRef, row.imageDigest)}, until ${row.stopsAt?.toISOString() ?? 'its TTL'}.${seed}${waited}`);
     } else if (event === 'QUEUED') {
-      if (row.state !== 'QUEUED') return;
-      await this.send(row, `queued:${row.requestedAt.getTime()}`, queuedNotice(uuidToBase62(row.id), await this.lifecycle.queuePosition(row)));
+      if (row.state !== 'QUEUED') return false;
+      return this.send(row, `queued:${row.requestedAt.getTime()}`, queuedNotice(uuidToBase62(row.id), await this.lifecycle.queuePosition(row)));
     } else if (event === 'FAILED') {
-      await this.send(row, `failed:${row.stoppedAt?.getTime() ?? row.createdAt.getTime()}`, `Sandbox ${uuidToBase62(row.id)} failed: ${row.failure ?? 'no reason was recorded.'}`);
+      return this.send(row, `failed:${row.stoppedAt?.getTime() ?? row.createdAt.getTime()}`, `Sandbox ${uuidToBase62(row.id)} failed: ${row.failure ?? 'no reason was recorded.'}`);
     } else if (event === 'NO_CAPACITY') {
       // A wake that left the queue without running, because it cannot fit: its `failure` says so (§16.4). Since S35
       // nothing ends one for its wait, so the notices of a request that reached the limit are gone (§16.5).
       const why = row.failure ?? 'Orbit Cloud has no room for it, and nothing was stopped to make room. It is still stopped with its files kept.';
-      await this.send(row, `no-capacity:${row.stoppedAt?.getTime() ?? 0}`, `Sandbox ${uuidToBase62(row.id)} was not woken: ${why}`);
+      return this.send(row, `no-capacity:${row.stoppedAt?.getTime() ?? 0}`, `Sandbox ${uuidToBase62(row.id)} was not woken: ${why}`);
     } else if (event === 'STOPPED') {
-      await this.send(row, `stopped:${row.runStartedAt?.getTime() ?? 0}`, stoppedNotice(row));
+      return this.send(row, `stopped:${row.runStartedAt?.getTime() ?? 0}`, stoppedNotice(row));
     } else if (isEphemeralSandbox(row.kind)) {
-      await this.send(row, `oom:${row.runStartedAt?.getTime() ?? 0}`, `${row.kind === 'ANDROID' ? 'Android' : row.kind === 'MACOS' ? 'macOS' : 'Windows'} sandbox ${uuidToBase62(row.id)} ran out of memory and was discarded.`);
+      return this.send(row, `oom:${row.runStartedAt?.getTime() ?? 0}`, `${row.kind === 'ANDROID' ? 'Android' : row.kind === 'MACOS' ? 'macOS' : 'Windows'} sandbox ${uuidToBase62(row.id)} ran out of memory and was discarded.`);
     } else {
-      await this.send(row, `oom:${row.runStartedAt?.getTime() ?? 0}`,
+      return this.send(row, `oom:${row.runStartedAt?.getTime() ?? 0}`,
         `Sandbox ${uuidToBase62(row.id)} ran out of memory at ${gib(row.memoryMiB)} and stopped; its files are kept. `
         + `Wake it with more cpu (sandbox_wake cpu): memory follows CPU at ${sandboxSizes(this.lifecycle.sandbox).memoryGiBPerCore} GiB per core.`);
     }
   }
 
-  private async send(row: Pick<ManagedSandbox, 'id' | 'accountId' | 'runsForSessionId'>, what: string, text: string): Promise<void> {
+  private async send(row: Pick<ManagedSandbox, 'id' | 'accountId' | 'runsForSessionId'>, what: string, text: string): Promise<boolean> {
     const key = `sandbox:${row.id}:${what}`;
-    if (!this.notifier || !row.runsForSessionId || this.told.has(key)) return;
+    if (!this.notifier || !row.runsForSessionId || this.told.has(key)) return false;
     const words = this.unsent.get(key) ?? text;
     this.unsent.set(key, words);
     await this.notifier.tell(row.accountId, row.runsForSessionId, key, words);
     this.unsent.delete(key);
     this.told.add(key);
+    return true;
   }
 
   /** A stop's notice, which the next sweep works out and sends again while the stop is still ahead. */
   private async tell(row: Pick<ManagedSandbox, 'id' | 'accountId' | 'runsForSessionId'>, what: string, text: string): Promise<void> {
+    const again = this.unsent.has(`sandbox:${row.id}:${what}`);
     try {
-      await this.send(row, what, text);
+      if (await this.send(row, what, text) && again) this.toldAtLast(row.id, what);
     } catch (error) {
       this.log.warn(`sandbox ${row.id}: its session was not told (${what}), tried again next minute: ${(error as Error).message}`);
     }

@@ -90,7 +90,8 @@ SELECT "id"                      AS project_id,
 -- §4.2 — open items that nobody owes any more, counted per project and kind.
 --
 -- An item is closed by the transaction that moves what it is about: a candidate leaving the live
--- states, a task cancelled or replaced, a delivery under review whose task is no longer DONE
+-- states, a landing candidate that failed and that newer ones carrying all of its tasks replaced,
+-- a task cancelled or replaced, a delivery under review whose task is no longer DONE
 -- (0375's `DELIVERY_REVIEW`), a task's failure whose task is done, cancelled, replaced or being
 -- attempted again; a finished task's work not seen on its line (0453's `LANDING_UNOBSERVED`) whose
 -- task landed, left DONE, was declared codeless or was replaced, and the owner's question about work
@@ -197,6 +198,23 @@ SELECT item."project_id"                                       AS project_id,
         SELECT 1 FROM "project_promotion" owed_promotion
          WHERE owed_promotion."id" = "item"."promotion_id"
            AND owed_promotion."state" IN ('CHECKING', 'READY', 'CONFIRMED', 'RECHECKING', 'BLOCKED'))
+      WHEN ("item"."kind" IN ('INTEGRATION_CONFLICT', 'INTEGRATION_CHECK_FAILED', 'INTEGRATION_ERROR')
+        AND "item"."handling_job_id" IS NULL
+        AND NOT ("item"."work_session_offered_at" IS NOT NULL AND "item"."work_session_returned_at" IS NULL)
+        AND EXISTS (
+          SELECT 1 FROM "project_landing_candidate" failed_candidate
+           WHERE failed_candidate."project_id" = "item"."project_id"
+             AND failed_candidate."id"::text = "item"."payload"->>'candidateId'
+             AND cardinality(failed_candidate."source_task_ids") > 0
+             AND NOT EXISTS (
+               SELECT 1 FROM unnest(failed_candidate."source_task_ids") carried("task_id")
+                WHERE NOT EXISTS (
+                  SELECT 1 FROM "project_landing_candidate" newer
+                   WHERE newer."project_id" = failed_candidate."project_id"
+                     AND newer."serial_key" = failed_candidate."serial_key"
+                     AND newer."created_at" > failed_candidate."created_at"
+                     AND newer."state" NOT IN ('CANCELLED', 'SUPERSEDED')
+                     AND carried."task_id" = ANY(newer."source_task_ids"))))) THEN false
       WHEN "item"."task_id" IS NOT NULL
        AND "item"."kind" IN ('INTEGRATION_CONFLICT', 'INTEGRATION_CHECK_FAILED', 'INTEGRATION_ERROR')
       THEN EXISTS (
