@@ -272,6 +272,8 @@ const ALLOWED_READERS: Readonly<Record<string, string>> = {
     'unnests project_landing_candidate.source_task_ids to count active candidate tasks; never reads Task provenance',
   'src/apiserver/src/runner-api/integration-job-relay.ts':
     'reads project_landing_candidate.source_task_ids when writing M9 LANDED receipts; never reads Task provenance',
+  'src/apiserver/src/projects/project-open-item.ts':
+    'reads project_landing_candidate.source_task_ids to tell whether newer candidates carry every task of a failed one; never reads Task provenance',
 };
 
 /**
