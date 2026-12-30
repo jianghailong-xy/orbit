@@ -50,6 +50,7 @@ const PEOPLE: Record<string, string> = {
   'account_invite.invited_by_id': 'who sent the invitation',
   'account_member.added_by_id': 'who let the member in',
   'account_member.user_id': 'the member',
+  'billing_entry.actor_id': 'the administrator who granted or adjusted the amount',
   'client_version.user_id': 'who runs the client',
   'conversation_turn.sent_by_id': 'who sent the message',
   'device_token.user_id': 'whose device it is',

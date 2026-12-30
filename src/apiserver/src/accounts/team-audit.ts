@@ -220,6 +220,9 @@ const TYPES = {
     const cap = said.spendCap ?? (said.spendCapCents == null ? null : said.spendCapCents / 100);
     return cap === null ? 'turned off the spend cap' : `set the spend cap to ${CURRENCY[said.currency ?? 'USD'].sign}${cap.toFixed(2)}`;
   }, 'changed the spend cap'],
+  // The amount is the balance's, which only the owners see (docs/account-balance-design.md §6.5), and admins read this log.
+  'team.balance_granted': ['MEMBERS', () => "added a free amount to the team's balance"],
+  'team.balance_adjusted': ['MEMBERS', () => "corrected the team's balance"],
   'team.member_cap_changed': ['MEMBERS', (said, { person }) => (said.sandboxCoreHoursCap == null
     ? `cleared the sandbox core-hours cap for ${person(said.userId)}`
     : `set the sandbox core-hours cap for ${person(said.userId)} to ${said.sandboxCoreHoursCap} core-hours`)],

@@ -270,6 +270,11 @@ test('with billing on, a team has what an administrator started for it', { skip:
   });
 
   await t.test('(5) a cap allows extra hours at the price of the account’s own currency', async () => {
+    // More than the caps below, to pay with (billing-ledger.pg.spec.ts), and taken back at the end.
+    const gives = (id: string, amountMicros: bigint, currency: 'USD' | 'CNY') => db.billingAccount.update({
+      where: { accountId: id }, data: { entries: { create: { kind: 'ADJUSTMENT', amountMicros, currency } } },
+    });
+    await gives(team, 50_000_000n, 'USD');
     const capped = ok(await cap(4), 'a cap of $4').json;
     assert.deepEqual([capped.spendCap, capped.currency], [4, 'USD']);
     ok(await cap(4), 'the same again');
@@ -282,9 +287,11 @@ test('with billing on, a team has what an administrator started for it', { skip:
     const wen = await account('wen', 'MEMBER');
     const yuan = idOf(await api(wen, 'POST', '/api/accounts', { name: `Yuan ${RUN}` }), 'a team');
     ok(await plan('POST', { plan: 'TEAM', seats: 1, currency: 'CNY' }, yuan), 'a plan in yuan');
+    await gives(yuan, 50_000_000n, 'CNY');
     ok(await cap(10, yuan), 'a cap of ¥10');
     const theirs = await usage(inTeam(wen, yuan));
     assert.deepEqual([theirs.allowances.sandboxCoreHours, theirs.allowances.maxSandboxCoreHours, theirs.spendCapUsd, theirs.billing.spendCap], [200, 250, null, 10]);
+    await gives(team, -50_000_000n, 'USD');
   });
 
   await t.test('(6) two renewals at once make one next period', async () => {

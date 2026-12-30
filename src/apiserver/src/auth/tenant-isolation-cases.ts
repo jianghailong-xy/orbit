@@ -370,6 +370,9 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'POST /admin/accounts/:id/plan': { request: (of) => ({ params: { id: of.joinedTeamId }, body: { plan: 'TEAM', seats: 1, currency: 'USD' } }) },
   'DELETE /admin/accounts/:id/plan': { request: (of) => ({ params: { id: of.joinedTeamId } }) },
   'PUT /admin/accounts/:id/spend-cap': { request: (of) => ({ params: { id: of.joinedTeamId }, body: { spendCap: 0 } }) },
+  // And an amount given to it is taken back.
+  'POST /admin/accounts/:id/grants': { request: (of) => ({ params: { id: of.joinedTeamId }, body: { amount: 5, currency: 'USD', reason: 'the census' } }) },
+  'POST /admin/accounts/:id/adjustments': { request: (of) => ({ params: { id: of.joinedTeamId }, body: { amount: -5, currency: 'USD', reason: 'the census' } }) },
   // The subject is enabled, and an administrator besides it is too: the administrator disables it.
   'PATCH /admin/users/:id/disabled': { request: (of) => ({ params: { id: of.adminSubjectId }, body: { disabled: true } }) },
   // The subject has no Google account linked: the administrator is answered its sign-in methods as they are.

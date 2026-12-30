@@ -218,7 +218,10 @@ test('what an account used in a billing period', { skip: !process.env.COORDINATO
     await switched('true', async () => {
       assert.equal(await hold(now), 'CORE_HOURS');
       assert.equal(await hold(at('2027-02-15T00:00:00')), null, 'the next period starts from nothing');
-      await db.billingAccount.update({ where: { accountId: team }, data: { spendCapMicros: 40_000n } });
+      // $1 to pay with: a cap allows nothing by itself (billing-ledger.ts).
+      await db.billingAccount.update({
+        where: { accountId: team }, data: { spendCapMicros: 40_000n, entries: { create: { kind: 'GRANT', amountMicros: 1_000_000n, currency: 'USD' } } },
+      });
       assert.equal(await hold(now), null, 'a cap of $0.04 allows one more');
       await serviceRun(team, 1000, at('2027-02-01T05:00:00'), at('2027-02-01T06:00:00'));
       assert.equal(await hold(now), 'CORE_HOURS', 'and no more than that');

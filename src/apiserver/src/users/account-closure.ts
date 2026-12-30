@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { APPLE, AppleSignInClient } from '../auth/apple-sign-in';
+import { endBilling } from '../accounts/billing-ledger';
 import { refuseLastTeamOwner } from '../accounts/last-team-owner';
 import { PushService } from '../push/push.service';
 import { handoverMemberWork } from '../auth/work-people';
@@ -105,6 +106,7 @@ export class AccountClosure {
         });
       }
       await refuseLastTeamOwner(tx, userId);
+      await endBilling(tx, userId, new Date());
       const sealed = await tx.userIdentity.findMany({
         where: { userId, provider: APPLE, refreshTokenEnc: { not: null } },
         select: { refreshTokenEnc: true },

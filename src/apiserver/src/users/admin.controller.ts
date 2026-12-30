@@ -29,6 +29,7 @@ import {
   teamTerms,
 } from '../accounts/allowances';
 import { BILLED, billingView } from '../accounts/billing';
+import { endBilling, eraseBilling, extraAllowed } from '../accounts/billing-ledger';
 import { BillingService } from '../accounts/billing.service';
 import { billingEnabled } from '../accounts/billing-switch';
 import { refuseLastTeamOwner } from '../accounts/last-team-owner';
@@ -230,6 +231,12 @@ export class AdminController {
     }
     try {
       await withTransactionRetry(this.prisma, async (tx) => {
+        // The runs go with the sandboxes and services, so what they cost is charged first, under the account's lock.
+        await tx.$queryRaw`SELECT "id" FROM "user" WHERE "id" = ${id}::uuid FOR UPDATE`;
+        await tx.$queryRaw`SELECT "id" FROM "account" WHERE "id" = ${id}::uuid FOR UPDATE`;
+        const at = new Date();
+        await endBilling(tx, id, at);
+        await eraseBilling(tx, id, at);
         await deleteAccountServiceRows(tx, id);
         await deleteAccountSandboxRows(tx, id);
         await tx.user.delete({ where: { id } });
@@ -446,7 +453,7 @@ export class AdminController {
       this.driveQuota?.usageByOwner(id),
     ]);
     const defaultPersonalDriveBytes = this.driveQuota?.defaultBytes ?? null;
-    return teams.map(({ members, spendCapCents, driveQuotaBytes, driveQuotaUnlimited, billing: billed, ...team }) => {
+    return Promise.all(teams.map(async ({ members, spendCapCents, driveQuotaBytes, driveQuotaUnlimited, billing: billed, ...team }) => {
       const seatedMembers = members.filter((m) => m.role !== 'VIEWER').length;
       const effectiveSeats = teamTerms({ seats: team.seats, billing: billed }, seatedMembers).seats;
       const billing = billingEnabled() ? billingView('TEAM', billed) : null;
@@ -457,6 +464,7 @@ export class AdminController {
         seatedMembers,
         spendCapCents,
         billing: billed,
+        extraAllowed: await extraAllowed(this.prisma, team.id),
         driveQuotaBytes,
         driveQuotaUnlimited,
         defaultPersonalDriveBytes,
@@ -483,7 +491,7 @@ export class AdminController {
             }
           : {}),
       };
-    });
+    }));
   }
 
   /**
@@ -639,6 +647,7 @@ export class AdminController {
         seatedMembers,
         spendCapCents: before.spendCapCents,
         billing: before.billing,
+        extraAllowed: await extraAllowed(tx, id),
         ...next,
         defaultPersonalDriveBytes: quota.defaultBytes,
       });

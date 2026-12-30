@@ -45,6 +45,7 @@ import {
   teamTerms,
 } from './allowances';
 import { BILLED, BILLING_ADMIN_ONLY, billingView } from './billing';
+import { endBilling, extraAllowed } from './billing-ledger';
 import { billingEnabled } from './billing-switch';
 import { ClosedTeamWork } from './closed-team-work';
 import { TEAM_LAST_OWNER } from './last-team-owner';
@@ -172,6 +173,7 @@ export class AccountsService {
       if (team.name !== name) {
         throw new ConflictException({ code: TEAM_NAME_MISMATCH, message: "That is not the team's name, so nothing was deleted" });
       }
+      await endBilling(tx, accountId, new Date());
       await tx.account.update({ where: { id: accountId }, data: { closedAt } });
       const back = await takeRunnersBack(tx, null, actorId, [accountId]);
       await tx.accountMember.updateMany({
@@ -820,6 +822,7 @@ export class AccountsService {
     const billing = billingEnabled() ? billingView(account.kind, account.billing) : null;
     const allowances = computeAccountAllowances({
       ...account,
+      extraAllowed: await extraAllowed(this.prisma, accountId),
       seatedMembers,
       defaultPersonalDriveBytes: this.driveQuota?.defaultBytes ?? null,
     });

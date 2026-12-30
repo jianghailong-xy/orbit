@@ -1350,11 +1350,22 @@ the requests:
 | --- | --- |
 | `POST /admin/accounts/:id/plan` | Starts a plan now: `{"plan": "TEAM", "seats": 5, "currency": "USD"}`, or `{"plan": "PRO", "currency": "CNY"}` for a person. It renews every month until it is ended. |
 | `PATCH /admin/teams/:id/seats` | Changes a team's seats: `{"seats": 8}`. More apply at once, with core-hours for what is left of the period; fewer apply from the next period. |
-| `PUT /admin/accounts/:id/spend-cap` | Sets the most extra usage may cost in each period, in the plan's currency: `{"spendCap": 50}`. `0` is no extra usage. `null` is no cap, which gives no extra usage either until accounts have a balance to pay it from. |
+| `PUT /admin/accounts/:id/spend-cap` | Sets the most extra usage may cost in each period, in the plan's currency: `{"spendCap": 50}`. `0` is no extra usage. `null` is no cap: extra usage then stops only where the balance ends. |
+| `POST /admin/accounts/:id/grants` | Gives the account a free amount to pay extra usage with: `{"amount": 20, "currency": "USD", "reason": "Trial"}`. The currency must be the account's own. An account without a plan is billed in it from then on. |
+| `POST /admin/accounts/:id/adjustments` | Corrects the balance, up or down: `{"amount": -1.5, "currency": "USD", "reason": "Granted twice"}`. |
 | `DELETE /admin/accounts/:id/plan` | Ends the plan now. |
 
-Each change to a team is in the team's audit log with the administrator's name. No payment is taken and nothing is
-charged. Turning billing off again brings back the seats and the cap from before it, and keeps the billing records.
+Each change to a team is in the team's audit log with the administrator's name. The log says that the balance was changed,
+not by how much: a team's admins read it, and the balance is for its owners.
+
+Core-hours beyond the plan are **extra usage**. Once a team's balance, or its cap if it has one, no longer covers more, its
+new sandboxes wait. Hosted services, and the sandboxes of a person on Pro, are not held yet. The server charges extra usage to the balance about an hour after each day ends (UTC), and
+also before a plan changes and when an account is closed. A run whose end was recorded late is corrected by the next
+charge, up to 72 hours after the billing period ended. No payment is taken: a balance holds only what an administrator
+gave. Before you start a plan in another currency, adjust the balance to 0.
+
+Turning billing off again brings back the seats and the cap from before it, and keeps the billing records. While it is off
+nothing is charged. If you turn it back on, the days in between are charged too, for every plan that was not ended.
 
 ## Wiki System model
 
