@@ -91,7 +91,8 @@ test('people are told of a hold once, and the coordinator that it may ask for on
   await t.test('a session merge and a landing that wait are counted together, for whoever reads the hold and in its result', async () => {
     const repo = world.newRepo();
     await prisma.workspace.update({ where: { id: world.account.workspaceId }, data: { repoUrl: repo } });
-    const hold = await start(await judged(await submitted(await world.newProject(repo))), new Date(), 60);
+    const holder = await judged(await submitted(await world.newProject(repo)));
+    const hold = await start(holder, new Date(), 60);
     const holds = new LandingHoldService(db, push);
     const count = async () =>
       (await holds.list({ ownerId, actorId: ownerId, role: 'OWNER' }, { projectId: hold.projectId })).holds[0]!.waitingCount;
@@ -108,13 +109,13 @@ test('people are told of a hold once, and the coordinator that it may ask for on
     assert.notEqual((await prisma.session.findUniqueOrThrow({ where: { id } })).mergeHeldAt, null);
     assert.equal(await count(), 2);
 
-    // Given back by the coordinator, so whoever approved it is told.
-    await releaseHold(db, by(hold));
+    await pass(holder);
+    await world.land(holder);
     assert.deepEqual([(await holdOf(hold.id)).state, await count()], ['DRAINING', 2], 'they still wait until each has had its turn');
     sent.length = 0;
     await pass_(new Date());
     assert.deepEqual(sent.filter((one) => one.holdId === hold.id).map(({ title, body }) => [title, body]),
-      [['“hold” gave main back early', '2 queued merges are next.']]);
+      [['“hold” landed', '2 queued merges are next.']]);
     sent.length = 0;
   });
 

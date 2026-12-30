@@ -195,10 +195,14 @@ export class LandingHoldLineService {
         workspace: { select: { repoUrl: true } },
       },
     });
+    // One sent on its turn is its hold's to take back.
+    const turns = new Set((await this.prisma.landingHold.findMany({
+      where: { state: { in: ['TAKING', 'HELD', 'DRAINING'] }, turnKind: 'SESSION_MERGE' }, select: { turnId: true },
+    })).map((hold) => hold.turnId));
     const busy = new Set<string>();
     const back = new Set<string>();
     for (const session of sent) {
-      if (session.mergeOperationOwner === null && now.getTime() - session.mergeRequestedAt!.getTime() >= QUEUED_MERGE_CLAIM_MS) {
+      if (!turns.has(session.id) && session.mergeOperationOwner === null && now.getTime() - session.mergeRequestedAt!.getTime() >= QUEUED_MERGE_CLAIM_MS) {
         await this.quietly(`queued merge of session ${session.id}`, async () => {
           const hold = await this.prisma.landingHold.findUnique({ where: { id: session.mergeWaitedHoldId! } });
           if (hold && await this.takeBack('SESSION_MERGE', session.id, hold, now)) back.add(session.id);
