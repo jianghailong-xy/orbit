@@ -54,7 +54,7 @@ final class MachineSetupWiringTests: XCTestCase {
     func testTheDrawerDrawsTheRowAfterEveryWorkspace() throws {
         let shell = try app("Views/CompactShell.swift")
         let rows = try slice(shell, from: "private var agentsRows: some View {", to: "private func unreachableRow(")
-        try assertInOrder(rows, ["ForEach(agents.orderedItems)", "ForEach(agents.machinesToSetUp)", "setUpRow(machine, separates:"],
+        try assertInOrder(rows, ["ForEach(agents.orderedItems)", "ForEach(model.machinesToSetUp)", "setUpRow(machine, separates:"],
                           "the Set up rows come last")
         try assertInOrder(rows, ["model.drawerDestination == .machine(runnerID: machine.id)",
                                  "open(.machine(runnerID: machine.id))", "Image(systemName: machine.isManaged ? \"cloud\" : \"folder.badge.plus\")",
@@ -70,7 +70,7 @@ final class MachineSetupWiringTests: XCTestCase {
         // One flat ForEach over `AgentListLogic.sidebarRows` (whose order AgentListLogicTests pins): an
         // if/else or a second ForEach under the section is the row shape the outline list's reload aborted on.
         let rows = try slice(sidebar, from: "private func workspaceRows(", to: "private func workspaceMenu(")
-        try assertInOrder(rows, ["ForEach(AgentListLogic.sidebarRows(agents?.orderedItems ?? [], machines: agents?.machinesToSetUp ?? []))",
+        try assertInOrder(rows, ["ForEach(AgentListLogic.sidebarRows(agents?.orderedItems ?? [], machines: model.machinesToSetUp))",
                                  "case .agent(let agent):", "case .setUp(let machine):", "setUpRow(machine, separates:",
                                  ".sidebarRow(.machine(machine.id), selection: $selection, frames: rowFrames)", "case .placeholder:"],
                           "the workspaces, then the machines to set up")
@@ -89,6 +89,26 @@ final class MachineSetupWiringTests: XCTestCase {
                           "the machine row's one action")
         XCTAssertTrue(main.contains(".onChange(of: modelSelection, initial: true)"),
                       "a deep link or shortcut brings the list's stored value along")
+    }
+
+    /// Making a workspace and adding a machine are a team's owners' and admins' (apiserver auth/team-role-cases.ts): a member
+    /// or a viewer has no Set up row, and every way to the Add Runner sheet that is not already a page of theirs is gated.
+    func testATeamsMembersAreOfferedNoMachineToAddOrSetUp() throws {
+        XCTAssertTrue(try app("AppModel.swift").contains("var machinesToSetUp: [MachineToSetUp] { accounts.manages ? agents?.machinesToSetUp ?? [] : [] }"))
+        let main = try app("Views/MainView.swift")
+        XCTAssertFalse(main.contains("agents?.machinesToSetUp") || main.contains("agents.machinesToSetUp"), "the Mac reads the gated rows")
+        XCTAssertFalse(try app("Views/CompactShell.swift").contains("agents.machinesToSetUp"), "the phone and the iPad read them too")
+        try assertInOrder(try slice(main, from: "if machines.isEmpty {", to: "OrbitMenuSection {"),
+                          ["if model.accounts.manages {", "addingRunner = true"], "the account menu's Machines row with no machine yet")
+        try assertInOrder(main, ["if model.accounts.manages {", "AccountMenuLogic.addMachineTitle(l10n: l10n)", "addingRunner = true"],
+                          "Add a machine under the machines")
+        try assertInOrder(try app("Views/SettingsSheet.swift"),
+                          ["if model.accounts.manages {", "Button { addingRunner = true }", "MachinesAndModels.addMachine(l10n)"], "Settings on iOS")
+        try assertInOrder(try slice(try app("Views/SettingsMacShell.swift"), from: "head(l10n.t(OrbitL10n.Settings.groupMachines))", to: "OrbitL10n.Settings.addMachine"),
+                          ["if model.accounts.manages {", "Button { addingRunner = true }"], "Settings on the Mac")
+        XCTAssertTrue(try app("Views/SkillsRunnersView.swift").contains("if model.accounts.manages { RunnerAddSection { addingRunner = true } }"))
+        try assertInOrder(try app("Views/MachineSetupCard.swift"), ["if app.accounts.manages {", "OrbitL10n.Projects.machineSetupConnect"],
+                          "Connect a machine in the setup card's picker")
     }
 
     /// The page is the same one on every shell.

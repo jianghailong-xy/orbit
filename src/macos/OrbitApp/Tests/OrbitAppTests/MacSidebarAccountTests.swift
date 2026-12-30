@@ -144,10 +144,56 @@ final class MacSidebarAccountTests: XCTestCase {
         }
     }
 
+    // MARK: what a role is offered (apiserver auth/team-role-cases.ts)
+
+    private static func role(_ role: String) -> [String] { [own, team(acmeID, "Acme", role: role, members: 6, waiting: 0)] }
+    /// A personal account and each role of a team, and whether it may add a machine and make a workspace.
+    private static let offers: [(accounts: [String], team: String?, manages: Bool)] =
+        [([own], nil, true), (role("OWNER"), "Acme", true), (role("ADMIN"), "Acme", true), (role("MEMBER"), "Acme", false), (role("VIEWER"), "Acme", false)]
+
+    func testOnlyWhoMayAddAMachineIsOfferedOneToAddOrSetUp() async throws {
+        let bare = #"[{"id":"r1","name":"mbp","online":true},{"id":"r2","name":"spare","online":true}]"#
+        for (accounts, team, manages) in Self.offers {
+            try await shell(accounts: accounts, in: team, runners: bare) { app, window in
+                await app.agents?.load()
+                try await pump(0.5)
+                XCTAssertEqual(app.agents?.machinesToSetUp.map(\.id), ["r2"], "the machine is there for every role")
+                XCTAssertEqual(app.machinesToSetUp.map(\.id), manages ? ["r2"] : [], "\(accounts)")
+                XCTAssertEqual(nodes(window).contains { $0.text.contains("Set up spare") }, manages, "\(accounts)")
+            }
+            try await shell(accounts: accounts, in: team) { _, window in
+                XCTAssertEqual(rows(try await openMenu(window)).contains { $0.text.contains("Machines") }, manages, "with no machine: \(accounts)")
+            }
+        }
+    }
+
+    func testAViewerIsOfferedNoStop() async throws {
+        struct Queue: Decodable { let listRunningAndQueued: [SessionSandbox] }
+        var root = URL(fileURLWithPath: #filePath)
+        for _ in 0..<5 { root.deleteLastPathComponent() }
+        let sandboxes = try JSONDecoder().decode(Queue.self, from: Data(contentsOf: root.appendingPathComponent("web/src/test/sandboxQueuePayloads.json")))
+            .listRunningAndQueued.filter { $0.state == "RUNNING" || $0.state == "QUEUED" }
+        XCTAssertEqual(Set(sandboxes.map(\.state)), ["RUNNING", "QUEUED"])
+        for (accounts, team, _) in Self.offers {
+            try await shell(accounts: accounts, in: team) { app, window in
+                let viewer = app.accounts.team?.role == .viewer
+                XCTAssertEqual(app.accounts.mayWork, !viewer)
+                window.contentViewController = NSHostingController(rootView: SandboxListCard(
+                    rows: sandboxes, now: Date(), paused: true, stop: { _ in }, mayStop: app.accounts.mayWork, open: true).frame(width: 680))
+                try await pump(0.5)
+                let nodes = nodes(window)
+                XCTAssertTrue(nodes.contains { $0.text.contains("Sandboxes") }, "\(nodes)")
+                for stop in ["Stop", "Stop waiting"] {
+                    XCTAssertEqual(nodes.contains { $0.button && $0.text == stop }, !viewer, "\(stop): \(accounts) \(nodes)")
+                }
+            }
+        }
+    }
+
     // MARK: the shell
 
     /// The app signed in as Hailong on a stub server, its window up, and `team` on screen.
-    private func shell(accounts: [String], in team: String? = nil, collapsed: Bool = false, height: CGFloat = 720,
+    private func shell(accounts: [String], in team: String? = nil, collapsed: Bool = false, height: CGFloat = 720, runners: String = "[]",
                        _ body: (AppModel, NSWindow) async throws -> Void) async throws {
         NSApplication.shared.setActivationPolicy(.regular)
         NSApplication.shared.activate(ignoringOtherApps: true)
@@ -160,6 +206,7 @@ final class MacSidebarAccountTests: XCTestCase {
 
         let stub = try ShotsStubServer(routes: [
             "/api/agents": Data(#"[{"id":"ws1","name":"orbit-ws01","runnerId":"r1"},{"id":"ws2","name":"orbit-ws02","runnerId":"r1"}]"#.utf8),
+            "/api/runners": Data(runners.utf8),
             "/api/sessions": Data("[]".utf8),
             "/api/accounts": Data("[\(accounts.joined(separator: ","))]".utf8),
         ])
