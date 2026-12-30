@@ -12,6 +12,7 @@ import { Spinner } from '../../components/ui/Spinner';
 import { formatBinarySize } from '../../lib/drive';
 import { filePaths, Fact } from './appFacts';
 import { listText, when } from './appStatus';
+import { restoreUndoDescription } from './restoreUndoCopy';
 import { useAppAction } from './useAppAction';
 
 const DAY = 24 * 60 * 60_000;
@@ -37,7 +38,7 @@ export function RestoreDialog({ service, onClose, onDone }: { service: ServiceVi
 function RestoreForm({ service, list, onClose, onDone }: {
   service: ServiceView; list: ServiceBackupList; onClose: () => void; onDone: () => Promise<void>;
 }) {
-  const { moments, backups } = list;
+  const { moments, backups, restoreUndoOffer } = list;
   const [by, setBy] = useState<'minute' | 'copy'>(moments.length > 0 ? 'minute' : 'copy');
   const [minute, setMinute] = useState(() => (moments[0] ? localMinute(new Date(moments[0].to)) : ''));
   const [copyId, setCopyId] = useState<string | null>(backups[0]?.id ?? null);
@@ -105,7 +106,7 @@ function RestoreForm({ service, list, onClose, onDone }: {
               </div>
             )}
             <Alert type="warning" title="Changes made after this time are removed"
-              description="The app is offline while it restores. Orbit saves the current data first, so you can undo this for 7 days." />
+              description={restoreUndoDescription(restoreUndoOffer, 'restore')} />
           </>
         )}
         {restore.error && <div className="app-form-error" role="alert">{restore.error}</div>}

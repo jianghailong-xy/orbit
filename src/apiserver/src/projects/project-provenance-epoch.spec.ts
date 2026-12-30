@@ -266,6 +266,8 @@ const ALLOWED_READERS: Readonly<Record<string, string>> = {
   // `Task.source_task_id`.
   'src/apiserver/src/projects/landing-candidate.service.ts':
     'reads project_landing_candidate.source_task_ids (candidate payload); never reads Task provenance',
+  'src/apiserver/src/projects/project-open-item.ts':
+    'compares project_landing_candidate.source_task_ids of a failed candidate and newer ones; never reads Task provenance',
   'src/apiserver/src/projects/project-integration-line.ts':
     'reads cardinality(project_landing_candidate.source_task_ids) for activeCandidate summary; never reads Task provenance',
   'src/apiserver/src/projects/project-panorama.ts':
