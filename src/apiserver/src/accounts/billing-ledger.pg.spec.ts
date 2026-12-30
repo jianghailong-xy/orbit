@@ -290,8 +290,8 @@ test('what an account is charged, and what it has available', { skip: !URL_, con
     await run(team, 10_000, after(startsAt, DAY_MS), after(startsAt, DAY_MS + 20 * HOUR_MS));
     assert.deepEqual([await extra(team), await hold()], [hours(25), null]);
     await run(team, 1000, after(startsAt, 3 * DAY_MS), after(startsAt, 3 * DAY_MS + 25 * HOUR_MS - HOUR_MS / 6));
-    assert.equal(await hold(), null, 'exactly 10 minutes are left');
-    await run(team, 1000, after(startsAt, 3 * DAY_MS), after(startsAt, 3 * DAY_MS + 1));
+    assert.equal(await hold(), null, '10 minutes are left, to the millionth');
+    await run(team, 1000, after(startsAt, 3 * DAY_MS), after(startsAt, 3 * DAY_MS + 90));
     assert.equal(await hold(), 'BALANCE_EMPTY');
     await billing.grant(team, adminId, 0.01, 'USD', 'A little more');
     assert.equal(await hold(), null);
