@@ -94,10 +94,17 @@ struct AssistantComposer: View {
             .background(Circle().fill(store.canSend ? AssistantTint.press : AssistantTint.sendOff))
             .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SendDisc())
         .disabled(!store.canSend)
         .help(l10n.t(OrbitL10n.Common.helpAskSendAria))
         .accessibilityLabel(l10n.t(OrbitL10n.Common.helpAskSendAria))
+    }
+
+    /// The disc says by its own grey that there is nothing to send; `.plain` would fade that too.
+    private struct SendDisc: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label.opacity(configuration.isPressed ? 0.8 : 1)
+        }
     }
 
     // MARK: images
