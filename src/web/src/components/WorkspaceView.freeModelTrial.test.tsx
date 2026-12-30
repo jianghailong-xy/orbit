@@ -516,6 +516,8 @@ describe('a free-trial session', { timeout: 60_000 }, () => {
       expect(mounted().querySelector('.composer-model-chip')?.textContent).toBe('DeepSeek V4.1 Flash · Free trial'),
     );
     expect(mounted().querySelector('.composer-model-chip')?.classList.contains('is-free-trial')).toBe(true);
+    // The phone rule that lets Orbit's label shrink is not this one's.
+    expect(mounted().querySelector('.is-orbit-model')).toBeNull();
   });
 
   it("drops 'Free trial' once the session runs on the owner's own key", async () => {
@@ -574,6 +576,66 @@ describe("Orbit's model on a first message", { timeout: 60_000 }, () => {
     await sendFirstMessage();
     await waitForUi(() => expect(card()?.dataset.offer).toBe('orbit'));
     expect(createMock).not.toHaveBeenCalled();
+  });
+
+  describe("with OpenCode's own models picked for this draft", () => {
+    const menuRow = (name: string) =>
+      [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent?.startsWith(name));
+    const pickProvider = async (name: string): Promise<void> => {
+      await click(mounted().querySelector('.composer-model-chip')!);
+      await waitForUi(() => expect(menuRow('Provider')).toBeTruthy());
+      await click(menuRow('Provider')!);
+      await waitForUi(() => expect(menuRow(name)).toBeTruthy());
+      await click(menuRow(name)!);
+    };
+    const chip = () => mounted().querySelector('.composer-model-chip')!;
+    const openDraft = async (): Promise<void> => {
+      await mountSession(() => expect(composer()).not.toBeNull(), NEW_PAGE);
+      await waitForUi(() => expect(chip().classList.contains('is-orbit-model')).toBe(true));
+    };
+
+    it("asks for the free model's own consent, and sends on it", async () => {
+      eligibility = ELIGIBLE;
+      await openDraft();
+      await pickProvider("OpenCode's own sign-in");
+      await waitForUi(() => expect(chip().classList.contains('is-orbit-model')).toBe(false));
+      await pressEnter(await type(WORDS));
+      await waitForUi(() => expect(card()).not.toBeNull());
+      expect(card()!.dataset.offer).toBeUndefined();
+      expect(createMock).not.toHaveBeenCalled();
+      await click(buttonNamed('Use the free model')!);
+      await waitForUi(() => expect(createMock).toHaveBeenCalledTimes(1));
+      expect(createMock.mock.calls[0][0]).toMatchObject({
+        prompt: WORDS, engine: 'opencode', provider: 'opencode', model: FREE, freeTrial: true, freeTrialConsent: true,
+      });
+      expect(credits).toBe(0);
+    });
+
+    it('sends straight on it once that consent is given', async () => {
+      eligibility = { ...ELIGIBLE, consented: true };
+      await openDraft();
+      await pickProvider("OpenCode's own sign-in");
+      await waitForUi(() => expect(chip().classList.contains('is-orbit-model')).toBe(false));
+      await pressEnter(await type(WORDS));
+      await waitForUi(() => expect(createMock).toHaveBeenCalledTimes(1));
+      expect(card()).toBeNull();
+      const body = createMock.mock.calls[0][0];
+      expect(body).toMatchObject({ prompt: WORDS, engine: 'opencode', provider: 'opencode', model: FREE, freeTrial: true });
+      expect(body).not.toHaveProperty('freeTrialConsent');
+      expect(credits).toBe(0);
+    });
+
+    it("offers Orbit's model again once it is picked back", async () => {
+      eligibility = ELIGIBLE;
+      await openDraft();
+      await pickProvider("OpenCode's own sign-in");
+      await waitForUi(() => expect(chip().classList.contains('is-orbit-model')).toBe(false));
+      await pickProvider('DeepSeek V4.1 Flash$0.15');
+      await waitForUi(() => expect(chip().classList.contains('is-orbit-model')).toBe(true));
+      await pressEnter(await type(WORDS));
+      await waitForUi(() => expect(card()?.dataset.offer).toBe('orbit'));
+      expect(createMock).not.toHaveBeenCalled();
+    });
   });
 
   it('accepts the credit and sends the held message once on Start free', async () => {

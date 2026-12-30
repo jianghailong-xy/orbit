@@ -3769,7 +3769,7 @@ export function WorkspaceView({
   // The free-model trial (board free-model-trial/01): whether a new session's first message here is offered an
   // OpenCode free model, because the owner has no model connected. Asked on the new-session page only; with a
   // workspace, about that workspace too (its environment may carry a key).
-  const [heldForTrial, setHeldForTrial] = useState<{ key: string; connecting: boolean } | null>(null);
+  const [heldForTrial, setHeldForTrial] = useState<{ key: string; orbit: boolean; connecting: boolean } | null>(null);
   const trialEligibility = useQuery({
     ...freeModelTrialQuery(runner.id, workspaceId),
     // Once the draft's workspace is known: asked without one only where the machine has none yet.
@@ -3779,14 +3779,17 @@ export function WorkspaceView({
   });
   // Orbit's own models (docs/orbit-models-design.md §3) come before that trial. While the person has no model of their
   // own, a new session starts on them: after the card's Start free, or without it once they accepted the free credit.
-  const orbitStart = selectedId ? null : orbitModelsStart(trialEligibility.data?.orbitModels);
+  const orbitAvailable = selectedId ? null : orbitModelsStart(trialEligibility.data?.orbitModels);
+  // Another provider picked for this draft goes the way it does without them. A held message keeps the offer it waits on.
+  const orbitWanted = heldForTrial ? heldForTrial.orbit : !draftHere || draftHere.provider === ORBIT_MODELS_PROVIDER;
+  const orbitStart = orbitWanted ? orbitAvailable : null;
   const orbitOffer = orbitStart && !orbitStart.accepted ? orbitStart : null;
   const configuredProviders = useMemo(() => {
     const rows: ConfiguredProvider[] = [...(configuredProvidersQuery.data ?? []), ...poolsAsProviders(accountPools)];
     // GET /providers lists them only once the free credit is accepted.
-    return orbitStart && !rows.some((row) => row.slug === orbitStart.row.slug) ? [...rows, orbitStart.row] : rows;
+    return orbitAvailable && !rows.some((row) => row.slug === orbitAvailable.row.slug) ? [...rows, orbitAvailable.row] : rows;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [configuredProvidersQuery.data, accountPools, trialEligibility.data?.orbitModels, !!orbitStart]);
+  }, [configuredProvidersQuery.data, accountPools, trialEligibility.data?.orbitModels, !!orbitAvailable]);
   // A conversation opened from the session list stamps that on its history entry, and the phone's
   // ← reads it back: with the list one entry behind, going back can be a real back, so
   // list → conversation → ← leaves the history where it started instead of stacking a third entry.
@@ -10719,7 +10722,7 @@ export function WorkspaceView({
       setComposerRefs({});
       setImages([]);
       setDraftFeedback(null);
-      if (holds) setHeldForTrial({ key, connecting: false });
+      if (holds) setHeldForTrial({ key, orbit: !!orbitOffer, connecting: false });
       else send.mutate(pendingVars);
       return;
     }
@@ -18254,7 +18257,7 @@ export function SessionComposer(
               trigger={
                 <button
                   type="button"
-                  className={`composer-model-chip${smartRoute ? ' is-smart' : ''}${freeTrialLabel ? ' is-free-trial' : ''}${
+                  className={`composer-model-chip${smartRoute ? ' is-smart' : ''}${freeTrialLabel ? ' is-free-trial' : ''}${shownProvider === ORBIT_MODELS_PROVIDER ? ' is-orbit-model' : ''}${
                     shownModelLabel === NO_MODELS_CONFIGURED ? ' is-key-no-models' : ''
                   }`}
                   disabled={!configEditable}

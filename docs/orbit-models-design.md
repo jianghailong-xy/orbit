@@ -71,7 +71,8 @@ was on; Orbit models can still be named. A client shows this offer before OpenCo
 **As built (web).** `OrbitModelCard` is the offer and `OrbitModelsStopCard` has one card for each refusal code in §7. Until
 paying is built, those cards offer **Connect your own** only, and their words do not mention adding money. The model reads
 "Orbit · DeepSeek V4.1 Flash" once the credit is accepted; before that the composer shows the plain model name, as board 01
-draws it. The first-run guide's model step makes the same offer.
+draws it. Another provider picked for the new session wins over the offer: the message goes as it does without Orbit models.
+The first-run guide's model step makes the same offer.
 
 ## 4. Models and prices
 
