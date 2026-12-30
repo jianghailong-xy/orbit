@@ -29,6 +29,8 @@ const { OwnerRequestResolved } = await import('./OwnerRequestCard');
 const { AcceptanceConfirmationReceipt, acceptanceConfirmedLine } = await import('./AcceptanceConfirmationCard');
 const { CandidateReceiptCard } = await import('./CandidateReceiptCard');
 const { YouConfirmedCard } = await import('./ConfirmationReviewTurnCards');
+const { CriteriaDecisionReceipt } = await import('./CriteriaDecisionCard');
+const { CrossingDecisionCard } = await import('./CrossingDecisionCard');
 const { AnsweredQuestionCard } = await import('./CoordinatorQuestionCard');
 const { EvidenceDecisionReceipt } = await import('./EvidenceDecisionCard');
 const { EvidenceSentBackCard, runQuestionState } = await import('./OrbitTurnCards');
@@ -84,6 +86,19 @@ const change = (over: object) => ({
   id: 'x', scheduleId: 'x', title: 'Nightly', action: 'UPDATE', changedBy: 'USER', at: AT, changedAt: AT, before: null, after: null, ...over,
 }) as never;
 
+const settledCriteria = (decision: 'APPROVE' | 'REJECT') => ({
+  intentId: 'i1', decision, decidedAt: AT, decidedById: ME, baseSeal: 'a', resultingSeal: 'b', proposal: null,
+}) as never;
+const crossed = (...states: string[]) => (
+  <CrossingDecisionCard onDecide={() => {}} receipt={{ kind: 'BY_YOU', at: AT }} batch={{
+    id: 'b1', kind: 'MOVE_TASK', fromProjectId: 'p2', sourceTitle: 'Next', out: false, moment: AT,
+    rows: states.map((state, at) => ({
+      id: `h${at}`, fromProjectId: 'p2', toProjectId: 'p1', kind: 'MOVE_TASK', subjectTaskId: `t${at}`, crossingKey: `k${at}`, state, title: 'Billing',
+      reason: null, requestedAt: AT, decidedAt: AT, decidedByUserId: ME,
+    })),
+  } as never} />
+);
+
 const reply = { key: 'n1', question: 'Ship it?', choice: 'Yes', text: null, notShown: true };
 
 /** [the record, what draws it, what the one who decided reads, what everybody else in the team reads]. */
@@ -107,6 +122,11 @@ const RECORDS: Array<[string, () => ReactElement, string, string]> = [
   ['a project recorded done', () => says((by) => doneProvenance({ doneBy: 'OWNER', doneById: ME, acceptedGaps: [] } as never, en, by)), 'by you', 'recorded by Hailong'],
   ['a done project on the sessions page', () => <ProjectWhyNotDoneCard project={{ id: 'p1', title: 'Share', status: 'DONE', doneBy: 'OWNER', doneById: ME, doneAt: AT } as never} onReview={() => {}} onAskCoordinator={() => {}} />, 'by you', 'recorded by Hailong'],
   ['a done request declined', () => <ProjectDoneDeclineRow items={{ needsYou: [], withCoordinator: [], latestDoneRequestDecline: { declinedAt: AT, note: 'One is open.', decidedByUserId: ME } } as never} />, 'You ', 'Answered “not yet” by Hailong'],
+  ['a change of criteria approved', () => <CriteriaDecisionReceipt settled={settledCriteria('APPROVE')} />, 'Approved by you at', 'Approved by Hailong at'],
+  ['a change of criteria refused', () => <CriteriaDecisionReceipt settled={settledCriteria('REJECT')} />, 'Refused by you at', 'Refused by Hailong at'],
+  ['a request between projects approved', () => crossed('APPLIED'), 'Approved by you at', 'Approved by Hailong at'],
+  ['a request between projects refused', () => crossed('DENIED'), 'Refused by you at', 'Refused by Hailong at'],
+  ['requests between projects answered both ways', () => crossed('APPLIED', 'DENIED'), 'Answered by you at', 'Answered by Hailong at'],
   ['a blocker resolved', () => says((by) => resolutionLine({ resolvedBy: 'USER', resolvedByUserId: ME, resolutionNote: 'Key added', resolvedAt: AT } as never, en, by)), 'by you', 'Resolved by Hailong'],
   ['a landing declined', () => <CandidateReceiptCard projectId="P" variant="inline" now={WIKOVA_NOW} candidate={wikovaCandidate({ state: 'DECLINED', reviewHolder: null, settledAt: AT, declineReason: 'No', declineReasonKind: 'DO_NOT_LAND', decidedById: ME } as never)} />, 'You declined', 'Landing declined by Hailong'],
   ['a merge into main', () => <ProjectPromotionCard projectId="p1" item={null} project={null} now={new Date(AT)} promotion={{

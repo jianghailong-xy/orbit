@@ -25,7 +25,7 @@ data class CriterionRun(val side: Side, val text: String) {
  * The receipt an answered criteria proposal leaves (OrbitKit `CriteriaDecisionReceiptCard`, web `CriteriaDecisionReceipt`): orange like
  * the question it answers (decision D1 A), the verdict and its check mark green, and under it, folded, what the answer was about.
  */
-open class CriteriaReceiptWords(val l10n: OrbitL10n) {
+open class CriteriaReceiptWords(val l10n: OrbitL10n, private val reader: TeamAccounts.Reader? = null) {
     protected fun t(key: String, args: Map<String, Any> = emptyMap()) = l10n.t(key, args)
 
     val heading get() = t(Sessions.approvalDecisionRecorded)
@@ -49,7 +49,12 @@ open class CriteriaReceiptWords(val l10n: OrbitL10n) {
     fun line(settled: JsonObject, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String {
         val at = settled.text("decidedAt").orEmpty()
         val time = OwnerReview.receiptTime(at, now, zone, locale) ?: at
-        return t(if (settled.text("decision") == "APPROVE") Projects.criteriaDecisionApprovedByYou else Projects.criteriaDecisionRefusedByYou,
+        val approved = settled.text("decision") == "APPROVE"
+        reader?.decidedBy(settled.text("decidedById"), l10n)?.let { name ->
+            return t(if (approved) Projects.criteriaDecisionApprovedByMember else Projects.criteriaDecisionRefusedByMember,
+                mapOf("name" to name, "time" to time))
+        }
+        return t(if (approved) Projects.criteriaDecisionApprovedByYou else Projects.criteriaDecisionRefusedByYou,
             mapOf("time" to time))
     }
 

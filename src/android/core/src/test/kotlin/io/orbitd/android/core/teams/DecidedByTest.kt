@@ -64,6 +64,10 @@ class DecidedByTest {
         Kind("question's note", "Your note", "Note from %s") { by, reader -> CoordinatorQuestions.noteLabel(question(by, "ANSWERED"), reader = reader) },
         Kind("question's own words", "Your answer", "Answer from %s") { by, reader ->
             CoordinatorQuestions.ownWordsLabel(question(by, "ANSWERED"), reader = reader) },
+        Kind("criteria approved", "✓ Approved by you", "✓ Approved by %s") { by, reader ->
+            CriteriaReceiptWords(en, reader).line(decision(by, "APPROVE"), now, ZoneOffset.UTC, Locale.US).substringBefore(" at ") },
+        Kind("criteria refused", "✓ Refused by you", "✓ Refused by %s") { by, reader ->
+            CriteriaReceiptWords(en, reader).line(decision(by, "REJECT"), now, ZoneOffset.UTC, Locale.US).substringBefore(" at ") },
         Kind("start receipt", "You started the project on 2 criteria", "Project started by %s on 2 criteria") { by, reader ->
             StartReceiptWords(en, reader).line(confirmation(by, start = true)) },
         Kind("confirmation receipt", "You confirmed 2 criteria", "2 criteria confirmed by %s") { by, reader ->

@@ -3531,6 +3531,7 @@ private struct CriteriaDecisionCard: View {
 /// was about: web's "What this approved · …" (`CriteriaDecisions.settledFold`).
 private struct CriteriaDecisionReceiptCard: View {
     @Environment(\.l10n) private var l10n
+    @Environment(AppModel.self) private var app: AppModel?
     let settled: SettledCriteriaDecision
     /// Where the answer went, which only the window that pressed the button learns.
     var reply: CriteriaDecisionReply? = nil
@@ -3569,7 +3570,7 @@ private struct CriteriaDecisionReceiptCard: View {
     }
 
     private var verdict: Text {
-        let line = Text(CriteriaDecisions.receiptLine(settled, l10n: l10n))
+        let line = Text(CriteriaDecisions.receiptLine(settled, l10n: l10n, reader: app?.teamReader))
             .font(.orbitProse.weight(.semibold))
             .foregroundStyle(Self.color(CriteriaDecisions.receiptVerdictTone))
         #if os(macOS)

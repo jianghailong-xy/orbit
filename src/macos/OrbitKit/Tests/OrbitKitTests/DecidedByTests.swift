@@ -72,6 +72,16 @@ final class DecidedByTests: XCTestCase {
     private func confirmed(_ decision: String) throws -> RecordedOwnerDecision {
         try read(#"{"id":"d","decision":"\#(decision)","note":null,"decidedAt":"$AT","decidedByType":"USER","decidedById":"$ME"}"#)
     }
+    private func settled(_ decision: String) throws -> SettledCriteriaDecision {
+        try read(#"{"intentId":"i","decision":"\#(decision)","decidedAt":"$AT","decidedById":"$ME","baseSeal":"a","resultingSeal":"b"}"#)
+    }
+    private func crossed(_ states: [String], reader: Reader?) throws -> String? {
+        let rows: [ProjectCrossing] = try states.enumerated().map { at, state in
+            try read(#"{"id":"h\#(at)","fromProjectId":"p2","toProjectId":"p1","kind":"MOVE_TASK","crossingKey":"k","state":"\#(state)","title":"Billing","requestedAt":"2026-12-01T00:00:00.000Z","decidedAt":"$AT","decidedByUserId":"$ME"}"#)
+        }
+        let batch = try XCTUnwrap(CrossingBatches.batches(rows, projectID: "p1").first)
+        return CrossingBatches.receiptLine(CrossingBatches.standing(batch, sawLive: false, pressedAt: nil), by: reader?.decidedBy(batch.decidedBy))
+    }
     private func merged() throws -> ProjectPromotionView {
         ProjectPromotionView(promotionId: "m1", state: .merged, sourceRef: "project/share", sourceSha: "a", upstreamRef: "main",
                              taskIds: ["t1"], checks: [], merged: try read(#"{"sha":"324cf0031a","at":"$AT","byUserId":"$ME"}"#))
@@ -185,6 +195,13 @@ final class DecidedByTests: XCTestCase {
             Record("evidence accepted, in the task's activity", { TaskDetailLogic.activityText(try self.activity("CONFIRM"), reader: $0) }, "by you", "by Hailong"),
             Record("evidence sent back, in the task's activity", { TaskDetailLogic.activityText(try self.activity("SEND_BACK"), reader: $0) }, "by you", "by Hailong"),
             Record("a run's question answered", { OrbitTurnCardCopy.questionState(asked, reader: $0).text }, "by you", "Answered by Hailong."),
+            Record("a change of criteria approved", { CriteriaDecisions.receiptLine(try self.settled("APPROVE"), reader: $0) },
+                   "Approved by you at", "Approved by Hailong at"),
+            Record("a change of criteria refused", { CriteriaDecisions.receiptLine(try self.settled("REJECT"), reader: $0) },
+                   "Refused by you at", "Refused by Hailong at"),
+            Record("a request between projects approved", { try self.crossed(["APPLIED"], reader: $0) }, "Approved by you at", "Approved by Hailong at"),
+            Record("a request between projects refused", { try self.crossed(["DENIED"], reader: $0) }, "Refused by you at", "Refused by Hailong at"),
+            Record("requests answered both ways", { try self.crossed(["APPLIED", "DENIED"], reader: $0) }, "Answered by you at", "Answered by Hailong at"),
             Record("a task confirmed done", { OwnerConfirmations.receiptLine(try self.confirmed("CONFIRM"), time: "10:23", reader: $0) },
              "Confirmed done by you", "Confirmed done by Hailong"),
             Record("a task sent back", { OwnerConfirmations.receiptLine(try self.confirmed("SEND_BACK"), time: "10:23", reader: $0) },

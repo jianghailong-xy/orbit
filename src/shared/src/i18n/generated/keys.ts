@@ -8977,7 +8977,9 @@ export interface MessageParams {
   "projects.criteriaReplyNotSent": undefined;
   "projects.criteriaReplyWhere": { title: string; time: string };
   "projects.criteriaDecisionApprovedByYou": { time: string };
+  "projects.criteriaDecisionApprovedByMember": { name: string; time: string };
   "projects.criteriaDecisionRefusedByYou": { time: string };
+  "projects.criteriaDecisionRefusedByMember": { name: string; time: string };
   "projects.criteriaSettledOneReworded": { ordinal: string };
   "projects.criteriaSettledOneAdded": { ordinal: string };
   "projects.criteriaSettledOneDropped": { ordinal: string };
@@ -10494,6 +10496,7 @@ export interface MessageParams {
   "projects.crossingKeepHere": { count: number };
   "projects.crossingAnswersNotRecorded": { count: number };
   "projects.crossingAnsweredByYou": { time: string };
+  "projects.crossingAnsweredByMember": { name: string; time: string };
   "projects.crossingApprovedElsewhere": undefined;
   "projects.crossingRefusedElsewhere": undefined;
   "projects.crossingAnsweredElsewhere": undefined;
@@ -11096,8 +11099,11 @@ export interface MessageParams {
   "projects.taskSendComment": undefined;
   "projects.taskShowCompactCard": undefined;
   "projects.crossingApprovedByYouUntimed": undefined;
+  "projects.crossingApprovedByMemberUntimed": { name: string };
   "projects.crossingRefusedByYouUntimed": undefined;
+  "projects.crossingRefusedByMemberUntimed": { name: string };
   "projects.crossingAnsweredByYouUntimed": undefined;
+  "projects.crossingAnsweredByMemberUntimed": { name: string };
   "projects.conditionCreateTaskTitle": undefined;
   "projects.scheduleRefusalUnreachable": undefined;
   "projects.scheduleRefusalUnreadable": undefined;

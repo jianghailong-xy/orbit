@@ -154,7 +154,7 @@ internal fun CriteriaReceiptCard(card: InteractionCard) {
     val warning = LocalOrbitColors.current.needsYou
     val success = LocalOrbitColors.current.success
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
-    val words = CriteriaReceiptWords(LocalOrbitL10n.current)
+    val words = CriteriaReceiptWords(LocalOrbitL10n.current, LocalAccounts.current.reader)
     val fold = remember(settled, words.l10n) { words.fold(settled) }
     var open by rememberSaveable(card.key) { mutableStateOf(false) }
     var unchangedOpen by rememberSaveable(card.key) { mutableStateOf(false) }

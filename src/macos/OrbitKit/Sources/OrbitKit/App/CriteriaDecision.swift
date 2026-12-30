@@ -315,6 +315,8 @@ public struct SettledCriteriaDecision: Codable, Equatable, Sendable {
     public let decision: CriteriaDecisionAnswer
     /// ISO-8601, as JSON carries it. Never parsed here.
     public let decidedAt: String
+    /// Who answered. Nil from an older server.
+    public let decidedById: String?
     /// The seal the answer was given against.
     public let baseSeal: String
     /// The seal standing afterwards: `baseSeal` again for a refusal, moved by an approval.
@@ -328,10 +330,12 @@ public struct SettledCriteriaDecision: Codable, Equatable, Sendable {
 
     public init(intentId: String, decision: CriteriaDecisionAnswer, decidedAt: String,
                 baseSeal: String, resultingSeal: String,
-                proposal: SettledProposalMaterial? = nil, diff: SettledDecisionDiff? = nil) {
+                proposal: SettledProposalMaterial? = nil, diff: SettledDecisionDiff? = nil,
+                decidedById: String? = nil) {
         self.intentId = intentId
         self.decision = decision
         self.decidedAt = decidedAt
+        self.decidedById = decidedById
         self.baseSeal = baseSeal
         self.resultingSeal = resultingSeal
         self.proposal = proposal
@@ -1204,11 +1208,12 @@ public enum CriteriaDecisions {
     /// later — on a phone that never saw the card, or after the page was reloaded — says what was
     /// decided rather than claiming a destination it never learned.
     public static func receiptLine(_ settled: SettledCriteriaDecision, now: Date = Date(),
-                                   l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+                                   l10n: OrbitL10n = OrbitL10n(.en), reader: TeamAccounts.Reader? = nil) -> String {
+        let by = reader?.decidedBy(settled.decidedById, l10n: l10n)
         let time: [String: OrbitL10n.Argument] = ["time": .text(receiptClock(settled.decidedAt, now: now))]
         return settled.decision == .approve
-            ? l10n.t(OrbitL10n.Projects.criteriaDecisionApprovedByYou, time)
-            : l10n.t(OrbitL10n.Projects.criteriaDecisionRefusedByYou, time)
+            ? l10n.decided(OrbitL10n.Projects.criteriaDecisionApprovedByYou, OrbitL10n.Projects.criteriaDecisionApprovedByMember, by: by, time)
+            : l10n.decided(OrbitL10n.Projects.criteriaDecisionRefusedByYou, OrbitL10n.Projects.criteriaDecisionRefusedByMember, by: by, time)
     }
 
     public static var replySentToSession: String { OrbitL10n(.en).t(OrbitL10n.Projects.criteriaReplySent) }
