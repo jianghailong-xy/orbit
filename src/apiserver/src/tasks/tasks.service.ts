@@ -48,6 +48,7 @@ import {
   type PlanUsage,
   type TaskSignInHold as SignInHold,
   withEnginePlanUsage,
+  signInHoldText,
 } from '@orbit/shared';
 import { createHash, randomUUID } from 'crypto';
 import {
@@ -13874,7 +13875,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       const names = new Map<string | null, string>(people.map((person) => [person.id, person.name]));
       for (const [taskId, person] of waitsFor) {
         const hold = held.get(taskId)!;
-        hold.reason = `${names.get(person) ?? 'The member who asked for it'} is not signed in to ${hold.engineLabel} on ${hold.runnerName}`;
+        hold.askedBy = { name: names.get(person) ?? null };
+        hold.reason = signInHoldText(hold);
       }
     }
     return held;

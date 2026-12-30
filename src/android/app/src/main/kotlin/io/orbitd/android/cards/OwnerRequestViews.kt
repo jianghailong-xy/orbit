@@ -224,12 +224,12 @@ fun OwnerRequestCard(asked: OwnerRequest, store: OwnerRequestStore, runner: (Str
             removing && grant?.endReason == "DELIVERY_FAILED" -> KeysFailed(grant, runnerName, keys.size,
                 OwnerRequests.keysFailedWhileRemoving(grant, runnerName, keys.size, l10n), "$tag:failed")
             removing -> {
-                grant?.let { OwnerRequests.grantLine(it, runnerName, now, l10n = l10n) }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                grant?.let { OwnerRequests.grantLine(it, runnerName, now, l10n = l10n, reader = LocalAccounts.current.reader) }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                 Text(l10n.t(Sessions.ownerRequestReenterKeys, mapOf("runner" to runnerName)), style = MaterialTheme.typography.bodySmall, color = secondary)
             }
             else -> {
                 if (failed && grant != null) KeysFailed(grant, runnerName, keys.size, OwnerRequests.keysFailedDetail(grant, keys.size, l10n), "$tag:failed")
-                else if (OwnerRequests.removalToTell(grant)) grant?.let { OwnerRequests.grantLine(it, runnerName, now, l10n = l10n) }?.let {
+                else if (OwnerRequests.removalToTell(grant)) grant?.let { OwnerRequests.grantLine(it, runnerName, now, l10n = l10n, reader = LocalAccounts.current.reader) }?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = secondary)
                 }
                 Column(Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
@@ -255,11 +255,11 @@ fun OwnerRequestCard(asked: OwnerRequest, store: OwnerRequestStore, runner: (Str
                         style = MaterialTheme.typography.bodySmall, color = secondary)
                 }
                 removing -> {
-                    grant?.let { OwnerRequests.grantLine(it, runnerName, now, l10n = l10n) }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                    grant?.let { OwnerRequests.grantLine(it, runnerName, now, l10n = l10n, reader = LocalAccounts.current.reader) }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                     Text(l10n.t(Sessions.ownerRequestReenterKey, mapOf("runner" to runnerName)), style = MaterialTheme.typography.bodySmall, color = secondary)
                 }
                 else -> {
-                    if (OwnerRequests.removalToTell(grant)) grant?.let { OwnerRequests.grantLine(it, runnerName, now, l10n = l10n) }?.let {
+                    if (OwnerRequests.removalToTell(grant)) grant?.let { OwnerRequests.grantLine(it, runnerName, now, l10n = l10n, reader = LocalAccounts.current.reader) }?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = secondary)
                     }
                     val using = savedId
@@ -710,7 +710,7 @@ fun OwnerRequestResolved(request: OwnerRequest, store: OwnerRequestStore, runner
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(OwnerRequests.displayTitle(request, l10n), Modifier.testTag("$tag:resolved-title"), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
                 Text(OwnerRequests.outcomeLine(request, runnerName, l10n), Modifier.testTag("$tag:outcome"), style = MaterialTheme.typography.bodySmall, color = secondary)
-                grant?.let { OwnerRequests.grantLine(it, runnerName, now, l10n = l10n) }?.let {
+                grant?.let { OwnerRequests.grantLine(it, runnerName, now, l10n = l10n, reader = LocalAccounts.current.reader) }?.let {
                     Text(it, Modifier.testTag("$tag:grant"), style = MaterialTheme.typography.bodySmall, color = secondary)
                 }
                 // Under what was asked, as on iPhone: beside it, a long name took the title's width. With the turn's progress under it,
@@ -741,10 +741,10 @@ fun OwnerRequestResolved(request: OwnerRequest, store: OwnerRequestStore, runner
     }
 }
 
-/** An answered request's one line, [outcome], with the member who answered it where that is not the reader: "Declined · by Mei". */
+/** An answered request's one line, [outcome], and who answered it: "Declined · by Mei", "Declined · by you". */
 @Composable
-internal fun outcomeByAnother(outcome: String, request: OwnerRequest): String =
-    listOfNotNull(outcome, OwnerRequests.byAnother(request, LocalAccounts.current.reader, LocalOrbitL10n.current)).joinToString(" · ")
+internal fun outcomeAndWho(outcome: String, request: OwnerRequest): String =
+    listOfNotNull(outcome, OwnerRequests.endedBy(request, LocalAccounts.current.reader, LocalOrbitL10n.current)).joinToString(" · ")
 
 /** A request put off with Remind me later, folded in the conversation until it comes back. */
 @Composable

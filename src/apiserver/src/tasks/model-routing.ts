@@ -19,6 +19,7 @@ import {
   type RunnerModelCatalog,
   type RunnerModelInfo,
   type RuntimeDefaultModels,
+  askerNotSignedInText,
 } from '@orbit/shared';
 import { modelRuleKey } from '../runner-api/model-identity';
 import {
@@ -2637,7 +2638,7 @@ function engineVerdict(input: SubagentRoutingInput, provider: SubagentProvider, 
       return pin
         ? { reason: `This workspace is pinned to ${pin.account}, which is signed out on ${where}. ${pin.alternative} is signed in there; choose it for the workspace.` }
         : { reason: report.noneOfTheirs
-          ? `whoever asked for this work is not signed in to ${engine} on ${where}`
+          ? askerNotSignedInText(engine, where)
           : `${engine} is signed out on ${where}` };
     }
     if (quota && quota.utilization >= ENGINE_QUOTA_LIMIT) {

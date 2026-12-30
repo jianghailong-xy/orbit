@@ -351,6 +351,11 @@ public enum ScheduleCopy {
             "RUN": OrbitL10n.Projects.scheduleHistoryWhoRun,
             "ALLOWED": OrbitL10n.Projects.scheduleHistoryWhoAllowed,
         ]
+        /// The same two in a team, where the reader is not the one who did it.
+        public static let whoMember: [String: String] = [
+            "USER": OrbitL10n.Projects.scheduleHistoryWhoMember,
+            "ALLOWED": OrbitL10n.Projects.scheduleHistoryWhoAllowedByMember,
+        ]
         public static let fields: [String: String] = [
             "title": OrbitL10n.Projects.scheduleHistoryFieldsTitle,
             "prompt": OrbitL10n.Projects.scheduleHistoryFieldsPrompt,
@@ -384,6 +389,7 @@ public enum ScheduleCopy {
         public static let ended = OrbitL10n.Projects.scheduleRecordEnded
         public static let byThisRun = OrbitL10n.Projects.scheduleRecordByThisRun
         public static let byYou = OrbitL10n.Projects.scheduleRecordByYou
+        public static let byMember = OrbitL10n.Projects.scheduleRecordByMember
         public static let byASession = OrbitL10n.Projects.scheduleRecordByASession
     }
     public enum CreateCard {
@@ -744,6 +750,8 @@ public enum ScheduleCopy {
         "history.who.SESSION": ScheduleCopy.History.who["SESSION"]!,
         "history.who.RUN": ScheduleCopy.History.who["RUN"]!,
         "history.who.ALLOWED": ScheduleCopy.History.who["ALLOWED"]!,
+        "history.whoMember.USER": ScheduleCopy.History.whoMember["USER"]!,
+        "history.whoMember.ALLOWED": ScheduleCopy.History.whoMember["ALLOWED"]!,
         "history.fields.title": ScheduleCopy.History.fields["title"]!,
         "history.fields.prompt": ScheduleCopy.History.fields["prompt"]!,
         "history.fields.intent": ScheduleCopy.History.fields["intent"]!,
@@ -769,6 +777,7 @@ public enum ScheduleCopy {
         "record.ended": ScheduleCopy.Record.ended,
         "record.byThisRun": ScheduleCopy.Record.byThisRun,
         "record.byYou": ScheduleCopy.Record.byYou,
+        "record.byMember": ScheduleCopy.Record.byMember,
         "record.byASession": ScheduleCopy.Record.byASession,
         "createCard.title": ScheduleCopy.CreateCard.title,
         "createCard.when": ScheduleCopy.CreateCard.when,

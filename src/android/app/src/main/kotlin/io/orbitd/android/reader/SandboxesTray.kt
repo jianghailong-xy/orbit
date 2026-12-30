@@ -48,6 +48,7 @@ import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.realtime.SandboxDoor
 import io.orbitd.android.i18n.LocalOrbitL10n
+import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.toast.OrbitToasts
 import io.orbitd.android.toast.ToastTone
 import io.orbitd.android.ui.sandboxMachine
@@ -197,6 +198,8 @@ private fun SandboxRow(sandbox: SessionSandbox, now: Instant, stop: () -> Unit, 
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val stateBelow = sandbox.deleted && sandbox.isEphemeral
     val l10n = LocalOrbitL10n.current
+    // A team's viewer stops nothing.
+    val mayStop = LocalAccounts.current.mayWork
     val machine = sandboxMachine(sandbox.kind, sandbox.machineDetail,
         if (sandbox.deleted) secondary else MaterialTheme.colorScheme.onSurface, l10n)
     val said = listOfNotNull(
@@ -222,11 +225,11 @@ private fun SandboxRow(sandbox: SessionSandbox, now: Instant, stop: () -> Unit, 
                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                 color = if (sandbox.deleted) secondary else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!stateBelow) Text(SandboxWords.state(sandbox, now, l10n), style = MaterialTheme.typography.labelSmall, color = secondary, maxLines = 1)
-            if (sandbox.state == "RUNNING") TextButton(onClick = stop,
+            if (mayStop && sandbox.state == "RUNNING") TextButton(onClick = stop,
                 Modifier.testTag("sandbox-row:${sandbox.id}:stop")) {
                 Text(l10n.t(Settings.sandboxesStop), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
-            if (sandbox.state == "QUEUED") TextButton(onClick = stopWaiting,
+            if (mayStop && sandbox.state == "QUEUED") TextButton(onClick = stopWaiting,
                 Modifier.testTag("sandbox-row:${sandbox.id}:stop-waiting")) {
                 Text(l10n.t(Settings.sandboxesStopWaiting), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }

@@ -74,6 +74,7 @@ import { useScheduleChatHost } from '../lib/scheduleChatHost';
 import { useLocale } from '../lib/locale';
 import type { TranscriptInsert } from './Transcript';
 import './Scheduled.css';
+import { useDecidedBy } from '../lib/teamAccount';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
@@ -396,6 +397,7 @@ function withTitleBold(text: string, title: string, onOpen?: () => void): ReactN
  */
 export function ScheduleRecordLine({ record }: { record: ScheduleChangeRecord }): JSX.Element {
   const { t } = useLocale();
+  const decidedBy = useDecidedBy();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const host = useScheduleChatHost();
@@ -412,7 +414,7 @@ export function ScheduleRecordLine({ record }: { record: ScheduleChangeRecord })
   return (
     <div className={`sched-record${undoable ? '' : ' is-undone'}`} data-schedule-record={record.revision}>
       <CalendarIcon />
-      <span>{withTitleBold(scheduleChangeLineText(record, {}, t), record.title, host ? open : undefined)}</span>
+      <span>{withTitleBold(scheduleChangeLineText(record, {}, t, decidedBy), record.title, host ? open : undefined)}</span>
       <span className="sched-record-doors">
         {record.undo ? (
           <button type="button" className="sched-link" disabled={!undoable || undo.isPending} onClick={() => undo.mutate()}>

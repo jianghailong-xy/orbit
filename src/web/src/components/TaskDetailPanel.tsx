@@ -134,6 +134,7 @@ import { refreshOwnerConfirmationViews, sendOwnerDecision } from './OwnerConfirm
 import { useMachineName } from '../lib/managedRunner';
 import { taskDocumentReach, taskGraphReach, type SessionReachDeclaration } from '../lib/sessionReach';
 import { appUrl } from '../lib/accounts';
+import { useDecidedBy } from '../lib/teamAccount';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
@@ -844,6 +845,7 @@ export function TaskDetailPanel({
   backTo?: { label: string; onBack: () => void } | null;
 }) {
   const { t, segments, resolved } = useLocale();
+  const decidedBy = useDecidedBy();
   const locales = dateLocales(resolved);
   const when = (d?: string | null): string => fmt(d, locales);
   const qc = useQueryClient();
@@ -1859,6 +1861,7 @@ export function TaskDetailPanel({
       ),
     });
     if (row.decision) {
+      const name = row.decision.decidedByType === 'USER' ? decidedBy(row.decision.decidedById) : null;
       activity.push({
         key: `decision-${row.revision}`,
         at: at(row.decision.decidedAt),
@@ -1867,12 +1870,17 @@ export function TaskDetailPanel({
             <span className="tdp-activity-time">{when(row.decision.decidedAt)}</span>
             <span>
               {renderSegments(
-                segments(
-                  row.decision.decision === 'CONFIRM'
-                    ? (row.decision.decidedByType === 'USER' ? 'projects.taskActivityAcceptedYou' : 'projects.taskActivityAcceptedAgent')
-                    : (row.decision.decidedByType === 'USER' ? 'projects.taskActivitySentBackYou' : 'projects.taskActivitySentBackAgent'),
-                  { revision: row.revision },
-                ),
+                name
+                  ? segments(
+                    row.decision.decision === 'CONFIRM' ? 'projects.taskActivityAcceptedMember' : 'projects.taskActivitySentBackMember',
+                    { revision: row.revision, name },
+                  )
+                  : segments(
+                    row.decision.decision === 'CONFIRM'
+                      ? (row.decision.decidedByType === 'USER' ? 'projects.taskActivityAcceptedYou' : 'projects.taskActivityAcceptedAgent')
+                      : (row.decision.decidedByType === 'USER' ? 'projects.taskActivitySentBackYou' : 'projects.taskActivitySentBackAgent'),
+                    { revision: row.revision },
+                  ),
                 { 0: (children) => <strong>{children}</strong> },
               )}
             </span>
@@ -2903,7 +2911,7 @@ export function TaskDetailPanel({
               <div className={`tdp-evidence tone-${evidenceOutcome(latestEvidence, t).tone}`}>
                 <div className="tdp-evidence-head">
                   <strong>{latestEvidence.decision?.decision === 'CONFIRM' ? '✓ ' : ''}{evidenceOutcome(latestEvidence, t).label}</strong>
-                  {' '}{evidenceDecidedLine(latestEvidence, when, t)}
+                  {' '}{evidenceDecidedLine(latestEvidence, when, t, decidedBy)}
                 </div>
                 {latestEvidence.decision?.decision === 'SEND_BACK' && latestEvidence.decision.note ? (
                   <div className="tdp-evidence-sent-back">

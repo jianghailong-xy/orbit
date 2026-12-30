@@ -945,7 +945,7 @@ test('a wiki chat drafts cards, and only the owner presses them', { skip: !URL_,
     const read = await card(cards.manual!);
     assert.deepEqual(Object.keys(withoutTwins(read.json) as object), [
       'id', 'sessionId', 'kind', 'state', 'label', 'rationale', 'ops', 'sections', 'rewrites', 'similar', 'tainted', 'replaces', 'replacedBy',
-      'decision', 'decidedAt', 'autoQueuedAt', 'held', 'undoneAt', 'undoable', 'changesetId', 'rewrite', 'change', 'createdAt',
+      'decision', 'decidedAt', 'decidedById', 'autoQueuedAt', 'held', 'undoneAt', 'undoable', 'changesetId', 'rewrite', 'change', 'createdAt',
     ], 'the contract\'s card, field for field');
     assert.equal(read.json.change, null, 'an entry card has no plan change');
     assert.deepEqual([read.json.label, read.json.kind, read.json.rewrites.map((r: { where: string }) => r.where)], [

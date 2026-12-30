@@ -51,6 +51,7 @@ import {
 import { streamPoll } from '../lib/listBudget';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 import { MD } from './Transcript';
+import { DECIDED_BY_READER, type DecidedBy, useDecidedBy } from '../lib/teamAccount';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
@@ -128,6 +129,7 @@ export interface RecordedOwnerDecision {
   note: string | null;
   decidedAt: string;
   decidedByType: string;
+  decidedById?: string | null;
   requestId: string | null;
   /** The session whose run the decision answered — where its receipt is drawn; null for a
    *  confirmation pressed while no run was waiting. */
@@ -476,8 +478,13 @@ export function ownerDecisionReceiptLine(
   now?: Date,
   t: TranslateFn = englishT,
   language: UiLanguage = 'en',
+  decidedBy: DecidedBy = DECIDED_BY_READER,
 ): string {
   const time = decisionReceiptTime(decided.decidedAt, now, dateLocales(language));
+  const name = decidedBy(decided.decidedById);
+  if (name) {
+    return t(decided.decision === 'CONFIRM' ? 'projects.confirmTaskConfirmedByMember' : 'projects.confirmTaskSentBackByMember', { name, time });
+  }
   return decided.decision === 'CONFIRM'
     ? t('projects.confirmTaskConfirmedByYou', { time })
     : t('projects.confirmTaskSentBackByYou', { time });
@@ -921,6 +928,7 @@ export function OwnerDecisionReceipt({
   reopen?: ReactNode;
 }): JSX.Element {
   const { t, resolved } = useLocale();
+  const decidedBy = useDecidedBy();
   const [open, setOpen] = useState(false);
   const confirmed = decided.decision === 'CONFIRM';
   return (
@@ -944,14 +952,14 @@ export function OwnerDecisionReceipt({
       <div className="approval-body is-questions decision-ask-body">
         <section className="decision-ask-q">
           <div className="decision-ask-chip">{view.title}</div>
-          <div className="decision-ask-picked">{ownerDecisionReceiptLine(decided, undefined, t, resolved)}</div>
+          <div className="decision-ask-picked">{ownerDecisionReceiptLine(decided, undefined, t, resolved, decidedBy)}</div>
           {reviewCameInAfter(decided) ? (
             <div className="owner-confirmation-before-review">{t('projects.confirmReviewBefore')}</div>
           ) : null}
           {/* The answered report's review as it stands now — including one that came in after the
               decision — and what the owner answered its questions with (contract §9 L3). */}
           {decided.review ? (
-            <OwnerConfirmationReviewBar review={decided.review} place="RECEIPT" reopen={reopen} />
+            <OwnerConfirmationReviewBar review={decided.review} place="RECEIPT" confirmer={decidedBy(decided.decidedById)} reopen={reopen} />
           ) : null}
           <OwnerAnswers decided={decided} />
           {confirmed && (

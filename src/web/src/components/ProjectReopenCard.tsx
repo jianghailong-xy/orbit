@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 import { useTeam } from '../lib/accounts';
 import { encodeId } from '../lib/idCodec';
-import type { OwnerRequest } from '../lib/ownerRequests';
+import { endedBy, type OwnerRequest } from '../lib/ownerRequests';
 import { ownerRequestsQuery } from '../lib/queries';
 import { useLocale } from '../lib/locale';
 import { dateLocales } from '../lib/timeWords';
@@ -26,6 +26,7 @@ import { Dialog } from './ui/Dialog';
 import { Textarea } from './ui/Textarea';
 import './SettingsChange.css';
 import './ProjectReopen.css';
+import { useDecidedBy } from '../lib/teamAccount';
 
 /**
  * A PROJECT_REOPEN owner request (docs/project-reopen-request-design.md §6.1, board 1 frame ②): the confirmation-card
@@ -156,10 +157,11 @@ function ProjectReopenAsked({ request }: { request: OwnerRequest }): JSX.Element
 export function ProjectReopenFolded({ request, now = Date.now() }: { request: OwnerRequest; now?: number }): JSX.Element {
   const { t, resolved } = useLocale();
   const copy = projectReopenCopy(t);
+  const by = endedBy(request, t, useDecidedBy());
   if (request.state === 'DECLINED') {
     return (
       <div className="settings-change-folded is-declined" id={`owner-request-${request.id}`} data-kind="PROJECT_REOPEN">
-        <span>{copy.declined(request.resolutionNote)}</span>
+        <span>{[copy.declined(request.resolutionNote), by].filter(Boolean).join(' · ')}</span>
         <OwnerRequestDetails><ProjectReopenAsked request={request} /></OwnerRequestDetails>
       </div>
     );
@@ -167,7 +169,7 @@ export function ProjectReopenFolded({ request, now = Date.now() }: { request: Ow
   const when = request.resolvedAt ? decisionReceiptTime(request.resolvedAt, new Date(now), dateLocales(resolved)) : null;
   return (
     <div className="settings-change-folded is-done" id={`owner-request-${request.id}`} data-kind="PROJECT_REOPEN">
-      <span>{`↺ ${copy.reopened(projectReopenProjectTitle(request), when)}`}</span>
+      <span>{[`↺ ${copy.reopened(projectReopenProjectTitle(request), when)}`, by].filter(Boolean).join(' · ')}</span>
       <OwnerRequestDetails><ProjectReopenAsked request={request} /></OwnerRequestDetails>
     </div>
   );

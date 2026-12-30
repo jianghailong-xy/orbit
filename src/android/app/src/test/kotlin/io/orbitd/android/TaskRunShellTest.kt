@@ -17,6 +17,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -75,6 +76,21 @@ class TaskRunShellTest {
         settle()
         assertEquals(1, runs())
         assertFalse(exists(hasTestTag("task-run-conflict")))
+    }
+
+    /** The task list says there are no tasks only while it draws none: a row under Happening now is one. */
+    @Test fun theTaskListIsNotEmptyUnderHappeningNow() {
+        ProjectShell.activeTasks = """[{"id":"$task","title":"Runs now","status":"IN_PROGRESS"}]"""
+        signIn(); open("https://a05d.test/tasks")
+        await { exists(hasText("Runs now")) }
+        assertTrue(exists(hasText("Happening now")))
+        assertFalse(exists(hasText("No tasks yet.")))
+    }
+
+    @Test fun theTaskListWithNothingInItSaysSo() {
+        signIn(); open("https://a05d.test/tasks")
+        await { exists(hasText("No tasks yet.")) }
+        assertFalse(exists(hasText("Happening now")))
     }
 
     // MARK: helpers

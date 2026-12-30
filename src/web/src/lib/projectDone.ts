@@ -3,6 +3,7 @@ import { api } from '../api';
 import { DEFAULT_MAIN_BRANCH } from './projectStart';
 import { spanWords } from './timeWords';
 import { formatSpan } from './watches';
+import { DECIDED_BY_READER, type DecidedBy } from './teamAccount';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
@@ -132,6 +133,8 @@ export function doneFindingLine(
 
 /** One confirmation of a criterion met by confirmation (server `CriterionConfirmationView`). */
 export type CriterionConfirmationView = {
+  /** The person who confirmed, with `confirmerKind` OWNER. */
+  decidedById?: string | null;
   id: string;
   revision: number;
   confirmerKind: 'OWNER' | 'COORDINATOR' | 'AGENT_CHECK';
@@ -205,6 +208,8 @@ export type CriterionMovedFrom = {
   fromProjectId: string;
   fromProjectTitle: string;
   movedAt: string;
+  /** The person who moved it. */
+  movedByUserId?: string | null;
 };
 
 /** Board 02 G: one criterion this project moved out to a follow-up. */
@@ -217,6 +222,8 @@ export type CriterionMovedOut = {
   toProjectId: string;
   toProjectTitle: string;
   movedAt: string;
+  /** The person who moved it. */
+  movedByUserId?: string | null;
 };
 
 export type ProjectDoneDocument = {
@@ -226,6 +233,8 @@ export type ProjectDoneDocument = {
   acceptanceCriteriaItems?: readonly ProjectDoneCriterionItem[];
   derivedDone?: ProjectDerivedDone;
   doneBy?: ProjectDoneBy | null;
+  /** The person who recorded it done, with `doneBy` OWNER. */
+  doneById?: string | null;
   doneAt?: string | null;
   acceptedGaps?: readonly Record<string, unknown>[] | null;
   /** `title` and the criteria's text in the owner's language (Settings › Translation). */
@@ -242,8 +251,9 @@ export function movedOutLead(moved: Pick<CriterionMovedOut, 'ordinal'>, t: Trans
 }
 
 /** "by you · Nov 11, 19:40" — the words after the linked name, on both sides of a move. `when` is the moment, written. */
-export function movedByLine(when: string | null, t: TranslateFn = englishT): string {
-  return when ? `${t('projects.criteriaMovedByYou')} · ${when}` : t('projects.criteriaMovedByYou');
+export function movedByLine(when: string | null, t: TranslateFn = englishT, name: string | null = null): string {
+  const by = name ? t('projects.criteriaMovedByMember', { name }) : t('projects.criteriaMovedByYou');
+  return when ? `${by} · ${when}` : by;
 }
 
 /** "1 screenshot", "2 screenshots" — or null for none. */
@@ -429,10 +439,15 @@ export function formatDoneDateTime(value: string | null | undefined, language: U
   });
 }
 
-export function doneProvenance(project: Pick<ProjectDoneDocument, 'doneBy' | 'acceptedGaps'>, t: TranslateFn = englishT): string {
+/** Who recorded a DONE project done, and with what gaps accepted. */
+export function doneRecordedBy(t: TranslateFn, name: string | null): string {
+  return name ? t('projects.doneProjectRecordedByMember', { name }) : t('projects.doneProjectRecordedByYou');
+}
+
+export function doneProvenance(project: Pick<ProjectDoneDocument, 'doneBy' | 'doneById' | 'acceptedGaps'>, t: TranslateFn = englishT, decidedBy: DecidedBy = DECIDED_BY_READER): string {
   if (project.doneBy === 'OWNER') {
     const n = project.acceptedGaps?.length ?? 0;
-    return `${t('projects.doneProjectRecordedByYou')} · ${t('projects.doneCountGapsAccepted', { count: String(n) })}`;
+    return `${doneRecordedBy(t, decidedBy(project.doneById))} · ${t('projects.doneCountGapsAccepted', { count: String(n) })}`;
   }
   return t('projects.doneProjectRecordedByOrbit');
 }
@@ -513,15 +528,18 @@ export function doneCriterionRowState(
   criterion: ProjectDoneCriterion,
   options: { main?: string } = {},
   t: TranslateFn = englishT,
+  decidedBy: DecidedBy = DECIDED_BY_READER,
 ): { text: string; warn: boolean } {
   const met = criterion.satisfied ? t('projects.doneRowMet') : t('projects.doneRowNotMet');
   if (criterion.satisfiedBy === 'CONFIRMATION') {
     const standing = criterion.confirmation;
     if (criterion.satisfied) {
       const kind = standing?.current?.confirmerKind;
+      const name = decidedBy(standing?.current?.decidedById);
       const by = kind === 'COORDINATOR'
         ? t('projects.doneRowByCoordinator')
-        : kind === 'AGENT_CHECK' ? t('projects.doneRowCheckPass') : t('projects.doneRowByYou');
+        : kind === 'AGENT_CHECK' ? t('projects.doneRowCheckPass')
+          : name ? t('projects.doneRowByMember', { name }) : t('projects.doneRowByYou');
       return { text: `${met} · ${by}`, warn: false };
     }
     const why = standing?.checkRunning
@@ -545,11 +563,14 @@ export function confirmationLine(
   view: CriterionConfirmationView | null | undefined,
   t: TranslateFn = englishT,
   language: UiLanguage = 'en',
+  decidedBy: DecidedBy = DECIDED_BY_READER,
 ): string | null {
   if (!view) return null;
+  const name = decidedBy(view.decidedById);
   const who = view.confirmerKind === 'COORDINATOR'
     ? t('projects.doneRowConfirmedByCoordinator')
-    : view.confirmerKind === 'AGENT_CHECK' ? t('projects.doneRowConfirmedByCheck') : t('projects.doneRowConfirmedByYou');
+    : view.confirmerKind === 'AGENT_CHECK' ? t('projects.doneRowConfirmedByCheck')
+      : name ? t('projects.doneRowConfirmedByMember', { name }) : t('projects.doneRowConfirmedByYou');
   return [who, formatDoneDate(view.at, language), view.note ? `“${view.note}”` : null, screenshotCount(view.attachmentIds?.length ?? 0, t)]
     .filter(Boolean).join(' · ');
 }

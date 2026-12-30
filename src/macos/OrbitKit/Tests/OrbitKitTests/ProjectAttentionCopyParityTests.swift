@@ -200,11 +200,11 @@ final class ProjectAttentionCopyParityTests: XCTestCase {
     func testADoneProjectsRowSaysWhoRecordedIt() throws {
         let page = try String(contentsOf: try repoRoot().appendingPathComponent("src/web/src/pages/ProjectsPage.tsx"),
                               encoding: .utf8)
-        XCTAssertTrue(page.contains("{p.status === 'DONE' ? (\n                        <span className=\"project-row-done-provenance\">{doneProvenance(p, t)}</span>"),
+        XCTAssertTrue(page.contains("{p.status === 'DONE' ? (\n                        <span className=\"project-row-done-provenance\">{doneProvenance(p, t, decidedBy)}</span>"),
                       "the web's projects list no longer says who recorded a done project")
         let words = try String(contentsOf: try repoRoot().appendingPathComponent("src/web/src/lib/projectDone.ts"),
                                encoding: .utf8)
-        XCTAssertTrue(words.contains("return `${t('projects.doneProjectRecordedByYou')} · ${t('projects.doneCountGapsAccepted', { count: String(n) })}`;"))
+        XCTAssertTrue(words.contains("return `${doneRecordedBy(t, decidedBy(project.doneById))} · ${t('projects.doneCountGapsAccepted', { count: String(n) })}`;"))
         XCTAssertTrue(words.contains("return t('projects.doneProjectRecordedByOrbit');"))
         let gaps = [AcceptedGap(criterionKey: "a"), AcceptedGap(criterionKey: "b")]
         XCTAssertEqual(ProjectSummary(id: "p", title: "t", status: .done, doneBy: .owner, acceptedGaps: gaps).doneProvenance,

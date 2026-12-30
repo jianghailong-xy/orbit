@@ -38,6 +38,7 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
+import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.toast.OrbitToasts
 import io.orbitd.android.toast.ToastTone
 import kotlinx.coroutines.launch
@@ -393,6 +394,7 @@ private fun ChoicePair(label: String, first: Choice, second: Choice, firstOn: Bo
 private fun MachinePicker(choices: List<JsonObject>, current: JsonObject, managed: ManagedRunner.Status?, nowMs: Long, enabled: Boolean,
                           onConnect: () -> Unit, onPick: (String) -> Unit) {
     val l10n = LocalOrbitL10n.current
+    val manages = LocalAccounts.current.manages
     var open by remember { mutableStateOf(false) }
     fun line(r: JsonObject) = "${RunnerPage.displayName(r, l10n = l10n)} · ${ManagedRunner.row(r.text("id"), managed, l10n)?.label
         ?: if (RunnerPage.isOffline(r, nowMs)) l10n.t(Settings.runnerOffline) else l10n.t(Settings.runnerOnline)}" +
@@ -417,7 +419,7 @@ private fun MachinePicker(choices: List<JsonObject>, current: JsonObject, manage
                         trailingIcon = if (ObjectId.same(r.text("id"), current.text("id"))) { { Icon(painterResource(R.drawable.ic_check), null, Modifier.size(18.dp)) } } else null,
                         onClick = { open = false; r.text("id")?.let(onPick) })
                 }
-                DropdownMenuItem(text = { Text("${l10n.t(Projects.machineSetupConnect)}…", color = MaterialTheme.colorScheme.primary) },
+                if (manages) DropdownMenuItem(text = { Text("${l10n.t(Projects.machineSetupConnect)}…", color = MaterialTheme.colorScheme.primary) },
                     onClick = { open = false; onConnect() })
             }
         }

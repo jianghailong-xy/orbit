@@ -5673,6 +5673,7 @@ import { DriveSyncCard } from './drive/DriveSyncCard';
 import { driveSyncIdOf, isDriveSyncTool } from '../lib/driveSyncs';
 import { driveTransferFile, driveTransferKind, type DriveTransferKind } from '../lib/driveTransfer';
 import { useDriveSaidOff } from '../lib/driveSwitch';
+import { useDecidedBy } from '../lib/teamAccount';
 
 const ORBIT_ATTACHMENT_PREFIX = 'orbit-attachment:';
 
@@ -7157,7 +7158,7 @@ function TaskBadgeAndStatus({
 function SubagentWhy({ why, run }: { why: string; run: SubagentRunView | undefined }) {
   const { t } = useLocale();
   const [open, setOpen] = useState(false);
-  const { reasons, removed } = subagentWhyDetails(run);
+  const { reasons, removed } = subagentWhyDetails(run, t);
   const more = reasons.length > 0 || removed.length > 0;
   const tooltip = more
     ? [...reasons, ...(removed.length ? [t('sessions.subagentRemovedHeading'), ...removed.map((line) => `- ${line}`)] : [])].join('\n')
@@ -7751,6 +7752,8 @@ function QuestionFolded({
 // instead of an option, or the reply given in the conversation instead of any.
 function QuestionReplay({ questions, outcome }: { questions: AskedQuestion[]; outcome: QuestionOutcome | null }) {
   const { t } = useLocale();
+  // The transcript keeps nobody's name with an answer: a team says a member gave it.
+  const name = useDecidedBy()(null);
   return (
     <div className="chat-questions">
       {questions.map((q, k) => {
@@ -7769,7 +7772,7 @@ function QuestionReplay({ questions, outcome }: { questions: AskedQuestion[]; ou
             </div>
             {answer?.typed && (
               <div className="chat-q-words">
-                <span className="chat-q-words-label">{t('sessions.ownerRequestYourAnswer')}</span>
+                <span className="chat-q-words-label">{name ? t('sessions.ownerRequestMemberAnswer', { name }) : t('sessions.ownerRequestYourAnswer')}</span>
                 {answer.typed}
               </div>
             )}

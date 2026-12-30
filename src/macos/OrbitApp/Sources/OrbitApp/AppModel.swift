@@ -3098,6 +3098,10 @@ final class AppModel {
                                         firstOnlineMachine: agents?.firstOnlineMachine)
     }
 
+    /// The sidebar's and the drawer's Set up rows. Setting one up makes a workspace, which in a team is an owner's or
+    /// admin's to do, so nobody else has the rows.
+    var machinesToSetUp: [MachineToSetUp] { accounts.manages ? agents?.machinesToSetUp ?? [] : [] }
+
     /// ⌘N, File ▸ New Session and the drawer's New session: open the draft composer for
     /// `currentAgentID`, navigating into the Agents section. Mirrors the "New session" button in
     /// `AgentPanes`, filing into the open user folder when one is showing for that workspace.
@@ -4742,6 +4746,8 @@ final class AppModel {
     /// conversation's settled card keeps.
     private(set) var projectSessionsDone: ProjectDoneSubject?
     private(set) var projectSessionsConfirmedAt: String?
+    /// Who confirmed them.
+    private(set) var projectSessionsConfirmedById: String?
 
     var projectSessionsColumn: SessionProjectAddress? { nav.projectSessionsColumn }
     var projectSessionsColumnDestination: SessionProjectAddress? { nav.projectSessionsColumnDestination }
@@ -5064,16 +5070,17 @@ final class AppModel {
         }
         let document = try? await api.projectCriteria(projectID: address.projectID)
         guard projectSessionsAddress == address, !Task.isCancelled, let document else { return }
-        let confirmedAt: String?
+        let confirmation: RecordedStandardSetConfirmation?
         if document.doneBy == .derived {
             let standing = try? await api.acceptanceConfirmation(projectID: address.projectID)
-            confirmedAt = standing?.confirmation?.confirmedAt
+            confirmation = standing?.confirmation
         } else {
-            confirmedAt = nil
+            confirmation = nil
         }
         guard projectSessionsAddress == address, !Task.isCancelled else { return }
         projectSessionsDone = document.doneSubject
-        projectSessionsConfirmedAt = confirmedAt
+        projectSessionsConfirmedAt = confirmation?.confirmedAt
+        projectSessionsConfirmedById = confirmation?.confirmedById
     }
 
     /// A member may belong to another Workspace. Carry its record into the console's cache, which

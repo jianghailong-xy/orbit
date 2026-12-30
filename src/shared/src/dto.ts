@@ -7003,6 +7003,8 @@ export interface ProjectLandingCandidateDto {
    * recorded as). Null on a candidate that is not DECLINED, and on one declined before 2293.
    */
   declineReasonKind?: LandingDeclineReasonKind | null;
+  /** The person who declined it; null while it is not DECLINED, absent on servers that predate the field. */
+  decidedById?: string | null;
   /**
    * On a DECLINED or SUPERSEDED candidate: the newest candidate submitted after it for the same project
    * and target (`upstreamRef`) whose `sourceTaskIds` overlap its own, i.e. the resubmission of that

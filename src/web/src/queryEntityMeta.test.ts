@@ -93,6 +93,7 @@ const EXEMPT: Record<string, string> = {
   'src/lib/teamAccount.ts#3': "a person's own answer to Push as me, written from this tab; no control-plane event announces it",
   'src/lib/teamAccount.ts#4': "requests to move a task out of the team, read as an admin opens Waiting on you; no control-plane event announces them",
   'src/lib/teamAccount.ts#6': "another account's conversations, polled while Waiting on you is open; the control-plane stream carries only the account on screen",
+  'src/lib/teamAccount.ts#7': "a team's use for a month, summed by the server as the page opens; no control-plane event announces it",
   'src/lib/googleLink.ts#1': "sign-in configuration read once; no control-plane event announces it",
   'src/lib/help/helpAsk.ts#3': "Your questions lists Asks, which no control-plane event announces; it is read again while one is working, and after this tab asks",
   'src/lib/help/helpFeedback.ts#1': "help feedback votes come from every reader; no control-plane event announces them",

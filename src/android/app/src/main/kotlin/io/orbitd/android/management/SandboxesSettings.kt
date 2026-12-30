@@ -47,6 +47,7 @@ import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.OrbitRoute
+import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.ui.OrbitDropdownMenu
 import io.orbitd.android.ui.sandboxMachine
 import io.orbitd.android.ui.sandboxOsIcon
@@ -718,7 +719,7 @@ private fun ActiveSandboxRow(
                 )
                 SessionAttributionLine(row, onOpenSession)
             }
-            if (live) {
+            if (live && LocalAccounts.current.mayWork) {
                 OutlinedButton(
                     onClick = onStop,
                     enabled = !busy,
@@ -1058,7 +1059,7 @@ private fun HistorySandboxRow(
 ) {
     val l10n = LocalOrbitL10n.current
     var menuOpen by remember { mutableStateOf(false) }
-    val hasActions = row.state == "RUNNING" || row.state == "QUEUED" || !row.deleted
+    val hasActions = LocalAccounts.current.mayWork && (row.state == "RUNNING" || row.state == "QUEUED" || !row.deleted)
     // First line: what it is. Its strip under it: when it ran, and what it holds (web SandboxRow,
     // docs/mocks/sandbox-run-start-native/history-rows.png).
     val statusLine = when {

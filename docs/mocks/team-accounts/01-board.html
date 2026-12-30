@@ -175,6 +175,20 @@
   .phone .back { font-size:24px; line-height:18px; color:var(--blue); width:22px; }
   .sheet .note { font-size:14px; color:var(--ink2); margin:8px 8px 14px; }
   .sheet .wide { display:block; text-align:center; background:#1f2329; color:#fff; border-radius:12px; padding:13px; font-weight:600; font-size:16px; margin:0 6px; }
+
+  /* a team's usage */
+  .us-h { display:flex; justify-content:space-between; gap:16px; align-items:flex-start; margin-bottom:16px; }
+  .us-ti { font-size:20px; } .us-h p { margin:4px 0 0; color:var(--ink2); font-size:13px; max-width:520px; }
+  .us-p { white-space:nowrap; font-weight:600; display:inline-flex; gap:10px; align-items:center; } .us-p b { color:var(--ink2); font-size:17px; } .us-p .off { opacity:.3; }
+  .us-g { font-weight:600; font-size:14.5px; margin:18px 0 8px; }
+  .us-m { padding:10px 0; } .us-m + .us-m { border-top:1px solid var(--line); }
+  .us-l { display:flex; align-items:center; gap:12px; } .us-l .tt { flex:1; line-height:1.3; } .us-l .tt span { display:block; font-size:12px; color:var(--ink3); }
+  .us-v { color:var(--ink2); white-space:nowrap; } .us-b { height:6px; border-radius:3px; background:var(--line); margin-top:8px; overflow:hidden; } .us-b i { display:block; height:100%; background:var(--blue); border-radius:3px; }
+  .us-t th, .us-t td { border:0; border-top:1px solid var(--line); background:none; padding:9px 0 9px 12px; text-align:right; font-size:13.5px; } .us-t tr:first-child th { border-top:0; color:var(--ink2); font-size:12.5px; }
+  .us-t th:first-child, .us-t td:first-child { text-align:left; padding-left:0; } .us-t small, .us-n small { display:block; font-size:12px; color:var(--ink3); font-weight:400; } .us-t .sum td { font-weight:600; }
+  .us-n { display:flex; gap:9px; align-items:center; line-height:1.3; }
+  .us-s { padding:12px 0; } .us-s + .us-s { border-top:1px solid var(--line); } .us-s > div { display:flex; justify-content:space-between; gap:12px; margin-top:5px; font-size:13.5px; } .us-s > div span { color:var(--ink2); }
+  .us-note { font-size:12.5px; color:var(--ink3); margin:10px 2px 0; }
 </style>
 </head>
 <body>
@@ -1231,6 +1245,49 @@
     <li><i>50</i><span><b>Members' sign-ins</b> is for owners and admins: whose each is, its engine and since when. Nothing on it can be pressed. One of somebody who left is listed until the runner has signed it out.</span></li>
     <li><i>51</i><span>A session that waits for its requester's sign-in says why in the server's words. Only the one who asked gets to the runner's page from there.</span></li>
   </ul>
+</section>
+
+<!-- ================= BOARD 13: an owner sees the team's usage ================= -->
+<section class="board" id="b13">
+  <h2>What a team shares, and what each member used</h2>
+  <p class="lead"><code>docs/team-design.md</code> §8.1. A page of the team's part of Settings, for its owners only: the server answers <code>GET /account/usage?month=YYYY-MM</code> to nobody else. Every number on it is in that answer.</p>
+  <div class="row">
+    <div class="col" style="flex:0 0 880px">
+      <span class="tag new"><span class="no">67</span> Web: Settings, Acme, Usage, as an OWNER</span>
+      <div class="win" style="height:925px"><div class="side team" style="padding-top:8px"><div class="it" style="margin:0 8px">‹ Back to Orbit</div><div class="grp">You</div><div class="nav"><div class="it"><i></i>General</div><div class="it"><i></i>Notifications</div></div><div class="grp">Acme</div><div class="nav"><div class="it"><i></i>Members</div><div class="it"><i></i>Visibility</div><div class="it"><i></i>Pushing to GitHub</div><div class="it on"><i></i>Usage</div><div class="it"><i></i>Audit log</div></div><div class="grp">Resources</div><div class="nav"><div class="it"><i></i>Storage</div><div class="it"><i></i>Sandboxes</div><div class="it"><i></i>Apps</div></div></div><div class="main"><div class="body" style="padding:24px 28px"><div class="us-h"><div><b class="us-ti">Usage</b><p>What Acme shares, and what each member used of it. Private work counts here as amounts only. Only owners see this page.</p></div><span class="us-p"><b>‹</b>December 2026 so far<b class=off>›</b></span></div><div class="us-g" style="margin-top:0">Shared by the team</div><div class="card" style="padding:2px 14px"><div class="us-m"><div class="us-l"><span class="tt">Sandbox core-hours<span>December 2026 so far</span></span><span class="us-v">412.5 of 600</span></div><div class="us-b"><i style="width:68.75%"></i></div></div><div class="us-m"><div class="us-l"><span class="tt">Sandboxes running<span>Now</span></span><span class="us-v">3 of 6</span></div><div class="us-b"><i style="width:50%"></i></div></div><div class="us-m"><div class="us-l"><span class="tt">Cloud Machines<span>Now</span></span><span class="us-v">2 of 3</span></div><div class="us-b"><i style="width:66.7%"></i></div></div><div class="us-m"><div class="us-l"><span class="tt">Orbit Drive<span>Stored now</span></span><span class="us-v">1.2 TiB of 3 TiB</span></div><div class="us-b"><i style="width:40%"></i></div></div></div><div class="us-g">By member</div><div class="card" style="padding:2px 14px"><table class="us-t"><tr><th>Member</th><th>Core-hours</th><th>Saved to Drive</th><th>AI cost</th></tr><tr><td><span class="us-n"><span class="pa">M</span><span>Mei<small>You</small></span></span></td><td>214.2</td><td>18.4 GiB</td><td>$96.12<small>41.2M tokens</small></td></tr><tr><td><span class="us-n"><span class="pa">H</span><span>Hailong<small>hailong@acme.test</small></span></span></td><td>150.8</td><td>2.1 GiB</td><td>$61.40<small>25.7M tokens</small></td></tr><tr><td><span class="us-n"><span class="pa">J</span><span>Jun<small>jun@acme.test</small></span></span></td><td>38.5<small>limit 100</small></td><td>640 MiB</td><td>$12.08<small>4.9M tokens</small></td></tr><tr><td><span class="us-n"><span class="pa">V</span><span>Viv<small>viv@acme.test</small></span></span></td><td>0</td><td>0 B</td><td>$0.00<small>0 tokens</small></td></tr><tr><td><span class="us-n"><span class="pa">A</span><span>Ana<small>Left the team</small></span></span></td><td>9</td><td>120 MiB</td><td>$2.55<small>1.1M tokens</small></td></tr><tr class="sum"><td>Whole team</td><td>412.5</td><td>21.3 GiB</td><td>$172.15<small>72.9M tokens</small></td></tr></table></div><p class="us-note">Months are in UTC. AI cost is an estimate at the models' list prices, not an Orbit charge.</p></div></div></div>
+      <span class="mk" style="left:206px;top:304px">52</span><span class="mk" style="left:640px;top:44px">53</span><span class="mk" style="left:236px;top:210px">54</span><span class="mk" style="left:236px;top:510px">55</span><span class="mk" style="left:236px;top:790px">56</span>
+    </div>
+    <div class="col">
+      <span class="tag new"><span class="no">68</span> Web at phone width (390 px)</span>
+      <div class="win" style="width:384px;height:1430px"><div class="main"><div class="body" style="padding:14px 16px"><div class="lnk" style="margin-bottom:12px">‹ Settings</div><b class="us-ti">Usage</b><p style="margin:4px 0 10px;color:var(--ink2);font-size:13px">What Acme shares, and what each member used of it. Private work counts here as amounts only. Only owners see this page.</p><span class="us-p"><b>‹</b>December 2026 so far<b class=off>›</b></span><div class="us-g">Shared by the team</div><div class="card" style="padding:2px 14px"><div class="us-m"><div class="us-l"><span class="tt">Sandbox core-hours<span>December 2026 so far</span></span><span class="us-v">412.5 of 600</span></div><div class="us-b"><i style="width:68.75%"></i></div></div><div class="us-m"><div class="us-l"><span class="tt">Sandboxes running<span>Now</span></span><span class="us-v">3 of 6</span></div><div class="us-b"><i style="width:50%"></i></div></div><div class="us-m"><div class="us-l"><span class="tt">Cloud Machines<span>Now</span></span><span class="us-v">2 of 3</span></div><div class="us-b"><i style="width:66.7%"></i></div></div><div class="us-m"><div class="us-l"><span class="tt">Orbit Drive<span>Stored now</span></span><span class="us-v">1.2 TiB of 3 TiB</span></div><div class="us-b"><i style="width:40%"></i></div></div></div><div class="us-g">By member</div><div class="card" style="padding:2px 14px"><div class="us-s"><span class="us-n"><span class=pa>M</span><span><b style="font-weight:500">Mei</b><small>You</small></span></span><div><span>Core-hours</span>214.2</div><div><span>Saved to Drive</span>18.4 GiB</div><div><span>AI cost</span>$96.12 · 41.2M tokens</div></div><div class="us-s"><span class="us-n"><span class=pa>H</span><span><b style="font-weight:500">Hailong</b><small>hailong@acme.test</small></span></span><div><span>Core-hours</span>150.8</div><div><span>Saved to Drive</span>2.1 GiB</div><div><span>AI cost</span>$61.40 · 25.7M tokens</div></div><div class="us-s"><span class="us-n"><span class=pa>J</span><span><b style="font-weight:500">Jun</b><small>jun@acme.test</small></span></span><div><span>Core-hours</span>38.5 · limit 100</div><div><span>Saved to Drive</span>640 MiB</div><div><span>AI cost</span>$12.08 · 4.9M tokens</div></div><div class="us-s"><span class="us-n"><span class=pa>V</span><span><b style="font-weight:500">Viv</b><small>viv@acme.test</small></span></span><div><span>Core-hours</span>0</div><div><span>Saved to Drive</span>0 B</div><div><span>AI cost</span>$0.00 · 0 tokens</div></div><div class="us-s"><span class="us-n"><span class=pa>A</span><span><b style="font-weight:500">Ana</b><small>Left the team</small></span></span><div><span>Core-hours</span>9</div><div><span>Saved to Drive</span>120 MiB</div><div><span>AI cost</span>$2.55 · 1.1M tokens</div></div><div class="us-s"><span class="us-n"><span><b style="font-weight:600">Whole team</b></span></span><div><span>Core-hours</span>412.5</div><div><span>Saved to Drive</span>21.3 GiB</div><div><span>AI cost</span>$172.15 · 72.9M tokens</div></div></div><p class="us-note">Months are in UTC. AI cost is an estimate at the models' list prices, not an Orbit charge.</p></div></div></div>
+    </div>
+  </div>
+  <div class="row" style="margin-top:26px">
+    <div class="col">
+      <span class="tag new"><span class="no">69</span> A month nobody used anything in</span>
+      <div class="win" style="height:190px"><div class="main"><div class="body"><span class="us-p"><b>‹</b>October 2026<b>›</b></span><div class="us-g">By member</div><div class="card" style="color:var(--ink2)">Nobody used anything in October 2026.</div></div></div></div>
+      <span class="mk" style="left:-10px;top:130px">57</span>
+    </div>
+    <div class="col">
+      <span class="tag new"><span class="no">70</span> It could not be read</span>
+      <div class="win" style="height:190px"><div class="main"><div class="body"><span class="us-p"><b>‹</b>December 2026 so far<b class=off>›</b></span><div class="card" style="margin-top:18px;display:flex;align-items:center"><span class="tt" style="flex:1">Couldn't load the usage<span style="display:block;font-size:12px;color:var(--ink3)">The server's own words</span></span><span class="btn">Retry</span></div></div></div></div>
+    </div>
+    <div class="col">
+      <span class="tag new"><span class="no">71</span> Its address, for an ADMIN, MEMBER or VIEWER</span>
+      <div class="win" style="height:190px"><div class="main"><div class="body"><b class="us-ti">Usage</b><div class="empty" style="margin-top:36px">Only an owner of Acme can see its usage.</div></div></div></div>
+      <span class="mk" style="left:-10px;top:130px">58</span>
+    </div>
+  </div>
+  <ul class="notes">
+    <li><i>52</i><span><b>Usage</b> is in the team's group, for an OWNER. An ADMIN, a MEMBER and a VIEWER have no such row, and a personal account has no such group.</span></li>
+    <li><i>53</i><span><b>The month</b>: back as far as wanted, and forward to the current month. Months are calendar months in UTC, as the server counts them.</span></li>
+    <li><i>54</i><span><b>What the team shares.</b> Only core-hours follow the month. The other three say how it is now, whatever month is chosen. For an earlier month the first line reads "November 2026, against what the team shares today", because the server keeps no earlier allowance. A Drive with no limit shows only what is stored.</span></li>
+    <li><i>55</i><span><b>Each member's month</b>, in the server's order. A member's own limit on core-hours is under their figure, when they have one. Somebody who left is still listed for what they used. Use that belongs to no member is a line of its own, "Not tied to a member".</span></li>
+    <li><i>56</i><span><b>Private work</b> is in these amounts and nowhere else. No title of any session, task or sandbox is on this page.</span></li>
+    <li><i>57</i><span>What the team shares stays above it, with 0 core-hours used.</span></li>
+    <li><i>58</i><span>It asks the server nothing.</span></li>
+  </ul>
+  <p class="cap"><b>Beside Settings, Billing</b> (<code>docs/mocks/account-billing</code>): the plan, seats, price, balance, spend cap and extra usage are there and not here. Billing counts core-hours for the paid period and in money; this page counts a calendar month and names who used them.</p>
 </section>
 
 </body>

@@ -3,6 +3,7 @@ package io.orbitd.android.core.schedule
 import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.schedule.ScheduleCopy as C
+import io.orbitd.android.core.teams.TeamAccounts
 import java.time.Duration
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -862,13 +863,17 @@ object ScheduleDisplay {
     data class HistoryWho(val who: String, val text: String)
 
     /** Who a history entry names: You, Session or Run — and You allowed for a change a session or a run asked for that
-     * grew the envelope, which only the owner's Allow can apply (§4). */
-    fun historyWho(changedBy: String, before: JsonObject?, after: JsonObject?, l10n: OrbitL10n = EN): HistoryWho {
+     * grew the envelope, which only the owner's Allow can apply (§4). A team names the member who allowed it, and says a member
+     * made a change by hand, which keeps nobody. */
+    fun historyWho(changedBy: String, before: JsonObject?, after: JsonObject?, l10n: OrbitL10n = EN, allowedByUserId: String? = null,
+        reader: TeamAccounts.Reader? = null): HistoryWho {
         if (changedBy != "USER") {
             val b = ScheduleEnvelope.parse(before?.get("envelope"))
             val a = ScheduleEnvelope.parse(after?.get("envelope"))
-            if (b != null && a != null && widenedParts(b, a).isNotEmpty()) return HistoryWho("ALLOWED", l10n.t(C.History.who.getValue("ALLOWED")))
-        }
+            if (b != null && a != null && widenedParts(b, a).isNotEmpty()) return HistoryWho("ALLOWED",
+                reader?.decidedBy(allowedByUserId, l10n)?.let { l10n.t(C.History.whoMember.getValue("ALLOWED"), mapOf("name" to it)) }
+                    ?: l10n.t(C.History.who.getValue("ALLOWED")))
+        } else if (reader != null) return HistoryWho("USER", l10n.t(C.History.whoMember.getValue("USER")))
         return HistoryWho(changedBy, word(C.History.who, changedBy, l10n))
     }
 
@@ -978,10 +983,12 @@ object ScheduleDisplay {
     /** The change line in a session: "Changed Codex stable check: time 10:00 → 09:00", or for an end "Ended Release 2.0
      * freeze watch: goal reached · by this run". */
     fun changeLineText(title: String, revision: Int, changedBy: String, before: JsonObject?, after: JsonObject,
-                       names: Map<String, String> = emptyMap(), l10n: OrbitL10n = EN): String {
+                       names: Map<String, String> = emptyMap(), l10n: OrbitL10n = EN, reader: TeamAccounts.Reader? = null): String {
         if (asString(after["state"]) == "ENDED") {
             val reason = endedReasonText(after["endedReason"], l10n)
-            val by = l10n.t(when (changedBy) { "RUN" -> C.Record.byThisRun; "USER" -> C.Record.byYou; else -> C.Record.byASession })
+            // A change by hand keeps nobody: a team says a member made it.
+            val by = reader?.takeIf { changedBy == "USER" }?.decidedBy(null, l10n)?.let { l10n.t(C.Record.byMember, mapOf("name" to it)) }
+                ?: l10n.t(when (changedBy) { "RUN" -> C.Record.byThisRun; "USER" -> C.Record.byYou; else -> C.Record.byASession })
             return l10n.t(C.Record.ended, mapOf("title" to title, "reason" to reason, "by" to by))
         }
         val parts = recordParts(revision, before, after, names, l10n)
@@ -989,14 +996,16 @@ object ScheduleDisplay {
         return l10n.t(C.Record.changed, mapOf("title" to title, "change" to change))
     }
 
-    fun changeLineText(record: ScheduleChangeRecord, names: Map<String, String> = emptyMap(), l10n: OrbitL10n = EN): String =
-        changeLineText(record.title, record.revision, record.changedBy, record.before, record.after, names, l10n)
+    fun changeLineText(record: ScheduleChangeRecord, names: Map<String, String> = emptyMap(), l10n: OrbitL10n = EN,
+                       reader: TeamAccounts.Reader? = null): String =
+        changeLineText(record.title, record.revision, record.changedBy, record.before, record.after, names, l10n, reader)
 
     /** The change line's parts for drawing: "Changed " + bold title + ": rest". */
     data class ChangeLineParts(val lead: String, val title: String, val rest: String)
 
-    fun changeLineParts(record: ScheduleChangeRecord, names: Map<String, String> = emptyMap(), l10n: OrbitL10n = EN): ChangeLineParts {
-        val text = changeLineText(record, names, l10n)
+    fun changeLineParts(record: ScheduleChangeRecord, names: Map<String, String> = emptyMap(), l10n: OrbitL10n = EN,
+                        reader: TeamAccounts.Reader? = null): ChangeLineParts {
+        val text = changeLineText(record, names, l10n, reader)
         val at = if (record.title.isEmpty()) -1 else text.indexOf(record.title)
         if (at < 0) return ChangeLineParts(text, "", "")
         return ChangeLineParts(text.substring(0, at), record.title, text.substring(at + record.title.length))

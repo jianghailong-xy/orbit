@@ -1,6 +1,9 @@
 package io.orbitd.android.composer
 
 import io.orbitd.android.core.protocol.Wire
+import io.orbitd.android.core.teams.AccountRole
+import io.orbitd.android.teams.accountsAs
+import java.io.File
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -120,6 +123,20 @@ class MachineSetupTest {
                 nowMs = nowMs,
             )
         )
+    }
+
+    /** A workspace is a team's owners' and admins' to make (apiserver auth/team-role-cases.ts), so nobody else has a machine to set up. */
+    @Test fun onlyWhoMayMakeAWorkspaceHasAMachineToSetUp() {
+        val austin = json("""{"id":"r-austin","name":"orbit@austin","online":true}""")
+        val offered = (listOf(null) + AccountRole.entries).associateWith { role ->
+            val accounts = accountsAs(role)
+            MachineSetup.machinesToSetUp(listOf(austin), emptyList(), nowMs = nowMs, manages = accounts.manages).map { it.id }
+        }
+        assertEquals(mapOf(null to listOf("r-austin"), AccountRole.VIEWER to emptyList(), AccountRole.MEMBER to emptyList(),
+            AccountRole.ADMIN to listOf("r-austin"), AccountRole.OWNER to listOf("r-austin")), offered)
+        val shell = generateSequence(File(System.getProperty("user.dir")).absoluteFile) { it.parentFile }
+            .map { File(it, "app/src/main/kotlin/io/orbitd/android/MainActivity.kt") }.first { it.isFile }.readText()
+        assertTrue("the drawer asks with the reader's role", Regex("MachineSetup\\.machinesToSetUp\\([^)]*manages = accounts\\.manages\\)").containsMatchIn(shell))
     }
 
     /** docs/workspace-machines-design.md §2: a machine attached to a GitHub workspace, primary or not, has a workspace to open. */

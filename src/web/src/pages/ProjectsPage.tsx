@@ -134,6 +134,7 @@ import { useLocale } from '../lib/locale';
 import { localizedAgo } from '../lib/cardAgo';
 import { formatUiNumber } from '@orbit/shared';
 import { t as englishT, type createTranslator, type PlainMessageKey } from '@orbit/shared';
+import { useDecidedBy } from '../lib/teamAccount';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
@@ -174,6 +175,7 @@ interface Project extends WorkAccess {
   integration?: ProjectListIntegration | null;
   coordinatorActivity?: ProjectListCoordinatorActivity | null;
   doneBy?: 'OWNER' | 'DERIVED' | null;
+  doneById?: string | null;
   doneAt?: string | null;
   acceptedGaps?: readonly Record<string, unknown>[] | null;
 }
@@ -445,6 +447,7 @@ export const PROJECTS_REFRESH_MS = 60_000;
  *  and Cancelled are separate, flat history views ordered by latest activity. */
 export function ProjectsPage() {
   const { t, resolved } = useLocale();
+  const decidedBy = useDecidedBy();
   // Both lifecycle and the OPEN operational view are navigation state: either selection must
   // survive refresh and a visit to one of its project details. Open/All stays the clean URL.
   const [statusParams, setStatusParams] = useSearchParams();
@@ -778,7 +781,7 @@ export function ProjectsPage() {
                         <Badge tone={tagTone(STATUS_COLOR[p.status])}>{t(STATUS_TAG[p.status])}</Badge>
                       ) : null}
                       {p.status === 'DONE' ? (
-                        <span className="project-row-done-provenance">{doneProvenance(p, t)}</span>
+                        <span className="project-row-done-provenance">{doneProvenance(p, t, decidedBy)}</span>
                       ) : null}
                     </div>
                     <div className="project-row-goal">{goal}</div>
@@ -1198,6 +1201,7 @@ function useRevealAnchor(hash: string, key: string): void {
  *  which is the account owner's alone to record, and deleting it. */
 export function ProjectDetailPage() {
   const { t } = useLocale();
+  const decidedBy = useDecidedBy();
   const params = useParams();
   const location = useLocation();
   // The route param can still arrive as a raw UUID (an old bookmark, a pasted link), so normalize
@@ -1321,7 +1325,7 @@ export function ProjectDetailPage() {
                 <Badge tone="gold">{projectDoneCopy(t).readyToClose}</Badge>
               ) : null}
               {p.status === 'DONE' ? (
-                <span className="project-done-provenance">{doneProvenance(p, t)}</span>
+                <span className="project-done-provenance">{doneProvenance(p, t, decidedBy)}</span>
               ) : null}
               {/* Sharing and the project's own actions share one ⋯ menu at the end of the row: the
                   owner's status records, a start that needs no plan, and Delete — each listed only

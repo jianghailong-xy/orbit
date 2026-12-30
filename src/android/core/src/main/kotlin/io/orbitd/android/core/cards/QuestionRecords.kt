@@ -1,6 +1,8 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.core.teams.TeamAccounts
 import kotlinx.serialization.json.*
 
 /**
@@ -31,6 +33,9 @@ object QuestionRecords {
     val REPLIED_IN_CHAT: String get() = englishWords.t(Sessions.approvalQuestionReplied)
     /** Over the words typed instead of a listed option, once the card opens. */
     val YOUR_ANSWER: String get() = englishWords.t(Sessions.ownerRequestYourAnswer)
+    /** The same for [reader]: the transcript keeps nobody's name with an answer, so a team says a member gave it. */
+    fun typedAnswerLabel(l10n: OrbitL10n, reader: TeamAccounts.Reader?): String =
+        reader?.decidedBy(null, l10n)?.let { l10n.t(Sessions.ownerRequestMemberAnswer, mapOf("name" to it)) } ?: l10n.t(Sessions.ownerRequestYourAnswer)
     /** Beside a question that took several picks: the words the question card itself uses. */
     val MULTIPLE_CHOICE: String get() = englishWords.t(Sessions.approvalQuestionMultiple)
 

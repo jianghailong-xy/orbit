@@ -3,6 +3,7 @@
 package io.orbitd.android.wiki
 
 import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.teams.TeamAccounts
 import io.orbitd.android.i18n.LocalOrbitL10n
 
 import androidx.compose.animation.animateContentSize
@@ -44,6 +45,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
+import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.launch
 
@@ -213,7 +215,7 @@ internal fun WikiDocPage(doc: WikiDoc, github: String?, written: Pair<Int, Int>?
             actions.openEntry(id)
         })
     }
-    val why = openMark?.let { markNote(doc, it, l10n) }
+    val why = openMark?.let { markNote(doc, it, l10n, LocalAccounts.current.reader) }
     if (why != null) ModalBottomSheet(onDismissRequest = { openMark = null }, modifier = Modifier.testTag("wiki-doc-mark-bubble")) {
         WikiDocMarkBubble(why, openFootnote = { n ->
             openMark = null
@@ -230,10 +232,10 @@ private fun viaEntry(doc: WikiDoc, note: WikiDocFootnote): WikiDocViaEntry? =
     note.viaEntryId?.let { id -> doc.entries.orEmpty().firstOrNull { it.id == id } }
 
 /** Why a tapped sentence wears its mark, or nothing for a place the document no longer has. */
-private fun markNote(doc: WikiDoc, mark: WikiDocOpenMark, l10n: OrbitL10n): WikiDocLogic.MarkNote? {
+private fun markNote(doc: WikiDoc, mark: WikiDocOpenMark, l10n: OrbitL10n, reader: TeamAccounts.Reader?): WikiDocLogic.MarkNote? {
     val section = doc.sections.orEmpty().firstOrNull { it.key == mark.section } ?: return null
     val sentence = section.blocks.orEmpty().getOrNull(mark.block)?.sentences.orEmpty().getOrNull(mark.sentence) ?: return null
-    return WikiDocLogic.markNote(sentence, section, doc, l10n = l10n)
+    return WikiDocLogic.markNote(sentence, section, doc, l10n = l10n, reader = reader)
 }
 
 /** A row to the middle of the list, as iOS's `scrollTo(_, anchor: .center)` puts it. */
@@ -482,7 +484,7 @@ private fun DocFootnoteRow(note: WikiDocFootnote, entry: WikiDocViaEntry?, open:
             Text(note.quote?.let(WikiDocLogic::quoted) ?: WikiDocCopy.noQuoteGiven(l10n), Modifier.semantics { contentDescription = note.quote ?: WikiDocCopy.noQuoteGiven(l10n).removePrefix("— ") },
                 style = WikiType.subtext, color = WikiPalette.secondary,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, textDecoration = if (note.verdict == "not_found") TextDecoration.LineThrough else null)
-            if (entry != null) Text("via ${entry.title}${WikiDocLogic.viaEntryStatus(entry, l10n = l10n)?.let { " · $it" } ?: ""}", style = WikiType.meta,
+            if (entry != null) Text("via ${entry.title}${WikiDocLogic.viaEntryStatus(entry, l10n = l10n, reader = LocalAccounts.current.reader)?.let { " · $it" } ?: ""}", style = WikiType.meta,
                 color = WikiPalette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -494,7 +496,7 @@ private fun DocFootnoteRow(note: WikiDocFootnote, entry: WikiDocViaEntry?, open:
 private fun DocEntryRow(entry: WikiDocViaEntry, doc: WikiDoc, summaries: Map<String, String>, open: () -> Unit) {
     val l10n = LocalOrbitL10n.current
     val gone = entry.status == "rejected" || entry.status == "retired" || entry.status == "superseded"
-    val line = if (gone) WikiDocLogic.viaEntryNote(entry, doc, l10n = l10n) else summaries[wikiKey(entry.id)]
+    val line = if (gone) WikiDocLogic.viaEntryNote(entry, doc, l10n = l10n, reader = LocalAccounts.current.reader) else summaries[wikiKey(entry.id)]
     Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp)
         .testTag("wiki-doc-entry:${entry.id}"), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

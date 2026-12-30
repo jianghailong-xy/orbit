@@ -3239,6 +3239,9 @@ struct NewSessionView: View {
         .toolbar {
             if workspaceTitleInBar {
                 ToolbarItem(placement: .principal) { WorkspaceTitle(name: agent.name) }
+                if app.accounts.several {
+                    ToolbarItem(placement: .topBarTrailing) { PageAccountChip(maxWidth: 92) }
+                }
             }
         }
         #endif

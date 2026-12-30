@@ -5,6 +5,7 @@ import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.i18n.generated.Projects
 import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.realtime.RunEvent
+import io.orbitd.android.core.teams.TeamAccounts
 import kotlinx.serialization.json.*
 import java.time.Instant
 import java.time.ZoneId
@@ -24,7 +25,7 @@ data class CriterionRun(val side: Side, val text: String) {
  * The receipt an answered criteria proposal leaves (OrbitKit `CriteriaDecisionReceiptCard`, web `CriteriaDecisionReceipt`): orange like
  * the question it answers (decision D1 A), the verdict and its check mark green, and under it, folded, what the answer was about.
  */
-open class CriteriaReceiptWords(val l10n: OrbitL10n) {
+open class CriteriaReceiptWords(val l10n: OrbitL10n, private val reader: TeamAccounts.Reader? = null) {
     protected fun t(key: String, args: Map<String, Any> = emptyMap()) = l10n.t(key, args)
 
     val heading get() = t(Sessions.approvalDecisionRecorded)
@@ -48,7 +49,12 @@ open class CriteriaReceiptWords(val l10n: OrbitL10n) {
     fun line(settled: JsonObject, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String {
         val at = settled.text("decidedAt").orEmpty()
         val time = OwnerReview.receiptTime(at, now, zone, locale) ?: at
-        return t(if (settled.text("decision") == "APPROVE") Projects.criteriaDecisionApprovedByYou else Projects.criteriaDecisionRefusedByYou,
+        val approved = settled.text("decision") == "APPROVE"
+        reader?.decidedBy(settled.text("decidedById"), l10n)?.let { name ->
+            return t(if (approved) Projects.criteriaDecisionApprovedByMember else Projects.criteriaDecisionRefusedByMember,
+                mapOf("name" to name, "time" to time))
+        }
+        return t(if (approved) Projects.criteriaDecisionApprovedByYou else Projects.criteriaDecisionRefusedByYou,
             mapOf("time" to time))
     }
 
@@ -152,23 +158,29 @@ object CriteriaReceipt : CriteriaReceiptWords(OrbitL10n(UiLanguage.EN)) {
  * `AcceptanceConfirmationReceipt`): blue, a green tick, what it was — "You started the project on 5 criteria", or what a later
  * confirmation confirmed — the settings a start was pressed with, who and when, and the fold of what was confirmed.
  */
-open class StartReceiptWords(val l10n: OrbitL10n) {
+open class StartReceiptWords(val l10n: OrbitL10n, private val reader: TeamAccounts.Reader? = null) {
+    /** The member of a team who confirmed, where that is not the reader. */
+    private fun member(confirmation: JsonObject) = reader?.decidedBy(confirmation.text("confirmedById"), l10n)
+
     val heading get() = l10n.t(Sessions.approvalDecisionRecorded)
 
     /** A start says it started the project; any other confirmation says what it confirmed (OrbitKit `receiptLine`). */
     fun line(confirmation: JsonObject): String =
-        if (StartReceipt.isStart(confirmation)) CardPreviews.startedLine(StartReceipt.count(confirmation), l10n)
-        else CardPreviews.reconfirmedLine(StartReceipt.count(confirmation), confirmation.obj("changes"), l10n)
+        if (StartReceipt.isStart(confirmation)) CardPreviews.startedLine(StartReceipt.count(confirmation), l10n, member(confirmation))
+        else CardPreviews.reconfirmedLine(StartReceipt.count(confirmation), confirmation.obj("changes"), l10n, member(confirmation))
 
     /** "by you at 11/16 23:45"; "by you" where the moment cannot be read (OrbitKit `receiptStamp`). */
     fun stamp(time: String?) = if (time == null) l10n.t(Projects.confirmReceiptByYou) else l10n.t(Projects.confirmReceiptByYouAt, mapOf("time" to time))
 
-    fun stamp(confirmation: JsonObject, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()) =
-        stamp(confirmation.text("confirmedAt")?.let { OwnerReview.receiptTime(it, now, zone, locale) })
+    fun stamp(confirmation: JsonObject, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String {
+        val time = confirmation.text("confirmedAt")?.let { OwnerReview.receiptTime(it, now, zone, locale) }
+        val name = member(confirmation) ?: return stamp(time)
+        return l10n.t(Projects.confirmReceiptByMemberAt, mapOf("name" to name, "time" to (time ?: confirmation.text("confirmedAt").orEmpty())))
+    }
 
     /** The fold: what this confirmed, numbered, with its note and seal (`CardPreviews.receipt`). */
     fun fold(confirmation: JsonObject): AcceptanceReceipt? =
-        CardPreviews.receipt(confirmation, StartReceipt.count(confirmation), confirmation.text("criteriaDigest"), l10n)
+        CardPreviews.receipt(confirmation, StartReceipt.count(confirmation), confirmation.text("criteriaDigest"), l10n, member(confirmation))
 }
 
 object StartReceipt : StartReceiptWords(OrbitL10n(UiLanguage.EN)) {
@@ -191,7 +203,9 @@ data class ProjectStartedTask(val id: String, val title: String)
 /** One project start, as the control plane recorded it beside the turn (`projectStarted`; OrbitKit `ProjectStarted`, web
  * `parseProjectStarted`). A payload that is not a card parses as nothing. */
 data class ProjectStarted(val by: String, val projectId: String, val projectTitle: String, val criteriaCount: Int?,
-    val held: List<ProjectStartedTask>, val heldCount: Int, val settings: JsonObject?, val differsFromRequest: List<String>) {
+    val held: List<ProjectStartedTask>, val heldCount: Int, val settings: JsonObject?, val differsFromRequest: List<String>,
+    /** The person who confirmed; null for the switch, and from a server that predates it. */
+    val confirmedById: String? = null) {
     companion object {
         // `automatic` is not among them: every project is Automatic, so an old record that lists it marks nothing.
         private val settingKeys = listOf("line", "maxConcurrentTasks", "mergeCheckCommand")
@@ -208,7 +222,8 @@ data class ProjectStarted(val by: String, val projectId: String, val projectTitl
             val settings = card.obj("settings")?.takeIf(::readable)
             return ProjectStarted(by, projectId, title, count(card["criteriaCount"]), held,
                 maxOf(count(card["heldCount"]) ?: 0, held.size), settings,
-                if (settings == null) emptyList() else settingKeys.filter { it in card.strings("differsFromRequest") })
+                if (settings == null) emptyList() else settingKeys.filter { it in card.strings("differsFromRequest") },
+                card.text("confirmedById"))
         }
 
         /** Settings this build can read, or none: drawn whole or not at all. `automatic` is not needed: a record may leave it out. */
@@ -225,7 +240,7 @@ data class ProjectStarted(val by: String, val projectId: String, val projectTitl
 }
 
 /** What the Project started card says (OrbitKit `ProjectStartedCard`, web `ProjectStartedCard.tsx`). */
-open class ProjectStartedWords(val l10n: OrbitL10n) {
+open class ProjectStartedWords(val l10n: OrbitL10n, private val reader: TeamAccounts.Reader? = null) {
     protected fun t(key: String, args: Map<String, Any> = emptyMap()) = l10n.t(key, args)
 
     val startedLabel get() = t(Projects.startStartedLabel)
@@ -242,10 +257,14 @@ open class ProjectStartedWords(val l10n: OrbitL10n) {
     fun kind(by: String) = if (by == "CONFIRMATION") kindConfirmation else kindSwitch
     fun heldLead(count: Int) = t(Projects.startStartedHeldLead, mapOf("count" to count))
     fun lead(card: ProjectStarted) = if (card.heldCount == 0) noneHeld else heldLead(card.heldCount)
-    fun startedBy(card: ProjectStarted): String = when {
-        card.by == "SWITCH" -> t(Projects.startStartedBySwitch)
-        card.criteriaCount == null -> t(Projects.startStartedByYou)
-        else -> t(Projects.startStartedByConfirming, mapOf("count" to card.criteriaCount))
+    fun startedBy(card: ProjectStarted): String {
+        val name = reader?.decidedBy(card.confirmedById, l10n)
+        val by = if (name != null) mapOf("name" to name) else emptyMap()
+        return when {
+            card.by == "SWITCH" -> t(if (name != null) Projects.startStartedBySwitchByMember else Projects.startStartedBySwitch, by)
+            card.criteriaCount == null -> t(if (name != null) Projects.startStartedByMember else Projects.startStartedByYou, by)
+            else -> t(if (name != null) Projects.startStartedByMemberConfirming else Projects.startStartedByConfirming, by + mapOf("count" to card.criteriaCount))
+        }
     }
     fun showMore(count: Int) = t(Projects.startStartedShowMore, mapOf("count" to count.toString()))
     fun moreInProject(count: Int) = t(Projects.startStartedMoreInProject, mapOf("count" to count.toString()))

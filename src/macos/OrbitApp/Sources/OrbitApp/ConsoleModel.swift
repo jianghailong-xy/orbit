@@ -9133,7 +9133,7 @@ final class ConsoleModel {
     /// with the server's copy of the same record, so nothing stands empty between the press and
     /// the read. A refusal leaves the card standing and says which refusal it met.
     func answerQuestion(_ row: ProjectOpenItemRow, chosen: CoordinatorQuestionChoice?,
-                        text: String, sendAsWritten: Bool = false) async -> OwnerAnswerReceipt? {
+                        text: String, sendAsWritten: Bool = false, readerID: String? = nil) async -> OwnerAnswerReceipt? {
         guard let projectID, let question = row.question,
               let drafted = CoordinatorQuestions.request(question: question, chosen: chosen, text: text)
         else { return nil }
@@ -9144,7 +9144,8 @@ final class ConsoleModel {
             answersRefusedUntranslated[row.itemId] = nil
             questionsAnsweredHere.insert(row.itemId)
             adoptQuestionRecord(CoordinatorQuestions.answeredHere(row: row, question: question,
-                                                                  request: request, receipt: receipt))
+                                                                  request: request, receipt: receipt,
+                                                                  readerID: readerID))
             await refreshRulerQuestions(force: true)
             return receipt
         } catch {

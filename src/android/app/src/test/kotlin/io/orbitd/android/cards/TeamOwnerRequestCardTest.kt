@@ -127,8 +127,16 @@ class TeamOwnerRequestCardTest {
     @Test fun anAnsweredRequestSaysByYouToWhoeverAnswered() {
         val rows = answeredByMei("DONE")
         show(rows, reader = "mei")
+        rows.take(2).forEach { assertTrue(text(it, "outcome"), text(it, "outcome").endsWith(" · by you")) }
         assertTrue(text(rows[2], "by"), text(rows[2], "by").startsWith("by you · "))
         compose.onAllNodesWithText("by Mei", substring = true, useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test fun aDeclinedRequestSaysByYouToWhoeverAnsweredAndNamesTheSessionThatTookItBack() {
+        val (reopen, settings) = answeredByMei("DECLINED")
+        val rows = listOf(reopen, settings.with { put("resolvedByUserId", JsonNull) })
+        show(rows, reader = "mei")
+        assertEquals(listOf("Declined · by you", "Declined · by the session that asked"), rows.map { text(it, "outcome") })
     }
 
     // A long name wraps under the title and outcome, as on iPhone; beside them it took their width. Native graphics: real text widths.
