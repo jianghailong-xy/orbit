@@ -23,7 +23,8 @@ import { landingHoldWorld, sha, type HoldAccount, type HoldCandidate } from '../
 import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import { WatchEvaluatorService } from '../watches/watch-evaluator.service';
 import { WatchesService } from '../watches/watches.service';
-import { releaseHold } from './landing-hold';
+import { approveHold, releaseHold, requestHold } from './landing-hold';
+import { candidateHolds, landingHoldDtos, personReading } from './landing-hold-view';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const [BASE, QUEUED, NEWER, NEWEST] = [sha(), sha(), sha(), sha()];
@@ -595,6 +596,150 @@ test('what waits for a held branch goes in afterwards, one at a time', { skip: !
     await merge(account, off.id);
     process.env.ORBIT_LANDING_HOLD_REPOS = repos;
     assert.equal((await row(off.id)).mergeStatus, 'pending', 'and with the switch off a merge goes in as before');
+  });
+
+  // ── Merge now ──────────────────────────────────────────────────────────────────────────────────
+
+  const letFirst = (scene: Scene, kind: 'SESSION_MERGE' | 'PROJECT_LANDING', id: string) =>
+    line.letFirst({ ownerId: scene.account.ownerId, holdId: scene.hold.id, kind, id, allowedById: scene.account.ownerId });
+  const refusal = (code: string) => (error: unknown) => {
+    assert.equal(((error as { getResponse?(): { code?: string } }).getResponse?.())?.code, code, String(error));
+    return true;
+  };
+  const GOING_IN = { outcome: 'GOING_IN', reason: null, message: null };
+
+  await t.test('a queued merge let in first goes in at once with its commit, and the hold goes on', async () => {
+    const scene = await held();
+    const { account, hold } = scene;
+    const [first, second, unqueued] = [await session(account), await session(account), await session(account)];
+    await merge(account, first.id);
+    await merge(account, second.id);
+    await reported(first.id, second.id);
+    await prisma.session.update({ where: { id: second.id }, data: { branchSha: NEWER, branchCommits: [commit(NEWER, 0), commit(QUEUED, -60)] } });
+    await assert.rejects(letFirst(scene, 'SESSION_MERGE', unqueued.id), refusal('LANDING_HOLD_ITEM_NOT_READY'));
+
+    assert.deepEqual(await letFirst(scene, 'SESSION_MERGE', second.id), GOING_IN, 'past the one asked for earlier');
+    assert.deepEqual(await letFirst(scene, 'SESSION_MERGE', second.id), GOING_IN, 'pressed twice, it goes in once');
+    assert.deepEqual(await pendingOf(account), [second.id]);
+    await assert.rejects(letFirst(scene, 'SESSION_MERGE', first.id), refusal('LANDING_HOLD_BUSY'));
+    // The holder passes meanwhile: one write at a time, so it waits for this one.
+    await pass(scene.holder);
+    assert.equal((await rowOf(scene.holder.id)).state, 'QUEUED_TO_LAND');
+
+    assert.equal((await runnerMerges(account, second.id)).pinnedSourceSha, QUEUED, 'the later commit is not included');
+    assert.equal((await row(second.id)).mergeStatus, 'merged');
+    const after = await holdOf(hold.id);
+    assert.deepEqual([after.state, after.expiresAt, after.extensionCount, after.turnKind], ['HELD', hold.expiresAt, 0, null]);
+    const { letFirst: allowed } = after.figures as { letFirst: Array<Record<string, string>> };
+    assert.deepEqual(allowed.map(({ allowedAt, ...one }) => [one, Number.isFinite(Date.parse(allowedAt!))]),
+      [[{ kind: 'SESSION_MERGE', id: second.id, allowedById: account.ownerId }, true]]);
+    await line.advance();
+    assert.deepEqual([await pendingOf(account), (await row(first.id)).mergeHeldAt !== null], [[], true], 'everything else still waits');
+
+    await world.candidates.promoteQueue((await rowOf(scene.holder.id)).serialKey);
+    assert.equal((await rowOf(scene.holder.id)).state, 'LANDING', 'the holder goes on');
+    await assert.rejects(letFirst(scene, 'SESSION_MERGE', first.id), refusal('LANDING_HOLD_BUSY'));
+    await land(scene.holder);
+    await line.advance();
+    await runnerMerges(account, first.id);
+    await assert.rejects(letFirst(scene, 'SESSION_MERGE', first.id), refusal('LANDING_HOLD_OUTDATED'));
+  });
+
+  await t.test('a landing goes in first once it has passed its checks, and not before', async () => {
+    const scene = await held();
+    const other = await submitted(await newProject(scene.repo, scene.account));
+    const refused = async (state: string) => {
+      assert.equal((await rowOf(other.id)).state, state);
+      const before = await holdOf(scene.hold.id);
+      await assert.rejects(letFirst(scene, 'PROJECT_LANDING', other.id), refusal('LANDING_HOLD_ITEM_NOT_READY'));
+      assert.deepEqual([await holdOf(scene.hold.id), (await rowOf(other.id)).state], [before, state]);
+    };
+    await refused('PREPARING');
+    const { candidate, stepJobIds } = await world.planned(other);
+    await refused('VERIFYING');
+    await world.stepDone(candidate, stepJobIds[0]!);
+    await refused('JUDGING');
+    await prisma.projectIntegrationJob.updateMany({
+      where: { landingId: (await rowOf(other.id)).landingId, state: { in: ['QUEUED', 'RUNNING'] } }, data: { state: 'READY', finishedAt: new Date() },
+    });
+    await pass(candidate);
+    await assert.rejects(letFirst(scene, 'PROJECT_LANDING', scene.holder.id), refusal('LANDING_HOLD_ITEM_NOT_READY'), 'the holder has the branch already');
+
+    assert.deepEqual(await letFirst(scene, 'PROJECT_LANDING', other.id), GOING_IN);
+    assert.equal((await rowOf(other.id)).state, 'LANDING');
+    await land(candidate);
+    await line.advance();
+    const landed = await rowOf(other.id);
+    assert.deepEqual([landed.state, landed.candidateTreeSha], ['LANDED', candidate.tree], 'the tree that was checked');
+    const after = await holdOf(scene.hold.id);
+    assert.deepEqual([after.state, after.expiresAt, after.turnKind], ['HELD', scene.hold.expiresAt, null]);
+  });
+
+  await t.test('Merge now skips the hold and no other gate', async () => {
+    const scene = await held();
+    const { account } = scene;
+    // Its agent may not merge into main: the project has a landing policy.
+    const project = await newProject(scene.repo, account);
+    const forbidden = await session(account);
+    waits(await agentMerge(account, forbidden.id, forbidden.id));
+    await prisma.session.update({ where: { id: forbidden.id }, data: { taskId: project.taskId } });
+    // A runner that cannot merge beside a turn, and a turn that runs; then a runner that is away.
+    const working = await session(account);
+    await merge(account, working.id);
+    await reported(forbidden.id, working.id);
+    const refused = await letFirst(scene, 'SESSION_MERGE', forbidden.id);
+    assert.equal(refused.outcome, 'REFUSED');
+    assert.match(refused.message!, /sealed PLATFORM landing policy/);
+    assert.deepEqual([(await row(forbidden.id)).mergeStatus, (await row(forbidden.id)).mergeHeldAt], ['error', null]);
+
+    await prisma.session.update({ where: { id: working.id }, data: { turnState: 'IN_FLIGHT' } });
+    const { capabilities } = await prisma.runner.findUniqueOrThrow({ where: { id: account.runnerId } });
+    await prisma.runner.update({ where: { id: account.runnerId }, data: { capabilities: capabilities.filter((one) => one !== SESSION_MERGE_BESIDE_TURN_V1) } });
+    assert.deepEqual(await letFirst(scene, 'SESSION_MERGE', working.id), { outcome: 'STILL_WAITING', reason: 'TURN_RUNNING', message: null });
+    await prisma.runner.update({ where: { id: account.runnerId }, data: { capabilities, lastHeartbeatAt: seconds(-600) } });
+    assert.deepEqual(await letFirst(scene, 'SESSION_MERGE', working.id), { outcome: 'STILL_WAITING', reason: 'RUNNER_OFFLINE', message: null });
+    await prisma.runner.update({ where: { id: account.runnerId }, data: { lastHeartbeatAt: new Date() } });
+
+    // A landing that passed on its own, in a project that has asked for the owner's approval since.
+    const other = await judged(await submitted(project));
+    await pass(other);
+    await prisma.projectLandingPolicy.updateMany({ where: { projectId: project.projectId }, data: { authority: 'ASK_OWNER' } });
+    const landing = await letFirst(scene, 'PROJECT_LANDING', other.id);
+    assert.equal(landing.outcome, 'REFUSED');
+    assert.equal((await rowOf(other.id)).state, 'AWAITING_OWNER');
+    const after = await holdOf(scene.hold.id);
+    assert.deepEqual([after.state, after.expiresAt, after.turnKind], ['HELD', scene.hold.expiresAt, null], 'none of them keeps the turn');
+  });
+
+  await t.test('while waiting merges go in nobody is offered a new hold, and once the branch is free they are', async () => {
+    const scene = await held();
+    const { account, hold } = scene;
+    const [asking, plain] = [await judged(await submitted(await newProject(scene.repo, account))), await judged(await submitted(await newProject(scene.repo, account)))];
+    const by = { ownerId: account.ownerId, approvedById: account.ownerId };
+    const request = await requestHold(db, { ownerId: account.ownerId, projectId: asking.project.projectId, candidateId: asking.id, requestedById: account.ownerId });
+    const { id } = await session(account);
+    await merge(account, id);
+    await reported(id);
+    const offered = async () => {
+      const reader = await personReading(prisma, account.ownerId, account.ownerId);
+      const [dto] = await landingHoldDtos(prisma, account.ownerId, [await holdOf(request.id)], reader);
+      const canHold = (await candidateHolds(prisma, account.ownerId, [await rowOf(plain.id)], () => reader)).get(plain.id)!.canHold;
+      return { state: (await holdOf(hold.id)).state, approve: dto!.actions.approve, waitsFor: dto!.request!.waitsFor, takenBy: dto!.request!.takenBy?.candidateId, canHold };
+    };
+    const taken = { approve: false, takenBy: scene.holder.id, canHold: undefined };
+    assert.deepEqual(await offered(), { state: 'HELD', waitsFor: 'HOLD', ...taken });
+    await release(scene);
+    assert.deepEqual(await offered(), { state: 'DRAINING', waitsFor: 'QUEUED_MERGES', ...taken }, 'the merge has yet to go');
+    await line.advance();
+    assert.deepEqual(await offered(), { state: 'DRAINING', waitsFor: 'QUEUED_MERGES', ...taken }, 'it is going in');
+    await assert.rejects(approveHold(db, { ...by, holdId: request.id }), refusal('LANDING_HOLD_TAKEN'));
+    await runnerMerges(account, id);
+    assert.deepEqual(await offered(), { state: 'FREE', approve: true, waitsFor: null, takenBy: undefined, canHold: true });
+
+    // Ended with nothing in line, and not yet declared free: approving works, so it is offered.
+    await prisma.landingHold.update({ where: { id: hold.id }, data: { state: 'DRAINING', freedAt: null } });
+    assert.deepEqual(await offered(), { state: 'DRAINING', approve: true, waitsFor: null, takenBy: undefined, canHold: true });
+    assert.equal((await approveHold(db, { ...by, holdId: request.id })).state, 'HELD');
   });
 
   await t.test('a merge already queued when the branch is held joins the line before a runner starts it', async () => {

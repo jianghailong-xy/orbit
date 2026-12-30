@@ -299,7 +299,7 @@ export async function followCandidateInTx(tx: Prisma.TransactionClient, candidat
 
 // ── Asking, starting, approving ──────────────────────────────────────────────────────────────────
 
-const outdated = (message: string) => new ConflictException({ code: 'LANDING_HOLD_OUTDATED', message });
+export const outdated = (message: string) => new ConflictException({ code: 'LANDING_HOLD_OUTDATED', message });
 
 interface HoldTarget {
   id: string;
@@ -328,7 +328,7 @@ async function readTarget(
   return { ...candidate, repoKey, branchRef: `refs/heads/${branchName(candidate.upstreamRef)}` };
 }
 
-function assertSwitchedOn(repoKey: string | null): asserts repoKey is string {
+export function assertSwitchedOn(repoKey: string | null): asserts repoKey is string {
   if (repoKey && landingHoldEnabled(repoKey)) return;
   throw new ConflictException({
     code: 'LANDING_HOLD_DISABLED',
@@ -397,7 +397,7 @@ export async function requestHold(prisma: PrismaService, input: {
 }
 
 /** A length of time a person chose: 1 minute to 3 hours. */
-function checkedMinutes(name: 'limitMinutes' | 'minutes', minutes: number): number {
+export function checkedMinutes(name: 'limitMinutes' | 'minutes' | 'extendMinutes', minutes: number): number {
   if (Number.isInteger(minutes) && minutes >= 1 && minutes <= LANDING_HOLD_MAX_LIMIT_MINUTES) return minutes;
   throw new BadRequestException(`${name} must be a whole number from 1 to ${LANDING_HOLD_MAX_LIMIT_MINUTES}`);
 }
@@ -618,12 +618,17 @@ async function freeIdleHolds(
   }
 }
 
+/** Whether nothing that waited for the branch of a hold that has ended can still go in, and nothing is moving the branch. */
+export async function lineIsEmpty(db: Prisma.TransactionClient, hold: LandingHold, now: Date): Promise<boolean> {
+  return hold.turnKind === null
+    && !await writeUnderWay(db, hold, new Date(now.getTime() - LANDING_HOLD_LOST_WRITE_MS))
+    && !await nextInLine(db, hold);
+}
+
 /** The same for one hold. Its row is locked first, and a merge joins a line under that lock, so none is missed. */
 async function freeWhenIdle(tx: Prisma.TransactionClient, which: { id: string }, now: Date): Promise<void> {
   const hold = await lockHoldInTx(tx, which.id);
-  if (hold?.state !== 'DRAINING' || hold.turnKind !== null) return;
-  if (await writeUnderWay(tx, hold, new Date(now.getTime() - LANDING_HOLD_LOST_WRITE_MS))) return;
-  if (await nextInLine(tx, hold)) return;
+  if (hold?.state !== 'DRAINING' || !await lineIsEmpty(tx, hold, now)) return;
   await tx.landingHold.update({ where: { id: hold.id }, data: { state: 'FREE', freedAt: now }, select: { id: true } });
 }
 

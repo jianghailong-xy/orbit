@@ -131,6 +131,7 @@ export const PRIVATE_ROW_CASES: Readonly<Record<string, (of: PrivateSet) => Tena
   'POST /landing-holds/:id/approve': (of) => on(of.rows.holdId, {}),
   'POST /landing-holds/:id/decline': (of) => on(of.rows.holdId),
   'POST /landing-holds/:id/extend': (of) => on(of.rows.holdId, {}),
+  'POST /landing-holds/:id/merge-first': (of) => on(of.rows.holdId, { kind: 'PROJECT_LANDING', id: of.rows.candidateId }),
   'POST /landing-holds/:id/release': (of) => on(of.rows.holdId),
 
   // ── what a session asked its person for, and the copy of a secret one was given ──

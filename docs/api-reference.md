@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 52 |
-| `user` | 728 |
+| `user` | 729 |
 | `admin` | 71 |
 | `runner` | 314 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1169** |
+| **Total** | **1170** |
 
 ## Public routes
 
@@ -383,6 +383,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/landing-holds/:id/approve` | body `Object`; path `id` | `LandingHoldController.approve` |
 | `POST` | `/api/landing-holds/:id/decline` | path `id` | `LandingHoldController.decline` |
 | `POST` | `/api/landing-holds/:id/extend` | body `Object`; path `id` | `LandingHoldController.extend` |
+| `POST` | `/api/landing-holds/:id/merge-first` | body `Object`; path `id` | `LandingHoldController.mergeFirst` |
 | `POST` | `/api/landing-holds/:id/release` | path `id` | `LandingHoldController.release` |
 | `POST` | `/api/link-previews` | body `LinkPreviewsDto` | `LinkPreviewsController.read` |
 | `GET` | `/api/managed-runner` | — | `ManagedRunnerController.status` |

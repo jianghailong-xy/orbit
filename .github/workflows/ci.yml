@@ -25,8 +25,8 @@ jobs:
   javascript:
     name: JavaScript
     runs-on: ubuntu-latest
-    # 26-30 min on main by 2026-12-02, and cut off at 30 twice (run 46968579018 in test:upgrade-two-stage).
-    timeout-minutes: 45
+    # 32-44 min on main by 2026-12-30, and cut off at 45 once (run 52794347405, in the web tests).
+    timeout-minutes: 60
     steps:
       # Two removal censuses (evidence-judgment-removal, session-current-work-startup-removal)
       # measure `git show --numstat` over the commit that carries their migration. A shallow

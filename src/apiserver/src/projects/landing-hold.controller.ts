@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query, UseGuards } from '@nestjs/common';
-import type { ExtendLandingHoldBody, TakeLandingHoldBody } from '@orbit/shared';
+import type { ExtendLandingHoldBody, MergeFirstBody, TakeLandingHoldBody } from '@orbit/shared';
 
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { Reads } from '../auth/owner-actor-reads.decorator';
@@ -11,7 +11,7 @@ import { LandingHoldService } from './landing-hold.service';
 
 /**
  * A person's doors to a hold (docs/design/parallel-landing-queue.md §3.12.6). Starting, approving, declining and
- * extending one are the owner's, or in a team an ADMIN's or OWNER's: never a token's, nor a request's that acts for a
+ * extending one, and letting an item go in first, are the owner's, or in a team an ADMIN's or OWNER's: never a token's, nor a request's that acts for a
  * session. An agent has its own two doors (runner-api/runner-landing-holds.controller.ts).
  */
 @UseGuards(JwtAuthGuard)
@@ -101,6 +101,21 @@ export class LandingHoldController {
     @Body() body?: ExtendLandingHoldBody,
   ) {
     return this.holds.extend(user, { holdId: id, minutes: body?.minutes, actingSessionId });
+  }
+
+  /** Merge now: let one ready item go in while the hold goes on. */
+  @PatForbidden('OWNER_INTERACTIVE')
+  @TeamRole('ADMIN')
+  @Post('landing-holds/:id/merge-first')
+  @HttpCode(200)
+  @Reads('actorId', 'ownerId')
+  mergeFirst(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Headers('x-orbit-session-id') actingSessionId: string | undefined,
+    @Body(PublicIdPipe.forFields('id')) body?: Partial<MergeFirstBody>,
+  ) {
+    return this.holds.mergeFirst(user, { holdId: id, kind: body?.kind, id: body?.id, extendMinutes: body?.extendMinutes, actingSessionId });
   }
 
   /** Give the branch back early: an approver, or whoever is in charge of the project that holds it. */

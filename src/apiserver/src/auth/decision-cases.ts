@@ -139,6 +139,7 @@ export const ADMINS: readonly string[] = [
   'POST /landing-holds/:id/approve',
   'POST /landing-holds/:id/decline',
   'POST /landing-holds/:id/extend',
+  'POST /landing-holds/:id/merge-first',
 ];
 
 /** An agent is refused these too, and a team asks for no one member there: why. */

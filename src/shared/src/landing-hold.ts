@@ -3,6 +3,8 @@
  * clients and tools read are listed in docs/design/parallel-landing-queue.md §3.12.6. Times are ISO 8601.
  */
 
+import type { QueuedMergeSkip } from './queued-merge';
+
 /** `REQUESTED` blocks nobody. `DRAINING` and `FREE` have ended; `CLOSED` was a request that never held. */
 export type LandingHoldState = 'REQUESTED' | 'TAKING' | 'HELD' | 'DRAINING' | 'FREE' | 'CLOSED';
 export type LandingHoldOutcome = 'LANDED' | 'FAILED' | 'CANCELLED' | 'EXPIRED' | 'RELEASED' | 'PULL_REQUEST';
@@ -29,8 +31,10 @@ export interface LandingHoldRequestDto {
   maxLimitMinutes: number;
   /** When a hold approved now would end at the proposed limit. */
   proposedUntil: string;
-  /** The landing that already holds the branch. While it is set the request cannot be approved: say the branch is held. */
+  /** The landing whose hold the branch has not come free from. While it is set the request cannot be approved. */
   takenBy: LandingHoldSubject | null;
+  /** What the request waits for while `takenBy` is set: that hold's end, or the merges that waited for it to go in. */
+  waitsFor: 'HOLD' | 'QUEUED_MERGES' | null;
 }
 
 /** What this reader may do with a hold now. */
@@ -39,6 +43,18 @@ export interface LandingHoldActions {
   decline: boolean;
   extend: boolean;
   release: boolean;
+}
+
+/** What Merge now may cost the landing that holds the branch. */
+export interface LandingHoldMergeFirstCost {
+  /** Always true: the branch moves under a landing that is being checked, and only a move that has nothing to do with it is carried. */
+  checksMayStartAgain: true;
+  /** About how long one round of its checks takes; null when none was ever measured. */
+  checkMinutes: number | null;
+  /** Whole minutes until the hold ends. */
+  minutesLeft: number;
+  /** Whether the time left is enough for one more round; null when no round was ever measured. */
+  enoughForARound: boolean | null;
 }
 
 export interface LandingHoldDto {
@@ -56,10 +72,12 @@ export interface LandingHoldDto {
   heldUntil: string | null;
   endedAt: string | null;
   freedAt: string | null;
-  /** Session merges and landings that wait in line for the branch, its own landing not counted; 0 once it is free. */
+  /** What waits in line for the branch: session merges, landings, pull requests and `LAND_PROMOTION` jobs, its own landing not counted; 0 once it is free. */
   waitingCount: number;
   /** Only while REQUESTED. */
   request: LandingHoldRequestDto | null;
+  /** Set while this reader may let a waiting item go in first (`POST /landing-holds/:id/merge-first`): what to say before they do. */
+  mergeFirst: LandingHoldMergeFirstCost | null;
   actions: LandingHoldActions;
 }
 
@@ -73,6 +91,25 @@ export interface TakeLandingHoldBody {
 export interface ExtendLandingHoldBody {
   /** 1 to 180; 30 when absent. */
   minutes?: number;
+}
+
+/** Body of `POST /landing-holds/:id/merge-first`: the queued session merge, by its session, or the checked landing, by its candidate. */
+export interface MergeFirstBody {
+  kind: 'SESSION_MERGE' | 'PROJECT_LANDING';
+  id: string;
+  /** 1 to 180: also adds this much time to the hold. Its end does not move when absent. */
+  extendMinutes?: number;
+}
+
+export interface MergeFirstResponse {
+  /** `STILL_WAITING`: it could not go now and keeps its place. `REFUSED`: a merge gate refused it, and it left the line. */
+  outcome: 'GOING_IN' | 'MERGED' | 'STILL_WAITING' | 'REFUSED';
+  /** Why it is still waiting. */
+  reason: QueuedMergeSkip | null;
+  /** The gate's own sentence. */
+  message: string | null;
+  /** The hold, which goes on. */
+  hold: LandingHoldDto;
 }
 
 /** `GET /landing-holds`: newest first. */

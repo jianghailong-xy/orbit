@@ -1432,6 +1432,8 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     'refuses any acting session first; one compare-and-set on (id, caller, REQUESTED) (projects/landing-hold.ts:565), then read by (id, caller), 404 for another account\'s; projects/landing-hold-access.pg.spec.ts sends another account\'s',
   'POST /landing-holds/:id/extend':
     'refuses any acting session first; one compare-and-set on (id, caller, HELD) (projects/landing-hold.ts:612), then read by (id, caller), 404 for another account\'s; projects/landing-hold-access.pg.spec.ts sends another account\'s',
+  'POST /landing-holds/:id/merge-first':
+    'refuses any acting session first; the hold is read strictly by (id, caller) (projects/landing-hold.service.ts:190), 404 for another account\'s before anything is written; projects/landing-hold-access.pg.spec.ts sends another account\'s',
   'POST /landing-holds/:id/release':
     'refuses any acting session first; read by (id, caller), 404 for another account\'s, before one compare-and-set on (id, caller, TAKING or HELD) (projects/landing-hold.ts:585); projects/landing-hold-access.pg.spec.ts sends another account\'s',
   'POST /owner-requests/:id/decline':
@@ -2129,6 +2131,8 @@ export const TENANT_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
   'GET /projects/:id/landings query candidateId':
     'filtered strictly under (projectId, ownerId, id = candidateId) after verifying project ownership '
     + '(projects/landing-candidate.service.ts:785); another account\'s candidateId answers 404 exactly as an unknown id',
+  'POST /landing-holds/:id/merge-first body id':
+    'the session, or the landing candidate, is read strictly by (id, caller) after the caller\'s own hold (projects/landing-hold.service.ts:97), 404 for another account\'s as for an unknown id, before anything is written; projects/landing-hold-access.pg.spec.ts sends another account\'s',
   'GET /landing-holds query projectId':
     'a filter on a read already held to the caller\'s account (projects/landing-hold.service.ts:109), so another account\'s project lists nothing, as an unknown id does',
   'POST /projects/:id/landings/candidates body taskIds':
