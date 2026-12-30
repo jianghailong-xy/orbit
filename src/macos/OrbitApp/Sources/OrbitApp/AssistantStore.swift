@@ -264,7 +264,8 @@ extension AppModel {
         guard assistantAvailable, let assistant else { return }
         if assistant.panel.isOpen { return assistant.panel.close() }
         assistant.wantsFocus = true
-        Task { await assistant.panel.open() }
+        assistant.panel.setOpen()
+        Task { await assistant.panel.catchUp() }
     }
 
     func closeMacAssistant() {

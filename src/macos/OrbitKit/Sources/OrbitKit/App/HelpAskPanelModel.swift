@@ -132,7 +132,15 @@ public final class HelpAskPanelModel {
 
     /// Open the panel where it was left.
     public func open() async {
-        isOpen = true
+        setOpen()
+        await catchUp()
+    }
+
+    /// The panel is open from here on, before anything is read, so a press right after this one finds it open.
+    public func setOpen() { isOpen = true }
+
+    /// Read what an opened panel shows.
+    public func catchUp() async {
         async let updates: Void = loadUnread()
         await reload()
         await updates
