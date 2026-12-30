@@ -31,6 +31,8 @@ export interface FailureCardPresses extends Partial<Record<SessionFailureAction,
   modelLabel?: string;
   /** Run on another provider: the held Claude account's card. */
   useAnotherProvider?: () => void;
+  /** Connect a model of one's own: the card of a run Orbit's models stopped. */
+  connectOwnModel?: () => void;
   /** A press is already in flight, so none is offered twice. */
   busy?: boolean;
 }

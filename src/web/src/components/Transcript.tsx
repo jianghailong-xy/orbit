@@ -82,6 +82,7 @@ import {
   workflowLaunchReceipt,
   workflowTitle,
   type AskedQuestion,
+  type OrbitModelsStopCode,
   type QuestionOutcome,
   type SubagentRunView,
   type TaskProgress,
@@ -103,6 +104,8 @@ import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 // Re-exported for the modules that have always read them from the transcript.
 export { ExportCtx, Pre, relPath, type ExportMode };
 import { copyText } from '../lib/clipboard';
+import { isOrbitModelsStop } from '../lib/orbitModels';
+import { OrbitModelsStopCard } from './OrbitModelsStopCard';
 import { PENDING_SEND_DELIVERY } from '../lib/acceptedUserTurn';
 import { splitRecordedNote } from '../lib/deliveredMessage';
 import { offersSteerWithdraw, steerDeliveryState, WITHDRAWN_DELIVERY } from '../lib/steerDelivery';
@@ -428,6 +431,8 @@ export interface FreeModelHelp {
   onNeedRetryText?: () => void;
   /** Whether the window holds words of the reader's own bubble to send. */
   retryWordsAreTheReaders?: boolean;
+  /** Connect a model of one's own, under a turn Orbit's own models stopped. */
+  onConnectOwn?: () => void;
 }
 export const FreeModelCtx = createContext<FreeModelHelp | null>(null);
 
@@ -653,7 +658,7 @@ export function hasOpenTranscriptRepairCard(
         openRepair = false;
       }
     } else if (ev.type === 'error') {
-      if (p.code === FREE_MODEL_UNAVAILABLE && typeof p.model === 'string') {
+      if ((p.code === FREE_MODEL_UNAVAILABLE && typeof p.model === 'string') || isOrbitModelsStop(p.code)) {
         openAutoRetry = false;
         continue;
       }
@@ -1113,9 +1118,18 @@ type FreeModelNode = {
   model: string;
   stale?: boolean;
 };
+/** A turn on Orbit's own models that the free use or the day's limit stopped. `stale` as on FreeModelNode. */
+type OrbitModelsStopNode = {
+  kind: 'orbitModelsStop';
+  seq: number;
+  code: OrbitModelsStopCode;
+  message: string;
+  stale?: boolean;
+};
 type Node =
   | ToolNode
   | FreeModelNode
+  | OrbitModelsStopNode
   | TextNode
   | ResultNode
   | MarkerNode
@@ -1581,7 +1595,7 @@ function buildTranscript(
     list.push(liveRetry);
   };
   // The latest free-model failure still offering the next model.
-  let liveFreeModel: FreeModelNode | undefined;
+  let liveFreeModel: FreeModelNode | OrbitModelsStopNode | undefined;
   const outageOver = () => {
     if (liveRetry) liveRetry.stale = true;
     liveRetry = undefined;
@@ -2115,6 +2129,12 @@ function buildTranscript(
         if (p.code === FREE_MODEL_UNAVAILABLE && typeof p.model === 'string' && !parent) {
           outageOver();
           liveFreeModel = { kind: 'freeModel', seq: ev.seq, message: msg, model: p.model };
+          into(parent).push(liveFreeModel);
+          break;
+        }
+        if (isOrbitModelsStop(p.code) && !parent) {
+          outageOver();
+          liveFreeModel = { kind: 'orbitModelsStop', seq: ev.seq, code: p.code, message: msg };
           into(parent).push(liveFreeModel);
           break;
         }
@@ -3517,6 +3537,9 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
       );
     case 'freeModel':
       return <FreeModelCard node={node} />;
+    case 'orbitModelsStop':
+      if (carded && node.seq > carded.after) return null;
+      return <OrbitModelsStopNodeCard node={node} />;
     case 'authError':
       if (carded && !node.settled) return null;
       return <AuthErrorCard message={node.message} seq={node.seq} ts={node.ts} settled={node.settled} />;
@@ -3573,6 +3596,12 @@ function FreeModelCard({ node }: { node: FreeModelNode }) {
       )}
     </div>
   );
+}
+
+/** Why Orbit's own models stopped the turn (docs/mocks/orbit-models/01-first-message). */
+function OrbitModelsStopNodeCard({ node }: { node: OrbitModelsStopNode }) {
+  const help = useContext(FreeModelCtx);
+  return <OrbitModelsStopCard code={node.code} seq={node.seq} live={!node.stale} onConnect={help?.onConnectOwn} />;
 }
 
 function ToolFailureCard({

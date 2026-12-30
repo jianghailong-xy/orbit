@@ -10,8 +10,10 @@ import {
 import { useEffect, useState } from 'react';
 import { useLocale } from '../lib/locale';
 import { CLAUDE_HOLD_URL, isClaudeHold } from '../lib/claudeHold';
+import { isOrbitModelsStop } from '../lib/orbitModels';
 import type { SessionStateSource } from '../lib/sessionState';
 import { FailureCardFrame, type FailureCardFacts, type FailureCardPresses } from './FailureCardFrame';
+import { OrbitModelsStopCard } from './OrbitModelsStopCard';
 import { RunNeverStartedCard } from './RunNeverStartedCard';
 import { AutoRetryCard, AutoRetryCtx, formatClock, formatCountdown, type AutoRetryHelp } from './Transcript';
 
@@ -173,6 +175,8 @@ export function SessionFailureCard({
       />
     );
   }
+  // The run Orbit's own models stopped says what the transcript says for such a turn.
+  if (isOrbitModelsStop(reason?.code)) return <OrbitModelsStopCard code={reason.code} onConnect={presses.connectOwnModel} live />;
   switch (cls) {
     case 'PROVIDER_LIMIT':
     case 'PROVIDER_UNAVAILABLE':
