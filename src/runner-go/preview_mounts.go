@@ -286,15 +286,23 @@ func (m *sessionMount) answerPreview(ctx context.Context, wait string) string {
 		if m.serving.Load() != live {
 			return "" // afterEnd will account for this loss before a new OPEN
 		}
+		if wait == "" {
+			live.connected = true
+			return ""
+		}
 		info := live.reportInfo.Load()
-		if wait != "" && live.mode == mountRO && info != nil && info.standing {
+		if live.mode != mountRO || info == nil || !info.standing {
+			return previewOtherMount
+		}
+		if live.restoredFor == "" || live.restoredFor == wait || live.connected {
 			live.requestReport(true, wait)
 			return ""
 		}
-		if wait != "" {
-			return previewOtherMount
+		// A mount made for a superseded wait can still be on its way up
+		// at the server. End that exact mount before answering the new wait.
+		if _, _, err := m.unmountLocked(false); err != nil {
+			return previewMountFailed
 		}
-		return ""
 	}
 	// A connected entry without a local stream, typically after a process
 	// restart, needs a wait. End only the mount whose id we recorded.

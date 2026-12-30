@@ -72,9 +72,11 @@ func (r *mountRecord) takeAttempt(now time.Time) bool {
 
 type liveMount struct {
 	*mountClient
-	cancel context.CancelFunc
-	done   chan struct{}
-	err    error // published by closing done
+	cancel      context.CancelFunc
+	done        chan struct{}
+	err         error // published by closing done
+	restoredFor string
+	connected   bool // protected by the slot's mu
 	// fate is closed once what became of a write-behind daemon's journal is known (plan W3):
 	// unapplied is the list the daemon left of the changes it had not applied, and unappliedKnown
 	// says whether it left one. A mount written through has nothing to list.
@@ -331,7 +333,7 @@ func (m *sessionMount) startLocked(opts mountOptions, root, waitSince string, at
 		return err
 	}
 	started = true
-	live := &liveMount{mountClient: c, cancel: cancel, done: make(chan struct{}), fate: make(chan struct{}),
+	live := &liveMount{mountClient: c, cancel: cancel, done: make(chan struct{}), fate: make(chan struct{}), restoredFor: waitSince,
 		late: func(commands, lost []string) { m.lateNotice(commands, lost) }}
 	liveRef.Store(live)
 	m.live = live

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -438,6 +439,54 @@ func TestPreviewMountForwardsAnUnmountWhilePending(t *testing.T) {
 	checkRestore(t, m, "")
 }
 
+func TestPreviewMountUnmountInterruptsOpen(t *testing.T) {
+	p, f, wt := previewTestRunner(t)
+	s, _ := previewTestService(t, p, f, wt)
+	enter, release := make(chan struct{}), make(chan struct{})
+	defer close(release)
+	handle := f.fakeRelay.handle
+	f.fakeRelay.handle = func(n int, w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("op") != "mount" {
+			handle(n, w, r)
+			return
+		}
+		conn := relayAccept(t, w, r)
+		if conn == nil {
+			return
+		}
+		defer conn.CloseNow()
+		close(enter)
+		<-release
+	}
+	m, _ := s.mountSlot(previewTestSandbox)
+	opened := make(chan error, 1)
+	go func() {
+		_, _, err := m.acquire(previewTestOptions, true)
+		opened <- err
+	}()
+	select {
+	case <-enter:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no pending OPEN to interrupt")
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.mountOperation("sandbox_unmount", map[string]any{"id": previewTestSandbox})
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil || (<-opened) == nil {
+			t.Fatalf("unmount did not interrupt the pending OPEN: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the pending OPEN held up the unmount")
+	}
+	if q := f.call(1).query; q.Get("op") != "unmount" || q.Has("id") {
+		t.Fatal("the unmount request was not forwarded")
+	}
+}
+
 func TestPreviewMountCapabilityOnlyOnCloud(t *testing.T) {
 	assert := func(want bool) {
 		t.Helper()
@@ -554,5 +603,30 @@ func TestPreviewListDoesNotKeepPerCommandMount(t *testing.T) {
 	stop()
 	if q := f.call(1).query; q.Get("op") != "unmount" || q.Get("id") != live.id {
 		t.Fatal("the session left a per-command mount behind")
+	}
+}
+
+func TestPreviewMountDoesNotReuseAnUnacknowledgedOlderWait(t *testing.T) {
+	p, f, _ := previewTestRunner(t)
+	m := p.testSlot()
+	m.record.Restore = &mountRestore{Mode: mountRO, Local: []string{}, Exclude: []string{".env"}}
+	if err := m.save(); err != nil {
+		t.Fatal(err)
+	}
+	p.reconcile(previewList(previewTestWait))
+	old := f.next(t)
+	p.wg.Wait()
+	if previewReport(t, old).WaitSince != previewTestWait {
+		t.Fatal("the first mount did not answer its own wait")
+	}
+	newWait := "2026-12-30T01:02:04.456Z"
+	p.reconcile(previewList(newWait))
+	next := f.next(t)
+	p.wg.Wait()
+	if q := f.call(1).query; q.Get("op") != "unmount" || q.Get("id") != old.id {
+		t.Fatal("the runner did not end the mount for the superseded wait")
+	}
+	if old.id == next.id || previewReport(t, next).WaitSince != newWait {
+		t.Fatal("the newer wait did not get its own mount")
 	}
 }
