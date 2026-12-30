@@ -251,10 +251,11 @@ func TestBgJobCarriesItsOwnIdSoItsCardsOutliveTheTurn(t *testing.T) {
 	}
 }
 
-// A job has the session's hosted services switch, as its claim says it and never as the caller does. Without it
-// `orbit service` was an unknown command inside a job while the engine's own shell had it, so a job polling
-// `orbit service get` for a state never saw one and never woke its session.
-func TestBgJobCarriesTheSessionsServicesSwitch(t *testing.T) {
+// A job has the session's browser, sandbox, preview and hosted services switches, as its claim says them and never as
+// the caller does. Without them `orbit browser`, `orbit sandbox expose` and `orbit service` were unknown commands
+// inside a job while the engine's own shell had them, so a job polling `orbit service get` for a state never saw one
+// and never woke its session.
+func TestBgJobCarriesTheSessionsSwitches(t *testing.T) {
 	for _, c := range []struct {
 		enabled bool
 		claimed string
@@ -263,7 +264,7 @@ func TestBgJobCarriesTheSessionsServicesSwitch(t *testing.T) {
 		t.Run(c.want, func(t *testing.T) {
 			svc, bg, stop := newTestBgJobService(t)
 			defer stop()
-			svc.job = &ClaimedSession{ServicesEnabled: c.enabled}
+			svc.job = &ClaimedSession{BrowserEnabled: c.enabled, SandboxEnabled: c.enabled, PreviewEnabled: c.enabled, ServicesEnabled: c.enabled}
 			socket := filepath.Join(shortSocketDir(t), "bg.sock")
 			stopService, err := startBgJobService(context.Background(), svc, socket, filepath.Join(t.TempDir(), "bg.token"))
 			if err != nil {
@@ -272,9 +273,9 @@ func TestBgJobCarriesTheSessionsServicesSwitch(t *testing.T) {
 			defer stopService()
 
 			raw, err := bgSocketCall(socket, "test-token", "run", map[string]interface{}{
-				"command": `printf 'SERVICES=[%s]\n' "$ORBIT_SERVICES"`,
+				"command": `echo "SWITCHES=[$ORBIT_BROWSER $ORBIT_SANDBOX $ORBIT_PREVIEW $ORBIT_SERVICES]"`,
 				"kind":    bgKindJob,
-				"env":     map[string]interface{}{envServices: c.claimed},
+				"env":     map[string]interface{}{envBrowser: c.claimed, envSandbox: c.claimed, envPreview: c.claimed, envServices: c.claimed},
 			})
 			if err != nil {
 				t.Fatalf("run failed: %v", err)
@@ -294,7 +295,7 @@ func TestBgJobCarriesTheSessionsServicesSwitch(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if want := "SERVICES=[" + c.want + "]"; !strings.Contains(string(out), want) {
+			if want := "SWITCHES=[" + strings.Join([]string{c.want, c.want, c.want, c.want}, " ") + "]"; !strings.Contains(string(out), want) {
 				t.Fatalf("job environment = %q, want %s", strings.TrimSpace(string(out)), want)
 			}
 		})

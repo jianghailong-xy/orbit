@@ -307,6 +307,9 @@ func (s *bgJobService) handle(req bgSocketRequest) bgSocketResponse {
 			WakeOnStall:  wakeOnStall,
 			// A tool the job runs opens its pages as one the engine's shell runs does (browser_opener.go).
 			BrowserOpener:   job != nil && job.BrowserEnabled && sandbox == "",
+			BrowserEnabled:  job != nil && job.BrowserEnabled,
+			SandboxEnabled:  job != nil && job.SandboxEnabled,
+			PreviewEnabled:  job != nil && job.PreviewEnabled,
 			ServicesEnabled: job != nil && job.ServicesEnabled,
 			Sandbox:         sandbox,
 			Mount:           mount,

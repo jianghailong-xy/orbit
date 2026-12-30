@@ -179,9 +179,9 @@ type bgJobSpec struct {
 	// BrowserOpener: the session's browser is on, so on the Orbit Cloud runner the job's pages open in its shared
 	// Chrome, as they do from the engine's own shell (browser_opener.go).
 	BrowserOpener bool
-	// ServicesEnabled: the session's hosted services are on, so `orbit service` exists inside the job as it does in
-	// the engine's own shell (service_tools.go).
-	ServicesEnabled bool
+	// The session's switches, so `orbit browser`, `orbit sandbox expose` and `orbit service` exist inside the job as
+	// they do in the engine's own shell (browser_tools.go, sandbox_tools.go, service_tools.go).
+	BrowserEnabled, SandboxEnabled, PreviewEnabled, ServicesEnabled bool
 	// Sandbox, when set, is the Orbit Cloud sandbox the command runs in (docs/sandbox-design.md §7.3): the process
 	// is `orbit sandbox exec <id> -- …` with Command as one argv word, run in /work there (sandboxJobArgv).
 	Sandbox string
@@ -546,7 +546,11 @@ func (b *bgTailer) prepareJob(spec bgJobSpec) (*bgPreparedJob, error) {
 	// runner hands out (`newBgJobID`), the spelling `bg_list`/`bg_output` take.
 	cmd.Env = append(cmd.Env, envBgJobID+"="+jobID)
 	cmd.Env = browserOpenerEnv(cmd.Env, spec.BrowserOpener)
-	cmd.Env = append(cmd.Env, envServices+"="+servicesEnv(spec.ServicesEnabled))
+	cmd.Env = append(cmd.Env,
+		envBrowser+"="+browserEnv(spec.BrowserEnabled),
+		envSandbox+"="+sandboxEnv(spec.SandboxEnabled),
+		envPreview+"="+previewEnv(spec.PreviewEnabled),
+		envServices+"="+servicesEnv(spec.ServicesEnabled))
 	if spec.Sandbox != "" {
 		// Where the CLI says which command the sandbox started: the runner's kill names it (killSandboxCommand). The
 		// CLI forwards no variable of this environment into the sandbox (§7.3).
