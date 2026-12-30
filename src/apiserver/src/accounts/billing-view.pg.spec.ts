@@ -78,7 +78,7 @@ test("who reads what of an account's billing", { skip: !URL_, concurrency: 1, ti
   const sandbox = (accountId: string, kind: ManagedSandboxKind, state: 'RUNNING' | 'PURGED' | 'QUEUED', runs: object[] = [], allowanceHold: string | null = null) =>
     db.managedSandbox.create({ data: {
       accountId, kind, state, deploymentId: 'before', imageRef: 'x:1', pvcName: randomUUID(), cpu: 1000, memoryMiB: 1024, diskGiB: 4, allowanceHold,
-      ...(kind === 'MACOS' ? { macosProfile: 'macos26-dev' } : {}), runs: { create: runs as never },
+      ...(kind === 'MACOS' ? { macosProfile: 'macos26-dev', pvcName: null, diskGiB: 0 } : {}), runs: { create: runs as never },
     } });
   /** One hour that ended a day ago, of whatever size used `hours` core-hours. */
   const uses = (accountId: string, hours: number) => sandbox(accountId, 'LINUX', 'PURGED', [{
@@ -90,7 +90,7 @@ test("who reads what of an account's billing", { skip: !URL_, concurrency: 1, ti
   const team = idOf(await api(olga, 'POST', '/api/accounts', { name: `Harbor ${RUN}` }), 'a team');
   const people = {} as Record<AccountRole, CensusAccount>;
   for (const role of ['OWNER', 'ADMIN', 'MEMBER', 'VIEWER'] as const) {
-    const who = await account(role.toLowerCase(), 'MEMBER');
+    const who = await account(`team-${role.toLowerCase()}`, 'MEMBER');
     await db.accountMember.create({ data: { accountId: team, userId: who.userId, role } });
     people[role] = inTeam(who, team);
   }
