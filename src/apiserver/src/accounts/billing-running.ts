@@ -530,11 +530,13 @@ export function decideSandboxBilling(
   return inSandboxAccount(prisma, accountId, (tx) => applySandboxBillingInTx(tx, deploymentId, accountId, at));
 }
 
+async function clearSandboxBillingStoppedInTx(tx: Tx, accountId: string): Promise<void> {
+  await tx.billingLimitState.updateMany({ where: { accountId }, data: { sandboxStoppedAt: null } });
+}
+
 /** Re-arms the owner stop notice if every sandbox stop in a pass threw before completing. */
 export function clearSandboxBillingStoppedMark(prisma: PrismaClient, accountId: string): Promise<void> {
-  return inSandboxAccount(prisma, accountId, async (tx) => {
-    await tx.billingLimitState.updateMany({ where: { accountId }, data: { sandboxStoppedAt: null } });
-  });
+  return inSandboxAccount(prisma, accountId, (tx) => clearSandboxBillingStoppedInTx(tx, accountId));
 }
 
 // ---- hosted service sweep & auto-restart decisions --------------------------------------------------------------------
