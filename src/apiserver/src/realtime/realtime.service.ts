@@ -4,6 +4,7 @@ import { questionsWithCoordinator } from '../sessions/run-question';
 import { sessionQueuedReason } from '../sessions/queued-reason-sql';
 import { KEEP_BACKGROUND_WORK_END_CONTENT } from '../sessions/running-work';
 import { readMergeRecovery, type MergeRecoveryAction, type SessionPhaseFields } from '@orbit/shared';
+import { pinnedMergeCommand } from '../sessions/pinned-merge';
 import { readOneSessionPhaseFields } from '../sessions/session-phase';
 import { readCreatedTasksActive, readOneSessionBackgroundFields } from '../sessions/task-work-carrier';
 import { sandboxQueuedSessions } from '../managed-runners/sandbox-queue';
@@ -2182,8 +2183,9 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
    * user asked to merge into main (mergeStatus='pending'). At-least-once — redelivered each
    * heartbeat until the runner reports an outcome that flips mergeStatus off 'pending'. The
    * workDir comes from the session's workspace; the runner resolves the repo root from it.
+   * `mergesPinned`: this process declared `merge-pinned-commit/v1` (sessions/pinned-merge.ts).
    */
-  async drainMergeRequests(runnerId: string, leaseOwner: string): Promise<MergeCommand[]> {
+  async drainMergeRequests(runnerId: string, leaseOwner: string, mergesPinned = false): Promise<MergeCommand[]> {
     const sessions = await this.prisma.session.findMany({
       where: {
         assignedRunnerId: runnerId,
@@ -2218,6 +2220,7 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
         mergeRecoveryAction: true,
         mergeOperationId: true,
         mergeOperationOwner: true,
+        mergePinnedSha: true,
         finishedAt: true,
         taskId: true,
         ownerId: true,
@@ -2276,7 +2279,12 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
             // tip that is anything else — that comparison needs a repository, so it is made where
             // one exists rather than guessed here. Absent when the work is not under convergence
             // management, which leaves the merge behaving exactly as it always did.
-            ...(await this.requiredSourceSha(s.ownerId, s.taskId)),
+            //
+            // A pinned merge is held to the commit it was queued with instead: queueMerge let it name only
+            // the verified one, and a checkpoint accepted since then is about later work.
+            ...(s.mergePinnedSha
+              ? pinnedMergeCommand(s.mergePinnedSha, mergesPinned)
+              : await this.requiredSourceSha(s.ownerId, s.taskId)),
           };
         }),
     );

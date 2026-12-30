@@ -38,6 +38,7 @@ import { type AbandonedLandingRef, landingCommandFields, landingModeOf } from '.
 import { decidePullRequest, mergeMethodFor, mergeMethodRefused, mergeRefusedForMovedBase, type PullRequestSubject } from './pull-request-door';
 import { githubCheckResult } from '../projects/pull-request-landing';
 import { IntegrationJobRefused } from '../runner-api/integration-job-relay';
+import { pinnedMergeLeftCommits } from '../sessions/pinned-merge';
 import { SessionsService } from '../sessions/sessions.service';
 import {
   SESSION_FIX_ROUNDS,
@@ -944,12 +945,12 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
       const [session] = await tx.$queryRaw<Array<{
         id: string; ownerId: string; taskId: string | null; branch: string | null; mergeStatus: string | null;
         mergePullRequestId: string | null; mergeOperationId: string | null; mergeRequestedBy: string | null;
-        mergeRequestedById: string | null; mergeCheckpointId: string | null;
+        mergeRequestedById: string | null; mergeCheckpointId: string | null; mergePinnedSha: string | null; branchSha: string | null;
       }>>(Prisma.sql`
         SELECT "id", "owner_id" AS "ownerId", "task_id" AS "taskId", "branch", "merge_status" AS "mergeStatus",
                "merge_pull_request_id" AS "mergePullRequestId", "merge_operation_id" AS "mergeOperationId",
                "merge_requested_by" AS "mergeRequestedBy", "merge_requested_by_id" AS "mergeRequestedById",
-               "merge_checkpoint_id" AS "mergeCheckpointId"
+               "merge_checkpoint_id" AS "mergeCheckpointId", "merge_pinned_sha" AS "mergePinnedSha", "branch_sha" AS "branchSha"
           FROM "session"
          WHERE "id" = ${row.sessionId}::uuid AND "owner_id" = ${row.ownerId}::uuid
          FOR UPDATE`);
@@ -958,15 +959,16 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
         data: { state: 'MERGED', mergedSha, mergedBy, mergeMethod, mergedAt: this.now(), observedAt: this.now(), condition: null },
       });
       if (marked.count !== 1 || !session || session.mergeStatus !== 'pull_request' || session.mergePullRequestId !== row.id) return;
+      const leftCommits = pinnedMergeLeftCommits(session, row.sourceSha);
       await tx.session.update({
         where: { id: session.id },
         data: {
           mergeStatus: 'merged',
           mergeError: null,
           mergedAt: this.now(),
-          branchMerged: true,
+          branchMerged: !leftCommits,
           mergedSourceSha: row.sourceSha,
-          baseSha: mergedSha,
+          ...(leftCommits ? {} : { baseSha: mergedSha }),
           mergeRecovery: Prisma.DbNull,
           mergeRecoveryAction: null,
         },

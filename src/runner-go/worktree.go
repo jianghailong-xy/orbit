@@ -360,6 +360,34 @@ func (ops worktreeGitOps) listMergeTargets(repoRoot string) []string {
 	return targets
 }
 
+// defaultMergeTarget is the branch a merge that names no target goes into: main, else master, else "" when the
+// repository has neither. mergeToMain and recoverMerge resolve it here, and the worktree reports name it, so the
+// control plane knows which branch such a merge would move before it hands one out.
+func defaultMergeTarget(repoRoot string) string {
+	return unboundedWorktreeGitOps.defaultMergeTarget(repoRoot)
+}
+
+func (ops worktreeGitOps) defaultMergeTarget(repoRoot string) string {
+	for _, b := range []string{"main", "master"} {
+		if ops.branchExists(repoRoot, b) {
+			return b
+		}
+	}
+	return ""
+}
+
+// defaultMergeTargetForWT is defaultMergeTarget for a worktree's repository; "" for a nil worktree.
+func defaultMergeTargetForWT(wt *Worktree) string {
+	return unboundedWorktreeGitOps.defaultMergeTargetForWT(wt)
+}
+
+func (ops worktreeGitOps) defaultMergeTargetForWT(wt *Worktree) string {
+	if wt == nil {
+		return ""
+	}
+	return ops.defaultMergeTarget(wt.RepoDir)
+}
+
 // mergeTargetsForWT lists a worktree's repo branches usable as merge targets; nil for a nil
 // worktree (a shared-dir session — nothing to merge into).
 func mergeTargetsForWT(wt *Worktree) []string {
@@ -1844,6 +1872,7 @@ func finalizeWorktreeReport(req *RunFinalizeRequest, sessionID string, wt *Workt
 	req.BaseSha = wt.baseSha()
 	// Candidate merge targets for the ended session's "Merge to…" dropdown.
 	req.MergeTargets = mergeTargetsForWT(wt)
+	req.DefaultMergeTarget = defaultMergeTargetForWT(wt)
 	// The tip the work ends on, the finalize commit included: what the control plane freezes as a
 	// finished task's delivered commit (contract §10.5 O-L4). A park checkpoint is not part of it —
 	// the next resume undoes it — so a cancelled run reports the commit under its checkpoint. It is
@@ -2618,13 +2647,7 @@ func mergeToMain(req MergeCommand) (res mergeOutcome) {
 	// Resolve the merge target: the branch the user picked, else auto-detect main → master.
 	target := strings.TrimSpace(req.TargetBranch)
 	if target == "" {
-		for _, b := range []string{"main", "master"} {
-			if branchExists(repoRoot, b) {
-				target = b
-				break
-			}
-		}
-		if target == "" {
+		if target = defaultMergeTarget(repoRoot); target == "" {
 			return mergeOutcome{Status: "error", Message: "no main or master branch in this repo"}
 		}
 	}
@@ -2640,6 +2663,15 @@ func mergeToMain(req MergeCommand) (res mergeOutcome) {
 	sourceSha, err := git(repoRoot, "rev-parse", "--verify", "refs/heads/"+req.Branch)
 	if err != nil || sourceSha == "" {
 		return mergeOutcome{Status: "error", Message: fmt.Sprintf("could not resolve branch %q", req.Branch)}
+	}
+	// A merge that waited its turn goes in with the commit it was queued with (merge_pinned.go). Everything below
+	// reads sourceSha alone, so the commits after it are neither merged nor touched.
+	if req.PinnedSourceSha != "" {
+		pinned, refusal := pinnedMergeSource(repoRoot, req.Branch, sourceSha, req.PinnedSourceSha)
+		if refusal != "" {
+			return mergeOutcome{Status: "error", SourceSha: sourceSha, TargetBranch: target, Message: refusal}
+		}
+		sourceSha = pinned
 	}
 	if !branchExists(repoRoot, target) {
 		if out := ensureMergeTarget(repoRoot, target, req.CreateTarget); out != nil {
