@@ -18,6 +18,7 @@
  *       deployment whose canary passed before, until each one's canary passes again;
  *   (4) TTL and idle: notices five minutes before; sandbox_extend up to 8 hours and refused past it; idle counts
  *       commands, attached clients and the session's turn and jobs (S12), and only commands for the owner's (S17);
+ *   (4b2) a command that starts and ends between two sweeps counts, from its end;
  *   (4c) a sandbox with a preview outlives its session's failed turn until it is idle or reaches its TTL, and stops for
  *       each deliberate end; one with no preview, or only a revoked one, stops for any end;
  *   (4d) the owner's wake of a sandbox with a preview keeps its session, app and URL and tells the session nothing; it is
@@ -48,6 +49,7 @@ import type { PersistentVolumeClaim, Pod } from './kube-client';
 import { SANDBOX_DEPLOYMENT_LABEL, sandboxRunPodName } from './managed-sandbox-pods';
 import { managedRunnerWaitingWork, managedRunnerWork, sleepingRunnersWithDemand } from './managed-runner-work';
 import { SandboxControl } from './sandbox-control';
+import { attachExec, endExec } from './sandbox-exec-records';
 import { SANDBOX_KEEP_DAYS, SANDBOX_TTL_OVER_MAX, SANDBOXES_OFF } from './sandbox-lifecycle';
 import { SANDBOX_NETWORK_UNPROVEN, SANDBOX_RUNTIME_MISSING, SANDBOX_STORAGE_MISSING } from './sandbox-readiness';
 import type { SandboxRuntime } from './sandbox-worker';
@@ -422,6 +424,38 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
     assert.ok(notice.text.includes(`has been idle since ${startedAt.toISOString()}`), 'counted from this run');
     w.later(5 * MINUTE);
     assert.deepEqual((await w.sweepNow()).stopped, [{ id: first.id, reason: 'IDLE' }], 'stopped 15 minutes after this run started');
+  });
+
+  await t.test('(4b2) a command that ran between two sweeps counts: idle time starts at its end', async () => {
+    const w = await readyWorld();
+    const accountId = await w.account();
+    const sessionId = await w.session(accountId);
+    const sandbox = await w.running(accountId, sessionId);
+    // Four seconds long, and over before the next sweep: the supervisor never shows it running.
+    const shortCommand = async () => {
+      const { execId } = await attachExec(db, { accountId, sandboxId: sandbox.id, sessionId, tty: false }, w.clock.now);
+      w.later(4_000);
+      await endExec(db, execId, 'EXITED', 0, w.clock.now);
+      return new Date(w.clock.now);
+    };
+    const idleNotice = (since: Date) => w.told.some((n) => n.key === `sandbox:${sandbox.id}:idle:${since.getTime()}`);
+
+    w.later(9 * MINUTE);
+    const first = await shortCommand();
+    w.later(7 * MINUTE);
+    assert.deepEqual((await w.sweepNow()).stopped, [], '16 minutes into the run, 7 after its command');
+    assert.equal((await w.row(sandbox.id)).lastActiveAt?.getTime(), first.getTime(), "active at the command's end");
+    w.later(3 * MINUTE);
+    await w.sweepNow();
+    assert.ok(idleNotice(first), "told 10 minutes after the command's end");
+
+    // The notice says "unless something runs in it": a short command after it holds the sandbox too.
+    const second = await shortCommand();
+    w.later(14 * MINUTE);
+    assert.deepEqual((await w.sweepNow()).stopped, [], 'the command after the notice held it');
+    assert.ok(idleNotice(second), 'told again for the new stop time');
+    w.later(MINUTE);
+    assert.deepEqual((await w.sweepNow()).stopped, [{ id: sandbox.id, reason: 'IDLE' }], "stopped 15 minutes after the last command's end");
   });
 
   await t.test('(4c) a preview outlives a failed turn until IDLE or TTL, and stops for each deliberate end', async () => {

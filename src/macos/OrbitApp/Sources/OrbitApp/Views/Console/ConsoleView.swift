@@ -648,8 +648,8 @@ struct ConsoleView: View {
                 // What this session waits on — a watch, not a process — above the real shells.
                 WatchingCardStack(sessionID: console.sessionID)
                 // The folded row by the shared rule; its names stop rotating while the band is folded.
-                BackgroundTrayView(procs: console.state.background, progress: console.state.taskProgress,
-                                   row: BackgroundRowRule.row(console.state.background, items: console.state.items,
+                BackgroundTrayView(procs: console.state.backgroundProcesses, progress: console.state.taskProgress,
+                                   row: BackgroundRowRule.row(console.state.backgroundProcesses, items: console.state.items,
                                                               lastAgentTurnStartedAt: console.state.agentTurnStartedAt,
                                                               sessionLive: console.isLive, l10n: l10n),
                                    paused: foldsChrome(console) || foldsBand(console),
