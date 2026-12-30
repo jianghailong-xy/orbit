@@ -59,7 +59,9 @@ internal fun AssistantConversationView(store: AssistantStore, id: String, links:
     LaunchedEffect(scroll) { snapshotFlow { scroll.isScrollInProgress to scroll.value }.collect { (moving, at) -> if (moving) atEnd = at >= scroll.maxValue - near } }
     suspend fun toEnd() = repeat(2) { withFrameNanos {}; scroll.scrollTo(scroll.maxValue) }
     LaunchedEffect(exchanges.size, conversation?.checks?.size) { atEnd = true; toEnd() }
-    LaunchedEffect(conversation?.status, conversation?.draft, scroll.viewportSize) { if (atEnd) toEnd() }
+    // "No" adds Still stuck under the answer, and its admin line once that is read.
+    val vote = exchanges.lastOrNull()?.let { store.votes[AssistantLogic.answerId(id, it.index)] }
+    LaunchedEffect(conversation?.status, conversation?.draft, scroll.viewportSize, vote, store.stuck[id]) { if (atEnd) toEnd() }
     Column(Modifier.fillMaxSize().dismissKeyboardOnTap(rememberDismissKeyboard()).verticalScroll(scroll).padding(horizontal = 16.dp, vertical = 16.dp).testTag("assistant-thread"),
         verticalArrangement = Arrangement.spacedBy(20.dp)) {
         conversation?.failure?.let { failure ->

@@ -10,6 +10,7 @@ from urllib.parse import urlparse, parse_qs
 from pathlib import Path
 import task_card_states
 import composer_refs_fixture
+import assistant_fixture
 
 SESSION='01a0cca7-8609-70ed-a0e2-d4b55b832b60'
 CREATED='01a0cca7-8609-70ed-a0e2-d4b55b832b70'
@@ -45,6 +46,8 @@ class State:
         self.mainCheckout=None
         # The project's landing candidates (GET /projects/:id/landings), which a scenario sets.
         self.landings={'projectId':PROJECT,'candidates':[]}
+        # The Orbit Assistant (assistant_fixture): None is a server without one.
+        self.assistant=None
     def detail(self):
         return {'id':SESSION,'title':'Composer conversation','workspaceId':WORKSPACE,'assignedRunnerId':RUNNER,
             'status':self.status,'runState':self.status,'lifecycleState':'OPEN','provider':'codex','model':'fixture-model',
@@ -98,6 +101,7 @@ class Handler(BaseHTTPRequestHandler):
                           'extraDetail','runnerExtra','providers','pools','retryMessage','rows','me','queuedTurns',
                           'driveChats','driveFab','driveCloud','driveHidden','driveGroups','driveQuestions','mainCheckout','driveUsage','storageUsage','landings','machineTargets']:
                     if k in body: setattr(state,k,body[k])
+                if 'assistant' in body: state.assistant=assistant_fixture.Assistant(body['assistant'])
                 # The task card: this conversation becomes a run of a task in that state, on a branch of its own.
                 if body.get('taskCard'):
                     card=task_card_states.scenarios(SESSION,WORKSPACE)[body['taskCard']]
@@ -124,6 +128,9 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith('/api/drive/entries/') and path.endswith('/download-link'):
             key=path.split('/')[4]
             return self.reply({'path':f'/api/drive/dl/tok-{key}','expiresAt':'2026-11-26T20:30:00Z'})
+        if state.assistant and path.startswith('/api/help/'):
+            with state.lock: answer=state.assistant.write(path,body)
+            return self.reply(answer) if answer is not None else self.reply({'message':'no such question'},404)
         if path.startswith('/api/drive/chats'):
             rest=[x for x in path[len('/api/drive/chats'):].split('/') if x]
             state.drivePosts.append({'path':'/'.join(rest),'body':body})
@@ -250,6 +257,9 @@ class Handler(BaseHTTPRequestHandler):
             except (BrokenPipeError,ConnectionResetError): pass
             self.close_connection=True; return
         if path.startswith('/api/drive/'): return self.drive(url)
+        if state.assistant:
+            with state.lock: answer=state.assistant.get(path)
+            if answer is not None: return self.reply(answer)
         if path in state.taskReads: return self.reply(state.taskReads[path])
         if path=='/api/users/me' and state.me is not None: return self.reply(state.me)
         if path=='/api/workspaces': return self.reply([{'id':WORKSPACE,'name':'Composer fixture','runnerId':RUNNER,'enabled':True}])
