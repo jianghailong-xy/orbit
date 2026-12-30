@@ -68,6 +68,11 @@ included, and a team's account never is. After `POST /api/orbit-models/credit`, 
 in an agent made with it. Once the person has a model of their own, such a session starts on that one, whatever the last session
 was on; Orbit models can still be named. A client shows this offer before OpenCode's free models.
 
+**As built (web).** `OrbitModelCard` is the offer and `OrbitModelsStopCard` has one card for each refusal code in §7. Until
+paying is built, those cards offer **Connect your own** only, and their words do not mention adding money. The model reads
+"Orbit · DeepSeek V4.1 Flash" once the credit is accepted; before that the composer shows the plain model name, as board 01
+draws it. The first-run guide's model step makes the same offer.
+
 ## 4. Models and prices
 
 **First: DeepSeek V4.1 Flash. Then V4 Pro**, only for accounts that pay.
