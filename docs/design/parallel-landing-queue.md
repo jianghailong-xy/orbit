@@ -935,7 +935,25 @@ The two sides are not written the same way:
 - Other hosts are not folded: they may serve different repositories over different transports.
 - An SSH host alias from `~/.ssh/config` does not match, and neither does a workspace without an address. Such a merge is let through (rule 11), and the figures cannot count it.
 
-**Production data.** Not checked yet. The design asks whether every production `workspace.repo_url` matches a binding under this rule; reading production needs the owner's permission.
+**Production data.** Checked once, on 2026-12-30 at 13:12 UTC, with the owner's permission given the same day for one read-only query that returns counts only. No address, account or name was read out. "Matches" means a primary binding of the same account names the same repository.
+
+| | Count |
+| --- | --- |
+| Workspaces not deleted | 66 |
+| … that match a binding exactly as written | 1 |
+| … that match under `canonicalRepoUrl` | 18 |
+| … that match under `landingRepositoryIdentity` | 18 |
+| … whose owner and repository name match a binding but whose address does not (an SSH alias, for example) | 0 |
+| … with an address of a repository no project of the account is bound to | 6 |
+| … with an address, in an account without any binding | 3 |
+| … **without an address** | **39** |
+| Primary bindings; not in canonical form | 288; 0 |
+| Repositories bound in two forms that the folding makes one | 2 |
+
+- Comparing addresses as written would miss 17 of the 18 matches, so both sides have to be normalized.
+- The folding finds no further workspace today, because both forms happen to be bound. It is still needed: a hold is taken under one project's form, and 2 repositories have projects in both.
+- No recorded address is a near miss. What can escape a hold is a workspace with no address. The runner fills it in when the directory is a git checkout with a remote, so many of the 39 may never merge anything, but the query did not ask why they are empty.
+- **Before the switch is turned on** for a repository, whoever turns it on checks that every workspace which merges into it has an address. That is another read of production and needs its own permission.
 
 #### 3.12.6 Names clients and tools read
 
