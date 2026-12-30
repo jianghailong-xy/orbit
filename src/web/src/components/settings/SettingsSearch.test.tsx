@@ -422,6 +422,15 @@ describe('Settings search', () => {
     ]);
   });
 
+  it("finds a team's usage for its owners alone", () => {
+    const sources = { runners: [], keys: [], workspaces: [] };
+    const usage = (team: { name: string; manages: boolean; owns: boolean } | null) =>
+      searchSettings('usage', { ...sources, audited: true, team }).flatMap((g) => g.hits).filter((hit) => hit.to === '/settings/team/usage');
+    expect(usage(null)).toEqual([]);
+    expect(usage({ name: 'Harbor', manages: true, owns: false })).toEqual([]);
+    expect(usage({ name: 'Harbor', manages: true, owns: true })).toHaveLength(1);
+  });
+
   it('finds Sandboxes and Storage under Resources, and Profile under Profile', () => {
     const withBoth = searchSettings('sandbox', { runners: [], keys: [], workspaces: [], drive: true, sandboxes: true });
     expect(withBoth.map((g) => g.title)).toEqual(['Resources']);

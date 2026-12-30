@@ -40,6 +40,36 @@ export interface PushAsMe {
   ask: boolean;
 }
 
+/** What one member, or the whole team, used in a month (GET /account/usage). */
+export interface TeamUse {
+  sandboxCoreHours: number;
+  driveWrittenBytes: number;
+  llm: { inputTokens: number; outputTokens: number; cacheCreationInputTokens: number; cacheReadInputTokens: number; costUsd: number };
+}
+export interface TeamMemberUse extends TeamUse {
+  userId: string;
+  name: string | null;
+  email: string | null;
+  /** Null for somebody who left. */
+  role: AccountRole | null;
+  sandboxCoreHoursCap: number | null;
+}
+export interface TeamUsage {
+  /** `YYYY-MM`, a calendar month in UTC. */
+  month: string;
+  /** What the team shares today, whatever the month. */
+  allowances: { sandboxCoreHours: number | null; driveBytes: number | null; cloudMachines: number; runningSandboxes: number | null };
+  /** The month's use, beside what runs and is stored now. */
+  totals: TeamUse & { runningSandboxes: number; cloudMachines: number; driveUsedBytes: number };
+  members: TeamMemberUse[];
+  unattributed: TeamUse;
+}
+
+/** Only an owner is answered; anybody else gets a 403. */
+export const teamUsageQuery = (teamId: string, month: string) => ({
+  queryKey: ['account', 'usage', teamId, month] as const,
+  queryFn: () => api<TeamUsage>(`/account/usage?month=${month}`),
+});
 export const teamMembersQuery = () => ({
   queryKey: ['account', 'members'] as const,
   queryFn: () => api<{ members: TeamMember[]; invites: TeamInvite[] }>('/account/members'),
