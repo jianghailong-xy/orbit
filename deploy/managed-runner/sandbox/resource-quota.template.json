@@ -19,9 +19,7 @@
       "requests.ephemeral-storage": "__QUOTA_EPHEMERAL_STORAGE__",
       "limits.ephemeral-storage": "__QUOTA_EPHEMERAL_STORAGE__",
       "requests.storage": "__QUOTA_STORAGE__",
-      "sandbox-data-xfs.storageclass.storage.k8s.io/requests.storage": "__QUOTA_STORAGE__",
-      "pods": "__QUOTA_PODS__",
-      "persistentvolumeclaims": "__QUOTA_PVCS__"
+      "pods": "__QUOTA_PODS__"
     }
   }
 }

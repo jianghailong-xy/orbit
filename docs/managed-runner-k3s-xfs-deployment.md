@@ -1154,6 +1154,16 @@ storage keys `512Gi`, `pods` `24` and `persistentvolumeclaims` `48` ([measuremen
 at the time. The object as it was is in `/root/backups/service-budget-before-raise-20261229.json` on `hpc`; to go back, patch its `.spec.hard`
 in again. `sandbox-budget` is unchanged.
 
+### The sandboxes' volume count limit removed (2026-12-30)
+
+The owner removed two keys from `orbit-cloud-sandboxes/sandbox-budget`: `persistentvolumeclaims` (120, full while storage stood
+at 3424Gi of 10Ti) and `sandbox-data-xfs.storageclass.storage.k8s.io/requests.storage` (10Ti, the same figure as
+`requests.storage`, since every claim there is of that class). The second had to go with the first: at 10Ti a refusal would have
+named both storage keys, and `volumeShortfall` answers null to one it does not know, so no stopped sandbox would have been
+deleted to make room. Checked with server-side dry runs of a claim: 8Gi is admitted, and 7Ti is refused naming
+`requests.storage` alone. The object as it was is in
+`/root/backups/sandbox-budget-before-drop-volume-count-20261230T011400Z.json` on `hpc`; to go back, patch its `.spec.hard` in again.
+
 ## Rollback
 
 The Docker profile, the owner's mapping row and the Docker volume are preserved. To roll back: delete the Kubernetes

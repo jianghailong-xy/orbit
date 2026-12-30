@@ -59,9 +59,13 @@ the runner manager's.
   - `__QUOTA_CPU__`, `__QUOTA_MEMORY__` (`requests.memory`), `__QUOTA_MEMORY_LIMIT__` (`limits.memory`), `__QUOTA_EPHEMERAL_STORAGE__`,
     `__QUOTA_STORAGE__` (the volumes of all kept sandboxes, running and stopped) and `__QUOTA_PODS__`: what all
     sandboxes together may hold. On .3 the owner set memory to `32Gi` (2026-12-04; `24Gi` from 2026-12-02) and ephemeral
-    storage to `40Gi` (2026-12-13, for Windows sandboxes, which take 16 GiB each); the other values are the .3 operator's (Q8);
-  - `__QUOTA_PVCS__`: the most volumes the namespace may hold, at most the storage in GiB (a sandbox's disk is at
-    least 4 GiB: half a core at 8 GiB per core), or a smaller bound the operator chooses.
+    storage to `40Gi` (2026-12-13, for Windows sandboxes, which take 16 GiB each); the other values are the .3 operator's (Q8).
+
+  Bound the volumes by `requests.storage` alone (owner, 2026-12-30). A count of them (`persistentvolumeclaims`) fills
+  first and deletes stopped sandboxes while storage is still free. The storage class's own key
+  (`sandbox-data-xfs.storageclass.storage.k8s.io/requests.storage`) says the same as `requests.storage`, and must not be
+  set: a full quota's refusal then names both, the manager does not know the second, and no stopped sandbox is deleted
+  to make room, so every new sandbox waits.
 
   Every sandbox Pod states requests and limits on every container, the canary included, so the quota counts them all.
   A sandbox's Pods request `cpuRequestFactor` (0.5) times its CPU, `memoryRequestFactor` (0.5) times its memory, and
@@ -80,10 +84,10 @@ the runner manager's.
   4 GiB per core (the profile's `sandbox.sizes.memoryGiBPerCore`), and the largest sandbox is "Largest sandbox (CPU
   cores)" in Admin → Sandboxes, 16 by default; the profile holds no CPU or memory ceiling. So at 4 GiB per core a
   quota's CPU requests and memory are best set in that ratio, or the smaller of the two is what binds. A create at 1000 kept is not refused: it recycles the account's oldest stopped sandbox. The quota's
-  `requests.storage` and `persistentvolumeclaims` are therefore what bounds the stopped sandboxes of all accounts.
+  `requests.storage` is therefore what bounds the stopped sandboxes of all accounts.
 
   **A full storage budget deletes the oldest stopped sandboxes** (the owner's decision of 2026-12-15; design §16.13).
-  When the quota refuses a new sandbox's volume on `requests.storage` or `persistentvolumeclaims`, the manager reads
+  When the quota refuses a new sandbox's volume on `requests.storage` (or `persistentvolumeclaims`, if set), the manager reads
   that refusal's own figures (requested, used, limited; it still never reads this object) and deletes the
   deployment's oldest stopped sandboxes, by last stop and of any account, until the volume fits: each becomes
   `PURGED` with purge reason `RECYCLED` ("recycled to make room for a new sandbox" in its history), and its claim is
@@ -92,7 +96,7 @@ the runner manager's.
   not fit even with every stopped sandbox gone deletes nothing and waits as before. Each deletion is a warning in the
   apiserver's log: `sandbox <id> of account <id> (<n> GiB, last stopped <time>) was deleted to make room for sandbox
   <id>`. So a stopped sandbox is kept up to 30 days, and less when the budget is full: to keep stopped sandboxes
-  their 30 days, size `__QUOTA_STORAGE__` and `__QUOTA_PVCS__` for them. A refusal naming any other resource (CPU,
+  their 30 days, size `__QUOTA_STORAGE__` for them. A refusal naming any other resource (CPU,
   memory, Pods) deletes nothing.
 
   **A wake with more CPU grows the volume** (design S26): the manager raises the claim's `requests.storage` to the
