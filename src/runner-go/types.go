@@ -148,6 +148,8 @@ type HeartbeatRequest struct {
 	ConditionSamples []ConditionSample `json:"conditionSamples,omitempty"`
 	// Answers the machine-switch commands until acknowledged on a successful beat.
 	SessionMoveResults []SessionMoveResult `json:"sessionMoveResults,omitempty"`
+
+	PreviewMountRefusals []previewMountRefusal `json:"previewMountRefusals,omitempty"`
 }
 
 // ConditionProbe is one condition whose probe this runner runs (docs/condition-triggers-design.md §4.2), as the
@@ -687,6 +689,9 @@ type HeartbeatResponse struct {
 	// on every answer while the job still runs here. Sent only to a runner that declares bg-owner-stop/v1;
 	// absent when there are none, and from older control planes.
 	StopBackgroundJobs []BgJobStopCommand `json:"stopBackgroundJobs,omitempty"`
+
+	// A missing list leaves the last answer in force. An empty list removes all entries.
+	PreviewMounts []previewMount `json:"previewMounts"`
 	// The snapshots this runner's open forked tasks start from (docs/task-fork-from-session-design.md
 	// §2.6): the keep-alive refs whose snapshot is not listed are this runner's to delete (forkRefGC). A
 	// POINTER because only a present list states anything: absent (an older control plane, a quiet link

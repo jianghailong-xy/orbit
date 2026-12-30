@@ -71,7 +71,7 @@ test('deleting a user and purging an account do what they did with the owner key
   const { account, tenant, ok } = censusFixtures({ run: RUN, db: seedingDb, sql: seeding, server, jwt: new JwtService({ secret: jwtSecret }) });
   const administrator = await account('admin', 'ADMIN');
   const full = await account('a', 'MEMBER');
-  await tenant(full, 'a');
+  const { adminSubjectId } = await tenant(full, 'a');
   ok(await call(server, 'DELETE', '/api/users/me', full.bearer), 'closing the account');
   await seeding.query(`UPDATE "user" SET closed_at = closed_at - interval '8 days' WHERE id = $1`, [full.userId]);
   await server.stop();
@@ -113,9 +113,11 @@ test('deleting a user and purging an account do what they did with the owner key
     const answers = await deleteEach(now);
     assert.deepEqual(answers, await deleteEach(before));
     assert.match(answers[full.userId], /still owns/);
+    // Tenant a-subject sent user feedback and keeps the screenshot (3ec152a8e0); delete is refused like full's census rows.
+    assert.match(answers[adminSubjectId], /still owns/);
     // The rest go, but for the one owner of the team the closed account was a member of (accounts/last-team-owner.ts).
     assert.ok(users.length > 5 && users.every(({ id }) =>
-      id === full.userId || /^deleted: true$|only owner of Team a-joined\./.test(answers[id])), JSON.stringify(answers));
+      id === full.userId || id === adminSubjectId || /^deleted: true$|only owner of Team a-joined\./.test(answers[id])), JSON.stringify(answers));
     assert.deepEqual(await databaseContents(now.sql), await databaseContents(before.sql));
   });
 

@@ -242,7 +242,9 @@ const mountDisclosure = "Untrusted root code in the sandbox can change the workt
 	"change is answered once the sandbox has queued it and reaches the runner behind it, a command's exit waits until " +
 	"its changes are on the runner (5,000 small files take seconds; a 100 MiB write takes about twice as long as on " +
 	"the sandbox's disk), and a first read waits for its bytes at the link's rate. Bulk file generation and large " +
-	"writes belong in the sandbox's local directories, whose contents never reach the worktree."
+	"writes belong in the sandbox's local directories, whose contents never reach the worktree. " +
+	"While Orbit keeps a preview's mount, the programs in that sandbox and the account's other sessions can go on reading those files through it, " +
+	"also with nobody at work in the session."
 const mountAdvice = "Use the mount to read code, to edit a modest number of files, and to build with caches and outputs on the sandbox's " +
 	"volume. Send bulk file generation and large writes to the sandbox's local directories (/work, $HOME, $TMPDIR, or a " +
 	"directory named in mountLocal): nothing written there reaches the worktree, so copy out what the session needs. A " +
