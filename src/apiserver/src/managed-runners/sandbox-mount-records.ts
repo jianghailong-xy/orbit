@@ -230,7 +230,14 @@ async function mountEnded(tx: Prisma.TransactionClient, mount: { sandboxId: stri
  * The mounting runner's report: the directories it does not watch (plan §4) and, from one with preview-mount/v1, that a
  * standing mount is up (§6.14). `stale`: that mount answers a wait that is over, and the caller ends it.
  */
-export async function reportMount(prisma: Db, at: MountAttachment, report: MountReport, cloudRunnerId: string | null): Promise<'heard' | 'stale'> {
+export async function reportMount(
+  prisma: Db,
+  at: MountAttachment,
+  report: MountReport,
+  cloudRunnerId: string | null,
+  now = new Date(),
+  previewsOn = true,
+): Promise<'heard' | 'stale'> {
   await prisma.managedSandboxExec.updateMany({ where: { id: at.execId, mountHolder: at.holder }, data: { mountUnwatched: report.unwatched } });
   if (report.standing !== true) return 'heard';
   return (await inMountAccount(prisma, at.execId, async (tx, mount) => {
@@ -239,7 +246,7 @@ export async function reportMount(prisma: Db, at: MountAttachment, report: Mount
       select: { mountMode: true, session: { select: { id: true, assignedRunnerId: true } } },
     });
     if (!row) return 'heard' as const;
-    return keptMountReported(tx, { ...mount, mode: row.mountMode!, session: row.session }, report.waitSince, cloudRunnerId);
+    return keptMountReported(tx, { ...mount, mode: row.mountMode!, session: row.session }, report, cloudRunnerId, now, previewsOn);
   })) ?? 'heard';
 }
 

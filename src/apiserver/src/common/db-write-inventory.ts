@@ -5610,8 +5610,9 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   // row is written too, it is written before the sandbox's, as takeMountRow does.
   { at: 'managed-runners/kept-mount.ts#clearKeptMount', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount (an unmount somebody asked for, a read-write report), or sessions/sessions.service.ts#moveToWorkspaceLocked, whose unit took the same account lock before its rows' },
   { at: 'managed-runners/kept-mount.ts#keptMountEnded', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount, with the UPDATE that ended the mount (sandbox-mount-records.ts)' },
-  { at: 'managed-runners/kept-mount.ts#keptMountReported', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount (sandbox-mount-records.ts#reportMount)' },
+  { at: 'managed-runners/kept-mount.ts#keptMountReported', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount (sandbox-mount-records.ts#reportMount): marks the sandbox CONNECTED and, for a new mount on a qualifying running preview, sets its managed_sandbox_route back to Starting in the same unit' },
   { at: 'managed-runners/kept-mount.ts#keptMountRefused', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount (preview-mounts.ts#takePreviewMountRefusals): conditional on the wait it names, so a refusal said again, or of an older wait, matches nothing' },
+  { at: 'managed-runners/kept-mount.ts#keptMountTryAgain', under: "managed-runners/managed-sandbox-capacity.ts#inSandboxAccount (sandbox-preview.ts#expose): replaces an overdue or refused wait with a new WAITING timestamp before the route row is updated, or writes nothing to join an active wait" },
   { at: 'wiki-worker/wiki-repo-ops.ts#settleRead', under: 'wiki-worker/wiki-repo-ops.ts#applyWikiRepoOpResult' },
   { at: 'wiki-worker/wiki-repo-ops.ts#notifyRepoOpSettled', under: 'wiki-worker/wiki-repo-ops.ts#applyWikiRepoOpResult and #failWikiRepoOp' },
   // What waits on a job that ended for good — its calls, its repository operations, its run or plan job — settled
