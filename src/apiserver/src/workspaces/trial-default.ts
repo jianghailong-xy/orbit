@@ -6,6 +6,7 @@ import { LOGIN_ENGINES } from '../common/runner-engines';
 import { accountPoolRuntime, keyHasNoModelFor, usableProviderScope } from '../providers/custom-provider';
 import { resolvedCredentialEngines } from '../providers/engine-provider';
 import { ORBIT_MODELS_PROVIDER_SLUG, orbitModelsEnabled } from '../providers/orbit-models';
+import { hasOrbitModelsCredit } from '../providers/orbit-models-credit';
 import { ORBIT_MODELS_SEED, orbitModelsByDefault, orbitModelsOnRunner } from '../providers/orbit-models-offer';
 import { COMPATIBILITY_GUARD_SLUGS } from '../providers/providers.service';
 import { bringsOwnEnvCredential } from '../sessions/engine-signin-preflight';
@@ -25,6 +26,8 @@ import { usablePoolScope } from '../providers/usable-pools';
  * Orbit's own models (docs/orbit-models-design.md §3) are the default by the same two rules, for an owner who has accepted
  * their free credit, and before the trial: with no real model a new session starts on them, and with one it never does
  * because the last session was on them.
+ *
+ * That owner's workspace with no history of its own starts on the real credential as well, and not on the floor.
  *
  * Only a workspace of an owner who has accepted one of the two is read here: such a session cannot exist without that.
  */
@@ -118,7 +121,7 @@ export async function applyTrialDefault(
       seeds.set(workspace.workspaceId, ORBIT_MODELS_SEED);
     } else if (workspace.trial && runner && trialOnRunner(owner, runner, workspace.managed, workspace).eligible) {
       seeds.set(workspace.workspaceId, TRIAL_SEED);
-    } else if (workspace.lastTrial || onOrbitModels) {
+    } else if (workspace.lastTrial || onOrbitModels || (orbitModelsEnabled() && workspace.credit && !seeds.has(workspace.workspaceId))) {
       if (owner.real || envEngine(workspace.env)) {
         replace.push({ workspace, owner });
         continue;
@@ -154,13 +157,15 @@ export async function newWorkspaceTrialSeed(
 ): Promise<AgentProviderSeed | null> {
   if (await orbitModelsByDefault(db, { ownerId, runnerId })) return ORBIT_MODELS_SEED;
   const account = await db.user.findUnique({ where: { id: ownerId }, select: { freeModelTrialConsentedAt: true } });
-  if (!account?.freeModelTrialConsentedAt) return null;
+  const credit = orbitModelsEnabled() && await hasOrbitModelsCredit(db, ownerId);
+  if (!account?.freeModelTrialConsentedAt && !credit) return null;
   const [owner, managed] = await Promise.all([
     ownerModels(db, ownerId),
     db.managedRunner.findUnique({ where: { runnerId }, select: { id: true } }),
   ]);
   const runner = owner.runners.find((row) => row.id === runnerId);
-  return runner && trialOnRunner(owner, runner, !!managed).eligible ? TRIAL_SEED : null;
+  if (credit && owner.real) return realCredentialSeed(db, { ownerId, env: {} }, owner, runner ? signedInEngines(runner) : []);
+  return account?.freeModelTrialConsentedAt && runner && trialOnRunner(owner, runner, !!managed).eligible ? TRIAL_SEED : null;
 }
 
 /** The first login engine the workspace's environment carries a credential for. */
@@ -193,7 +198,7 @@ async function stillReal(
  */
 async function realCredentialSeed(
   db: Prisma.TransactionClient,
-  workspace: ConsentedWorkspace,
+  workspace: Pick<ConsentedWorkspace, 'ownerId' | 'env'>,
   owner: OwnerModels,
   signedIn: LoginEngine[],
 ): Promise<AgentProviderSeed | null> {

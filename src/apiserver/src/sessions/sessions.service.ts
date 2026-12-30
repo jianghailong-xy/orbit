@@ -481,7 +481,7 @@ import {
 } from './session-recovery';
 import { isClaudeRegionError } from '../runners/runner-region';
 import { ORBIT_MODELS_PROVIDER_SLUG } from '../providers/orbit-models';
-import { managedFirstSessionKey, managedInitialProvider } from '../managed-runners/managed-runner-supply';
+import { managedFirstSessionKey } from '../managed-runners/managed-runner-supply';
 import { SANDBOX_NOT_AT_REST, sandboxQueuedSessions } from '../managed-runners/sandbox-queue';
 import {
   MANAGED_RUNNER_DEMAND,
@@ -1797,9 +1797,11 @@ export class SessionsService implements OnModuleDestroy {
     let newWorkspaceProvider: string | undefined;
     if (newWorkspace && !asked.engine && !asked.provider && !opts?.anchor && trialSeed?.provider !== ORBIT_MODELS_PROVIDER_SLUG) {
       const managed = await this.prisma.managedRunner.findUnique({
-        where: { runnerId: newWorkspace.runnerId }, select: { runnerId: true, initialProvider: true },
+        where: { runnerId: newWorkspace.runnerId }, select: { initialProvider: true },
       });
-      if (managed) newWorkspaceProvider = await managedInitialProvider(this.prisma, managed) ?? await managedFirstSessionKey(this.prisma, ownerId, newWorkspace.runnerId) ?? undefined;
+      if (managed) newWorkspaceProvider = managed.initialProvider ?? await managedFirstSessionKey(this.prisma, ownerId, newWorkspace.runnerId) ?? undefined;
+      // Recorded for want of a model of the owner's, which they have now: the seed is that one.
+      if (newWorkspaceProvider === ORBIT_MODELS_PROVIDER_SLUG) newWorkspaceProvider = undefined;
     }
     // §3.2: a session opened from a folder's page is filed in that folder, which has to be one of
     // the caller's folders in the workspace this session is created in. A plain read: a folder
