@@ -271,8 +271,13 @@ they edit, it mounts the worktree read-only and runs the app's dev server on the
   inside the sandbox.
 - **Secrets:** the mount must exclude `.env`, `.env.*`, `*.pem`, `*.key` and any other secret file, by name. Never run
   `python3 -m http.server` on a mount: it serves every file.
-- **Start again fails:** the mount ended with the run, so the app has no files. The agent has to mount and expose again;
-  nothing is reinstalled and the URL stays the same.
+- **Start again on an Orbit Cloud runner:** on a live-edit preview whose start command uses `/mnt/worktree`, the server
+  waits for the runner to remount the session read-only before starting the app. The web UI shows each step (for example
+  *Connecting the app's files*) and, on failure, the files reason before the app's own error, with **Try again** calling
+  the same `expose` path to begin a new wait. **Start again** may wake a sleeping managed runner.
+- **Start again without that path:** self-hosted runners, previews created before the kept-mount release, or previews
+  with no saved mount settings still behave as before: the app may start without files until the agent mounts again.
+  Nothing is reinstalled and the URL stays the same.
 
 `sandbox_expose` takes a `command` from runner `0.2.5-beta.7` on.
 
