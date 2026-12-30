@@ -8,6 +8,7 @@ import io.orbitd.android.NavShell
 import io.orbitd.android.NavShellApplication
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.core.auth.AuthState
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -334,6 +335,36 @@ class AssistantShellTest {
         await { exists("assistant-input") }
         compose.onNodeWithTag("assistant-input").assertTextEquals("Half a question")
         assertTrue(AssistantFake.writes.isEmpty())
+    }
+
+    @Test fun aNewConversationIsNotTakenBackByAQuestionStillOnItsWay() {
+        AssistantFake.said("Why?", "Because.")
+        val held = CompletableDeferred<Unit>().also { NavShell.holdAsk = it }
+        openAssistant()
+        type("Why?")
+        compose.onNodeWithTag("assistant-send").performClick()
+        compose.onNodeWithTag("assistant-new").performClick()
+        await { compose.onAllNodes(hasTestTag("assistant-input") and hasText("Why?")).fetchSemanticsNodes().isEmpty() }
+        type("Another one")
+        val reads = NavShell.calls.count { it == "GET help/ask/conversations" }
+        held.complete(Unit)
+        await { NavShell.calls.count { it == "GET help/ask/conversations" } > reads }
+        assertTrue("the new conversation is still on screen", exists("assistant-new-conversation"))
+        assertNull(store().askId)
+        compose.onNodeWithTag("assistant-input").assertTextEquals("Another one")
+        compose.onNodeWithTag("assistant-send").assertIsEnabled()
+    }
+
+    @Test fun aQuestionRefusedAfterNewConversationComesBackWithItsWords() {
+        val held = CompletableDeferred<Unit>().also { NavShell.holdAsk = it }
+        openAssistant()
+        type("Why?")
+        AssistantFake.refuse = 429 to "Too many questions. Try again in a minute."
+        compose.onNodeWithTag("assistant-send").performClick()
+        compose.onNodeWithTag("assistant-new").performClick()
+        held.complete(Unit)
+        await { exists("assistant-composer-error") }
+        compose.onNodeWithTag("assistant-input").assertTextEquals("Why?")
     }
 
     private fun app() = compose.activity.application as OrbitApplication

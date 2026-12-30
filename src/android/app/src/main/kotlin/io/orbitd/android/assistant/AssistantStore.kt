@@ -78,6 +78,9 @@ class AssistantStore private constructor(private val app: OrbitApplication, val 
     var past by mutableStateOf<List<AssistantRow>?>(null)
         private set
     private val drafts = mutableStateMapOf<String, AssistantDraft>()
+    /** The new conversation's draft: another one once New conversation is pressed while its first question is on its way. */
+    private var newKey by mutableStateOf(NEW)
+    private var newCount = 0
 
     /** Presses whose answer is still out, and the last refusal, by the card they are of. */
     val pressing = mutableStateMapOf<String, Boolean>()
@@ -109,17 +112,20 @@ class AssistantStore private constructor(private val app: OrbitApplication, val 
     fun open() { history = false; shown = true }
     fun close() { shown = false }
     fun show(id: String) { askId = id; history = false }
-    fun newConversation() { askId = null; history = false }
+    fun newConversation() {
+        if (draft(newKey).sending) newKey = "new:${++newCount}"
+        askId = null; history = false
+    }
 
-    // Drafts: the new conversation's under [NEW], each other one's under its id.
+    // Drafts: the new conversation's under [newKey], each other one's under its id.
 
-    fun draft(key: String = askId ?: NEW): AssistantDraft = drafts[key] ?: AssistantDraft()
+    fun draft(key: String = askId ?: newKey): AssistantDraft = drafts[key] ?: AssistantDraft()
     private fun edit(key: String, change: (AssistantDraft) -> AssistantDraft) { drafts[key] = change(draft(key)) }
-    fun type(text: String) = edit(askId ?: NEW) { it.copy(text = text.take(AssistantLogic.QUESTION_CHARS), error = null) }
-    fun refuse(message: String) = edit(askId ?: NEW) { it.copy(error = message) }
+    fun type(text: String) = edit(askId ?: newKey) { it.copy(text = text.take(AssistantLogic.QUESTION_CHARS), error = null) }
+    fun refuse(message: String) = edit(askId ?: newKey) { it.copy(error = message) }
 
     fun attach(name: String, mime: String, bytes: ByteArray) {
-        val key = askId ?: NEW
+        val key = askId ?: newKey
         val refusal = when {
             draft(key).images.size >= AssistantLogic.IMAGES -> l10n.t(Common.helpAskTooManyImages, mapOf("count" to AssistantLogic.IMAGES))
             mime !in GuestImages.TYPES -> l10n.t(Sessions.composerImagesOnly)
@@ -144,7 +150,7 @@ class AssistantStore private constructor(private val app: OrbitApplication, val 
         }
     }
 
-    fun detach(id: String) = edit(askId ?: NEW) { d -> d.copy(images = d.images.filterNot { it.id == id }) }
+    fun detach(id: String) = edit(askId ?: newKey) { d -> d.copy(images = d.images.filterNot { it.id == id }) }
 
     /** Whether Send would go: words, every image up, and no answer being written. */
     fun canSend(): Boolean {
@@ -157,11 +163,11 @@ class AssistantStore private constructor(private val app: OrbitApplication, val 
     fun send() { if (canSend()) send(draft().text, draft().images) }
 
     /** A suggested question, asked as it stands; what is typed stays typed. */
-    fun suggest(question: String) { if (askId == null && !draft(NEW).sending) send(question, emptyList()) }
+    fun suggest(question: String) { if (askId == null && !draft(newKey).sending) send(question, emptyList()) }
 
     private fun send(text: String, sent: List<AssistantImage>) {
         val id = askId
-        val key = id ?: NEW
+        val key = id ?: newKey
         val attachments = sent.mapNotNull { it.remoteId }
         val composed = text == draft(key).text
         edit(key) { it.copy(sending = true, error = null) }
@@ -169,13 +175,16 @@ class AssistantStore private constructor(private val app: OrbitApplication, val 
             try {
                 if (id == null) {
                     val made = api.ask(text.trim(), attachments)
-                    if (askId == null) askId = made
+                    // The person may have started another, or opened a past one, while it was on its way.
+                    if (askId == null && newKey == key) askId = made
                 } else keep(api.followUp(id, text.trim(), attachments))
                 // What was typed or staged while it was sent stays.
                 edit(key) { d -> d.copy(text = if (composed && d.text == text) "" else d.text, images = d.images.filterNot { image -> sent.any { it.id == image.id } }, sending = false) }
                 loadPast()
             } catch (cancel: CancellationException) { throw cancel }
             catch (failure: Exception) {
+                // Its words come back to the new conversation, unless something is written there by now.
+                if (id == null && draft(newKey) == AssistantDraft()) newKey = key
                 edit(key) { it.copy(sending = false, error = words(failure, l10n.t(if (id == null) Common.helpAskSendError else Common.helpAskFollowUpError))) }
             }
         }
