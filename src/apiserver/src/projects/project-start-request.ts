@@ -279,20 +279,34 @@ export function startReadiness(
   return [...refusals, ...warnings];
 }
 
+/** The suggested settings that still mean something where Orbit lands nothing (`projectFolderNotGit`):
+ *  a line, a merge check and a landing policy are about a repository's branch. */
+export function withoutLandingSettings(settings: ProjectStartSettings): ProjectStartSettings {
+  return {
+    ...(settings.automatic !== undefined ? { automatic: settings.automatic } : {}),
+    maxConcurrentTasks: settings.maxConcurrentTasks,
+    mergeCheckCommand: null,
+  };
+}
+
 /** The line under the item's title: the settings the coordinator suggests, in the card's words —
  *  "main" being the main branch it suggests, by its name, or main when it suggests none, and the
- *  project branch the one it names, or the project's default (`defaultProjectBranchOf`). */
+ *  project branch the one it names, or the project's default (`defaultProjectBranchOf`). Only how
+ *  many tasks run at once where Orbit lands nothing. */
 export function startRequestDetailLine(
   request: ProjectStartRequest,
   defaultProjectBranchName: string,
+  folderNotGit = false,
 ): string {
   const { settings } = request;
+  const atATime = `${count(settings.maxConcurrentTasks, 'task', 'tasks')} at a time`;
+  if (folderNotGit) return atATime;
   const line = settings.line === 'MAIN'
     ? `Directly into ${branchName(settings.upstreamRef ?? DEFAULT_UPSTREAM_REF)}`
     : branchName(settings.projectBranchName ?? defaultProjectBranchName);
   return [
     line,
-    `${count(settings.maxConcurrentTasks, 'task', 'tasks')} at a time`,
+    atATime,
     startCheckSummary(settings),
   ].join(' · ');
 }

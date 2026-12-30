@@ -614,6 +614,7 @@
   "projectStartAsked": "{ago}请求",
   "projectSuggestMain": "直接合入 {branch} · 同时 {count} 个",
   "projectSuggestBranch": "项目分支 · 同时 {count} 个",
+  "projectSuggestNotGit": "同时 {count} 个",
   "projectSuggestWhenCommits": "任务提交后合入项目分支 · 同时 {count} 个",
   "projectStartReview": "查看并开始",
   "projectStartNotAsked": "协调者尚未请求",

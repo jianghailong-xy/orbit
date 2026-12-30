@@ -150,7 +150,7 @@ export function ProjectIntegrationLine({
   if (integration.isError || !integration.data) return null;
   const view = integration.data;
   if (!view.line) {
-    if (started !== false) return null;
+    if (started !== false || view.folderNotGit) return null;
     const suggestion = items.data?.startRequest?.startRequest?.settings ?? null;
     const suggested = suggestion?.line ?? null;
     return (

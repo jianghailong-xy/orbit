@@ -26697,6 +26697,9 @@ a.evidence-decision-receipt-title:hover {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 28px;
 }
+.project-run-settings-grid.is-single {
+  grid-template-columns: minmax(0, 1fr);
+}
 .project-run-settings-group {
   min-width: 0;
 }

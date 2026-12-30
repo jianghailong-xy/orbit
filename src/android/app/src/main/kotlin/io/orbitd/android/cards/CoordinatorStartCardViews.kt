@@ -58,6 +58,9 @@ object RunSettingsSummary {
      *  so the line says nothing of `automatic`, as web's `runSettingsParts` does not. */
     fun parts(settings: JsonObject, differs: List<String> = emptyList(), l10n: OrbitL10n = en): List<Part> {
         val tasks = settings.number("maxConcurrentTasks")
+        val count = Part("maxConcurrentTasks", l10n.t(Projects.startRunCountAtATime, mapOf("count" to (tasks ?: 0))), "maxConcurrentTasks" in differs)
+        // A folder that is not a git repository: nothing lands, so only how many run at once is left.
+        if (settings.flag("folderNotGit")) return listOf(count)
         val line = when {
             settings.text("line") == "MAIN" -> RunSettings.lineMain(RunSettings.mainBranchName(settings.text("upstreamRef")), l10n)
             !settings.text("projectBranchName").isNullOrEmpty() -> RunSettings.shortBranch(settings.text("projectBranchName")!!)
@@ -65,7 +68,7 @@ object RunSettingsSummary {
         }
         return listOf(
             Part("line", line, "line" in differs),
-            Part("maxConcurrentTasks", l10n.t(Projects.startRunCountAtATime, mapOf("count" to (tasks ?: 0))), "maxConcurrentTasks" in differs),
+            count,
             Part("mergeCheckCommand", l10n.t(if (settings.text("mergeCheckCommand").isNullOrEmpty()) Projects.startRunSummaryNoMergeCheck
                 else Projects.startRunSummaryMergeCheckSet), "mergeCheckCommand" in differs),
         )

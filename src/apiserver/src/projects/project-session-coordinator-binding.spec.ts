@@ -124,6 +124,8 @@ function makeService(
       },
     },
     project: {
+      // Whether the created project's folder is a git repository, for the coordinator's instructions.
+      findUnique: async () => null,
       // The project the acting session already coordinates, read only by the ALREADY_COORDINATING
       // refusal so it can name it.
       findFirst: async ({ where, select }: any) => {

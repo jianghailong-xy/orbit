@@ -125,7 +125,7 @@ class StartProjectCardCopyTest {
         val card = File(root, "src/web/src/components/StartProjectCard.tsx").readText()
         listOf("line: settings.line ?? null,", "...(draft.line ? { line: draft.line } : {}),",
             "...(draft.line === 'PROJECT_BRANCH' ? {", "{draft.line === null ? (",
-            "{t('projects.startNoLine')}", "{draft.line === 'MAIN' && draft.deliveryMode !== null ? (").forEach {
+            "{t(notGit ? 'projects.startRunNotGitHint' : 'projects.startNoLine')}", "{draft.line === 'MAIN' && draft.deliveryMode !== null ? (").forEach {
             assertTrue("StartProjectCard.tsx no longer says $it", card.contains(it))
         }
         org.junit.Assert.assertFalse("StartProjectCard.tsx must not render dead v1 Landing check", card.contains("data-landing-check="))

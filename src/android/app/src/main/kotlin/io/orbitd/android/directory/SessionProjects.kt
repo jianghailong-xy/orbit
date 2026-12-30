@@ -401,9 +401,11 @@ object SessionProjectCopy {
     fun startAsked(ago: String, l10n: OrbitL10n = en) = l10n.t(Sessions.projectStartAsked, mapOf("ago" to ago))
     /** …directly into the main branch the start opens with, [main] — the suggestion's own when nothing else is read. */
     fun startSuggestion(settings: JsonObject, main: String = RunSettings.mainBranchName(settings.text("upstreamRef")),
-        l10n: OrbitL10n = en): String {
+        l10n: OrbitL10n = en, notGit: Boolean = false): String {
         val count = settings.number("maxConcurrentTasks") ?: 1
-        return if (settings.text("line") == "MAIN") l10n.t(Sessions.projectSuggestMain, mapOf("branch" to main, "count" to count))
+        // The project's folder is not a git repository: nothing lands, so only the count is left.
+        return if (notGit) l10n.t(Sessions.projectSuggestNotGit, mapOf("count" to count))
+            else if (settings.text("line") == "MAIN") l10n.t(Sessions.projectSuggestMain, mapOf("branch" to main, "count" to count))
             else l10n.t(Sessions.projectSuggestBranch, mapOf("count" to count))
     }
     val startReview: String get() = startReview(en)

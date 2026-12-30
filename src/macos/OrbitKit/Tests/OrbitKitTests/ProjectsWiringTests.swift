@@ -580,6 +580,14 @@ final class ProjectsWiringTests: XCTestCase {
                        "LANDING precedes How it runs (At most, Pause) with zero Escalate after in LANDING")
         XCTAssertFalse(block.contains("escalationSetting("), "Escalate after is retired from LANDING")
 
+        // A folder that is not a git repository has nothing about landing to set.
+        XCTAssertTrue(block.contains("view.folderNotGit {"))
+        let notGit = try slice(view, from: "private func notGitSettingsSection(", to: "private func lineSetting(")
+        for part in ["runSettingsSummary(", "startRunNotGitCoordinator", "atMostSetting(", "pauseSetting("] {
+            XCTAssertTrue(notGit.contains(part), "the block lost \(part)")
+        }
+        XCTAssertFalse(notGit.contains("ProjectLandingSettingsView("))
+
         let sheet = try slice(view, from: "case .mainBranch:", to: "case .coordinatorChange:")
         XCTAssertTrue(sheet.contains("MainBranchPicker(current:"))
         XCTAssertTrue(sheet.contains("store.updateLandingPolicy("))
@@ -589,7 +597,7 @@ final class ProjectsWiringTests: XCTestCase {
         let pause = try slice(view, from: "private func pauseSetting(", to: "private func goalSection(")
         XCTAssertTrue(pause.contains("Button(paused ? RunSettings.resume : RunSettings.pause)"))
         XCTAssertTrue(pause.contains("store.setPaused(!paused)"))
-        XCTAssertTrue(pause.contains("RunSettings.pauseFootnote(pausedAt: document.pausedAt, now: now, main: main, l10n: l10n)"),
+        XCTAssertTrue(pause.contains("RunSettings.pauseFootnote(pausedAt: document.pausedAt, now: now, main: main,"),
                       "and what a pause stops is merges into the main branch the project stands on")
 
         // The writes: landing policy, integration fallback, concurrency limit, and pause/resume.

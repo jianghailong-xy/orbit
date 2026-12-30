@@ -212,7 +212,7 @@ data class ProjectStarted(val by: String, val projectId: String, val projectTitl
         }
 
         /** Settings this build can read, or none: drawn whole or not at all. `automatic` is not needed: a record may leave it out. */
-        private fun readable(s: JsonObject) = s.text("line") in setOf("PROJECT_BRANCH", "MAIN") && count(s["maxConcurrentTasks"]) != null &&
+        private fun readable(s: JsonObject) = (s.text("line") in setOf("PROJECT_BRANCH", "MAIN") || s["folderNotGit"] == JsonPrimitive(true)) && count(s["maxConcurrentTasks"]) != null &&
             (s["mergeCheckCommand"].let { it == null || it is JsonNull || (it as? JsonPrimitive)?.isString == true })
 
         private fun count(value: JsonElement?) = (value as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull?.takeIf { it >= 0 }

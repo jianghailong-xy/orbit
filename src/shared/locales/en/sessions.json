@@ -614,6 +614,7 @@
   "projectStartAsked": "asked {ago}",
   "projectSuggestMain": "Directly into {branch} · {count} at a time",
   "projectSuggestBranch": "Project branch · {count} at a time",
+  "projectSuggestNotGit": "{count} at a time",
   "projectSuggestWhenCommits": "Lands on the project’s branch when a task commits · {count} at a time",
   "projectStartReview": "Review and start",
   "projectStartNotAsked": "The coordinator hasn’t asked yet",
