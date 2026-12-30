@@ -1,5 +1,7 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.protocol.Wire
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
@@ -85,6 +87,14 @@ class SessionSandboxTest {
         assertEquals("20 GB disk", stopped.copy(diskUsedBytes = null).diskLine)
         // A deleted one says only its size (web `accountDiskLine`).
         assertEquals("20 GB disk", byDisk(afterDelete, 20).diskLine)
+    }
+
+    @Test fun theSizeIsItsCoresAndItsMemory() {
+        assertEquals("1 core · 4 GB memory", running.computeLine())
+        assertEquals("2 cores · 8 GB memory", stopped.computeLine())
+        assertEquals("1.5 cores · 0.5 GB memory", running.copy(cpuMillis = 1500, memoryMiB = 512).computeLine())
+        assertEquals("2 核 · 8 GB 内存", stopped.computeLine(OrbitL10n(UiLanguage.ZH_HANS)))
+        assertNull(running.copy(memoryMiB = null).computeLine())
     }
 
     @Test fun theTimeIsHowLongItRunsOrHowLongItsDiskIsKept() {

@@ -295,15 +295,6 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     answer: 'Typed 503 after retry exhaustion, with no row.',
   },
   {
-    at: 'help/user-feedback.ts#createTask', shape: 'TX_RETRIED',
-    locks: 'The help_ask_feedback row by id while it has no task, then the INSERT of the screenshots\' copies on the task.',
-    identity: 'The report, and the task made before the transaction by tasks/tasks.service.ts#create (its own unit, under the caller key `user-feedback:<report>`, so an administrator\'s retry finds the same task).',
-    isolation: '', attempts: 4,
-    replay: 'Rollback leaves the report without a task and copies nothing. A retry, or a second administrator, whose UPDATE matches nothing copies nothing.',
-    effects: 'After commit: the account\'s stored usage is flagged. The task of the administrator who lost the race is deleted.',
-    answer: 'Typed 503 after retry exhaustion, with the task made and not linked; the next press finds it by its key.',
-  },
-  {
     at: 'users/users.controller.ts#updatePreferences', shape: 'TX_RETRIED',
     locks: 'The authenticated user row FOR NO KEY UPDATE, then its preference UPDATE. A changed default permission mode appends one activity row, which has no foreign key or trigger.',
     identity: 'The user id and validated preference patch. An unchanged default permission mode needs no audit row.',

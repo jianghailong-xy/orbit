@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type JSX, type Ref } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { t as englishT, type createTranslator, type UiLanguage } from '@orbit/shared';
+import { t as englishT, type createTranslator, type EvidenceGapClause, type UiLanguage } from '@orbit/shared';
 import { ArrowRightOutlined } from '@ant-design/icons';
 import { Alert } from './ui/Alert';
 import { AppLink } from './AppLink';
@@ -324,16 +324,22 @@ export function EvidenceDecisionFacts({ row }: { row: PendingDecisionRow }): JSX
  */
 export function EvidenceDecisionActions({
   disabled,
+  unproven = false,
   keys = false,
   onConfirm,
+  onAcceptUnproven,
   onChatAbout,
 }: {
   /** Whether no answer from here could succeed right now. Every control below follows it. */
   disabled: boolean;
+  /** Whether the door would refuse a plain confirm (`unprovenClauses`): it goes dead, and accepting
+   *  knowingly is offered beside it, with no key of its own. */
+  unproven?: boolean;
   /** Whether this card holds the keyboard, and so shows the two keys on its buttons. Both buttons
    *  are one `disabled` here, so both keys come and go with it. */
   keys?: boolean;
   onConfirm: () => void;
+  onAcceptUnproven?: () => void;
   /** Hand the reply to the composer; the reason is whatever is sent next. */
   onChatAbout: () => void;
 }): JSX.Element {
@@ -341,10 +347,15 @@ export function EvidenceDecisionActions({
   return (
     <>
       <CardActions className="decision-ask-actions">
-        <CardActionButton tone="primary" disabled={disabled} onClick={onConfirm}>
+        <CardActionButton tone="primary" disabled={disabled || unproven} onClick={onConfirm}>
           {t('projects.evidenceDecisionConfirm')}
-          {keys && !disabled && <span className="approval-kbd">{ENTER_HINT}</span>}
+          {keys && !disabled && !unproven && <span className="approval-kbd">{ENTER_HINT}</span>}
         </CardActionButton>
+        {unproven && onAcceptUnproven && (
+          <CardActionButton tone="secondary" disabled={disabled} onClick={onAcceptUnproven}>
+            {t('projects.evidenceDecisionAcceptUnproven')}
+          </CardActionButton>
+        )}
         <CardActionButton tone="secondary" disabled={disabled} onClick={onChatAbout}>
           {t('sessions.ownerRequestChat')}
         </CardActionButton>
@@ -374,6 +385,8 @@ export interface EvidenceDecisionResult {
 
 /** The door's two refusals that mean "this card is out of date", in the door's own spelling. */
 export const EVIDENCE_DECISION_ALREADY_DECIDED = 'EVIDENCE_JUDGMENT_ALREADY_DECIDED';
+/** The door's code for a CONFIRM while a clause is unproven and no follow-up task is named for it. */
+export const EVIDENCE_DECISION_UNPROVEN = 'EVIDENCE_JUDGMENT_GAP_WITHOUT_FOLLOW_UP';
 export const EVIDENCE_DECISION_SUPERSEDED = 'EVIDENCE_JUDGMENT_EVIDENCE_SUPERSEDED';
 
 /** What the mark says about itself: who composed the card, whose words are quoted on it, and where
@@ -529,8 +542,18 @@ export function evidenceDecisionStaleExplanation(standing: EvidenceDecisionStand
   }
 }
 
-/** A refusal of a press, said as staleness when that is what the door's code means. */
-export function evidenceDecisionRefusal(error: Error, t: TranslateFn = englishT): { stale: boolean; title: string } {
+/** The clauses of the standard a gap leaves unproven with no follow-up task. While there is one, the
+ *  door refuses CONFIRM (`EVIDENCE_DECISION_UNPROVEN`) unless the owner accepts it knowingly. */
+export function unprovenClauses(gapClauses: readonly EvidenceGapClause[] | undefined): string[] {
+  return (gapClauses ?? []).filter((clause) => !clause.followUpTaskId).map((clause) => clause.criterionClause);
+}
+
+/** A refusal of a press, said as staleness when that is what the door's code means. `detail` replaces
+ *  the door's own sentence where that one is addressed to an agent. */
+export function evidenceDecisionRefusal(
+  error: Error,
+  t: TranslateFn = englishT,
+): { stale: boolean; title: string; detail?: string } {
   // Duck-typed: `api()` rejects with an `ApiError` carrying the body's `code`, and nothing else
   // about the error class matters here.
   const code = (error as { code?: unknown }).code;
@@ -539,6 +562,13 @@ export function evidenceDecisionRefusal(error: Error, t: TranslateFn = englishT)
   }
   if (code === EVIDENCE_DECISION_SUPERSEDED) {
     return { stale: true, title: t('projects.evidenceDecisionRefusedSuperseded') };
+  }
+  if (code === EVIDENCE_DECISION_UNPROVEN) {
+    return {
+      stale: false,
+      title: t('projects.evidenceDecisionRefused'),
+      detail: t('projects.evidenceDecisionRefusedUnproven'),
+    };
   }
   return { stale: false, title: t('projects.evidenceDecisionRefused') };
 }
@@ -569,6 +599,7 @@ export function EvidenceDecisionCard({
   recorded = null,
   keys = false,
   onConfirm,
+  onAcceptUnproven,
   onChatAbout,
 }: {
   /** The card's own element, which is where its keyboard claim says it is drawn (`CardHotkey.ts`). */
@@ -585,6 +616,8 @@ export function EvidenceDecisionCard({
   /** `Confirm done` presses the door from here. The other answer does not: it arms the composer,
    *  and the door is pressed by the send that follows. */
   onConfirm: () => void;
+  /** `Accept anyway`, offered only while a clause is unproven: the same press, saying so. */
+  onAcceptUnproven?: () => void;
   onChatAbout: () => void;
 }): JSX.Element {
   const { t, resolved } = useLocale();
@@ -597,6 +630,7 @@ export function EvidenceDecisionCard({
     : decidable;
   const stale = recorded ? null : evidenceDecisionStaleExplanation(standing, t);
   const refusal = error ? evidenceDecisionRefusal(error, t) : null;
+  const unproven = recorded ? [] : unprovenClauses(decidable?.gapClauses);
   return (
     // Where the rail's pointer lands: `revealDecisionCard` looks for this key, computed from its own
     // copy of the same row, so there is no map between the two to fall out of step.
@@ -636,12 +670,17 @@ export function EvidenceDecisionCard({
             </div>
           )}
           {stale ? <p className="evidence-decision-stale">{stale}</p> : null}
+          {unproven.length > 0 ? (
+            <p className="evidence-decision-stale">
+              {t('projects.evidenceDecisionUnproven', { clauses: unproven.join('; ') })}
+            </p>
+          ) : null}
           {error && refusal ? (
             <Alert
               className="evidence-decision-error"
               type={refusal.stale ? 'warning' : 'error'}
               title={refusal.title}
-              description={error.message}
+              description={refusal.detail ?? error.message}
             />
           ) : null}
           {recorded ? (
@@ -649,8 +688,10 @@ export function EvidenceDecisionCard({
           ) : (
             <EvidenceDecisionActions
               disabled={busy || row === null}
+              unproven={unproven.length > 0}
               keys={keys}
               onConfirm={onConfirm}
+              onAcceptUnproven={onAcceptUnproven}
               onChatAbout={onChatAbout}
             />
           )}
@@ -667,6 +708,7 @@ export interface EvidenceDecisionRequestBody {
   decision: EvidenceDecision;
   note?: string;
   sendAsWritten?: true;
+  acceptUnproven?: true;
 }
 
 /**
@@ -685,6 +727,8 @@ export function evidenceDecisionRequest(
   note?: string,
   /** Send as written, after the door refused the owner's note 422 TRANSLATION_FAILED. */
   sendAsWritten?: boolean,
+  /** CONFIRM although a clause stays unproven: `Accept anyway`. */
+  acceptUnproven?: boolean,
 ): { path: string; body: EvidenceDecisionRequestBody } {
   const reason = note?.trim() ?? '';
   return {
@@ -695,6 +739,7 @@ export function evidenceDecisionRequest(
       decision,
       ...(decision === 'SEND_BACK' && reason !== '' ? { note: reason } : {}),
       ...(sendAsWritten ? { sendAsWritten: true } : {}),
+      ...(acceptUnproven ? { acceptUnproven: true } : {}),
     },
   };
 }
@@ -706,8 +751,9 @@ export function sendEvidenceDecision(
   decision: EvidenceDecision,
   note?: string,
   sendAsWritten?: boolean,
+  acceptUnproven?: boolean,
 ): Promise<EvidenceDecisionResult> {
-  const request = evidenceDecisionRequest(row, decidingSessionId, decision, note, sendAsWritten);
+  const request = evidenceDecisionRequest(row, decidingSessionId, decision, note, sendAsWritten, acceptUnproven);
   return api<EvidenceDecisionResult>(request.path, { method: 'POST', body: request.body });
 }
 
@@ -735,8 +781,8 @@ function EvidenceDecisionSlot({
 }): JSX.Element {
   const qc = useQueryClient();
   const answer = useMutation({
-    mutationFn: (row: PendingDecisionRow) =>
-      sendEvidenceDecision(row, evidenceDecidingSession(row, sessionId), 'CONFIRM'),
+    mutationFn: ({ row, acceptUnproven }: { row: PendingDecisionRow; acceptUnproven: boolean }) =>
+      sendEvidenceDecision(row, evidenceDecidingSession(row, sessionId), 'CONFIRM', undefined, undefined, acceptUnproven),
     // Re-read whichever way the door answered: a recorded decision leaves the queue, and a refusal
     // for staleness means the queue has moved. Returned rather than fired off, so the card stays
     // busy until the read it derives from has caught up with the press.
@@ -745,14 +791,19 @@ function EvidenceDecisionSlot({
   });
   const confirm = (): void => {
     if (standing.state !== 'DECIDABLE') return;
-    answer.mutate(standing.row);
+    answer.mutate({ row: standing.row, acceptUnproven: false });
+  };
+  const acceptUnproven = (): void => {
+    if (standing.state !== 'DECIDABLE') return;
+    answer.mutate({ row: standing.row, acceptUnproven: true });
   };
   const chat = (): void => {
     if (standing.state !== 'DECIDABLE') return;
     onSendBack(standing.row);
   };
   // Enter follows the confirmation button's liveness. Chat about this leaves by the composer.
-  const live = standing.state === 'DECIDABLE' && !answer.isPending && !answer.isSuccess;
+  const live = standing.state === 'DECIDABLE' && unprovenClauses(standing.row.gapClauses).length === 0
+    && !answer.isPending && !answer.isSuccess;
   const anchor = useRef<HTMLDivElement>(null);
   const keys = useDecisionCardKeys({
     confirmEnabled: live,
@@ -768,6 +819,7 @@ function EvidenceDecisionSlot({
       recorded={answer.isSuccess ? answer.data : null}
       keys={keys}
       onConfirm={confirm}
+      onAcceptUnproven={acceptUnproven}
       onChatAbout={chat}
     />
   );
@@ -1003,12 +1055,16 @@ export function decisionReceiptLine(
 }
 
 /** The claim and gaps of the revision a receipt answered, read out of its stored envelope. */
-function receiptFacts(evidence: Record<string, unknown> | undefined): { claim: string; gaps: string[] } {
+function receiptFacts(
+  evidence: Record<string, unknown> | undefined,
+): { claim: string; gaps: string[]; unproven: string[] } {
   const claim = evidence?.claim;
   const gaps = evidence?.gaps;
+  const gapClauses = evidence?.gapClauses;
   return {
     claim: typeof claim === 'string' ? claim.trim() : '',
     gaps: Array.isArray(gaps) ? gaps.filter((gap): gap is string => typeof gap === 'string') : [],
+    unproven: unprovenClauses(Array.isArray(gapClauses) ? gapClauses as EvidenceGapClause[] : undefined),
   };
 }
 
@@ -1132,6 +1188,12 @@ export function EvidenceDecisionReceipt({ decided }: { decided: RecordedDecision
                   </ul>
                 )}
               </div>
+              {/* A confirm of a version with such a gap is only ever the owner's knowing acceptance. */}
+              {isConfirm && facts.unproven.length > 0 ? (
+                <p className="evidence-decision-stale">
+                  {t('projects.evidenceReceiptAcceptedUnproven', { clauses: facts.unproven.join('; ') })}
+                </p>
+              ) : null}
             </>
           )}
         </div>

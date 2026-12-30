@@ -59,6 +59,9 @@ final class SessionSandboxTests: XCTestCase {
         XCTAssertEqual(fold.accessibilityLabel, "Sandboxes, 1 running")
         XCTAssertEqual(fold.countLine, "1 running")
         XCTAssertEqual(rows.map(\.diskLine), ["1.2 GB of 10 GB", "4 GB of 20 GB"])
+        XCTAssertEqual(rows.map { $0.computeLine() }, ["1 core · 4 GB memory", "2 cores · 8 GB memory"])
+        XCTAssertEqual(rows[1].computeLine(l10n: OrbitL10n(.zhHans)), "2 核 · 8 GB 内存")
+        XCTAssertNil(SessionSandbox(id: "a", state: "RUNNING").computeLine())
         XCTAssertEqual(rows.last?.machineLabel, "Linux · postgres:17")
         XCTAssertEqual(rows.last?.stateLine(now: .now), "Stopped: idle for 15 minutes")
     }

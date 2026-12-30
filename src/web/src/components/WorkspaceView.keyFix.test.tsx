@@ -189,18 +189,13 @@ describe('a Fix with an agent message on the New Session', () => {
     expect(readKeyFixHandoff()).toBeNull();
   });
 
-  it('takes a report from Admin → User feedback with its screenshots', async () => {
-    setKeyFixHandoff({ label: 'Pasting does nothing', text: MESSAGE, feedback: { id: 'fb-1', images: [{ id: 'copy-1', mime: 'image/png', name: 'screenshot-1.png' }] } });
-    await mount(NEW_SESSION_PATH);
-    await waitForUi(() => expect(composer()).toBe(MESSAGE));
-    await waitForUi(() => expect(mountedContainer().querySelectorAll('.composer-attach')).toHaveLength(1));
-    expect(readKeyFixHandoff()).toBeNull();
-  });
+  const REPORT = { id: 'fb1', title: 'Pasting does nothing', kind: 'bug' as const, sender: 'Mia Chen', images: [{ id: 'copy-1', mime: 'image/png', name: 'screenshot-1.png' }] };
+  const REFERENCE = '[Pasting does nothing](orbit-feedback:fb1)';
 
   it.each([
-    ['records the session sent from a report on it', 'Fix this: Pasting does nothing', 1],
-    ['records nothing once the message is about something else', 'Say hello', 0],
-  ])('%s', async (_name, sent, recorded) => {
+    ['sends the report with whatever the message says, and records the session on it', false],
+    ['sends the message alone once the report is removed', true],
+  ])('%s', async (_name, removed) => {
     const base = apiMock.getMockImplementation()!;
     const writes: string[] = [];
     apiMock.mockImplementation(((path: string, opts?: { method?: string }) => {
@@ -209,18 +204,43 @@ describe('a Fix with an agent message on the New Session', () => {
       return Promise.resolve(undefined);
     }) as unknown as typeof api);
     vi.mocked(createInteractiveSession).mockClear();
-    setKeyFixHandoff({ label: 'Pasting does nothing', text: 'Fix this: Pasting does nothing', feedback: { id: 'fb-1', images: [] } });
+    setKeyFixHandoff({ label: REPORT.title, text: 'Fix it.', feedback: REPORT });
     await mount(NEW_SESSION_PATH);
-    await waitForUi(() => expect(composer()).toBe('Fix this: Pasting does nothing'));
+    await waitForUi(() => expect(composer()).toBe('Fix it.'));
+    expect(readKeyFixHandoff()).toBeNull();
+    const card = () => mountedContainer().querySelector('.composer-attachments .feedback-card');
+    expect(card()!.textContent).toBe('✦Pasting does nothingBug · Mia Chen · 1 screenshot');
+    if (removed) {
+      await act(async () => card()!.querySelector('button')!.click());
+      expect(card()).toBeNull();
+    }
     const box = mountedContainer().querySelector('textarea')!;
     await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, sent);
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, 'Say hello');
       box.dispatchEvent(new Event('input', { bubbles: true }));
     });
     await act(async () => mountedContainer().querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.click());
     await waitForUi(() => expect(createInteractiveSession).toHaveBeenCalledTimes(1));
+    const sent = vi.mocked(createInteractiveSession).mock.calls[0][0];
+    expect([sent.prompt, sent.attachmentIds ?? []]).toEqual(removed ? ['Say hello', []] : [`Say hello\n\n${REFERENCE}`, ['copy-1']]);
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)); });
-    expect(writes.filter((write) => write === 'PUT /admin/user-feedback/fb-1/sessions/made-1')).toHaveLength(recorded);
+    expect(writes.filter((write) => write.startsWith('PUT /admin/user-feedback/'))).toEqual(removed ? [] : ['PUT /admin/user-feedback/fb1/sessions/made-1']);
+  });
+
+  it('puts a report whose message did not go out back as it was', async () => {
+    vi.mocked(createInteractiveSession).mockRejectedValueOnce(new Error('offline'));
+    setKeyFixHandoff({ label: REPORT.title, text: 'Fix it.', feedback: REPORT });
+    await mount(NEW_SESSION_PATH);
+    await waitForUi(() => expect(composer()).toBe('Fix it.'));
+    await act(async () => mountedContainer().querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.click());
+    const back = () => [...mountedContainer().querySelectorAll('button')].find((b) => b.textContent === 'Put back in the composer');
+    await waitForUi(() => expect(back()).toBeTruthy());
+    expect(mountedContainer().querySelector('.chat-user .feedback-card')?.textContent).toContain('Pasting does nothing');
+    expect(mountedContainer().querySelector('.chat-user')?.textContent).not.toContain('orbit-feedback');
+    await act(async () => back()!.click());
+    await waitForUi(() => expect(composer()).toBe('Fix it.'));
+    expect(mountedContainer().querySelector('.composer-attachments .feedback-card')).toBeTruthy();
+    expect(mountedContainer().querySelectorAll('.composer-attach')).toHaveLength(0);
   });
 
   it('opens empty with nothing handed over', async () => {
