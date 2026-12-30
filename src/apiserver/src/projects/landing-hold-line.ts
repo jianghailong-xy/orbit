@@ -160,6 +160,22 @@ export async function lineOf(db: Prisma.TransactionClient, hold: LandingHold): P
      ORDER BY "queuedAt", "id"`;
 }
 
+/** The landings into this branch that are still being checked, oldest first. They are not in the line: no turn waits for them. */
+export async function checkedForBranch(db: Prisma.TransactionClient, hold: LandingHold): Promise<Array<{ id: string; checkingSince: Date }>> {
+  const refs = receiptTargetBranches(hold.branchRef);
+  const holder = hold.state === 'DRAINING' ? null : hold.candidateId;
+  return db.$queryRaw`
+    SELECT c."id", c."created_at" AS "checkingSince"
+      FROM "project_landing_candidate" c
+      JOIN "project_codebase" codebase ON codebase."id" = c."codebase_id"
+     WHERE c."owner_id" = ${hold.ownerId}::uuid
+       AND c."state" IN ('PREPARING', 'PLANNING', 'VERIFYING', 'JUDGING')
+       AND c."id" IS DISTINCT FROM ${holder}::uuid
+       AND c."upstream_ref" = ANY(${refs}::text[])
+       AND ${identity('codebase."canonical_repo_url"')} = ${hold.repoKey}
+     ORDER BY c."created_at", c."id"`;
+}
+
 /**
  * Whose turn is next once the hold has ended; null when nothing is left that can go. What was passed over in this line is
  * out of it until the branch is free, except a merge whose runner was away and has come back.

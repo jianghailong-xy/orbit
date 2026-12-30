@@ -97,6 +97,8 @@ REQUESTED ─owner 同意─► TAKING ─在途的写入收尾─► HELD ─�
 
 **R10 诚实边界。** GitHub 网页上合 PR、Dependabot、自带凭据的 push、`AGENT_PUSH` 项目拦不住。发生时占住者的卡上写 `main moved outside Orbit · checking again`。
 
+> Not built yet: the `main moved outside Orbit` line. Orbit records some of its own moves late, so it cannot yet reliably tell a move made outside it from one of its own. The rule above stands.
+
 ## 5. 谁能做什么
 
 | 动作 | 个人账户 | 团队账户 |

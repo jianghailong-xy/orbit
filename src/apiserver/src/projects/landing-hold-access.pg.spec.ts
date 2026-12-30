@@ -14,7 +14,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
 import { JwtService } from '@nestjs/jwt';
-import { SESSION_MERGE_BESIDE_TURN_V1, SESSION_MERGE_RECOVERY_V1, toUuid, type LandingHoldDto, type LandingHoldSubject, type MergeFirstResponse } from '@orbit/shared';
+import { SESSION_MERGE_BESIDE_TURN_V1, SESSION_MERGE_RECOVERY_V1, toUuid, type LandingHoldDto, type LandingHoldLineDto, type LandingHoldSubject, type MergeFirstResponse } from '@orbit/shared';
 import type { PrismaClient } from '@prisma/client';
 import { Client } from 'pg';
 
@@ -28,6 +28,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 import { landingHoldWorld } from '../test-support/landing-hold-world';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from './coordinator-pg-test-safety';
 import { LANDING_HOLD_COORDINATOR_ONLY, LANDING_HOLD_OWNER_CHANNEL_ONLY } from './landing-hold.service';
+import { QUEUED_MERGE_CLEARED } from '../sessions/queued-merge';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
@@ -464,6 +465,87 @@ test('a hold is asked for, approved, extended and released by those who may, and
     }
     const late = await admin!.send('POST', `${ofHold(request.id)}/approve`);
     assert.deepEqual([late.json.code, late.json.takenBy.private, late.text.includes(hidden.title)], ['LANDING_HOLD_TAKEN', true, false]);
+  });
+
+  await t.test('the line is read in order with all four kinds, and names nobody\'s private work to others', async () => {
+    const repo = newRepo();
+    const l = await landing(shared, leadOf!, { repo });
+    const held = took(await admin!.send('POST', ofLanding(l), { limitMinutes: 60 }));
+    const at = (minute: number) => new Date(Date.UTC(2027, 0, 4, 9, minute));
+    const [promoted, landed] = [await landing(shared, leadOf!, { repo, data: { state: 'CANCELLED' } }), await landing(shared, leadOf!, {
+      repo, data: { state: 'QUEUED_TO_LAND', queuedToLandAt: at(2), queuedBy: 'AUTOMATIC', candidateCommitSha: sha() },
+    })];
+    // The shared workspace moves to this case's repository, and what earlier cases left waiting, or sent with no runner
+    // to claim it, would come into this line with it.
+    await db.session.updateMany({ where: { workspaceId: shared.workspaceId }, data: { ...QUEUED_MERGE_CLEARED, mergeStatus: null } });
+    const open = await queued(shared, member!, people.member.userId, repo);
+    const hidden = await queued(shared, lead!, people.lead.userId, repo);
+    await db.session.update({ where: { id: open }, data: { visibility: 'TEAM', title: 'an open merge', mergeHeldAt: at(1) } });
+    await db.session.update({ where: { id: hidden }, data: { visibility: 'PRIVATE', title: 'a secret merge', mergeHeldAt: at(3) } });
+    const { id: pullId } = await db.githubPullRequest.create({ data: {
+      ownerId: teamId, workspaceId: shared.workspaceId, githubRepoId: BigInt(Date.now()), installationId: 1n, sessionId: open, number: 412,
+      baseRef: 'refs/heads/main', headRef: `refs/heads/orbit/land/${randomUUID()}`, headSha: sha(), state: 'OPEN', condition: 'MERGEABLE', mergeHeldAt: at(4),
+    } });
+    const { id: jobId } = await db.projectIntegrationJob.create({ data: {
+      ownerId: teamId, projectId: promoted.projectId, codebaseId: promoted.codebaseId, kind: 'LAND_PROMOTION', state: 'QUEUED', serialKey: `line:${repo}`, idempotencyKey: randomUUID(),
+      generation: 1, targetRef: 'refs/heads/main', upstreamRef: 'refs/heads/main', sourceRef: 'refs/heads/project/x', sourceSha: sha(), createdAt: at(5),
+    } });
+    const checking = await landing(shared, memberOf!, { repo });
+
+    const read = async (who: Caller): Promise<LandingHoldLineDto> => {
+      const reply = await who.send('GET', ofHold(held.id));
+      assert.equal(reply.status, 200, reply.text);
+      return reply.json;
+    };
+    const rows = (line: LandingHoldLineDto) => line.items.map((item) => [item.position, item.kind, item.id && toUuid(item.id), item.state, item.title, item.actions.mergeFirst]);
+    const forAdmin = await read(admin!);
+    assert.equal(toUuid(forAdmin.hold.id), held.id);
+    assert.deepEqual(rows(forAdmin), [
+      [1, 'SESSION_MERGE', open, 'READY', 'an open merge', true],
+      [2, 'PROJECT_LANDING', landed.candidateId, 'READY', landed.title, true],
+      [3, 'SESSION_MERGE', null, 'READY', null, false],
+      [4, 'PULL_REQUEST', pullId, 'READY', 'an open merge', false],
+      [5, 'LAND_PROMOTION', jobId, 'READY', promoted.title, false],
+      [6, 'PROJECT_LANDING', checking.candidateId, 'CHECKING', checking.title, false],
+    ]);
+    assert.equal(forAdmin.hold.waitingCount, 5, 'what is being checked does not wait yet');
+    const other = forAdmin.items[2]!;
+    assert.deepEqual([other.private, other.sourceSha, other.queuedAt], [true, null, at(3).toISOString()], 'its place and time, and nothing that names it');
+    assert.deepEqual([forAdmin.items[5]!.queuedAt, typeof forAdmin.items[5]!.checkingSince], [null, 'string']);
+    assert.ok(forAdmin.items[0]!.sourceSha);
+
+    // Every member reads the line; only an approver is offered to change it, and only its member reads the private merge.
+    for (const who of [member!, viewer!]) {
+      const line = await read(who);
+      assert.deepEqual(line.items.map((item) => item.position), [1, 2, 3, 4, 5, 6]);
+      assert.ok(line.hold.mergeFirst === null && line.items.every((item) => !item.actions.mergeFirst), `${who.name} is not offered Merge now`);
+      assert.ok(!JSON.stringify(line).includes('a secret merge'));
+    }
+    assert.equal((await read(lead!)).items[2]!.title, 'a secret merge');
+    await refused([[intruder, 'GET', ofHold(held.id), 404], [outsider, 'GET', ofHold(held.id), 404], [me, 'GET', ofHold(held.id), 404]]);
+
+    // One whose turn came and could not go keeps its place and says why; it is not offered first.
+    await db.session.update({ where: { id: open }, data: { mergeHeldSkippedAt: at(6), mergeHeldSkippedReason: 'TURN_RUNNING' } });
+    const skipped = (await read(admin!)).items[0]!;
+    assert.deepEqual([skipped.position, skipped.state, skipped.skippedReason, skipped.actions.mergeFirst], [1, 'SKIPPED', 'TURN_RUNNING', false]);
+
+    // Ended: what waited is still in line, nothing can be let in first; once the branch is free there is no line.
+    await db.landingHold.update({ where: { id: held.id }, data: { state: 'DRAINING', outcome: 'RELEASED', endedAt: new Date() } });
+    const draining = await read(admin!);
+    assert.deepEqual([draining.hold.state, draining.hold.heldUntil, draining.items.some((item) => item.actions.mergeFirst)], ['DRAINING', null, false]);
+    assert.deepEqual(draining.items.slice(0, 5).map((item) => item.kind), ['SESSION_MERGE', 'PROJECT_LANDING', 'SESSION_MERGE', 'PULL_REQUEST', 'LAND_PROMOTION']);
+    await db.landingHold.update({ where: { id: held.id }, data: { state: 'FREE', freedAt: new Date() } });
+    assert.deepEqual((await read(admin!)).items, []);
+  });
+
+  await t.test('a private request is read by its own member and by who answers it, and by nobody else', async () => {
+    const l = await landing(shared, leadOf!, { visibility: 'PRIVATE' });
+    const asked = took(await lead!.send('POST', `${ofLanding(l)}/request`));
+    for (const [who, title] of [[lead!, l.title], [admin!, null]] as const) {
+      const { json } = await who.send('GET', ofHold(asked.id));
+      assert.deepEqual([json.hold.heldFor.title, json.items], [title, []]);
+    }
+    await refused([[member!, 'GET', ofHold(asked.id), 404], [viewer!, 'GET', ofHold(asked.id), 404]]);
   });
 
   await t.test('the card\'s figures are the ones the server works out, whatever an agent sends', async () => {

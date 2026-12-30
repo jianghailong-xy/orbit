@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 52 |
-| `user` | 729 |
+| `user` | 730 |
 | `admin` | 71 |
 | `runner` | 314 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1170** |
+| **Total** | **1171** |
 
 ## Public routes
 
@@ -380,6 +380,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/integrations/github/repos/:id/branches` | path `id`; query `q` | `GithubController.branches` |
 | `GET` | `/api/integrations/github/start` | query `return` | `GithubController.start` |
 | `GET` | `/api/landing-holds` | query `projectId`, `state` | `LandingHoldController.list` |
+| `GET` | `/api/landing-holds/:id` | path `id` | `LandingHoldController.read` |
 | `POST` | `/api/landing-holds/:id/approve` | body `Object`; path `id` | `LandingHoldController.approve` |
 | `POST` | `/api/landing-holds/:id/decline` | path `id` | `LandingHoldController.decline` |
 | `POST` | `/api/landing-holds/:id/extend` | body `Object`; path `id` | `LandingHoldController.extend` |

@@ -528,6 +528,30 @@ describe("Merge's ffClash refusal (board 03, relation to Merge)", () => {
 });
 
 
+describe('a push to a branch a landing holds (BRANCH_HELD)', () => {
+  const HELD: MainCheckoutActionResult = {
+    ...BASE, requestId: 'r-held', kind: 'push', status: 'refused', code: 'BRANCH_HELD', branch: 'main', upstream: 'origin/main',
+    heldFor: { projectId: 'P', candidateId: 'C', title: 'Implement team accounts', private: false }, heldUntil: '2026-12-30T08:36:00.000Z',
+  };
+
+  it('says who holds it and until when, then what pushing anyway costs beside its button', async () => {
+    const pushAnyway = vi.fn();
+    const view = await mount(<MainCheckoutResultRow notice={resultNotice(HELD)} />, makeHost({ pushAnyway }));
+    expect(view.querySelector('.mck-result')?.textContent).toMatch(/main is held for “Implement team accounts” until \d\d:\d\d/);
+    expect(view.querySelector('.mck-push-anyway')?.textContent)
+      .toBe('A push moves main, so “Implement team accounts” may have to start its checks over.Push anyway');
+    await act(async () => button(view, 'Push anyway')!.click());
+    expect(pushAnyway).toHaveBeenCalledTimes(1);
+  });
+
+  it("names nothing of another member's private landing, and offers no button to whoever may not insist", async () => {
+    const hidden = { ...HELD, heldFor: { projectId: null, candidateId: null, title: null, private: true } };
+    const view = await mount(<MainCheckoutResultRow notice={resultNotice(hidden)} />, makeHost());
+    expect(view.textContent).toContain("main is held for another member's work until");
+    expect(button(view, 'Push anyway')).toBeUndefined();
+  });
+});
+
 describe('a missing git identity (GIT_IDENTITY_MISSING)', () => {
   const MISSING: MainCheckoutActionResult = {
     ...BASE, requestId: 'r-id', kind: 'commit', status: 'refused', code: 'GIT_IDENTITY_MISSING', branch: 'main',
