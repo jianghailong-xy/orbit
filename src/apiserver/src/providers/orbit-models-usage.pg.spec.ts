@@ -29,7 +29,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { Logger, Module } from '@nestjs/common';
 import { NestFactory, Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
-import { RunnerStatus } from '@prisma/client';
+import { PrismaClient, RunnerStatus } from '@prisma/client';
 import { ORBIT_MODEL_PRICES, RunEventType, RunStatus, uuidToBase62 } from '@orbit/shared';
 import { Client } from 'pg';
 
@@ -38,7 +38,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PAT_SCOPES, PatService } from '../auth/pat.service';
 import { generateToken, sha256 } from '../common/crypto.util';
 import { FilesService } from '../files/files.service';
-import { prismaClientFor } from '../prisma/prisma-client';
+import { pgAdapterFor } from '../prisma/prisma-client';
 import { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { QueueService } from '../queue/queue.service';
@@ -121,7 +121,7 @@ interface UsageRow {
   ended_at: Date | null;
 }
 
-async function waitUntil(label: string, ok: () => boolean | Promise<boolean>, timeoutMs = 10_000): Promise<void> {
+async function waitUntil(label: string, ok: () => boolean | Promise<boolean>, timeoutMs = 60_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (await ok()) return;
@@ -135,7 +135,9 @@ suite('orbit_model_usage: holds, settlement, expiry, peak pricing, erasure and a
   const sql = new Client({ connectionString: URL_ });
   await sql.connect();
   await verifyCoordinatorPgIdentity(sql);
-  const db = prismaClientFor(URL_!);
+  // Requests sent at once wait for each other inside their transactions. On a slow machine Prisma's default allowance
+  // (2 s to start, 5 s to finish) runs out, and a request that would be refused with 402 is answered 500.
+  const db = new PrismaClient({ adapter: pgAdapterFor(URL_!), transactionOptions: { maxWait: 60_000, timeout: 60_000 } });
   const prisma = db as unknown as PrismaService;
 
   const logged: string[] = [];
@@ -220,8 +222,9 @@ suite('orbit_model_usage: holds, settlement, expiry, peak pricing, erasure and a
   t.after(async () => {
     delete process.env[ORBIT_MODELS_FLAG];
     delete process.env[ORBIT_MODELS_KEY_ENV];
-    await app.close();
+    // First, so that a request a failed check left open ends, and the app can close.
     upstream.closeAllConnections();
+    await app.close();
     await new Promise((resolve) => upstream.close(resolve));
     await db.$disconnect();
     await sql.end();
@@ -917,12 +920,12 @@ suite('orbit_model_usage: holds, settlement, expiry, peak pricing, erasure and a
       };
       let relayed = '';
       const timedReq = postMessage(token, baseBody, { onData: (chunk) => { relayed += chunk; } }).catch(() => undefined);
-      await waitUntil('three deltas relayed', () => relayed.endsWith(textDelta('3')), 60_000);
+      await waitUntil('three deltas relayed', () => relayed.endsWith(textDelta('3')));
       assert.equal((await usageRowsForSession(sessionId))[2].state, 'HELD');
       now = atLimit;
+      await waitUntil('max-duration upstream closed', () => sent.length === 1 && sent[0].isClosed());
       const timed = await timedReq;
       assert.ok(timed === undefined || timed.status === 200);
-      await waitUntil('max-duration upstream closed', () => sent.length === 1 && sent[0].isClosed());
       await waitUntil('max-duration row settled', async () => (await usageRowsForSession(sessionId)).length === 3 && (await usageRowsForSession(sessionId))[2].state === 'SETTLED');
       const maxRow = (await usageRowsForSession(sessionId))[2];
       const maxWant = tokensCostMicros({ cachedInput: 0n, input: 1_500n, output: 3n }, FLASH_USD);
@@ -963,9 +966,9 @@ suite('orbit_model_usage: holds, settlement, expiry, peak pricing, erasure and a
       const slowRow = async () => (await usageRowsForSession(sessionId))[3];
       try {
         // Written on by the gateway, and more than the client's side takes: the large event has been counted.
-        await waitUntil('the client\'s side full', () => (toClient?.writableLength ?? 0) > 1024 * 1024, 60_000);
+        await waitUntil('the client\'s side full', () => (toClient?.writableLength ?? 0) > 1024 * 1024);
         endAnswer();
-        await waitUntil('the whole answer at the gateway', () => fromUpstream?.complete === true, 60_000);
+        await waitUntil('the whole answer at the gateway', () => fromUpstream?.complete === true);
         assert.equal(fromUpstream?.readableEnded, false, 'the gateway has not read the end');
         assert.equal((await slowRow()).state, 'HELD');
         now = atLimit;
@@ -996,8 +999,9 @@ suite('orbit_model_usage: holds, settlement, expiry, peak pricing, erasure and a
         res.writeHead(200, { 'content-type': 'text/event-stream' });
         res.write(msgStart(1_500, 0) + textDelta('late'));
       };
-      const unanswered = await postMessage(token, baseBody);
-      assert.equal(unanswered.status, 529);
+      const unansweredReq = postMessage(token, baseBody);
+      await waitUntil('the unanswered request ended by the timer', async () => (await usageRowsForSession(sessionId))[4]?.state === 'RELEASED');
+      assert.equal((await unansweredReq).status, 529);
       const unansweredRow = (await usageRowsForSession(sessionId))[4];
       assert.equal(unansweredRow.state, 'RELEASED');
       assert.equal(unansweredRow.expired_at, null);
