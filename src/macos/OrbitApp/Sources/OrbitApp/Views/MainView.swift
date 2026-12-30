@@ -743,10 +743,6 @@ struct SectionSidebar: View {
             Color.clear
                 .frame(height: MacChromeLayout.sidebarTopBarHeight)
                 .zIndex(1)
-            // Whose account this is, where the web's Orbit name was (docs/mocks/team-accounts ④).
-            AccountSwitchRow()
-                .padding(.horizontal, OrbitTokens.Space.sidebarInset)
-                .padding(.bottom, 6)
             ScrollViewReader { proxy in
             VStack(spacing: 0) {
             // The fixed rows and their line stay pinned under the brand row; only the groups below them scroll.
@@ -1844,10 +1840,11 @@ extension View {
 }
 #endif
 
-/// Pinned to the bottom of the sidebar, the web's `tp-user` footer: Orbit's mark and "Settings · Help",
-/// since the sidebar's top row names the account (docs/mocks/team-accounts ②). Clicking it opens the web-aligned
-/// account menu (`TasksSidePanel.tsx` `.tp-account-menu`): Profile card, Appearance submenu,
-/// Machines submenu (Orbit Cloud pinned first, OS marks, status dots, Add a machine), Model routing,
+/// Pinned to the bottom of the sidebar, the web's `tp-user` footer: the account's avatar plus the
+/// signed-in user's name, and no gear (owner ruling 3, 2026-12-01); in a team, the team's mark and name, so the
+/// corner says which account this is (owner ruling, 2026-12-30). Clicking it opens the web-aligned
+/// account menu (`TasksSidePanel.tsx` `.tp-account-menu`): Profile card, the person's accounts with Create a team,
+/// Appearance submenu, Machines submenu (Orbit Cloud pinned first, OS marks, status dots, Add a machine), Model routing,
 /// Help center, Settings, and Sign out.
 struct AccountFooter: View {
     @Environment(AppModel.self) private var model
@@ -1856,10 +1853,18 @@ struct AccountFooter: View {
     var collapsed: Bool = false
     @State private var hovering = false
     @State private var addingRunner = false
+    /// What Create a team or Waiting on you opened, over the footer.
+    @State private var form: AccountForm?
 
     var body: some View {
+        let accounts = model.accounts
+        let person = model.user?.name ?? model.user?.email
+        let display = accounts.team?.name ?? person ?? l10n.t(OrbitL10n.Common.account)
+        let waiting = accounts.waitingElsewhere > 0
         HStack(spacing: 0) {
-            OrbitMenu(side: .top, align: .leading, minWidth: 280, maxWidth: 280, itemMinHeight: 44) {
+            // As tall as the screen allows: with the accounts in it the menu passes the shared 460 cap.
+            OrbitMenu(side: .top, align: .leading, minWidth: 280, maxWidth: 280, maxHeight: .infinity, itemMinHeight: 44,
+                      onOpenChange: { open in if open { Task { await model.accounts.load() } } }) {
                 let now = Date()
                 let profile = AccountMenuLogic.profile(user: model.user, l10n: l10n)
                 let theme = AccountMenuLogic.ThemeChoice(rawValue: model.theme) ?? .system
@@ -1923,6 +1928,8 @@ struct AccountFooter: View {
                         model.openSettings(page: .profile)
                     }
                 }
+
+                accountMenuSections(model) { form = $0 }
 
                 OrbitMenuSection {
                     OrbitMenuSubmenu(
@@ -2030,16 +2037,19 @@ struct AccountFooter: View {
                     }
                 }
             } label: { isOpen in
-                // `.tp-user-trigger`: 44 tall, a 32pt mark, the words at 14 medium (the mark alone when collapsed).
+                // `.tp-user-trigger`: 44 tall, the 32pt avatar, the name at 14 medium (avatar alone when collapsed).
                 HStack(spacing: collapsed ? 0 : 10) {
-                    // Whose account it is stands at the sidebar's top (`AccountSwitchRow`), so its foot is Orbit's own.
-                    OrbitBrandMark(size: 24).frame(width: 32, height: 32)
+                    Group {
+                        if let team = accounts.team { AccountMark(account: team) } else { AccountAvatar(name: person) }
+                    }
+                    .overlay(alignment: .topTrailing) { if collapsed, waiting { waitingDot.offset(x: 2, y: -2) } }
                     if !collapsed {
-                        Text("Settings · Help")
+                        Text(display)
                             .font(.orbitSidebarLabel.weight(.medium))
                             .lineLimit(1)
                             .foregroundStyle(OrbitTokens.Palette.text1)
                         Spacer(minLength: 0)
+                        if waiting { waitingDot }
                     }
                 }
                 .padding(.horizontal, collapsed ? 0 : OrbitTokens.Space.sidebarRowPadding)
@@ -2050,9 +2060,13 @@ struct AccountFooter: View {
                         .fill(isOpen ? OrbitTokens.Palette.fillMuted : (hovering ? OrbitTokens.Palette.bgHover : Color.clear))
                 )
                 .contentShape(Rectangle())
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel((accounts.several ? "Account: \(display), \(accounts.team == nil ? "personal" : "team")" : display)
+                                    + (waiting ? ". Something is waiting on you in another account" : ""))
             }
             .onHover { hovering = $0 }
-            .orbitTooltip(collapsed ? ("Settings · Help") : "", side: .trailing)
+            .orbitTooltip(collapsed ? display : "", side: .trailing)
+            .popover(item: $form, arrowEdge: .top) { AccountFormPopover(form: $0) }
         }
         .padding(OrbitTokens.Space.sidebarInset)
         .sheet(isPresented: $addingRunner) { AddRunnerSheet() }
@@ -2060,6 +2074,8 @@ struct AccountFooter: View {
         .task { await model.runnerControl?.refreshTrayStatus() }
         #endif
     }
+
+    private var waitingDot: some View { Circle().fill(.orange).frame(width: 8, height: 8) }
 
     private func machineMenuAction(_ row: AccountMenuLogic.MachineRow, runners: [Runner]) -> OrbitMenuAction {
         let icon: OrbitMenuIcon

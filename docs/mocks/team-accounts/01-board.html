@@ -44,6 +44,8 @@
   .it .n { margin-left:auto; font-size:11.5px; font-weight:600; color:var(--amber); background:var(--amberbg);
     border-radius:999px; padding:0 7px; }
   .grp { padding:10px 16px 3px; font-size:11.5px; font-weight:600; color:var(--ink3); text-transform:uppercase; letter-spacing:.04em; }
+  .foot .dot { width:8px; height:8px; border-radius:50%; background:var(--amber); margin-left:auto; }
+  .foot.open { background:var(--hover); }
   .foot { margin-top:auto; border-top:1px solid var(--line); padding:10px 14px; display:flex; gap:9px; align-items:center; font-size:13px; }
   .main { flex:1; min-width:0; display:flex; flex-direction:column; background:#fff; }
   .hdr { display:flex; align-items:center; gap:8px; padding:12px 18px; border-bottom:1px solid var(--line); font-weight:600; }
@@ -180,7 +182,7 @@
 <!-- ================= BOARD 1: web, where am I ================= -->
 <section class="board" id="b1">
   <h1>Team accounts · which account am I acting in?</h1>
-  <p class="lead">Rule: <b>you are always in exactly one account</b>, either your own or a team's, and the drawer's first row names it.
+  <p class="lead">Rule: <b>you are always in exactly one account</b>, either your own or a team's, and the corner at the sidebar's foot names it (in the iOS and Android apps, the drawer's first row).
     Everything you create, and everything an agent creates for you, lands in that account. A session belongs to one account,
     so a conversation can't do something in another one by accident. Design: <code>docs/team-design.md</code> §3.</p>
 
@@ -210,23 +212,23 @@
       <span class="tag new">② Proposal · signed in, in your own account</span>
       <div class="win">
         <div class="side">
-          <div class="sw"><span class="av">H</span><span class="nm"><b>Hailong</b><span>Personal</span></span><span class="dot"></span><span class="chev">▾</span></div>
+          <div class="brand"><span class="logo">O</span>Orbit</div>
           <div class="nav">
             <div class="it on"><i></i>Projects</div><div class="it"><i></i>Tasks<span class="n">2</span></div>
             <div class="it"><i></i>Scheduled</div><div class="it"><i></i>Wiki</div><div class="it"><i></i>Documents</div>
           </div>
           <div class="grp">Workspaces</div>
           <div class="nav"><div class="it"><i></i>orbit</div><div class="it"><i></i>site</div></div>
-          <div class="foot"><span class="logo">O</span>Settings · Help</div>
+          <div class="foot"><span class="av">H</span>Hailong<span class="dot"></span></div>
         </div>
         <div class="main">
           <div class="hdr">Projects</div>
           <div class="body"><div class="empty"><b>Projects</b>Your own projects. Only you can see them.</div></div>
         </div>
       </div>
-      <span class="mk" style="left:2px;top:72px">1</span>
-      <span class="mk" style="left:190px;top:72px">2</span>
-      <p class="cap">Sign-in opens the account you were last in. With no team it looks like today, plus the name at the top.</p>
+      <span class="mk" style="left:-10px;top:434px">1</span>
+      <span class="mk" style="left:240px;top:434px">2</span>
+      <p class="cap">Sign-in opens the account you were last in. Your own account looks like today. The dot is only there for somebody in a team.</p>
     </div>
   </div>
 
@@ -235,18 +237,23 @@
       <span class="tag new">③ Proposal · the switcher</span>
       <div class="win">
         <div class="side">
-          <div class="sw open"><span class="av">H</span><span class="nm"><b>Hailong</b><span>Personal</span></span><span class="dot"></span><span class="chev">▴</span></div>
+          <div class="brand" style="opacity:.35"><span class="logo">O</span>Orbit</div>
           <div class="nav" style="opacity:.35">
             <div class="it on"><i></i>Projects</div><div class="it"><i></i>Tasks</div><div class="it"><i></i>Scheduled</div>
           </div>
-          <div class="foot" style="opacity:.35"><span class="logo">O</span>Settings · Help</div>
-          <div class="menu">
+          <div class="foot open"><span class="av">H</span>Hailong<span class="dot"></span></div>
+          <div class="menu" style="top:auto;bottom:54px">
+            <div class="mi"><span class="av">H</span><span class="nm"><b>Hailong</b><span>hailong@example.com</span></span></div>
+            <hr>
             <div class="mi on"><span class="av">H</span><span class="nm">Hailong<span>Personal · only you</span></span><span class="ck">✓</span></div>
             <div class="mi"><span class="tm">A</span><span class="nm">Acme<span>Team · 6 members · Admin</span></span><span class="n">3</span></div>
             <div class="mi"><span class="tm b">L</span><span class="nm">Lab<span>Team · 3 members · Member</span></span></div>
             <hr>
+            <div class="act">Waiting on you</div>
             <div class="act">+ Create a team</div>
             <div class="act">Manage Acme…</div>
+            <hr>
+            <div class="act">Appearance … Settings, Log out</div>
           </div>
         </div>
         <div class="main">
@@ -254,23 +261,23 @@
           <div class="body"></div>
         </div>
       </div>
-      <span class="mk" style="left:278px;top:150px">3</span>
-      <span class="mk" style="left:2px;top:115px">4</span>
-      <p class="cap">One click on the name. Each row shows the kind of account, its size and your role in it.</p>
+      <span class="mk" style="left:278px;top:158px">3</span>
+      <span class="mk" style="left:-10px;top:138px">4</span>
+      <p class="cap">One click on the bottom-left corner. Each row shows the kind of account, its size and your role in it.</p>
     </div>
 
     <div class="col">
       <span class="tag new">④ Proposal · in a team account</span>
       <div class="win">
         <div class="side team">
-          <div class="sw"><span class="tm">A</span><span class="nm"><b>Acme</b><span>Team · 6 members</span></span><span class="dot"></span><span class="chev">▾</span></div>
+          <div class="brand"><span class="logo">O</span>Orbit</div>
           <div class="nav">
             <div class="it"><i></i>Projects</div><div class="it"><i></i>Tasks<span class="n">3</span></div>
             <div class="it"><i></i>Scheduled</div><div class="it"><i></i>Wiki</div><div class="it"><i></i>Documents</div>
           </div>
           <div class="grp">Workspaces</div>
           <div class="nav"><div class="it on"><i></i>acme-api</div><div class="it"><i></i>acme-web</div></div>
-          <div class="foot"><span class="logo">O</span>Settings · Help</div>
+          <div class="foot"><span class="tm">A</span>Acme<span class="dot"></span></div>
         </div>
         <div class="main">
           <div class="hdr">New session <span class="chip"><span class="mini">A</span>Acme</span></div>
@@ -282,19 +289,20 @@
       <span class="mk" style="left:-10px;top:24px">5</span>
       <span class="mk" style="left:400px;top:42px">6</span>
       <span class="mk" style="left:240px;top:364px">7</span>
-      <p class="cap">Three cues where your eyes already are: the drawer's top, the page header, and the composer.</p>
+      <p class="cap">The corner at the foot names the team. The colour line, the page header and the composer say it again.</p>
     </div>
   </div>
 
   <ul class="notes">
-    <li><i>1</i><span><b>The account row replaces the "Orbit" brand row.</b> A round avatar means you; a square monogram means a team. The shape tells them apart even at a glance on the collapsed rail.</span></li>
+    <li><i>1</i><span><b>The bottom-left corner says whose account this is.</b> In your own account it is your avatar and name, as before there were teams, and the "Orbit" row stays at the top. In a team it is the team's square monogram and name (frame ④). Round means you and square means a team, also on the collapsed rail, where the mark stands alone.</span></li>
     <li><i>2</i><span><b>Amber dot:</b> another account has something waiting on you. Decisions addressed to you are never hidden by being in the wrong account.</span></li>
     <li><i>3</i><span>Per-account count of what waits on you: here, 3 cards in Acme. Switching is instant, with no reload and no new sign-in.</span></li>
-    <li><i>4</i><span>The subtitle says what the account is: <em>Personal</em>, or a team with its size and your role. It no longer answers "who will see this": in a team that is set per piece of work (boards 4 and 5). Create and manage a team from the same menu.</span></li>
-    <li><i>5</i><span>A team gets a 3 px colour line along the top of the drawer, in the team's colour. The colour is derived from the team's name, so nobody has to pick one and it is the same on every device. Your own account never has one, so its absence means "just me".</span></li>
+    <li><i>4</i><span><b>The account menu holds the switcher</b>, under your profile and above the rest of the menu. The subtitle says what the account is: <em>Personal</em>, or a team with its size and your role. It does not answer "who will see this": in a team that is set per piece of work (boards 4 and 5). Create and manage a team from the same menu. Somebody in no team sees no list of accounts here, only <em>Create a team</em>.</span></li>
+    <li><i>5</i><span>A team gets a 3 px colour line along the top of the sidebar, in the team's colour. The colour is derived from the team's name, so nobody has to pick one and it is the same on every device. Your own account never has one, so its absence means "just me".</span></li>
     <li><i>6</i><span>The page header carries the account chip only when you belong to more than one account. A person with no team never sees it.</span></li>
     <li><i>7</i><span>The composer's placeholder names the account ("Ask an agent in Acme…"), and in a team its bar says who will see the new session: <em>Only me</em> unless your setting says Team (⑱). This is the moment people actually act.</span></li>
   </ul>
+  <p class="cap"><b>Web and Mac only.</b> iPhone, iPad and Android keep the account row at the top of the drawer (board 3), because their drawer has no account menu at its foot. Decided by the owner on 2026-12-30, after seeing the built app: until then the web and the Mac had that row at the top too, and "Settings · Help" at the foot.</p>
 </section>
 
 <!-- ================= BOARD 2: doing something ================= -->
@@ -433,7 +441,7 @@
     </div>
   </div>
   <ul class="notes">
-    <li><i>11</i><span>The account row sits at the top of the drawer, above Projects, with the team colour line. It's the same component as on web.</span></li>
+    <li><i>11</i><span>The account row sits at the top of the drawer, above Projects, with the team colour line. iPad and Android have it there too. The web and the Mac name the account at the sidebar's foot instead (①).</span></li>
     <li><i>12</i><span>A bottom sheet instead of a menu. Counts per account; the current one is ticked.</span></li>
     <li><i>13</i><span>A notification names its account after "ORBIT". Tapping it opens the item and switches to Lab. The header chip on the session is how you know where you are without opening the drawer.</span></li>
   </ul>
@@ -816,9 +824,9 @@
     <tr><td>A card on someone else's work</td><td>Only the person in charge can answer it. An Admin can put someone else in charge of shared work (⑰).</td><td class="c">Owner's decision: a role does not decide in another member's place.</td></tr>
     <tr><td>A Viewer</td><td>Sees shared work and can comment. Takes no seat.</td><td class="c">A manager or a client can follow the work for free.</td></tr>
     <tr><td>Agent asked to act in another account</td><td>Refuses, and offers a move card (⑥) or a new session in that account.</td><td class="c">No hidden cross-account write; the census stays a proof.</td></tr>
-    <tr><td>Nobody in any team</td><td>Account row at the top; no chips, no colour line, no "Personal" anywhere else.</td><td class="c">§2.5 of the design: nothing changes for a person who never joins a team.</td></tr>
+    <tr><td>Nobody in any team</td><td>The sidebar as it was before teams, plus Create a team in the account menu. In the iOS and Android apps, the account row at the top. No chips, no colour line, no "Personal" anywhere else.</td><td class="c">§2.5 of the design: nothing changes for a person who never joins a team.</td></tr>
   </table>
-  <p class="cap">Would touch: <code>TasksSidePanel.tsx</code> (account row replaces <code>.tp-brand</code>), the composer placeholder, <code>ApprovalPanel.tsx</code> (the where line, and buttons off for anyone but the person in charge), the list headers (Mine / Team), the session header, the router (<code>/a/:account</code>), and on iOS the drawer, session header and notification title. Android follows iOS.</p>
+  <p class="cap">Would touch: <code>TasksSidePanel.tsx</code> (the foot names the account, and its menu switches), the composer placeholder, <code>ApprovalPanel.tsx</code> (the where line, and buttons off for anyone but the person in charge), the list headers (Mine / Team), the session header, the router (<code>/a/:account</code>), and on iOS the drawer, session header and notification title. Android follows iOS.</p>
 
   <div class="q">
     <h3>Decided by the owner, 2026-12-21</h3>
