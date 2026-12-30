@@ -786,7 +786,7 @@ private fun HistorySection(store: ScheduledStore, s: ScheduleView, detail: Sched
                 }
                 is HistoryEntry.Record -> {
                     val record = entry.record
-                    val who = ScheduleDisplay.historyWho(record.changedBy, record.before, record.after, l10n)
+                    val who = ScheduleDisplay.historyWho(record.changedBy, record.before, record.after, l10n, record.allowedByUserId, LocalAccounts.current.reader)
                     Row(Modifier.fillMaxWidth().testTag("schedule-history-record"), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Column(Modifier.weight(1f)) {

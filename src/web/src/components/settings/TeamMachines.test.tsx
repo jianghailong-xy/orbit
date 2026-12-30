@@ -5,7 +5,8 @@ import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
-import type { ManagedRunnerStatus, RunnerEngineHealth } from '@orbit/shared';
+import { createTranslator, type ManagedRunnerStatus, type RunnerEngineHealth } from '@orbit/shared';
+import { messages } from '@orbit/shared/i18n/zh-Hans';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { enterAccount, setAccounts, type Account } from '../../lib/accounts';
 import { acme, button, ME, MEI, member, OWN, press, settle, text, VIV } from '../../test/teamAccount';
@@ -240,6 +241,30 @@ describe('having none', () => {
   });
 });
 
+describe('Add a machine in the Machines group', () => {
+  const adds = () => $$('.settings-nav-add, a[href="/settings/machines/new"]', $('[role="group"][aria-label="Machines"]') ?? document.createElement('i')).length;
+
+  it.each([
+    ['a personal account', OWN, true],
+    ['an OWNER', acme('OWNER'), true],
+    ['an ADMIN', acme('ADMIN'), true],
+    ['a MEMBER', acme('MEMBER'), false],
+    ['a VIEWER', acme('VIEWER'), false],
+  ] as const)('%s', async (_who, account, offered) => {
+    await open(account, BUILD);
+    expect(listed()).toContain('acme-build');
+    expect(adds()).toBe(offered ? 1 : 0);
+
+    // With no machine at all the group is the way to add one, or is not there.
+    runners = [];
+    status = refused('MANAGED_RUNNER_NOT_ELIGIBLE', 'Not here.');
+    await draw(account, '/settings/machines/new');
+    expect(listed()).toEqual(offered ? ['Add a machine'] : []);
+    expect($('[role="group"][aria-label="Machines"]') !== null).toBe(offered);
+    expect(adds()).toBe(offered ? 2 : 0);
+  });
+});
+
 describe("sign-ins on a team's runner", () => {
   const row = (engine: string) => $(`.machine-engines [data-engine="${engine}"]`)!;
   const items = (menu: Element) => $$('[role="menuitem"]', menu).map((item) => item.textContent);
@@ -338,6 +363,14 @@ describe('a session waiting for its requester to sign in', () => {
     expect(said('.chat-authfix-title')).toBe('Waiting for a sign-in');
     expect(text()).toContain(WAITS);
     expect($$('button, a')).toEqual([]);
+  });
+
+  it('says it in the language the reader reads', () => {
+    const zh = createTranslator('zh-Hans', messages).t;
+    const said = runNeverStarted({ session: { status: 'QUEUED', runState: 'QUEUED', numTurns: 0, engineStartedAt: null, error: WAITS, requestedById: ME }, runtime: 'claude' }, zh)!;
+    expect(said.why).toBe('正在等待登录');
+    expect(said.body).toBe('未在此运行器上登录 Claude Code。会话只使用其发起成员的登录，绝不使用其他成员的登录。该成员在运行器页面登录后，会话就会开始；也可以使用团队的密钥启动。');
+    expect(said.actions).toEqual(card(WAITS, ME).actions);
   });
 
   it('offers no way there when signing in would not help', () => {

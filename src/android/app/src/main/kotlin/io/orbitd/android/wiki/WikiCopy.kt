@@ -197,7 +197,9 @@ internal object WikiCopy {
 
     fun historyProposedBy(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.historyProposedBy)
     val historyProposedBy: String get() = historyProposedBy(wikiEnL10n)
-    fun historyConfirmedBy(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.historyConfirmedBy)
+    /** [name] is the member of a team who confirmed, where that is not the reader. */
+    fun historyConfirmedBy(l10n: OrbitL10n = wikiEnL10n, name: String? = null) =
+        if (name != null) l10n.t(Wiki.historyConfirmedByMember, mapOf("name" to name)) else l10n.t(Wiki.historyConfirmedBy)
     val historyConfirmedBy: String get() = historyConfirmedBy(wikiEnL10n)
     fun historyMaintenance(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.historyMaintenance)
     val historyMaintenance: String get() = historyMaintenance(wikiEnL10n)

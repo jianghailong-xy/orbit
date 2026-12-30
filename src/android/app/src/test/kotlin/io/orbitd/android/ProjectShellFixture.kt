@@ -167,6 +167,8 @@ internal object ProjectShell {
     @Volatile var crossings: String? = null
     /** Launch's task rows (`projects/:id/tasks/page`), as a JSON array; null answers as before, with none. */
     @Volatile var tasks: String? = null
+    /** The Tasks page's Happening now rows (`tasks/active`), as a JSON array; its other rows are always none. */
+    @Volatile var activeTasks = "[]"
     /** Optional overrides for Agent-First project detail tests; defaults preserve every existing fixture. */
     @Volatile var projectTitle = "Launch"
     @Volatile var projectGoal = "Ship it."
@@ -213,7 +215,7 @@ internal object ProjectShell {
         // An earlier test's held request is dropped, never answered: answered now, it would write into this test's server state.
         trashed = emptySet(); holdDelete = null; holdMembers = null; attention = null
         quietAttention = null; coordinatorWorking = false
-        configRevision = null; maxConcurrentTasks = 2; crossings = null; tasks = null; coordEvents = null; coordMarkers = "[]"; onDecision = null; onMoveBatch = null
+        configRevision = null; maxConcurrentTasks = 2; crossings = null; tasks = null; activeTasks = "[]"; coordEvents = null; coordMarkers = "[]"; onDecision = null; onMoveBatch = null
         projectTitle = "Launch"; projectGoal = "Ship it."; projectTaskCount = 8; projectInstructions = null
         panorama = null; readyQueue = null; openItemsStatus = 200
         lineIdle = false; memberWaiting = true; coordinatorWaiting = false; waitingEvents = null; waitingAround = null; waitingApprovals = null; waitingReadsProject = false; plainWaiting = false
@@ -402,6 +404,8 @@ internal object ProjectShell {
             path == "sessions/$LANDING/landing/log" ->
                 if (landingLogStatus == 200) ok(landingLog) else ApiResponse(landingLogStatus, """{"message":"The log is unavailable"}""".encodeToByteArray())
             path == "tasks/t-landing" -> ok("""{"id":"t-landing","title":"$taskTitle"}""")
+            path == "tasks/page" -> ok("""{"items":[],"nextCursor":null}""")
+            path == "tasks/active" -> ok("""{"items":$activeTasks,"total":${Wire.json.parseToJsonElement(activeTasks).jsonArray.size}}""")
             path == "tasks/$TASK" && method == "GET" -> {
                 val answer = ok(task)
                 holdTask?.await()

@@ -129,6 +129,8 @@ public struct ConfirmationAnswersCard: Codable, Equatable, Sendable {
     public let title: String
     public let decidedAt: String
     public let answers: [Answer]
+    /// Who confirmed.
+    public var decidedById: String? = nil
 
     public init(decisionId: String = "", taskId: String, title: String, decidedAt: String, answers: [Answer]) {
         self.decisionId = decisionId
@@ -159,8 +161,10 @@ public struct ConfirmationAnswersCard: Codable, Equatable, Sendable {
             answers.append(Answer(key: item["key"]?.stringValue ?? "", question: question,
                                   choice: choice, text: text, notShown: notShown))
         }
-        return ConfirmationAnswersCard(decisionId: card["decisionId"]?.stringValue ?? "", taskId: taskId,
-                                       title: title, decidedAt: decidedAt, answers: answers)
+        var confirmed = ConfirmationAnswersCard(decisionId: card["decisionId"]?.stringValue ?? "", taskId: taskId,
+                                                title: title, decidedAt: decidedAt, answers: answers)
+        confirmed.decidedById = card["decidedById"]?.stringValue
+        return confirmed
     }
 }
 

@@ -295,7 +295,7 @@ struct MacWikiActivityPage: View {
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
-                            Text(WikiLogic.changeVerb(item, l10n: l10n))
+                            Text(WikiLogic.changeVerb(item, l10n: l10n, reader: model.teamReader))
                                 .font(.orbitLabel.weight(.semibold))
                                 .foregroundStyle(OrbitTokens.Palette.text2)
                             if marked, let trust = item.trust {
@@ -746,7 +746,7 @@ struct MacWikiEntryDrawer: View {
                                 ForEach(Array(detail.history.enumerated()), id: \.offset) { index, rev in
                                     let next = index == 0 ? detail.history.dropFirst().first : nil
                                     let word: String = switch rev.authorKind {
-                                    case .owner?:       WikiCopy.historyConfirmedBy(l10n)
+                                    case .owner?:       WikiCopy.historyConfirmedBy(l10n, by: model.teamReader?.decidedBy(rev.authorUserId, l10n: l10n))
                                     case .maintenance?: WikiCopy.historyMaintenance(l10n)
                                     case .system?:      WikiCopy.historySystem(l10n)
                                     default:            WikiCopy.historyProposedBy(l10n)

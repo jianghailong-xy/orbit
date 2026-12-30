@@ -2515,6 +2515,33 @@ object Settings {
     const val dingtalkTrackerStep3Connecting = "settings.dingtalkTrackerStep3Connecting"
     const val dingtalkTrackerStep4 = "settings.dingtalkTrackerStep4"
     const val dingtalkTroublePromptHint = "settings.dingtalkTroublePromptHint"
+    const val pageTeamUsage = "settings.pageTeamUsage"
+    const val teamUsageDescription = "settings.teamUsageDescription"
+    const val teamUsageOwnersOnly = "settings.teamUsageOwnersOnly"
+    const val teamUsageLoadFailed = "settings.teamUsageLoadFailed"
+    const val teamUsageShared = "settings.teamUsageShared"
+    const val teamUsageCoreHours = "settings.teamUsageCoreHours"
+    const val teamUsageAgainstToday = "settings.teamUsageAgainstToday"
+    const val teamUsageRunningSandboxes = "settings.teamUsageRunningSandboxes"
+    const val teamUsageCloudMachines = "settings.teamUsageCloudMachines"
+    const val teamUsageDrive = "settings.teamUsageDrive"
+    const val teamUsageNow = "settings.teamUsageNow"
+    const val teamUsageStoredNow = "settings.teamUsageStoredNow"
+    const val teamUsageStoredNoLimit = "settings.teamUsageStoredNoLimit"
+    const val teamUsageOf = "settings.teamUsageOf"
+    const val teamUsageByMember = "settings.teamUsageByMember"
+    const val teamUsageMember = "settings.teamUsageMember"
+    const val teamUsageMemberCoreHours = "settings.teamUsageMemberCoreHours"
+    const val teamUsageMemberLimit = "settings.teamUsageMemberLimit"
+    const val teamUsageMemberDrive = "settings.teamUsageMemberDrive"
+    const val teamUsageMemberAiCost = "settings.teamUsageMemberAiCost"
+    const val teamUsageTokens = "settings.teamUsageTokens"
+    const val teamUsageYou = "settings.teamUsageYou"
+    const val teamUsageLeft = "settings.teamUsageLeft"
+    const val teamUsageNoMember = "settings.teamUsageNoMember"
+    const val teamUsageWholeTeam = "settings.teamUsageWholeTeam"
+    const val teamUsageNothing = "settings.teamUsageNothing"
+    const val teamUsageNote = "settings.teamUsageNote"
 }
 
 private fun putSettingsEn0(m: MutableMap<String, List<Node>>) {
@@ -5104,9 +5131,36 @@ private fun putSettingsEn25(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkTrackerStep3Connecting"] = listOf(Node.Text("Connecting to DingTalk…"))
     m["settings.dingtalkTrackerStep4"] = listOf(Node.Text("Once the app is published, generate a one-time code on this page and send it to the bot in a direct message. Don't give it to the agent."))
     m["settings.dingtalkTroublePromptHint"] = listOf(Node.Text("Paste this into your coding agent to diagnose and fix DingTalk setup issues:"))
+    m["settings.pageTeamUsage"] = listOf(Node.Text("Usage"))
+    m["settings.teamUsageDescription"] = listOf(Node.Text("What "), Node.Arg("team"), Node.Text(" shares, and what each member used of it. Private work counts here as amounts only. Only owners see this page."))
+    m["settings.teamUsageOwnersOnly"] = listOf(Node.Text("Only an owner of "), Node.Arg("team"), Node.Text(" can see its usage."))
+    m["settings.teamUsageLoadFailed"] = listOf(Node.Text("Couldn't load the usage"))
+    m["settings.teamUsageShared"] = listOf(Node.Text("Shared by the team"))
+    m["settings.teamUsageCoreHours"] = listOf(Node.Text("Sandbox core-hours"))
+    m["settings.teamUsageAgainstToday"] = listOf(Node.Arg("month"), Node.Text(", against what the team shares today"))
+    m["settings.teamUsageRunningSandboxes"] = listOf(Node.Text("Sandboxes running"))
+    m["settings.teamUsageCloudMachines"] = listOf(Node.Text("Cloud Machines"))
+    m["settings.teamUsageDrive"] = listOf(Node.Text("Orbit Drive"))
+    m["settings.teamUsageNow"] = listOf(Node.Text("Now"))
+    m["settings.teamUsageStoredNow"] = listOf(Node.Text("Stored now"))
+    m["settings.teamUsageStoredNoLimit"] = listOf(Node.Text("Stored now, no limit"))
+    m["settings.teamUsageOf"] = listOf(Node.Arg("used"), Node.Text(" of "), Node.Arg("total"))
+    m["settings.teamUsageByMember"] = listOf(Node.Text("By member"))
+    m["settings.teamUsageMember"] = listOf(Node.Text("Member"))
+    m["settings.teamUsageMemberCoreHours"] = listOf(Node.Text("Core-hours"))
+    m["settings.teamUsageMemberLimit"] = listOf(Node.Text("limit "), Node.Arg("limit"))
+    m["settings.teamUsageMemberDrive"] = listOf(Node.Text("Saved to Drive"))
+    m["settings.teamUsageMemberAiCost"] = listOf(Node.Text("AI cost"))
+    m["settings.teamUsageTokens"] = listOf(Node.Arg("tokens"), Node.Text(" tokens"))
+    m["settings.teamUsageYou"] = listOf(Node.Text("You"))
+    m["settings.teamUsageLeft"] = listOf(Node.Text("Left the team"))
+    m["settings.teamUsageNoMember"] = listOf(Node.Text("Not tied to a member"))
+    m["settings.teamUsageWholeTeam"] = listOf(Node.Text("Whole team"))
+    m["settings.teamUsageNothing"] = listOf(Node.Text("Nobody used anything in "), Node.Arg("month"), Node.Text("."))
+    m["settings.teamUsageNote"] = listOf(Node.Text("Months are in UTC. AI cost is an estimate at the models' list prices, not an Orbit charge."))
 }
 
-internal val settingsEn: Map<String, List<Node>> = buildMap(2511) {
+internal val settingsEn: Map<String, List<Node>> = buildMap(2538) {
     putSettingsEn0(this)
     putSettingsEn1(this)
     putSettingsEn2(this)
@@ -7722,9 +7776,36 @@ private fun putSettingsZhHans25(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkTrackerStep3Connecting"] = listOf(Node.Text("正在连接钉钉…"))
     m["settings.dingtalkTrackerStep4"] = listOf(Node.Text("应用发布后，在此页面生成一次性验证码并私聊发给机器人。不要把它发给代理。"))
     m["settings.dingtalkTroublePromptHint"] = listOf(Node.Text("将以下内容粘贴到你的编程代理中，以诊断并修复钉钉配置问题："))
+    m["settings.pageTeamUsage"] = listOf(Node.Text("用量"))
+    m["settings.teamUsageDescription"] = listOf(Node.Arg("team"), Node.Text(" 共享的资源，以及每位成员的用量。私密工作在此只计入数量。只有所有者能看到此页面。"))
+    m["settings.teamUsageOwnersOnly"] = listOf(Node.Text("只有 "), Node.Arg("team"), Node.Text(" 的所有者能查看其用量。"))
+    m["settings.teamUsageLoadFailed"] = listOf(Node.Text("无法加载用量"))
+    m["settings.teamUsageShared"] = listOf(Node.Text("团队共享"))
+    m["settings.teamUsageCoreHours"] = listOf(Node.Text("沙箱核时"))
+    m["settings.teamUsageAgainstToday"] = listOf(Node.Arg("month"), Node.Text("，对照团队当前的共享额度"))
+    m["settings.teamUsageRunningSandboxes"] = listOf(Node.Text("运行中的沙箱"))
+    m["settings.teamUsageCloudMachines"] = listOf(Node.Text("Cloud Machine"))
+    m["settings.teamUsageDrive"] = listOf(Node.Text("Orbit Drive"))
+    m["settings.teamUsageNow"] = listOf(Node.Text("当前"))
+    m["settings.teamUsageStoredNow"] = listOf(Node.Text("当前已存储"))
+    m["settings.teamUsageStoredNoLimit"] = listOf(Node.Text("当前已存储，无上限"))
+    m["settings.teamUsageOf"] = listOf(Node.Arg("used"), Node.Text(" / "), Node.Arg("total"))
+    m["settings.teamUsageByMember"] = listOf(Node.Text("按成员"))
+    m["settings.teamUsageMember"] = listOf(Node.Text("成员"))
+    m["settings.teamUsageMemberCoreHours"] = listOf(Node.Text("核时"))
+    m["settings.teamUsageMemberLimit"] = listOf(Node.Text("上限 "), Node.Arg("limit"))
+    m["settings.teamUsageMemberDrive"] = listOf(Node.Text("存入 Drive"))
+    m["settings.teamUsageMemberAiCost"] = listOf(Node.Text("AI 费用"))
+    m["settings.teamUsageTokens"] = listOf(Node.Arg("tokens"), Node.Text(" 个 token"))
+    m["settings.teamUsageYou"] = listOf(Node.Text("你"))
+    m["settings.teamUsageLeft"] = listOf(Node.Text("已离开团队"))
+    m["settings.teamUsageNoMember"] = listOf(Node.Text("未关联成员"))
+    m["settings.teamUsageWholeTeam"] = listOf(Node.Text("整个团队"))
+    m["settings.teamUsageNothing"] = listOf(Node.Arg("month"), Node.Text("没有任何用量。"))
+    m["settings.teamUsageNote"] = listOf(Node.Text("月份按 UTC 计算。AI 费用按模型标价估算，并非 Orbit 收费。"))
 }
 
-internal val settingsZhHans: Map<String, List<Node>> = buildMap(2511) {
+internal val settingsZhHans: Map<String, List<Node>> = buildMap(2538) {
     putSettingsZhHans0(this)
     putSettingsZhHans1(this)
     putSettingsZhHans2(this)

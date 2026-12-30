@@ -199,6 +199,8 @@ export interface ConfirmationAnswersCard {
   taskId: string;
   title: string;
   decidedAt: string;
+  /** The person who confirmed. Absent on servers that predate the field. */
+  decidedById?: string;
   answers: ConfirmationAnswersCardLine[];
 }
 

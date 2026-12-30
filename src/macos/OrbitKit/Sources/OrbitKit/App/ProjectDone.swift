@@ -531,12 +531,15 @@ public struct ProjectDoneSubject: Equatable, Sendable {
     /// Settings › Translation: the title and criteria in the owner's language, as the document
     /// carried them — what `shown(owner:showOriginal:)` draws from.
     public let translation: ProjectTextTranslation?
+    /// Who pressed Record, for a project its owner recorded done.
+    public let doneById: String?
 
     public init(title: String, status: String?, criteria: [Criterion] = [],
                 derivedDone: ProjectDerivedDone? = nil, doneBy: ProjectDoneBy? = nil,
                 doneAt: String? = nil, acceptedGaps: [AcceptedGap] = [], upstreamRef: String? = nil,
                 projectID: String? = nil,
-                criteriaMovedOut: [CriterionMovedOut] = [], translation: ProjectTextTranslation? = nil) {
+                criteriaMovedOut: [CriterionMovedOut] = [], translation: ProjectTextTranslation? = nil,
+                doneById: String? = nil) {
         self.title = title
         self.status = status
         self.criteria = criteria
@@ -548,6 +551,7 @@ public struct ProjectDoneSubject: Equatable, Sendable {
         self.projectID = projectID
         self.criteriaMovedOut = criteriaMovedOut
         self.translation = translation
+        self.doneById = doneById
     }
 
     /// The counts, which is what a current server's read carries and an older one's does not: no
@@ -583,7 +587,10 @@ public enum ProjectDone {
         }
 
         // The owner card, in `lib/projectDone.ts`'s order.
-        public var declineHeading: String { t(OrbitL10n.Projects.doneDeclineHeading) }
+        public var declineHeading: String { declineHeading(by: nil) }
+        public func declineHeading(by name: String?) -> String {
+            l10n.decided(OrbitL10n.Projects.doneDeclineHeading, OrbitL10n.Projects.doneDeclineHeadingByMember, by: name)
+        }
         public var declineHint: String { t(OrbitL10n.Projects.doneDeclineHint) }
         public var heading: String { t(OrbitL10n.Projects.doneCardHeading) }
         public var recordHeading: String { t(OrbitL10n.Projects.doneCardRecordHeading) }
@@ -629,11 +636,18 @@ public enum ProjectDone {
             t(OrbitL10n.Projects.doneCheckOnProjectBranchGroup, ["criteria": .text(criteria), "main": .text(main)])
         }
         public var checkOnProjectBranchNoMerge: String { t(OrbitL10n.Projects.doneCheckOnProjectBranchNoMerge) }
-        public var receipt: String { t(OrbitL10n.Projects.doneCardReceipt) }
+        public var receipt: String { receipt(by: nil) }
+        public func receipt(by name: String?) -> String {
+            l10n.decided(OrbitL10n.Projects.doneCardReceipt, OrbitL10n.Projects.doneCardReceiptByMember, by: name)
+        }
         public var gapsAccepted: String { t(OrbitL10n.Projects.doneCardGapsAccepted) }
-        public var seeWhatAccepted: String { t(OrbitL10n.Projects.doneCardSeeAccepted) }
-        public func derivedFrom(_ date: String) -> String {
-            t(OrbitL10n.Projects.doneCardDerivedFrom, ["date": .text(date)])
+        public var seeWhatAccepted: String { seeWhatAccepted(by: nil) }
+        public func seeWhatAccepted(by name: String?) -> String {
+            l10n.decided(OrbitL10n.Projects.doneCardSeeAccepted, OrbitL10n.Projects.doneCardSeeAcceptedByMember, by: name)
+        }
+        public func derivedFrom(_ date: String, by name: String? = nil) -> String {
+            l10n.decided(OrbitL10n.Projects.doneCardDerivedFrom, OrbitL10n.Projects.doneCardDerivedFromMember, by: name,
+                         ["date": .text(date)])
         }
         public var derivedReopenHint: String { t(OrbitL10n.Projects.doneCardDerivedReopenHint) }
         public var reopenProject: String { t(OrbitL10n.Projects.doneCardReopen) }
@@ -671,7 +685,10 @@ public enum ProjectDone {
         public var notMet: String { t(OrbitL10n.Projects.doneWhyNotMet) }
 
         // Status, rows and the project page.
-        public var recordedByYou: String { t(OrbitL10n.Projects.doneProjectRecordedByYou) }
+        public var recordedByYou: String { recordedByOwner(nil) }
+        public func recordedByOwner(_ name: String?) -> String {
+            l10n.decided(OrbitL10n.Projects.doneProjectRecordedByYou, OrbitL10n.Projects.doneProjectRecordedByMember, by: name)
+        }
         public var recordedByOrbit: String { t(OrbitL10n.Projects.doneProjectRecordedByOrbit) }
         public var readyToClose: String { t(OrbitL10n.Projects.doneReadyToClose) }
         public var coordinatorAsked: String { t(OrbitL10n.Projects.doneProjectCoordinatorAsked) }
@@ -744,9 +761,11 @@ public enum ProjectDone {
     public static var derivedReopenHint: String { en.derivedReopenHint }
     /// "From the criteria you confirmed on Oct 1. Not right? Reopen it."
     public static func derivedLine(_ confirmedAt: String?, timeZone: TimeZone = .current,
-                                   l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
-        let words = Words(l10n)
-        return date(confirmedAt, timeZone: timeZone, l10n: l10n).map { "\(words.derivedFrom($0)) \(words.derivedReopenHint)" }
+                                   l10n: OrbitL10n = OrbitL10n(.en), confirmedById: String? = nil,
+                                   reader: TeamAccounts.Reader? = nil) -> String? {
+        let words = Words(l10n), name = reader?.decidedBy(confirmedById, l10n: l10n)
+        return date(confirmedAt, timeZone: timeZone, l10n: l10n)
+            .map { "\(words.derivedFrom($0, by: name)) \(words.derivedReopenHint)" }
     }
     public static var reopenProject: String { en.reopenProject }
     public static var recordingExplanation: String { en.recordingExplanation }
@@ -983,10 +1002,11 @@ public enum ProjectDone {
 
     /// `doneProvenance` — who recorded it: "recorded by you · 2 gaps accepted", or Orbit.
     public static func provenance(doneBy: ProjectDoneBy?, acceptedGaps: Int,
-                                  l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+                                  l10n: OrbitL10n = OrbitL10n(.en), doneById: String? = nil,
+                                  reader: TeamAccounts.Reader? = nil) -> String {
         let words = Words(l10n)
         return doneBy == .owner
-            ? "\(words.recordedByYou) · \(count(OrbitL10n.Projects.doneCountGapsAccepted, acceptedGaps, l10n))"
+            ? "\(words.recordedByOwner(reader?.decidedBy(doneById, l10n: l10n))) · \(count(OrbitL10n.Projects.doneCountGapsAccepted, acceptedGaps, l10n))"
             : words.recordedByOrbit
     }
 
@@ -1088,7 +1108,8 @@ public enum ProjectDone {
     public static func orbitCheckedLine(counts: ProjectDoneCounts?, confirmedAt: String?,
                                         openItems: Int, running: Int,
                                         timeZone: TimeZone = .current,
-                                        l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+                                        l10n: OrbitL10n = OrbitL10n(.en), confirmedById: String? = nil,
+                                        reader: TeamAccounts.Reader? = nil) -> String {
         let allMet = counts.map { $0.met == $0.criteria } ?? false
         let lead = allMet
             ? l10n.t(OrbitL10n.Projects.doneOrbitLeadAll)
@@ -1098,7 +1119,8 @@ public enum ProjectDone {
                      l10n.t(OrbitL10n.Projects.doneOrbitItemsRunning, ["count": .number(running)]),
                      l10n.t(OrbitL10n.Projects.doneOrbitOpenItems, ["count": .number(openItems)])]
         if let on = date(confirmedAt, timeZone: timeZone, l10n: l10n) {
-            parts.append(l10n.t(OrbitL10n.Projects.doneOrbitConfirmedOn, ["date": .text(on)]))
+            parts.append(l10n.decided(OrbitL10n.Projects.doneOrbitConfirmedOn, OrbitL10n.Projects.doneOrbitConfirmedOnByMember,
+                                      by: reader?.decidedBy(confirmedById, l10n: l10n), ["date": .text(on)]))
         }
         return l10n.t(OrbitL10n.Projects.doneOrbitCheckedLine, ["parts": .text(parts.joined(separator: " · "))])
     }
@@ -1143,6 +1165,12 @@ public enum ProjectDone {
         record != nil || subject.doneBy == .owner
     }
 
+    /// Who recorded it, for the receipt's sentences: nil where the reader did — a press here is theirs.
+    public static func recorder(_ subject: ProjectDoneSubject, record: ProjectDoneRecord?, reader: TeamAccounts.Reader?,
+                                l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        record != nil ? nil : reader?.decidedBy(subject.doneById, l10n: l10n)
+    }
+
     /// The gaps the record accepted.
     public static func accepted(_ subject: ProjectDoneSubject, record: ProjectDoneRecord?) -> [AcceptedGap] {
         record?.acceptedGaps ?? subject.acceptedGaps
@@ -1150,22 +1178,25 @@ public enum ProjectDone {
 
     /// The receipt's meta: "Project · recorded by you · 2 gaps accepted · Oct 1".
     public static func receiptMeta(_ subject: ProjectDoneSubject, record: ProjectDoneRecord?,
-                                   timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+                                   timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en),
+                                   reader: TeamAccounts.Reader? = nil) -> String {
         let words = provenance(doneBy: record?.doneBy ?? subject.doneBy,
-                               acceptedGaps: accepted(subject, record: record).count, l10n: l10n)
+                               acceptedGaps: accepted(subject, record: record).count, l10n: l10n,
+                               doneById: subject.doneById, reader: record == nil ? reader : nil)
         let on = date(record?.doneAt ?? subject.doneAt, timeZone: timeZone, l10n: l10n)
         return "\(subject.title) · \(words)" + (on.map { " · \($0)" } ?? "")
     }
 
     /// The receipt's own line: "You recorded this project done · Oct 1, 01:40", or Orbit's.
     public static func receiptLine(_ subject: ProjectDoneSubject, record: ProjectDoneRecord?,
-                                   timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+                                   timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en),
+                                   reader: TeamAccounts.Reader? = nil) -> String {
         let words = Words(l10n)
         guard ownerRecorded(subject, record: record) else {
             return "\(words.thisProjectIsDone) · \(words.recordedByOrbit)"
         }
         let at = dateTime(record?.doneAt ?? subject.doneAt, timeZone: timeZone, l10n: l10n)
-        return words.receipt + (at.map { " · \($0)" } ?? "")
+        return words.receipt(by: recorder(subject, record: record, reader: reader, l10n: l10n)) + (at.map { " · \($0)" } ?? "")
     }
 
     /// The receipt's tally.
@@ -1366,8 +1397,9 @@ public enum ProjectDone {
     }
 
     /// The settled card's badge: who recorded it.
-    public static func settledBadge(_ doneBy: ProjectDoneBy?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
-        doneBy == .owner ? Words(l10n).recordedByYou : Words(l10n).recordedByOrbit
+    public static func settledBadge(_ doneBy: ProjectDoneBy?, l10n: OrbitL10n = OrbitL10n(.en), doneById: String? = nil,
+                                    reader: TeamAccounts.Reader? = nil) -> String {
+        doneBy == .owner ? Words(l10n).recordedByOwner(reader?.decidedBy(doneById, l10n: l10n)) : Words(l10n).recordedByOrbit
     }
 
     // MARK: Ask the coordinator to handle it

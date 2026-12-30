@@ -46,6 +46,7 @@ import io.orbitd.android.OrbitApplication
 import io.orbitd.android.R
 import io.orbitd.android.cards.ToolCallBody
 import io.orbitd.android.core.auth.AuthState
+import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.cards.InteractionCard
 import io.orbitd.android.core.cards.ToolCalls
 import io.orbitd.android.core.cards.approvalFamily
@@ -89,7 +90,7 @@ internal val LocalOwnPhoto = compositionLocalOf<Bitmap?> { null }
 /** The accounts of the signed-in person for everything under it, and what an account puts over the whole app: the sheet that switches
  * it, and an invitation a link opened. Both outlive the shell, which is rebuilt with each change of account. */
 @Composable
-fun TeamAccountsHost(app: OrbitApplication, content: @Composable () -> Unit) {
+fun TeamAccountsHost(app: OrbitApplication, logout: () -> Unit, content: @Composable () -> Unit) {
     val store = app.accounts
     val accounts by store.state.collectAsState()
     val auth by app.session.state.collectAsState()
@@ -101,7 +102,7 @@ fun TeamAccountsHost(app: OrbitApplication, content: @Composable () -> Unit) {
         content()
         if (handle != null) {
             if (store.switching) AccountSwitcher(store)
-            store.invite?.let { token -> key(token) { TeamInviteSheet(store, token) } }
+            store.invite?.let { token -> key(token) { TeamInviteSheet(store, token, logout) } }
         }
     }
 }
@@ -419,10 +420,12 @@ internal fun BusyLabel(busy: Boolean, label: String) {
 
 /** The invitation a link opened (boards ㉓ and ㉔): signed in it is accepted here, signed out it waits for the sign-in. */
 @Composable
-private fun TeamInviteSheet(store: AccountsStore, token: String) {
+private fun TeamInviteSheet(store: AccountsStore, token: String, logout: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     var refusal by remember { mutableStateOf<Pair<String, String>?>(null) }
+    // It was sent to an address other than the one signed in.
+    var isAnothers by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val close = { store.invite = null }
     fun join() {
@@ -430,7 +433,10 @@ private fun TeamInviteSheet(store: AccountsStore, token: String) {
         scope.launch {
             val error = store.acceptInvite(token)
             if (error == null) close()
-            else { refusal = InviteCopy.refusal(error); if (refusal == null) failure = teamSentence(error); busy = false }
+            else {
+                refusal = InviteCopy.refusal(error); isAnothers = (error as? ApiError)?.code == "TEAM_INVITE_OTHER_EMAIL"
+                if (refusal == null) failure = teamSentence(error); busy = false
+            }
         }
     }
     ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -444,8 +450,10 @@ private fun TeamInviteSheet(store: AccountsStore, token: String) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             failure?.let { FailureLine(it) }
             if (refusal == null) Button(onClick = ::join, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !busy) { BusyLabel(busy, InviteCopy.JOIN) }
+            // Out to the sign-in with the invitation kept: it opens again once somebody is in.
+            if (isAnothers) Button(onClick = logout, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(InviteCopy.USE_ANOTHER_ACCOUNT) }
             OutlinedButton(onClick = close, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !busy) {
-                Text(if (refusal == null) InviteCopy.NOT_NOW else "Close")
+                Text(if (refusal == null || isAnothers) InviteCopy.NOT_NOW else "Close")
             }
         }
     }
