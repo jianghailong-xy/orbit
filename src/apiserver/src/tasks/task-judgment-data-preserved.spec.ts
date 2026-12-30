@@ -4357,7 +4357,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2488 relaxes one owner_request CHECK (a WIKI_CREATE card may name a workspace with no repository) and adds one
       // partial unique index on that table. No row is written, and no task, preserved relation, trigger, function, or
       // DONE fence is named.
-      '2488_wiki_create_without_repository'],
+      '2488_wiki_create_without_repository',
+      // 2489 adds three nullable columns to dingtalk_app, with no default: what a bot's new sessions run on. No row is written,
+      // and no task, preserved relation, trigger, function or DONE fence is named.
+      '2489_dingtalk_new_session_model'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
