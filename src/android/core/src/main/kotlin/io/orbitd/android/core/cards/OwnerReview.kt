@@ -63,6 +63,12 @@ open class OwnerReviewWords(val l10n: OrbitL10n, private val reader: TeamAccount
     fun confirmedHeading(card: JsonObject): String =
         member(card)?.let { t(Projects.confirmReviewMemberConfirmed, mapOf("name" to it)) } ?: youConfirmed
     val answersSentToReviewer get() = t(Projects.confirmReviewAnswersToReviewer)
+    fun answersSentToReviewer(card: JsonObject): String =
+        member(card)?.let { t(Projects.confirmReviewMemberAnswersToReviewer, mapOf("name" to it)) } ?: answersSentToReviewer
+    /** Over the answers [decided] recorded. */
+    fun answersHeading(decided: JsonObject): String = member(decided)?.let { t(Projects.confirmReviewMemberAnswers, mapOf("name" to it)) } ?: yourAnswers
+    fun answerNotShown(decided: JsonObject): String =
+        member(decided)?.let { t(Projects.confirmReviewAnswerNotShownToMember, mapOf("name" to it)) } ?: answerNotShown
     val reviewerWasTold get() = t(Projects.confirmReviewerWasTold)
     val openTaskSession get() = t(Sessions.approvalOpenTaskSession)
     val confirmedHeading get() = t(Projects.confirmTaskConfirmed)

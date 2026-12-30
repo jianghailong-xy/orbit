@@ -12,6 +12,7 @@ import type {
 import { t as englishT, type createTranslator, type OwnerCardTranslation } from '@orbit/shared';
 import { useLocale } from '../lib/locale';
 import { dateLocales } from '../lib/timeWords';
+import { useDecidedBy } from '../lib/teamAccount';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
 import { Textarea } from './ui/Textarea';
 import { Tooltip } from './ui/Tooltip';
@@ -444,6 +445,8 @@ export function reviewAnswersComplete(
 /** A decision as its receipt reads it here. */
 export interface ReviewedDecision {
   decidedAt: string;
+  /** The person who decided. Absent on servers that predate the field. */
+  decidedById?: string | null;
   review?: OwnerConfirmationReviewView | null;
   answers?: OwnerConfirmationAnswer[];
 }
@@ -732,15 +735,16 @@ function ReviewEvidence({ refs }: { refs: string[] }): JSX.Element | null {
 /** The receipt's `Your answers`, when the decision recorded any (§7 Q5, §9 L3). */
 export function OwnerAnswers({ decided }: { decided: ReviewedDecision }): JSX.Element | null {
   const { t } = useLocale();
+  const name = useDecidedBy()(decided.decidedById);
   const lines = ownerAnswerLines(decided);
   if (lines.length === 0) return null;
   return (
     <div className="owner-confirmation-answers">
-      <div className="owner-confirmation-answers-head">{t('projects.confirmReviewYourAnswers')}</div>
+      <div className="owner-confirmation-answers-head">{name ? t('projects.confirmReviewMemberAnswers', { name }) : t('projects.confirmReviewYourAnswers')}</div>
       {lines.map((line, index) => (
         <div key={index} className="owner-confirmation-answer">
           <div>{line.text}</div>
-          {line.notShown ? <div className="owner-confirmation-review-note">{t('projects.confirmReviewAnswerNotShown')}</div> : null}
+          {line.notShown ? <div className="owner-confirmation-review-note">{name ? t('projects.confirmReviewAnswerNotShownToMember', { name }) : t('projects.confirmReviewAnswerNotShown')}</div> : null}
         </div>
       ))}
     </div>

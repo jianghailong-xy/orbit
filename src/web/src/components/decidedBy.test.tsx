@@ -2,7 +2,7 @@
 import { t as en, type ProjectClosedQuestion } from '@orbit/shared';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { acme, clear, drawIn, ME, MEI, OWN, PEOPLE, text, VIV } from '../test/teamAccount';
+import { acme, clear, drawIn, ME, MEI, OWN, PEOPLE, press, text, VIV } from '../test/teamAccount';
 import { movedByLine, confirmationLine, doneCriterionRowState, doneProvenance } from '../lib/projectDone';
 import { wikiChangeVerb, wikiConfirmedBy, wikiHandledAnswered } from '../lib/wiki';
 import { wikiChatCardLook } from '../lib/wikiChat';
@@ -33,7 +33,7 @@ const { AnsweredQuestionCard } = await import('./CoordinatorQuestionCard');
 const { EvidenceDecisionReceipt } = await import('./EvidenceDecisionCard');
 const { EvidenceSentBackCard, runQuestionState } = await import('./OrbitTurnCards');
 const { OwnerDecisionReceipt } = await import('./OwnerConfirmationCard');
-const { problemsFoundLine } = await import('./OwnerConfirmationReview');
+const { OwnerAnswers, problemsFoundLine } = await import('./OwnerConfirmationReview');
 const { AcceptanceCriteriaList, MovedOutLines } = await import('./ProjectAcceptanceCard');
 const { resolutionLine } = await import('./ProjectBlockers');
 const { ProjectDoneDeclineRow } = await import('./ProjectDoneDeclineRow');
@@ -41,6 +41,7 @@ const { landingJobLines } = await import('./ProjectPanoramaHeader');
 const { ProjectPromotionCard } = await import('./ProjectPromotionCard');
 const { ProjectWhyNotDoneCard } = await import('./ProjectSettlementCard');
 const { projectStartedBy } = await import('./ProjectStartedCard');
+const { Transcript } = await import('./Transcript');
 const { evidenceDecidedLine, evidenceMeta } = await import('./TaskEvidence');
 const { wikovaCandidate, WIKOVA_NOW } = await import('../test/landingCandidateFixtures');
 
@@ -83,6 +84,8 @@ const change = (over: object) => ({
   id: 'x', scheduleId: 'x', title: 'Nightly', action: 'UPDATE', changedBy: 'USER', at: AT, changedAt: AT, before: null, after: null, ...over,
 }) as never;
 
+const reply = { key: 'n1', question: 'Ship it?', choice: 'Yes', text: null, notShown: true };
+
 /** [the record, what draws it, what the one who decided reads, what everybody else in the team reads]. */
 const RECORDS: Array<[string, () => ReactElement, string, string]> = [
   ['an owner request', () => folded({}), 'by you', 'by Hailong'],
@@ -121,6 +124,8 @@ const RECORDS: Array<[string, () => ReactElement, string, string]> = [
   ['a task confirmed done', () => <OwnerDecisionReceipt view={{ title: 'Billing', acceptanceCriteria: null }} decided={{ decision: 'CONFIRM', decidedAt: AT, decidedById: ME, note: null } as never} />, 'Confirmed done by you', 'Confirmed done by Hailong'],
   ['a task sent back', () => <OwnerDecisionReceipt view={{ title: 'Billing', acceptanceCriteria: null }} decided={{ decision: 'SEND_BACK', decidedAt: AT, decidedById: ME, note: null } as never} />, 'Asked for more by you', 'Asked for more by Hailong'],
   ['a confirmation told to the reviewer', () => <YouConfirmedCard text="" card={{ decisionId: 'd', taskId: 't1', title: 'Billing', decidedAt: AT, decidedById: ME, answers: [] }} />, 'You confirmed', 'Confirmed by Hailong'],
+  ['the answers told to the reviewer', () => <YouConfirmedCard text="" card={{ decisionId: 'd', taskId: 't1', title: 'Billing', decidedAt: AT, decidedById: ME, answers: [reply] }} />, 'Your answers, sent to this reviewer', 'Answers from Hailong, sent to this reviewer'],
+  ['the answers on a task’s receipt', () => <OwnerAnswers decided={{ decidedAt: AT, decidedById: ME, answers: [{ key: 'n1', option: null, text: 'Yes', source: 'NOT_SHOWN' }] } as never} />, 'Your answers', 'Not shown to Hailong — the recommended answer was recorded.'],
   ['problems found after a confirmation', () => says((by) => problemsFoundLine(2, en, by(ME))), 'you confirmed', 'after Hailong confirmed'],
   ['a schedule card allowed', () => says((by) => scheduleHistoryWho(change({ changedBy: 'SESSION', allowedByUserId: ME, before: { envelope: { runsPerWeek: 1 } }, after: { envelope: { runsPerWeek: 7 } } }), en, by).text), 'You allowed', 'Allowed by Hailong'],
   ['a wiki entry confirmed', () => says((by) => wikiConfirmedBy(by(ME), en)), 'by you', 'Confirmed by Hailong'],
@@ -170,6 +175,27 @@ describe('who decided, as each reader meets it', () => {
   it.each(NOBODY_KEPT)('%s names a member to everybody in a team', async (_record, line, mine, theirs) => {
     for (const id of [ME, MEI, VIV]) expect(await read(id, true, says(line))).toContain(theirs);
     expect(await read(ME, false, says(line))).toContain(mine);
+  });
+
+  it('names a member as the one who revoked a key, which its record keeps nobody for', async () => {
+    const revoked = () => folded({ kind: 'SECRET', secretSpec: { runnerId: null, name: 'KEY' }, secretGrant: { state: 'REMOVED', endReason: 'REVOKED', removalNote: null } });
+    for (const id of [ME, MEI, VIV]) expect(await read(id, true, revoked())).toContain('Removed: a member revoked it');
+    expect(await read(ME, false, revoked())).toContain('Removed: you revoked it');
+  });
+
+  it('names a member as the one who answered a question in the transcript, which keeps nobody with an answer', async () => {
+    const question = 'Day or night?';
+    const events = [
+      { seq: 1, type: 'tool_use', ts: AT, payload: { id: 'q', name: 'AskUserQuestion', input: { questions: [{ question, header: 'When', multiSelect: false, options: [{ label: 'Day', description: '' }] }] } } },
+      { seq: 2, type: 'tool_result', ts: AT, payload: { toolUseId: 'q', content: `The user answered: "${question}"="At dusk". Read the answers carefully — they may request clarification, changes, or that you not proceed — and follow what they actually say.` } },
+    ] as never;
+    const label = async (id: string, team: boolean) => {
+      await read(id, team, <Transcript events={events} />);
+      await press(document.querySelector('.chat-tool-row')!);
+      return document.querySelector('.chat-q-words-label')?.textContent;
+    };
+    for (const id of [ME, MEI, VIV]) expect(await label(id, true)).toBe('Answer from a member');
+    expect(await label(ME, false)).toBe('Your answer');
   });
 
   it('names a member it cannot name yet, and one who left', async () => {

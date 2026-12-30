@@ -790,6 +790,7 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
 }): JSX.Element {
   const qc = useQueryClient();
   const { t } = useLocale();
+  const decidedBy = useDecidedBy();
   const door = useSecretDoor(given);
   const waitingOn = useWaitingOn();
   const theirs = useAnswersToAnother();
@@ -941,7 +942,7 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
           ) : removing ? (
             <div className="owner-request-secret">
               <p className="owner-request-delivery">
-                <ClockCircleOutlined aria-hidden="true" /> {grantLine(grant!, runner, now, t)}
+                <ClockCircleOutlined aria-hidden="true" /> {grantLine(grant!, runner, now, t, decidedBy)}
               </p>
               <p className="owner-request-notice">
                 {t(keys ? 'sessions.ownerRequestReenterKeys' : 'sessions.ownerRequestReenterKey', { runner })}
@@ -958,7 +959,7 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
                     + t(keys.length === 2 ? 'sessions.ownerRequestEnterBothAgain' : 'sessions.ownerRequestEnterAllAgain')}
                 />
               ) : removalToTell(grant) ? (
-                <p className="owner-request-notice">{grantLine(grant!, runner, now, t)}</p>
+                <p className="owner-request-notice">{grantLine(grant!, runner, now, t, decidedBy)}</p>
               ) : null}
               {keys ? (
                 theirs ? (
@@ -1215,7 +1216,7 @@ function removalToTell(grant: OwnerRequestSecretGrant | null | undefined): boole
 }
 
 /** Where a delivered key stands now (design §6): in, being removed, or gone and why. */
-function grantLine(grant: OwnerRequestSecretGrant, runner: string, now: number, t: TranslateFn): string | null {
+function grantLine(grant: OwnerRequestSecretGrant, runner: string, now: number, t: TranslateFn, decidedBy: DecidedBy): string | null {
   const at = (iso: string) => decisionReceiptTime(iso, new Date(now));
   if (grant.state === 'ACTIVE') {
     return t((grant.keyCount ?? 1) > 1 ? 'sessions.ownerRequestGrantKeysIn' : 'sessions.ownerRequestGrantKeyIn', { time: at(grant.expiresAt) });
@@ -1228,7 +1229,9 @@ function grantLine(grant: OwnerRequestSecretGrant, runner: string, now: number, 
   if (grant.state === 'REMOVED') {
     // The server's own unconfirmed-removal note says it all; a runner's note follows the reason.
     if (/^Removal unconfirmed/.test(grant.removalNote ?? '')) return grant.removalNote!;
-    const reason = t((grant.endReason && GRANT_ENDINGS[grant.endReason as keyof typeof GRANT_ENDINGS]) || 'sessions.ownerRequestGrantRemoved');
+    // The grant keeps nobody's name: a team says a member revoked it.
+    const member = grant.endReason === 'REVOKED' ? decidedBy(null) : null;
+    const reason = member ? t('sessions.ownerRequestGrantRevokedByMember', { name: member }) : t((grant.endReason && GRANT_ENDINGS[grant.endReason as keyof typeof GRANT_ENDINGS]) || 'sessions.ownerRequestGrantRemoved');
     return grant.removalNote ? t('sessions.ownerRequestGrantRemovedNote', { reason, note: grant.removalNote }) : reason;
   }
   return null;
@@ -1303,7 +1306,7 @@ function AgentRequestResolved({ request: given, now }: { request: OwnerRequest; 
       <span className="owner-request-resolved-text">
         <span className="owner-request-resolved-title">{ownerRequestDisplayTitle(request, t)}</span>
         <span className="owner-request-resolved-outcome">{outcomeLine(request, runner, t)}</span>
-        {grant ? <span className="owner-request-resolved-outcome">{grantLine(grant, runner, now, t)}</span> : null}
+        {grant ? <span className="owner-request-resolved-outcome">{grantLine(grant, runner, now, t, decidedBy)}</span> : null}
         {door.failure ? <span className="owner-request-resolved-error">{door.failure}</span> : null}
       </span>
       {grant?.state === 'ACTIVE' ? (

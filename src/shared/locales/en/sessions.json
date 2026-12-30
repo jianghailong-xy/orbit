@@ -154,6 +154,7 @@
   "ownerRequestGrantExpired": "Removed when it expired",
   "ownerRequestGrantWithdrawn": "Removed: the agent released it",
   "ownerRequestGrantRevoked": "Removed: you revoked it",
+  "ownerRequestGrantRevokedByMember": "Removed: {name} revoked it",
   "ownerRequestGrantMoved": "Removed when the session moved to another runner",
   "ownerRequestGrantRunnerDeleted": "The runner was deleted; removal unconfirmed",
   "ownerRequestGrantKeyUnreadable": "Removed: the stored key could not be read",

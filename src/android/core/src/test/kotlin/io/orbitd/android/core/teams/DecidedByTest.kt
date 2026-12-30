@@ -92,6 +92,11 @@ class DecidedByTest {
         Kind("problems after the confirmation", "1 problem found after you confirmed", "1 problem found after %s confirmed") { by, reader ->
             OwnerReviewWords(en, reader).bar(json("""{"state":"REVIEWED","problems":{"problems":[{"text":"p"}]}}"""), OwnerReview.Place.RECEIPT,
                 decision(by, "CONFIRM")) { it }.lines.first().text },
+        Kind("answers on the receipt", "Your answers", "Answers from %s") { by, reader -> OwnerReviewWords(en, reader).answersHeading(decision(by, "CONFIRM")) },
+        Kind("answers told to the reviewer", "Your answers, sent to this reviewer", "Answers from %s, sent to this reviewer") { by, reader ->
+            OwnerReviewWords(en, reader).answersSentToReviewer(decision(by, "CONFIRM")) },
+        Kind("answer nobody was shown", "Not shown to you — the recommended answer was recorded.",
+            "Not shown to %s — the recommended answer was recorded.") { by, reader -> OwnerReviewWords(en, reader).answerNotShown(decision(by, "CONFIRM")) },
         Kind("landing declined", "You declined this landing", "Landing declined by %s") { by, reader ->
             LandingOwnerReviewWords(en).declinedBy(ProjectLandingCandidate(decidedById = by), reader) },
         Kind("schedule change allowed", "You allowed", "Allowed by %s") { by, reader ->
@@ -120,6 +125,9 @@ class DecidedByTest {
         val byHand = change("USER")
         val reads = listOf<Triple<String, String, (Reader?) -> String>>(
             Triple("Read-only. Approved by you on Nov 17.", "Read-only. Approved by a member on Nov 17.") { ConditionDisplay.checksBlock(condition, "UTC", en, it).approved },
+            Triple("Removed: you revoked it", "Removed: a member revoked it") {
+                OwnerRequests.grantLine(OwnerRequestSecretGrant("REMOVED", endReason = "REVOKED"), "mini", now, reader = it).orEmpty() },
+            Triple("Your answer", "Answer from a member") { QuestionRecords.typedAnswerLabel(en, it) },
             Triple("You", "A member") { ScheduleDisplay.historyWho(byHand.changedBy, byHand.before, byHand.after, en, null, it).text },
             Triple("by you", "by a member") { ScheduleDisplay.changeLineText("Nightly", 3, "USER", null,
                 json("""{"state":"ENDED","endedReason":"USER"}"""), l10n = en, reader = it).substringAfterLast(" · ") },

@@ -154,6 +154,7 @@
   "ownerRequestGrantExpired": "已在过期时移除",
   "ownerRequestGrantWithdrawn": "已移除：智能体不再需要它",
   "ownerRequestGrantRevoked": "已移除：你撤销了它",
+  "ownerRequestGrantRevokedByMember": "已移除：{name} 撤销了它",
   "ownerRequestGrantMoved": "已在会话转移到其他运行器时移除",
   "ownerRequestGrantRunnerDeleted": "运行器已删除；无法确认是否已移除",
   "ownerRequestGrantKeyUnreadable": "已移除：无法读取存储的密钥",

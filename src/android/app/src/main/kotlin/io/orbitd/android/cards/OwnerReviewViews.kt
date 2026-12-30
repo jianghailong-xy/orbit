@@ -223,10 +223,10 @@ internal fun OwnerDecisionReceiptBody(decided: JsonObject, view: JsonObject, ope
     OwnerReview.readable(decided["review"])?.let { review -> ReviewBarView(review, OwnerReview.Place.RECEIPT, decided = decided, reopen = reopen) }
     val answers = OwnerReview.answerLines(decided)
     if (answers.isNotEmpty()) Column(Modifier.testTag("owner-receipt:answers"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(reviewWords.yourAnswers, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold))
+        Text(reviewWords.answersHeading(decided), style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold))
         answers.forEach { (line, notShown) ->
             Text(line, style = MaterialTheme.typography.bodySmall)
-            if (notShown) Text(reviewWords.answerNotShown, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (notShown) Text(reviewWords.answerNotShown(decided), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     if (confirmed) {
@@ -346,12 +346,12 @@ internal fun YouConfirmedCard(card: InteractionCard, event: io.orbitd.android.co
         Text(source.text("title").orEmpty(), Modifier.then(if (task != null) Modifier.clickable(role = Role.Button) { open("orbit-task:$task") } else Modifier),
             style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
             color = if (task != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-        Text(reviewWords.answersSentToReviewer, style = MaterialTheme.typography.labelSmall, color = secondary)
+        Text(reviewWords.answersSentToReviewer(source), style = MaterialTheme.typography.labelSmall, color = secondary)
         OwnerReview.confirmationAnswers(source).forEach { answer ->
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(answer.question, style = MaterialTheme.typography.bodySmall, color = secondary)
                 Text(answer.answer, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
-                if (answer.notShown) Text(reviewWords.answerNotShown, style = MaterialTheme.typography.labelSmall, color = LocalOrbitColors.current.needsYou)
+                if (answer.notShown) Text(reviewWords.answerNotShown(source), style = MaterialTheme.typography.labelSmall, color = LocalOrbitColors.current.needsYou)
             }
         }
         if (undelivered) Text(LocalOrbitL10n.current.t(Sessions.ownerAnswerUndelivered), style = MaterialTheme.typography.labelSmall, color = LocalOrbitColors.current.needsYou)

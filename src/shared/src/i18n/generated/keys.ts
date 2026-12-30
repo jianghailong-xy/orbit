@@ -3353,6 +3353,7 @@ export interface MessageParams {
   "sessions.ownerRequestGrantExpired": undefined;
   "sessions.ownerRequestGrantWithdrawn": undefined;
   "sessions.ownerRequestGrantRevoked": undefined;
+  "sessions.ownerRequestGrantRevokedByMember": { name: string };
   "sessions.ownerRequestGrantMoved": undefined;
   "sessions.ownerRequestGrantRunnerDeleted": undefined;
   "sessions.ownerRequestGrantKeyUnreadable": undefined;
@@ -10032,12 +10033,15 @@ export interface MessageParams {
   "projects.confirmReviewSentBack": undefined;
   "projects.confirmReviewAnswersSent": undefined;
   "projects.confirmReviewYourAnswers": undefined;
+  "projects.confirmReviewMemberAnswers": { name: string };
   "projects.confirmReviewAnswerNotShown": undefined;
+  "projects.confirmReviewAnswerNotShownToMember": { name: string };
   "projects.confirmReviewBefore": undefined;
   "projects.confirmReviewRequested": undefined;
   "projects.confirmReviewYouConfirmed": undefined;
   "projects.confirmReviewMemberConfirmed": { name: string };
   "projects.confirmReviewAnswersToReviewer": undefined;
+  "projects.confirmReviewMemberAnswersToReviewer": { name: string };
   "projects.confirmReviewerWasTold": undefined;
   "projects.listRunStarted": undefined;
   "projects.listTriggered": { count: string };
