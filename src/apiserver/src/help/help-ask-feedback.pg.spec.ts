@@ -13,8 +13,8 @@
  *      account are refused, a body that is not a report is refused, and no row is written;
  *   3. Send keeps one report, from the words as edited, with keys taken out, and makes no task; a second press, and
  *      two at once, keep no other; the card reads sent and the model is told so;
- *   4. images: a question takes the caller's own, loose uploads and nothing else; the model is told how many, never
- *      given one; the card carries them, and only those the person left on it go with the report;
+ *   4. images: a question takes the caller's own, loose uploads and nothing else; the model is given
+ *      them; the card carries them, and only those the person left on it go with the report;
  *   5. Admin → User feedback: every admin reads every report, one from before 2487 included, by status, a page at a
  *      time, and opens its images; nobody else does, nor an access token, and a session acting for an admin changes nothing;
  *   6. an answer is a status and a note, and the sender reads it on the card;
@@ -193,8 +193,10 @@ test('the Send feedback card: a report every admin reads and answers, sent only 
     }
     pictured = await ask(memberToken, propose(BUG), images);
     assert.deepEqual([pictured.messages[0].attachmentIds, pictured.feedback[0].attachmentIds], [images, images]);
-    const prompt = await promptWith('Attached images');
-    assert.ok(prompt.includes('[Attached images: 2. You cannot see them.]') && !prompt.includes(images[0]));
+    const { model, messages } = deepSeek.calls.at(-1)!.body;
+    const url = `data:image/png;base64,${PNG.toString('base64')}`;
+    assert.equal(model, 'deepseek-flash');
+    assert.deepEqual(messages!.at(-1)!.content, [{ type: 'text', text: 'Merge is broken' }, ...images.map(() => ({ type: 'image_url', image_url: { url } }))]);
     const foreign = await upload(strangerToken);
     const reply = await send(pictured, memberToken, { ...body, attachmentIds: [images[1], foreign] });
     assert.equal(reply.status, 200, reply.text);

@@ -79,6 +79,34 @@ test('askDeepSeek hears the answer as it grows; one cut off part-way is no answe
   await assert.rejects(() => askDeepSeek(input, env), HelpAskAnswerFailed);
 });
 
+test('askDeepSeek gives the model the images it has, and answers without them when they are refused', async (t) => {
+  let refuse = 0;
+  const stub = await startDeepSeekStub(({ body }) => (refuse && Array.isArray(body.messages!.at(-1)!.content) ? refuse : 'A red button.'));
+  t.after(() => stub.stop());
+  const env = { DEEPSEEK_API_KEY: 'k', DEEPSEEK_BASE_URL: stub.url, DEEPSEEK_MODEL: 'deepseek-v4-pro' };
+  const at = '2026-12-30T00:00:00Z';
+  const input = {
+    library: 'sys', context: 'ctx', images: new Map([['b', 'data:image/png;base64,AA==']]),
+    messages: [{ role: 'user' as const, text: 'What is this?', at, attachmentIds: ['a', 'b'] }],
+  };
+  assert.equal(await askDeepSeek(input, env), 'A red button.');
+  assert.equal(stub.calls[0].body.model, 'deepseek-flash');
+  assert.deepEqual(stub.calls[0].body.messages!.at(-1)!.content, [
+    { type: 'text', text: 'What is this?\n\n[Attached images: 1. You cannot see them.]' },
+    { type: 'image_url', image_url: { url: 'data:image/png;base64,AA==' } },
+  ]);
+
+  refuse = 400;
+  assert.equal(await askDeepSeek(input, env), 'A red button.');
+  assert.equal(stub.calls.length, 3);
+  assert.equal(stub.calls[2].body.model, 'deepseek-v4-pro');
+  assert.equal(stub.calls[2].body.messages!.at(-1)!.content, 'What is this?\n\n[Attached images: 2. You cannot see them.]');
+
+  refuse = 503;
+  await assert.rejects(() => askDeepSeek(input, env), HelpAskAnswerFailed);
+  assert.equal(stub.calls.length, 4, 'a fault that is not about the images is not asked again');
+});
+
 test('a draft never shows a proposal line, whole or begun', () => {
   const line = '<orbit_action>{"kind":"copy-command"}</orbit_action>';
   const answer = `Run this.\n\n${line}`;
