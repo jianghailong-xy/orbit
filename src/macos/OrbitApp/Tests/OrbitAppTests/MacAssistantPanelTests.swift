@@ -1,0 +1,328 @@
+#if os(macOS)
+import AppKit
+import SwiftUI
+import XCTest
+import OrbitKit
+@testable import OrbitApp
+
+/// The Orbit Assistant in the real `MainView` over a stub server (docs/mocks/assistant-native, section 1): its entrance
+/// at the sidebar's foot, its turns with the window's other right-hand panels, and a change that waits for the person.
+/// `testPictures` writes PNGs, light and dark, to `src/macos/build/evidence/assistant-panel/` (gitignored).
+@MainActor
+final class MacAssistantPanelTests: XCTestCase {
+    /// One no real account uses, so no transcript this Mac keeps stands in for the stub's.
+    private static let session = "assistant-panel-S1"
+    private static let approve = "POST /api/help/ask/a1/actions/x1/approve"
+
+    // MARK: the entrance
+
+    func testNoEntranceWhenTheServerHasNoAssistant() async throws {
+        for capabilities in [#"{"helpAsk":{"enabled":false}}"#, "{}"] {
+            try await shell(capabilities: capabilities) { app, window, _ in
+                XCTAssertFalse(app.assistantAvailable)
+                XCTAssertNil(find("Orbit Assistant", window), "an entrance with \(capabilities)")
+                app.toggleMacAssistant()
+                XCTAssertFalse(app.macAssistantOpen)
+                XCTAssertEqual(app.assistant?.panel.isOpen, false)
+            }
+        }
+    }
+
+    func testTheEntranceOpensAndClosesThePanel() async throws {
+        for collapsed in [false, true] {
+            try await shell(collapsed: collapsed) { app, window, _ in
+                try await press("Orbit Assistant", window)
+                XCTAssertTrue(app.macAssistantOpen)
+                XCTAssertNotNil(find("Hi Dana. What can I help with?", window))
+                try await press("Orbit Assistant", window)
+                XCTAssertFalse(app.macAssistantOpen)
+                XCTAssertNil(find("Close assistant", window))
+            }
+        }
+    }
+
+    // MARK: turns with the other right-hand panels
+
+    func testThePanelCoversAnotherAndBringsItBack() async throws {
+        try await shell { app, window, _ in
+            app.toggleMacSessionSettings()
+            try await pump(0.6)
+            XCTAssertNotNil(find(Self.closeSettings, window))
+
+            app.toggleMacAssistant()
+            try await pump(0.6)
+            XCTAssertNotNil(find("Close assistant", window))
+            XCTAssertNil(find(Self.closeSettings, window), "two panels at the window's right")
+
+            try await press("Close assistant", window)
+            XCTAssertNil(find("Close assistant", window))
+            XCTAssertNotNil(find(Self.closeSettings, window), "the covered panel did not come back")
+        }
+    }
+
+    func testThePanelGivesWayToAPanelThePersonOpens() async throws {
+        try await shell { app, window, _ in
+            app.toggleMacAssistant()
+            app.toggleMacSessionSettings()
+            try await pump(0.6)
+            XCTAssertFalse(app.macAssistantOpen)
+            XCTAssertNil(find("Close assistant", window))
+            XCTAssertNotNil(find(Self.closeSettings, window))
+
+            // Covered, its own button brings it out instead of closing it.
+            app.toggleMacAssistant()
+            app.toggleMacSessionSettings()
+            XCTAssertFalse(app.macAssistantOpen)
+            XCTAssertNotNil(app.macSessionSettingsID)
+        }
+    }
+
+    func testAPageChatTakesTurnsWithThePanel() async throws {
+        try await shell { app, _, _ in
+            let chat = try XCTUnwrap(app.driveChat)
+            app.pressPageChatButton(chat, scope: DriveChatLogic.scope)
+            XCTAssertTrue(app.pageChatShowing(chat))
+
+            app.toggleMacAssistant()
+            XCTAssertFalse(app.pageChatShowing(chat))
+            app.closeMacAssistant()
+            XCTAssertTrue(app.pageChatShowing(chat), "the covered chat did not come back")
+
+            app.toggleMacAssistant()
+            app.pressPageChatButton(chat, scope: DriveChatLogic.scope)
+            XCTAssertFalse(app.macAssistantOpen)
+            XCTAssertTrue(app.pageChatShowing(chat))
+        }
+    }
+
+    // MARK: a proposed change
+
+    func testNothingIsAppliedWithoutAPress() async throws {
+        try await shell { app, window, stub in
+            let panel = try XCTUnwrap(app.assistant?.panel)
+            app.toggleMacAssistant()
+            await panel.pick("a1")
+            try await pump(1)
+            XCTAssertNotNil(find("Apply", window))
+            // Read, scrolled past, closed and opened again: still only proposed.
+            app.closeMacAssistant()
+            app.toggleMacAssistant()
+            try await pump(1)
+            XCTAssertEqual(stub.requests.filter { $0.hasPrefix("POST /api/help") }, [])
+            XCTAssertEqual(panel.conversation?.actions.first?.state, .pending)
+
+            try await press("Apply", window)
+            XCTAssertEqual(stub.requests.filter { $0.hasPrefix("POST /api/help") }, [Self.approve])
+            XCTAssertEqual(panel.conversation?.actions.first?.state, .approved)
+            XCTAssertNil(find("Apply", window))
+        }
+    }
+
+    // MARK: pictures
+
+    func testPictures() async throws {
+        for dark in [false, true] {
+            let look = dark ? "dark" : "light"
+            for collapsed in [false, true] {
+                try await shell(collapsed: collapsed, dark: dark) { app, window, _ in
+                    let sidebar = collapsed ? "collapsed" : "open"
+                    try picture("\(look)-entrance-sidebar-\(sidebar)", window)
+                    app.toggleMacAssistant()
+                    try await pump(1.5)
+                    try picture("\(look)-new-conversation-sidebar-\(sidebar)", window)
+                }
+            }
+            try await shell(dark: dark) { app, window, _ in
+                let panel = try XCTUnwrap(app.assistant?.panel)
+                app.toggleMacAssistant()
+                await panel.pick("a1")
+                try await pump(1.5)
+                try picture("\(look)-change-before-apply", window)
+                try await press("Apply", window)
+                try await pump(0.5)
+                try picture("\(look)-change-after-apply", window)
+                for (ask, name) in [("a2", "checks-offered"), ("a3", "checks-collected"), ("a4", "feedback"), ("a5", "sources")] {
+                    await panel.pick(ask)
+                    try await pump(1.5)
+                    if ask == "a5" {
+                        try await press("No", window)
+                        try await pump(1)
+                    }
+                    try picture("\(look)-\(name)", window)
+                }
+                await panel.showHistory(true)
+                try await pump(1)
+                try picture("\(look)-history", window)
+            }
+        }
+    }
+
+    // MARK: the server
+
+    private static let closeSettings = SessionSettingsPanel.close
+
+    private static func at(_ minutesAgo: Double) -> String {
+        let format = ISO8601DateFormatter()
+        format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return format.string(from: Date().addingTimeInterval(-minutesAgo * 60))
+    }
+
+    private func conversation(_ id: String, _ question: String, _ answer: String, card: String = "null", rest: String = "") -> Data {
+        Data(#"""
+        {"id":"\#(id)","title":"\#(question)","page":{"route":"/tasks","label":"Tasks","errors":[]},"status":"answered","createdAt":"\#(Self.at(9))",
+         "messages":[{"role":"user","text":"\#(question)","at":"\#(Self.at(9))"},
+                     {"role":"assistant","text":"\#(answer)","at":"\#(Self.at(8))","card":\#(card)}]\#(rest)}
+        """#.utf8)
+    }
+
+    private func change(_ state: String) -> Data {
+        let decided = state == "pending" ? "null" : "\"\(Self.at(0))\""
+        return conversation("a1", "Let build-box run 6 sessions at once",
+                            "build-box runs at most **4** sessions at once now, and 2 are waiting. It can go up to 6.",
+                            card: #"{"kind":"action","actionId":"x1"}"#, rest: #"""
+        ,"actions":[{"id":"x1","kind":"change-setting","state":"\#(state)","title":"Change a setting","reason":"","decidedAt":\#(decided),
+                     "setting":{"key":"machineSessions","title":"build-box · Max concurrent","from":4,"to":6}}]
+        """#)
+    }
+
+    private func routes(_ capabilities: String) -> [String: Data] {
+        let session = #"{"id":"\#(Self.session)","title":"Fix the login redirect","status":"AWAITING_INPUT","phase":"IDLE","agentId":"ws1","engine":"claude","createdAt":"\#(Self.at(60))","updatedAt":"\#(Self.at(5))","lastTurnAt":"\#(Self.at(5))","lifecycleState":"OPEN"}"#
+        let events = #"{"events":[{"seq":1,"type":"user","turnId":"t1","payload":{"text":"The login page sends people back to itself."}},{"seq":2,"type":"assistant","turnId":"t1","payload":{"text":"The redirect kept the old path. It now goes to the page they came from."}}],"hasMore":false}"#
+        let offer = #"""
+        {"kind":"check-machine","offer":{"machineId":"r1","machine":"build-box","items":[
+          {"name":"runner-log","label":"Runner log","note":"The last 200 lines, with secrets removed","selected":true},
+          {"name":"disk","label":"Free disk space","note":"How full the workspace's disk is","selected":true},
+          {"name":"engine-login","engine":"claude","label":"Claude sign-in","note":"Whether it is signed in, not the token","selected":false}]}}
+        """#
+        let collected = #"""
+        ,"checks":[{"id":"c1","machineId":"r1","machine":"build-box","state":"collected","askedAt":"\#(Self.at(7))","collectedAt":"\#(Self.at(6))","results":[
+          {"name":"runner-log","label":"Runner log","lines":["12:01 connected","12:04 session started","12:09 no space left on device"]},
+          {"name":"disk","label":"Free disk space","facts":{"freeGb":2,"totalGb":256}},
+          {"name":"engine-login","engine":"claude","label":"Claude sign-in","facts":{"signedIn":true}}]}]
+        """#
+        let report = #"""
+        ,"feedback":[{"id":"f1","state":"offered","feedback":"bug","title":"Login sends people back to itself","receivable":true,"attachmentIds":[],
+          "report":"What I did\nSigned in from a shared link.\nWhat happened\nThe login page opened again."}]
+        """#
+        return [
+            "/api/auth/capabilities": Data(capabilities.utf8),
+            "/api/agents": Data(#"[{"id":"ws1","name":"orbit-ws01","runnerId":"r1"}]"#.utf8),
+            "/api/sessions": Data("[\(session)]".utf8),
+            "/api/sessions/\(Self.session)": Data(session.utf8),
+            "/api/sessions/\(Self.session)/events/page": Data(events.utf8),
+            "/api/help/ask/updates": Data(#"{"reports":[]}"#.utf8),
+            "/api/help/ask/conversations": Data(#"""
+            {"questions":[
+              {"id":"a1","title":"Let build-box run 6 sessions at once","origin":"Tasks","outcome":"answered","createdAt":"\#(Self.at(9))"},
+              {"id":"a2","title":"Why is build-box slow?","origin":"Machines","outcome":"working","createdAt":"\#(Self.at(40))"},
+              {"id":"a4","title":"The login page loops","origin":null,"outcome":"failed","createdAt":"\#(Self.at(60 * 30))"},
+              {"id":"a5","title":"How do I add a second machine?","origin":"Settings","outcome":"with-admin","createdAt":"\#(Self.at(60 * 80))","sentTo":"Alex Li"}]}
+            """#.utf8),
+            "/api/help/ask/a1": change("pending"),
+            Self.approve: change("approved"),
+            "/api/help/ask/a2": conversation("a2", "Why is build-box slow?", "I can't tell from here. The machine's own log and disk would say.", card: offer),
+            "/api/help/ask/a3": conversation("a3", "Why is build-box slow?", "I can't tell from here. The machine's own log and disk would say.", card: offer, rest: collected),
+            "/api/help/ask/a4": conversation("a4", "The login page loops", "That looks like a bug in Orbit. I wrote it up for your admins.",
+                                             card: #"{"kind":"send-feedback","feedbackId":"f1"}"#, rest: report),
+            "/api/help/ask/a5": conversation("a5", "How do I add a second machine?",
+                                             #"Run the install command on it, then pick it for a workspace [1][2].\n\n[Machines](orbit:/settings/machines)\n\nSources:\n[1] [Add a second machine](orbit:/help/machines/add-a-machine)\n[2] [Pick where a workspace runs](orbit:/help/workspaces/pick-a-machine)"#),
+            "/api/help/ask/a5/stuck": Data(#"{"admin":{"name":"Alex Li"},"sentToAdmin":null}"#.utf8),
+            "POST /api/help/feedback": Data("{}".utf8),
+        ]
+    }
+
+    // MARK: the shell
+
+    /// The app signed in as Dana on a stub server, on a conversation, its window up.
+    private func shell(capabilities: String = #"{"helpAsk":{"enabled":true}}"#, collapsed: Bool = false, dark: Bool = false,
+                       _ body: (AppModel, NSWindow, ShotsStubServer) async throws -> Void) async throws {
+        NSApplication.shared.setActivationPolicy(.regular)
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        _ = NSApplication.shared.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"),
+                                         with: kCFBooleanTrue, with: "AXEnhancedUserInterface")
+        let defaults = UserDefaults.standard
+        let saved = ["shell.sidebarVisible", "orbit.assistantWidth"].map { ($0, defaults.object(forKey: $0)) }
+        defaults.set(!collapsed, forKey: "shell.sidebarVisible")
+        defaults.removeObject(forKey: "orbit.assistantWidth")
+        defer { for (key, value) in saved { defaults.set(value, forKey: key) } }
+
+        let stub = try ShotsStubServer(routes: routes(capabilities))
+        let url = try await stub.start()
+        defer { stub.stop() }
+        let app = AppModel()
+        app.configureForShots(url)
+        app.user = try JSONDecoder().decode(User.self, from: Data(#"{"id":"0190a000-0000-7000-8000-000000000001","email":"dana@acme.test","name":"Dana Reed"}"#.utf8))
+        app.signedIn = true
+        func select() {
+            app.selectedSection = .agents
+            app.selectedAgentID = "ws1"
+            app.selectedAgentSessionID = Self.session
+        }
+        select()
+
+        let controller = NSHostingController(rootView: MainView().environment(app).frame(minWidth: 820, minHeight: 520))
+        controller.sceneBridgingOptions = [.toolbars, .title]
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1360, height: 780),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        window.contentViewController = controller
+        window.setContentSize(NSSize(width: 1360, height: 780))
+        window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil) }
+        try await pump(1.5)
+        select()
+        try await pump(1.5)
+        try await body(app, window, stub)
+        app.closeMacAssistant()
+    }
+
+    private func pump(_ seconds: Double) async throws {
+        try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+    }
+
+    /// The element that says exactly `text`. SwiftUI's elements answer these selectors without conforming to
+    /// `NSAccessibilityProtocol`, so they are asked by name. A button wins over words that say the same.
+    private func find(_ text: String, _ window: NSWindow) -> NSObject? {
+        var queue: [NSObject] = [window.contentView].compactMap { $0 }, seen = Set<ObjectIdentifier>(), found: NSObject?
+        while !queue.isEmpty {
+            let next = queue.removeFirst()
+            guard seen.insert(ObjectIdentifier(next)).inserted else { continue }
+            let element: AnyObject = next
+            let says = ["accessibilityLabel", "accessibilityTitle", "accessibilityValue"].contains { name in
+                let selector = NSSelectorFromString(name)
+                let value = next.responds(to: selector) ? next.perform(selector)?.takeUnretainedValue() : nil
+                return (value as? String ?? (value as? NSAttributedString)?.string) == text
+            }
+            if says {
+                if element.accessibilityRole?() == .button { return next }
+                found = found ?? next
+            }
+            let children: [Any]? = element.accessibilityChildren?()
+            queue += (children ?? []).compactMap { $0 as? NSObject }
+        }
+        return found
+    }
+
+    private func press(_ text: String, _ window: NSWindow) async throws {
+        let element: AnyObject = try XCTUnwrap(find(text, window), "no \(text) to press")
+        XCTAssertEqual(element.accessibilityPerformPress?(), true, "\(text) did not take the press")
+        try await pump(0.8)
+    }
+
+    private func picture(_ name: String, _ window: NSWindow) throws {
+        var root = URL(fileURLWithPath: #filePath)
+        while !FileManager.default.fileExists(atPath: root.appendingPathComponent("src/macos/OrbitApp/Package.swift").path) {
+            root.deleteLastPathComponent()
+        }
+        let dir = root.appendingPathComponent("src/macos/build/evidence/assistant-panel")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let view = try XCTUnwrap(window.contentView?.superview ?? window.contentView)
+        view.layoutSubtreeIfNeeded()
+        let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: rep)
+        try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: dir.appendingPathComponent("\(name).png"))
+    }
+}
+#endif
