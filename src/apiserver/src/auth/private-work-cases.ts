@@ -128,6 +128,7 @@ export const PRIVATE_ROW_CASES: Readonly<Record<string, (of: PrivateSet) => Tena
   'POST /projects/:id/landings/:candidateId/cancel': (of) => candidateOf(of),
   'POST /projects/:id/landings/:candidateId/hold': (of) => candidateOf(of),
   'POST /projects/:id/landings/:candidateId/hold/request': (of) => candidateOf(of),
+  'GET /landing-holds/:id': (of) => on(of.rows.holdId),
   'POST /landing-holds/:id/approve': (of) => on(of.rows.holdId, {}),
   'POST /landing-holds/:id/decline': (of) => on(of.rows.holdId),
   'POST /landing-holds/:id/extend': (of) => on(of.rows.holdId, {}),

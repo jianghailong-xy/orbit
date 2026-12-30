@@ -5180,10 +5180,107 @@ extension OrbitL10n {
         public static let landingDetailsLastLine = "projects.landingDetailsLastLine"
         public static let landingDetailsFailureLines = "projects.landingDetailsFailureLines"
         public static let landingDetailsCopyOutput = "projects.landingDetailsCopyOutput"
+        public static let holdWorkPrivate = "projects.holdWorkPrivate"
+        public static let holdWorkAnother = "projects.holdWorkAnother"
+        public static let holdMinutes = "projects.holdMinutes"
+        public static let holdHours = "projects.holdHours"
+        public static let holdHoursMinutes = "projects.holdHoursMinutes"
+        public static let holdAskTitle = "projects.holdAskTitle"
+        public static let holdAskMoved = "projects.holdAskMoved"
+        public static let holdAskCheck = "projects.holdAskCheck"
+        public static let holdAskMoves = "projects.holdAskMoves"
+        public static let holdAskMeanwhile = "projects.holdAskMeanwhile"
+        public static let holdUpTo = "projects.holdUpTo"
+        public static let holdUntil = "projects.holdUntil"
+        public static let holdNotNow = "projects.holdNotNow"
+        public static let holdHold = "projects.holdHold"
+        public static let holdStart = "projects.holdStart"
+        public static let holdTaken = "projects.holdTaken"
+        public static let holdTakenDraining = "projects.holdTakenDraining"
+        public static let holdTakenNext = "projects.holdTakenNext"
+        public static let holdAskWaits = "projects.holdAskWaits"
+        public static let holdHolding = "projects.holdHolding"
+        public static let holdTaking = "projects.holdTaking"
+        public static let holdTakingNote = "projects.holdTakingNote"
+        public static let holdWaiting = "projects.holdWaiting"
+        public static let holdExtend = "projects.holdExtend"
+        public static let holdRelease = "projects.holdRelease"
+        public static let holdReleaseTitle = "projects.holdReleaseTitle"
+        public static let holdReleaseBody = "projects.holdReleaseBody"
+        public static let holdExtendTitle = "projects.holdExtendTitle"
+        public static let holdExtendBy = "projects.holdExtendBy"
+        public static let holdExtendConfirm = "projects.holdExtendConfirm"
+        public static let holdReminderTitle = "projects.holdReminderTitle"
+        public static let holdReminderChecking = "projects.holdReminderChecking"
+        public static let holdReminderNotDone = "projects.holdReminderNotDone"
+        public static let holdReminderWaiting = "projects.holdReminderWaiting"
+        public static let holdExtend30 = "projects.holdExtend30"
+        public static let holdDontExtend = "projects.holdDontExtend"
+        public static let holdResultLanded = "projects.holdResultLanded"
+        public static let holdResultFailed = "projects.holdResultFailed"
+        public static let holdResultConflict = "projects.holdResultConflict"
+        public static let holdResultExpired = "projects.holdResultExpired"
+        public static let holdResultNoAnswer = "projects.holdResultNoAnswer"
+        public static let holdResultCancelled = "projects.holdResultCancelled"
+        public static let holdResultPullRequest = "projects.holdResultPullRequest"
+        public static let holdResultReleased = "projects.holdResultReleased"
+        public static let holdResultSwitchedOff = "projects.holdResultSwitchedOff"
+        public static let holdResultNext = "projects.holdResultNext"
+        public static let holdFree = "projects.holdFree"
+        public static let holdResultGoesOn = "projects.holdResultGoesOn"
+        public static let holdQueueMerge = "projects.holdQueueMerge"
+        public static let holdHeldUntil = "projects.holdHeldUntil"
+        public static let holdHeldFor = "projects.holdHeldFor"
+        public static let holdDraining = "projects.holdDraining"
+        public static let holdMergeNow = "projects.holdMergeNow"
+        public static let holdQueued = "projects.holdQueued"
+        public static let holdQueuedCommit = "projects.holdQueuedCommit"
+        public static let holdQueuedNoCommit = "projects.holdQueuedNoCommit"
+        public static let holdNewer = "projects.holdNewer"
+        public static let holdInclude = "projects.holdInclude"
+        public static let holdCancelQueued = "projects.holdCancelQueued"
+        public static let holdSkipped = "projects.holdSkipped"
+        public static let holdRecheck = "projects.holdRecheck"
+        public static let holdSkipOffline = "projects.holdSkipOffline"
+        public static let holdSkipNotClaimed = "projects.holdSkipNotClaimed"
+        public static let holdSkipTurn = "projects.holdSkipTurn"
+        public static let holdSkipBusy = "projects.holdSkipBusy"
+        public static let holdTagHeld = "projects.holdTagHeld"
+        public static let holdTagTaking = "projects.holdTagTaking"
+        public static let holdTagEnded = "projects.holdTagEnded"
+        public static let holdKindSession = "projects.holdKindSession"
+        public static let holdKindLanding = "projects.holdKindLanding"
+        public static let holdKindPullRequest = "projects.holdKindPullRequest"
+        public static let holdKindPromotion = "projects.holdKindPromotion"
+        public static let holdItemQueued = "projects.holdItemQueued"
+        public static let holdItemChecking = "projects.holdItemChecking"
+        public static let holdItemRunning = "projects.holdItemRunning"
+        public static let holdItemSkipped = "projects.holdItemSkipped"
+        public static let holdHeldSince = "projects.holdHeldSince"
+        public static let holdLineEmpty = "projects.holdLineEmpty"
+        public static let holdLineFailed = "projects.holdLineFailed"
+        public static let holdMergeThisFirst = "projects.holdMergeThisFirst"
+        public static let holdOpenSession = "projects.holdOpenSession"
+        public static let holdItemActions = "projects.holdItemActions"
+        public static let holdFirstTitle = "projects.holdFirstTitle"
+        public static let holdFirstCost = "projects.holdFirstCost"
+        public static let holdFirstCostUnknown = "projects.holdFirstCostUnknown"
+        public static let holdFirstEnds = "projects.holdFirstEnds"
+        public static let holdFirstShort = "projects.holdFirstShort"
+        public static let holdFirstMerge = "projects.holdFirstMerge"
+        public static let holdFirstMergeExtend = "projects.holdFirstMergeExtend"
+        public static let holdFirstGoingIn = "projects.holdFirstGoingIn"
+        public static let holdFirstMerged = "projects.holdFirstMerged"
+        public static let holdFirstWaits = "projects.holdFirstWaits"
+        public static let holdFirstRefused = "projects.holdFirstRefused"
+        public static let holdFirstExtended = "projects.holdFirstExtended"
+        public static let holdFirstStillQueued = "projects.holdFirstStillQueued"
+        public static let holdPushAnyway = "projects.holdPushAnyway"
+        public static let holdPushCost = "projects.holdPushCost"
     }
 
     static let projectsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 5179)
+        var m = [String: [Node]](minimumCapacity: 5276)
         fillProjectsEn0(&m)
         fillProjectsEn1(&m)
         fillProjectsEn2(&m)
@@ -5236,6 +5333,7 @@ extension OrbitL10n {
         fillProjectsEn49(&m)
         fillProjectsEn50(&m)
         fillProjectsEn51(&m)
+        fillProjectsEn52(&m)
         return m
     }()
 
@@ -10572,10 +10670,110 @@ extension OrbitL10n {
         m["projects.landingDetailsLastLine"] = [.text("Live · last line "), .arg("span"), .text(" ago")]
         m["projects.landingDetailsFailureLines"] = [.plural("count", ["one": [.arg("count"), .text(" failure line")], "other": [.arg("count"), .text(" failure lines")]])]
         m["projects.landingDetailsCopyOutput"] = [.text("Copy output")]
+        m["projects.holdWorkPrivate"] = [.text("Another member's work")]
+        m["projects.holdWorkAnother"] = [.text("Another landing")]
+        m["projects.holdMinutes"] = [.arg("minutes"), .text(" min")]
+        m["projects.holdHours"] = [.plural("count", ["one": [.arg("count"), .text(" hour")], "other": [.arg("count"), .text(" hours")]])]
+        m["projects.holdHoursMinutes"] = [.arg("hours"), .text(" h "), .arg("minutes"), .text(" min")]
+        m["projects.holdAskTitle"] = [.text("Hold "), .arg("branch"), .text(" for "), .arg("work"), .text("?")]
+        m["projects.holdAskMoved"] = [.arg("branch"), .text(" moved during its last "), .plural("count", ["one": [.text("check, so it")], "other": [.arg("count"), .text(" checks, so they")]]), .text(" had to start over.")]
+        m["projects.holdAskCheck"] = [.text("One check takes about "), .arg("minutes"), .text(" min.")]
+        m["projects.holdAskMoves"] = [.arg("branch"), .text(" has moved "), .plural("count", ["one": [.arg("count"), .text(" time")], "other": [.arg("count"), .text(" times")]]), .text(" in the last 24 hours.")]
+        m["projects.holdAskMeanwhile"] = [.text("While it's held, other merges into "), .arg("branch"), .text(" wait in line and run automatically afterwards. Work on branches goes on.")]
+        m["projects.holdUpTo"] = [.text("Up to")]
+        m["projects.holdUntil"] = [.text("until "), .arg("time")]
+        m["projects.holdNotNow"] = [.text("Not now")]
+        m["projects.holdHold"] = [.text("Hold "), .arg("branch")]
+        m["projects.holdStart"] = [.text("Hold "), .arg("branch"), .text("…")]
+        m["projects.holdTaken"] = [.arg("branch"), .text(" is already held for "), .arg("work"), .text(".")]
+        m["projects.holdTakenDraining"] = [.arg("branch"), .text(" was held for "), .arg("work"), .text(". The merges that waited for it are going in now.")]
+        m["projects.holdTakenNext"] = [.text("This request can be answered once "), .arg("branch"), .text(" is free.")]
+        m["projects.holdAskWaits"] = [.text("Waiting for an admin of the team to answer.")]
+        m["projects.holdHolding"] = [.text("Holding "), .arg("branch")]
+        m["projects.holdTaking"] = [.text("Taking "), .arg("branch")]
+    }
+
+    private static func fillProjectsEn52(_ m: inout [String: [Node]]) {
+        m["projects.holdTakingNote"] = [.text("once the merges under way finish")]
+        m["projects.holdWaiting"] = [.plural("count", ["=0": [.text("None waiting")], "one": [.arg("count"), .text(" waiting")], "other": [.arg("count"), .text(" waiting")]])]
+        m["projects.holdExtend"] = [.text("Extend…")]
+        m["projects.holdRelease"] = [.text("Release "), .arg("branch")]
+        m["projects.holdReleaseTitle"] = [.text("Release "), .arg("branch"), .text("?")]
+        m["projects.holdReleaseBody"] = [.text("The merges in line go in next. This landing goes on without the hold, so it may have to check again.")]
+        m["projects.holdExtendTitle"] = [.text("Extend the hold on "), .arg("branch")]
+        m["projects.holdExtendBy"] = [.text("Add")]
+        m["projects.holdExtendConfirm"] = [.text("Extend")]
+        m["projects.holdReminderTitle"] = [.arg("branch"), .text(" is held for "), .plural("count", ["one": [.arg("count"), .text(" more minute")], "other": [.arg("count"), .text(" more minutes")]])]
+        m["projects.holdReminderChecking"] = [.arg("work"), .text(" is still checking.")]
+        m["projects.holdReminderNotDone"] = [.arg("work"), .text(" has not finished.")]
+        m["projects.holdReminderWaiting"] = [.plural("count", ["one": [.arg("count"), .text(" merge is waiting.")], "other": [.arg("count"), .text(" merges are waiting.")]])]
+        m["projects.holdExtend30"] = [.text("Extend 30 min")]
+        m["projects.holdDontExtend"] = [.text("Don't extend")]
+        m["projects.holdResultLanded"] = [.arg("work"), .text(" landed")]
+        m["projects.holdResultFailed"] = [.arg("work"), .text(" didn't pass its checks")]
+        m["projects.holdResultConflict"] = [.arg("work"), .text(" conflicts with "), .arg("branch")]
+        m["projects.holdResultExpired"] = [.arg("work"), .text(" reached the end of its hold")]
+        m["projects.holdResultNoAnswer"] = [.arg("work"), .text(" waited 15 minutes for approval")]
+        m["projects.holdResultCancelled"] = [.arg("work"), .text(" was stopped")]
+        m["projects.holdResultPullRequest"] = [.arg("work"), .text(" went on as a pull request")]
+        m["projects.holdResultReleased"] = [.arg("work"), .text(" gave "), .arg("branch"), .text(" back early")]
+        m["projects.holdResultSwitchedOff"] = [.text("Holds were switched off for this repository")]
+        m["projects.holdResultNext"] = [.plural("count", ["one": [.arg("count"), .text(" queued merge is next.")], "other": [.arg("count"), .text(" queued merges are next, one at a time.")]])]
+        m["projects.holdFree"] = [.arg("branch"), .text(" is no longer held.")]
+        m["projects.holdResultGoesOn"] = [.text("The landing goes on without it.")]
+        m["projects.holdQueueMerge"] = [.text("Queue merge to "), .arg("branch")]
+        m["projects.holdHeldUntil"] = [.arg("branch"), .text(" is held for "), .arg("work"), .text(" until "), .arg("time"), .text(", unless extended.")]
+        m["projects.holdHeldFor"] = [.arg("branch"), .text(" is held for "), .arg("work"), .text(".")]
+        m["projects.holdDraining"] = [.arg("branch"), .text(" is no longer held. The merges in line go in one at a time.")]
+        m["projects.holdMergeNow"] = [.text("Merge now instead…")]
+        m["projects.holdQueued"] = [.text("Merge queued · #"), .arg("position")]
+        m["projects.holdQueuedCommit"] = [.text("Merges "), .tag(0, [.arg("sha")]), .text(" automatically when its turn comes.")]
+        m["projects.holdQueuedNoCommit"] = [.text("Merges automatically when its turn comes.")]
+        m["projects.holdNewer"] = [.plural("count", ["one": [.arg("count"), .text(" newer commit")], "other": [.arg("count"), .text(" newer commits")]]), .text(" not included")]
+        m["projects.holdInclude"] = [.plural("count", ["one": [.text("Include it")], "other": [.text("Include them")]])]
+        m["projects.holdCancelQueued"] = [.text("Cancel queued merge")]
+        m["projects.holdSkipped"] = [.text("Its turn came, but "), .arg("reason"), .text(". It keeps its place and is tried again.")]
+        m["projects.holdRecheck"] = [.text("If "), .arg("branch"), .text(" moves before its turn, it has to be checked again.")]
+        m["projects.holdSkipOffline"] = [.text("its machine is offline")]
+        m["projects.holdSkipNotClaimed"] = [.text("no machine picked it up")]
+        m["projects.holdSkipTurn"] = [.text("a turn was running in the session")]
+        m["projects.holdSkipBusy"] = [.text("another merge or commit was under way")]
+        m["projects.holdTagHeld"] = [.text("Held")]
+        m["projects.holdTagTaking"] = [.text("Taking")]
+        m["projects.holdTagEnded"] = [.text("No longer held")]
+        m["projects.holdKindSession"] = [.text("Session merge")]
+        m["projects.holdKindLanding"] = [.text("Project landing")]
+        m["projects.holdKindPullRequest"] = [.text("Pull request")]
+        m["projects.holdKindPromotion"] = [.text("Promotion")]
+        m["projects.holdItemQueued"] = [.text("queued "), .arg("time")]
+        m["projects.holdItemChecking"] = [.text("checking since "), .arg("time")]
+        m["projects.holdItemRunning"] = [.text("going in now")]
+        m["projects.holdItemSkipped"] = [.text("skipped: "), .arg("reason")]
+        m["projects.holdHeldSince"] = [.text("Held since "), .arg("time")]
+        m["projects.holdLineEmpty"] = [.text("Nothing is waiting for "), .arg("branch"), .text(".")]
+        m["projects.holdLineFailed"] = [.text("Couldn't load the line")]
+        m["projects.holdMergeThisFirst"] = [.text("Merge this first…")]
+        m["projects.holdOpenSession"] = [.text("Open session")]
+        m["projects.holdItemActions"] = [.text("Actions for "), .arg("work")]
+        m["projects.holdFirstTitle"] = [.text("Merge this before "), .arg("work"), .text("?")]
+        m["projects.holdFirstCost"] = [.arg("branch"), .text(" will change, so "), .arg("work"), .text(" may have to check again (about "), .arg("minutes"), .text(" min).")]
+        m["projects.holdFirstCostUnknown"] = [.arg("branch"), .text(" will change, so "), .arg("work"), .text(" may have to check again.")]
+        m["projects.holdFirstEnds"] = [.text("The hold ends at "), .arg("time"), .text(".")]
+        m["projects.holdFirstShort"] = [.text("The time left is not enough for another check. Extending adds "), .arg("minutes"), .text(" min, until "), .arg("time"), .text(".")]
+        m["projects.holdFirstMerge"] = [.text("Merge first")]
+        m["projects.holdFirstMergeExtend"] = [.text("Merge first and extend")]
+        m["projects.holdFirstGoingIn"] = [.text("It is going into "), .arg("branch"), .text(" now.")]
+        m["projects.holdFirstMerged"] = [.text("It merged into "), .arg("branch"), .text(".")]
+        m["projects.holdFirstWaits"] = [.text("It couldn't go in now: "), .arg("reason"), .text(". It keeps its place in line.")]
+        m["projects.holdFirstRefused"] = [.text("It was refused and left the line.")]
+        m["projects.holdFirstExtended"] = [.text("The hold now ends at "), .arg("time"), .text(".")]
+        m["projects.holdFirstStillQueued"] = [.text("The merge is queued and keeps its place in line.")]
+        m["projects.holdPushAnyway"] = [.text("Push anyway")]
+        m["projects.holdPushCost"] = [.text("A push moves "), .arg("branch"), .text(", so "), .arg("work"), .text(" may have to start its checks over.")]
     }
 
     static let projectsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 5179)
+        var m = [String: [Node]](minimumCapacity: 5276)
         fillProjectsZhHans0(&m)
         fillProjectsZhHans1(&m)
         fillProjectsZhHans2(&m)
@@ -10628,6 +10826,7 @@ extension OrbitL10n {
         fillProjectsZhHans49(&m)
         fillProjectsZhHans50(&m)
         fillProjectsZhHans51(&m)
+        fillProjectsZhHans52(&m)
         return m
     }()
 
@@ -15964,5 +16163,105 @@ extension OrbitL10n {
         m["projects.landingDetailsLastLine"] = [.text("实时 · 最后一行在 "), .arg("span"), .text("前")]
         m["projects.landingDetailsFailureLines"] = [.plural("count", ["one": [.arg("count"), .text(" 行失败信息")], "other": [.arg("count"), .text(" 行失败信息")]])]
         m["projects.landingDetailsCopyOutput"] = [.text("复制输出")]
+        m["projects.holdWorkPrivate"] = [.text("另一位成员的工作")]
+        m["projects.holdWorkAnother"] = [.text("另一次落地")]
+        m["projects.holdMinutes"] = [.arg("minutes"), .text(" 分钟")]
+        m["projects.holdHours"] = [.plural("count", ["one": [.arg("count"), .text(" 小时")], "other": [.arg("count"), .text(" 小时")]])]
+        m["projects.holdHoursMinutes"] = [.arg("hours"), .text(" 小时 "), .arg("minutes"), .text(" 分钟")]
+        m["projects.holdAskTitle"] = [.text("为"), .arg("work"), .text("占用 "), .arg("branch"), .text("？")]
+        m["projects.holdAskMoved"] = [.arg("branch"), .text(" 在它最近"), .plural("count", ["one": [.text("一次检查")], "other": [.text(" "), .arg("count"), .text(" 次检查")]]), .text("期间移动过，检查只能重来。")]
+        m["projects.holdAskCheck"] = [.text("一次检查约需 "), .arg("minutes"), .text(" 分钟。")]
+        m["projects.holdAskMoves"] = [.text("过去 24 小时内 "), .arg("branch"), .text(" 移动了 "), .plural("count", ["one": [.arg("count"), .text(" 次")], "other": [.arg("count"), .text(" 次")]]), .text("。")]
+        m["projects.holdAskMeanwhile"] = [.text("占用期间，其他合并到 "), .arg("branch"), .text(" 的操作会排队，之后自动执行。分支上的工作照常进行。")]
+        m["projects.holdUpTo"] = [.text("最长")]
+        m["projects.holdUntil"] = [.text("到 "), .arg("time"), .text(" 为止")]
+        m["projects.holdNotNow"] = [.text("暂不")]
+        m["projects.holdHold"] = [.text("占用 "), .arg("branch")]
+        m["projects.holdStart"] = [.text("占用 "), .arg("branch"), .text("…")]
+        m["projects.holdTaken"] = [.arg("branch"), .text(" 已由"), .arg("work"), .text("占用。")]
+        m["projects.holdTakenDraining"] = [.arg("branch"), .text(" 之前由"), .arg("work"), .text("占用，排队等它的合并正在进入。")]
+        m["projects.holdTakenNext"] = [.arg("branch"), .text(" 空闲后即可答复这个请求。")]
+        m["projects.holdAskWaits"] = [.text("正在等待团队管理员答复。")]
+        m["projects.holdHolding"] = [.text("正在占用 "), .arg("branch")]
+        m["projects.holdTaking"] = [.text("即将占用 "), .arg("branch")]
+    }
+
+    private static func fillProjectsZhHans52(_ m: inout [String: [Node]]) {
+        m["projects.holdTakingNote"] = [.text("等进行中的合并完成")]
+        m["projects.holdWaiting"] = [.plural("count", ["=0": [.text("无人等待")], "one": [.arg("count"), .text(" 个在等待")], "other": [.arg("count"), .text(" 个在等待")]])]
+        m["projects.holdExtend"] = [.text("延长…")]
+        m["projects.holdRelease"] = [.text("放开 "), .arg("branch")]
+        m["projects.holdReleaseTitle"] = [.text("放开 "), .arg("branch"), .text("？")]
+        m["projects.holdReleaseBody"] = [.text("排队的合并会接着进入。这次落地会在没有占用的情况下继续，可能需要重新检查。")]
+        m["projects.holdExtendTitle"] = [.text("延长对 "), .arg("branch"), .text(" 的占用")]
+        m["projects.holdExtendBy"] = [.text("增加")]
+        m["projects.holdExtendConfirm"] = [.text("延长")]
+        m["projects.holdReminderTitle"] = [.arg("branch"), .text(" 还会被占用 "), .plural("count", ["one": [.arg("count"), .text(" 分钟")], "other": [.arg("count"), .text(" 分钟")]])]
+        m["projects.holdReminderChecking"] = [.arg("work"), .text("仍在检查。")]
+        m["projects.holdReminderNotDone"] = [.arg("work"), .text("尚未完成。")]
+        m["projects.holdReminderWaiting"] = [.plural("count", ["one": [.text("有 "), .arg("count"), .text(" 个合并在等待。")], "other": [.text("有 "), .arg("count"), .text(" 个合并在等待。")]])]
+        m["projects.holdExtend30"] = [.text("延长 30 分钟")]
+        m["projects.holdDontExtend"] = [.text("不延长")]
+        m["projects.holdResultLanded"] = [.arg("work"), .text("已落地")]
+        m["projects.holdResultFailed"] = [.arg("work"), .text("未通过检查")]
+        m["projects.holdResultConflict"] = [.arg("work"), .text("与 "), .arg("branch"), .text(" 冲突")]
+        m["projects.holdResultExpired"] = [.arg("work"), .text("的占用已到期")]
+        m["projects.holdResultNoAnswer"] = [.arg("work"), .text("等待批准已满 15 分钟")]
+        m["projects.holdResultCancelled"] = [.arg("work"), .text("已停止")]
+        m["projects.holdResultPullRequest"] = [.arg("work"), .text("已转为拉取请求继续")]
+        m["projects.holdResultReleased"] = [.arg("work"), .text("提前放开了 "), .arg("branch")]
+        m["projects.holdResultSwitchedOff"] = [.text("此仓库的占用功能已关闭")]
+        m["projects.holdResultNext"] = [.plural("count", ["one": [.text("接下来是 "), .arg("count"), .text(" 个排队的合并，一次一个。")], "other": [.text("接下来是 "), .arg("count"), .text(" 个排队的合并，一次一个。")]])]
+        m["projects.holdFree"] = [.arg("branch"), .text(" 不再被占用。")]
+        m["projects.holdResultGoesOn"] = [.text("这次落地会在没有占用的情况下继续。")]
+        m["projects.holdQueueMerge"] = [.text("排队合并到 "), .arg("branch")]
+        m["projects.holdHeldUntil"] = [.arg("branch"), .text(" 正由"), .arg("work"), .text("占用，到 "), .arg("time"), .text(" 为止，除非延长。")]
+        m["projects.holdHeldFor"] = [.arg("branch"), .text(" 正由"), .arg("work"), .text("占用。")]
+        m["projects.holdDraining"] = [.arg("branch"), .text(" 不再被占用。排队的合并会逐个进入。")]
+        m["projects.holdMergeNow"] = [.text("改为立即合并…")]
+        m["projects.holdQueued"] = [.text("合并已排队 · #"), .arg("position")]
+        m["projects.holdQueuedCommit"] = [.text("轮到时自动合并 "), .tag(0, [.arg("sha")]), .text("。")]
+        m["projects.holdQueuedNoCommit"] = [.text("轮到时自动合并。")]
+        m["projects.holdNewer"] = [.plural("count", ["one": [.arg("count"), .text(" 个较新的提交")], "other": [.arg("count"), .text(" 个较新的提交")]]), .text("未包含")]
+        m["projects.holdInclude"] = [.plural("count", ["one": [.text("包含它们")], "other": [.text("包含它们")]])]
+        m["projects.holdCancelQueued"] = [.text("取消排队的合并")]
+        m["projects.holdSkipped"] = [.text("轮到它时，"), .arg("reason"), .text("。它保留原来的位置，之后会再试。")]
+        m["projects.holdRecheck"] = [.text("如果 "), .arg("branch"), .text(" 在轮到它之前移动，就需要重新检查。")]
+        m["projects.holdSkipOffline"] = [.text("它的机器离线")]
+        m["projects.holdSkipNotClaimed"] = [.text("没有机器接手")]
+        m["projects.holdSkipTurn"] = [.text("会话中有一轮正在运行")]
+        m["projects.holdSkipBusy"] = [.text("另一个合并或提交正在进行")]
+        m["projects.holdTagHeld"] = [.text("占用中")]
+        m["projects.holdTagTaking"] = [.text("即将占用")]
+        m["projects.holdTagEnded"] = [.text("不再占用")]
+        m["projects.holdKindSession"] = [.text("会话合并")]
+        m["projects.holdKindLanding"] = [.text("项目落地")]
+        m["projects.holdKindPullRequest"] = [.text("拉取请求")]
+        m["projects.holdKindPromotion"] = [.text("晋升")]
+        m["projects.holdItemQueued"] = [.arg("time"), .text(" 开始排队")]
+        m["projects.holdItemChecking"] = [.arg("time"), .text(" 开始检查")]
+        m["projects.holdItemRunning"] = [.text("正在进入")]
+        m["projects.holdItemSkipped"] = [.text("已跳过："), .arg("reason")]
+        m["projects.holdHeldSince"] = [.arg("time"), .text(" 开始占用")]
+        m["projects.holdLineEmpty"] = [.text("没有合并在等待 "), .arg("branch"), .text("。")]
+        m["projects.holdLineFailed"] = [.text("无法加载队列")]
+        m["projects.holdMergeThisFirst"] = [.text("先合并这个…")]
+        m["projects.holdOpenSession"] = [.text("打开会话")]
+        m["projects.holdItemActions"] = [.arg("work"), .text("的操作")]
+        m["projects.holdFirstTitle"] = [.text("在"), .arg("work"), .text("之前合并这个？")]
+        m["projects.holdFirstCost"] = [.arg("branch"), .text(" 会变化，"), .arg("work"), .text("可能需要重新检查（约 "), .arg("minutes"), .text(" 分钟）。")]
+        m["projects.holdFirstCostUnknown"] = [.arg("branch"), .text(" 会变化，"), .arg("work"), .text("可能需要重新检查。")]
+        m["projects.holdFirstEnds"] = [.text("占用到 "), .arg("time"), .text(" 结束。")]
+        m["projects.holdFirstShort"] = [.text("剩余时间不够再检查一次。延长会增加 "), .arg("minutes"), .text(" 分钟，到 "), .arg("time"), .text(" 为止。")]
+        m["projects.holdFirstMerge"] = [.text("先合并")]
+        m["projects.holdFirstMergeExtend"] = [.text("先合并并延长")]
+        m["projects.holdFirstGoingIn"] = [.text("它正在进入 "), .arg("branch"), .text("。")]
+        m["projects.holdFirstMerged"] = [.text("它已合并到 "), .arg("branch"), .text("。")]
+        m["projects.holdFirstWaits"] = [.text("现在无法进入："), .arg("reason"), .text("。它在队列中保留原来的位置。")]
+        m["projects.holdFirstRefused"] = [.text("它被拒绝并离开了队列。")]
+        m["projects.holdFirstExtended"] = [.text("占用现在到 "), .arg("time"), .text(" 结束。")]
+        m["projects.holdFirstStillQueued"] = [.text("合并已排队，并保留在队列中的位置。")]
+        m["projects.holdPushAnyway"] = [.text("仍然推送")]
+        m["projects.holdPushCost"] = [.text("推送会移动 "), .arg("branch"), .text("，"), .arg("work"), .text("的检查可能要重来。")]
     }
 }

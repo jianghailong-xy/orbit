@@ -29,10 +29,11 @@ import type { SessionChangedFile, SessionFilePatch } from '../api';
 import type { BranchCommit } from '@orbit/shared';
 import { commitChangedFiles } from './SessionCommits';
 import { type MainCheckoutAsk, type MainCheckoutHost, type MainCheckoutTarget } from '../lib/mainCheckout';
+import { useManagesAccount } from '../lib/accounts';
 import { useLocale } from '../lib/locale';
 import { dateLocales } from '../lib/timeWords';
 import { useToast } from '../lib/toast';
-import { MainCheckoutResultRow } from './MainCheckout';
+import { MainCheckoutResultRow, mainCheckoutPushCost } from './MainCheckout';
 import { WorktreeDiffDrawer } from './SessionOutputs';
 import { Menu, type MenuItem } from './ui/Menu';
 import { useConfirm } from './ui/ConfirmDialog';
@@ -100,6 +101,8 @@ export function useMainCheckoutController(o: MainCheckoutControllerOptions): {
   const message = useToast();
   const { t } = useLocale();
   const [confirm, confirmHolder] = useConfirm();
+  // Whose word lets a push go to a branch a landing holds; the server checks again.
+  const mayOverrideHold = useManagesAccount();
   const ws = o.workspaceId ?? null;
   const [open, setOpen] = useState(false);
   const [path, setPath] = useState<string | null>(null);
@@ -177,19 +180,19 @@ export function useMainCheckoutController(o: MainCheckoutControllerOptions): {
         setOpen(false);
         setUnchecked(new Set());
       }
-      // Without a conversation to write the line into, say it here.
-      if (!o.sessionId) {
+      // Without a conversation to write the line into, say it here. Whoever may push anyway is asked instead (push).
+      if (!o.sessionId && !(result.code === 'BRANCH_HELD' && mayOverrideHold)) {
         const line = mainCheckoutResultLine(result, { isolated: false, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, t);
         if (line.tone === 'ok') message.success(line.text);
         else if (line.tone === 'waiting') message.info(line.text);
         else message.error(line.lead.replace(/[:\uff1a]$/, ''), line.text.slice(line.lead.length).trim());
       }
     },
-    [ws, qc, message, o.sessionId, t],
+    [ws, qc, message, o.sessionId, mayOverrideHold, t],
   );
 
   const run = useCallback(
-    async (req: Omit<MainCheckoutActionRequest, 'requestId'>): Promise<MainCheckoutActionResult | null> => {
+    async (req: Omit<MainCheckoutActionPost, 'requestId'>): Promise<MainCheckoutActionResult | null> => {
       if (!ws) return null;
       const requestId = newRequestId();
       const post: MainCheckoutActionPost = {
@@ -199,7 +202,8 @@ export function useMainCheckoutController(o: MainCheckoutControllerOptions): {
       };
       setInFlight({ requestId, kind: req.kind });
       if (req.kind !== 'set_identity') {
-        setLastResult(null);
+        // A push sent again over a hold keeps the line it answers: refused as busy, it can be sent once more.
+        if (!req.overrideHold) setLastResult(null);
         setLastRequest(req);
       }
       try {
@@ -222,7 +226,7 @@ export function useMainCheckoutController(o: MainCheckoutControllerOptions): {
     [ws, o.sessionId, settle, message, t],
   );
 
-  const push = useCallback(async () => {
+  const push = useCallback(async (overrideHold = false) => {
     if (!ws) return;
     let fresh: MainCheckoutView;
     try {
@@ -236,8 +240,16 @@ export function useMainCheckoutController(o: MainCheckoutControllerOptions): {
       return;
     }
     const s = fresh.snapshot;
-    void run({ kind: 'push', root: s.root, fingerprint: s.fingerprint });
-  }, [ws, qc, run, message, t]);
+    const same = { kind: 'push' as const, root: s.root, fingerprint: s.fingerprint };
+    const result = await run({ ...same, ...(overrideHold ? { overrideHold } : {}) });
+    if (result?.code !== 'BRANCH_HELD' || o.sessionId || !mayOverrideHold || !mounted.current) return;
+    void confirm({
+      title: mainCheckoutResultLine(result, { isolated: false, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, t).text,
+      description: mainCheckoutPushCost(result, t),
+      confirmText: t('projects.holdPushAnyway'),
+      onConfirm: () => void run({ ...same, overrideHold: true }),
+    });
+  }, [ws, qc, run, message, o.sessionId, mayOverrideHold, confirm, t]);
 
   // set_identity first; only once it is done is the refused action sent again, through its usual fingerprint check.
   const setIdentity = useCallback(
@@ -281,6 +293,7 @@ export function useMainCheckoutController(o: MainCheckoutControllerOptions): {
             move: (i) => void run({ kind: 'move', ...i }),
             rescue: (i) => void run({ kind: 'rescue', ...i }),
             push: () => void push(),
+            ...(mayOverrideHold ? { pushAnyway: () => void push(true) } : {}),
             cancel,
             setIdentity,
             askAgent: o.askAgent,
@@ -289,7 +302,7 @@ export function useMainCheckoutController(o: MainCheckoutControllerOptions): {
             viewChanges: o.viewChanges,
           }
         : null,
-    [ws, o.sessionId, o.sessionTitle, o.sessionBranch, o.actionsSupported, o.health, o.targets, inFlight, run, push, cancel, setIdentity,
+    [ws, o.sessionId, o.sessionTitle, o.sessionBranch, o.actionsSupported, o.health, o.targets, inFlight, run, push, mayOverrideHold, cancel, setIdentity,
       o.askAgent, o.openNewSession, o.cleanUp, o.viewChanges],
   );
 

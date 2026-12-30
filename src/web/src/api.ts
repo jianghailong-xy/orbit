@@ -16,9 +16,12 @@ import type {
   MergeRecoveryAction,
   PromptOptimization,
   PromptOptimizationRequest,
+  QueuedBehindHoldAnswer,
+  QueuedMergeDto,
   ReplyTranslationRetryResponse,
   SessionGuestPerson,
   SessionGuestSuggestion,
+  SessionMergeHoldDto,
   SessionPermissionModeChange,
   SessionPermissionModeCorrectionRefusal,
   SessionPermissionModeChangePage,
@@ -1694,9 +1697,10 @@ export const endSession = (sessionId: string) => api(`/sessions/${sessionId}/end
 
 /** Ask the runner that ran this session to merge its worktree branch into `targetBranch`
  *  (omitted → the default: the runner auto-detects main, else master). Async: the outcome
- *  lands on SessionDetail.mergeStatus within a heartbeat (~30s). */
+ *  lands on SessionDetail.mergeStatus within a heartbeat (~30s). While a landing holds the branch
+ *  the answer is `QUEUED_BEHIND_HOLD` and the merge waits in line as SessionDetail.queuedMerge. */
 export const mergeSessionToMain = (sessionId: string, targetBranch?: string, recoveryAction?: MergeRecoveryAction, previewId?: string) =>
-  api(`/sessions/${sessionId}/merge`, {
+  api<QueuedBehindHoldAnswer | Record<string, unknown>>(`/sessions/${sessionId}/merge`, {
     method: 'POST',
     body: { targetBranch, recoveryAction, previewId },
   });
@@ -2882,6 +2886,10 @@ export interface SessionDetail extends WorkAccess {
   mergeError?: string | null;
   /** The pull request this session's Merge waits on or landed through; null for a direct push. */
   mergePullRequest?: LandingPullRequestView | null;
+  /** This session's merge, waiting in line for a held branch. */
+  queuedMerge?: QueuedMergeDto | null;
+  /** A landing holds the branch: a merge pressed now would wait. */
+  mergeHold?: SessionMergeHoldDto | null;
   mergeRecovery?: MergeRecovery | null;
   mergeRepairSession?: MergeRepairSession | null;
   mergeRecoveryAction?: MergeRecoveryAction | null;

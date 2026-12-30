@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import type { LandingHold } from '@prisma/client';
-import { toUuid, type LandingHoldDto, type LandingHoldsResponse, type MergeFirstBody, type MergeFirstResponse } from '@orbit/shared';
+import { toUuid, type LandingHoldDto, type LandingHoldLineDto, type LandingHoldsResponse, type MergeFirstBody, type MergeFirstResponse } from '@orbit/shared';
 
 import type { AuthUser } from '../common/current-user.decorator';
 import { assertAdmin, assertInCharge, notInCharge } from '../auth/work-decisions';
@@ -10,6 +10,7 @@ import { PushService } from '../push/push.service';
 import { answerersOf } from '../push/work-recipient';
 import { approveHold, declineHold, extendHold, releaseHold, requestHold, startHold } from './landing-hold';
 import { LandingHoldLineService } from './landing-hold-line.service';
+import { landingHoldLineDto } from './landing-hold-line-view';
 import { holdSubjects, landingHoldDtos, personReading, sessionReading, type HoldReader } from './landing-hold-view';
 
 /** A route only a person may take, reached by a request that acts for a session. */
@@ -142,6 +143,17 @@ export class LandingHoldService {
       take: LISTED,
     });
     return { holds: await landingHoldDtos(this.prisma, user.ownerId, holds, reader) };
+  }
+
+  /** One hold with its line. Who may not be told of a request (see `list`) is answered as if it were not there. */
+  async read(user: Person, holdId: string): Promise<LandingHoldLineDto> {
+    const hold = await this.hold(user.ownerId, holdId);
+    const reader = await this.personReading(user);
+    if (!reader.approver && ['REQUESTED', 'CLOSED'].includes(hold.state)
+        && (await hiddenWork(this.prisma, reader.viewer, [hold.projectId])).has(hold.projectId)) {
+      throw new NotFoundException('landing hold not found');
+    }
+    return landingHoldLineDto(this.prisma, hold, reader);
   }
 
   // ── The project's coordinator ──────────────────────────────────────────────────────────────────
