@@ -7128,7 +7128,7 @@ function TaskBadgeAndStatus({
 function SubagentWhy({ why, run }: { why: string; run: SubagentRunView | undefined }) {
   const { t } = useLocale();
   const [open, setOpen] = useState(false);
-  const { reasons, removed } = subagentWhyDetails(run);
+  const { reasons, removed } = subagentWhyDetails(run, t);
   const more = reasons.length > 0 || removed.length > 0;
   const tooltip = more
     ? [...reasons, ...(removed.length ? [t('sessions.subagentRemovedHeading'), ...removed.map((line) => `- ${line}`)] : [])].join('\n')

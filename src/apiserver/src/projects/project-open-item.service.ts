@@ -46,6 +46,8 @@ import {
   type TaskSignInHold,
   RunEventType,
   toUuid,
+  signInHoldText,
+  t as englishT,
 } from '@orbit/shared';
 
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
@@ -613,7 +615,7 @@ export interface SignInHoldReader {
 export function projectSignInWaits(holds: ReadonlyMap<string, TaskSignInHold>): ProjectSignInWait[] {
   const byPair = new Map<string, ProjectSignInWait>();
   for (const [taskId, hold] of holds) {
-    const detailLine = hold.reason ?? `${hold.engineLabel} is signed out on ${hold.runnerName}`;
+    const detailLine = hold.reason ?? signInHoldText(hold);
     const key = [hold.runnerId, hold.engine, detailLine].join('\u0000');
     let wait = byPair.get(key);
     if (!wait) {
@@ -625,6 +627,7 @@ export function projectSignInWaits(holds: ReadonlyMap<string, TaskSignInHold>): 
         taskIds: [],
         title: '',
         detailLine,
+        ...(hold.askedBy ? { askedBy: hold.askedBy } : {}),
       };
       byPair.set(key, wait);
     }
@@ -632,7 +635,7 @@ export function projectSignInWaits(holds: ReadonlyMap<string, TaskSignInHold>): 
   }
   return [...byPair.values()].map((wait) => {
     const n = wait.taskIds.length;
-    return { ...wait, title: n === 1 ? '1 task waits for a sign-in' : `${n} tasks wait for a sign-in` };
+    return { ...wait, title: englishT('projects.taskSignInWaits', { count: n }) };
   });
 }
 

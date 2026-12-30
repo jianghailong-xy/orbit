@@ -1,6 +1,10 @@
-import { MANAGED_RUNNER_SEATS_TAKEN, type ManagedRunnerStatus } from '@orbit/shared';
+import {
+  MANAGED_RUNNER_SEATS_TAKEN, noLoginHereOf, noLoginHereText, t as englishT, type createTranslator, type ManagedRunnerStatus,
+} from '@orbit/shared';
 import { roleAtLeast, useTeam } from './accounts';
 import { isMe } from './teamAccount';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /** Whose a team's Cloud Machine is, and whose the sign-ins on a team's runner are (docs/team-design.md §6.1, §6.2). */
 
@@ -39,7 +43,13 @@ export const teamRemoveDetail = (machine: string): string =>
 /** The sentence a session waits with that has no login of its requester's (apiserver providers/runner-logins.ts). */
 const NO_LOGIN_HERE = /^Not signed in to .+ on this runner\. A session runs only on a login of the member who asked for it, /;
 
-/** Whether `error` holds a session for want of its requester's login, and if so whether their signing in there ends it. */
-export function noLoginHold(error: string): { signInHelps: boolean } | null {
-  return NO_LOGIN_HERE.test(error) ? { signInHelps: error.includes("once they sign in on the runner's page") } : null;
+/** Whether `error` holds a session for want of its requester's login, what to say of it, and whether their signing in there ends it. */
+export function noLoginHold(error: string, t: TranslateFn = englishT): { signInHelps: boolean; text: string } | null {
+  if (!NO_LOGIN_HERE.test(error)) return null;
+  const named = noLoginHereOf(error);
+  // A sentence this build does not know is said as the server wrote it.
+  return {
+    signInHelps: named?.why === 'NOT_THEIRS' || error.includes("once they sign in on the runner's page"),
+    text: named ? noLoginHereText(named.engine, named.why, t) : error,
+  };
 }

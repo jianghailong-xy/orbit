@@ -3382,6 +3382,10 @@ export interface MessageParams {
   "sessions.deciderMember": undefined;
   "sessions.deciderAnotherMember": undefined;
   "sessions.deciderFormerMember": undefined;
+  "sessions.noLoginHereTitle": undefined;
+  "sessions.noLoginHereNotTheirs": { engine: string };
+  "sessions.noLoginHereNobodyAsked": { engine: string };
+  "sessions.noLoginHereMembersOwn": { engine: string };
   "sessions.ownerRequestBySession": undefined;
   "sessions.ownerRequestVia": { device: string };
   "sessions.ownerRequestDeviceWeb": undefined;
@@ -4965,6 +4969,7 @@ export interface MessageParams {
   "sessions.subagentReturned": { sha: string };
   "sessions.subagentWhy": undefined;
   "sessions.subagentRemovedHeading": undefined;
+  "sessions.subagentRemovedNotSignedIn": { engine: string; where: string };
   "sessions.subagentRemovedLine": { line: string };
   "sessions.subagentBecauseInterrupted": undefined;
   "sessions.subagentBecauseFailed": undefined;
@@ -7415,6 +7420,11 @@ export interface MessageParams {
   "projects.managedNextTryDue": undefined;
   "projects.taskHeld": undefined;
   "projects.taskHeldSignedOut": { engine: string; runner: string };
+  "projects.taskHeldReason": { reason: string };
+  "projects.taskNotSignedIn": { name: string; engine: string; runner: string };
+  "projects.taskNotSignedInAsker": { engine: string; runner: string };
+  "projects.taskSignedOut": { engine: string; runner: string };
+  "projects.taskSignInWaits": { count: number };
   "projects.taskHoldSignIn": undefined;
   "projects.taskHoldOpenAccount": undefined;
   "projects.taskHoldRunElsewhere": undefined;

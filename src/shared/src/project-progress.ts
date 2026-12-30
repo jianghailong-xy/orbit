@@ -1516,6 +1516,8 @@ export interface TaskSignInHold {
   runnerName: string;
   /** What to say in place of "Claude Code is signed out on mac": in a team, whose sign-in there the task waits for. */
   reason?: string;
+  /** With `reason`, the member it names, null where the task keeps nobody: a client words it from this (`signInHoldText`). */
+  askedBy?: { name: string | null };
 }
 
 /**
@@ -1534,6 +1536,8 @@ export interface ProjectSignInWait {
   title: string;
   /** "Claude Code is signed out on mac". */
   detailLine: string;
+  /** The held tasks' `askedBy`. */
+  askedBy?: { name: string | null };
 }
 
 /**
