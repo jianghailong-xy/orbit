@@ -57,6 +57,9 @@ import { readRunSessions } from './schedule-run-session-reading';
 import { scheduleView, scheduleViewNames } from './schedule-views';
 import { SchedulesService, type ScheduleActor, type ScheduleCreateInput } from './schedules.service';
 import { wordOf } from '../test-support/session-word';
+import { releaseHold } from '../projects/landing-hold';
+import { settleQueuedCommit } from '../sessions/queued-merge';
+import { landingHoldWorld } from '../test-support/landing-hold-world';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
@@ -1880,6 +1883,83 @@ test('LAND: after the report, a leftover watch or the owner\'s Stop still lands;
       assert.equal(landing.landingStatus, 'MERGING', `${after}: the ordinary merge path was queued`);
     }
   }
+});
+
+test('LAND: while main is held the run waits in the line, neither failed nor queued twice, and settles with its merge', { skip }, async (t) => {
+  const world = await landingHoldWorld(t, URL!, { line: true });
+  const [base, committed, newer, landedAs] = ['a', 'b', 'd', 'c'].map((digit) => digit.repeat(40)) as [string, string, string, string];
+  const sessionOf = (id: string) => db.session.findUniqueOrThrow({ where: { id } });
+  /** A run that reported its commit while another landing holds main, and the hold it met. */
+  const waitingRun = async (label: string) => {
+    const { w, run, sessionId } = await landFixture(label);
+    const account = { ownerId: w.ownerId, runnerId: w.runnerId, workspaceId: w.workspaceId };
+    const repoUrl = world.newRepo();
+    await db.workspace.update({ where: { id: w.workspaceId }, data: { repoUrl } });
+    const hold = await world.start(await world.judged(await world.submitted(await world.newProject(repoUrl, account))), new Date());
+    assert.equal(hold.state, 'HELD');
+    await db.session.update({ where: { id: sessionId }, data: {
+      branchCommits: [{ sha: committed, subject: 'work', committedAt: new Date(Date.now() - 60_000).toISOString() }],
+    } });
+    await runs.report(w.ownerId, sessionId, { outcome: 'CHANGED', key: `engine@${label}`, summary: 'Bumped the engine.' });
+    await db.session.update({ where: { id: sessionId }, data: { turnState: null } });
+    await runs.landReportedRuns();
+    const queued = await sessionOf(sessionId);
+    assert.deepEqual([queued.mergeStatus, queued.mergeOperationId, queued.mergeHeldTarget], [null, null, 'main'], 'in the line, not a pending merge');
+    assert.ok(queued.mergeHeldAt);
+    return { w, run, sessionId, hold, queued };
+  };
+  const release = async ({ w, hold }: Awaited<ReturnType<typeof waitingRun>>) => {
+    await releaseHold(world.db, { ownerId: w.ownerId, holdId: hold.id });
+    await world.line.advance();
+  };
+
+  const goesIn = await waitingRun('land-held');
+  for (let pass = 0; pass < 3; pass += 1) await Promise.all([runs.landReportedRuns(), runs.landReportedRuns()]);
+  let run = await runOf(goesIn.run.id);
+  assert.deepEqual([run.state, run.landingStatus, run.landedSha, run.summary], ['CHANGED', 'MERGING', null, 'Bumped the engine.'], 'waiting is not a failure');
+  assert.deepEqual((await sessionOf(goesIn.sessionId)).mergeHeldAt, goesIn.queued.mergeHeldAt, 'queued once, and it keeps its place');
+  assert.equal((await scheduleOf(goesIn.run.scheduleId)).consecutiveFailures, 0);
+
+  // Something is committed after it was queued. What it was queued with is what goes in, and what the run landed.
+  await settleQueuedCommit(world.db, goesIn.sessionId, new Date(Date.now() + 11_000));
+  await db.session.update({ where: { id: goesIn.sessionId }, data: { branchSha: newer } });
+  await release(goesIn);
+  const sent = await sessionOf(goesIn.sessionId);
+  assert.deepEqual([sent.mergeStatus, sent.mergePinnedSha, sent.mergeHeldAt], ['pending', committed, null], 'its turn');
+  await runs.landReportedRuns();
+  assert.equal((await sessionOf(goesIn.sessionId)).mergeOperationId, sent.mergeOperationId, 'still the one merge');
+  assert.equal((await runOf(goesIn.run.id)).landingStatus, 'MERGING');
+  // Main is protected: GitHub merges it once its checks have passed.
+  await db.session.update({ where: { id: goesIn.sessionId }, data: { mergeStatus: 'pull_request' } });
+  await runs.landReportedRuns();
+  assert.deepEqual([(await sessionOf(goesIn.sessionId)).mergeStatus, (await runOf(goesIn.run.id)).landingStatus], ['pull_request', 'MERGING']);
+  await db.sessionMergeReceipt.create({ data: {
+    ownerId: goesIn.w.ownerId, sessionId: goesIn.sessionId, result: 'MERGED', sourceBranch: sent.branch!, sourceSha: committed,
+    targetBranch: 'main', targetShaBefore: base, targetShaAfter: landedAs, recordedBy: 'RUNNER', idempotencyKey: `land-${goesIn.run.id}`,
+  } });
+  await db.session.update({ where: { id: goesIn.sessionId }, data: { mergeStatus: 'merged' } });
+  await runs.landReportedRuns();
+  run = await runOf(goesIn.run.id);
+  assert.deepEqual([run.state, run.landingStatus, run.landedSha], ['CHANGED', 'LANDED', landedAs]);
+
+  // One whose merge cannot go in fails with the reason, once.
+  const conflicts = await waitingRun('land-held-conflict');
+  await settleQueuedCommit(world.db, conflicts.sessionId, new Date(Date.now() + 11_000));
+  await release(conflicts);
+  await db.session.update({ where: { id: conflicts.sessionId }, data: { mergeStatus: 'conflict', mergeError: 'src/a.ts conflicts with main' } });
+  await runs.landReportedRuns();
+  run = await runOf(conflicts.run.id);
+  assert.deepEqual([run.state, run.failureReason, run.landingStatus], ['FAILED', 'LANDING_FAILED', 'FAILED']);
+  assert.match(run.summary!, /src\/a\.ts conflicts with main/);
+
+  // One whose merge somebody cancels is not queued again.
+  const cancelled = await waitingRun('land-held-cancelled');
+  await world.sessions.cancelQueuedMerge(cancelled.w.ownerId, cancelled.sessionId, { personId: cancelled.w.ownerId });
+  await runs.landReportedRuns();
+  run = await runOf(cancelled.run.id);
+  assert.deepEqual([run.state, run.landingStatus], ['FAILED', 'FAILED']);
+  assert.match(run.summary!, /taken out of the line before its turn/);
+  assert.equal((await sessionOf(cancelled.sessionId)).mergeHeldAt, null);
 });
 
 test('LAND: NO_CHANGE with no commits lands nothing and can complete its session', { skip }, async () => {

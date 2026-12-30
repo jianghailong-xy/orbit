@@ -15,7 +15,7 @@ import {
 import type { MainCheckoutActionPost } from '@orbit/shared';
 import { PublicIdPipe } from '../common/public-id';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { PatScope, workspaceConfinement } from '../auth/pat-scope.decorator';
+import { PatScope, refuseOwnerFieldsToToken, workspaceConfinement } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { WorkspacesService } from './workspaces.service';
 import { MainCheckoutService } from './main-checkout.service';
@@ -131,7 +131,8 @@ export class WorkspacesController {
     @Query('machineId', PublicIdPipe) machineId?: string,
     @Headers('x-orbit-session-id') actingSessionId?: string,
   ) {
-    if (body?.overrideHold !== undefined && (user.credential?.kind !== 'LOGIN' || actingSessionId?.trim())) {
+    refuseOwnerFieldsToToken(user.credential, { overrideHold: body?.overrideHold });
+    if (body?.overrideHold !== undefined && actingSessionId?.trim()) {
       throw new ForbiddenException({
         code: LANDING_HOLD_OWNER_CHANNEL_ONLY,
         message: 'Only a person signed in to Orbit can push to a branch that is held.',
