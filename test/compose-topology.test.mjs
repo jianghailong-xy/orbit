@@ -576,11 +576,12 @@ const APPROVED_APISERVER_BLOCKS = [
     '      ORBIT_GATEWAY_UPSTREAM_HOSTS: "${ORBIT_GATEWAY_UPSTREAM_HOSTS:-}"',
   ],
   // Orbit's own models (2026-12-30, task 35NPCICulahLTY61tPyZi of project 35NP8QvJxYTTWJ0fCp4yD, whose description asks for
-  // both lines "with the switch off"): the switch and Orbit's DeepSeek key for them, each empty unless the host's .env
-  // sets it. They come right after the upstream hosts' line in the file, before the proxies'.
+  // both lines "with the switch off"): the switch and Orbit's DeepSeek key for them, and the daily limit on free use (task
+  // 35NPCIEfcqyHbIVbizmvP of the same project), each empty unless the host's .env sets it. They come right after the upstream hosts' line in the file, before the proxies'.
   [
     '      ORBIT_MODELS_ENABLED: "${ORBIT_MODELS_ENABLED:-}"',
     '      ORBIT_MODELS_DEEPSEEK_API_KEY: "${ORBIT_MODELS_DEEPSEEK_API_KEY:-}"',
+    '      ORBIT_MODELS_FREE_DAILY_LIMIT_USD: "${ORBIT_MODELS_FREE_DAILY_LIMIT_USD:-}"',
   ],
   // The proxies in front of the gateway (2026-10-28, the top of this file), empty unless the host's .env sets it.
   // The line comes right after those of Orbit's own models, before the runner link's.

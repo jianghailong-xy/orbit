@@ -183,6 +183,10 @@ export const ANY_MEMBER: ReadonlyArray<{ why: string; routes: readonly string[] 
     ],
   },
   {
+    why: "gives a person's own account its free credit for Orbit models, and is refused in every team",
+    routes: ['POST /orbit-models/credit'],
+  },
+  {
     why: "keeps the team's wiki, which is the whole team's to review, plan and build (docs/team-design.md §6.3)",
     routes: [
       'POST /wiki/entries/:id/reject',

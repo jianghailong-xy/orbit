@@ -332,6 +332,7 @@ model User {
   keyGatewayTokens KeyGatewayToken[] // Claude Code sessions on their OpenAI keys, through /api/gw/anthropic
   orbitModelTokens OrbitModelToken[] // sessions on Orbit models, through /api/gw/models
   orbitModelUsage  OrbitModelUsage[] // per-request Orbit models usage (2521)
+  orbitModelCredit OrbitModelCredit? // the free credit they accepted (2522)
   refreshTokens    RefreshToken[] // long-lived rotating refresh tokens (hashed at rest)
   accessTokensCreated PersonalAccessToken[] @relation("PersonalAccessTokenCreatedBy") // issued to this person, in any account (2357)
   patDeviceLogins  PatDeviceLogin[] // the `orbit login` requests this user approved or denied (0388)
@@ -9538,6 +9539,10 @@ model OrbitModelUsage {
   heldAmount           BigInt    @map("held_amount")
   chargedAmount        BigInt    @default(0) @map("charged_amount")
   deepseekCost         BigInt    @default(0) @map("deepseek_cost")
+  // What pays for it: CREDIT, the person's free credit, or BALANCE. Each is counted against its own alone (2522).
+  paidFrom             String    @default("CREDIT") @map("paid_from")
+  // The most the held request can cost Orbit at DeepSeek, in USD: what an open hold adds to the day's free use (2522).
+  heldDeepseekCost     BigInt    @default(0) @map("held_deepseek_cost")
   peak                 Boolean   @default(false)
   sentAt               DateTime  @default(now()) @map("sent_at") @db.Timestamptz(3)
   holdExpiresAt        DateTime  @map("hold_expires_at") @db.Timestamptz(3)
@@ -9550,6 +9555,20 @@ model OrbitModelUsage {
   @@index([holdExpiresAt])
   @@index([sentAt])
   @@map("orbit_model_usage")
+}
+
+/// The free credit for Orbit models a person accepted (migration 2522, docs/orbit-models-design.md §6.1): once each, on
+/// their personal account, whose id is theirs, so a team can have none. Not a balance entry. `amount` is whole millionths
+/// of `currency`; what is left is it minus the account's `orbit_model_usage` paid from CREDIT.
+model OrbitModelCredit {
+  userId     String   @id @map("user_id") @db.Uuid
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  currency   String
+  amount     BigInt
+  acceptedAt DateTime @map("accepted_at") @db.Timestamptz(3)
+  endsAt     DateTime @map("ends_at") @db.Timestamptz(3)
+
+  @@map("orbit_model_credit")
 }
 
 /// One answer OpenAI gave a Claude Code session on an OpenAI key through /api/gw/anthropic (migration 0613):

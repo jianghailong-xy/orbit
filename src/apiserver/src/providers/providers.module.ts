@@ -22,6 +22,7 @@ import { ModelCatalogService } from './model-catalog.service';
 import { ModelTierJob } from './model-tier-job';
 import { ModelTierNotices } from './model-tier-notices';
 import { ProviderPlanUsageService } from './plan-usage.service';
+import { OrbitModelsCreditController } from './orbit-models-credit.controller';
 import { OrbitModelsGatewayController } from './orbit-models-gateway.controller';
 import { DEEPSEEK_ANTHROPIC_BASE, ORBIT_MODELS_UPSTREAM, OrbitModelsGatewayService } from './orbit-models-gateway.service';
 import { OrbitModelsHoldSweep } from './orbit-models-hold-sweep';
@@ -40,7 +41,7 @@ import { SharedPoolsService } from './shared-pools.service';
   imports: [forwardRef(() => PushModule)],
   controllers: [
     ProvidersController, AccountHealthController, AdminOrbitModelsController, AdminProvidersController, AdminModelTiersController, SharedPoolsController, PoolGatewayController, AnthropicGatewayController,
-    OrbitModelsGatewayController,
+    OrbitModelsGatewayController, OrbitModelsCreditController,
   ],
   // AdminRoleGuard depends only on the global PrismaService, so provide it here too (it is
   // not exported from UsersModule) for the admin controller's @UseGuards.

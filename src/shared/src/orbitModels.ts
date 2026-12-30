@@ -37,6 +37,40 @@ export const ORBIT_MODEL_PRICES: { USD: Readonly<Record<string, OrbitModelPrice>
 
 export type OrbitModelsCurrency = 'USD' | 'CNY';
 
+/**
+ * The free credit a person can accept once (docs/orbit-models-design.md §6.1), in whole millionths: $0.50. ¥3.50 joins it
+ * with the yuan prices.
+ */
+export const ORBIT_MODELS_CREDIT_USD = 500_000;
+
+/** How long the free credit lasts from its acceptance. */
+export const ORBIT_MODELS_CREDIT_DAYS = 30;
+
+/** A person's free credit, as POST /api/orbit-models/credit answers it. */
+export interface OrbitModelsCredit {
+  currency: OrbitModelsCurrency;
+  /** What was given, in whole millionths of the currency, serialized as a decimal string. */
+  amount: string;
+  acceptedAt: string;
+  endsAt: string;
+}
+
+/**
+ * Why the gateway refuses a request on the free credit, as `error.code` beside `billing_error`. Every one is a 402, which
+ * ends the turn at once.
+ */
+export const ORBIT_MODELS_FREE_REFUSALS = {
+  /** The account has no free credit: nobody accepted it, or it is a team's. */
+  NONE: 'ORBIT_MODELS_CREDIT_NONE',
+  USED_UP: 'ORBIT_MODELS_CREDIT_USED_UP',
+  /** Its 30 days are over. */
+  ENDED: 'ORBIT_MODELS_CREDIT_ENDED',
+  /** What is left is held for the account's requests that are still running. */
+  HELD: 'ORBIT_MODELS_CREDIT_HELD',
+  /** All free use of the server has reached its limit for this UTC day. */
+  DAILY_LIMIT: 'ORBIT_MODELS_FREE_DAILY_LIMIT',
+} as const;
+
 /** One UTC day's settled Orbit models use, for administrators (docs/orbit-models-design.md §4, §5.3). */
 export interface OrbitModelsAdminDay {
   /** YYYY-MM-DD in UTC. */

@@ -22,6 +22,10 @@ export const ORBIT_MODELS_MAX_REQUEST_MS = 60 * 60 * 1000;
 export const ORBIT_MODELS_FREE_CONCURRENCY = 4;
 export const ORBIT_MODELS_PAID_CONCURRENCY = 16;
 
+/** What pays for a request (`orbit_model_usage.paid_from`): each is counted against its own alone. */
+export const PAID_FROM_CREDIT = 'CREDIT';
+export const PAID_FROM_BALANCE = 'BALANCE';
+
 /** First key of the per-account transaction advisory lock taken before checking funds and inserting a hold. */
 export const ORBIT_MODELS_ACCOUNT_LOCK_NS = 4002521;
 
@@ -116,6 +120,8 @@ export interface OrbitModelsFunds {
   paying: boolean;
   /** Optional custom 402 billing_error message when funds cannot cover the request. */
   refusalMessage?: string;
+  /** Orbit's code for that refusal. */
+  refusalCode?: string;
 }
 
 export type OrbitModelsFundsReader = (
@@ -124,19 +130,9 @@ export type OrbitModelsFundsReader = (
   now: Date,
 ) => Promise<OrbitModelsFunds>;
 
-/**
- * Default funds reader until the free-credit task and balance task plug theirs in: answers zero USD,
- * so no request passes without an explicit credit or balance.
- */
-export const defaultOrbitModelsFunds: OrbitModelsFundsReader = async () => ({
-  currency: 'USD',
-  gross: 0n,
-  paying: false,
-});
-
 export interface OrbitModelsAvailability {
   currency: OrbitModelsCurrency;
-  /** Funds left after subtracting settled usage AND active holds, clamped at 0n. */
+  /** Funds left after subtracting settled usage AND active holds paid from the same source, clamped at 0n. */
   available: bigint;
   /** Funds left after subtracting settled usage only (may be negative after an input-estimate overrun). */
   unheld: bigint;
@@ -144,30 +140,32 @@ export interface OrbitModelsAvailability {
   activeHolds: number;
   paying: boolean;
   refusalMessage?: string;
+  refusalCode?: string;
 }
 
 /**
  * The one function that computes how much is available for Orbit models for `caller` inside the account's lock.
- * Both the hold check and future credit/balance integrations route through here.
+ * Use is subtracted only from what paid for it, so use paid from the balance never uses up the free credit.
  */
 export async function availableForOrbitModels(
   tx: Prisma.TransactionClient,
   caller: { accountId: string; userId: string; sessionId: string },
   now: Date,
-  funds: OrbitModelsFundsReader = defaultOrbitModelsFunds,
+  funds: OrbitModelsFundsReader,
 ): Promise<OrbitModelsAvailability> {
   const fund = await funds(tx, caller, now);
+  const paidFrom = fund.paying ? PAID_FROM_BALANCE : PAID_FROM_CREDIT;
   const [activeAgg, heldAgg, settledAgg] = await Promise.all([
     tx.orbitModelUsage.aggregate({
       where: { accountId: caller.accountId, state: 'HELD', holdExpiresAt: { gt: now } },
       _count: { _all: true },
     }),
     tx.orbitModelUsage.aggregate({
-      where: { accountId: caller.accountId, state: 'HELD', holdExpiresAt: { gt: now }, currency: fund.currency },
+      where: { accountId: caller.accountId, state: 'HELD', holdExpiresAt: { gt: now }, currency: fund.currency, paidFrom },
       _sum: { heldAmount: true },
     }),
     tx.orbitModelUsage.aggregate({
-      where: { accountId: caller.accountId, state: 'SETTLED', currency: fund.currency },
+      where: { accountId: caller.accountId, state: 'SETTLED', currency: fund.currency, paidFrom },
       _sum: { chargedAmount: true },
     }),
   ]);
@@ -183,5 +181,6 @@ export async function availableForOrbitModels(
     activeHolds,
     paying: fund.paying,
     ...(fund.refusalMessage ? { refusalMessage: fund.refusalMessage } : {}),
+    ...(fund.refusalCode ? { refusalCode: fund.refusalCode } : {}),
   };
 }

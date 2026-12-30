@@ -5,7 +5,7 @@ import { StringDecoder } from 'node:string_decoder';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { ORBIT_MODEL_PRICES, ORBIT_MODELS, orbitModel, type OrbitModelsCurrency } from '@orbit/shared';
+import { ORBIT_MODEL_PRICES, ORBIT_MODELS, ORBIT_MODELS_FREE_REFUSALS, orbitModel, type OrbitModelsCurrency } from '@orbit/shared';
 import { ACCOUNT_DISABLED, ACCOUNT_STATE, accountOff } from '../auth/disabled-accounts';
 import { askerInSession } from '../auth/work-people';
 import { sha256 } from '../common/crypto.util';
@@ -30,10 +30,10 @@ import {
   ORBIT_MODELS_PROVIDER_SLUG,
   orbitModelsKey,
 } from './orbit-models';
+import { freeCreditFunds, freeUseOnDay, lockFreeUse, orbitModelsFreeDailyLimit } from './orbit-models-credit';
 import { estimateOrbitModelsInput, ORBIT_MODELS_MAX_TOKENS, orbitModelsRequest } from './orbit-models-request';
 import {
   availableForOrbitModels,
-  defaultOrbitModelsFunds,
   isDeepSeekPeakRequest,
   maxOutputTokensThatFit,
   ORBIT_MODELS_ACCOUNT_LOCK_NS,
@@ -43,6 +43,8 @@ import {
   ORBIT_MODELS_MAX_REQUEST_MS,
   ORBIT_MODELS_MIN_MAX_TOKENS,
   ORBIT_MODELS_PAID_CONCURRENCY,
+  PAID_FROM_BALANCE,
+  PAID_FROM_CREDIT,
   tokensCostMicros,
   toStoredPrice,
   type OrbitModelsFundsReader,
@@ -100,8 +102,8 @@ type HoldResult =
 export class OrbitModelsGatewayService {
   private readonly log = new Logger('OrbitModelsGateway');
   private readonly agent = new HttpsAgent({ keepAlive: true, maxSockets: 2_500 });
-  /** Reads gross available credit/balance; defaults to zero until free credit and balance tasks wire theirs in. */
-  funds: OrbitModelsFundsReader = defaultOrbitModelsFunds;
+  /** Reads what the account has for Orbit models: the free credit alone, until the balance can pay for them (§6.2). */
+  funds: OrbitModelsFundsReader = freeCreditFunds;
   /** Price table read when placing a new hold; stored verbatim on the usage row so later changes alter no old row. */
   prices: typeof ORBIT_MODEL_PRICES = ORBIT_MODEL_PRICES;
   /** Clock for hold expiry and peak-hour cost classification; specs override it to test boundaries deterministically. */
@@ -284,6 +286,7 @@ export class OrbitModelsGatewayService {
         message: status.refusalMessage ?? (budget <= 0n
           ? 'Your free use is finished.'
           : 'Not enough Orbit models credit or balance remains for this request (at least 4,000 output tokens must fit).'),
+        ...(status.refusalCode ? { code: status.refusalCode } : {}),
         cliRetries: false,
         effect: null,
       });
@@ -310,11 +313,23 @@ export class OrbitModelsGatewayService {
       if (status.available < fullHold) {
         const fits = maxOutputTokensThatFit(status.available, est, storedPrice, askedMaxTokens);
         if (fits < ORBIT_MODELS_MIN_MAX_TOKENS) {
-          return { ok: false, failure: billingRefusal(status.available), reason: 'below 4,000 max_tokens floor' };
+          // There is enough but for the account's own open holds, so it is not finished yet.
+          return {
+            ok: false,
+            failure: {
+              ...billingRefusal(status.available),
+              message: 'What is left for Orbit models is held for your requests that are still running. Try again when they finish.',
+              ...(status.paying ? {} : { code: ORBIT_MODELS_FREE_REFUSALS.HELD }),
+            },
+            reason: 'the rest is held',
+          };
         }
         heldMaxTokens = fits;
         heldAmount = tokensCostMicros({ cachedInput: 0n, input: est, output: BigInt(heldMaxTokens) }, storedPrice);
       }
+      const heldTokens = { cachedInput: 0n, input: est, output: BigInt(heldMaxTokens) };
+      // At the peak price when it may still be running in peak hours, so that the day's free use never comes out higher.
+      const mayPeak = isDeepSeekPeakRequest(now, new Date(now.getTime() + this.maxRequestMs));
       const row = await tx.orbitModelUsage.create({
         data: {
           accountId: caller.accountId,
@@ -329,11 +344,33 @@ export class OrbitModelsGatewayService {
           estimatedInputTokens: est,
           heldMaxTokens,
           heldAmount,
+          paidFrom: status.paying ? PAID_FROM_BALANCE : PAID_FROM_CREDIT,
+          heldDeepseekCost: tokensCostMicros(heldTokens, deepseekPrice(this.usdPrice(status.currency, model, storedPrice), mayPeak)),
           sentAt: now,
           holdExpiresAt: new Date(now.getTime() + ORBIT_MODELS_HOLD_TTL_MS),
         },
         select: { id: true },
       });
+      // The server's daily limit on free use (§6.1), taken last: every free request of the server waits on this lock, so
+      // nothing that could wait on a row comes after it. The day's use already counts this hold.
+      if (!status.paying) {
+        await lockFreeUse(tx);
+        if (await freeUseOnDay(tx, now) > orbitModelsFreeDailyLimit()) {
+          await tx.orbitModelUsage.delete({ where: { id: row.id } });
+          return {
+            ok: false,
+            failure: {
+              status: 402,
+              type: 'billing_error',
+              message: 'Free use of Orbit models has reached its limit for today. It opens again at 00:00 UTC.',
+              code: ORBIT_MODELS_FREE_REFUSALS.DAILY_LIMIT,
+              cliRetries: false,
+              effect: null,
+            },
+            reason: "the server's daily limit on free use",
+          };
+        }
+      }
       return {
         ok: true,
         hold: {
@@ -373,14 +410,9 @@ export class OrbitModelsGatewayService {
     let peak = false;
     if (outcome.kind === 'SETTLED') {
       chargedAmount = tokensCostMicros(tokens, hold.storedPrice);
-      baseUsd = hold.currency === 'USD'
-        ? hold.storedPrice
-        : toStoredPrice(this.prices.USD[hold.model] ?? { cachedInput: 0, input: 0, output: 0 });
+      baseUsd = this.usdPrice(hold.currency, hold.model, hold.storedPrice);
       peak = isDeepSeekPeakRequest(hold.sentAt, endedAt);
-      const deepseekPrice: OrbitModelStoredPrice = peak
-        ? { cachedInput: baseUsd.cachedInput * 2n, input: baseUsd.input * 2n, output: baseUsd.output * 2n }
-        : baseUsd;
-      deepseekCost = tokensCostMicros(tokens, deepseekPrice);
+      deepseekCost = tokensCostMicros(tokens, deepseekPrice(baseUsd, peak));
       if (tokens.output > BigInt(hold.heldMaxTokens)) {
         this.log.warn(`session ${hold.sessionId}: model ${hold.model} answered ${tokens.output} output tokens above held max_tokens ${hold.heldMaxTokens}`);
       }
@@ -572,6 +604,11 @@ export class OrbitModelsGatewayService {
     }
   }
 
+  /** DeepSeek's off-peak price for the model, in USD: the price a USD request stored, or today's for one in another currency. */
+  private usdPrice(currency: OrbitModelsCurrency, model: string, storedPrice: OrbitModelStoredPrice): OrbitModelStoredPrice {
+    return currency === 'USD' ? storedPrice : toStoredPrice(this.prices.USD[model] ?? { cachedInput: 0, input: 0, output: 0 });
+  }
+
   /** The account's random id at DeepSeek, made at its first request; of two made at once, the one stored first. */
   private async upstreamUserId(caller: OrbitModelsCaller): Promise<string> {
     if (caller.upstreamUserId) return caller.upstreamUserId;
@@ -582,6 +619,11 @@ export class OrbitModelsGatewayService {
     const account = await this.prisma.account.findUniqueOrThrow({ where: { id: caller.accountId }, select: { orbitModelsUserId: true } });
     return account.orbitModelsUserId!;
   }
+}
+
+/** What DeepSeek charges Orbit: its off-peak price, doubled in peak hours (§4). */
+function deepseekPrice(offPeak: OrbitModelStoredPrice, peak: boolean): OrbitModelStoredPrice {
+  return peak ? { cachedInput: offPeak.cachedInput * 2n, input: offPeak.input * 2n, output: offPeak.output * 2n } : offPeak;
 }
 
 type OrbitModelsFailure = GatewayFailure & { retryAfter?: number };

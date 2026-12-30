@@ -267,6 +267,8 @@ services:
       # for them alone, apart from DEEPSEEK_API_KEY, and never leaves this server.
       ORBIT_MODELS_ENABLED: "${ORBIT_MODELS_ENABLED:-}"
       ORBIT_MODELS_DEEPSEEK_API_KEY: "${ORBIT_MODELS_DEEPSEEK_API_KEY:-}"
+      # Optional: the most all free use of them may cost at DeepSeek in a UTC day, in US dollars; 50 when unset.
+      ORBIT_MODELS_FREE_DAILY_LIMIT_USD: "${ORBIT_MODELS_FREE_DAILY_LIMIT_USD:-}"
       # Optional: the proxies in front of the gateway (a CDN such as Cloudflare, a load balancer, a TLS proxy on the host),
       # as addresses and CIDR ranges separated by commas or spaces (docs/configuration.md). The apiserver reads a
       # visitor's own address through them from X-Forwarded-For, as the register approval page shows it; unset, a visitor

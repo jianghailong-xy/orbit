@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 54 |
-| `user` | 719 |
+| `user` | 720 |
 | `admin` | 72 |
 | `runner` | 310 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1159** |
+| **Total** | **1160** |
 
 ## Public routes
 
@@ -391,6 +391,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/managed-runner/wake` | body `ManagedRunnerWriteDto` | `ManagedRunnerController.wake` |
 | `GET` | `/api/metrics` | — | `MetricsController.read` |
 | `POST` | `/api/notify` | body `SendNotificationDto` | `NotifyController.send` |
+| `POST` | `/api/orbit-models/credit` | — | `OrbitModelsCreditController.accept` |
 | `GET` | `/api/outcomes/inbox` | query `limit` | `OutcomeSurfacesController.inbox` |
 | `GET` | `/api/owner-requests` | query `scope`, `state` | `OwnerRequestsController.list` |
 | `GET` | `/api/owner-requests/:id` | path `id` | `OwnerRequestsController.get` |

@@ -109,8 +109,8 @@ export function servesTurns(session: {
 }
 
 /** A refusal in the shape Anthropic's own errors take, which is what Claude Code reads a message out of. */
-export function refuseAnthropic(res: Response, status: number, type: string, message: string): void {
-  res.status(status).json({ type: 'error', error: { type, message } });
+export function refuseAnthropic(res: Response, status: number, type: string, message: string, code?: string): void {
+  res.status(status).json({ type: 'error', error: { type, message, ...(code ? { code } : {}) } });
 }
 
 /**
@@ -539,6 +539,8 @@ export interface GatewayFailure {
   status: number;
   type: string;
   message: string;
+  /** Orbit's own code for the reason, answered as `error.code` where Anthropic's `type` says too little. */
+  code?: string;
   /**
    * False sends `x-should-retry: false`. Claude Code 2.1.322 otherwise asks again up to ten times over about
    * three minutes, on a 401 and a 429 too (measured): useless for a refused key or a spent budget, and a
@@ -626,7 +628,7 @@ export function gatewayFailure(
 /** A failure as the CLI gets it. */
 export function answerFailure(res: Response, failure: GatewayFailure): void {
   if (!failure.cliRetries) res.setHeader('x-should-retry', 'false');
-  refuseAnthropic(res, failure.status, failure.type, failure.message);
+  refuseAnthropic(res, failure.status, failure.type, failure.message, failure.code);
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

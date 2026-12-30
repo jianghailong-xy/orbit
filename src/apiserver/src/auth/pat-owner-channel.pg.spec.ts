@@ -364,6 +364,8 @@ test('the owner channel refuses a personal access token door by door and field b
     },
     // The sender's own unread mark; help-ask-feedback.pg.spec.ts reads updates for real.
     { route: 'POST /help/ask/:id/feedback/:feedbackId/updates/:updateId/read', path: `/help/ask/${nobody()}/feedback/${nobody()}/updates/${nobody()}/read`, login: 404 },
+    // Orbit models are off here, so the door itself answers a login 404; orbit-models-credit.pg.spec.ts accepts it for real.
+    { route: 'POST /orbit-models/credit', path: '/orbit-models/credit', login: 404 },
     { route: 'GET /account-secrets', path: '/account-secrets', login: 200 },
     { route: 'GET /account-secrets/grants', path: '/account-secrets/grants?removed=30d', login: 200 },
     {

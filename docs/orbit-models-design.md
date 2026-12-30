@@ -1,8 +1,8 @@
 # Orbit models: design
 
 Status: draft, revision 2 (2026-12-30), for the owner's review. The gateway (§5.1, §5.2), per-request hold/settlement and
-`orbit_model_usage` (§5.3, §6.4) are built; available funds answer zero until §6.1 and §6.2 add the free credit and
-balance, so every request is refused with `402 billing_error` until then. §10 lists what is decided and what is open.
+`orbit_model_usage` (§5.3, §6.4), and the free credit with the server's daily limit (§6.1), are built; paying from the
+balance (§6.2) is not. §10 lists what is decided and what is open.
 Boards: `docs/mocks/orbit-models/` (01 the first message, 02 Settings → Billing).
 
 Orbit offers models of its own, on a key Orbit holds, so a person with no AI subscription and no key can work. A new
@@ -204,6 +204,24 @@ answers 429 in the same way; running out of money never does (§11.4).
 - **A limit for the whole server each day**, $50 to begin with, counted at what DeepSeek charges Orbit. When it is reached,
   free use waits until the next UTC day and says so. This is the most Orbit can lose in a day on free use if somebody makes
   many accounts.
+
+**As built.** `POST /api/orbit-models/credit` accepts it: a person signed in, in their own account. An access token, a session
+acting for them and a team are refused, and a second acceptance answers the first credit. It is in US dollars until an
+account has a currency. What is left is the credit minus the use paid from it (`orbit_model_usage.paid_from`), so use paid
+from the balance never counts against it. Every refusal is a 402 `billing_error`, which ends the turn at once, with a code of
+its own in `error.code`:
+
+| Code | When |
+| --- | --- |
+| `ORBIT_MODELS_CREDIT_NONE` | nobody accepted it, or the account is a team's |
+| `ORBIT_MODELS_CREDIT_USED_UP` | what is left does not cover the request with 4,000 tokens of output |
+| `ORBIT_MODELS_CREDIT_ENDED` | the 30 days are over |
+| `ORBIT_MODELS_CREDIT_HELD` | the rest is held for requests still running |
+| `ORBIT_MODELS_FREE_DAILY_LIMIT` | the server's limit for the UTC day is reached |
+
+The daily limit is `ORBIT_MODELS_FREE_DAILY_LIMIT_USD`. A request counts on the UTC day it was sent. An open hold counts at the
+most it can cost, at the peak price when it may still be running in peak hours, and a request that would pass the limit is
+refused. Only an input estimate that was too low (§5.3) can pass it, by the difference.
 
 ### 6.2 Balance
 

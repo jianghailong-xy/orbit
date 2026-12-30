@@ -4371,7 +4371,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2521 creates `orbit_model_usage`, one row per request through /api/gw/models with SET NULL foreign keys so
       // rows outlive deleted sessions and drop erased accounts. No row is written, and no task, preserved relation,
       // trigger, function or DONE fence is named.
-      '2521_orbit_model_usage'],
+      '2521_orbit_model_usage',
+      // 2522 creates `orbit_model_credit`, the free credit a person accepted, and adds two columns with constant defaults to
+      // `orbit_model_usage`. No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
+      '2522_orbit_model_credit'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

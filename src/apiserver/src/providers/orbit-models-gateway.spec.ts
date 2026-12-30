@@ -101,6 +101,7 @@ before(async () => {
       findUnique: async () => null,
       update: async () => ({ id: SESSION }),
     },
+    orbitModelCredit: { findUnique: async () => null },
     orbitModelUsage: {
       findMany: async ({ where }: { where: Record<string, any> }) => [...usageRows.values()].filter((row) => matchesUsage(row, where)),
       aggregate: async ({ where }: { where: Record<string, any> }) => {
@@ -437,12 +438,12 @@ test('a token is refused for a session other than its own, and so is one nobody 
   assert.equal(sent.length, 1);
 });
 
-test('as deployed the gateway refuses every request with 402 billing_error because available funds default to zero, and 403 with no key', async () => {
+test('as deployed the gateway refuses every request with 402 billing_error while the account has no free credit, and 403 with no key', async () => {
   const deployed = new OrbitModelsGatewayService({} as PrismaService, 'http://127.0.0.1:1');
   gateway.funds = deployed.funds;
   const got = await send(turn());
   assert.equal(got.status, 402);
-  assert.equal(errorOf(got).type, 'billing_error');
+  assert.deepEqual([errorOf(got).type, (errorOf(got) as { code?: string }).code], ['billing_error', 'ORBIT_MODELS_CREDIT_NONE']);
   assert.equal(got.headers['x-should-retry'], 'false');
   gateway.funds = async () => ({ currency: 'USD', gross: 50_000_000n, paying: true });
   delete process.env[ORBIT_MODELS_KEY_ENV];
