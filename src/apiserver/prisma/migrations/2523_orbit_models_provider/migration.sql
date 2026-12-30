@@ -7,31 +7,21 @@
 -- ============
 --   Whatever holds the slug now — a key, an account pool or a retired name — moves to the first free `orbit-models-N`,
 --   and every stored reference follows it: 2309's list, with the DingTalk app's default provider (2489) and the providers
---   an account keeps its SubAgents off. What 0436 left alone is left alone here too. Then a guard row holds the name, so
---   an older API replica resolves no key under it during a rolling deploy, with the check and the triggers that keep it.
+--   an account keeps its SubAgents off. What 0436 left alone is left alone here too. Then a check on each of the three
+--   tables refuses the name. 0436 parked a guard row on its own; this name is never a `model_provider` row, not even that.
 --
 -- LOCKS
 -- =====
 -- One view of dispatch identity, as 0436 took it: the three tables that hold slugs, then `session` and `task`, all at once.
--- `model_provider` is taken at ACCESS EXCLUSIVE from the start, since the check and the triggers need it and a later upgrade
--- can deadlock (2227). All are asked for in short tries, as 2522 asks for its own, so a busy table is never queued behind.
+-- The three are taken at ACCESS EXCLUSIVE from the start, since the checks need it and a later upgrade can deadlock (2227). All are asked for in short tries, as 2522 asks for its own, so a busy table is never queued behind.
 --
 -- RUNS TWICE
 -- ==========
--- With the guard row in place nothing is done: `orbit-models` then means this and is nobody's key.
+-- With the check in place nothing is done: `orbit-models` then means this and is nobody's key.
 --
 -- BACKWARD COMPATIBLE
 -- ===================
--- Nothing older writes the slug, and the guard row reads as a key that cannot be decrypted.
-
-CREATE OR REPLACE FUNCTION protect_builtin_orbit_models_provider_guard()
-RETURNS trigger AS $$
-BEGIN
-    RAISE EXCEPTION 'the orbit-models provider slug is reserved for the platform'
-        USING ERRCODE = '23514';
-    RETURN NULL;
-END;
-$$ LANGUAGE plpgsql;
+-- An older replica finds no key under the slug. One that would derive it for a new key labelled so is refused by the check.
 
 DO $$
 DECLARE
@@ -44,11 +34,11 @@ BEGIN
     BEGIN
         candidate := 'orbit-models-2';
         suffix := 2;
-        LOCK TABLE "model_provider" IN ACCESS EXCLUSIVE MODE;
-        IF EXISTS (SELECT 1 FROM "model_provider" WHERE "id" = '00000000-0000-7000-8000-000000002523') THEN
+        LOCK TABLE "model_provider", "provider_pool", "provider_slug_alias" IN ACCESS EXCLUSIVE MODE;
+        IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = '"model_provider"'::regclass AND conname = 'model_provider_not_orbit_models') THEN
             RETURN;
         END IF;
-        LOCK TABLE "provider_pool", "provider_slug_alias", "session", "task" IN SHARE ROW EXCLUSIVE MODE;
+        LOCK TABLE "session", "task" IN SHARE ROW EXCLUSIVE MODE;
 
         WHILE EXISTS (SELECT 1 FROM "model_provider" WHERE "slug" = candidate)
            OR EXISTS (SELECT 1 FROM "provider_pool" WHERE "slug" = candidate)
@@ -169,52 +159,10 @@ BEGIN
            SET "settings" = jsonb_set("settings", '{maintenance,provider}', to_jsonb(candidate))
          WHERE "settings"->'maintenance'->>'provider' = 'orbit-models';
 
-        INSERT INTO "model_provider" (
-            "id", "slug", "label", "runtime", "base_url", "api_key_enc", "models",
-            "default_model", "preset_slug", "follows_preset", "enabled", "position",
-            "owner_id", "created_at", "updated_at"
-        ) VALUES (
-            '00000000-0000-7000-8000-000000002523',
-            'orbit-models',
-            '__orbit_builtin_orbit_models_guard__',
-            'claude',
-            'http://127.0.0.1',
-            'orbit-models-compatibility-guard',
-            '[]'::jsonb,
-            NULL,
-            NULL,
-            false,
-            true,
-            NULL,
-            NULL,
-            CURRENT_TIMESTAMP,
-            CURRENT_TIMESTAMP
-        );
-
-        -- Pin only what the fence depends on, as 0436 does.
-        ALTER TABLE "model_provider"
-            ADD CONSTRAINT "model_provider_builtin_orbit_models_guard_shape"
-            CHECK (
-                "slug" <> 'orbit-models'
-                OR (
-                    "id" = '00000000-0000-7000-8000-000000002523'
-                    AND "owner_id" IS NULL
-                    AND "enabled" = true
-                    AND "api_key_enc" = 'orbit-models-compatibility-guard'
-                )
-            );
-
-        CREATE TRIGGER model_provider_builtin_orbit_models_guard_delete
-        BEFORE DELETE ON "model_provider"
-        FOR EACH ROW
-        WHEN (OLD."slug" = 'orbit-models')
-        EXECUTE FUNCTION protect_builtin_orbit_models_provider_guard();
-
-        CREATE TRIGGER model_provider_builtin_orbit_models_guard_rename
-        BEFORE UPDATE ON "model_provider"
-        FOR EACH ROW
-        WHEN (OLD."slug" = 'orbit-models' AND NEW."slug" IS DISTINCT FROM 'orbit-models')
-        EXECUTE FUNCTION protect_builtin_orbit_models_provider_guard();
+        -- From here on no key, pool or retired name can be given it, by this release or by an older replica.
+        ALTER TABLE "model_provider" ADD CONSTRAINT "model_provider_not_orbit_models" CHECK ("slug" <> 'orbit-models');
+        ALTER TABLE "provider_pool" ADD CONSTRAINT "provider_pool_not_orbit_models" CHECK ("slug" <> 'orbit-models');
+        ALTER TABLE "provider_slug_alias" ADD CONSTRAINT "provider_slug_alias_not_orbit_models" CHECK ("slug" <> 'orbit-models');
       EXIT;
     EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
       attempt := attempt + 1;

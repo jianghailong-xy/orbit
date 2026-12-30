@@ -6,12 +6,11 @@ import { test } from 'node:test';
 import { Client } from 'pg';
 
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
-import { COMPATIBILITY_GUARD_SLUGS } from './providers.service';
 import { pickFreeSlug } from './provider-slug';
 
 /**
- * Migration 2523 replayed on the migrated schema with its guard taken away and a key holding `orbit-models`
- * (docs/orbit-models-design.md §5.1): the holder and every stored reference move aside, the guard takes the name, and a
+ * Migration 2523 replayed on the migrated schema with its checks taken away and a key holding `orbit-models`
+ * (docs/orbit-models-design.md §5.1): the holder and every stored reference move aside, the name is refused from then on, and a
  * second run changes nothing. It runs inside a transaction that is rolled back.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/providers/orbit-models-provider-migration.pg.spec.ts
@@ -21,14 +20,12 @@ const skip = URL ? false : 'set COORDINATOR_PG_URL to run';
 const MIGRATION = readFileSync(
   path.resolve(__dirname, '../../prisma/migrations/2523_orbit_models_provider/migration.sql'), 'utf8',
 );
-const GUARD = '00000000-0000-7000-8000-000000002523';
 const OWNER = '00000000-0000-7000-8000-0000000a2523';
 const KEY = '00000000-0000-7000-8000-0000000b2523';
 const TAKEN = '00000000-0000-7000-8000-0000000c2523';
 
 test('nothing a person connects is given the slug', () => {
   assert.equal(pickFreeSlug('orbit-models', []), 'orbit-models-2');
-  assert.ok(COMPATIBILITY_GUARD_SLUGS.includes('orbit-models'));
 });
 
 test('2523 moves a holder of orbit-models aside with every reference, and runs twice', { skip, timeout: 60_000 }, async () => {
@@ -40,10 +37,9 @@ test('2523 moves a holder of orbit-models aside with every reference, and runs t
     await verifyCoordinatorPgIdentity(client);
     await client.query('BEGIN');
     // As a database stood before the migration.
-    await client.query('DROP TRIGGER model_provider_builtin_orbit_models_guard_delete ON model_provider');
-    await client.query('DROP TRIGGER model_provider_builtin_orbit_models_guard_rename ON model_provider');
-    await client.query('ALTER TABLE model_provider DROP CONSTRAINT model_provider_builtin_orbit_models_guard_shape');
-    await client.query('DELETE FROM model_provider WHERE id = $1', [GUARD]);
+    for (const table of ['model_provider', 'provider_pool', 'provider_slug_alias']) {
+      await client.query(`ALTER TABLE ${table} DROP CONSTRAINT ${table}_not_orbit_models`);
+    }
 
     await client.query(`INSERT INTO "user" (id, email, name, preferences) VALUES ($1, 'orbit-models-2523@example.invalid', 'x', $2)`,
       [OWNER, {
@@ -73,7 +69,7 @@ test('2523 moves a holder of orbit-models aside with every reference, and runs t
         },
         subagentBlockedProviders: ['claude', 'orbit-models-3'],
       });
-      assert.equal((await one(`SELECT id FROM model_provider WHERE slug = 'orbit-models'`)).id, GUARD);
+      assert.equal(await one(`SELECT id FROM model_provider WHERE slug = 'orbit-models'`), undefined);
     };
     await check();
 
@@ -85,12 +81,11 @@ test('2523 moves a holder of orbit-models aside with every reference, and runs t
     assert.equal((await one('SELECT provider FROM session WHERE id = $1', [ours.id])).provider, 'orbit-models');
 
     for (const sql of [
-      `DELETE FROM model_provider WHERE slug = 'orbit-models'`,
-      `UPDATE model_provider SET slug = 'elsewhere' WHERE slug = 'orbit-models'`,
-      `UPDATE model_provider SET api_key_enc = 'k' WHERE slug = 'orbit-models'`,
+      `UPDATE model_provider SET slug = 'orbit-models' WHERE id = '${KEY}'`,
+      `INSERT INTO provider_pool (id, slug, label, owner_id, engine, updated_at) VALUES (gen_random_uuid(), 'orbit-models', 'x', '${OWNER}', 'claude', now())`,
     ]) {
       await client.query('SAVEPOINT s');
-      await assert.rejects(client.query(sql), /reserved for the platform|orbit_models_guard_shape/);
+      await assert.rejects(client.query(sql), /_not_orbit_models/);
       await client.query('ROLLBACK TO SAVEPOINT s');
     }
   } finally {

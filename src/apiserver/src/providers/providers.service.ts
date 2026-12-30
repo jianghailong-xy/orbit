@@ -84,8 +84,6 @@ export const COMPATIBILITY_GUARD_SLUGS: string[] = [
   AgentProvider.PI,
   // 0436: the LANDING session's provider, reserved like a built-in engine's name.
   LANDING_PROVIDER_SLUG,
-  // 2523: Orbit's own models, which no key or pool may answer to.
-  ORBIT_MODELS_PROVIDER_SLUG,
 ];
 
 /** The DeepSeek preset, and the retired one an older client still connects DeepSeek Harness with. */
