@@ -11726,6 +11726,9 @@ model FeishuChatRoute {
   workspace             Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade, map: "feishu_chat_route_workspace_id_fkey")
   /// The PermissionMode every session of the group runs in; set once confirmed.
   permissionMode        String?    @map("permission_mode")
+  /// The one session the group follows (migration 2491); null is a group whose messages start sessions. No foreign key, as
+  /// FeishuThread.sessionId has none.
+  sessionId             String?    @map("session_id") @db.Uuid
   /// open_ids that may start sessions; empty means everyone in the group. The owner always may.
   allowedOpenIds        String[]   @default([]) @map("allowed_open_ids")
   maxConcurrentSessions Int        @default(2) @map("max_concurrent_sessions")
@@ -11848,6 +11851,8 @@ model FeishuThread {
   /// The non-owner whose request opened this chain's session while the bot was open (migration 1140, §14.4); null for
   /// every other chain. The open-access limits count these. Their partial index lives in the migration.
   openAccessOpenId String? @map("open_access_open_id")
+  /// A chain in a group that follows its session (migration 2491), known for a group's after the route was removed.
+  isGroup       Boolean   @default(false) @map("is_group")
   /// The start of a session's answer, on the row of the bot's own message (feishu/feishu-bot-message.ts, migration
   /// 2378): what a reply to it quotes for the agent. Null for every other row.
   messageText   String?   @map("message_text")

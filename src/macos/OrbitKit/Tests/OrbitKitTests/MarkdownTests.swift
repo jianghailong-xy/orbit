@@ -266,14 +266,15 @@ final class MarkdownTests: XCTestCase {
 
     // MARK: - splitStreamingMarkdown (progressive streaming)
 
-    /// Assert the split matches, and always that it's lossless (`stable + tail == source`) — the two
-    /// halves render adjacently, so a dropped or duplicated character would corrupt the reply.
-    private func assertSplit(_ source: String, stable: String, tail: String,
+    /// Assert the split matches, and always that it's lossless (`stable + tail + fence == source`) — the
+    /// parts render adjacently, so a dropped or duplicated character would corrupt the reply.
+    private func assertSplit(_ source: String, stable: String, tail: String, fence: String = "",
                              file: StaticString = #filePath, line: UInt = #line) {
-        let (s, t) = splitStreamingMarkdown(source)
+        let (s, t, f) = splitStreamingMarkdown(source)
         XCTAssertEqual(String(s), stable, "stable", file: file, line: line)
         XCTAssertEqual(String(t), tail, "tail", file: file, line: line)
-        XCTAssertEqual(String(s) + String(t), source, "lossless", file: file, line: line)
+        XCTAssertEqual(String(f), fence, "fence", file: file, line: line)
+        XCTAssertEqual(String(s) + String(t) + String(f), source, "lossless", file: file, line: line)
     }
 
     func testSplitEmptyAndNoBoundaryYet() {
@@ -293,19 +294,38 @@ final class MarkdownTests: XCTestCase {
                     stable: "A\n\nB\n\n", tail: "C still going")
     }
 
-    func testSplitOpenFenceStaysInTail() {
-        // Everything from the unclosed fence on stays plain — otherwise a half-written code block
-        // would render then reflow. The intro paragraph before it is stable.
+    func testSplitOpenFenceIsItsOwnPart() {
         assertSplit("intro\n\n```py\ncode\n",
-                    stable: "intro\n\n", tail: "```py\ncode\n")
+                    stable: "intro\n\n", tail: "", fence: "```py\ncode\n")
         // A blank line *inside* the open fence is not a block boundary.
         assertSplit("intro\n\n```py\ndef f():\n\n    return 1\n",
-                    stable: "intro\n\n", tail: "```py\ndef f():\n\n    return 1\n")
+                    stable: "intro\n\n", tail: "", fence: "```py\ndef f():\n\n    return 1\n")
+        // A paragraph right above the fence is still plain text.
+        assertSplit("run this:\n```sh\nls", stable: "", tail: "run this:\n", fence: "```sh\nls")
+    }
+
+    func testAnOpenFenceDrawsTheBlockItClosesAs() {
+        let code = MarkdownBlock.code(language: "text", code: "Zadig\n├── Reforge")
+        XCTAssertEqual(parseMarkdownBlocks(String(splitStreamingMarkdown("```text\nZadig\n├── Reforge").fence)), [code])
+        XCTAssertEqual(parseMarkdownBlocks(String(splitStreamingMarkdown("```text\nZadig\n├── Reforge\n```").stable)), [code])
+    }
+
+    func testSplitFenceClosesOnlyAtItsOwnMark() {
+        assertSplit("````md\n```py\nx\n```\n\ny", stable: "", tail: "", fence: "````md\n```py\nx\n```\n\ny")
+        assertSplit("~~~\n```\n", stable: "", tail: "", fence: "~~~\n```\n")
+        // Inline code in three backticks opens nothing.
+        assertSplit("```ls``` lists\n\nnext", stable: "```ls``` lists\n\n", tail: "next")
+    }
+
+    func testSplitDeeplyIndentedOpenFenceStaysPlain() {
+        assertSplit("- a\n  - b\n    ```sh\n    ls", stable: "", tail: "- a\n  - b\n    ```sh\n    ls")
     }
 
     func testSplitClosedFenceBecomesStable() {
         assertSplit("intro\n\n```py\ncode\n```\n\ndone",
                     stable: "intro\n\n```py\ncode\n```\n\n", tail: "done")
+        // The closing line completes the block; it doesn't go back to plain text until a blank line.
+        assertSplit("```py\ncode\n```\ndone", stable: "```py\ncode\n```\n", tail: "done")
     }
 
     func testSplitHeadingRendersOnceBlankFollows() {

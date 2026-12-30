@@ -10,6 +10,13 @@ public enum IPadSidebar {
         wantsFold ? temporary ?? false : remembered
     }
 
+    /// The column's width. Beside the list (landscape) it is kept lean; over the page (portrait) it costs the page
+    /// nothing, so it is as wide as the list column under it (420, its ideal in `MainView`): any narrower leaves a
+    /// strip of the list showing beside it.
+    public static func width(portrait: Bool) -> Double {
+        portrait ? 420 : 320
+    }
+
     /// Whether the window is taller than wide. The keyboard shortens the shell's own height and is counted in its
     /// bottom inset instead, so the insets are added back: typing in portrait must not read as landscape.
     public static func isPortrait(width: Double, height: Double, horizontalInsets: Double, verticalInsets: Double) -> Bool {

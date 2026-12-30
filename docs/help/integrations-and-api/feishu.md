@@ -6,7 +6,7 @@ routes: [/settings/integrations/feishu, /settings/integrations/feishu/connect-gr
 errors: []
 platforms: [web]
 common: false
-updated: 2026-12-23
+updated: 2026-12-31
 ---
 
 You can connect a Feishu or Lark app of your own to Orbit as its bot. Orbit opens a long connection to Feishu itself, so your Orbit server needs no public address.
@@ -36,6 +36,18 @@ Under **Your Feishu account**, press **Connect your Feishu account**. Send the c
 ## Groups
 
 Add the bot to a group. It replies with a card; open it to connect the group in Orbit. Connected groups are listed under **Groups**.
+
+### Make a group for one session
+
+For work that runs for days, let the bot make a group that follows one session:
+
+1. In your direct chat with the bot, reply to any of its messages about that session with `/group`. You can add a name, such as `/group Login fix`.
+2. The bot makes a private group with you in it. The session's answers go there from then on.
+3. In the group, @mention the bot to continue the session. No message there starts a new one.
+
+Only you can give instructions there at first. To let others, add them to the group, send `@bot connect` in it, and open the link the bot sends you.
+
+This needs the permission `im:chat:create`. If your app was set up without it, add it in the developer console and publish a new version.
 
 ## If the bot says it isn't allowed to download files
 

@@ -26,7 +26,7 @@ export const FEISHU_ALLOWED_ACTIONS: readonly FeishuAllowedAction[] = [
     method: 'createTurn',
     access: 'WRITE',
     condition: 'The owner’s reply, in their direct messages, to a message that belongs to the session (an alert card or a chain of it);'
-      + ' or a mention of the bot by an allowed sender inside a connected group’s topic that belongs to the session (§8.2).',
+      + ' or a mention of the bot by an allowed sender inside a connected group’s topic that belongs to the session (§8.2), or anywhere in a group that follows it (§8.5).',
   },
   // The same message when the session has ended (§7.3 1, §8.2): feishu/feishu-direct.service.ts, feishu/feishu-group.service.ts.
   {
@@ -132,6 +132,10 @@ export const FEISHU_ACTIONS: readonly FeishuInboundAction[] = [
     scope: 'root_id / parent_id: a feishu_thread row (the bot’s own receipts and answers have one too) or feishu_message row of this appId and ownerId; the turn is created as the app’s account. In a team it is the member’s, in a session they see.',
   },
   {
+    key: 'direct-make-group', route: 'DIRECT_MESSAGE', handler: 'feishu-direct.service.ts#handleMessage', calls: [],
+    scope: 'root_id / parent_id, read as direct-reply reads them; the group’s route row is the app’s own. In a team, only an ADMIN’s, for a session they see.',
+  },
+  {
     key: 'direct-start', route: 'DIRECT_MESSAGE', handler: 'feishu-direct.service.ts#handleMessage', calls: ['SessionsService.create'],
     scope: 'The app’s defaultWorkspaceId (in a team, the member’s own), read only as a workspace of the app’s ownerId (not deleted); otherwise no default.',
   },
@@ -163,7 +167,7 @@ export const FEISHU_ACTIONS: readonly FeishuInboundAction[] = [
   },
   {
     key: 'group-turn', route: 'GROUP_MENTION', handler: 'feishu-group.service.ts#handleMention', calls: ['SessionsService.createTurn', 'SessionsService.resume'],
-    scope: 'The topic’s root_id: a feishu_thread row of this appId, the route’s ownerId and this chat, in a team of a session the sender sees.',
+    scope: 'The topic’s root_id: a feishu_thread row of this appId, the route’s ownerId and this chat; or the session the route of this appId follows. In a team, a session the sender sees.',
   },
   {
     key: 'bot-removed', route: 'BOT_REMOVED_FROM_CHAT', handler: 'feishu-chat-route.service.ts#botRemoved', calls: [],

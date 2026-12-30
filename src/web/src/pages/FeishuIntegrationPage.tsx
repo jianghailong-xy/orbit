@@ -88,6 +88,7 @@ const FEISHU_SCOPE_PURPOSE_KEYS = {
   'im:message.group_at_msg:readonly': 'settings.feishuScopeGroupAtMsg',
   'im:message:readonly': 'settings.feishuScopeMessageRead',
   'im:chat:readonly': 'settings.feishuScopeChatRead',
+  'im:chat:create': 'settings.feishuScopeChatCreate',
   'contact:user.base:readonly': 'settings.feishuScopeUserBase',
   'application:application:self_manage': 'settings.feishuScopeAppSelfManage',
 } as const;
@@ -99,6 +100,7 @@ export const FEISHU_SCOPE_PURPOSES: Readonly<Record<(typeof FEISHU_APP_SCOPES)[n
   'im:message.group_at_msg:readonly': enT('settings.feishuScopeGroupAtMsg'),
   'im:message:readonly': enT('settings.feishuScopeMessageRead'),
   'im:chat:readonly': enT('settings.feishuScopeChatRead'),
+  'im:chat:create': enT('settings.feishuScopeChatCreate'),
   'contact:user.base:readonly': enT('settings.feishuScopeUserBase'),
   'application:application:self_manage': enT('settings.feishuScopeAppSelfManage'),
 };
@@ -738,8 +740,8 @@ function OpenGroupRow({ route, open }: { route: FeishuChatRoute; open: boolean }
   );
 }
 
-/** One connected group: where its sessions open and how, with its switch and its removal. */
-function GroupRow({ route, workspaceName }: { route: FeishuChatRoute; workspaceName: string }) {
+/** One connected group: where its sessions open and how, or the session it follows, with its switch and its removal. */
+function GroupRow({ route, workspaceName, ownerOpenId }: { route: FeishuChatRoute; workspaceName: string; ownerOpenId: string | null }) {
   const { t } = useLocale();
   const qc = useQueryClient();
   const message = useToast();
@@ -759,9 +761,10 @@ function GroupRow({ route, workspaceName }: { route: FeishuChatRoute; workspaceN
     onError: (e: Error) => message.error(t('settings.feishuRemoveGroupFailed'), e.message),
   });
   const name = route.chatName ?? t('settings.feishuUnnamedGroup');
+  const others = route.allowedOpenIds.filter((id) => id !== ownerOpenId).length;
   const who = route.allowedOpenIds.length === 0
     ? t('settings.feishuEveryoneInGroup')
-    : t('settings.feishuPeopleAndYou', { count: route.allowedOpenIds.length });
+    : others === 0 ? t('settings.dingtalkOnlyYou') : t('settings.feishuPeopleAndYou', { count: others });
   return (
     <li className="feishu-group" aria-label={name}>
       <div className="admin-signin-row">
@@ -770,7 +773,9 @@ function GroupRow({ route, workspaceName }: { route: FeishuChatRoute; workspaceN
             <span id={switchId}>{name}</span> <Badge tone="success">{t('settings.feishuOwnSettings')}</Badge>
           </div>
           <div className="admin-signin-hint">
-            {t('settings.feishuGroupSummary', {
+            {route.followsSession ? t('settings.dingtalkGroupFollowsSummary', {
+              session: route.followsSession.title ?? t('settings.dingtalkSessionGone'), who,
+            }) : t('settings.feishuGroupSummary', {
               workspace: workspaceName,
               mode: modeLabel(route.permissionMode, t),
               who,
@@ -831,10 +836,11 @@ export const GROUPS_HINT_OWNER_ONLY = enT('settings.feishuGroupsHintOwnerOnly');
 export const GROUPS_HINT_OPEN = enT('settings.feishuGroupsHintOpen');
 
 /**
- * §8.1, §14.2: the groups connected to Orbit — a group is connected from Feishu, the owner sends `@bot connect` in it —
+ * §8.1, §8.5, §14.2: the groups connected to Orbit — a group is connected from Feishu, the owner sends `@bot connect` in it, or
+ * the bot made it for `/group` —
  * and, once the bot is open to others, the groups that used it with the settings above, each with its own switch.
  */
-function GroupsSection({ open }: { open: boolean }) {
+function GroupsSection({ open, ownerOpenId }: { open: boolean; ownerOpenId: string | null }) {
   const { t } = useLocale();
   const chats = useQuery(feishuChatsQuery());
   const workspaces = useQuery(workspacesQuery());
@@ -856,7 +862,7 @@ function GroupsSection({ open }: { open: boolean }) {
             {chats.data.routes.map((route) =>
               route.source === 'OPEN_ACCESS'
                 ? <OpenGroupRow key={route.id} route={route} open={open} />
-                : <GroupRow key={route.id} route={route} workspaceName={nameOf(route.workspaceId)} />)}
+                : <GroupRow key={route.id} route={route} workspaceName={nameOf(route.workspaceId)} ownerOpenId={ownerOpenId} />)}
           </ul>
         )}
       </div>
@@ -1150,7 +1156,7 @@ export function FeishuIntegrationPage() {
       {app && <AppSummary app={app} allowed={allowed} onReplace={() => setReplacing(true)} />}
       {app && allowed && <OwnerSection app={app} />}
       {app && allowed && <AccessSection key={`access:${app.platform}:${app.appId}`} app={app} />}
-      {app && allowed && <GroupsSection open={app.access.mode === 'AVAILABILITY_SCOPE'} />}
+      {app && allowed && <GroupsSection open={app.access.mode === 'AVAILABILITY_SCOPE'} ownerOpenId={app.ownerOpenId} />}
       {(!app || replacing) && (
         <CredentialsForm key={app ? `${app.platform}:${app.appId}` : 'new'} app={app} allowed={allowed} onDone={app ? () => setReplacing(false) : undefined} />
       )}

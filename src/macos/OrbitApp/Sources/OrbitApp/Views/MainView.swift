@@ -76,13 +76,18 @@ struct MainView: View {
             // Wide enough that a workspace and its runner both survive: two rows can share a
             // name ("orbit" on two different runners) and the runner is what tells them apart,
             // so truncating it costs the only distinguishing text on the row.
-            .navigationSplitViewColumnWidth(min: 260, ideal: 320, max: 360)
+            // In portrait it is open only for a moment, and iPadOS shrinks it to its minimum there: 260 was
+            // narrower than the phone's drawer, so portrait asks for one width.
+            .navigationSplitViewColumnWidth(min: portrait ? iPadSidebarWidth : 260, ideal: iPadSidebarWidth,
+                                            max: portrait ? iPadSidebarWidth : 360)
     }
+
+    private var iPadSidebarWidth: CGFloat { CGFloat(IPadSidebar.width(portrait: portrait)) }
 
     /// Drive's column while its chat is docked: the window less the sidebar (when it shows) and the Wiki card's width
     /// with its 8pt gaps, so Drive's card is as wide as the Wiki's.
     private var driveColumnWidth: CGFloat {
-        let sidebar: CGFloat = columnVisibility == .all ? 320 : 0
+        let sidebar: CGFloat = columnVisibility == .all ? iPadSidebarWidth : 0
         let card = CGFloat(WikiChatLogic.Column.ideal(Double(windowWidth))) + 16
         return max(320, windowWidth - sidebar - card - 1)
     }
@@ -582,7 +587,7 @@ struct MainView: View {
         let open = model.selectedSection == .scheduled
             && (model.scheduledChat.map { $0.presented && !$0.asSheet } ?? false)
         guard open, windowWidth > 0 else { return nil }
-        let sidebar: CGFloat = columnVisibility == .all ? 320 : 0
+        let sidebar: CGFloat = columnVisibility == .all ? iPadSidebarWidth : 0
         let card = CGFloat(WikiChatLogic.Column.ideal(Double(windowWidth))) + 16   // the card and its 8pt gaps
         return max(320, windowWidth - sidebar - card - 1)
     }

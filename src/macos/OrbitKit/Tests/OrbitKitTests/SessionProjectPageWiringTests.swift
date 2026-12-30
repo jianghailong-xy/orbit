@@ -545,6 +545,8 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertFalse(detail.contains("systemGroupedBackground"),
                        "the project's column and a docked task are white to the top, as the conversation is")
         XCTAssertTrue(detail.contains("app.updateIPadProjectColumnLayout(detailWidth: width)"))
+        XCTAssertTrue(detail.contains("IPadRightSidebarSwipe(open: openRightSidebarAction)"),
+                      "a swipe left from the right edge opens it too")
 
         let app = code(try appSource("AppModel.swift"))
         let shown = try slice(app, from: "private var iPadProjectColumnProject: SessionProjectAddress? {", to: "\n    }")

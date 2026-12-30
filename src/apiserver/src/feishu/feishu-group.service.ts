@@ -82,6 +82,8 @@ export interface FeishuGroupRoute {
    * with a request's slot, named as Feishu gave the group, and its sessions count against the open bot's limits (§14.4).
    */
   openAccess?: { chatName: string | null };
+  /** The one session the group follows (§8.5): every mention is a turn of it, and none starts a session. */
+  followsSession?: string;
 }
 
 /** A mention of the bot in a connected group, as this branch reads it. */
@@ -110,6 +112,8 @@ export interface FeishuGroupMention {
  *     back into the topic through the outbox (§7.5). A refusal before the session is written is answered in the topic.
  *   - A mention inside a topic whose root is a session's is a turn of that session through `SessionsService.createTurn`,
  *     with no intent, so the ordinary steer / queue rules apply. A topic no session owns is answered and starts nothing.
+ *   - In a group that follows one session (§8.5) every mention, in a topic or not, is a turn of that session, answered as
+ *     a reply to the mention.
  *   - Either way the turn records who sent it (§8.2, migration 0502): 'FEISHU', the sender's open_id and the name Feishu
  *     gives — unless the sender is the bot's owner, whose words are the owner's. Clients draw "From Feishu · <name>",
  *     and the runner tells the agent the message is not the account owner's.
@@ -153,7 +157,8 @@ export class FeishuGroupService {
       return;
     }
     const sender = await this.senderOf(app, message.openId);
-    if (inTopic) await this.turn(app, actor, route, message, message.rootId!, bot, sender, resolvedLocale);
+    if (route.followsSession) await this.follow(app, actor, route, message, route.followsSession, inTopic, sender, resolvedLocale);
+    else if (inTopic) await this.turn(app, actor, route, message, message.rootId!, bot, sender, resolvedLocale);
     else await this.start(app, actor, route, message, sender, resolvedLocale);
   }
 
@@ -248,17 +253,47 @@ export class FeishuGroupService {
     sender: ExternalTurnSender | undefined,
     locale: UiLanguage,
   ): Promise<void> {
-    const replies = feishuGroupWorkReplies(locale);
     const thread = await this.prisma.feishuThread.findFirst({
       where: { appId: app.appId, ownerId: route.ownerId, chatId: message.chatId, rootMessageId: root },
       select: { sessionId: true },
     });
     // In a team, a topic whose session another member keeps to themselves is not there for the sender.
     if (!thread || (await hiddenWork(this.prisma, feishuViewerOf(actor), [thread.sessionId])).has(thread.sessionId)) {
-      await this.reply(app, message.messageId, 'not-linked', replies.notLinked(bot), true);
+      await this.reply(app, message.messageId, 'not-linked', feishuGroupWorkReplies(locale).notLinked(bot), true);
       return;
     }
-    const sessionId = thread.sessionId;
+    await this.sendTurn(app, actor, route, message, { root, sessionId: thread.sessionId, inTopic: true }, sender, locale);
+  }
+
+  /** A mention in a group that follows session `sessionId`: a turn of it, whose answer is a reply to this message. */
+  private async follow(
+    app: FeishuOwnerApp,
+    actor: FeishuActor,
+    route: FeishuGroupRoute,
+    message: FeishuGroupMention,
+    sessionId: string,
+    inTopic: boolean,
+    sender: ExternalTurnSender | undefined,
+    locale: UiLanguage,
+  ): Promise<void> {
+    // In a team, a session its member keeps to themselves takes nothing from the others.
+    if ((await hiddenWork(this.prisma, feishuViewerOf(actor), [sessionId])).has(sessionId)) {
+      await this.reply(app, message.messageId, 'not-allowed', feishuGroupWorkReplies(locale).notAllowed, inTopic);
+      return;
+    }
+    await this.sendTurn(app, actor, route, message, { root: message.messageId, sessionId, inTopic }, sender, locale);
+  }
+
+  /** The mention as a turn of the session, whose answer goes back to the chain `root` starts. */
+  private async sendTurn(
+    app: FeishuOwnerApp,
+    actor: FeishuActor,
+    route: FeishuGroupRoute,
+    message: FeishuGroupMention,
+    { root, sessionId, inTopic }: { root: string; sessionId: string; inTopic: boolean },
+    sender: ExternalTurnSender | undefined,
+    locale: UiLanguage,
+  ): Promise<void> {
     try {
       const attachmentIds = await this.attachments.keep(app, message, sessionId);
       const turn = { clientTurnId: feishuTurnKey(app.appId, message.eventId), content: message.text, attachmentIds };
@@ -284,7 +319,7 @@ export class FeishuGroupService {
       if (!(error instanceof HttpException)) throw error;
       await this.attachments.discard(app, message, sessionId);
       this.logger.log(`feishu app ${app.appId}: a group message was not sent to session ${sessionId} (${error.getStatus()})`);
-      await this.reply(app, message.messageId, 'not-sent', replies.notSent(refusalWords(error, locale)), true);
+      await this.reply(app, message.messageId, 'not-sent', feishuGroupWorkReplies(locale).notSent(refusalWords(error, locale)), inTopic);
       return;
     }
     this.logger.log(`feishu app ${app.appId}: a group message went to session ${sessionId} as a turn`);
@@ -412,8 +447,9 @@ export class FeishuGroupService {
     tx: Prisma.TransactionClient, app: FeishuOwnerApp, route: FeishuGroupRoute, chatId: string, root: string, sessionId: string,
   ): Promise<boolean> {
     const rows = await tx.$queryRaw<Array<{ inserted: boolean }>>`
-      INSERT INTO "feishu_thread" ("id", "owner_id", "app_id", "chat_id", "root_message_id", "session_id")
-      VALUES (${feishuDerivedUuid('feishu-thread', app.appId, chatId, root)}::uuid, ${route.ownerId}::uuid, ${app.appId}, ${chatId}, ${root}, ${sessionId}::uuid)
+      INSERT INTO "feishu_thread" ("id", "owner_id", "app_id", "chat_id", "root_message_id", "session_id", "is_group")
+      VALUES (${feishuDerivedUuid('feishu-thread', app.appId, chatId, root)}::uuid, ${route.ownerId}::uuid, ${app.appId}, ${chatId}, ${root}, ${sessionId}::uuid,
+              ${route.followsSession !== undefined})
       ON CONFLICT ("app_id", "chat_id", "root_message_id") DO UPDATE
         SET "last_spoken_at" = now(), "updated_at" = now()
         WHERE "feishu_thread"."session_id" = EXCLUDED."session_id"
