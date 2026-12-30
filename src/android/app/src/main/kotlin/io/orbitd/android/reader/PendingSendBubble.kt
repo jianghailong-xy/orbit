@@ -32,13 +32,14 @@ import io.orbitd.android.i18n.LocalOrbitL10n
  * `UserBubble`'s pending states): a local row beside the server's, since this transcript holds only theirs. Dimmed, with
  * `Sending…` under it while the request is out; then at full strength (web), with `⚠ Not sent · Retry · Put back in the composer`, and [reason] printed as one red
  * line under that foot — a touch screen has no hover for web's tooltip (owner decision 5). Its files are chips on it (decision 7).
+ * [held]: it waits for an answer to the card under it, so it has failed at nothing and offers no Retry.
  * [retry] and [putBack] are null while nothing may be pressed (the box not read yet).
  */
 @Composable
 internal fun PendingSendBubble(words: String, attachments: List<StagedAttachment>, sending: Boolean, reason: String?,
-    retry: (() -> Unit)?, putBack: (() -> Unit)?, open: (String) -> Unit) {
+    retry: (() -> Unit)?, putBack: (() -> Unit)?, open: (String) -> Unit, held: Boolean = false) {
     val l10n = LocalOrbitL10n.current
-    UserTurnColumn(Modifier.testTag(if (sending) "pending-send:sending" else "pending-send:not-sent")) {
+    UserTurnColumn(Modifier.testTag(if (sending) "pending-send:sending" else if (held) "pending-send:held" else "pending-send:not-sent")) {
         Box(Modifier.alpha(if (sending) DIMMED else 1f)) {
             androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 SentAttachments(attachments, open, hasFollowingText = words.isNotBlank())
@@ -46,6 +47,11 @@ internal fun PendingSendBubble(words: String, attachments: List<StagedAttachment
             }
         }
         if (sending) UserTurnMetaText(l10n.t(Sessions.trayStateSending))
+        else if (held) Row(Modifier.testTag("pending-send-foot"), verticalAlignment = Alignment.CenterVertically) {
+            UserTurnMetaText(l10n.t(Sessions.messageNotSentYet))
+            FootDot()
+            FootButton(l10n.t(Sessions.trayPutBack), "pending-send:put-back", putBack)
+        }
         else {
             val error = MaterialTheme.colorScheme.error
             val style = MaterialTheme.typography.labelSmall

@@ -19,6 +19,8 @@ import androidx.compose.ui.unit.dp
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.R
 import io.orbitd.android.cards.failureReason
+import io.orbitd.android.composer.OrbitModels
+import io.orbitd.android.composer.OrbitModelsStopCard
 import io.orbitd.android.composer.ProviderEngines
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.SessionFailure
@@ -75,6 +77,13 @@ private fun resetsWhen(atMs: Long, nowMs: Long, l10n: OrbitL10n, zone: ZoneId = 
     return l10n.t(if (sameDay) Sessions.failureResetsAt else Sessions.failureResetsOn, mapOf("time" to formatted))
 }
 
+/** [OrbitModelsStopCard] in a conversation: its machine, read as the card appears, is where Connect your own signs in. */
+@Composable
+internal fun ConsoleOrbitStop(code: String, live: Boolean, console: SessionConsole?) {
+    if (live && console != null) LaunchedEffect(console) { console.reload() }
+    OrbitModelsStopCard(code, live, console?.management, console?.runner, console?.handle?.account?.server.orEmpty())
+}
+
 /**
  * The card of a failed session, by its failure's class (docs/mocks/session-failure-cards; web `SessionFailureCard`): the icon and
  * title in the class's colour, one sentence, the presses, and Show details with the raw error, the code and the session id. The
@@ -89,6 +98,7 @@ internal fun SessionFailureCard(app: OrbitApplication, handle: SessionHandle, co
     openTask: (String) -> Unit, jumpToTurn: (String) -> Unit) {
     val l10n = LocalOrbitL10n.current
     val reason = SessionFailure.reasonOf(detail)
+    reason?.code?.takeIf(OrbitModels::isStop)?.let { ConsoleOrbitStop(it, live = true, console); return }
     val cls = SessionFailureCopy.knownClass(reason?.cls)
     val error = detail.text("error")?.trim()?.takeIf { it.isNotEmpty() }
     val retryAt = console.retryAtMs

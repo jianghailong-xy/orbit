@@ -107,7 +107,8 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
     val l10n = LocalOrbitL10n.current
     val words = composerWords()
     SideEffect { model.l10n = l10n }
-    val state by model.state.collectAsState()
+    val read by model.state.collectAsState()
+    val state = remember(read) { read.withOrbitModels() }
     val context = LocalContext.current
     val draft = state.draft
     var field by remember(model) { mutableStateOf(TextFieldValue()) }
@@ -168,14 +169,16 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
             model.edit(text + added, end, end)
         }
     }
-    val picked = JsonObject(detail + draft.resumeConfig)
+    // A person with no model of their own starts on Orbit's ([OrbitModels]).
+    val orbit = if (target == null) null else state.orbitStart
+    val picked = JsonObject(detail + draft.resumeConfig).let { orbit?.over(it) ?: it }
     // A new session that names no model starts on its workspace's `lastModel` when it runs on the workspace's lastEngine and
     // lastProvider, while the runner still offers it (docs/workspace-default-model-design.md) — read once the workspace has one.
     val lastModel = detail.text("lastModel") != null
     LaunchedEffect(model, lastModel) {
         if (target != null && lastModel && model.state.value.let { it.catalog == null && !it.catalogLoading }) model.loadCatalog()
     }
-    val seed = if (target == null || draft.resumeConfig["model"] != null) null else state.catalog?.let { catalog ->
+    val seed = if (target == null || orbit != null || draft.resumeConfig["model"] != null) null else state.catalog?.let { catalog ->
         catalog.engineOf(picked).let { engine ->
             catalog.liveLastModel(engine, draft.resumeConfig.text("provider") ?: detail.text("lastProvider") ?: engine, detail)
         }
@@ -330,6 +333,9 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
         if (id.isBlank()) l10n.t(Sessions.pickerRuntimeDefault)
         else state.catalog?.modelLabel(shownEngine, effective.text("provider") ?: shownEngine, id)?.let(words::model)
             ?: if (shownEngine == ProviderEngines.CLAUDE) ProviderEngines.claudeModelName(id) else id
+    }?.let { name ->
+        // Orbit's own model says whose it is, once it is what the person runs on: while it is only offered it reads by its name alone.
+        if (effective.text("provider") == OrbitModels.PROVIDER && orbit?.accepted != false) OrbitModels.label(effective.text("model").orEmpty(), name, l10n) else name
     }
     val dshPicks = dsh && effective.text("model").isNullOrBlank()
     val chipName = if (noModelsKey != null) "⚠ ${KeyNoModels.configured(l10n)}" else cursorModel ?: if (dshPicks) words.model(DshRuntime.PICKED_BY)
