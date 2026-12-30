@@ -1122,6 +1122,58 @@
         "x": 8,
         "y": 28
       }
+    },
+    {
+      "type": "timeseries",
+      "title": "Shortest stop of a sandbox deleted for room",
+      "description": "Of the stopped sandboxes Orbit deleted in the last 24 hours to make room for new ones, how long the most recently stopped one had been stopped. Stopped sandboxes are meant to be kept for 30 days. No line: none was deleted. The alerts warn under 7 days and page under 3.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "min(orbit_sandbox_recycled_youngest_age_seconds)",
+          "legendFormat": "shortest stop",
+          "refId": "A",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            }
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 17,
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 36
+      }
     }
   ]
 }

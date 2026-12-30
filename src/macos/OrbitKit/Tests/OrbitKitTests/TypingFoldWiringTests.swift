@@ -67,7 +67,7 @@ final class TypingFoldWiringTests: XCTestCase {
         let folded = try slice(band, from: "VStack(spacing: 0) {",
                                to: ".modifier(TypingFold(folded: foldsChrome(console)))")
         for card in ["WatchingCardStack(sessionID: console.sessionID)",
-                     "BackgroundTrayView(procs: console.state.background",
+                     "BackgroundTrayView(procs: console.state.backgroundProcesses",
                      "CreatedTasksCard(console: console)",
                      "WorktreeBar(console: console)"] {
             XCTAssertTrue(folded.contains(card), "\(card) folds with the band's other cards")

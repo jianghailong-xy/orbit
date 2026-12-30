@@ -57,13 +57,13 @@ final class BackgroundRowWiringTests: XCTestCase {
 
     func testTheConsoleHandsTheTrayTheRuleAndTheFold() throws {
         let console = try source("Views/Console/ConsoleView.swift")
-        let call = try slice(console, from: "BackgroundTrayView(procs: console.state.background", to: "CreatedTasksCard(")
-        for use in ["BackgroundRowRule.row(console.state.background, items: console.state.items",
+        let call = try slice(console, from: "BackgroundTrayView(procs: console.state.backgroundProcesses", to: "CreatedTasksCard(")
+        for use in ["BackgroundRowRule.row(console.state.backgroundProcesses, items: console.state.items",
                     "sessionLive: console.isLive", "paused: foldsChrome(console)"] {
             XCTAssertTrue(call.contains(use), "the console no longer hands the tray \(use)")
         }
         let pill = try source("Views/Console/FoldedBandBar.swift")
-        XCTAssertTrue(pill.contains("FoldedBand.processes(console.state.background,"))
+        XCTAssertTrue(pill.contains("FoldedBand.processes(console.state.backgroundProcesses,"))
         XCTAssertTrue(pill.contains("sessionLive: console.isLive"))
     }
 }
