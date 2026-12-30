@@ -15,26 +15,26 @@ const NONE: SessionChatPlaces = { chatPlace: null, answersTo: null };
 
 /**
  * Where a session opened from Feishu or DingTalk was started, and who besides the owner is sent the answer to a message
- * written in Orbit. A DingTalk group can follow a session opened anywhere (docs/design/dingtalk-bot.md §5.2), so DingTalk
- * is read for every session; Feishu only for its own, as another is continued there from its owner's direct chat alone.
+ * written in Orbit. A group can follow a session opened anywhere (docs/design/dingtalk-bot.md §5.2, docs/feishu-bot-design.md
+ * §8.5), so both are read for every session.
  * `answersTo` picks the chat as registerFeishuReply and registerDingTalkReply do for a turn no chat sent, and is null
  * where the outbox would give the reply up; the two have to change together. A Feishu session that a DingTalk group
  * follows too is answered in both, and names the Feishu chat.
  */
 export async function sessionChatPlaces(db: Db, ownerId: string, session: { id: string; openedBy: string }): Promise<SessionChatPlaces> {
   const [feishu, dingtalk] = await Promise.all([
-    session.openedBy === 'FEISHU' ? feishuPlaces(db, ownerId, session.id) : NONE,
+    feishuPlaces(db, ownerId, session.id),
     dingtalkPlaces(db, ownerId, session.id),
   ]);
   return {
-    chatPlace: session.openedBy === 'DINGTALK' ? dingtalk.chatPlace : feishu.chatPlace,
+    chatPlace: session.openedBy === 'DINGTALK' ? dingtalk.chatPlace : session.openedBy === 'FEISHU' ? feishu.chatPlace : null,
     answersTo: feishu.answersTo ?? dingtalk.answersTo,
   };
 }
 
 async function feishuPlaces(db: Db, ownerId: string, sessionId: string): Promise<SessionChatPlaces> {
   const select = {
-    appId: true, chatId: true, rootMessageId: true, openAccessOpenId: true, app: { select: { enabled: true } },
+    appId: true, chatId: true, rootMessageId: true, openAccessOpenId: true, isGroup: true, app: { select: { enabled: true } },
   } as const;
   const [first, last, setting] = await Promise.all([
     db.feishuThread.findFirst({ where: { sessionId, ownerId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select }),
@@ -44,11 +44,11 @@ async function feishuPlaces(db: Db, ownerId: string, sessionId: string): Promise
   if (!first || !last) return NONE;
   const read = async (chain: typeof first): Promise<{ place: SessionChatPlace | null; on: boolean }> => {
     const route = await db.feishuChatRoute.findUnique({
-      where: { appId_chatId: { appId: chain.appId, chatId: chain.chatId } }, select: { chatName: true, enabled: true },
+      where: { appId_chatId: { appId: chain.appId, chatId: chain.chatId } }, select: { chatName: true, enabled: true, sessionId: true },
     });
     // A group's topic is known by its root too, after its route was removed (feishu-outbox.ts).
-    if (route || sessionId === feishuDerivedUuid('feishu-group-session', chain.appId, chain.rootMessageId)) {
-      return { place: { source: 'FEISHU', kind: 'GROUP', name: route?.chatName ?? null }, on: route?.enabled ?? false };
+    if (route || chain.isGroup || sessionId === feishuDerivedUuid('feishu-group-session', chain.appId, chain.rootMessageId)) {
+      return { place: { source: 'FEISHU', kind: 'GROUP', name: route?.chatName ?? null }, on: route?.enabled === true && (!chain.isGroup || route.sessionId === sessionId) };
     }
     if (chain.openAccessOpenId === null) return { place: null, on: true };
     const said = await db.conversationTurn.findFirst({

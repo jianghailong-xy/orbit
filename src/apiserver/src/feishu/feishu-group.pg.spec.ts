@@ -24,6 +24,8 @@
  *       runner's inbox hands the sender over without the open_id, the echo is stored with it, and the reply clears
  *       the row's with the text;
  *  (11) a member's mention in the topic of an ended session revives it with that turn; one in Trash is refused.
+ *  (12) to (16) `/group` in the owner's direct chat (§8.5): the bot makes a group that follows one session, once; mentions there
+ *       are turns of it, answered in place; connected again it keeps the session; removed, it is sent nothing.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/feishu/feishu-group.pg.spec.ts
  */
@@ -47,6 +49,8 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { encryptSecret } from '../providers/provider-crypto';
 import '../test-support/daemon-routes-over-http';
+import type { PrismaService } from '../prisma/prisma.service';
+import { assertOwnerDirectSession } from '../runner-api/owner-direct-session';
 import { sessionChatPlaces } from '../sessions/session-chat-place';
 import { feishuDerivedUuid, feishuTurnKey } from './feishu-direct.service';
 import { FEISHU_TEST_OPEN_PLATFORM_ENV } from './feishu-open-platform';
@@ -522,5 +526,161 @@ test('Feishu: a connected group sends work, one topic per request', {
     await db.session.update({ where: { id: sessionId }, data: { turnState: null, finishedAt: new Date(), deletedAt: new Date() } });
     const refused = await mention(TEAM, BOB, 'And this', { root });
     assert.deepEqual(textsTo(refused.messageId), ["This wasn't sent to the session: the session is in Trash; restore it before sending a message."]);
+  });
+
+  // ── a group the bot makes for one session (docs/feishu-bot-design.md §8.5) ────────────────────────────────────────
+  const DM = `oc_p2p_${RUN}`;
+  /** Push one direct message of Alice's, a reply when `root` is given, and answer with the bot's words. */
+  async function dm(text: string, root?: string) {
+    const eventId = `ev-group-dm-${RUN}-${++seq}`;
+    const messageId = `om_${eventId}`;
+    await fake.push(connection, {
+      schema: '2.0',
+      header: { event_id: eventId, event_type: 'im.message.receive_v1', app_id: X.appId, create_time: String(Date.now()), token: '' },
+      event: {
+        sender: { sender_id: { open_id: ALICE }, sender_type: 'user' },
+        message: { message_id: messageId, chat_id: DM, chat_type: 'p2p', message_type: 'text', content: JSON.stringify({ text }), ...(root ? { root_id: root, parent_id: root } : {}) },
+      },
+    });
+    await processed(eventId);
+    return { eventId, messageId, words: textsTo(messageId) };
+  }
+  const sentTo = (chatId: string) => fake.messages.filter((m) => m.path === '/open-apis/im/v1/messages' && (m.body as { receive_id?: string }).receive_id === chatId);
+  const settings = async (query = '') => JSON.parse((await call(server!, 'GET', `/api/integrations/feishu/chats${query}`, bearer)).text);
+  let made: { chatId: string; sessionId: string; root: string; eventId: string; messageId: string; announced: string } | undefined;
+
+  await t.test('(12) /group on a session\'s message makes a group that follows it, once; without a session it makes none', async () => {
+    const start = await dm('Work for days');
+    const sessionId = feishuDerivedUuid('feishu-session', X.appId, start.messageId);
+    await db.session.update({ where: { id: sessionId }, data: { title: 'Work  for days' } });
+    const sessions = await sessionCount();
+    assert.match((await dm('/group')).words[0]!, /^I can't tell which session the group is for/);
+    assert.match((await dm('/group', 'om_unknown')).words[0]!, /^I can't tell which session the group is for/);
+    assert.deepEqual(fake.chatsMade, []);
+
+    const asked = await dm('/group', start.messageId);
+    assert.deepEqual(asked.words, ['I made the group “Work for days” for this session. Mention the bot there to continue. Only you can give it work; to let others, send "@bot connect" in the group.']);
+    assert.deepEqual(fake.chatsMade.map(({ name, ownerId: by }) => [name, by]), [['Work for days', ALICE]]);
+    const { chatId } = fake.chatsMade[0]!;
+    const route = await db.feishuChatRoute.findUniqueOrThrow({ where: { appId_chatId: { appId: X.appId, chatId } } });
+    assert.deepEqual([route.sessionId, route.workspaceId, route.enabled, route.allowedOpenIds, route.confirmedAt !== null], [sessionId, personal.id, true, [ALICE], true]);
+    const [announcement, ...more] = sentTo(chatId);
+    assert.equal(more.length, 0);
+    assert.equal(JSON.parse(bodyOf(announcement!).content).text, 'Work  for days\n\nThis group now follows this work. Mention the bot to continue it.');
+    const activity = (await feishuActivity()).at(-1)!;
+    assert.deepEqual([activity.type, activity.payload], ['feishu.group.made', { sessionId, chatId, appId: X.appId, openId: ALICE, messageId: asked.messageId }]);
+
+    // Handled again, as after a crash: the same group, the same words, nothing more recorded.
+    const recorded = (await feishuActivity()).length;
+    await again(asked.eventId);
+    assert.deepEqual([fake.chatsMade.length, sentTo(chatId).length, textsTo(asked.messageId).length, (await feishuActivity()).length], [1, 1, 1, recorded]);
+    // The crash may have come before the route was written.
+    await db.feishuChatRoute.delete({ where: { id: route.id } });
+    await again(asked.eventId);
+    assert.equal(fake.chatsMade.length, 1, 'Feishu names the same group for the same uuid');
+    assert.equal((await db.feishuChatRoute.findUniqueOrThrow({ where: { appId_chatId: { appId: X.appId, chatId } } })).id, route.id);
+
+    assert.match((await dm('/group Another', start.messageId)).words[0]!, /^This session already has the group “Work for days”\./);
+    assert.equal(await sessionCount(), sessions, '/group is never a message of its own');
+    assert.equal(await db.conversationTurn.count({ where: { sessionId, content: { startsWith: '/group' } } }), 0);
+    made = { chatId, sessionId, root: start.messageId, eventId: asked.eventId, messageId: asked.messageId, announced: announcement!.answeredWith! };
+  });
+
+  await t.test('(13) what the session says next, and every mention there, stays in the group; others are refused', async () => {
+    const { chatId, sessionId, announced } = made!;
+    const { prompt } = await db.session.findUniqueOrThrow({ where: { id: sessionId } });
+    const opening = await db.conversationTurn.findFirst({ where: { sessionId, clientTurnId: `initial-${sessionId}` } })
+      ?? await db.conversationTurn.create({ data: { sessionId, seq: 1, clientTurnId: `initial-${sessionId}`, kind: 'message', status: 'PENDING', content: prompt } });
+    await runTurn(sessionId, opening.id, 'First answer.');
+    assert.equal((await sentOutbox(opening.id)).rootMessageId, announced, 'the answer goes to the group');
+    const place = { source: 'FEISHU', kind: 'GROUP', name: 'Work for days' };
+    assert.deepEqual((await sessionChatPlaces(db, ownerId, { id: sessionId, openedBy: 'FEISHU' })).answersTo, place);
+    assert.deepEqual(await sessionChatPlaces(db, ownerId, { id: sessionId, openedBy: 'USER' }), { chatPlace: null, answersTo: place });
+
+    const sessions = await sessionCount();
+    for (const topic of [undefined, { root: 'om_some_topic' }]) {
+      const m = await mention(chatId, ALICE, 'Go on', topic);
+      assert.deepEqual(textsTo(m.messageId), []);
+      const turn = await db.conversationTurn.findFirstOrThrow({ where: { sessionId, clientTurnId: feishuTurnKey(X.appId, m.eventId) } });
+      assert.deepEqual([turn.content, turn.externalSenderSource], ['Go on', null], 'the owner speaks as the owner');
+      await runTurn(sessionId, turn.id, 'Went on.');
+      await sentOutbox(turn.id);
+      const [answer] = repliesTo(m.messageId);
+      assert.equal(bodyOf(answer!).reply_in_thread, false, 'a plain reply to the mention');
+      assert.equal(JSON.stringify(answer!.body).includes('/sessions/'), false, 'with no link to Orbit');
+    }
+    const refused = await mention(chatId, BOB, 'Me too');
+    assert.deepEqual(textsTo(refused.messageId), [NOT_ALLOWED]);
+    assert.equal(await sessionCount(), sessions, 'nothing starts there');
+  });
+
+  await t.test('(14) connecting it again changes only who may instruct it; the settings name the session', async () => {
+    const { chatId, sessionId } = made!;
+    const row = () => db.feishuChatRoute.findUniqueOrThrow({ where: { appId_chatId: { appId: X.appId, chatId } } });
+    const before = await row();
+    await mention(chatId, ALICE, 'connect');
+    const card = JSON.stringify(sentTo(ALICE).at(-1)!.body);
+    const ticket = decodeURIComponent(/ticket=([\w%-]+)/.exec(card)![1]!);
+    const { pending, routes } = await settings(`?ticket=${ticket}`);
+    assert.equal(pending.follows.session.title, 'Work  for days');
+    assert.equal(pending.askedBy, ALICE);
+    assert.equal(routes.find((r: Row) => r.chatId === chatId).followsSession.title, 'Work  for days');
+    assert.equal(routes.find((r: Row) => r.chatId === TEAM).followsSession, null);
+    const confirmed = await call(server!, 'POST', '/api/integrations/feishu/chats/confirm', bearer, { ticket, allowedOpenIds: [ALICE, BOB] });
+    assert.equal(confirmed.status, 201, confirmed.text);
+    const after = await row();
+    assert.deepEqual([after.sessionId, after.workspaceId, after.permissionMode, after.allowedOpenIds], [sessionId, before.workspaceId, before.permissionMode, [ALICE, BOB]]);
+    const m = await mention(chatId, BOB, 'Me too');
+    const turn = await db.conversationTurn.findFirstOrThrow({ where: { sessionId, clientTurnId: feishuTurnKey(X.appId, m.eventId) } });
+    assert.equal(turn.externalSenderName, 'Bob Chen');
+    await db.conversationTurn.delete({ where: { id: turn.id } });
+
+    // A group that starts sessions still needs the rest.
+    fake.chats.set(TEAM, { name: TEAM, external: false });
+    await mention(TEAM, ALICE, 'connect');
+    const other = decodeURIComponent(/ticket=([\w%-]+)/.exec(JSON.stringify(sentTo(ALICE).at(-1)!.body))![1]!);
+    const short = await call(server!, 'POST', '/api/integrations/feishu/chats/confirm', bearer, { ticket: other, allowedOpenIds: [] });
+    assert.equal(short.status, 400, short.text);
+    assert.match(short.text, /Choose the workspace, the permission mode and the limits/);
+  });
+
+  await t.test('(15) removed, or its session in Trash, the group is sent nothing and starts nothing', async () => {
+    const { chatId, sessionId, root } = made!;
+    await db.session.update({ where: { id: sessionId }, data: { deletedAt: new Date() } });
+    const sessions = await sessionCount();
+    const m = await mention(chatId, ALICE, 'Still there?');
+    assert.deepEqual(textsTo(m.messageId), ["This wasn't sent to the session: the session is in Trash; restore it before sending a message."]);
+    assert.match((await dm('/group', root)).words[0]!, /^No group was made: this session is no longer in Orbit/);
+    await db.session.update({ where: { id: sessionId }, data: { deletedAt: null } });
+
+    await db.feishuChatRoute.deleteMany({ where: { appId: X.appId, chatId } });
+    const last = await db.conversationTurn.findFirstOrThrow({ where: { sessionId }, orderBy: { seq: 'desc' } });
+    const turn = await db.conversationTurn.create({ data: { sessionId, seq: last.seq + 1, clientTurnId: randomUUID(), kind: 'message', status: 'PENDING', content: 'From Orbit' } });
+    await runTurn(sessionId, turn.id, 'For the owner only.');
+    const row = await until('the reply given up', async () => {
+      const found = await db.feishuOutbox.findUnique({ where: { turnId: turn.id } });
+      return found?.status === 'GAVE_UP' ? found : null;
+    });
+    assert.equal(row.lastError, 'The group is switched off or no longer connected');
+    assert.equal((await sessionChatPlaces(db, ownerId, { id: sessionId, openedBy: 'FEISHU' })).answersTo, null);
+    await assert.rejects(assertOwnerDirectSession(db as unknown as PrismaService, ownerId, sessionId), /direct sessions/);
+    assert.equal(await sessionCount(), sessions);
+  });
+
+  await t.test('(16) a refusal of Feishu\'s is told in its words; no answer is asked for again, then said to be unknown', async () => {
+    const { root } = made!;
+    const groups = fake.chatsMade.length;
+    const asks = () => fake.requests.filter((r) => r.method === 'POST' && r.path === '/open-apis/im/v1/chats');
+    fake.route('POST', '/open-apis/im/v1/chats', () => ({ status: 400, body: { code: 99991672, msg: 'Access denied' } }));
+    assert.deepEqual((await dm('/group', root)).words,
+      ['No group was made. Feishu said: Access denied (99991672). Check that the app has the permission im:chat:create and that a version with it is published.']);
+    fake.route('POST', '/open-apis/im/v1/chats', () => ({ status: 500, body: { code: 500, msg: 'internal error' } }));
+    const before = asks().length;
+    assert.match((await dm('/group', root)).words[0]!, /^Feishu didn't answer, so the group may or may not have been made\./);
+    const tried = asks().slice(before);
+    assert.equal(tried.length, 3);
+    assert.equal(new Set(tried.map((r) => r.query.get('uuid'))).size, 1, 'under one uuid');
+    assert.equal(fake.chatsMade.length, groups);
+    assert.equal(await db.feishuChatRoute.count({ where: { appId: X.appId, sessionId: made!.sessionId } }), 0);
   });
 });

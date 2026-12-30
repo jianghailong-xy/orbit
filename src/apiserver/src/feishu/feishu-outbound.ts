@@ -10,6 +10,9 @@ export type FeishuSendResult =
   | { ok: true; messageId: string | null }
   | { ok: false; status: number | null; feishuCode: number | null; feishuMsg: string };
 
+/** What Feishu said to making a group. */
+export type FeishuCreateChatResult = { ok: true; chatId: string | null } | Extract<FeishuSendResult, { ok: false }>;
+
 /** One file of a message as Feishu serves it, or the code it refused with (null when it gave none). */
 export type FeishuResource =
   | { ok: true; stream: Readable; contentType: string | null }
@@ -124,6 +127,22 @@ export class FeishuOutbound {
       this.logger.log(`feishu app ${app.appId}: a group's information could not be read`);
       return null;
     }
+  }
+
+  /**
+   * `POST /open-apis/im/v1/chats`: a private group owned by `ownerOpenId`, who is its only member beside the bot. Needs
+   * `im:chat:create` (or `im:chat`). Feishu makes one group per `uuid` and owner within 10 hours, so asking again is safe.
+   */
+  async createChat(
+    app: FeishuAppCredentials, { name, ownerOpenId, uuid }: { name: string; ownerOpenId: string; uuid: string },
+  ): Promise<FeishuCreateChatResult> {
+    const result = await this.ask(app, {
+      method: 'POST',
+      url: 'open-apis/im/v1/chats',
+      params: { user_id_type: 'open_id', uuid },
+      data: { name, owner_id: ownerOpenId, chat_mode: 'group', chat_type: 'private' },
+    });
+    return result.ok ? { ok: true, chatId: typeof result.data?.chat_id === 'string' ? result.data.chat_id : null } : result;
   }
 
   /**
@@ -258,6 +277,13 @@ export class FeishuOutbound {
   }
 
   private async call(app: FeishuAppCredentials, request: Request): Promise<FeishuSendResult> {
+    const result = await this.ask(app, request);
+    return result.ok ? { ok: true, messageId: typeof result.data?.message_id === 'string' ? result.data.message_id : null } : result;
+  }
+
+  private async ask(
+    app: FeishuAppCredentials, request: Request,
+  ): Promise<{ ok: true; data?: { message_id?: unknown; chat_id?: unknown } } | Extract<FeishuSendResult, { ok: false }>> {
     const client = feishuClient(app);
     for (let attempt = 0; ; attempt++) {
       let status: number | null = 200;
@@ -275,7 +301,7 @@ export class FeishuOutbound {
         headers = response.headers;
         answer = response.data;
       }
-      const { code, msg, data } = (answer && typeof answer === 'object' ? answer : {}) as { code?: unknown; msg?: unknown; data?: { message_id?: unknown } };
+      const { code, msg, data } = (answer && typeof answer === 'object' ? answer : {}) as { code?: unknown; msg?: unknown; data?: { message_id?: unknown; chat_id?: unknown } };
       if (status === 429 || code === 99991400) {
         const waitMs = rateLimitWaitMs(headers, this.timing);
         if (attempt < RATE_LIMIT_RETRIES && waitMs <= this.timing.rateLimitCapMs) {
@@ -286,7 +312,7 @@ export class FeishuOutbound {
       }
       const feishuMsg = typeof msg === 'string' ? msg.slice(0, 500) : '';
       if (code === 0 && status !== null && status < 300) {
-        return { ok: true, messageId: typeof data?.message_id === 'string' ? data.message_id : null };
+        return { ok: true, data };
       }
       return { ok: false, status, feishuCode: typeof code === 'number' ? code : null, feishuMsg };
     }

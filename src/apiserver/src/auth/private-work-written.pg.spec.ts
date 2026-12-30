@@ -208,6 +208,7 @@ test("what Orbit writes at a member's work, and what it picks for them, leaves o
       { keep: async () => [], discard: async () => undefined } as never,
       { createTurn: async (_account: string, sessionId: string, _dto: unknown, { sentById }: { sentById: string }) => { reached.push([sessionId, sentById]); } } as never,
       silent,
+      silent,
     );
     const reply = (sessionId: string) => direct.handleMessage(
       { ...app, ownerOpenId: 'ou_m', member: { userId: m, role: 'MEMBER' } } as never,

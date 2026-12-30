@@ -24,7 +24,7 @@ Ask the person (if they have not already said) whether their workspace uses:
 
 ---
 
-## 2. Create the custom app and grant the 7 permissions
+## 2. Create the custom app and grant its permissions
 
 - **If you have browser access** (Orbit Cloud browser via `browser_open` / `browser_request_sign_in`, or a local browser tool): open the developer console, pause for the person to sign in if needed, and complete steps 2a–2c yourself.
 - **If you do not have browser access:** give the person the exact steps and JSON below, and ask them to reply with only the **App ID** (`cli_` followed by 16 hex characters) — never the App Secret.
@@ -33,8 +33,8 @@ Ask the person (if they have not already said) whether their workspace uses:
 1. Create a custom app for the organization (e.g., named `Orbit`).
 2. Under **Add Features**, add **Bot**.
 
-### 2b. Grant these 7 tenant permissions
-In **Permissions & Scopes**, add these exact 7 permissions (you can paste the JSON below into **Batch Import/Export Permissions**):
+### 2b. Grant these 8 tenant permissions
+In **Permissions & Scopes**, add these exact 8 permissions (you can paste the JSON below into **Batch Import/Export Permissions**):
 
 ```json
 {
@@ -45,6 +45,7 @@ In **Permissions & Scopes**, add these exact 7 permissions (you can paste the JS
       "im:message.group_at_msg:readonly",
       "im:message:readonly",
       "im:chat:readonly",
+      "im:chat:create",
       "contact:user.base:readonly",
       "application:application:self_manage"
     ],
@@ -52,6 +53,8 @@ In **Permissions & Scopes**, add these exact 7 permissions (you can paste the JS
   }
 }
 ```
+
+`im:chat:create` is optional: it lets the bot make a group for a session when the person replies `/group` to one of its messages. Leave it out if they or their administrator prefer.
 
 Do **not** grant reading every message in a group (`im:message.group_msg`): Orbit only receives group messages that `@mention` the bot.
 

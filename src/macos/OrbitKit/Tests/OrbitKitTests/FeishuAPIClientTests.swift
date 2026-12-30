@@ -130,6 +130,11 @@ final class FeishuAPIClientTests: XCTestCase {
         XCTAssertTrue(route.botRemoved)
         XCTAssertEqual(FeishuCopy.groupLine(route, workspace: "web"),
                        "web · Accept Edits mode · 1 person and you · up to 2 at a time, 20 a day")
+        XCTAssertNil(route.followsSession)
+        let following = Self.routeJSON.replacingOccurrences(of: "\"allowedOpenIds\"", with: "\"followsSession\":{\"id\":\"s1\",\"title\":\"Fix login\"},\"allowedOpenIds\"")
+        let follows = try await client("{\"routes\":[\(following)],\"pending\":null}").0.feishuChats().routes[0]
+        XCTAssertEqual(FeishuCopy.groupLine(follows, workspace: "web", ownerOpenId: "ou_1"), "Follows Fix login · only you")
+        XCTAssertEqual(FeishuCopy.groupLine(follows, workspace: "web", ownerOpenId: "ou_2"), "Follows Fix login · 1 person and you")
         XCTAssertEqual(FeishuCopy.firstUse(route), "First used by someone Feishu did not name · 1 session today")
 
         let (api, recorder) = client(Self.routeJSON)

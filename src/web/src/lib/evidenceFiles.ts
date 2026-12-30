@@ -1,6 +1,6 @@
 import { t as englishT, type createTranslator, type UiLanguage } from '@orbit/shared';
 import { checkDuration } from './checkDuration';
-import { isMarkdown } from './drive';
+import { isMarkdown } from './fileExtension';
 import { spanWords } from './timeWords';
 import { isRasterImage } from './userFile';
 import { formatFileSize } from './worktreeFile';

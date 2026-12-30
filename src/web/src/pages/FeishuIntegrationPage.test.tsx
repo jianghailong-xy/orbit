@@ -605,7 +605,7 @@ describe('the connected groups (§8.1)', () => {
   });
   const route = (over: Partial<FeishuChatRoute> = {}): FeishuChatRoute => ({
     id: 'route-1', chatId: 'oc_team', chatName: 'Release team', source: 'CONNECT', firstUsedByOpenId: null, firstUsedByName: null,
-    firstUsedAt: null, sessionsToday: 0, workspaceId: 'ws-1', permissionMode: 'acceptEdits',
+    firstUsedAt: null, sessionsToday: 0, workspaceId: 'ws-1', permissionMode: 'acceptEdits', followsSession: null,
     allowedOpenIds: [], maxConcurrentSessions: 2, sessionsPerDay: 20, enabled: true, disabledReason: null,
     confirmedAt: '2026-11-08T08:00:00.000Z', updatedAt: '2026-11-08T08:00:00.000Z', ...over,
   });
@@ -614,6 +614,16 @@ describe('the connected groups (§8.1)', () => {
     await open();
     expect(card('Groups')!.textContent).toContain('send "@bot connect" there');
     expect(card('Groups')!.textContent).toContain('No groups are connected.');
+  });
+
+  it('names the session a group follows, and who may instruct it', async () => {
+    chatRoutes = [
+      route({ followsSession: { id: 's-1', title: 'Fix login' }, allowedOpenIds: ['ou_bob'] }),
+      route({ id: 'route-2', chatName: 'Ops', followsSession: { id: 's-2', title: null }, allowedOpenIds: [] }),
+    ];
+    await open();
+    expect(card('Groups')!.textContent).toContain('Follows Fix login · 1 person and you');
+    expect(card('Groups')!.textContent).toContain('Follows a session that no longer exists · Everyone in the group');
   });
 
   it('lists each group with where and how it runs, switches it off with PATCH, and removes it after asking', async () => {
@@ -797,7 +807,7 @@ describe('groups once the bot is open (§14.2)', () => {
   firstUsedAt.setHours(15, 42, 0, 0);
   const route = (over: Partial<FeishuChatRoute>): FeishuChatRoute => ({
     id: 'route-x', chatId: 'oc_x', chatName: 'Group', source: 'OPEN_ACCESS', firstUsedByOpenId: 'ou_li', firstUsedByName: 'Li Wei',
-    firstUsedAt: firstUsedAt.toISOString(), sessionsToday: 2, workspaceId: '', permissionMode: '', allowedOpenIds: [],
+    firstUsedAt: firstUsedAt.toISOString(), sessionsToday: 2, workspaceId: '', permissionMode: '', followsSession: null, allowedOpenIds: [],
     maxConcurrentSessions: 1, sessionsPerDay: 1, enabled: true, disabledReason: null, confirmedAt: '2026-11-18T08:00:00.000Z',
     updatedAt: '2026-11-18T08:00:00.000Z', ...over,
   });

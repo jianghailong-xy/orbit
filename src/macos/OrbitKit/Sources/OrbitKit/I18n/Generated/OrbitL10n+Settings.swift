@@ -1546,6 +1546,7 @@ extension OrbitL10n {
         public static let feishuScopeGroupAtMsg = "settings.feishuScopeGroupAtMsg"
         public static let feishuScopeMessageRead = "settings.feishuScopeMessageRead"
         public static let feishuScopeChatRead = "settings.feishuScopeChatRead"
+        public static let feishuScopeChatCreate = "settings.feishuScopeChatCreate"
         public static let feishuScopeUserBase = "settings.feishuScopeUserBase"
         public static let feishuScopeAppSelfManage = "settings.feishuScopeAppSelfManage"
         public static let feishuAlertsHint = "settings.feishuAlertsHint"
@@ -2572,7 +2573,7 @@ extension OrbitL10n {
     }
 
     static let settingsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2568)
+        var m = [String: [Node]](minimumCapacity: 2569)
         fillSettingsEn0(&m)
         fillSettingsEn1(&m)
         fillSettingsEn2(&m)
@@ -4193,6 +4194,7 @@ extension OrbitL10n {
         m["settings.feishuScopeGroupAtMsg"] = [.text("Read group messages that @mention the bot")]
         m["settings.feishuScopeMessageRead"] = [.text("Download the images and files people send the bot")]
         m["settings.feishuScopeChatRead"] = [.text("Read group information")]
+        m["settings.feishuScopeChatCreate"] = [.text("Make a group when you send the bot /group (optional)")]
         m["settings.feishuScopeUserBase"] = [.text("Read people's basic information, to show their names")]
         m["settings.feishuScopeAppSelfManage"] = [.text("Check that a person is in the app's availability before the bot answers them")]
         m["settings.feishuAlertsHint"] = [.text("Off by default. On, approvals, finished and failed sessions, owner items and other alerts are sent to you as cards in Feishu. Off, Orbit sends no alert cards there; you can still chat with the bot.")]
@@ -4247,10 +4249,10 @@ extension OrbitL10n {
         m["settings.feishuCopyByHand"] = [.text("Select it and copy it by hand.")]
         m["settings.feishuYourFeishuAccount"] = [.text("Your Feishu account")]
         m["settings.feishuNotConnected"] = [.text("Not connected")]
-        m["settings.feishuConnectedAs"] = [.text("Connected as "), .tag(0, [.arg("name")]), .text(".")]
     }
 
     private static func fillSettingsEn16(_ m: inout [String: [Node]]) {
+        m["settings.feishuConnectedAs"] = [.text("Connected as "), .tag(0, [.arg("name")]), .text(".")]
         m["settings.feishuUnknownOwnerName"] = [.text("a Feishu user whose name Orbit could not read")]
         m["settings.feishuNoOwnerYet"] = [.text("No Feishu account is connected yet, so Orbit has nobody to send alerts to.")]
         m["settings.feishuOwnerNameMissingTitle"] = [.text("Orbit could not read your name from Feishu")]
@@ -4314,8 +4316,8 @@ extension OrbitL10n {
         m["settings.feishuRemoveGroupTitle"] = [.text("Remove "), .arg("name"), .text(" from Orbit?")]
         m["settings.feishuRemoveGroupDesc"] = [.text("Mentions in the group start nothing until it is connected again. Sessions it already started stay.")]
         m["settings.feishuRemoveGroup"] = [.text("Remove group")]
-        m["settings.feishuGroupsHintOwnerOnly"] = [.text("To connect a group, add the bot to it and send \"@bot connect\" there. The bot answers with a link to choose the workspace, the permission mode and who can start sessions. Only groups inside your organization can be connected.")]
-        m["settings.feishuGroupsHintOpen"] = [.text("Everyone the app is available to can use the bot in any group inside your organization that it is in, with the settings above. To give a group its own workspace, mode or people, send \"@bot connect\" there. Groups with people from other organizations are never served.")]
+        m["settings.feishuGroupsHintOwnerOnly"] = [.text("To have the bot make a group for one session, reply /group to one of its messages about that session in your direct chat. To connect a group you already have, add the bot to it and send \"@bot connect\" there. The bot answers with a link to choose the workspace, the permission mode and who can start sessions. Only groups inside your organization can be connected.")]
+        m["settings.feishuGroupsHintOpen"] = [.text("To have the bot make a group for one session, reply /group to one of its messages about that session in your direct chat. Everyone the app is available to can use the bot in any group inside your organization that it is in, with the settings above. To give a group its own workspace, mode or people, send \"@bot connect\" there. Groups with people from other organizations are never served.")]
         m["settings.feishuAWorkspace"] = [.text("A workspace")]
         m["settings.feishuGroupsTitle"] = [.text("Groups")]
         m["settings.feishuLoadGroupsFailed"] = [.text("Couldn't load the groups")]
@@ -4350,10 +4352,10 @@ extension OrbitL10n {
         m["settings.feishuGroupModeAcceptEdits"] = [.text("Accept Edits")]
         m["settings.feishuGroupModeAcceptEditsHint"] = [.text("Agents edit files without asking, and ask before running commands.")]
         m["settings.feishuGroupModeAuto"] = [.text("Auto")]
-        m["settings.feishuGroupModeAutoHint"] = [.text("Agents decide for themselves what is safe to run.")]
     }
 
     private static func fillSettingsEn17(_ m: inout [String: [Node]]) {
+        m["settings.feishuGroupModeAutoHint"] = [.text("Agents decide for themselves what is safe to run.")]
         m["settings.feishuGroupModeDontAsk"] = [.text("Don't Ask")]
         m["settings.feishuGroupModeDontAskHint"] = [.text("Anything not already allowed is refused without asking you.")]
         m["settings.feishuGroupModeBypass"] = [.text("Bypass")]
@@ -4453,10 +4455,10 @@ extension OrbitL10n {
         m["settings.feishuHavingTrouble"] = [.text("Having trouble?")]
         m["settings.feishuTroublePromptHint"] = [.text("Paste this into your coding agent to diagnose and fix Feishu setup issues:")]
         m["settings.poolCapResetDatePattern"] = [.text("MMM d")]
-        m["settings.poolListSeparator"] = [.text(", ")]
     }
 
     private static func fillSettingsEn18(_ m: inout [String: [Node]]) {
+        m["settings.poolListSeparator"] = [.text(", ")]
         m["settings.poolListLastSeparator"] = [.text(" and ")]
         m["settings.runnerAccountRemoveTitle"] = [.text("Remove "), .arg("name"), .text("?")]
         m["settings.runnerAccountRemoveDetail"] = [.text("Its sessions move to another account first. Workspaces using it switch to Default.")]
@@ -4556,10 +4558,10 @@ extension OrbitL10n {
         m["settings.machineSetupGithubNone"] = [.text("No repository matches.")]
         m["settings.machineSetupGithubListFailed"] = [.text("Couldn’t list your repositories: "), .arg("why")]
         m["settings.machineSetupGithubPrivate"] = [.text("Private")]
-        m["settings.machineSetupGithubClonedMeta"] = [.text("Cloned before the session starts. Work lands back on GitHub.")]
     }
 
     private static func fillSettingsEn19(_ m: inout [String: [Node]]) {
+        m["settings.machineSetupGithubClonedMeta"] = [.text("Cloned before the session starts. Work lands back on GitHub.")]
         m["settings.machineSetupOtherBranch"] = [.text("Other branch")]
         m["settings.machineSetupDefaultBranch"] = [.text("Default branch")]
         m["settings.machineSetupBranch"] = [.text("Branch")]
@@ -4659,10 +4661,10 @@ extension OrbitL10n {
         m["settings.runnerResourcesOffline"] = [.text("Offline")]
         m["settings.runnerResourcesDiskOnly"] = [.text("Disk is read from your workspaces")]
         m["settings.runnerResourcesUpdate"] = [.text("Update runner")]
-        m["settings.runnerResourcesNoReading"] = [.text("No reading yet")]
     }
 
     private static func fillSettingsEn20(_ m: inout [String: [Node]]) {
+        m["settings.runnerResourcesNoReading"] = [.text("No reading yet")]
         m["settings.runnerResourcesMemoryFull"] = [.text("Nearly full — new sessions may be slow to start.")]
         m["settings.runnerResourcesLastReading"] = [.text("Offline · last reading "), .arg("ago")]
         m["settings.runnerResourcesPredates"] = [.text("This runner predates "), .arg("what"), .text(" readings.")]
@@ -4762,10 +4764,10 @@ extension OrbitL10n {
         m["settings.managedBuildLine"] = [.text("Build "), .arg("sha")]
         m["settings.managedBuildLineBuilt"] = [.text("Build "), .arg("sha"), .text(" · "), .arg("built")]
         m["settings.managedBuildNamed"] = [.text("the "), .arg("name"), .text(" build")]
-        m["settings.managedUpdateAvailableTitle"] = [.arg("build"), .text(" is available")]
     }
 
     private static func fillSettingsEn21(_ m: inout [String: [Node]]) {
+        m["settings.managedUpdateAvailableTitle"] = [.arg("build"), .text(" is available")]
         m["settings.runnerBetaHeldTitle"] = [.text("Beta "), .arg("latest"), .text(" available · Beta updates are off")]
         m["settings.runnerBetaHeldAction"] = [.text("Beta updates…")]
         m["settings.managedUpdateRowLabel"] = [.text("Update")]
@@ -4865,10 +4867,10 @@ extension OrbitL10n {
         m["settings.runnerQuotaAnnual"] = [.text("annual limit")]
         m["settings.runnerQuotaOther"] = [.text("usage limit")]
         m["settings.attentionQuotaShort"] = [.arg("engine"), .text(" "), .arg("window"), .text(" "), .arg("percent"), .text("%")]
-        m["settings.attentionQuotaTitle"] = [.arg("engine"), .text(" "), .arg("window"), .text(" at "), .arg("percent"), .text("%")]
     }
 
     private static func fillSettingsEn22(_ m: inout [String: [Node]]) {
+        m["settings.attentionQuotaTitle"] = [.arg("engine"), .text(" "), .arg("window"), .text(" at "), .arg("percent"), .text("%")]
         m["settings.attentionQuotaResets"] = [.text("Resets "), .arg("when"), .text(".")]
         m["settings.attentionQuotaDetail"] = [.arg("workspace"), .text(" runs on this machine’s "), .arg("engine"), .text(" login — its sessions pause if the limit runs out.")]
         m["settings.attentionQuotaDetailMany"] = [.arg("workspaces"), .text(" run on this machine’s "), .arg("engine"), .text(" login — their sessions pause if the limit runs out.")]
@@ -4968,10 +4970,10 @@ extension OrbitL10n {
         m["settings.accountCopyGoogleTerms"] = [.text("Google terms")]
         m["settings.accountCopyRename"] = [.text("Rename…")]
         m["settings.accountCopyPause"] = [.text("Pause…")]
-        m["settings.accountCopyResumeNow"] = [.text("Resume Now")]
     }
 
     private static func fillSettingsEn23(_ m: inout [String: [Node]]) {
+        m["settings.accountCopyResumeNow"] = [.text("Resume Now")]
         m["settings.accountCopyChangeDuration"] = [.text("Change Duration…")]
         m["settings.accountCopyRemove"] = [.text("Remove…")]
         m["settings.accountCopyAddAccount"] = [.text("Add Account")]
@@ -5068,13 +5070,13 @@ extension OrbitL10n {
         m["settings.dingtalkSessionModelOff"] = [.arg("provider"), .text(" is turned off, so this bot can't start new sessions. Turn it on again in Machines & models, or choose another here.")]
         m["settings.dingtalkSessionModelGone"] = [.arg("provider"), .text(" was removed, so this bot can't start new sessions. Choose another here.")]
         m["settings.dingtalkGroupTemplate"] = [.text("Group template ID (optional)")]
-        m["settings.dingtalkGroupTemplateHint"] = [.text("Send /group in your direct chat with the bot, and it makes a group for that session. With a template whose bots include this one, the bot joins on its own. Without a template, the bot asks DingTalk to let it join; if DingTalk refuses, you add it yourself.")]
+        m["settings.dingtalkGroupTemplateHint"] = [.text("Send /group in your direct chat with the bot, and it makes a group for that session. With a template whose bots include this one, the bot joins on its own. Without a template, you add the bot to the group yourself.")]
         m["settings.dingtalkGroupTemplateSaved"] = [.text("Group template saved")]
         m["settings.dingtalkGroupTemplateCleared"] = [.text("Groups are made without a template now")]
-        m["settings.dingtalkBadgeNeedsSecret"] = [.text("Needs its Client Secret")]
     }
 
     private static func fillSettingsEn24(_ m: inout [String: [Node]]) {
+        m["settings.dingtalkBadgeNeedsSecret"] = [.text("Needs its Client Secret")]
         m["settings.dingtalkBadgeConnecting"] = [.text("Connecting")]
         m["settings.dingtalkAppRemoved"] = [.text("DingTalk app removed")]
         m["settings.dingtalkAppProblemTitle"] = [.text("The last problem with this app")]
@@ -5174,10 +5176,10 @@ extension OrbitL10n {
         m["settings.dingtalkTrackerStep2Done"] = [.text("Approved and saved with your encrypted Client Secret.")]
         m["settings.dingtalkTrackerStep2Pending"] = [.text("Open the link your agent gives you, check the verification code, and enter the Client Secret.")]
         m["settings.dingtalkTrackerStep3Title"] = [.text("Connected to DingTalk")]
-        m["settings.dingtalkTrackerStep3WaitApproval"] = [.text("Once approved, Orbit connects to your app.")]
     }
 
     private static func fillSettingsEn25(_ m: inout [String: [Node]]) {
+        m["settings.dingtalkTrackerStep3WaitApproval"] = [.text("Once approved, Orbit connects to your app.")]
         m["settings.dingtalkTrackerStep3Connected"] = [.text("Orbit is connected. Your agent can now publish the app.")]
         m["settings.dingtalkTrackerStep3Connecting"] = [.text("Connecting to DingTalk…")]
         m["settings.dingtalkTrackerStep4"] = [.text("Once the app is published, generate a one-time code on this page and send it to the bot in a direct message. Don't give it to the agent.")]
@@ -5249,7 +5251,7 @@ extension OrbitL10n {
     }
 
     static let settingsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2568)
+        var m = [String: [Node]](minimumCapacity: 2569)
         fillSettingsZhHans0(&m)
         fillSettingsZhHans1(&m)
         fillSettingsZhHans2(&m)
@@ -6870,6 +6872,7 @@ extension OrbitL10n {
         m["settings.feishuScopeGroupAtMsg"] = [.text("读取群聊中 @机器人的消息")]
         m["settings.feishuScopeMessageRead"] = [.text("下载用户发送给机器人的图片和文件")]
         m["settings.feishuScopeChatRead"] = [.text("读取群组信息")]
+        m["settings.feishuScopeChatCreate"] = [.text("在你向机器人发送 /group 时创建群聊（可选）")]
         m["settings.feishuScopeUserBase"] = [.text("读取用户基本信息以显示姓名")]
         m["settings.feishuScopeAppSelfManage"] = [.text("在机器人回复前检查用户是否在应用可用范围内")]
         m["settings.feishuAlertsHint"] = [.text("默认关闭。开启后，审批、已完成和失败的会话、待办事项及其他通知将以卡片形式发送到飞书。关闭后，Orbit 不再向飞书发送通知卡片，但你仍可与机器人对话。")]
@@ -6924,10 +6927,10 @@ extension OrbitL10n {
         m["settings.feishuCopyByHand"] = [.text("请手动选中并复制。")]
         m["settings.feishuYourFeishuAccount"] = [.text("你的飞书账号")]
         m["settings.feishuNotConnected"] = [.text("未连接")]
-        m["settings.feishuConnectedAs"] = [.text("已绑定为 "), .tag(0, [.arg("name")]), .text("。")]
     }
 
     private static func fillSettingsZhHans16(_ m: inout [String: [Node]]) {
+        m["settings.feishuConnectedAs"] = [.text("已绑定为 "), .tag(0, [.arg("name")]), .text("。")]
         m["settings.feishuUnknownOwnerName"] = [.text("Orbit 无法读取姓名的飞书用户")]
         m["settings.feishuNoOwnerYet"] = [.text("尚未绑定飞书账号，Orbit 暂时无法向你发送通知。")]
         m["settings.feishuOwnerNameMissingTitle"] = [.text("Orbit 无法从飞书读取你的姓名")]
@@ -6991,8 +6994,8 @@ extension OrbitL10n {
         m["settings.feishuRemoveGroupTitle"] = [.text("从 Orbit 移除“"), .arg("name"), .text("”？")]
         m["settings.feishuRemoveGroupDesc"] = [.text("重新连接前，群内 @机器人 不会启动新会话。已启动的会话会保留。")]
         m["settings.feishuRemoveGroup"] = [.text("移除群聊")]
-        m["settings.feishuGroupsHintOwnerOnly"] = [.text("要连接群聊，请将机器人添加到群中并发送“@bot connect”。机器人会回复链接，供你选择工作区、权限模式和允许发起会话的成员。仅支持连接本组织内的群聊。")]
-        m["settings.feishuGroupsHintOpen"] = [.text("应用可用范围内的所有人都可以在机器人所在的任意组织内群聊中使用上方设置与机器人对话。如需为某个群单独配置工作区、模式或成员，请在群内发送“@bot connect”。含外部组织成员的群聊不会被响应。")]
+        m["settings.feishuGroupsHintOwnerOnly"] = [.text("要让机器人为某个会话创建群聊，请在私聊中回复与该会话相关的机器人消息，并发送 /group。要连接已有的群聊，请将机器人添加到群中并发送“@bot connect”。机器人会回复链接，供你选择工作区、权限模式和允许发起会话的成员。仅支持连接本组织内的群聊。")]
+        m["settings.feishuGroupsHintOpen"] = [.text("要让机器人为某个会话创建群聊，请在私聊中回复与该会话相关的机器人消息，并发送 /group。应用可用范围内的所有人都可以在机器人所在的任意组织内群聊中使用上方设置与机器人对话。如需为某个群单独配置工作区、模式或成员，请在群内发送“@bot connect”。含外部组织成员的群聊不会被响应。")]
         m["settings.feishuAWorkspace"] = [.text("某个工作区")]
         m["settings.feishuGroupsTitle"] = [.text("群聊")]
         m["settings.feishuLoadGroupsFailed"] = [.text("无法加载群聊列表")]
@@ -7027,10 +7030,10 @@ extension OrbitL10n {
         m["settings.feishuGroupModeAcceptEdits"] = [.text("自动接受编辑")]
         m["settings.feishuGroupModeAcceptEditsHint"] = [.text("代理可直接编辑文件，运行命令前会询问你。")]
         m["settings.feishuGroupModeAuto"] = [.text("自动")]
-        m["settings.feishuGroupModeAutoHint"] = [.text("代理自行判断哪些操作可以安全执行。")]
     }
 
     private static func fillSettingsZhHans17(_ m: inout [String: [Node]]) {
+        m["settings.feishuGroupModeAutoHint"] = [.text("代理自行判断哪些操作可以安全执行。")]
         m["settings.feishuGroupModeDontAsk"] = [.text("不再询问")]
         m["settings.feishuGroupModeDontAskHint"] = [.text("未预先允许的操作会直接拒绝，不再询问你。")]
         m["settings.feishuGroupModeBypass"] = [.text("跳过检查")]
@@ -7130,10 +7133,10 @@ extension OrbitL10n {
         m["settings.feishuHavingTrouble"] = [.text("遇到问题？")]
         m["settings.feishuTroublePromptHint"] = [.text("将以下内容粘贴到你的编程代理中，以诊断并修复飞书配置问题：")]
         m["settings.poolCapResetDatePattern"] = [.text("M月d日")]
-        m["settings.poolListSeparator"] = [.text("、")]
     }
 
     private static func fillSettingsZhHans18(_ m: inout [String: [Node]]) {
+        m["settings.poolListSeparator"] = [.text("、")]
         m["settings.poolListLastSeparator"] = [.text("、")]
         m["settings.runnerAccountRemoveTitle"] = [.text("移除 "), .arg("name"), .text("？")]
         m["settings.runnerAccountRemoveDetail"] = [.text("其会话会先迁移到其他账号。使用它的工作区将切换为默认账号。")]
@@ -7233,10 +7236,10 @@ extension OrbitL10n {
         m["settings.machineSetupGithubNone"] = [.text("没有匹配的仓库。")]
         m["settings.machineSetupGithubListFailed"] = [.text("无法获取仓库列表："), .arg("why")]
         m["settings.machineSetupGithubPrivate"] = [.text("私有")]
-        m["settings.machineSetupGithubClonedMeta"] = [.text("会在会话启动前完成克隆，工作成果将提交回 GitHub。")]
     }
 
     private static func fillSettingsZhHans19(_ m: inout [String: [Node]]) {
+        m["settings.machineSetupGithubClonedMeta"] = [.text("会在会话启动前完成克隆，工作成果将提交回 GitHub。")]
         m["settings.machineSetupOtherBranch"] = [.text("其他分支")]
         m["settings.machineSetupDefaultBranch"] = [.text("默认分支")]
         m["settings.machineSetupBranch"] = [.text("分支")]
@@ -7336,10 +7339,10 @@ extension OrbitL10n {
         m["settings.runnerResourcesOffline"] = [.text("离线")]
         m["settings.runnerResourcesDiskOnly"] = [.text("磁盘数据读取自你的工作区")]
         m["settings.runnerResourcesUpdate"] = [.text("更新运行器")]
-        m["settings.runnerResourcesNoReading"] = [.text("暂无读数")]
     }
 
     private static func fillSettingsZhHans20(_ m: inout [String: [Node]]) {
+        m["settings.runnerResourcesNoReading"] = [.text("暂无读数")]
         m["settings.runnerResourcesMemoryFull"] = [.text("内存将满 — 新会话启动可能会变慢。")]
         m["settings.runnerResourcesLastReading"] = [.text("离线 · 上次读数 "), .arg("ago")]
         m["settings.runnerResourcesPredates"] = [.text("此运行器版本过旧，不支持 "), .arg("what"), .text(" 读数。")]
@@ -7439,10 +7442,10 @@ extension OrbitL10n {
         m["settings.managedBuildLine"] = [.text("构建 "), .arg("sha")]
         m["settings.managedBuildLineBuilt"] = [.text("构建 "), .arg("sha"), .text(" · "), .arg("built")]
         m["settings.managedBuildNamed"] = [.arg("name"), .text(" 构建")]
-        m["settings.managedUpdateAvailableTitle"] = [.arg("build"), .text(" 已可用")]
     }
 
     private static func fillSettingsZhHans21(_ m: inout [String: [Node]]) {
+        m["settings.managedUpdateAvailableTitle"] = [.arg("build"), .text(" 已可用")]
         m["settings.runnerBetaHeldTitle"] = [.text("测试版 "), .arg("latest"), .text(" 可用 · 测试版更新已关闭")]
         m["settings.runnerBetaHeldAction"] = [.text("测试版更新…")]
         m["settings.managedUpdateRowLabel"] = [.text("更新")]
@@ -7542,10 +7545,10 @@ extension OrbitL10n {
         m["settings.runnerQuotaAnnual"] = [.text("年度限额")]
         m["settings.runnerQuotaOther"] = [.text("用量限额")]
         m["settings.attentionQuotaShort"] = [.arg("engine"), .text(" "), .arg("window"), .text(" "), .arg("percent"), .text("%")]
-        m["settings.attentionQuotaTitle"] = [.arg("engine"), .text(" "), .arg("window"), .text("已达 "), .arg("percent"), .text("%")]
     }
 
     private static func fillSettingsZhHans22(_ m: inout [String: [Node]]) {
+        m["settings.attentionQuotaTitle"] = [.arg("engine"), .text(" "), .arg("window"), .text("已达 "), .arg("percent"), .text("%")]
         m["settings.attentionQuotaResets"] = [.text("将于 "), .arg("when"), .text(" 重置。")]
         m["settings.attentionQuotaDetail"] = [.arg("workspace"), .text(" 使用此机器的 "), .arg("engine"), .text(" 登录 — 如果限额耗尽，其会话将会暂停。")]
         m["settings.attentionQuotaDetailMany"] = [.arg("workspaces"), .text(" 使用此机器的 "), .arg("engine"), .text(" 登录 — 如果限额耗尽，其会话将会暂停。")]
@@ -7645,10 +7648,10 @@ extension OrbitL10n {
         m["settings.accountCopyGoogleTerms"] = [.text("Google 条款")]
         m["settings.accountCopyRename"] = [.text("重命名…")]
         m["settings.accountCopyPause"] = [.text("暂停…")]
-        m["settings.accountCopyResumeNow"] = [.text("立即恢复")]
     }
 
     private static func fillSettingsZhHans23(_ m: inout [String: [Node]]) {
+        m["settings.accountCopyResumeNow"] = [.text("立即恢复")]
         m["settings.accountCopyChangeDuration"] = [.text("更改时长…")]
         m["settings.accountCopyRemove"] = [.text("移除…")]
         m["settings.accountCopyAddAccount"] = [.text("添加账号")]
@@ -7745,13 +7748,13 @@ extension OrbitL10n {
         m["settings.dingtalkSessionModelOff"] = [.arg("provider"), .text(" 已停用，此机器人无法发起新会话。请在“机器与模型”中重新启用，或在这里另选一个。")]
         m["settings.dingtalkSessionModelGone"] = [.arg("provider"), .text(" 已被移除，此机器人无法发起新会话。请在这里另选一个。")]
         m["settings.dingtalkGroupTemplate"] = [.text("群模板 ID（可选）")]
-        m["settings.dingtalkGroupTemplateHint"] = [.text("在与机器人的私聊中发送 /group，机器人就会为该会话创建一个群。如果模板中包含此机器人，它会自动入群；不使用模板时，机器人会请求钉钉让它入群；如果钉钉拒绝，需要你自己添加。")]
+        m["settings.dingtalkGroupTemplateHint"] = [.text("在与机器人的私聊中发送 /group，机器人就会为该会话创建一个群。如果模板中包含此机器人，它会自动入群；不使用模板时，需要你自己把机器人添加到群中。")]
         m["settings.dingtalkGroupTemplateSaved"] = [.text("群模板已保存")]
         m["settings.dingtalkGroupTemplateCleared"] = [.text("现在创建群时不使用模板")]
-        m["settings.dingtalkBadgeNeedsSecret"] = [.text("需要重新输入 Client Secret")]
     }
 
     private static func fillSettingsZhHans24(_ m: inout [String: [Node]]) {
+        m["settings.dingtalkBadgeNeedsSecret"] = [.text("需要重新输入 Client Secret")]
         m["settings.dingtalkBadgeConnecting"] = [.text("连接中")]
         m["settings.dingtalkAppRemoved"] = [.text("钉钉应用已移除")]
         m["settings.dingtalkAppProblemTitle"] = [.text("此应用最近一次出现的问题")]
@@ -7851,10 +7854,10 @@ extension OrbitL10n {
         m["settings.dingtalkTrackerStep2Done"] = [.text("已批准并使用加密的 Client Secret 保存。")]
         m["settings.dingtalkTrackerStep2Pending"] = [.text("打开代理提供的链接，核对验证码并填写 Client Secret。")]
         m["settings.dingtalkTrackerStep3Title"] = [.text("已连接到钉钉")]
-        m["settings.dingtalkTrackerStep3WaitApproval"] = [.text("批准后，Orbit 会连接你的应用。")]
     }
 
     private static func fillSettingsZhHans25(_ m: inout [String: [Node]]) {
+        m["settings.dingtalkTrackerStep3WaitApproval"] = [.text("批准后，Orbit 会连接你的应用。")]
         m["settings.dingtalkTrackerStep3Connected"] = [.text("Orbit 已连接。代理现在可以发布应用。")]
         m["settings.dingtalkTrackerStep3Connecting"] = [.text("正在连接钉钉…")]
         m["settings.dingtalkTrackerStep4"] = [.text("应用发布后，在此页面生成一次性验证码并私聊发给机器人。不要把它发给代理。")]

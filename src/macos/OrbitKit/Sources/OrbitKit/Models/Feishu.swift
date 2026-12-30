@@ -99,6 +99,12 @@ public struct FeishuConnectCode: Codable, Equatable, Sendable {
 
 /// One group of `GET /integrations/feishu/chats`.
 public struct FeishuChatRoute: Codable, Equatable, Sendable, Identifiable {
+    /// The one session a group follows. No title: it is gone, or this reader does not see it.
+    public struct Follows: Codable, Equatable, Sendable {
+        public let id: String
+        public let title: String?
+    }
+
     public let id: String
     public let chatName: String?
     /// `CONNECT` (its own settings) | `OPEN_ACCESS` (uses the app's).
@@ -108,6 +114,8 @@ public struct FeishuChatRoute: Codable, Equatable, Sendable, Identifiable {
     public let sessionsToday: Int
     public let workspaceId: String
     public let permissionMode: String
+    /// Nil for a group whose messages start sessions, and from a server that does not send it.
+    public let followsSession: Follows?
     public let allowedOpenIds: [String]
     public let maxConcurrentSessions: Int
     public let sessionsPerDay: Int
