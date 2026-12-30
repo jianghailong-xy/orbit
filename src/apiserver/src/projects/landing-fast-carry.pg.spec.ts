@@ -310,8 +310,18 @@ test('a checked candidate is carried onto a target that moved without touching w
     const childId = fastCarriedCandidateId(a.id);
     assert.deepEqual(held.fastCarry, { baseSha: a.base, candidateRef: candidateHoldingRef(childId) });
     const carry = carryOf(a, held);
+    const holdId = randomUUID();
+    await prisma.landingHold.create({
+      data: {
+        id: holdId, ownerId, repoKey: line.repoUrl, branchRef: 'refs/heads/main', projectId: a.project.projectId, rootCandidateId: a.id,
+        candidateId: a.id, state: 'HELD', requestedAt: new Date(), approvedAt: new Date(), takingAt: new Date(), heldAt: new Date(),
+        limitMinutes: 60, expiresAt: new Date(Date.now() + 3_600_000),
+      },
+    });
     const answer = await attest(held, carry);
     assert.deepEqual(answer, { candidateId: childId, candidateRef: candidateHoldingRef(childId) });
+    const hold = await prisma.landingHold.findUniqueOrThrow({ where: { id: holdId } });
+    assert.deepEqual([hold.state, hold.candidateId], ['HELD', childId], 'its hold on the branch goes on with the carried one');
 
     // The checked candidate has left the line, and is otherwise what it was: its plan and receipts included.
     const parent = await rowOf(a.id);
