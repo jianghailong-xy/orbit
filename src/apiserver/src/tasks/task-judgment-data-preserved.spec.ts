@@ -4353,7 +4353,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2487 adds the admins' answer, the page, the client and the screenshots to `help_ask_feedback`, and lets its
       // admin_id be NULL. It writes that table's rows alone; its foreign key to `task` stays, and no trigger, function
       // or DONE fence is touched.
-      '2487_user_feedback'],
+      '2487_user_feedback',
+      // 2489 adds five nullable columns with no default to managed_sandbox, and their enum: what a sandbox remembers of its
+      // preview's files. No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
+      '2489_sandbox_kept_mount'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
