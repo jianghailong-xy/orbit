@@ -1,10 +1,10 @@
 import { createPortal } from 'react-dom';
 import { useRightSlot } from '../lib/rightSlot';
 import { useCallback, useState } from 'react';
+import { HeaderBackIcon, HeaderCloseIcon, HeaderOpenIcon } from './SessionHeaderIcons';
 import { SidePanel } from './ui/SidePanel';
 import { PANEL_BREAKPOINT, useSideFit } from '../lib/panelLayout';
 import { useHelpPanelWidth } from '../lib/helpPanelWidth';
-import { CloseOutlined, ExportOutlined, LeftOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { HELP_PATH, useHelpDrawer } from '../lib/helpDrawer';
@@ -54,14 +54,14 @@ function OpenHelpDrawer() {
         {help.slug && (
           <Tooltip content={t('common.helpDrawerAllArticles')}>
             <button type="button" className="help-drawer-icon" aria-label={t('common.helpDrawerAllArticles')} onClick={() => help.openHelp({ slug: null })}>
-              <LeftOutlined />
+              <HeaderBackIcon />
             </button>
           </Tooltip>
         )}
         {below?.backLabel && (
           <Tooltip content={t('common.helpDrawerBackTo', { label: below.backLabel })}>
             <button type="button" className="help-drawer-icon" aria-label={t('common.helpDrawerBackTo', { label: below.backLabel })} onClick={back}>
-              <LeftOutlined />
+              <HeaderBackIcon />
             </button>
           </Tooltip>
         )}
@@ -73,12 +73,12 @@ function OpenHelpDrawer() {
             aria-label={t('common.helpDrawerOpenInCenter')}
             onClick={() => leaveTo(reading ? helpArticlePath(reading) : HELP_PATH)}
           >
-            <ExportOutlined />
+            <HeaderOpenIcon />
           </button>
         </Tooltip>
         <Tooltip content={t('common.close')}>
           <button type="button" className="help-drawer-icon" aria-label={t('common.helpDrawerCloseAria')} onClick={help.closeHelp}>
-            <CloseOutlined />
+            <HeaderCloseIcon />
           </button>
         </Tooltip>
       </header>

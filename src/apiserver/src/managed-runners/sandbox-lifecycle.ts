@@ -375,6 +375,11 @@ export class SandboxLifecycle {
   onChange: (sandboxId: string) => void = () => undefined;
   /** Told when a sandbox became RUNNING or FAILED, ran out of memory, or stopped unasked: the sweep tells its session (§6). */
   onEvent: (row: ManagedSandbox, event: SandboxEvent) => void = () => undefined;
+  /**
+   * The events whose session could not be told, by sandbox, the newest only: the sweep tries each again (§6). In memory:
+   * an apiserver that ends takes them with it.
+   */
+  readonly untold = new Map<string, { event: SandboxEvent; since: Date }>();
   /** Off: the switch is off (§3), and no create or wake is accepted; stops and purges go on. */
   readonly enabled: boolean;
   /** The sandboxes' preview routes: exposed again on each run, and deleted with their sandbox. */
@@ -2161,7 +2166,8 @@ export class SandboxLifecycle {
       const row = await this.prisma.managedSandbox.findUnique({ where: { id: sandboxId } });
       if (row && !(await wokenByOwner(this.prisma, row))) this.onEvent(row, event);
     } catch (error) {
-      this.log.error(`sandbox ${sandboxId}: its ${event} notice was not sent: ${(error as Error).message}`);
+      this.untold.set(sandboxId, { event, since: this.now() });
+      this.log.error(`sandbox ${sandboxId}: its ${event} notice was not sent, tried again next minute: ${(error as Error).message}`);
     }
   }
 

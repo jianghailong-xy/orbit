@@ -6,6 +6,7 @@ import {
   CheckOutlined,
   ClockCircleOutlined,
   CloudOutlined,
+  DatabaseOutlined,
   DesktopOutlined,
   DownloadOutlined,
   ExclamationCircleFilled,
@@ -17,7 +18,6 @@ import {
   MenuUnfoldOutlined,
   MoonOutlined,
   MoreOutlined,
-  OrderedListOutlined,
   PlusOutlined,
   QuestionCircleOutlined,
   SettingOutlined,
@@ -119,7 +119,8 @@ import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 import { HELP_PATH } from '../lib/helpDrawer';
 import { useGuide } from '../lib/guide';
 import { useGuideAvailable } from '../lib/guideSwitch';
-import { MODEL_ROUTING_PAGE } from '../pages/settings/settingsIndex';
+import { availableResourcePages } from '../pages/settings/settingsIndex';
+import { RESOURCE_ICONS } from './settings/resourceIcons';
 import { useTeam } from '../lib/accounts';
 import { AccountMark, teamVars } from './accounts/AccountMark';
 import { useAccountSwitcher } from './accounts/AccountSwitcher';
@@ -451,6 +452,11 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   // Nor a Files row on a server without Drive (ORBIT_DRIVE_ENABLED), nor while that is still being read.
   const drive = useDriveEnabled();
   const topItems = TOP.filter((t) => (t.key !== 'wiki' || wikiShown(wikiSpaces)) && (t.key !== 'drive' || drive.enabled));
+  const resourcePages = availableResourcePages({
+    drive: drive.enabled,
+    sandboxes: me.data?.sandboxesAvailable === true,
+    services: me.data?.servicesAvailable === true,
+  });
 
   // The open workspace comes from /workspaces/<id>; behind a /sessions/<id> link, resolve
   // it from that session so its row highlights there too. The session query reuses
@@ -1391,30 +1397,28 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                   ),
                   onSelect: () => navigate('/settings/machines/new'),
                 },
-            // Model routing, one step from anywhere: its end column says how routing runs now, Off or the Optimize For
-            // it routes by (absent means on, and Balance).
-            {
-              key: 'model-routing',
-              icon: <OrderedListOutlined />,
-              textValue: t(MODEL_ROUTING_PAGE.labelKey),
-              label: (
-                <span className="tp-account-appearance-label">
-                  <span>{t(MODEL_ROUTING_PAGE.labelKey)}</span>
-                  <span className="tp-account-current-theme">
-                    {me.data?.preferences?.modelRouting === false
-                      ? t('common.off')
-                      : t(
-                          me.data?.preferences?.optimizeFor === 'cost'
-                            ? 'settings.optimizeCost'
-                            : me.data?.preferences?.optimizeFor === 'intelligence'
-                              ? 'settings.optimizeIntelligence'
-                              : 'settings.optimizeBalance',
-                        )}
-                  </span>
-                </span>
-              ),
-              onSelect: () => navigate(MODEL_ROUTING_PAGE.path),
-            },
+            // Settings' Resources pages, a level down (docs/mocks/account-menu-resources, A). No row where the server has none.
+            ...(resourcePages.length > 0
+              ? [
+                  {
+                    key: 'resources',
+                    icon: <DatabaseOutlined />,
+                    label: t('settings.groupResources'),
+                    children: resourcePages.map((page) => ({
+                      key: page.path,
+                      textValue: t(page.labelKey),
+                      label: (
+                        <span className="tp-account-machine-os">
+                          {RESOURCE_ICONS[page.path]}
+                          {t(page.labelKey)}
+                        </span>
+                      ),
+                      onSelect: () => navigate(page.path),
+                    })),
+                    popupClassName: 'tp-account-submenu',
+                  },
+                ]
+              : []),
             // Native client downloads (Mac, iPhone/iPad, Android), one click from the account menu.
             {
               key: 'download-apps',

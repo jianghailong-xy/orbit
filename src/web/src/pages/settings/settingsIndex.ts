@@ -40,6 +40,15 @@ export const RESOURCE_PAGES = [
   { path: '/settings/apps', label: 'Apps', labelKey: 'settings.pageServices' },
 ] as const;
 
+/** The Resources pages this server has: Settings' nav and the account menu list the same ones. */
+export const availableResourcePages = (has: { drive: boolean; sandboxes: boolean; services: boolean }) =>
+  RESOURCE_PAGES.filter(
+    (page) =>
+      (has.drive || page.path !== '/settings/storage') &&
+      (has.sandboxes || page.path !== '/settings/sandboxes') &&
+      (has.services || page.path !== '/settings/apps'),
+  );
+
 /**
  * Providers → Model routing: each model's tier beside how its runs went, and the account's routing switches (Route
  * by tier, Optimize For). It holds what Model tiers and the Routing report were.

@@ -758,7 +758,8 @@ from their own terminal (S17) runs for no session.
 - **Notices.** Five minutes before a TTL or idle stop, the session is told, in the way a `bg_run` job reports. A
   sandbox that becomes `RUNNING` or `FAILED` after `sandbox_create` or `sandbox_wake` wakes its session with the
   result, and so does one that ran out of memory, or a wake there was no room for. S29 adds one notice, for a
-  sandbox that joins the queue after its receipt said otherwise, and new words for the others (§16.5).
+  sandbox that joins the queue after its receipt said otherwise, and new words for the others (§16.5). A notice that
+  could not be sent is tried again every minute for an hour, while what it says still holds.
 - **A managed runner stays awake while a sandbox runs for one of its sessions.** `SANDBOX` is a new
   `ManagedRunnerWork` reason for the sleep decision only, not `WAKING_WORK` (`managed-runner-work.ts:124`). A stopped
   sandbox holds nothing awake. A sandbox running for a session on a self-registered machine, or for no session, holds
