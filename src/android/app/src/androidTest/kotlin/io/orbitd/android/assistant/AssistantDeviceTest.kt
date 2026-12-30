@@ -78,8 +78,8 @@ class AssistantDeviceTest {
         compose.onNodeWithTag("assistant-input").performTextInput("A draft")
         back(); if (exists("assistant-sheet")) back() // the first closes the keyboard where one is up
         gone("assistant-sheet")
-        compose.onNodeWithContentDescription("Open navigation").performClick()
-        await("drawer:assistant"); tap("drawer:assistant"); await("assistant-input")
+        // The drawer it was opened from is still open under it.
+        tap("drawer:assistant"); await("assistant-input")
         compose.onNodeWithTag("assistant-input").assertTextContains("A draft")
         compose.activityRule.scenario.recreate()
         await("assistant-input"); compose.onNodeWithTag("assistant-input").assertTextContains("A draft"); capture("14-draft-kept")
@@ -89,8 +89,13 @@ class AssistantDeviceTest {
         compose.onNodeWithTag("assistant-input").performTextInput(question)
         tap("assistant-send")
     }
-    /** Pressed where it stands; a card's button is in the thread, which scrolls. */
-    private fun tap(tag: String) { compose.waitForIdle(); compose.onNodeWithTag(tag).performClick() }
+    /** A card's button is in the thread, which scrolls; the header's and the composer's are not. */
+    private fun tap(tag: String) {
+        compose.waitForIdle()
+        val node = compose.onNodeWithTag(tag)
+        if (compose.onAllNodes(hasTestTag(tag) and hasAnyAncestor(hasTestTag("assistant-thread"))).fetchSemanticsNodes().isNotEmpty()) node.performScrollTo()
+        node.performClick()
+    }
     private fun exists(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun await(tag: String) = compose.waitUntil(30_000) { exists(tag) }
     private fun gone(tag: String) = compose.waitUntil(10_000) { !exists(tag) }
