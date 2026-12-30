@@ -1,5 +1,6 @@
 package io.orbitd.android.management
 
+import io.orbitd.android.awaitSignedIn
 import io.orbitd.android.pickFromSessionOptions
 import io.orbitd.android.hasRowMenu
 import io.orbitd.android.openRowMenu
@@ -195,7 +196,7 @@ class ManagementShellTest {
         compose.waitUntil(60_000) { app().session.state.value is AuthState.SignedOut }
         app().realtime.setNetwork(true, "fixture")
         runBlocking { fixture.signIn(app().session) }
-        compose.waitUntil(60_000) { app().session.state.value is AuthState.SignedIn && app().realtime.state.value.directoryFresh }
+        compose.awaitSignedIn()
         compose.waitUntil(60_000) { compose.onAllNodesWithTag("directory-list").fetchSemanticsNodes().isNotEmpty() }
     }
     /** The machine's own row on Settings: a workspace's row under Workspaces names the same machine. */
