@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api, ApiError, tokenUserId, type ApprovalInfo, type SessionListItem } from '../api';
 import { ACCOUNT_HEADER, useTeam, type Account, type AccountRole } from './accounts';
 import { routeId } from './idCodec';
+import { useLocale } from './locale';
 import type { OpenListAnswer } from './openListDelta';
 import { sessionNeedsOwner } from './sessionGrouping';
 
@@ -140,6 +141,26 @@ export function useTeamPeople(): { members: TeamMember[]; nameOf: (userId: strin
       const member = userId ? members.find((each) => routeId(each.userId) === routeId(userId)) : undefined;
       return member ? member.name || member.email : null;
     },
+  };
+}
+
+/**
+ * Whom a record of a decision names: null when it was the reader, or in a personal account, where the sentence says
+ * "you"; else the words for the member who decided, for the sentence's `ByMember` twin.
+ */
+export type DecidedBy = (userId: string | null | undefined) => string | null;
+/** Everything was decided by the reader: a personal account, and the sentences' own default. */
+export const DECIDED_BY_READER: DecidedBy = () => null;
+
+export function useDecidedBy(): DecidedBy {
+  const { t } = useLocale();
+  const team = useTeam();
+  const { members, nameOf } = useTeamPeople();
+  if (!team) return DECIDED_BY_READER;
+  return (userId) => {
+    if (isMe(userId)) return null;
+    if (!userId) return t('sessions.deciderMember');
+    return nameOf(userId) ?? t(members.length > 0 ? 'sessions.deciderFormerMember' : 'sessions.deciderAnotherMember');
   };
 }
 

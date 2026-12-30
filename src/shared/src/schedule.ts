@@ -464,6 +464,8 @@ export const SCHEDULE_COPY = {
   },
   history: {
     who: { USER: 'projects.scheduleHistoryWhoUser', SESSION: 'projects.scheduleHistoryWhoSession', RUN: 'projects.scheduleHistoryWhoRun', ALLOWED: 'projects.scheduleHistoryWhoAllowed' },
+    /** In a team, of a member other than the reader: a card's Allow names them; a change by hand keeps nobody. */
+    whoMember: { USER: 'projects.scheduleHistoryWhoMember', ALLOWED: 'projects.scheduleHistoryWhoAllowedByMember' },
     fields: {
       title: 'projects.scheduleHistoryFieldsTitle',
       prompt: 'projects.scheduleHistoryFieldsPrompt',
@@ -507,6 +509,7 @@ export const SCHEDULE_COPY = {
     ended: 'projects.scheduleRecordEnded',
     byThisRun: 'projects.scheduleRecordByThisRun',
     byYou: 'projects.scheduleRecordByYou',
+    byMember: 'projects.scheduleRecordByMember',
     byASession: 'projects.scheduleRecordByASession',
   },
   createCard: {
@@ -2538,11 +2541,13 @@ export type ScheduleHistoryWho = 'USER' | 'SESSION' | 'RUN' | 'ALLOWED';
 
 /**
  * Who a history entry names: You, Session or Run — and You allowed for a change a session or a run asked for that
- * grew the envelope, which only the owner's Allow can apply (§4).
+ * grew the envelope, which only the owner's Allow can apply (§4). `member` is a team's word for the person, by the id
+ * the record names; null where the sentence says "you".
  */
 export function scheduleHistoryWho(
-  record: Pick<ScheduleChangeRecord, 'changedBy' | 'before' | 'after'>,
+  record: Pick<ScheduleChangeRecord, 'changedBy' | 'before' | 'after' | 'allowedByUserId'>,
   t: TranslateFn = englishT,
+  member: (userId: string | null | undefined) => string | null = () => null,
 ): {
   who: ScheduleHistoryWho;
   text: string;
@@ -2551,8 +2556,11 @@ export function scheduleHistoryWho(
     const before = record.before?.envelope as ScheduleEnvelope | undefined;
     const after = record.after?.envelope as ScheduleEnvelope | undefined;
     if (before && after && scheduleWidenedParts(before, after).length > 0) {
-      return { who: 'ALLOWED', text: t(C.history.who.ALLOWED) };
+      const name = member(record.allowedByUserId);
+      return { who: 'ALLOWED', text: name ? t(C.history.whoMember.ALLOWED, { name }) : t(C.history.who.ALLOWED) };
     }
+  } else if (member(null)) {
+    return { who: 'USER', text: t(C.history.whoMember.USER) };
   }
   return { who: record.changedBy, text: t(C.history.who[record.changedBy]) };
 }
@@ -2689,10 +2697,13 @@ export function scheduleChangeLineText(
   record: Pick<ScheduleChangeRecord, 'title' | 'before' | 'after' | 'revision' | 'changedBy'>,
   names: Record<string, string> = {},
   t: TranslateFn = englishT,
+  member: (userId: string | null | undefined) => string | null = () => null,
 ): string {
   if (record.after?.state === 'ENDED') {
     const reason = endedReasonText(record.after.endedReason, t);
-    const by = t(record.changedBy === 'RUN' ? C.record.byThisRun : record.changedBy === 'USER' ? C.record.byYou : C.record.byASession);
+    const name = record.changedBy === 'USER' ? member(null) : null;
+    const by = name ? t(C.record.byMember, { name })
+      : t(record.changedBy === 'RUN' ? C.record.byThisRun : record.changedBy === 'USER' ? C.record.byYou : C.record.byASession);
     return t(C.record.ended, { title: record.title, reason, by });
   }
   const parts = scheduleRecordParts(record, names, t);

@@ -49,6 +49,7 @@ import {
   type OwnerRequestSecretKey,
   type OwnerRequestSecretSpec,
   type OwnerRequestStep,
+  endedBy,
   resolutionProgressCopy,
   type ResolutionTurnProgress,
 } from '../lib/ownerRequests';
@@ -81,6 +82,7 @@ import { LandingPolicyChangeAsked, LandingPolicyChangeCard, LandingPolicyChangeF
 import { ProjectReopenCard, ProjectReopenFolded } from './ProjectReopenCard';
 import './OwnerRequest.css';
 import { useMachineName } from '../lib/managedRunner';
+import { DECIDED_BY_READER, type DecidedBy, useDecidedBy } from '../lib/teamAccount';
 
 /**
  * What a session asked the owner to do, as a card in the conversation that asked and in the
@@ -410,6 +412,7 @@ function RequestAsked({ request: given, runner }: { request: OwnerRequest; runne
   const options = request.options ?? [];
   const picked = request.answer?.option;
   const said = request.answer?.text?.trim() || null;
+  const name = useDecidedBy()(request.resolvedByUserId);
   const git = request.kind === 'GIT_IDENTITY' ? (request.payload as GitIdentityPayload | null) : null;
   return (
     <>
@@ -435,7 +438,7 @@ function RequestAsked({ request: given, runner }: { request: OwnerRequest; runne
               recommended={index === request.recommendedOption}
               chosen={index === picked}
               said={index === picked ? said : null}
-              saidLabel={t('sessions.approvalCoordinatorYourNote')}
+              saidLabel={name ? t('sessions.approvalCoordinatorMemberNote', { name }) : t('sessions.approvalCoordinatorYourNote')}
             />
           ))}
           {picked === undefined && said ? (
@@ -1186,11 +1189,6 @@ function outcomeLine(request: OwnerRequest, runner: string, t: TranslateFn): str
   return t(request.kind === 'CONFIRM' ? 'sessions.ownerRequestConfirmed' : 'sessions.ownerRequestMarkedDone');
 }
 
-function endedBy(request: OwnerRequest, t: TranslateFn): string | null {
-  if (request.state === 'EXPIRED') return null;
-  return t(request.resolvedByUserId ? 'sessions.ownerRequestByYou' : 'sessions.ownerRequestBySession');
-}
-
 const GRANT_ENDINGS = {
   TASK_ENDED: 'sessions.ownerRequestGrantTaskEnded',
   SESSION_ENDED: 'sessions.ownerRequestGrantSessionEnded',
@@ -1286,6 +1284,7 @@ function ResolutionProgressLine({ progress, now }: { progress: ResolutionTurnPro
 
 function AgentRequestResolved({ request: given, now }: { request: OwnerRequest; now: number }): JSX.Element {
   const { t } = useLocale();
+  const decidedBy = useDecidedBy();
   const door = useSecretDoor(given);
   const request = door.current;
   // A delivered key's whole story on a DONE request; on any other ending, only a removal the owner must be told of —
@@ -1294,7 +1293,7 @@ function AgentRequestResolved({ request: given, now }: { request: OwnerRequest; 
   const grant = held && (request.state === 'DONE' || removalToTell(held)) ? held : null;
   const runner = useRunnerName(request.kind === 'SECRET' ? request.secretSpec?.runnerId : request.kind === 'CHANGE' ? request.changeSpec?.runnerId : undefined);
   const when = request.resolvedAt ? decisionReceiptTime(request.resolvedAt, new Date(now)) : null;
-  const by = [endedBy(request, t), when].filter(Boolean).join(' · ');
+  const by = [endedBy(request, t, decidedBy), when].filter(Boolean).join(' · ');
   const device = deviceLabel(request.resolvedClient, t);
   const via = device ? t('sessions.ownerRequestVia', { device }) : null;
   const progress = useContext(ResolutionTurnsCtx).get(request.id);

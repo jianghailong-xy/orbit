@@ -1605,7 +1605,7 @@ export interface ProjectOpenItemsView<Instant = string> {
    */
   recordAsDone?: { escalatedAt: Instant } | null;
   /** The owner's latest Not yet answer, until a newer done request is filed. */
-  latestDoneRequestDecline?: { note: string; declinedAt: Instant } | null;
+  latestDoneRequestDecline?: { note: string; declinedAt: Instant; decidedByUserId?: string | null } | null;
   /** Latest platform-superseded request, for 24 hours or until a newer request is filed. */
   latestDoneRequestSuperseded?: { reason: string; supersededAt: Instant } | null;
   /**

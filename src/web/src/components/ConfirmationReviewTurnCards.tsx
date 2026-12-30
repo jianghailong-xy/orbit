@@ -14,6 +14,7 @@ import { AppLink } from './AppLink';
 import { Button } from './ui/Button';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
 import { reviewDue } from './OwnerConfirmationReview';
+import { useDecidedBy } from '../lib/teamAccount';
 
 /**
  * The three turns a confirmation review puts into a conversation, drawn as the cards they are rather
@@ -177,6 +178,7 @@ export function YouConfirmedCard({
 }) {
   const { t, resolved } = useLocale();
   const task = routeId(card.taskId);
+  const name = useDecidedBy()(card.decidedById);
   return (
     <div className="crc-wrap">
       <div
@@ -186,7 +188,7 @@ export function YouConfirmedCard({
       >
         <div className="crc-head">
           <span className="crc-mark"><CheckCircleFilled /></span>
-          <span>{t('projects.confirmReviewYouConfirmed')}</span>
+          <span>{name ? t('projects.confirmReviewMemberConfirmed', { name }) : t('projects.confirmReviewYouConfirmed')}</span>
           <span className="crc-when">{decisionReceiptTime(card.decidedAt, undefined, dateLocales(resolved))}</span>
         </div>
         <div className="crc-title">

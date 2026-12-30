@@ -46,6 +46,7 @@ import { api, ApiError, sendTurn } from '../api';
 import { routeId } from './idCodec';
 import { currentTranslator, englishTranslator, type Translator } from './localeState';
 import { compatibleUuid } from './uuid';
+import { DECIDED_BY_READER, type DecidedBy } from './teamAccount';
 
 type WikiT = Translator['t'];
 const enT: WikiT = englishTranslator.t;
@@ -942,13 +943,14 @@ const STATE_TONE: Record<WikiChatDraftView['state'], WikiChatTone> = {
 };
 
 export function wikiChatCardLook(
-  view: Pick<WikiChatDraftView, 'kind' | 'state' | 'undoable' | 'rewrite' | 'label' | 'ops'> & { held?: WikiChatDraftView['held'] },
+  view: Pick<WikiChatDraftView, 'kind' | 'state' | 'undoable' | 'rewrite' | 'label' | 'ops' | 'decidedById'> & { held?: WikiChatDraftView['held'] },
   t: WikiT = activeT(),
+  decidedBy: DecidedBy = DECIDED_BY_READER,
 ): WikiChatCardLook {
   const inReview = wikiChatAppliedInReview(view.state, view.ops);
   const all = wikiChatCardActions(wikiChatCardOf(view));
   return {
-    title: wikiChatCardTitle(view.state, view.label, inReview, t),
+    title: wikiChatCardTitle(view.state, view.label, inReview, t, decidedBy(view.decidedById)),
     tone: inReview ? 'amber' : STATE_TONE[view.state],
     quiet: view.state !== 'draft' && view.state !== 'changed',
     note: cardNote(view, inReview, t),

@@ -183,6 +183,7 @@ object Projects {
     const val taskRefusalForkOutside = "projects.taskRefusalForkOutside"
     const val taskRefusalDefault = "projects.taskRefusalDefault"
     const val doneDeclineHeading = "projects.doneDeclineHeading"
+    const val doneDeclineHeadingByMember = "projects.doneDeclineHeadingByMember"
     const val doneDeclineHint = "projects.doneDeclineHint"
     const val doneCardHeading = "projects.doneCardHeading"
     const val doneCardRecordHeading = "projects.doneCardRecordHeading"
@@ -213,8 +214,10 @@ object Projects {
     const val doneCheckOnProjectBranchGroup = "projects.doneCheckOnProjectBranchGroup"
     const val doneCheckOnProjectBranchNoMerge = "projects.doneCheckOnProjectBranchNoMerge"
     const val doneCardReceipt = "projects.doneCardReceipt"
+    const val doneCardReceiptByMember = "projects.doneCardReceiptByMember"
     const val doneCardGapsAccepted = "projects.doneCardGapsAccepted"
     const val doneCardSeeAccepted = "projects.doneCardSeeAccepted"
+    const val doneCardSeeAcceptedByMember = "projects.doneCardSeeAcceptedByMember"
     const val doneCardReopen = "projects.doneCardReopen"
     const val doneCardExplanation = "projects.doneCardExplanation"
     const val doneCardNotYetHint = "projects.doneCardNotYetHint"
@@ -225,6 +228,7 @@ object Projects {
     const val criteriaMovedOutUnnumbered = "projects.criteriaMovedOutUnnumbered"
     const val criteriaMovedFrom = "projects.criteriaMovedFrom"
     const val criteriaMovedByYou = "projects.criteriaMovedByYou"
+    const val criteriaMovedByMember = "projects.criteriaMovedByMember"
     const val confirmSheetScreenshot = "projects.confirmSheetScreenshot"
     const val confirmSheetAttach = "projects.confirmSheetAttach"
     const val confirmSheetDrop = "projects.confirmSheetDrop"
@@ -260,6 +264,7 @@ object Projects {
     const val criteriaModeConfirmationHint = "projects.criteriaModeConfirmationHint"
     const val criteriaModeNotChanged = "projects.criteriaModeNotChanged"
     const val criteriaConfirmedByYou = "projects.criteriaConfirmedByYou"
+    const val criteriaConfirmedByMember = "projects.criteriaConfirmedByMember"
     const val criteriaConfirmedByCoordinator = "projects.criteriaConfirmedByCoordinator"
     const val criteriaCheckPassed = "projects.criteriaCheckPassed"
     const val criteriaCheckFailed = "projects.criteriaCheckFailed"
@@ -290,6 +295,7 @@ object Projects {
     const val confirmSheetFootnote = "projects.confirmSheetFootnote"
     const val confirmSheetNotRecorded = "projects.confirmSheetNotRecorded"
     const val doneRowByYou = "projects.doneRowByYou"
+    const val doneRowByMember = "projects.doneRowByMember"
     const val doneRowByCoordinator = "projects.doneRowByCoordinator"
     const val doneRowCheckPass = "projects.doneRowCheckPass"
     const val doneRowCheckFailed = "projects.doneRowCheckFailed"
@@ -297,6 +303,7 @@ object Projects {
     const val doneRowStale = "projects.doneRowStale"
     const val doneRowChecking = "projects.doneRowChecking"
     const val doneRowConfirmedByYou = "projects.doneRowConfirmedByYou"
+    const val doneRowConfirmedByMember = "projects.doneRowConfirmedByMember"
     const val doneRowConfirmedByCoordinator = "projects.doneRowConfirmedByCoordinator"
     const val doneRowConfirmedByCheck = "projects.doneRowConfirmedByCheck"
     const val acceptStandingMixed = "projects.acceptStandingMixed"
@@ -336,6 +343,7 @@ object Projects {
     const val doneWhyNotMetDetail = "projects.doneWhyNotMetDetail"
     const val doneWhyNotMet = "projects.doneWhyNotMet"
     const val doneProjectRecordedByYou = "projects.doneProjectRecordedByYou"
+    const val doneProjectRecordedByMember = "projects.doneProjectRecordedByMember"
     const val doneProjectRecordedByOrbit = "projects.doneProjectRecordedByOrbit"
     const val doneReadyToClose = "projects.doneReadyToClose"
     const val doneProjectCoordinatorAsked = "projects.doneProjectCoordinatorAsked"
@@ -351,6 +359,7 @@ object Projects {
     const val doneCardStandsInWay = "projects.doneCardStandsInWay"
     const val doneCardShowAll = "projects.doneCardShowAll"
     const val doneCardDerivedFrom = "projects.doneCardDerivedFrom"
+    const val doneCardDerivedFromMember = "projects.doneCardDerivedFromMember"
     const val criteriaScreenshots = "projects.criteriaScreenshots"
     const val criteriaMoveOpenTasks = "projects.criteriaMoveOpenTasks"
     const val criteriaMoveConfirmNew = "projects.criteriaMoveConfirmNew"
@@ -392,6 +401,7 @@ object Projects {
     const val doneOrbitOpenItems = "projects.doneOrbitOpenItems"
     const val doneOrbitCheckedLine = "projects.doneOrbitCheckedLine"
     const val doneOrbitConfirmedOn = "projects.doneOrbitConfirmedOn"
+    const val doneOrbitConfirmedOnByMember = "projects.doneOrbitConfirmedOnByMember"
     const val doneGapsNone = "projects.doneGapsNone"
     const val doneGapEvidence = "projects.doneGapEvidence"
     const val doneGapsHead = "projects.doneGapsHead"
@@ -667,9 +677,11 @@ object Projects {
     const val scheduleEndExtendAsk = "projects.scheduleEndExtendAsk"
     const val scheduleEndRemoveAsk = "projects.scheduleEndRemoveAsk"
     const val scheduleHistoryWhoUser = "projects.scheduleHistoryWhoUser"
+    const val scheduleHistoryWhoMember = "projects.scheduleHistoryWhoMember"
     const val scheduleHistoryWhoSession = "projects.scheduleHistoryWhoSession"
     const val scheduleHistoryWhoRun = "projects.scheduleHistoryWhoRun"
     const val scheduleHistoryWhoAllowed = "projects.scheduleHistoryWhoAllowed"
+    const val scheduleHistoryWhoAllowedByMember = "projects.scheduleHistoryWhoAllowedByMember"
     const val scheduleHistoryFieldsTitle = "projects.scheduleHistoryFieldsTitle"
     const val scheduleHistoryFieldsPrompt = "projects.scheduleHistoryFieldsPrompt"
     const val scheduleHistoryFieldsReadBack = "projects.scheduleHistoryFieldsReadBack"
@@ -706,6 +718,7 @@ object Projects {
     const val scheduleRecordEnded = "projects.scheduleRecordEnded"
     const val scheduleRecordByThisRun = "projects.scheduleRecordByThisRun"
     const val scheduleRecordByYou = "projects.scheduleRecordByYou"
+    const val scheduleRecordByMember = "projects.scheduleRecordByMember"
     const val scheduleRecordByASession = "projects.scheduleRecordByASession"
     const val scheduleCreateCardTitle = "projects.scheduleCreateCardTitle"
     const val scheduleCreateCardWhen = "projects.scheduleCreateCardWhen"
@@ -861,6 +874,7 @@ object Projects {
     const val conditionEvery = "projects.conditionEvery"
     const val conditionEveryNoRunner = "projects.conditionEveryNoRunner"
     const val conditionApproved = "projects.conditionApproved"
+    const val conditionApprovedByMember = "projects.conditionApprovedByMember"
     const val conditionHistoryFired = "projects.conditionHistoryFired"
     const val conditionHistoryFiredAgain = "projects.conditionHistoryFiredAgain"
     const val conditionHistoryReadyAgain = "projects.conditionHistoryReadyAgain"
@@ -1055,6 +1069,7 @@ object Projects {
     const val evidenceReceiptReasonLabel = "projects.evidenceReceiptReasonLabel"
     const val evidenceReceiptNoteLabel = "projects.evidenceReceiptNoteLabel"
     const val evidenceReceiptByYou = "projects.evidenceReceiptByYou"
+    const val evidenceReceiptByMember = "projects.evidenceReceiptByMember"
     const val evidenceReceiptByAgent = "projects.evidenceReceiptByAgent"
     const val evidenceReceiptReason = "projects.evidenceReceiptReason"
     const val evidenceReceiptNote = "projects.evidenceReceiptNote"
@@ -1291,6 +1306,7 @@ object Projects {
     const val mergeWaitingForYou = "projects.mergeWaitingForYou"
     const val mergeAutomatically = "projects.mergeAutomatically"
     const val mergeByYou = "projects.mergeByYou"
+    const val mergeByMember = "projects.mergeByMember"
     const val mergeMergedInto = "projects.mergeMergedInto"
     const val mergeAsked = "projects.mergeAsked"
     const val mergeNotMerged = "projects.mergeNotMerged"
@@ -1832,10 +1848,13 @@ object Projects {
     const val taskEvidenceAwaiting = "projects.taskEvidenceAwaiting"
     const val taskEvidenceMetaSubmitted = "projects.taskEvidenceMetaSubmitted"
     const val taskEvidenceMetaAcceptedYou = "projects.taskEvidenceMetaAcceptedYou"
+    const val taskEvidenceMetaAcceptedMember = "projects.taskEvidenceMetaAcceptedMember"
     const val taskEvidenceMetaAcceptedAgent = "projects.taskEvidenceMetaAcceptedAgent"
     const val taskEvidenceMetaSentBackYou = "projects.taskEvidenceMetaSentBackYou"
+    const val taskEvidenceMetaSentBackMember = "projects.taskEvidenceMetaSentBackMember"
     const val taskEvidenceMetaSentBackAgent = "projects.taskEvidenceMetaSentBackAgent"
     const val taskEvidenceByYou = "projects.taskEvidenceByYou"
+    const val taskEvidenceByMember = "projects.taskEvidenceByMember"
     const val taskEvidenceByAgent = "projects.taskEvidenceByAgent"
     const val taskEvidenceSubmittedAt = "projects.taskEvidenceSubmittedAt"
     const val taskEvidenceShowAll = "projects.taskEvidenceShowAll"
@@ -1945,8 +1964,10 @@ object Projects {
     const val taskFiledFromHint = "projects.taskFiledFromHint"
     const val taskActivitySubmitted = "projects.taskActivitySubmitted"
     const val taskActivityAcceptedYou = "projects.taskActivityAcceptedYou"
+    const val taskActivityAcceptedMember = "projects.taskActivityAcceptedMember"
     const val taskActivityAcceptedAgent = "projects.taskActivityAcceptedAgent"
     const val taskActivitySentBackYou = "projects.taskActivitySentBackYou"
+    const val taskActivitySentBackMember = "projects.taskActivitySentBackMember"
     const val taskActivitySentBackAgent = "projects.taskActivitySentBackAgent"
     const val taskRunAgain = "projects.taskRunAgain"
     const val taskFollow = "projects.taskFollow"
@@ -2049,6 +2070,7 @@ object Projects {
     const val confirmAlreadyConfirmed = "projects.confirmAlreadyConfirmed"
     const val confirmReceiptUnchanged = "projects.confirmReceiptUnchanged"
     const val confirmReceiptByYouAt = "projects.confirmReceiptByYouAt"
+    const val confirmReceiptByMemberAt = "projects.confirmReceiptByMemberAt"
     const val confirmProvenanceTitle = "projects.confirmProvenanceTitle"
     const val confirmChangedSince = "projects.confirmChangedSince"
     const val confirmStateNotStarted = "projects.confirmStateNotStarted"
@@ -2218,6 +2240,7 @@ object Projects {
     const val landingReviewDeclineNote = "projects.landingReviewDeclineNote"
     const val landingReviewDecline = "projects.landingReviewDecline"
     const val landingReviewYouDeclined = "projects.landingReviewYouDeclined"
+    const val landingReviewMemberDeclined = "projects.landingReviewMemberDeclined"
     const val landingReviewDeclined = "projects.landingReviewDeclined"
     const val landingReviewCoordinatorStopped = "projects.landingReviewCoordinatorStopped"
     const val landingReviewCoordinatorStoppedTail = "projects.landingReviewCoordinatorStoppedTail"
@@ -2571,8 +2594,11 @@ object Projects {
     const val startStartedShowMore = "projects.startStartedShowMore"
     const val startStartedMoreInProject = "projects.startStartedMoreInProject"
     const val startStartedBySwitch = "projects.startStartedBySwitch"
+    const val startStartedBySwitchByMember = "projects.startStartedBySwitchByMember"
     const val startStartedByYou = "projects.startStartedByYou"
+    const val startStartedByMember = "projects.startStartedByMember"
     const val startStartedByConfirming = "projects.startStartedByConfirming"
+    const val startStartedByMemberConfirming = "projects.startStartedByMemberConfirming"
     const val startStartedHeldLead = "projects.startStartedHeldLead"
     const val landingPageChip = "projects.landingPageChip"
     const val landingPageRunByOrbit = "projects.landingPageRunByOrbit"
@@ -3188,6 +3214,7 @@ object Projects {
     const val projectBlockerAutoResolved = "projects.projectBlockerAutoResolved"
     const val projectBlockerConditionGone = "projects.projectBlockerConditionGone"
     const val projectBlockerResolvedByYou = "projects.projectBlockerResolvedByYou"
+    const val projectBlockerResolvedByMember = "projects.projectBlockerResolvedByMember"
     const val projectBlockerNoReason = "projects.projectBlockerNoReason"
     const val projectBlockerResolvedByCoordinatorNote = "projects.projectBlockerResolvedByCoordinatorNote"
     const val projectBlockerResolvedByCoordinator = "projects.projectBlockerResolvedByCoordinator"
@@ -3277,6 +3304,7 @@ object Projects {
     const val projectLandingTookItRunner = "projects.projectLandingTookItRunner"
     const val projectLandingTookIt = "projects.projectLandingTookIt"
     const val projectLandingGenerationYou = "projects.projectLandingGenerationYou"
+    const val projectLandingGenerationMember = "projects.projectLandingGenerationMember"
     const val projectLandingGenerationCoordinator = "projects.projectLandingGenerationCoordinator"
     const val projectLandingWaited = "projects.projectLandingWaited"
     const val projectTallyCount = "projects.projectTallyCount"
@@ -3500,7 +3528,9 @@ object Projects {
     const val confirmIfJobsStop = "projects.confirmIfJobsStop"
     const val confirmTaskStale = "projects.confirmTaskStale"
     const val confirmTaskConfirmedByYou = "projects.confirmTaskConfirmedByYou"
+    const val confirmTaskConfirmedByMember = "projects.confirmTaskConfirmedByMember"
     const val confirmTaskSentBackByYou = "projects.confirmTaskSentBackByYou"
+    const val confirmTaskSentBackByMember = "projects.confirmTaskSentBackByMember"
     const val confirmTaskPreviewMeta = "projects.confirmTaskPreviewMeta"
     const val confirmTaskHeading = "projects.confirmTaskHeading"
     const val confirmTaskSendBackLabel = "projects.confirmTaskSendBackLabel"
@@ -3525,6 +3555,7 @@ object Projects {
     const val confirmReviewNeedsYouMore = "projects.confirmReviewNeedsYouMore"
     const val confirmReviewNothingNeedsYou = "projects.confirmReviewNothingNeedsYou"
     const val confirmReviewProblemsFound = "projects.confirmReviewProblemsFound"
+    const val confirmReviewProblemsFoundByMember = "projects.confirmReviewProblemsFoundByMember"
     const val confirmReviewNoAnswer = "projects.confirmReviewNoAnswer"
     const val confirmReviewWrittenFor = "projects.confirmReviewWrittenFor"
     const val confirmReviewDue = "projects.confirmReviewDue"
@@ -3560,6 +3591,7 @@ object Projects {
     const val confirmReviewBefore = "projects.confirmReviewBefore"
     const val confirmReviewRequested = "projects.confirmReviewRequested"
     const val confirmReviewYouConfirmed = "projects.confirmReviewYouConfirmed"
+    const val confirmReviewMemberConfirmed = "projects.confirmReviewMemberConfirmed"
     const val confirmReviewAnswersToReviewer = "projects.confirmReviewAnswersToReviewer"
     const val confirmReviewerWasTold = "projects.confirmReviewerWasTold"
     const val listRunStarted = "projects.listRunStarted"
@@ -5310,6 +5342,7 @@ private fun putProjectsEn1(m: MutableMap<String, List<Node>>) {
     m["projects.taskRefusalForkOutside"] = listOf(Node.Text("A project with a repository binding starts every task from its own integration line rather than a session snapshot. Move the task outside this project or land the forking session first, then start it. Until then, a new start meets the same refusal."))
     m["projects.taskRefusalDefault"] = listOf(Node.Text("Check the refusal details above, fix the repository or workspace setup, then start it. Until then, a new start meets the same refusal."))
     m["projects.doneDeclineHeading"] = listOf(Node.Text("You said not yet"))
+    m["projects.doneDeclineHeadingByMember"] = listOf(Node.Text("Answered “not yet” by "), Node.Arg("name"))
     m["projects.doneDeclineHint"] = listOf(Node.Text("The card comes back after the coordinator changes something."))
     m["projects.doneCardHeading"] = listOf(Node.Text("Is this project done?"))
     m["projects.doneCardRecordHeading"] = listOf(Node.Text("Record as done?"))
@@ -5330,10 +5363,10 @@ private fun putProjectsEn1(m: MutableMap<String, List<Node>>) {
     m["projects.doneCardMissing"] = listOf(Node.Text("What’s missing before it’s done?"))
     m["projects.doneCardNotYetOptionalLabel"] = listOf(Node.Text("Tell the coordinator what’s next (optional)"))
     m["projects.doneCardNotYetOptionalPlaceholder"] = listOf(Node.Text("Optional note — leave blank to send the findings above to the coordinator"))
-    m["projects.doneCardNotYetEscalatedHint"] = listOf(Node.Text("Closes this card, clears Needs you, and wakes the coordinator with these findings. It won’t return until the project changes."))
 }
 
 private fun putProjectsEn2(m: MutableMap<String, List<Node>>) {
+    m["projects.doneCardNotYetEscalatedHint"] = listOf(Node.Text("Closes this card, clears Needs you, and wakes the coordinator with these findings. It won’t return until the project changes."))
     m["projects.doneCardKeepOpen"] = listOf(Node.Text("Keep project open"))
     m["projects.doneCardLandOnMain"] = listOf(Node.Text("Land project branch on "), Node.Arg("main"))
     m["projects.doneCardAskCoordinatorLand"] = listOf(Node.Text("Ask coordinator"))
@@ -5343,8 +5376,10 @@ private fun putProjectsEn2(m: MutableMap<String, List<Node>>) {
     m["projects.doneCheckOnProjectBranchGroup"] = listOf(Node.Arg("criteria"), Node.Text(" are on the project branch, not on "), Node.Arg("main"), Node.Text(" yet"))
     m["projects.doneCheckOnProjectBranchNoMerge"] = listOf(Node.Text("Recording it done does not merge this work into main."))
     m["projects.doneCardReceipt"] = listOf(Node.Text("You recorded this project done"))
+    m["projects.doneCardReceiptByMember"] = listOf(Node.Text("Project recorded done by "), Node.Arg("name"))
     m["projects.doneCardGapsAccepted"] = listOf(Node.Text("gaps accepted"))
     m["projects.doneCardSeeAccepted"] = listOf(Node.Text("See what you accepted"))
+    m["projects.doneCardSeeAcceptedByMember"] = listOf(Node.Text("See what was accepted"))
     m["projects.doneCardReopen"] = listOf(Node.Text("Reopen project"))
     m["projects.doneCardExplanation"] = listOf(Node.Text("Recording it done is yours. Orbit keeps your record — a later check won’t reopen the project unless the criteria change or one of their tasks is reopened."))
     m["projects.doneCardNotYetHint"] = listOf(Node.Text("Sends your note and this card’s facts to the coordinator. The card closes; it asks again when it has more."))
@@ -5355,6 +5390,7 @@ private fun putProjectsEn2(m: MutableMap<String, List<Node>>) {
     m["projects.criteriaMovedOutUnnumbered"] = listOf(Node.Text("A criterion moved to"))
     m["projects.criteriaMovedFrom"] = listOf(Node.Text("Moved from"))
     m["projects.criteriaMovedByYou"] = listOf(Node.Text("by you"))
+    m["projects.criteriaMovedByMember"] = listOf(Node.Text("by "), Node.Arg("name"))
     m["projects.confirmSheetScreenshot"] = listOf(Node.Text("Screenshot"))
     m["projects.confirmSheetAttach"] = listOf(Node.Text("Attach a screenshot"))
     m["projects.confirmSheetDrop"] = listOf(Node.Text("Drop an image or paste it here"))
@@ -5390,6 +5426,7 @@ private fun putProjectsEn2(m: MutableMap<String, List<Node>>) {
     m["projects.criteriaModeConfirmationHint"] = listOf(Node.Text("Met when you, the coordinator or an Agent check confirms it. For facts outside the code: filings, approvals, accounts."))
     m["projects.criteriaModeNotChanged"] = listOf(Node.Text("How this criterion is met was not changed"))
     m["projects.criteriaConfirmedByYou"] = listOf(Node.Text("Met · confirmed by you"))
+    m["projects.criteriaConfirmedByMember"] = listOf(Node.Text("Met · confirmed by "), Node.Arg("name"))
     m["projects.criteriaConfirmedByCoordinator"] = listOf(Node.Text("Met · confirmed by the coordinator"))
     m["projects.criteriaCheckPassed"] = listOf(Node.Text("Met · Agent check passed"))
     m["projects.criteriaCheckFailed"] = listOf(Node.Text("Not met · Agent check failed"))
@@ -5420,6 +5457,7 @@ private fun putProjectsEn2(m: MutableMap<String, List<Node>>) {
     m["projects.confirmSheetFootnote"] = listOf(Node.Text("Your name and the time are kept with it. If the wording of this criterion changes, it goes back to not met until someone confirms it again."))
     m["projects.confirmSheetNotRecorded"] = listOf(Node.Text("The confirmation was not recorded"))
     m["projects.doneRowByYou"] = listOf(Node.Text("by you"))
+    m["projects.doneRowByMember"] = listOf(Node.Text("by "), Node.Arg("name"))
     m["projects.doneRowByCoordinator"] = listOf(Node.Text("by the coordinator"))
     m["projects.doneRowCheckPass"] = listOf(Node.Text("Agent check PASS"))
     m["projects.doneRowCheckFailed"] = listOf(Node.Text("Agent check failed"))
@@ -5427,6 +5465,10 @@ private fun putProjectsEn2(m: MutableMap<String, List<Node>>) {
     m["projects.doneRowStale"] = listOf(Node.Text("confirmed for an earlier wording"))
     m["projects.doneRowChecking"] = listOf(Node.Text("checking…"))
     m["projects.doneRowConfirmedByYou"] = listOf(Node.Text("Confirmed by you"))
+    m["projects.doneRowConfirmedByMember"] = listOf(Node.Text("Confirmed by "), Node.Arg("name"))
+}
+
+private fun putProjectsEn3(m: MutableMap<String, List<Node>>) {
     m["projects.doneRowConfirmedByCoordinator"] = listOf(Node.Text("Confirmed by the coordinator"))
     m["projects.doneRowConfirmedByCheck"] = listOf(Node.Text("Confirmed by an Agent check"))
     m["projects.acceptStandingMixed"] = listOf(Node.Arg("n"), Node.Text(" criteria stated. "), Node.Arg("a"), Node.Text(" met by their tasks; "), Node.Arg("b"), Node.Text(" by a confirmation — from you, the coordinator, or an Agent check."))
@@ -5434,9 +5476,6 @@ private fun putProjectsEn2(m: MutableMap<String, List<Node>>) {
     m["projects.criteriaMoveTitle"] = listOf(Node.Text("Move to a follow-up"))
     m["projects.criteriaMoveMoves"] = listOf(Node.Text("Moves"))
     m["projects.criteriaMoveStays"] = listOf(Node.Text("Stays here: its done and cancelled tasks, as this project’s history."))
-}
-
-private fun putProjectsEn3(m: MutableMap<String, List<Node>>) {
     m["projects.criteriaMoveKeeps"] = listOf(Node.Text("This project keeps "), Node.Arg("n"), Node.Text(" criteria."))
     m["projects.criteriaMoveKeepsAllMet"] = listOf(Node.Text("This project keeps "), Node.Arg("n"), Node.Text(" criteria, all met."))
     m["projects.criteriaMoveTo"] = listOf(Node.Text("To"))
@@ -5469,6 +5508,7 @@ private fun putProjectsEn3(m: MutableMap<String, List<Node>>) {
     m["projects.doneWhyNotMetDetail"] = listOf(Node.Text("Its work has not met this criterion yet."))
     m["projects.doneWhyNotMet"] = listOf(Node.Text("not met"))
     m["projects.doneProjectRecordedByYou"] = listOf(Node.Text("recorded by you"))
+    m["projects.doneProjectRecordedByMember"] = listOf(Node.Text("recorded by "), Node.Arg("name"))
     m["projects.doneProjectRecordedByOrbit"] = listOf(Node.Text("recorded by Orbit"))
     m["projects.doneReadyToClose"] = listOf(Node.Text("Ready to close"))
     m["projects.doneProjectCoordinatorAsked"] = listOf(Node.Text("The coordinator asked"))
@@ -5484,6 +5524,7 @@ private fun putProjectsEn3(m: MutableMap<String, List<Node>>) {
     m["projects.doneCardStandsInWay"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 thing stands in the way")), "other" to listOf(Node.Arg("count"), Node.Text(" things stand in the way")))))
     m["projects.doneCardShowAll"] = listOf(Node.Text("Show all "), Node.Arg("count"))
     m["projects.doneCardDerivedFrom"] = listOf(Node.Text("From the criteria you confirmed on "), Node.Arg("date"), Node.Text("."))
+    m["projects.doneCardDerivedFromMember"] = listOf(Node.Text("From the criteria "), Node.Arg("name"), Node.Text(" confirmed on "), Node.Arg("date"), Node.Text("."))
     m["projects.criteriaScreenshots"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 screenshot")), "other" to listOf(Node.Arg("count"), Node.Text(" screenshots")))))
     m["projects.criteriaMoveOpenTasks"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("and its 1 open task")), "other" to listOf(Node.Text("and its "), Node.Arg("count"), Node.Text(" open tasks")))))
     m["projects.criteriaMoveConfirmNew"] = listOf(Node.Plural("count", mapOf("=0" to listOf(Node.Arg("project"), Node.Text(" is created, not started, and gets criterion "), Node.Arg("n"), Node.Text(".")), "one" to listOf(Node.Arg("project"), Node.Text(" is created, not started, and gets criterion "), Node.Arg("n"), Node.Text(" and its 1 open task.")), "other" to listOf(Node.Arg("project"), Node.Text(" is created, not started, and gets criterion "), Node.Arg("n"), Node.Text(" and its "), Node.Arg("count"), Node.Text(" open tasks.")))))
@@ -5525,8 +5566,12 @@ private fun putProjectsEn3(m: MutableMap<String, List<Node>>) {
     m["projects.doneOrbitOpenItems"] = listOf(Node.Plural("count", mapOf("=0" to listOf(Node.Text("no open items")), "one" to listOf(Node.Arg("count"), Node.Text(" open item")), "other" to listOf(Node.Arg("count"), Node.Text(" open items")))))
     m["projects.doneOrbitCheckedLine"] = listOf(Node.Text("Orbit checked: "), Node.Arg("parts"))
     m["projects.doneOrbitConfirmedOn"] = listOf(Node.Text("criteria confirmed by you on "), Node.Arg("date"))
+    m["projects.doneOrbitConfirmedOnByMember"] = listOf(Node.Text("criteria confirmed by "), Node.Arg("name"), Node.Text(" on "), Node.Arg("date"))
     m["projects.doneGapsNone"] = listOf(Node.Text("Orbit has no gaps to report."))
     m["projects.doneGapEvidence"] = listOf(Node.Text("evidence "), Node.Arg("refs"))
+}
+
+private fun putProjectsEn4(m: MutableMap<String, List<Node>>) {
     m["projects.doneGapsHead"] = listOf(Node.Text("What Orbit can’t prove · "), Node.Arg("count"))
     m["projects.doneGapChecked"] = listOf(Node.Text("✓ Coordinator checked:"))
     m["projects.doneWhenHead"] = listOf(Node.Text("Done when · "), Node.Arg("count"), Node.Text(" criteria"))
@@ -5537,9 +5582,6 @@ private fun putProjectsEn3(m: MutableMap<String, List<Node>>) {
     m["projects.doneCriteriaLoading"] = listOf(Node.Text("The criteria version is still loading"))
     m["projects.scheduleNavScheduled"] = listOf(Node.Text("Scheduled"))
     m["projects.schedulePageTitle"] = listOf(Node.Text("Scheduled"))
-}
-
-private fun putProjectsEn4(m: MutableMap<String, List<Node>>) {
     m["projects.schedulePageAllWorkspaces"] = listOf(Node.Text("All workspaces"))
     m["projects.schedulePageEarlierDays"] = listOf(Node.Text("Earlier days"))
     m["projects.schedulePageLoadingEarlier"] = listOf(Node.Text("Loading the day before…"))
@@ -5630,6 +5672,9 @@ private fun putProjectsEn4(m: MutableMap<String, List<Node>>) {
     m["projects.scheduleRowDraft"] = listOf(Node.Text("draft, waiting for you"))
     m["projects.scheduleRowNotified"] = listOf(Node.Text("you were notified"))
     m["projects.scheduleRowNotNotified"] = listOf(Node.Text("not notified"))
+}
+
+private fun putProjectsEn5(m: MutableMap<String, List<Node>>) {
     m["projects.scheduleRowRunningShort"] = listOf(Node.Text("running "), Node.Arg("minutes"), Node.Text(" min"))
     m["projects.scheduleRowDraftShort"] = listOf(Node.Text("draft"))
     m["projects.scheduleRowLastRun"] = listOf(Node.Text("Last run "), Node.Arg("when"))
@@ -5640,9 +5685,6 @@ private fun putProjectsEn4(m: MutableMap<String, List<Node>>) {
     m["projects.scheduleRowWaitingBehind"] = listOf(Node.Text("waiting for the "), Node.Arg("time"), Node.Text(" run to end"))
     m["projects.scheduleTagsFailedInARow"] = listOf(Node.Text("Failed "), Node.Arg("count"), Node.Text(" in a row"))
     m["projects.scheduleTagsHeld"] = listOf(Node.Text("Held"))
-}
-
-private fun putProjectsEn5(m: MutableMap<String, List<Node>>) {
     m["projects.scheduleTagsFailed"] = listOf(Node.Text("Failed"))
     m["projects.scheduleTagsKnown"] = listOf(Node.Text("Known"))
     m["projects.scheduleTagsNew"] = listOf(Node.Text("New"))
@@ -5733,6 +5775,9 @@ private fun putProjectsEn5(m: MutableMap<String, List<Node>>) {
     m["projects.scheduleInspectorLate"] = listOf(Node.Text("late"))
     m["projects.scheduleInspectorDraftMeta"] = listOf(Node.Text("Draft · set up by the agent in "), Node.Arg("workspace"), Node.Text(" from what you typed"))
     m["projects.scheduleInspectorOpenRun"] = listOf(Node.Text("Open run ›"))
+}
+
+private fun putProjectsEn6(m: MutableMap<String, List<Node>>) {
     m["projects.scheduleRunPaneSchedule"] = listOf(Node.Text("Schedule ›"))
     m["projects.scheduleRunPanePhoneSchedule"] = listOf(Node.Text("Schedule"))
     m["projects.scheduleRunPaneOpenSession"] = listOf(Node.Text("Open ↗"))
@@ -5743,9 +5788,6 @@ private fun putProjectsEn5(m: MutableMap<String, List<Node>>) {
     m["projects.scheduleNotStartedState"] = listOf(Node.Text("Not started"))
     m["projects.scheduleNotStartedWaiting"] = listOf(Node.Text("Waiting"))
     m["projects.scheduleNotStartedNext"] = listOf(Node.Text("Not started · next run "), Node.Arg("when"), Node.Text(", in "), Node.Arg("left"))
-}
-
-private fun putProjectsEn6(m: MutableMap<String, List<Node>>) {
     m["projects.scheduleNotStartedNoNext"] = listOf(Node.Text("Not started · no next run"))
     m["projects.scheduleNotStartedWaitingFor"] = listOf(Node.Text("Not started · waiting for "), Node.Arg("condition"))
     m["projects.scheduleNotStartedPaused"] = listOf(Node.Text("Paused · no run until you resume it"))
@@ -5809,9 +5851,11 @@ private fun putProjectsEn6(m: MutableMap<String, List<Node>>) {
     m["projects.scheduleEndExtendAsk"] = listOf(Node.Arg("title"), Node.Text(": extend the end"))
     m["projects.scheduleEndRemoveAsk"] = listOf(Node.Arg("title"), Node.Text(": remove the end"))
     m["projects.scheduleHistoryWhoUser"] = listOf(Node.Text("You"))
+    m["projects.scheduleHistoryWhoMember"] = listOf(Node.Text("A member"))
     m["projects.scheduleHistoryWhoSession"] = listOf(Node.Text("Session"))
     m["projects.scheduleHistoryWhoRun"] = listOf(Node.Text("Run"))
     m["projects.scheduleHistoryWhoAllowed"] = listOf(Node.Text("You allowed"))
+    m["projects.scheduleHistoryWhoAllowedByMember"] = listOf(Node.Text("Allowed by "), Node.Arg("name"))
     m["projects.scheduleHistoryFieldsTitle"] = listOf(Node.Text("Name"))
     m["projects.scheduleHistoryFieldsPrompt"] = listOf(Node.Text("Prompt"))
     m["projects.scheduleHistoryFieldsReadBack"] = listOf(Node.Text("Read-back"))
@@ -5834,6 +5878,9 @@ private fun putProjectsEn6(m: MutableMap<String, List<Node>>) {
     m["projects.scheduleHistoryNoEnd"] = listOf(Node.Text("no end"))
     m["projects.scheduleChangeConversationTitle"] = listOf(Node.Text("Change "), Node.Arg("title"))
     m["projects.scheduleChangeConversationLead"] = listOf(Node.Text("What should change about "), Node.Arg("title"), Node.Text("? This is what it does now:"))
+}
+
+private fun putProjectsEn7(m: MutableMap<String, List<Node>>) {
     m["projects.scheduleChangeConversationDoes"] = listOf(Node.Text("Does"))
     m["projects.scheduleChangeConversationWhen"] = listOf(Node.Text("When"))
     m["projects.scheduleChangeConversationRunsIn"] = listOf(Node.Text("Runs in"))
@@ -5846,11 +5893,9 @@ private fun putProjectsEn6(m: MutableMap<String, List<Node>>) {
     m["projects.scheduleChangeConversationConversation"] = listOf(Node.Text("conversation"))
     m["projects.scheduleRecordChanged"] = listOf(Node.Text("Changed "), Node.Arg("title"), Node.Text(": "), Node.Arg("change"))
     m["projects.scheduleRecordEnded"] = listOf(Node.Text("Ended "), Node.Arg("title"), Node.Text(": "), Node.Arg("reason"), Node.Text(" · "), Node.Arg("by"))
-}
-
-private fun putProjectsEn7(m: MutableMap<String, List<Node>>) {
     m["projects.scheduleRecordByThisRun"] = listOf(Node.Text("by this run"))
     m["projects.scheduleRecordByYou"] = listOf(Node.Text("by you"))
+    m["projects.scheduleRecordByMember"] = listOf(Node.Text("by "), Node.Arg("name"))
     m["projects.scheduleRecordByASession"] = listOf(Node.Text("by a session"))
     m["projects.scheduleCreateCardTitle"] = listOf(Node.Text("Create scheduled task?"))
     m["projects.scheduleCreateCardWhen"] = listOf(Node.Text("When"))
@@ -5936,6 +5981,9 @@ private fun putProjectsEn7(m: MutableMap<String, List<Node>>) {
     m["projects.schedulePageChatSummary"] = listOf(Node.Text("You have "), Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" scheduled task")), "other" to listOf(Node.Arg("count"), Node.Text(" scheduled tasks")))), Node.Text(": "), Node.Arg("counts"), Node.Text("."))
     m["projects.schedulePageChatCountsSeparator"] = listOf(Node.Text(", "))
     m["projects.schedulePageChatActive"] = listOf(Node.Arg("count"), Node.Text(" active"))
+}
+
+private fun putProjectsEn8(m: MutableMap<String, List<Node>>) {
     m["projects.schedulePageChatNoneActive"] = listOf(Node.Text("none active"))
     m["projects.schedulePageChatPaused"] = listOf(Node.Arg("count"), Node.Text(" paused"))
     m["projects.schedulePageChatHeld"] = listOf(Node.Arg("count"), Node.Text(" held"))
@@ -5949,9 +5997,6 @@ private fun putProjectsEn7(m: MutableMap<String, List<Node>>) {
     m["projects.schedulePageChatExamples1"] = listOf(Node.Text("Pause everything on my laptop until Monday"))
     m["projects.schedulePageChatExamples2"] = listOf(Node.Text("Why did the last run take so long?"))
     m["projects.schedulePageChatExamples3"] = listOf(Node.Text("Every weekday at 09:00, check a changelog and tell me what's new"))
-}
-
-private fun putProjectsEn8(m: MutableMap<String, List<Node>>) {
     m["projects.schedulePageChatEnvelope"] = listOf(Node.Text("Moving a time, rewording what a task checks or how it reports applies at once, and you can undo it. More runs, more access or another workspace need your Allow."))
     m["projects.schedulePageChatEmptySummary"] = listOf(Node.Text("You have no scheduled tasks yet."))
     m["projects.schedulePageChatEmptyExamplesLead"] = listOf(Node.Text("Say what should happen and when, and I'll set it up. For example:"))
@@ -6009,6 +6054,7 @@ private fun putProjectsEn8(m: MutableMap<String, List<Node>>) {
     m["projects.conditionEvery"] = listOf(Node.Text("Every "), Node.Arg("interval"), Node.Text(" on "), Node.Arg("runner"), Node.Text(", without a model."))
     m["projects.conditionEveryNoRunner"] = listOf(Node.Text("Every "), Node.Arg("interval"), Node.Text(", without a model."))
     m["projects.conditionApproved"] = listOf(Node.Text("Read-only. Approved by you on "), Node.Arg("date"), Node.Text("."))
+    m["projects.conditionApprovedByMember"] = listOf(Node.Text("Read-only. Approved by "), Node.Arg("name"), Node.Text(" on "), Node.Arg("date"), Node.Text("."))
     m["projects.conditionHistoryFired"] = listOf(Node.Text("Fired"))
     m["projects.conditionHistoryFiredAgain"] = listOf(Node.Text("Fired again"))
     m["projects.conditionHistoryReadyAgain"] = listOf(Node.Text("Ready again"))
@@ -6038,6 +6084,9 @@ private fun putProjectsEn8(m: MutableMap<String, List<Node>>) {
     m["projects.taskRunHeldTitle"] = listOf(Node.Text("A newer run has this task"))
     m["projects.taskRunHeldBody"] = listOf(Node.Text("Another run is working on this task, so this one cannot take it. Open the run that has it and carry on there."))
     m["projects.taskRunEndingTitle"] = listOf(Node.Text("That run is stopping"))
+}
+
+private fun putProjectsEn9(m: MutableMap<String, List<Node>>) {
     m["projects.taskRunEndingBody"] = listOf(Node.Text("The run working on this task is on its way out. Nothing is lost — this goes through as soon as it lets go."))
     m["projects.taskRunPinTitle"] = listOf(Node.Text("This task is pinned to a different provider"))
     m["projects.taskRunPinBody"] = listOf(Node.Text("This task is pinned to "), Node.Arg("pinned"), Node.Text(", and the run working on it is on "), Node.Arg("running"), Node.Text(". A run keeps its provider for its whole life, so "), Node.Arg("pinned"), Node.Text(" starts with the next one."))
@@ -6052,9 +6101,6 @@ private fun putProjectsEn8(m: MutableMap<String, List<Node>>) {
     m["projects.taskRunKeepRunning"] = listOf(Node.Text("Keep it running"))
     m["projects.taskRunRun"] = listOf(Node.Text("Run"))
     m["projects.taskRunOpenHint"] = listOf(Node.Text("A run of this task is going — open it"))
-}
-
-private fun putProjectsEn9(m: MutableMap<String, List<Node>>) {
     m["projects.taskRunSwitchNoteLive"] = listOf(Node.Text("The turn in flight finishes on "), Node.Arg("from"), Node.Text(". Your next one uses "), Node.Arg("to"), Node.Text("."))
     m["projects.taskRunSwitchNoteNext"] = listOf(Node.Text("Your next message uses "), Node.Arg("to"), Node.Text("."))
     m["projects.taskRunStartFailed"] = listOf(Node.Text("Couldn't start the task"))
@@ -6141,6 +6187,9 @@ private fun putProjectsEn9(m: MutableMap<String, List<Node>>) {
     m["projects.depRemoveTitle"] = listOf(Node.Text("Remove prerequisite?"))
     m["projects.depRemoveDetail"] = listOf(Node.Text("This task will no longer wait for this prerequisite."))
     m["projects.depRemoveLabel"] = listOf(Node.Text("Remove "), Node.Arg("title"), Node.Text(" as a prerequisite"))
+}
+
+private fun putProjectsEn10(m: MutableMap<String, List<Node>>) {
     m["projects.taskAttrCard"] = listOf(Node.Text("Attribution"))
     m["projects.taskAttrLoadFailed"] = listOf(Node.Text("Attribution boundary could not be loaded"))
     m["projects.taskAttrProjectStatus"] = listOf(Node.Text("Project status "), Node.Arg("status"))
@@ -6155,9 +6204,6 @@ private fun putProjectsEn9(m: MutableMap<String, List<Node>>) {
     m["projects.taskAttrCrossing"] = listOf(Node.Text("Crossing"))
     m["projects.taskAttrCrossingState"] = listOf(Node.Text("Crossing "), Node.Arg("state"))
     m["projects.taskAttrBlockedBy"] = listOf(Node.Text("Blocked by"))
-}
-
-private fun putProjectsEn10(m: MutableMap<String, List<Node>>) {
     m["projects.taskAttrBlocker"] = listOf(Node.Text("Blocker "), Node.Arg("kind"))
     m["projects.taskAttrOwner"] = listOf(Node.Text("owner "), Node.Arg("owner"))
     m["projects.taskAttrNextChecked"] = listOf(Node.Text("Next checked "), Node.Arg("time"))
@@ -6209,6 +6255,7 @@ private fun putProjectsEn10(m: MutableMap<String, List<Node>>) {
     m["projects.evidenceReceiptReasonLabel"] = listOf(Node.Text("Reason"))
     m["projects.evidenceReceiptNoteLabel"] = listOf(Node.Text("Note"))
     m["projects.evidenceReceiptByYou"] = listOf(Node.Text("by you"))
+    m["projects.evidenceReceiptByMember"] = listOf(Node.Text("by "), Node.Arg("name"))
     m["projects.evidenceReceiptByAgent"] = listOf(Node.Text("by agent"))
     m["projects.evidenceReceiptReason"] = listOf(Node.Text("Reason: "), Node.Arg("note"))
     m["projects.evidenceReceiptNote"] = listOf(Node.Text("Note: "), Node.Arg("note"))
@@ -6243,6 +6290,9 @@ private fun putProjectsEn10(m: MutableMap<String, List<Node>>) {
     m["projects.checkoutAskMoveRefused"] = listOf(Node.Text("the refused move of "), Node.Arg("paths"), Node.Text(" from the main checkout"))
     m["projects.checkoutAskSomeFiles"] = listOf(Node.Text("some files"))
     m["projects.checkoutAskPushRejected"] = listOf(Node.Text("the rejected push of "), Node.Arg("branch"), Node.Text(" to "), Node.Arg("upstream"))
+}
+
+private fun putProjectsEn11(m: MutableMap<String, List<Node>>) {
     m["projects.checkoutAskTheBranch"] = listOf(Node.Text("the branch"))
     m["projects.branchCommits"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" commit")), "other" to listOf(Node.Arg("count"), Node.Text(" commits")))))
     m["projects.branchCommitsAtLeast"] = listOf(Node.Arg("count"), Node.Text("+ commits"))
@@ -6258,9 +6308,6 @@ private fun putProjectsEn10(m: MutableMap<String, List<Node>>) {
     m["projects.branchFilesAtLeast"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text("+ file")), "other" to listOf(Node.Arg("count"), Node.Text("+ files")))))
     m["projects.branchPendingTip"] = listOf(Node.Text("Changes in the worktree that no commit holds yet"))
     m["projects.branchPendingTitle"] = listOf(Node.Text("Uncommitted changes"))
-}
-
-private fun putProjectsEn11(m: MutableMap<String, List<Node>>) {
     m["projects.branchPendingMeta"] = listOf(Node.Text("Not committed yet · shown under All changes"))
     m["projects.branchAllChanges"] = listOf(Node.Text("All changes"))
     m["projects.branchAllChangesCount"] = listOf(Node.Text("All changes "), Node.Arg("count"))
@@ -6346,6 +6393,9 @@ private fun putProjectsEn11(m: MutableMap<String, List<Node>>) {
     m["projects.mergeRecoveryAhead"] = listOf(Node.Text("Local "), Node.Arg("branch"), Node.Text(" is "), Node.Arg("ahead"), Node.Text(" ahead of origin/"), Node.Arg("branch"))
     m["projects.mergeRecoveryBehind"] = listOf(Node.Text("Local "), Node.Arg("branch"), Node.Text(" is "), Node.Arg("behind"), Node.Text(" behind origin/"), Node.Arg("branch"))
     m["projects.mergeRecoveryAheadBehind"] = listOf(Node.Text("Local "), Node.Arg("branch"), Node.Text(": "), Node.Arg("ahead"), Node.Text(" ahead, "), Node.Arg("behind"), Node.Text(" behind origin/"), Node.Arg("branch"))
+}
+
+private fun putProjectsEn12(m: MutableMap<String, List<Node>>) {
     m["projects.mergeRecoveryLocalOwn"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Local "), Node.Arg("branch"), Node.Text("’s own "), Node.Arg("count"), Node.Text(" commit isn’t part of this session.")), "other" to listOf(Node.Text("Local "), Node.Arg("branch"), Node.Text("’s own "), Node.Arg("count"), Node.Text(" commits aren’t part of this session.")))))
     m["projects.mergeRecoveryDiverged"] = listOf(Node.Text("Local "), Node.Arg("branch"), Node.Text(" and origin/"), Node.Arg("branch"), Node.Text(" each have unique commits."))
     m["projects.mergeRecoveryTargetAhead"] = listOf(Node.Text("Local "), Node.Arg("branch"), Node.Text(" has extra commits that are not on origin/"), Node.Arg("branch"), Node.Text(". Review them before continuing this merge."))
@@ -6361,9 +6411,6 @@ private fun putProjectsEn11(m: MutableMap<String, List<Node>>) {
     m["projects.mergeRecoveryRemoteOnlyList"] = listOf(Node.Text("Remote-only commits ("), Node.Arg("count"), Node.Text(")"))
     m["projects.mergeRecoveryStillUnresolved"] = listOf(Node.Text("Still unresolved"))
     m["projects.mergeRecoveryConflicts"] = listOf(Node.Text("Conflicts"))
-}
-
-private fun putProjectsEn12(m: MutableMap<String, List<Node>>) {
     m["projects.mergeRecoveryMovedAfterRepair"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("origin/"), Node.Arg("branch"), Node.Text(" moved after the repair. The repair was kept; only this file conflicts with the new commits.")), "other" to listOf(Node.Text("origin/"), Node.Arg("branch"), Node.Text(" moved after the repair. The repair was kept; only these files conflict with the new commits.")))))
     m["projects.mergeRecoveryPendingLocal"] = listOf(Node.Text("The remote contains the reviewed candidate. Save the blocking local edits before syncing; this action only updates this machine."))
     m["projects.mergeRecoveryDetails"] = listOf(Node.Text("Details"))
@@ -6449,8 +6496,12 @@ private fun putProjectsEn12(m: MutableMap<String, List<Node>>) {
     m["projects.mergeReasonConflict"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" file")), "other" to listOf(Node.Arg("count"), Node.Text(" files")))), Node.Text(" conflict"))
     m["projects.mergeReasonChecksFailed"] = listOf(Node.Text("checks failed"))
     m["projects.mergeWaitingForYou"] = listOf(Node.Text("Merge into "), Node.Arg("branch"), Node.Text(" is waiting for you"))
+}
+
+private fun putProjectsEn13(m: MutableMap<String, List<Node>>) {
     m["projects.mergeAutomatically"] = listOf(Node.Text("automatically"))
     m["projects.mergeByYou"] = listOf(Node.Text("by you"))
+    m["projects.mergeByMember"] = listOf(Node.Text("by "), Node.Arg("name"))
     m["projects.mergeMergedInto"] = listOf(Node.Text("Merged into "), Node.Arg("branch"))
     m["projects.mergeAsked"] = listOf(Node.Text("asked "), Node.Arg("ago"))
     m["projects.mergeNotMerged"] = listOf(Node.Arg("branch"), Node.Text(" was not merged — "), Node.Arg("message"))
@@ -6464,9 +6515,6 @@ private fun putProjectsEn12(m: MutableMap<String, List<Node>>) {
     m["projects.settleSettledBody"] = listOf(Node.Text("Every stated criterion is met by work that has landed and counts, under a criteria set you have confirmed — so nothing here was left to ask."))
     m["projects.settleSettledProvenance"] = listOf(Node.Text("Recorded by the derivation, not by a press. Nothing on this card was pressed, and there is nothing here to press."))
     m["projects.settleNotRecorded"] = listOf(Node.Text("The criteria were not confirmed"))
-}
-
-private fun putProjectsEn13(m: MutableMap<String, List<Node>>) {
     m["projects.settleMeta"] = listOf(Node.Arg("title"), Node.Text(" · every stated criterion has been met by the work filed under it, and Orbit has not recorded it done"))
     m["projects.settleSettledMeta"] = listOf(Node.Arg("title"), Node.Text(" · every stated criterion is met by work that has landed, under the set you confirmed"))
     m["projects.settleFactSettled"] = listOf(Node.Text("Settled"))
@@ -6551,6 +6599,9 @@ private fun putProjectsEn13(m: MutableMap<String, List<Node>>) {
     m["projects.runnerWaitingForSlotShort"] = listOf(Node.Text("Waiting for slot"))
     m["projects.runnerStartingTitle"] = listOf(Node.Text("Getting the session ready"))
     m["projects.runnerStartingDetail"] = listOf(Node.Text("The runner has this session, but the engine has not started your message yet. Usually seconds — a long conversation can take several minutes to get going."))
+}
+
+private fun putProjectsEn14(m: MutableMap<String, List<Node>>) {
     m["projects.runnerCompacting"] = listOf(Node.Text("Compacting"))
     m["projects.runnerCompactingTitle"] = listOf(Node.Text("Compacting the conversation"))
     m["projects.runnerCompactingDetail"] = listOf(Node.Text("The conversation no longer fits, so the engine is summarizing it before it can read your message. This can take a few minutes."))
@@ -6567,9 +6618,6 @@ private fun putProjectsEn13(m: MutableMap<String, List<Node>>) {
     m["projects.runnerMemoryLowWait"] = listOf(Node.Text("This Cloud Runner has less than 1 GB of memory free for another session. This session starts once memory frees up."))
     m["projects.runnerStartAnyway"] = listOf(Node.Text("Start anyway"))
     m["projects.runnerStartAnywayFailed"] = listOf(Node.Text("Couldn't start it"))
-}
-
-private fun putProjectsEn14(m: MutableMap<String, List<Node>>) {
     m["projects.runnerSlotStarts"] = listOf(Node.Text("This session starts as soon as a slot frees up."))
     m["projects.runnerSlotOffline"] = listOf(Node.Text("The assigned runner is offline. This session starts when it comes back."))
     m["projects.runnerSlotGitWait"] = listOf(Node.Text("A merge or commit is finishing on this session’s checkout. It starts as soon as that settles."))
@@ -6654,6 +6702,9 @@ private fun putProjectsEn14(m: MutableMap<String, List<Node>>) {
     m["projects.codexResetWaitingOnline"] = listOf(Node.Text("Waiting for the runner to come back online. No credit has been used yet."))
     m["projects.codexResetAccountChangedWaiting"] = listOf(Node.Text("The runner's Codex account changed. Waiting for the runner to report whether a credit was used."))
     m["projects.codexResetOfflineRedeeming"] = listOf(Node.Text("The runner went offline while redeeming. Orbit finishes once it reconnects, reusing the same request, so at most 1 credit is used."))
+}
+
+private fun putProjectsEn15(m: MutableMap<String, List<Node>>) {
     m["projects.codexResetRecoveringRetry"] = listOf(Node.Arg("recovering"), Node.Text(". Retrying the same request, so at most 1 credit is used."))
     m["projects.codexResetRedeeming"] = listOf(Node.Text("The runner is redeeming 1 credit with Codex."))
     m["projects.codexResetAlreadyRefreshing"] = listOf(Node.Text("Reset already applied — refreshing usage…"))
@@ -6670,9 +6721,6 @@ private fun putProjectsEn14(m: MutableMap<String, List<Node>>) {
     m["projects.codexResetNoCreditDetail"] = listOf(Node.Text("Codex reports no earned reset credits on this account. No credit was used."))
     m["projects.codexResetAccountChangedTitle"] = listOf(Node.Text("Codex account changed"))
     m["projects.codexResetAccountChangedDetail"] = listOf(Node.Text("The runner is signed in to a different Codex account, so nothing was reset. No credit was used."))
-}
-
-private fun putProjectsEn15(m: MutableMap<String, List<Node>>) {
     m["projects.codexResetExpiredTitle"] = listOf(Node.Text("Reset didn't start"))
     m["projects.codexResetExpiredDetail"] = listOf(Node.Text("The runner didn't pick up the request in time. No credit was used."))
     m["projects.codexResetUnavailableTitle"] = listOf(Node.Text("Reset not available"))
@@ -6757,6 +6805,9 @@ private fun putProjectsEn15(m: MutableMap<String, List<Node>>) {
     m["projects.startRunTasksLandOn"] = listOf(Node.Text("Tasks land on"))
     m["projects.startRunExecution"] = listOf(Node.Text("Execution"))
     m["projects.startRunLineProjectBranch"] = listOf(Node.Text("A project branch"))
+}
+
+private fun putProjectsEn16(m: MutableMap<String, List<Node>>) {
     m["projects.startRunLineProjectBranchHint"] = listOf(Node.Text("Recommended when tasks depend on each other: they land here first and are checked together."))
     m["projects.startRunMainBranch"] = listOf(Node.Text("Main branch"))
     m["projects.startRunMainBranchHint"] = listOf(Node.Text("Tasks start from it, and the project’s work ends up on it."))
@@ -6773,9 +6824,6 @@ private fun putProjectsEn15(m: MutableMap<String, List<Node>>) {
     m["projects.startRunNotGitCoordinator"] = listOf(Node.Text("The coordinator runs it for you: it decides when each task is done and handles failed tasks. The criteria and anything irreversible stay yours."))
     m["projects.startRunNotGitPauseHint"] = listOf(Node.Text("Stops new tasks and wake-ups. Running tasks finish."))
     m["projects.startRunAtMost"] = listOf(Node.Text("At most"))
-}
-
-private fun putProjectsEn16(m: MutableMap<String, List<Node>>) {
     m["projects.startRunAutomaticOnNoLine"] = listOf(Node.Text("The coordinator decides when each task is done."))
     m["projects.startOpensCoordinator"] = listOf(Node.Text("This project has no coordinator yet. Orbit opens one where its tasks run when it starts."))
     m["projects.startComesToYou"] = listOf(Node.Text("Comes to you"))
@@ -6860,6 +6908,9 @@ private fun putProjectsEn16(m: MutableMap<String, List<Node>>) {
     m["projects.criteriaChangeMeta"] = listOf(Node.Arg("title"), Node.Text(" · running · "), Node.Arg("before"), Node.Text(" → "), Node.Arg("count"), Node.Text(" criteria · seal "), Node.Arg("seal"))
     m["projects.criteriaChangeUnchanged"] = listOf(Node.Arg("ordinals"), Node.Text(" unchanged"))
     m["projects.criteriaChangeRemoved"] = listOf(Node.Arg("count"), Node.Text(" removed"))
+}
+
+private fun putProjectsEn17(m: MutableMap<String, List<Node>>) {
     m["projects.criteriaChangeCountNew"] = listOf(Node.Arg("count"), Node.Text(" new"))
     m["projects.criteriaChangeCountStricter"] = listOf(Node.Arg("count"), Node.Text(" stricter"))
     m["projects.criteriaChangeCountRevised"] = listOf(Node.Arg("count"), Node.Text(" changed"))
@@ -6876,9 +6927,6 @@ private fun putProjectsEn16(m: MutableMap<String, List<Node>>) {
     m["projects.usageNoReadingUnanswered"] = listOf(Node.Text("No quota reading — the sign-in check didn’t answer."))
     m["projects.usageSignInToSee"] = listOf(Node.Text("Sign in to see quota"))
     m["projects.runnerAccountReSignIn"] = listOf(Node.Text("Re-sign in"))
-}
-
-private fun putProjectsEn17(m: MutableMap<String, List<Node>>) {
     m["projects.runnerAccountResumeNow"] = listOf(Node.Text("Resume now"))
     m["projects.runnerAccountChangePause"] = listOf(Node.Text("Change pause duration…"))
     m["projects.runnerAccountPause"] = listOf(Node.Text("Pause account…"))
@@ -6963,6 +7011,9 @@ private fun putProjectsEn17(m: MutableMap<String, List<Node>>) {
     m["projects.runnerSignInTryAgain"] = listOf(Node.Text("Try signing in to "), Node.Arg("engine"), Node.Text(" again"))
     m["projects.taskAcceptanceEmpty"] = listOf(Node.Text("No acceptance criteria set."))
     m["projects.taskAcceptancePairEmpty"] = listOf(Node.Text("Not set — a person decides when this task is done."))
+}
+
+private fun putProjectsEn18(m: MutableMap<String, List<Node>>) {
     m["projects.taskAcceptanceHint"] = listOf(Node.Text("Filled in as a pair, the task is judged by running this command and reading its exit code — nobody has to decide by hand."))
     m["projects.taskAcceptanceIncomplete"] = listOf(Node.Text("The command and the exit code that counts as done go together — fill in both."))
     m["projects.taskAcceptanceNotInteger"] = listOf(Node.Text("The exit code has to be a whole number."))
@@ -6979,9 +7030,6 @@ private fun putProjectsEn17(m: MutableMap<String, List<Node>>) {
     m["projects.taskSharedJudgedCheck"] = listOf(Node.Text("Judged by an independent check — a separate verification task decides."))
     m["projects.taskSharedJudgedEvidence"] = listOf(Node.Text("Judged by submitted evidence — an independent session confirms it."))
     m["projects.taskSharedJudgedOwner"] = listOf(Node.Text("Judged by the account owner, who confirms it in Orbit."))
-}
-
-private fun putProjectsEn18(m: MutableMap<String, List<Node>>) {
     m["projects.taskSharedConnected"] = listOf(Node.Arg("connected"), Node.Text(" connected · "), Node.Arg("upstream"), Node.Text(" upstream · "), Node.Arg("downstream"), Node.Text(" downstream"))
     m["projects.taskConnectedLoaded"] = listOf(Node.Arg("connected"), Node.Text(" connected loaded · "), Node.Arg("upstream"), Node.Text(" upstream · "), Node.Arg("downstream"), Node.Text(" downstream"))
     m["projects.taskNoDependencies"] = listOf(Node.Text("No dependencies"))
@@ -7010,10 +7058,13 @@ private fun putProjectsEn18(m: MutableMap<String, List<Node>>) {
     m["projects.taskEvidenceAwaiting"] = listOf(Node.Text("Awaiting a decision"))
     m["projects.taskEvidenceMetaSubmitted"] = listOf(Node.Text("Evidence r"), Node.Arg("revision"), Node.Text(" · submitted "), Node.Arg("time"))
     m["projects.taskEvidenceMetaAcceptedYou"] = listOf(Node.Text("Evidence r"), Node.Arg("revision"), Node.Text(" · accepted by you · "), Node.Arg("time"))
+    m["projects.taskEvidenceMetaAcceptedMember"] = listOf(Node.Text("Evidence r"), Node.Arg("revision"), Node.Text(" · accepted by "), Node.Arg("name"), Node.Text(" · "), Node.Arg("time"))
     m["projects.taskEvidenceMetaAcceptedAgent"] = listOf(Node.Text("Evidence r"), Node.Arg("revision"), Node.Text(" · accepted by a reviewing agent · "), Node.Arg("time"))
     m["projects.taskEvidenceMetaSentBackYou"] = listOf(Node.Text("Evidence r"), Node.Arg("revision"), Node.Text(" · sent back by you · "), Node.Arg("time"))
+    m["projects.taskEvidenceMetaSentBackMember"] = listOf(Node.Text("Evidence r"), Node.Arg("revision"), Node.Text(" · sent back by "), Node.Arg("name"), Node.Text(" · "), Node.Arg("time"))
     m["projects.taskEvidenceMetaSentBackAgent"] = listOf(Node.Text("Evidence r"), Node.Arg("revision"), Node.Text(" · sent back by a reviewing agent · "), Node.Arg("time"))
     m["projects.taskEvidenceByYou"] = listOf(Node.Text("by you · "), Node.Arg("time"))
+    m["projects.taskEvidenceByMember"] = listOf(Node.Text("by "), Node.Arg("name"), Node.Text(" · "), Node.Arg("time"))
     m["projects.taskEvidenceByAgent"] = listOf(Node.Text("by a reviewing agent · "), Node.Arg("time"))
     m["projects.taskEvidenceSubmittedAt"] = listOf(Node.Text("submitted "), Node.Arg("time"))
     m["projects.taskEvidenceShowAll"] = listOf(Node.Text("Show all "), Node.Arg("count"))
@@ -7063,6 +7114,9 @@ private fun putProjectsEn18(m: MutableMap<String, List<Node>>) {
     m["projects.taskHintWaiting"] = listOf(Node.Text("Waiting for prerequisites"))
     m["projects.taskHintAssign"] = listOf(Node.Text("Assign a workspace first"))
     m["projects.taskHintRunning"] = listOf(Node.Text("Task running…"))
+}
+
+private fun putProjectsEn19(m: MutableMap<String, List<Node>>) {
     m["projects.taskHintScheduled"] = listOf(Node.Text("Starts immediately and clears the start scheduled for "), Node.Arg("time"), Node.Text("."))
     m["projects.taskHintNothingStarts"] = listOf(Node.Text("Nothing starts this task by itself: auto-run needs a prerequisite or a project, and it has neither."))
     m["projects.taskTriggered"] = listOf(Node.Text("Assignee workspace triggered"))
@@ -7082,9 +7136,6 @@ private fun putProjectsEn18(m: MutableMap<String, List<Node>>) {
     m["projects.taskOpenCodeSignIn"] = listOf(Node.Text("OpenCode's own sign-in"))
     m["projects.taskPiConfig"] = listOf(Node.Text("Pi's own config"))
     m["projects.taskSignInOn"] = listOf(Node.Text("sign-in on "), Node.Arg("runner"))
-}
-
-private fun putProjectsEn19(m: MutableMap<String, List<Node>>) {
     m["projects.taskRunnerSignIn"] = listOf(Node.Text("runner sign-in"))
     m["projects.taskOwnSignIn"] = listOf(Node.Text("own sign-in"))
     m["projects.taskSignInOnCapital"] = listOf(Node.Text("Sign-in on "), Node.Arg("runner"))
@@ -7126,8 +7177,10 @@ private fun putProjectsEn19(m: MutableMap<String, List<Node>>) {
     m["projects.taskFiledFromHint"] = listOf(Node.Text("Go to the session that created this task"))
     m["projects.taskActivitySubmitted"] = listOf(Node.Text("Evidence r"), Node.Arg("revision"), Node.Text(" submitted"))
     m["projects.taskActivityAcceptedYou"] = listOf(Node.Tag(0, listOf(Node.Text("Evidence r"), Node.Arg("revision"), Node.Text(" accepted"))), Node.Text(" by you"))
+    m["projects.taskActivityAcceptedMember"] = listOf(Node.Tag(0, listOf(Node.Text("Evidence r"), Node.Arg("revision"), Node.Text(" accepted"))), Node.Text(" by "), Node.Arg("name"))
     m["projects.taskActivityAcceptedAgent"] = listOf(Node.Tag(0, listOf(Node.Text("Evidence r"), Node.Arg("revision"), Node.Text(" accepted"))), Node.Text(" by a reviewing agent"))
     m["projects.taskActivitySentBackYou"] = listOf(Node.Tag(0, listOf(Node.Text("Evidence r"), Node.Arg("revision"), Node.Text(" sent back"))), Node.Text(" by you"))
+    m["projects.taskActivitySentBackMember"] = listOf(Node.Tag(0, listOf(Node.Text("Evidence r"), Node.Arg("revision"), Node.Text(" sent back"))), Node.Text(" by "), Node.Arg("name"))
     m["projects.taskActivitySentBackAgent"] = listOf(Node.Tag(0, listOf(Node.Text("Evidence r"), Node.Arg("revision"), Node.Text(" sent back"))), Node.Text(" by a reviewing agent"))
     m["projects.taskRunAgain"] = listOf(Node.Text("Run again"))
     m["projects.taskFollow"] = listOf(Node.Text("Follow task"))
@@ -7164,6 +7217,9 @@ private fun putProjectsEn19(m: MutableMap<String, List<Node>>) {
     m["projects.taskCloseFailed"] = listOf(Node.Text("Couldn't close the task"))
     m["projects.taskMergedInto"] = listOf(Node.Text("Merged into "), Node.Arg("branch"))
     m["projects.taskNotLanded"] = listOf(Node.Text("Not landed"))
+}
+
+private fun putProjectsEn20(m: MutableMap<String, List<Node>>) {
     m["projects.taskLandsAfterAccept"] = listOf(Node.Text("After you accept"))
     m["projects.taskLandsAfterDone"] = listOf(Node.Text("After it's done"))
     m["projects.taskBackTo"] = listOf(Node.Text("Back to "), Node.Arg("label"))
@@ -7185,9 +7241,6 @@ private fun putProjectsEn19(m: MutableMap<String, List<Node>>) {
     m["projects.taskInMain"] = listOf(Node.Text("In "), Node.Arg("branch"))
     m["projects.taskAhead"] = listOf(Node.Arg("count"), Node.Text(" ahead"))
     m["projects.taskCommitsLeft"] = listOf(Node.Text("Left"))
-}
-
-private fun putProjectsEn20(m: MutableMap<String, List<Node>>) {
     m["projects.taskMoreCommits"] = listOf(Node.Arg("count"), Node.Text(" more"))
     m["projects.taskDoneMeans"] = listOf(Node.Text("Done means"))
     m["projects.taskCriteriaAndBrief"] = listOf(Node.Text("Criteria text · Brief"))
@@ -7233,6 +7286,7 @@ private fun putProjectsEn20(m: MutableMap<String, List<Node>>) {
     m["projects.confirmAlreadyConfirmed"] = listOf(Node.Text("Already confirmed, at another end, for seal "), Node.Arg("seal"), Node.Text(" — the version standing now. There is nothing left to answer here; editing any criterion ends that confirmation and Orbit will ask again."))
     m["projects.confirmReceiptUnchanged"] = listOf(Node.Arg("count"), Node.Text(" unchanged"))
     m["projects.confirmReceiptByYouAt"] = listOf(Node.Text("by you at "), Node.Arg("time"))
+    m["projects.confirmReceiptByMemberAt"] = listOf(Node.Text("by "), Node.Arg("name"), Node.Text(" at "), Node.Arg("time"))
     m["projects.confirmProvenanceTitle"] = listOf(Node.Text("Orbit composed this card from the project’s own reads and authorised its button. Nothing an agent typed can appear here, and confirming here does not go through one."))
     m["projects.confirmChangedSince"] = listOf(Node.Text("The criteria changed after they were confirmed, so that confirmation no longer stands."))
     m["projects.confirmStateNotStarted"] = listOf(Node.Text("not started"))
@@ -7266,6 +7320,9 @@ private fun putProjectsEn20(m: MutableMap<String, List<Node>>) {
     m["projects.landingSettingsHardGuardrailsHint"] = listOf(Node.Text("Optional floor (e.g. GitHub PR checks or mandatory command)"))
     m["projects.landingSettingsGuardrailRequirePr"] = listOf(Node.Text("Require GitHub PR checks"))
     m["projects.landingSettingsGuardrailAddCommand"] = listOf(Node.Text("Add mandatory command"))
+}
+
+private fun putProjectsEn21(m: MutableMap<String, List<Node>>) {
     m["projects.landingSettingsGuardrailNamePlaceholder"] = listOf(Node.Text("Guardrail name (e.g. Migration dry-run)"))
     m["projects.landingSettingsGuardrailCommandPlaceholder"] = listOf(Node.Text("Command (e.g. npm run test:migrations)"))
     m["projects.landingSettingsGuardrailRemove"] = listOf(Node.Text("Remove"))
@@ -7288,9 +7345,6 @@ private fun putProjectsEn20(m: MutableMap<String, List<Node>>) {
     m["projects.landingChangeDecline"] = listOf(Node.Text("Decline"))
     m["projects.landingChangeKeep"] = listOf(Node.Text("Keep it"))
     m["projects.landingChangeChat"] = listOf(Node.Text("Chat about this"))
-}
-
-private fun putProjectsEn21(m: MutableMap<String, List<Node>>) {
     m["projects.landingChangeDeclinePlaceholder"] = listOf(Node.Text("Why? The coordinator reads this."))
     m["projects.landingChangeProposedPolicy"] = listOf(Node.Text("Proposed policy"))
     m["projects.landingChangeViewChanges"] = listOf(Node.Text("Changes"))
@@ -7369,6 +7423,9 @@ private fun putProjectsEn21(m: MutableMap<String, List<Node>>) {
     m["projects.landingCardVerifiedEqualsLanded"] = listOf(Node.Text("verified tree "), Node.Arg("tree"), Node.Text(" == landed tree "), Node.Arg("landed"))
     m["projects.landingCardAllChecksVerified"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("All "), Node.Arg("count"), Node.Text(" check verified on tree "), Node.Arg("sha")), "other" to listOf(Node.Text("All "), Node.Arg("count"), Node.Text(" checks verified on tree "), Node.Arg("sha")))))
     m["projects.landingCardNothingPushed"] = listOf(Node.Text("nothing pushed to "), Node.Arg("branch"))
+}
+
+private fun putProjectsEn22(m: MutableMap<String, List<Node>>) {
     m["projects.landingCardSandboxCpu"] = listOf(Node.Arg("count"), Node.Text(" CPU"))
     m["projects.landingCardSandboxTitle"] = listOf(Node.Text("Runs in a fresh Orbit sandbox: "), Node.Arg("detail"))
     m["projects.landingReviewCoordinatorSorting"] = listOf(Node.Text("Coordinator is sorting out one check"))
@@ -7391,9 +7448,6 @@ private fun putProjectsEn21(m: MutableMap<String, List<Node>>) {
     m["projects.landingReviewCoordinatorAsks"] = listOf(Node.Text("Coordinator asks"))
     m["projects.landingReviewRecommended"] = listOf(Node.Text("Recommended"))
     m["projects.landingReviewAnswer"] = listOf(Node.Text("Answer"))
-}
-
-private fun putProjectsEn22(m: MutableMap<String, List<Node>>) {
     m["projects.landingReviewYourAnswerStage"] = listOf(Node.Text("Your answer"))
     m["projects.landingReviewYourDecisionStage"] = listOf(Node.Text("Your decision"))
     m["projects.landingReviewUntrustedTitle"] = listOf(Node.Text("The diff tried to steer the reviewer"))
@@ -7408,6 +7462,7 @@ private fun putProjectsEn22(m: MutableMap<String, List<Node>>) {
     m["projects.landingReviewDeclineNote"] = listOf(Node.Text("Add a note (optional)"))
     m["projects.landingReviewDecline"] = listOf(Node.Text("Decline"))
     m["projects.landingReviewYouDeclined"] = listOf(Node.Text("You declined this landing"))
+    m["projects.landingReviewMemberDeclined"] = listOf(Node.Text("Landing declined by "), Node.Arg("name"))
     m["projects.landingReviewDeclined"] = listOf(Node.Text("Declined"))
     m["projects.landingReviewCoordinatorStopped"] = listOf(Node.Text("Coordinator stopped."))
     m["projects.landingReviewCoordinatorStoppedTail"] = listOf(Node.Text("It won't resubmit this work."))
@@ -7471,6 +7526,9 @@ private fun putProjectsEn22(m: MutableMap<String, List<Node>>) {
     m["projects.runnerNeverStartAgain"] = listOf(Node.Text("Start it again"))
     m["projects.runnerNeverSendAgain"] = listOf(Node.Text("Send it again"))
     m["projects.runnerNeverOpenRunner"] = listOf(Node.Text("Open the runner"))
+}
+
+private fun putProjectsEn23(m: MutableMap<String, List<Node>>) {
     m["projects.runnerNeverRetryClone"] = listOf(Node.Text("Retry the clone"))
     m["projects.runnerNeverTitle"] = listOf(Node.Text("This run never started"))
     m["projects.runnerNeverThisEngine"] = listOf(Node.Text("this engine"))
@@ -7494,9 +7552,6 @@ private fun putProjectsEn22(m: MutableMap<String, List<Node>>) {
     m["projects.runnerNeverNeedsAuth"] = listOf(Node.Arg("engine"), Node.Text(" needs authentication"))
     m["projects.runnerNeverReadyStart"] = listOf(Node.Text("This runner is ready. Start it again to run the task."))
     m["projects.runnerNeverReadySend"] = listOf(Node.Text("This runner is ready. Send your message again to continue."))
-}
-
-private fun putProjectsEn23(m: MutableMap<String, List<Node>>) {
     m["projects.runnerNeverNotInstalled"] = listOf(Node.Arg("engine"), Node.Text(" isn’t installed on "), Node.Arg("machine"))
     m["projects.machineSetupChooseStart"] = listOf(Node.Text("Choose where your workspace starts."))
     m["projects.machineSetupSource"] = listOf(Node.Text("Workspace source"))
@@ -7574,6 +7629,9 @@ private fun putProjectsEn23(m: MutableMap<String, List<Node>>) {
     m["projects.scheduleRunAtImpossible"] = listOf(Node.Text("That is not a time that exists. Check the date — and on a daylight-saving change, your clock skips an hour."))
     m["projects.scheduleStartSaved"] = listOf(Node.Text("Start time saved"))
     m["projects.scheduleStartSaveFailed"] = listOf(Node.Text("Couldn't save the schedule"))
+}
+
+private fun putProjectsEn24(m: MutableMap<String, List<Node>>) {
     m["projects.scheduleStartCancelled"] = listOf(Node.Text("Scheduled start cancelled"))
     m["projects.scheduleStartCancelFailed"] = listOf(Node.Text("Couldn't cancel the scheduled start"))
     m["projects.scheduleStartAt"] = listOf(Node.Text("Start at"))
@@ -7597,9 +7655,6 @@ private fun putProjectsEn23(m: MutableMap<String, List<Node>>) {
     m["projects.landingCheckResumes"] = listOf(Node.Text("Landings resume automatically when this open item is resolved."))
     m["projects.landingCheckBaselineBody"] = listOf(Node.Text("The project branch with the latest main fails its checks without this task."))
     m["projects.landingCheckHeld"] = listOf(Node.Text("Landings on hold"))
-}
-
-private fun putProjectsEn24(m: MutableMap<String, List<Node>>) {
     m["projects.landingCheckUpstream"] = listOf(Node.Text("Upstream"))
     m["projects.landingCheckTip"] = listOf(Node.Text("Project tip"))
     m["projects.landingCheckBaseline"] = listOf(Node.Text("Combined baseline"))
@@ -7677,6 +7732,9 @@ private fun putProjectsEn24(m: MutableMap<String, List<Node>>) {
     m["projects.landingDiffClauses"] = listOf(Node.Text("clauses "), Node.Arg("list"))
     m["projects.criteriaDecisionUnchangedLine"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" criterion is unchanged by this proposal")), "other" to listOf(Node.Arg("count"), Node.Text(" criteria are unchanged by this proposal")))))
     m["projects.criteriaDecisionCountReworded"] = listOf(Node.Arg("count"), Node.Text(" reworded"))
+}
+
+private fun putProjectsEn25(m: MutableMap<String, List<Node>>) {
     m["projects.criteriaDecisionCountDropped"] = listOf(Node.Arg("count"), Node.Text(" dropped"))
     m["projects.criteriaDecisionCountAdded"] = listOf(Node.Arg("count"), Node.Text(" added"))
     m["projects.criteriaDecisionSummary"] = listOf(Node.Arg("moved"), Node.Text(", "), Node.Arg("count"), Node.Text(" unchanged"))
@@ -7700,9 +7758,6 @@ private fun putProjectsEn24(m: MutableMap<String, List<Node>>) {
     m["projects.criteriaDecisionUnbound"] = listOf(Node.Text("intent "), Node.Arg("id"), Node.Text(" · no key of this card is live"))
     m["projects.criteriaReplySessionGone"] = listOf(Node.Text("not sent — the proposing session no longer exists"))
     m["projects.criteriaReplySessionEnded"] = listOf(Node.Text("not sent — the proposing session had ended and ran no task"))
-}
-
-private fun putProjectsEn25(m: MutableMap<String, List<Node>>) {
     m["projects.criteriaReplyDeliveryFailed"] = listOf(Node.Text("not sent — the reply could not be delivered"))
     m["projects.criteriaReplyNotSent"] = listOf(Node.Text("not sent"))
     m["projects.criteriaReplyWhere"] = listOf(Node.Text(" ("), Node.Arg("title"), Node.Text(") at "), Node.Arg("time"))
@@ -7770,13 +7825,19 @@ private fun putProjectsEn25(m: MutableMap<String, List<Node>>) {
     m["projects.startStartedShowMore"] = listOf(Node.Text("Show "), Node.Arg("count"), Node.Text(" more"))
     m["projects.startStartedMoreInProject"] = listOf(Node.Arg("count"), Node.Text(" more in the project ↗"))
     m["projects.startStartedBySwitch"] = listOf(Node.Text("Switched on by you"))
+    m["projects.startStartedBySwitchByMember"] = listOf(Node.Text("Switched on by "), Node.Arg("name"))
     m["projects.startStartedByYou"] = listOf(Node.Text("Started by you"))
+    m["projects.startStartedByMember"] = listOf(Node.Text("Started by "), Node.Arg("name"))
     m["projects.startStartedByConfirming"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Started by you, confirming "), Node.Arg("count"), Node.Text(" criterion")), "other" to listOf(Node.Text("Started by you, confirming "), Node.Arg("count"), Node.Text(" criteria")))))
+    m["projects.startStartedByMemberConfirming"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Started by "), Node.Arg("name"), Node.Text(", confirming "), Node.Arg("count"), Node.Text(" criterion")), "other" to listOf(Node.Text("Started by "), Node.Arg("name"), Node.Text(", confirming "), Node.Arg("count"), Node.Text(" criteria")))))
     m["projects.startStartedHeldLead"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" task is set to start by hand, so it waits for the coordinator:")), "other" to listOf(Node.Arg("count"), Node.Text(" tasks are set to start by hand, so they wait for the coordinator:")))))
     m["projects.landingPageChip"] = listOf(Node.Text("Landing"))
     m["projects.landingPageRunByOrbit"] = listOf(Node.Text("Run by Orbit"))
     m["projects.landingPageLand"] = listOf(Node.Text("Land"))
     m["projects.landingPageIntoMain"] = listOf(Node.Text("main"))
+}
+
+private fun putProjectsEn26(m: MutableMap<String, List<Node>>) {
     m["projects.landingPageLanded"] = listOf(Node.Text("Landed"))
     m["projects.landingPageAlreadyLanded"] = listOf(Node.Text("Already landed"))
     m["projects.landingPageNothingToLand"] = listOf(Node.Text("Nothing to land"))
@@ -7803,9 +7864,6 @@ private fun putProjectsEn25(m: MutableMap<String, List<Node>>) {
     m["projects.landingPageTimedOut"] = listOf(Node.Text("Timed out"))
     m["projects.landingPageUpdateUnavailable"] = listOf(Node.Text("Update unavailable"))
     m["projects.landingPageTaskAcceptance"] = listOf(Node.Text("Task acceptance"))
-}
-
-private fun putProjectsEn26(m: MutableMap<String, List<Node>>) {
     m["projects.landingPageMergeCheck"] = listOf(Node.Text("Merge check"))
     m["projects.landingPageLandingCheck"] = listOf(Node.Text("Landing check"))
     m["projects.landingPageRunning"] = listOf(Node.Text("running"))
@@ -7880,6 +7938,9 @@ private fun putProjectsEn26(m: MutableMap<String, List<Node>>) {
     m["projects.landingPageTakenOverFirst"] = listOf(Node.Text("Taken over "), Node.Arg("time"), Node.Text(" · first started "), Node.Arg("first"))
     m["projects.landingPageGithubCheckFailed"] = listOf(Node.Text("Check failed: "), Node.Arg("check"))
     m["projects.landingPageRequiredCheck"] = listOf(Node.Text("Required check"))
+}
+
+private fun putProjectsEn27(m: MutableMap<String, List<Node>>) {
     m["projects.landingPageExitAfter"] = listOf(Node.Text("exit "), Node.Arg("code"), Node.Text(" after "), Node.Arg("duration"))
     m["projects.landingPageCheckTimedOut"] = listOf(Node.Arg("check"), Node.Text(" timed out on the combined tree"))
     m["projects.landingPageRunnerTook"] = listOf(Node.Text("Runner "), Node.Arg("runner"), Node.Text(" took it at "), Node.Arg("time"), Node.Text(" · stopped at "), Node.Arg("step"))
@@ -7906,9 +7967,6 @@ private fun putProjectsEn26(m: MutableMap<String, List<Node>>) {
     m["projects.landingSaidDidNotLandWhy"] = listOf(Node.Text("Did not land "), Node.Tag(0, listOf(Node.Arg("task"))), Node.Text(": "), Node.Arg("why"), Node.Text("."))
     m["projects.landingSaidStopped"] = listOf(Node.Text("Stopped landing "), Node.Tag(0, listOf(Node.Arg("task"))), Node.Text("."))
     m["projects.landingSaidReadyToLand"] = listOf(Node.Text("Ready to land "), Node.Tag(0, listOf(Node.Arg("task"))))
-}
-
-private fun putProjectsEn27(m: MutableMap<String, List<Node>>) {
     m["projects.landingSaidAwaitingApproval"] = listOf(Node.Text(" · awaiting your approval"))
     m["projects.landingSaidLanding"] = listOf(Node.Text("Landing "), Node.Tag(0, listOf(Node.Arg("task"))))
     m["projects.landingSaidSteps"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" step")), "other" to listOf(Node.Arg("count"), Node.Text(" steps")))))
@@ -7983,6 +8041,9 @@ private fun putProjectsEn27(m: MutableMap<String, List<Node>>) {
     m["projects.projectPressDoneNoCriteria"] = listOf(Node.Text("This project states no acceptance criteria, so there is nothing to put beside the claim."))
     m["projects.projectPressCancelBody"] = listOf(Node.Text("This records that the goal is no longer being pursued. It says nothing about whether the project reached what it was stated for. From then on its tasks do not start — nothing runs them by itself, and Run is refused — but a run already going is not stopped, and nothing is deleted."))
     m["projects.projectPressCancelUnfinished"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" unfinished task stays filed under it and won’t start.")), "other" to listOf(Node.Arg("count"), Node.Text(" unfinished tasks stay filed under it and won’t start.")))))
+}
+
+private fun putProjectsEn28(m: MutableMap<String, List<Node>>) {
     m["projects.projectPressReopenBody"] = listOf(Node.Text("Reopening puts this project back to Open, so its tasks can start again, and changes nothing else: its tasks, its stated criteria and its history stay as they are. It is how a status written by mistake is taken back, so it asks once and asks for nothing."))
     m["projects.projectStatusNotChanged"] = listOf(Node.Text("Project status was not changed"))
     m["projects.projectMenuStart"] = listOf(Node.Text("Start project…"))
@@ -8009,9 +8070,6 @@ private fun putProjectsEn27(m: MutableMap<String, List<Node>>) {
     m["projects.projectCoordinatorCannotOpen"] = listOf(Node.Text("The coordinator cannot be opened"))
     m["projects.projectCoordinatorNotOpened"] = listOf(Node.Text("Coordinator could not be opened"))
     m["projects.projectRestoreFailed"] = listOf(Node.Text("Could not restore"))
-}
-
-private fun putProjectsEn28(m: MutableMap<String, List<Node>>) {
     m["projects.projectChooseCoordinationWorkspace"] = listOf(Node.Text("Choose the coordination workspace"))
     m["projects.projectStartCoordinatorHere"] = listOf(Node.Text("Start coordinator here"))
     m["projects.projectCoordinatorOpensHere"] = listOf(Node.Text("The conversation opens here now. You can move it to another workspace later."))
@@ -8086,6 +8144,9 @@ private fun putProjectsEn28(m: MutableMap<String, List<Node>>) {
     m["projects.projectGoal"] = listOf(Node.Text("Goal"))
     m["projects.projectShowFullGoal"] = listOf(Node.Text("Show full goal"))
     m["projects.projectTaskGraph"] = listOf(Node.Text("Task graph"))
+}
+
+private fun putProjectsEn29(m: MutableMap<String, List<Node>>) {
     m["projects.projectTaskGraphLegend"] = listOf(Node.Text("Prerequisite → dependent · boxes are parent tasks"))
     m["projects.projectTaskDeleted"] = listOf(Node.Text("Task deleted"))
     m["projects.projectChainAllLabel"] = listOf(Node.Text("Chain progress: all "), Node.Arg("total"), Node.Text(" of "), Node.Arg("total"), Node.Text(" steps complete"))
@@ -8112,9 +8173,6 @@ private fun putProjectsEn28(m: MutableMap<String, List<Node>>) {
     m["projects.projectCopyNotMet"] = listOf(Node.Text("Not met by its work"))
     m["projects.projectMarkdownCopied"] = listOf(Node.Text("Markdown copied"))
     m["projects.projectMarkdownCopyFailed"] = listOf(Node.Text("Couldn't copy the Markdown"))
-}
-
-private fun putProjectsEn29(m: MutableMap<String, List<Node>>) {
     m["projects.projectSharedTooltip"] = listOf(Node.Text("Anyone with the link can view this project — open its sharing settings"))
     m["projects.projectSharedLive"] = listOf(Node.Text("Shared · Live"))
     m["projects.projectShare"] = listOf(Node.Text("Share"))
@@ -8189,6 +8247,9 @@ private fun putProjectsEn29(m: MutableMap<String, List<Node>>) {
     m["projects.projectAttentionNeeds"] = listOf(Node.Text("Needs attention"))
     m["projects.projectAttentionNeedsNote"] = listOf(Node.Text("Owner-only decisions, stale coordination, non-convergence, quiet work, or closure · reason/severity first, then oldest signal"))
     m["projects.projectAttentionRunning"] = listOf(Node.Text("Running"))
+}
+
+private fun putProjectsEn30(m: MutableMap<String, List<Node>>) {
     m["projects.projectAttentionRunningNote"] = listOf(Node.Text("Fresh work in flight · newest task activity first"))
     m["projects.projectAttentionReady"] = listOf(Node.Text("Ready"))
     m["projects.projectAttentionReadyNote"] = listOf(Node.Text("Can start now, nothing running · oldest task activity first"))
@@ -8215,9 +8276,6 @@ private fun putProjectsEn29(m: MutableMap<String, List<Node>>) {
     m["projects.projectNeedsStart"] = listOf(Node.Text("Needs you · Ready to start"))
     m["projects.projectNeedsClose"] = listOf(Node.Text("Needs you · Ready to close"))
     m["projects.projectBlockerCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" blocker")), "other" to listOf(Node.Arg("count"), Node.Text(" blockers")))))
-}
-
-private fun putProjectsEn30(m: MutableMap<String, List<Node>>) {
     m["projects.projectAutoRemediation"] = listOf(Node.Text("Auto-remediation"))
     m["projects.projectCoordinatorOwned"] = listOf(Node.Text("Coordinator-owned"))
     m["projects.projectNeedYou"] = listOf(Node.Arg("count"), Node.Text(" need you"))
@@ -8292,6 +8350,9 @@ private fun putProjectsEn30(m: MutableMap<String, List<Node>>) {
     m["projects.projectChangeConfirmTitle"] = listOf(Node.Text("Coordinate "), Node.Arg("project"), Node.Text(" from "), Node.Arg("to"), Node.Text("?"))
     m["projects.projectChangeMoveLine"] = listOf(Node.Text("Move conversation: this conversation goes to "), Node.Arg("to"), Node.Text(" and continues there."))
     m["projects.projectChangeStartLine"] = listOf(Node.Text("Start a new one there: this conversation is completed and stays readable in "), Node.Arg("from"), Node.Text(", and a new, empty one opens in "), Node.Arg("to"), Node.Text("."))
+}
+
+private fun putProjectsEn31(m: MutableMap<String, List<Node>>) {
     m["projects.projectChangeEitherWay"] = listOf(Node.Text("Either way, its tasks keep running where they are."))
     m["projects.projectChangeCannotCome"] = listOf(Node.Text("This conversation can’t come along: "), Node.Arg("reason"))
     m["projects.projectChangeCompletesIn"] = listOf(Node.Text("It is completed — a turn in flight finishes first — and stays readable in "), Node.Arg("from"), Node.Text(". A new, empty one opens in "), Node.Arg("to"), Node.Text("."))
@@ -8318,9 +8379,6 @@ private fun putProjectsEn30(m: MutableMap<String, List<Node>>) {
     m["projects.projectCoordinatorStatusLabel"] = listOf(Node.Text("Coordinator status: "), Node.Arg("label"))
     m["projects.projectLabelledValue"] = listOf(Node.Arg("label"), Node.Text(": "), Node.Arg("name"))
     m["projects.projectUnavailableDisabled"] = listOf(Node.Text("It runs in "), Node.Tag(0, listOf(Node.Arg("workspace"))), Node.Text(", which is disabled — and a coordinator cannot be opened anywhere else."))
-}
-
-private fun putProjectsEn31(m: MutableMap<String, List<Node>>) {
     m["projects.projectUnavailableDisabledUnnamed"] = listOf(Node.Text("It runs in its workspace, which is disabled — and a coordinator cannot be opened anywhere else."))
     m["projects.projectUnavailableTrashed"] = listOf(Node.Text("It runs in "), Node.Tag(0, listOf(Node.Arg("workspace"))), Node.Text(", which is in Trash — and a coordinator cannot be opened anywhere else."))
     m["projects.projectUnavailableTrashedUnnamed"] = listOf(Node.Text("It runs in its workspace, which is in Trash — and a coordinator cannot be opened anywhere else."))
@@ -8395,6 +8453,9 @@ private fun putProjectsEn31(m: MutableMap<String, List<Node>>) {
     m["projects.projectBlockerAskFiles"] = listOf(Node.Text("Are these extra files part of the delivery you want to accept?"))
     m["projects.projectBlockerAcceptFiles"] = listOf(Node.Text("Accept these files"))
     m["projects.projectBlockerAskCriterion"] = listOf(Node.Text("Does this delivery satisfy the criterion as it reads today?"))
+}
+
+private fun putProjectsEn32(m: MutableMap<String, List<Node>>) {
     m["projects.projectBlockerConfirmCriterion"] = listOf(Node.Text("Confirm it meets the criterion"))
     m["projects.projectBlockerAskConflict"] = listOf(Node.Text("Has the merge conflict been resolved and checked?"))
     m["projects.projectBlockerConflictResolved"] = listOf(Node.Text("Mark the conflict resolved"))
@@ -8405,6 +8466,7 @@ private fun putProjectsEn31(m: MutableMap<String, List<Node>>) {
     m["projects.projectBlockerAutoResolved"] = listOf(Node.Text("Auto-resolved — "), Node.Arg("note"), Node.Arg("when"))
     m["projects.projectBlockerConditionGone"] = listOf(Node.Text("its condition no longer holds"))
     m["projects.projectBlockerResolvedByYou"] = listOf(Node.Text("Resolved by you — "), Node.Arg("note"), Node.Arg("when"))
+    m["projects.projectBlockerResolvedByMember"] = listOf(Node.Text("Resolved by "), Node.Arg("name"), Node.Text(" — "), Node.Arg("note"), Node.Arg("when"))
     m["projects.projectBlockerNoReason"] = listOf(Node.Text("no reason was recorded"))
     m["projects.projectBlockerResolvedByCoordinatorNote"] = listOf(Node.Text("Resolved by the coordinator — "), Node.Arg("note"), Node.Arg("when"))
     m["projects.projectBlockerResolvedByCoordinator"] = listOf(Node.Text("Resolved by the coordinator"), Node.Arg("when"))
@@ -8421,9 +8483,6 @@ private fun putProjectsEn31(m: MutableMap<String, List<Node>>) {
     m["projects.projectBlockerResolveTitle"] = listOf(Node.Text("Resolve this blocker"))
     m["projects.projectBlockerRecords"] = listOf(Node.Text("Accepting records your name and note"))
     m["projects.projectBlockerResolve"] = listOf(Node.Text("Resolve"))
-}
-
-private fun putProjectsEn32(m: MutableMap<String, List<Node>>) {
     m["projects.projectBlockerYourDecision"] = listOf(Node.Text("Your decision"))
     m["projects.projectBlockerFiles"] = listOf(Node.Text("Files this blocker names"))
     m["projects.projectBlockerWhatVerified"] = listOf(Node.Text("What did you verify?"))
@@ -8497,6 +8556,10 @@ private fun putProjectsEn32(m: MutableMap<String, List<Node>>) {
     m["projects.projectLandingTookItRunner"] = listOf(Node.Text("Runner "), Node.Arg("runner"), Node.Text(" took it at "), Node.Arg("time"), Node.Text(" · stopped at "), Node.Arg("step"))
     m["projects.projectLandingTookIt"] = listOf(Node.Text("The runner took it at "), Node.Arg("time"), Node.Text(" · stopped at "), Node.Arg("step"))
     m["projects.projectLandingGenerationYou"] = listOf(Node.Text("Generation "), Node.Arg("generation"), Node.Text(" · retried by you at "), Node.Arg("time"))
+}
+
+private fun putProjectsEn33(m: MutableMap<String, List<Node>>) {
+    m["projects.projectLandingGenerationMember"] = listOf(Node.Text("Generation "), Node.Arg("generation"), Node.Text(" · retried by "), Node.Arg("name"), Node.Text(" at "), Node.Arg("time"))
     m["projects.projectLandingGenerationCoordinator"] = listOf(Node.Text("Generation "), Node.Arg("generation"), Node.Text(" · retried by the coordinator at "), Node.Arg("time"))
     m["projects.projectLandingWaited"] = listOf(Node.Text("waited "), Node.Arg("duration"))
     m["projects.projectTallyCount"] = listOf(Node.Arg("count"), Node.Text(" "), Node.Arg("label"))
@@ -8524,9 +8587,6 @@ private fun putProjectsEn32(m: MutableMap<String, List<Node>>) {
     m["projects.projectTagSuperseded"] = listOf(Node.Text("Superseded"))
     m["projects.projectTagFixing"] = listOf(Node.Text("Fixing"))
     m["projects.projectBeingFixedIn"] = listOf(Node.Text("Being fixed in"))
-}
-
-private fun putProjectsEn33(m: MutableMap<String, List<Node>>) {
     m["projects.projectFixingNothing"] = listOf(Node.Text("In progress · nothing for you to do unless it fails."))
     m["projects.projectItemConflict"] = listOf(Node.Text("Merge conflict — needs a fix on the task branch"))
     m["projects.projectItemChecksFailed"] = listOf(Node.Text("Checks failed on the combined tree"))
@@ -8599,6 +8659,9 @@ private fun putProjectsEn33(m: MutableMap<String, List<Node>>) {
     m["projects.projectTaskNotCancelled"] = listOf(Node.Text("The task was not cancelled"))
     m["projects.projectNotHandedBack"] = listOf(Node.Text("The item was not handed back"))
     m["projects.projectWhyNoLongerOpen"] = listOf(Node.Text("Why is it no longer open?"))
+}
+
+private fun putProjectsEn34(m: MutableMap<String, List<Node>>) {
     m["projects.projectItemNotClosed"] = listOf(Node.Text("The item was not closed"))
     m["projects.projectAbandonFailed"] = listOf(Node.Text("The attempt was not ended"))
     m["projects.projectShowMore"] = listOf(Node.Text("Show "), Node.Arg("count"), Node.Text(" more"))
@@ -8627,9 +8690,6 @@ private fun putProjectsEn33(m: MutableMap<String, List<Node>>) {
     m["projects.projectFactFiles"] = listOf(Node.Text("Files"))
     m["projects.projectFactItsReason"] = listOf(Node.Text("Its reason"))
     m["projects.projectFactDeclared"] = listOf(Node.Text("Declared"))
-}
-
-private fun putProjectsEn34(m: MutableMap<String, List<Node>>) {
     m["projects.projectFactNoPaths"] = listOf(Node.Text("no paths"))
     m["projects.projectFactAfterFix"] = listOf(Node.Text("After a fix"))
     m["projects.projectFactAfterFixBody"] = listOf(Node.Text("push to the task branch — Orbit re-integrates and re-checks on its own"))
@@ -8702,6 +8762,9 @@ private fun putProjectsEn34(m: MutableMap<String, List<Node>>) {
     m["projects.projectNeedYouOldest"] = listOf(Node.Arg("count"), Node.Text(" need you · oldest first"))
     m["projects.projectWakeupDelivered"] = listOf(Node.Text("delivered"))
     m["projects.projectWakeupQueued"] = listOf(Node.Text("queued"))
+}
+
+private fun putProjectsEn35(m: MutableMap<String, List<Node>>) {
     m["projects.projectWakeupReturned"] = listOf(Node.Text("returned"))
     m["projects.projectWakeupNone"] = listOf(Node.Text("none yet"))
     m["projects.projectWakeupLast"] = listOf(Node.Text("last "), Node.Arg("ago"))
@@ -8726,13 +8789,12 @@ private fun putProjectsEn34(m: MutableMap<String, List<Node>>) {
     m["projects.confirmIfJobsStop"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" background job stops")), "other" to listOf(Node.Arg("count"), Node.Text(" background jobs stop")))))
     m["projects.confirmTaskStale"] = listOf(Node.Text("Not recorded: this card is out of date"))
     m["projects.confirmTaskConfirmedByYou"] = listOf(Node.Text("Confirmed done by you · "), Node.Arg("time"))
+    m["projects.confirmTaskConfirmedByMember"] = listOf(Node.Text("Confirmed done by "), Node.Arg("name"), Node.Text(" · "), Node.Arg("time"))
     m["projects.confirmTaskSentBackByYou"] = listOf(Node.Text("Asked for more by you · "), Node.Arg("time"))
+    m["projects.confirmTaskSentBackByMember"] = listOf(Node.Text("Asked for more by "), Node.Arg("name"), Node.Text(" · "), Node.Arg("time"))
     m["projects.confirmTaskPreviewMeta"] = listOf(Node.Text("Review the report and what confirming changes"))
     m["projects.confirmTaskHeading"] = listOf(Node.Text("Confirm this task is done?"))
     m["projects.confirmTaskSendBackLabel"] = listOf(Node.Text("What's missing?"))
-}
-
-private fun putProjectsEn35(m: MutableMap<String, List<Node>>) {
     m["projects.confirmTaskSendBackHint"] = listOf(Node.Text("Your next message goes to this agent. The task stays open."))
     m["projects.confirmTaskReplyingTo"] = listOf(Node.Text("Replying to: "))
     m["projects.confirmTaskWhatCounts"] = listOf(Node.Text("WHAT COUNTS AS DONE"))
@@ -8754,6 +8816,7 @@ private fun putProjectsEn35(m: MutableMap<String, List<Node>>) {
     m["projects.confirmReviewNeedsYouMore"] = listOf(Node.Text("Needs you: "), Node.Arg("text"), Node.Text(" (+"), Node.Arg("count"), Node.Text(" more)"))
     m["projects.confirmReviewNothingNeedsYou"] = listOf(Node.Arg("count"), Node.Text(" not checked · nothing needs you"))
     m["projects.confirmReviewProblemsFound"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" problem found after you confirmed")), "other" to listOf(Node.Arg("count"), Node.Text(" problems found after you confirmed")))))
+    m["projects.confirmReviewProblemsFoundByMember"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" problem found after "), Node.Arg("name"), Node.Text(" confirmed")), "other" to listOf(Node.Arg("count"), Node.Text(" problems found after "), Node.Arg("name"), Node.Text(" confirmed")))))
     m["projects.confirmReviewNoAnswer"] = listOf(Node.Text("No answer within "), Node.Arg("window"), Node.Text("."))
     m["projects.confirmReviewWrittenFor"] = listOf(Node.Text("Written for "), Node.Arg("reviewed"), Node.Text(". The branch is at "), Node.Arg("now"), Node.Text(" now, so this says nothing about the last commit."))
     m["projects.confirmReviewDue"] = listOf(Node.Text("Due "), Node.Arg("time"))
@@ -8789,6 +8852,7 @@ private fun putProjectsEn35(m: MutableMap<String, List<Node>>) {
     m["projects.confirmReviewBefore"] = listOf(Node.Text("Before the review came in"))
     m["projects.confirmReviewRequested"] = listOf(Node.Text("Review requested"))
     m["projects.confirmReviewYouConfirmed"] = listOf(Node.Text("You confirmed"))
+    m["projects.confirmReviewMemberConfirmed"] = listOf(Node.Text("Confirmed by "), Node.Arg("name"))
     m["projects.confirmReviewAnswersToReviewer"] = listOf(Node.Text("Your answers, sent to this reviewer"))
     m["projects.confirmReviewerWasTold"] = listOf(Node.Text("What the reviewer was told"))
     m["projects.listRunStarted"] = listOf(Node.Text("Run started"))
@@ -8801,6 +8865,9 @@ private fun putProjectsEn35(m: MutableMap<String, List<Node>>) {
     m["projects.listProgress"] = listOf(Node.Text("Progress"))
     m["projects.listLabelHint"] = listOf(Node.Text("Show the "), Node.Arg("count"), Node.Text(" tasks labelled "), Node.Arg("label"))
     m["projects.listLabelsTruncated"] = listOf(Node.Text("Showing the "), Node.Arg("shown"), Node.Text(" largest of "), Node.Arg("total"), Node.Text(" labels."))
+}
+
+private fun putProjectsEn36(m: MutableMap<String, List<Node>>) {
     m["projects.listAllTasks"] = listOf(Node.Text("All tasks"))
     m["projects.listGroupLists"] = listOf(Node.Text("Task List · "), Node.Arg("count"))
     m["projects.listGroupCompleted"] = listOf(Node.Text("Completed · "), Node.Arg("count"))
@@ -8833,9 +8900,6 @@ private fun putProjectsEn35(m: MutableMap<String, List<Node>>) {
     m["projects.listOutsideProjects"] = listOf(Node.Text("Tasks outside projects. "), Node.Tag(0, listOf(Node.Arg("tasks"))), Node.Text(" tasks in "), Node.Arg("projects"), Node.Text(" projects are on their project pages."))
     m["projects.listProjectsLink"] = listOf(Node.Text("Projects ›"))
     m["projects.listSelected"] = listOf(Node.Arg("count"), Node.Text(" selected"))
-}
-
-private fun putProjectsEn36(m: MutableMap<String, List<Node>>) {
     m["projects.listStopTitle"] = listOf(Node.Text("Stop selected tasks?"))
     m["projects.listStopBody"] = listOf(Node.Text("Cancels each selected task's running or queued run."))
     m["projects.listSetAssignee"] = listOf(Node.Text("Set assignee"))
@@ -8904,6 +8968,9 @@ private fun putProjectsEn36(m: MutableMap<String, List<Node>>) {
     m["projects.watchLeafSessionNeedsAttentionMany"] = listOf(Node.Text("ask for an approval"))
     m["projects.watchLeafSessionNeedsAttentionOption"] = listOf(Node.Text("Asks for an approval"))
     m["projects.watchLeafSessionNeedsAttentionHint"] = listOf(Node.Text("A tool call is waiting for a person to allow it."))
+}
+
+private fun putProjectsEn37(m: MutableMap<String, List<Node>>) {
     m["projects.watchLeafSessionNeedsAttentionMet"] = listOf(Node.Text("asked for approval"))
     m["projects.watchLeafTaskTerminalOne"] = listOf(Node.Text("finishes"))
     m["projects.watchLeafTaskTerminalMany"] = listOf(Node.Text("finish"))
@@ -8936,9 +9003,6 @@ private fun putProjectsEn36(m: MutableMap<String, List<Node>>) {
     m["projects.watchLeafSessionJobNoOutputForHint"] = listOf(Node.Text("A job it started with bg_run has written no output for a set time."))
     m["projects.watchLeafSessionJobNoOutputForMet"] = listOf(Node.Text("had a quiet job"))
     m["projects.watchLeafSessionQuiescentOne"] = listOf(Node.Text("finishes all its work"))
-}
-
-private fun putProjectsEn37(m: MutableMap<String, List<Node>>) {
     m["projects.watchLeafSessionQuiescentMany"] = listOf(Node.Text("finish all their work"))
     m["projects.watchLeafSessionQuiescentOption"] = listOf(Node.Text("Finishes all its work"))
     m["projects.watchLeafSessionQuiescentHint"] = listOf(Node.Text("Its turn is over, nothing it started still runs, and nothing is set to wake it."))
@@ -9007,6 +9071,9 @@ private fun putProjectsEn37(m: MutableMap<String, List<Node>>) {
     m["projects.watchStateTriggered"] = listOf(Node.Text("Triggered"))
     m["projects.watchStateAccessLost"] = listOf(Node.Text("Access lost"))
     m["projects.watchStateUnresolvable"] = listOf(Node.Text("Unresolvable"))
+}
+
+private fun putProjectsEn38(m: MutableMap<String, List<Node>>) {
     m["projects.watchTtlHours"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" hour")), "other" to listOf(Node.Arg("count"), Node.Text(" hours")))))
     m["projects.watchTtlDays"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" day")), "other" to listOf(Node.Arg("count"), Node.Text(" days")))))
     m["projects.watchRefusalEmptyTargetSet"] = listOf(Node.Text("A watch needs at least one session or task to watch."))
@@ -9039,9 +9106,6 @@ private fun putProjectsEn37(m: MutableMap<String, List<Node>>) {
     m["projects.watchFollowedBy"] = listOf(Node.Text("Followed by"))
     m["projects.watchFollowedByCount"] = listOf(Node.Text("Followed by ("), Node.Arg("count"), Node.Text(")"))
     m["projects.watchFollowTask"] = listOf(Node.Text("Follow task"))
-}
-
-private fun putProjectsEn38(m: MutableMap<String, List<Node>>) {
     m["projects.watchLoading"] = listOf(Node.Text("Loading watches…"))
     m["projects.watchLoadFailed"] = listOf(Node.Text("Couldn’t load watches."))
     m["projects.watchNoneOnTask"] = listOf(Node.Text("Nothing is watching this task."))
@@ -9110,6 +9174,9 @@ private fun putProjectsEn38(m: MutableMap<String, List<Node>>) {
     m["projects.landingChangeReason"] = listOf(Node.Text("Coordinator says: “"), Node.Arg("text"), Node.Text("”"))
     m["projects.landingPrView"] = listOf(Node.Text("View on GitHub ↗"))
     m["projects.landingPrReview"] = listOf(Node.Text("Review on GitHub ↗"))
+}
+
+private fun putProjectsEn39(m: MutableMap<String, List<Node>>) {
     m["projects.landingPrLog"] = listOf(Node.Text("View log ↗"))
     m["projects.landingPrSettings"] = listOf(Node.Text("Landing settings"))
     m["projects.landingPrTip"] = listOf(Node.Text("Faster next time: with Push as me, landings go straight to main when you may push there, without waiting for a pull request."))
@@ -9142,9 +9209,6 @@ private fun putProjectsEn38(m: MutableMap<String, List<Node>>) {
     m["projects.landingTaskError"] = listOf(Node.Text("Landing error"))
     m["projects.landingTaskCancelled"] = listOf(Node.Text("Landing cancelled"))
     m["projects.landingTaskSuperseded"] = listOf(Node.Text("Landing superseded"))
-}
-
-private fun putProjectsEn39(m: MutableMap<String, List<Node>>) {
     m["projects.landingTaskObserved"] = listOf(Node.Text("Observed"))
     m["projects.landingTaskPullRequest"] = listOf(Node.Text("Pull request open"))
     m["projects.landingTaskOn"] = listOf(Node.Text("On "), Node.Arg("main"))
@@ -9213,6 +9277,9 @@ private fun putProjectsEn39(m: MutableMap<String, List<Node>>) {
     m["projects.crossingThisProject"] = listOf(Node.Text("this project"))
     m["projects.crossingNoProjectEnd"] = listOf(Node.Text("No project"))
     m["projects.crossingOutManyApprove"] = listOf(Node.Text("Confirming takes the tasks out of this project as soon as you answer; no project's acceptance counts them any more."))
+}
+
+private fun putProjectsEn40(m: MutableMap<String, List<Node>>) {
     m["projects.crossingMovesApprove"] = listOf(Node.Text("Confirming is the move: the tasks join the target project as soon as you answer, and nobody has to send the request again."))
     m["projects.crossingAskOut"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Take this task out of the project?")), "other" to listOf(Node.Text("Take these tasks out of the project?")))))
     m["projects.crossingAskFile"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("File this task here?")), "other" to listOf(Node.Text("File these tasks here?")))))
@@ -9245,9 +9312,6 @@ private fun putProjectsEn39(m: MutableMap<String, List<Node>>) {
     m["projects.crossingCriterionName"] = listOf(Node.Text("Criterion "), Node.Arg("ordinal"))
     m["projects.crossingCountToTakeOut"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" task to take out of "), Node.Arg("source")), "other" to listOf(Node.Arg("count"), Node.Text(" tasks to take out of "), Node.Arg("source")))))
     m["projects.crossingCountTakenOut"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" task taken out of "), Node.Arg("source")), "other" to listOf(Node.Arg("count"), Node.Text(" tasks taken out of "), Node.Arg("source")))))
-}
-
-private fun putProjectsEn40(m: MutableMap<String, List<Node>>) {
     m["projects.crossingCountKept"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" task kept in "), Node.Arg("source")), "other" to listOf(Node.Arg("count"), Node.Text(" tasks kept in "), Node.Arg("source")))))
     m["projects.crossingCountTasks"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" task from "), Node.Arg("source")), "other" to listOf(Node.Arg("count"), Node.Text(" tasks from "), Node.Arg("source")))))
     m["projects.crossingCountDependencies"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" dependency from "), Node.Arg("source")), "other" to listOf(Node.Arg("count"), Node.Text(" dependencies from "), Node.Arg("source")))))
@@ -9316,6 +9380,9 @@ private fun putProjectsEn40(m: MutableMap<String, List<Node>>) {
     m["projects.promoteHeadingConfirmed"] = listOf(Node.Text("Merge confirmed: "), Node.Arg("source"), Node.Text(" into "), Node.Arg("branch"))
     m["projects.promoteHeadingRechecking"] = listOf(Node.Text("Re-checking "), Node.Arg("source"), Node.Text(" before merging into "), Node.Arg("branch"), Node.Text("…"))
     m["projects.promoteHeadingMerging"] = listOf(Node.Text("Merging "), Node.Arg("source"), Node.Text(" into "), Node.Arg("branch"), Node.Text("…"))
+}
+
+private fun putProjectsEn41(m: MutableMap<String, List<Node>>) {
     m["projects.promoteHeadingBlocked"] = listOf(Node.Arg("source"), Node.Text(" can’t merge into "), Node.Arg("branch"), Node.Text(" yet"))
     m["projects.promoteHeadingAsk"] = listOf(Node.Text("Merge "), Node.Arg("source"), Node.Text(" into "), Node.Arg("branch"), Node.Text("?"))
     m["projects.promoteCriteriaMet"] = listOf(Node.Arg("met"), Node.Text(" of "), Node.Arg("total"), Node.Text(" met on this branch — merging does not close the project"))
@@ -9348,9 +9415,6 @@ private fun putProjectsEn40(m: MutableMap<String, List<Node>>) {
     m["projects.promoteThen"] = listOf(Node.Text("checks re-run and this card comes back as “Merge "), Node.Arg("source"), Node.Text(" into "), Node.Arg("branch"), Node.Text("?”"))
     m["projects.promoteGoesToYouAfter"] = listOf(Node.Text("goes to you if untouched for "), Node.Arg("span"))
     m["projects.promoteGoesToYouLate"] = listOf(Node.Text("goes to you when it runs out of time"))
-}
-
-private fun putProjectsEn41(m: MutableMap<String, List<Node>>) {
     m["projects.promoteWaiting"] = listOf(Node.Text("waiting "), Node.Arg("span"))
     m["projects.promoteChatBanner"] = listOf(Node.Text("About this merge: "), Node.Arg("heading"))
     m["projects.promoteRechecking"] = listOf(Node.Text("Re-checking…"))
@@ -9419,6 +9483,9 @@ private fun putProjectsEn41(m: MutableMap<String, List<Node>>) {
     m["projects.machinePanelDragHint"] = listOf(Node.Text("Drag to reorder. Auto uses the first eligible machine in priority order."))
     m["projects.machinePanelManageHint"] = listOf(Node.Text("Manage where this workspace runs."))
     m["projects.machinePanelLocalOne"] = listOf(Node.Text("Local-folder workspaces run on one machine."))
+}
+
+private fun putProjectsEn42(m: MutableMap<String, List<Node>>) {
     m["projects.machinePanelNoneLeft"] = listOf(Node.Text("No unattached machines"))
     m["projects.machinePanelCloneAuto"] = listOf(Node.Text("Clone automatically"))
     m["projects.machinePanelUseFolder"] = listOf(Node.Text("Use existing folder"))
@@ -9451,9 +9518,6 @@ private fun putProjectsEn41(m: MutableMap<String, List<Node>>) {
     m["projects.runnerKeysAlsoRunMany"] = listOf(Node.Text("("), Node.Arg("vendors"), Node.Text(") also run "), Node.Arg("engines"), Node.Text(" here."))
     m["projects.runnerKeysNoneOne"] = listOf(Node.Text("("), Node.Arg("vendors"), Node.Text(") — none of the engines installed here runs it."))
     m["projects.runnerKeysNoneMany"] = listOf(Node.Text("("), Node.Arg("vendors"), Node.Text(") — none of the engines installed here runs them."))
-}
-
-private fun putProjectsEn42(m: MutableMap<String, List<Node>>) {
     m["projects.runnerKeyCheckFailed"] = listOf(Node.Text("Couldn't check the key"))
     m["projects.runnerKeyRejected"] = listOf(Node.Text("Rejected by Cursor"))
     m["projects.runnerKeyPasteNew"] = listOf(Node.Text("Paste a new key"))
@@ -9522,6 +9586,9 @@ private fun putProjectsEn42(m: MutableMap<String, List<Node>>) {
     m["projects.evidenceReceiptShowReason"] = listOf(Node.Text("Show the reason"))
     m["projects.evidenceReceiptHideReason"] = listOf(Node.Text("Hide the reason"))
     m["projects.listTaskListsTitle"] = listOf(Node.Text("Task Lists"))
+}
+
+private fun putProjectsEn43(m: MutableMap<String, List<Node>>) {
     m["projects.listSearchLists"] = listOf(Node.Text("Search lists"))
     m["projects.listOldestFirst"] = listOf(Node.Text("Oldest first"))
     m["projects.listByStatus"] = listOf(Node.Text("By status"))
@@ -9554,9 +9621,6 @@ private fun putProjectsEn42(m: MutableMap<String, List<Node>>) {
     m["projects.listAscending"] = listOf(Node.Text("Ascending"))
     m["projects.listGroupActive"] = listOf(Node.Text("Active"))
     m["projects.listConsoleMissing"] = listOf(Node.Text("Orbit didn't return the list's steering session."))
-}
-
-private fun putProjectsEn43(m: MutableMap<String, List<Node>>) {
     m["projects.taskDeleteMessage"] = listOf(Node.Text("This can't be undone. Finished run sessions are kept; a run still in flight is stopped."))
     m["projects.taskDeleteAction"] = listOf(Node.Text("Delete task"))
     m["projects.taskLoadFailedTitle"] = listOf(Node.Text("Task couldn't be loaded"))
@@ -9625,6 +9689,9 @@ private fun putProjectsEn43(m: MutableMap<String, List<Node>>) {
     m["projects.worktreeCommitFailedTryAgain"] = listOf(Node.Text("Commit failed — try again."))
     m["projects.worktreeMergeConflictAborted"] = listOf(Node.Text("Merge conflict — aborted, working tree left clean."))
     m["projects.worktreeMergeFailedTryAgain"] = listOf(Node.Text("Merge failed — try again."))
+}
+
+private fun putProjectsEn44(m: MutableMap<String, List<Node>>) {
     m["projects.worktreeCommitLockBusy"] = listOf(Node.Text("Another git process holds this worktree's index lock. Retry once it finishes, or hand it to the session."))
     m["projects.worktreeCommitGitBusy"] = listOf(Node.Text("Couldn't commit — git is busy in this worktree"))
     m["projects.branchCommitDiffsShowMore"] = listOf(Node.Text("Some of these files change elsewhere on the branch too: their diffs show each file's whole change."))
@@ -9657,9 +9724,6 @@ private fun putProjectsEn43(m: MutableMap<String, List<Node>>) {
     m["projects.worktreeFileImageNotOpened"] = listOf(Node.Text("The image could not be opened."))
     m["projects.worktreeSignInToSeeChanges"] = listOf(Node.Text("Sign in to Orbit to see these changes."))
     m["projects.worktreeSignInToSeeCheckout"] = listOf(Node.Text("Sign in to Orbit to see this checkout."))
-}
-
-private fun putProjectsEn44(m: MutableMap<String, List<Node>>) {
     m["projects.worktreeNoLongerAvailable"] = listOf(Node.Text("This session's worktree is no longer available."))
     m["projects.worktreeChangesTitled"] = listOf(Node.Text("Worktree changes — "), Node.Arg("title"))
     m["projects.worktreeUntitled"] = listOf(Node.Text("Untitled"))
@@ -9728,6 +9792,9 @@ private fun putProjectsEn44(m: MutableMap<String, List<Node>>) {
     m["projects.landingCardSkippedChecks"] = listOf(Node.Text("Skipped: "), Node.Arg("checks"))
     m["projects.landingCardVerdictLabel"] = listOf(Node.Text("Verdict: "), Node.Arg("verdict"))
     m["projects.landingChangeProposedAuthorityLead"] = listOf(Node.Text("Proposed merge setting for main:"))
+}
+
+private fun putProjectsEn45(m: MutableMap<String, List<Node>>) {
     m["projects.taskRunResending"] = listOf(Node.Text("Re-sending as soon as it lets go"))
     m["projects.taskCreatedShows"] = listOf(Node.Text("Shows the tasks"))
     m["projects.taskCreatedHides"] = listOf(Node.Text("Hides the tasks"))
@@ -9760,9 +9827,6 @@ private fun putProjectsEn44(m: MutableMap<String, List<Node>>) {
     m["projects.landingAuditTabSkippedCount"] = listOf(Node.Text("Skipped ("), Node.Arg("count"), Node.Text(")"))
     m["projects.landingAuditTitle"] = listOf(Node.Text("Landing Audit · "), Node.Arg("sha"))
     m["projects.landingAuditPassed"] = listOf(Node.Arg("count"), Node.Text(" passed"))
-}
-
-private fun putProjectsEn45(m: MutableMap<String, List<Node>>) {
     m["projects.landingAuditReusedCount"] = listOf(Node.Text("("), Node.Arg("count"), Node.Text(" reused)"))
     m["projects.landingAuditQueued"] = listOf(Node.Arg("count"), Node.Text(" queued"))
     m["projects.landingAuditShell"] = listOf(Node.Arg("count"), Node.Text(" shell"))
@@ -9831,6 +9895,9 @@ private fun putProjectsEn45(m: MutableMap<String, List<Node>>) {
     m["projects.landingFixLeadCheck"] = listOf(Node.Arg("check"), Node.Text(" failed on the combined tree."))
     m["projects.landingFixLeadCheckExit"] = listOf(Node.Arg("check"), Node.Text(" failed on the combined tree, "), Node.Arg("exit"), Node.Text("."))
     m["projects.landingFixLeadCheckAt"] = listOf(Node.Arg("check"), Node.Text(" failed on the combined tree, at"))
+}
+
+private fun putProjectsEn46(m: MutableMap<String, List<Node>>) {
     m["projects.landingFixLeadCheckExitAt"] = listOf(Node.Arg("check"), Node.Text(" failed on the combined tree, "), Node.Arg("exit"), Node.Text(", at"))
     m["projects.landingFixLeadRuntimeNamed"] = listOf(Node.Text("The runtime check \""), Node.Arg("name"), Node.Text("\" failed on the candidate tree."))
     m["projects.landingFixLeadRuntime"] = listOf(Node.Text("A runtime verifier check failed on the candidate tree."))
@@ -9863,9 +9930,6 @@ private fun putProjectsEn45(m: MutableMap<String, List<Node>>) {
     m["projects.listSortAscendingLabel"] = listOf(Node.Text("Sort ascending"))
     m["projects.listRemoveCreatedInFilter"] = listOf(Node.Text("Remove the Created in filter"))
     m["projects.listTasksValue"] = listOf(Node.Arg("count"), Node.Text(" tasks"))
-}
-
-private fun putProjectsEn46(m: MutableMap<String, List<Node>>) {
     m["projects.listTasksValueRunning"] = listOf(Node.Arg("count"), Node.Text(" tasks, running"))
     m["projects.listTasksValueCompleted"] = listOf(Node.Arg("count"), Node.Text(" tasks, completed"))
     m["projects.taskActions"] = listOf(Node.Text("Task actions"))
@@ -9934,6 +9998,9 @@ private fun putProjectsEn46(m: MutableMap<String, List<Node>>) {
     m["projects.runnerLocalBackground"] = listOf(Node.Text("Background runner"))
     m["projects.runnerLocalBackgroundHint"] = listOf(Node.Text("Runs agents in the background even when Orbitd is closed."))
     m["projects.runnerLocalStartupTitle"] = listOf(Node.Text("Startup, proxy & logs"))
+}
+
+private fun putProjectsEn47(m: MutableMap<String, List<Node>>) {
     m["projects.runnerLocalStartupHint"] = listOf(Node.Text("At login, LaunchAgent network proxy, and local runner log."))
     m["projects.runnerLocalDisconnectButton"] = listOf(Node.Text("Disconnect This Mac…"))
     m["projects.runnerTokenRotateLocalBody"] = listOf(Node.Text("Mints a new token, updates ~/.orbit/config.json, and restarts this Mac's runner automatically."))
@@ -9966,9 +10033,6 @@ private fun putProjectsEn46(m: MutableMap<String, List<Node>>) {
     m["projects.projectNativeLoadFailed"] = listOf(Node.Text("The project couldn't be loaded"))
     m["projects.projectNativeNoticeTitle"] = listOf(Node.Text("Couldn't do that"))
     m["projects.projectNativeThisProject"] = listOf(Node.Text("this project"))
-}
-
-private fun putProjectsEn47(m: MutableMap<String, List<Node>>) {
     m["projects.projectNativeCoordinatorOpenFailed"] = listOf(Node.Text("Couldn't open the coordinator: "), Node.Arg("reason"), Node.Text("."))
     m["projects.projectNativeCoordinatorReplaceFailed"] = listOf(Node.Text("Couldn't start a new coordinator: "), Node.Arg("reason"), Node.Text("."))
     m["projects.projectNativeFuseResumeFailed"] = listOf(Node.Text("Couldn't resume the coordinator: "), Node.Arg("reason"), Node.Text("."))
@@ -10037,6 +10101,9 @@ private fun putProjectsEn47(m: MutableMap<String, List<Node>>) {
     m["projects.projectNativeNoProjectsHere"] = listOf(Node.Text("No projects here"))
     m["projects.projectNativeNoSearchMatch"] = listOf(Node.Text("No projects match your search"))
     m["projects.confirmCardRunReport"] = listOf(Node.Text("The run's report"))
+}
+
+private fun putProjectsEn48(m: MutableMap<String, List<Node>>) {
     m["projects.confirmCardIfConfirmed"] = listOf(Node.Text("If confirmed"))
     m["projects.landingCardTree"] = listOf(Node.Text("tree "), Node.Arg("sha"))
     m["projects.projectNativeScopeRunning"] = listOf(Node.Text("Running "), Node.Arg("count"))
@@ -10069,9 +10136,6 @@ private fun putProjectsEn47(m: MutableMap<String, List<Node>>) {
     m["projects.runnerLocalNotThisServer"] = listOf(Node.Text("This Mac is not connected to this server."))
     m["projects.runnerLocalActionBusy"] = listOf(Node.Text("Wait for the current runner action to finish."))
     m["projects.runnerLocalConfigUnwritable"] = listOf(Node.Text("Can't write ~/.orbit/config.json — "), Node.Arg("reason"))
-}
-
-private fun putProjectsEn48(m: MutableMap<String, List<Node>>) {
     m["projects.runnerLocalProxySavedWhenStarts"] = listOf(Node.Text("Proxy settings saved. They will apply when the service starts."))
     m["projects.runnerLocalProxyDisabled"] = listOf(Node.Text("Proxy disabled."))
     m["projects.runnerLocalPlistUnreadable"] = listOf(Node.Text("Couldn't read the installed LaunchAgent plist."))
@@ -10140,6 +10204,9 @@ private fun putProjectsEn48(m: MutableMap<String, List<Node>>) {
     m["projects.machineDeleteWorkspaceMachines"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("The workspace leaves your list and its machine is detached. Files stay on each machine. Its sessions and tasks are kept and stay linked to it.")), "other" to listOf(Node.Text("The workspace leaves your list and all "), Node.Arg("count"), Node.Text(" machines are detached. Files stay on each machine. Its sessions and tasks are kept and stay linked to it.")))))
     m["projects.managedUnreachable"] = listOf(Node.Text("Couldn't reach the managed runner: "), Node.Arg("reason"))
     m["projects.runnerDshNotInstalledHere"] = listOf(Node.Text("DeepSeek Harness isn't installed on this runner"))
+}
+
+private fun putProjectsEn49(m: MutableMap<String, List<Node>>) {
     m["projects.runnerDshCantRunHere"] = listOf(Node.Text("DeepSeek Harness can't run on this runner"))
     m["projects.scheduledChatHide"] = listOf(Node.Text("Hide agent"))
     m["projects.scheduledChatButtonStatus"] = listOf(Node.Text("Agent · "), Node.Arg("status"))
@@ -10172,9 +10239,6 @@ private fun putProjectsEn48(m: MutableMap<String, List<Node>>) {
     m["projects.runStartTaskFoot"] = listOf(Node.Text("No engine ran — the task is still open."))
     m["projects.runStartMessageFoot"] = listOf(Node.Text("No engine ran — your message is still here."))
     m["projects.runStartDiedBody"] = listOf(Node.Arg("machine"), Node.Text(" started the engine, and it stopped before reporting ready — nothing about your message caused it."))
-}
-
-private fun putProjectsEn49(m: MutableMap<String, List<Node>>) {
     m["projects.runStartUpgradeBody"] = listOf(Node.Arg("machine"), Node.Text(" runs Orbit runner "), Node.Arg("version"), Node.Text("; "), Node.Arg("engine"), Node.Text(" needs "), Node.Arg("needs"), Node.Text(". The runner updates itself when no session is running on it, and this run starts then."))
     m["projects.runStartVersionOrNewer"] = listOf(Node.Arg("version"), Node.Text(" or newer"))
     m["projects.runStartNewerRelease"] = listOf(Node.Text("a newer release"))
@@ -10243,6 +10307,9 @@ private fun putProjectsEn49(m: MutableMap<String, List<Node>>) {
     m["projects.taskAcceptanceEndRunnerStopped"] = listOf(Node.Text("A runner update interrupted the check."))
     m["projects.taskAcceptanceEndKilledMemory"] = listOf(Node.Text("The machine ran out of memory during the check."))
     m["projects.taskAcceptanceEndKilledSignal"] = listOf(Node.Text("The check was killed before it finished."))
+}
+
+private fun putProjectsEn50(m: MutableMap<String, List<Node>>) {
     m["projects.taskAcceptanceEndStartFailed"] = listOf(Node.Text("The shell could not start on this machine."))
     m["projects.taskAcceptanceEndBudget"] = listOf(Node.Text("The check reached its time limit. Raise the limit or shorten the command."))
     m["projects.taskAcceptanceEndToolMissing"] = listOf(Node.Text("The shell could not find a required program. Install it or edit the command."))
@@ -10275,9 +10342,6 @@ private fun putProjectsEn49(m: MutableMap<String, List<Node>>) {
     m["projects.briefRestQuietClearLabel"] = listOf(Node.Text("Quiet for a day or more, clear filter"))
     m["projects.briefRestMovedBanner"] = listOf(Node.Text("Projects that moved today, with nothing waiting on you"))
     m["projects.briefRestQuietBanner"] = listOf(Node.Text("Projects quiet for a day or more, with nothing waiting on you"))
-}
-
-private fun putProjectsEn50(m: MutableMap<String, List<Node>>) {
     m["projects.briefGroupUnderWayTitle"] = listOf(Node.Text("Work already under way"))
     m["projects.briefGroupUnderWayNote"] = listOf(Node.Text("blockers, questions, merges and other items on running projects · longest wait first"))
     m["projects.briefGroupNotStartedTitle"] = listOf(Node.Text("Not started yet"))
@@ -10346,6 +10410,9 @@ private fun putProjectsEn50(m: MutableMap<String, List<Node>>) {
     m["projects.briefMoreSpendFuse"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("+"), Node.Arg("count"), Node.Text(" more spend-fuse pause on this project")), "other" to listOf(Node.Text("+"), Node.Arg("count"), Node.Text(" more spend-fuse pauses on this project")))))
     m["projects.briefMoreLanded"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("+"), Node.Arg("count"), Node.Text(" more unconfirmed landing on this project")), "other" to listOf(Node.Text("+"), Node.Arg("count"), Node.Text(" more unconfirmed landings on this project")))))
     m["projects.briefMoreDone"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("+"), Node.Arg("count"), Node.Text(" more done request on this project")), "other" to listOf(Node.Text("+"), Node.Arg("count"), Node.Text(" more done requests on this project")))))
+}
+
+private fun putProjectsEn51(m: MutableMap<String, List<Node>>) {
     m["projects.briefMoreStart"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("+"), Node.Arg("count"), Node.Text(" more start request on this project")), "other" to listOf(Node.Text("+"), Node.Arg("count"), Node.Text(" more start requests on this project")))))
     m["projects.briefMoreMixed"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("+"), Node.Arg("count"), Node.Text(" more item on this project")), "other" to listOf(Node.Text("+"), Node.Arg("count"), Node.Text(" more items on this project")))))
     m["projects.briefHeadlineZero"] = listOf(Node.Text("Nothing needs you."))
@@ -10378,9 +10445,6 @@ private fun putProjectsEn50(m: MutableMap<String, List<Node>>) {
     m["projects.landedLandingsCount"] = listOf(Node.Text("Landings · "), Node.Arg("count"))
     m["projects.landedEnlarge"] = listOf(Node.Text("Enlarge "), Node.Arg("name"))
     m["projects.landingDetailsChecks"] = listOf(Node.Text("Checks"))
-}
-
-private fun putProjectsEn51(m: MutableMap<String, List<Node>>) {
     m["projects.landingDetailsFailed"] = listOf(Node.Arg("count"), Node.Text(" failed"))
     m["projects.landingDetailsDecision"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" needs a decision")), "other" to listOf(Node.Arg("count"), Node.Text(" need a decision")))))
     m["projects.landingDetailsRunning"] = listOf(Node.Arg("count"), Node.Text(" running"))
@@ -10404,7 +10468,7 @@ private fun putProjectsEn51(m: MutableMap<String, List<Node>>) {
     m["projects.landingDetailsCopyOutput"] = listOf(Node.Text("Copy output"))
 }
 
-internal val projectsEn: Map<String, List<Node>> = buildMap(5121) {
+internal val projectsEn: Map<String, List<Node>> = buildMap(5153) {
     putProjectsEn0(this)
     putProjectsEn1(this)
     putProjectsEn2(this)
@@ -10642,6 +10706,7 @@ private fun putProjectsZhHans1(m: MutableMap<String, List<Node>>) {
     m["projects.taskRefusalForkOutside"] = listOf(Node.Text("绑定了仓库的项目会从自己的集成分支启动每个任务，而不是从会话快照启动。请将任务移出此项目，或先合入被分叉的会话，然后再启动。在此之前，重新启动仍会被同样拒绝。"))
     m["projects.taskRefusalDefault"] = listOf(Node.Text("请查看上方的拒绝详情，修正仓库或工作区设置，然后再启动。在此之前，重新启动仍会被同样拒绝。"))
     m["projects.doneDeclineHeading"] = listOf(Node.Text("你表示尚未完成"))
+    m["projects.doneDeclineHeadingByMember"] = listOf(Node.Arg("name"), Node.Text(" 表示尚未完成"))
     m["projects.doneDeclineHint"] = listOf(Node.Text("协调者做出更改后，此卡片会再次出现。"))
     m["projects.doneCardHeading"] = listOf(Node.Text("此项目是否已完成？"))
     m["projects.doneCardRecordHeading"] = listOf(Node.Text("记录为已完成？"))
@@ -10662,10 +10727,10 @@ private fun putProjectsZhHans1(m: MutableMap<String, List<Node>>) {
     m["projects.doneCardMissing"] = listOf(Node.Text("完成前还缺少什么？"))
     m["projects.doneCardNotYetOptionalLabel"] = listOf(Node.Text("告诉协调者接下来做什么（可选）"))
     m["projects.doneCardNotYetOptionalPlaceholder"] = listOf(Node.Text("可选说明，留空则将上面的检查结果发送给协调者"))
-    m["projects.doneCardNotYetEscalatedHint"] = listOf(Node.Text("关闭此卡片，清除“待你处理”，并带着这些检查结果唤醒协调者。项目发生变化之前，它不会再次出现。"))
 }
 
 private fun putProjectsZhHans2(m: MutableMap<String, List<Node>>) {
+    m["projects.doneCardNotYetEscalatedHint"] = listOf(Node.Text("关闭此卡片，清除“待你处理”，并带着这些检查结果唤醒协调者。项目发生变化之前，它不会再次出现。"))
     m["projects.doneCardKeepOpen"] = listOf(Node.Text("保持项目进行中"))
     m["projects.doneCardLandOnMain"] = listOf(Node.Text("将项目分支合入 "), Node.Arg("main"))
     m["projects.doneCardAskCoordinatorLand"] = listOf(Node.Text("交给协调者"))
@@ -10675,8 +10740,10 @@ private fun putProjectsZhHans2(m: MutableMap<String, List<Node>>) {
     m["projects.doneCheckOnProjectBranchGroup"] = listOf(Node.Arg("criteria"), Node.Text("在项目分支上，尚未进入 "), Node.Arg("main"))
     m["projects.doneCheckOnProjectBranchNoMerge"] = listOf(Node.Text("将其记录为已完成不会把这些工作合并到 main。"))
     m["projects.doneCardReceipt"] = listOf(Node.Text("你已将此项目记录为完成"))
+    m["projects.doneCardReceiptByMember"] = listOf(Node.Arg("name"), Node.Text(" 已将此项目记录为完成"))
     m["projects.doneCardGapsAccepted"] = listOf(Node.Text("个已接受的缺口"))
     m["projects.doneCardSeeAccepted"] = listOf(Node.Text("查看你接受的内容"))
+    m["projects.doneCardSeeAcceptedByMember"] = listOf(Node.Text("查看已接受的内容"))
     m["projects.doneCardReopen"] = listOf(Node.Text("重新打开项目"))
     m["projects.doneCardExplanation"] = listOf(Node.Text("是否记录为已完成由你决定。Orbit 会保留你的记录：之后的检查不会重新打开项目，除非验收标准发生变化，或其中某个任务被重新打开。"))
     m["projects.doneCardNotYetHint"] = listOf(Node.Text("将你的说明和此卡片上的事实发送给协调者。卡片会关闭；协调者有新进展时会再次询问。"))
@@ -10687,6 +10754,7 @@ private fun putProjectsZhHans2(m: MutableMap<String, List<Node>>) {
     m["projects.criteriaMovedOutUnnumbered"] = listOf(Node.Text("一条验收标准已移至"))
     m["projects.criteriaMovedFrom"] = listOf(Node.Text("移自"))
     m["projects.criteriaMovedByYou"] = listOf(Node.Text("由你操作"))
+    m["projects.criteriaMovedByMember"] = listOf(Node.Text("由 "), Node.Arg("name"), Node.Text(" 操作"))
     m["projects.confirmSheetScreenshot"] = listOf(Node.Text("截图"))
     m["projects.confirmSheetAttach"] = listOf(Node.Text("添加截图"))
     m["projects.confirmSheetDrop"] = listOf(Node.Text("将图片拖放或粘贴到这里"))
@@ -10722,6 +10790,7 @@ private fun putProjectsZhHans2(m: MutableMap<String, List<Node>>) {
     m["projects.criteriaModeConfirmationHint"] = listOf(Node.Text("由你、协调者或代理检查确认后视为满足。适用于代码之外的事实：备案、审批、账号。"))
     m["projects.criteriaModeNotChanged"] = listOf(Node.Text("此验收标准的满足方式未更改"))
     m["projects.criteriaConfirmedByYou"] = listOf(Node.Text("已满足 · 由你确认"))
+    m["projects.criteriaConfirmedByMember"] = listOf(Node.Text("已满足 · 由 "), Node.Arg("name"), Node.Text(" 确认"))
     m["projects.criteriaConfirmedByCoordinator"] = listOf(Node.Text("已满足 · 由协调者确认"))
     m["projects.criteriaCheckPassed"] = listOf(Node.Text("已满足 · 代理检查已通过"))
     m["projects.criteriaCheckFailed"] = listOf(Node.Text("未满足 · 代理检查未通过"))
@@ -10752,6 +10821,7 @@ private fun putProjectsZhHans2(m: MutableMap<String, List<Node>>) {
     m["projects.confirmSheetFootnote"] = listOf(Node.Text("你的名字和时间会一并保留。如果此验收标准的措辞更改，它会恢复为未满足，直到有人再次确认。"))
     m["projects.confirmSheetNotRecorded"] = listOf(Node.Text("确认未记录"))
     m["projects.doneRowByYou"] = listOf(Node.Text("由你确认"))
+    m["projects.doneRowByMember"] = listOf(Node.Text("由 "), Node.Arg("name"), Node.Text(" 确认"))
     m["projects.doneRowByCoordinator"] = listOf(Node.Text("由协调者确认"))
     m["projects.doneRowCheckPass"] = listOf(Node.Text("代理检查通过"))
     m["projects.doneRowCheckFailed"] = listOf(Node.Text("代理检查未通过"))
@@ -10759,6 +10829,10 @@ private fun putProjectsZhHans2(m: MutableMap<String, List<Node>>) {
     m["projects.doneRowStale"] = listOf(Node.Text("确认的是较早的措辞"))
     m["projects.doneRowChecking"] = listOf(Node.Text("正在检查…"))
     m["projects.doneRowConfirmedByYou"] = listOf(Node.Text("由你确认"))
+    m["projects.doneRowConfirmedByMember"] = listOf(Node.Text("由 "), Node.Arg("name"), Node.Text(" 确认"))
+}
+
+private fun putProjectsZhHans3(m: MutableMap<String, List<Node>>) {
     m["projects.doneRowConfirmedByCoordinator"] = listOf(Node.Text("由协调者确认"))
     m["projects.doneRowConfirmedByCheck"] = listOf(Node.Text("由代理检查确认"))
     m["projects.acceptStandingMixed"] = listOf(Node.Text("已说明 "), Node.Arg("n"), Node.Text(" 条验收标准。"), Node.Arg("a"), Node.Text(" 条由其任务满足；"), Node.Arg("b"), Node.Text(" 条由确认满足，确认可来自你、协调者或代理检查。"))
@@ -10766,9 +10840,6 @@ private fun putProjectsZhHans2(m: MutableMap<String, List<Node>>) {
     m["projects.criteriaMoveTitle"] = listOf(Node.Text("移至后续项目"))
     m["projects.criteriaMoveMoves"] = listOf(Node.Text("移动内容"))
     m["projects.criteriaMoveStays"] = listOf(Node.Text("保留在此：已完成和已取消的任务，作为此项目的历史记录。"))
-}
-
-private fun putProjectsZhHans3(m: MutableMap<String, List<Node>>) {
     m["projects.criteriaMoveKeeps"] = listOf(Node.Text("此项目保留 "), Node.Arg("n"), Node.Text(" 条验收标准。"))
     m["projects.criteriaMoveKeepsAllMet"] = listOf(Node.Text("此项目保留 "), Node.Arg("n"), Node.Text(" 条验收标准，均已满足。"))
     m["projects.criteriaMoveTo"] = listOf(Node.Text("移至"))
@@ -10801,6 +10872,7 @@ private fun putProjectsZhHans3(m: MutableMap<String, List<Node>>) {
     m["projects.doneWhyNotMetDetail"] = listOf(Node.Text("对应的工作尚未满足此验收标准。"))
     m["projects.doneWhyNotMet"] = listOf(Node.Text("未满足"))
     m["projects.doneProjectRecordedByYou"] = listOf(Node.Text("由你记录"))
+    m["projects.doneProjectRecordedByMember"] = listOf(Node.Text("由 "), Node.Arg("name"), Node.Text(" 记录"))
     m["projects.doneProjectRecordedByOrbit"] = listOf(Node.Text("由 Orbit 记录"))
     m["projects.doneReadyToClose"] = listOf(Node.Text("可以关闭"))
     m["projects.doneProjectCoordinatorAsked"] = listOf(Node.Text("协调者已询问"))
@@ -10816,6 +10888,7 @@ private fun putProjectsZhHans3(m: MutableMap<String, List<Node>>) {
     m["projects.doneCardStandsInWay"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("有 1 项内容阻碍完成")), "other" to listOf(Node.Text("有 "), Node.Arg("count"), Node.Text(" 项内容阻碍完成")))))
     m["projects.doneCardShowAll"] = listOf(Node.Text("显示全部 "), Node.Arg("count"), Node.Text(" 项"))
     m["projects.doneCardDerivedFrom"] = listOf(Node.Text("依据你于 "), Node.Arg("date"), Node.Text(" 确认的验收标准。"))
+    m["projects.doneCardDerivedFromMember"] = listOf(Node.Text("依据 "), Node.Arg("name"), Node.Text(" 于 "), Node.Arg("date"), Node.Text(" 确认的验收标准。"))
     m["projects.criteriaScreenshots"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 张截图")), "other" to listOf(Node.Arg("count"), Node.Text(" 张截图")))))
     m["projects.criteriaMoveOpenTasks"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("及其 1 个未完成的任务")), "other" to listOf(Node.Text("及其 "), Node.Arg("count"), Node.Text(" 个未完成的任务")))))
     m["projects.criteriaMoveConfirmNew"] = listOf(Node.Plural("count", mapOf("=0" to listOf(Node.Text("将创建 "), Node.Arg("project"), Node.Text("（尚未开始），并接收验收标准 "), Node.Arg("n"), Node.Text("。")), "one" to listOf(Node.Text("将创建 "), Node.Arg("project"), Node.Text("（尚未开始），并接收验收标准 "), Node.Arg("n"), Node.Text(" 及其 1 个未完成的任务。")), "other" to listOf(Node.Text("将创建 "), Node.Arg("project"), Node.Text("（尚未开始），并接收验收标准 "), Node.Arg("n"), Node.Text(" 及其 "), Node.Arg("count"), Node.Text(" 个未完成的任务。")))))
@@ -10857,8 +10930,12 @@ private fun putProjectsZhHans3(m: MutableMap<String, List<Node>>) {
     m["projects.doneOrbitOpenItems"] = listOf(Node.Plural("count", mapOf("=0" to listOf(Node.Text("没有待处理事项")), "one" to listOf(Node.Arg("count"), Node.Text(" 个待处理事项")), "other" to listOf(Node.Arg("count"), Node.Text(" 个待处理事项")))))
     m["projects.doneOrbitCheckedLine"] = listOf(Node.Text("Orbit 已检查："), Node.Arg("parts"))
     m["projects.doneOrbitConfirmedOn"] = listOf(Node.Text("你于 "), Node.Arg("date"), Node.Text(" 确认了验收标准"))
+    m["projects.doneOrbitConfirmedOnByMember"] = listOf(Node.Arg("name"), Node.Text(" 于 "), Node.Arg("date"), Node.Text(" 确认了验收标准"))
     m["projects.doneGapsNone"] = listOf(Node.Text("Orbit 没有需要报告的缺口。"))
     m["projects.doneGapEvidence"] = listOf(Node.Text("证据 "), Node.Arg("refs"))
+}
+
+private fun putProjectsZhHans4(m: MutableMap<String, List<Node>>) {
     m["projects.doneGapsHead"] = listOf(Node.Text("Orbit 无法证明的内容 · "), Node.Arg("count"))
     m["projects.doneGapChecked"] = listOf(Node.Text("✓ 协调者已检查："))
     m["projects.doneWhenHead"] = listOf(Node.Text("完成条件 · "), Node.Arg("count"), Node.Text(" 条验收标准"))
@@ -10869,9 +10946,6 @@ private fun putProjectsZhHans3(m: MutableMap<String, List<Node>>) {
     m["projects.doneCriteriaLoading"] = listOf(Node.Text("验收标准版本仍在加载"))
     m["projects.scheduleNavScheduled"] = listOf(Node.Text("定时任务"))
     m["projects.schedulePageTitle"] = listOf(Node.Text("定时任务"))
-}
-
-private fun putProjectsZhHans4(m: MutableMap<String, List<Node>>) {
     m["projects.schedulePageAllWorkspaces"] = listOf(Node.Text("所有工作区"))
     m["projects.schedulePageEarlierDays"] = listOf(Node.Text("更早的日期"))
     m["projects.schedulePageLoadingEarlier"] = listOf(Node.Text("正在加载前一天…"))
@@ -10962,6 +11036,9 @@ private fun putProjectsZhHans4(m: MutableMap<String, List<Node>>) {
     m["projects.scheduleRowDraft"] = listOf(Node.Text("草稿，等待你确认"))
     m["projects.scheduleRowNotified"] = listOf(Node.Text("已通知你"))
     m["projects.scheduleRowNotNotified"] = listOf(Node.Text("未通知"))
+}
+
+private fun putProjectsZhHans5(m: MutableMap<String, List<Node>>) {
     m["projects.scheduleRowRunningShort"] = listOf(Node.Text("已运行 "), Node.Arg("minutes"), Node.Text(" 分钟"))
     m["projects.scheduleRowDraftShort"] = listOf(Node.Text("草稿"))
     m["projects.scheduleRowLastRun"] = listOf(Node.Text("上次运行 "), Node.Arg("when"))
@@ -10972,9 +11049,6 @@ private fun putProjectsZhHans4(m: MutableMap<String, List<Node>>) {
     m["projects.scheduleRowWaitingBehind"] = listOf(Node.Text("等待 "), Node.Arg("time"), Node.Text(" 的运行结束"))
     m["projects.scheduleTagsFailedInARow"] = listOf(Node.Text("连续失败 "), Node.Arg("count"), Node.Text(" 次"))
     m["projects.scheduleTagsHeld"] = listOf(Node.Text("已挂起"))
-}
-
-private fun putProjectsZhHans5(m: MutableMap<String, List<Node>>) {
     m["projects.scheduleTagsFailed"] = listOf(Node.Text("失败"))
     m["projects.scheduleTagsKnown"] = listOf(Node.Text("已知"))
     m["projects.scheduleTagsNew"] = listOf(Node.Text("新发现"))
@@ -11065,6 +11139,9 @@ private fun putProjectsZhHans5(m: MutableMap<String, List<Node>>) {
     m["projects.scheduleInspectorLate"] = listOf(Node.Text("延迟"))
     m["projects.scheduleInspectorDraftMeta"] = listOf(Node.Text("草稿 · 由 "), Node.Arg("workspace"), Node.Text(" 中的智能体根据你输入的内容创建"))
     m["projects.scheduleInspectorOpenRun"] = listOf(Node.Text("打开运行 ›"))
+}
+
+private fun putProjectsZhHans6(m: MutableMap<String, List<Node>>) {
     m["projects.scheduleRunPaneSchedule"] = listOf(Node.Text("定时任务 ›"))
     m["projects.scheduleRunPanePhoneSchedule"] = listOf(Node.Text("定时任务"))
     m["projects.scheduleRunPaneOpenSession"] = listOf(Node.Text("打开 ↗"))
@@ -11075,9 +11152,6 @@ private fun putProjectsZhHans5(m: MutableMap<String, List<Node>>) {
     m["projects.scheduleNotStartedState"] = listOf(Node.Text("未开始"))
     m["projects.scheduleNotStartedWaiting"] = listOf(Node.Text("等待中"))
     m["projects.scheduleNotStartedNext"] = listOf(Node.Text("未开始 · 下次运行："), Node.Arg("when"), Node.Text("，还有 "), Node.Arg("left"))
-}
-
-private fun putProjectsZhHans6(m: MutableMap<String, List<Node>>) {
     m["projects.scheduleNotStartedNoNext"] = listOf(Node.Text("未开始 · 没有下次运行"))
     m["projects.scheduleNotStartedWaitingFor"] = listOf(Node.Text("未开始 · 等待条件："), Node.Arg("condition"))
     m["projects.scheduleNotStartedPaused"] = listOf(Node.Text("已暂停 · 恢复前不会运行"))
@@ -11141,9 +11215,11 @@ private fun putProjectsZhHans6(m: MutableMap<String, List<Node>>) {
     m["projects.scheduleEndExtendAsk"] = listOf(Node.Arg("title"), Node.Text("：延长结束时间"))
     m["projects.scheduleEndRemoveAsk"] = listOf(Node.Arg("title"), Node.Text("：取消结束时间"))
     m["projects.scheduleHistoryWhoUser"] = listOf(Node.Text("你"))
+    m["projects.scheduleHistoryWhoMember"] = listOf(Node.Text("一位成员"))
     m["projects.scheduleHistoryWhoSession"] = listOf(Node.Text("会话"))
     m["projects.scheduleHistoryWhoRun"] = listOf(Node.Text("运行"))
     m["projects.scheduleHistoryWhoAllowed"] = listOf(Node.Text("经你允许"))
+    m["projects.scheduleHistoryWhoAllowedByMember"] = listOf(Node.Text("经 "), Node.Arg("name"), Node.Text(" 允许"))
     m["projects.scheduleHistoryFieldsTitle"] = listOf(Node.Text("名称"))
     m["projects.scheduleHistoryFieldsPrompt"] = listOf(Node.Text("提示词"))
     m["projects.scheduleHistoryFieldsReadBack"] = listOf(Node.Text("复述"))
@@ -11166,6 +11242,9 @@ private fun putProjectsZhHans6(m: MutableMap<String, List<Node>>) {
     m["projects.scheduleHistoryNoEnd"] = listOf(Node.Text("无"))
     m["projects.scheduleChangeConversationTitle"] = listOf(Node.Text("更改 "), Node.Arg("title"))
     m["projects.scheduleChangeConversationLead"] = listOf(Node.Text("要更改 "), Node.Arg("title"), Node.Text(" 的哪些方面？它目前的设置如下："))
+}
+
+private fun putProjectsZhHans7(m: MutableMap<String, List<Node>>) {
     m["projects.scheduleChangeConversationDoes"] = listOf(Node.Text("内容"))
     m["projects.scheduleChangeConversationWhen"] = listOf(Node.Text("时间"))
     m["projects.scheduleChangeConversationRunsIn"] = listOf(Node.Text("运行于"))
@@ -11178,11 +11257,9 @@ private fun putProjectsZhHans6(m: MutableMap<String, List<Node>>) {
     m["projects.scheduleChangeConversationConversation"] = listOf(Node.Text("对话"))
     m["projects.scheduleRecordChanged"] = listOf(Node.Text("已更改 "), Node.Arg("title"), Node.Text("："), Node.Arg("change"))
     m["projects.scheduleRecordEnded"] = listOf(Node.Text("已结束 "), Node.Arg("title"), Node.Text("："), Node.Arg("reason"), Node.Text(" · "), Node.Arg("by"))
-}
-
-private fun putProjectsZhHans7(m: MutableMap<String, List<Node>>) {
     m["projects.scheduleRecordByThisRun"] = listOf(Node.Text("由这次运行"))
     m["projects.scheduleRecordByYou"] = listOf(Node.Text("由你"))
+    m["projects.scheduleRecordByMember"] = listOf(Node.Text("由 "), Node.Arg("name"))
     m["projects.scheduleRecordByASession"] = listOf(Node.Text("由某个会话"))
     m["projects.scheduleCreateCardTitle"] = listOf(Node.Text("创建定时任务？"))
     m["projects.scheduleCreateCardWhen"] = listOf(Node.Text("时间"))
@@ -11268,6 +11345,9 @@ private fun putProjectsZhHans7(m: MutableMap<String, List<Node>>) {
     m["projects.schedulePageChatSummary"] = listOf(Node.Text("你有 "), Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个定时任务")), "other" to listOf(Node.Arg("count"), Node.Text(" 个定时任务")))), Node.Text("："), Node.Arg("counts"), Node.Text("。"))
     m["projects.schedulePageChatCountsSeparator"] = listOf(Node.Text("，"))
     m["projects.schedulePageChatActive"] = listOf(Node.Arg("count"), Node.Text(" 个启用中"))
+}
+
+private fun putProjectsZhHans8(m: MutableMap<String, List<Node>>) {
     m["projects.schedulePageChatNoneActive"] = listOf(Node.Text("没有启用中的"))
     m["projects.schedulePageChatPaused"] = listOf(Node.Arg("count"), Node.Text(" 个已暂停"))
     m["projects.schedulePageChatHeld"] = listOf(Node.Arg("count"), Node.Text(" 个已挂起"))
@@ -11281,9 +11361,6 @@ private fun putProjectsZhHans7(m: MutableMap<String, List<Node>>) {
     m["projects.schedulePageChatExamples1"] = listOf(Node.Text("把我笔记本电脑上的所有任务暂停到周一"))
     m["projects.schedulePageChatExamples2"] = listOf(Node.Text("上次运行为什么花了那么久？"))
     m["projects.schedulePageChatExamples3"] = listOf(Node.Text("每个工作日 09:00 查看更新日志，告诉我有什么新内容"))
-}
-
-private fun putProjectsZhHans8(m: MutableMap<String, List<Node>>) {
     m["projects.schedulePageChatEnvelope"] = listOf(Node.Text("更改时间、调整检查内容或汇报方式会立即生效，你也可以撤销。增加运行次数、扩大访问权限或换到其他工作区需要你允许。"))
     m["projects.schedulePageChatEmptySummary"] = listOf(Node.Text("你还没有定时任务。"))
     m["projects.schedulePageChatEmptyExamplesLead"] = listOf(Node.Text("说明要做什么、何时做，我来设置。例如："))
@@ -11341,6 +11418,7 @@ private fun putProjectsZhHans8(m: MutableMap<String, List<Node>>) {
     m["projects.conditionEvery"] = listOf(Node.Text("每 "), Node.Arg("interval"), Node.Text("一次，在 "), Node.Arg("runner"), Node.Text(" 上运行，不使用模型。"))
     m["projects.conditionEveryNoRunner"] = listOf(Node.Text("每 "), Node.Arg("interval"), Node.Text("一次，不使用模型。"))
     m["projects.conditionApproved"] = listOf(Node.Text("只读。由你于 "), Node.Arg("date"), Node.Text("批准。"))
+    m["projects.conditionApprovedByMember"] = listOf(Node.Text("只读。由 "), Node.Arg("name"), Node.Text(" 于 "), Node.Arg("date"), Node.Text("批准。"))
     m["projects.conditionHistoryFired"] = listOf(Node.Text("已触发"))
     m["projects.conditionHistoryFiredAgain"] = listOf(Node.Text("再次触发"))
     m["projects.conditionHistoryReadyAgain"] = listOf(Node.Text("重新待命"))
@@ -11370,6 +11448,9 @@ private fun putProjectsZhHans8(m: MutableMap<String, List<Node>>) {
     m["projects.taskRunHeldTitle"] = listOf(Node.Text("此任务已由更新的运行接手"))
     m["projects.taskRunHeldBody"] = listOf(Node.Text("另一个运行正在处理此任务，因此当前运行无法接手。请打开正在处理它的运行，并在那里继续。"))
     m["projects.taskRunEndingTitle"] = listOf(Node.Text("该运行正在停止"))
+}
+
+private fun putProjectsZhHans9(m: MutableMap<String, List<Node>>) {
     m["projects.taskRunEndingBody"] = listOf(Node.Text("正在处理此任务的运行即将退出。不会丢失任何内容，它释放任务后，此操作会立即继续。"))
     m["projects.taskRunPinTitle"] = listOf(Node.Text("此任务固定使用另一个提供商"))
     m["projects.taskRunPinBody"] = listOf(Node.Text("此任务固定使用 "), Node.Arg("pinned"), Node.Text("，而正在处理它的运行使用的是 "), Node.Arg("running"), Node.Text("。运行期间提供商不会改变，因此 "), Node.Arg("pinned"), Node.Text(" 会从下一次运行开始使用。"))
@@ -11384,9 +11465,6 @@ private fun putProjectsZhHans8(m: MutableMap<String, List<Node>>) {
     m["projects.taskRunKeepRunning"] = listOf(Node.Text("让它继续运行"))
     m["projects.taskRunRun"] = listOf(Node.Text("运行"))
     m["projects.taskRunOpenHint"] = listOf(Node.Text("此任务有一个运行正在进行，点按打开"))
-}
-
-private fun putProjectsZhHans9(m: MutableMap<String, List<Node>>) {
     m["projects.taskRunSwitchNoteLive"] = listOf(Node.Text("当前回合会继续使用 "), Node.Arg("from"), Node.Text(" 完成。下一回合将使用 "), Node.Arg("to"), Node.Text("。"))
     m["projects.taskRunSwitchNoteNext"] = listOf(Node.Text("你的下一条消息将使用 "), Node.Arg("to"), Node.Text("。"))
     m["projects.taskRunStartFailed"] = listOf(Node.Text("无法启动任务"))
@@ -11473,6 +11551,9 @@ private fun putProjectsZhHans9(m: MutableMap<String, List<Node>>) {
     m["projects.depRemoveTitle"] = listOf(Node.Text("移除前置任务？"))
     m["projects.depRemoveDetail"] = listOf(Node.Text("此任务将不再等待这个前置任务。"))
     m["projects.depRemoveLabel"] = listOf(Node.Text("将 "), Node.Arg("title"), Node.Text(" 从前置任务中移除"))
+}
+
+private fun putProjectsZhHans10(m: MutableMap<String, List<Node>>) {
     m["projects.taskAttrCard"] = listOf(Node.Text("归属"))
     m["projects.taskAttrLoadFailed"] = listOf(Node.Text("无法加载归属信息"))
     m["projects.taskAttrProjectStatus"] = listOf(Node.Text("项目状态 "), Node.Arg("status"))
@@ -11487,9 +11568,6 @@ private fun putProjectsZhHans9(m: MutableMap<String, List<Node>>) {
     m["projects.taskAttrCrossing"] = listOf(Node.Text("跨项目"))
     m["projects.taskAttrCrossingState"] = listOf(Node.Text("跨项目请求 "), Node.Arg("state"))
     m["projects.taskAttrBlockedBy"] = listOf(Node.Text("阻塞原因"))
-}
-
-private fun putProjectsZhHans10(m: MutableMap<String, List<Node>>) {
     m["projects.taskAttrBlocker"] = listOf(Node.Text("阻塞 "), Node.Arg("kind"))
     m["projects.taskAttrOwner"] = listOf(Node.Text("负责方 "), Node.Arg("owner"))
     m["projects.taskAttrNextChecked"] = listOf(Node.Text("下次检查 "), Node.Arg("time"))
@@ -11541,6 +11619,7 @@ private fun putProjectsZhHans10(m: MutableMap<String, List<Node>>) {
     m["projects.evidenceReceiptReasonLabel"] = listOf(Node.Text("退回原因"))
     m["projects.evidenceReceiptNoteLabel"] = listOf(Node.Text("备注"))
     m["projects.evidenceReceiptByYou"] = listOf(Node.Text("由你记录"))
+    m["projects.evidenceReceiptByMember"] = listOf(Node.Text("由 "), Node.Arg("name"), Node.Text(" 记录"))
     m["projects.evidenceReceiptByAgent"] = listOf(Node.Text("由智能体记录"))
     m["projects.evidenceReceiptReason"] = listOf(Node.Text("退回原因："), Node.Arg("note"))
     m["projects.evidenceReceiptNote"] = listOf(Node.Text("备注："), Node.Arg("note"))
@@ -11575,6 +11654,9 @@ private fun putProjectsZhHans10(m: MutableMap<String, List<Node>>) {
     m["projects.checkoutAskMoveRefused"] = listOf(Node.Text("从主检出目录移动 "), Node.Arg("paths"), Node.Text(" 被拒绝"))
     m["projects.checkoutAskSomeFiles"] = listOf(Node.Text("部分文件"))
     m["projects.checkoutAskPushRejected"] = listOf(Node.Text("将 "), Node.Arg("branch"), Node.Text(" 推送到 "), Node.Arg("upstream"), Node.Text(" 被拒绝"))
+}
+
+private fun putProjectsZhHans11(m: MutableMap<String, List<Node>>) {
     m["projects.checkoutAskTheBranch"] = listOf(Node.Text("该分支"))
     m["projects.branchCommits"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个提交")), "other" to listOf(Node.Arg("count"), Node.Text(" 个提交")))))
     m["projects.branchCommitsAtLeast"] = listOf(Node.Arg("count"), Node.Text("+ 个提交"))
@@ -11590,9 +11672,6 @@ private fun putProjectsZhHans10(m: MutableMap<String, List<Node>>) {
     m["projects.branchFilesAtLeast"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text("+ 个文件")), "other" to listOf(Node.Arg("count"), Node.Text("+ 个文件")))))
     m["projects.branchPendingTip"] = listOf(Node.Text("工作树中尚未包含在任何提交中的更改"))
     m["projects.branchPendingTitle"] = listOf(Node.Text("未提交的更改"))
-}
-
-private fun putProjectsZhHans11(m: MutableMap<String, List<Node>>) {
     m["projects.branchPendingMeta"] = listOf(Node.Text("尚未提交 · 显示在“全部更改”中"))
     m["projects.branchAllChanges"] = listOf(Node.Text("全部更改"))
     m["projects.branchAllChangesCount"] = listOf(Node.Text("全部更改 "), Node.Arg("count"))
@@ -11678,6 +11757,9 @@ private fun putProjectsZhHans11(m: MutableMap<String, List<Node>>) {
     m["projects.mergeRecoveryAhead"] = listOf(Node.Text("本地 "), Node.Arg("branch"), Node.Text(" 领先 origin/"), Node.Arg("branch"), Node.Text(" "), Node.Arg("ahead"), Node.Text(" 个提交"))
     m["projects.mergeRecoveryBehind"] = listOf(Node.Text("本地 "), Node.Arg("branch"), Node.Text(" 落后 origin/"), Node.Arg("branch"), Node.Text(" "), Node.Arg("behind"), Node.Text(" 个提交"))
     m["projects.mergeRecoveryAheadBehind"] = listOf(Node.Text("本地 "), Node.Arg("branch"), Node.Text("：领先 origin/"), Node.Arg("branch"), Node.Text(" "), Node.Arg("ahead"), Node.Text(" 个提交，落后 "), Node.Arg("behind"), Node.Text(" 个"))
+}
+
+private fun putProjectsZhHans12(m: MutableMap<String, List<Node>>) {
     m["projects.mergeRecoveryLocalOwn"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("本地 "), Node.Arg("branch"), Node.Text(" 自己的 "), Node.Arg("count"), Node.Text(" 个提交不属于此会话。")), "other" to listOf(Node.Text("本地 "), Node.Arg("branch"), Node.Text(" 自己的 "), Node.Arg("count"), Node.Text(" 个提交不属于此会话。")))))
     m["projects.mergeRecoveryDiverged"] = listOf(Node.Text("本地 "), Node.Arg("branch"), Node.Text(" 和 origin/"), Node.Arg("branch"), Node.Text(" 各有对方没有的提交。"))
     m["projects.mergeRecoveryTargetAhead"] = listOf(Node.Text("本地 "), Node.Arg("branch"), Node.Text(" 有不在 origin/"), Node.Arg("branch"), Node.Text(" 上的额外提交。请先查看这些提交，再继续此次合并。"))
@@ -11693,9 +11775,6 @@ private fun putProjectsZhHans11(m: MutableMap<String, List<Node>>) {
     m["projects.mergeRecoveryRemoteOnlyList"] = listOf(Node.Text("仅远程的提交（"), Node.Arg("count"), Node.Text("）"))
     m["projects.mergeRecoveryStillUnresolved"] = listOf(Node.Text("仍未解决"))
     m["projects.mergeRecoveryConflicts"] = listOf(Node.Text("冲突"))
-}
-
-private fun putProjectsZhHans12(m: MutableMap<String, List<Node>>) {
     m["projects.mergeRecoveryMovedAfterRepair"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("修复之后 origin/"), Node.Arg("branch"), Node.Text(" 又有更新。修复结果已保留，只有此文件与新提交冲突。")), "other" to listOf(Node.Text("修复之后 origin/"), Node.Arg("branch"), Node.Text(" 又有更新。修复结果已保留，只有这些文件与新提交冲突。")))))
     m["projects.mergeRecoveryPendingLocal"] = listOf(Node.Text("远程仓库已包含审阅过的候选版本。同步前请先保存造成阻碍的本地编辑；此操作只更新这台机器。"))
     m["projects.mergeRecoveryDetails"] = listOf(Node.Text("详情"))
@@ -11781,8 +11860,12 @@ private fun putProjectsZhHans12(m: MutableMap<String, List<Node>>) {
     m["projects.mergeReasonConflict"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个文件")), "other" to listOf(Node.Arg("count"), Node.Text(" 个文件")))), Node.Text("冲突"))
     m["projects.mergeReasonChecksFailed"] = listOf(Node.Text("检查未通过"))
     m["projects.mergeWaitingForYou"] = listOf(Node.Text("合并到 "), Node.Arg("branch"), Node.Text(" 正等待你处理"))
+}
+
+private fun putProjectsZhHans13(m: MutableMap<String, List<Node>>) {
     m["projects.mergeAutomatically"] = listOf(Node.Text("自动"))
     m["projects.mergeByYou"] = listOf(Node.Text("由你操作"))
+    m["projects.mergeByMember"] = listOf(Node.Text("由 "), Node.Arg("name"), Node.Text(" 操作"))
     m["projects.mergeMergedInto"] = listOf(Node.Text("已合并到 "), Node.Arg("branch"))
     m["projects.mergeAsked"] = listOf(Node.Arg("ago"), Node.Text("询问"))
     m["projects.mergeNotMerged"] = listOf(Node.Arg("branch"), Node.Text(" 未合并 — "), Node.Arg("message"))
@@ -11796,9 +11879,6 @@ private fun putProjectsZhHans12(m: MutableMap<String, List<Node>>) {
     m["projects.settleSettledBody"] = listOf(Node.Text("每条已说明的验收标准都由已合入且计入的工作满足，并且你已确认这组验收标准，因此没有什么需要再问。"))
     m["projects.settleSettledProvenance"] = listOf(Node.Text("由推导记录，而非由按钮记录。此卡片上没有按下过任何按钮，也没有需要按的按钮。"))
     m["projects.settleNotRecorded"] = listOf(Node.Text("验收标准未确认"))
-}
-
-private fun putProjectsZhHans13(m: MutableMap<String, List<Node>>) {
     m["projects.settleMeta"] = listOf(Node.Arg("title"), Node.Text(" · 每条已说明的验收标准都由对应的工作满足，但 Orbit 尚未将其记录为已完成"))
     m["projects.settleSettledMeta"] = listOf(Node.Arg("title"), Node.Text(" · 在你确认的这组标准下，每条已说明的验收标准都由已合入的工作满足"))
     m["projects.settleFactSettled"] = listOf(Node.Text("已完成"))
@@ -11883,6 +11963,9 @@ private fun putProjectsZhHans13(m: MutableMap<String, List<Node>>) {
     m["projects.runnerWaitingForSlotShort"] = listOf(Node.Text("等待槽位"))
     m["projects.runnerStartingTitle"] = listOf(Node.Text("正在准备会话"))
     m["projects.runnerStartingDetail"] = listOf(Node.Text("运行器已接收此会话，但引擎尚未开始处理你的消息。通常只需几秒 — 较长的对话可能需要几分钟才能开始。"))
+}
+
+private fun putProjectsZhHans14(m: MutableMap<String, List<Node>>) {
     m["projects.runnerCompacting"] = listOf(Node.Text("正在压缩"))
     m["projects.runnerCompactingTitle"] = listOf(Node.Text("正在压缩对话"))
     m["projects.runnerCompactingDetail"] = listOf(Node.Text("对话已超出上下文长度，引擎需要先总结它，才能读取你的消息。这可能需要几分钟。"))
@@ -11899,9 +11982,6 @@ private fun putProjectsZhHans13(m: MutableMap<String, List<Node>>) {
     m["projects.runnerMemoryLowWait"] = listOf(Node.Text("此 Cloud Runner 可供新会话使用的内存不足 1 GB。内存释放后，此会话就会开始。"))
     m["projects.runnerStartAnyway"] = listOf(Node.Text("仍然开始"))
     m["projects.runnerStartAnywayFailed"] = listOf(Node.Text("无法开始"))
-}
-
-private fun putProjectsZhHans14(m: MutableMap<String, List<Node>>) {
     m["projects.runnerSlotStarts"] = listOf(Node.Text("一有槽位空出，此会话就会开始。"))
     m["projects.runnerSlotOffline"] = listOf(Node.Text("所分配的运行器已离线。它恢复后，此会话就会开始。"))
     m["projects.runnerSlotGitWait"] = listOf(Node.Text("此会话的检出目录上有合并或提交正在收尾。完成后，此会话就会开始。"))
@@ -11986,6 +12066,9 @@ private fun putProjectsZhHans14(m: MutableMap<String, List<Node>>) {
     m["projects.codexResetWaitingOnline"] = listOf(Node.Text("正在等待运行器恢复在线。尚未使用额度。"))
     m["projects.codexResetAccountChangedWaiting"] = listOf(Node.Text("运行器的 Codex 账号已更改。正在等待运行器报告是否使用了额度。"))
     m["projects.codexResetOfflineRedeeming"] = listOf(Node.Text("运行器在兑换过程中离线。它重新连接后，Orbit 会使用同一请求完成操作，因此最多使用 1 个额度。"))
+}
+
+private fun putProjectsZhHans15(m: MutableMap<String, List<Node>>) {
     m["projects.codexResetRecoveringRetry"] = listOf(Node.Arg("recovering"), Node.Text("。正在重试同一请求，因此最多使用 1 个额度。"))
     m["projects.codexResetRedeeming"] = listOf(Node.Text("运行器正在通过 Codex 兑换 1 个额度。"))
     m["projects.codexResetAlreadyRefreshing"] = listOf(Node.Text("重置已生效 — 正在刷新用量…"))
@@ -12002,9 +12085,6 @@ private fun putProjectsZhHans14(m: MutableMap<String, List<Node>>) {
     m["projects.codexResetNoCreditDetail"] = listOf(Node.Text("Codex 报告此账号没有已获得的重置额度。未使用额度。"))
     m["projects.codexResetAccountChangedTitle"] = listOf(Node.Text("Codex 账号已更改"))
     m["projects.codexResetAccountChangedDetail"] = listOf(Node.Text("运行器登录的是另一个 Codex 账号，因此未重置任何内容。未使用额度。"))
-}
-
-private fun putProjectsZhHans15(m: MutableMap<String, List<Node>>) {
     m["projects.codexResetExpiredTitle"] = listOf(Node.Text("重置未开始"))
     m["projects.codexResetExpiredDetail"] = listOf(Node.Text("运行器未及时接收请求。未使用额度。"))
     m["projects.codexResetUnavailableTitle"] = listOf(Node.Text("无法重置"))
@@ -12089,6 +12169,9 @@ private fun putProjectsZhHans15(m: MutableMap<String, List<Node>>) {
     m["projects.startRunTasksLandOn"] = listOf(Node.Text("任务合入"))
     m["projects.startRunExecution"] = listOf(Node.Text("执行"))
     m["projects.startRunLineProjectBranch"] = listOf(Node.Text("项目分支"))
+}
+
+private fun putProjectsZhHans16(m: MutableMap<String, List<Node>>) {
     m["projects.startRunLineProjectBranchHint"] = listOf(Node.Text("任务相互依赖时推荐使用：任务先合入这里，再一起检查。"))
     m["projects.startRunMainBranch"] = listOf(Node.Text("主分支"))
     m["projects.startRunMainBranchHint"] = listOf(Node.Text("任务从此分支开始，项目的工作最终也会进入此分支。"))
@@ -12105,9 +12188,6 @@ private fun putProjectsZhHans15(m: MutableMap<String, List<Node>>) {
     m["projects.startRunNotGitCoordinator"] = listOf(Node.Text("协调者为你运行项目：判断每个任务何时完成，并处理失败的任务。验收标准和任何不可逆的操作仍由你决定。"))
     m["projects.startRunNotGitPauseHint"] = listOf(Node.Text("停止新任务和唤醒。运行中的任务会继续完成。"))
     m["projects.startRunAtMost"] = listOf(Node.Text("最多"))
-}
-
-private fun putProjectsZhHans16(m: MutableMap<String, List<Node>>) {
     m["projects.startRunAutomaticOnNoLine"] = listOf(Node.Text("协调者判断每个任务何时完成。"))
     m["projects.startOpensCoordinator"] = listOf(Node.Text("此项目还没有协调者。项目开始时，Orbit 会在任务运行的位置打开一个。"))
     m["projects.startComesToYou"] = listOf(Node.Text("需要你处理"))
@@ -12192,6 +12272,9 @@ private fun putProjectsZhHans16(m: MutableMap<String, List<Node>>) {
     m["projects.criteriaChangeMeta"] = listOf(Node.Arg("title"), Node.Text(" · 运行中 · "), Node.Arg("before"), Node.Text(" → "), Node.Arg("count"), Node.Text(" 条验收标准 · 版本 "), Node.Arg("seal"))
     m["projects.criteriaChangeUnchanged"] = listOf(Node.Arg("ordinals"), Node.Text(" 未更改"))
     m["projects.criteriaChangeRemoved"] = listOf(Node.Text("移除 "), Node.Arg("count"), Node.Text(" 条"))
+}
+
+private fun putProjectsZhHans17(m: MutableMap<String, List<Node>>) {
     m["projects.criteriaChangeCountNew"] = listOf(Node.Text("新增 "), Node.Arg("count"), Node.Text(" 条"))
     m["projects.criteriaChangeCountStricter"] = listOf(Node.Arg("count"), Node.Text(" 条更严格"))
     m["projects.criteriaChangeCountRevised"] = listOf(Node.Text("更改 "), Node.Arg("count"), Node.Text(" 条"))
@@ -12208,9 +12291,6 @@ private fun putProjectsZhHans16(m: MutableMap<String, List<Node>>) {
     m["projects.usageNoReadingUnanswered"] = listOf(Node.Text("没有配额读数 — 登录检查未返回结果。"))
     m["projects.usageSignInToSee"] = listOf(Node.Text("登录后可查看配额"))
     m["projects.runnerAccountReSignIn"] = listOf(Node.Text("重新登录"))
-}
-
-private fun putProjectsZhHans17(m: MutableMap<String, List<Node>>) {
     m["projects.runnerAccountResumeNow"] = listOf(Node.Text("立即恢复"))
     m["projects.runnerAccountChangePause"] = listOf(Node.Text("更改暂停时长…"))
     m["projects.runnerAccountPause"] = listOf(Node.Text("暂停账号…"))
@@ -12295,6 +12375,9 @@ private fun putProjectsZhHans17(m: MutableMap<String, List<Node>>) {
     m["projects.runnerSignInTryAgain"] = listOf(Node.Text("重新尝试登录 "), Node.Arg("engine"))
     m["projects.taskAcceptanceEmpty"] = listOf(Node.Text("未设置验收标准。"))
     m["projects.taskAcceptancePairEmpty"] = listOf(Node.Text("未设置，由人决定此任务何时完成。"))
+}
+
+private fun putProjectsZhHans18(m: MutableMap<String, List<Node>>) {
     m["projects.taskAcceptanceHint"] = listOf(Node.Text("两项一起填写后，Orbit 会运行此命令并读取退出码来判定任务，无需人工决定。"))
     m["projects.taskAcceptanceIncomplete"] = listOf(Node.Text("命令与代表完成的退出码必须成对填写，请同时填写两项。"))
     m["projects.taskAcceptanceNotInteger"] = listOf(Node.Text("退出码必须是整数。"))
@@ -12311,9 +12394,6 @@ private fun putProjectsZhHans17(m: MutableMap<String, List<Node>>) {
     m["projects.taskSharedJudgedCheck"] = listOf(Node.Text("由独立检查判定：由单独的验证任务决定。"))
     m["projects.taskSharedJudgedEvidence"] = listOf(Node.Text("由提交的证据判定：由独立会话确认。"))
     m["projects.taskSharedJudgedOwner"] = listOf(Node.Text("由账号所有者判定，并在 Orbit 中确认。"))
-}
-
-private fun putProjectsZhHans18(m: MutableMap<String, List<Node>>) {
     m["projects.taskSharedConnected"] = listOf(Node.Arg("connected"), Node.Text(" 个关联 · "), Node.Arg("upstream"), Node.Text(" 个上游 · "), Node.Arg("downstream"), Node.Text(" 个下游"))
     m["projects.taskConnectedLoaded"] = listOf(Node.Text("已加载 "), Node.Arg("connected"), Node.Text(" 个关联 · "), Node.Arg("upstream"), Node.Text(" 个上游 · "), Node.Arg("downstream"), Node.Text(" 个下游"))
     m["projects.taskNoDependencies"] = listOf(Node.Text("没有依赖关系"))
@@ -12342,10 +12422,13 @@ private fun putProjectsZhHans18(m: MutableMap<String, List<Node>>) {
     m["projects.taskEvidenceAwaiting"] = listOf(Node.Text("等待裁定"))
     m["projects.taskEvidenceMetaSubmitted"] = listOf(Node.Text("证据第 "), Node.Arg("revision"), Node.Text(" 版 · 提交于 "), Node.Arg("time"))
     m["projects.taskEvidenceMetaAcceptedYou"] = listOf(Node.Text("证据第 "), Node.Arg("revision"), Node.Text(" 版 · 由你接受 · "), Node.Arg("time"))
+    m["projects.taskEvidenceMetaAcceptedMember"] = listOf(Node.Text("证据第 "), Node.Arg("revision"), Node.Text(" 版 · 由 "), Node.Arg("name"), Node.Text(" 接受 · "), Node.Arg("time"))
     m["projects.taskEvidenceMetaAcceptedAgent"] = listOf(Node.Text("证据第 "), Node.Arg("revision"), Node.Text(" 版 · 由审核智能体接受 · "), Node.Arg("time"))
     m["projects.taskEvidenceMetaSentBackYou"] = listOf(Node.Text("证据第 "), Node.Arg("revision"), Node.Text(" 版 · 由你退回 · "), Node.Arg("time"))
+    m["projects.taskEvidenceMetaSentBackMember"] = listOf(Node.Text("证据第 "), Node.Arg("revision"), Node.Text(" 版 · 由 "), Node.Arg("name"), Node.Text(" 退回 · "), Node.Arg("time"))
     m["projects.taskEvidenceMetaSentBackAgent"] = listOf(Node.Text("证据第 "), Node.Arg("revision"), Node.Text(" 版 · 由审核智能体退回 · "), Node.Arg("time"))
     m["projects.taskEvidenceByYou"] = listOf(Node.Text("由你裁定 · "), Node.Arg("time"))
+    m["projects.taskEvidenceByMember"] = listOf(Node.Text("由 "), Node.Arg("name"), Node.Text(" 裁定 · "), Node.Arg("time"))
     m["projects.taskEvidenceByAgent"] = listOf(Node.Text("由审核智能体裁定 · "), Node.Arg("time"))
     m["projects.taskEvidenceSubmittedAt"] = listOf(Node.Text("提交于 "), Node.Arg("time"))
     m["projects.taskEvidenceShowAll"] = listOf(Node.Text("显示全部 "), Node.Arg("count"), Node.Text(" 条"))
@@ -12395,6 +12478,9 @@ private fun putProjectsZhHans18(m: MutableMap<String, List<Node>>) {
     m["projects.taskHintWaiting"] = listOf(Node.Text("正在等待前置任务"))
     m["projects.taskHintAssign"] = listOf(Node.Text("请先分配工作区"))
     m["projects.taskHintRunning"] = listOf(Node.Text("任务运行中…"))
+}
+
+private fun putProjectsZhHans19(m: MutableMap<String, List<Node>>) {
     m["projects.taskHintScheduled"] = listOf(Node.Text("立即启动，并清除原定于 "), Node.Arg("time"), Node.Text(" 的启动计划。"))
     m["projects.taskHintNothingStarts"] = listOf(Node.Text("此任务不会自行启动：自动运行需要前置任务或项目，而它两者都没有。"))
     m["projects.taskTriggered"] = listOf(Node.Text("已触发负责的工作区"))
@@ -12414,9 +12500,6 @@ private fun putProjectsZhHans18(m: MutableMap<String, List<Node>>) {
     m["projects.taskOpenCodeSignIn"] = listOf(Node.Text("OpenCode 自身的登录"))
     m["projects.taskPiConfig"] = listOf(Node.Text("Pi 自身的配置"))
     m["projects.taskSignInOn"] = listOf(Node.Arg("runner"), Node.Text(" 上的登录账号"))
-}
-
-private fun putProjectsZhHans19(m: MutableMap<String, List<Node>>) {
     m["projects.taskRunnerSignIn"] = listOf(Node.Text("运行器登录账号"))
     m["projects.taskOwnSignIn"] = listOf(Node.Text("自身登录账号"))
     m["projects.taskSignInOnCapital"] = listOf(Node.Arg("runner"), Node.Text(" 上的登录账号"))
@@ -12458,8 +12541,10 @@ private fun putProjectsZhHans19(m: MutableMap<String, List<Node>>) {
     m["projects.taskFiledFromHint"] = listOf(Node.Text("前往创建此任务的会话"))
     m["projects.taskActivitySubmitted"] = listOf(Node.Text("已提交证据第 "), Node.Arg("revision"), Node.Text(" 版"))
     m["projects.taskActivityAcceptedYou"] = listOf(Node.Tag(0, listOf(Node.Text("已接受证据第 "), Node.Arg("revision"), Node.Text(" 版"))), Node.Text("，由你裁定"))
+    m["projects.taskActivityAcceptedMember"] = listOf(Node.Tag(0, listOf(Node.Text("已接受证据第 "), Node.Arg("revision"), Node.Text(" 版"))), Node.Text("，由 "), Node.Arg("name"), Node.Text(" 裁定"))
     m["projects.taskActivityAcceptedAgent"] = listOf(Node.Tag(0, listOf(Node.Text("已接受证据第 "), Node.Arg("revision"), Node.Text(" 版"))), Node.Text("，由审核智能体裁定"))
     m["projects.taskActivitySentBackYou"] = listOf(Node.Tag(0, listOf(Node.Text("已退回证据第 "), Node.Arg("revision"), Node.Text(" 版"))), Node.Text("，由你裁定"))
+    m["projects.taskActivitySentBackMember"] = listOf(Node.Tag(0, listOf(Node.Text("已退回证据第 "), Node.Arg("revision"), Node.Text(" 版"))), Node.Text("，由 "), Node.Arg("name"), Node.Text(" 裁定"))
     m["projects.taskActivitySentBackAgent"] = listOf(Node.Tag(0, listOf(Node.Text("已退回证据第 "), Node.Arg("revision"), Node.Text(" 版"))), Node.Text("，由审核智能体裁定"))
     m["projects.taskRunAgain"] = listOf(Node.Text("再次运行"))
     m["projects.taskFollow"] = listOf(Node.Text("关注任务"))
@@ -12496,6 +12581,9 @@ private fun putProjectsZhHans19(m: MutableMap<String, List<Node>>) {
     m["projects.taskCloseFailed"] = listOf(Node.Text("无法关闭任务"))
     m["projects.taskMergedInto"] = listOf(Node.Text("已合并到 "), Node.Arg("branch"))
     m["projects.taskNotLanded"] = listOf(Node.Text("未合入"))
+}
+
+private fun putProjectsZhHans20(m: MutableMap<String, List<Node>>) {
     m["projects.taskLandsAfterAccept"] = listOf(Node.Text("你接受后合入"))
     m["projects.taskLandsAfterDone"] = listOf(Node.Text("完成后合入"))
     m["projects.taskBackTo"] = listOf(Node.Text("返回 "), Node.Arg("label"))
@@ -12517,9 +12605,6 @@ private fun putProjectsZhHans19(m: MutableMap<String, List<Node>>) {
     m["projects.taskInMain"] = listOf(Node.Text("已在 "), Node.Arg("branch"), Node.Text(" 中"))
     m["projects.taskAhead"] = listOf(Node.Text("领先 "), Node.Arg("count"), Node.Text(" 个"))
     m["projects.taskCommitsLeft"] = listOf(Node.Text("剩余"))
-}
-
-private fun putProjectsZhHans20(m: MutableMap<String, List<Node>>) {
     m["projects.taskMoreCommits"] = listOf(Node.Text("还有 "), Node.Arg("count"), Node.Text(" 个"))
     m["projects.taskDoneMeans"] = listOf(Node.Text("完成标准"))
     m["projects.taskCriteriaAndBrief"] = listOf(Node.Text("标准原文 · 说明"))
@@ -12565,6 +12650,7 @@ private fun putProjectsZhHans20(m: MutableMap<String, List<Node>>) {
     m["projects.confirmAlreadyConfirmed"] = listOf(Node.Text("已在另一端确认版本 "), Node.Arg("seal"), Node.Text("，即当前版本。这里已无需回答；编辑任何一条标准都会使该次确认失效，Orbit 会再次询问。"))
     m["projects.confirmReceiptUnchanged"] = listOf(Node.Arg("count"), Node.Text(" 条未更改"))
     m["projects.confirmReceiptByYouAt"] = listOf(Node.Text("由你于 "), Node.Arg("time"), Node.Text(" 操作"))
+    m["projects.confirmReceiptByMemberAt"] = listOf(Node.Text("由 "), Node.Arg("name"), Node.Text(" 于 "), Node.Arg("time"), Node.Text(" 操作"))
     m["projects.confirmProvenanceTitle"] = listOf(Node.Text("此卡片由 Orbit 根据项目自身的数据编写，按钮也由 Orbit 授权。代理输入的内容不会出现在这里，在此处确认也不会经过代理。"))
     m["projects.confirmChangedSince"] = listOf(Node.Text("验收标准在确认之后发生了更改，因此该次确认不再有效。"))
     m["projects.confirmStateNotStarted"] = listOf(Node.Text("未启动"))
@@ -12598,6 +12684,9 @@ private fun putProjectsZhHans20(m: MutableMap<String, List<Node>>) {
     m["projects.landingSettingsHardGuardrailsHint"] = listOf(Node.Text("可选的底线（例如 GitHub 拉取请求检查或必须运行的命令）"))
     m["projects.landingSettingsGuardrailRequirePr"] = listOf(Node.Text("要求通过 GitHub 拉取请求检查"))
     m["projects.landingSettingsGuardrailAddCommand"] = listOf(Node.Text("添加必须运行的命令"))
+}
+
+private fun putProjectsZhHans21(m: MutableMap<String, List<Node>>) {
     m["projects.landingSettingsGuardrailNamePlaceholder"] = listOf(Node.Text("护栏名称（例如 迁移试运行）"))
     m["projects.landingSettingsGuardrailCommandPlaceholder"] = listOf(Node.Text("命令（例如 npm run test:migrations）"))
     m["projects.landingSettingsGuardrailRemove"] = listOf(Node.Text("移除"))
@@ -12620,9 +12709,6 @@ private fun putProjectsZhHans20(m: MutableMap<String, List<Node>>) {
     m["projects.landingChangeDecline"] = listOf(Node.Text("拒绝"))
     m["projects.landingChangeKeep"] = listOf(Node.Text("保留"))
     m["projects.landingChangeChat"] = listOf(Node.Text("就此聊聊"))
-}
-
-private fun putProjectsZhHans21(m: MutableMap<String, List<Node>>) {
     m["projects.landingChangeDeclinePlaceholder"] = listOf(Node.Text("为什么？协调者会看到。"))
     m["projects.landingChangeProposedPolicy"] = listOf(Node.Text("提议的策略"))
     m["projects.landingChangeViewChanges"] = listOf(Node.Text("更改"))
@@ -12701,6 +12787,9 @@ private fun putProjectsZhHans21(m: MutableMap<String, List<Node>>) {
     m["projects.landingCardVerifiedEqualsLanded"] = listOf(Node.Text("已验证文件树 "), Node.Arg("tree"), Node.Text(" == 已合入文件树 "), Node.Arg("landed"))
     m["projects.landingCardAllChecksVerified"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("全部 "), Node.Arg("count"), Node.Text(" 项检查已在文件树 "), Node.Arg("sha"), Node.Text(" 上验证")), "other" to listOf(Node.Text("全部 "), Node.Arg("count"), Node.Text(" 项检查已在文件树 "), Node.Arg("sha"), Node.Text(" 上验证")))))
     m["projects.landingCardNothingPushed"] = listOf(Node.Text("未向 "), Node.Arg("branch"), Node.Text(" 推送任何内容"))
+}
+
+private fun putProjectsZhHans22(m: MutableMap<String, List<Node>>) {
     m["projects.landingCardSandboxCpu"] = listOf(Node.Arg("count"), Node.Text(" CPU"))
     m["projects.landingCardSandboxTitle"] = listOf(Node.Text("在全新的 Orbit 沙箱中运行："), Node.Arg("detail"))
     m["projects.landingReviewCoordinatorSorting"] = listOf(Node.Text("协调者正在处理一项检查"))
@@ -12723,9 +12812,6 @@ private fun putProjectsZhHans21(m: MutableMap<String, List<Node>>) {
     m["projects.landingReviewCoordinatorAsks"] = listOf(Node.Text("协调者询问"))
     m["projects.landingReviewRecommended"] = listOf(Node.Text("推荐"))
     m["projects.landingReviewAnswer"] = listOf(Node.Text("回答"))
-}
-
-private fun putProjectsZhHans22(m: MutableMap<String, List<Node>>) {
     m["projects.landingReviewYourAnswerStage"] = listOf(Node.Text("你的回答"))
     m["projects.landingReviewYourDecisionStage"] = listOf(Node.Text("你的决定"))
     m["projects.landingReviewUntrustedTitle"] = listOf(Node.Text("差异内容试图左右审阅者"))
@@ -12740,6 +12826,7 @@ private fun putProjectsZhHans22(m: MutableMap<String, List<Node>>) {
     m["projects.landingReviewDeclineNote"] = listOf(Node.Text("添加备注（可选）"))
     m["projects.landingReviewDecline"] = listOf(Node.Text("拒绝"))
     m["projects.landingReviewYouDeclined"] = listOf(Node.Text("你拒绝了此次合入"))
+    m["projects.landingReviewMemberDeclined"] = listOf(Node.Arg("name"), Node.Text(" 拒绝了此次合入"))
     m["projects.landingReviewDeclined"] = listOf(Node.Text("已拒绝"))
     m["projects.landingReviewCoordinatorStopped"] = listOf(Node.Text("协调者已停止。"))
     m["projects.landingReviewCoordinatorStoppedTail"] = listOf(Node.Text("不会重新提交这项工作。"))
@@ -12803,6 +12890,9 @@ private fun putProjectsZhHans22(m: MutableMap<String, List<Node>>) {
     m["projects.runnerNeverStartAgain"] = listOf(Node.Text("重新开始"))
     m["projects.runnerNeverSendAgain"] = listOf(Node.Text("重新发送"))
     m["projects.runnerNeverOpenRunner"] = listOf(Node.Text("打开运行器"))
+}
+
+private fun putProjectsZhHans23(m: MutableMap<String, List<Node>>) {
     m["projects.runnerNeverRetryClone"] = listOf(Node.Text("重试克隆"))
     m["projects.runnerNeverTitle"] = listOf(Node.Text("此次运行从未启动"))
     m["projects.runnerNeverThisEngine"] = listOf(Node.Text("此引擎"))
@@ -12826,9 +12916,6 @@ private fun putProjectsZhHans22(m: MutableMap<String, List<Node>>) {
     m["projects.runnerNeverNeedsAuth"] = listOf(Node.Arg("engine"), Node.Text(" 需要身份验证"))
     m["projects.runnerNeverReadyStart"] = listOf(Node.Text("此运行器已就绪。重新开始即可运行任务。"))
     m["projects.runnerNeverReadySend"] = listOf(Node.Text("此运行器已就绪。重新发送你的消息即可继续。"))
-}
-
-private fun putProjectsZhHans23(m: MutableMap<String, List<Node>>) {
     m["projects.runnerNeverNotInstalled"] = listOf(Node.Arg("machine"), Node.Text(" 上未安装 "), Node.Arg("engine"))
     m["projects.machineSetupChooseStart"] = listOf(Node.Text("选择工作区的起点。"))
     m["projects.machineSetupSource"] = listOf(Node.Text("工作区来源"))
@@ -12906,6 +12993,9 @@ private fun putProjectsZhHans23(m: MutableMap<String, List<Node>>) {
     m["projects.scheduleRunAtImpossible"] = listOf(Node.Text("这个时间并不存在。请检查日期；在夏令时切换当天，时钟会跳过一小时。"))
     m["projects.scheduleStartSaved"] = listOf(Node.Text("开始时间已保存"))
     m["projects.scheduleStartSaveFailed"] = listOf(Node.Text("无法保存定时设置"))
+}
+
+private fun putProjectsZhHans24(m: MutableMap<String, List<Node>>) {
     m["projects.scheduleStartCancelled"] = listOf(Node.Text("定时开始已取消"))
     m["projects.scheduleStartCancelFailed"] = listOf(Node.Text("无法取消定时开始"))
     m["projects.scheduleStartAt"] = listOf(Node.Text("开始时间"))
@@ -12929,9 +13019,6 @@ private fun putProjectsZhHans23(m: MutableMap<String, List<Node>>) {
     m["projects.landingCheckResumes"] = listOf(Node.Text("此待处理事项解决后，合入会自动恢复。"))
     m["projects.landingCheckBaselineBody"] = listOf(Node.Text("项目分支加上最新的 main，在不含此任务的情况下未通过检查。"))
     m["projects.landingCheckHeld"] = listOf(Node.Text("暂停的合入"))
-}
-
-private fun putProjectsZhHans24(m: MutableMap<String, List<Node>>) {
     m["projects.landingCheckUpstream"] = listOf(Node.Text("上游"))
     m["projects.landingCheckTip"] = listOf(Node.Text("项目最新提交"))
     m["projects.landingCheckBaseline"] = listOf(Node.Text("合并后的基线"))
@@ -13009,6 +13096,9 @@ private fun putProjectsZhHans24(m: MutableMap<String, List<Node>>) {
     m["projects.landingDiffClauses"] = listOf(Node.Text("第 "), Node.Arg("list"), Node.Text(" 条"))
     m["projects.criteriaDecisionUnchangedLine"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("此提议未改动 "), Node.Arg("count"), Node.Text(" 条验收标准")), "other" to listOf(Node.Text("此提议未改动 "), Node.Arg("count"), Node.Text(" 条验收标准")))))
     m["projects.criteriaDecisionCountReworded"] = listOf(Node.Arg("count"), Node.Text(" 条改写"))
+}
+
+private fun putProjectsZhHans25(m: MutableMap<String, List<Node>>) {
     m["projects.criteriaDecisionCountDropped"] = listOf(Node.Arg("count"), Node.Text(" 条移除"))
     m["projects.criteriaDecisionCountAdded"] = listOf(Node.Arg("count"), Node.Text(" 条新增"))
     m["projects.criteriaDecisionSummary"] = listOf(Node.Arg("moved"), Node.Text("，"), Node.Arg("count"), Node.Text(" 条未更改"))
@@ -13032,9 +13122,6 @@ private fun putProjectsZhHans24(m: MutableMap<String, List<Node>>) {
     m["projects.criteriaDecisionUnbound"] = listOf(Node.Text("意图 "), Node.Arg("id"), Node.Text(" · 此卡片没有有效的密钥"))
     m["projects.criteriaReplySessionGone"] = listOf(Node.Text("未发送：提出更改的会话已不存在"))
     m["projects.criteriaReplySessionEnded"] = listOf(Node.Text("未发送：提出更改的会话已结束，且没有运行任务"))
-}
-
-private fun putProjectsZhHans25(m: MutableMap<String, List<Node>>) {
     m["projects.criteriaReplyDeliveryFailed"] = listOf(Node.Text("未发送：回复无法送达"))
     m["projects.criteriaReplyNotSent"] = listOf(Node.Text("未发送"))
     m["projects.criteriaReplyWhere"] = listOf(Node.Text("（"), Node.Arg("title"), Node.Text("），"), Node.Arg("time"))
@@ -13102,13 +13189,19 @@ private fun putProjectsZhHans25(m: MutableMap<String, List<Node>>) {
     m["projects.startStartedShowMore"] = listOf(Node.Text("再显示 "), Node.Arg("count"), Node.Text(" 个"))
     m["projects.startStartedMoreInProject"] = listOf(Node.Text("项目中还有 "), Node.Arg("count"), Node.Text(" 个 ↗"))
     m["projects.startStartedBySwitch"] = listOf(Node.Text("由你开启"))
+    m["projects.startStartedBySwitchByMember"] = listOf(Node.Text("由 "), Node.Arg("name"), Node.Text(" 开启"))
     m["projects.startStartedByYou"] = listOf(Node.Text("由你启动"))
+    m["projects.startStartedByMember"] = listOf(Node.Text("由 "), Node.Arg("name"), Node.Text(" 启动"))
     m["projects.startStartedByConfirming"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("由你启动，确认了 "), Node.Arg("count"), Node.Text(" 条验收标准")), "other" to listOf(Node.Text("由你启动，确认了 "), Node.Arg("count"), Node.Text(" 条验收标准")))))
+    m["projects.startStartedByMemberConfirming"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("由 "), Node.Arg("name"), Node.Text(" 启动，确认了 "), Node.Arg("count"), Node.Text(" 条验收标准")), "other" to listOf(Node.Text("由 "), Node.Arg("name"), Node.Text(" 启动，确认了 "), Node.Arg("count"), Node.Text(" 条验收标准")))))
     m["projects.startStartedHeldLead"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个任务设为手动开始，因此等待协调者：")), "other" to listOf(Node.Arg("count"), Node.Text(" 个任务设为手动开始，因此等待协调者：")))))
     m["projects.landingPageChip"] = listOf(Node.Text("合入"))
     m["projects.landingPageRunByOrbit"] = listOf(Node.Text("由 Orbit 运行"))
     m["projects.landingPageLand"] = listOf(Node.Text("合入"))
     m["projects.landingPageIntoMain"] = listOf(Node.Text("main"))
+}
+
+private fun putProjectsZhHans26(m: MutableMap<String, List<Node>>) {
     m["projects.landingPageLanded"] = listOf(Node.Text("已合入"))
     m["projects.landingPageAlreadyLanded"] = listOf(Node.Text("此前已合入"))
     m["projects.landingPageNothingToLand"] = listOf(Node.Text("没有需要合入的内容"))
@@ -13135,9 +13228,6 @@ private fun putProjectsZhHans25(m: MutableMap<String, List<Node>>) {
     m["projects.landingPageTimedOut"] = listOf(Node.Text("已超时"))
     m["projects.landingPageUpdateUnavailable"] = listOf(Node.Text("无法获取更新"))
     m["projects.landingPageTaskAcceptance"] = listOf(Node.Text("任务验收"))
-}
-
-private fun putProjectsZhHans26(m: MutableMap<String, List<Node>>) {
     m["projects.landingPageMergeCheck"] = listOf(Node.Text("合并检查"))
     m["projects.landingPageLandingCheck"] = listOf(Node.Text("合入检查"))
     m["projects.landingPageRunning"] = listOf(Node.Text("运行中"))
@@ -13212,6 +13302,9 @@ private fun putProjectsZhHans26(m: MutableMap<String, List<Node>>) {
     m["projects.landingPageTakenOverFirst"] = listOf(Node.Arg("time"), Node.Text(" 接手 · 首次开始于 "), Node.Arg("first"))
     m["projects.landingPageGithubCheckFailed"] = listOf(Node.Text("检查未通过："), Node.Arg("check"))
     m["projects.landingPageRequiredCheck"] = listOf(Node.Text("必需的检查"))
+}
+
+private fun putProjectsZhHans27(m: MutableMap<String, List<Node>>) {
     m["projects.landingPageExitAfter"] = listOf(Node.Arg("duration"), Node.Text("后以退出码 "), Node.Arg("code"), Node.Text(" 结束"))
     m["projects.landingPageCheckTimedOut"] = listOf(Node.Arg("check"), Node.Text("在合并后的文件树上超时"))
     m["projects.landingPageRunnerTook"] = listOf(Node.Text("运行器 "), Node.Arg("runner"), Node.Text(" 于 "), Node.Arg("time"), Node.Text(" 认领 · 停在："), Node.Arg("step"))
@@ -13238,9 +13331,6 @@ private fun putProjectsZhHans26(m: MutableMap<String, List<Node>>) {
     m["projects.landingSaidDidNotLandWhy"] = listOf(Node.Text("未能合入 "), Node.Tag(0, listOf(Node.Arg("task"))), Node.Text("："), Node.Arg("why"), Node.Text("。"))
     m["projects.landingSaidStopped"] = listOf(Node.Text("已停止合入 "), Node.Tag(0, listOf(Node.Arg("task"))), Node.Text("。"))
     m["projects.landingSaidReadyToLand"] = listOf(Node.Text("可以合入 "), Node.Tag(0, listOf(Node.Arg("task"))))
-}
-
-private fun putProjectsZhHans27(m: MutableMap<String, List<Node>>) {
     m["projects.landingSaidAwaitingApproval"] = listOf(Node.Text(" · 等待你批准"))
     m["projects.landingSaidLanding"] = listOf(Node.Text("正在合入 "), Node.Tag(0, listOf(Node.Arg("task"))))
     m["projects.landingSaidSteps"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个步骤")), "other" to listOf(Node.Arg("count"), Node.Text(" 个步骤")))))
@@ -13315,6 +13405,9 @@ private fun putProjectsZhHans27(m: MutableMap<String, List<Node>>) {
     m["projects.projectPressDoneNoCriteria"] = listOf(Node.Text("此项目没有验收标准，因此没有可供对照的依据。"))
     m["projects.projectPressCancelBody"] = listOf(Node.Text("这表示不再推进该目标，并不说明项目是否达成了它的目标。此后其任务不会启动：不会自动运行，“运行”也会被拒绝；但正在进行的运行不会停止，也不会删除任何内容。"))
     m["projects.projectPressCancelUnfinished"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个未完成的任务会保留在项目中，且不会启动。")), "other" to listOf(Node.Arg("count"), Node.Text(" 个未完成的任务会保留在项目中，且不会启动。")))))
+}
+
+private fun putProjectsZhHans28(m: MutableMap<String, List<Node>>) {
     m["projects.projectPressReopenBody"] = listOf(Node.Text("重新开启会将此项目恢复为开启状态，其任务可以再次启动，其他内容不变：任务、验收标准和历史都会保留。这用于撤回误记的状态，因此只确认一次，不需要填写任何内容。"))
     m["projects.projectStatusNotChanged"] = listOf(Node.Text("项目状态未更改"))
     m["projects.projectMenuStart"] = listOf(Node.Text("开始项目…"))
@@ -13341,9 +13434,6 @@ private fun putProjectsZhHans27(m: MutableMap<String, List<Node>>) {
     m["projects.projectCoordinatorCannotOpen"] = listOf(Node.Text("协调者无法打开"))
     m["projects.projectCoordinatorNotOpened"] = listOf(Node.Text("未能打开协调者"))
     m["projects.projectRestoreFailed"] = listOf(Node.Text("无法恢复"))
-}
-
-private fun putProjectsZhHans28(m: MutableMap<String, List<Node>>) {
     m["projects.projectChooseCoordinationWorkspace"] = listOf(Node.Text("选择协调工作区"))
     m["projects.projectStartCoordinatorHere"] = listOf(Node.Text("在此启动协调者"))
     m["projects.projectCoordinatorOpensHere"] = listOf(Node.Text("会话将立即在此打开，之后可以移到其他工作区。"))
@@ -13418,6 +13508,9 @@ private fun putProjectsZhHans28(m: MutableMap<String, List<Node>>) {
     m["projects.projectGoal"] = listOf(Node.Text("目标"))
     m["projects.projectShowFullGoal"] = listOf(Node.Text("显示完整目标"))
     m["projects.projectTaskGraph"] = listOf(Node.Text("任务图"))
+}
+
+private fun putProjectsZhHans29(m: MutableMap<String, List<Node>>) {
     m["projects.projectTaskGraphLegend"] = listOf(Node.Text("前置任务 → 依赖任务 · 方框为父任务"))
     m["projects.projectTaskDeleted"] = listOf(Node.Text("任务已删除"))
     m["projects.projectChainAllLabel"] = listOf(Node.Text("链路进度：全部 "), Node.Arg("total"), Node.Text(" / "), Node.Arg("total"), Node.Text(" 步已完成"))
@@ -13444,9 +13537,6 @@ private fun putProjectsZhHans28(m: MutableMap<String, List<Node>>) {
     m["projects.projectCopyNotMet"] = listOf(Node.Text("其工作尚未达成"))
     m["projects.projectMarkdownCopied"] = listOf(Node.Text("已复制 Markdown"))
     m["projects.projectMarkdownCopyFailed"] = listOf(Node.Text("无法复制 Markdown"))
-}
-
-private fun putProjectsZhHans29(m: MutableMap<String, List<Node>>) {
     m["projects.projectSharedTooltip"] = listOf(Node.Text("任何拥有链接的人都可以查看此项目，点击打开共享设置"))
     m["projects.projectSharedLive"] = listOf(Node.Text("已共享 · 生效中"))
     m["projects.projectShare"] = listOf(Node.Text("分享"))
@@ -13521,6 +13611,9 @@ private fun putProjectsZhHans29(m: MutableMap<String, List<Node>>) {
     m["projects.projectAttentionNeeds"] = listOf(Node.Text("需要关注"))
     m["projects.projectAttentionNeedsNote"] = listOf(Node.Text("仅负责人可做的决定、协调停滞、未收敛、长时间无动静或待收尾 · 先按原因/严重程度，再按最早信号"))
     m["projects.projectAttentionRunning"] = listOf(Node.Text("运行中"))
+}
+
+private fun putProjectsZhHans30(m: MutableMap<String, List<Node>>) {
     m["projects.projectAttentionRunningNote"] = listOf(Node.Text("正在推进的工作 · 最近有任务活动的在前"))
     m["projects.projectAttentionReady"] = listOf(Node.Text("就绪"))
     m["projects.projectAttentionReadyNote"] = listOf(Node.Text("可立即开始，尚无运行 · 最早有任务活动的在前"))
@@ -13547,9 +13640,6 @@ private fun putProjectsZhHans29(m: MutableMap<String, List<Node>>) {
     m["projects.projectNeedsStart"] = listOf(Node.Text("待你处理 · 可以开始"))
     m["projects.projectNeedsClose"] = listOf(Node.Text("待你处理 · 可以收尾"))
     m["projects.projectBlockerCount"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 项阻塞")), "other" to listOf(Node.Arg("count"), Node.Text(" 项阻塞")))))
-}
-
-private fun putProjectsZhHans30(m: MutableMap<String, List<Node>>) {
     m["projects.projectAutoRemediation"] = listOf(Node.Text("自动修复"))
     m["projects.projectCoordinatorOwned"] = listOf(Node.Text("由协调者负责"))
     m["projects.projectNeedYou"] = listOf(Node.Arg("count"), Node.Text(" 项待你处理"))
@@ -13624,6 +13714,9 @@ private fun putProjectsZhHans30(m: MutableMap<String, List<Node>>) {
     m["projects.projectChangeConfirmTitle"] = listOf(Node.Text("改在 "), Node.Arg("to"), Node.Text(" 中协调 "), Node.Arg("project"), Node.Text("？"))
     m["projects.projectChangeMoveLine"] = listOf(Node.Text("移动会话：这个会话会移到 "), Node.Arg("to"), Node.Text(" 并在那里继续。"))
     m["projects.projectChangeStartLine"] = listOf(Node.Text("在那里新建会话：这个会话会标记为完成并在 "), Node.Arg("from"), Node.Text(" 中保持可读，同时在 "), Node.Arg("to"), Node.Text(" 中打开一个新的空会话。"))
+}
+
+private fun putProjectsZhHans31(m: MutableMap<String, List<Node>>) {
     m["projects.projectChangeEitherWay"] = listOf(Node.Text("无论哪种方式，它的任务都会继续在原处运行。"))
     m["projects.projectChangeCannotCome"] = listOf(Node.Text("这个会话无法一起移动："), Node.Arg("reason"))
     m["projects.projectChangeCompletesIn"] = listOf(Node.Text("它会标记为完成（正在进行的轮次会先结束），并在 "), Node.Arg("from"), Node.Text(" 中保持可读。"), Node.Arg("to"), Node.Text(" 中会打开一个新的空会话。"))
@@ -13650,9 +13743,6 @@ private fun putProjectsZhHans30(m: MutableMap<String, List<Node>>) {
     m["projects.projectCoordinatorStatusLabel"] = listOf(Node.Text("协调者状态："), Node.Arg("label"))
     m["projects.projectLabelledValue"] = listOf(Node.Arg("label"), Node.Text("："), Node.Arg("name"))
     m["projects.projectUnavailableDisabled"] = listOf(Node.Text("它在 "), Node.Tag(0, listOf(Node.Arg("workspace"))), Node.Text(" 中运行，但该工作区已停用，而协调者无法在其他地方打开。"))
-}
-
-private fun putProjectsZhHans31(m: MutableMap<String, List<Node>>) {
     m["projects.projectUnavailableDisabledUnnamed"] = listOf(Node.Text("它在自己的工作区中运行，但该工作区已停用，而协调者无法在其他地方打开。"))
     m["projects.projectUnavailableTrashed"] = listOf(Node.Text("它在 "), Node.Tag(0, listOf(Node.Arg("workspace"))), Node.Text(" 中运行，但该工作区在废纸篓中，而协调者无法在其他地方打开。"))
     m["projects.projectUnavailableTrashedUnnamed"] = listOf(Node.Text("它在自己的工作区中运行，但该工作区在废纸篓中，而协调者无法在其他地方打开。"))
@@ -13727,6 +13817,9 @@ private fun putProjectsZhHans31(m: MutableMap<String, List<Node>>) {
     m["projects.projectBlockerAskFiles"] = listOf(Node.Text("这些额外文件是否属于你要接受的交付？"))
     m["projects.projectBlockerAcceptFiles"] = listOf(Node.Text("接受这些文件"))
     m["projects.projectBlockerAskCriterion"] = listOf(Node.Text("这次交付是否满足该标准目前的表述？"))
+}
+
+private fun putProjectsZhHans32(m: MutableMap<String, List<Node>>) {
     m["projects.projectBlockerConfirmCriterion"] = listOf(Node.Text("确认它满足该标准"))
     m["projects.projectBlockerAskConflict"] = listOf(Node.Text("合并冲突是否已解决并检查过？"))
     m["projects.projectBlockerConflictResolved"] = listOf(Node.Text("将冲突标记为已解决"))
@@ -13737,6 +13830,7 @@ private fun putProjectsZhHans31(m: MutableMap<String, List<Node>>) {
     m["projects.projectBlockerAutoResolved"] = listOf(Node.Text("已自动解除 — "), Node.Arg("note"), Node.Arg("when"))
     m["projects.projectBlockerConditionGone"] = listOf(Node.Text("触发条件已不成立"))
     m["projects.projectBlockerResolvedByYou"] = listOf(Node.Text("由你解除 — "), Node.Arg("note"), Node.Arg("when"))
+    m["projects.projectBlockerResolvedByMember"] = listOf(Node.Text("由 "), Node.Arg("name"), Node.Text(" 解除 — "), Node.Arg("note"), Node.Arg("when"))
     m["projects.projectBlockerNoReason"] = listOf(Node.Text("未记录原因"))
     m["projects.projectBlockerResolvedByCoordinatorNote"] = listOf(Node.Text("由协调者解除 — "), Node.Arg("note"), Node.Arg("when"))
     m["projects.projectBlockerResolvedByCoordinator"] = listOf(Node.Text("由协调者解除"), Node.Arg("when"))
@@ -13753,9 +13847,6 @@ private fun putProjectsZhHans31(m: MutableMap<String, List<Node>>) {
     m["projects.projectBlockerResolveTitle"] = listOf(Node.Text("解除此阻塞"))
     m["projects.projectBlockerRecords"] = listOf(Node.Text("接受后会记录你的姓名和备注"))
     m["projects.projectBlockerResolve"] = listOf(Node.Text("解除"))
-}
-
-private fun putProjectsZhHans32(m: MutableMap<String, List<Node>>) {
     m["projects.projectBlockerYourDecision"] = listOf(Node.Text("你的决定"))
     m["projects.projectBlockerFiles"] = listOf(Node.Text("此阻塞涉及的文件"))
     m["projects.projectBlockerWhatVerified"] = listOf(Node.Text("你验证了什么？"))
@@ -13829,6 +13920,10 @@ private fun putProjectsZhHans32(m: MutableMap<String, List<Node>>) {
     m["projects.projectLandingTookItRunner"] = listOf(Node.Text("运行器 "), Node.Arg("runner"), Node.Text(" 于 "), Node.Arg("time"), Node.Text(" 接手 · 停在“"), Node.Arg("step"), Node.Text("”"))
     m["projects.projectLandingTookIt"] = listOf(Node.Text("运行器于 "), Node.Arg("time"), Node.Text(" 接手 · 停在“"), Node.Arg("step"), Node.Text("”"))
     m["projects.projectLandingGenerationYou"] = listOf(Node.Text("第 "), Node.Arg("generation"), Node.Text(" 代 · 你于 "), Node.Arg("time"), Node.Text(" 重试"))
+}
+
+private fun putProjectsZhHans33(m: MutableMap<String, List<Node>>) {
+    m["projects.projectLandingGenerationMember"] = listOf(Node.Text("第 "), Node.Arg("generation"), Node.Text(" 代 · "), Node.Arg("name"), Node.Text(" 于 "), Node.Arg("time"), Node.Text(" 重试"))
     m["projects.projectLandingGenerationCoordinator"] = listOf(Node.Text("第 "), Node.Arg("generation"), Node.Text(" 代 · 协调者于 "), Node.Arg("time"), Node.Text(" 重试"))
     m["projects.projectLandingWaited"] = listOf(Node.Text("已等待 "), Node.Arg("duration"))
     m["projects.projectTallyCount"] = listOf(Node.Arg("count"), Node.Text(" "), Node.Arg("label"))
@@ -13856,9 +13951,6 @@ private fun putProjectsZhHans32(m: MutableMap<String, List<Node>>) {
     m["projects.projectTagSuperseded"] = listOf(Node.Text("已被取代"))
     m["projects.projectTagFixing"] = listOf(Node.Text("修复中"))
     m["projects.projectBeingFixedIn"] = listOf(Node.Text("正在修复于"))
-}
-
-private fun putProjectsZhHans33(m: MutableMap<String, List<Node>>) {
     m["projects.projectFixingNothing"] = listOf(Node.Text("进行中 · 除非失败，否则你无需处理。"))
     m["projects.projectItemConflict"] = listOf(Node.Text("合并冲突：需要在任务分支上修复"))
     m["projects.projectItemChecksFailed"] = listOf(Node.Text("合并后的代码树未通过检查"))
@@ -13931,6 +14023,9 @@ private fun putProjectsZhHans33(m: MutableMap<String, List<Node>>) {
     m["projects.projectTaskNotCancelled"] = listOf(Node.Text("任务未能取消"))
     m["projects.projectNotHandedBack"] = listOf(Node.Text("事项未能交还"))
     m["projects.projectWhyNoLongerOpen"] = listOf(Node.Text("为什么它已不再待处理？"))
+}
+
+private fun putProjectsZhHans34(m: MutableMap<String, List<Node>>) {
     m["projects.projectItemNotClosed"] = listOf(Node.Text("事项未能关闭"))
     m["projects.projectAbandonFailed"] = listOf(Node.Text("这次尝试未能结束"))
     m["projects.projectShowMore"] = listOf(Node.Text("再显示 "), Node.Arg("count"), Node.Text(" 个"))
@@ -13959,9 +14054,6 @@ private fun putProjectsZhHans33(m: MutableMap<String, List<Node>>) {
     m["projects.projectFactFiles"] = listOf(Node.Text("文件"))
     m["projects.projectFactItsReason"] = listOf(Node.Text("它的理由"))
     m["projects.projectFactDeclared"] = listOf(Node.Text("已声明"))
-}
-
-private fun putProjectsZhHans34(m: MutableMap<String, List<Node>>) {
     m["projects.projectFactNoPaths"] = listOf(Node.Text("没有路径"))
     m["projects.projectFactAfterFix"] = listOf(Node.Text("修复之后"))
     m["projects.projectFactAfterFixBody"] = listOf(Node.Text("推送到任务分支，Orbit 会自动重新集成并重新检查"))
@@ -14034,6 +14126,9 @@ private fun putProjectsZhHans34(m: MutableMap<String, List<Node>>) {
     m["projects.projectNeedYouOldest"] = listOf(Node.Arg("count"), Node.Text(" 项待你处理 · 最早的在前"))
     m["projects.projectWakeupDelivered"] = listOf(Node.Text("已送达"))
     m["projects.projectWakeupQueued"] = listOf(Node.Text("排队中"))
+}
+
+private fun putProjectsZhHans35(m: MutableMap<String, List<Node>>) {
     m["projects.projectWakeupReturned"] = listOf(Node.Text("已退回"))
     m["projects.projectWakeupNone"] = listOf(Node.Text("暂无"))
     m["projects.projectWakeupLast"] = listOf(Node.Text("最近一次 "), Node.Arg("ago"))
@@ -14058,13 +14153,12 @@ private fun putProjectsZhHans34(m: MutableMap<String, List<Node>>) {
     m["projects.confirmIfJobsStop"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个后台作业停止")), "other" to listOf(Node.Arg("count"), Node.Text(" 个后台作业停止")))))
     m["projects.confirmTaskStale"] = listOf(Node.Text("未记录：此卡片已过期"))
     m["projects.confirmTaskConfirmedByYou"] = listOf(Node.Text("你已确认完成 · "), Node.Arg("time"))
+    m["projects.confirmTaskConfirmedByMember"] = listOf(Node.Arg("name"), Node.Text(" 已确认完成 · "), Node.Arg("time"))
     m["projects.confirmTaskSentBackByYou"] = listOf(Node.Text("你已要求补充 · "), Node.Arg("time"))
+    m["projects.confirmTaskSentBackByMember"] = listOf(Node.Arg("name"), Node.Text(" 已要求补充 · "), Node.Arg("time"))
     m["projects.confirmTaskPreviewMeta"] = listOf(Node.Text("查看报告以及确认后的影响"))
     m["projects.confirmTaskHeading"] = listOf(Node.Text("确认此任务已完成？"))
     m["projects.confirmTaskSendBackLabel"] = listOf(Node.Text("还缺什么？"))
-}
-
-private fun putProjectsZhHans35(m: MutableMap<String, List<Node>>) {
     m["projects.confirmTaskSendBackHint"] = listOf(Node.Text("你的下一条消息会发送给此代理，任务保持未完成。"))
     m["projects.confirmTaskReplyingTo"] = listOf(Node.Text("正在回复："))
     m["projects.confirmTaskWhatCounts"] = listOf(Node.Text("完成的标准"))
@@ -14086,6 +14180,7 @@ private fun putProjectsZhHans35(m: MutableMap<String, List<Node>>) {
     m["projects.confirmReviewNeedsYouMore"] = listOf(Node.Text("需要你："), Node.Arg("text"), Node.Text("（另有 "), Node.Arg("count"), Node.Text(" 项）"))
     m["projects.confirmReviewNothingNeedsYou"] = listOf(Node.Arg("count"), Node.Text(" 项未检查 · 无需你处理"))
     m["projects.confirmReviewProblemsFound"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("你确认后发现 "), Node.Arg("count"), Node.Text(" 个问题")), "other" to listOf(Node.Text("你确认后发现 "), Node.Arg("count"), Node.Text(" 个问题")))))
+    m["projects.confirmReviewProblemsFoundByMember"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("name"), Node.Text(" 确认后发现 "), Node.Arg("count"), Node.Text(" 个问题")), "other" to listOf(Node.Arg("name"), Node.Text(" 确认后发现 "), Node.Arg("count"), Node.Text(" 个问题")))))
     m["projects.confirmReviewNoAnswer"] = listOf(Node.Arg("window"), Node.Text("内没有回答。"))
     m["projects.confirmReviewWrittenFor"] = listOf(Node.Text("针对 "), Node.Arg("reviewed"), Node.Text(" 所写。分支现在位于 "), Node.Arg("now"), Node.Text("，因此不涉及最新的提交。"))
     m["projects.confirmReviewDue"] = listOf(Node.Text("截止 "), Node.Arg("time"))
@@ -14121,6 +14216,7 @@ private fun putProjectsZhHans35(m: MutableMap<String, List<Node>>) {
     m["projects.confirmReviewBefore"] = listOf(Node.Text("审查完成之前"))
     m["projects.confirmReviewRequested"] = listOf(Node.Text("已请求审查"))
     m["projects.confirmReviewYouConfirmed"] = listOf(Node.Text("你已确认"))
+    m["projects.confirmReviewMemberConfirmed"] = listOf(Node.Arg("name"), Node.Text(" 已确认"))
     m["projects.confirmReviewAnswersToReviewer"] = listOf(Node.Text("你的回答，已发送给此审查者"))
     m["projects.confirmReviewerWasTold"] = listOf(Node.Text("告知审查者的内容"))
     m["projects.listRunStarted"] = listOf(Node.Text("运行已启动"))
@@ -14133,6 +14229,9 @@ private fun putProjectsZhHans35(m: MutableMap<String, List<Node>>) {
     m["projects.listProgress"] = listOf(Node.Text("进度"))
     m["projects.listLabelHint"] = listOf(Node.Text("显示标签为 "), Node.Arg("label"), Node.Text(" 的 "), Node.Arg("count"), Node.Text(" 个任务"))
     m["projects.listLabelsTruncated"] = listOf(Node.Text("显示任务最多的 "), Node.Arg("shown"), Node.Text(" 个标签，共 "), Node.Arg("total"), Node.Text(" 个。"))
+}
+
+private fun putProjectsZhHans36(m: MutableMap<String, List<Node>>) {
     m["projects.listAllTasks"] = listOf(Node.Text("全部任务"))
     m["projects.listGroupLists"] = listOf(Node.Text("任务列表 · "), Node.Arg("count"))
     m["projects.listGroupCompleted"] = listOf(Node.Text("已完成 · "), Node.Arg("count"))
@@ -14165,9 +14264,6 @@ private fun putProjectsZhHans35(m: MutableMap<String, List<Node>>) {
     m["projects.listOutsideProjects"] = listOf(Node.Text("这里是不属于任何项目的任务。另有 "), Node.Arg("projects"), Node.Text(" 个项目中的 "), Node.Tag(0, listOf(Node.Arg("tasks"))), Node.Text(" 个任务在各自的项目页面上。"))
     m["projects.listProjectsLink"] = listOf(Node.Text("项目 ›"))
     m["projects.listSelected"] = listOf(Node.Text("已选择 "), Node.Arg("count"), Node.Text(" 个"))
-}
-
-private fun putProjectsZhHans36(m: MutableMap<String, List<Node>>) {
     m["projects.listStopTitle"] = listOf(Node.Text("停止所选任务？"))
     m["projects.listStopBody"] = listOf(Node.Text("取消每个所选任务正在进行或排队中的运行。"))
     m["projects.listSetAssignee"] = listOf(Node.Text("设置负责人"))
@@ -14236,6 +14332,9 @@ private fun putProjectsZhHans36(m: MutableMap<String, List<Node>>) {
     m["projects.watchLeafSessionNeedsAttentionMany"] = listOf(Node.Text("请求审批"))
     m["projects.watchLeafSessionNeedsAttentionOption"] = listOf(Node.Text("请求审批"))
     m["projects.watchLeafSessionNeedsAttentionHint"] = listOf(Node.Text("有工具调用在等待人来允许。"))
+}
+
+private fun putProjectsZhHans37(m: MutableMap<String, List<Node>>) {
     m["projects.watchLeafSessionNeedsAttentionMet"] = listOf(Node.Text("已请求审批"))
     m["projects.watchLeafTaskTerminalOne"] = listOf(Node.Text("结束"))
     m["projects.watchLeafTaskTerminalMany"] = listOf(Node.Text("结束"))
@@ -14268,9 +14367,6 @@ private fun putProjectsZhHans36(m: MutableMap<String, List<Node>>) {
     m["projects.watchLeafSessionJobNoOutputForHint"] = listOf(Node.Text("它用 bg_run 启动的后台任务在设定时间内没有写出任何输出。"))
     m["projects.watchLeafSessionJobNoOutputForMet"] = listOf(Node.Text("有后台任务不再输出"))
     m["projects.watchLeafSessionQuiescentOne"] = listOf(Node.Text("完成全部工作"))
-}
-
-private fun putProjectsZhHans37(m: MutableMap<String, List<Node>>) {
     m["projects.watchLeafSessionQuiescentMany"] = listOf(Node.Text("完成全部工作"))
     m["projects.watchLeafSessionQuiescentOption"] = listOf(Node.Text("完成全部工作"))
     m["projects.watchLeafSessionQuiescentHint"] = listOf(Node.Text("本轮已结束，它启动的工作都已停止，也没有任何唤醒安排。"))
@@ -14339,6 +14435,9 @@ private fun putProjectsZhHans37(m: MutableMap<String, List<Node>>) {
     m["projects.watchStateTriggered"] = listOf(Node.Text("已触发"))
     m["projects.watchStateAccessLost"] = listOf(Node.Text("失去访问权限"))
     m["projects.watchStateUnresolvable"] = listOf(Node.Text("无法判定"))
+}
+
+private fun putProjectsZhHans38(m: MutableMap<String, List<Node>>) {
     m["projects.watchTtlHours"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 小时")), "other" to listOf(Node.Arg("count"), Node.Text(" 小时")))))
     m["projects.watchTtlDays"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 天")), "other" to listOf(Node.Arg("count"), Node.Text(" 天")))))
     m["projects.watchRefusalEmptyTargetSet"] = listOf(Node.Text("监控至少需要一个会话或任务。"))
@@ -14371,9 +14470,6 @@ private fun putProjectsZhHans37(m: MutableMap<String, List<Node>>) {
     m["projects.watchFollowedBy"] = listOf(Node.Text("关注者"))
     m["projects.watchFollowedByCount"] = listOf(Node.Text("关注者（"), Node.Arg("count"), Node.Text("）"))
     m["projects.watchFollowTask"] = listOf(Node.Text("关注任务"))
-}
-
-private fun putProjectsZhHans38(m: MutableMap<String, List<Node>>) {
     m["projects.watchLoading"] = listOf(Node.Text("正在加载监控…"))
     m["projects.watchLoadFailed"] = listOf(Node.Text("无法加载监控。"))
     m["projects.watchNoneOnTask"] = listOf(Node.Text("没有监控在关注此任务。"))
@@ -14442,6 +14538,9 @@ private fun putProjectsZhHans38(m: MutableMap<String, List<Node>>) {
     m["projects.landingChangeReason"] = listOf(Node.Text("协调者说：“"), Node.Arg("text"), Node.Text("”"))
     m["projects.landingPrView"] = listOf(Node.Text("在 GitHub 上查看 ↗"))
     m["projects.landingPrReview"] = listOf(Node.Text("在 GitHub 上审阅 ↗"))
+}
+
+private fun putProjectsZhHans39(m: MutableMap<String, List<Node>>) {
     m["projects.landingPrLog"] = listOf(Node.Text("查看日志 ↗"))
     m["projects.landingPrSettings"] = listOf(Node.Text("合入设置"))
     m["projects.landingPrTip"] = listOf(Node.Text("下次可以更快：使用“以我的身份推送”时，只要你有权限推送到 main，合入就会直接进入 main，无需等待拉取请求。"))
@@ -14474,9 +14573,6 @@ private fun putProjectsZhHans38(m: MutableMap<String, List<Node>>) {
     m["projects.landingTaskError"] = listOf(Node.Text("合入错误"))
     m["projects.landingTaskCancelled"] = listOf(Node.Text("合入已取消"))
     m["projects.landingTaskSuperseded"] = listOf(Node.Text("合入已被取代"))
-}
-
-private fun putProjectsZhHans39(m: MutableMap<String, List<Node>>) {
     m["projects.landingTaskObserved"] = listOf(Node.Text("已观察到"))
     m["projects.landingTaskPullRequest"] = listOf(Node.Text("拉取请求已打开"))
     m["projects.landingTaskOn"] = listOf(Node.Text("在 "), Node.Arg("main"), Node.Text(" 上"))
@@ -14545,6 +14641,9 @@ private fun putProjectsZhHans39(m: MutableMap<String, List<Node>>) {
     m["projects.crossingThisProject"] = listOf(Node.Text("此项目"))
     m["projects.crossingNoProjectEnd"] = listOf(Node.Text("无项目"))
     m["projects.crossingOutManyApprove"] = listOf(Node.Text("你回答后，这些任务立即移出此项目；任何项目的验收都不再计入它们。"))
+}
+
+private fun putProjectsZhHans40(m: MutableMap<String, List<Node>>) {
     m["projects.crossingMovesApprove"] = listOf(Node.Text("确认即移动：你回答后这些任务立即加入目标项目，无需任何人再次发送请求。"))
     m["projects.crossingAskOut"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("将此任务移出项目？")), "other" to listOf(Node.Text("将这些任务移出项目？")))))
     m["projects.crossingAskFile"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("将此任务归入这里？")), "other" to listOf(Node.Text("将这些任务归入这里？")))))
@@ -14577,9 +14676,6 @@ private fun putProjectsZhHans39(m: MutableMap<String, List<Node>>) {
     m["projects.crossingCriterionName"] = listOf(Node.Text("第 "), Node.Arg("ordinal"), Node.Text(" 条标准"))
     m["projects.crossingCountToTakeOut"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("要从 "), Node.Arg("source"), Node.Text(" 移出 "), Node.Arg("count"), Node.Text(" 个任务")), "other" to listOf(Node.Text("要从 "), Node.Arg("source"), Node.Text(" 移出 "), Node.Arg("count"), Node.Text(" 个任务")))))
     m["projects.crossingCountTakenOut"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("已从 "), Node.Arg("source"), Node.Text(" 移出 "), Node.Arg("count"), Node.Text(" 个任务")), "other" to listOf(Node.Text("已从 "), Node.Arg("source"), Node.Text(" 移出 "), Node.Arg("count"), Node.Text(" 个任务")))))
-}
-
-private fun putProjectsZhHans40(m: MutableMap<String, List<Node>>) {
     m["projects.crossingCountKept"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个任务保留在 "), Node.Arg("source")), "other" to listOf(Node.Arg("count"), Node.Text(" 个任务保留在 "), Node.Arg("source")))))
     m["projects.crossingCountTasks"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("来自 "), Node.Arg("source"), Node.Text(" 的 "), Node.Arg("count"), Node.Text(" 个任务")), "other" to listOf(Node.Text("来自 "), Node.Arg("source"), Node.Text(" 的 "), Node.Arg("count"), Node.Text(" 个任务")))))
     m["projects.crossingCountDependencies"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("来自 "), Node.Arg("source"), Node.Text(" 的 "), Node.Arg("count"), Node.Text(" 个依赖")), "other" to listOf(Node.Text("来自 "), Node.Arg("source"), Node.Text(" 的 "), Node.Arg("count"), Node.Text(" 个依赖")))))
@@ -14648,6 +14744,9 @@ private fun putProjectsZhHans40(m: MutableMap<String, List<Node>>) {
     m["projects.promoteHeadingConfirmed"] = listOf(Node.Text("合并已确认："), Node.Arg("source"), Node.Text(" 到 "), Node.Arg("branch"))
     m["projects.promoteHeadingRechecking"] = listOf(Node.Text("合并到 "), Node.Arg("branch"), Node.Text(" 之前正在重新检查 "), Node.Arg("source"), Node.Text("…"))
     m["projects.promoteHeadingMerging"] = listOf(Node.Text("正在将 "), Node.Arg("source"), Node.Text(" 合并到 "), Node.Arg("branch"), Node.Text("…"))
+}
+
+private fun putProjectsZhHans41(m: MutableMap<String, List<Node>>) {
     m["projects.promoteHeadingBlocked"] = listOf(Node.Arg("source"), Node.Text(" 暂时无法合并到 "), Node.Arg("branch"))
     m["projects.promoteHeadingAsk"] = listOf(Node.Text("将 "), Node.Arg("source"), Node.Text(" 合并到 "), Node.Arg("branch"), Node.Text("？"))
     m["projects.promoteCriteriaMet"] = listOf(Node.Text("此分支已达成 "), Node.Arg("met"), Node.Text("/"), Node.Arg("total"), Node.Text(" 条标准，合并不会关闭项目"))
@@ -14680,9 +14779,6 @@ private fun putProjectsZhHans40(m: MutableMap<String, List<Node>>) {
     m["projects.promoteThen"] = listOf(Node.Text("重新运行检查，此卡片会以“将 "), Node.Arg("source"), Node.Text(" 合并到 "), Node.Arg("branch"), Node.Text("？”再次出现"))
     m["projects.promoteGoesToYouAfter"] = listOf(Node.Text("若 "), Node.Arg("span"), Node.Text(" 内无人处理则交给你"))
     m["projects.promoteGoesToYouLate"] = listOf(Node.Text("超时后交给你"))
-}
-
-private fun putProjectsZhHans41(m: MutableMap<String, List<Node>>) {
     m["projects.promoteWaiting"] = listOf(Node.Text("已等待 "), Node.Arg("span"))
     m["projects.promoteChatBanner"] = listOf(Node.Text("关于此合并："), Node.Arg("heading"))
     m["projects.promoteRechecking"] = listOf(Node.Text("正在重新检查…"))
@@ -14751,6 +14847,9 @@ private fun putProjectsZhHans41(m: MutableMap<String, List<Node>>) {
     m["projects.machinePanelDragHint"] = listOf(Node.Text("拖动以调整顺序。自动分配会按优先级使用第一台符合条件的机器。"))
     m["projects.machinePanelManageHint"] = listOf(Node.Text("管理此工作区的运行位置。"))
     m["projects.machinePanelLocalOne"] = listOf(Node.Text("本地文件夹工作区只在一台机器上运行。"))
+}
+
+private fun putProjectsZhHans42(m: MutableMap<String, List<Node>>) {
     m["projects.machinePanelNoneLeft"] = listOf(Node.Text("没有未关联的机器"))
     m["projects.machinePanelCloneAuto"] = listOf(Node.Text("自动克隆"))
     m["projects.machinePanelUseFolder"] = listOf(Node.Text("使用现有文件夹"))
@@ -14783,9 +14882,6 @@ private fun putProjectsZhHans41(m: MutableMap<String, List<Node>>) {
     m["projects.runnerKeysAlsoRunMany"] = listOf(Node.Text("（"), Node.Arg("vendors"), Node.Text("）也可在此运行 "), Node.Arg("engines"), Node.Text("。"))
     m["projects.runnerKeysNoneOne"] = listOf(Node.Text("（"), Node.Arg("vendors"), Node.Text("）— 此处安装的引擎都无法使用它。"))
     m["projects.runnerKeysNoneMany"] = listOf(Node.Text("（"), Node.Arg("vendors"), Node.Text("）— 此处安装的引擎都无法使用它们。"))
-}
-
-private fun putProjectsZhHans42(m: MutableMap<String, List<Node>>) {
     m["projects.runnerKeyCheckFailed"] = listOf(Node.Text("无法检查密钥"))
     m["projects.runnerKeyRejected"] = listOf(Node.Text("已被 Cursor 拒绝"))
     m["projects.runnerKeyPasteNew"] = listOf(Node.Text("粘贴新密钥"))
@@ -14854,6 +14950,9 @@ private fun putProjectsZhHans42(m: MutableMap<String, List<Node>>) {
     m["projects.evidenceReceiptShowReason"] = listOf(Node.Text("显示原因"))
     m["projects.evidenceReceiptHideReason"] = listOf(Node.Text("收起原因"))
     m["projects.listTaskListsTitle"] = listOf(Node.Text("任务列表"))
+}
+
+private fun putProjectsZhHans43(m: MutableMap<String, List<Node>>) {
     m["projects.listSearchLists"] = listOf(Node.Text("搜索列表"))
     m["projects.listOldestFirst"] = listOf(Node.Text("最早的在前"))
     m["projects.listByStatus"] = listOf(Node.Text("按状态"))
@@ -14886,9 +14985,6 @@ private fun putProjectsZhHans42(m: MutableMap<String, List<Node>>) {
     m["projects.listAscending"] = listOf(Node.Text("升序"))
     m["projects.listGroupActive"] = listOf(Node.Text("进行中"))
     m["projects.listConsoleMissing"] = listOf(Node.Text("Orbit 没有返回该列表的统筹会话。"))
-}
-
-private fun putProjectsZhHans43(m: MutableMap<String, List<Node>>) {
     m["projects.taskDeleteMessage"] = listOf(Node.Text("此操作无法撤销。已结束的运行会话会保留；仍在进行的运行会被停止。"))
     m["projects.taskDeleteAction"] = listOf(Node.Text("删除任务"))
     m["projects.taskLoadFailedTitle"] = listOf(Node.Text("无法加载任务"))
@@ -14957,6 +15053,9 @@ private fun putProjectsZhHans43(m: MutableMap<String, List<Node>>) {
     m["projects.worktreeCommitFailedTryAgain"] = listOf(Node.Text("提交失败，请重试。"))
     m["projects.worktreeMergeConflictAborted"] = listOf(Node.Text("合并冲突，已中止，工作树保持干净。"))
     m["projects.worktreeMergeFailedTryAgain"] = listOf(Node.Text("合并失败，请重试。"))
+}
+
+private fun putProjectsZhHans44(m: MutableMap<String, List<Node>>) {
     m["projects.worktreeCommitLockBusy"] = listOf(Node.Text("另一个 git 进程正占用此工作树的 index 锁。请等它结束后重试，或交给会话处理。"))
     m["projects.worktreeCommitGitBusy"] = listOf(Node.Text("无法提交：git 正在此工作树中运行"))
     m["projects.branchCommitDiffsShowMore"] = listOf(Node.Text("其中部分文件在分支的其他提交中也有更改：它们的差异显示的是每个文件的全部更改。"))
@@ -14989,9 +15088,6 @@ private fun putProjectsZhHans43(m: MutableMap<String, List<Node>>) {
     m["projects.worktreeFileImageNotOpened"] = listOf(Node.Text("无法打开这张图片。"))
     m["projects.worktreeSignInToSeeChanges"] = listOf(Node.Text("登录 Orbit 以查看这些更改。"))
     m["projects.worktreeSignInToSeeCheckout"] = listOf(Node.Text("登录 Orbit 以查看此检出目录。"))
-}
-
-private fun putProjectsZhHans44(m: MutableMap<String, List<Node>>) {
     m["projects.worktreeNoLongerAvailable"] = listOf(Node.Text("此会话的工作树已不可用。"))
     m["projects.worktreeChangesTitled"] = listOf(Node.Text("工作树变更 — "), Node.Arg("title"))
     m["projects.worktreeUntitled"] = listOf(Node.Text("未命名"))
@@ -15060,6 +15156,9 @@ private fun putProjectsZhHans44(m: MutableMap<String, List<Node>>) {
     m["projects.landingCardSkippedChecks"] = listOf(Node.Text("已跳过："), Node.Arg("checks"))
     m["projects.landingCardVerdictLabel"] = listOf(Node.Text("结论："), Node.Arg("verdict"))
     m["projects.landingChangeProposedAuthorityLead"] = listOf(Node.Text("提议的 main 合并设置："))
+}
+
+private fun putProjectsZhHans45(m: MutableMap<String, List<Node>>) {
     m["projects.taskRunResending"] = listOf(Node.Text("它释放任务后会立即重新发送"))
     m["projects.taskCreatedShows"] = listOf(Node.Text("显示任务"))
     m["projects.taskCreatedHides"] = listOf(Node.Text("隐藏任务"))
@@ -15092,9 +15191,6 @@ private fun putProjectsZhHans44(m: MutableMap<String, List<Node>>) {
     m["projects.landingAuditTabSkippedCount"] = listOf(Node.Text("已跳过（"), Node.Arg("count"), Node.Text("）"))
     m["projects.landingAuditTitle"] = listOf(Node.Text("合入审计 · "), Node.Arg("sha"))
     m["projects.landingAuditPassed"] = listOf(Node.Arg("count"), Node.Text(" 项通过"))
-}
-
-private fun putProjectsZhHans45(m: MutableMap<String, List<Node>>) {
     m["projects.landingAuditReusedCount"] = listOf(Node.Text("（"), Node.Arg("count"), Node.Text(" 项复用）"))
     m["projects.landingAuditQueued"] = listOf(Node.Arg("count"), Node.Text(" 项排队中"))
     m["projects.landingAuditShell"] = listOf(Node.Arg("count"), Node.Text(" 项 shell"))
@@ -15163,6 +15259,9 @@ private fun putProjectsZhHans45(m: MutableMap<String, List<Node>>) {
     m["projects.landingFixLeadCheck"] = listOf(Node.Arg("check"), Node.Text("在合并后的文件树上未通过。"))
     m["projects.landingFixLeadCheckExit"] = listOf(Node.Arg("check"), Node.Text("在合并后的文件树上未通过，"), Node.Arg("exit"), Node.Text("。"))
     m["projects.landingFixLeadCheckAt"] = listOf(Node.Arg("check"), Node.Text("在合并后的文件树上未通过，位于"))
+}
+
+private fun putProjectsZhHans46(m: MutableMap<String, List<Node>>) {
     m["projects.landingFixLeadCheckExitAt"] = listOf(Node.Arg("check"), Node.Text("在合并后的文件树上未通过，"), Node.Arg("exit"), Node.Text("，位于"))
     m["projects.landingFixLeadRuntimeNamed"] = listOf(Node.Text("运行时检查“"), Node.Arg("name"), Node.Text("”在候选文件树上未通过。"))
     m["projects.landingFixLeadRuntime"] = listOf(Node.Text("一项运行时验证器检查在候选文件树上未通过。"))
@@ -15195,9 +15294,6 @@ private fun putProjectsZhHans45(m: MutableMap<String, List<Node>>) {
     m["projects.listSortAscendingLabel"] = listOf(Node.Text("升序排列"))
     m["projects.listRemoveCreatedInFilter"] = listOf(Node.Text("移除“创建于”筛选"))
     m["projects.listTasksValue"] = listOf(Node.Arg("count"), Node.Text(" 个任务"))
-}
-
-private fun putProjectsZhHans46(m: MutableMap<String, List<Node>>) {
     m["projects.listTasksValueRunning"] = listOf(Node.Arg("count"), Node.Text(" 个任务，运行中"))
     m["projects.listTasksValueCompleted"] = listOf(Node.Arg("count"), Node.Text(" 个任务，已完成"))
     m["projects.taskActions"] = listOf(Node.Text("任务操作"))
@@ -15266,6 +15362,9 @@ private fun putProjectsZhHans46(m: MutableMap<String, List<Node>>) {
     m["projects.runnerLocalBackground"] = listOf(Node.Text("后台运行器"))
     m["projects.runnerLocalBackgroundHint"] = listOf(Node.Text("即使 Orbitd 已关闭，也会在后台运行 Agent。"))
     m["projects.runnerLocalStartupTitle"] = listOf(Node.Text("启动、代理与日志"))
+}
+
+private fun putProjectsZhHans47(m: MutableMap<String, List<Node>>) {
     m["projects.runnerLocalStartupHint"] = listOf(Node.Text("登录时启动、LaunchAgent 网络代理和本地运行器日志。"))
     m["projects.runnerLocalDisconnectButton"] = listOf(Node.Text("断开这台 Mac…"))
     m["projects.runnerTokenRotateLocalBody"] = listOf(Node.Text("生成新令牌，更新 ~/.orbit/config.json，并自动重启这台 Mac 的运行器。"))
@@ -15298,9 +15397,6 @@ private fun putProjectsZhHans46(m: MutableMap<String, List<Node>>) {
     m["projects.projectNativeLoadFailed"] = listOf(Node.Text("无法加载这个项目"))
     m["projects.projectNativeNoticeTitle"] = listOf(Node.Text("无法完成该操作"))
     m["projects.projectNativeThisProject"] = listOf(Node.Text("这个项目"))
-}
-
-private fun putProjectsZhHans47(m: MutableMap<String, List<Node>>) {
     m["projects.projectNativeCoordinatorOpenFailed"] = listOf(Node.Text("无法打开协调者："), Node.Arg("reason"), Node.Text("。"))
     m["projects.projectNativeCoordinatorReplaceFailed"] = listOf(Node.Text("无法启动新的协调者："), Node.Arg("reason"), Node.Text("。"))
     m["projects.projectNativeFuseResumeFailed"] = listOf(Node.Text("无法恢复协调者："), Node.Arg("reason"), Node.Text("。"))
@@ -15369,6 +15465,9 @@ private fun putProjectsZhHans47(m: MutableMap<String, List<Node>>) {
     m["projects.projectNativeNoProjectsHere"] = listOf(Node.Text("这里没有项目"))
     m["projects.projectNativeNoSearchMatch"] = listOf(Node.Text("没有与搜索匹配的项目"))
     m["projects.confirmCardRunReport"] = listOf(Node.Text("本次运行的报告"))
+}
+
+private fun putProjectsZhHans48(m: MutableMap<String, List<Node>>) {
     m["projects.confirmCardIfConfirmed"] = listOf(Node.Text("如果确认"))
     m["projects.landingCardTree"] = listOf(Node.Text("文件树 "), Node.Arg("sha"))
     m["projects.projectNativeScopeRunning"] = listOf(Node.Text("运行中 "), Node.Arg("count"))
@@ -15401,9 +15500,6 @@ private fun putProjectsZhHans47(m: MutableMap<String, List<Node>>) {
     m["projects.runnerLocalNotThisServer"] = listOf(Node.Text("这台 Mac 未连接到此服务器。"))
     m["projects.runnerLocalActionBusy"] = listOf(Node.Text("请等待运行器当前的操作完成。"))
     m["projects.runnerLocalConfigUnwritable"] = listOf(Node.Text("无法写入 ~/.orbit/config.json — "), Node.Arg("reason"))
-}
-
-private fun putProjectsZhHans48(m: MutableMap<String, List<Node>>) {
     m["projects.runnerLocalProxySavedWhenStarts"] = listOf(Node.Text("代理设置已保存，将在服务启动时生效。"))
     m["projects.runnerLocalProxyDisabled"] = listOf(Node.Text("代理已停用。"))
     m["projects.runnerLocalPlistUnreadable"] = listOf(Node.Text("无法读取已安装的 LaunchAgent plist。"))
@@ -15472,6 +15568,9 @@ private fun putProjectsZhHans48(m: MutableMap<String, List<Node>>) {
     m["projects.machineDeleteWorkspaceMachines"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("该工作区会从你的列表中移除，它的机器会断开。文件仍保留在各台机器上。它的会话和任务会保留，并仍与其关联。")), "other" to listOf(Node.Text("该工作区会从你的列表中移除，全部 "), Node.Arg("count"), Node.Text(" 台机器都会断开。文件仍保留在各台机器上。它的会话和任务会保留，并仍与其关联。")))))
     m["projects.managedUnreachable"] = listOf(Node.Text("无法连接托管运行器："), Node.Arg("reason"))
     m["projects.runnerDshNotInstalledHere"] = listOf(Node.Text("此运行器上未安装 DeepSeek Harness"))
+}
+
+private fun putProjectsZhHans49(m: MutableMap<String, List<Node>>) {
     m["projects.runnerDshCantRunHere"] = listOf(Node.Text("DeepSeek Harness 无法在此运行器上运行"))
     m["projects.scheduledChatHide"] = listOf(Node.Text("收起智能体"))
     m["projects.scheduledChatButtonStatus"] = listOf(Node.Text("智能体 · "), Node.Arg("status"))
@@ -15504,9 +15603,6 @@ private fun putProjectsZhHans48(m: MutableMap<String, List<Node>>) {
     m["projects.runStartTaskFoot"] = listOf(Node.Text("没有引擎运行，任务仍未关闭。"))
     m["projects.runStartMessageFoot"] = listOf(Node.Text("没有引擎运行，你的消息仍在这里。"))
     m["projects.runStartDiedBody"] = listOf(Node.Arg("machine"), Node.Text(" 启动了引擎，但引擎在报告就绪之前就停止了。这与你的消息无关。"))
-}
-
-private fun putProjectsZhHans49(m: MutableMap<String, List<Node>>) {
     m["projects.runStartUpgradeBody"] = listOf(Node.Arg("machine"), Node.Text(" 正在运行 Orbit 运行器 "), Node.Arg("version"), Node.Text("；"), Node.Arg("engine"), Node.Text(" 需要"), Node.Arg("needs"), Node.Text("。没有会话运行时，运行器会自动更新，届时此次运行将启动。"))
     m["projects.runStartVersionOrNewer"] = listOf(Node.Text(" "), Node.Arg("version"), Node.Text(" 或更高版本"))
     m["projects.runStartNewerRelease"] = listOf(Node.Text("更新的版本"))
@@ -15575,6 +15671,9 @@ private fun putProjectsZhHans49(m: MutableMap<String, List<Node>>) {
     m["projects.taskAcceptanceEndRunnerStopped"] = listOf(Node.Text("运行器更新中断了检查。"))
     m["projects.taskAcceptanceEndKilledMemory"] = listOf(Node.Text("检查期间机器内存不足。"))
     m["projects.taskAcceptanceEndKilledSignal"] = listOf(Node.Text("检查在完成前被终止。"))
+}
+
+private fun putProjectsZhHans50(m: MutableMap<String, List<Node>>) {
     m["projects.taskAcceptanceEndStartFailed"] = listOf(Node.Text("无法在此机器上启动 Shell。"))
     m["projects.taskAcceptanceEndBudget"] = listOf(Node.Text("检查已达到时间限制。请提高时限或缩短命令。"))
     m["projects.taskAcceptanceEndToolMissing"] = listOf(Node.Text("Shell 找不到所需的程序。请安装该程序或编辑命令。"))
@@ -15607,9 +15706,6 @@ private fun putProjectsZhHans49(m: MutableMap<String, List<Node>>) {
     m["projects.briefRestQuietClearLabel"] = listOf(Node.Text("已静默一天或更久，清除筛选"))
     m["projects.briefRestMovedBanner"] = listOf(Node.Text("今天有进展且无需你处理的项目"))
     m["projects.briefRestQuietBanner"] = listOf(Node.Text("已静默一天或更久且无需你处理的项目"))
-}
-
-private fun putProjectsZhHans50(m: MutableMap<String, List<Node>>) {
     m["projects.briefGroupUnderWayTitle"] = listOf(Node.Text("已在推进的工作"))
     m["projects.briefGroupUnderWayNote"] = listOf(Node.Text("进行中项目上的阻塞项、提问、合并与其他事项 · 按等待最久排序"))
     m["projects.briefGroupNotStartedTitle"] = listOf(Node.Text("尚未开始"))
@@ -15678,6 +15774,9 @@ private fun putProjectsZhHans50(m: MutableMap<String, List<Node>>) {
     m["projects.briefMoreSpendFuse"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("此项目还有 +"), Node.Arg("count"), Node.Text(" 次花费熔断暂停")), "other" to listOf(Node.Text("此项目还有 +"), Node.Arg("count"), Node.Text(" 次花费熔断暂停")))))
     m["projects.briefMoreLanded"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("此项目还有 +"), Node.Arg("count"), Node.Text(" 次未确认合入")), "other" to listOf(Node.Text("此项目还有 +"), Node.Arg("count"), Node.Text(" 次未确认合入")))))
     m["projects.briefMoreDone"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("此项目还有 +"), Node.Arg("count"), Node.Text(" 个完成请求")), "other" to listOf(Node.Text("此项目还有 +"), Node.Arg("count"), Node.Text(" 个完成请求")))))
+}
+
+private fun putProjectsZhHans51(m: MutableMap<String, List<Node>>) {
     m["projects.briefMoreStart"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("此项目还有 +"), Node.Arg("count"), Node.Text(" 个启动请求")), "other" to listOf(Node.Text("此项目还有 +"), Node.Arg("count"), Node.Text(" 个启动请求")))))
     m["projects.briefMoreMixed"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("此项目还有 +"), Node.Arg("count"), Node.Text(" 个事项")), "other" to listOf(Node.Text("此项目还有 +"), Node.Arg("count"), Node.Text(" 个事项")))))
     m["projects.briefHeadlineZero"] = listOf(Node.Text("目前没有需要你处理的事项。"))
@@ -15710,9 +15809,6 @@ private fun putProjectsZhHans50(m: MutableMap<String, List<Node>>) {
     m["projects.landedLandingsCount"] = listOf(Node.Text("合入记录 · "), Node.Arg("count"))
     m["projects.landedEnlarge"] = listOf(Node.Text("放大 "), Node.Arg("name"))
     m["projects.landingDetailsChecks"] = listOf(Node.Text("检查"))
-}
-
-private fun putProjectsZhHans51(m: MutableMap<String, List<Node>>) {
     m["projects.landingDetailsFailed"] = listOf(Node.Arg("count"), Node.Text(" 个未通过"))
     m["projects.landingDetailsDecision"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个需要决定")), "other" to listOf(Node.Arg("count"), Node.Text(" 个需要决定")))))
     m["projects.landingDetailsRunning"] = listOf(Node.Arg("count"), Node.Text(" 个运行中"))
@@ -15736,7 +15832,7 @@ private fun putProjectsZhHans51(m: MutableMap<String, List<Node>>) {
     m["projects.landingDetailsCopyOutput"] = listOf(Node.Text("复制输出"))
 }
 
-internal val projectsZhHans: Map<String, List<Node>> = buildMap(5121) {
+internal val projectsZhHans: Map<String, List<Node>> = buildMap(5153) {
     putProjectsZhHans0(this)
     putProjectsZhHans1(this)
     putProjectsZhHans2(this)

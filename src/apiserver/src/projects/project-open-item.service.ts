@@ -558,7 +558,7 @@ export interface ProjectOpenItems {
   startRequest: OpenItemRow | null;
   doneRequest: OpenItemRow | null;
   recordAsDone: { escalatedAt: Date } | null;
-  latestDoneRequestDecline: { note: string; declinedAt: Date } | null;
+  latestDoneRequestDecline: { note: string; declinedAt: Date; decidedByUserId: string | null } | null;
   latestDoneRequestSuperseded: { reason: string; supersededAt: Date } | null;
   settled: OpenItemRow[];
   closedQuestions: ProjectClosedQuestion<Date>[];
@@ -4343,7 +4343,7 @@ export class ProjectOpenItemService {
     const latestRequest = await this.prisma.projectOpenItem.findFirst({
       where: { projectId, kind: DONE_REQUEST_KIND },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      select: { state: true, resolution: true, resolvedBy: true, resolutionNote: true, resolvedAt: true },
+      select: { state: true, resolution: true, resolvedBy: true, resolvedByUserId: true, resolutionNote: true, resolvedAt: true },
     });
 
     const awaitingCandidateRows = this.prisma.projectLandingCandidate
@@ -4431,7 +4431,10 @@ export class ProjectOpenItemService {
         : null,
       latestDoneRequestDecline: latestRequest?.state === 'RESOLVED'
         && latestRequest.resolution === 'DECLINED' && latestRequest.resolvedAt
-        ? { note: latestRequest.resolutionNote!, declinedAt: latestRequest.resolvedAt }
+        ? {
+            note: latestRequest.resolutionNote!, declinedAt: latestRequest.resolvedAt,
+            decidedByUserId: latestRequest.resolvedByUserId,
+          }
         : null,
       // Revision 42 (§12.7): an item in its task's own work session's hands is nobody's to act on yet — not the
       // owner's Needs you, and not among what the coordinator is handling — and is listed apart.

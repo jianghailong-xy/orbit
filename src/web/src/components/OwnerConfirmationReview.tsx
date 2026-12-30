@@ -82,7 +82,8 @@ export function reviewNothingNeedsYouLine(notChecked: number, t: TranslateFn = e
 }
 
 /** The first line under a receipt once the reviewer found problems after the confirmation (§9). */
-export function problemsFoundLine(problems: number, t: TranslateFn = englishT): string {
+export function problemsFoundLine(problems: number, t: TranslateFn = englishT, name: string | null = null): string {
+  if (name) return t('projects.confirmReviewProblemsFoundByMember', { count: problems, name });
   return t('projects.confirmReviewProblemsFound', { count: problems });
 }
 
@@ -189,14 +190,14 @@ const ROW_LABEL = {
 } as const satisfies Record<ReviewRowKind, string>;
 
 /** Orbit's first line, from the headline the server worked out of the reviewer's lists (§6 H2). */
-export function reviewHeadlineLine(headline: ConfirmationReviewHeadline, t: TranslateFn = englishT): { text: string; warn: boolean } {
+export function reviewHeadlineLine(headline: ConfirmationReviewHeadline, t: TranslateFn = englishT, confirmer: string | null = null): { text: string; warn: boolean } {
   switch (headline.kind) {
     case 'NEEDS_YOU':
       return { text: reviewNeedsYouLine(headline.text, headline.more, t), warn: true };
     case 'NOTHING_NEEDS_YOU':
       return { text: reviewNothingNeedsYouLine(headline.notChecked, t), warn: false };
     case 'PROBLEMS_AFTER_CONFIRM':
-      return { text: problemsFoundLine(headline.problems, t), warn: true };
+      return { text: problemsFoundLine(headline.problems, t, confirmer), warn: true };
   }
 }
 
@@ -262,6 +263,7 @@ export function reviewBar(
   place: ReviewPlace,
   clock: (iso: string) => string | null,
   t: TranslateFn = englishT,
+  confirmer: string | null = null,
 ): ReviewBar {
   const bar = (time: string | null, sha: string | null, lines: ReviewBarLine[], more: Partial<ReviewBar> = {}): ReviewBar => ({
     reviewer: reviewerName(review.reviewer.title, t),
@@ -278,7 +280,7 @@ export function reviewBar(
   if (place === 'RECEIPT' && review.problems) {
     const found = review.problems;
     return bar(clock(found.recordedAt), found.reviewedSha, [
-      { kind: 'HEADLINE', text: problemsFoundLine(found.problems.length, t), warn: true },
+      { kind: 'HEADLINE', text: problemsFoundLine(found.problems.length, t, confirmer), warn: true },
       ...problemRows(found.problems, t),
     ], { reopen: true });
   }
@@ -482,6 +484,7 @@ export function OwnerConfirmationReviewBar({
   choices = {},
   onChoose,
   reopen,
+  confirmer,
 }: {
   review: OwnerConfirmationReviewView;
   place: ReviewPlace;
@@ -489,9 +492,11 @@ export function OwnerConfirmationReviewBar({
   onChoose?: (key: string, choice: ReviewChoice) => void;
   /** Drawn when the bar offers Reopen task; the host decides whether the task can be reopened. */
   reopen?: ReactNode;
+  /** Under a receipt in a team, the member who confirmed; null where that was the reader. */
+  confirmer?: string | null;
 }): JSX.Element {
   const { t, resolved } = useLocale();
-  const bar = reviewBar(review, place, (iso) => decisionReceiptTime(iso, undefined, dateLocales(resolved)), t);
+  const bar = reviewBar(review, place, (iso) => decisionReceiptTime(iso, undefined, dateLocales(resolved)), t, confirmer);
   const items = itemsByKey(review);
   const [oldOpen, setOldOpen] = useState(false);
   const draw = (line: ReviewBarLine, index: number): ReactNode => (

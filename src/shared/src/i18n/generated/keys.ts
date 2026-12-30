@@ -3301,6 +3301,7 @@ export interface MessageParams {
   "sessions.ownerRequestSpanDays": { count: string };
   "sessions.ownerRequestSpanDaysHours": { days: string; hours: string };
   "sessions.ownerRequestYourAnswer": undefined;
+  "sessions.ownerRequestMemberAnswer": { name: string };
   "sessions.ownerRequestAddNote": undefined;
   "sessions.ownerRequestOwnAnswer": undefined;
   "sessions.ownerRequestRecommended": undefined;
@@ -3378,6 +3379,9 @@ export interface MessageParams {
   "sessions.ownerRequestByMember": { name: string };
   "sessions.ownerRequestByAnotherMember": undefined;
   "sessions.ownerRequestByFormerMember": undefined;
+  "sessions.deciderMember": undefined;
+  "sessions.deciderAnotherMember": undefined;
+  "sessions.deciderFormerMember": undefined;
   "sessions.ownerRequestBySession": undefined;
   "sessions.ownerRequestVia": { device: string };
   "sessions.ownerRequestDeviceWeb": undefined;
@@ -4098,11 +4102,14 @@ export interface MessageParams {
   "sessions.approvalCoordinatorDelivered": undefined;
   "sessions.approvalCoordinatorWithdrawn": undefined;
   "sessions.approvalCoordinatorAnsweredByYou": undefined;
+  "sessions.approvalCoordinatorAnsweredByMember": { name: string };
   "sessions.approvalCoordinatorWithdrawnByCoordinator": undefined;
   "sessions.approvalCoordinatorWithdrawnByYou": undefined;
+  "sessions.approvalCoordinatorWithdrawnByMember": { name: string };
   "sessions.approvalCoordinatorItWithdrew": undefined;
   "sessions.approvalCoordinatorYouWithdrew": undefined;
   "sessions.approvalCoordinatorYourNote": undefined;
+  "sessions.approvalCoordinatorMemberNote": { name: string };
   "sessions.approvalCoordinatorViewDetails": undefined;
   "sessions.approvalCoordinatorHideDetails": undefined;
   "sessions.approvalCoordinatorAttachedFile": undefined;
@@ -4409,7 +4416,9 @@ export interface MessageParams {
   "sessions.approvalRecordSealStays": { seal: string };
   "sessions.approvalRecordResealed": { from: string; to: string };
   "sessions.approvalReceiptStarted": { count: string };
+  "sessions.approvalReceiptStartedByMember": { name: string; count: string };
   "sessions.approvalReceiptConfirmed": { count: string };
+  "sessions.approvalReceiptConfirmedByMember": { count: string; name: string };
   "sessions.approvalReceiptMovedNew": { count: string };
   "sessions.approvalReceiptMovedStricter": { count: string };
   "sessions.approvalReceiptMovedChanged": { count: string };
@@ -4423,7 +4432,9 @@ export interface MessageParams {
   "sessions.approvalReceiptNotKept": undefined;
   "sessions.approvalReceiptNotKeptGone": { count: number };
   "sessions.approvalReceiptMovedOne": { ordinal: string };
+  "sessions.approvalReceiptMovedOneByMember": { name: string; ordinal: string };
   "sessions.approvalReceiptMovedMany": { ordinals: string; last: string };
+  "sessions.approvalReceiptMovedManyByMember": { name: string; ordinals: string; last: string };
   "sessions.approvalReceiptSeal": { seal: string };
   "sessions.approvalReceiptSealUnreadable": undefined;
   "sessions.approvalReceiptRowNew": { ordinal: string };
@@ -6607,6 +6618,7 @@ export interface MessageParams {
   "projects.taskRefusalForkOutside": undefined;
   "projects.taskRefusalDefault": undefined;
   "projects.doneDeclineHeading": undefined;
+  "projects.doneDeclineHeadingByMember": { name: string };
   "projects.doneDeclineHint": undefined;
   "projects.doneCardHeading": undefined;
   "projects.doneCardRecordHeading": undefined;
@@ -6637,8 +6649,10 @@ export interface MessageParams {
   "projects.doneCheckOnProjectBranchGroup": { criteria: string; main: string };
   "projects.doneCheckOnProjectBranchNoMerge": undefined;
   "projects.doneCardReceipt": undefined;
+  "projects.doneCardReceiptByMember": { name: string };
   "projects.doneCardGapsAccepted": undefined;
   "projects.doneCardSeeAccepted": undefined;
+  "projects.doneCardSeeAcceptedByMember": undefined;
   "projects.doneCardReopen": undefined;
   "projects.doneCardExplanation": undefined;
   "projects.doneCardNotYetHint": undefined;
@@ -6649,6 +6663,7 @@ export interface MessageParams {
   "projects.criteriaMovedOutUnnumbered": undefined;
   "projects.criteriaMovedFrom": undefined;
   "projects.criteriaMovedByYou": undefined;
+  "projects.criteriaMovedByMember": { name: string };
   "projects.confirmSheetScreenshot": undefined;
   "projects.confirmSheetAttach": undefined;
   "projects.confirmSheetDrop": undefined;
@@ -6684,6 +6699,7 @@ export interface MessageParams {
   "projects.criteriaModeConfirmationHint": undefined;
   "projects.criteriaModeNotChanged": undefined;
   "projects.criteriaConfirmedByYou": undefined;
+  "projects.criteriaConfirmedByMember": { name: string };
   "projects.criteriaConfirmedByCoordinator": undefined;
   "projects.criteriaCheckPassed": undefined;
   "projects.criteriaCheckFailed": undefined;
@@ -6714,6 +6730,7 @@ export interface MessageParams {
   "projects.confirmSheetFootnote": undefined;
   "projects.confirmSheetNotRecorded": undefined;
   "projects.doneRowByYou": undefined;
+  "projects.doneRowByMember": { name: string };
   "projects.doneRowByCoordinator": undefined;
   "projects.doneRowCheckPass": undefined;
   "projects.doneRowCheckFailed": undefined;
@@ -6721,6 +6738,7 @@ export interface MessageParams {
   "projects.doneRowStale": undefined;
   "projects.doneRowChecking": undefined;
   "projects.doneRowConfirmedByYou": undefined;
+  "projects.doneRowConfirmedByMember": { name: string };
   "projects.doneRowConfirmedByCoordinator": undefined;
   "projects.doneRowConfirmedByCheck": undefined;
   "projects.acceptStandingMixed": { n: string; a: string; b: string };
@@ -6760,6 +6778,7 @@ export interface MessageParams {
   "projects.doneWhyNotMetDetail": undefined;
   "projects.doneWhyNotMet": undefined;
   "projects.doneProjectRecordedByYou": undefined;
+  "projects.doneProjectRecordedByMember": { name: string };
   "projects.doneProjectRecordedByOrbit": undefined;
   "projects.doneReadyToClose": undefined;
   "projects.doneProjectCoordinatorAsked": undefined;
@@ -6775,6 +6794,7 @@ export interface MessageParams {
   "projects.doneCardStandsInWay": { count: number };
   "projects.doneCardShowAll": { count: string };
   "projects.doneCardDerivedFrom": { date: string };
+  "projects.doneCardDerivedFromMember": { name: string; date: string };
   "projects.criteriaScreenshots": { count: number };
   "projects.criteriaMoveOpenTasks": { count: number };
   "projects.criteriaMoveConfirmNew": { count: number; project: string; n: string };
@@ -6816,6 +6836,7 @@ export interface MessageParams {
   "projects.doneOrbitOpenItems": { count: number };
   "projects.doneOrbitCheckedLine": { parts: string };
   "projects.doneOrbitConfirmedOn": { date: string };
+  "projects.doneOrbitConfirmedOnByMember": { name: string; date: string };
   "projects.doneGapsNone": undefined;
   "projects.doneGapEvidence": { refs: string };
   "projects.doneGapsHead": { count: string };
@@ -7091,9 +7112,11 @@ export interface MessageParams {
   "projects.scheduleEndExtendAsk": { title: string };
   "projects.scheduleEndRemoveAsk": { title: string };
   "projects.scheduleHistoryWhoUser": undefined;
+  "projects.scheduleHistoryWhoMember": undefined;
   "projects.scheduleHistoryWhoSession": undefined;
   "projects.scheduleHistoryWhoRun": undefined;
   "projects.scheduleHistoryWhoAllowed": undefined;
+  "projects.scheduleHistoryWhoAllowedByMember": { name: string };
   "projects.scheduleHistoryFieldsTitle": undefined;
   "projects.scheduleHistoryFieldsPrompt": undefined;
   "projects.scheduleHistoryFieldsReadBack": undefined;
@@ -7130,6 +7153,7 @@ export interface MessageParams {
   "projects.scheduleRecordEnded": { title: string; reason: string; by: string };
   "projects.scheduleRecordByThisRun": undefined;
   "projects.scheduleRecordByYou": undefined;
+  "projects.scheduleRecordByMember": { name: string };
   "projects.scheduleRecordByASession": undefined;
   "projects.scheduleCreateCardTitle": undefined;
   "projects.scheduleCreateCardWhen": undefined;
@@ -7285,6 +7309,7 @@ export interface MessageParams {
   "projects.conditionEvery": { interval: string; runner: string };
   "projects.conditionEveryNoRunner": { interval: string };
   "projects.conditionApproved": { date: string };
+  "projects.conditionApprovedByMember": { name: string; date: string };
   "projects.conditionHistoryFired": undefined;
   "projects.conditionHistoryFiredAgain": undefined;
   "projects.conditionHistoryReadyAgain": undefined;
@@ -7479,6 +7504,7 @@ export interface MessageParams {
   "projects.evidenceReceiptReasonLabel": undefined;
   "projects.evidenceReceiptNoteLabel": undefined;
   "projects.evidenceReceiptByYou": undefined;
+  "projects.evidenceReceiptByMember": { name: string };
   "projects.evidenceReceiptByAgent": undefined;
   "projects.evidenceReceiptReason": { note: string };
   "projects.evidenceReceiptNote": { note: string };
@@ -7715,6 +7741,7 @@ export interface MessageParams {
   "projects.mergeWaitingForYou": { branch: string };
   "projects.mergeAutomatically": undefined;
   "projects.mergeByYou": undefined;
+  "projects.mergeByMember": { name: string };
   "projects.mergeMergedInto": { branch: string };
   "projects.mergeAsked": { ago: string };
   "projects.mergeNotMerged": { branch: string; message: string };
@@ -8256,10 +8283,13 @@ export interface MessageParams {
   "projects.taskEvidenceAwaiting": undefined;
   "projects.taskEvidenceMetaSubmitted": { revision: string; time: string };
   "projects.taskEvidenceMetaAcceptedYou": { revision: string; time: string };
+  "projects.taskEvidenceMetaAcceptedMember": { revision: string; name: string; time: string };
   "projects.taskEvidenceMetaAcceptedAgent": { revision: string; time: string };
   "projects.taskEvidenceMetaSentBackYou": { revision: string; time: string };
+  "projects.taskEvidenceMetaSentBackMember": { revision: string; name: string; time: string };
   "projects.taskEvidenceMetaSentBackAgent": { revision: string; time: string };
   "projects.taskEvidenceByYou": { time: string };
+  "projects.taskEvidenceByMember": { name: string; time: string };
   "projects.taskEvidenceByAgent": { time: string };
   "projects.taskEvidenceSubmittedAt": { time: string };
   "projects.taskEvidenceShowAll": { count: string };
@@ -8369,8 +8399,10 @@ export interface MessageParams {
   "projects.taskFiledFromHint": undefined;
   "projects.taskActivitySubmitted": { revision: string };
   "projects.taskActivityAcceptedYou": { revision: string };
+  "projects.taskActivityAcceptedMember": { revision: string; name: string };
   "projects.taskActivityAcceptedAgent": { revision: string };
   "projects.taskActivitySentBackYou": { revision: string };
+  "projects.taskActivitySentBackMember": { revision: string; name: string };
   "projects.taskActivitySentBackAgent": { revision: string };
   "projects.taskRunAgain": undefined;
   "projects.taskFollow": undefined;
@@ -8473,6 +8505,7 @@ export interface MessageParams {
   "projects.confirmAlreadyConfirmed": { seal: string };
   "projects.confirmReceiptUnchanged": { count: string };
   "projects.confirmReceiptByYouAt": { time: string };
+  "projects.confirmReceiptByMemberAt": { name: string; time: string };
   "projects.confirmProvenanceTitle": undefined;
   "projects.confirmChangedSince": undefined;
   "projects.confirmStateNotStarted": undefined;
@@ -8642,6 +8675,7 @@ export interface MessageParams {
   "projects.landingReviewDeclineNote": undefined;
   "projects.landingReviewDecline": undefined;
   "projects.landingReviewYouDeclined": undefined;
+  "projects.landingReviewMemberDeclined": { name: string };
   "projects.landingReviewDeclined": undefined;
   "projects.landingReviewCoordinatorStopped": undefined;
   "projects.landingReviewCoordinatorStoppedTail": undefined;
@@ -8995,8 +9029,11 @@ export interface MessageParams {
   "projects.startStartedShowMore": { count: string };
   "projects.startStartedMoreInProject": { count: string };
   "projects.startStartedBySwitch": undefined;
+  "projects.startStartedBySwitchByMember": { name: string };
   "projects.startStartedByYou": undefined;
+  "projects.startStartedByMember": { name: string };
   "projects.startStartedByConfirming": { count: number };
+  "projects.startStartedByMemberConfirming": { count: number; name: string };
   "projects.startStartedHeldLead": { count: number };
   "projects.landingPageChip": undefined;
   "projects.landingPageRunByOrbit": undefined;
@@ -9612,6 +9649,7 @@ export interface MessageParams {
   "projects.projectBlockerAutoResolved": { note: string; when: string };
   "projects.projectBlockerConditionGone": undefined;
   "projects.projectBlockerResolvedByYou": { note: string; when: string };
+  "projects.projectBlockerResolvedByMember": { name: string; note: string; when: string };
   "projects.projectBlockerNoReason": undefined;
   "projects.projectBlockerResolvedByCoordinatorNote": { note: string; when: string };
   "projects.projectBlockerResolvedByCoordinator": { when: string };
@@ -9701,6 +9739,7 @@ export interface MessageParams {
   "projects.projectLandingTookItRunner": { runner: string; time: string; step: string };
   "projects.projectLandingTookIt": { time: string; step: string };
   "projects.projectLandingGenerationYou": { generation: string; time: string };
+  "projects.projectLandingGenerationMember": { generation: string; name: string; time: string };
   "projects.projectLandingGenerationCoordinator": { generation: string; time: string };
   "projects.projectLandingWaited": { duration: string };
   "projects.projectTallyCount": { count: string; label: string };
@@ -9924,7 +9963,9 @@ export interface MessageParams {
   "projects.confirmIfJobsStop": { count: number };
   "projects.confirmTaskStale": undefined;
   "projects.confirmTaskConfirmedByYou": { time: string };
+  "projects.confirmTaskConfirmedByMember": { name: string; time: string };
   "projects.confirmTaskSentBackByYou": { time: string };
+  "projects.confirmTaskSentBackByMember": { name: string; time: string };
   "projects.confirmTaskPreviewMeta": undefined;
   "projects.confirmTaskHeading": undefined;
   "projects.confirmTaskSendBackLabel": undefined;
@@ -9949,6 +9990,7 @@ export interface MessageParams {
   "projects.confirmReviewNeedsYouMore": { text: string; count: string };
   "projects.confirmReviewNothingNeedsYou": { count: string };
   "projects.confirmReviewProblemsFound": { count: number };
+  "projects.confirmReviewProblemsFoundByMember": { count: number; name: string };
   "projects.confirmReviewNoAnswer": { window: string };
   "projects.confirmReviewWrittenFor": { reviewed: string; now: string };
   "projects.confirmReviewDue": { time: string };
@@ -9984,6 +10026,7 @@ export interface MessageParams {
   "projects.confirmReviewBefore": undefined;
   "projects.confirmReviewRequested": undefined;
   "projects.confirmReviewYouConfirmed": undefined;
+  "projects.confirmReviewMemberConfirmed": { name: string };
   "projects.confirmReviewAnswersToReviewer": undefined;
   "projects.confirmReviewerWasTold": undefined;
   "projects.listRunStarted": undefined;
@@ -11632,11 +11675,14 @@ export interface MessageParams {
   "wiki.changeAcceptFailed": undefined;
   "wiki.changeAdded": undefined;
   "wiki.changeAddedByYou": undefined;
+  "wiki.changeAddedByMember": { name: string };
   "wiki.changeAmended": undefined;
   "wiki.changeAmendedByYou": undefined;
+  "wiki.changeAmendedByMember": { name: string };
   "wiki.changeChallenged": undefined;
   "wiki.changeEditFailed": undefined;
   "wiki.changeEditedByYou": undefined;
+  "wiki.changeEditedByMember": { name: string };
   "wiki.changeProposed": undefined;
   "wiki.changeReinforced": undefined;
   "wiki.changeRejectFailed": undefined;
@@ -11665,6 +11711,7 @@ export interface MessageParams {
   "wiki.chatCardAddKind": { kind: string };
   "wiki.chatCardAmend": undefined;
   "wiki.chatCardApplied": undefined;
+  "wiki.chatCardAppliedByMember": { name: string };
   "wiki.chatCardAppliedInReview": undefined;
   "wiki.chatCardAppliedInReviewNote": undefined;
   "wiki.chatCardChallenge": undefined;
@@ -12012,6 +12059,7 @@ export interface MessageParams {
   "wiki.groupRecipes": undefined;
   "wiki.handledAgain": undefined;
   "wiki.handledAnswered": { answer: string };
+  "wiki.handledAnsweredByMember": { answer: string };
   "wiki.handledChallenges": { count: number };
   "wiki.handledDeferred": { verdict: string };
   "wiki.handledFailed": undefined;
@@ -12021,6 +12069,7 @@ export interface MessageParams {
   "wiki.handledWaits": undefined;
   "wiki.hasAWiki": undefined;
   "wiki.historyConfirmedBy": undefined;
+  "wiki.historyConfirmedByMember": { name: string };
   "wiki.historyMaintenance": undefined;
   "wiki.historyProposedBy": undefined;
   "wiki.historySystem": undefined;
@@ -12203,6 +12252,7 @@ export interface MessageParams {
   "wiki.planCardRedraftOf": { version: string };
   "wiki.planCardTopicArticles": undefined;
   "wiki.planCardWriting": { version: string; day: string; by: string; done: string; total: string };
+  "wiki.planCardWritingByMember": { version: string; day: string; name: string; by: string; done: string; total: string };
   "wiki.planCardWritingHeld": { text: string };
   "wiki.planCardWrittenOfDocs": { written: string; docs: string };
   "wiki.planChange": undefined;
@@ -12229,8 +12279,10 @@ export interface MessageParams {
   "wiki.planConfirmed": { version: string };
   "wiki.planConfirmedByMaintenance": undefined;
   "wiki.planConfirmedByYou": undefined;
+  "wiki.planConfirmedByMember": { name: string };
   "wiki.planConfirmedOnByMaintenance": { day: string };
   "wiki.planConfirmedOnByYou": { day: string };
+  "wiki.planConfirmedOnByMember": { day: string; name: string };
   "wiki.planContractCount": { count: number; formatted: string };
   "wiki.planDesignDocCount": { count: number; formatted: string };
   "wiki.planDiffChanged": undefined;
@@ -12318,6 +12370,7 @@ export interface MessageParams {
   "wiki.planOpRemoveSection": undefined;
   "wiki.planOpen": undefined;
   "wiki.planOriginAccepted": { base: string };
+  "wiki.planOriginAcceptedByMember": { base: string };
   "wiki.planOriginEdit": { base: string };
   "wiki.planOriginFirstDraft": undefined;
   "wiki.planOriginFirstDraftAsked": undefined;
@@ -12418,6 +12471,7 @@ export interface MessageParams {
   "wiki.planUpdateFailed": undefined;
   "wiki.planVerAccepted": undefined;
   "wiki.planVerConfirmed": { at: string };
+  "wiki.planVerConfirmedByMember": { at: string; name: string };
   "wiki.planVerConfirmedByMaintenance": { at: string };
   "wiki.planVerEdit": undefined;
   "wiki.planVerFirstDraft": undefined;
@@ -12552,6 +12606,7 @@ export interface MessageParams {
   "wiki.pushedTo": { count: number; fetched: string };
   "wiki.questionAfter": undefined;
   "wiki.questionAnswered": undefined;
+  "wiki.questionAnsweredByMember": { name: string };
   "wiki.questionFound": undefined;
   "wiki.questionHead": undefined;
   "wiki.questionOwn": undefined;
@@ -12880,6 +12935,7 @@ export interface MessageParams {
   "wiki.verdictUnsupported": undefined;
   "wiki.viaEntry": undefined;
   "wiki.viaRejectedByYou": undefined;
+  "wiki.viaRejectedByMember": { name: string };
   "wiki.viaRetired": undefined;
   "wiki.viaSentenceWithdrawn": { sections: string };
   "wiki.viaSentencesWithdrawn": { sections: string };
@@ -12900,6 +12956,7 @@ export interface MessageParams {
   "wiki.withdrawAnchorMissing": undefined;
   "wiki.withdrawLeft": undefined;
   "wiki.withdrawRejected": undefined;
+  "wiki.withdrawRejectedByMember": { name: string };
   "wiki.withdrawRetired": undefined;
   "wiki.withdrawSuperseded": undefined;
   "wiki.workspaceLeftOut": undefined;

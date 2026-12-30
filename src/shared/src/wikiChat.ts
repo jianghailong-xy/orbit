@@ -489,6 +489,8 @@ export function wikiChatCardTitle(
   label: string,
   inReview = false,
   t: WikiChatTranslate = wikiChatEnglishT,
+  /** A team's word for the member who applied it; null where the title says "you". */
+  name: string | null = null,
 ): string {
   switch (state) {
     case 'draft':
@@ -498,7 +500,8 @@ export function wikiChatCardTitle(
     case 'changed':
       return t('wiki.chatCardChanged');
     case 'applied':
-      return inReview ? t('wiki.chatCardAppliedInReview') : t('wiki.chatCardApplied');
+      return inReview ? t('wiki.chatCardAppliedInReview')
+        : name ? t('wiki.chatCardAppliedByMember', { name }) : t('wiki.chatCardApplied');
     case 'rewritten':
       return t('wiki.chatCardRewritten');
     case 'discarded':
