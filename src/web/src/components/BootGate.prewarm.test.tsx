@@ -125,6 +125,24 @@ describe('BootGate warms the first screen and then lets go', () => {
     client.clear();
   });
 
+  it('opens the preview handoff at once and reads nothing of the workspace', async () => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await act(async () => {
+      root!.render(
+        <QueryClientProvider client={client}>
+          <MemoryRouter initialEntries={['/preview/open?host=p-3000-id.preview.invalid&state=signed']}>
+            <BootGate><div data-testid="app">app</div></BootGate>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+    });
+    expect(container.querySelector('[data-testid="app"]')).not.toBeNull();
+    expect(h.calls).toEqual([]);
+  });
+
   it('reads the scoped Open list once, for the splash, and not again when the lists are refreshed', async () => {
     const client = await boot();
     expect(pageReads(), 'the splash did not warm the scoped Open list').toHaveLength(1);

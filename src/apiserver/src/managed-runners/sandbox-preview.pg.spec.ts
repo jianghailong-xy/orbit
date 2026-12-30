@@ -613,13 +613,15 @@ test('sandbox preview routes', { skip: !URL, concurrency: 1, timeout: 900_000 },
   });
 
   await t.test('(12) slow startup concurrency: reconcile during expose, reconcile during wake restore, superseded command replacement, and non-blocking sweep', async () => {
+    // Where a start is expected to succeed its limit is 30 s: each status poll also reads the database, so on a loaded
+    // host a limit close to polls x startPollMs runs out before the app is healthy.
     // (a) reconcile() during an expose (across a second apiserver process): the app is started once, and the preview ends LIVE.
     {
       const w = await world();
       const replica = await sandboxWorld(db, { previews: true, sameDeploymentAs: w });
-      w.lifecycle.previews.startTimeoutMs = 90;
+      w.lifecycle.previews.startTimeoutMs = 30_000;
       w.lifecycle.previews.startPollMs = 20;
-      replica.lifecycle.previews.startTimeoutMs = 90;
+      replica.lifecycle.previews.startTimeoutMs = 30_000;
       replica.lifecycle.previews.startPollMs = 20;
       const accountId = await w.account();
       const { id } = await w.running(accountId, null);
@@ -655,9 +657,9 @@ test('sandbox preview routes', { skip: !URL, concurrency: 1, timeout: 900_000 },
     {
       const w = await world();
       const replica = await sandboxWorld(db, { previews: true, sameDeploymentAs: w });
-      w.lifecycle.previews.startTimeoutMs = 90;
+      w.lifecycle.previews.startTimeoutMs = 30_000;
       w.lifecycle.previews.startPollMs = 20;
-      replica.lifecycle.previews.startTimeoutMs = 90;
+      replica.lifecycle.previews.startTimeoutMs = 30_000;
       replica.lifecycle.previews.startPollMs = 20;
       const accountId = await w.account();
       const { id } = await w.running(accountId, null);
@@ -720,6 +722,7 @@ test('sandbox preview routes', { skip: !URL, concurrency: 1, timeout: 900_000 },
       });
       // Let v1 enter its polling loop, then replace with healthy v2 before v1's 60 ms deadline expires.
       await new Promise((resolve) => setTimeout(resolve, 20));
+      w.lifecycle.previews.startTimeoutMs = 30_000; // v2's and v3's, which start; v1 keeps the 60 ms it started with.
       w.supervisors.set(pod, { previewStartPolls: 2 });
       secondExpose = w.lifecycle.previews.expose({
         accountId,

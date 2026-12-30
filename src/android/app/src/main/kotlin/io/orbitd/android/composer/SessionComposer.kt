@@ -553,16 +553,16 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                             ComposerAddMenu(menu, onDismissRequest = { menu = false }) {
                                 // Top-to-bottom order matches what iOS's `addMenu` draws opening upward from `+`
                                 // (docs/mocks/composer-attach-menu-phone.html): media above the rule, commands under the thumb.
-                                val clip = clipboard.primaryClip
-                                if (clip != null && clip.itemCount > 0 && clip.description.hasMimeType("image/*")) {
-                                    ComposerAddMenuItem(l10n.t(Sessions.composerMenuPasteImage), R.drawable.ic_clipboard) {
-                                        menu = false; clip.getItemAt(0).uri?.let { importAttachment(context, model, it, "paste") }
-                                    }
-                                }
                                 // From Drive (board 04-android ⑭, D21): a drive file's path goes in the message; nothing is uploaded again.
                                 if (driveOffered) {
                                     ComposerAddMenuItem(l10n.t(Sessions.composerMenuDrive), R.drawable.ic_folder, modifier = Modifier.testTag("composer-from-drive")) {
                                         menu = false; drivePicker = true
+                                    }
+                                }
+                                val clip = clipboard.primaryClip
+                                if (clip != null && clip.itemCount > 0 && clip.description.hasMimeType("image/*")) {
+                                    ComposerAddMenuItem(l10n.t(Sessions.composerMenuPasteImage), R.drawable.ic_clipboard) {
+                                        menu = false; clip.getItemAt(0).uri?.let { importAttachment(context, model, it, "paste") }
                                     }
                                 }
                                 ComposerAddMenuItem(l10n.t(Sessions.composerMenuFile), R.drawable.ic_paperclip) {
