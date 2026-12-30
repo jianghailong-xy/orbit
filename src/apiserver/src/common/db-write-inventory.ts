@@ -105,7 +105,7 @@ export interface TransactionUnit {
 export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'managed-runners/service-backups.ts#restore', shape: 'TX_BARE', isolation: '', attempts: 1,
-    locks: "Under the outer service advisory lock: inserts the restore, then updates the service, fenced on its state and stop reason.",
+    locks: "Under the outer service advisory lock: for a stopped service with billing on the sandbox account advisory lock and what accounts/billing-limits.ts#limitOf records; inserts the restore, then updates the service, fenced on its state and stop reason.",
     identity: "The one restore under way that restore_id names; a service that has one is refused before the unit.",
     replay: "The restore and the closed app commit together or not at all.",
     effects: "A dry-run clone asks the quota before it. The Pod of a copy being made is deleted after it.",
@@ -145,7 +145,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   },
   {
     at: 'managed-runners/service-lifecycle.ts#create', shape: 'TX_RETRIED', isolation: '', attempts: 4,
-    locks: "The sandbox account advisory lock, then inserts the service, initial release and route, with foreign keys to the account and optional attribution session.",
+    locks: "The sandbox account advisory lock, then what accounts/billing-limits.ts#limitOf records, then inserts the service, initial release and route, with foreign keys to the account and optional attribution session.",
     identity: "The generated service ID and account name, under the account cap lock.",
     replay: "Rollback removes the whole create and the next attempt counts the account again.",
     effects: "Public image resolution happens before the transaction.",
@@ -153,7 +153,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   },
   {
     at: 'managed-runners/service-lifecycle.ts#changeRelease', shape: 'TX_RETRIED', isolation: '', attempts: 4,
-    locks: "The outer service advisory lock precedes the release insert and service update. The update fences on the previous state and stop reason.",
+    locks: "The outer service advisory lock precedes the sandbox account advisory lock and what accounts/billing-limits.ts#limitOf records, both only when billing is on and the service was not running, then the release insert and service update. The update fences on the previous state and stop reason.",
     identity: "The next sequence of the service, read under its outer lock.",
     replay: "Rollback leaves no release or cutover. Retry reads the sequence again while holding the service lock.",
     effects: "None inside the database unit. A dry-run clone asks the quota before it. The sweep acts only on committed intent.",
@@ -161,7 +161,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   },
   {
     at: 'managed-runners/service-lifecycle.ts#step', shape: 'TX_BARE', isolation: '', attempts: 1,
-    locks: "Under the outer service advisory lock: a deploy that failed is ended by returnToCurrent, which updates the failed release and then the service, fenced on its stop reason. Its other writes are single updates of the service row by id: the next try of a crash loop, a quota wait, or a failure recorded before cleanup.",
+    locks: "Under the outer service advisory lock: a deploy that failed is ended by returnToCurrent, which updates the failed release and then the service, fenced on its stop reason. With billing on, one that has the secrets it waited for takes the sandbox account advisory lock in a unit of its own, with what accounts/billing-limits.ts#limitOf records. Its other writes are single updates of the service row by id: the next try of a crash loop, a quota wait, or a failure recorded before cleanup.",
     identity: "The target release, while it was never live and another release was.",
     replay: "The return commits whole or not at all. Until it does, the next sweep finds the same failure and does it again.",
     effects: "None inside the database unit. The previous release starts, and the volume left behind is deleted, only after it commits.",
@@ -169,7 +169,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   },
   {
     at: 'managed-runners/service-lifecycle.ts#startService', shape: 'TX_RETRIED', isolation: '', attempts: 4,
-    locks: "Under the outer service advisory lock: optional update of a failed target release, then a fenced update of the service row.",
+    locks: "Under the outer service advisory lock: with billing on the sandbox account advisory lock and what accounts/billing-limits.ts#limitOf records, then an optional update of a failed target release and a fenced update of the service row.",
     identity: "The service ID and its prior stopped, failed, or crash-loop state.",
     replay: "Rollback leaves the service stopped. Retry re-applies the same release reset and fenced state transition.",
     effects: "None inside the database unit. The sweep acts only on committed intent.",
@@ -177,7 +177,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   },
   {
     at: 'managed-runners/service-lifecycle.ts#restartNow', shape: 'TX_RETRIED', isolation: '', attempts: 4,
-    locks: "Under the outer service advisory lock: ends any open run, clears route keys, optionally resets a failed release, and fences the service update on prior state.",
+    locks: "Under the outer service advisory lock: for a stopped one with billing on the sandbox account advisory lock and what accounts/billing-limits.ts#limitOf records; ends any open run, clears route keys, optionally resets a failed release, and fences the service update on prior state.",
     identity: "The service ID and its prior running or stopped state.",
     replay: "Rollback leaves no partial state update. Retry re-applies the same fenced transition idempotently.",
     effects: "Old run Pod deletion runs before the transaction under the service advisory lock; sweep reconciles any remaining Pod.",
@@ -217,7 +217,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   },
   {
     at: 'managed-runners/service-lifecycle.ts#finishStop', shape: 'TX_BARE', isolation: '', attempts: 1,
-    locks: "Under the outer service advisory lock: fence the service and set its terminal state, then settle incomplete releases, delete secrets on purge and clear the route keys.",
+    locks: "Under the outer service advisory lock: fence the service and set its terminal state, with billing on bring the retry time of the queues its account's held sandboxes wait in forward (managed-sandbox-capacity.ts#wakeAllowanceHeldSandboxes), then settle incomplete releases, delete secrets on purge and clear the route keys.",
     identity: "The stopped service and its recorded stop reason.",
     replay: "A failed transaction leaves the stop intent intact. The next sweep observes the resources already gone.",
     effects: "Pod and policy cleanup and optional PVC deletion precede the DB transaction. Crash-loop push follows commit.",
@@ -5436,6 +5436,7 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   { at: 'accounts/billing-ledger.ts#chargeDuePeriod', under: 'accounts/billing.service.ts#chargeDue, after the `account` row: #charge, and once the period is closed one UPDATE of its `billing_period` row by id' },
   { at: 'accounts/billing-ledger.ts#endBilling', under: 'users/account-closure.ts#close, accounts/accounts.service.ts#deleteTeam and users/admin.controller.ts#deleteUser, with the `account` row held FOR UPDATE: #renewPeriods, #charge of each open period, and one UPDATE of the period the account is in' },
   { at: 'accounts/billing-ledger.ts#eraseBilling', under: 'users/account-purge.ts#eraseRows and users/admin.controller.ts#deleteUser, with the `account` row held FOR UPDATE and before its runs are deleted: #charge and one UPDATE of each open period, then one UPDATE of the account\'s `billing_entry` rows that say who acted or why' },
+  { at: 'accounts/billing-limits.ts#limitOf', under: 'managed-runners/managed-sandbox-capacity.ts#createSandbox and #wakeSandbox, sandbox-lifecycle.ts#extend and #heldByAllowanceInQueue, service-lifecycle.ts#create, #changeRelease, #startService, #restartNow and #step, and service-backups.ts#restore, with the sandbox account advisory lock held: reads, and while limits are only recorded at most one `billing_limit_record` INSERT, whose foreign key takes FOR KEY SHARE on the `account` row' },
   { at: 'accounts/billing.service.ts#start', under: 'accounts/billing.service.ts#change, after #lock: billing-ledger.ts#charge of each open period, then at most one INSERT or UPDATE of the `billing_account` row and one `billing_period` INSERT' },
   { at: 'accounts/billing.service.ts#end', under: 'accounts/billing.service.ts#change, after #lock: billing-ledger.ts#charge of each open period, then one UPDATE of the latest `billing_period` row by id' },
   { at: 'accounts/billing.service.ts#seat', under: 'accounts/billing.service.ts#change, after #lock: billing-ledger.ts#charge of each open period, then at most one UPDATE of the latest `billing_period` row by id' },

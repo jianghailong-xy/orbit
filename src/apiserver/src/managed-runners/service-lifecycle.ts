@@ -5,6 +5,8 @@ import type { ManagedService, ManagedServiceRelease, ManagedServiceState, Manage
 
 import { PLAN_NOT_STARTED_REASON, planNotStarted, TEAM_PLAN_NOT_STARTED } from '../accounts/allowances';
 import { BILLED } from '../accounts/billing';
+import { type ComputeLimit, limitOf, limitRefusal } from '../accounts/billing-limits';
+import { billingEnabled } from '../accounts/billing-switch';
 import { accountOff } from '../auth/disabled-accounts';
 import { redactSecrets } from '../common/secret-redaction';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
@@ -18,12 +20,12 @@ import {
   SERVICE_LOGS_COMMAND_PREFIX, SERVICE_RUN_CONTAINER, SERVICE_STATUS_COMMAND, serviceCopyPodName, serviceExposePolicyName,
   serviceBackupPodName, serviceImportCommand, servicePvcName, serviceRunPodName, serviceSnapshotPvcName, serviceUnpackPodName,
 } from './managed-service-pods';
-import { lockSandboxAccount } from './managed-sandbox-capacity';
+import { lockSandboxAccount, wakeAllowanceHeldSandboxes } from './managed-sandbox-capacity';
 import { gibOf } from './sandbox-lifecycle';
 import { checkedPublicPreviewMinutes, PREVIEW_PUBLIC_OFF, previewHost, publicPreviewsEnabled } from './sandbox-preview';
 import { quotaRefused } from './sandbox-queue';
 import { RegistryUnavailable, type ResolvedSandboxImage, type SandboxImageResolver, SandboxImageRefused } from './sandbox-registry';
-import { sandboxSizes } from './sandbox-sizes';
+import { coresText, sandboxSizes } from './sandbox-sizes';
 import {
   type AppPlan, APP_SECRETS_MAX, APP_SECRETS_MAX_BYTES, type ComponentImage, type ComponentInput, componentNamed, componentsJson, componentsOf, databaseFor,
   keepImageFolders, parseComponentChanges, parseComponentName, parseEnvironment, parseNewComponents, planDeploy, planNewApp, planReturn, primaryOf, refuseNameClash, refusePreset,
@@ -224,6 +226,7 @@ export class ServiceLifecycle {
               : `This account already has ${cap} hosted service${cap === 1 ? '' : 's'}.`,
           });
         }
+        await this.requireWithinPlan(tx, { id, accountId: caller.accountId, cpu });
         const row = await tx.managedService.create({ data: {
           id, ...codeOf(primary), name, purpose: input.purpose, accountId: caller.accountId, deploymentId: this.deploymentId,
           state: components.some(({ requiredSecrets }) => requiredSecrets.length) ? 'AWAITING_SECRETS' : 'PROVISIONING',
@@ -410,6 +413,7 @@ export class ServiceLifecycle {
       const database = components.find(({ preset }) => preset === 'postgres');
       if (row.currentReleaseId) await this.requireRoomToClone(row);
       return withTransactionRetry(this.db, async (tx) => {
+        if (TERMINAL_STATES.includes(row.state)) await this.requireWithinPlan(tx, row);
         const last = await tx.managedServiceRelease.findFirstOrThrow({ where: { serviceId: id }, orderBy: { sequence: 'desc' } });
         const releaseId = randomUUID();
         const kept = asJson(folders);
@@ -532,6 +536,7 @@ export class ServiceLifecycle {
       }
       const missing = await this.missingRequiredSecrets(row);
       return withTransactionRetry(this.db, async (tx) => {
+        await this.requireWithinPlan(tx, row);
         const target = await targetRelease(tx, row);
         if (target.state === 'FAILED') {
           await tx.managedServiceRelease.update({
@@ -565,6 +570,7 @@ export class ServiceLifecycle {
     if (['STOPPED', 'FAILED', 'CRASH_LOOP'].includes(row.state)) {
       const missing = await this.missingRequiredSecrets(row);
       return withTransactionRetry(this.db, async (tx) => {
+        await this.requireWithinPlan(tx, row);
         const target = await targetRelease(tx, row);
         if (target.state === 'FAILED') {
           await tx.managedServiceRelease.update({
@@ -760,8 +766,16 @@ export class ServiceLifecycle {
     }
     if (TERMINAL_STATES.includes(row.state) || waiting) return;
     if (row.state === 'QUEUED' && row.queuedAt && this.now().getTime() - row.queuedAt.getTime() < QUEUE_RETRY_MS) return;
-    // One that waited for a secret starts only once its team has a plan.
-    if (row.state === 'AWAITING_SECRETS' && planNotStarted(row.account)) return;
+    if (row.state === 'AWAITING_SECRETS') {
+      // One that waited for a secret starts only once its team has a plan, and if there is still enough left for it.
+      if (planNotStarted(row.account)) return;
+      const limit = billingEnabled() && !(await this.missingRequiredSecrets(row))
+        ? await this.db.$transaction((tx) => this.overPlan(tx, row)) : null;
+      if (limit) {
+        const failure = limitRefusal(limit, 'Its secrets are set, and it was not started').message;
+        return this.requestStop(await this.db.managedService.update({ where: { id }, data: { failure } }), null);
+      }
+    }
     const release = await targetRelease(this.db, row);
     try {
       await this.start(row, release);
@@ -1413,6 +1427,7 @@ export class ServiceLifecycle {
         ...(purge ? { deletedAt: now, reservedDiskGiB: 0, snapshotPvcName: null, snapshotReadyAt: null, retiredPvcNames: [], ...NO_BACKUP_JOB, backupClaims: [] } : {}),
         restoreId: null,
       } });
+      if (billingEnabled()) await wakeAllowanceHeldSandboxes(tx, row.accountId, now);
       if (row.restoreId) {
         await tx.managedServiceRestore.updateMany({
           where: { id: row.restoreId, state: 'RUNNING' },
@@ -1490,6 +1505,18 @@ export class ServiceLifecycle {
     if (planNotStarted(account)) {
       throw new ForbiddenException({ code: TEAM_PLAN_NOT_STARTED, message: `Hosted services are unavailable: ${PLAN_NOT_STARTED_REASON}.` });
     }
+  }
+
+  /** What the account's plan has against running this service too, with the account's sandbox lock taken first. */
+  private async overPlan(tx: Prisma.TransactionClient, row: Pick<ManagedService, 'id' | 'accountId' | 'cpu'>): Promise<ComputeLimit | null> {
+    await lockSandboxAccount(tx, row.accountId);
+    return limitOf(tx, { accountId: row.accountId, asked: 'SERVICE', cpu: row.cpu, serviceId: row.id, at: this.now() });
+  }
+
+  /** Refuses to start a service that is not running, when billing is on and the account's plan does not let it (billing-limits.ts). */
+  async requireWithinPlan(tx: Prisma.TransactionClient, row: Pick<ManagedService, 'id' | 'accountId' | 'cpu'>): Promise<void> {
+    const limit = billingEnabled() ? await this.overPlan(tx, row) : null;
+    if (limit) throw limitRefusal(limit, `A hosted service of ${coresText(row.cpu)} was not started`, 'A hosted service does not wait in a queue: start it again then.');
   }
 
   /**
