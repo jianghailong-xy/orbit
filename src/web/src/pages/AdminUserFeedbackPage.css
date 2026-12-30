@@ -1,4 +1,4 @@
-/* Admin → User feedback (docs/mocks/guide-in-ask board 09). */
+/* Admin → User feedback (docs/mocks/guide-in-ask boards 09 and 10). */
 .user-feedback-filter { margin-bottom: 14px; max-width: 100%; overflow-x: auto; }
 .user-feedback-count { margin-left: 5px; color: var(--text-3); font-weight: 400; }
 .user-feedback-empty { margin: 0; padding: 28px 16px; color: var(--text-3); text-align: center; }
@@ -14,18 +14,31 @@
 .settings-header-title .user-feedback-kind { vertical-align: 4px; }
 .user-feedback-kind[data-kind='request'] { background: var(--brand-tint); color: var(--brand); }
 .user-feedback-back { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 10px; color: var(--text-2); font-size: 13px; text-decoration: none; }
-.user-feedback-columns { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 16px; align-items: start; }
+.user-feedback-columns { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 18px; align-items: start; }
 .user-feedback-column { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .user-feedback-card { padding: 15px 17px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-base); font-size: 13px; }
 .user-feedback-card h2 { margin: 0 0 9px; font-size: 13px; font-weight: 600; }
 .user-feedback-card p { margin: 8px 0; color: var(--text-3); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
-.user-feedback-statuses.orbit-radio-group { display: flex; flex-direction: column; gap: 7px; margin-bottom: 10px; }
-.user-feedback-save { display: flex; margin-left: auto; }
-.user-feedback-sessions { display: flex; flex-direction: column; gap: 7px; margin: 0 0 9px; padding: 0; list-style: none; overflow-wrap: anywhere; }
-.user-feedback-sessions span { display: block; color: var(--text-3); font-size: 12px; }
-.user-feedback-images { display: flex; flex-wrap: wrap; gap: 10px; }
-.user-feedback-card dl { display: flex; flex-direction: column; gap: 5px; margin: 0; }
-.user-feedback-card dl > div { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 6px; }
-.user-feedback-card dt { color: var(--text-3); }
-.user-feedback-card dd { margin: 0; overflow-wrap: anywhere; }
+.user-feedback-report .guide-feedback-report { font-size: 14px; line-height: 1.6; }
+.user-feedback-images { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.user-feedback-work { display: flex; align-items: center; gap: 12px; margin: 0 -17px; padding: 11px 17px; color: var(--text-1); text-decoration: none; }
+.user-feedback-work + .user-feedback-work { border-top: 1px solid var(--border-subtle); }
+.user-feedback-work:last-child { margin-bottom: -8px; }
+a.user-feedback-work:hover { background: var(--bg-hover); color: var(--text-1); }
+.user-feedback-work-title { font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
+.user-feedback-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--text-4); }
+.user-feedback-dot[data-tone='running'] { background: var(--brand); }
+.user-feedback-dot[data-tone='amber'] { background: var(--warning); }
+.user-feedback-dot[data-tone='green'] { background: var(--success); }
+.user-feedback-dot[data-tone='red'] { background: var(--error); }
+.user-feedback-standing { flex: none; color: var(--text-2); font-size: 12.5px; white-space: nowrap; }
+.user-feedback-standing[data-tone='running'] { color: var(--brand); }
+.user-feedback-standing[data-tone='amber'] { color: var(--warning); }
+.user-feedback-standing[data-tone='green'] { color: var(--success); }
+.user-feedback-standing[data-tone='red'] { color: var(--error); }
+.user-feedback-statuses.orbit-radio-group { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-bottom: 12px; }
+.user-feedback-statuses.orbit-radio-group[data-variant] > .orbit-choice { margin: 0; padding: 6px 10px; border: 1px solid var(--border); border-radius: 7px; }
+.user-feedback-statuses.orbit-radio-group[data-variant] > .orbit-choice:has([data-checked]) { border-color: var(--brand); background: var(--brand-tint); color: var(--brand); font-weight: 600; }
+.user-feedback-save { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+.user-feedback-save p { flex: 1; margin: 0; }
 @media (max-width: 900px) { .user-feedback-columns { grid-template-columns: minmax(0, 1fr); } }

@@ -3,7 +3,8 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { LeftOutlined, RightOutlined } from '@ant-design/icons';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
-  USER_FEEDBACK_NOTE_CHARS, USER_FEEDBACK_STATUSES, type GuideFeedbackKind, type UserFeedbackDetail, type UserFeedbackStatus,
+  USER_FEEDBACK_NOTE_CHARS, USER_FEEDBACK_STATUSES, type GuideFeedbackKind, type UserFeedbackDetail, type UserFeedbackSession,
+  type UserFeedbackStatus,
 } from '@orbit/shared';
 import { copyUserFeedbackImage, fetchUserFeedbackImageUrl } from '../api';
 import { SameOriginLink } from '../components/SameOriginLink';
@@ -15,11 +16,13 @@ import { Radio, RadioGroup } from '../components/ui/Radio';
 import { Segmented } from '../components/ui/Segmented';
 import { Spinner } from '../components/ui/Spinner';
 import { Textarea } from '../components/ui/Textarea';
-import { answerUserFeedback, createUserFeedbackTask, USER_FEEDBACK_KEY, userFeedbackListQuery, userFeedbackQuery } from '../lib/help/userFeedback';
+import { taskStatusLabel } from '../components/TaskStatusPill';
+import { answerUserFeedback, USER_FEEDBACK_KEY, userFeedbackListQuery, userFeedbackQuery } from '../lib/help/userFeedback';
 import { keyFixTarget, setKeyFixHandoff } from '../lib/keyFixPrompt';
 import { useLocale } from '../lib/locale';
 import { timeAgo } from '../lib/modelTierAdaptive';
 import { workspacesQuery } from '../lib/queries';
+import { SESSION_MARKS, sessionDisplayState, sessionMarks, sessionMarkWord } from '../lib/sessionDisplay';
 import { settingsReturnPath } from '../lib/settingsReturn';
 import { sessionHref } from '../lib/taskRunHandoff';
 import { useToast } from '../lib/toast';
@@ -93,7 +96,7 @@ export function AdminUserFeedbackPage() {
   );
 }
 
-/** One report (board 09 part 2): what was sent, the answer its sender reads, and the task an administrator may make of it. */
+/** One report (board 10): what was sent, the sessions started from it, and the answer its sender reads. */
 export function AdminUserFeedbackDetailPage() {
   const { t } = useLocale();
   const { id = '' } = useParams();
@@ -116,37 +119,26 @@ function Report({ report }: { report: UserFeedbackDetail }) {
   const { t, resolved } = useLocale();
   const time = (at: string) => new Date(at).toLocaleString(resolved, { dateStyle: 'medium', timeStyle: 'short' });
   const resolveImage = useMemo(() => (id: string) => fetchUserFeedbackImageUrl(report.id, id), [report.id]);
-  const facts: Array<[string, string | null]> = [
-    [t('admin.userFeedbackName'), report.sender.name],
-    [t('admin.userFeedbackEmail'), report.sender.email],
-    [t('admin.userFeedbackWhen'), time(report.sentAt)],
-    [t('admin.userFeedbackPage'), report.page],
-    [t('admin.userFeedbackVersion'), report.client],
-  ];
   return (
     <>
-      <SettingsHeader title={<><Kind kind={report.feedback} />{report.title}</>} />
+      <SettingsHeader
+        title={<><Kind kind={report.feedback} />{report.title}</>}
+        description={[report.sender.name, report.sender.email, time(report.sentAt), report.page, report.client].filter(Boolean).join(' · ')}
+        action={<NewSession report={report} />}
+      />
       <div className="user-feedback-columns">
         <div className="user-feedback-column">
-          <section className="user-feedback-card"><FeedbackReport report={report.report} /></section>
-          {report.attachmentIds.length > 0 && (
-            <section className="user-feedback-card">
-              <h2>{t('admin.userFeedbackScreenshots')}</h2>
+          <section className="user-feedback-card user-feedback-report">
+            <FeedbackReport report={report.report} />
+            {report.attachmentIds.length > 0 && (
               <AttachmentResolverContext.Provider value={resolveImage}>
                 <div className="user-feedback-images">{report.attachmentIds.map((id) => <AttachmentImage key={id} id={id} />)}</div>
               </AttachmentResolverContext.Provider>
-            </section>
-          )}
-        </div>
-        <div className="user-feedback-column">
-          <Answer report={report} time={time} />
-          <NewSession report={report} time={time} />
-          <Task report={report} />
-          <section className="user-feedback-card">
-            <h2>{t('admin.userFeedbackSentBy')}</h2>
-            <dl>{facts.map(([name, value]) => value && <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+            )}
           </section>
+          <Sessions report={report} time={time} />
         </div>
+        <Answer report={report} time={time} />
       </div>
     </>
   );
@@ -176,8 +168,8 @@ function Answer({ report, time }: { report: UserFeedbackDetail; time: (at: strin
   const changed = status !== answer.status || note.trim() !== (answer.note ?? '');
   return (
     <section className="user-feedback-card">
-      <h2 id="user-feedback-status">{t('admin.userFeedbackStatus')}</h2>
-      <RadioGroup className="user-feedback-statuses" aria-labelledby="user-feedback-status" value={status} disabled={save.isPending} onValueChange={setStatus}>
+      <h2 id="user-feedback-reply">{t('admin.userFeedbackReply', { name: report.sender.name })}</h2>
+      <RadioGroup className="user-feedback-statuses" aria-labelledby="user-feedback-reply" value={status} disabled={save.isPending} onValueChange={setStatus}>
         {USER_FEEDBACK_STATUSES.map((value) => <Radio key={value} value={value}>{t(FEEDBACK_STATUS_KEY[value])}</Radio>)}
       </RadioGroup>
       <Textarea
@@ -190,14 +182,16 @@ function Answer({ report, time }: { report: UserFeedbackDetail; time: (at: strin
         onChange={(e) => setNote(e.target.value)}
       />
       <p>{t('admin.userFeedbackNoteHint', { name: report.sender.name })}</p>
-      {answer.by && answer.at && <p>{t('admin.userFeedbackAnsweredBy', { name: answer.by, time: time(answer.at) })}</p>}
-      <Button variant="primary" className="user-feedback-save" disabled={!changed} loading={save.isPending} onClick={() => save.mutate()}>{t('common.save')}</Button>
+      <div className="user-feedback-save">
+        {answer.by && answer.at && <p>{answer.by} · {time(answer.at)}</p>}
+        <Button disabled={!changed} loading={save.isPending} onClick={() => save.mutate()}>{t('common.save')}</Button>
+      </div>
     </section>
   );
 }
 
-/** Opens New Session with the report as its first message and copies of its screenshots: the administrator picks where, and sends it. */
-function NewSession({ report, time }: { report: UserFeedbackDetail; time: (at: string) => string }) {
+/** Opens New Session with the report on its message and copies of its screenshots: the administrator picks where, and sends it. */
+function NewSession({ report }: { report: UserFeedbackDetail }) {
   const { t } = useLocale();
   const toast = useToast();
   const qc = useQueryClient();
@@ -207,63 +201,81 @@ function NewSession({ report, time }: { report: UserFeedbackDetail; time: (at: s
       const copies = await Promise.allSettled(report.attachmentIds.map((id, i) => copyUserFeedbackImage(report.id, id, `screenshot-${i + 1}`)));
       // One its sender deleted since, for example: the report goes without it.
       if (copies.some((copy) => copy.status === 'rejected')) toast.error(t('admin.userFeedbackSessionImagesError'));
-      const ask = report.feedback === 'bug'
-        ? 'Find out what causes this bug and fix it.'
-        : 'Look into this feature request and propose how to build it before you change anything.';
       setKeyFixHandoff({
         label: report.title,
-        text: `${ask}\n\nTitle: ${report.title}\n\n${report.description}`,
-        feedback: { id: report.id, images: copies.flatMap((copy) => (copy.status === 'fulfilled' ? [copy.value] : [])) },
+        text: report.feedback === 'bug'
+          ? 'Find out what causes this bug and fix it.'
+          : 'Look into this feature request and propose how to build it before you change anything.',
+        feedback: {
+          id: report.id, title: report.title, kind: report.feedback, sender: report.sender.name,
+          images: copies.flatMap((copy) => (copy.status === 'fulfilled' ? [copy.value] : [])),
+        },
       });
       navigate(keyFixTarget(settingsReturnPath(), await qc.fetchQuery(workspacesQuery()).catch(() => undefined)));
     },
   });
+  return <Button variant="primary" loading={open.isPending} onClick={() => open.mutate()}>{t('admin.userFeedbackNewSession')}</Button>;
+}
+
+type Translate = ReturnType<typeof useLocale>['t'];
+
+/** Where a session stands, in one word: what it is doing or waits for first, then what came of it. */
+function sessionStanding(session: UserFeedbackSession, t: Translate): { word: string; tone: 'running' | 'amber' | 'green' | 'red' | 'grey' } | null {
+  const state = session.facts && sessionDisplayState(session.facts, t);
+  const mark = (session.facts && sessionMarks(session.facts))?.[0];
+  if (state?.phase === 'RUNNING' && mark !== 'NEEDS_YOU') return { word: state.word, tone: 'running' };
+  // Another administrator's waits on them, not on the reader.
+  if (mark === 'NEEDS_YOU' && session.mine) return { word: sessionMarkWord(mark, t), tone: 'amber' };
+  if (session.merged) return { word: t('admin.userFeedbackMerged'), tone: 'green' };
+  if (session.completed) return { word: t('common.statusCompleted'), tone: 'grey' };
+  if (mark && mark !== 'NEEDS_YOU') return { word: sessionMarkWord(mark, t), tone: SESSION_MARKS[mark].tone };
+  return state && { word: state.word, tone: 'grey' };
+}
+
+/** The work on the report: the sessions started from it, after the task one made before board 10 may have. */
+function Sessions({ report, time }: { report: UserFeedbackDetail; time: (at: string) => string }) {
+  const { t } = useLocale();
+  const { task, sessions } = report;
   return (
     <section className="user-feedback-card">
-      <h2>{t('admin.userFeedbackSession')}</h2>
-      {report.sessions.length > 0 && (
-        <ul className="user-feedback-sessions">
-          {report.sessions.map((session) => (
-            <li key={session.id}>
-              {/* Whether another admin may open it is up to its account. */}
-              {session.mine
-                ? <SameOriginLink href={sessionHref(session.id)}>{session.title}</SameOriginLink>
-                : t('admin.userFeedbackSessionOther', { name: session.startedBy ?? '—' })}
-              <span>{time(session.startedAt)}</span>
-            </li>
-          ))}
-        </ul>
+      <h2>{t('admin.userFeedbackSessionsTitle')}</h2>
+      {!task && sessions.length === 0 && <p>{t('admin.userFeedbackSessionsNone')}</p>}
+      {task && (
+        <Work
+          // It is in the other admin's own account.
+          href={task.mine ? `/tasks/${encodeURIComponent(task.id)}` : null}
+          title={task.mine ? t('admin.userFeedbackTaskLine', { title: task.title }) : t('admin.userFeedbackTaskOther', { name: task.ownerName })}
+          about={task.mine ? t('admin.userFeedbackYou') : null}
+          standing={{ word: taskStatusLabel(task.status, undefined, undefined, undefined, t), tone: 'grey' }}
+        />
       )}
-      <p>{t('admin.userFeedbackSessionHint')}</p>
-      <Button loading={open.isPending} onClick={() => open.mutate()}>{t('admin.userFeedbackNewSession')}</Button>
+      {sessions.map((session) => (
+        <Work
+          key={session.id}
+          // Whether another admin may open it is up to its account.
+          href={session.mine ? sessionHref(session.id) : null}
+          title={session.mine ? session.title : t('admin.userFeedbackSessionOther', { name: session.startedBy ?? '—' })}
+          about={[session.mine ? t('admin.userFeedbackYou') : null, session.workspace, time(session.startedAt)].filter(Boolean).join(' · ')}
+          standing={sessionStanding(session, t)}
+        />
+      ))}
     </section>
   );
 }
 
-function Task({ report }: { report: UserFeedbackDetail }) {
-  const { t } = useLocale();
-  const toast = useToast();
-  const keep = useKeepReport();
-  const create = useMutation({
-    mutationFn: () => createUserFeedbackTask(report.id),
-    onSuccess: keep,
-    onError: (error: Error) => toast.error(t('admin.userFeedbackCreateTaskError'), error.message),
-  });
-  const { task } = report;
-  return (
-    <section className="user-feedback-card">
-      <h2>{t('admin.userFeedbackTask')}</h2>
-      {!task ? (
-        <>
-          <p>{t('admin.userFeedbackTaskNone')}</p>
-          <Button loading={create.isPending} onClick={() => create.mutate()}>{t('admin.userFeedbackCreateTask')}</Button>
-        </>
-      ) : task.mine ? (
-        <SameOriginLink href={`/tasks/${encodeURIComponent(task.id)}`}>{t('admin.userFeedbackOpenTask')}</SameOriginLink>
-      ) : (
-        // It is in the other admin's own account.
-        <p>{t('admin.userFeedbackTaskOther', { name: task.ownerName, title: task.title })}</p>
-      )}
-    </section>
+function Work({ href, title, about, standing }: { href: string | null; title: string | null; about: string | null; standing: ReturnType<typeof sessionStanding> }) {
+  const row = (
+    <>
+      <span className="user-feedback-dot" data-tone={standing?.tone} />
+      <span className="user-feedback-row-text">
+        <span className="user-feedback-work-title">{title}</span>
+        {about && <span className="user-feedback-row-meta">{about}</span>}
+      </span>
+      {standing && <span className="user-feedback-standing" data-tone={standing.tone}>{standing.word}</span>}
+      <RightOutlined className="user-feedback-chevron" style={href ? undefined : { visibility: 'hidden' }} />
+    </>
   );
+  return href
+    ? <SameOriginLink className="user-feedback-work" href={href}>{row}</SameOriginLink>
+    : <div className="user-feedback-work">{row}</div>;
 }
