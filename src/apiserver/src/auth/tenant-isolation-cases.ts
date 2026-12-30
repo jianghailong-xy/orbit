@@ -1423,19 +1423,19 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
   'POST /projects/:id/landings/:candidateId/cancel':
     'refuses any acting session first, then locks project_landing_candidate strictly by (candidateId, projectId, caller) FOR UPDATE (projects/landing-candidate.service.ts:1134); another account\'s project or candidate answers 404 with nothing written; landing-candidate-lifecycle.pg.spec.ts exercises cross-tenant and X-Orbit-Session-Id refusals',
   'POST /projects/:id/landings/:candidateId/hold/request':
-    'refuses any acting session and, in a team, everybody but the one in charge of the project; the candidate is then read strictly by (candidateId, projectId, caller) (projects/landing-hold.ts:318), 404 for another account\'s before anything is written; projects/landing-hold-access.pg.spec.ts sends another account\'s',
+    'refuses any acting session and, in a team, everybody but the one in charge of the project; the candidate is then read strictly by (candidateId, projectId, caller) (projects/landing-hold.ts:339), 404 for another account\'s before anything is written; projects/landing-hold-access.pg.spec.ts sends another account\'s',
   'POST /projects/:id/landings/:candidateId/hold':
-    'refuses any acting session first; the candidate is read strictly by (candidateId, projectId, caller) (projects/landing-hold.ts:318), 404 for another account\'s before anything is written; projects/landing-hold-access.pg.spec.ts sends another account\'s',
+    'refuses any acting session first; the candidate is read strictly by (candidateId, projectId, caller) (projects/landing-hold.ts:339), 404 for another account\'s before anything is written; projects/landing-hold-access.pg.spec.ts sends another account\'s',
   'POST /landing-holds/:id/approve':
-    'refuses any acting session first; the hold is read strictly by (id, caller) (projects/landing-hold.ts:491), 404 for another account\'s before anything is written; projects/landing-hold-access.pg.spec.ts sends another account\'s',
+    'refuses any acting session first; the hold is read strictly by (id, caller) (projects/landing-hold.ts:526), 404 for another account\'s before anything is written; projects/landing-hold-access.pg.spec.ts sends another account\'s',
   'POST /landing-holds/:id/decline':
-    'refuses any acting session first; one compare-and-set on (id, caller, REQUESTED) (projects/landing-hold.ts:565), then read by (id, caller), 404 for another account\'s; projects/landing-hold-access.pg.spec.ts sends another account\'s',
+    'refuses any acting session first; one compare-and-set on (id, caller, REQUESTED) (projects/landing-hold.ts:557), then read by (id, caller), 404 for another account\'s; projects/landing-hold-access.pg.spec.ts sends another account\'s',
   'POST /landing-holds/:id/extend':
-    'refuses any acting session first; one compare-and-set on (id, caller, HELD) (projects/landing-hold.ts:612), then read by (id, caller), 404 for another account\'s; projects/landing-hold-access.pg.spec.ts sends another account\'s',
+    'refuses any acting session first; one compare-and-set on (id, caller, HELD) (projects/landing-hold.ts:604), then read by (id, caller), 404 for another account\'s; projects/landing-hold-access.pg.spec.ts sends another account\'s',
   'POST /landing-holds/:id/merge-first':
-    'refuses any acting session first; the hold is read strictly by (id, caller) (projects/landing-hold.service.ts:190), 404 for another account\'s before anything is written; projects/landing-hold-access.pg.spec.ts sends another account\'s',
+    'refuses any acting session first; the hold is read strictly by (id, caller) (projects/landing-hold.service.ts:194), 404 for another account\'s before anything is written; projects/landing-hold-access.pg.spec.ts sends another account\'s',
   'POST /landing-holds/:id/release':
-    'refuses any acting session first; read by (id, caller), 404 for another account\'s, before one compare-and-set on (id, caller, TAKING or HELD) (projects/landing-hold.ts:585); projects/landing-hold-access.pg.spec.ts sends another account\'s',
+    'refuses any acting session first; read by (id, caller), 404 for another account\'s, before one compare-and-set on (id, caller, TAKING or HELD) (projects/landing-hold.ts:577); projects/landing-hold-access.pg.spec.ts sends another account\'s',
   'POST /owner-requests/:id/decline':
     'read by (id, the caller) first, 404 for another account\'s id (owner-requests/owner-requests.service.ts:193), and the write is a compare-and-set on (id, the caller, PENDING) (owner-requests/owner-requests.service.ts:270)',
   'POST /admin/managed-runners/:id/volume-switch':
@@ -2132,9 +2132,9 @@ export const TENANT_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     'filtered strictly under (projectId, ownerId, id = candidateId) after verifying project ownership '
     + '(projects/landing-candidate.service.ts:785); another account\'s candidateId answers 404 exactly as an unknown id',
   'POST /landing-holds/:id/merge-first body id':
-    'the session, or the landing candidate, is read strictly by (id, caller) after the caller\'s own hold (projects/landing-hold.service.ts:97), 404 for another account\'s as for an unknown id, before anything is written; projects/landing-hold-access.pg.spec.ts sends another account\'s',
+    'the session, or the landing candidate, is read strictly by (id, caller) after the caller\'s own hold (projects/landing-hold.service.ts:101), 404 for another account\'s as for an unknown id, before anything is written; projects/landing-hold-access.pg.spec.ts sends another account\'s',
   'GET /landing-holds query projectId':
-    'a filter on a read already held to the caller\'s account (projects/landing-hold.service.ts:109), so another account\'s project lists nothing, as an unknown id does',
+    'a filter on a read already held to the caller\'s account (projects/landing-hold.service.ts:133), so another account\'s project lists nothing, as an unknown id does',
   'POST /projects/:id/landings/candidates body taskIds':
     'queried strictly under (id, ownerId, projectId) after verifying project ownership '
     + '(projects/landing-candidate.service.ts:310); another account\'s taskId answers 404 with nothing written',
