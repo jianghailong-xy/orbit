@@ -12,6 +12,7 @@ import { ownerWordsForAgent } from '../sessions/reply-translation';
 import { SessionNotSendable, SessionsService } from '../sessions/sessions.service';
 import { isSlashCommand, translationLanguages } from '../sessions/turn-translation';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
+import { newSessionModelOf } from './dingtalk-app.service';
 import { DingTalkClient, describeFailure, mayHaveArrived } from './dingtalk-client';
 import { DingTalkGroupService, NEW_GROUP, NEW_SESSION } from './dingtalk-group.service';
 import { DINGTALK_OWNER_REPLIES, DingTalkOwnerService } from './dingtalk-owner.service';
@@ -44,6 +45,10 @@ export interface DingTalkDirectApp {
   ownerCorpId: string | null;
   ownerConversationId: string | null;
   defaultWorkspaceId: string | null;
+  /** What its sessions run on (`newSessionModelOf`). */
+  defaultEngine: string | null;
+  defaultProvider: string | null;
+  defaultModel: string | null;
 }
 
 /** A message of the inbox, read. */
@@ -244,11 +249,16 @@ export class DingTalkDirectService {
       if ('refusal' in workspace) return refuse(workspace.refusal);
       const text = message.text!;
       const prompt = NEW_SESSION.exec(text)?.[1]?.trim() ?? text;
+      const runsOn = newSessionModelOf(app);
       try {
         // No permissionMode in a direct chat: the account's default applies, as it does to a Feishu direct message.
         await this.sessions.create(
           app.ownerId,
-          { workspaceId: workspace.id, prompt, ...(workspace.permissionMode === undefined ? {} : { permissionMode: workspace.permissionMode }) },
+          {
+            workspaceId: workspace.id, prompt,
+            ...(workspace.permissionMode === undefined ? {} : { permissionMode: workspace.permissionMode }),
+            ...(runsOn ? { engine: runsOn.engine, provider: runsOn.provider, model: runsOn.model ?? undefined } : {}),
+          },
           {
             id: sessionId, credential: message.credential, openedBy: 'DINGTALK', openingSenderClient: { client: 'dingtalk' },
             ...(await this.asSaid(app, message, prompt, chat)),

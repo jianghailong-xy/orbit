@@ -61,7 +61,7 @@ export class DingTalkRouter {
       where: { id: message.appId },
       select: {
         id: true, ownerId: true, clientId: true, enabled: true, ownerStaffId: true, ownerCorpId: true, ownerConversationId: true,
-        defaultWorkspaceId: true, alertsInDingTalk: true, approvalsInDingTalk: true,
+        defaultWorkspaceId: true, defaultEngine: true, defaultProvider: true, defaultModel: true, alertsInDingTalk: true, approvalsInDingTalk: true,
       },
     });
     if (!app) return null;

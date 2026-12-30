@@ -19,7 +19,7 @@ export const DINGTALK_ALLOWED_ACTIONS: readonly DingTalkAllowedAction[] = [
     service: 'SessionsService',
     method: 'create',
     condition: 'The owner’s direct message that starts a session (§5, rules 3 and 5), in the app’s default workspace or the'
-      + ' account’s only one, with no permissionMode: the account’s default applies. Or a mention in a connected group, by its owner or someone they allowed,'
+      + ' account’s only one, with no permissionMode: the account’s default applies. On the model the owner chose in Settings, if they chose one. Or a mention in a connected group, by its owner or someone they allowed,'
       + ' in the group’s workspace and permission mode and within its limits.',
   },
   {
@@ -73,8 +73,11 @@ export const DINGTALK_INFRASTRUCTURE = [
   'StreamHandlers',
 ] as const;
 
-/** Files whose calls answer the signed-in owner's HTTP request, not a DingTalk message: the list above does not cover them. */
-export const DINGTALK_OWNER_ROUTE_SOURCES: readonly string[] = ['dingtalk-agent-setup.service.ts'];
+/**
+ * Files whose calls answer the signed-in owner's HTTP request, not a DingTalk message: the list above does not cover them. The
+ * settings' one call outside the module checks the model chosen for new sessions, and writes nothing.
+ */
+export const DINGTALK_OWNER_ROUTE_SOURCES: readonly string[] = ['dingtalk-agent-setup.service.ts', 'dingtalk-app.service.ts'];
 
 /**
  * Every action a DingTalk message or card click can take: the handler that takes it, the listed methods it calls (none: it writes only
@@ -104,7 +107,8 @@ export const DINGTALK_ACTIONS: readonly DingTalkInboundAction[] = [
   },
   {
     key: 'start', handler: 'dingtalk-direct.service.ts#start', calls: ['SessionsService.create'],
-    scope: 'Names nothing: the app’s default workspace, read only as a workspace of the app’s ownerId, or that account’s only one.'
+    scope: 'Names nothing: the app’s default workspace, read only as a workspace of the app’s ownerId, or that account’s only one,'
+      + ' and the app’s model for new sessions, whose key or pool `create` resolves as that account’s.'
       + ' In a group, the workspace of this app’s dingtalk_chat_route row for it.',
   },
   {

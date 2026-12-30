@@ -4,6 +4,7 @@ import {
 } from '@nestjs/common';
 import { Prisma, type DingTalkApp, type DingTalkLink } from '@prisma/client';
 import {
+  AgentProvider,
   DINGTALK_APP_TAKEN,
   DINGTALK_APP_TAKEN_MESSAGE,
   DINGTALK_NOT_ALLOWED,
@@ -18,13 +19,16 @@ import {
   type DingTalkConnectionState,
   type DingTalkCredentialRefusal,
   type DingTalkIntegration,
+  type DingTalkSessionModel,
   type DingTalkTestMessageResult,
   type DingTalkUndelivered,
   type DingTalkUndeliveredState,
 } from '@orbit/shared';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
+import { ownsModel } from '../providers/preset-overlay';
 import { decryptSecret, encryptSecret } from '../providers/provider-crypto';
+import { SessionsService } from '../sessions/sessions.service';
 import { conflictingUniqueKey } from '../tasks/task-supersession';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 import { DingTalkClient, describeFailure, mayHaveArrived, type DingTalkFailure } from './dingtalk-client';
@@ -41,7 +45,10 @@ const CLIENT_ID_KEY = 'dingtalk_app_client_id_key';
 export const DINGTALK_TEST_MESSAGE = 'This is a test message from Orbit.';
 
 /** What a save reads of the app it replaces: all but the ids stay the account's choice. */
-const SAVED = { id: true, clientId: true, enabled: true, defaultWorkspaceId: true, alertsInDingTalk: true, approvalsInDingTalk: true } as const;
+const SAVED = {
+  id: true, clientId: true, enabled: true, defaultWorkspaceId: true, defaultEngine: true, defaultProvider: true, defaultModel: true,
+  alertsInDingTalk: true, approvalsInDingTalk: true,
+} as const;
 
 /** How many undelivered messages the settings show. */
 const UNDELIVERED_SHOWN = 10;
@@ -55,6 +62,13 @@ export function readableSecret(stored: string): string | null {
   }
 }
 
+/** What the app's sessions run on, as chosen in Settings; null follows the workspace. */
+export function newSessionModelOf(row: Pick<DingTalkApp, 'defaultEngine' | 'defaultProvider' | 'defaultModel'>): DingTalkSessionModel | null {
+  return row.defaultEngine && row.defaultProvider
+    ? { engine: row.defaultEngine, provider: row.defaultProvider, model: row.defaultModel }
+    : null;
+}
+
 /** The app as every route answers it: never the secret, in either form. */
 function settingsOf(row: DingTalkApp & { link: DingTalkLink | null }, undelivered: DingTalkUndelivered[]): DingTalkAppSettings {
   const link = row.link && row.link.heartbeatAt.getTime() > Date.now() - dingtalkTiming().staleMs ? row.link : null;
@@ -66,6 +80,7 @@ function settingsOf(row: DingTalkApp & { link: DingTalkLink | null }, undelivere
     ownerStaffId: row.ownerStaffId,
     ownerName: row.ownerName,
     defaultWorkspaceId: row.defaultWorkspaceId,
+    newSessionModel: newSessionModelOf(row),
     groupTemplateId: row.groupTemplateId,
     alertsInDingTalk: row.alertsInDingTalk,
     approvalsInDingTalk: row.approvalsInDingTalk,
@@ -115,6 +130,7 @@ export class DingTalkAppService {
     private readonly prisma: PrismaService,
     private readonly client: DingTalkClient,
     private readonly limiter: DingTalkLimiter,
+    private readonly sessions: SessionsService,
   ) {}
 
   /** Whether accounts may connect DingTalk bots. No row is off. */
@@ -187,7 +203,8 @@ export class DingTalkAppService {
   /**
    * Write a checked app as the account's, under a per-account advisory lock, so two saves of one account run one after
    * the other. The same Client ID keeps its row and takes the new secret. Another one replaces the row, since a person's
-   * userId, the group template, the inbox and the status belong to the old app; only the switches and the default workspace carry over.
+   * userId, the group template, the inbox and the status belong to the old app; only the switches, the default workspace and the
+   * model for new sessions carry over.
    */
   private async save(ownerId: string, app: { clientId: string; clientSecretEnc: string }): Promise<void> {
     const lockKey = parseInt(createHash('sha256').update(ownerId).digest('hex').slice(0, 8), 16) & 0x7fffffff;
@@ -205,8 +222,8 @@ export class DingTalkAppService {
   }
 
   /**
-   * `PATCH /integrations/dingtalk`: the app's own switch, the default workspace, the group template, and the switches for alerts and approvals. 404 while the account has no app, and
-   * for a workspace that is not the account's own.
+   * `PATCH /integrations/dingtalk`: the app's own switch, the default workspace, the model for new sessions, the group template, and the switches for alerts and approvals. 404 while the account has no app, and
+   * for a workspace that is not the account's own; 400 for a model its sessions could not start on.
    */
   async change(ownerId: string, change: DingTalkAppChange): Promise<DingTalkIntegration> {
     if (change.defaultWorkspaceId) {
@@ -215,11 +232,31 @@ export class DingTalkAppService {
       });
       if (!workspace) throw new NotFoundException('workspace not found');
     }
+    const chosen = change.newSessionModel && (await this.checkedModel(ownerId, change.newSessionModel));
+    const model = chosen === undefined ? {} : {
+      defaultEngine: chosen?.engine ?? null, defaultProvider: chosen?.provider ?? null, defaultModel: chosen?.model ?? null,
+    };
     const { enabled, defaultWorkspaceId, alertsInDingTalk, approvalsInDingTalk } = change;
     const groupTemplateId = change.groupTemplateId === undefined ? undefined : change.groupTemplateId?.trim() || null;
-    const { count } = await this.prisma.dingTalkApp.updateMany({ where: { ownerId }, data: { enabled, defaultWorkspaceId, groupTemplateId, alertsInDingTalk, approvalsInDingTalk } });
+    const { count } = await this.prisma.dingTalkApp.updateMany({ where: { ownerId }, data: { enabled, defaultWorkspaceId, ...model, groupTemplateId, alertsInDingTalk, approvalsInDingTalk } });
     if (count === 0) throw new NotFoundException(DINGTALK_NO_APP_MESSAGE);
     return this.integration(ownerId);
+  }
+
+  /**
+   * The choice as sessions store it, once a session could start on it now. An engine's own sign-in is refused, since a group
+   * may run on another machine than the direct chat. A key's model has to be one it offers; a pool's was checked with the
+   * start. DeepSeek Harness's models are the machine's own, so one of those is taken as chosen.
+   */
+  private async checkedModel(ownerId: string, choice: DingTalkSessionModel): Promise<DingTalkSessionModel> {
+    const { engine, provider, credential } = await this.sessions.assertStartResolves(ownerId, choice);
+    if (credential.kind !== 'key' && credential.kind !== 'pool') throw new BadRequestException('Choose an API key or an account pool.');
+    const { model } = choice;
+    if (model !== null && credential.kind === 'key' && engine !== AgentProvider.DSH
+      && credential.row.defaultModel !== model && !ownsModel(credential.row, model)) {
+      throw new BadRequestException(`${credential.row.label} does not offer the model ${model}.`);
+    }
+    return { engine, provider, model };
   }
 
   /** `DELETE /integrations/dingtalk`: remove the account's app. Removing none answers the same. */

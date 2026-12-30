@@ -23,6 +23,14 @@ export const DINGTALK_APP_PERMISSIONS = ['qyapi_robot_sendmsg', 'AICard.Instance
 export const DINGTALK_CONNECTION_STATES = ['CONNECTING', 'CONNECTED', 'RETRYING', 'DISCONNECTED'] as const;
 export type DingTalkConnectionState = (typeof DINGTALK_CONNECTION_STATES)[number];
 
+/** What the sessions a bot starts run on: an API key or account pool by its slug, on an engine that runs it. */
+export interface DingTalkSessionModel {
+  engine: string;
+  provider: string;
+  /** Null is the provider's own default. */
+  model: string | null;
+}
+
 /**
  * The account's app, as `GET /api/integrations/dingtalk` and every write answer it. Never the Client Secret in any
  * form: only whether one is saved, and whether the server can still decrypt it.
@@ -39,6 +47,8 @@ export interface DingTalkAppSettings {
   ownerName: string | null;
   /** Where the owner's new direct messages start a session; null is the account's only workspace, when it has one. */
   defaultWorkspaceId: string | null;
+  /** What the sessions this bot starts run on, in direct chats and groups; null follows the workspace. */
+  newSessionModel: DingTalkSessionModel | null;
   /** The DingTalk template `/group` makes a group from; null makes it without one. */
   groupTemplateId: string | null;
   /** "Send alerts to DingTalk": off until the account turns it on. */
@@ -104,6 +114,8 @@ export interface DingTalkAppChange {
   enabled?: boolean;
   /** One of the account's own workspaces; null clears it. */
   defaultWorkspaceId?: string | null;
+  /** Null follows the workspace again. */
+  newSessionModel?: DingTalkSessionModel | null;
   /** Null, or a blank one, clears it. */
   groupTemplateId?: string | null;
   alertsInDingTalk?: boolean;
