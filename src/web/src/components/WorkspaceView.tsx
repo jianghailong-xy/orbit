@@ -394,7 +394,7 @@ import {
 } from '../lib/sessionProviderChoices';
 import { withFeedbackReference, type FeedbackAttachment } from '../lib/feedbackReference';
 import { addUserFeedbackSession, USER_FEEDBACK_KEY } from '../lib/help/userFeedback';
-import { FeedbackDraftCard, SessionFeedbackLine } from './help/FeedbackCard';
+import { FeedbackDraftCard, SessionFeedbackCard } from './help/FeedbackCard';
 import { clearKeyFixHandoff, readKeyFixHandoff, type KeyFixHandoff } from '../lib/keyFixPrompt';
 import { BackgroundShellsTray } from './BackgroundShellsTray';
 import { SessionCreatedTasksStrip } from './SessionCreatedTasksStrip';
@@ -8034,6 +8034,9 @@ export function WorkspaceView({
     ],
   );
 
+  // A session whose opening message names no feedback report may still have been started from one, before messages did.
+  const openingMessage = hasMoreOlder ? undefined : transcriptEvents.find((event) => event.type === 'user');
+  const openingNamesNoReport = !!openingMessage && !JSON.stringify(openingMessage.payload).includes('](orbit-feedback:');
   // A new session that started on a later machine because the first was full: one quiet line under its first
   // message (board workspace-overflow-reasons ③). Only once that message is loaded.
   const movedStory = placementStory?.kind === 'moved' ? placementStory : null;
@@ -15368,8 +15371,6 @@ export function WorkspaceView({
           )}
         </div>}
 
-        {!composing && selectedId && !selectedMissing && me.data?.role === 'ADMIN' && <SessionFeedbackLine sessionId={selectedId} />}
-
         {followOpen && selectedId && (
           <WatchEditorModal
             targets={[{ kind: 'SESSION', id: selectedId }]}
@@ -15524,6 +15525,7 @@ export function WorkspaceView({
               )}
               {/* A phone's header is the title's row alone, so the badge tops the conversation there. */}
               {isMobile && chatBadge && <div className="session-chat-badge-row"><span className="session-chat-badge">{chatBadge}</span></div>}
+              {me.data?.role === 'ADMIN' && openingNamesNoReport && <SessionFeedbackCard sessionId={selectedId} />}
               {/* The transcript, in the contexts its cards read (SessionConversation). */}
               <MainCheckoutCtx.Provider value={mainCheckout.host}>
               <TurnStatusFootCtx.Provider value={turnFoot}>

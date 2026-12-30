@@ -562,11 +562,13 @@ removes the only scrubbing Ask has. The sent card shows the text as it was sent.
 - **New session** (owner, 2026-12-29; board 10, 2026-12-30) opens the New Session page with the report attached, and one
   sentence of instruction to change, through the same hand-off as Fix with an agent on a key (`lib/keyFixPrompt.ts`).
   The admin picks the workspace and the model there; nothing starts before they send it. The message ends in an
-  `orbit-feedback:<id>` link (`lib/feedbackReference.ts`), drawn as a card, with copies of the images. The server gives
-  the agent the whole report at delivery (`tasks/reference-expansion.ts`), only when an enabled admin sent the message.
-- The session is recorded on the report once it is sent, unless the report was removed from the message. The report's page
-  lists each session with where it stands, and a line under the session's title leads back, for admins. Every admin sees
-  that there is one and whose it is; its title and link are for its owner, who alone can open it.
+  `orbit-feedback:<id>` link (`lib/feedbackReference.ts`), drawn as a card above the message, with copies of the images.
+  The server gives the agent the whole report at delivery (`tasks/reference-expansion.ts`), only when an enabled admin
+  sent the message.
+- The session is recorded on the report once it is sent, unless the report was removed from the message. The report's
+  page lists each session with where it stands, and the card in the session leads back: for admins it shows the report
+  and its status, in the task start card's shape (owner, 2026-12-30, in place of a line under the title). Every admin
+  sees that there is one and whose it is; its title and link are for its owner, who alone can open it.
 - **There is no Create task** (owner, 2026-12-30): the sessions are the work. A task made before that stays listed.
 - A session that is merged or completed does not change the report's status, which the sender reads.
 - Only an admin signed in: no access token, and no session acting for them may answer or record a session. Images are read

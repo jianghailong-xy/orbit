@@ -5307,6 +5307,7 @@ export interface MessageParams {
   "sessions.consoleKeepCoordinator": undefined;
   "sessions.consoleFeedbackLinkError": undefined;
   "sessions.consoleFeedbackFrom": undefined;
+  "sessions.consoleFeedbackOpen": undefined;
   "sessions.consoleFeedbackRemove": undefined;
   "sessions.consoleFeedbackReady": { label: string };
   "sessions.consoleKeyFixReady": { label: string };

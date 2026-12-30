@@ -261,7 +261,7 @@ import {
   type OrbitLinkRef,
 } from '../lib/orbitLink';
 import { readFeedbackReference } from '../lib/feedbackReference';
-import { FeedbackMessageCard } from './help/FeedbackCard';
+import { FeedbackStartCard } from './help/FeedbackCard';
 import { OrbitCreatedToolCard, OrbitLinkCardsCtx, orbitLinkCardComponents } from './OrbitLinkCard';
 import { remarkHardBreaks } from '../lib/remarkHardBreaks';
 import { dshRepair, type DshRepair } from '../lib/dshRuntime';
@@ -4530,9 +4530,10 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
   // Only the Show original / Show translation link opens the row; bilingual's always-shown
   // "Sent to the agent in English" ends it, flush with the bubble (02-bilingual.png).
   const flipFoot = translation?.state === 'DONE' && !bilingual;
-  // The report a session was started from is its card, not a link in the words.
+  // The report a session was started from is its own card above the bubble, not a link in the words.
   const report = node.shell ? null : readFeedbackReference(typed);
   const words = report?.text ?? typed;
+  const reportAlone = !!report && !words && !queued && !node.repliedTo && !node.images?.length && !node.attachmentRefs?.length;
   const longText = words.length > USER_BUBBLE_TRUNCATE;
   const shownText = longText && !expanded && !exp ? words.slice(0, USER_BUBBLE_TRUNCATE) : words;
   const copy = () => {
@@ -4604,28 +4605,29 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
   const cancelAccepted = !queued && !held && !status && translation?.state !== 'FAILED' && node.turnId
     ? acceptedCancels?.get(node.turnId)
     : undefined;
-  return (
+  const bubble = (
     <div className="chat-user-wrap">
       {node.externalSender && <div className="chat-user-from">{externalSenderLabel(node.externalSender, t)}</div>}
       {node.sentByReader && <div className="chat-user-from">{t('sessions.lineYou')}</div>}
-      <div
-        className={queued ? 'chat-msg chat-user chat-queued' : sending ? 'chat-msg chat-user chat-sending' : 'chat-msg chat-user'}
-        data-seq={queued ? undefined : node.seq}
-        // The turn it opened: where the task run sidebar's Output lands for an acceptance round's shell turn. On the
-        // queued card too, which is drawn as the same card its echo becomes.
-        data-turn-id={node.turnId}
-      >
-        {node.repliedTo && <RepliedToQuote text={node.repliedTo} />}
-        {report && <FeedbackMessageCard id={report.id} title={report.title} />}
-        <TurnAttachments node={node} />
-        {node.shell ? (
-          <code className="chat-queued-cmd">!{shownText}</code>
-        ) : (
-          shownText && <MD breaks>{shownText}</MD>
-        )}
-        {bilingual && !originalHidden && !node.shell && <BilingualEnglish text={readFeedbackReference(node.text)?.text ?? node.text} />}
-        {queued}
-      </div>
+      {!reportAlone && (
+        <div
+          className={queued ? 'chat-msg chat-user chat-queued' : sending ? 'chat-msg chat-user chat-sending' : 'chat-msg chat-user'}
+          data-seq={queued ? undefined : node.seq}
+          // The turn it opened: where the task run sidebar's Output lands for an acceptance round's shell turn. On the
+          // queued card too, which is drawn as the same card its echo becomes.
+          data-turn-id={node.turnId}
+        >
+          {node.repliedTo && <RepliedToQuote text={node.repliedTo} />}
+          <TurnAttachments node={node} />
+          {node.shell ? (
+            <code className="chat-queued-cmd">!{shownText}</code>
+          ) : (
+            shownText && <MD breaks>{shownText}</MD>
+          )}
+          {bilingual && !originalHidden && !node.shell && <BilingualEnglish text={readFeedbackReference(node.text)?.text ?? node.text} />}
+          {queued}
+        </div>
+      )}
       {longText && !exp && (
         <button className="chat-more" onClick={() => setExpanded((e) => !e)}>
           {expanded
@@ -4682,6 +4684,13 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
         </div>
       )}
     </div>
+  );
+  if (!report) return bubble;
+  return (
+    <>
+      <FeedbackStartCard id={report.id} title={report.title} {...(reportAlone && { seq: node.seq, turnId: node.turnId })} />
+      {bubble}
+    </>
   );
 }
 
