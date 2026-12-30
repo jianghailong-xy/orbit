@@ -444,14 +444,15 @@ func TestGuideSandboxTopicHasTheLiveEditRecipe(t *testing.T) {
 		}
 	}
 	inOrder("recipe", liveEditRecipe,
-		"see changes as they are made", "for a finished result use the recipes above",
+		"see changes as they are made", "For a finished result use the recipes above",
 		"first look for secret files", "ignored ones too", "sandbox_create with no seed",
 		"sandbox_mount with readOnly true", "local [`APP/node_modules`]", "exclude [`.env`, `.env.*`, `*.pem`, `*.key`]", "every other secret file found, by name",
 		"install with bg_run {sandbox}", "npm ci", "sandbox_expose with port 5173", "command `"+liveEditCommand+"`",
 		"No file events reach a mount", "1000 for a large app", "are Vite's", "another dev server its own polling and allowed-host settings",
 		"Never run `python3 -m http.server` on a mount")
-	inOrder("recovery", liveEditRecovery, "sandbox stops", "a run fails for good", "the session ends",
-		"sandbox_wake if stopped", "sandbox_mount and sandbox_expose", "no reinstall", "Tell the user so in one sentence")
+	inOrder("recovery", liveEditRecovery, "On Orbit Cloud runners", "survive failed runs", "Start again reconnects",
+		"the same link", "older previews or other runners", "sandbox_wake if stopped", "sandbox_mount and sandbox_expose",
+		"After an unmount", "Start again needs the agent to mount read-only again")
 	// What the recipe leaves to the rule every recipe shares.
 	rules := strings.Join(topic.Rules, "\n")
 	for _, want := range []string{"In every recipe", previewCommandSecretAdvice, "The link is owner-only."} {
