@@ -1,4 +1,6 @@
 import { t } from './i18n/generated/en.js';
+import type { SessionPhaseFields } from './session-phase.js';
+import type { SessionFailureFields } from './sessionFailureReason.js';
 
 // The help center's article library (docs/help, design: docs/mocks/help-center board 03 "how it reaches clients"):
 // the categories, an article's front matter, and the answers of the apiserver's three help doors —
@@ -522,20 +524,30 @@ export interface UserFeedbackRow {
   page: string | null;
   images: number;
   sentAt: string;
-  /** The task an admin made from it. `mine` when it is the caller's, who alone can open it; for the others `title` is the report's. */
-  task: { id: string; title: string; ownerName: string; mine: boolean } | null;
+  /** The task an admin made from it before sessions took its place (board 10). `mine` when it is the caller's, who alone can open it; for the others `title` is the report's. */
+  task: { id: string; title: string; status: string; ownerName: string; mine: boolean } | null;
   /** The sessions admins started from it, oldest first, without the ones deleted since. */
   sessions: UserFeedbackSession[];
 }
 
-/** A session an admin started from a report. Its title only when it is the caller's: the others may not be allowed to open it. */
+/** A session an admin started from a report. Its title and workspace only when it is the caller's: the others may not be allowed to open it. */
 export interface UserFeedbackSession {
   id: string;
   title: string | null;
+  workspace: string | null;
   /** Null once that person was deleted. */
   startedBy: string | null;
   mine: boolean;
   startedAt: string;
+  /** What its state is drawn from, as on any session payload. */
+  facts: (SessionPhaseFields & SessionFailureFields) | null;
+  merged: boolean;
+  completed: boolean;
+}
+
+/** GET /api/admin/user-feedback/of-session/:sessionId: the report a session was started from. */
+export interface UserFeedbackSessionReport {
+  report: { id: string; title: string; status: UserFeedbackStatus } | null;
 }
 
 /** GET /api/admin/user-feedback: newest first, a page at a time; `next` is the id to ask for more after. */

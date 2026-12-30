@@ -4353,7 +4353,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2487 adds the admins' answer, the page, the client and the screenshots to `help_ask_feedback`, and lets its
       // admin_id be NULL. It writes that table's rows alone; its foreign key to `task` stays, and no trigger, function
       // or DONE fence is touched.
-      '2487_user_feedback'],
+      '2487_user_feedback',
+      // 2488 relaxes one owner_request CHECK (a WIKI_CREATE card may name a workspace with no repository) and adds one
+      // partial unique index on that table. No row is written, and no task, preserved relation, trigger, function, or
+      // DONE fence is named.
+      '2488_wiki_create_without_repository'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

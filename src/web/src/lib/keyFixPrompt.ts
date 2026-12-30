@@ -1,4 +1,5 @@
 import { AgentProvider } from '@orbit/shared';
+import type { FeedbackAttachment } from './feedbackReference';
 import { encodeId } from './idCodec';
 import { firstOpenableWorkspace } from './workspaceOrder';
 
@@ -90,8 +91,8 @@ const HANDOFF_KEY = 'orbit.keyFix';
 export interface KeyFixHandoff {
   label: string;
   text: string;
-  /** Set on a report handed over from Admin → User feedback: which one, and the copies of its screenshots, already uploaded. */
-  feedback?: { id: string; images: { id: string; mime: string; name: string }[] };
+  /** The report from Admin → User feedback the message goes with. */
+  feedback?: FeedbackAttachment;
 }
 
 export function setKeyFixHandoff(handoff: KeyFixHandoff): void {

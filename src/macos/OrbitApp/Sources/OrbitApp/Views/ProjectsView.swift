@@ -1095,6 +1095,7 @@ struct ProjectDetailView: View {
         if let requests = model.ownerRequests, document.status != .open {
             ForEach(OwnerRequests.pendingReopens(requests.known, projectID: document.id)) { request in
                 ProjectReopenCardView(model: requests, request: request, onProjectPage: true)
+                    .answeredBy(request.decider, work: model.projectWork(document.id))
             }
         }
     }

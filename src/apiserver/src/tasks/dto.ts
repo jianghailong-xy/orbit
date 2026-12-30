@@ -269,6 +269,9 @@ export class DecideTaskEvidenceDto extends DecideRunnerTaskEvidenceDto {
   decidingSessionId!: string;
   /** Deliver the owner's words untranslated: the "Send as written" of an answer refused 422 TRANSLATION_FAILED. */
   @IsOptional() @IsBoolean() sendAsWritten?: boolean;
+  /** CONFIRM although a gap leaves a clause of the standard unproven with no follow-up task: a person's
+   *  "Accept anyway". Only on this door; the runner's body has no such field. */
+  @IsOptional() @IsBoolean() acceptUnproven?: boolean;
 }
 
 /**

@@ -99,6 +99,13 @@ extension View {
     }
 }
 
+extension AppModel {
+    /// " · by Mei", after an answered request's one line, where a member other than the reader answered it.
+    func byAnother(_ request: OwnerRequest, _ l10n: OrbitL10n) -> String {
+        OwnerRequests.byAnother(request, reader: accounts.reader(user), l10n: l10n).map { " · \($0)" } ?? ""
+    }
+}
+
 /// One request wherever it is drawn: whole, folded for later, or as its summary.
 struct OwnerRequestView: View {
     @Environment(AppModel.self) private var appModel
@@ -123,8 +130,10 @@ struct OwnerRequestContent: View {
     var body: some View {
         if request.kind == .projectReopen, [.pending, .done, .declined].contains(request.state) {
             ProjectReopenCardView(model: model, request: request, onChat: onChat)
+                .answeredBy(request.state == .pending ? request.decider : nil, work: appModel?.work(of: request.askedBySessionId))
         } else if request.kind == .settingsChange, [.pending, .done, .declined].contains(request.state) {
             SettingsChangeCardView(model: model, request: request)
+                .answeredBy(request.state == .pending ? request.decider : nil, work: appModel?.work(of: request.askedBySessionId))
         } else if request.state != .pending {
             OwnerRequestResolvedLine(model: model, request: request)
         } else if let until = model.snoozedUntil(request.id) {
@@ -1467,6 +1476,7 @@ extension EnvironmentValues {
 /// (docs/mocks/owner-request-ended-turn, option A).
 struct OwnerRequestResolvedLine: View {
     @Environment(\.l10n) private var l10n
+    @Environment(AppModel.self) private var appModel: AppModel?
     let model: OwnerRequestsModel
     let request: OwnerRequest
     @Environment(\.resolutionTurns) private var resolutionTurns
@@ -1492,6 +1502,8 @@ struct OwnerRequestResolvedLine: View {
         }
     }
 
+    private var reader: TeamAccounts.Reader? { appModel?.accounts.reader(appModel?.user) }
+
     private var progress: ResolutionProgress? { resolutionTurns?.progress[PublicID.toPublic(request.id)] }
 
     private var details: some View {
@@ -1507,37 +1519,16 @@ struct OwnerRequestResolvedLine: View {
     }
 
     #if os(macOS)
+    /// What the title and outcome keep beside who and when; with less, as beside a long name, that goes under them.
+    private static let titleMinWidth: CGFloat = 90
+
     /// Web's `.owner-request-resolved`: what was asked and how it ended on the left, who and when at the right.
     private var macRow: some View {
-        let grant = OwnerRequests.resolvedGrant(request)
-        let device = OwnerRequests.deviceLabel(request.resolvedClient, l10n: l10n)
-        let title = OwnerRequests.displayTitle(request, l10n: l10n)
-        let outcome = OwnerRequests.outcomeLine(request, runner: runner, l10n: l10n)
         let shape = RoundedRectangle(cornerRadius: 10)
         return VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 10) {
-                Image(systemName: icon.0).foregroundStyle(icon.1).font(.title3)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.orbitProse.weight(.semibold)).foregroundStyle(OrbitTokens.Palette.text1)
-                        .help(title)
-                    Group {
-                        Text(outcome)
-                            .help(outcome)
-                        if let grant, let line = OwnerRequests.grantLine(grant, runner: runner, l10n: l10n) { Text(line).help(line) }
-                    }
-                    .font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text2)
-                    if let failure { Text(failure).font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.error).help(failure) }
-                }
-                .lineLimit(open ? nil : 1).truncationMode(.tail)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if grant?.state == .active { revokeButton.requestLink() }
-                VStack(alignment: .trailing, spacing: 2) {
-                    // With the turn's progress under it the device moves into the tip, so the column stays two lines.
-                    Text(OwnerRequests.byLine(request, l10n: l10n)).help(progress == nil ? "" : device ?? "")
-                    if let progress { progressLine(progress) } else if let device { Text(device) }
-                }
-                .font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
-                .fixedSize()
+            ViewThatFits(in: .horizontal) {
+                macLine(whoBeside: true)
+                macLine(whoBeside: false)
             }
             details.padding(.leading, 28)
         }
@@ -1548,6 +1539,39 @@ struct OwnerRequestResolvedLine: View {
                                                       : OrbitTokens.Palette.border)
         }
         .accessibilityIdentifier("owner-request-\(request.id)")
+    }
+
+    private func macLine(whoBeside: Bool) -> some View {
+        let grant = OwnerRequests.resolvedGrant(request)
+        let device = OwnerRequests.deviceLabel(request.resolvedClient, l10n: l10n)
+        let title = OwnerRequests.displayTitle(request, l10n: l10n)
+        let outcome = OwnerRequests.outcomeLine(request, runner: runner, l10n: l10n)
+        let who = Group {
+            // With the turn's progress under it the device moves into the tip, so the column stays two lines.
+            Text(OwnerRequests.byLine(request, reader: reader, l10n: l10n)).help(progress == nil ? "" : device ?? "")
+            if let progress { progressLine(progress) } else if let device { Text(device) }
+        }
+        .font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
+        let titleMinWidth = OrbitTextScale.points(Self.titleMinWidth)
+        return HStack(spacing: 10) {
+            Image(systemName: icon.0).foregroundStyle(icon.1).font(.title3)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.orbitProse.weight(.semibold)).foregroundStyle(OrbitTokens.Palette.text1)
+                    .help(title)
+                Group {
+                    Text(outcome)
+                        .help(outcome)
+                    if let grant, let line = OwnerRequests.grantLine(grant, runner: runner, l10n: l10n) { Text(line).help(line) }
+                }
+                .font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text2)
+                if !whoBeside { who.lineLimit(nil).fixedSize(horizontal: false, vertical: true) }
+                if let failure { Text(failure).font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.error).help(failure) }
+            }
+            .lineLimit(open ? nil : 1).truncationMode(.tail)
+            .frame(minWidth: titleMinWidth, idealWidth: titleMinWidth, maxWidth: .infinity, alignment: .leading)
+            if grant?.state == .active { revokeButton.requestLink() }
+            if whoBeside { VStack(alignment: .trailing, spacing: 2) { who }.fixedSize() }
+        }
     }
     #endif
 
@@ -1585,7 +1609,7 @@ struct OwnerRequestResolvedLine: View {
                 if let grant, let line = OwnerRequests.grantLine(grant, runner: runner, l10n: l10n) {
                     Text(line).font(.orbitLabel).foregroundStyle(.secondary)
                 }
-                Text([OwnerRequests.byLine(request, l10n: l10n), progress == nil ? OwnerRequests.deviceLabel(request.resolvedClient, l10n: l10n) : nil]
+                Text([OwnerRequests.byLine(request, reader: reader, l10n: l10n), progress == nil ? OwnerRequests.deviceLabel(request.resolvedClient, l10n: l10n) : nil]
                         .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.orbitLabel).foregroundStyle(.secondary)
                 if let progress {

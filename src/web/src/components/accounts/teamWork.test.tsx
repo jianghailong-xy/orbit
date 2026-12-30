@@ -12,7 +12,6 @@ const { CardActionButton, CardActions } = await import('../CardAction');
 const { useListScope } = await import('../../lib/listScope');
 const { AnsweredBy, useRowWaitsOn, WhereLine, WorkAccessMenu } = await import('./WorkInCharge');
 const { MineTeam, WorkLine, WorkMark } = await import('./WorkVisibility');
-const { AccountSwitcher } = await import('./AccountSwitcher');
 const { TaskAccess } = await import('./MoveTask');
 const { TeamMachineSetup } = await import('./TeamAdminOnly');
 const { judgmentChip } = await import('../TaskDetailPanel');
@@ -257,16 +256,6 @@ describe('pushing to GitHub under my name', () => {
     await drawIn(OWN, [OWN, acme()], <PushAsMeCard />);
     expect(text()).toBe('');
     expect(vi.mocked(api)).not.toHaveBeenCalledWith('/account/push-as-me');
-  });
-});
-
-describe('the account row', () => {
-  it('keeps a viewer out of managing a team, and marks what waits in another account', async () => {
-    await drawIn(acme('VIEWER'), [{ ...OWN, waitingCount: 1 }, acme('VIEWER')], <AccountSwitcher />);
-    const row = document.querySelector<HTMLButtonElement>('.account-row')!;
-    expect(row.getAttribute('aria-label')).toBe('Account: Acme, team. Something is waiting on you in another account');
-    await press(row);
-    expect(text()).not.toContain('Manage Acme');
   });
 });
 

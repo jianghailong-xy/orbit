@@ -498,10 +498,21 @@ public enum OwnerRequests {
         return l10n.t(request.kind == .confirm ? OrbitL10n.Sessions.ownerRequestConfirmed : OrbitL10n.Sessions.ownerRequestMarkedDone)
     }
 
+    /// "by Mei": the member who ended it, where that is not the reader. `reader` is nil in a person's own account, where
+    /// every answer is theirs.
+    public static func byAnother(_ request: OwnerRequest, reader: TeamAccounts.Reader?,
+                                 l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        guard request.state != .expired, let id = request.resolvedByUserId, let reader, !reader.isYou(id) else { return nil }
+        guard let members = reader.members else { return l10n.t(OrbitL10n.Sessions.ownerRequestByAnotherMember) }
+        return members.member(id).map { l10n.t(OrbitL10n.Sessions.ownerRequestByMember, ["name": .text($0.shownName)]) }
+            ?? l10n.t(OrbitL10n.Sessions.ownerRequestByFormerMember)
+    }
+
     /// "by you · 10:58" — who ended it and when; an expiry names nobody.
-    public static func byLine(_ request: OwnerRequest, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String {
-        let who: String? = request.state == .expired ? nil
-            : l10n.t(request.resolvedByUserId != nil ? OrbitL10n.Sessions.ownerRequestByYou : OrbitL10n.Sessions.ownerRequestBySession)
+    public static func byLine(_ request: OwnerRequest, reader: TeamAccounts.Reader?, now: Date = Date(),
+                              l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let who: String? = request.state == .expired ? nil : byAnother(request, reader: reader, l10n: l10n)
+            ?? l10n.t(request.resolvedByUserId != nil ? OrbitL10n.Sessions.ownerRequestByYou : OrbitL10n.Sessions.ownerRequestBySession)
         let when = request.resolvedAt.map { EvidenceDecisions.receiptTime($0, now: now) }
         return [who, when].compactMap { $0 }.joined(separator: " · ")
     }
