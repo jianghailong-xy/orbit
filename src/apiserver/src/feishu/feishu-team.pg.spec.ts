@@ -299,7 +299,16 @@ test('Feishu in a team: an open_id acts as the member it maps to, and as nobody 
     await db.feishuMessage.updateMany({ where: { messageId: theirs.messageId }, data: { receiveId: mina.openId, chatId: p2p(mina.openId) } });
     assert.match((await reply(theirs.messageId))[0], /^此消息未关联到任何 Orbit 会话/);
     assert.deepEqual(await messagesIn(theirs.sessionId), []);
-    assert.deepEqual(await click(mina.openId, theirs.messageId, theirs.allow), { toast: { type: 'info', content: 'Already answered in Orbit.' } });
+    // A click on it says what one on an answered approval says, in the reader's language, or the words would tell them apart.
+    const answered = await asking(mina);
+    await db.approval.update({ where: { id: answered.approvalId }, data: { status: 'ALLOWED', decidedById: mina.id } });
+    for (const [uiLanguage, content] of [['zh-Hans', '已在 Orbit 中处理。'], ['en', 'Already answered in Orbit.']]) {
+      await db.user.update({ where: { id: mina.id }, data: { preferences: { uiLanguage } } });
+      const hidden = await click(mina.openId, theirs.messageId, theirs.allow);
+      assert.deepEqual(hidden, { toast: { type: 'info', content } }, `a hidden session, ${uiLanguage}`);
+      assert.deepEqual((await click(mina.openId, answered.messageId, answered.allow)).toast, hidden.toast, `an answered one, ${uiLanguage}`);
+    }
+    await db.user.update({ where: { id: mina.id }, data: { preferences: {} } });
     assert.deepEqual(await decisionOf(theirs.approvalId), PENDING);
     assert.doesNotMatch(JSON.stringify((await say(mina.openId, 'status')).replies), /Rotate the keys/);
 
