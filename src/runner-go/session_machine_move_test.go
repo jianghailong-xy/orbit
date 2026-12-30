@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -302,6 +303,23 @@ func TestSessionMachineMoveRefusals(t *testing.T) {
 	refuse(cmd, "conflicting commits")
 	if mustGit(t, conflict, "rev-parse", "HEAD") != tip {
 		t.Fatal("target work overwritten")
+	}
+}
+
+func TestSessionMachineMoveLogsWhatGitSaid(t *testing.T) {
+	repo := t.TempDir()
+	mustGit(t, repo, "init")
+	mustGit(t, repo, "remote", "add", "origin", "https://user:hunter22@127.0.0.1:1/x.git")
+	_, err := networkGitContext(context.Background(), repo, "fetch", "origin")
+	if err == nil {
+		t.Fatal("fetched from nothing")
+	}
+	if got := moveGitDetail(err); !strings.Contains(got, "127.0.0.1") || strings.Contains(got, "hunter22") || strings.Contains(got, "\n") {
+		t.Fatalf("logged %q", got)
+	}
+	held := errors.New("exit status 128: error: unable to write file ./objects/ab/cd: Permission denied\nfatal: https://user:hunter22@host/x")
+	if got := moveGitDetail(held); got != "exit status 128: error: unable to write file ./objects/ab/cd: Permission denied fatal: https://host/x" {
+		t.Fatalf("logged %q", got)
 	}
 }
 
