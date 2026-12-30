@@ -13,7 +13,7 @@ import { readReleasedLostRuns } from '../sessions/lost-runner-run';
 import { AccountHealthService, makeTrialDue } from '../providers/account-health.service';
 import { type FailureCodeDecision, failureCodeOf, runFailureColumns } from './run-failure-columns';
 import {
-  type AgyHooksTrustCardInput, acceptsBetaUpdates, BG_OWNER_STOP_V1, BROWSER_CLEAR_V1, BROWSER_OPEN_V1, type BackgroundJobStopCommand, CONDITION_PROBE_CAPABILITY, GUIDE_PROBE_CAPABILITY, readMergeRecovery, mergeRecoveryReady, RUNNER_BURST_UNBOUNDED, RUNNER_RESTART_INTERRUPT_REASON, RUNNER_UPDATE_INTERRUPT_REASON, type MergeRecovery, SESSION_MERGE_PULL_REQUEST_CAPABILITY, MERGE_PINNED_COMMIT_CAPABILITY, PUSH_AS_ME_CAPABILITY, SESSION_ATTACH_V1, SESSION_RELEASED_V1 } from '@orbit/shared';
+  type AgyHooksTrustCardInput, acceptsBetaUpdates, BG_OWNER_STOP_V1, BROWSER_CLEAR_V1, BROWSER_OPEN_V1, type BackgroundJobStopCommand, CONDITION_PROBE_CAPABILITY, GUIDE_PROBE_CAPABILITY, readMergeRecovery, mergeRecoveryReady, PREVIEW_MOUNT_V1, type PreviewMount, RUNNER_BURST_UNBOUNDED, RUNNER_RESTART_INTERRUPT_REASON, RUNNER_UPDATE_INTERRUPT_REASON, type MergeRecovery, SESSION_MERGE_PULL_REQUEST_CAPABILITY, MERGE_PINNED_COMMIT_CAPABILITY, PUSH_AS_ME_CAPABILITY, SESSION_ATTACH_V1, SESSION_RELEASED_V1 } from '@orbit/shared';
 import { recordSessionMergePullRequest, storedBypassedRules } from '../projects/pull-request-landing';
 import { OWNER_SECRET_CAPABILITY, OwnerSecretsService } from '../owner-requests/owner-secrets.service';
 import { ConditionsService } from '../conditions/conditions.service';
@@ -699,6 +699,8 @@ import { MANAGED_RUNNER_SERVICES_GATE, servicesClaimFields, type ManagedRunnerSe
 import { SERVICE_APPROVAL_TOOL_NAMES, serviceCardInput } from '../managed-runners/service-approval';
 import type { ServiceLifecycle } from '../managed-runners/service-lifecycle';
 import { SERVICE_LIFECYCLE } from '../managed-runners/service-sweep';
+import { previewMountsFor, takePreviewMountRefusals } from '../managed-runners/preview-mounts';
+import { SANDBOX_RUNTIME, type SandboxRuntime } from '../managed-runners/sandbox-worker';
 import {
   managedRunnerHeartbeat,
   sanitizeManagedWorkload,
@@ -1981,6 +1983,11 @@ export class RunnerApiController {
   @Inject(SERVICE_LIFECYCLE)
   private readonly serviceLifecycle?: ServiceLifecycle | null;
 
+  /** The sandboxes of this process, whose previews' mounts a Cloud runner is told (preview-mounts.ts). Property-injected for the same reason. */
+  @Optional()
+  @Inject(SANDBOX_RUNTIME)
+  private readonly sandboxRuntime?: SandboxRuntime | null;
+
   private readonly files: FilesService;
 
   /** `orbit register` — exchange a one-time enrollment token for a runner credential. */
@@ -2946,6 +2953,27 @@ export class RunnerApiController {
         this.logger.warn(`runner ${runner.id}: background job stops skipped this heartbeat (${(error as { code?: string })?.code ?? (error as Error)?.name})`);
       }
     }
+    // The previews of this runner's sessions that are to have their files, with what it answered to the last list taken
+    // first (preview-mounts.ts). The whole list, an empty one too, and only to a Cloud runner that declares
+    // preview-mount/v1. A read that failed sends none: the runner takes no list for "no change", and an empty one for
+    // "none is wanted".
+    let previewMounts: PreviewMount[] | undefined;
+    if (managedInstance && ownerOfRunner && this.sandboxRuntime && runnerSupportsCapability(capabilities, PREVIEW_MOUNT_V1)) {
+      const reader = { id: runner.id, ownerId: ownerOfRunner };
+      try {
+        for (const { sandboxId, reason } of await takePreviewMountRefusals(this.prisma, reader, dto?.previewMountRefusals)) {
+          this.logger.log(`runner ${runner.id}: sandbox ${sandboxId} has its preview without its session's files (${reason})`);
+          void this.sandboxRuntime.lifecycle.previews.startReady(sandboxId);
+        }
+      } catch (error) {
+        this.logger.warn(`runner ${runner.id}: preview mount refusals not taken this heartbeat (${(error as { code?: string })?.code ?? (error as Error)?.name})`);
+      }
+      try {
+        previewMounts = await previewMountsFor(this.prisma, this.sandboxRuntime.lifecycle.previewMounts, reader, new Date());
+      } catch (error) {
+        this.logger.warn(`runner ${runner.id}: preview mounts skipped this heartbeat (${(error as { code?: string })?.code ?? (error as Error)?.name})`);
+      }
+    }
     // An engine that was signed in and now isn't: tell the owner while it is still news, rather
     // than letting them find out from the next session that refuses to start. Only the yes -> no
     // edge counts — 'unknown' means the probe couldn't answer, which is not a claim of a sign-out,
@@ -3432,6 +3460,8 @@ export class RunnerApiController {
       ...(!draining && remoteSubagents.remoteSubagentRuns.length > 0 ? { remoteSubagentRuns: remoteSubagents.remoteSubagentRuns } : {}),
       ...(remoteSubagents.stopSubagentRunIds.length > 0 ? { stopSubagentRunIds: remoteSubagents.stopSubagentRunIds } : {}),
       ...(stopBackgroundJobs.length > 0 ? { stopBackgroundJobs } : {}),
+      // Only to a Cloud runner that declared preview-mount/v1, an empty list included; none when it could not be read.
+      ...(previewMounts ? { previewMounts } : {}),
       ...(sessionMoveRequests.length ? { sessionMoveRequests } : {}),
       ...(mainCheckoutRequests ? { mainCheckoutRequests } : {}),
       // Only to the instance being drained to sleep: every other runner's response keeps its shape.

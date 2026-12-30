@@ -91,7 +91,8 @@ Flags:
   --ttl-minutes N      Minutes before this run stops by itself (default 120; extend adds time up to 8 hours).
   --seed checkout|none checkout copies this session's checkout into /work (C:\work on Windows, /Users/orbit/work on macOS): whatever it holds,
                        a .env included, stays in the sandbox up to 30 days after it stops. none (the default) copies
-                       nothing.
+                       nothing. To show a web app, leave --seed out and copy in only the files the app needs:
+                       orbit guide sandbox has the recipe.
   --json               Compact JSON.
 
 Refused in Plan and Don't Ask modes.

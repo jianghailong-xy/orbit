@@ -240,6 +240,8 @@ type startingSession struct {
 }
 
 type sessionPool struct {
+	previewMounts *previewMountManager // set before the run loop starts its workers
+
 	mu          sync.Mutex
 	max         int
 	burst       int // extra permits and engines available to over-capacity claims

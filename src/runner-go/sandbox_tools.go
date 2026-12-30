@@ -135,10 +135,15 @@ const sandboxPreviewInstructionLine = "You can expose any port (1024-65535) of a
 // previewWhoCanOpen is how an agent tells the person who can open a preview link that no tool result calls public.
 const previewWhoCanOpen = "Only you can open this link, signed in to Orbit."
 
+// previewNoSeedAdvice keeps a checkout, and any .env in it, out of a sandbox that only shows a web app. It is in
+// sandbox_create's seed input, where an agent that has not read the guide sees it.
+const previewNoSeedAdvice = "To show a web app, leave seed out and copy in only the files the app needs: guide topic sandbox has the recipe."
+
 // cloudLocalhostInstructionLine is the always-on line for a session on an Orbit Cloud runner that is served
 // sandbox_expose (the sandbox.cloud-localhost unit).
 const cloudLocalhostInstructionLine = "This session runs on an Orbit Cloud runner: the user cannot open this machine's localhost, so never give them a localhost link. " +
 	"To show them a web app, run it in a sandbox, give the URL sandbox_expose returns and say: \"" + previewWhoCanOpen + "\" " +
+	"Create that sandbox without seed and copy in only the files the app needs: guide topic sandbox has the recipe. " +
 	"Leave that sandbox running: stopping it stops the link. To let them see changes as they edit, follow the live-edit recipe in guide topic sandbox."
 
 // previewCommandSecretAdvice says where an app's secrets go, in every text that offers a preview's start command.
@@ -237,7 +242,9 @@ const mountDisclosure = "Untrusted root code in the sandbox can change the workt
 	"change is answered once the sandbox has queued it and reaches the runner behind it, a command's exit waits until " +
 	"its changes are on the runner (5,000 small files take seconds; a 100 MiB write takes about twice as long as on " +
 	"the sandbox's disk), and a first read waits for its bytes at the link's rate. Bulk file generation and large " +
-	"writes belong in the sandbox's local directories, whose contents never reach the worktree."
+	"writes belong in the sandbox's local directories, whose contents never reach the worktree. " +
+	"While Orbit keeps a preview's mount, the programs in that sandbox and the account's other sessions can go on reading those files through it, " +
+	"also with nobody at work in the session."
 const mountAdvice = "Use the mount to read code, to edit a modest number of files, and to build with caches and outputs on the sandbox's " +
 	"volume. Send bulk file generation and large writes to the sandbox's local directories (/work, $HOME, $TMPDIR, or a " +
 	"directory named in mountLocal): nothing written there reaches the worktree, so copy out what the session needs. A " +
@@ -360,7 +367,7 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 				"image":      map[string]interface{}{"type": "string", "description": "Linux only: the image to start from. Default orbit-sandbox."},
 				"cpu":        num("Cores. Windows: 4 (default) or 2. Not for Android or macOS. Linux: in steps of 0.5, default 1. Memory follows at 4 GiB per core and, on Linux, disk at 8 GiB per core: ask for 2 for the apiserver pg specs (specs-only compile)."),
 				"ttlMinutes": integer("Minutes before this run stops by itself. Default 120; sandbox_extend adds time up to 8 hours per run."),
-				"seed":       map[string]interface{}{"type": "string", "enum": []string{"checkout", "none"}, "description": "checkout copies this session's checkout into /work, C:\\work on Windows, or /Users/orbit/work on macOS (read the warning above); none, the default, copies nothing. Not for Android."},
+				"seed":       map[string]interface{}{"type": "string", "enum": []string{"checkout", "none"}, "description": "checkout copies this session's checkout into /work, C:\\work on Windows, or /Users/orbit/work on macOS (read the warning above); none, the default, copies nothing. " + previewNoSeedAdvice + " Not for Android."},
 			}, "purpose"),
 			"outputSchema": sandboxOut,
 		},

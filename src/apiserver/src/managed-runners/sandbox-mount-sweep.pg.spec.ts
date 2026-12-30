@@ -13,20 +13,26 @@
  *   3. The sweep unmounts the mount of a session that ended, and of one that was deleted, in a sandbox that runs on:
  *      `ctl unmount` in its Pod, the row EXITED, the sandbox untouched. A live session's mount is left alone, and one
  *      `ctl unmount` could not end is tried again at the next sweep.
+ *   3c. The one exception: the read-only mount of a listed preview (preview-mounts.ts) stays when its session's run ended
+ *      in any way that leaves the sandbox running, and goes when the session was ended, completed or trashed. It goes
+ *      too when it is not the mount that carries the files, when its runner does not declare preview-mount/v1, and when
+ *      the preview is no longer listed.
  *   4. A landing SHELL step's mount, which has no session by design, is left alone by the sweep while its step runs.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
+import { PREVIEW_MOUNT_V1 } from '@orbit/shared';
 import type { PrismaClient } from '@prisma/client';
 import { Client } from 'pg';
 
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
-import { PREVIEW_OUTLIVES, previewRoute, sandboxWorld } from '../test-support/sandbox-world';
+import { PREVIEW_ENDS_WITH, PREVIEW_OUTLIVES, previewRoute, sandboxWorld } from '../test-support/sandbox-world';
 import { sandboxRunPodName } from './managed-sandbox-pods';
 import { attachExec } from './sandbox-exec-records';
+import { staysForPreview } from './preview-mounts';
 import { beatMount, sandboxMountViews, takeMount } from './sandbox-mount-records';
 
 const URL = process.env.COORDINATOR_PG_URL;
@@ -169,6 +175,72 @@ test('a worktree mount under the sweep and a stop', { skip: !URL, concurrency: 1
     assert.deepEqual(report.unmounted, [{ sandboxId: sandbox.id, mountId: id }]);
     assert.equal((await exec(at.execId)).state, 'EXITED');
     assert.equal((await w.row(sandbox.id)).state, 'RUNNING');
+  });
+
+  await t.test("3c. a listed preview's mount outlives a failed run, and no deliberate end", async () => {
+    // Previews on, over the same deployment, so the sweep has a list to read.
+    const p = await sandboxWorld(db, { previews: true });
+    await p.sweepNow();
+    assert.equal(await p.readiness?.refusal(), null, 'ready');
+    const owner = await p.account();
+    const kept = async (state: 'CONNECTED' | 'WAITING' = 'CONNECTED') => {
+      const sessionId = await p.session(owner);
+      const sandbox = await p.running(owner, sessionId);
+      const { assignedRunnerId } = await db.session.findUniqueOrThrow({ where: { id: sessionId }, select: { assignedRunnerId: true } });
+      await db.runner.update({ where: { id: assignedRunnerId! }, data: { capabilities: [PREVIEW_MOUNT_V1] } });
+      await db.managedSandboxRoute.create({ data: { sandboxId: sandbox.id, port: 3000, host: `${randomUUID()}.preview.invalid`, startCommand: 'npm run dev', startCwd: '/mnt/worktree' } });
+      const id = mountId();
+      const at = await takeMount(db, { accountId: owner, sandboxId: sandbox.id, sessionId, mountId: id, mode: 'READ_ONLY' }, p.clock.now);
+      p.supervisors.set(sandboxRunPodName(sandbox.id), { commandsRunning: 1, mounts: [{ id, state: 'live' }] });
+      await db.managedSandbox.update({
+        where: { id: sandbox.id },
+        data: { keptMountSessionId: sessionId, keptMountId: state === 'CONNECTED' ? id : 'an-earlier-one', keptMountState: state, keptMountSince: p.clock.now },
+      });
+      return { sessionId, sandboxId: sandbox.id, runnerId: assignedRunnerId!, id, at };
+    };
+    const swept = async (sandboxId: string) => {
+      p.later(MINUTE);
+      const report = await p.sweepNow();
+      return { unmounted: report.unmounted.filter((m) => m.sandboxId === sandboxId).length, stopped: report.stopped.some((s) => s.id === sandboxId) };
+    };
+
+    for (const [how, ended] of Object.entries(PREVIEW_OUTLIVES)) {
+      const m = await kept();
+      await db.session.update({ where: { id: m.sessionId }, data: ended });
+      assert.deepEqual(await swept(m.sandboxId), { unmounted: 0, stopped: false }, `it stays after ${how}`);
+      assert.equal((await exec(m.at.execId)).state, 'RUNNING', how);
+      assert.equal((await p.row(m.sandboxId)).keptMountState, 'CONNECTED', how);
+    }
+    for (const [how, ended] of Object.entries(PREVIEW_ENDS_WITH)) {
+      const m = await kept();
+      const mount = { sandboxId: m.sandboxId, mountId: m.id, sessionId: m.sessionId, mode: 'READ_ONLY' } as const;
+      assert.equal(await staysForPreview(db, p.lifecycle.previewMounts, mount, p.clock.now), true);
+      await db.session.update({ where: { id: m.sessionId }, data: ended });
+      assert.equal(await staysForPreview(db, p.lifecycle.previewMounts, mount, p.clock.now), false, `the exception ends when the session is ${how}`);
+      // The sandbox itself is stopped by the same sweep, and its mount ends with it.
+      const { unmounted, stopped } = await swept(m.sandboxId);
+      assert.ok(unmounted === 1 || stopped, `it goes when the session is ${how}`);
+      if (stopped) await p.drive(m.sandboxId, 'STOPPED');
+      assert.notEqual((await exec(m.at.execId)).state, 'RUNNING', how);
+    }
+
+    const failed = PREVIEW_OUTLIVES['a failed turn'];
+    const waiting = await kept('WAITING');
+    await db.session.update({ where: { id: waiting.sessionId }, data: failed });
+    assert.equal((await swept(waiting.sandboxId)).unmounted, 0, 'made while the files are waited for, and not reported yet');
+    for (const [what, change] of Object.entries<(m: Awaited<ReturnType<typeof kept>>) => Promise<unknown>>({
+      'another mount carries the files': (m) => db.managedSandbox.update({ where: { id: m.sandboxId }, data: { keptMountId: 'another' } }),
+      'nothing wants the files': (m) => db.managedSandbox.update({ where: { id: m.sandboxId }, data: { keptMountSessionId: null, keptMountId: null, keptMountState: null, keptMountSince: null } }),
+      'its runner does not declare preview-mount/v1': (m) => db.runner.update({ where: { id: m.runnerId }, data: { capabilities: [] } }),
+      'the preview has no saved command': (m) => db.managedSandboxRoute.updateMany({ where: { sandboxId: m.sandboxId }, data: { startCommand: null, startCwd: null } }),
+      'it is read-write': (m) => db.managedSandboxExec.update({ where: { id: m.at.execId }, data: { mountMode: 'READ_WRITE' } }),
+    })) {
+      const m = await kept();
+      await db.session.update({ where: { id: m.sessionId }, data: failed });
+      await change(m);
+      assert.deepEqual(await swept(m.sandboxId), { unmounted: 1, stopped: false }, `it goes when ${what}`);
+      assert.equal((await exec(m.at.execId)).state, 'EXITED', what);
+    }
   });
 
   await t.test("4. a landing step's mount, which has no session, is not taken for a deleted session's", async () => {
