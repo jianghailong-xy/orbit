@@ -539,8 +539,8 @@ start:
 
 - **The sandboxes' totals are Kubernetes'.** What all sandboxes together may hold lives in one place: the
   ResourceQuota `sandbox-budget` in `orbit-cloud-sandboxes` (owner decision, 2026-12-02). It bounds CPU, memory and
-  ephemeral-storage requests (and memory and ephemeral limits), the storage of all kept sandboxes' volumes, Pods and
-  PVCs. The cluster operator sets its values directly (`deploy/managed-runner/sandbox/README.md`); on .3, memory is
+  ephemeral-storage requests (and memory and ephemeral limits), and the storage of all kept sandboxes' volumes (and,
+  until 2026-12-30, the number of Pods and of PVCs). The cluster operator sets its values directly (`deploy/managed-runner/sandbox/README.md`); on .3, memory is
   32 GiB. Orbit holds no copy of them: the profile has no sandbox budget, `managed_runner_capacity` has no row for
   sandboxes (migration 2111), and the manager has no RBAC on `resourcequotas`, so Orbit never reads the quota
   either. No Orbit surface shows the totals or what is left of them: not the API, a refusal, the CLI, a tool, the
