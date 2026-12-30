@@ -31,6 +31,8 @@ final class AssistantSheetWiringTests: XCTestCase, WiringTestCase {
 
     func testBothShellsHostTheSheetAndGoingToAPageClosesIt() throws {
         XCTAssertTrue(code(try repoSource("src/ios/Sources/OrbitiOSApp.swift")).contains(".assistantSheet(model)"))
+        XCTAssertTrue(code(try appSource("Views/AssistantSheet.swift")).contains(".dynamicTypeSize(...DynamicTypeSize.accessibility2)"),
+                      "the app's cap on the text size does not reach a sheet")
         let app = code(try appSource("AppModel.swift"))
         let presented = try slice(app, from: "var settingsPresented: Bool {", to: "\n    }")
         XCTAssertTrue(presented.contains("closeAssistant()"), "a page opened under the sheet would not be seen")
