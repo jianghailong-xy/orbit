@@ -203,7 +203,7 @@ The request answers when the switch ends, or 45 s after it began if the new mach
 
 The result is in the session: its assigned machine, and the line `Moved from <old> to <new>` or `Couldn't move to <new>`. The server logs why a switch failed.
 
-- **A message or an edit of the session** during the fetch ends the switch at the next poll (250 ms). The session stays on the old machine. If its engine is already running, the runner writes the failure line (a `notice` turn), because it numbers the events then.
+- **A message or an edit of the session** during the fetch ends the switch at the next poll (250 ms). The session stays on the old machine. A recap written meanwhile does not count as an edit: ending a session asks for one. If its engine is already running, the runner writes the failure line (a `notice` turn), because it numbers the events then.
 - **Another switch** is refused with `A machine switch is already in progress.`
 - **A server that stops** ends its switches, removes the attempts and writes the failure line. One that is killed cannot. Its attempt lapses within 45 s, because the waiting server renews `expiresAt` in small steps, and the next switch replaces it. The conversation then keeps `Moving to …` without an outcome line.
 - **A retry** gets a new `moveSyncId` and pushes again. The new machine reuses the checkout from the earlier attempt. If that attempt is still working there, the retry is refused with `The session is still in use on this machine.`

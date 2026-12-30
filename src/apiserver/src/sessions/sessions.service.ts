@@ -527,6 +527,7 @@ import {
   moveTargetOf,
   runnerLabel,
   sessionMoveVerdict,
+  unchangedButRecap,
 } from './session-move';
 import {
   RUNNER_BEATS,
@@ -14654,9 +14655,10 @@ export class SessionsService implements OnModuleDestroy {
       if (!inserted.count) throw new ConflictException('A machine switch is already in progress.');
       // The locked half of endOpen, so takeover-leases can never see MOVED without the attempt.
       const end = held ? await this.transitionEndLocked(tx, ownerId, id, SessionEndReason.MOVED) : null;
-      return { source, target, folderId, end, session };
+      const before = await tx.session.findUniqueOrThrow({ where: { id } });
+      return { source, target, folderId, end, before };
     }, loggedRetry(this.logger, 'sessions.switchMachine'));
-    const { source, target, folderId, end, session } = attempt;
+    const { source, target, folderId, end, before } = attempt;
     const key = { sessionId: id, operationId };
     let withTarget = () => {};
     const stillMoving = new Promise<void>(resolve => { withTarget = resolve; }).then(async () => {
@@ -14669,7 +14671,7 @@ export class SessionsService implements OnModuleDestroy {
     const run = async () => {
       if (end?.changed) this.publishEndIntent(id, end);
       else this.realtime.notifyRunnerWake(source.runnerId);
-      const waitFor = async (phase: 'pushed' | 'fetched', until: number, releasedAt?: Date) => {
+      const waitFor = async (phase: 'pushed' | 'fetched', until: number, released?: Session) => {
         while (!isStopping() && Date.now() < until) {
           const row = await this.prisma.sessionMachineMove.findFirst({
             where: key, include: { session: { select: { updatedAt: true } } },
@@ -14677,13 +14679,14 @@ export class SessionsService implements OnModuleDestroy {
           if (!row) break;
           if (row.error) throw new ConflictException(row.error);
           // A message took the session back: the last transaction would refuse it, so say so now.
-          if (releasedAt && row.session.updatedAt.getTime() !== releasedAt.getTime()) {
+          if (released && row.session.updatedAt.getTime() !== released.updatedAt.getTime()
+            && !unchangedButRecap(released, await this.prisma.session.findUniqueOrThrow({ where: { id } }))) {
             throw new ConflictException(MOVE_REFUSAL.CHANGED);
           }
           if (row.phase === phase && row.ref && row.sha) return { ref: row.ref, sha: row.sha };
           // Kept alive from here rather than given the whole limit at once: the attempt of an apiserver that was
           // killed then blocks the next switch no longer than moveReleaseWaitMs.
-          if (releasedAt && row.expiresAt.getTime() - Date.now() < SessionsService.moveReleaseWaitMs / 2) {
+          if (released && row.expiresAt.getTime() - Date.now() < SessionsService.moveReleaseWaitMs / 2) {
             await this.prisma.sessionMachineMove.updateMany({
               where: key, data: { expiresAt: new Date(Date.now() + SessionsService.moveReleaseWaitMs) },
             });
@@ -14696,9 +14699,9 @@ export class SessionsService implements OnModuleDestroy {
       const tip = await waitFor('pushed', answerBy);
       const released = await this.prisma.session.findUniqueOrThrow({ where: { id } });
       if (!isReleased(released) || released.assignedRunnerId !== source.runnerId
-        || released.workspaceMachineId !== session.workspaceMachineId || released.workspaceId !== workspaceId
-        || released.branch !== session.branch || released.folderId !== session.folderId
-        || (end ? released.endReason !== SessionEndReason.MOVED : released.updatedAt.getTime() !== session.updatedAt.getTime())) {
+        || released.workspaceMachineId !== before.workspaceMachineId || released.workspaceId !== workspaceId
+        || released.branch !== before.branch || released.folderId !== before.folderId
+        || (end ? released.endReason !== SessionEndReason.MOVED : !unchangedButRecap(before, released))) {
         throw new ConflictException(MOVE_REFUSAL.END);
       }
       await this.machineMoveLine(key, `Moving to ${target.runnerName}…`);
@@ -14710,7 +14713,7 @@ export class SessionsService implements OnModuleDestroy {
       });
       withTarget();
       this.realtime.notifyRunnerWake(target.runnerId);
-      await waitFor('fetched', Date.now() + SessionsService.moveCheckoutWaitMs, released.updatedAt);
+      await waitFor('fetched', Date.now() + SessionsService.moveCheckoutWaitMs, released);
       await withTransactionRetry(this.prisma, async tx => {
         const { workspace, folder } = await this.lockMoveRows(tx, ownerId, id, workspaceId, folderId);
         const consumed = await tx.sessionMachineMove.deleteMany({
@@ -14720,7 +14723,7 @@ export class SessionsService implements OnModuleDestroy {
         await this.moveToWorkspaceLocked(tx, ownerId, id, {
           workspaceId, held: !!workspace, machineId: target.machineId,
           sync: {
-            ...tip, updatedAt: released.updatedAt, sourceRunnerId: source.runnerId, branch: session.branch!,
+            ...tip, released, sourceRunnerId: source.runnerId, branch: before.branch!,
             runnerId: target.runnerId, workDir: target.workDir,
           },
         }, folder, folderId);
@@ -14869,7 +14872,7 @@ export class SessionsService implements OnModuleDestroy {
     ownerId: string,
     id: string,
     to: { workspaceId: string; held: boolean; machineId?: string; sync?: {
-      updatedAt: Date; sourceRunnerId: string; branch: string; runnerId: string; workDir: string; ref: string; sha: string;
+      released: Session; sourceRunnerId: string; branch: string; runnerId: string; workDir: string; ref: string; sha: string;
     } },
     folder: { ownerId: string; workspaceId: string } | undefined,
     folderId: string | null,
@@ -14905,7 +14908,7 @@ export class SessionsService implements OnModuleDestroy {
       if (refusal) throw new ConflictException(refusal);
       if (!isReleased(session) || session.workspaceId !== to.workspaceId
         || session.assignedRunnerId !== to.sync.sourceRunnerId || session.branch !== to.sync.branch
-        || session.updatedAt.getTime() !== to.sync.updatedAt.getTime()
+        || !unchangedButRecap(to.sync.released, await tx.session.findUniqueOrThrow({ where: { id } }))
         || target.runnerId !== to.sync.runnerId || target.workDir !== to.sync.workDir) {
         throw new ConflictException(MOVE_REFUSAL.CHANGED);
       }
@@ -15009,7 +15012,6 @@ export class SessionsService implements OnModuleDestroy {
     folderId: true,
     sessionKind: true,
     workspaceMachineId: true,
-    updatedAt: true,
     assignedRunnerId: true,
     branch: true,
     changedFiles: true,

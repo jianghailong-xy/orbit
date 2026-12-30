@@ -5,6 +5,8 @@
  * the rows it has locked — judge by the same rules and give the same reasons. The reasons are
  * English sentences the clients show exactly as they are.
  */
+import { isDeepStrictEqual } from 'node:util';
+import type { Session } from '@prisma/client';
 import { AgentProvider, ENGINE_CLI_NAMES } from '@orbit/shared';
 import { sanitizeRunnerEngines } from '../common/runner-engines';
 import { reportedRunAccount } from '../providers/plan-usage-accounts';
@@ -341,4 +343,12 @@ export function mergeTargetOf(
   if (projectIntegrationRef) return branchName(projectIntegrationRef);
   if (workspaceDefault) return workspaceDefault;
   return !session.mergeTargets.includes('main') && session.mergeTargets.includes('master') ? 'master' : 'main';
+}
+
+/** Whether a session is as it was at `before`, its recap aside. Ending a session asks for its last recap
+ *  (recap.ts), which is written to the row while a switch runs and changes nothing the switch carries. */
+export function unchangedButRecap(before: Session, now: Session): boolean {
+  const { updatedAt, recapText, recapAt, recapEventSeq, recapClaimedAt } = now;
+  return before.updatedAt.getTime() === updatedAt.getTime()
+    || isDeepStrictEqual({ ...before, updatedAt, recapText, recapAt, recapEventSeq, recapClaimedAt }, now);
 }
