@@ -318,14 +318,19 @@ export class ReferenceExpansionService {
     const admins = await this.prisma.user.count({ where: { id: { in: people }, role: 'ADMIN', disabledAt: null } });
     if (admins !== people.length) return null;
     const report = await this.prisma.helpAskFeedback.findUnique({
-      where: { id }, select: { id: true, kind: true, title: true, description: true },
+      where: { id }, select: { id: true, kind: true, title: true, description: true, attachmentIds: true },
     });
     if (!report) return null;
+    const sent = report.attachmentIds.length;
     return [
       `<referenced-feedback id="${uuidToBase62(report.id)}">`,
       `${report.kind === 'bug' ? 'Bug' : 'Feature request'}: ${report.title}`,
       '',
       report.description,
+      // New Session puts the copies on the message ahead of any image the administrator adds (AdminUserFeedbackPage).
+      ...(sent > 0
+        ? ['', `The sender attached ${sent} screenshot${sent === 1 ? '' : 's'} to this report. In a session started from it, the first images on this message are copies of what the sender attached.`]
+        : []),
       `</referenced-feedback>`,
     ].join('\n');
   }
