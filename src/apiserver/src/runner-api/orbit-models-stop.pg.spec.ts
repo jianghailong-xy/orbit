@@ -9,6 +9,7 @@
  *  (3) The same under the release protocol, and when the run ends at /finalize.
  *  (4) A task that starts by itself is not started while the hold stands, and is once it is lifted.
  *  (5) The day's limit holds the task until the next day in UTC.
+ *  (6) A task that has never run says each of the five reasons before anybody starts it, and a start answers with the same.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/runner-api/orbit-models-stop.pg.spec.ts
  */
@@ -288,4 +289,42 @@ test('a stop of Orbit models: a code on the conversation\'s turn, and a task hel
       delete (tasks as unknown as { now?: () => Date }).now;
     }
   });
+
+  const stops: [string, string, (f: Fixture) => Promise<unknown>][] = [
+    ['ORBIT_MODELS_CREDIT_USED_UP', 'Your free use is finished. The task goes on once a model of your own is connected.', (f) => spend(f.ownerId)],
+    ['ORBIT_MODELS_CREDIT_ENDED', 'Your free use has ended: it lasts 30 days. The task goes on once a model of your own is connected.',
+      (f) => db.orbitModelCredit.update({ where: { userId: f.ownerId }, data: { endsAt: new Date(Date.now() - 1000) } })],
+    ['ORBIT_MODELS_CREDIT_HELD', 'What is left of your free use is held for requests that are still running. The task starts again when they finish.',
+      async (f) => db.orbitModelUsage.update({
+        where: { id: (await spend(f.ownerId)).id },
+        data: { state: 'HELD', heldAmount: BigInt(ORBIT_MODELS_CREDIT_USD), chargedAmount: 0n, endedAt: null, holdExpiresAt: new Date(Date.now() + 600_000) },
+      })],
+    ['ORBIT_MODELS_CREDIT_NONE', 'This account has no free credit for Orbit models. The task goes on once a model of your own is connected.',
+      (f) => db.orbitModelCredit.delete({ where: { userId: f.ownerId } })],
+    ['ORBIT_MODELS_FREE_DAILY_LIMIT', ORBIT_MODELS_STOP_MESSAGES[DAILY_LIMIT], async () => { process.env[ORBIT_MODELS_FREE_DAILY_LIMIT_ENV] = '0'; }],
+  ];
+  for (const [code, reason, stop] of stops) {
+    await t.test(`(6) a task that has never run says ${code} before it is started`, async () => {
+      const f = await fixture('never-run');
+      const byHand = await task(f, { engine: 'opencode', provider: ORBIT_MODELS_PROVIDER_SLUG });
+      const byItself = await task(f, { engine: 'opencode', provider: ORBIT_MODELS_PROVIDER_SLUG, autoRunWhenReady: true });
+      const unpinned = await task(f);
+      assert.equal(await holdOf(f, byHand), null, 'nothing holds it while there is free use');
+      try {
+        await stop(f);
+        // An account without the credit is not given Orbit's model by default, so only a pin puts a task on it.
+        for (const id of code === 'ORBIT_MODELS_CREDIT_NONE' ? [byHand, byItself] : [byHand, byItself, unpinned]) {
+          const hold = await holdOf(f, id);
+          assert.deepEqual([hold?.kind, hold?.code, hold?.reason], ['ORBIT_MODELS_STOPPED', code, reason]);
+        }
+        await assert.rejects(tasks.execute(f.ownerId, byHand, undefined, randomUUID()));
+        assert.equal(await db.session.count({ where: { taskId: byHand } }), 0);
+        process.env[ORBIT_MODELS_FLAG] = 'false';
+        assert.equal(await holdOf(f, byHand), null, 'with the switch off nothing is said');
+      } finally {
+        process.env[ORBIT_MODELS_FLAG] = 'true';
+        delete process.env[ORBIT_MODELS_FREE_DAILY_LIMIT_ENV];
+      }
+    });
+  }
 });

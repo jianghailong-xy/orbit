@@ -10120,7 +10120,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         mayBeSweepCandidate(task)
           ? this.signInHolds(ownerId, Prisma.sql`t.id = ${task.id}::uuid`)
           : new Map<string, SignInHold>(),
-        this.mayHoldRun(task).then((may) => (may ? this.accountHold(ownerId, task, routeReads, placement) : null)),
+        this.shownHold(ownerId, task, routeReads, placement),
       ]);
     const dependencyState = computeDependencyState(dependencyFacts.get(id) ?? []);
     // The session facts of every run, from the function every other session payload reads
@@ -17379,6 +17379,22 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       this.logger.warn(`task ${task.id}: account hold not read: ${(e as Error)?.message ?? e}`);
       return null;
     }
+  }
+
+  /**
+   * The hold one task's read shows. Besides those mayHoldRun asks for, a task started by hand that has never run says what a
+   * start would be refused with for Orbit's free use, and no other hold.
+   */
+  private async shownHold(
+    ownerId: string,
+    task: Parameters<TasksService['accountHold']>[1] & Parameters<typeof mayBeSweepCandidate>[0] & { sessions?: readonly unknown[] },
+    reads: TaskRouteReads,
+    placement?: TaskMachineStart,
+  ): Promise<ModelRoutingHold | null> {
+    if (await this.mayHoldRun(task)) return this.accountHold(ownerId, task, reads, placement);
+    if (!orbitModelsEnabled() || task.sessions?.length || !mayBeSweepCandidate({ ...task, autoRunWhenReady: true })) return null;
+    const hold = await this.accountHold(ownerId, task, reads, placement);
+    return hold?.kind === 'ORBIT_MODELS_STOPPED' ? hold : null;
   }
 
   /** Whether the task read asks accountHold: a task the sweep starts, or one started by hand that Orbit models stopped. */
