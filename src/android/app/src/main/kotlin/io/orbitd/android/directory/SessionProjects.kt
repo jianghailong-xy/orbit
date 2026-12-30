@@ -300,6 +300,10 @@ object SessionProjectGrouping {
                     SessionProjectRow.CoordinatorDown.FAILED -> SessionLine(CoordinatorDownCopy.coordinatorFailed(l10n), SessionLine.Tone.FAILED)
                     SessionProjectRow.CoordinatorDown.RETRYING -> SessionLine(CoordinatorDownCopy.coordinatorRetrying(l10n), SessionLine.Tone.PREVIEW)
                 } to SessionProjectRow.Target.Session(coordinator.id)
+                // An exception stays open until its work lands, so its age says nothing about the landing under way
+                // (docs/mocks/project-row-landing-first).
+                landing != null && held != null && !landingHeldByConflict(summary?.obj("integration")) ->
+                    landing to (coordinator?.let { SessionProjectRow.Target.Session(it.id) } ?: SessionProjectRow.Target.Project(membership.projectId))
                 coordinator != null && held != null -> SessionLine(listOfNotNull(SessionProjectCopy.coordinatorLead(held.text("leadKind"), l10n),
                     ProjectAttention.elapsedLabel(held.text("oldestWaitingSince"), now, l10n)).joinToString(" · "), SessionLine.Tone.RUNNING) to
                     SessionProjectRow.Target.Session(coordinator.id)
@@ -587,6 +591,14 @@ object CoordinatorDownCopy {
     fun coordinatorRetrying(l10n: OrbitL10n) = l10n.t(Sessions.projectCoordinatorRetrying)
     val pausedCoordinatorEnded: String get() = pausedCoordinatorEnded(en)
     fun pausedCoordinatorEnded(l10n: OrbitL10n) = l10n.t(Sessions.projectCoordinatorEnded)
+}
+
+/** Whether the landing line speaks of a queued job a merge conflict holds: the coordinator's exception is then why nothing moves, so it
+ * keeps the row. A live candidate is what the line speaks of instead of the job. Web: `landingHeldByConflict`. */
+private fun landingHeldByConflict(integration: JsonObject?): Boolean {
+    if (ProjectListActiveCandidate.fromIntegration(integration)?.isTerminal == false) return false
+    val job = integration?.obj("inFlight") ?: return false
+    return job.text("state") == "QUEUED" && job.obj("blockingReason")?.text("code") == "WAITING_MAIN_SYNC"
 }
 
 /** Sidebar row stage and quiet copy for Agent-First Landing `activeCandidate` (Web/Apple Phase 2 parity).

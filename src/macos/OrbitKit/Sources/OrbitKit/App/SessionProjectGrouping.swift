@@ -423,6 +423,12 @@ public enum SessionProjectGrouping {
                 ? SessionLine(text: words.coordinatorFailed, tone: .failed)
                 : SessionLine(text: words.coordinatorRetrying, tone: .preview)
             target = .session(coordinator.id)
+        } else if let landing, summary?.attention?.coordinatorItems != nil,
+                  !SessionProjectCopy.landingHeldByConflict(summary?.integration) {
+            // An exception stays open until its work lands, so its age says nothing about the landing
+            // under way (docs/mocks/project-row-landing-first).
+            selectedLine = landing
+            target = coordinator.map { .session($0.id) } ?? .project(projectID)
         } else if let coordinator, let held = summary?.attention?.coordinatorItems {
             let copy = SessionProjectCopy.coordinatorLead(held.leadKind, l10n: l10n)
             let age = ProjectAttention.elapsedLabel(held.oldestWaitingSince, now: now).map(l10n.spanWords)
