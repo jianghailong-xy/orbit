@@ -3254,6 +3254,17 @@ func (t *Transport) mergeSession(callerSessionID, orchestrationToken, id string,
 	return out, err
 }
 
+// queuedMerge acts on a merge that waits behind a hold: "cancel" takes it out of the line, "include-newer"
+// lets it take in the commits made since it was queued.
+func (t *Transport) queuedMerge(callerSessionID, orchestrationToken, id, action string) (json.RawMessage, error) {
+	if err := validatePathSegmentID(id); err != nil {
+		return nil, err
+	}
+	var out json.RawMessage
+	err := t.doOrchestration("POST", "/runner/sessions/"+url.PathEscape(id)+"/queued-merge/"+action, nil, &out, callerSessionID, orchestrationToken)
+	return out, err
+}
+
 // recordMergeReceipt files one merge of a session's branch (§13.7). Plain runner credential, no
 // orchestration header: it records work that already happened rather than asking another session's
 // runner to do anything, so requiring an orchestration grant would mean the deployments that most

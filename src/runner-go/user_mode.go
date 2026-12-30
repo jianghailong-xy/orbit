@@ -95,6 +95,7 @@ var userModeActions = map[string]string{
 	"session send":           "",
 	"session interrupt":      "",
 	"session merge":          "",
+	"session merge-cancel":   "",
 	"session merge-receipt":  "",
 	"session merge-receipts": "",
 	"session end":            "",
@@ -543,6 +544,7 @@ type sessionTransport interface {
 	sendSessionMessage(callerSessionID, orchestrationToken, id string, body interface{}) (json.RawMessage, error)
 	interruptSession(callerSessionID, orchestrationToken, id string, body interface{}) (json.RawMessage, error)
 	mergeSession(callerSessionID, orchestrationToken, id string, body interface{}, timeout time.Duration) (json.RawMessage, error)
+	queuedMerge(callerSessionID, orchestrationToken, id, action string) (json.RawMessage, error)
 	recordMergeReceipt(id string, body interface{}) (json.RawMessage, error)
 	listMergeReceipts(id string, limit int) (json.RawMessage, error)
 	endSession(callerSessionID, orchestrationToken, id string) (json.RawMessage, error)
@@ -637,6 +639,10 @@ func (u *userTransport) mergeSession(_, _ string, id string, body interface{}, t
 		return nil, err
 	}
 	return u.doWithin(http.MethodPost, "/sessions/"+url.PathEscape(id)+"/merge", body, timeout)
+}
+
+func (u *userTransport) queuedMerge(_, _, id, action string) (json.RawMessage, error) {
+	return u.at(http.MethodPost, "/sessions", id, "/queued-merge/"+action, nil)
 }
 
 func (u *userTransport) recordMergeReceipt(id string, body interface{}) (json.RawMessage, error) {

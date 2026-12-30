@@ -2068,6 +2068,13 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 		if id == "" {
 			return toolResult("sessionId is required", true)
 		}
+		if getBool(args, "includeNewer") {
+			raw, err := s.t.queuedMerge(s.sessionID, s.orchestrationToken, id, "include-newer")
+			if err != nil {
+				return toolResult("include newer commits failed: "+err.Error(), true)
+			}
+			return toolResult(prettyJSON(raw), false)
+		}
 		wait, err := getBoundedOptionalNumber(args, "waitSeconds", maxMergeWaitSeconds)
 		if err != nil {
 			return toolResult(err.Error(), true)
@@ -2089,6 +2096,20 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 			return toolResult("merge session failed: "+err.Error(), true)
 		}
 		return toolResult(prettyJSON(withMergePendingCall(raw)), false)
+
+	case "session_merge_cancel":
+		if !s.orchestrationEnabled() {
+			return toolResult(orchestrationOffMsg, true)
+		}
+		id := getString(args, "sessionId")
+		if id == "" {
+			return toolResult("sessionId is required", true)
+		}
+		raw, err := s.t.queuedMerge(s.sessionID, s.orchestrationToken, id, "cancel")
+		if err != nil {
+			return toolResult("cancel queued merge failed: "+err.Error(), true)
+		}
+		return toolResult(prettyJSON(raw), false)
 
 	case "session_end":
 		if !s.orchestrationEnabled() {

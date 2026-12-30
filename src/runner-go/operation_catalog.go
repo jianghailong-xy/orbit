@@ -3045,12 +3045,18 @@ func buildOperationCatalog() []*operation {
 			},
 			map[string]interface{}{
 				"name":        "session_merge",
-				"description": "Merge a session's git worktree branch into its target branch (default: the runner's main/master). Only for worktree-isolated sessions; fails cleanly on conflict. On a project with a sealed PLATFORM landing policy, agent-requested merges targeting upstreamRef are refused with MERGE_REFUSED_LANDING_POLICY — use landing_submit_candidate instead. Without waitSeconds this only QUEUES the merge: the reply is outcome PENDING with no receipt, and its next names the read to make (session_get after afterSeconds, or merge_receipts) — it never says the merge worked. With waitSeconds the reply waits for the outcome and carries the receipt itself. A merge does not wait for the session's turn: it lands what the branch has committed when it starts, so commit first, and a session can merge itself mid-turn and wait for its own receipt. Only on a runner too old to merge beside a turn is a session's merge of itself queued for when its turn ends (mergeAfterTurn, or outcome AFTER_TURN with waitSeconds), with merge_receipts holding the outcome afterwards.",
+				"description": "Merge a session's git worktree branch into its target branch (default: the runner's main/master). Only for worktree-isolated sessions; fails cleanly on conflict. On a project with a sealed PLATFORM landing policy, agent-requested merges targeting upstreamRef are refused with MERGE_REFUSED_LANDING_POLICY — use landing_submit_candidate instead. Without waitSeconds this only QUEUES the merge: the reply is outcome PENDING with no receipt, and its next names the read to make (session_get after afterSeconds, or merge_receipts) — it never says the merge worked. With waitSeconds the reply waits for the outcome and carries the receipt itself. When a landing holds the target branch, the merge waits in its line and the reply is outcome QUEUED_BEHIND_HOLD at once, with or without waitSeconds. It is not an error: it names the commit that will go in, its position and when the hold ends, and Orbit merges that commit when its turn comes and wakes the session that asked. End your turn; do not wait, poll or merge again. A merge does not wait for the session's turn: it lands what the branch has committed when it starts, so commit first, and a session can merge itself mid-turn and wait for its own receipt. Only on a runner too old to merge beside a turn is a session's merge of itself queued for when its turn ends (mergeAfterTurn, or outcome AFTER_TURN with waitSeconds), with merge_receipts holding the outcome afterwards.",
 				"inputSchema": obj(map[string]interface{}{
 					"sessionId":    sessionIDProp,
 					"targetBranch": str,
 					"waitSeconds":  map[string]interface{}{"type": "integer", "minimum": 1, "maximum": maxMergeWaitSeconds, "description": fmt.Sprintf("Wait up to this many seconds (1-%d) for the merge to finish, and return its receipt inline: result, landed, the target tip it produced, and every conflicting path when it conflicted. The runner picks a queued merge up on its NEXT HEARTBEAT, which ticks every 30 seconds, so a wait under that reports no outcome even for a merge that then succeeds — 60 is a sane floor. Running out of wait is not a failure and never claims one: the reply says it has no outcome, names the operation, and points at merge_receipts. Omitted, the merge is only queued.", maxMergeWaitSeconds)},
+					"includeNewer": map[string]interface{}{"type": "boolean", "description": "Only for a merge that already waits behind a hold: include the commits made since it was queued. It keeps its place in the line, and the reply has its queuedMerge. No other argument applies."},
 				}, "sessionId"),
+			},
+			map[string]interface{}{
+				"name":        "session_merge_cancel",
+				"description": "Take a session's merge that waits behind a hold (session_merge answered QUEUED_BEHIND_HOLD) out of the line. Nothing is merged and the branch is not touched. Use it when the work must be tested on the new target first: cancel, then watch_create with the holdId as a LANDING_HOLD target and the leaf LANDING_HOLD_FREE, and merge again after testing. Refused with NO_QUEUED_MERGE when nothing waits, for example because its turn has come.",
+				"inputSchema": obj(map[string]interface{}{"sessionId": sessionIDProp}, "sessionId"),
 			},
 			map[string]interface{}{
 				"name":        "session_end",
@@ -3351,7 +3357,7 @@ func watchToolDescriptors(obj func(map[string]interface{}, ...string) map[string
 	predicateVersionProp := map[string]interface{}{
 		"type": "integer",
 		"enum": watchPredicateVersions,
-		"description": "The grammar version the predicate is written in: 1, 2, 3 or 4, as described under predicate. Omit it " +
+		"description": "The grammar version the predicate is written in: 1 to 5, as described under predicate. Omit it " +
 			"and the lowest version that has every term the predicate uses is sent.",
 	}
 	keyProp := map[string]interface{}{"type": "string", "minLength": 1, "maxLength": 200, "description": watchIdempotencyKeyDescription}
@@ -3380,7 +3386,7 @@ func watchToolDescriptors(obj func(map[string]interface{}, ...string) map[string
 					"minItems": 1,
 					"maxItems": watchMaxTargets,
 					"items": obj(map[string]interface{}{
-						"kind": map[string]interface{}{"type": "string", "enum": []string{"TASK", "SESSION"}},
+						"kind": map[string]interface{}{"type": "string", "enum": []string{"TASK", "SESSION", "LANDING_HOLD"}},
 						"id":   map[string]interface{}{"type": "string"},
 					}, "kind", "id"),
 					"description": "The tasks and sessions to watch, by id. The set is fixed when the watch is made: to wait " +
@@ -4388,7 +4394,8 @@ var sessionCLICapabilities = []cliCapabilitySpec{
 	{Tool: "session_send", Argv: []string{"orbit", "session", "send"}, Usage: "orbit session send SESSION_ID (--message TEXT | --message-file -) [--client-turn-id ID] [--resume-if-ended] [--expect-reply [--reply-options JSON] [--reply-within-seconds N]] [--json]", Arguments: []string{"[session-id] (required)", "--message <text> | --message-file - (required)", "--client-turn-id <id>", "--resume-if-ended", "--expect-reply", "--reply-options <json array of {label, description}>", "--reply-within-seconds <n> (60-2592000)", "--json"}, Mutates: true},
 	{Tool: "session_reply", Argv: []string{"orbit", "session", "reply"}, Usage: "orbit session reply REQUEST_ID (--message TEXT | --message-file - | --option N | --answers-json FILE) [--json]", Arguments: []string{"[request-id] (required)", "--message <text> | --message-file -", "--option <n>", "--answers-json <file|->", "--json"}, Mutates: true},
 	{Tool: "session_interrupt", Argv: []string{"orbit", "session", "interrupt"}, Usage: "orbit session interrupt SESSION_ID [--message TEXT | --message-file -] [--client-turn-id ID] [--json]", Arguments: []string{"[session-id] (required)", "--message <text> | --message-file -", "--client-turn-id <id>", "--json"}, Mutates: true},
-	{Tool: "session_merge", Argv: []string{"orbit", "session", "merge"}, Usage: "orbit session merge SESSION_ID [--target-branch BRANCH] [--wait-seconds N] [--json]", Arguments: []string{"[session-id] (required)", "--target-branch <branch>", "--wait-seconds <n> (1-300; wait for the outcome and return the receipt instead of just queueing)", "--json"}, Mutates: true},
+	{Tool: "session_merge", Argv: []string{"orbit", "session", "merge"}, Usage: "orbit session merge SESSION_ID [--target-branch BRANCH] [--wait-seconds N] [--include-newer] [--json]", Arguments: []string{"[session-id] (required)", "--target-branch <branch>", "--wait-seconds <n> (1-300; wait for the outcome and return the receipt instead of just queueing)", "--include-newer (only for a merge that waits behind a hold: include the commits made since)", "--json"}, Mutates: true},
+	{Tool: "session_merge_cancel", Argv: []string{"orbit", "session", "merge-cancel"}, Usage: "orbit session merge-cancel SESSION_ID [--json]", Arguments: []string{"[session-id] (required)", "--json"}, Mutates: true},
 	{Tool: "session_end", Argv: []string{"orbit", "session", "end"}, Usage: "orbit session end SESSION_ID [--json]", Arguments: []string{"[session-id] (required)", "--json"}, Mutates: true},
 	{Tool: "session_move", Argv: []string{"orbit", "session", "move"}, Usage: "orbit session move SESSION_ID [--workspace-id ID] [--folder-id ID | --no-folder] [--json]", Arguments: []string{"[session-id] (required)", "--workspace-id <id>", "--folder-id <id>", "--no-folder", "--json"}, Mutates: true},
 	{Tool: "session_complete", Argv: []string{"orbit", "session", "complete"}, Usage: "orbit session complete SESSION_ID [--json]", Arguments: []string{"[session-id] (required)", "--json"}, Mutates: true},
@@ -5417,6 +5424,10 @@ var catalogMetadata = map[string]operationMeta{
 		Object: objectSession,
 		Intent: "Merge a session's branch into its target.",
 		Risk:   riskHigh,
+	},
+	"session_merge_cancel": {
+		Object: objectSession,
+		Intent: "Take a merge that waits behind a hold out of the line.",
 	},
 	"session_end": {
 		Object: objectSession,

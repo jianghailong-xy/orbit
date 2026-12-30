@@ -935,6 +935,7 @@ let agentToolsGuideJSON = #"""
         "session_interrupt",
         "session_list",
         "session_merge",
+        "session_merge_cancel",
         "session_move",
         "session_reply",
         "session_search",
