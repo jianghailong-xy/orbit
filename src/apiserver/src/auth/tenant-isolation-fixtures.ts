@@ -825,7 +825,8 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
         expiresAt: new Date(Date.now() + 600_000),
       },
     });
-    const feishuSetupUserCode = `FS${createHash('sha256').update(`${name}-${RUN}`).digest('hex').slice(0, 3).toUpperCase().replace(/0/g, '2').replace(/1/g, '3')}-7K8M9`;
+    const setupCode = createHash('sha256').update(`${name}-${RUN}`).digest('hex').toUpperCase().replace(/0/g, '2').replace(/1/g, '3');
+    const feishuSetupUserCode = `FS${setupCode.slice(0, 3)}-${setupCode.slice(3, 8)}`;
     await db.feishuSetupSession.create({
       data: {
         userCode: feishuSetupUserCode,
