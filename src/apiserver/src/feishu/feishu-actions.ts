@@ -85,6 +85,8 @@ export const FEISHU_INFRASTRUCTURE = [
   // The alert cards' own machinery (push/feishu-transport.ts): a click draws the card it was made on (§7.4).
   'FeishuTransport',
   'ControlPlaneLeader',
+  // Where the module hears that a session settled (FeishuFailures): it only listens.
+  'RealtimeService',
   // The Agent-First setup handoff (docs/design/feishu-agent-setup.md): the module's own services, reached only from
   // the owner's JwtAuthGuard routes and the device-code poll, never from a Feishu event.
   'FeishuSetupSessionsService',

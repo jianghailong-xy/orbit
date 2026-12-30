@@ -13,8 +13,9 @@ import Foundation
    ONLY A RASTER IMAGE IS EVER DRAWN
    ---------------------------------
    Every byte here was written by whoever submitted the evidence. `isPicture` is the one test for
-   what gets decoded into a picture, and everything else, SVG and HTML included, is a tile that saves
-   or shares the file. Nothing here opens a file or renders one in a web view.
+   what gets decoded into a picture. A Markdown file (`isMarkdown`) is read as text by the app's own
+   Markdown reader. Everything else, SVG and HTML included, is a tile that saves or shares the file,
+   and nothing here renders one in a web view.
 
    WHAT OUTLIVES THE BYTES
    -----------------------
@@ -417,6 +418,13 @@ public enum EvidenceFiles {
     public static func isPicture(_ file: EvidenceFile) -> Bool {
         guard !isGone(file), let type = file.mimeType else { return false }
         return isRasterImage(type)
+    }
+
+    /// Whether this file opens in the Markdown reader. By its name alone: an HTML page labelled as Markdown
+    /// is still only saved.
+    public static func isMarkdown(_ file: EvidenceFile) -> Bool {
+        guard !isGone(file), !isPicture(file) else { return false }
+        return TextFilePreview.markdownExtensions.contains((saveName(file) as NSString).pathExtension.lowercased())
     }
 
     /// The label on a tile with no picture: `HTML`, `JSON`, `FILE`.
