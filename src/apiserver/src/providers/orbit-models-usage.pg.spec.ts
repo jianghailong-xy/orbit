@@ -20,7 +20,8 @@ import 'reflect-metadata';
 
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { createServer, request as httpRequest, type Server, type ServerResponse } from 'node:http';
+import { subscribe, unsubscribe } from 'node:diagnostics_channel';
+import { createServer, request as httpRequest, type ClientRequest, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { connect, type AddressInfo } from 'node:net';
 import test from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -905,15 +906,21 @@ suite('orbit_model_usage: holds, settlement, expiry, peak pricing, erasure and a
         storedPrice: FLASH_USD, heldMaxTokens: settledAfterExpiry.heldMaxTokens, heldAmount: settledAfterExpiry.heldAmount, sentAt: settledAfterExpiry.sentAt,
       }, { kind: 'SETTLED', cachedInputTokens: 99_999n, inputTokens: 99_999n, outputTokens: 99_999n }), false);
 
-      // 3. Request exceeding maxRequestMs is terminated and settled once for tokens received so far.
+      // 3. Request exceeding maxRequestMs is terminated and settled once for tokens received so far. The limit is passed on
+      //    the spec's clock, once the client has all three deltas, so a slow machine cannot reach it before they arrive.
       now = t0;
-      gateway.maxRequestMs = 120;
+      const atLimit = new Date(t0.getTime() + origMax);
       sent = [];
       handler = (res) => {
         res.writeHead(200, { 'content-type': 'text/event-stream' });
         res.write(msgStart(1_500, 0) + textDelta('1') + textDelta('2') + textDelta('3'));
       };
-      const timed = await postMessage(token, baseBody).catch(() => undefined);
+      let relayed = '';
+      const timedReq = postMessage(token, baseBody, { onData: (chunk) => { relayed += chunk; } }).catch(() => undefined);
+      await waitUntil('three deltas relayed', () => relayed.endsWith(textDelta('3')), 60_000);
+      assert.equal((await usageRowsForSession(sessionId))[2].state, 'HELD');
+      now = atLimit;
+      const timed = await timedReq;
       assert.ok(timed === undefined || timed.status === 200);
       await waitUntil('max-duration upstream closed', () => sent.length === 1 && sent[0].isClosed());
       await waitUntil('max-duration row settled', async () => (await usageRowsForSession(sessionId)).length === 3 && (await usageRowsForSession(sessionId))[2].state === 'SETTLED');
@@ -922,16 +929,28 @@ suite('orbit_model_usage: holds, settlement, expiry, peak pricing, erasure and a
       assert.equal(maxRow.input_tokens, '1500');
       assert.equal(maxRow.output_tokens, '3');
       assert.equal(maxRow.charged_amount, maxWant.toString());
+      assert.deepEqual(maxRow.ended_at, atLimit);
+      assert.equal(await db.llmUsage.count({ where: { sessionId } }), 3);
 
       // 4. The limit on an answer DeepSeek has sent whole to a client that reads nothing: settled at the limit, while the
-      //    client is still there.
-      gateway.maxRequestMs = 1_500;
+      //    client is still there. The limit is passed on the spec's clock, once the gateway has the whole answer.
+      now = t0;
       sent = [];
+      let toClient: ServerResponse | undefined;
+      app.getHttpServer().once('request', (_req: IncomingMessage, res: ServerResponse) => { toClient = res; });
+      let fromUpstream: IncomingMessage | undefined;
+      const onUpstreamAnswer = (message: unknown) => {
+        const { request, response } = message as { request: ClientRequest; response: IncomingMessage };
+        if (request.path === '/v1/messages') fromUpstream = response;
+      };
+      subscribe('http.client.response.finish', onUpstreamAnswer);
+      let endAnswer!: () => void;
+      const clientFull = new Promise<void>((resolve) => { endAnswer = resolve; });
       handler = async (res) => {
         res.writeHead(200, { 'content-type': 'text/event-stream' });
         // One event larger than the sockets hold, so the client's side is full; then the end, which the gateway has but is not read.
         res.write(msgStart(1_500, 0) + textDelta('x'.repeat(8 * 1024 * 1024)));
-        await sleep(200);
+        await clientFull;
         res.end(msgEnd(7, 1_500, 0));
       };
       const payload = JSON.stringify(baseBody);
@@ -942,13 +961,51 @@ suite('orbit_model_usage: holds, settlement, expiry, peak pricing, erasure and a
       slow.pause();
       slow.write(`POST /api/gw/models/v1/messages HTTP/1.1\r\nhost: orbit\r\nx-api-key: ${token}\r\ncontent-type: application/json\r\ncontent-length: ${Buffer.byteLength(payload)}\r\n\r\n${payload}`);
       const slowRow = async () => (await usageRowsForSession(sessionId))[3];
+      try {
+        // Written on by the gateway, and more than the client's side takes: the large event has been counted.
+        await waitUntil('the client\'s side full', () => (toClient?.writableLength ?? 0) > 1024 * 1024, 60_000);
+        endAnswer();
+        await waitUntil('the whole answer at the gateway', () => fromUpstream?.complete === true, 60_000);
+      } finally {
+        unsubscribe('http.client.response.finish', onUpstreamAnswer);
+      }
+      assert.equal(fromUpstream?.readableEnded, false, 'the gateway has not read the end');
+      assert.equal((await slowRow()).state, 'HELD');
+      now = atLimit;
       await waitUntil('the unread answer settled at the limit', async () => (await slowRow())?.state === 'SETTLED');
       assert.equal(clientClosed, false, 'the client had not left');
+      assert.equal(slow.bytesRead, 0, 'the client had read nothing');
       assert.equal(sent[0].isClosed(), false, 'DeepSeek had sent the whole answer');
       const settledSlow = await slowRow();
       assert.equal(settledSlow.input_tokens, '1500');
       assert.equal(settledSlow.output_tokens, '1');
+      assert.deepEqual(settledSlow.ended_at, atLimit);
+      await waitUntil('the client let go', () => toClient!.destroyed);
+      assert.equal(await db.llmUsage.count({ where: { sessionId } }), 4);
       slow.destroy();
+
+      // 5. The limit's own timer, with the spec's clock standing still. DeepSeek answers only after the request has ended,
+      //    so the outcome is the same however slow the machine is.
+      now = t0;
+      gateway.maxRequestMs = 50;
+      sent = [];
+      let answerLate!: () => void;
+      const ended = new Promise<void>((resolve) => { answerLate = resolve; });
+      handler = async (res) => {
+        await ended;
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.write(msgStart(1_500, 0) + textDelta('late'));
+      };
+      const unanswered = await postMessage(token, baseBody);
+      assert.equal(unanswered.status, 529);
+      const unansweredRow = (await usageRowsForSession(sessionId))[4];
+      assert.equal(unansweredRow.state, 'RELEASED');
+      assert.equal(unansweredRow.expired_at, null);
+      assert.equal(unansweredRow.charged_amount, '0');
+      answerLate();
+      await waitUntil('the late answer closed', () => sent.length === 1 && sent[0].isClosed());
+      assert.equal((await usageRowsForSession(sessionId))[4].state, 'RELEASED');
+      assert.equal(await db.llmUsage.count({ where: { sessionId } }), 4);
     } finally {
       gateway.clock = defaultClock;
       gateway.holdCheckIntervalMs = origCheck;
