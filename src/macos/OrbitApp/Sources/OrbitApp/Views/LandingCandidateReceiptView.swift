@@ -118,6 +118,7 @@ struct LandingCandidateReceiptView: View {
 
     @Environment(\.openURL) private var openURL
     @Environment(\.l10n) private var l10n
+    @Environment(AppModel.self) private var app: AppModel?
     /// The card's words in the reader's language.
     private var inline: InlineLandingCopy.Words { InlineLandingCopy.Words(l10n) }
     private var review: OwnerReviewLandingCopy.Words { OwnerReviewLandingCopy.Words(l10n) }
@@ -999,7 +1000,7 @@ struct LandingCandidateReceiptView: View {
     }
 
     private var headerTitle: String {
-        if isDeclined { return OwnerReviewLanding.declinedTitle(candidate, now: now, l10n: l10n) }
+        if isDeclined { return OwnerReviewLanding.declinedTitle(candidate, now: now, l10n: l10n, reader: app?.teamReader) }
         if isAgentsFixing { return review.agentsFixingTitle }
         let count = max(candidate.sourceTaskIds.count, candidate.sourceCommits.count)
         if let reviewMode { return OwnerReviewLanding.title(reviewMode, branch: branch, taskCount: count, l10n: l10n) }
@@ -2682,7 +2683,7 @@ extension LandingCandidateReceiptView {
                 Image(systemName: "minus.circle")
                     .font(.orbitSubtext)
                     .foregroundStyle(.secondary)
-                Text(OwnerReviewLanding.declinedTitle(candidate, now: now, l10n: l10n))
+                Text(OwnerReviewLanding.declinedTitle(candidate, now: now, l10n: l10n, reader: app?.teamReader))
                     .font(.orbitSubtext.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)

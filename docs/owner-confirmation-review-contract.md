@@ -827,7 +827,7 @@ answers?: Array<{ key: string; option?: number | null; text?: string | null }>;
 
 **L5（推送）**：PROBLEMS 记录提交后，如果任务此刻是 DONE，就调 `PushService.notifyConfirmationProblems(recordId)` 给 owner 的设备推一条：
 - 标题是任务标题；
-- 正文写 `1 problem found after you confirmed` 或 `<N> problems found after you confirmed`；
+- 正文写 `1 problem found after this was confirmed` 或 `<N> problems found after this was confirmed`；
 - 点开进入执行会话里的那条回执。
 
 每条 PROBLEMS 记录只推一次（每份请求也至多一条）。正文全是 Orbit 的话，不带审查方写的字。不计入角标，因为已结算的任务不算问题。推送是提交之后的尽力而为：进程死在提交和推送之间，这一条就丢了，不补。PROBLEMS 记录和回执还在，任务面板与执行会话里都看得到。
@@ -973,7 +973,8 @@ owner 确认卡的署名提示改为 `Orbit composed this card and authorised it
 | `Not shown to you — the recommended answer was recorded.` | 回执里 `NOT_SHOWN` 的答案旁 | 新 |
 | `Before the review came in` | 回执 | 新（效果图原文） |
 | `It will show here when it comes in.` | 回执下仍在审查中的审查栏 | 新 |
-| `1 problem found after you confirmed` / `<N> problems found after you confirmed` | 回执首行、推送正文 | 新 |
+| `1 problem found after you confirmed` / `<N> problems found after you confirmed` | 回执首行 | 新 |
+| `1 problem found after this was confirmed` / `<N> problems found after this was confirmed` | 推送正文（收件人不一定是确认的人） | 新 |
 | `Review requested`、`Due <HH:MM>` | 审查方会话里的卡片 | 新 |
 | `You confirmed`、`Your answers, sent to this reviewer`、`What the reviewer was told` | 审查方会话里 owner 答案那一轮的卡片（Q5 第 2 条） | 新 |
 | `Orbit composed this card and authorised its buttons. Anything an agent wrote is shown in a box that names who wrote it.` | 确认卡的署名提示 | 新 |

@@ -923,6 +923,8 @@ struct WikiBandRows {
     var now: Date = Date()
     var actions = WikiBandActions()
     var l10n: OrbitL10n = OrbitL10n(.en)
+    /// The team the changes are read in; nil in a personal account.
+    var reader: TeamAccounts.Reader? = nil
 
     /// A band's heading, as the first row of its band rather than a section header: a plain list pins
     /// its section headers, and on iOS 26 a pinned header has no backing, so it drew over the rows
@@ -979,7 +981,7 @@ struct WikiBandRows {
     func changeRow(_ item: WikiTimelineItem, new: Bool? = nil) -> some View {
         let ended = item.status == .retired || item.status == .superseded || item.status == .rejected
         let kind = item.kind.map({ WikiCopy.kindLabel($0, l10n: l10n) }) ?? ""
-        let line = [WikiLogic.changeVerb(item, l10n: l10n), kind].filter { !$0.isEmpty }.joined(separator: " · ")
+        let line = [WikiLogic.changeVerb(item, l10n: l10n, reader: reader), kind].filter { !$0.isEmpty }.joined(separator: " · ")
         let marked = item.appliedByMode != nil && !ended && (item.trust == .auto || item.trust == .unreviewed)
         return Button {
             if let id = item.entryId { actions.openEntry(id) }
@@ -1126,6 +1128,7 @@ struct WikiEntryActions {
 /// Retire…, Copy link) are the bar's trailing controls.
 struct WikiEntryPage: View {
     @Environment(\.l10n) private var l10n
+    @Environment(AppModel.self) private var app: AppModel?
     let detail: WikiEntryDetail
     var now: Date = Date()
     /// A session's title, when this client holds one; the row falls back to the id.
@@ -1289,7 +1292,7 @@ struct WikiEntryPage: View {
         let verification = detail.verification
         let line = WikiModeLogic.checkedLine(verdict: verification?.verdict, model: verification?.model,
                                              evidence: verification?.evidence, tainted: entry.tainted == true,
-                                             who: current.map { historyWord($0.authorKind) },
+                                             who: current.map(historyWord),
                                              when: current?.createdAt.flatMap { RelativeTime.format($0, now: now) }, l10n: l10n)
         return HStack(alignment: .top, spacing: 8) {
             Image(systemName: banner.tone == .amber ? "globe" : banner.tone == .green ? "checkmark.circle" : "info.circle")
@@ -1314,9 +1317,9 @@ struct WikiEntryPage: View {
     }
 
     /// Who wrote a revision, in the History section's own words.
-    private func historyWord(_ kind: WikiAuthorKind?) -> String {
-        switch kind {
-        case .owner?:       return WikiCopy.historyConfirmedBy(l10n)
+    private func historyWord(_ revision: WikiRevision) -> String {
+        switch revision.authorKind {
+        case .owner?:       return WikiCopy.historyConfirmedBy(l10n, by: app?.teamReader?.decidedBy(revision.authorUserId, l10n: l10n))
         case .maintenance?: return WikiCopy.historyMaintenance(l10n)
         case .system?:      return WikiCopy.historySystem(l10n)
         default:            return WikiCopy.historyProposedBy(l10n)
@@ -1525,13 +1528,7 @@ struct WikiEntryPage: View {
     /// One revision: its number, who wrote it, and when — the newest with the way back to the one
     /// before it.
     private func historyRow(_ revision: WikiRevision, next: WikiRevision?) -> some View {
-        let word: String
-        switch revision.authorKind {
-        case .owner?:       word = WikiCopy.historyConfirmedBy(l10n)
-        case .maintenance?: word = WikiCopy.historyMaintenance(l10n)
-        case .system?:      word = WikiCopy.historySystem(l10n)
-        default:            word = WikiCopy.historyProposedBy(l10n)
-        }
+        let word = historyWord(revision)
         let number = revision.revision ?? 0
         var meta = revision.createdAt.flatMap { RelativeTime.format($0, now: now) } ?? ""
         if let older = next?.revision {

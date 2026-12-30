@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.orbitd.android.R
 import io.orbitd.android.navigation.OrbitRoute
+import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.ui.LocalOrbitColors
 import java.time.Instant
 import io.orbitd.android.ui.OrbitDropdownMenu
@@ -94,7 +95,7 @@ internal fun WikiPlanPage(route: OrbitRoute, state: WikiPlanState, shown: WikiPl
     }
     // The version in force, which a change was proposed against.
     val changesBase = remember(state.confirmed) { state.confirmed?.let(WikiPlanLogic::fromVersion) }
-    val metaLine = if (shown != null) WikiPlanLogic.meta(shown, open ?: state.job, if (inForce) written else null).joinToString(" · ")
+    val metaLine = if (shown != null) WikiPlanLogic.meta(shown, open ?: state.job, if (inForce) written else null, reader = LocalAccounts.current.reader).joinToString(" · ")
         else (open ?: failed)?.let { WikiPlanLogic.jobHead(it) } ?: WikiPlanCopy.none(l10n)
     LazyColumn(Modifier.fillMaxSize().testTag("wiki-plan-page"), contentPadding = PaddingValues(bottom = 24.dp)) {
         WikiPlanLogic.PageSection.entries.forEach { section ->

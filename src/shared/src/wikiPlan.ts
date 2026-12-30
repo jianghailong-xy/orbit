@@ -370,6 +370,8 @@ export interface WikiPlanVersionSummary {
   docCount: number;
   createdAt: string;
   confirmedAt: string | null;
+  /** The person who confirmed it. Absent on servers that predate the field. */
+  confirmedByUserId?: string | null;
   supersededAt: string | null;
 }
 

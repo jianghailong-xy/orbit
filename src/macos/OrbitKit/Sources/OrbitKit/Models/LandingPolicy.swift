@@ -846,6 +846,8 @@ public struct ProjectLandingCandidate: Codable, Equatable, Sendable, Identifiabl
     public let candidatePatchDigest: String?
     /// True when a durable owner approval carried automatically from an ancestor candidate.
     public let approvalCarried: Bool
+    /// Who decided it, for a candidate its owner approved or declined.
+    public var decidedById: String? = nil
 
     /// Merge is drawn unless the server says the merge door would refuse it (choice 9A); missing reads as allowed.
     /// An approval already queued behind the landing ahead is not pressed twice.
@@ -1003,6 +1005,7 @@ public struct ProjectLandingCandidate: Codable, Equatable, Sendable, Identifiabl
         fastCarryFromBaseSha = try? c.decodeIfPresent(String.self, forKey: .fastCarryFromBaseSha)
         candidatePatchDigest = try? c.decodeIfPresent(String.self, forKey: .candidatePatchDigest)
         approvalCarried = (try? c.decodeIfPresent(Bool.self, forKey: .approvalCarried)) ?? false
+        decidedById = (try? c.decodeIfPresent(String.self, forKey: .decidedById)) ?? nil
     }
 }
 

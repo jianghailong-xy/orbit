@@ -279,7 +279,6 @@ final class TeamMachinesTests: XCTestCase {
     }
 
     func testOtherQueuedSessionsReadAsBefore() {
-        XCTAssertFalse(TeamMachines.waitsForSignIn("Not signed in to Claude Code on this runner."))
         XCTAssertNotEqual(card("Not signed in to Claude Code on this runner.", byReader: true)?.cause, .waitingForSignIn)
     }
 

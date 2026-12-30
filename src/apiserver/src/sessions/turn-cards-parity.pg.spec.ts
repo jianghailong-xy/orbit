@@ -518,7 +518,7 @@ test('a waiting turn is listed with the cards its echo is stored with, in both v
     const queued = (await sessions.listQueuedTurns(ownerId, filed.reviewer)).find((row) => row.turnId === told.id);
     assert.deepEqual(queued?.confirmationAnswers, {
       decisionId: decided.id, taskId: filed.taskId, title: 'the parity task the owner answers for',
-      decidedAt: queued?.confirmationAnswers?.decidedAt,
+      decidedAt: queued?.confirmationAnswers?.decidedAt, decidedById: ownerId,
       answers: [{ key: 'n1', question: 'Ship it behind the flag?', choice: 'Behind the flag', text: null, notShown: false }],
     });
     await assertSameCards('confirmationAnswers', filed.reviewer, told.id, { ahead, listedWhileHanded: true });
@@ -586,7 +586,7 @@ test('a waiting turn is listed with the cards its echo is stored with, in both v
     const queued = (await sessions.listQueuedTurns(ownerId, work.run)).find((row) => row.turnId === told.turnId);
     assert.deepEqual(queued?.evidenceSendBack, {
       decisionId: decision.id, taskId: work.taskId, title: 'the parity evidence sent back', revision: '1',
-      note: 'show the count before and after', by: 'SESSION', bySessionId: work.dispatcher,
+      note: 'show the count before and after', by: 'SESSION', decidedById: null, bySessionId: work.dispatcher,
       byTitle: 'files: the parity evidence sent back',
     });
     await assertSameCards('evidenceSendBack', work.run, told.turnId, { ahead, listedWhileHanded: true });

@@ -71,6 +71,7 @@ import { Dialog } from './ui/Dialog';
 import { ImagePreview } from './ui/ImagePreview';
 import { Textarea } from './ui/Textarea';
 import './LandingPolicy.css';
+import { useDecidedBy } from '../lib/teamAccount';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
@@ -705,6 +706,8 @@ export function CandidateReceiptCard({
   const isPriorityQueued = isQueuedToLand && (candidate.catchUpAttempt > 0 || Boolean(candidate.catchUpFromId));
   const approvalQueued = isAwaiting && candidate.approvalQueued === true;
   const isDeclined = candidate.state === 'DECLINED';
+  const decliner = useDecidedBy()(candidate.decidedById);
+  const declinedWords = decliner ? t('projects.landingReviewMemberDeclined', { name: decliner }) : REVIEW.YOU_DECLINED;
   const movedOn = staleCard || isLandingMovedOn(candidate);
   const coordinatorHeld = isAwaiting && candidate.reviewHolder === 'COORDINATOR';
 
@@ -1619,7 +1622,7 @@ export function CandidateReceiptCard({
     const pills = isDeclined || isLanded ? null : mode !== null ? ownerReviewStagePills(candidate, mode, t) : candidateStagePills(candidate, t);
     const declinedAt = isDeclined && candidate.settledAt ? decisionReceiptTime(candidate.settledAt, new Date(now), dateLocales(resolved)) : null;
     const title = isDeclined
-      ? (declinedAt ? `${REVIEW.YOU_DECLINED} · ${declinedAt}` : REVIEW.YOU_DECLINED)
+      ? (declinedAt ? `${declinedWords} · ${declinedAt}` : declinedWords)
       : agentsFixing ? REVIEW.AGENTS_FIXING_TITLE
       : mode !== null ? reviewTitle : isLanded ? COPY.LANDED_INTO(branch, taskCount, landedSha7) : headingTitle;
     const glyph = isDeclined ? (
@@ -1797,7 +1800,7 @@ export function CandidateReceiptCard({
         <div className="candidate-receipt-head">
           <div className="candidate-receipt-title">
             <span className="candidate-declined-mark" aria-hidden="true">✕</span>
-            <span>{at ? `${REVIEW.YOU_DECLINED} · ${at}` : REVIEW.YOU_DECLINED}</span>
+            <span>{at ? `${declinedWords} · ${at}` : declinedWords}</span>
           </div>
           <span className="candidate-status-pill is-declined">{REVIEW.DECLINED}</span>
         </div>

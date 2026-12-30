@@ -77,6 +77,7 @@ export interface RecordedOwnerDecision {
   note: string | null;
   decidedAt: Date;
   decidedByType: CreatorType;
+  decidedById: string;
   /** The request it answered; null for a confirmation pressed while no run was waiting. */
   requestId: string | null;
   /** The session the answered run reported in, where the receipt is drawn; null with `requestId`. */
@@ -378,6 +379,7 @@ export async function readOwnerConfirmation(
       note: true,
       decidedAt: true,
       decidedByType: true,
+      decidedById: true,
       requestId: true,
       reviewState: true,
       reviewRecordId: true,
@@ -409,6 +411,7 @@ export async function readOwnerConfirmation(
       note: row.note,
       decidedAt: row.decidedAt,
       decidedByType: row.decidedByType,
+      decidedById: row.decidedById,
       requestId: row.requestId,
       sessionId: row.request?.sessionId ?? null,
       report: row.request ? await ownerConfirmationReport(tx, row.request, ownerLang) : null,

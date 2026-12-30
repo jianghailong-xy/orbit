@@ -728,7 +728,7 @@ struct MacWikiDocPage: View {
         guard let sec = doc.sections?.first(where: { $0.key == mark.section }),
               let blocks = sec.blocks, mark.block < blocks.count,
               let sentences = blocks[mark.block].sentences, mark.sentence < sentences.count else { return nil }
-        return WikiDocLogic.markNote(sentences[mark.sentence], section: sec, doc: doc, l10n: l10n)
+        return WikiDocLogic.markNote(sentences[mark.sentence], section: sec, doc: doc, l10n: l10n, reader: model.teamReader)
     }
 
     private static func url(n: Int) -> URL? { URL(string: "orbit-footnote://note?n=\(n)") }
@@ -823,7 +823,7 @@ struct MacWikiDocPage: View {
                         .foregroundStyle(OrbitTokens.Palette.text2)
                         .lineLimit(1)
                     if let entry {
-                        Text("via \(entry.title)\(WikiDocLogic.viaEntryStatus(entry, l10n: l10n).map { " · \($0)" } ?? "")")
+                        Text("via \(entry.title)\(WikiDocLogic.viaEntryStatus(entry, l10n: l10n, reader: model.teamReader).map { " · \($0)" } ?? "")")
                             .font(.orbitFine)
                             .foregroundStyle(OrbitTokens.Palette.text3)
                             .lineLimit(1)
@@ -888,7 +888,7 @@ struct MacWikiDocPage: View {
 
     private func docEntryRow(_ entry: WikiDocViaEntry) -> some View {
         let gone = entry.status == .rejected || entry.status == .retired || entry.status == .superseded
-        let line = gone ? WikiDocLogic.viaEntryNote(entry, doc: doc, l10n: l10n) : summaries[PublicID.storageKey(entry.id)]
+        let line = gone ? WikiDocLogic.viaEntryNote(entry, doc: doc, l10n: l10n, reader: model.teamReader) : summaries[PublicID.storageKey(entry.id)]
         return MacWikiHoverRow(verticalPadding: 7, horizontalPadding: 6) {
             actions.openEntry(entry.id)
         } label: {
@@ -1843,7 +1843,7 @@ struct MacWikiPlanPage: View {
 
     private var metaLine: String {
         if let shown {
-            return WikiPlanLogic.meta(shown, job: open ?? state.job, docs: inForce ? written : nil).joined(separator: " · ")
+            return WikiPlanLogic.meta(shown, job: open ?? state.job, docs: inForce ? written : nil, reader: model.teamReader).joined(separator: " · ")
         }
         if let job = open ?? failed { return WikiPlanLogic.jobHead(job, l10n: l10n) }
         return WikiPlanCopy.none(l10n)

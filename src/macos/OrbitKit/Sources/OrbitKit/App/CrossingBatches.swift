@@ -66,6 +66,11 @@ public struct CrossingBatch: Equatable, Sendable, Identifiable {
         rows.compactMap(\.decidedAt).max { CrossingBatches.isEarlier($0, $1) }
     }
 
+    /// Who gave that latest answer.
+    public var decidedBy: String? {
+        decidedAt.flatMap { at in rows.first { $0.decidedAt == at }?.decidedByUserId }
+    }
+
     /// The source project, by name only.
     public var sourceTitle: String { sourceTitle(OrbitL10n(.en)) }
     public func sourceTitle(_ l10n: OrbitL10n) -> String {
@@ -491,23 +496,24 @@ public enum CrossingBatches {
 
     /// The part after `Decision recorded · `, or the whole line for an answer at another end. Nil
     /// while live.
-    public static func receiptVerdict(_ standing: Standing, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+    /// `by`: the member who answered, nil when the reader did.
+    public static func receiptVerdict(_ standing: Standing, l10n: OrbitL10n = OrbitL10n(.en), by: String? = nil) -> String? {
         switch standing {
         case .live: return nil
         case .recorded(let verdict, let at):
             // No time recorded: the untimed sentence, never a dangling "at ".
             guard let at else {
                 switch verdict {
-                case .approved: return l10n.t(OrbitL10n.Projects.crossingApprovedByYouUntimed)
-                case .refused: return l10n.t(OrbitL10n.Projects.crossingRefusedByYouUntimed)
-                case .mixed: return l10n.t(OrbitL10n.Projects.crossingAnsweredByYouUntimed)
+                case .approved: return l10n.decided(OrbitL10n.Projects.crossingApprovedByYouUntimed, OrbitL10n.Projects.crossingApprovedByMemberUntimed, by: by)
+                case .refused: return l10n.decided(OrbitL10n.Projects.crossingRefusedByYouUntimed, OrbitL10n.Projects.crossingRefusedByMemberUntimed, by: by)
+                case .mixed: return l10n.decided(OrbitL10n.Projects.crossingAnsweredByYouUntimed, OrbitL10n.Projects.crossingAnsweredByMemberUntimed, by: by)
                 }
             }
             let time: [String: OrbitL10n.Argument] = ["time": .text(CriteriaDecisions.receiptClock(at))]
             switch verdict {
-            case .approved: return l10n.t(OrbitL10n.Projects.criteriaDecisionApprovedByYou, time)
-            case .refused: return l10n.t(OrbitL10n.Projects.criteriaDecisionRefusedByYou, time)
-            case .mixed: return l10n.t(OrbitL10n.Projects.crossingAnsweredByYou, time)
+            case .approved: return l10n.decided(OrbitL10n.Projects.criteriaDecisionApprovedByYou, OrbitL10n.Projects.criteriaDecisionApprovedByMember, by: by, time)
+            case .refused: return l10n.decided(OrbitL10n.Projects.criteriaDecisionRefusedByYou, OrbitL10n.Projects.criteriaDecisionRefusedByMember, by: by, time)
+            case .mixed: return l10n.decided(OrbitL10n.Projects.crossingAnsweredByYou, OrbitL10n.Projects.crossingAnsweredByMember, by: by, time)
             }
         case .elsewhere(let verdict):
             switch verdict {
@@ -519,8 +525,8 @@ public enum CrossingBatches {
     }
 
     /// The whole receipt line under an answered card.
-    public static func receiptLine(_ standing: Standing, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
-        guard let verdict = receiptVerdict(standing, l10n: l10n) else { return nil }
+    public static func receiptLine(_ standing: Standing, l10n: OrbitL10n = OrbitL10n(.en), by: String? = nil) -> String? {
+        guard let verdict = receiptVerdict(standing, l10n: l10n, by: by) else { return nil }
         if case .elsewhere = standing { return verdict }
         return "\(Words(l10n).recordedHead) · \(verdict)"
     }

@@ -26,6 +26,8 @@ export interface CriterionMovedOut {
   toProjectId: string;
   toProjectTitle: string;
   movedAt: Date;
+  /** The person who moved it. */
+  movedByUserId: string | null;
 }
 
 /** Where one criterion of this project came from. */
@@ -33,6 +35,8 @@ export interface CriterionMovedFrom {
   fromProjectId: string;
   fromProjectTitle: string;
   movedAt: Date;
+  /** The person who moved it. */
+  movedByUserId: string | null;
 }
 
 export interface CriterionMoveRecord {
@@ -45,6 +49,7 @@ export interface CriterionMoveRecord {
 export interface CriterionMoveRow {
   id: string;
   created_at: Date;
+  actor_id: string | null;
   definition_id: string;
   from_project_id: string;
   to_project_id: string;
@@ -84,6 +89,7 @@ export function criterionMoveRecord(
         toProjectId: row.to_project_id,
         toProjectTitle: row.to_title,
         movedAt: row.created_at,
+        movedByUserId: row.actor_id,
       });
     } else if (row.to_project_id === projectId && row.definition_project_id === projectId) {
       if (row.from_title === null) continue;
@@ -91,6 +97,7 @@ export function criterionMoveRecord(
         fromProjectId: row.from_project_id,
         fromProjectTitle: row.from_title,
         movedAt: row.created_at,
+        movedByUserId: row.actor_id,
       });
     }
   }
@@ -112,7 +119,7 @@ export async function readCriterionMoveRecord(
   keyOf: (definitionId: string) => string,
 ): Promise<CriterionMoveRecord> {
   const rows = await db.$queryRaw<CriterionMoveRow[]>(Prisma.sql`
-    SELECT a."id", a."created_at",
+    SELECT a."id", a."created_at", a."actor_id",
            a.payload->>'criterionDefinitionId' AS definition_id,
            a.payload->>'fromProjectId' AS from_project_id,
            a.payload->>'toProjectId' AS to_project_id,

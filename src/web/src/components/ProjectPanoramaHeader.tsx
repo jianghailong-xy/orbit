@@ -22,6 +22,7 @@ import { useProjectIntegration } from '../lib/pollOwner';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 import { useLocale } from '../lib/locale';
 import { t as englishT, type createTranslator, type PlainMessageKey } from '@orbit/shared';
+import { DECIDED_BY_READER, type DecidedBy } from '../lib/teamAccount';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
@@ -786,6 +787,7 @@ export function landingJobLines(
   view: ProjectIntegrationView,
   now: number,
   observation: { updatedAt?: number; failed?: boolean } = {}, t: TranslateFn = englishT,
+  decidedBy: DecidedBy = DECIDED_BY_READER,
 ): LandingJobLine[] {
   const unavailable = unreadable(now, observation);
   const main = mainBranchName(view.upstreamRef);
@@ -793,6 +795,8 @@ export function landingJobLines(
     const named = { word: jobWords(main, t)[job.kind] ?? t('sessions.projectJobIntegration'), what: job.taskTitle };
     const stoppedAt = job.phase ? jobPhases(main, t)[job.phase] ?? t('projects.projectLandingRunning') : t('projects.projectLandingRunning');
     const pushed = job.phase === 'PUSH' || job.phase === 'VERIFY';
+    const generation = { generation: String(job.generation), time: landingClockTime(job.queuedAt) };
+    const retrier = decidedBy(job.retryRequestedByUserId);
     // A merge check never pushes: J12's "may have been pushed" is about a landing's push, and a
     // check that stopped has nothing to say about one.
     const push = job.kind === 'CHECK_PROMOTION' ? null
@@ -815,7 +819,8 @@ export function landingJobLines(
           : t('projects.projectLandingTookIt', { time: landingClockTime(job.startedAt), step: stoppedAt }))
           + (push ? ` · ${push}` : '')
         : job.retriedBy
-          ? job.retriedBy === 'OWNER' ? t('projects.projectLandingGenerationYou', { generation: String(job.generation), time: landingClockTime(job.queuedAt) }) : t('projects.projectLandingGenerationCoordinator', { generation: String(job.generation), time: landingClockTime(job.queuedAt) })
+          ? job.retriedBy !== 'OWNER' ? t('projects.projectLandingGenerationCoordinator', generation)
+            : retrier ? t('projects.projectLandingGenerationMember', { name: retrier, ...generation }) : t('projects.projectLandingGenerationYou', generation)
           : null,
       retryable: job.retryable,
       skippable: job.skippable === true,

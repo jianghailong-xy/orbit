@@ -100,9 +100,12 @@ extension View {
 }
 
 extension AppModel {
-    /// " · by Mei", after an answered request's one line, where a member other than the reader answered it.
-    func byAnother(_ request: OwnerRequest, _ l10n: OrbitL10n) -> String {
-        OwnerRequests.byAnother(request, reader: accounts.reader(user), l10n: l10n).map { " · \($0)" } ?? ""
+    /// The team a record is read in, for its sentence to say who decided (`TeamAccounts.Reader.decidedBy`); nil in a personal account.
+    var teamReader: TeamAccounts.Reader? { accounts.reader(user) }
+
+    /// " · by you", " · by Mei" or " · by this session", after an answered request's one line.
+    func endedBy(_ request: OwnerRequest, _ l10n: OrbitL10n) -> String {
+        OwnerRequests.endedBy(request, reader: teamReader, l10n: l10n).map { " · \($0)" } ?? ""
     }
 }
 
@@ -473,7 +476,7 @@ struct OwnerRequestCard: View {
                 grant, runner: runner, count: keys.count, l10n: l10n))
         } else if let grant, grant.state == .removing {
             VStack(alignment: .leading, spacing: 4) {
-                Label(OwnerRequests.grantLine(grant, runner: runner, l10n: l10n) ?? "", systemImage: "clock").font(.orbitSubtext)
+                Label(OwnerRequests.grantLine(grant, runner: runner, l10n: l10n, reader: appModel.teamReader) ?? "", systemImage: "clock").font(.orbitSubtext)
                 Text(l10n.t(OrbitL10n.Sessions.ownerRequestReenterKeys, ["runner": .text(runner)])).font(.orbitLabel).foregroundStyle(.secondary)
             }
         } else {
@@ -482,7 +485,7 @@ struct OwnerRequestCard: View {
                     keysFailed(grant, keys.count, detail: OwnerRequests.keysDeliveryFailedDetail(
                         grant, count: keys.count, l10n: l10n))
                 } else if OwnerRequests.removalToTell(grant), let grant {
-                    Text(OwnerRequests.grantLine(grant, runner: runner, l10n: l10n) ?? "").font(.orbitLabel).foregroundStyle(.secondary)
+                    Text(OwnerRequests.grantLine(grant, runner: runner, l10n: l10n, reader: appModel.teamReader) ?? "").font(.orbitLabel).foregroundStyle(.secondary)
                 }
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(keys.enumerated()), id: \.offset) { index, key in
@@ -605,7 +608,7 @@ struct OwnerRequestCard: View {
             .accessibilityLabel(spec.name)
         } else if let grant, grant.state == .removing {
             VStack(alignment: .leading, spacing: 4) {
-                Label(OwnerRequests.grantLine(grant, runner: runner, l10n: l10n) ?? "", systemImage: "clock").font(.orbitSubtext)
+                Label(OwnerRequests.grantLine(grant, runner: runner, l10n: l10n, reader: appModel.teamReader) ?? "", systemImage: "clock").font(.orbitSubtext)
                 Text(l10n.t(OrbitL10n.Sessions.ownerRequestReenterKey, ["runner": .text(runner)])).font(.orbitLabel).foregroundStyle(.secondary)
             }
         } else if let spec = request.secretSpec {
@@ -619,7 +622,7 @@ struct OwnerRequestCard: View {
                         .font(.orbitLabel).foregroundStyle(.red)
                     #endif
                 } else if OwnerRequests.removalToTell(grant), let grant {
-                    Text(OwnerRequests.grantLine(grant, runner: runner, l10n: l10n) ?? "").font(.orbitLabel).foregroundStyle(.secondary)
+                    Text(OwnerRequests.grantLine(grant, runner: runner, l10n: l10n, reader: appModel.teamReader) ?? "").font(.orbitLabel).foregroundStyle(.secondary)
                 }
                 Text(spec.name).font(.orbitSubtext.weight(.semibold))
                 if let savedID = draft.savedID {
@@ -1563,7 +1566,10 @@ struct OwnerRequestResolvedLine: View {
                 Group {
                     Text(outcome)
                         .help(outcome)
-                    if let grant, let line = OwnerRequests.grantLine(grant, runner: runner, l10n: l10n) { Text(line).help(line) }
+                    if let grant, let line = OwnerRequests.grantLine(grant, runner: runner, l10n: l10n, reader: appModel?.teamReader) {
+                        // Whole on a narrow card too: when a key goes is not for a tip alone.
+                        Text(line).lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 .font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text2)
                 if !whoBeside { who.lineLimit(nil).fixedSize(horizontal: false, vertical: true) }
@@ -1608,7 +1614,7 @@ struct OwnerRequestResolvedLine: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(OwnerRequests.displayTitle(request, l10n: l10n)).font(.orbitSubtext.weight(.semibold))
                 Text(OwnerRequests.outcomeLine(request, runner: runner, l10n: l10n)).font(.orbitLabel).foregroundStyle(.secondary)
-                if let grant, let line = OwnerRequests.grantLine(grant, runner: runner, l10n: l10n) {
+                if let grant, let line = OwnerRequests.grantLine(grant, runner: runner, l10n: l10n, reader: appModel?.teamReader) {
                     Text(line).font(.orbitLabel).foregroundStyle(.secondary)
                 }
                 Text([OwnerRequests.byLine(request, reader: reader, l10n: l10n), progress == nil ? OwnerRequests.deviceLabel(request.resolvedClient, l10n: l10n) : nil]

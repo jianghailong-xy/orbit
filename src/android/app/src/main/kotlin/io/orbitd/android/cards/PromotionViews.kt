@@ -29,6 +29,7 @@ import io.orbitd.android.core.i18n.generated.Projects
 import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.directory.ProjectMergeCard
 import io.orbitd.android.teams.AnswersToStrip
+import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.teams.ReviewHandOverLink
 import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.ui.LocalOrbitColors
@@ -42,7 +43,8 @@ import kotlinx.serialization.json.JsonObject
 @Composable
 internal fun rememberPromotionWords(): PromotionWords {
     val l10n = LocalOrbitL10n.current
-    return remember(l10n.language) { PromotionWords(l10n) }
+    val reader = LocalAccounts.current.reader
+    return remember(l10n.language, reader) { PromotionWords(l10n, reader) }
 }
 
 /** The tone's ink: orange while it waits on the reader or cannot merge, the brand blue while it merges, grey for a record. */

@@ -46,6 +46,8 @@ import {
   type TaskSignInHold,
   RunEventType,
   toUuid,
+  signInHoldText,
+  t as englishT,
 } from '@orbit/shared';
 
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
@@ -559,7 +561,7 @@ export interface ProjectOpenItems {
   startRequest: OpenItemRow | null;
   doneRequest: OpenItemRow | null;
   recordAsDone: { escalatedAt: Date } | null;
-  latestDoneRequestDecline: { note: string; declinedAt: Date } | null;
+  latestDoneRequestDecline: { note: string; declinedAt: Date; decidedByUserId: string | null } | null;
   latestDoneRequestSuperseded: { reason: string; supersededAt: Date } | null;
   settled: OpenItemRow[];
   closedQuestions: ProjectClosedQuestion<Date>[];
@@ -614,7 +616,7 @@ export interface SignInHoldReader {
 export function projectSignInWaits(holds: ReadonlyMap<string, TaskSignInHold>): ProjectSignInWait[] {
   const byPair = new Map<string, ProjectSignInWait>();
   for (const [taskId, hold] of holds) {
-    const detailLine = hold.reason ?? `${hold.engineLabel} is signed out on ${hold.runnerName}`;
+    const detailLine = hold.reason ?? signInHoldText(hold);
     const key = [hold.runnerId, hold.engine, detailLine].join('\u0000');
     let wait = byPair.get(key);
     if (!wait) {
@@ -626,6 +628,7 @@ export function projectSignInWaits(holds: ReadonlyMap<string, TaskSignInHold>): 
         taskIds: [],
         title: '',
         detailLine,
+        ...(hold.askedBy ? { askedBy: hold.askedBy } : {}),
       };
       byPair.set(key, wait);
     }
@@ -633,7 +636,7 @@ export function projectSignInWaits(holds: ReadonlyMap<string, TaskSignInHold>): 
   }
   return [...byPair.values()].map((wait) => {
     const n = wait.taskIds.length;
-    return { ...wait, title: n === 1 ? '1 task waits for a sign-in' : `${n} tasks wait for a sign-in` };
+    return { ...wait, title: englishT('projects.taskSignInWaits', { count: n }) };
   });
 }
 
@@ -4344,7 +4347,7 @@ export class ProjectOpenItemService {
     const latestRequest = await this.prisma.projectOpenItem.findFirst({
       where: { projectId, kind: DONE_REQUEST_KIND },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      select: { state: true, resolution: true, resolvedBy: true, resolutionNote: true, resolvedAt: true },
+      select: { state: true, resolution: true, resolvedBy: true, resolvedByUserId: true, resolutionNote: true, resolvedAt: true },
     });
 
     const awaitingCandidateRows = this.prisma.projectLandingCandidate
@@ -4435,7 +4438,10 @@ export class ProjectOpenItemService {
         : null,
       latestDoneRequestDecline: latestRequest?.state === 'RESOLVED'
         && latestRequest.resolution === 'DECLINED' && latestRequest.resolvedAt
-        ? { note: latestRequest.resolutionNote!, declinedAt: latestRequest.resolvedAt }
+        ? {
+            note: latestRequest.resolutionNote!, declinedAt: latestRequest.resolvedAt,
+            decidedByUserId: latestRequest.resolvedByUserId,
+          }
         : null,
       // Revision 42 (§12.7): an item in its task's own work session's hands is nobody's to act on yet — not the
       // owner's Needs you, and not among what the coordinator is handling — and is listed apart.
@@ -4499,6 +4505,7 @@ export class ProjectOpenItemService {
         createdAt: true,
         resolution: true,
         resolvedBy: true,
+        resolvedByUserId: true,
         resolvedAt: true,
         resolutionNote: true,
         answer: true,
@@ -4521,6 +4528,7 @@ export class ProjectOpenItemService {
         askedAt: row.createdAt,
         resolution: answered ? 'ANSWERED' : 'WITHDRAWN',
         resolvedBy: row.resolvedBy === 'COORDINATOR' ? 'COORDINATOR' : 'USER',
+        resolvedByUserId: row.resolvedByUserId,
         resolvedAt: row.resolvedAt!,
         answer: answer ? { option: answer.option ?? null, text: answer.text ?? null } : null,
         delivery: answered && delivered

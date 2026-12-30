@@ -40,6 +40,7 @@ export interface CriterionConfirmationFacts {
   revision: number;
   confirmerKind: CriterionConfirmerKindValue;
   outcome: CriterionConfirmationOutcomeValue;
+  decidedById?: string | null;
   sessionId: string | null;
   checkTaskId: string | null;
   note: string | null;
@@ -60,6 +61,8 @@ export interface CriterionConfirmationView {
   outcome: CriterionConfirmationOutcomeValue;
   /** The coordinator conversation that confirmed, or the Agent check's run. Null for the owner. */
   sessionId: string | null;
+  /** The person who confirmed. Null for the coordinator and an Agent check. */
+  decidedById: string | null;
   /** The Agent check's task. Null for the owner and the coordinator. */
   checkTaskId: string | null;
   note: string | null;
@@ -97,6 +100,7 @@ export const CRITERION_CONFIRMATION_SELECT = {
     revision: true,
     confirmerKind: true,
     outcome: true,
+    decidedById: true,
     sessionId: true,
     checkTaskId: true,
     note: true,
@@ -116,6 +120,7 @@ export function criterionConfirmationView(row: CriterionConfirmationFacts): Crit
     confirmerKind: row.confirmerKind,
     outcome: row.outcome,
     sessionId: row.sessionId,
+    decidedById: row.confirmerKind === 'OWNER' ? row.decidedById ?? null : null,
     checkTaskId: row.checkTaskId,
     note: row.note,
     attachmentIds: row.attachmentIds,
