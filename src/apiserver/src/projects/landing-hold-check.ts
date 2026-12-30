@@ -1,8 +1,6 @@
-import { Logger } from '@nestjs/common';
 import { Prisma, type LandingHold } from '@prisma/client';
 
-import { classifyTransactionFault } from '../common/transaction-retry';
-import { landingHoldEnabled, readLandingHoldSwitch } from './landing-hold';
+import { holdUnreadable, landingHoldEnabled, orWithoutHolds, readLandingHoldSwitch } from './landing-hold';
 import { branchName, landingRepositoryIdentity } from './project-criterion-landing';
 
 /**
@@ -16,8 +14,6 @@ import { branchName, landingRepositoryIdentity } from './project-criterion-landi
  *   TAKING or HELD, and it is the holder's landing                               → go, unless another turn is running
  *   anything else                                                                → wait
  */
-
-const logger = new Logger('LandingHoldCheck');
 
 export type BranchWriteKind = 'SESSION_MERGE' | 'PROJECT_LANDING' | 'PULL_REQUEST' | 'LAND_PROMOTION' | 'PUSH';
 
@@ -73,25 +69,8 @@ export async function holdOnBranch(
   const repoKey = landingRepositoryIdentity(write.repoUrl);
   if (!repoKey || !landingHoldEnabled(repoKey)) return null;
   const line = { ownerId: write.ownerId, repoKey, branchRef: write.branch === null ? null : `refs/heads/${branchName(write.branch)}` };
-  if (!options.lock && !options.inTransaction) return activeHold(db, line, false).catch((error) => unreadable(error));
-  // A read that fails would end the caller's transaction with it, and the write has to go through as if no hold existed.
-  await db.$executeRaw`SAVEPOINT landing_hold_check`;
-  try {
-    const hold = await activeHold(db, line, options.lock === true);
-    await db.$executeRaw`RELEASE SAVEPOINT landing_hold_check`;
-    return hold;
-  } catch (error) {
-    const none = unreadable(error);
-    await db.$executeRaw`ROLLBACK TO SAVEPOINT landing_hold_check`;
-    return none;
-  }
-}
-
-/** A conflict with another transaction is tried again as a whole; anything else means the hold cannot be read. */
-function unreadable(error: unknown): null {
-  if (classifyTransactionFault(error).retryable) throw error;
-  logger.warn(`a landing hold could not be read, so the write goes through: ${(error as Error)?.message ?? error}`);
-  return null;
+  if (!options.lock && !options.inTransaction) return activeHold(db, line, false).catch(holdUnreadable);
+  return orWithoutHolds(db, null, () => activeHold(db, line, options.lock === true));
 }
 
 /**
@@ -108,7 +87,7 @@ export async function holdsToWaitFor(db: Prisma.TransactionClient, write: Omit<B
     });
     return holds.filter((hold) => waitsFor(hold, { ...write, branch: hold.branchRef }) !== null);
   } catch (error) {
-    return unreadable(error) ?? [];
+    return holdUnreadable(error) ?? [];
   }
 }
 
