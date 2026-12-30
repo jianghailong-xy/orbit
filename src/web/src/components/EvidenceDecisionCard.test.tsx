@@ -642,6 +642,17 @@ describe('a press the door refused', () => {
     expect(html).toContain('decidingSessionId is invalid');
     expect(html).not.toContain('out of date');
   });
+
+  it('says a missing follow-up task in the reader’s words, not the door’s, which are for an agent', () => {
+    const html = card(standing, {
+      error: refused('EVIDENCE_JUDGMENT_GAP_WITHOUT_FOLLOW_UP', 'SEND_BACK asking the run to name it in gapClauses'),
+    });
+
+    expect(html).toContain('Not recorded');
+    expect(html).toContain('names no follow-up task that still exists here');
+    expect(html).not.toContain('SEND_BACK');
+    expect(html).not.toContain('gapClauses');
+  });
 });
 
 describe('which rows get a card in this conversation', () => {
@@ -887,6 +898,45 @@ describe('a press, end to end inside the browser', () => {
         },
       ],
     ]);
+  });
+
+  it('does not offer a confirm the door would refuse for an unproven clause, and sends a knowing acceptance as one', async () => {
+    const live = row({ gapClauses: [{ gap: 0, criterionClause: 'no secret appears in the output' }] });
+    const qc = newClient();
+    qc.setQueryData(pendingDecisionsQuery(SESSION_ID).queryKey, queue([live]));
+    apiMock.mockImplementation((async (_path: string, options?: { method?: string }) =>
+      options?.method === 'POST' ? receipt() : queue([])) as never);
+    const rendered = await mount(
+      <QueryClientProvider client={qc}>
+        <SessionEvidenceDecisionCard sessionId={SESSION_ID} projectId={PROJECT_ID} onSendBack={() => {}} />
+      </QueryClientProvider>,
+    );
+
+    expect(press(rendered, DECISION_CONFIRM_ACTION).disabled).toBe(true);
+    expect(rendered.textContent).toContain('it does not prove “no secret appears in the output”');
+    expect(press(rendered, OWNER_SEND_BACK_ACTION).disabled).toBe(false);
+    // Enter is Confirm done's key; it never accepts an unproven clause.
+    await key();
+    expect(apiMock).not.toHaveBeenCalled();
+
+    await click(press(rendered, 'Accept anyway'));
+    await settle();
+    expect(apiMock.mock.calls[0]).toEqual([
+      `/tasks/${TASK_ID}/evidence/decision`,
+      {
+        method: 'POST',
+        body: { decidingSessionId: SESSION_ID, evidenceRevision: '2', decision: 'CONFIRM', acceptUnproven: true },
+      },
+    ]);
+  });
+
+  it('confirms as usual once a follow-up task is named for the clause', () => {
+    const live = row({
+      gapClauses: [{ gap: 0, criterionClause: 'no secret appears in the output', followUpTaskId: TASK_ID }],
+    });
+    const html = card(evidenceDecisionStanding(queue([live]), PROJECT_ID, live));
+    expect(html).not.toContain('Accept anyway');
+    expect(buttons(html).filter((button) => button.tag.includes('disabled'))).toHaveLength(0);
   });
 
   it('gives the keys to the higher of two versions asking at once, and decides only that one', async () => {
