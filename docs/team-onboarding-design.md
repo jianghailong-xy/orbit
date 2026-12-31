@@ -1,7 +1,7 @@
 # Creating a team and getting people into it: design
 
-Status: revision 2 (2026-12-31), reviewed by Claude Fable 5.2 and Gemini 4 Carbon (§9). Phase 1 of §7 is
-built on the web and the server; phase 2 and the apps are not. Boards: `docs/mocks/team-create/`.
+Status: revision 2 (2026-12-31), reviewed by Claude Fable 5.2 and Gemini 4 Carbon (§9). Both phases of §7
+are built on the web and the server; the apps are not. Boards: `docs/mocks/team-create/`.
 It builds on [team-design.md](team-design.md), whose decisions on roles, visibility and machines it does not change.
 
 ## 1. The problem
@@ -66,9 +66,11 @@ billing to land.
   person is told, and can ask again only through a new link.
 - Email takes several addresses at once, as Member or Viewer. Admin and Owner are given to people already in the team.
 - A request takes no seat. Letting somebody in as Member does, and is refused when seats are full, with the reason.
-- An invitation to an address that already has an Orbit account also shows in that person's account menu.
+- An invitation to an address that already has an Orbit account also shows in that person's account menu, and somebody
+  who asked by the link as well stops asking once they join by it.
 - Members (board 3 ④) lists who asked, who was invited (Send again, Withdraw) and who is in.
-- A link's requests are limited per person and per link, so a leaked one cannot flood the owners and admins. The card
+- A link's requests are limited, 10 a day per person and 50 a day per link, so a leaked one cannot flood the owners and
+  admins. Only a person's first request by a link is a notification. The card
   leads with the email address, because anybody can choose their name.
 - A server that sends no email shows each address's own link to copy, as today.
 
@@ -91,6 +93,14 @@ billing to land.
 Built in phase 1: the key, the public read of an email invitation (`POST /accounts/invites/view`), and expired
 invitations in the members' list for 30 days. Whether work is shared is read from the existing lists (`scope=team`), so
 there is no count of its own.
+
+Built in phase 2 (`accounts/team-join.service.ts`, migration 2540): the link (`GET`, `POST` and `DELETE
+/account/join-link`), its public read (`POST /accounts/join/view`), asking, reading and withdrawing one's own request
+(`POST /accounts/join`, `POST /accounts/join/mine`, `DELETE /accounts/join/:id`), answering it (`/account/join-requests`),
+and the invitations sent to one's own address (`GET /accounts/invites`, `POST /accounts/invites/:id/accept`). `GET
+/accounts` says how many ask to join each team one manages (`joinRequests`), apart from `waitingCount`: the apps add
+that one up for their badge and have nowhere to answer a request yet. The answer is a notification and, where the server
+sends email, an email (`JOIN_ANSWER`).
 
 In all: an idempotency key on `POST /accounts`; a public read of what a link or an invitation is for; the team link; join
 requests with their card, notification and limits; expired invitations in the members' list;
