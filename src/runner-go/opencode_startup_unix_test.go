@@ -169,8 +169,9 @@ func (r openCodeStartupRun) assertInitReportedEarly(t *testing.T) string {
 	if !strings.HasPrefix(id, "ses_") {
 		t.Fatalf("init sessionId = %q, want the session created through the private server", id)
 	}
-	if at.Sub(r.started) > time.Second {
-		t.Errorf("init reported %s after the turn started, want before OpenCode's first output", at.Sub(r.started))
+	// Not within a fixed second: two OpenCode processes start before the id is there, which takes a busy machine longer.
+	if at.Sub(r.started) >= r.limit {
+		t.Errorf("init reported %s after the turn started, want before the %s limit", at.Sub(r.started), r.limit)
 	}
 	if r.complete.RuntimeSessionID != id {
 		t.Errorf("turn runtimeSessionId = %q, want %q", r.complete.RuntimeSessionID, id)
@@ -193,10 +194,12 @@ func TestOpenCode2SilentTurnFailsAtFirstOutputLimit(t *testing.T) {
 }
 
 // (b) OpenCode 2 writes only to its error output: each line is shown as it arrives, and the failure carries it.
+// The limit is 10 s because three OpenCode processes start one after another, and the line is then held for
+// openCodeAttachStderrHold, before it can be shown: on a busy machine that alone took over 2 s.
 func TestOpenCode2StderrOnlyTurnFailsWithItsErrorOutput(t *testing.T) {
 	const said = "Error: fake provider refused the request: model fake/none does not exist"
-	r := runOpenCodeStartupTurn(t, 2*time.Second, "opencode/big-pickle", "Start-up limits", writeFakeOpenCode2(t), map[string]string{"FAKE_ATTACH_MODE": "stderr_only"})
-	r.assertStartupFailure(t, "gave no output for 2 seconds", "Its error output:\n  "+said)
+	r := runOpenCodeStartupTurn(t, 10*time.Second, "opencode/big-pickle", "Start-up limits", writeFakeOpenCode2(t), map[string]string{"FAKE_ATTACH_MODE": "stderr_only"})
+	r.assertStartupFailure(t, "gave no output for 10 seconds", "Its error output:\n  "+said)
 	r.assertInitReportedEarly(t)
 	var shownAt time.Time
 	for _, ev := range r.events {
