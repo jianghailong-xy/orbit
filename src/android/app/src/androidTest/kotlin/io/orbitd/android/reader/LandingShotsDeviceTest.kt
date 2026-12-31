@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
@@ -25,6 +26,7 @@ import io.orbitd.android.core.cards.CardFamily
 import io.orbitd.android.core.cards.InteractionCard
 import io.orbitd.android.core.landing.*
 import io.orbitd.android.core.net.NetworkException
+import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.ui.OrbitTheme
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -90,10 +92,13 @@ class LandingShotsDeviceTest {
         return LandingEvidencePicture(bitmap.asImageBitmap(), "$id.png", "image/png", png)
     }
 
-    private fun show(vararg steps: ProjectLandingPlanStep, load: suspend (String) -> LandingEvidencePicture? = { picture(it) }) {
-        val candidate = ProjectLandingCandidate(id = "cand-shots", projectId = "acme-notes", sourceTaskIds = listOf("t1"),
+    private fun candidate(vararg steps: ProjectLandingPlanStep) =
+        ProjectLandingCandidate(id = "cand-shots", projectId = "acme-notes", sourceTaskIds = listOf("t1"),
             upstreamRef = "refs/heads/main", baseSha = "1f0b9d3aa", candidateTreeSha = "7c41e2a99", state = LandingCandidateStates.AWAITING_OWNER,
             reviewHolder = LandingReviewHolders.OWNER, createdAt = "2026-12-14T06:00:00Z", plan = ProjectLandingPlan(steps = steps.toList()))
+
+    private fun show(vararg steps: ProjectLandingPlanStep, load: suspend (String) -> LandingEvidencePicture? = { picture(it) }) {
+        val candidate = candidate(*steps)
         content { InlineLandingCandidateCard(candidate = candidate, now = now, loadEvidence = load) }
     }
 
@@ -151,6 +156,32 @@ class LandingShotsDeviceTest {
 
         fixCard()
         capture("fix-card", "landing-fix:1:evidence")
+    }
+
+    /** The conversation's compact card, drawn under the coordinator's call: the rows on it, and one tap to the second picture. */
+    @Test fun conversationShots() {
+        compose.waitForIdle(); SystemClock.sleep(3_000)
+        val call = RunEvent("tool_use", 1L, buildJsonObject { put("id", "toolu_1"); put("name", "mcp__orbit__landing_submit_candidate") })
+        val result = RunEvent("tool_result", 2L, buildJsonObject {
+            put("toolUseId", "toolu_1")
+            put("content", """{"projectId":"acme-notes","candidateId":"cand-shots","state":"PREPARING","upstreamRef":"refs/heads/main"}""")
+        })
+        fun conversation(vararg steps: ProjectLandingPlanStep) {
+            val candidate = candidate(*steps)
+            val host = LandingCandidateHost(candidates = mapOf(candidate.id to candidate), projectId = "acme-notes", loadEvidence = { picture(it) })
+            content {
+                CompositionLocalProvider(LocalLandingCandidates provides host) {
+                    InlineLandingToolRowView(TranscriptRow(call, result = result), highlighted = false, open = {})
+                }
+            }
+        }
+        conversation(passed.copy(evidenceFileIds = emptyList()), failed.copy(evidenceFileIds = emptyList()))
+        capture("conversation-1-no-screenshots", "inline-landing:cand-shots:compact")
+        conversation(passed, failed)
+        capture("conversation-2-screenshots", "inline-landing:cand-shots:compact")
+        compose.onNodeWithTag("inline-landing:cand-shots:compact-evidence:settings:picture:1").performScrollTo().performClick()
+        waitFor(hasText("2 / 5"))
+        capture("conversation-3-viewer-at-the-tapped-picture", "image-viewer:image")
     }
 
     private fun fixCard() {

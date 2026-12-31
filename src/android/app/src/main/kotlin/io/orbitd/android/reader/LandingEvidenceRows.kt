@@ -119,6 +119,7 @@ internal fun LandingEvidenceRows(
     checks: List<LandingEvidenceCheck>,
     load: (suspend (String) -> LandingEvidencePicture?)?,
     tag: String,
+    modifier: Modifier = Modifier,
 ) {
     if (load == null || checks.isEmpty()) return
     val pictures = remember(load) { LandingEvidencePictures(load) }
@@ -136,7 +137,7 @@ internal fun LandingEvidenceRows(
     var viewing by remember { mutableStateOf<String?>(null) }
     fun pageKey(check: LandingEvidenceCheck, fileId: String) = "${check.stepId}/$fileId"
 
-    Column(Modifier.fillMaxWidth().testTag(tag), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier.fillMaxWidth().testTag(tag), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         shown.forEach { check ->
             key(check.stepId) {
                 LandingEvidenceRow(check, pictures, "$tag:${check.stepId}",

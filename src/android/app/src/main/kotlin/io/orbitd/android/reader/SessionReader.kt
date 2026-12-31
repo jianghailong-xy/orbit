@@ -1816,6 +1816,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                                     loadEvidence = landingCandidateHost.loadEvidence,
                                     readLog = landingCandidateHost.readLog,
                                     compact = true,
+                                    compactEvidence = true,
                                     review = landingReview,
                                 )
                             }
