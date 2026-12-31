@@ -25,6 +25,13 @@ export const NEW_GROUP = /^\/group(?:\s+([\s\S]+))?$/i;
 const { notConnected, switchedOff, strangerConnect } = feishuGroupReplies('en');
 const { notAllowed, empty, busy, dailyLimit, gone } = feishuGroupWorkReplies('en');
 
+/** The lines of a group's `/help` that hold whether or not it follows one session. */
+const HELP_EITHER_KIND = [
+  "- @bot /switch <link of the work> has this group follow that work. Only the bot's owner can do this.",
+  "- @bot connect lets the bot's owner choose who can give work here.",
+  '- @bot /help shows this message.',
+];
+
 /**
  * What the bot answers in a group. Everyone there reads it, so none of it names Orbit (docs/feishu-bot-design.md §15.1). What
  * both bots say alike is Feishu's; a message of DingTalk's does not name the bot, so it is `@bot` here.
@@ -35,6 +42,20 @@ export const DINGTALK_GROUP_REPLIES = {
   strangerConnect,
   notAllowed,
   empty: empty('bot'),
+  /** Said by webhook, as plain text: the angle brackets and the line breaks arrive as written. */
+  help: [
+    'What you can send in this group (text and pictures only for now):',
+    '- @bot <message> starts something new.',
+    "- Quote one of this bot's replies and mention the bot to continue that work.",
+    '- @bot /new <message> starts something new, even under a quote.',
+    ...HELP_EITHER_KIND,
+  ].join('\n'),
+  /** The same, in a group that follows one session. */
+  helpFollowing: [
+    'What you can send in this group (text and pictures only for now):',
+    '- @bot <message> continues the work this group follows.',
+    ...HELP_EITHER_KIND,
+  ].join('\n'),
   busy,
   dailyLimit,
   gone,
@@ -105,6 +126,7 @@ const isOwner = (app: DingTalkDirectApp, message: DingTalkDirectMessage): boolea
  *   - In a group that follows one session, a mention from any of them continues that session, whatever it quotes but another
  *     session's message, and starts nothing.
  *   - `/switch` with a session's link, from the owner alone, has a connected group of either kind follow that session.
+ *   - `/help` is answered with what can be sent in the group, and starts nothing.
  *   - Everything else is answered with one line and starts nothing.
  */
 @Injectable()
@@ -144,6 +166,12 @@ export class DingTalkGroupService {
     if (text === null) return answer(DINGTALK_GROUP_REPLIES.unsupported);
     const pictured = message.images.length > 0;
     if (text === '' && !pictured) return answer(DINGTALK_GROUP_REPLIES.empty);
+
+    // The whole message only. Under a quote or with a picture the bare word may be meant for the session; with its slash it is not.
+    const word = text.toLowerCase();
+    if (word === '/help' || (word === 'help' && !message.quote && !pictured)) {
+      return answer(route.sessionId === null ? DINGTALK_GROUP_REPLIES.help : DINGTALK_GROUP_REPLIES.helpFollowing);
+    }
 
     const target = SWITCH_SESSION.exec(text);
     if (target) return this.planSwitch(tx, app, message, route, target[1] ?? '');

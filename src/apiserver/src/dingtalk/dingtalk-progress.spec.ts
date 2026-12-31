@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { Subject } from 'rxjs';
+import { Subject, defer } from 'rxjs';
 import { encryptSecret } from '../providers/provider-crypto';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { RealtimeService } from '../realtime/realtime.service';
@@ -31,6 +31,8 @@ function setUp(over: Partial<typeof APP> = {}, answers: { create?: Answer | unde
   const rows = new Map<string, { postedAt?: Date; messageKey?: string | null }>();
   /** What was drawn: the words, or the card's last line. */
   const drawn: string[] = [];
+  /** The streams that were opened, each by how many were open then. */
+  const streams: number[] = [];
   const at: number[] = [];
   const turn = { status: 'IN_FLIGHT', outcome: null as string | null };
   let calling = 0;
@@ -65,7 +67,7 @@ function setUp(over: Partial<typeof APP> = {}, answers: { create?: Answer | unde
   };
   const progress = new DingTalkProgress(
     prisma as unknown as PrismaService,
-    { streamForRun: () => events, sessionUpdatesForRun: () => updates } as unknown as RealtimeService,
+    { streamForRun: () => defer(() => { streams.push(events.observers.length); return events; }), sessionUpdatesForRun: () => updates } as unknown as RealtimeService,
     { allowed: async () => true } as unknown as DingTalkAppService,
     client as unknown as DingTalkClient,
   );
@@ -75,7 +77,7 @@ function setUp(over: Partial<typeof APP> = {}, answers: { create?: Answer | unde
   const until = async (what: string, probe: () => boolean) => {
     for (const deadline = Date.now() + 5_000; !probe(); await sleep(2)) assert.ok(Date.now() < deadline, `timed out waiting for ${what}: ${JSON.stringify(drawn)}`);
   };
-  return { events, updates, rows, drawn, at, turn, progress, follow, hear, say, until };
+  return { events, streams, updates, rows, drawn, at, turn, progress, follow, hear, say, until };
 }
 const FINISHED = 'Finished. The reply is sent as a message.';
 const STOPPED = 'Finished. Any reply is sent as a message.';
@@ -116,6 +118,28 @@ test('what is not of the turn’s own words is left out', async () => {
   s.say('Mine');
   await s.until('the card', () => s.drawn.length === 1);
   assert.equal(s.drawn[0], '\\nMine');
+});
+
+test('the stream is opened again when the turn is first heard of, so that the runner that got it knows it is watched', async () => {
+  const s = setUp();
+  s.follow();
+  assert.deepEqual(s.streams, [0]);
+  s.hear('user', {}, randomUUID());
+  assert.deepEqual(s.streams, [0], 'not for another turn');
+  s.hear('user', { text: 'Fix it' });
+  assert.deepEqual([s.streams, s.events.observers.length], [[0, 1], 1], 'before the first one closed, which it then did');
+  s.hear('system', { subtype: 'init' });
+  s.say('On');
+  s.say(' it.');
+  assert.deepEqual(s.streams, [0, 1], 'once');
+  await s.until('the card', () => s.drawn.length === 1);
+  assert.deepEqual(s.drawn, ['On it.'], 'and nothing is heard twice');
+
+  const live = setUp();
+  live.follow();
+  live.say('Already');
+  live.hear('user', { text: 'Fix it' });
+  assert.deepEqual(live.streams, [0], 'the words arrive as it is');
 });
 
 test('a turn started over begins again', async () => {
