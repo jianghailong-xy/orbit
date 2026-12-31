@@ -368,6 +368,14 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'PATCH /admin/users/:id/drive-quota': { request: (of) => ({ params: { id: of.adminSubjectId }, body: { mode: 'DEFAULT' } }) },
   'PATCH /admin/teams/:id/seats': { request: (of) => ({ params: { id: of.joinedTeamId }, body: { seats: null } }) },
   'PATCH /admin/teams/:id/drive-quota': { request: (of) => ({ params: { id: of.joinedTeamId }, body: { mode: 'DEFAULT' } }) },
+  // An account's plan (docs/account-balance-design.md §3): the administrator starts one for the team the caller joined, sets
+  // its cap and then ends it.
+  'POST /admin/accounts/:id/plan': { request: (of) => ({ params: { id: of.joinedTeamId }, body: { plan: 'TEAM', seats: 1, currency: 'USD' } }) },
+  'DELETE /admin/accounts/:id/plan': { request: (of) => ({ params: { id: of.joinedTeamId } }) },
+  'PUT /admin/accounts/:id/spend-cap': { request: (of) => ({ params: { id: of.joinedTeamId }, body: { spendCap: 0 } }) },
+  // And an amount given to it is taken back.
+  'POST /admin/accounts/:id/grants': { request: (of) => ({ params: { id: of.joinedTeamId }, body: { amount: 5, currency: 'USD', reason: 'the census' } }) },
+  'POST /admin/accounts/:id/adjustments': { request: (of) => ({ params: { id: of.joinedTeamId }, body: { amount: -5, currency: 'USD', reason: 'the census' } }) },
   // The subject is enabled, and an administrator besides it is too: the administrator disables it.
   'PATCH /admin/users/:id/disabled': { request: (of) => ({ params: { id: of.adminSubjectId }, body: { disabled: true } }) },
   // The subject has no Google account linked: the administrator is answered its sign-in methods as they are.
@@ -2086,6 +2094,8 @@ export const TENANT_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     "looked for only among the members of the caller's own team, under its lock, before anything is written; anybody else "
     + 'is the 404 of an id that names nobody (managed-runners/team-machines.ts:138); team-machines.pg.spec.ts sends a '
     + "stranger's and a former member's",
+  'GET /account/billing/entries query before':
+    'only a place in the order of ids: the rows are read by the account first, and the one it names is not looked up (accounts/billing-view.ts:80)',
   'GET /account/audit-log query before':
     'only a place in the order of ids: the rows are read by the account first, and the one it names is not looked up (accounts/team-audit.ts:271)',
   'POST /wiki/changesets/:id/revert body opId':

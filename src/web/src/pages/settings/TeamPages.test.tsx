@@ -71,6 +71,15 @@ describe('the members of a team', () => {
     expect(copies()).toBe(1);
   });
 
+  // Seats and the cap are shown on Billing (BillingPage.test.tsx), and only an administrator of the server sets them there.
+  it.each([true, false])('has no control for seats or a cap, with billing on the server: %s', async (billingAvailable) => {
+    const answer = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation((async (path: string, options?: never) => (path === '/users/me' ? { id: ME, billingAvailable } : answer(path, options))) as never);
+    await draw(<TeamMembersPage />);
+    expect(text()).toContain('new@acme.test');
+    expect(text()).not.toMatch(/seat|\bcap\b/i);
+  });
+
   it('gives the link to copy when no email was sent', async () => {
     emailQueued = false;
     await draw(<TeamMembersPage />);

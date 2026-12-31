@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 54 |
-| `user` | 746 |
-| `admin` | 73 |
-| `runner` | 315 |
+| `user` | 748 |
+| `admin` | 78 |
+| `runner` | 316 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1192** |
+| **Total** | **1200** |
 
 ## Public routes
 
@@ -176,6 +176,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/account/approvals` | — | `WaitingApprovalsController.list` |
 | `POST` | `/api/account/approvals/:approvalId/decision` | body `Object`; path `approvalId` | `WaitingApprovalsController.decide` |
 | `GET` | `/api/account/audit-log` | query `before` | `AccountController.auditLog` |
+| `GET` | `/api/account/billing` | — | `AccountController.billing` |
+| `GET` | `/api/account/billing/entries` | query `before` | `AccountController.billingEntries` |
 | `POST` | `/api/account/invites` | body `InviteMemberDto` | `AccountController.invite` |
 | `DELETE` | `/api/account/invites/:id` | path `id` | `AccountController.revokeInvite` |
 | `DELETE` | `/api/account/join-link` | — | `AccountController.endJoinLink` |
@@ -908,6 +910,11 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 
 | Method | Path | Request | Handler |
 | --- | --- | --- | --- |
+| `POST` | `/api/admin/accounts/:id/adjustments` | body `AdjustBalanceDto`; path `id` | `AdminBillingController.adjust` |
+| `POST` | `/api/admin/accounts/:id/grants` | body `GrantAmountDto`; path `id` | `AdminBillingController.grant` |
+| `DELETE` | `/api/admin/accounts/:id/plan` | path `id` | `AdminBillingController.end` |
+| `POST` | `/api/admin/accounts/:id/plan` | body `StartPlanDto`; path `id` | `AdminBillingController.start` |
+| `PUT` | `/api/admin/accounts/:id/spend-cap` | body `SetAdminSpendCapDto`; path `id` | `AdminBillingController.setSpendCap` |
 | `GET` | `/api/admin/dispatch-pause` | — | `DispatchPauseController.read` |
 | `PUT` | `/api/admin/dispatch-pause` | body `SetDispatchPauseDto` | `DispatchPauseController.set` |
 | `GET` | `/api/admin/email` | — | `AdminEmailController.get` |
@@ -990,6 +997,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/runner/agents` | — | `RunnerAgentsController.listWorkspaces` |
 | `POST` | `/api/runner/agents` | body `Object` | `RunnerAgentsController.createWorkspace` |
 | `PATCH` | `/api/runner/agents/:id` | body `Object`; path `id` | `RunnerAgentsController.updateWorkspace` |
+| `GET` | `/api/runner/billing` | — | `RunnerBillingController.read` |
 | `GET` | `/api/runner/browser` | — | `RunnerBrowserController.status` |
 | `POST` | `/api/runner/browser/clear` | body `Object` | `RunnerBrowserController.clear` |
 | `POST` | `/api/runner/browser/open` | body `Object` | `RunnerBrowserController.open` |

@@ -82,6 +82,10 @@ export const TRIGGER_PURPOSES: Readonly<Record<string, TriggerPurpose>> = {
     class: 'event',
     purpose: 'Announces a team account on orbit_work_visibility when a session, task, project or schedule of it changes its visibility, its people or the parent it follows, so every server ends the streams whose reader no longer sees the work; a personal account announces nothing.',
   },
+  billing_entry_append_only: {
+    class: 'guard',
+    purpose: 'Refuses with BILLING_ENTRY_APPEND_ONLY to delete an entry of an account’s balance, or to change anything of it but its reason and its actor, which may only be cleared, as erasing an account does: the balance is the sum of the entries.',
+  },
   codex_rate_limit_reset_operation_guard: {
     class: 'guard',
     purpose: 'Refuses with SQLSTATE `check_violation` (no message code) a change to a Codex rate-limit reset operation\'s identity columns, any change once the operation has settled, a `consume_state` or `refresh_state` move outside its forward-only steps, a rewrite of a recorded `consume_outcome` or `consume_confirmed_at`, and a lower `claim_generation`.',

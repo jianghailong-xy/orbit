@@ -18,6 +18,7 @@ import { toUuid } from '@orbit/shared';
 import type { ManagedSandbox } from '@prisma/client';
 import { Subject } from 'rxjs';
 
+import { planEndedFor } from '../accounts/allowances';
 import { AuthModule } from '../auth/auth.module';
 import { DisabledAccounts } from '../auth/disabled-accounts';
 import { PAT_PREFIX } from '../auth/pat.service';
@@ -33,7 +34,7 @@ import type { KubeExec, KubeExecOptions } from './kube-client';
 import { authorizeManagedRunnerInstance } from './managed-runner-instance';
 import { SANDBOX_INIT, WINDOWS_CONTAINER } from './managed-sandbox-pods';
 import { isLandingShellStepSandbox, SandboxControl } from './sandbox-control';
-import { SANDBOX_QUEUED_NOT_RUNNING } from './sandbox-queue';
+import { queuedNotRunning } from './sandbox-queue';
 import {
   attachExec,
   attachAdb,
@@ -1257,7 +1258,7 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
     if (unmountAskedFor) await unmountAsked(this.prisma, caller.accountId, sandboxId);
     if (request.op !== 'emu-reset' && (!(EXEC_SANDBOX_STATES as readonly string[]).includes(sandbox.state) || !sandbox.podName)) {
       // A queued sandbox says why it takes none (§16.1): it is waiting for room, not broken.
-      const message = sandbox.state === 'QUEUED' ? SANDBOX_QUEUED_NOT_RUNNING : `The sandbox is ${sandbox.state}: only a running sandbox takes commands.`;
+      const message = sandbox.state === 'QUEUED' ? queuedNotRunning(sandbox, await planEndedFor(this.prisma, sandbox.accountId, sandbox.allowanceHold)) : `The sandbox is ${sandbox.state}: only a running sandbox takes commands.`;
       throw new Refusal(409, { code: 'SANDBOX_NOT_RUNNING', message, state: sandbox.state });
     }
 

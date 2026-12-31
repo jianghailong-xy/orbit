@@ -269,8 +269,9 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
     ], "every stop reason of §6's table");
     const stopReasons = (await sql.query<{ r: string }>(`SELECT unnest(enum_range(NULL::managed_sandbox_stop_reason))::text AS r`)).rows.map((r) => r.r).sort();
     // NO_CAPACITY is not a sweep's stop: the namespace's quota refusing a wake leaves the sandbox STOPPED with it
-    // (sandbox-lifecycle.pg.spec.ts (9)).
-    assert.deepEqual(stopReasons, [...reasons, 'NO_CAPACITY'].sort(), 'and every reason the database knows');
+    // (sandbox-lifecycle.pg.spec.ts (9)). PLAN_LIMIT and PLAN_NOT_STARTED are written only while billing is on
+    // (accounts/billing-running.pg.spec.ts).
+    assert.deepEqual(stopReasons, [...reasons, 'NO_CAPACITY', 'PLAN_LIMIT', 'PLAN_NOT_STARTED'].sort(), 'and every reason the database knows');
 
     // A stopped sandbox is woken with its volume: one stopped for being idle, from another session of its account.
     w.canary.outcome = 'pass';

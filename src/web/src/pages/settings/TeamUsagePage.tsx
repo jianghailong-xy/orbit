@@ -61,7 +61,12 @@ function Usage({ team }: { team: Account }) {
       </div>
       {usage.data ? (
         <>
-          <Shared usage={usage.data} monthText={current ? monthText : t('settings.teamUsageAgainstToday', { month: monthText })} />
+          <Shared
+            usage={usage.data}
+            monthText={usage.data.billing?.period
+              ? t('settings.billingUsageMonth', { month: monthText })
+              : current || usage.data.billing ? monthText : t('settings.teamUsageAgainstToday', { month: monthText })}
+          />
           <ByMember usage={usage.data} />
           <p className="team-note">{t('settings.teamUsageNote')}</p>
         </>
@@ -78,13 +83,14 @@ function Usage({ team }: { team: Account }) {
   );
 }
 
-function Shared({ usage: { allowances, totals }, monthText }: { usage: TeamUsage; monthText: string }) {
+function Shared({ usage: { allowances, totals, billing }, monthText }: { usage: TeamUsage; monthText: string }) {
   const { t, resolved: locale } = useLocale();
   const hours = (value: number) => coreHoursNumber(value, locale);
   return (
     <SettingsSection title={t('settings.teamUsageShared')}>
       <SettingsCard>
-        <Meter title={t('settings.teamUsageCoreHours')} when={monthText} used={totals.sandboxCoreHours} total={allowances.sandboxCoreHours} text={hours} />
+        {/* A month's hours are no part of a billing period's, which Billing shows. */}
+        <Meter title={t('settings.teamUsageCoreHours')} when={monthText} used={totals.sandboxCoreHours} total={billing ? null : allowances.sandboxCoreHours} text={hours} />
         <Meter title={t('settings.teamUsageRunningSandboxes')} when={t('settings.teamUsageNow')} used={totals.runningSandboxes} total={allowances.runningSandboxes} text={String} />
         <Meter title={t('settings.teamUsageCloudMachines')} when={t('settings.teamUsageNow')} used={totals.cloudMachines} total={allowances.cloudMachines} text={String} />
         <Meter

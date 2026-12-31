@@ -1,5 +1,9 @@
 import { ACCOUNT_DISABLED, MANAGED_RUNNER_NOT_ELIGIBLE, type ManagedRunnerReason } from '@orbit/shared';
+import type { Prisma } from '@prisma/client';
 
+import { planNotStarted, TEAM_PLAN_NOT_STARTED } from '../accounts/allowances';
+import { BILLED } from '../accounts/billing';
+import { billingEnabled } from '../accounts/billing-switch';
 import { ACCOUNT_STATE, accountOff } from '../auth/disabled-accounts';
 import type { PrismaService } from '../prisma/prisma.service';
 
@@ -65,6 +69,26 @@ export function managedRunnerAccountDisabledReason(): ManagedRunnerReason {
   return {
     code: ACCOUNT_DISABLED,
     message: 'This Orbit account is disabled, so its managed runner is not started or woken, and a running one is put to sleep with its data kept. An administrator can enable the account again.',
+    retryable: false,
+  };
+}
+
+/** Whether `ownerId` is a team that currently has no paid period while billing is on. */
+export async function ownerPlanNotStarted(
+  prisma: Pick<PrismaService, 'account'> | Pick<Prisma.TransactionClient, 'account'>,
+  ownerId: string,
+  at: Date = new Date(),
+): Promise<boolean> {
+  if (!billingEnabled()) return false;
+  const account = await prisma.account.findUnique({ where: { id: ownerId }, select: { kind: true, ...BILLED } });
+  return account !== null && planNotStarted(account, at);
+}
+
+/** What a team without a paid period reads on its existing Cloud Machine, and what wakes/actions are refused with (403). */
+export function managedRunnerPlanNotStartedReason(ended = false): ManagedRunnerReason {
+  return {
+    code: TEAM_PLAN_NOT_STARTED,
+    message: `This team's plan has ${ended ? 'ended' : 'not started'}, so its Cloud Machine is put to sleep with its disk and files kept and does not wake until an administrator starts a ${ended ? 'new ' : ''}plan. The team's own runners are unaffected.`,
     retryable: false,
   };
 }

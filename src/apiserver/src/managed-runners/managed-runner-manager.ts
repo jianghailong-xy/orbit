@@ -1,13 +1,15 @@
 import { randomUUID } from 'node:crypto';
 
 import { Logger } from '@nestjs/common';
-import { Prisma, type ManagedRunner } from '@prisma/client';
+import { Prisma, type ManagedRunner, type PrismaClient } from '@prisma/client';
 import {
   MANAGED_RUNNER_CAPACITY_UNAVAILABLE,
   MODEL_UNAVAILABLE,
   type ManagedRunnerReason,
 } from '@orbit/shared';
 
+import { syncCloudMachineRecordOnly, teamWithoutPlanWhere } from '../accounts/billing-running';
+import { billingEnabled, billingLimitsEnforced } from '../accounts/billing-switch';
 import { ACCOUNT_OFF } from '../auth/disabled-accounts';
 import { generateToken, sha256 } from '../common/crypto.util';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
@@ -46,7 +48,7 @@ import {
   type ManagedRunnerReservation,
   type StorageAmounts,
 } from './managed-runner-capacity';
-import { ownerAccountDisabled } from './managed-runner-eligibility';
+import { ownerAccountDisabled, ownerPlanNotStarted } from './managed-runner-eligibility';
 import { fencedStorageDaemon, stopProofFor, wasOutOfMemoryStop, type ManagedRunnerPredecessor, type ManagedRunnerStopProof } from './managed-runner-fencing';
 import type { ManagedRunnerProfile } from './managed-runner-profile';
 import { MANAGED_RUNNER_UNSCHEDULABLE, ownSize, pendingResize, sizeText, unschedulableMessage, type ManagedRunnerSizeAmounts } from './managed-runner-size';
@@ -68,7 +70,7 @@ import {
   type SwitchedVolume,
   type VolumeSwitchCheck,
 } from './managed-runner-volume-switch';
-import { managedRunnerWaitingWork, managedRunnerWork, OWNER_NOT_DISABLED, recordManagedDemand, sleepingRunnersWithDemand } from './managed-runner-work';
+import { managedRunnerWaitingWork, managedRunnerWork, OWNER_NOT_DISABLED, ownerMayWakeWhere, recordManagedDemand, sleepingRunnersWithDemand } from './managed-runner-work';
 import { machinePerson } from './team-machines';
 import { loginsFor, RUNNER_LOGINS } from '../providers/runner-logins';
 import { RUNNER_BEATS, RUNNER_SILENT_AFTER_MS, runnerLastBeatAt } from '../runners/runner-presence';
@@ -619,10 +621,14 @@ export class ManagedRunnerManager {
     const due = { OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }] };
     const pool = await this.capacityPool();
     const scope = this.scope;
+    const enforcedUnstarted = billingEnabled() && billingLimitsEnforced() ? [teamWithoutPlanWhere(now)] : [];
+    const ownerHeldWhere: Prisma.AccountWhereInput = enforcedUnstarted.length > 0
+      ? { OR: [ACCOUNT_OFF, ...enforcedUnstarted] }
+      : ACCOUNT_OFF;
     const disabled = await this.prisma.managedRunner.findMany({
       where: {
         ...scope,
-        owner: ACCOUNT_OFF,
+        owner: ownerHeldWhere,
         desiredState: { not: 'DELETED' },
         OR: [
           { managementState: { in: ['REQUESTED', 'WAITING_CAPACITY', 'PROVISIONING', 'STARTING', 'READY'] } },
@@ -633,6 +639,19 @@ export class ManagedRunnerManager {
       take: limit,
       select: { id: true },
     });
+    const recordOnlyTeams = billingEnabled() && !billingLimitsEnforced()
+      ? await this.prisma.managedRunner.findMany({
+          where: {
+            ...scope,
+            owner: { kind: 'TEAM' },
+            desiredState: { not: 'DELETED' },
+            managementState: { in: ['REQUESTED', 'WAITING_CAPACITY', 'PROVISIONING', 'STARTING', 'READY'] },
+          },
+          orderBy: { stateEnteredAt: 'asc' },
+          take: limit,
+          select: { id: true },
+        })
+      : [];
     const waiting = await this.prisma.managedRunner.findMany({
       where: {
         ...scope,
@@ -649,8 +668,8 @@ export class ManagedRunnerManager {
         ...scope,
         OR: [
           { desiredState: 'RUNNING', managementState: { in: ['REQUESTED', 'PROVISIONING', 'STARTING', 'FENCING'] }, ...due },
-          // Demand cannot come for a disabled owner's fenced mapping: its proof is looked for anyway.
-          { managementState: 'FENCING', owner: ACCOUNT_OFF, ...due },
+          // Demand cannot come for a disabled or unstarted-plan owner's fenced mapping: its proof is looked for anyway.
+          { managementState: 'FENCING', owner: ownerHeldWhere, ...due },
           { managementState: 'DRAINING' },
           { managementState: 'SLEEPING', desiredState: 'RUNNING' },
           { managementState: 'READY', desiredState: 'SLEEPING' },
@@ -677,14 +696,14 @@ export class ManagedRunnerManager {
           { lastError: { path: ['code'], equals: 'PVC_MISSING' } },
           { desiredState: 'RUNNING', lastError: { path: ['code'], equals: MODEL_UNAVAILABLE } },
           { desiredState: 'RUNNING', lastError: { path: ['code'], equals: 'STARTUP_TIMEOUT' } },
-          { desiredState: 'RUNNING', nextAttemptAt: { lte: now }, lastError: { path: ['retryable'], equals: true }, ...OWNER_NOT_DISABLED },
+          { desiredState: 'RUNNING', nextAttemptAt: { lte: now }, lastError: { path: ['retryable'], equals: true }, ...ownerMayWakeWhere(now) },
         ],
       },
       orderBy: { updatedAt: 'asc' },
       take: limit,
       select: { id: true },
     });
-    return [...new Set([...disabled, ...waiting, ...moving, ...watched, ...missing].map((row) => row.id))].slice(0, limit);
+    return [...new Set([...disabled, ...recordOnlyTeams, ...waiting, ...moving, ...watched, ...missing].map((row) => row.id))].slice(0, limit);
   }
 
   /**
@@ -807,7 +826,21 @@ export class ManagedRunnerManager {
   }
 
   private async step(mapping: ManagedRunner, verified?: VerifiedVolume): Promise<Step> {
-    // A disabled owner's mapping goes to sleep whatever it wants and whenever it was to be retried.
+    if (
+      billingEnabled()
+      && !billingLimitsEnforced()
+      && mapping.desiredState !== 'DELETED'
+      && ['REQUESTED', 'WAITING_CAPACITY', 'PROVISIONING', 'STARTING', 'READY'].includes(mapping.managementState)
+    ) {
+      await syncCloudMachineRecordOnly(
+        this.prisma as unknown as PrismaClient,
+        mapping.ownerId,
+        mapping.runnerId,
+        this.backend.computeShare(mapping).cpuMillis,
+        this.now(),
+      );
+    }
+    // A disabled or unstarted-plan owner's mapping goes to sleep whatever it wants and whenever it was to be retried.
     // FAILED, deletion and the states nothing drives are left to the rules below.
     const disabled = await this.drivenWhileDisabled(mapping);
     if (!disabled) {
@@ -822,10 +855,11 @@ export class ManagedRunnerManager {
     }
   }
 
-  /** Whether `mapping` is driven this pass as a disabled owner's: put to sleep, whatever it wants (`whileDisabled`). */
+  /** Whether `mapping` is driven this pass as a disabled or unstarted-plan owner's: put to sleep, whatever it wants (`whileDisabled`). */
   private async drivenWhileDisabled(mapping: ManagedRunner): Promise<boolean> {
-    return mapping.desiredState !== 'DELETED' && DRIVEN_WHILE_DISABLED.has(mapping.managementState)
-      && (await ownerAccountDisabled(this.prisma, mapping.ownerId));
+    if (mapping.desiredState === 'DELETED' || !DRIVEN_WHILE_DISABLED.has(mapping.managementState)) return false;
+    if (await ownerAccountDisabled(this.prisma, mapping.ownerId)) return true;
+    return billingEnabled() && billingLimitsEnforced() && await ownerPlanNotStarted(this.prisma, mapping.ownerId, this.now());
   }
 
   /** Where a pass leaves a mapping of an owner who is not disabled without driving it, or null when it drives it. */
