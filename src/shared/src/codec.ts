@@ -613,9 +613,10 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'inviteId',
   'invitedById',
   'acceptedById',
-  // A request to join a team, and the link it came by (`email_outbox`, `account_join_request`, migration 2540).
-  'joinRequestId',
+  // A team's join link and a person's request to join by it (`account_join_link`, `account_join_request`): row addresses
+  // like `inviteId`, never a fence. No request or response carries either name today.
   'linkId',
+  'joinRequestId',
   // Who set a Cloud Runner's own size (`managed_runner.size_set_by`, migration 2282): an administrator today, a user like
   // `addedById` names one.
   'sizeSetBy',
