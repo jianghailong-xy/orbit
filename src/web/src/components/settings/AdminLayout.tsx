@@ -102,7 +102,7 @@ function AdminNav() {
   const dingtalk = useQuery(dingtalkAdminQuery());
   const github = useQuery(githubAppQuery());
   const modelTiers = useQuery(modelTiersQuery());
-  const unanswered = useInfiniteQuery(userFeedbackListQuery('new')).data?.pages[0].counts.new;
+  const unanswered = useInfiniteQuery(userFeedbackListQuery('new')).data?.pages[0].waiting;
   // Sandboxes is a page only where the server has them (GET /users/me `sandboxesAvailable`).
   const me = useQuery(meQuery()).data;
   const sandboxes = me?.sandboxesAvailable === true;
@@ -133,7 +133,7 @@ function AdminNav() {
             to="/admin/user-feedback"
             icon={<MessageOutlined />}
             label={t('admin.navUserFeedback')}
-            // The reports nobody has answered yet.
+            // The new reports, and those whose sender has replied.
             trailing={unanswered ? <span className="settings-nav-count">{unanswered}</span> : undefined}
           />
           <NavRow to="/admin/help-feedback" icon={<QuestionCircleOutlined />} label={t('admin.navHelpFeedback')} />

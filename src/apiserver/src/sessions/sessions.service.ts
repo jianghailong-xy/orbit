@@ -15806,7 +15806,7 @@ export class SessionsService implements OnModuleDestroy {
             && !unchangedButRecap(released, await this.prisma.session.findUniqueOrThrow({ where: { id } }))) {
             throw new ConflictException(MOVE_REFUSAL.CHANGED);
           }
-          if (row.phase === phase && row.ref && row.sha) return { ref: row.ref, sha: row.sha, baseSha: row.baseSha };
+          if (row.phase === phase && row.ref && row.sha) return { ref: row.ref, sha: row.sha };
           // Kept alive from here rather than given the whole limit at once: the attempt of an apiserver that was
           // killed then blocks the next switch no longer than moveReleaseWaitMs.
           if (released && row.expiresAt.getTime() - Date.now() < SessionsService.moveReleaseWaitMs / 2) {
@@ -15992,7 +15992,7 @@ export class SessionsService implements OnModuleDestroy {
     ownerId: string,
     id: string,
     to: { workspaceId: string; held: boolean; machineId?: string; sync?: {
-      person: string; released: Session; sourceRunnerId: string; branch: string; runnerId: string; workDir: string; ref: string; sha: string; baseSha: string | null;
+      person: string; released: Session; sourceRunnerId: string; branch: string; runnerId: string; workDir: string; ref: string; sha: string;
     } },
     folder: { ownerId: string; workspaceId: string } | undefined,
     folderId: string | null,
@@ -16053,8 +16053,7 @@ export class SessionsService implements OnModuleDestroy {
         ...(to.sync ? { branchSha: to.sync.sha } : {}),
         // A folder below the old workspace's directory names nothing in the new one.
         workSubdir: null,
-        // A switch keeps it: the claim takes it to the new machine beside moveSyncSha.
-        baseSha: to.sync?.baseSha ?? null,
+        baseSha: null,
         changedFiles: Prisma.DbNull,
         isolationStatus: null,
         mergeStatus: null,

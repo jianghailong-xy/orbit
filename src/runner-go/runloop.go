@@ -795,7 +795,6 @@ func claimedSessionFromReclaim(r ReclaimSession) *ClaimedSession {
 		Branch:             r.Branch,
 		MoveSyncRef:        r.MoveSyncRef,
 		MoveSyncSha:        r.MoveSyncSha,
-		MoveSyncBaseSha:    r.MoveSyncBaseSha,
 		AutoInitGit:        r.AutoInitGit,
 		CodelessCheckout:   r.CodelessCheckout,
 		CodelessBranch:     r.CodelessBranch,

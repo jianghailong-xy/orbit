@@ -102,7 +102,6 @@ const EXEMPT: Record<string, string> = {
   'src/lib/help/helpFeedback.ts#1': "help feedback votes come from every reader; no control-plane event announces them",
   'src/lib/help/helpQueries.ts#1': "the help index ships with the server; no control-plane event announces it",
   'src/lib/help/helpQueries.ts#2': "a help article ships with the server; no control-plane event announces it",
-  'src/lib/help/userFeedback.ts#1': "reports come from every person of the server; no control-plane event announces them",
   'src/lib/help/userFeedback.ts#3': "a session's report changes when an administrator answers it, which no control-plane event announces",
   'src/lib/help/helpQueries.ts#3': "a search over the help articles, which ship with the server; no control-plane event announces them",
   'src/lib/managedRunner.ts#1': "server capabilities read once; no control-plane event announces them",

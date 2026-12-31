@@ -17,10 +17,6 @@ type SessionMoveCommand struct {
 	Branch      string `json:"branch"`
 	MoveSyncRef string `json:"moveSyncRef,omitempty"`
 	MoveSyncSha string `json:"moveSyncSha,omitempty"`
-	// cf. ClaimedSession.MoveSyncBaseSha.
-	MoveSyncBaseSha string `json:"moveSyncBaseSha,omitempty"`
-	// With a push, cf. ClaimedSession.MergeTarget: the session has ended here, and this process no longer knows it.
-	MergeTarget string `json:"mergeTarget,omitempty"`
 }
 
 type SessionMoveResult struct {
@@ -116,7 +112,7 @@ func runSessionMove(ctx context.Context, pool *sessionPool, cmd SessionMoveComma
 	if reason := managedCheckoutDamage(dir, id); reason != "" {
 		return fail(reason + repositoryDamagedAdvice)
 	}
-	job := &ClaimedSession{SessionID: id, Branch: cmd.Branch, MoveSyncRef: cmd.MoveSyncRef, MoveSyncSha: cmd.MoveSyncSha, MoveSyncBaseSha: cmd.MoveSyncBaseSha, MergeTarget: cmd.MergeTarget}
+	job := &ClaimedSession{SessionID: id, Branch: cmd.Branch, MoveSyncRef: cmd.MoveSyncRef, MoveSyncSha: cmd.MoveSyncSha}
 	switch cmd.Action {
 	case "fetch":
 		if _, err := setupMovedCheckout(ctx, job, dir, true); err != nil {
@@ -141,7 +137,6 @@ func runSessionMove(ctx context.Context, pool *sessionPool, cmd SessionMoveComma
 				syncManagedVolume("the released session's checkpoint", wt.Path)
 			}
 		}
-		wt.BaseSha, _ = git(repo, "rev-parse", "--verify", "--quiet", baseRefName(id))
 		job.WT = wt
 		res.MoveSyncReport = pushReleasedSession(ctx, cmd.MoveSyncID, job, &RunFinalizeRequest{})
 		if res.MoveSyncError != "" {

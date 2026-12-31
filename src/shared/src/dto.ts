@@ -973,8 +973,6 @@ export interface SessionMoveReport {
   moveSyncId?: string;
   moveSyncRef?: string;
   moveSyncSha?: string;
-  /** The session's diff base on that machine. Absent from a runner that does not send it, or can't tell it is safe. */
-  moveSyncBaseSha?: string;
   moveSyncError?: string;
 }
 
@@ -1878,10 +1876,6 @@ export interface RunnerHeartbeatResponse {
     branch: string;
     moveSyncRef?: string;
     moveSyncSha?: string;
-    /** With `fetch`: cf. SessionMoveReport.moveSyncBaseSha. */
-    moveSyncBaseSha?: string;
-    /** With `push`: cf. ClaimedSession.mergeTarget. */
-    mergeTarget?: string;
   }[];
   /** Session IDs the control plane wants the runner to interrupt / end. */
   cancelSessionIds: string[];
@@ -4308,8 +4302,6 @@ export interface ClaimedSession {
   branch?: string;
   moveSyncRef?: string;
   moveSyncSha?: string;
-  /** cf. SessionMoveReport.moveSyncBaseSha. */
-  moveSyncBaseSha?: string;
   /** A codeless task's run with no branch yet (docs/task-fork-from-session-design.md §3 B2), sent only to a runner
    *  that declares `codeless-checkout/v1` and only when `branch` is absent: run in a checkout of its own, detached
    *  at the run's base (`git worktree add --detach`). At finalize, nothing changed → the checkout is removed and no
@@ -4981,8 +4973,6 @@ export interface ReclaimSession {
   branch?: string;
   moveSyncRef?: string;
   moveSyncSha?: string;
-  /** cf. SessionMoveReport.moveSyncBaseSha. */
-  moveSyncBaseSha?: string;
   /** cf. ClaimedSession.codelessCheckout: the codeless run's detached checkout is re-attached. */
   codelessCheckout?: boolean;
   /** cf. ClaimedSession.codelessBranch. */

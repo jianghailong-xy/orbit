@@ -231,17 +231,6 @@ The conversation keeps its session ID, workspace and branch name. Both machines 
 
 In a team, one of the two may be a member's own runner (docs/team-design.md §6.1). Not open to the team, it pushes and fetches only for its own person, in a session of theirs. The picker lists it with that reason, and the move is refused with the same words. A runner closed or taken back after the press is not sent the command or the `moveSyncId`.
 
-#### What the changes are compared with
-
-The changed files, line counts, commit list and merge state all start from one commit, the session's base. The new machine's own refs can't say which it is: its `main` can be behind the session's start. So the base goes with the code. The old machine reports it as `moveSyncBaseSha` beside `moveSyncSha`. The server keeps it on the attempt (`session_machine_move.base_sha`), sends it with `fetch`, writes it to `session.base_sha` in step 3 and sends it with each claim that carries the pair. The new machine records it as its own base ref and moves none of its branches.
-
-- **It is sent only if origin has it** (`moveBase`): it must be an ancestor of `main` (or `master`) and of the session's merge target, both as the old machine's `refs/remotes/origin/` has them. Everything below such a base is in those branches already, so using it can't leave out a commit of the session or make one read as merged. A base worked out from another branch, such as a checked-out `develop`, can be above the session's own commits. `main` is required even with a merge target, because the new machine judges by `main` when it lacks that branch.
-- **It is used only if it is an ancestor of the moved commit.** Anything else is ignored and does not stop the switch.
-- **A workspace on another branch has to contain it** (`fitsMoveBase`). That is a branch other than `main`, `master` and the session's merge target. The base follows such a branch when the session takes its commits in. A base the branch lacks could not, and other people's commits would then be listed and merged as the session's.
-- **A base this machine already has gives way only to a later one.** It has one on a return trip, when a claim is delivered again and for a pinned source.
-- **Without a usable one** the new machine works the base out from its own refs (`resolveBaseSha`), as it did before the field existed, or takes the pinned source's commit. This is so with an older runner or server on either side too. The list can then hold files the session did not change.
-- **Afterwards it is healed as on any machine** (`freshenBaseSha`).
-
 #### The conversation
 
 A switch changes the runner, so §5.2's rule applies with `moveIsHandoff(runtime, false)`. Claude is rebuilt from Orbit's record under the same session id, without a seed. Every other engine (Codex, PI, Kimi, Grok, Antigravity, DeepSeek Harness, Cursor CLI, OpenCode) is handed over: step 3's UPDATE also clears `runtime_session_id` and sets `seed_from_record`, and the target must advertise `session-handoff/v1` or the switch is refused with `Update <runner> to move sessions here`. A refused or failed switch changes neither column.
@@ -252,8 +241,8 @@ A session can return to a machine it ran on before. The Claude conversation left
 
 #### Heartbeat fields
 
-- Server to runner, `sessionMoveRequests[]` with `{moveSyncId, leaseOwner, action, sessionId, workDir, branch, moveSyncRef?, moveSyncSha?, moveSyncBaseSha?, mergeTarget?}`. Use the heartbeat's process owner, the same session ID spelling as the claim and that machine's workspace path. Action `fetch` requires `moveSyncRef` and `moveSyncSha`. For an already released source, including a retry after failed confirmation, use action `push` without the pair, and with the claim's `mergeTarget`, which that machine no longer remembers. The runner checks for remaining edits and checkpoints them before pushing.
-- Runner to server, `sessionMoveResults[]` with `{moveSyncId, sessionId, status, moveSyncRef?, moveSyncSha?, moveSyncBaseSha?, moveSyncError?}`. Success is `pushed` or `fetched` with the pair, and `pushed` adds the base when it may be sent. Failure is `failed` with a reason. Repeat requests until the matching result is accepted, then omit them. Ignore late results for expired attempts.
+- Server to runner, `sessionMoveRequests[]` with `{moveSyncId, leaseOwner, action, sessionId, workDir, branch, moveSyncRef?, moveSyncSha?}`. Use the heartbeat's process owner, the same session ID spelling as the claim and that machine's workspace path. Action `fetch` requires both sync fields. For an already released source, including a retry after failed confirmation, use action `push` without the pair. The runner checks for remaining edits and checkpoints them before pushing.
+- Runner to server, `sessionMoveResults[]` with `{moveSyncId, sessionId, status, moveSyncRef?, moveSyncSha?, moveSyncError?}`. Success is `pushed` or `fetched` with the pair. Failure is `failed` with a reason. Repeat requests until the matching result is accepted, then omit them. Ignore late results for expired attempts.
 
 #### Time limits
 

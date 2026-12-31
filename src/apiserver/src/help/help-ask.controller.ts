@@ -1,6 +1,6 @@
 import { BadRequestException, Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Req, UseGuards } from '@nestjs/common';
 import type {
-  FeedbackUnreadList, GuideCheck, GuideCheckCollectBody, GuideFeedbackSendBody, HelpAskAdminResult, HelpAskConversation, HelpAskCreateBody, HelpAskFollowUpBody, HelpAskList, HelpAskStuck, HelpAskStuckBody, UiLanguage,
+  FeedbackReplyBody, FeedbackUnreadList, GuideCheck, GuideCheckCollectBody, GuideFeedbackSendBody, GuideReplySendBody, HelpAskAdminResult, HelpAskConversation, HelpAskCreateBody, HelpAskFollowUpBody, HelpAskList, HelpAskStuck, HelpAskStuckBody, UiLanguage,
 } from '@orbit/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden, PatScope } from '../auth/pat-scope.decorator';
@@ -13,7 +13,7 @@ import { HelpAsk } from './help-ask';
 import { TeamRole } from '../auth/team-role';
 import { Reads } from '../auth/owner-actor-reads.decorator';
 import { viewerOf } from '../auth/work-visibility';
-import { FeedbackUpdates } from './feedback-updates';
+import { FeedbackUpdates, noFeedback } from './feedback-updates';
 import { HelpAskActions } from './help-ask-actions';
 import { HelpAskFeedbacks } from './help-ask-feedback';
 import { refuseActingSession } from './help-ask-owner-door';
@@ -220,6 +220,45 @@ export class HelpAskController {
   ): Promise<void> {
     refuseActingSession(request.headers);
     return this.updates.read(user.actorId, id, feedbackId, updateId);
+  }
+
+  /** The sender's reply on their own report (board docs/mocks/user-feedback-replies). Their own press, as above. */
+  @PatForbidden('OWNER_INTERACTIVE')
+  @TeamRole('MEMBER')
+  @Post(':id/feedback/:feedbackId/replies')
+  @HttpCode(HttpStatus.OK)
+  @Reads('actorId')
+  async replyToFeedback(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Param('feedbackId', PublicIdPipe) feedbackId: string,
+    @Body() body: FeedbackReplyBody,
+    @Req() request: { headers: Headers },
+  ): Promise<HelpAskConversation> {
+    refuseActingSession(request.headers);
+    const ask = await this.ask.get(user.actorId, id);
+    if (!ask.feedback.some((card) => card.id === feedbackId)) throw noFeedback();
+    await this.updates.reply(user.actorId, feedbackId, body);
+    return this.ask.get(user.actorId, id, explicitRequestLocale(request?.headers));
+  }
+
+  /** Send on a reply the assistant drafted, to the report it is about, which may be another Ask's. */
+  @PatForbidden('OWNER_INTERACTIVE')
+  @TeamRole('MEMBER')
+  @Post(':id/replies/:replyId')
+  @HttpCode(HttpStatus.OK)
+  @Reads('actorId')
+  async sendReply(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Param('replyId', PublicIdPipe) replyId: string,
+    @Body() body: GuideReplySendBody,
+    @Req() request: { headers: Headers },
+  ): Promise<HelpAskConversation> {
+    refuseActingSession(request.headers);
+    const feedbackId = await this.feedback.replyTarget(user.actorId, id, replyId, body);
+    await this.updates.reply(user.actorId, feedbackId, body, replyId);
+    return this.ask.get(user.actorId, id, explicitRequestLocale(request?.headers));
   }
 
   /** Still stuck (board 02 ② right frame): who Ask your admin sends to. */

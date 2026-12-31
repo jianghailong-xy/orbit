@@ -20,8 +20,6 @@ type MoveSyncReport struct {
 	MoveSyncRef   string `json:"moveSyncRef,omitempty"`
 	MoveSyncSha   string `json:"moveSyncSha,omitempty"`
 	MoveSyncError string `json:"moveSyncError,omitempty"`
-	// The commit this machine compares the session's work with. Empty when it isn't safe to use elsewhere (moveBase).
-	MoveSyncBaseSha string `json:"moveSyncBaseSha,omitempty"`
 }
 
 func sessionMoveRef(id string) string {
@@ -70,13 +68,6 @@ func pushReleasedSession(ctx context.Context, id string, job *ClaimedSession, re
 		// commit by ID so the SHA reported is exactly the one we sent.
 		report.MoveSyncRef = sessionMoveRef(job.SessionID)
 		report.MoveSyncSha, report.MoveSyncError = pushMoveTip(ctx, wt, report.MoveSyncRef)
-		if report.MoveSyncError == "" {
-			target := mergeTargetFor(job.SessionID)
-			if target == "" {
-				target = job.MergeTarget // it has ended here: what the server says
-			}
-			report.MoveSyncBaseSha = moveBase(wt, target, report.MoveSyncSha)
-		}
 	}
 	return report
 }
@@ -84,41 +75,6 @@ func pushReleasedSession(ctx context.Context, id string, job *ClaimedSession, re
 func onSessionBranch(wt *Worktree) bool {
 	common := gitCommonDir(wt.Path)
 	return common != "" && common == gitCommonDir(wt.RepoDir) && currentBranch(wt) == wt.Branch
-}
-
-// moveBase is the session's base if origin has it both in the branch the session is merged into and in main, else "".
-// Everything below such a base is in both already, so no work of the session is left out by it. Main counts too: the
-// new machine judges by it when it has no such branch (branchMergedInto). A base worked out from another branch can be
-// above the session's own commits, and the new machine can't tell.
-func moveBase(wt *Worktree, target, tip string) string {
-	repo, base := wt.RepoDir, wt.baseSha()
-	onOrigin := func(branch string) string { return "refs/remotes/origin/" + branch }
-	main := onOrigin("main")
-	if _, err := git(repo, "rev-parse", "--verify", "--quiet", main); err != nil {
-		main = onOrigin("master")
-	}
-	if !usableMoveBase(repo, base, tip) || !gitIsAncestor(repo, base, main) || target != "" && !gitIsAncestor(repo, base, onOrigin(target)) {
-		return ""
-	}
-	return base
-}
-
-// fitsMoveBase reports whether a sent base suits the branch this machine works the base out from (resolveBaseSha). Main
-// and the merge target can be behind it here, but origin's have it (moveBase). Any other branch has to contain it: the
-// base could not follow that branch otherwise, and its commits would be listed and merged as the session's.
-func fitsMoveBase(repo, id, base string) bool {
-	if target := mergeTargetFor(id); target != "" && unboundedWorktreeGitOps.branchExists(repo, target) {
-		return true
-	}
-	switch on, _ := git(repo, "symbolic-ref", "--quiet", "--short", "HEAD"); on {
-	case "main", "master":
-		return true
-	}
-	return gitIsAncestor(repo, base, "HEAD")
-}
-
-func usableMoveBase(repo, base, tip string) bool {
-	return fullSha.MatchString(base) && gitIsAncestor(repo, base, tip)
 }
 
 func hasMoveOrigin(repo string) bool {
@@ -220,14 +176,7 @@ func setupMovedCheckout(ctx context.Context, job *ClaimedSession, dir string, pr
 	if needsSourcePin(job) {
 		base = job.Source.BaseSha
 	}
-	if sent := job.MoveSyncBaseSha; usableMoveBase(repo, sent, sha) && fitsMoveBase(repo, id, sent) &&
-		(!usableMoveBase(repo, base, sha) || gitIsAncestor(repo, base, sent)) {
-		base = sent
-	}
 	wt.BaseSha = resolveBaseSha(repo, id, branch, base)
-	if wt.BaseSha != "" {
-		_, _ = git(repo, "update-ref", baseRefName(id), wt.BaseSha)
-	}
 	_, _ = git(repo, "update-ref", "-d", absentRefName(id))
 	if err := recordMachineMove(id, preflight, received); err != nil {
 		return "", errors.New("Could not record the session's move to this machine.")

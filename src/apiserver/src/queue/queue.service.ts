@@ -132,7 +132,6 @@ import { documentsClaimFields } from '../drive/drive-switch';
 import { workflowClaimFields } from '../runner-api/workflow-run';
 import { branchName } from '../projects/project-criterion-landing';
 import { codelessClaimFields } from '../sessions/codeless-checkout';
-import { claimedMove } from '../sessions/session-machine-move';
 import { sessionHandoffSeedOf } from '../sessions/session-move';
 import { managedRunnerInstanceClaimable, type ManagedRunnerInstance } from '../managed-runners/managed-runner-instance';
 import { MANAGED_RUNNER_GATE, type ManagedRunnerGate } from '../managed-runners/managed-runner-gate';
@@ -1455,7 +1454,7 @@ export class QueueService {
       // Per-session worktree branch (generated at creation); the runner isolates the
       // session in a `git worktree` on this branch when workDir is a git repo.
       branch: session.branch ?? undefined,
-      ...claimedMove(session),
+      ...(session.moveSyncRef ? { moveSyncRef: session.moveSyncRef, moveSyncSha: session.moveSyncSha! } : {}),
       // The folder below workDir a no-worktree session runs in (POST /sessions `workSubdir`); the runner refuses
       // one that is missing or leaves workDir. Only when set, so every other claim keeps the shape it had.
       ...(session.workSubdir ? { workSubdir: session.workSubdir } : {}),

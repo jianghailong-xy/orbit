@@ -4405,9 +4405,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // the unique (id, owner_id) on help_ask_conversation that key references. No row is written, and no task, preserved
       // relation, trigger, function or DONE fence is named.
       '2543_share_link_help_ask',
-      // 2570 adds one nullable column with no default to session_machine_move: the diff base of a session switching machines.
-      // No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
-      '2570_machine_move_base'],
+      // 2545 adds a default-false flag to help_ask_feedback_update: the sender of a report wrote it. Catalog only: no row is
+      // written, and no task, preserved relation, trigger, function or DONE fence is named.
+      '2545_feedback_replies'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

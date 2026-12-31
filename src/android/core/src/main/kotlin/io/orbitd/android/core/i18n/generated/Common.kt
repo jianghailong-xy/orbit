@@ -471,6 +471,20 @@ object Common {
     const val feedbackUnreadUpdate = "common.feedbackUnreadUpdate"
     const val guideTitleUnread = "common.guideTitleUnread"
     const val guideHistoryUnread = "common.guideHistoryUnread"
+    const val feedbackAdmins = "common.feedbackAdmins"
+    const val feedbackYou = "common.feedbackYou"
+    const val feedbackReply = "common.feedbackReply"
+    const val feedbackReplyPlaceholder = "common.feedbackReplyPlaceholder"
+    const val feedbackReplyAria = "common.feedbackReplyAria"
+    const val feedbackReplyHint = "common.feedbackReplyHint"
+    const val feedbackReplyError = "common.feedbackReplyError"
+    const val feedbackMarkedAs = "common.feedbackMarkedAs"
+    const val feedbackReplyHead = "common.feedbackReplyHead"
+    const val feedbackReplySent = "common.feedbackReplySent"
+    const val feedbackReplyAbout = "common.feedbackReplyAbout"
+    const val feedbackReplyDiscard = "common.feedbackReplyDiscard"
+    const val feedbackReplyWhich = "common.feedbackReplyWhich"
+    const val feedbackReplyOpen = "common.feedbackReplyOpen"
 }
 
 private fun putCommonEn0(m: MutableMap<String, List<Node>>) {
@@ -941,7 +955,7 @@ private fun putCommonEn4(m: MutableMap<String, List<Node>>) {
     m["common.feedbackSendError"] = listOf(Node.Text("Couldn't send it. Try again."))
     m["common.feedbackSentLine"] = listOf(Node.Arg("kind"), Node.Text(": "), Node.Arg("title"))
     m["common.feedbackSentAt"] = listOf(Node.Text("Sent "), Node.Arg("time"))
-    m["common.feedbackEarlier"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" earlier update")), "other" to listOf(Node.Arg("count"), Node.Text(" earlier updates")))))
+    m["common.feedbackEarlier"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Show "), Node.Arg("count"), Node.Text(" earlier message")), "other" to listOf(Node.Text("Show "), Node.Arg("count"), Node.Text(" earlier messages")))))
     m["common.feedbackEarlierDraft"] = listOf(Node.Text("Earlier draft, not sent"))
     m["common.feedbackEarlierShow"] = listOf(Node.Text("Show"))
     m["common.feedbackShowSent"] = listOf(Node.Text("Show what was sent"))
@@ -953,9 +967,23 @@ private fun putCommonEn4(m: MutableMap<String, List<Node>>) {
     m["common.feedbackUnreadUpdate"] = listOf(Node.Text("Update: "), Node.Arg("title"))
     m["common.guideTitleUnread"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Orbit Assistant, "), Node.Arg("count"), Node.Text(" unread update")), "other" to listOf(Node.Text("Orbit Assistant, "), Node.Arg("count"), Node.Text(" unread updates")))))
     m["common.guideHistoryUnread"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Past conversations, "), Node.Arg("count"), Node.Text(" unread update")), "other" to listOf(Node.Text("Past conversations, "), Node.Arg("count"), Node.Text(" unread updates")))))
+    m["common.feedbackAdmins"] = listOf(Node.Text("Admins"))
+    m["common.feedbackYou"] = listOf(Node.Text("You"))
+    m["common.feedbackReply"] = listOf(Node.Text("Reply"))
+    m["common.feedbackReplyPlaceholder"] = listOf(Node.Text("Reply…"))
+    m["common.feedbackReplyAria"] = listOf(Node.Text("Reply to the admins"))
+    m["common.feedbackReplyHint"] = listOf(Node.Text("The admins see it"))
+    m["common.feedbackReplyError"] = listOf(Node.Text("Couldn't send the reply. Try again."))
+    m["common.feedbackMarkedAs"] = listOf(Node.Text("Marked as"))
+    m["common.feedbackReplyHead"] = listOf(Node.Text("Reply to the admins"))
+    m["common.feedbackReplySent"] = listOf(Node.Text("Reply sent to the admins"))
+    m["common.feedbackReplyAbout"] = listOf(Node.Text("About: "), Node.Arg("title"))
+    m["common.feedbackReplyDiscard"] = listOf(Node.Text("Don't send"))
+    m["common.feedbackReplyWhich"] = listOf(Node.Text("Which report is it about?"))
+    m["common.feedbackReplyOpen"] = listOf(Node.Text("Open the discussion"))
 }
 
-internal val commonEn: Map<String, List<Node>> = buildMap(467) {
+internal val commonEn: Map<String, List<Node>> = buildMap(481) {
     putCommonEn0(this)
     putCommonEn1(this)
     putCommonEn2(this)
@@ -1431,7 +1459,7 @@ private fun putCommonZhHans4(m: MutableMap<String, List<Node>>) {
     m["common.feedbackSendError"] = listOf(Node.Text("发送失败，请重试。"))
     m["common.feedbackSentLine"] = listOf(Node.Arg("kind"), Node.Text("："), Node.Arg("title"))
     m["common.feedbackSentAt"] = listOf(Node.Text("发送于 "), Node.Arg("time"))
-    m["common.feedbackEarlier"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("更早的 "), Node.Arg("count"), Node.Text(" 条")), "other" to listOf(Node.Text("更早的 "), Node.Arg("count"), Node.Text(" 条")))))
+    m["common.feedbackEarlier"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("查看更早的 "), Node.Arg("count"), Node.Text(" 条")), "other" to listOf(Node.Text("查看更早的 "), Node.Arg("count"), Node.Text(" 条")))))
     m["common.feedbackEarlierDraft"] = listOf(Node.Text("较早的草稿，未提交"))
     m["common.feedbackEarlierShow"] = listOf(Node.Text("展开"))
     m["common.feedbackShowSent"] = listOf(Node.Text("查看发送的内容"))
@@ -1443,9 +1471,23 @@ private fun putCommonZhHans4(m: MutableMap<String, List<Node>>) {
     m["common.feedbackUnreadUpdate"] = listOf(Node.Text("有进展："), Node.Arg("title"))
     m["common.guideTitleUnread"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Orbit 助手，"), Node.Arg("count"), Node.Text(" 条未读进展")), "other" to listOf(Node.Text("Orbit 助手，"), Node.Arg("count"), Node.Text(" 条未读进展")))))
     m["common.guideHistoryUnread"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("历史对话，"), Node.Arg("count"), Node.Text(" 条未读进展")), "other" to listOf(Node.Text("历史对话，"), Node.Arg("count"), Node.Text(" 条未读进展")))))
+    m["common.feedbackAdmins"] = listOf(Node.Text("管理员"))
+    m["common.feedbackYou"] = listOf(Node.Text("你"))
+    m["common.feedbackReply"] = listOf(Node.Text("回复"))
+    m["common.feedbackReplyPlaceholder"] = listOf(Node.Text("回复…"))
+    m["common.feedbackReplyAria"] = listOf(Node.Text("回复管理员"))
+    m["common.feedbackReplyHint"] = listOf(Node.Text("管理员会看到"))
+    m["common.feedbackReplyError"] = listOf(Node.Text("回复发送失败，请重试。"))
+    m["common.feedbackMarkedAs"] = listOf(Node.Text("标记为"))
+    m["common.feedbackReplyHead"] = listOf(Node.Text("回复管理员"))
+    m["common.feedbackReplySent"] = listOf(Node.Text("已回复管理员"))
+    m["common.feedbackReplyAbout"] = listOf(Node.Text("关于："), Node.Arg("title"))
+    m["common.feedbackReplyDiscard"] = listOf(Node.Text("不发送"))
+    m["common.feedbackReplyWhich"] = listOf(Node.Text("要回复哪一条反馈？"))
+    m["common.feedbackReplyOpen"] = listOf(Node.Text("查看讨论"))
 }
 
-internal val commonZhHans: Map<String, List<Node>> = buildMap(467) {
+internal val commonZhHans: Map<String, List<Node>> = buildMap(481) {
     putCommonZhHans0(this)
     putCommonZhHans1(this)
     putCommonZhHans2(this)
