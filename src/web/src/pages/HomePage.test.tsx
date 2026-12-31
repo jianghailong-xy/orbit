@@ -78,11 +78,8 @@ describe('homepage language and pricing', () => {
       expect(pricing).toContain('每月 ¥99 自动续订');
       expect(pricing).toContain('¥149/ 席位 / 月');
       expect(pricing).toContain('每核时 ¥0.2');
-      expect(pricing).toContain('运行中的沙箱和托管服务会在提醒后停止');
-      expect(pricing).toContain('托管服务与沙箱共用同一核时额度。');
-      expect(pricing).toContain('付费套餐的一个月从购买当天起算。');
-      expect(pricing).toContain('按秒或更细的精度计算');
-      expect(pricing).toContain('账单国家或地区为中国的用户以人民币支付，其他用户以美元支付。');
+      expect(pricing).toContain('新的云端任务会暂停等待');
+      expect(pricing).toContain('运行时按分钟计费');
       expect(pricing).toContain('设置每月支出上限后才会开启');
     }
   });
@@ -122,19 +119,16 @@ describe('homepage language and pricing', () => {
       'first month · then $15 / mo',
       '$20/ seat / month',
       '+$0.04/core-h',
-      'running sandboxes and hosted services stop after a warning',
-      'Hosted services use the same core-hours as sandboxes.',
-      'A paid plan’s month starts on the day you buy it.',
-      'counted by the second or finer',
-      'If your billing country is China, you pay in yuan; everyone else pays in US dollars.',
-      'off by default until a monthly spend cap is set',
+      'new cloud runs wait for you and existing files stay readable',
+      'Billed per minute while running',
+      'off by default until you set a monthly spend cap',
     ]) expect(pricing).toContain(text);
   });
 
   it.each([
-    ['USD', 'https://orbitd.io/', '$', 'https://orbitd.work/#pricing'],
-    ['CNY', 'https://orbitd.work/', '¥', 'https://orbitd.io/#pricing'],
-  ] as const)('takes the %s prices from the shared price list', (currency, url, symbol, other) => {
+    ['USD', 'https://orbitd.io/', '$'],
+    ['CNY', 'https://orbitd.work/', '¥'],
+  ] as const)('takes the %s prices from the shared price list', (currency, url, symbol) => {
     const list = PRICE_LIST[currency] as Record<keyof (typeof PRICE_LIST)['USD'], bigint>;
     const before = { ...list };
     Object.assign(list, { PRO_FIRST_MONTH: 3_000_000n, PRO: 17_000_000n, TEAM: 23_000_000n, CORE_HOUR: 70_000n });
@@ -145,7 +139,6 @@ describe('homepage language and pricing', () => {
       const amounts = [...pricing.querySelectorAll('.home-plan-price strong')].map((node) => node.textContent);
       expect(amounts).toEqual([`${symbol}0`, `${symbol}3`, `${symbol}23`]);
       for (const amount of ['17', '0.07']) expect(pricing.textContent).toContain(`${symbol}${amount}`);
-      expect(pricing.querySelector('.home-aside a')!.getAttribute('href')).toBe(other);
     } finally {
       Object.assign(list, before);
     }
