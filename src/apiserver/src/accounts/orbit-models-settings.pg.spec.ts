@@ -68,7 +68,7 @@ test('only an owner sets how Orbit models are paid for', { skip: !URL_, concurre
     ok(await api(who, 'POST', '/api/accounts/invites/accept', { token: invited.link.split('#')[1] }), 'joining');
   };
   const tokenOf = async (who: CensusAccount) =>
-    ok(await api({ ...who }, 'POST', '/api/access-tokens', { name: 'agent', scopes: ['tasks:read', 'tasks:write'] }), 'a token').json.token as string;
+    ok(await api({ ...who }, 'POST', '/api/access-tokens', { name: randomUUID(), scopes: ['tasks:read', 'tasks:write'] }), 'a token').json.token as string;
   const written = async () => (await sql.query(
     `SELECT (SELECT jsonb_agg(to_jsonb(b) ORDER BY b.id) FROM billing_account b) AS accounts,
             (SELECT count(*)::int FROM activity WHERE type LIKE '%orbit_models_changed') AS changes`)).rows[0];
