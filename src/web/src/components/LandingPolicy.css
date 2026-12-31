@@ -1019,6 +1019,8 @@
   cursor: pointer;
 }
 
+.candidate-receipt-card.is-compact-card .candidate-shots { cursor: auto; }
+
 .candidate-compact-line {
   display: block;
   min-width: 0;

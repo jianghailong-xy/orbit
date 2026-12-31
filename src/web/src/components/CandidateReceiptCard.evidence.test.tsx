@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { act } from 'react';
+import { act, type JSX } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -10,7 +10,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, fetchAttachment } from '../api';
 import { OWNER_REVIEW_LANDING_COPY as REVIEW } from '../lib/landingPolicy';
 import { WIKOVA_NOW, WIKOVA_SHELL_STEPS, wikovaAgentStep, wikovaCandidate } from '../test/landingCandidateFixtures';
+import { closeLandingPanel } from '../lib/landingPanel';
+import { LandingPanelHost } from '../test/LandingPanelHost';
 import { CandidateReceiptCard } from './CandidateReceiptCard';
+import { InlineLandingCard } from './InlineLandingCard';
+import { ProjectMergeStrip } from './ProjectMergeStrip';
 
 /**
  * The landing card's step evidence in the owner's views (the coordinator conversation's inline card and
@@ -25,6 +29,7 @@ import { CandidateReceiptCard } from './CandidateReceiptCard';
  *  4. A place is held while its file loads and when it fails to, with a way to try again.
  *  5. A long conclusion opens in place.
  *  6. The viewer opens on the picture pressed and goes through every check's.
+ *  7. The conversation's compact card draws the rows itself; the project column's does not.
  */
 
 vi.mock('../api', () => ({ api: vi.fn(), fetchAttachment: vi.fn() }));
@@ -63,13 +68,14 @@ function macCheck(status: ProjectLandingPlanStepDto['status'] = 'NEEDS_OWNER'): 
 async function mount(
   candidate: ProjectLandingCandidateDto,
   variant: 'inline' | 'window' = 'inline',
-  { coordinator = true }: { coordinator?: boolean } = {},
+  { coordinator = true, card }: { coordinator?: boolean; card?: JSX.Element } = {},
 ): Promise<void> {
   const project = { title: 'Autonomous Agent-First Wiki Maintenance', coordinatorSessionId: coordinator ? 'coord' : null };
   const openItems = { needsYou: [], withCoordinator: [] };
   apiMock.mockImplementation(async (path: string) => {
     if (path === '/projects/P/open-items') return openItems;
     if (path === '/projects/P') return project;
+    if (path.startsWith('/projects/P/landings?')) return { projectId: 'P', candidates: [candidate] };
     return {};
   });
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -82,7 +88,8 @@ async function mount(
     root!.render(
       <QueryClientProvider client={qc}>
         <MemoryRouter>
-          <CandidateReceiptCard candidate={candidate} projectId="P" variant={variant} now={WIKOVA_NOW} />
+          {card ?? <CandidateReceiptCard candidate={candidate} projectId="P" variant={variant} now={WIKOVA_NOW} />}
+          <LandingPanelHost />
         </MemoryRouter>
       </QueryClientProvider>,
     );
@@ -107,7 +114,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  act(() => root?.unmount());
+  act(() => { closeLandingPanel(); root?.unmount(); });
   root = null;
   document.body.innerHTML = '';
 });
@@ -423,5 +430,85 @@ describe('6 · the viewer', () => {
     await press(viewer()!.querySelector('[aria-label="Next image"]'));
     expect(viewed().position).toBe('4 / 5');
     expect(viewed().src).toMatch(/^blob:/);
+  });
+});
+
+describe('7 · the compact card', () => {
+  beforeEach(() => fetchMock.mockImplementation(async (id: string) => image(id)));
+
+  const inConversation = (candidate: ProjectLandingCandidateDto) => mount(candidate, 'inline', {
+    card: <InlineLandingCard projectId="P" candidateId={candidate.id} initialCandidate={candidate} />,
+  });
+  const card = () => host.querySelector<HTMLElement>('.candidate-receipt-card.is-compact-card')!;
+  const details = () => document.querySelector('.landing-details-panel');
+  const three = () => check('Phone', 'PASSED', ['a', 'b', 'c']);
+
+  it.each([
+    ['verifying', QUIET],
+    ['with the coordinator', { reviewHolder: 'COORDINATOR' }],
+    ['ready to merge', { reviewHolder: 'OWNER' }],
+    ['failed', { ...QUIET, state: 'FAILED' }],
+    ['declined', { ...QUIET, state: 'DECLINED' }],
+    ['landed', { ...QUIET, state: 'LANDED' }],
+  ] as const)('in a conversation, %s: the rows are on the card, under its action line', async (_name, over) => {
+    await inConversation(wikovaCandidate(over as Partial<ProjectLandingCandidateDto>, [three()]));
+    expect(heads()).toEqual(['Phone 3 screenshots']);
+    expect(card().querySelector('.candidate-receipt-foot')!.nextElementSibling).toBe(card().querySelector('.candidate-shots'));
+    expect(details()).toBeNull();
+  });
+
+  it('one press on the second of three opens the viewer there, and nothing pressed in it opens Details', async () => {
+    await inConversation(wikovaCandidate(QUIET, [three()]));
+    await press(shots()[1]);
+    expect(viewed()).toMatchObject({ src: shots()[1]!.querySelector('img')!.getAttribute('src'), position: '2 / 3', name: 'Phone' });
+    await press(viewer()!.querySelector('[aria-label="Next image"]'));
+    expect(viewed().position).toBe('3 / 3');
+    await press(viewer()!.querySelector('.orbit-image-preview-report-line'));
+    await press(viewer()!.querySelector('.orbit-image-preview-mask'));
+    expect(details()).toBeNull();
+  });
+
+  it('Retry, Show more and the rest of a row do not open Details; the summary does, and Details has its own rows', async () => {
+    let offline = true;
+    fetchMock.mockImplementation(async (id: string) => {
+      if (id === 'b' && offline) throw new TypeError('Failed to fetch');
+      return image(id);
+    });
+    const height = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(200);
+    try {
+      await inConversation(wikovaCandidate(QUIET, [three()]));
+      expect(states()).toEqual(['image', 'failed', 'image']);
+      offline = false;
+      await press(shots()[1]);
+      expect(states()).toEqual(['image', 'image', 'image']);
+      const more = card().querySelector('.candidate-shots-more')!;
+      await press(more);
+      expect(more.getAttribute('aria-expanded')).toBe('true');
+      await press(card().querySelector('.candidate-shots-text'));
+      expect(details()).toBeNull();
+      await press(card().querySelector('.candidate-receipt-head'));
+      expect(details()!.querySelectorAll('.candidate-shots-row')).toHaveLength(1);
+    } finally {
+      height.mockRestore();
+    }
+  });
+
+  it('without screenshots, or once a newer landing took over, draws no rows', async () => {
+    await inConversation(wikovaCandidate(QUIET, [check('Phone', 'PASSED', [])]));
+    expect(card().lastElementChild!.className).toBe('candidate-receipt-foot');
+    act(() => root?.unmount());
+    await inConversation(wikovaCandidate({ ...QUIET, state: 'SUPERSEDED' }, [three()]));
+    expect(card().dataset.movedOn).toBe('true');
+    expect(shots()).toHaveLength(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('in the project column stays without them; Details has them', async () => {
+    await mount(wikovaCandidate(QUIET, [three()]), 'inline', { card: <ProjectMergeStrip projectId="P" onOpenCoordinator={null} /> });
+    expect(card().lastElementChild!.className).toBe('candidate-receipt-foot');
+    expect(shots()).toHaveLength(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+    await press(card().querySelector('[data-landing-details]'));
+    expect(details()!.querySelectorAll('.candidate-shot')).toHaveLength(3);
   });
 });

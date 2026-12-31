@@ -796,6 +796,7 @@ export function CandidateReceiptCard({
   now = Date.now(),
   defaultExpanded,
   compact = false,
+  showPictures = false,
   details = false,
   onLeave,
 }: {
@@ -809,6 +810,8 @@ export function CandidateReceiptCard({
   defaultExpanded?: boolean;
   /** The conversation's card: always small, with its details in the side panel. */
   compact?: boolean;
+  /** Draws the checks' screenshots on the compact card too: the conversation has the room, the project column does not. */
+  showPictures?: boolean;
   /** Inside the details panel (board `docs/mocks/landing-details-side-panel`): checks first, the rest folded. */
   details?: boolean;
   /** Closes the details when one of their task links opens the task, which would otherwise lie behind them. */
@@ -1874,12 +1877,12 @@ export function CandidateReceiptCard({
               </button>
             );
 
-    // A click anywhere on the card opens the details, except on its own buttons and links, and except
-    // clicks that bubble up (through React) from the phone's page or the decline dialog.
+    // A click anywhere on the card opens the details, except on its own buttons, links and screenshot rows, and
+    // except clicks that bubble up (through React) from the phone's page, the decline dialog or the image viewer.
     const openFromCard = (e: MouseEvent<HTMLElement>) => {
       const target = e.target as HTMLElement;
       if (!e.currentTarget.contains(target)) return;
-      if (target.closest('button, a, input, label, textarea, select')) return;
+      if (target.closest('button, a, input, label, textarea, select, .candidate-shots')) return;
       landingDetails.open();
     };
 
@@ -1936,6 +1939,7 @@ export function CandidateReceiptCard({
             )}
           </span>
         </div>
+        {showPictures ? pictures : null}
         {cancelDialog}
         {declineDialog}
         {landingDetails.page}
