@@ -1180,10 +1180,27 @@ claims unstarted routes synchronously and polls readiness in the background so a
 other sandboxes. One supervised command runs per sandbox: re-exposing the same port with a new `command` replaces and restarts
 it; re-exposing the same port without `command` keeps the saved command; exposing a second port with `command` while another
 unrevoked route already has one is refused `409 PREVIEW_COMMAND_CONFLICT` until the first port is unexposed. A command that
-exits or fails to bind its port within the `45 s` startup budget (`DEFAULT_START_TIMEOUT_MS`, paired with a `90 s` runner
-`sandboxExposeTimeout` so the runner never times out ahead of the server) returns `409 PREVIEW_START_FAILED`, leaves the route
-in `state: FAILED` with `failure` populated, and writes no `expose-<id>` NetworkPolicy. An `expose` with no `command` continues
-to use `ctl expose` unchanged, including from older runners.
+exits before it listens fails at once, and one that stays up without binding its port fails after `180 s`
+(`DEFAULT_START_TIMEOUT_MS`): both leave the route in `state: FAILED` with `failure` populated and write no `expose-<id>`
+NetworkPolicy, and a caller still waiting gets `409 PREVIEW_START_FAILED`. An `expose` with no `command` continues to use
+`ctl expose` unchanged, including from older runners.
+
+**How long each party waits for a start.** Only the start itself has the `180 s`:
+
+| Wait | How long | Then |
+| --- | --- | --- |
+| The start (`DEFAULT_START_TIMEOUT_MS`), from when the supervisor has taken the command | `180 s` while its process is up | `FAILED`: `did not listen on port N within 180s` |
+| An `expose` call: an agent's, or the owner's **Start again** (`EXPOSE_ANSWER_MS`) | `60 s` from the call | `200` with `state: STARTING`; the start goes on, and `sandbox_list` or the row shows `LIVE`, or `FAILED` and why |
+| A second `expose` during the start | the same `60 s`; it joins the start and makes none | the same `STARTING` |
+| A wake or the end of a seed, before the sandbox's `RUNNING` notice | `60 s` | the notice goes out; the start goes on |
+| The claim (`start_claim_until`) | `75 s`, renewed every `15 s` while its apiserver polls | only when that apiserver died: the next sweep claims the start and starts the app afresh |
+| The wait for a live edit's files (`PREVIEW_MOUNT_WAIT_MS`) | `3 min`, before the start, which has its own `180 s` | the app is started without them |
+| The runner's `sandboxExposeTimeout` | `90 s` | not reached: the server answers at `60 s`. The link gateway's `proxy_read_timeout` is `120 s` |
+
+`failure` quotes only what this start wrote. The supervisor's log goes on across starts, stops and wakes, so a start's first
+line on stdout and on stderr is `orbit-preview-start <claim>`, and nothing before it is quoted. A command that names
+`/mnt/worktree` and fails with no mount up says only that its files are not connected, and `failure` is `null` in every view
+that carries `filesReason` or `filesStep`.
 
 1. **Publish and pre-pull `orbit-sandbox-base` (`preview-app-v1`).** Publish a new `orbit-sandbox-base` image via
    `deploy/two-stage/publish-sandbox-images.sh v<version>`, confirm its `org.orbit.sandbox-init.features` label contains
@@ -1239,9 +1256,8 @@ to use `ctl expose` unchanged, including from older runners.
   - `1.0` CPU, `npx vite` dev: first start `4.15 s` `expose` wall (`4.01 s` supervisor spawn-to-healthy, `0.43 s` HTTP `/`,
     `0.17 s` `/src/main.jsx`); after wake `4.01 s` supervisor spawn-to-healthy (`24.82 s` total wake, `0.68 s` HTTP `/`,
     `0.21 s` `/src/main.jsx`).
-  - `DEFAULT_START_TIMEOUT_MS = 45_000` (`45 s`) gives more than `6x` headroom over cold `npx vite` dev under `0.5` CPU
-    gVisor + Ceph RBD XFS, and `sandboxExposeTimeout = 90 s` on the runner gives headroom above `45 s` + `15 s` `ctl`
-    overhead while staying below the `120 s` link-gateway `proxy_read_timeout`.
+  - These starts are from the sandbox's own disk on an idle host. The first start limit, `45 s`, was chosen from them and was
+    too short for a live edit on a busy one; see the run of 2026-12-31 below.
 - **`SIGTERM`-ignoring replacement and wake check on rebuilt `orbit-sandbox-base` (`sha256:c9d1a972dfd7d94f9b7e46471a31bf67d8f7143747cc822377b18b42aa5355c7`, `sandbox 57be1102-73a4-4bdd-95d9-add03c6c9217`):**
   - Started an app ignoring `SIGTERM` (`22:39:32Z`), verified `ctl status` reported `service.release` matching
     `start_claim_id` with `commandsRunning: 0`, and answered `HTTP/1.1 200 OK` through `orbit-preview-edge`.
@@ -1251,6 +1267,24 @@ to use `ctl expose` unchanged, including from older runners.
   - `stop` (`22:39:51Z`) followed by `wake` (`22:40:12Z`) booted a new run Pod (`276018b2-10f6-41f5-bd31-db72e07d7b60`,
     `10.42.0.12`), minted a new release, and answered `HTTP/1.1 200 OK` at the same URL; `sandbox-egress` `.spec` SHA-256
     stayed `860a321ee6982de3d8154fd80a056fe0672bf39615272453594c2913fba36e59` and the lab VM stopped cleanly.
+
+**Live-edit start times (2026-12-31 UTC), from which the `180 s` start limit was chosen.** Vite `8.4.6` and React with 301
+source files, started as the guide's live-edit recipe does: source on a read-only mount through the relay from a self-hosted
+runner whose load average was about 90 to 130 on 24 cores, `node_modules` on the sandbox's disk, `1.0` CPU. The CPU was shared
+with that many busy loops in the sandbox. One run each, but for the warm ones.
+
+| Start | Until the port accepts | Until the page's entry is served |
+| --- | --- | --- |
+| Warm, CPU free (3 runs) | `0.4` to `0.6 s` | `0.6` to `1.0 s` |
+| Warm, 4 busy loops (2 runs) | `3.2`, `5.1 s` | `6.8`, `9.4 s` |
+| Warm, 9 busy loops | `6.0 s` | `8.9 s` |
+| Warm, 19 busy loops | `78.2 s` | `100.5 s` |
+| First after a wake, CPU free | `18.5 s` | `19.7 s` |
+| First after a wake, 4 busy loops | `16.2 s` | `20.3 s` |
+
+On a real Cloud runner's busy machine one start in four had not ended at the earlier limit of `45 s`. `180 s` is about twice
+the slowest warm start and the first start after a wake together (`97 s`). It costs little: an app that exits still fails at
+once, so only an app that stays up without listening on its port, such as one on another port, is reported later than before.
 
 **Recorded production run (2026-12-29 UTC, Orbit Cloud runner `0.2.5-beta.7`):** the original failure, repeated end to end.
 The run Pod used `orbit-sandbox-base` `sha256:8fbb9d219f33518196bfdd98c5508ec98d5155335792d814b24b13dbe64467ee`, and the
