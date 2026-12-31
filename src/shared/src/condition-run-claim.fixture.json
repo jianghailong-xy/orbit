@@ -79,6 +79,7 @@
         "mcp__orbit__agent_machine_detach",
         "mcp__orbit__agent_machine_reorder",
         "mcp__orbit__browser_clear_logins",
+        "mcp__orbit__chat_group_create",
         "mcp__orbit__ask_owner",
         "mcp__orbit__bg_kill",
         "mcp__orbit__bg_list",
