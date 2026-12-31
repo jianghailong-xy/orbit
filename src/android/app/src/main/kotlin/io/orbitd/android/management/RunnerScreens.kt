@@ -277,11 +277,22 @@ internal fun managedToneColour(tone: ManagedRunner.Tone): Color = when (tone) {
 
 /** The managed runner's mark in place of the heartbeat's dot: a spinner while it moves by itself, else a dot of its tone. */
 @Composable
-internal fun ManagedRunnerMark(tone: ManagedRunner.Tone, size: Int = 9) {
+internal fun ManagedRunnerMark(tone: ManagedRunner.Tone, size: Int = 9, ringed: Boolean = false) {
     if (tone == ManagedRunner.Tone.PROGRESS) CircularProgressIndicator(Modifier.size((size + 3).dp).testTag("managed-runner-spinner"), strokeWidth = 2.dp,
         color = MaterialTheme.colorScheme.primary)
-    else Dot(if (tone == ManagedRunner.Tone.IDLE) IDLE_DOT else managedToneColour(tone), size)
+    else Dot(if (tone == ManagedRunner.Tone.IDLE) IDLE_DOT else managedToneColour(tone), size, ringed)
 }
+
+/** The mark of the OS a machine reported, a monitor when it has not said. */
+private fun osMark(runner: JsonObject) = when (RunnerPage.os(runner)) {
+    "darwin" -> R.drawable.ic_os_apple
+    "linux" -> R.drawable.ic_os_linux
+    "windows" -> R.drawable.ic_os_windows
+    else -> R.drawable.ic_runner
+}
+
+/** A press that is a row of its own starts where the other rows' words do. */
+private val ROW_BUTTON = PaddingValues(vertical = 8.dp)
 
 @Composable
 internal fun Dot(colour: Color, size: Int = 8, ringed: Boolean = false) {
@@ -405,6 +416,8 @@ private fun RunnerRow(runner: JsonObject, workspaces: List<JsonObject>, latest: 
     val items = RunnerPage.attention(runner, workspaces, now, latest, managed = pinned, l10n = l10n,
         team = accounts.team != null, readerId = accounts.user?.id)
     val name = RunnerPage.displayName(runner, managedId, l10n = l10n)
+    // A team has several of them, and the reader's own is drawn as the others are.
+    val teamCloud = TeamMachines.isCloudMachine(runner)
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).clickable(role = Role.Button, onClick = open).semantics {
@@ -412,23 +425,17 @@ private fun RunnerRow(runner: JsonObject, workspaces: List<JsonObject>, latest: 
                     CustomAccessibilityAction(l10n.t(Projects.machineMoveDown)) { move(1); true }.takeIf { canMoveDown })
             }.padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (pinned) Icon(painterResource(R.drawable.ic_cloud), null, Modifier.size(18.dp).testTag("managed-runner-icon"),
-                tint = MaterialTheme.colorScheme.primary)
-            // Every other machine by the OS it reported, a monitor when it has not said (docs/mocks/machine-menu-icons, A).
-            else {
-                val os = RunnerPage.os(runner)
-                val mark = when (os) {
-                    "darwin" -> R.drawable.ic_os_apple
-                    "linux" -> R.drawable.ic_os_linux
-                    "windows" -> R.drawable.ic_os_windows
-                    else -> R.drawable.ic_runner
-                }
-                Icon(painterResource(mark), null, Modifier.size(16.dp).testTag("runner-os-icon:${os ?: "unknown"}"), tint = Ink.muted)
+            // The marks take the same width whichever they are, so every row's text starts at one edge.
+            Box(Modifier.size(18.dp), Alignment.Center) {
+                if (pinned || teamCloud) Icon(painterResource(R.drawable.ic_cloud), null, Modifier.size(18.dp).testTag("managed-runner-icon"),
+                    tint = MaterialTheme.colorScheme.primary)
+                // Every other machine by the OS it reported, a monitor when it has not said (docs/mocks/machine-menu-icons, A).
+                else Icon(painterResource(osMark(runner)), null, Modifier.size(16.dp).testTag("runner-os-icon:${RunnerPage.os(runner) ?: "unknown"}"), tint = Ink.muted)
             }
-            if (managed != null) ManagedRunnerMark(managed.tone) else StatusDot(RunnerPage.presence(runner, now), ringed = true)
+            if (managed != null) ManagedRunnerMark(managed.tone, ringed = true) else StatusDot(RunnerPage.presence(runner, now), ringed = true)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(name, Modifier.weight(1f), maxLines = 2, fontWeight = FontWeight.SemiBold.takeIf { pinned })
+                    Text(name, Modifier.weight(1f), maxLines = 2, fontWeight = FontWeight.SemiBold.takeIf { pinned && !teamCloud })
                     // An older build is running and nothing is moving it yet: the machine row's update dot.
                     if (updateDot) Box(Modifier.padding(horizontal = 6.dp).size(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)
                         .semantics { contentDescription = ManagedRunnerCopy.rowTitle(l10n = l10n) }.testTag("runner-update-dot"))
@@ -444,7 +451,7 @@ private fun RunnerRow(runner: JsonObject, workspaces: List<JsonObject>, latest: 
                     } else if (RunnerPage.isOffline(runner, now)) Text(l10n.t(Settings.runnerOffline), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
                 }
                 // Whose a team's Cloud Machine is.
-                TeamMachines.listLine(runner)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                TeamMachines.listLine(runner)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.muted) }
                 // iOS 0dcc890868's order: the managed row's asleep line, then what needs a person in the engines' summary's place —
                 // a Ready Orbit Cloud row has no detail, so attention still shows on it — then the summary.
                 val detail = managed?.detail
