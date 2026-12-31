@@ -447,11 +447,15 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   const avatar = useQuery(avatarQuery(me.data?.avatarUpdatedAt));
   const { mode, setMode } = useThemeMode();
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
-  // The reports nobody has answered yet, as Admin's own User feedback row counts them. Read each time the menu opens.
-  const unansweredFeedback = useInfiniteQuery({
+  // The reports nobody has answered yet, as Admin's own User feedback row counts them: the avatar's blue dot, and the
+  // number on the menu's Admin row. No control-plane event announces a report, so it is polled, and read as the menu opens.
+  const isAdmin = me.data?.role === 'ADMIN';
+  const feedbackReports = useInfiniteQuery({
     ...userFeedbackListQuery('new'),
-    enabled: accountMenuOpen && me.data?.role === 'ADMIN',
-  }).data?.pages[0].counts.new;
+    enabled: isAdmin,
+    refetchInterval: 5 * 60_000,
+  });
+  const unansweredFeedback = feedbackReports.data?.pages[0].counts.new;
   // The Wiki's amber count: what waits on the owner across every space — the proposals in Review and
   // what each plan waits for (design §12.3.3) — the number the Wiki head's Activity badge shows, from the
   // same function. Its own key root, so the control plane's `wiki.changed` refresh reaches it and nothing
@@ -1263,7 +1267,10 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
           side="top"
           align="start"
           open={accountMenuOpen}
-          onOpenChange={setAccountMenuOpen}
+          onOpenChange={(next) => {
+            setAccountMenuOpen(next);
+            if (next && isAdmin) void feedbackReports.refetch();
+          }}
           popupClassName="tp-account-menu"
           items={[
             {
@@ -1463,7 +1470,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
             // User management, for admins only. It opens a settings page as the row above does, so
             // it sits in that row's group. The menu opens from the collapsed rail's avatar too, so
             // Admin stays reachable with the panel collapsed.
-            ...(me.data?.role === 'ADMIN'
+            ...(isAdmin
               ? [
                   {
                     key: 'admin',
@@ -1492,19 +1499,22 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
             <button
               type="button"
               className={`tp-user-trigger ${accountMenuOpen ? 'open' : ''}`}
-              aria-label={`${t('common.accountMenu', { name: team?.name || me.data?.name || me.data?.email || t('settings.groupProfile') })}${switcher.waitingElsewhere ? '. Something is waiting on you in another account' : switcher.waitingHere ? '. Something is waiting on you' : ''}`}
+              aria-label={`${t('common.accountMenu', { name: team?.name || me.data?.name || me.data?.email || t('settings.groupProfile') })}${switcher.waitingElsewhere ? '. Something is waiting on you in another account' : switcher.waitingHere ? '. Something is waiting on you' : ''}${unansweredFeedback ? `. ${t('admin.navUserFeedback')}: ${unansweredFeedback}` : ''}`}
             >
               {/* Whose account this is: the person in their own, the team while in one (docs/mocks/team-accounts 1). */}
-              {team ? (
-                <AccountMark account={team} size={32} />
-              ) : (
-                <Avatar
-                  size={32}
-                  src={avatar.data}
-                  icon={<UserOutlined />}
-                  style={{ background: 'var(--brand)', flex: 'none' }}
-                />
-              )}
+              <span className="tp-user-mark">
+                {team ? (
+                  <AccountMark account={team} size={32} />
+                ) : (
+                  <Avatar
+                    size={32}
+                    src={avatar.data}
+                    icon={<UserOutlined />}
+                    style={{ background: 'var(--brand)', flex: 'none' }}
+                  />
+                )}
+                {unansweredFeedback ? <span className="tp-user-feedback-dot" aria-hidden /> : null}
+              </span>
               {(team || me.data) && (
                 <span className="tp-user-name">{team?.name || me.data?.name || me.data?.email}</span>
               )}
