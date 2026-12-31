@@ -307,7 +307,7 @@ import {
   LANDING_FIX_TURN_KEY_PREFIX,
   deterministicTurnAttachmentCopyId,
 } from './landing-fix-turn-key';
-import { branchName } from '../projects/project-criterion-landing';
+import { branchName, LIVE_BINDING_WHERE } from '../projects/project-criterion-landing';
 import { settleDeliveredIdentityAfterFinish } from '../projects/project-integration-job';
 import { INTEGRATION_ITEM_KINDS, openItemBeingRedone, openItemInWorkSessionHands, openItemOwed, openItemVisible } from '../projects/project-open-item';
 import { landingContainerStatus, readSourceLanding } from '../projects/landing-session';
@@ -1834,18 +1834,19 @@ export class SessionsService implements OnModuleDestroy {
     // nine columns of that same insert (SR28) — a session that is claimable before its selector is
     // written is a session a claim starts Legacy.
     //
-    // Deliberately reads only the task and its project's code binding: no workspace, no workDir, no
-    // `defaultMergeTarget` (SR1/SR3). Machine admission happens below and takes the fork runner as
-    // a constraint. A session that executes no task, or whose project has no binding, resolves
-    // `UNBOUND` and behaves exactly as it did before migration 0231 (SR45).
+    // Deliberately reads only the task and its project's code binding: no workDir, no `defaultMergeTarget`
+    // (SR1/SR3), and of the workspace one yes or no: whether it is known to be off that codebase (SR17).
+    // Machine admission happens below and takes the fork runner as a constraint. A session that executes no
+    // task, or whose project has no binding in force, resolves `UNBOUND` and behaves exactly as it did before
+    // migration 0231 (SR45).
     //
     // A wiki chat is the one session that executes no task and still freezes a selector: origin/main,
     // by a constant rule rather than the table (SR54).
-    const source: Pick<SessionSourceDecision, 'columns' | 'forkRunnerId'> = opts?.candidateCommit
+    const source: Pick<SessionSourceDecision, 'columns' | 'forkRunnerId'> & Partial<Pick<SessionSourceDecision, 'reason'>> = opts?.candidateCommit
       ? { columns: candidateCommitSourceColumns(opts.candidateCommit) }
       : wikiChat
         ? { columns: chatSourceColumns(wikiChat.repository) }
-        : await decideSessionSource(this.prisma, sourceTask).catch((error: unknown) => {
+        : await decideSessionSource(this.prisma, sourceTask, dto.workspaceId).catch((error: unknown) => {
           // SR55's resolution-time refusal (a binding added to the project after the fork was filed),
           // answered in the shape the task's create door answers it in, rather than as a bare error.
           if (error instanceof SourceResolutionRefusal && error.code === 'FORK_IN_BOUND_PROJECT') {
@@ -2019,6 +2020,8 @@ export class SessionsService implements OnModuleDestroy {
         // database agrees — migration 0231's freeze guard refuses every later write to these nine
         // columns, so there is no second statement that could write them.
         ...source.columns,
+        // SR18: why the task's run starts where it does, or from no commit.
+        sourceReason: sourceTask ? source.reason?.because : undefined,
         // A chat for its whole life, from this statement (wiki contract `chat.binding`); 0476's guard
         // refuses every later write of it.
         ...(wikiChat ? { wikiChatSpaceId: wikiChat.spaceId } : {}),
@@ -6384,7 +6387,7 @@ export class SessionsService implements OnModuleDestroy {
             id: true,
             title: true,
             codebases: {
-              where: { slot: 'primary' },
+              where: LIVE_BINDING_WHERE,
               select: { integrationRef: true },
               take: 1,
             },
@@ -6400,7 +6403,7 @@ export class SessionsService implements OnModuleDestroy {
             project: {
               select: {
                 codebases: {
-                  where: { slot: 'primary' },
+                  where: LIVE_BINDING_WHERE,
                   select: { integrationRef: true },
                   take: 1,
                 },
@@ -15853,7 +15856,7 @@ export class SessionsService implements OnModuleDestroy {
         project: {
           select: {
             codebases: {
-              where: { slot: 'primary' },
+              where: LIVE_BINDING_WHERE,
               select: { integrationRef: true },
               take: 1,
             },

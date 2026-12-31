@@ -4378,7 +4378,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2540_account_join_link',
       // 2541 adds a default-false flag to dingtalk_app: whether a reply is shown while it is written. Catalog only: no row
       // is written, and no task, preserved relation, trigger, function or DONE fence is named.
-      '2541_dingtalk_live_replies'],
+      '2541_dingtalk_live_replies',
+      // 2542 adds a nullable text column to session: why a task's run starts where it does. No row is written, and no task,
+      // preserved relation, trigger, function or DONE fence is named.
+      '2542_session_source_reason'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

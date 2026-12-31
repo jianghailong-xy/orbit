@@ -32,10 +32,13 @@ import { returnQueuedTurns } from './project-open-item';
 // onto the session is RECORDED on the task by the door's caller, in the same transaction, through
 // `recordDispatchRefusal` — and that module reads `hasResolvedSource` from this one.
 import type { RefusedRunSource } from '../tasks/task-dispatch-refusal';
-import { branchName, LANDED_RESULTS, receiptTargetBranches } from './project-criterion-landing';
+import {
+  branchName, canonicalRepoUrl, LANDED_RESULTS, LIVE_BINDING_WHERE, receiptTargetBranches, workOnProjectRepository,
+} from './project-criterion-landing';
 import {
   candidateCommitSelector,
   forkReason,
+  pinsRevision,
   resolveSource,
   SourceCodebaseInput,
   SourceReason,
@@ -211,7 +214,38 @@ const LEGACY_DECISION: SessionSourceDecision = {
 };
 
 /**
- * Resolve one task's SOURCE, reading the project's code binding if it has one.
+ * Why a run in this workspace is KNOWN not to work on the project's codebase, in SR18's words, or null when
+ * it does or may (SR17's `onProjectCodebase`, v1.5). Two facts say so: every machine of the workspace was
+ * found to hold no git checkout, or the workspace names another repository. Anything unknown is null — a
+ * machine nobody probed, a workspace that names no repository — so the run is pinned or refused, never
+ * quietly started from nowhere. One git or unprobed machine is enough for null too: placement passes over
+ * the others. A GITHUB workspace's folder is its clone, whatever the last probe found.
+ */
+export async function offProjectCodebase(
+  prisma: PrismaService,
+  workspaceId: string | null | undefined,
+  codebase: { canonicalRepoUrl: string },
+): Promise<string | null> {
+  const workspace = workspaceId
+    ? await prisma.workspace.findUnique({
+        where: { id: workspaceId },
+        select: { source: true, repoUrl: true, machines: { where: { deletedAt: null }, select: { workDirIsGit: true } } },
+      })
+    : null;
+  if (!workspace) return null;
+  if (workspace.source !== 'GITHUB' && workspace.machines.length > 0
+    && workspace.machines.every((machine) => machine.workDirIsGit === false)) {
+    return "this workspace's folder is not a git checkout on any of its machines, so the run works in that folder and starts from no commit";
+  }
+  if (!workOnProjectRepository(workspace.repoUrl, codebase)) {
+    return `this workspace's repository is ${canonicalRepoUrl(workspace.repoUrl ?? '')}, not this project's `
+      + `(${codebase.canonicalRepoUrl}), so the run starts wherever the workspace already is`;
+  }
+  return null;
+}
+
+/**
+ * Resolve one task's SOURCE, reading the project's code binding if it has one in force.
  *
  * A null task — an ordinary conversation, an orchestrated spawn, anything not executing a task — is
  * Legacy by construction: SOURCE is a property of a task's place in a project's code line, and a
@@ -220,13 +254,15 @@ const LEGACY_DECISION: SessionSourceDecision = {
 export async function decideSessionSource(
   prisma: PrismaService,
   task: SessionSourceTaskRow | null | undefined,
+  workspaceId?: string | null,
 ): Promise<SessionSourceDecision> {
   if (!task) return LEGACY_DECISION;
   // `slot = 'primary'` is v1's one-codebase-per-task MVP (§14 trade-off 1). The column exists so a
-  // second binding is expressible in the data model; only this filter keeps v1 to one.
+  // second binding is expressible in the data model; only this filter keeps v1 to one. A binding nothing
+  // landed through, of a project whose folder is not a git repository, is none (SR5).
   const codebase = task.projectId
     ? await prisma.projectCodebase.findFirst({
-        where: { projectId: task.projectId, slot: 'primary' },
+        where: { projectId: task.projectId, ...LIVE_BINDING_WHERE },
         select: {
           id: true,
           canonicalRepoUrl: true,
@@ -240,19 +276,24 @@ export async function decideSessionSource(
         },
       })
     : null;
-  if (codebase && !task.codeless) {
+  const offCodebase = codebase && !task.codeless
+    ? await offProjectCodebase(prisma, workspaceId, codebase)
+    : null;
+  // Whether one of P1-P5 answers: past P0', the reads below have a reader.
+  const onLine = !!codebase && !task.codeless && (offCodebase === null || pinsRevision(task.pinnedRevision));
+  if (onLine) {
     await assertCheckpointInputsAvailable(prisma, task);
   }
   // P4's two inputs (§1.5 L10): which tasks this one waits on, and the commit each of them landed
   // on this project's line. Read only for a code task with a binding — for anything else P0' has
   // already decided, and these would be two queries for an answer nobody reads.
-  const closure = codebase && !task.codeless
+  const closure = onLine
     ? await prerequisiteLandingCommits(prisma, task.id, codebase)
     : { dependsOnTaskIds: [] as string[], checkpoints: [] as PrerequisiteCommit[] };
   // P4's and P5's one input (§1.5 L10, both rows read the same line). Asked only where the answer
   // can change a baseline: a project whose integration line IS its upstream resolves the same ref
   // either way, so the read is skipped rather than made and discarded.
-  const integrationLineHasLanding = codebase && !task.codeless && task.projectId
+  const integrationLineHasLanding = onLine && task.projectId
     && codebase.integrationRef !== codebase.upstreamRef
     ? await integrationLineHasLandingReceipt(prisma, task.projectId, codebase.integrationRef)
     : false;
@@ -281,6 +322,7 @@ export async function decideSessionSource(
           configRevision: codebase.configRevision,
         }
       : null,
+    onProjectCodebase: offCodebase === null,
     integrationLineHasLanding,
     subjectCandidate: null,
     prerequisiteCheckpoints: closure.checkpoints,
@@ -288,7 +330,10 @@ export async function decideSessionSource(
   const forked = resolution.state === 'SELECTED' && resolution.selector.kind === 'SESSION_FORK';
   return {
     columns: sourceCreateColumns(resolution),
-    reason: resolution.reason,
+    // The resolver knows only that the run is off the codebase; which fact said so is known here.
+    reason: resolution.state === 'UNBOUND' && offCodebase
+      ? { ...resolution.reason, because: offCodebase }
+      : resolution.reason,
     ...(forked && task.forkRunnerId ? { forkRunnerId: task.forkRunnerId } : {}),
   };
 }

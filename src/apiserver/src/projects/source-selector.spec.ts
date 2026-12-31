@@ -47,6 +47,7 @@ const CODEBASE = {
 function input(overrides: {
   task?: Partial<SourceResolutionInput['task']>;
   codebase?: SourceResolutionInput['codebase'];
+  onProjectCodebase?: boolean;
   integrationLineHasLanding?: boolean;
   subjectCandidate?: SourceResolutionInput['subjectCandidate'];
   prerequisiteCheckpoints?: SourceResolutionInput['prerequisiteCheckpoints'];
@@ -65,6 +66,7 @@ function input(overrides: {
       ...overrides.task,
     },
     codebase: overrides.codebase === undefined ? CODEBASE : overrides.codebase,
+    onProjectCodebase: overrides.onProjectCodebase ?? true,
     integrationLineHasLanding: overrides.integrationLineHasLanding ?? false,
     subjectCandidate: overrides.subjectCandidate ?? null,
     prerequisiteCheckpoints: overrides.prerequisiteCheckpoints ?? [],
@@ -82,6 +84,28 @@ test("P0': no binding and codeless both resolve UNBOUND, and neither refuses", (
   const optedOut = resolveSource(input({ task: { codeless: true } }));
   assert.equal(optedOut.state, 'UNBOUND');
   assert.equal(optedOut.reason.rank, "P0'");
+});
+
+test("P0': a run off the project's codebase resolves UNBOUND, unless the task pins a commit of it", () => {
+  // SR5, v1.5. Ahead of every row that reads the binding: none of them has a baseline for this run.
+  for (const task of [
+    {}, { verifiesTaskId: 't-subject' }, { attemptGeneration: 1n, inheritedKnownGoodSha: SHA('b') }, { pinnedRevision: '  ' },
+  ]) {
+    const off = resolveSource(input({ onProjectCodebase: false, task }));
+    assert.equal(off.state, 'UNBOUND', JSON.stringify(Object.keys(task)));
+    assert.equal(off.reason.rank, "P0'");
+    assert.match(off.reason.because, /does not work on the project's codebase/);
+  }
+  const pinned = resolveSource(input({ onProjectCodebase: false, task: { pinnedRevision: SHA('c') } }));
+  assert.equal(pinned.state, 'SELECTED');
+  assert.equal(pinned.selector.kind, 'PINNED_REVISION');
+  // A fork in a bound project is refused wherever it would run (SR55).
+  assert.throws(
+    () => resolveSource(input({
+      onProjectCodebase: false, task: { fork: { sessionId: 's', sessionTitle: null, sha: SHA('d'), includesUncommitted: false } },
+    })),
+    (error: unknown) => error instanceof SourceResolutionRefusal && error.code === 'FORK_IN_BOUND_PROJECT',
+  );
 });
 
 test('P5: an ordinary project code task starts from the upstream ref until this project lands on its line', () => {

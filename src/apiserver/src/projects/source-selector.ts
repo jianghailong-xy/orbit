@@ -61,6 +61,13 @@ export interface SourceResolutionInput {
   };
   codebase: SourceCodebaseInput | null;
   /**
+   * Does this run work on `codebase` at all (v1.5)? False only when it is KNOWN not to: its workspace names
+   * another repository, or none of its machines holds a git checkout. The caller answers it, so which
+   * workspace, folder or machine stays unrepresentable here: this decides whether there is a baseline,
+   * never which one.
+   */
+  onProjectCodebase: boolean;
+  /**
    * Has THIS project already landed anything on its own integration line? P4's and P5's one input
    * (v1.1; read by P4 since v1.2, which reads the same line).
    *
@@ -134,6 +141,11 @@ export function classifyPinnedRevision(
   );
 }
 
+/** Whether the task names a baseline of its own (row P2's predicate). */
+export function pinsRevision(pinnedRevision: string | null): pinnedRevision is string {
+  return pinnedRevision !== null && pinnedRevision.trim() !== '';
+}
+
 /**
  * §4.1, top to bottom, first predicate wins.
  *
@@ -186,14 +198,15 @@ export function resolveSource(input: SourceResolutionInput): SourceResolution {
     };
   }
 
-  // P0' — no binding, or a task that opted out. SR5's escape hatch, and the ONLY way a session is
+  // P0' — no binding, a task that opted out, or a run that is not on the project's codebase and names no
+  // commit of it (a pin does, so it is P2's). SR5's escape hatch, and the ONLY way a session is
   // Legacy: a stored state, never an inference from "does it have a projectId".
   //
   // P0 (a task that needs code in a project with no binding) is unreachable in v1 and that is a
   // property of the definitions, not an omission: "code task" IS "its project has a binding and the
   // task is not codeless" (§2), so `codebase == null` settles the question before it is asked. Gate
   // G0 keeps the code for the day something else can declare the need.
-  if (codebase === null || task.codeless) {
+  if (codebase === null || task.codeless || (!input.onProjectCodebase && !pinsRevision(task.pinnedRevision))) {
     return {
       state: 'UNBOUND',
       reason: {
@@ -201,7 +214,9 @@ export function resolveSource(input: SourceResolutionInput): SourceResolution {
         because:
           codebase === null
             ? 'this task belongs to no project code line, so it starts wherever the workspace already is (Legacy)'
-            : 'this task is marked codeless, so it resolves no SOURCE (Legacy)',
+            : task.codeless
+              ? 'this task is marked codeless, so it resolves no SOURCE (Legacy)'
+              : "this run does not work on the project's codebase, so it resolves no SOURCE (Legacy)",
       },
     };
   }
@@ -246,7 +261,7 @@ export function resolveSource(input: SourceResolutionInput): SourceResolution {
 
   // P2 — an explicit baseline somebody wrote down. Beats P3 (D3): what a person wrote outranks what
   // the machine remembered.
-  if (task.pinnedRevision !== null && task.pinnedRevision.trim() !== '') {
+  if (pinsRevision(task.pinnedRevision)) {
     const pinned = classifyPinnedRevision(task.pinnedRevision);
     return {
       state: 'SELECTED',

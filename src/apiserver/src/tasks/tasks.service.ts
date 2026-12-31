@@ -100,8 +100,9 @@ import {
   recordTaskFailure,
   sessionHasEnded,
 } from '../projects/project-open-item';
-import { LANDING_SERVING_WORK_SELECT, branchName } from '../projects/project-criterion-landing';
-import { forkSourceLine } from '../projects/session-source';
+import { LANDING_SERVING_WORK_SELECT, LIVE_BINDING_WHERE, branchName } from '../projects/project-criterion-landing';
+import { forkSourceLine, offProjectCodebase } from '../projects/session-source';
+import { pinsRevision } from '../projects/source-selector';
 import { projectAwaitingStart, projectNotStartedRefusal } from '../projects/project-started';
 import {
   cancelledProjectOf,
@@ -17551,10 +17552,17 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
   ) {
     const workspace = await reads.workspace(workspaceId);
     if (!workspace) throw new NotFoundException('workspace not found');
-    const codebase = await this.prisma.projectCodebase.findFirst({
-      where: { ownerId: reads.ownerId, slot: 'primary', project: { tasks: { some: { id: task.id, codeless: false } } } },
-      select: { canonicalRepoUrl: true, remoteName: true, refAuthority: true },
+    const bound = await this.prisma.projectCodebase.findFirst({
+      where: { ownerId: reads.ownerId, ...LIVE_BINDING_WHERE, project: { tasks: { some: { id: task.id, codeless: false } } } },
+      select: {
+        canonicalRepoUrl: true, remoteName: true, refAuthority: true,
+        project: { select: { tasks: { where: { id: task.id }, select: { pinnedRevision: true } } } },
+      },
     });
+    // What the session create will decide (`decideSessionSource`): a run off the project's codebase needs no
+    // checkout of it, unless the task names a commit there.
+    const codebase = bound && (pinsRevision(bound.project.tasks[0]?.pinnedRevision ?? null)
+      || await offProjectCodebase(this.prisma, workspaceId, bound) === null) ? bound : null;
     return resolveWorkspaceMachineStart(this.prisma, this.sessions.engineProviderDeps(), {
       ownerId: reads.ownerId, requestedById: runRequester(task), workspace, freeTrial: null,
       worktree: task.forkRunnerId ? 'fork' : undefined,

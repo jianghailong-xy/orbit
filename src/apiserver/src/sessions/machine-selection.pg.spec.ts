@@ -600,9 +600,9 @@ test('workspace selection at POST /sessions on PostgreSQL', { skip: !url, timeou
       ownerId, projectId: project.id, canonicalRepoUrl: 'https://github.com/acme/widgets',
       remoteName: 'origin', refAuthority: 'REMOTE', upstreamRef: 'refs/heads/main', integrationRef: 'refs/heads/main',
     } });
-    const newTask = (codeless = false) => db.task.create({ data: {
+    const newTask = (codeless = false, pinnedRevision: string | null = null) => db.task.create({ data: {
       ownerId, creatorType: 'USER', creatorId: ownerId, completionCriterion: 'EVIDENCE_JUDGMENT',
-      projectId: project.id, assigneeId: ws.id, title: 'Source check ' + randomUUID(), engine: 'codex', codeless,
+      projectId: project.id, assigneeId: ws.id, title: 'Source check ' + randomUUID(), engine: 'codex', codeless, pinnedRevision,
     } });
     const probe = (id: string, isGit: boolean | null) => db.workspaceMachine.update({
       where: { id }, data: { workDirExists: true, workDirIsGit: isGit },
@@ -618,8 +618,10 @@ test('workspace selection at POST /sessions on PostgreSQL', { skip: !url, timeou
     await probe(m2.id, true);
     await run(m2.id);
 
+    // No machine has a checkout: an ordinary task runs in the folder, and one that names a commit is refused.
     await probe(m2.id, false);
-    const task = await newTask();
+    await run(m1.id);
+    const task = await newTask(false, 'a'.repeat(40));
     const refused = await call(selected, 'POST', '/api/tasks/' + uuidToBase62(task.id) + '/execute', login, {});
     assert.equal(refused.status, 409, refused.text);
     assert.equal(refused.json.code, 'SOURCE_WORK_DIR_NOT_GIT');
