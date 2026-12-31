@@ -12967,6 +12967,7 @@ model HelpAskFeedback {
 /// What an admin, or an agent they gave the report to, told its sender (migration 2490, help/feedback-updates.ts): a
 /// `note`, the `status` it moved the report to, or both. `sessionId` is the agent's session, null when the admin wrote
 /// it by hand; not a foreign key, because the update outlives it. `readAt` is null while the sender has not read it.
+/// With `fromSender` it is the sender's own reply (migration 2545): a `note`, and `readAt` is when an admin first read it.
 model HelpAskFeedbackUpdate {
   id         String          @id @default(uuid(7)) @db.Uuid
   feedbackId String          @map("feedback_id") @db.Uuid
@@ -12976,6 +12977,7 @@ model HelpAskFeedbackUpdate {
   sessionId  String?         @map("session_id") @db.Uuid
   status     String?
   note       String?
+  fromSender Boolean         @default(false) @map("from_sender")
   readAt     DateTime?       @map("read_at")
   createdAt  DateTime        @default(now()) @map("created_at")
 

@@ -468,10 +468,24 @@ extension OrbitL10n {
         public static let feedbackUnreadUpdate = "common.feedbackUnreadUpdate"
         public static let guideTitleUnread = "common.guideTitleUnread"
         public static let guideHistoryUnread = "common.guideHistoryUnread"
+        public static let feedbackAdmins = "common.feedbackAdmins"
+        public static let feedbackYou = "common.feedbackYou"
+        public static let feedbackReply = "common.feedbackReply"
+        public static let feedbackReplyPlaceholder = "common.feedbackReplyPlaceholder"
+        public static let feedbackReplyAria = "common.feedbackReplyAria"
+        public static let feedbackReplyHint = "common.feedbackReplyHint"
+        public static let feedbackReplyError = "common.feedbackReplyError"
+        public static let feedbackMarkedAs = "common.feedbackMarkedAs"
+        public static let feedbackReplyHead = "common.feedbackReplyHead"
+        public static let feedbackReplySent = "common.feedbackReplySent"
+        public static let feedbackReplyAbout = "common.feedbackReplyAbout"
+        public static let feedbackReplyDiscard = "common.feedbackReplyDiscard"
+        public static let feedbackReplyWhich = "common.feedbackReplyWhich"
+        public static let feedbackReplyOpen = "common.feedbackReplyOpen"
     }
 
     static let commonEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 467)
+        var m = [String: [Node]](minimumCapacity: 481)
         fillCommonEn0(&m)
         fillCommonEn1(&m)
         fillCommonEn2(&m)
@@ -948,7 +962,7 @@ extension OrbitL10n {
         m["common.feedbackSendError"] = [.text("Couldn't send it. Try again.")]
         m["common.feedbackSentLine"] = [.arg("kind"), .text(": "), .arg("title")]
         m["common.feedbackSentAt"] = [.text("Sent "), .arg("time")]
-        m["common.feedbackEarlier"] = [.plural("count", ["one": [.arg("count"), .text(" earlier update")], "other": [.arg("count"), .text(" earlier updates")]])]
+        m["common.feedbackEarlier"] = [.plural("count", ["one": [.text("Show "), .arg("count"), .text(" earlier message")], "other": [.text("Show "), .arg("count"), .text(" earlier messages")]])]
         m["common.feedbackEarlierDraft"] = [.text("Earlier draft, not sent")]
         m["common.feedbackEarlierShow"] = [.text("Show")]
         m["common.feedbackShowSent"] = [.text("Show what was sent")]
@@ -960,10 +974,24 @@ extension OrbitL10n {
         m["common.feedbackUnreadUpdate"] = [.text("Update: "), .arg("title")]
         m["common.guideTitleUnread"] = [.plural("count", ["one": [.text("Orbit Assistant, "), .arg("count"), .text(" unread update")], "other": [.text("Orbit Assistant, "), .arg("count"), .text(" unread updates")]])]
         m["common.guideHistoryUnread"] = [.plural("count", ["one": [.text("Past conversations, "), .arg("count"), .text(" unread update")], "other": [.text("Past conversations, "), .arg("count"), .text(" unread updates")]])]
+        m["common.feedbackAdmins"] = [.text("Admins")]
+        m["common.feedbackYou"] = [.text("You")]
+        m["common.feedbackReply"] = [.text("Reply")]
+        m["common.feedbackReplyPlaceholder"] = [.text("Reply…")]
+        m["common.feedbackReplyAria"] = [.text("Reply to the admins")]
+        m["common.feedbackReplyHint"] = [.text("The admins see it")]
+        m["common.feedbackReplyError"] = [.text("Couldn't send the reply. Try again.")]
+        m["common.feedbackMarkedAs"] = [.text("Marked as")]
+        m["common.feedbackReplyHead"] = [.text("Reply to the admins")]
+        m["common.feedbackReplySent"] = [.text("Reply sent to the admins")]
+        m["common.feedbackReplyAbout"] = [.text("About: "), .arg("title")]
+        m["common.feedbackReplyDiscard"] = [.text("Don't send")]
+        m["common.feedbackReplyWhich"] = [.text("Which report is it about?")]
+        m["common.feedbackReplyOpen"] = [.text("Open the discussion")]
     }
 
     static let commonZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 467)
+        var m = [String: [Node]](minimumCapacity: 481)
         fillCommonZhHans0(&m)
         fillCommonZhHans1(&m)
         fillCommonZhHans2(&m)
@@ -1440,7 +1468,7 @@ extension OrbitL10n {
         m["common.feedbackSendError"] = [.text("发送失败，请重试。")]
         m["common.feedbackSentLine"] = [.arg("kind"), .text("："), .arg("title")]
         m["common.feedbackSentAt"] = [.text("发送于 "), .arg("time")]
-        m["common.feedbackEarlier"] = [.plural("count", ["one": [.text("更早的 "), .arg("count"), .text(" 条")], "other": [.text("更早的 "), .arg("count"), .text(" 条")]])]
+        m["common.feedbackEarlier"] = [.plural("count", ["one": [.text("查看更早的 "), .arg("count"), .text(" 条")], "other": [.text("查看更早的 "), .arg("count"), .text(" 条")]])]
         m["common.feedbackEarlierDraft"] = [.text("较早的草稿，未提交")]
         m["common.feedbackEarlierShow"] = [.text("展开")]
         m["common.feedbackShowSent"] = [.text("查看发送的内容")]
@@ -1452,5 +1480,19 @@ extension OrbitL10n {
         m["common.feedbackUnreadUpdate"] = [.text("有进展："), .arg("title")]
         m["common.guideTitleUnread"] = [.plural("count", ["one": [.text("Orbit 助手，"), .arg("count"), .text(" 条未读进展")], "other": [.text("Orbit 助手，"), .arg("count"), .text(" 条未读进展")]])]
         m["common.guideHistoryUnread"] = [.plural("count", ["one": [.text("历史对话，"), .arg("count"), .text(" 条未读进展")], "other": [.text("历史对话，"), .arg("count"), .text(" 条未读进展")]])]
+        m["common.feedbackAdmins"] = [.text("管理员")]
+        m["common.feedbackYou"] = [.text("你")]
+        m["common.feedbackReply"] = [.text("回复")]
+        m["common.feedbackReplyPlaceholder"] = [.text("回复…")]
+        m["common.feedbackReplyAria"] = [.text("回复管理员")]
+        m["common.feedbackReplyHint"] = [.text("管理员会看到")]
+        m["common.feedbackReplyError"] = [.text("回复发送失败，请重试。")]
+        m["common.feedbackMarkedAs"] = [.text("标记为")]
+        m["common.feedbackReplyHead"] = [.text("回复管理员")]
+        m["common.feedbackReplySent"] = [.text("已回复管理员")]
+        m["common.feedbackReplyAbout"] = [.text("关于："), .arg("title")]
+        m["common.feedbackReplyDiscard"] = [.text("不发送")]
+        m["common.feedbackReplyWhich"] = [.text("要回复哪一条反馈？")]
+        m["common.feedbackReplyOpen"] = [.text("查看讨论")]
     }
 }

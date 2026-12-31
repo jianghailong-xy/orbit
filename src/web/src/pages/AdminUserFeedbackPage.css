@@ -61,9 +61,14 @@ a.user-feedback-work:hover { background: var(--bg-hover); color: var(--text-1); 
 .user-feedback-standing[data-tone='amber'] { color: var(--warning); }
 .user-feedback-standing[data-tone='green'] { color: var(--success); }
 .user-feedback-standing[data-tone='red'] { color: var(--error); }
-.user-feedback-update { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 12px; padding: 1px 0 1px 11px; border-left: 2px solid var(--border); line-height: 1.5; }
-.user-feedback-update > div { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.user-feedback-update small { display: block; margin-top: 3px; color: var(--text-3); font-size: 12px; white-space: normal; }
+.user-feedback-section h2 small { margin-left: 6px; color: var(--text-3); font-size: 13px; font-weight: 400; }
+.user-feedback-section .user-feedback-seen { position: relative; align-self: flex-end; margin-top: -8px; font-size: 12px; }
+.feedback-said-head .orbit-avatar { flex: none; font-size: 11px; }
+.feedback-said-head .user-feedback-admin { background: var(--brand); }
+.feedback-said-head .user-feedback-agent { border-radius: 6px; background: var(--brand-tint); color: var(--brand); }
+.feedback-said-head .user-feedback-delete, .feedback-event .user-feedback-delete { margin-left: auto; }
+.user-feedback-new { display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: var(--error); vertical-align: 1px; }
+.user-feedback-row-meta b { color: var(--error); font-weight: 400; }
 .user-feedback-delete { flex: none; padding: 3px; border: 0; border-radius: 5px; background: none; color: var(--text-3); font-size: 12px; cursor: pointer; }
 .user-feedback-delete:hover { background: var(--bg-hover); color: var(--error); }
 .user-feedback-composer { margin: 12px 0 22px; padding: 8px 14px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-raised); }

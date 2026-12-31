@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
 import type {
-  FeedbackUnreadList, GuideActionCard, GuideCard, GuideCheck, GuideCheckCollectBody, GuideFeedbackCard, GuideFeedbackSendBody, GuideProbeFacts, HelpArticleMeta, HelpAskConversation, HelpAskCreateBody, HelpAskList, HelpAskMessage,
+  FeedbackReplyBody, FeedbackUnreadList, GuideActionCard, GuideCard, GuideCheck, GuideCheckCollectBody, GuideFeedbackCard, GuideFeedbackSendBody, GuideReplyCard, GuideReplySendBody, GuideProbeFacts, HelpArticleMeta, HelpAskConversation, HelpAskCreateBody, HelpAskList, HelpAskMessage,
   HelpAskPage,
 } from '@orbit/shared';
 import { api } from '../../api';
@@ -92,6 +92,14 @@ export const dismissGuideAction = (askId: string, actionId: string) =>
 /** POST /api/help/ask/:id/feedback/:feedbackId: Send. The report goes to the admins. Answers the Ask. */
 export const sendGuideFeedback = (askId: string, feedbackId: string, body: GuideFeedbackSendBody) =>
   api<HelpAskConversation>(`/help/ask/${askId}/feedback/${feedbackId}`, { method: 'POST', body });
+
+/** POST /api/help/ask/:id/feedback/:feedbackId/replies: the sender's reply, on the report's card. Answers the Ask. */
+export const replyToFeedback = (askId: string, feedbackId: string, note: string) =>
+  api<HelpAskConversation>(`/help/ask/${askId}/feedback/${feedbackId}/replies`, { method: 'POST', body: { note } satisfies FeedbackReplyBody });
+
+/** POST /api/help/ask/:id/replies/:replyId: Send on a reply the assistant drafted. Answers the Ask it was drafted in. */
+export const sendGuideReply = (askId: string, replyId: string, body: GuideReplySendBody) =>
+  api<HelpAskConversation>(`/help/ask/${askId}/replies/${replyId}`, { method: 'POST', body });
 
 /** POST …/feedback/:feedbackId/updates/:updateId/read: the person has read the report up to that update. */
 export const readFeedbackUpdates = (askId: string, feedbackId: string, updateId: string) =>
@@ -323,6 +331,12 @@ export function actionUnder(actions: readonly GuideActionCard[], exchange: AskEx
 export function feedbackUnder(feedback: readonly GuideFeedbackCard[], exchange: AskExchange): GuideFeedbackCard | null {
   const card = exchange.card;
   return card?.kind === 'send-feedback' ? feedback.find((f) => f.id === card.feedbackId) ?? null : null;
+}
+
+/** The reply to a report an answer drafted, and where it stands. */
+export function replyUnder(replies: readonly GuideReplyCard[], exchange: AskExchange): GuideReplyCard | null {
+  const card = exchange.card;
+  return card?.kind === 'reply-feedback' ? replies.find((reply) => reply.id === card.replyId) ?? null : null;
 }
 
 /**

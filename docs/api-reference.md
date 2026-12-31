@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 54 |
-| `user` | 746 |
-| `admin` | 76 |
+| `user` | 748 |
+| `admin` | 77 |
 | `runner` | 316 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1196** |
+| **Total** | **1199** |
 
 ## Public routes
 
@@ -352,8 +352,10 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/help/ask/:id/checks/:checkId/discard` | path `checkId`, `id` | `HelpAskController.discardChecks` |
 | `POST` | `/api/help/ask/:id/checks/:checkId/send` | path `checkId`, `id` | `HelpAskController.sendChecks` |
 | `POST` | `/api/help/ask/:id/feedback/:feedbackId` | body `Object`; path `feedbackId`, `id` | `HelpAskController.sendFeedback` |
+| `POST` | `/api/help/ask/:id/feedback/:feedbackId/replies` | body `Object`; path `feedbackId`, `id` | `HelpAskController.replyToFeedback` |
 | `POST` | `/api/help/ask/:id/feedback/:feedbackId/updates/:updateId/read` | path `feedbackId`, `id`, `updateId` | `HelpAskController.readUpdates` |
 | `POST` | `/api/help/ask/:id/messages` | body `Object`; path `id` | `HelpAskController.followUp` |
+| `POST` | `/api/help/ask/:id/replies/:replyId` | body `Object`; path `id`, `replyId` | `HelpAskController.sendReply` |
 | `DELETE` | `/api/help/ask/:id/share` | path `id` | `ShareLinksController.turnOffAskLink` |
 | `GET` | `/api/help/ask/:id/share` | path `id` | `ShareLinksController.askLink` |
 | `PUT` | `/api/help/ask/:id/share` | body `PutShareLinkDto`; path `id` | `ShareLinksController.putAskLink` |
@@ -964,6 +966,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `PUT` | `/api/admin/user-feedback/:id/sessions/:sessionId` | path `id`, `sessionId` | `UserFeedbackController.addSession` |
 | `POST` | `/api/admin/user-feedback/:id/updates` | body `Object`; path `id` | `UserFeedbackController.addUpdate` |
 | `DELETE` | `/api/admin/user-feedback/:id/updates/:updateId` | path `id`, `updateId` | `UserFeedbackController.removeUpdate` |
+| `POST` | `/api/admin/user-feedback/:id/updates/:updateId/read` | path `id`, `updateId` | `UserFeedbackController.readReplies` |
 | `GET` | `/api/admin/user-feedback/of-session/:sessionId` | path `sessionId` | `UserFeedbackController.ofSession` |
 | `GET` | `/api/admin/users` | — | `AdminController.listUsers` |
 | `POST` | `/api/admin/users` | body `CreateUserDto` | `AdminController.createUser` |

@@ -195,6 +195,7 @@ export interface Tenant {
   userFeedbackId: string;
   userFeedbackImageId: string;
   userFeedbackUpdateId: string;
+  userFeedbackReplyId: string;
   adminProviderId: string;
   /**
    * The account's drive (docs/drive-technical-design.md §4.1): a folder, a file in it with a replaced
@@ -412,6 +413,7 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
     request: (of) => ({ params: { id: of.userFeedbackId, attachmentId: of.userFeedbackImageId } }),
   },
   'POST /admin/user-feedback/:id/updates': { request: (of) => ({ params: { id: of.userFeedbackId }, body: { status: 'planned', note: 'the census' } }) },
+  'POST /admin/user-feedback/:id/updates/:updateId/read': { request: (of) => ({ params: { id: of.userFeedbackId, updateId: of.userFeedbackReplyId } }) },
   'DELETE /admin/user-feedback/:id/updates/:updateId': { request: (of) => ({ params: { id: of.userFeedbackId, updateId: of.userFeedbackUpdateId } }) },
   'PUT /admin/user-feedback/:id/sessions/:sessionId': { request: (of) => ({ params: { id: of.userFeedbackId, sessionId: of.sessionId } }) },
   'PATCH /admin/providers/:id': { request: (of) => ({ params: { id: of.adminProviderId }, body: { label: 'renamed by the census' } }) },
@@ -1307,9 +1309,13 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
   'POST /help/ask/:id/actions/:actionId/dismiss':
     'the card is read by (id, the person asking, the Ask) and declined by one UPDATE keyed the same, so another person\'s answers 404 and stays as it was (help/help-ask-actions.ts:291, :367); help-ask-actions.pg.spec.ts section 2 presses it as another account',
   'POST /help/ask/:id/feedback/:feedbackId':
-    'the Ask is read by (id, the person asking) before anything else and the card is looked for only in that Ask, so another person\'s Ask or card answers 404 with no row written (help/help-ask-feedback.ts:189); help-ask-feedback.pg.spec.ts section 2 sends it as another account',
+    'the Ask is read by (id, the person asking) before anything else and the card is looked for only in that Ask, so another person\'s Ask or card answers 404 with no row written (help/help-ask-feedback.ts:300); help-ask-feedback.pg.spec.ts section 2 sends it as another account',
   'POST /help/ask/:id/feedback/:feedbackId/updates/:updateId/read':
-    'the update is read by (id, the report, the Ask, the person who sent it) before anything is written, so another person\'s answers 404 and stays unread (help/feedback-updates.ts:130); help-ask-feedback.pg.spec.ts section 6 sends it as another account',
+    'the update is read by (id, the report, the Ask, the person who sent it) before anything is written, so another person\'s answers 404 and stays unread (help/feedback-updates.ts:178); help-ask-feedback.pg.spec.ts section 6 sends it as another account',
+  'POST /help/ask/:id/feedback/:feedbackId/replies':
+    'the Ask is read by (id, the person asking) before anything else and the report has to be one of its cards, and is then taken by (id, the person who sent it), so another person\'s answers 404 with no reply written (help/feedback-updates.ts:120); help-ask-feedback.pg.spec.ts section 6c sends it as another account',
+  'POST /help/ask/:id/replies/:replyId':
+    'the Ask is read by (id, the person asking) and the draft is looked for only in that Ask, and the report it goes to is taken by (id, the person who sent it), so another person\'s answers 404 with no reply written (help/help-ask-feedback.ts:231, help/feedback-updates.ts:120); help-ask-feedback.pg.spec.ts section 6d sends it as another account',
   'GET /integrations/github/repos/:id/branches':
     '`:id` is GitHub\'s repository id, not an Orbit object: the repository is looked up only in the caller\'s own listing, '
     + 'read from GitHub with the caller\'s own user-to-server token (github/github-connection.service.ts:241), and '

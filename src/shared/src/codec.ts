@@ -525,6 +525,8 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'actionId',
   // A Send feedback card of an Ask (`help_ask_feedback`, migration 2483), as an answer's card names it.
   'feedbackId',
+  // A reply to a report that the assistant drafted (`help_ask_feedback_update`, migration 2545), as an answer's card names it.
+  'replyId',
   'sourceSessionIdSnapshot',
   'taskIdSnapshot',
   'taskProjectIdSnapshot',
