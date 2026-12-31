@@ -25,6 +25,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -70,6 +71,9 @@ type agyContract struct {
 	approvals []agyContractApproval
 	decisions map[string]ApprovalDecisionResponse
 	asked     chan agyContractApproval
+	// The requests the control plane was sent, in order, and the engine generations started, for describeStall.
+	requests []*agyContractRequest
+	sessions []*agyContractSession
 	// front, when set, answers a request before the control plane does; it returns false for one it leaves to it.
 	front func(http.ResponseWriter, *http.Request, map[string]interface{}) bool
 }
@@ -78,6 +82,12 @@ type agyContract struct {
 type agyContractApproval struct {
 	id   string
 	body map[string]interface{}
+}
+
+// agyContractRequest is one request the control plane was sent; done is zero while it is unanswered.
+type agyContractRequest struct {
+	at, done time.Time
+	what     string
 }
 
 // requireRealAgy finds the real agy on PATH (TestMain adds the installers' ~/.local/bin), or skips:
@@ -165,6 +175,15 @@ func (c *agyContract) startMockGemini() {
 func (c *agyContract) startControlPlane() {
 	c.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		seen := &agyContractRequest{at: time.Now(), what: r.Method + " " + r.URL.Path}
+		c.mu.Lock()
+		c.requests = append(c.requests, seen)
+		c.mu.Unlock()
+		defer func() {
+			c.mu.Lock()
+			seen.done = time.Now()
+			c.mu.Unlock()
+		}()
 		if c.front != nil && !strings.HasSuffix(r.URL.Path, "/inbox") {
 			raw, _ := io.ReadAll(r.Body)
 			var body map[string]interface{}
@@ -252,6 +271,7 @@ func (c *agyContract) job(sessionID, mode string) *ClaimedSession {
 
 // agyContractSession is one engine generation running in the background.
 type agyContractSession struct {
+	c      *agyContract
 	done   chan struct{}
 	result agyContractRun
 	stop   func()
@@ -264,7 +284,7 @@ func (s *agyContractSession) wait(t *testing.T) agyContractRun {
 	case <-s.done:
 		return s.result
 	case <-time.After(agyContractWait):
-		t.Fatal("the session loop did not return")
+		t.Fatalf("the session loop did not return\n%s", s.c.describeStall())
 	}
 	return agyContractRun{}
 }
@@ -286,7 +306,10 @@ func (c *agyContract) start(job *ClaimedSession) *agyContractSession {
 		turnMu.Unlock()
 		record(id, kind, payload)
 	}
-	s := &agyContractSession{done: make(chan struct{})}
+	s := &agyContractSession{c: c, done: make(chan struct{})}
+	c.mu.Lock()
+	c.sessions = append(c.sessions, s)
+	c.mu.Unlock()
 	go func() {
 		defer close(s.done)
 		status, ended, reload := runAntigravitySessionProcess(ctx, shutdownCtx, NewTransport(c.server.URL, "runner-token"), job, "",
@@ -305,7 +328,7 @@ func (c *agyContract) start(job *ClaimedSession) *agyContractSession {
 		select {
 		case <-s.done:
 		case <-time.After(agyContractWait):
-			c.t.Error("the session loop did not return after cancel")
+			c.t.Errorf("the session loop did not return after cancel\n%s", c.describeStall())
 		}
 	}
 	c.t.Cleanup(s.stop)
@@ -326,7 +349,7 @@ func (c *agyContract) completion(turnID string) TurnCompleteRequest {
 			}
 			c.t.Fatalf("turn %s completed while waiting for %s: %+v", req.TurnID, turnID, req)
 		case <-timer.C:
-			c.t.Fatalf("turn %s never completed; events so far:\n%s", turnID, c.describeEvents())
+			c.t.Fatalf("turn %s never completed\n%s", turnID, c.describeStall())
 		}
 	}
 }
@@ -359,6 +382,95 @@ func (c *agyContract) describeEvents() string {
 	for _, e := range c.events {
 		raw, _ := json.Marshal(e.payload)
 		fmt.Fprintf(&b, "  [%s] %s %s\n", e.turnID, e.kind, clip(string(raw), 300))
+	}
+	return b.String()
+}
+
+// describeStall is what a wait on agy that ran out leaves to say which side it was waiting for: the session's events,
+// its processes and where the runner's session loop stands, what the control plane was asked and has not answered, what
+// the mock answered the model calls, and the end of agy's own logs. Read before anything is stopped.
+func (c *agyContract) describeStall() string {
+	const stamp = "15:04:05.000"
+	var b strings.Builder
+	fmt.Fprintf(&b, "now %s\nevents so far:\n%s", time.Now().Format(stamp), c.describeEvents())
+
+	c.mu.Lock()
+	sessions := c.sessions
+	c.mu.Unlock()
+	for i, s := range sessions {
+		select {
+		case <-s.done:
+			fmt.Fprintf(&b, "session loop %d has returned: %+v\n", i+1, s.result)
+		default:
+			fmt.Fprintf(&b, "session loop %d is still running\n", i+1)
+		}
+	}
+
+	// The mock, agy and the hooks name the test's directory; what else agy started is in its process group.
+	b.WriteString("processes (pid ppid pgid stat elapsed args):\n")
+	ps, err := exec.Command("ps", "-A", "-o", "pid=,ppid=,pgid=,stat=,etime=,args=").Output()
+	if err != nil {
+		fmt.Fprintf(&b, "  %v\n", err)
+	}
+	lines, groups := strings.Split(string(ps), "\n"), map[string]bool{}
+	own := strconv.Itoa(syscall.Getpgrp())
+	for _, line := range lines {
+		if fields := strings.Fields(line); len(fields) > 5 && fields[2] != own && strings.Contains(line, c.dir) {
+			groups[fields[2]] = true
+		}
+	}
+	for _, line := range lines {
+		if fields := strings.Fields(line); len(fields) > 5 && (groups[fields[2]] || strings.Contains(line, c.dir)) {
+			fmt.Fprintf(&b, "  %s\n", clip(strings.TrimSpace(line), 300))
+		}
+	}
+
+	b.WriteString("the runner's Antigravity goroutines:\n")
+	stacks := make([]byte, 4<<20)
+	for _, stack := range strings.Split(string(stacks[:runtime.Stack(stacks, true)]), "\n\n") {
+		if strings.Contains(stack, "/antigravity") && !strings.Contains(stack, "describeStall") {
+			fmt.Fprintf(&b, "%s\n\n", stack)
+		}
+	}
+
+	b.WriteString("requests to the control plane:\n")
+	c.mu.Lock()
+	for _, r := range c.requests {
+		answered := "UNANSWERED"
+		if !r.done.IsZero() {
+			answered = "answered " + r.done.Format(stamp)
+		}
+		fmt.Fprintf(&b, "  %s %s, %s\n", r.at.Format(stamp), r.what, answered)
+	}
+	c.mu.Unlock()
+
+	b.WriteString("requests to the mock Gemini (logged once answered, in UTC):\n")
+	mock, err := os.ReadFile(c.mockLog)
+	if err != nil {
+		fmt.Fprintf(&b, "  %v\n", err)
+	}
+	for _, line := range strings.Split(strings.TrimSpace(string(mock)), "\n") {
+		var e struct{ Time, Method, Path, Host, Reply string }
+		if json.Unmarshal([]byte(line), &e) == nil {
+			fmt.Fprintf(&b, "  %s %s %s%s -> %s\n", e.Time, e.Method, e.Host, e.Path, e.Reply)
+		}
+	}
+
+	logs, _ := filepath.Glob(filepath.Join(c.scratch, "antigravity", "antigravity-cli", "log", "*.log"))
+	if len(logs) == 0 {
+		b.WriteString("agy wrote no log\n")
+	}
+	for _, path := range logs {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			fmt.Fprintf(&b, "%v\n", err)
+			continue
+		}
+		tail := strings.Split(strings.TrimSpace(string(raw)), "\n")
+		fmt.Fprintf(&b, "agy's log %s (%d lines, the last 80 at most):\n", filepath.Base(path), len(tail))
+		for _, line := range tail[max(0, len(tail)-80):] {
+			fmt.Fprintf(&b, "  %s\n", clip(line, 400))
+		}
 	}
 	return b.String()
 }
