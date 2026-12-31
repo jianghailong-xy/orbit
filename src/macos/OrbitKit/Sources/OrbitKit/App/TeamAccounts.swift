@@ -416,29 +416,33 @@ public enum TeamAccounts {
 
     /// The invitation as the app shows it (board 7, ㉓ and ㉔).
     public enum InviteCopy {
-        public static let title = "Join a team on Orbit"
-        public static func body(email: String?) -> String {
-            (email.map { "You are signed in as \($0). " } ?? "")
-                + "Joining adds the team beside your own account. Your own work stays yours, and nobody in the team can see it."
+        public static func title(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.teamInviteSheetTitle) }
+
+        public static func body(email: String?, _ l10n: OrbitL10n) -> String {
+            let lead = email.map { l10n.t(OrbitL10n.Settings.teamInviteSheetSignedIn, ["email": .text($0)]) + " " } ?? ""
+            return lead + l10n.t(OrbitL10n.Settings.teamInviteSheetBody)
         }
-        public static let join = "Join the team"
-        public static let notNow = "Not now"
-        public static let signIn = "Sign in to join the team"
-        public static let useAnotherAccount = "Use another account"
+
+        public static func join(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.teamInviteSheetJoin) }
+        public static func notNow(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.teamJoinNotNow) }
+        public static func signIn(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.teamInviteSheetSignIn) }
+        public static func useAnotherAccount(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.teamJoinOtherAccount) }
+        public static func joined(team: String, _ l10n: OrbitL10n) -> String {
+            l10n.t(OrbitL10n.Settings.teamInviteSheetJoined, ["team": .text(team)])
+        }
 
         /// Why it cannot be accepted, or nil for a failure worth trying again.
-        public static func refusal(_ error: Error) -> (title: String, body: String)? {
+        public static func refusal(_ error: Error, _ l10n: OrbitL10n) -> (title: String, body: String)? {
             switch APIClient.refusalCode(error) {
             case "TEAM_INVITE_OTHER_EMAIL":
-                return ("This invitation is for another address",
-                        "It was sent to a different email than the one you are signed in with. Sign in with that address, "
-                            + "or ask for a new invitation.")
+                return (l10n.t(OrbitL10n.Settings.teamJoinRefuseOtherTitle),
+                        l10n.t(OrbitL10n.Settings.teamJoinRefuseOtherText))
             case "TEAM_INVITE_EXPIRED":
-                return ("This invitation has expired",
-                        "Invitations last 7 days. Ask an owner or admin of the team for a new one.")
+                return (l10n.t(OrbitL10n.Settings.teamJoinRefuseExpiredTitle),
+                        l10n.t(OrbitL10n.Settings.teamJoinRefuseExpiredText))
             case "TEAM_INVITE_NOT_FOUND":
-                return ("This invitation is no longer valid",
-                        "It was used or withdrawn. Ask an owner or admin of the team for a new one.")
+                return (l10n.t(OrbitL10n.Settings.teamJoinRefuseNotFoundTitle),
+                        l10n.t(OrbitL10n.Settings.teamJoinRefuseNotFoundText))
             default:
                 return nil
             }

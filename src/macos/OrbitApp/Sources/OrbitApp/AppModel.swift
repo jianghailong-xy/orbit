@@ -1704,7 +1704,8 @@ final class AppModel {
         do {
             let team = try await api.acceptTeamInvite(token: token)
             await accounts.load()
-            switchAccount(to: accounts.all.first { $0.id == team.id } ?? team, say: "Joined \(team.name)")
+            switchAccount(to: accounts.all.first { $0.id == team.id } ?? team,
+                          say: TeamAccounts.InviteCopy.joined(team: team.name, l10n))
             return nil
         } catch { return error }
     }
