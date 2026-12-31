@@ -9,12 +9,13 @@ import { settingPlace, settingPlaceTitle, settingValueLabel } from '../../lib/se
 import { useLocale, type Translator } from '../../lib/locale';
 import { useToast } from '../../lib/toast';
 import { AppLink } from '../AppLink';
+import { clockTime } from './clockTime';
 
 // The guide's action cards in its panel (docs/mocks/guide-in-ask board 02 ①; docs/guide-in-ask-design.md §4.3): one
 // proposed action under the answer that proposed it. Every word but the reason is the server's. Nothing is changed
 // or sent until Approve (or Re-send) is pressed, and that press is the signed-in owner's own.
 
-const clock = (iso: string | null, locale: string) => (iso ? new Date(iso).toLocaleTimeString(locale, { hour: locale === 'en' ? 'numeric' : '2-digit', minute: '2-digit' }) : '');
+const clock = (iso: string | null, locale: string) => (iso ? new Date(iso).toLocaleTimeString(locale, clockTime(locale)) : '');
 
 /** A setting's value as Settings shows it, for a key this client knows; the raw value otherwise. */
 function valueLabel(key: string, value: unknown, t: Translator['t']): string {
