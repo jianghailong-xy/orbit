@@ -771,7 +771,7 @@ private struct StreamingProse: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             if !open.isEmpty {
-                MarkdownView(source: String(open), base: base, ink: ink).equatable()
+                MarkdownView(source: String(open), base: base, ink: ink, reply: reply).equatable()
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
