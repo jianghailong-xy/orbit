@@ -14,8 +14,9 @@ import { SessionNotSendable, SessionsService } from '../sessions/sessions.servic
 import { isSlashCommand, translationLanguages } from '../sessions/turn-translation';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 import { DingTalkClient, describeFailure, mayHaveArrived } from './dingtalk-client';
-import { DingTalkGroupService, NEW_GROUP, NEW_SESSION, SWITCH_SESSION, linkedSession } from './dingtalk-group.service';
+import { DingTalkGroupService, NEW_GROUP, NEW_SESSION } from './dingtalk-group.service';
 import { DingTalkImages } from './dingtalk-images';
+import { SWITCH_SESSION, linkedSession } from '../sessions/switch-command';
 import { DINGTALK_OWNER_REPLIES, DingTalkOwnerService } from './dingtalk-owner.service';
 import type { InboundMessage } from './dingtalk-protocol';
 import { newSessionModelOf } from './dingtalk-session-model';

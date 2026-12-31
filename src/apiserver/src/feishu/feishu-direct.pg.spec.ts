@@ -396,6 +396,32 @@ test('Feishu: the owner replies to a session and starts one from their direct me
     assert.deepEqual(await counts(), before, 'nothing was written');
   });
 
+  await t.test('(8b) /switch <link> makes its message the session\'s: a reply to it or to the answer is a turn there', async () => {
+    const target = await parked(`switch to me ${RUN}`, RunStatus.RUNNING);
+    const sessionsBefore = await db.session.count({ where: { ownerId } });
+    const threadsBefore = await db.feishuThread.count();
+    const link = (id: string) => `https://orbit.example/sessions/${uuidToBase62(id)}`;
+    const usage = await dm({ text: '/switch' });
+    assert.deepEqual(textsTo(usage.messageId), ["Nothing was switched. Write the session's link after /switch. You can copy it from the session's page."]);
+    const unknown = await dm({ text: `/switch ${link(randomUUID())}` });
+    assert.deepEqual(textsTo(unknown.messageId), ["Nothing was switched: I can't find the session this link is for."]);
+    const asReply = await dm({ text: `/switch ${link(target.id)}` }, { root: `om_unknown_${RUN}` });
+    assert.deepEqual(textsTo(asReply.messageId), ['Nothing was switched. Send /switch as a new message, not as a reply.']);
+    assert.equal(await db.feishuThread.count(), threadsBefore, 'no chain');
+
+    const asked = await dm({ text: `/switch ${link(target.id)}` });
+    assert.deepEqual(textsTo(asked.messageId), [`${target.title}\n\nReply to this message to continue this session. A new message that isn't a reply still starts a new one.`]);
+    assert.equal((await feishuActivity()).at(-1)!.type, 'feishu.session.switched');
+    const receipt = repliesTo(asked.messageId)[0]!.answeredWith!;
+    for (const root of [asked.messageId, receipt]) {
+      const reply = await dm({ text: `Go on from ${root}` }, { root }, { answered: false });
+      assert.deepEqual(textsTo(reply.messageId), []);
+      const turn = await db.conversationTurn.findFirstOrThrow({ where: { clientTurnId: feishuTurnKey(X.appId, reply.eventId) } });
+      assert.equal(turn.sessionId, target.id);
+    }
+    assert.equal(await db.session.count({ where: { ownerId } }), sessionsBefore, 'no session was started');
+  });
+
   await t.test('(9) the settings page sets and clears the default workspace; another account\'s is refused as not there', async () => {
     const set = await call(server!, 'PATCH', '/api/integrations/feishu', ownerBearer, { defaultWorkspaceId: uuidToBase62(bare.id) });
     assert.equal(set.status, 200, set.text);

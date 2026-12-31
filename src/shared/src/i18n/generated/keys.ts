@@ -14654,6 +14654,13 @@ export interface MessageParams {
   "server.feishuMakeGroupMade": { name: string };
   "server.feishuMakeGroupNotMade": { reason: string };
   "server.feishuMakeGroupUnsure": undefined;
+  "server.feishuSwitchUsage": undefined;
+  "server.feishuSwitchUnknown": undefined;
+  "server.feishuSwitchAsReply": undefined;
+  "server.feishuSwitchedDirect": { title: string };
+  "server.feishuSwitchNotOwner": undefined;
+  "server.feishuSwitchFollowed": undefined;
+  "server.feishuSwitchedGroup": undefined;
   "server.feishuEventEngineSignedOut": undefined;
   "server.feishuEventAccountNeedsAction": undefined;
   "server.feishuEventClaudeRegionBlocked": undefined;
