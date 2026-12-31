@@ -601,6 +601,11 @@ export class WorkspacesService {
     if (dto.runnerId !== undefined) {
       data.runner = dto.runnerId ? { connect: { id: dto.runnerId } } : { disconnect: true };
     }
+    // Another folder, or another machine, is one nobody has looked at: what the last probe found is not true of it.
+    // reconcileMachineFromWorkspace takes this to the machine row, with the remotes only that row keeps.
+    if (current.source === 'MACHINE' && (movesWorkDir(current, dto) || (dto.runnerId !== undefined && dto.runnerId !== current.runnerId))) {
+      Object.assign(data, { workDirExists: null, workDirIsGit: null, workDirProbedAt: null, workDirFreeBytes: null, workDirTotalBytes: null });
+    }
     // A change of runner, directory or git-init moves the mirror machine row with it (§3.3), in the same transaction.
     const workspace = await withTransactionRetry(this.prisma, async (tx) => {
       if (dto.landingMode !== undefined && dto.landingMode !== current.landingMode) {
@@ -620,6 +625,7 @@ export class WorkspacesService {
               runnerId: dto.runnerId, personId: dto.runnerId ? null : undefined, workDir: dto.workDir, cloneState: 'PENDING',
               cloneError: null, cloneStartedAt: null, cloneFinishedAt: null, cloneCredential: null,
               workDirIsGit: null, workDirExists: null, workDirProbedAt: null, workDirFreeBytes: null, workDirTotalBytes: null,
+              gitRemotes: Prisma.DbNull,
             } });
             await mirrorOntoWorkspace(tx, id);
           }

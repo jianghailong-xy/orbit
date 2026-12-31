@@ -172,6 +172,59 @@ test('the workspace mirror and its machine row agree after every writer', {
     assert.ok(old.rows[0]?.deleted_at, 'soft-deleted, not removed: its sessions keep naming it');
   });
 
+  await t.test('2b. moving the folder or the machine forgets the old probe, and a late one does not bring it back', async () => {
+    const reply = await api('POST', '/api/workspaces', token, { name: `moves-${RUN}`, runnerId: uuidToBase62(alpha.runnerId), workDir: `/srv/${RUN}/old` });
+    assert.equal(reply.status, 201, reply.text);
+    const id = toUuid(reply.json.id);
+    const remotes = async () => (await prisma.workspaceMachine.findFirstOrThrow({ where: { workspaceId: id, deletedAt: null } })).gitRemotes;
+    const patch = async (body: Record<string, unknown>) => {
+      const patched = await api('PATCH', `/api/workspaces/${uuidToBase62(id)}`, token, body);
+      assert.equal(patched.status, 200, patched.text);
+    };
+    const unprobed = async (what: string) => {
+      const { machine } = await agrees(id, what);
+      for (const key of ['workDirExists', 'workDirIsGit', 'workDirProbedAt', 'workDirFreeBytes', 'workDirTotalBytes']) {
+        assert.equal(machine![key], null, `${what}: ${key}`);
+      }
+      assert.equal(await remotes(), null, `${what}: gitRemotes`);
+    };
+    const old = probe(id, `/srv/${RUN}/old`, { gitRemotes: { origin: 'https://github.com/acme/old.git' } });
+    const late = async (machine: Machine, what: string) => {
+      await beat(machine, { agentDirProbes: [old] });
+      await unprobed(`${what}, over HTTPS`);
+      const dto = { agentDirProbes: [old] };
+      await writeLinkBeatReports(prisma, {
+        runnerId: machine.runnerId, leaseOwner: null, dto: dto as never, reports: ['agentDirProbes'],
+        digests: linkBeatDigests(dto as never, {}), storedFacts: {}, storedPlanUsage: null, now: new Date(),
+      });
+      await unprobed(`${what}, over the link`);
+    };
+    await beat(alpha, { agentDirProbes: [old] });
+    assert.equal((await agrees(id, 'probed')).machine!.workDirIsGit, true);
+    assert.deepEqual(await remotes(), { origin: 'https://github.com/acme/old.git' });
+
+    await patch({ name: `moves-renamed-${RUN}`, workDir: `/srv/${RUN}/old` });
+    assert.equal((await agrees(id, 'a PATCH that moves nothing')).machine!.workDirIsGit, true);
+
+    await patch({ workDir: `/srv/${RUN}/new` });
+    await unprobed('PATCH workDir');
+    await late(alpha, 'a late probe of the old folder');
+    await beat(alpha, { agentDirProbes: [probe(id, `/srv/${RUN}/new`, { isGitRepo: false })] });
+    assert.equal((await agrees(id, 'the new folder probed')).machine!.workDirIsGit, false);
+
+    await patch({ runnerId: uuidToBase62(bravo.runnerId) });
+    await unprobed('PATCH runnerId');
+
+    // The machine's own door moves the folder too: the address the old one was learned from goes with its probe.
+    await beat(bravo, { reposRoot: `/srv/${RUN}`, agentDirProbes: [probe(id, `/srv/${RUN}/new`, { repoUrl: 'https://github.com/acme/new.git' })] });
+    assert.equal((await prisma.workspace.findUniqueOrThrow({ where: { id } })).repoUrl, 'https://github.com/acme/new.git');
+    const machineId = (await pair(id)).machineId!;
+    const moved = await api('PATCH', `/api/workspaces/${uuidToBase62(id)}/machines/${uuidToBase62(machineId)}`, token, { workDir: `/srv/${RUN}/third` });
+    assert.equal(moved.status, 200, moved.text);
+    await unprobed('PATCH the machine');
+    assert.equal((await prisma.workspace.findUniqueOrThrow({ where: { id } })).repoUrl, null);
+  });
+
   let madeWorkspace!: string;
   await t.test('3. POST /sessions newWorkspace writes the workspace, its machine row and the stamped session together', async () => {
     const reply = await api('POST', '/api/sessions', token, {

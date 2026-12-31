@@ -123,7 +123,9 @@ async function patchMachine(tx: Prisma.TransactionClient, pool: Pool, machineId:
     data.workDir = existingFolder(dto.workDir, runner.reposRoot);
     Object.assign(data, { cloneState: pool.source === 'GITHUB' ? 'PENDING' : null, cloneError: null, cloneStartedAt: null,
       cloneFinishedAt: null, cloneCredential: null, workDirIsGit: null, workDirExists: null, workDirProbedAt: null,
-      workDirFreeBytes: null, workDirTotalBytes: null });
+      workDirFreeBytes: null, workDirTotalBytes: null, gitRemotes: Prisma.DbNull });
+    // The recorded address was the old folder's; the next probe records the new one's (as WorkspacesService.update).
+    if (pool.source === 'MACHINE') await tx.workspace.update({ where: { id: pool.id }, data: { repoUrl: null } });
   }
   return tx.workspaceMachine.update({ where: { id: machineId }, data, select: activeMachines.select });
 }
