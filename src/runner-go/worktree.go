@@ -940,8 +940,21 @@ func setupSourceWorktree(job *ClaimedSession, baseDir string, atRest bool) strin
 		}
 	}
 	if _, err := git(repoRoot, "cat-file", "-e", pin+"^{commit}"); err != nil {
-		return refuseSourceWorktree(job, sourceRefusalShaUnavailable,
-			fmt.Sprintf("pinned commit %s is not in the repository at %s", pin, repoRoot))
+		// A commit the remote has may simply not have been fetched here yet (SR41, G4). The object is
+		// what is asked for, never whatever a ref points at now.
+		where := "the repository at " + repoRoot
+		if src.RefAuthority == refAuthorityRemote {
+			defer func() { _, _ = git(repoRoot, "update-ref", "-d", sourcePinRefName(job.SessionID)) }()
+			if refusal := fetchMissingPin(job, repoRoot, pin); refusal != nil {
+				return refuseSourceWorktree(job, refusal.Code,
+					fmt.Sprintf("pinned commit %s is not in %s, and it could not be fetched: %v", pin, where, refusal.Detail["stderr"]))
+			}
+			where += " or on its remote"
+		}
+		if _, err := git(repoRoot, "cat-file", "-e", pin+"^{commit}"); err != nil {
+			return refuseSourceWorktree(job, sourceRefusalShaUnavailable,
+				fmt.Sprintf("pinned commit %s is not in %s", pin, where))
+		}
 	}
 	var missing []string
 	for _, sha := range src.RequiredContains {
