@@ -437,7 +437,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         }
         // Pin and Move act on the coordinator, and both are the one implementations a plain session's
         // row draws. The shell owns the surfaces they appear on.
-        XCTAssertTrue(row.contains("leading: row.leadingActions(in: view).map { swipeAction($0, coordinator) }"))
+        XCTAssertTrue(row.contains("leading: row.leadingActions(in: view, mayWork: app.accounts.mayWork).map { swipeAction($0, coordinator) }"))
         XCTAssertTrue(row.contains("trailing: row.trailingActions().map { swipeAction($0, coordinator) }"))
         XCTAssertTrue(row.contains("case .pin: return SessionRowAction.pin(coordinator, in: app)"))
         XCTAssertTrue(row.contains("case .move: return SessionRowAction.move(l10n: l10n) { onMove(coordinator) }"))

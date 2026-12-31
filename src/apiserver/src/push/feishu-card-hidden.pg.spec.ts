@@ -8,7 +8,10 @@
  *       question, answer or outcome, whether the approval still waits, was answered, or is a question;
  *   (2) somebody who still sees the session gets the answered card with its content and outcome;
  *   (3) the reconcile that closes settled cards draws the same bare card without a click, once;
- *   (4) one of Orbit's own cards, which its decider answers without seeing the session (§7.3), keeps its content.
+ *   (4) one of Orbit's own cards, which its decider answers without seeing the session (§7.3), keeps its content;
+ *   (5) and stays open, as it was sent, for as long as it waits: through a reconcile, through a change of the session's
+ *       visibility either way, and with fewer approvals on it once some are answered. It then says no more of the session
+ *       than it did, and it closes once nothing on it waits.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/push/feishu-card-hidden.pg.spec.ts
  */
@@ -20,6 +23,7 @@ import type { ConfigService } from '@nestjs/config';
 import { type AccountRole, type PrismaClient, RunnerStatus, SessionDispatchOrigin } from '@prisma/client';
 import { Client } from 'pg';
 
+import { AccountsService } from '../accounts/accounts.service';
 import type { FeishuAlert, FeishuCard } from '../feishu/cards/feishu-cards';
 import { FeishuAppService } from '../feishu/feishu-app.service';
 import { FeishuCardActions } from '../feishu/feishu-card-actions';
@@ -33,6 +37,7 @@ import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '.
 import { encryptSecret } from '../providers/provider-crypto';
 import type { QueueService } from '../queue/queue.service';
 import { RealtimeService } from '../realtime/realtime.service';
+import { APPROVAL_ABANDONED_STATUS } from '../sessions/abandoned-approvals';
 import { SessionsService } from '../sessions/sessions.service';
 import { FeishuTransport } from './feishu-transport';
 import { PushService } from './push.service';
@@ -76,6 +81,7 @@ test('an approval card of a session its reader no longer sees names nothing of i
   transport.wait = async () => undefined;
   const push = new PushService(prisma, { get: () => undefined } as unknown as ConfigService, transport);
   const sessions = new SessionsService(prisma, { notifySessionQueued: () => undefined } as unknown as QueueService, new RealtimeService(prisma, push));
+  const accounts = new AccountsService(prisma, push, {} as never, { publishForUser: () => undefined } as never);
   const actions = new FeishuCardActions(prisma, {} as FeishuRouter, sessions, transport, outbound);
 
   for (const words of LANGUAGES) {
@@ -210,6 +216,79 @@ test('an approval card of a session its reader no longer sees names nothing of i
       assert.match(JSON.stringify(patches(resource)[0]), /10:32 UTC/, 'its outcome');
       assert.match(JSON.stringify(patches(resource)[0]), /Docs writer/);
       assertBare(patches(lost)[0], lost);
+    });
+
+    const DOCS = { name: 'Docs writer' };
+    /** As the member in charge does it, up to the end of the reconcile that schedules. */
+    const show = async ({ sessionId }: Sent, visibility: 'PRIVATE' | 'TEAM') => {
+      await accounts.setWorkVisibility(teamId, max.id, 'session', sessionId, visibility);
+      const timers = (push as unknown as { syncTimers: Map<string, NodeJS.Timeout> }).syncTimers;
+      assert.ok(timers.has(teamId), 'the change schedules a reconcile');
+      clearTimeout(timers.get(teamId));
+      timers.delete(teamId);
+      await reconcile();
+    };
+    const assertUntouched = async (sent: Sent, when: string) =>
+      assert.deepEqual([await statusOf(sent), patches(sent)], ['SENT', []], `${when}: the card is open, as it was sent`);
+
+    await t.test(`(5a) ${words.platform}: a card its decider can still answer stays open while the session is hidden`, async () => {
+      const waiting = await card(adam, max, 'orbit_agent_create', DOCS);
+      const lost = await card(mina, max, 'orbit_agent_create', DOCS);
+      const mine = async () => push.needsYouSessions({ ownerId: teamId, people: [adam.id] });
+      assert.ok((await mine()).includes(waiting.approvalId), 'Orbit lists it as waiting on the admin');
+      await reconcile();
+      await assertUntouched(waiting, 'a reconcile');
+      assertBare(patches(lost)[0], lost);
+      await show(waiting, 'TEAM');
+      assert.ok((await mine()).includes(waiting.sessionId));
+      await assertUntouched(waiting, 'shared with the team');
+      await show(waiting, 'PRIVATE');
+      await assertUntouched(waiting, 'private again');
+      await db.approval.update({ where: { id: waiting.approvalId }, data: { status: 'DENIED', decidedAt: new Date('2026-12-01T10:32:00Z'), decidedCredentialKind: 'LOGIN' } });
+      await reconcile();
+      const [drawn, ...more] = patches(waiting);
+      assert.deepEqual([await statusOf(waiting), more], ['CLOSED', []]);
+      assert.match(JSON.stringify(drawn), /10:32 UTC/);
+      assert.doesNotMatch(JSON.stringify(drawn), /"tag":"button"/);
+    });
+
+    await t.test(`(5b) ${words.platform}: and closes when what it asks is withdrawn`, async () => {
+      const waiting = await card(adam, max, 'orbit_agent_create', DOCS);
+      await reconcile();
+      await assertUntouched(waiting, 'a reconcile');
+      await db.approval.update({ where: { id: waiting.approvalId }, data: { status: APPROVAL_ABANDONED_STATUS } });
+      await reconcile();
+      assert.equal(await statusOf(waiting), 'CLOSED');
+      assert.match(patches(waiting)[0]!.body.elements[0]!.text.content, words.closed);
+      assert.doesNotMatch(JSON.stringify(patches(waiting)[0]), /"tag":"button"/);
+    });
+
+    await t.test(`(5c) ${words.platform}: drawn again with fewer on it, it says no more of the session than it did`, async () => {
+      const sent = await card(adam, max, 'orbit_agent_create', DOCS);
+      const ask = (name: string) => db.approval.create({ data: { sessionId: sent.sessionId, toolName: 'orbit_agent_create', input: { name } } });
+      const second = await ask('Release writer');
+      const alert: FeishuAlert = {
+        kind: 'approval', sessionTitle: TITLE,
+        approvals: [{ id: sent.approvalId, toolName: sent.toolName, input: DOCS }, { id: second.id, toolName: sent.toolName, input: { name: 'Release writer' } }],
+      };
+      await db.feishuMessage.update({ where: { messageId: sent.messageId }, data: { alert: alert as object } });
+      // What happens in the session once it is hidden is not the admin's to read here.
+      await db.session.update({ where: { id: sent.sessionId }, data: { title: 'Renamed in private' } });
+      await ask('Raised in private');
+      await allow(sent);
+      await reconcile();
+      await reconcile();
+      const [drawn, ...more] = patches(sent);
+      assert.deepEqual([await statusOf(sent), more], ['SENT', []], 'drawn once, and open');
+      const all = JSON.stringify(drawn);
+      assert.match(all, /"tag":"button"/);
+      assert.match(all, /Release writer/);
+      assert.equal(drawn!.header.title.content, TITLE);
+      assert.doesNotMatch(all, /Docs writer|in private/);
+      await db.approval.update({ where: { id: second.id }, data: { status: 'ALLOWED', decidedAt: new Date('2026-12-01T10:32:00Z') } });
+      await reconcile();
+      assert.equal(await statusOf(sent), 'CLOSED');
+      assert.doesNotMatch(JSON.stringify(patches(sent).at(-1)), /"tag":"button"|in private/);
     });
   }
 });

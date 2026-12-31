@@ -422,6 +422,7 @@ var guideTopics = []guideTopic{
 			liveEditRecovery,
 			"In every recipe bind any address including 127.0.0.1 and use a port 1024-65535 (not 7420 or 7421). Pass the command to sandbox_expose rather than starting the app with bg_run, which is stopped 10 minutes after its last client detaches: " +
 				"Orbit keeps the exposed command running and starts it again after each wake. state LIVE says the app answers on its port; FAILED or PREVIEW_START_FAILED says why it does not. " +
+				"STARTING after 60 seconds: it has 180 in all, so read sandbox_list until LIVE or FAILED. " +
 				"To look inside, run `orbit sandbox exec <id> -- curl localhost:<port>`. " + previewCommandSecretAdvice,
 			"Give the user the URL sandbox_expose returned, never a localhost link to an Orbit Cloud runner or a sandbox, and say who can open it: \"" + previewWhoCanOpen + "\" The link is owner-only. " + previewPublicAdvice,
 			"sandbox_create and sandbox_wake are refused in Plan and Don't Ask modes. Where the tools are absent, this server has no sandboxes.",

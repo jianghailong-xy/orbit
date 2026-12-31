@@ -26,6 +26,7 @@ import { ManagedRunnerSizeAdminController } from './managed-runner-size-admin.co
 import { ManagedRunnerAdmissionController, ManagedRunnerAdmissionGuard } from './managed-runner-admission.controller';
 import { ManagedRunnerController } from './managed-runner.controller';
 import { ManagedRunnerService } from './managed-runner.service';
+import { TEAM_FIRST_MACHINE } from './team-machines';
 import type { SandboxKubeClient } from './kube-client';
 import type { ManagedRunnerProfile } from './managed-runner-profile';
 import { SandboxAdminController } from './sandbox-admin.controller';
@@ -63,7 +64,8 @@ import type { SandboxRuntime } from './sandbox-worker';
  * switch on or off (SANDBOX_RUNTIME, sandbox-worker.ts; `enabled` is the switch).
  * A fifth, the runner image this process pins (APISERVER_RUNNER_IMAGE, apiserver-runner-image.ts), is what
  * RunnerPresenceService writes in this process's apiserver_process row. A sixth, the sandbox routes' rule set
- * (SandboxControl), is what the exec WebSocket (sandbox-exec.ts) checks a calling session with.
+ * (SandboxControl), is what the exec WebSocket (sandbox-exec.ts) checks a calling session with. A seventh gives a team
+ * its first Cloud Machine when AccountsService makes the team (TEAM_FIRST_MACHINE, team-machines.ts).
  */
 @Global()
 @Module({
@@ -100,6 +102,7 @@ import type { SandboxRuntime } from './sandbox-worker';
     },
     ManagedRunnerService,
     { provide: MANAGED_RUNNER_SIGN_IN, useExisting: ManagedRunnerService },
+    { provide: TEAM_FIRST_MACHINE, useExisting: ManagedRunnerService },
     ManagedRunnerDemandService,
     { provide: MANAGED_RUNNER_DEMAND, useExisting: ManagedRunnerDemandService },
     {
@@ -149,6 +152,6 @@ import type { SandboxRuntime } from './sandbox-worker';
     SandboxAdminSettingsService,
     SandboxesAvailableGuard,
   ],
-  exports: [MANAGED_RUNNER_SIGN_IN, MANAGED_RUNNER_DEMAND, MANAGED_RUNNER_RUNTIME, SANDBOX_RUNTIME, SERVICE_LIFECYCLE, APISERVER_RUNNER_IMAGE, SandboxControl, ServiceControl],
+  exports: [MANAGED_RUNNER_SIGN_IN, TEAM_FIRST_MACHINE, MANAGED_RUNNER_DEMAND, MANAGED_RUNNER_RUNTIME, SANDBOX_RUNTIME, SERVICE_LIFECYCLE, APISERVER_RUNNER_IMAGE, SandboxControl, ServiceControl],
 })
 export class ManagedRunnerModule {}

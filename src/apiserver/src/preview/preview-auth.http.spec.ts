@@ -115,7 +115,7 @@ test('preview HTTP routes: owner credential, auth_request responses, callback an
   });
 
   await t.test('auth_request 200 carries the signed target and sanitized Cookie; a challenge is 401 with nonce cookie and redirect location', async () => {
-    authorization = { kind: 'ALLOW', target: 'signed.target', cookie: 'tenant=one; other=two', indexable: false, permanent: false };
+    authorization = { kind: 'ALLOW', target: 'signed.target', cookie: 'tenant=one; other=two', public: false, indexable: false, permanent: false };
     const allowed = await call('GET', '/api/preview/authorize', {
       headers: {
         accept: '*/*',
@@ -129,10 +129,12 @@ test('preview HTTP routes: owner credential, auth_request responses, callback an
     assert.equal(allowed.headers.get('x-orbit-preview-target'), 'signed.target');
     assert.equal(allowed.headers.get('cookie'), 'tenant=one; other=two');
     assert.equal(allowed.headers.get('cache-control'), 'no-store');
+    assert.equal(allowed.headers.get('x-orbit-preview-public'), null, 'without it the gateway lets no shared cache keep an answer');
     assert.equal(allowed.headers.get('x-orbit-preview-indexable'), null);
     assert.equal(allowed.headers.get('x-orbit-preview-permanent'), null);
-    authorization = { ...authorization, indexable: true, permanent: true };
+    authorization = { ...authorization, public: true, indexable: true, permanent: true };
     const permanent = await call('GET', '/api/preview/authorize');
+    assert.equal(permanent.headers.get('x-orbit-preview-public'), '1');
     assert.equal(permanent.headers.get('x-orbit-preview-indexable'), '1');
     assert.equal(permanent.headers.get('x-orbit-preview-permanent'), '1');
     assert.deepEqual(authorizeInputs.at(-2), {
@@ -169,6 +171,7 @@ test('preview HTTP routes: owner credential, auth_request responses, callback an
     assert.equal(navigation.status, 503);
     assert.match(navigation.headers.get('content-type') ?? '', /^text\/html/);
     assert.match(navigation.text, /This preview is stopped/);
+    assert.match(navigation.text, /<meta http-equiv="refresh" content="15">/, 'an open page notices a start');
     assert.match(navigation.headers.get('content-security-policy') ?? '', /default-src 'none'/);
 
     authorization = { kind: 'STOPPED', ...stopped, navigation: false };
@@ -298,7 +301,7 @@ test('preview HTTP routes: owner credential, auth_request responses, callback an
     assert.match(failedHtml.headers.get('content-security-policy') ?? '', /default-src 'none'/);
     assert.match(failedHtml.text, /This preview could not start/);
     assert.ok(failedHtml.text.includes(sessionUrl));
-    assert.doesNotMatch(failedHtml.text, /http-equiv="refresh"/);
+    assert.match(failedHtml.text, /<meta http-equiv="refresh" content="15">/, 'an open page notices a start');
     for (const token of forbiddenTokens) assert.equal(failedHtml.text.includes(token), false, `failed HTML leaked ${token}`);
 
     const failedJson = await call('GET', '/.orbit/stopped?format=json', { headers: { accept: 'application/json' } });

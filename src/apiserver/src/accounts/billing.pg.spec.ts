@@ -36,6 +36,7 @@ import { TEAM_ROLE_REQUIRED } from '../auth/team-role';
 import { censusFixtures, runnerTokenOf, type CensusAccount } from '../auth/tenant-isolation-fixtures';
 import { DRIVE_STORAGE_FULL } from '../drive/drive-quota.service';
 import { FilesService } from '../files/files.service';
+import { ManagedRunnerService } from '../managed-runners/managed-runner.service';
 import { requireExecSandbox } from '../managed-runners/sandbox-exec-records';
 import { SandboxControl } from '../managed-runners/sandbox-control';
 import type { SandboxRuntime } from '../managed-runners/sandbox-worker';
@@ -167,6 +168,8 @@ test('with billing on, a team has what an administrator started for it', { skip:
     assert.equal((await control.landingStepSandboxRefusal(team))?.code, TEAM_PLAN_NOT_STARTED);
 
     refused(await machine(owner), 409, 'MANAGED_RUNNER_SEATS_TAKEN', PLAN_NOT_STARTED_REASON);
+    await booted!.app.get(ManagedRunnerService, { strict: false }).provisionTeams();
+    assert.equal(await db.managedRunner.count({ where: { ownerId: team } }), 0, 'nor is one made without their asking');
     refused(await upload(owner, 100), 507, DRIVE_STORAGE_FULL, PLAN_NOT_STARTED_REASON);
     await assert.rejects(service('refused'), (error: { getStatus(): number; getResponse(): { code: string; message: string } }) =>
       error.getStatus() === 403 && error.getResponse().code === TEAM_PLAN_NOT_STARTED && error.getResponse().message.includes(PLAN_NOT_STARTED_REASON));

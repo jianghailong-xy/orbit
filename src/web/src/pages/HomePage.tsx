@@ -45,7 +45,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { EngineTile } from '../components/ProviderGallery';
 import { OrbitMark } from '../components/OrbitMark';
 import { copyText } from '../lib/clipboard';
-import { HOME_ORIGIN, homeSeo } from '../lib/homeSeo';
+import { homeSeo } from '../lib/homeSeo';
 import { homeTranslator } from '@orbit/shared/i18n/home';
 import { encodeQr, qrSvgPath } from '../lib/qrCode';
 import { runnerInstallCommandUnix, runnerInstallCommandWindows } from '../lib/runnerCopy';
@@ -3360,8 +3360,7 @@ function HomeContent({ seo }: { seo: ReturnType<typeof homeSeo> }) {
             </p>
           </div>
           <p className="home-aside">
-            {t('terms', price)}{currency === 'CNY' ? '' : ' '}{t('currencyNote')}{' '}
-            <a href={`${currency === 'CNY' ? HOME_ORIGIN : homeSeo('CNY').origin}/#pricing`}>{t('otherCurrencyPrices')}</a>
+            {t('terms', price)}
           </p>
         </section>
 

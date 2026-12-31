@@ -25,8 +25,8 @@ import (
 const envSandbox = "ORBIT_SANDBOX"
 const envPreview = "ORBIT_PREVIEW"
 
-// sandboxExposeTimeout gives clear headroom above the apiserver's 45s preview startup budget (DEFAULT_START_TIMEOUT_MS)
-// plus 15s supervisor ctl overhead, while staying below the 120s gateway read timeout.
+// sandboxExposeTimeout gives clear headroom above the 60s after which the apiserver answers an expose whose app is still
+// starting with state STARTING (EXPOSE_ANSWER_MS), while staying below the 120s gateway read timeout.
 const sandboxExposeTimeout = 90 * time.Second
 
 // sandboxesOffMessage is what a sandbox call says on a server without sandboxes, from the switch or from the
@@ -148,6 +148,10 @@ const cloudLocalhostInstructionLine = "This session runs on an Orbit Cloud runne
 
 // previewCommandSecretAdvice says where an app's secrets go, in every text that offers a preview's start command.
 const previewCommandSecretAdvice = "The command is stored as plain text and shown to the owner: keep secrets out of it, in a file inside the sandbox that the app reads."
+
+// previewSlowStartAdvice is what an expose answers for an app that is not up yet, and how long the app has.
+const previewSlowStartAdvice = "An app that exits answers PREVIEW_START_FAILED. One still starting after 60 seconds answers state STARTING and keeps starting, for up to 180 seconds: " +
+	"read sandbox_list until its preview is LIVE, or FAILED with the reason."
 
 // previewPublicAdvice is what an agent may say about public access to a preview.
 const previewPublicAdvice = "Call a link public only when a tool result says its visibility is public. The server may refuse public access altogether (PREVIEW_PUBLIC_OFF); " +
@@ -462,8 +466,8 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 				},
 				"command": map[string]interface{}{
 					"type": "string",
-					"description": "Optional shell command that starts the app on port, such as `python3 -m http.server 8080 --directory /work/dist`. It must stay in the foreground and listen within 45 seconds, " +
-						"or the call answers PREVIEW_START_FAILED. A sandbox supervises one preview command: start several programs from one script. " + previewCommandSecretAdvice,
+					"description": "Optional shell command that starts the app on port, such as `python3 -m http.server 8080 --directory /work/dist`. It must stay in the foreground and listen on port. " +
+						previewSlowStartAdvice + " A sandbox supervises one preview command: start several programs from one script. " + previewCommandSecretAdvice,
 				},
 				"cwd": map[string]interface{}{
 					"type":        "string",

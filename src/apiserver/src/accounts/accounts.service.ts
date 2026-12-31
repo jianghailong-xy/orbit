@@ -6,6 +6,7 @@ import {
   GoneException,
   HttpException,
   HttpStatus,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
@@ -32,7 +33,7 @@ import { encryptSecret } from '../providers/provider-crypto';
 import { PushService } from '../push/push.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { takeRunnersBack } from '../runners/added-runners.service';
-import { giveBackMachine } from '../managed-runners/team-machines';
+import { giveBackMachine, TEAM_FIRST_MACHINE, type TeamFirstMachine } from '../managed-runners/team-machines';
 import { signOutLeaver } from '../runners/team-logins';
 import { ACCOUNT_PURGE_DAYS, endAccountCredentials, purgeByOf } from '../users/account-closure';
 import { handoverMemberWork } from '../auth/work-people';
@@ -109,6 +110,7 @@ export class AccountsService {
     /** Stops the work of a team that was deleted, and has its keys and gateways refused; optional for the specs. */
     @Optional() private readonly closedWork?: ClosedTeamWork,
     @Optional() private readonly disabledAccounts?: DisabledAccounts,
+    @Optional() @Inject(TEAM_FIRST_MACHINE) private readonly firstMachine?: TeamFirstMachine,
   ) {}
 
   /**
@@ -144,6 +146,7 @@ export class AccountsService {
           return made;
         }, loggedRetry(this.log, 'accounts.create'));
         this.memberships.changed(userId);
+        await this.firstMachine?.teamMade(id, userId);
         return viewOf(account, 'OWNER');
       } catch (error) {
         if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) throw error;

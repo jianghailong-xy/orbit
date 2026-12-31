@@ -713,16 +713,24 @@ func resolveBaseSha(repoRoot, sessionID, branch, persisted string) string {
 }
 
 func (ops worktreeGitOps) resolveBaseSha(repoRoot, sessionID, branch, persisted string) string {
+	return ops.resolveBaseShaAgainst(repoRoot, sessionID, branch, persisted, ops.baseRefAgainst(repoRoot, sessionID, branch))
+}
+
+// baseRefAgainst is the ref resolveBaseSha compares a session's branch with.
+func (ops worktreeGitOps) baseRefAgainst(repoRoot, sessionID, branch string) string {
+	if target := mergeTargetFor(sessionID); target != "" && target != branch && ops.branchExists(repoRoot, target) {
+		return "refs/heads/" + target
+	}
+	return "HEAD"
+}
+
+func (ops worktreeGitOps) resolveBaseShaAgainst(repoRoot, sessionID, branch, persisted, against string) string {
 	tip, err := ops.run(repoRoot, "rev-parse", "refs/heads/"+branch)
 	if ops.cancelled() {
 		return persisted
 	}
 	if err != nil || tip == "" {
 		return persisted
-	}
-	against := "HEAD"
-	if target := mergeTargetFor(sessionID); target != "" && target != branch && ops.branchExists(repoRoot, target) {
-		against = "refs/heads/" + target
 	}
 	mb, err := ops.run(repoRoot, "merge-base", against, branch)
 	if ops.cancelled() {

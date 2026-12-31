@@ -71,7 +71,7 @@ import type { ManagedRunnerVolumeSwitchDto } from './dto';
 import { RUNNER_BEATS, runnerLastBeatAt } from '../runners/runner-presence';
 import { recordForTeam } from '../accounts/team-audit';
 import { hiddenWork, viewerOf } from '../auth/work-visibility';
-import { noMachineReason, takeSeat, teamMachineName, theirMachine } from './team-machines';
+import { noMachineReason, takeSeat, type TeamFirstMachine, teamMachineName, teamsWithoutMachine, theirMachine } from './team-machines';
 
 export const MANAGED_RUNNER_NOT_FOUND = 'MANAGED_RUNNER_NOT_FOUND';
 
@@ -98,14 +98,14 @@ type AvailableRuntime = Extract<ManagedRunnerRuntime, { available: true }>;
  * runtime, client or timer exists.
  *
  * Whether an account is given a mapping at all is ManagedRunnerEligibility's decision, asked by every
- * way one is created: a sign-in, the signed-in pass and an explicit ensure.
+ * way one is created: a sign-in, a team being made, the signed-in pass and an explicit ensure.
  *
  * An account an administrator disabled (`User.disabledAt`) is refused every write here, 403
  * ACCOUNT_DISABLED, after the switch and before anything is read of its mapping or written: no
  * mapping is created, retried, woken or put to sleep for it. The manager puts what it has to sleep.
  */
 @Injectable()
-export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, ManagedRunnerSignIn {
+export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, ManagedRunnerSignIn, TeamFirstMachine {
   private readonly log = new Logger('ManagedRunners');
   /** The rule provided under the token, or EVERY_ACCOUNT, asked only about an account that is not disabled. */
   private readonly eligibility: ManagedRunnerEligibility;
@@ -124,7 +124,10 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
   onModuleInit(): void {
     if (!this.gate.enabled || !this.runtime?.available) return;
     this.runtime.worker.start();
-    this.signedInPass = new SignedInPassTimer(() => this.provisionSignedIn(), SIGNED_IN_PASS_SECONDS * 1000, this.log);
+    this.signedInPass = new SignedInPassTimer(async () => {
+      await this.provisionSignedIn();
+      await this.provisionTeams();
+    }, SIGNED_IN_PASS_SECONDS * 1000, this.log);
     this.signedInPass.start();
   }
 
@@ -265,6 +268,52 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
     } finally {
       if (created > 0) runtime.worker.kick();
     }
+  }
+
+  /** A team was made (TeamFirstMachine). What could not be recorded here, the next pass over the teams records. */
+  async teamMade(accountId: string, ownerId: string): Promise<void> {
+    const runtime = this.runtime;
+    if (!this.gate.enabled || !runtime?.available) return;
+    try {
+      if (await this.giveFirstMachine(accountId, ownerId, `team-made:${randomUUID()}`, runtime)) runtime.worker.kick();
+    } catch (error) {
+      this.log.warn(`managed runner intent not recorded for new team ${accountId}; the next pass tries again: ${(error as Error).message}`);
+    }
+  }
+
+  /**
+   * The pass over the teams, after the signed-in one: every team that never had a Cloud Machine gets its first, assigned to
+   * an owner (team-machines.ts `teamsWithoutMachine`), those made before this was so included. A team with no seat for one,
+   * as while its plan has not started, is asked about again on the next pass. Answers how many it made.
+   */
+  async provisionTeams(): Promise<number> {
+    const runtime = this.runtime;
+    if (!this.gate.enabled || !runtime?.available) return 0;
+    let created = 0;
+    try {
+      for (let after: string | null = null; ;) {
+        const teams = await teamsWithoutMachine(this.prisma, after, SIGNED_IN_PAGE);
+        for (const { accountId, ownerId } of teams) {
+          try {
+            if (await this.giveFirstMachine(accountId, ownerId, `team:${randomUUID()}`, runtime)) created += 1;
+          } catch (error) {
+            if (error instanceof ServiceUnavailableException) return created;
+            this.log.warn(`managed runner intent not recorded for team ${accountId}; the next pass tries again: ${(error as Error).message}`);
+          }
+        }
+        if (teams.length < SIGNED_IN_PAGE) return created;
+        after = teams[teams.length - 1].accountId;
+      }
+    } finally {
+      if (created > 0) runtime.worker.kick();
+    }
+  }
+
+  /** Whether a team's first machine was recorded, or false when it is not to have one now. */
+  private async giveFirstMachine(accountId: string, ownerId: string, key: string, runtime: AvailableRuntime): Promise<boolean> {
+    if (!(await this.eligibility.eligible(accountId)) || await noMachineReason(this.prisma, accountId, ownerId)) return false;
+    await this.createMapping(accountId, key, runtime, ownerId);
+    return true;
   }
 
   /**

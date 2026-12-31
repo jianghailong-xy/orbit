@@ -28,7 +28,9 @@ import {
   exceptionCardRows,
   isOwnerExceptionCard,
 } from './ProjectProgressStatus';
+import { enterAccount, setAccounts } from '../lib/accounts';
 import { encodeId } from '../lib/idCodec';
+import { acme, OWN } from '../test/teamAccount';
 import { projectIntegrationQuery, projectOpenItemsQuery } from '../lib/queries';
 import {
   START_NO_LINE,
@@ -1307,6 +1309,8 @@ afterEach(async () => {
   container?.remove();
   container = null;
   document.body.innerHTML = '';
+  setAccounts(null);
+  enterAccount(null);
   apiMock.mockReset();
   vi.unstubAllGlobals();
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
@@ -1382,6 +1386,26 @@ describe('FusePauseCard — resuming', () => {
       `/projects/${PROJECT_ID}/fuse/${PAUSED.fuseEpisodeId}/resume`,
       { method: 'POST', body: {} },
     );
+  });
+
+  it.each([['MEMBER', true], ['VIEWER', false]] as const)('offers a %s of the team Resume: %s', async (role, offered) => {
+    setAccounts([OWN, acme(role)]);
+    enterAccount(acme(role));
+    const items = { needsYou: [PAUSED], withCoordinator: [] };
+    apiMock.mockImplementation(async (path: string) => (path.endsWith('/open-items') ? items : {}));
+    await mount(
+      <MemoryRouter>
+        <QueryClientProvider client={client(items)}>
+          <ExceptionCards projectId={PROJECT_ID} now={NOW} />
+        </QueryClientProvider>
+      </MemoryRouter>,
+    );
+    await settle();
+
+    expect(document.body.textContent).toContain(PAUSED.title);
+    expect(!!button('Resume')).toBe(offered);
+    // The sentence about the press goes with it.
+    expect(document.querySelector('.project-open-item-door') !== null).toBe(offered);
   });
 });
 

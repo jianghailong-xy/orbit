@@ -480,6 +480,12 @@ describe('project row Pause / Resume (design §4.2 2a/2b, §4.3)', () => {
     expect(projectStateAction(rowOf({ startedAt: started, status: 'DONE' }), 'completed')).toBeNull();
   });
 
+  it('leaves Resume, and nothing else, out for a team’s viewer', () => {
+    expect(projectStateAction(rowOf({ startedAt: started, pausedAt: ago(120), pausedReason: 'OWNER' }), 'open', false)).toBeNull();
+    expect(projectStateAction(rowOf({ startedAt: started, fuse: fuse(true) }), 'open', false)).toBeNull();
+    expect(projectStateAction(rowOf({ startedAt: started, status: 'DONE' }), 'open', false)).toBe('complete');
+  });
+
   it('in All, completes a finished project while its coordinator is still Open', () => {
     const done = { startedAt: started, status: 'DONE' as const };
     expect(projectStateAction(rowOf(done), 'all')).toBe('complete');

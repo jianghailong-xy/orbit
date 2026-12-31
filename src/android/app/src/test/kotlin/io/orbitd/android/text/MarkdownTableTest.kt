@@ -112,14 +112,12 @@ class MarkdownTableTest {
             jobHeader.left < statusHeader.left,
         )
 
-        // Multi-line row: short "iOS TestFlight" cell is vertically centered against its taller Notes neighbor.
+        // Multi-line row: short "iOS TestFlight" cell starts level with its taller Notes neighbor.
         val iosJob = compose.onNodeWithText("iOS TestFlight").getUnclippedBoundsInRoot()
         val iosNotes = compose.onNodeWithText("Queued 15:56:14Z -> cancelled 16:11:59Z (0 steps run)").getUnclippedBoundsInRoot()
-        val iosJobCenterY = (iosJob.top.value + iosJob.bottom.value) / 2f
-        val iosNotesCenterY = (iosNotes.top.value + iosNotes.bottom.value) / 2f
         assertTrue(
-            "Expected iOS TestFlight cell ($iosJobCenterY) vertically centered with multi-line Notes ($iosNotesCenterY)",
-            abs(iosJobCenterY - iosNotesCenterY) < 4f,
+            "Expected iOS TestFlight cell (${iosJob.top}) level with multi-line Notes (${iosNotes.top})",
+            abs(iosJob.top.value - iosNotes.top.value) < 1f,
         )
         // Notes column wraps cleanly at <= 240dp rather than stretching unbounded.
         assertTrue(
