@@ -181,8 +181,9 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
   // What each writes under the account's lock. Each answers whether an allowance went up.
 
   /**
-   * The plan starts now, and Free's period ends, charged up to now at its own terms. A currency other than the account's starts it over with no cap: the cap was an amount in the old one.
-   * So was the balance, which an administrator therefore brings to 0 first (§3.1).
+   * The plan starts now, and Free's period ends, charged up to now at its own terms. A currency other than the account's starts
+   * it over with no cap: the cap was an amount in the old one. So was the balance, which an administrator therefore brings to 0
+   * first (§3.1).
    */
   private async start(
     tx: Tx, account: Locked, adminId: string, { plan, seats, currency }: { plan: PaidPlan; seats: number | null; currency: BillingCurrency },
