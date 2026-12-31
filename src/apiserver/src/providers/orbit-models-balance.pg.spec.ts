@@ -231,7 +231,7 @@ test('Orbit models paid from the balance', { skip: !URL_, concurrency: 1, timeou
       const renewal = Number(period.priceMicros) / 1_000_000;
       await billing.grant(mine, adminId, renewal, currency, 'the next month');
       await billing.grant(mine, adminId, LEFT[currency], currency, 'and a little');
-      await pays(mine, 50);
+      await pays(mine, ORBIT_MODELS_MAX_MONTHLY_LIMIT[currency]);
       const has = async () => ({ models: (await availableForModels(db, mine, new Date()))!.availableMicros, compute: (await availableBalance(db, mine)).availableMicros });
       assert.deepEqual(await has(), { models: left, compute: period.priceMicros + left }, 'the renewal is kept from models alone');
 
@@ -304,7 +304,7 @@ test('Orbit models paid from the balance', { skip: !URL_, concurrency: 1, timeou
       await assert.rejects(pays(mine, null), code('ORBIT_MODELS_LIMIT_REQUIRED'));
       assert.equal((await billing.orbitModels(mine)).paying, false, 'nothing was changed');
       assert.equal((await pays(mine, most)).monthlyLimit, most);
-      await assert.rejects(db.billingAccount.update({ where: { accountId: mine }, data: { modelsLimitMicros: micros(most) + 1n } }), 'nor does the table take one');
+      await assert.rejects(db.billingAccount.update({ where: { accountId: mine }, data: { modelsLimitMicros: null } }), 'nor does the table take paying without a limit');
 
       await pays(mine, LEFT[currency]);
       const { token } = await session(mine);

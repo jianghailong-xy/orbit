@@ -22,7 +22,7 @@ import test from 'node:test';
 
 import { HttpException } from '@nestjs/common';
 import { CreatorType, Prisma, type PrismaClient, type Runner } from '@prisma/client';
-import { ORBIT_MODELS_CREDIT_CNY, ORBIT_MODELS_CREDIT_USD, ORBIT_MODELS_STOP_MESSAGES, type SubagentAttempt, type SubagentDecision } from '@orbit/shared';
+import { ORBIT_MODELS_CREDIT_CNY, ORBIT_MODELS_CREDIT_USD, ORBIT_MODELS_STOP_MESSAGES, RunStatus, type SubagentAttempt, type SubagentDecision } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { BillingService } from '../accounts/billing.service';
@@ -38,6 +38,8 @@ import { QueueService } from '../queue/queue.service';
 import type { RealtimeService } from '../realtime/realtime.service';
 import { SessionsService } from '../sessions/sessions.service';
 import { TasksService } from '../tasks/tasks.service';
+import '../test-support/dequeue-under-lease';
+import { RunnerApiController } from './runner-api.controller';
 import { RunnerSubagentsController } from './runner-subagents.controller';
 import { CONTINUED_ON_ORBIT_MODELS } from './subagent-route';
 import { SubagentFallbackDto, SubagentRunCreateDto, SubagentRunUpdateDto } from './subagent-run';
@@ -80,6 +82,18 @@ test('going on on Orbit models, and tasks that wait for money', { skip: !PG_URL,
   const health = new AccountHealthService(prisma);
   const gateway = new OrbitModelsGatewayService(prisma, 'http://127.0.0.1:9');
   const billing = new BillingService(prisma);
+  const optional: unknown[] = Array.from({ length: 27 }, () => undefined);
+  optional[0] = { appendFor: async (_tx: unknown, _sessionId: string, content?: string) => content };
+  optional[5] = sessions;
+  const Controller = RunnerApiController as unknown as new (...args: unknown[]) => RunnerApiController;
+  const api = new Controller(
+    prisma, queue, realtime,
+    new Proxy({}, { get: () => async () => undefined }),
+    { assert: async (_runner: unknown, callingSessionId?: string) => callingSessionId ?? randomUUID() },
+    { expand: async (_ownerId: string, content?: string) => content },
+    ...optional,
+    new AccountHealthService(prisma),
+  );
   const { id: adminId } = await db.user.create({ data: { email: `${randomUUID()}@orbit-continue.invalid`, name: 'Admin', role: 'ADMIN' } });
 
   interface Fixture { ownerId: string; runnerId: string; workspaceId: string; runner: Runner }
@@ -135,6 +149,28 @@ test('going on on Orbit models, and tasks that wait for money', { skip: !PG_URL,
     assert.ok(token, 'the SubAgent has a token for Orbit models');
     return token;
   };
+
+  async function claimed(f: Fixture, sessionId: string): Promise<string> {
+    await db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('orbit.claim_reads_session_engine', '1', true), set_config('orbit.runner_supports_opencode', '1', true)`;
+      await tx.session.update({
+        where: { id: sessionId },
+        data: { turnState: 'IN_FLIGHT', assignedRunnerId: f.runnerId, startedAt: new Date(), engineTurnActive: true, runtimeSessionId: randomUUID() },
+      });
+    });
+    await db.conversationTurn.deleteMany({ where: { sessionId } });
+    return (await db.conversationTurn.create({
+      data: {
+        sessionId, seq: 1, clientTurnId: `turn-1-${randomUUID()}`, kind: 'message', content: 'the brief', status: 'IN_FLIGHT',
+        deliveredAt: new Date(), leaseDeadlineAt: new Date(Date.now() + 300_000), leaseGeneration: randomUUID(),
+      },
+      select: { id: true },
+    })).id;
+  }
+  const failTurn = (f: Fixture, sessionId: string, turnId: string, error: string, release?: string) => api.turnComplete(
+    { id: f.runnerId }, sessionId,
+    { turnId, status: RunStatus.FAILED, subtype: 'error', numTurns: 1, costUsd: 0, error } as never,
+    ...(release ? [release] as const : []));
 
   const task = async (f: Fixture, over: Partial<Prisma.TaskUncheckedCreateInput> = {}) => (await db.task.create({
     data: {
@@ -288,13 +324,11 @@ test('going on on Orbit models, and tasks that wait for money', { skip: !PG_URL,
       }
 
       /** A task whose run the balance stopped with `code`, as its turn's end records it. */
-      const stopped = async (f: Fixture, code: string) => {
+      const stopped = async (f: Fixture, code: 'ORBIT_MODELS_BALANCE_EMPTY' | 'ORBIT_MODELS_MONTHLY_LIMIT') => {
         const taskId = await task(f, onOrbit);
         const { id } = await start(f, taskId);
-        const now = new Date();
-        await db.session.update({ where: { id }, data: {
-          failureCode: code, failureKind: 'USAGE_LIMIT', finishedAt: now, completedAt: now, error: ORBIT_MODELS_STOP_MESSAGES[code as 'ORBIT_MODELS_BALANCE_EMPTY'],
-        } });
+        await failTurn(f, id, await claimed(f, id), `OpenCode: APIError: ${ORBIT_MODELS_STOP_MESSAGES[code]}`);
+        assert.equal((await db.session.findUniqueOrThrow({ where: { id } })).failureCode, code);
         return taskId;
       };
       // Money: the balance is empty, then an administrator adds some.
