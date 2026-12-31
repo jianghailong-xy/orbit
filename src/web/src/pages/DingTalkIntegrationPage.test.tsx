@@ -33,7 +33,7 @@ const {
 const SECRET = 'dingtalk-secret-never-shown-again';
 const saved = (over: Partial<DingTalkAppSettings> = {}): DingTalkAppSettings => ({
   clientId: 'ding-x', hasSecret: true, secretUnreadable: false, enabled: true, ownerStaffId: null, ownerName: null, connection: 'CONNECTED',
-  defaultWorkspaceId: null, newSessionModel: null, groupTemplateId: null, alertsInDingTalk: false, approvalsInDingTalk: false, showOrbit: true, undelivered: [], nextAttemptAt: null, lastConnectedAt: '2026-12-23T08:00:00.000Z', lastMessageAt: null, lastError: null, quotaExceededAt: null,
+  defaultWorkspaceId: null, newSessionModel: null, groupTemplateId: null, alertsInDingTalk: false, approvalsInDingTalk: false, showOrbit: true, liveReplies: false, undelivered: [], nextAttemptAt: null, lastConnectedAt: '2026-12-23T08:00:00.000Z', lastMessageAt: null, lastError: null, quotaExceededAt: null,
   createdAt: '2026-12-23T07:00:00.000Z', updatedAt: '2026-12-23T07:00:00.000Z', ...over,
 });
 
@@ -358,6 +358,17 @@ describe('Settings → Integrations → DingTalk', () => {
     await click(toggle(), 'Show Orbit in DingTalk');
     expect(toggle()?.getAttribute('aria-checked')).toBe('false');
     expect(writes().map((r) => r.body)).toEqual([{ showOrbit: false }]);
+  });
+
+  it('shows replies while they are written once that is switched on', async () => {
+    server.app = saved();
+    await open();
+    const row = () => Array.from(container!.querySelectorAll('.admin-signin-row')).find((r) => r.textContent?.includes('Show replies as they are written'));
+    const toggle = () => row()?.querySelector('[role="switch"]') ?? null;
+    expect(toggle()?.getAttribute('aria-checked')).toBe('false');
+    await click(toggle(), 'Show replies as they are written');
+    expect(toggle()?.getAttribute('aria-checked')).toBe('true');
+    expect(writes().map((r) => r.body)).toEqual([{ liveReplies: true }]);
   });
 
   it('switches the app off, replaces its credentials, and removes it after a question', async () => {

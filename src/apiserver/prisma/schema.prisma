@@ -11422,6 +11422,8 @@ model DingTalkApp {
   approvalsInDingTalk Boolean @default(false) @map("approvals_in_dingtalk")
   /// "Show Orbit in DingTalk" (migration 2493): off, nothing the bot sends links to Orbit but the link that connects a group.
   showOrbit           Boolean @default(true) @map("show_orbit")
+  /// "Show replies as they are written" (migration 2541): a card in the owner's direct chat while the agent writes.
+  liveReplies         Boolean @default(false) @map("live_replies")
   /// Where a direct message starts a session; null is the account's only workspace, when it has one.
   defaultWorkspaceId String?    @map("default_workspace_id") @db.Uuid
   defaultWorkspace   Workspace? @relation(fields: [defaultWorkspaceId], references: [id], onDelete: SetNull, map: "dingtalk_app_default_workspace_id_fkey")
