@@ -1203,7 +1203,7 @@ async function attachmentBlob(res: Response, id: string): Promise<Blob> {
     const body = (await res.json().catch(() => null)) as { expiredAt?: unknown } | null;
     throw new ExpiredAttachmentError(typeof body?.expiredAt === 'string' ? body.expiredAt : null);
   }
-  if (!res.ok) throw new Error(`attachment ${id}: ${res.status}`);
+  if (!res.ok) throw new ApiError(`attachment ${id}: ${res.status}`, res.status);
   return res.blob();
 }
 
