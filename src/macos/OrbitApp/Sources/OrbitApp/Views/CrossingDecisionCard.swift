@@ -60,7 +60,7 @@ struct CrossingDecisionCard: View {
                         Text(CrossingBatches.summary(batch, l10n: l10n))
                             .font(.orbitLabel).foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        receipt(standing)
+                        receipt(standing, of: batch)
                         if !open {
                             Divider()
                             HStack {
@@ -147,8 +147,8 @@ struct CrossingDecisionCard: View {
 
     /// `Decision recorded · ✓ Approved by you at 5:34 PM`, or `Approved at another end`.
     @ViewBuilder
-    private func receipt(_ standing: CrossingBatches.Standing) -> some View {
-        if let verdict = CrossingBatches.receiptVerdict(standing, l10n: l10n) {
+    private func receipt(_ standing: CrossingBatches.Standing, of batch: CrossingBatch) -> some View {
+        if let verdict = CrossingBatches.receiptVerdict(standing, l10n: l10n, by: app?.teamReader?.decidedBy(batch.decidedBy, l10n: l10n)) {
             Group {
                 if case .elsewhere = standing {
                     Text(verdict).foregroundStyle(.secondary)

@@ -120,7 +120,7 @@ class SettingsChangeCardTest {
         node("primary").performClick()
         posted("apply-settings")
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("$tag:undo", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-        node("outcome").assertTextEquals("✓ Changed 3 settings")
+        node("outcome").assertTextEquals("✓ Changed 3 settings · by you")
         compose.onAllNodesWithTag("$tag:why", useUnmergedTree = true).assertCountEquals(0)
         node("details-toggle").performClick()
         node("row:defaultPermissionMode").assertExists()
@@ -170,7 +170,7 @@ class SettingsChangeCardTest {
         node("decline-send").performClick()
         posted("decline")
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("$tag:outcome", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-        node("outcome").assertTextEquals("Declined")
+        node("outcome").assertTextEquals("Declined · by you")
         compose.onAllNodesWithTag("$tag:why", useUnmergedTree = true).assertCountEquals(0)
         node("details-toggle").performClick()
         node("row:defaultPermissionMode").assertExists()

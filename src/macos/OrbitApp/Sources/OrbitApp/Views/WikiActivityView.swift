@@ -27,6 +27,7 @@ struct WikiActivityActions {
 /// Recent decisions, Recently changed with what came after the reader last looked, and Agents used the wiki.
 struct WikiActivityPage: View {
     @Environment(\.l10n) private var l10n
+    @Environment(AppModel.self) private var app: AppModel?
     let content: WikiHomeContent
     /// The space's name, under the title.
     let spaceName: String
@@ -77,7 +78,7 @@ struct WikiActivityPage: View {
     private var rows: WikiBandRows {
         WikiBandRows(content: content, now: now,
                      actions: WikiBandActions(openEntry: actions.openEntry, openRun: actions.openRun),
-                     l10n: l10n)
+                     l10n: l10n, reader: app?.teamReader)
     }
 
     @ViewBuilder

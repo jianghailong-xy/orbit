@@ -147,7 +147,7 @@ class MainActivity : ComponentActivity() {
             AccountAppearance(application as OrbitApplication) {
                 UpdatePromptHost((application as OrbitApplication).updates) {
                     PushNoticeHost((application as OrbitApplication).push) {
-                        TeamAccountsHost(application as OrbitApplication) {
+                        TeamAccountsHost(application as OrbitApplication, auth::logout) {
                             OrbitShell(auth, application as OrbitApplication, incoming, share, { share = null }) { address ->
                                 auth.continueWithGoogle(address) { url -> openInSignInBrowser(this@MainActivity, url) }
                             }
@@ -408,7 +408,8 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Inc
         val managedStatus = managedForLanding.shown?.status
         val managedOfferedForLanding = rememberManagedOffered(management, data.ready)
         val managedLandingReady = managedOfferedForLanding == false || managedForLanding.loaded
-        val machinesToSetUp = MachineSetup.machinesToSetUp(data.effectiveRunnerRows, data.effectiveWorkspaceRows, managedStatus = managedStatus)
+        val machinesToSetUp = MachineSetup.machinesToSetUp(data.effectiveRunnerRows, data.effectiveWorkspaceRows, managedStatus = managedStatus,
+            manages = accounts.manages)
         val firstOnline = MachineSetup.firstOnlineRunnerId(data.effectiveRunnerRows, managedStatus = managedStatus)
         // The drawer's Workspaces + (docs/mocks/new-workspace-form/02-apple-entry, owner A): every machine, with what it holds. None until
         // the workspace list has answered, when every machine would read as bare.

@@ -100,8 +100,7 @@ export class OwnerRequestsController {
 
   @Post(':id/confirm-public-preview')
   @PatForbidden('OWNER_INTERACTIVE')
-  @TeamRole('ADMIN')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   @HttpCode(HttpStatus.OK)
   confirmPublicPreview(
     @CurrentUser() user: AuthUser,
@@ -110,7 +109,7 @@ export class OwnerRequestsController {
     @Headers('x-orbit-client') client?: string,
   ) {
     return this.requests.confirmPublicPreview(
-      user.ownerId, id, actingSession(request.headers), user.credential, ownerRequestClient(client),
+      user.ownerId, id, actingSession(request.headers), user.credential, ownerRequestClient(client), user.actorId,
     );
   }
 

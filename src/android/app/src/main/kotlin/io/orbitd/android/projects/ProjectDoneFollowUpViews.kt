@@ -40,6 +40,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.orbitd.android.core.cards.*
 import io.orbitd.android.i18n.LocalOrbitL10n
+import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -94,8 +95,9 @@ internal fun CriteriaDialogs(actions: CriteriaActions) {
 internal fun DoneCriterionRow(doc: JsonObject, criterion: ProjectDone.Criterion, ordinal: String, main: String, tag: String,
     confirm: ((JsonObject) -> Unit)?) {
     val l10n = LocalOrbitL10n.current
-    val done = ProjectDoneWords(l10n)
-    val followUps = DoneFollowUpsWords(l10n)
+    val reader = LocalAccounts.current.reader
+    val done = ProjectDoneWords(l10n, reader)
+    val followUps = DoneFollowUpsWords(l10n, reader)
     val state = followUps.rowState(criterion.derived, main)
     val byConfirmation = followUps.byConfirmation(criterion.derived)
     val ink = when { state.warn -> LocalOrbitColors.current.needsYou; criterion.satisfied -> LocalOrbitColors.current.success
@@ -126,8 +128,9 @@ internal fun DoneCriterionRow(doc: JsonObject, criterion: ProjectDone.Criterion,
 @Composable
 internal fun MovedOutLines(movedOut: List<JsonObject>, tag: String, openProject: ((String) -> Unit)?) {
     val l10n = LocalOrbitL10n.current
-    val done = ProjectDoneWords(l10n)
-    val followUps = DoneFollowUpsWords(l10n)
+    val reader = LocalAccounts.current.reader
+    val done = ProjectDoneWords(l10n, reader)
+    val followUps = DoneFollowUpsWords(l10n, reader)
     if (movedOut.isEmpty()) return
     val accent = MaterialTheme.colorScheme.primary
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f), RoundedCornerShape(8.dp)).padding(10.dp).testTag(tag),
@@ -139,7 +142,7 @@ internal fun MovedOutLines(movedOut: List<JsonObject>, tag: String, openProject:
                 if (openProject != null) withLink(LinkAnnotation.Clickable("project:$to", TextLinkStyles(SpanStyle(color = accent))) { openProject(to) }) {
                     append(moved.text("toProjectTitle").orEmpty()) }
                 else append(moved.text("toProjectTitle").orEmpty())
-                append(" ${followUps.movedBy(moved.text("movedAt"))}")
+                append(" ${followUps.movedBy(moved.text("movedAt"), moved.text("movedByUserId"))}")
             }, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -431,8 +434,9 @@ internal fun ConfirmCriterionDialog(item: JsonObject, actions: CriteriaActions, 
 @Composable
 internal fun ConfirmationWorkView(item: JsonObject, actions: CriteriaActions?, now: Instant, tag: String) {
     val l10n = LocalOrbitL10n.current
-    val done = ProjectDoneWords(l10n)
-    val followUps = DoneFollowUpsWords(l10n)
+    val reader = LocalAccounts.current.reader
+    val done = ProjectDoneWords(l10n, reader)
+    val followUps = DoneFollowUpsWords(l10n, reader)
     val work = followUps.confirmationWork(item, now)
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
@@ -586,8 +590,9 @@ internal fun CriterionModeMenu(item: JsonObject, items: List<JsonObject>, action
 @Composable
 internal fun MovedFromLine(moved: JsonObject, openProject: ((String) -> Unit)?) {
     val l10n = LocalOrbitL10n.current
-    val done = ProjectDoneWords(l10n)
-    val followUps = DoneFollowUpsWords(l10n)
+    val reader = LocalAccounts.current.reader
+    val done = ProjectDoneWords(l10n, reader)
+    val followUps = DoneFollowUpsWords(l10n, reader)
     val accent = MaterialTheme.colorScheme.primary
     Text(buildAnnotatedString {
         append("${l10n.t(DoneCopy.MOVED_FROM)} ")
@@ -595,6 +600,6 @@ internal fun MovedFromLine(moved: JsonObject, openProject: ((String) -> Unit)?) 
         if (openProject != null) withLink(LinkAnnotation.Clickable("project:$from", TextLinkStyles(SpanStyle(color = accent))) { openProject(from) }) {
             append(moved.text("fromProjectTitle").orEmpty()) }
         else append(moved.text("fromProjectTitle").orEmpty())
-        append(" ${followUps.movedBy(moved.text("movedAt")) { done.date(it) }}")
+        append(" ${followUps.movedBy(moved.text("movedAt"), moved.text("movedByUserId")) { done.date(it) }}")
     }, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

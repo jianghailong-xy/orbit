@@ -93,6 +93,7 @@ type mountTestPeer struct {
 	id      string
 	open    mountfs.OpenBody
 	replies chan *mountfs.Message
+	reports chan mountReport
 	mu      sync.Mutex
 	onDrain func(p *mountTestPeer, id uint64)
 }
@@ -132,6 +133,13 @@ func (p *mountTestPeer) read() (*mountfs.Message, error) {
 			return nil, err
 		}
 		if len(f) > 0 && f[0] == sandboxKindControl {
+			var report mountReport
+			if json.Unmarshal(f[1:], &report) == nil && report.Type == "mount-report" && p.reports != nil {
+				select {
+				case p.reports <- report:
+				default:
+				}
+			}
 			continue
 		}
 		if len(f) < 2 || f[0] != sandboxKindMount {
@@ -200,27 +208,29 @@ func (p *mountTestPeer) serve() {
 
 type mountTestRelay struct {
 	*fakeRelay
-	accepted          chan *mountTestPeer
-	mu                sync.Mutex
-	last              *mountTestPeer
-	attachRefusals    []int
-	deadID            string
-	setupFailures     int
-	refusedID         string
-	replacedOnRefusal bool
-	dropBeforeMounted int  // op=mount relays lost after the tree loads and before `mounted`
-	dropAttaches      bool // accept every op=mount-attach upgrade and close it at once
-	attachDrops       int
-	direct            *mountDirectDouble // offers and grants the direct path (plan §6.13) when set
-	writeBehind       bool               // announce FeatureWriteBehind in mounted and attached
-	onDrain           func(p *mountTestPeer, id uint64)
-	unappliedOnEnd    []mountfs.UnappliedEntry
-	sandboxState      string // the sandbox's state in GET /runner/sandboxes; "" reads as RUNNING
-	rowMount          any    // the sandbox's mount in that list, kept so a state change leaves it as it is
+	accepted            chan *mountTestPeer
+	mu                  sync.Mutex
+	last                *mountTestPeer
+	attachRefusals      []int
+	deadID              string
+	setupFailures       int
+	setupFailureMessage string
+	refusedID           string
+	replacedOnRefusal   bool
+	dropBeforeMounted   int  // op=mount relays lost after the tree loads and before `mounted`
+	dropAttaches        bool // accept every op=mount-attach upgrade and close it at once
+	attachDrops         int
+	direct              *mountDirectDouble // offers and grants the direct path (plan §6.13) when set
+	writeBehind         bool               // announce FeatureWriteBehind in mounted and attached
+	onDrain             func(p *mountTestPeer, id uint64)
+	unappliedOnEnd      []mountfs.UnappliedEntry
+	sandboxID           string
+	sandboxState        string // the sandbox's state in GET /runner/sandboxes; "" reads as RUNNING
+	rowMount            any    // the sandbox's mount in that list, kept so a state change leaves it as it is
 }
 
 func newMountTestRelay(t *testing.T) *mountTestRelay {
-	f := &mountTestRelay{accepted: make(chan *mountTestPeer, 16)}
+	f := &mountTestRelay{accepted: make(chan *mountTestPeer, 16), sandboxID: testSandbox}
 	f.fakeRelay = newFakeRelay(t, func(n int, w http.ResponseWriter, r *http.Request) { f.handleMount(t, w, r) })
 	f.row("", "")
 	return f
@@ -252,7 +262,7 @@ func (f *mountTestRelay) writeListLocked() {
 	if state == "" {
 		state = "RUNNING"
 	}
-	body, _ := json.Marshal([]map[string]any{{"id": testSandbox, "state": state, "mount": f.rowMount}})
+	body, _ := json.Marshal([]map[string]any{{"id": f.sandboxID, "state": state, "mount": f.rowMount}})
 	f.list = string(body)
 }
 func (f *mountTestRelay) handleMount(t *testing.T, w http.ResponseWriter, r *http.Request) {
@@ -262,6 +272,7 @@ func (f *mountTestRelay) handleMount(t *testing.T, w http.ResponseWriter, r *htt
 	prev := f.last
 	dead := op == "mount-attach" && id == f.deadID
 	replaced := f.replacedOnRefusal
+	failureMessage := f.setupFailureMessage
 	refuse := op == "mount" && f.setupFailures > 0
 	if refuse {
 		f.setupFailures--
@@ -292,7 +303,7 @@ func (f *mountTestRelay) handleMount(t *testing.T, w http.ResponseWriter, r *htt
 	if dropAttach {
 		return
 	}
-	p := &mountTestPeer{conn: conn, id: id, replies: make(chan *mountfs.Message, 8), onDrain: f.onDrain}
+	p := &mountTestPeer{conn: conn, id: id, replies: make(chan *mountfs.Message, 8), reports: make(chan mountReport, 32), onDrain: f.onDrain}
 	switch op {
 	case "unmount":
 		if id != "" && prev != nil && id != prev.id {
@@ -343,7 +354,10 @@ func (f *mountTestRelay) handleMount(t *testing.T, w http.ResponseWriter, r *htt
 			f.row("other-mount", "RUNNING")
 		}
 		// A ctl setup refusal is an error frame followed by a normal close.
-		relayControl(conn, map[string]any{"type": "error", "message": "transport endpoint is not connected"})
+		if failureMessage == "" {
+			failureMessage = "transport endpoint is not connected"
+		}
+		relayControl(conn, map[string]any{"type": "error", "message": failureMessage})
 		_ = conn.Close(websocket.StatusNormalClosure, "mount setup failed")
 		return
 	}

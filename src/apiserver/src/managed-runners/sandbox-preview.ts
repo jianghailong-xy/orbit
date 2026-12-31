@@ -1,17 +1,35 @@
 import { randomUUID } from 'node:crypto';
 
 import { BadRequestException, ConflictException, ForbiddenException, type Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
-import { PERSONAL_SETTINGS, type SandboxPreviewView, settingLink } from '@orbit/shared';
+import {
+  PERSONAL_SETTINGS,
+  PREVIEW_MOUNT_V1,
+  type SandboxPreviewFilesReason,
+  type SandboxPreviewFilesStep,
+  type SandboxPreviewView,
+  settingLink,
+} from '@orbit/shared';
 import type { ManagedSandbox, ManagedSandboxRoute, Prisma, PrismaClient } from '@prisma/client';
 
-export type { SandboxPreviewView } from '@orbit/shared';
+export type { SandboxPreviewFilesReason, SandboxPreviewFilesStep, SandboxPreviewView } from '@orbit/shared';
 
+import type { SessionEndedRow } from '../common/session-release';
 import { accountPreviewHost, PREVIEW_ACCOUNT_SITE, previewSignupSite } from '../preview/preview-domain';
+import { keptMountTryAgain, keptMountWaitOverdue, routeNamesWorktree } from './kept-mount';
 import type { KubeExec, NetworkPolicy, SandboxKubeClient } from './kube-client';
 import type { ManagedRunnerSandboxProfile } from './managed-runner-profile';
-import { inSandboxAccount, isSandboxUnkept, SANDBOX_NO_COMPUTE_STATES, SANDBOX_NOT_WAKEABLE, SANDBOX_SWITCH, SANDBOX_UNKEPT_WHERE } from './managed-sandbox-capacity';
+import {
+  accountSandboxesEnabled,
+  inSandboxAccount,
+  isSandboxUnkept,
+  SANDBOX_NO_COMPUTE_STATES,
+  SANDBOX_NOT_WAKEABLE,
+  SANDBOX_SWITCH,
+  SANDBOX_UNKEPT_WHERE,
+} from './managed-sandbox-capacity';
 import { SANDBOX_APP_LABEL_VALUE, SANDBOX_DEPLOYMENT_LABEL, SANDBOX_ID_LABEL, SANDBOX_INIT, SANDBOX_POD_LABEL, sandboxRunPodName } from './managed-sandbox-pods';
 import { MOUNT_DIRECT_PORT, writeMountPeerPolicy } from './sandbox-mount-direct';
+import { SESSION_END_SELECT, sessionStopsSandbox } from './sandbox-session-end';
 
 /**
  * Sandbox preview routes (docs/cloud-services-design.md §2.3, §3.3, §4.1): an HTTPS host for one port of a Linux
@@ -176,7 +194,7 @@ function runClaimPrefix(runStartedAt: Date): string {
   return `preview-${runStartedAt.getTime()}-`;
 }
 
-function claimGenerationOf(claimId: string | null | undefined, runStartedAt: Date): number {
+export function claimGenerationOf(claimId: string | null | undefined, runStartedAt: Date): number {
   const prefix = runClaimPrefix(runStartedAt);
   if (!claimId?.startsWith(prefix)) return 0;
   const rest = claimId.slice(prefix.length);
@@ -190,8 +208,9 @@ function makeStartClaimId(
   runStartedAt: Date,
   now: Date,
   previousClaims: ReadonlyArray<string | null | undefined> = [],
+  minPreviousGeneration = 0,
 ): string {
-  let prev = 0;
+  let prev = minPreviousGeneration;
   for (const claim of previousClaims) prev = Math.max(prev, claimGenerationOf(claim, runStartedAt));
   const generation = Math.max(now.getTime(), prev + 1);
   return `${runClaimPrefix(runStartedAt)}${generation}-${randomUUID()}`;
@@ -212,10 +231,141 @@ export function previewStartInProgress(
     && route.startClaimUntil.getTime() > now.getTime();
 }
 
-export function previewView(route: ManagedSandboxRoute, sandbox: RunOf, now = new Date(), signupSite: string | null = null): SandboxPreviewView {
+export interface PreviewSandboxContext extends RunOf {
+  accountId?: string;
+  kind?: ManagedSandbox['kind'];
+  hasRun?: boolean;
+  runsForSessionId?: string | null;
+  keptMountSessionId?: string | null;
+  keptMountId?: string | null;
+  keptMountState?: ManagedSandbox['keptMountState'];
+  keptMountSince?: Date | null;
+  keptMountReason?: string | null;
+  account?: { preferences: Prisma.JsonValue; user: { preferences: Prisma.JsonValue } | null } | null;
+  execs?: ReadonlyArray<{ commandId: string | null; sessionId: string | null }>;
+  runsForSession?: (SessionEndedRow & {
+    ownerId: string;
+    assignedRunnerId: string | null;
+    assignedRunner: {
+      capabilities: readonly string[];
+      managedRunner?: { desiredState: string; managementState: string } | null;
+    } | null;
+  }) | null;
+}
+
+function previewQualifiesForWish(
+  sandbox: PreviewSandboxContext,
+  route: Pick<ManagedSandboxRoute, 'revokedAt' | 'visibility' | 'publicUntil' | 'publicUntilTurnedOff' | 'startCommand' | 'startCwd'>,
+  now: Date,
+  sandboxesOn = true,
+): boolean {
+  const switchesOn = sandboxesOn
+    && (sandbox.account === undefined || (accountSandboxesEnabled(sandbox.account) && accountPreviewsEnabled(sandbox.account)));
+  return switchesOn
+    && route.revokedAt === null
+    && !publicPreviewActive(route, now)
+    && routeNamesWorktree(route)
+    && (sandbox.kind ?? 'LINUX') === 'LINUX'
+    && sandbox.keptMountSessionId != null
+    && sandbox.runsForSession != null
+    && sandbox.keptMountSessionId === sandbox.runsForSessionId
+    && (sandbox.accountId === undefined || sandbox.runsForSession.ownerId === sandbox.accountId)
+    && !sessionStopsSandbox({ runsForSession: sandbox.runsForSession, routes: [route] })
+    && sandbox.runsForSession.assignedRunner?.capabilities.includes(PREVIEW_MOUNT_V1) === true;
+}
+
+function otherLiveMountInSandbox(
+  sandbox: PreviewSandboxContext,
+  route: Pick<ManagedSandboxRoute, 'revokedAt' | 'visibility' | 'publicUntil' | 'publicUntilTurnedOff' | 'startCommand' | 'startCwd'>,
+  now: Date,
+): boolean {
+  const liveMount = sandbox.execs?.[0] ?? null;
+  return route.revokedAt === null
+    && !publicPreviewActive(route, now)
+    && routeNamesWorktree(route)
+    && sandbox.keptMountSessionId != null
+    && liveMount !== null
+    && !(sandbox.keptMountState === 'CONNECTED' && liveMount.commandId === sandbox.keptMountId);
+}
+
+function previewFilesView(
+  route: ManagedSandboxRoute,
+  sandbox: PreviewSandboxContext,
+  stopped: boolean,
+  now: Date,
+  sandboxesOn: boolean,
+): {
+  runnerSleeping?: true;
+  filesStep?: SandboxPreviewFilesStep;
+  filesReason?: SandboxPreviewFilesReason;
+  otherMountHeldStart?: boolean;
+} {
+  if (route.revokedAt !== null || !routeNamesWorktree(route)) return {};
+  const switchesOn = sandboxesOn
+    && (sandbox.account === undefined || (accountSandboxesEnabled(sandbox.account) && accountPreviewsEnabled(sandbox.account)));
+  if (!switchesOn) return {};
+  const qualifies = previewQualifiesForWish(sandbox, route, now, sandboxesOn);
+  const mr = sandbox.runsForSession?.assignedRunner?.managedRunner ?? null;
+  if (stopped) {
+    const wakeable = sandbox.state === 'STOPPED' || (sandbox.state === 'FAILED' && (sandbox.hasRun ?? sandbox.runStartedAt !== null));
+    const sleeping = mr !== null && mr.desiredState !== 'DELETED' && (mr.managementState === 'SLEEPING' || mr.desiredState === 'SLEEPING');
+    return wakeable && qualifies && sleeping ? { runnerSleeping: true } : {};
+  }
+  if (sandbox.state !== 'RUNNING') return {};
+  const hasOtherMount = otherLiveMountInSandbox(sandbox, route, now);
+  const live = previewIsLive(route, sandbox);
+  const startingNow = previewStartInProgress(route, sandbox, now);
+  if (qualifies) {
+    if (sandbox.keptMountState === 'CONNECTED') return {};
+    const overdue = keptMountWaitOverdue(
+      {
+        state: sandbox.state,
+        runStartedAt: sandbox.runStartedAt,
+        keptMountState: sandbox.keptMountState ?? null,
+        keptMountSince: sandbox.keptMountSince ?? null,
+      },
+      now,
+    );
+    if (sandbox.keptMountState === 'WAITING' && !overdue) {
+      if (live) return { filesStep: 'RECONNECTING_FILES' };
+      if (mr?.managementState === 'WAITING_CAPACITY') return { filesStep: 'RUNNER_WAITING_CAPACITY' };
+      if (mr && ['SLEEPING', 'REQUESTED', 'PROVISIONING', 'STARTING', 'DRAINING'].includes(mr.managementState)) {
+        return { filesStep: 'WAKING_RUNNER' };
+      }
+      return { filesStep: 'CONNECTING_FILES' };
+    }
+    if (sandbox.keptMountState === 'WAITING') {
+      if (hasOtherMount) return { filesReason: 'OTHER_MOUNT', otherMountHeldStart: !live && !startingNow };
+      return { filesReason: mr?.managementState === 'WAITING_CAPACITY' ? 'RUNNER_NO_CAPACITY' : 'RUNNER_NO_ANSWER' };
+    }
+    if (sandbox.keptMountState === 'REFUSED') {
+      if (sandbox.keptMountReason === 'OTHER_MOUNT' || hasOtherMount) {
+        return { filesReason: 'OTHER_MOUNT', otherMountHeldStart: !live && !startingNow };
+      }
+      if (sandbox.keptMountReason === 'CHECKOUT_GONE') return { filesReason: 'CHECKOUT_GONE' };
+      if (sandbox.keptMountReason === 'LOST_TOO_OFTEN') return { filesReason: 'LOST_TOO_OFTEN' };
+      return { filesReason: 'ASK_AGENT' };
+    }
+  }
+  if (hasOtherMount) return { filesReason: 'OTHER_MOUNT', otherMountHeldStart: !live && !startingNow };
+  if (sandbox.execs !== undefined && sandbox.execs.length === 0 && (live || previewIsFailed(route, sandbox))) {
+    return { filesReason: 'ASK_AGENT' };
+  }
+  return {};
+}
+
+export function previewView(
+  route: ManagedSandboxRoute,
+  sandbox: PreviewSandboxContext,
+  now = new Date(),
+  signupSite: string | null = null,
+  options: { sandboxesOn?: boolean } = {},
+): SandboxPreviewView {
   const stopped = sandbox.state === 'STOPPING' || SANDBOX_NO_COMPUTE_STATES.includes(sandbox.state);
   const isPublic = publicPreviewActive(route, now);
-  const failed = previewIsFailed(route, sandbox);
+  const appFailed = previewIsFailed(route, sandbox);
+  const files = previewFilesView(route, sandbox, stopped, now, options.sandboxesOn ?? true);
+  const failed = appFailed || files.otherMountHeldStart === true;
   return {
     id: route.id,
     sandboxId: route.sandboxId ?? '',
@@ -227,7 +377,10 @@ export function previewView(route: ManagedSandboxRoute, sandbox: RunOf, now = ne
     pendingPublicApproval: route.pendingPublicApproval,
     command: route.startCommand ?? null,
     cwd: route.startCwd ?? null,
-    failure: failed ? (route.startFailure ?? null) : null,
+    failure: appFailed ? (route.startFailure ?? null) : null,
+    ...(files.runnerSleeping ? { runnerSleeping: true } : {}),
+    ...(files.filesStep ? { filesStep: files.filesStep } : {}),
+    ...(files.filesReason ? { filesReason: files.filesReason } : {}),
   };
 }
 
@@ -272,6 +425,8 @@ export interface ExposeRequest {
   accountId: string;
   sandboxId: string;
   sessionId: string | null;
+  /** True when called through `/runner/sandboxes/:id/expose` rather than the owner's web door. */
+  fromRunner?: boolean;
   port: number;
   /** Absent: a new route is the owner's, and one that exists keeps what it has. */
   visibility?: 'owner' | 'public';
@@ -293,19 +448,42 @@ export interface ExposeRequest {
 
 type Db = Pick<PrismaClient, '$transaction' | 'managedSandbox' | 'managedSandboxRoute' | 'sandboxDeploymentSetting' | 'session' | 'user'>;
 
-const WITH_ROUTES = { routes: true, account: { select: { ...SANDBOX_SWITCH, user: { select: { ...SANDBOX_SWITCH.user.select, signupSite: true } } } } } as const;
-type SandboxWithRoutes = ManagedSandbox & {
-  routes: ManagedSandboxRoute[];
-  account: { preferences: unknown; user: { preferences: unknown; signupSite: string | null } | null };
-};
+export const PREVIEW_SANDBOX_RELATIONS = {
+  execs: { where: { state: 'RUNNING' as const, mountMode: { not: null } }, select: { commandId: true, sessionId: true }, take: 1 },
+  runsForSession: {
+    select: {
+      ...SESSION_END_SELECT,
+      ownerId: true,
+      assignedRunnerId: true,
+      assignedRunner: {
+        select: {
+          capabilities: true,
+          managedRunner: { select: { desiredState: true, managementState: true } },
+        },
+      },
+    },
+  },
+} as const;
+
+const WITH_ROUTES = {
+  routes: true,
+  account: { select: { ...SANDBOX_SWITCH, user: { select: { ...SANDBOX_SWITCH.user.select, signupSite: true } } } },
+  ...PREVIEW_SANDBOX_RELATIONS,
+} as const;
+type SandboxWithRoutes = Prisma.ManagedSandboxGetPayload<{ include: typeof WITH_ROUTES }>;
 
 export class SandboxPreviews {
   /** The administrators' "Public previews" switch (§3.2), read on every request and off when no setting row exists. */
   publicPreviews: () => Promise<boolean> = async () => publicPreviewsEnabled(this.prisma as PrismaClient);
+  /** Whether sandboxes are enabled on this server (`SandboxLifecycle.enabled`). */
+  sandboxesEnabled = true;
+  /** Told once a port's route is written: its sandbox may now be one whose files its session's runner keeps (preview-mounts.ts). */
+  onExposed: (sandboxId: string) => void = () => undefined;
   /** Startup health budget after `ctl configure-service` returns `starting`; specs shorten it. */
   startTimeoutMs = DEFAULT_START_TIMEOUT_MS;
   startPollMs = DEFAULT_START_POLL_MS;
   private readonly backgroundStarts = new Set<Promise<void>>();
+  private lastClaimGeneration = 0;
 
   constructor(
     private readonly prisma: Db,
@@ -320,6 +498,16 @@ export class SandboxPreviews {
 
   private claimLeaseUntil(now: Date): Date {
     return new Date(now.getTime() + this.startTimeoutMs + 2 * CTL_TIMEOUT_MS);
+  }
+
+  private nextClaimId(
+    runStartedAt: Date,
+    now: Date,
+    previousClaims: ReadonlyArray<string | null | undefined> = [],
+  ): string {
+    const claimId = makeStartClaimId(runStartedAt, now, previousClaims, this.lastClaimGeneration);
+    this.lastClaimGeneration = Math.max(this.lastClaimGeneration, claimGenerationOf(claimId, runStartedAt));
+    return claimId;
   }
 
   /** Waits for any detached command starts kicked off by `reconcile` (for tests and orderly teardown). */
@@ -364,11 +552,16 @@ export class SandboxPreviews {
     const directPublicUntil = request.visibility === 'public' && request.ownerDirectPublic
       ? new Date(this.now().getTime() + checkedPublicPreviewMinutes(request.publicMinutes) * 60_000)
       : null;
-    const { row, route, created, restartCommand, claimId, joinClaimId } = await inSandboxAccount(this.prisma as PrismaClient, request.accountId, async (tx) => {
+    const ownerWeb = !request.fromRunner && request.sessionId === null && command === undefined && cwd === undefined;
+    const { row, route, created, restartCommand, claimId, joinClaimId, heldBack } = await inSandboxAccount(this.prisma as PrismaClient, request.accountId, async (tx) => {
       // Under the account's lock a purge takes too, so no route is made for a sandbox whose routes were just deleted.
-      const row = await tx.managedSandbox.findFirstOrThrow({ where: { id: found.id } });
+      // Only the owner's bare Start again judges the session and its mounts here, so only it reads them under the lock;
+      // for any other call `found`'s serve the view, and the app's start does not wait for them.
+      const row: SandboxWithRoutes = ownerWeb
+        ? await tx.managedSandbox.findFirstOrThrow({ where: { id: found.id }, include: WITH_ROUTES })
+        : { ...found, ...(await tx.managedSandbox.findFirstOrThrow({ where: { id: found.id }, include: { routes: true } })) };
       if (isSandboxUnkept(row)) throw gone(row);
-      const routes = await tx.managedSandboxRoute.findMany({ where: { sandboxId: row.id } });
+      const routes = row.routes;
       const existing = routes.find((r) => r.port === request.port) ?? null;
       if (existing?.revokedAt) throw new ForbiddenException({ code: PREVIEW_REVOKED, message: `The preview of port ${request.port} was revoked by an administrator of this Orbit server.` });
       const nextCommand = command !== undefined ? command : (existing?.startCommand ?? null);
@@ -391,7 +584,7 @@ export class SandboxPreviews {
       const previousClaims = routes.map((r) => r.startClaimId);
       if (!existing) {
         const claimId = row.state === 'RUNNING' && row.runStartedAt !== null && nextCommand !== null
-          ? makeStartClaimId(row.runStartedAt, now, previousClaims)
+          ? this.nextClaimId(row.runStartedAt, now, previousClaims)
           : null;
         const startFields = {
           startCommand: nextCommand,
@@ -403,7 +596,7 @@ export class SandboxPreviews {
         const data = directPublicUntil
           ? { sandboxId: row.id, port: request.port, host, createdBySessionId: request.sessionId, visibility: 'PUBLIC' as const, publicUntil: directPublicUntil, pendingPublicApproval: false, ...startFields }
           : { sandboxId: row.id, port: request.port, host, createdBySessionId: request.sessionId, pendingPublicApproval: request.visibility === 'public', ...startFields };
-        return { row, route: await tx.managedSandboxRoute.create({ data }), created: true, restartCommand: nextCommand !== null, claimId, joinClaimId: null };
+        return { row, route: await tx.managedSandboxRoute.create({ data }), created: true, restartCommand: nextCommand !== null, claimId, joinClaimId: null, heldBack: false };
       }
       const change = request.visibility === 'owner'
         ? { visibility: 'OWNER' as const, publicUntil: null, pendingPublicApproval: false }
@@ -412,7 +605,14 @@ export class SandboxPreviews {
           : request.visibility === 'public' && !publicPreviewActive(existing, now)
             ? { visibility: 'OWNER' as const, publicUntil: null, pendingPublicApproval: true }
             : {};
-      const sameInProgress = nextCommand !== null
+      const afterRoute = { ...existing, ...change, startCommand: nextCommand, startCwd: nextCwd };
+      const tryAgainWait = ownerWeb
+        && request.visibility === undefined
+        && this.qualifiesForWish(row, afterRoute, now)
+        && row.keptMountState !== 'CONNECTED';
+      const heldBack = tryAgainWait || (ownerWeb && this.holdsStart(row, afterRoute, now));
+      const sameInProgress = !heldBack
+        && nextCommand !== null
         && nextCommand === existing.startCommand
         && nextCwd === existing.startCwd
         && previewStartInProgress(existing, row, now);
@@ -424,33 +624,53 @@ export class SandboxPreviews {
           restartCommand: false,
           claimId: null,
           joinClaimId: existing.startClaimId!,
+          heldBack: false,
         };
       }
-      const restartCommand = nextCommand !== null && (command !== undefined || cwd !== undefined || !previewIsLive(existing, row));
-      const claimId = restartCommand && row.state === 'RUNNING' && row.runStartedAt !== null
-        ? makeStartClaimId(row.runStartedAt, now, previousClaims)
+      const nextRow = tryAgainWait ? await keptMountTryAgain(tx, row, now) : row;
+      const restartCommand = !heldBack && nextCommand !== null && (command !== undefined || cwd !== undefined || !previewIsLive(existing, nextRow));
+      const claimId = restartCommand && nextRow.state === 'RUNNING' && nextRow.runStartedAt !== null
+        ? this.nextClaimId(nextRow.runStartedAt, now, previousClaims)
         : null;
-      const resetStart = restartCommand
+      const resetStart = heldBack
         ? {
           startCommand: nextCommand,
           startCwd: nextCwd,
-          startFailure: null,
-          peerPublicKey: null,
-          peerRunStartedAt: null,
-          startClaimId: claimId,
-          startClaimUntil: claimId ? this.claimLeaseUntil(now) : null,
+          ...(previewIsLive(existing, nextRow)
+            ? {}
+            : { startFailure: null, peerPublicKey: null, peerRunStartedAt: null, startClaimUntil: null }),
         }
-        : { startCommand: nextCommand, startCwd: nextCwd };
-      return { row, route: await tx.managedSandboxRoute.update({ where, data: { host, ...change, ...resetStart } }), created: false, restartCommand, claimId, joinClaimId: null };
+        : restartCommand
+          ? {
+            startCommand: nextCommand,
+            startCwd: nextCwd,
+            startFailure: null,
+            peerPublicKey: null,
+            peerRunStartedAt: null,
+            startClaimId: claimId,
+            startClaimUntil: claimId ? this.claimLeaseUntil(now) : null,
+          }
+          : { startCommand: nextCommand, startCwd: nextCwd };
+      return {
+        row: nextRow,
+        route: await tx.managedSandboxRoute.update({ where, data: { host, ...change, ...resetStart } }),
+        created: false,
+        restartCommand,
+        claimId,
+        joinClaimId: null,
+        heldBack,
+      };
     });
+    this.onExposed(row.id);
     const signupSite = await previewSignupSite(this.prisma, found.account, request.actorId, request.sessionId);
-    if (row.state !== 'RUNNING') return previewView(route, row, this.now(), signupSite);
+    const viewOpts = { sandboxesOn: this.sandboxesEnabled };
+    if (row.state !== 'RUNNING' || heldBack) return previewView(route, row, this.now(), signupSite, viewOpts);
     if (joinClaimId) return this.awaitJoinedStart(row, route, joinClaimId, signupSite);
     if (!created && !restartCommand && route.startCommand !== null && previewIsLive(route, row)) {
-      return previewView(route, row, this.now(), signupSite);
+      return previewView(route, row, this.now(), signupSite, viewOpts);
     }
     try {
-      return previewView(await this.open(row, route, claimId ?? undefined), row, this.now(), signupSite);
+      return previewView(await this.open(row, route, claimId ?? undefined), row, this.now(), signupSite, viewOpts);
     } catch (error) {
       // A failed start keeps the route in FAILED state so the caller and owner both see why it is not live;
       // a superseded start belongs to the newer caller; infrastructure refusals on a brand-new route leave nothing behind.
@@ -478,16 +698,26 @@ export class SandboxPreviews {
     const byId = new Map(rows.map((row) => [row.id, row]));
     const routes = byId.size === 0 ? [] : await this.prisma.managedSandboxRoute.findMany({
       where: { sandboxId: { in: [...byId.keys()] } },
-      include: { sandbox: { select: { account: { select: PREVIEW_ACCOUNT_SITE } } } },
+      include: {
+        sandbox: {
+          select: {
+            account: { select: { ...SANDBOX_SWITCH, user: { select: { ...SANDBOX_SWITCH.user.select, ...PREVIEW_ACCOUNT_SITE.user.select } } } },
+            ...PREVIEW_SANDBOX_RELATIONS,
+          },
+        },
+      },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
     const teamRoute = routes.find((route) => route.sandbox && !route.sandbox.account?.user);
     const teamSite = teamRoute ? await previewSignupSite(this.prisma, null, actorId, sessionId) : null;
     const views = new Map<string, SandboxPreviewView[]>();
+    const now = this.now();
     for (const route of routes) {
       if (!route.sandboxId) continue;
       const person = route.sandbox?.account?.user;
-      const view = previewView(route, byId.get(route.sandboxId)!, this.now(), person ? person.signupSite : teamSite);
+      const base = byId.get(route.sandboxId)!;
+      const sandbox = route.sandbox ? { ...base, ...route.sandbox } : base;
+      const view = previewView(route, sandbox, now, person ? person.signupSite : teamSite, { sandboxesOn: this.sandboxesEnabled });
       views.set(route.sandboxId, [...(views.get(route.sandboxId) ?? []), view]);
     }
     return views;
@@ -501,6 +731,33 @@ export class SandboxPreviews {
     await this.reconcile(sandboxId, [], { awaitStarts: true });
   }
 
+  /** Starts any supervised preview command on `sandboxId` whose wait for files has just ended (connected or refused). */
+  async startReady(sandboxId: string, options: { awaitStarts?: boolean } = {}): Promise<void> {
+    if (!this.on) return;
+    await this.reconcile(sandboxId, [], { commandsOnly: true, ...options });
+  }
+
+  private qualifiesForWish(
+    row: SandboxWithRoutes,
+    route: Pick<ManagedSandboxRoute, 'revokedAt' | 'visibility' | 'publicUntil' | 'publicUntilTurnedOff' | 'startCommand' | 'startCwd'>,
+    now: Date,
+  ): boolean {
+    return this.on && previewQualifiesForWish(row, route, now, this.sandboxesEnabled);
+  }
+
+  /**
+   * Whether `route`'s supervised command start must wait: either a listed preview's wish is `WAITING` within its
+   * three-minute limit, or the sandbox has a wish and another mount than the wished one is live in it.
+   */
+  private holdsStart(
+    row: SandboxWithRoutes,
+    route: Pick<ManagedSandboxRoute, 'revokedAt' | 'visibility' | 'publicUntil' | 'publicUntilTurnedOff' | 'startCommand' | 'startCwd'>,
+    now: Date,
+  ): boolean {
+    if (otherLiveMountInSandbox(row, route, now)) return true;
+    return this.qualifiesForWish(row, route, now) && row.keptMountState === 'WAITING' && !keptMountWaitOverdue(row, now);
+  }
+
   /**
    * One RUNNING sandbox against its supervisor's word (`ctl status`): `open` are the ports its forwarder lets through.
    * A live route not open on this run is opened; a port no live route names is closed, with its connections. The rows
@@ -509,20 +766,24 @@ export class SandboxPreviews {
    * When called by `SandboxSweep` (`awaitStarts` false), a supervised command start claims its lease synchronously in
    * PostgreSQL and polls health in the background so one slow app never holds up the sweep of other sandboxes.
    */
-  async reconcile(sandboxId: string, open: readonly number[], options: { awaitStarts?: boolean } = {}): Promise<void> {
+  async reconcile(sandboxId: string, open: readonly number[], options: { awaitStarts?: boolean; commandsOnly?: boolean } = {}): Promise<void> {
     if (!this.sandbox.preview) return;
     try {
       const row = await this.withRoutes(sandboxId);
       if (row?.state !== 'RUNNING' || !row.podName) return;
       const live = this.liveRoutes(row);
       const backed = this.backedRoutes(row);
-      for (const port of open) {
-        if (backed.some((route) => route.port === port)) continue;
-        if (await this.ctlUnexpose(row.podName, port)) this.log.log(`sandbox ${row.id}: port ${port} closed, no live preview names it`);
+      if (!options.commandsOnly) {
+        for (const port of open) {
+          if (backed.some((route) => route.port === port)) continue;
+          if (await this.ctlUnexpose(row.podName, port)) this.log.log(`sandbox ${row.id}: port ${port} closed, no live preview names it`);
+        }
       }
+      const now = this.now();
       for (const route of live) {
         if (route.startCommand !== null) {
-          if (previewIsLive(route, row) || previewIsFailed(route, row) || previewStartInProgress(route, row, this.now())) continue;
+          if (previewIsLive(route, row) || previewIsFailed(route, row) || previewStartInProgress(route, row, now)) continue;
+          if (this.holdsStart(row, route, now)) continue;
           const claimId = await this.claimStart(row, route);
           if (!claimId) continue;
           const task = this.runClaimedStart(row, { ...route, startClaimId: claimId }, claimId);
@@ -530,6 +791,7 @@ export class SandboxPreviews {
           else this.trackBackgroundStart(task);
           continue;
         }
+        if (options.commandsOnly) continue;
         if ((previewIsLive(route, row) && open.includes(route.port)) || previewIsFailed(route, row)) continue;
         try {
           await this.open(row, route);
@@ -612,7 +874,7 @@ export class SandboxPreviews {
   private async claimStart(row: ManagedSandbox, route: ManagedSandboxRoute): Promise<string | null> {
     if (!row.runStartedAt) return null;
     const now = this.now();
-    const claimId = makeStartClaimId(row.runStartedAt, now, [route.startClaimId]);
+    const claimId = this.nextClaimId(row.runStartedAt, now, [route.startClaimId]);
     const { count } = await this.prisma.managedSandboxRoute.updateMany({
       where: {
         id: route.id,
@@ -689,9 +951,9 @@ export class SandboxPreviews {
         });
       }
       if (current.state !== 'RUNNING' || current.runStartedAt?.getTime() !== row.runStartedAt?.getTime() || found.revokedAt !== null) {
-        return previewView(found, current, this.now(), signupSite);
+        return previewView(found, current, this.now(), signupSite, { sandboxesOn: this.sandboxesEnabled });
       }
-      if (previewIsLive(found, current)) return previewView(found, current, this.now(), signupSite);
+      if (previewIsLive(found, current)) return previewView(found, current, this.now(), signupSite, { sandboxesOn: this.sandboxesEnabled });
       if (previewIsFailed(found, current)) {
         throw new ConflictException({ code: PREVIEW_START_FAILED, message: found.startFailure! });
       }

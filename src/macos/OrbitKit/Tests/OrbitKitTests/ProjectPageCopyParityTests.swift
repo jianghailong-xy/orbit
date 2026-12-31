@@ -266,7 +266,7 @@ final class ProjectPageCopyParityTests: XCTestCase {
         // 1f85c0afe; this client's `ProjectDone.readyToClose`).
         assertSays(web, "{p.status === 'OPEN' && doneRequest ? (", in: Self.page)
         assertSays(web, "const doneRequest = useOpenDoneRequest(id);", in: Self.page)
-        assertSays(web, "<span className=\"project-done-provenance\">{doneProvenance(p, t)}</span>", in: Self.page)
+        assertSays(web, "<span className=\"project-done-provenance\">{doneProvenance(p, t, decidedBy)}</span>", in: Self.page)
         assertSays(web, "DONE: 'common.statusCompleted',", in: Self.page)
         XCTAssertEqual(ProjectDone.readyToClose, "Ready to close")
         XCTAssertEqual(ProjectDone.provenance(doneBy: .owner, acceptedGaps: 2), "recorded by you · 2 gaps accepted")

@@ -174,6 +174,7 @@ struct EvidenceSentBackCardView: View {
     var onCancelQueued: (() -> Void)?
 
     @Environment(\.openURL) private var openURL
+    @Environment(AppModel.self) private var app: AppModel?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -186,7 +187,7 @@ struct EvidenceSentBackCardView: View {
                     Button { openURL(url) } label: { Text(OrbitTurnCardCopy.sendBackWho(card)) }
                         .buttonStyle(.plain).foregroundStyle(.tint)
                 } else {
-                    Text(OrbitTurnCardCopy.sendBackWho(card)).foregroundStyle(.secondary)
+                    Text(OrbitTurnCardCopy.sendBackWho(card, reader: app?.teamReader)).foregroundStyle(.secondary)
                 }
             }
             .font(.orbitSubtext)
@@ -274,7 +275,7 @@ struct RunQuestionCardView: View {
                     }
                 }
             }
-            OrbitTurnCardStateText(line: OrbitTurnCardCopy.questionState(card))
+            OrbitTurnCardStateText(line: OrbitTurnCardCopy.questionState(card, reader: model.teamReader))
             if !card.answered { OpenTaskSessionButton(sessionId: card.runSessionId) }
             if undelivered { UndeliveredLine() }
             OrbitTurnCardTold(label: OrbitTurnCardCopy.coordinatorWasTold, text: told)

@@ -1636,6 +1636,7 @@ enum WikiDraftCardTarget: Equatable {
 /// that did not go said; and, once applied, the line its rewrite reads with Settings, Try again or See changes.
 struct WikiDraftCardView: View {
     @Environment(\.l10n) private var l10n
+    @Environment(AppModel.self) private var app: AppModel?
     let card: WikiChatDraftView
     var busy = false
     var focused = false
@@ -1647,7 +1648,7 @@ struct WikiDraftCardView: View {
     private var isOpen: Bool { card.state == .draft || card.state == .changed }
 
     var body: some View {
-        let look = WikiChatLogic.cardLook(card, l10n: l10n)
+        let look = WikiChatLogic.cardLook(card, l10n: l10n, reader: app?.teamReader)
         let face = WikiChatLogic.cardFace(card, l10n: l10n)
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 8) {
@@ -2072,12 +2073,13 @@ private struct WikiSeeChangesSection: View {
 /// One kept write: why, how many sentences and when, then the rows it changed.
 private struct WikiSeeChangesVersion: View {
     @Environment(\.l10n) private var l10n
+    @Environment(AppModel.self) private var app: AppModel?
     let version: WikiDocSectionVersion
     var earlier = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(WikiChatLogic.seeChangesCause(version, l10n: l10n))
+            Text(WikiChatLogic.seeChangesCause(version, l10n: l10n, reader: app?.teamReader))
                 .font(.orbitLabel.weight(.semibold))
                 .foregroundStyle(earlier ? Color.secondary : Color.primary)
                 .fixedSize(horizontal: false, vertical: true)

@@ -256,6 +256,7 @@ describe('the answer this window just sent', () => {
     expect(sent).toEqual(record({
       answer: { option: 1, text: 'tonight' },
       delivery: { sessionId: 's1', at: ANSWERED_AT },
+      resolvedByUserId: null, // whoever this window's sign-in is: nobody, here
     }));
     expect(
       answeredHere(asked, record().question, { text: 'later' },

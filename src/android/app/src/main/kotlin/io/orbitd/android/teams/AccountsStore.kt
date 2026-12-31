@@ -74,6 +74,8 @@ data class AccountsState(
     val role: AccountRole get() = team?.role ?: AccountRole.OWNER
     /** Whether the machines, keys, workspaces and members here are the reader's to change. */
     val manages: Boolean get() = role >= AccountRole.ADMIN
+    /** Whether the reader may start and change work here: everybody but a team's viewer. */
+    val mayWork: Boolean get() = role >= AccountRole.MEMBER
     val waitingElsewhere: Int get() = TeamAccounts.others(all, current).sumOf { it.waitingCount }
     /** The cards that have nowhere else to be answered: the reader does not see their conversation. */
     val waitingOutOfSight: List<WaitingApproval> get() = waiting.filter { it.sessionTitle == null }

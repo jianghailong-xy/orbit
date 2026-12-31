@@ -376,8 +376,10 @@ private struct MachineSetupCard: View {
                 }
                 .pickerStyle(.inline)
                 .labelsHidden()
-                Divider()
-                Button("\(l10n.t(OrbitL10n.Projects.machineSetupConnect))…", systemImage: "plus") { addingRunner = true }
+                if app.accounts.manages {
+                    Divider()
+                    Button("\(l10n.t(OrbitL10n.Projects.machineSetupConnect))…", systemImage: "plus") { addingRunner = true }
+                }
             } label: {
                 Text(machineLine(runner))
             }

@@ -39,6 +39,7 @@ import {
 import { ApiError } from '../api';
 import { encodeId } from './idCodec';
 import { currentTranslator, englishTranslator, type Translator } from './localeState';
+import { DECIDED_BY_READER, type DecidedBy } from './teamAccount';
 
 type WikiT = Translator['t'];
 const enT: WikiT = englishTranslator.t;
@@ -87,6 +88,8 @@ export interface WikiTimelineItem {
   reason: string | null;
   /** The review mode that applied the op at once, or null when the owner or the effect policy did. */
   appliedByMode?: 'tiered' | 'automatic' | null;
+  /** The person who wrote the revision the op made; null for an op accepted as it was proposed, which keeps nobody. */
+  authorUserId?: string | null;
   /** An op the mode applied that is also waiting in Review as a spot check. */
   spotCheck?: boolean;
   /** The changeset the op came in (contract `reviewModes.run.timeline`)… */
@@ -505,8 +508,8 @@ export const wikiHandledSuggests = (verdict: string, t: WikiT = activeT()): stri
 export const wikiHandledDeferred = (verdict: string, t: WikiT = activeT()): string =>
   t('wiki.handledDeferred', { verdict });
 /** The owner answered the question maintenance asked: it continues from what it found. */
-export const wikiHandledAnswered = (answer: string, t: WikiT = activeT()): string =>
-  t('wiki.handledAnswered', { answer });
+export const wikiHandledAnswered = (answer: string, t: WikiT = activeT(), name: string | null = null): string =>
+  t(name ? 'wiki.handledAnsweredByMember' : 'wiki.handledAnswered', { answer });
 
 /**
  * A challenge's question for the owner (contract `reviewModes.challenge.question`): asked where the investigation needs
@@ -717,6 +720,10 @@ export function wikiDecisionWord(entry: WikiEntry, t: WikiT = activeT()): string
   return wikiStatusLabel(entry.status, t);
 }
 
+/** `Confirmed by you`, or by the team's member who did. */
+export const wikiConfirmedBy = (name: string | null, t: WikiT = activeT()): string =>
+  name ? t('wiki.historyConfirmedByMember', { name }) : t('wiki.historyConfirmedBy');
+
 /**
  * The word a timeline row leads with, from what actually happened to the op.
  *
@@ -725,9 +732,10 @@ export function wikiDecisionWord(entry: WikiEntry, t: WikiT = activeT()): string
  * `Added` / `Confirmed` / `Amended` / `Retired` as one vocabulary across the timeline, the topic
  * grid and the Review cards, and `Change` stays the anchor's word alone.
  */
-export function wikiChangeVerb(item: Pick<WikiTimelineItem, 'op' | 'decision' | 'origin' | 'appliedByMode'>, t: WikiT = activeT()): string {
-  if (item.decision === 'accepted') return t('wiki.historyConfirmedBy');
-  if (item.decision === 'edited') return t('wiki.changeEditedByYou');
+export function wikiChangeVerb(item: Pick<WikiTimelineItem, 'op' | 'decision' | 'origin' | 'appliedByMode' | 'authorUserId'>, t: WikiT = activeT(), decidedBy: DecidedBy = DECIDED_BY_READER): string {
+  const name = decidedBy(item.authorUserId);
+  if (item.decision === 'accepted') return wikiConfirmedBy(name, t);
+  if (item.decision === 'edited') return name ? t('wiki.changeEditedByMember', { name }) : t('wiki.changeEditedByYou');
   switch (item.op) {
     case 'retire':
       return t('wiki.changeRetired');
@@ -739,9 +747,9 @@ export function wikiChangeVerb(item: Pick<WikiTimelineItem, 'op' | 'decision' | 
       return t('wiki.changeChallenged');
     case 'add':
       // What a review mode applied is in the wiki already — `Added`, and its mark says by whom.
-      return item.origin === 'owner' ? t('wiki.changeAddedByYou') : item.appliedByMode ? t('wiki.changeAdded') : t('wiki.changeProposed');
+      return item.origin === 'owner' ? (name ? t('wiki.changeAddedByMember', { name }) : t('wiki.changeAddedByYou')) : item.appliedByMode ? t('wiki.changeAdded') : t('wiki.changeProposed');
     default:
-      return item.origin === 'owner' ? t('wiki.changeAmendedByYou') : t('wiki.changeAmended');
+      return item.origin === 'owner' ? (name ? t('wiki.changeAmendedByMember', { name }) : t('wiki.changeAmendedByYou')) : t('wiki.changeAmended');
   }
 }
 

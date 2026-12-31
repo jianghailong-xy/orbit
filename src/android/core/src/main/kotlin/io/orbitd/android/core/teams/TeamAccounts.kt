@@ -2,6 +2,9 @@ package io.orbitd.android.core.teams
 
 import io.orbitd.android.core.cards.objects
 import io.orbitd.android.core.cards.text
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.realtime.sameId
 import java.net.URI
@@ -77,6 +80,15 @@ object TeamAccounts {
 
         /** The same in a sentence, where somebody who left is still said. Null until the members are read. */
         internal fun person(id: String): String? = name(id) ?: if (members == null) null else "a former member"
+
+        /** Whom a record of a decision names (web `useDecidedBy`): null when it was the reader, whose sentence says "you", else the words
+         * for the member who decided, for the sentence's `ByMember` twin. No reader is a personal account, which is always "you". */
+        fun decidedBy(id: String?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? = when {
+            id == null -> l10n.t(Sessions.deciderMember)
+            isYou(id) -> null
+            members == null -> l10n.t(Sessions.deciderAnotherMember)
+            else -> members.member(id)?.shownName ?: l10n.t(Sessions.deciderFormerMember)
+        }
     }
 
     /** Whether what this work asks for is asked of somebody else: the team lists a shared row for everybody, and only the one in charge
@@ -347,6 +359,7 @@ object TeamAccounts {
         const val JOIN = "Join the team"
         const val NOT_NOW = "Not now"
         const val SIGN_IN = "Sign in to join the team"
+        const val USE_ANOTHER_ACCOUNT = "Use another account"
         fun joined(team: String): String = "Joined $team"
 
         /** Why it cannot be accepted, as a title and a body, or null for a failure worth trying again. */

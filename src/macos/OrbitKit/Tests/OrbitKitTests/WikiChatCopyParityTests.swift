@@ -211,7 +211,7 @@ final class WikiChatCopyParityTests: XCTestCase {
         XCTAssertEqual(WikiChatCopy.pressUnsent, "The press didn’t reach the server. Check the connection, then try again.")
         XCTAssertEqual(WikiChatCopy.seeChangesTitle("3.1 §3"), "See changes · 3.1 §3")
         XCTAssertEqual(WikiChatCopy.earlierChanges(2), "Earlier changes (2)")
-        XCTAssertTrue(source.contains("`${wikiDocVersionHeading(version.reason, t)} · ${wikiDocChanged(version.changed, t)}`"),
+        XCTAssertTrue(source.contains("`${wikiDocVersionHeading(version.reason, t, restorer)} · ${wikiDocChanged(version.changed, t)}`"),
                       "\(Self.lib) no longer heads a write with its reason and its count")
         XCTAssertEqual(WikiChatCopy.faceWhy, "Why")
         XCTAssertEqual(WikiChatCopy.faceSummary, "Summary")

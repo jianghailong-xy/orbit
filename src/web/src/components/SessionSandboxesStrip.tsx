@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ClockCircleOutlined, CloudServerOutlined, LoadingOutlined } from '@ant-design/icons';
 import { backgroundRow, type BackgroundRowInput, type SandboxPreviewView, type SandboxView } from '@orbit/shared';
 import { ApiError, exposeSandbox, grantPreview, listSandboxes, stopSandbox, unexposeSandbox, wakeSandbox } from '../api';
+import { useManagesAccount, useMayWork } from '../lib/accounts';
 import { cardAgo } from '../lib/cardAgo';
 import { copyText } from '../lib/clipboard';
 import { useLocale } from '../lib/locale';
@@ -18,7 +19,11 @@ import {
   orderSandboxes,
   osName,
   purposeLine,
+  previewFailureLines,
+  previewProgressLine,
+  previewShowsTryAgain,
   queuedCountLine,
+  sandboxPreviewsNeedFastRefresh,
   SANDBOX_REVEAL_EVENT,
   sandboxComputeLine,
   stateLine,
@@ -61,9 +66,7 @@ export function useSessionSandboxes(sessionId: string, enabled = true) {
     // between states; never re-poll a 404.
     refetchInterval: (q) => {
       if (q.state.error instanceof ApiError && q.state.error.status === 404) return false;
-      return q.state.data?.some((row) =>
-        (row.state !== 'RUNNING' && !SETTLED.has(row.state)) || row.previews?.some((preview) => preview.state === 'STARTING'))
-        ? 3_000 : 30_000;
+      return sandboxPreviewsNeedFastRefresh(q.state.data) ? 3_000 : 30_000;
     },
   });
 }
@@ -201,6 +204,7 @@ function SandboxRow({
   onStop: () => Promise<unknown>;
 }) {
   const { t, resolved } = useLocale();
+  const mayWork = useMayWork();
   const purpose = purposeLine(row);
   const os = osName(row, t);
   const detail = machineDetail(row);
@@ -236,12 +240,12 @@ function SandboxRow({
         <span className="sandbox-state" title={purgedAt ? historyTime(purgedAt, resolved) : undefined}>
           {stateLine(row, t)}{purgedAt && ` ${cardAgo(purgedAt, now, t)}`}
         </span>
-        {row.state === 'QUEUED' && (
+        {mayWork && row.state === 'QUEUED' && (
           <button type="button" className="chat-subagent-link chat-job-stop-btn" onClick={() => void onStop().catch(() => undefined)}>
             {t('settings.sandboxesStopWaiting')}
           </button>
         )}
-        {row.state === 'RUNNING' && (
+        {mayWork && row.state === 'RUNNING' && (
           <Popconfirm
             title={t('settings.sandboxesStopTitle')}
             description={ephemeralStopCopy(row, t) ?? t('sessions.transcriptSandboxStopDesc')}
@@ -282,10 +286,13 @@ function SandboxRow({
  * One preview of a sandbox. While the sandbox is stopped it offers Start again, the owner's own wake: no agent turn, and
  * the saved start command, shown here, runs again at the same URL. A revoked preview does not offer it, and one whose
  * session was deliberately ended says how to reopen the session instead, since that session would stop it again.
+ * A team's viewer is offered none of what changes it, and Open is its owners' and admins' (apiserver auth/team-role-cases.ts).
  */
 function SandboxPreviewRow({ sandbox, preview }: { sandbox: SandboxView; preview: SandboxPreviewView }) {
   const sandboxId = sandbox.id;
   const { t, resolved: locale } = useLocale();
+  const mayWork = useMayWork();
+  const mayOpen = useManagesAccount();
   const toast = useToast();
   const client = useQueryClient();
   const refresh = () => {
@@ -325,11 +332,20 @@ function SandboxPreviewRow({ sandbox, preview }: { sandbox: SandboxView; preview
       client.invalidateQueries({ queryKey: ['sessions'] }),
     ]),
   });
+  const tryAgain = useMutation({
+    mutationFn: () => exposeSandbox(sandboxId, { port: preview.port }),
+    onSettled: () => Promise.all([
+      client.invalidateQueries({ queryKey: [QUERY_KEY] }),
+      client.invalidateQueries({ queryKey: ['sessions'] }),
+      client.invalidateQueries({ queryKey: ['share-links'] }),
+    ]),
+  });
   // A sandbox that failed before it ever ran kept nothing to start.
   const stopped = preview.state === 'STOPPED' && (sandbox.state === 'STOPPED' || (sandbox.state === 'FAILED' && !!sandbox.runStartedAt));
-  const progress = preview.state !== 'STARTING' ? null
-    : sandbox.state === 'QUEUED' ? t('settings.sandboxesPreviewStartQueued') : t('settings.sandboxesPreviewStateStarting');
+  const progress = previewProgressLine(sandbox, preview, t);
+  const failureLines = previewFailureLines(preview, t);
   const startError = stopped ? startAgain.error?.message ?? (sandbox.state === 'FAILED' ? failureReason(sandbox) : null) : null;
+  const tryAgainError = tryAgain.error?.message ?? null;
   const isPublic = preview.visibility === 'public' && preview.publicUntil !== null;
   const chip = isPublic
     ? t('settings.sandboxesPreviewPublicUntil', { time: formatPublicUntil(preview.publicUntil!, locale) })
@@ -344,23 +360,30 @@ function SandboxPreviewRow({ sandbox, preview }: { sandbox: SandboxView; preview
           {sandbox.state === 'QUEUED' ? <ClockCircleOutlined /> : <LoadingOutlined spin />} {progress}
         </span>
       )}
-      {preview.state === 'FAILED' && preview.failure && (
-        <span className="sandbox-preview-failure">{preview.failure}</span>
-      )}
+      {failureLines.map((line) => (
+        <span key={line} className="sandbox-preview-failure">{line}</span>
+      ))}
       <div className="sandbox-preview-actions">
-        {stopped && !sandbox.sessionEnded && (
+        {mayWork && stopped && !sandbox.sessionEnded && (
           <button type="button" className="chat-subagent-link" disabled={startAgain.isPending} onClick={() => startAgain.mutate()}>
             {startAgain.isPending ? t('settings.sandboxesPreviewStateStarting') : t('settings.sandboxesPreviewStartAgain')}
           </button>
         )}
-        <button
-          type="button"
-          className="chat-subagent-link"
-          disabled={!canOpen || openPreview.isPending}
-          onClick={() => openPreview.mutate()}
-        >
-          {t('settings.sandboxesPreviewOpen')}
-        </button>
+        {mayWork && previewShowsTryAgain(preview) && (
+          <button type="button" className="chat-subagent-link" disabled={tryAgain.isPending} onClick={() => tryAgain.mutate()}>
+            {tryAgain.isPending ? t('settings.sandboxesPreviewStateStarting') : t('settings.sandboxesPreviewTryAgain')}
+          </button>
+        )}
+        {mayOpen && (
+          <button
+            type="button"
+            className="chat-subagent-link"
+            disabled={!canOpen || openPreview.isPending}
+            onClick={() => openPreview.mutate()}
+          >
+            {t('settings.sandboxesPreviewOpen')}
+          </button>
+        )}
         <button
           type="button"
           className="chat-subagent-link"
@@ -372,29 +395,36 @@ function SandboxPreviewRow({ sandbox, preview }: { sandbox: SandboxView; preview
         >
           {t('settings.sandboxesPreviewCopyUrl')}
         </button>
-        <button
-          type="button"
-          className="chat-subagent-link"
-          disabled={toggleVisibility.isPending || preview.state === 'REVOKED'}
-          onClick={() => toggleVisibility.mutate(isPublic ? 'owner' : 'public')}
-        >
-          {isPublic ? t('settings.sandboxesPreviewMakePrivate') : t('settings.sandboxesPreviewMakePublic')}
-        </button>
-        <button
-          type="button"
-          className="chat-subagent-link chat-job-stop-btn"
-          disabled={removePreview.isPending}
-          onClick={() => removePreview.mutate()}
-        >
-          {t('settings.sandboxesPreviewRemove')}
-        </button>
+        {mayWork && (
+          <button
+            type="button"
+            className="chat-subagent-link"
+            disabled={toggleVisibility.isPending || preview.state === 'REVOKED'}
+            onClick={() => toggleVisibility.mutate(isPublic ? 'owner' : 'public')}
+          >
+            {isPublic ? t('settings.sandboxesPreviewMakePrivate') : t('settings.sandboxesPreviewMakePublic')}
+          </button>
+        )}
+        {mayWork && (
+          <button
+            type="button"
+            className="chat-subagent-link chat-job-stop-btn"
+            disabled={removePreview.isPending}
+            onClick={() => removePreview.mutate()}
+          >
+            {t('settings.sandboxesPreviewRemove')}
+          </button>
+        )}
       </div>
+      {mayWork && stopped && preview.runnerSleeping && (
+        <div className="sandbox-preview-note">{t('settings.sandboxesPreviewRunnerSleeping')}</div>
+      )}
       {preview.command && (
         <div className="sandbox-preview-note">
           {t('settings.sandboxesPreviewStartCommand')} <code>{preview.command}</code>
         </div>
       )}
-      {stopped && (sandbox.sessionEnded || !preview.command) && (
+      {mayWork && stopped && (sandbox.sessionEnded || !preview.command) && (
         <div className="sandbox-preview-note">
           {sandbox.sessionEnded ? t('settings.sandboxesPreviewSessionEnded') : t('settings.sandboxesPreviewNoCommand')}
         </div>
@@ -402,6 +432,11 @@ function SandboxPreviewRow({ sandbox, preview }: { sandbox: SandboxView; preview
       {startError && (
         <div className="sandbox-preview-note is-error" role="alert">
           {t('settings.sandboxesPreviewStartFailed', { reason: startError })}
+        </div>
+      )}
+      {tryAgainError && (
+        <div className="sandbox-preview-note is-error" role="alert">
+          {t('settings.sandboxesPreviewTryAgainFailed', { reason: tryAgainError })}
         </div>
       )}
     </div>

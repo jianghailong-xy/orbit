@@ -101,6 +101,8 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'runsForSessionId',
   'createdByRunnerId',
   'runActorId',
+  // `managed_sandbox.kept_mount_session_id` (2492): the session whose files a preview needs. An address, as `runsForSessionId`.
+  'keptMountSessionId',
   // `managed_sandbox_route_auth_code.route_id` (2379): the preview route a sign-in code is for. An address, as `sandboxId`.
   'routeId',
   'id',
@@ -417,6 +419,10 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // A move request's target criterion (0386): the definition row `criterionDefinitionId` names on
   // a task, here as what the moved task WILL declare. An address for the same reason.
   'requestedCriterionDefinitionId',
+  // Who moved a criterion to a follow-up project, and who allowed the change a schedule's card asked for: people, as
+  // `decidedByUserId` is.
+  'movedByUserId',
+  'allowedByUserId',
   // The account owner who resolved a project blocker (0269), named exactly as `decidedByUserId` is.
   'resolvedByUserId',
   // And the one who resumed a paused coordinator (0280), which is the same kind of name.

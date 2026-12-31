@@ -59,6 +59,8 @@ public struct TaskEvidenceRevision: Decodable, Equatable, Sendable, Identifiable
         public let decidedAt: String?
         /// `USER` or `AGENT`.
         public let decidedByType: String?
+        /// Who decided, for `USER`.
+        public var decidedById: String? = nil
 
         public init(decision: String, note: String? = nil, decidedAt: String? = nil, decidedByType: String? = nil) {
             self.decision = decision

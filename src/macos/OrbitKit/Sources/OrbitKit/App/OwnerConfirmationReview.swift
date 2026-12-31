@@ -511,8 +511,9 @@ public extension OwnerConfirmations {
     }
 
     /// The first line under a receipt once the reviewer found problems after the confirmation.
-    static func problemsFoundLine(_ problems: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
-        l10n.t(OrbitL10n.Projects.confirmReviewProblemsFound, ["count": .number(problems)])
+    static func problemsFoundLine(_ problems: Int, l10n: OrbitL10n = OrbitL10n(.en), confirmer: String? = nil) -> String {
+        l10n.decided(OrbitL10n.Projects.confirmReviewProblemsFound, OrbitL10n.Projects.confirmReviewProblemsFoundByMember,
+                     by: confirmer, ["count": .number(problems)])
     }
 
     static func noAnswerWithin(_ window: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
@@ -582,9 +583,9 @@ public extension OwnerConfirmations {
 
     /// What the bar draws for one review, where it is drawn (§6 H3, §8 B6, §9 L3) — web's
     /// `reviewBar`. `clock` writes an instant as the card writes its times, and answers nil for one
-    /// it cannot read.
+    /// it cannot read. `confirmer` is who confirmed the task, nil where the reader did.
     static func reviewBar(_ review: OwnerConfirmationReviewView, place: ReviewPlace,
-                          l10n: OrbitL10n = OrbitL10n(.en), clock: (String) -> String?) -> ReviewBar {
+                          l10n: OrbitL10n = OrbitL10n(.en), confirmer: String? = nil, clock: (String) -> String?) -> ReviewBar {
         let words = Words(l10n)
         func bar(_ time: String?, _ sha: String?, _ lines: [ReviewBar.Line], shaStruck: Bool = false,
                  folded: [ReviewBar.Line] = [], reopen: Bool = false) -> ReviewBar {
@@ -595,7 +596,7 @@ public extension OwnerConfirmations {
         // the review is in: they are what the owner has to act on, and Reopen task is how.
         if place == .receipt, let found = review.problems {
             return bar(clock(found.recordedAt), found.reviewedSha,
-                       [ReviewBar.Line(kind: .headline, text: problemsFoundLine(found.problems.count, l10n: l10n),
+                       [ReviewBar.Line(kind: .headline, text: problemsFoundLine(found.problems.count, l10n: l10n, confirmer: confirmer),
                                        warn: true)] + problemRows(found.problems, l10n: l10n),
                        reopen: true)
         }
