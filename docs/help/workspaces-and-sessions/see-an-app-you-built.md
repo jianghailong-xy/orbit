@@ -37,7 +37,7 @@ The app keeps running if the agent's turn fails, for example when a free model r
 - its time runs out: two hours, unless the agent asked for longer
 - you press **Stop** on its row under **Sandboxes**, or you end, complete or delete the session
 
-The link then shows **This preview is stopped**. Some apps tell your browser to keep a copy for a while. If you still see the app, reload the page.
+The link then shows **This preview is stopped**. A page left open there opens the app by itself once you start it again. Some apps tell your browser to keep a copy for a while. If you still see the app, reload the page.
 
 ## Start it again
 

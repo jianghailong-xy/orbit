@@ -19,7 +19,7 @@ import type { SandboxRuntime } from '../managed-runners/sandbox-worker';
 import { PrismaService } from '../prisma/prisma.service';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
-import { sandboxWorld, type SandboxWorld } from '../test-support/sandbox-world';
+import { PREVIEW_ENDS_WITH, PREVIEW_OUTLIVES, sandboxWorld, type SandboxWorld } from '../test-support/sandbox-world';
 import {
   PREVIEW_CODE_MS,
   PREVIEW_COOKIE,
@@ -244,6 +244,76 @@ test('owner-only preview authorization and cross-origin handshake', { skip: !PG_
     }
     const page = await f.service.stoppedPage(f.host);
     assert.match(page.html, /Open the session/);
+  });
+
+  await t.test('a session that was ended shows the stopped page before and after its sandbox stops, and says to reopen it first', async () => {
+    const f = await fixture();
+    const read = async () => {
+      const answer = await f.service.authorize({ host: f.host, method: 'GET', accept: 'text/html', cookie: undefined });
+      return answer.kind === 'STOPPED' ? [answer.state, (await f.service.stoppedPage(f.host)).html] as const : [answer.kind, ''] as const;
+    };
+    const { finishedAt, endReason, completedAt, deletedAt, lastTurnOutcome, turnState } = await db.session.findUniqueOrThrow({ where: { id: f.sessionId } });
+    const open = { finishedAt, endReason, completedAt, deletedAt, lastTurnOutcome, turnState };
+    for (const [how, data] of Object.entries(PREVIEW_ENDS_WITH)) {
+      await db.session.update({ where: { id: f.sessionId }, data: { ...open, ...data } });
+      assert.equal((await f.w.row(f.sandbox.id)).state, 'RUNNING', `${how}: no sweep has stopped it yet`);
+      const [state, html] = await read();
+      assert.equal(state, 'STOPPED', how);
+      assert.match(html, /This session was ended\. Open it in Orbit on the web and send it a message to reopen it \(restore it first if it is in Trash\), then choose Start again under Sandboxes\./, how);
+    }
+    for (const [how, data] of Object.entries(PREVIEW_OUTLIVES)) {
+      await db.session.update({ where: { id: f.sessionId }, data: { ...open, ...data } });
+      assert.equal((await read())[0], 'CHALLENGE', `${how}: still served`);
+    }
+
+    await db.session.update({ where: { id: f.sessionId }, data: { ...open, ...PREVIEW_ENDS_WITH['filed in Completed'] } });
+    await f.w.sweepNow();
+    await f.w.drive(f.sandbox.id, 'STOPPED');
+    assert.match((await read())[1], /This session was ended\./);
+    await db.session.update({ where: { id: f.sessionId }, data: open });
+    const [state, html] = await read();
+    assert.equal(state, 'STOPPED');
+    assert.match(html, /Open its session in Orbit on the web, then choose Start again under Sandboxes\./, 'reopened: Start again is offered');
+    assert.doesNotMatch(html, /This session was ended/);
+  });
+
+  await t.test('a stopped or failed page left open refreshes itself, and its refreshes start and wake nothing', async () => {
+    const f = await fixture();
+    const everything = async () => ({
+      sandbox: await db.managedSandbox.findUniqueOrThrow({ where: { id: f.sandbox.id } }),
+      route: await db.managedSandboxRoute.findUniqueOrThrow({ where: { id: f.route.id } }),
+      session: await db.session.findUniqueOrThrow({ where: { id: f.sessionId } }),
+      turns: await db.conversationTurn.count({ where: { sessionId: f.sessionId } }),
+      events: await db.managedSandboxEvent.count({ where: { sandboxId: f.sandbox.id } }),
+      execs: await db.managedSandboxExec.count({ where: { sandboxId: f.sandbox.id } }),
+      kubeWrites: f.w.cluster.calls.filter((call) => !/^(get|list)/.test(call.op)).length,
+    });
+    const refreshes = async (heading: RegExp) => {
+      const before = await everything();
+      for (let i = 0; i < 20; i += 1) {
+        f.w.later(15_000);
+        const answer = await f.service.authorize({ host: f.host, method: 'GET', accept: 'text/html', cookie: undefined });
+        assert.equal(answer.kind, 'STOPPED');
+        const { html } = await f.service.stoppedPage(f.host);
+        assert.match(html, heading);
+        assert.match(html, /<meta http-equiv="refresh" content="15">/);
+      }
+      assert.deepEqual(await everything(), before, 'five minutes of refreshes changed nothing');
+    };
+    // Its app failed to start on the present run.
+    const { runStartedAt } = await f.w.row(f.sandbox.id);
+    await db.managedSandboxRoute.update({
+      where: { id: f.route.id },
+      data: { startCommand: 'npm start', startFailure: 'exited', peerPublicKey: null, peerRunStartedAt: runStartedAt },
+    });
+    await refreshes(/This preview could not start/);
+    await f.w.lifecycle.stop(f.ownerId, f.sandbox.id, 'OWNER');
+    await f.w.drive(f.sandbox.id, 'STOPPED');
+    await refreshes(/This preview is stopped/);
+
+    // Started again by its owner, the same page's next refresh leaves it: the starting page, then the app's sign-in.
+    await f.w.lifecycle.wake({ accountId: f.ownerId, sandboxId: f.sandbox.id, runsForSessionId: f.sessionId });
+    assert.equal((await f.service.stoppedPage(f.host)).state, 'STARTING');
   });
 
   await t.test('a running route with no current Pod address is 503, not a signed target', async () => {

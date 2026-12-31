@@ -679,6 +679,20 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
       assert.deepEqual([row.state, row.stopReason, row.runsForSessionId, row.reservedPods], ['STOPPED', 'OWNER', s.sessionId, 0], how);
     }
 
+    // Before the next sweep stops it, the list already says so: its preview is stopped, with no reason to try again.
+    for (const [how, ending] of Object.entries(PREVIEW_ENDS_WITH)) {
+      const accountId = await w.account();
+      const sessionId = await w.session(accountId);
+      const { id } = await w.running(accountId, sessionId);
+      await w.lifecycle.previews.expose({ accountId, sandboxId: id, sessionId, port: 3000, command: 'npm start', cwd: '/mnt/worktree' });
+      await db.session.update({ where: { id: sessionId }, data: ending });
+      const row = await listed({ accountId, sessionId, id });
+      const preview = row?.previews?.[0];
+      assert.deepEqual([row?.state, row?.sessionEnded, preview?.state, preview?.filesReason, preview?.failure], ['RUNNING', true, 'STOPPED', undefined, null], how);
+      await w.sweepNow();
+      await w.drive(id, 'STOPPED');
+    }
+
     // No preview, or only one an administrator revoked: the owner's wake runs for no session, whatever its session did.
     for (const preview of ['none', 'revoked'] as const) {
       for (const [how, ending] of [['open', null], ['failed', PREVIEW_OUTLIVES['a failed turn']], ['completed', PREVIEW_ENDS_WITH['filed in Completed']]] as const) {

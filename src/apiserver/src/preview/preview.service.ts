@@ -28,6 +28,7 @@ import {
 import { accountServicesEnabled } from '../managed-runners/managed-runner-services-gate';
 import { SERVICE_RETRY_AFTER_SECONDS, type ServiceLifecycle } from '../managed-runners/service-lifecycle';
 import { SERVICE_LIFECYCLE } from '../managed-runners/service-sweep';
+import { sessionStopsSandbox } from '../managed-runners/sandbox-session-end';
 import { SANDBOX_RUNTIME, type SandboxRuntime } from '../managed-runners/sandbox-worker';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -363,7 +364,7 @@ export class PreviewService {
       ? startingPreviewHtml()
       : state === 'FAILED'
         ? failedPreviewHtml(sessionUrl)
-        : stoppedPreviewHtml(sessionUrl, !!route.sandbox?.runsForSessionId);
+        : stoppedPreviewHtml(sessionUrl, !!route.sandbox?.runsForSessionId, !!route.sandbox && sessionStopsSandbox({ ...route.sandbox, routes: [route] }));
     return { kind: 'STOPPED', state, html, sessionUrl, navigation };
   }
 

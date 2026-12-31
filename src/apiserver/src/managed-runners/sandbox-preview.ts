@@ -404,9 +404,11 @@ export function previewView(
   signupSite: string | null = null,
   options: { sandboxesOn?: boolean } = {},
 ): SandboxPreviewView {
-  const stopped = sandbox.state === 'STOPPING' || SANDBOX_NO_COMPUTE_STATES.includes(sandbox.state);
+  // A session deliberately ended stops its sandbox at the next sweep, up to a minute on, and its files are gone sooner.
+  const ending = sessionStopsSandbox({ runsForSession: sandbox.runsForSession ?? null, routes: [route] });
+  const stopped = ending || sandbox.state === 'STOPPING' || SANDBOX_NO_COMPUTE_STATES.includes(sandbox.state);
   const isPublic = publicPreviewActive(route, now);
-  const appFailed = previewIsFailed(route, sandbox);
+  const appFailed = !ending && previewIsFailed(route, sandbox);
   const files = previewFilesView(route, sandbox, stopped, now, options.sandboxesOn ?? true);
   const failed = appFailed || files.otherMountHeldStart === true;
   return {
@@ -415,7 +417,7 @@ export function previewView(
     url: `https://${accountPreviewHost(route.host, signupSite)}`,
     port: route.port,
     visibility: isPublic ? 'public' : 'owner',
-    state: route.revokedAt ? 'REVOKED' : previewIsLive(route, sandbox) ? 'LIVE' : failed ? 'FAILED' : stopped ? 'STOPPED' : 'STARTING',
+    state: route.revokedAt ? 'REVOKED' : ending ? 'STOPPED' : previewIsLive(route, sandbox) ? 'LIVE' : failed ? 'FAILED' : stopped ? 'STOPPED' : 'STARTING',
     publicUntil: isPublic ? route.publicUntil!.toISOString() : null,
     pendingPublicApproval: route.pendingPublicApproval,
     command: route.startCommand ?? null,

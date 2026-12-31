@@ -171,6 +171,7 @@ test('preview HTTP routes: owner credential, auth_request responses, callback an
     assert.equal(navigation.status, 503);
     assert.match(navigation.headers.get('content-type') ?? '', /^text\/html/);
     assert.match(navigation.text, /This preview is stopped/);
+    assert.match(navigation.text, /<meta http-equiv="refresh" content="15">/, 'an open page notices a start');
     assert.match(navigation.headers.get('content-security-policy') ?? '', /default-src 'none'/);
 
     authorization = { kind: 'STOPPED', ...stopped, navigation: false };
@@ -300,7 +301,7 @@ test('preview HTTP routes: owner credential, auth_request responses, callback an
     assert.match(failedHtml.headers.get('content-security-policy') ?? '', /default-src 'none'/);
     assert.match(failedHtml.text, /This preview could not start/);
     assert.ok(failedHtml.text.includes(sessionUrl));
-    assert.doesNotMatch(failedHtml.text, /http-equiv="refresh"/);
+    assert.match(failedHtml.text, /<meta http-equiv="refresh" content="15">/, 'an open page notices a start');
     for (const token of forbiddenTokens) assert.equal(failedHtml.text.includes(token), false, `failed HTML leaked ${token}`);
 
     const failedJson = await call('GET', '/.orbit/stopped?format=json', { headers: { accept: 'application/json' } });
