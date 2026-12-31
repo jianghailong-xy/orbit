@@ -17,6 +17,20 @@ export const ORBIT_MODELS_OWNER_CHANNEL_ONLY = 'ORBIT_MODELS_OWNER_CHANNEL_ONLY'
 export const ORBIT_MODELS_CREDIT_PERSONAL_ONLY = 'ORBIT_MODELS_CREDIT_PERSONAL_ONLY';
 
 /**
+ * What only an owner does about Orbit models, signed in: 403 for a session acting for them, and 404, like a route that does
+ * not exist, with ORBIT_MODELS_ENABLED off.
+ */
+export function orbitModelsOwnerOnly(req: Request): void {
+  if (!orbitModelsEnabled()) throw new NotFoundException(`Cannot ${req.method} ${req.originalUrl ?? req.url}`);
+  if (actingSession(req.headers) !== null) {
+    throw new ForbiddenException(withErrorKey({
+      code: ORBIT_MODELS_OWNER_CHANNEL_ONLY,
+      message: 'Only the account owner, signed in, can do this; a request on a session\'s behalf cannot.',
+    }, 'server.errGuideOwnerChannel'));
+  }
+}
+
+/**
  * POST /api/orbit-models/credit: the signed-in person accepts the free credit for Orbit models, once
  * (docs/orbit-models-design.md §6.1). Accepting again answers the same credit. It is the person's own act: no access token
  * (OWNER_INTERACTIVE) and no session acting for them. With ORBIT_MODELS_ENABLED off, answers 404 like a route that does
@@ -32,13 +46,7 @@ export class OrbitModelsCreditController {
   @HttpCode(HttpStatus.OK)
   @Reads('actorId', 'ownerId')
   async accept(@CurrentUser() user: AuthUser, @Req() req: Request): Promise<OrbitModelsCredit> {
-    if (!orbitModelsEnabled()) throw new NotFoundException(`Cannot POST ${req.originalUrl ?? req.url}`);
-    if (actingSession(req.headers) !== null) {
-      throw new ForbiddenException(withErrorKey({
-        code: ORBIT_MODELS_OWNER_CHANNEL_ONLY,
-        message: 'Only the account owner, signed in, can do this; a request on a session\'s behalf cannot.',
-      }, 'server.errGuideOwnerChannel'));
-    }
+    orbitModelsOwnerOnly(req);
     if (user.ownerId !== user.actorId) {
       throw new ForbiddenException({
         code: ORBIT_MODELS_CREDIT_PERSONAL_ONLY,

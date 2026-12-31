@@ -632,6 +632,8 @@ enum BillingEntryKind {
   GRANT
   CHARGE
   ADJUSTMENT
+  // A day's use of Orbit models (docs/orbit-models-design.md §6.2, migration 2526).
+  MODEL
 
   @@map("billing_entry_kind")
 }
@@ -830,6 +832,14 @@ model BillingAccount {
   currency       BillingCurrency
   // The most extra usage may cost in each period. Null: no cap was set. 0: no extra usage.
   spendCapMicros BigInt?         @map("spend_cap_micros")
+  // Orbit models (docs/orbit-models-design.md §6.2, §7, migration 2526), which only an owner sets: whether the balance pays
+  // for them, the most they may cost in a period (set while it does: `billing_account_models_chk`, in the migration), and
+  // whether work goes on with them when the account's own quota runs out.
+  modelsPaid        Boolean  @default(false) @map("models_paid")
+  modelsLimitMicros BigInt?  @map("models_limit_micros")
+  modelsContinue    Boolean  @default(false) @map("models_continue")
+  // When paying was last turned on or its limit raised.
+  modelsRaisedAt    DateTime? @map("models_raised_at") @db.Timestamptz(3)
   createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
 
   account Account?        @relation(fields: [accountId], references: [id], onDelete: SetNull)
@@ -882,7 +892,8 @@ model BillingEntry {
   // Whole millionths of `currency`, signed as they change the balance: a CHARGE is negative, and positive when it gives back.
   amountMicros     BigInt           @map("amount_micros")
   currency         BillingCurrency
-  // A CHARGE's cause: the period (history, no foreign key) and the moment its extra usage is charged through.
+  // A CHARGE's cause: the period (history, no foreign key) and the moment its extra usage is charged through. A MODEL
+  // entry has the moment alone, and one of each (`billing_entry_models_through_key`, in the migration, 2526).
   periodId         String?          @map("period_id") @db.Uuid
   through          DateTime?        @db.Timestamptz(3)
   // A GRANT's or an ADJUSTMENT's cause: why, and the administrator who made it.

@@ -10,11 +10,13 @@ import { PublicIdPipe } from '../common/public-id';
 import type { WorkKind } from '../auth/work-visibility';
 import { CurrentRunner } from '../runner-api/current-runner.decorator';
 import { RunnerAuthGuard } from '../runner-api/runner-auth.guard';
+import { orbitModelsOwnerOnly } from '../providers/orbit-models-credit.controller';
 import { SharedRateLimiter, visitorAddress } from '../shared/public-surface.guard';
 import { AccountsService } from './accounts.service';
 import { BillingEnabledGuard } from './billing-switch';
+import { BillingService } from './billing.service';
 import { TeamJoinService } from './team-join.service';
-import { AcceptInviteDto, ChangeRoleDto, ConfirmPoolMoveDto, CreateTeamDto, DeleteTeamDto, HandOverDto, InviteMemberDto, LetInDto, MakeJoinLinkDto, PushAsMeAnswerDto, SetMemberCapDto, SetSpendCapDto, SetTeamSeatsDto, TeamNameDto, WorkVisibilityDto } from './dto';
+import { AcceptInviteDto, ChangeRoleDto, ConfirmPoolMoveDto, CreateTeamDto, DeleteTeamDto, HandOverDto, InviteMemberDto, LetInDto, MakeJoinLinkDto, PushAsMeAnswerDto, SetMemberCapDto, SetOrbitModelsDto, SetSpendCapDto, SetTeamSeatsDto, TeamNameDto, WorkVisibilityDto } from './dto';
 
 /** How often one address may ask what an invitation is for: a person asks once or twice. */
 const INVITE_VIEW_RATE_LIMIT = { max: 60, windowMs: 60_000 };
@@ -129,6 +131,7 @@ export class AccountController {
   constructor(
     private readonly accounts: AccountsService,
     private readonly joins: TeamJoinService,
+    private readonly billingRecords: BillingService,
   ) {}
 
   @Patch()
@@ -191,6 +194,29 @@ export class AccountController {
   @Reads('actorId', 'ownerId')
   setSpendCap(@CurrentUser() user: AuthUser, @Body() dto: SetSpendCapDto) {
     return this.accounts.setSpendCap(user.ownerId, user.actorId, dto.spendCapUsd);
+  }
+
+  /** Whether the balance pays for Orbit models, up to how much a month, and what they have cost (docs/orbit-models-design.md §6.2). */
+  @Get('orbit-models')
+  @UseGuards(BillingEnabledGuard)
+  @TeamRole('OWNER')
+  @Reads('ownerId')
+  orbitModels(@CurrentUser() user: AuthUser, @Req() req: Request) {
+    orbitModelsOwnerOnly(req);
+    return this.billingRecords.orbitModels(user.ownerId);
+  }
+
+  /**
+   * Sets them. An owner's own act, signed in: whoever acts for a session is refused, as every access token is by the scope of
+   * this controller (rule 6: an agent cannot turn on paying or raise the limit).
+   */
+  @Put('orbit-models')
+  @UseGuards(BillingEnabledGuard)
+  @TeamRole('OWNER')
+  @Reads('actorId', 'ownerId')
+  setOrbitModels(@CurrentUser() user: AuthUser, @Body() dto: SetOrbitModelsDto, @Req() req: Request) {
+    orbitModelsOwnerOnly(req);
+    return this.billingRecords.setOrbitModels(user.ownerId, user.actorId, dto);
   }
 
   /** Set or clear an optional monthly sandbox core-hours cap for one team member (OWNER only, docs/team-design.md §8.1). */
