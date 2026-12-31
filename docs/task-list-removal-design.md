@@ -71,7 +71,7 @@
 ## 6. 接口和 agent 工具
 
 - `tasklist_*` 六个工具、`orbit task-list`、各处的 `listId` 参数从新 runner 里去掉，Agent Contract 升版本。
-- 服务端发给 agent 的文字还提到 `tasklist_get` / `tasklist_update`（列表的 foreman、Steering session、消息里引用列表时的展开），第 3 步随列表接口一起去掉；定时检查和落地检查的工具清单里的这几个名字留到第 4 步，旧 runner 还在用。
+- 服务端发给 agent 的文字还提到 `tasklist_get` / `tasklist_update`（列表的 foreman、Steering session、消息里引用列表时的展开），第 3 步随列表接口一起去掉；定时检查的禁用工具清单里的这几个名字留到第 4 步，旧 runner 还在用。
 - 旧 runner 和旧 App 还会调用一段时间：`GET /task-lists` 返回空数组；写入，以及带 `listId` 的建任务和改任务，返回 410 `TASK_LISTS_REMOVED`，文字说明改用项目或标签。
 - 410 记日志计数。连续 14 天为 0 再做第 4 步。
 
