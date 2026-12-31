@@ -352,6 +352,7 @@ extension OrbitL10n {
         public static let publicFooter = "common.publicFooter"
         public static let sharedUnavailableTitle = "common.sharedUnavailableTitle"
         public static let sharedUnavailableDesc = "common.sharedUnavailableDesc"
+        public static let sharedAskNoAnswer = "common.sharedAskNoAnswer"
         public static let sharedRunCrumb = "common.sharedRunCrumb"
         public static let sharedCoordinatorCrumb = "common.sharedCoordinatorCrumb"
         public static let sharedLoadingEarlier = "common.sharedLoadingEarlier"
@@ -470,7 +471,7 @@ extension OrbitL10n {
     }
 
     static let commonEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 466)
+        var m = [String: [Node]](minimumCapacity: 467)
         fillCommonEn0(&m)
         fillCommonEn1(&m)
         fillCommonEn2(&m)
@@ -840,6 +841,7 @@ extension OrbitL10n {
         m["common.publicFooter"] = [.text("Shared from Orbit · read-only")]
         m["common.sharedUnavailableTitle"] = [.text("This shared link isn’t available")]
         m["common.sharedUnavailableDesc"] = [.text("It may have been revoked, or the link is incorrect.")]
+        m["common.sharedAskNoAnswer"] = [.text("This question got no answer.")]
         m["common.sharedRunCrumb"] = [.text("Run · "), .arg("date")]
         m["common.sharedCoordinatorCrumb"] = [.text("Coordinator")]
         m["common.sharedLoadingEarlier"] = [.text("Loading earlier messages…")]
@@ -888,10 +890,10 @@ extension OrbitL10n {
         m["common.guideResendLast"] = [.text("Re-send the last message")]
         m["common.guideProposed"] = [.text("Proposed by the assistant")]
         m["common.guideReason"] = [.text("The assistant's reason: "), .arg("reason")]
-        m["common.guideResend"] = [.text("Re-send")]
     }
 
     private static func fillCommonEn4(_ m: inout [String: [Node]]) {
+        m["common.guideResend"] = [.text("Re-send")]
         m["common.guideDismissed"] = [.text("Dismissed. Nothing was changed.")]
         m["common.guideSettingStale"] = [.text("This setting changed since it was proposed. Nothing was changed.")]
         m["common.guideResendStale"] = [.text("This card no longer applies. Nothing was sent.")]
@@ -961,7 +963,7 @@ extension OrbitL10n {
     }
 
     static let commonZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 466)
+        var m = [String: [Node]](minimumCapacity: 467)
         fillCommonZhHans0(&m)
         fillCommonZhHans1(&m)
         fillCommonZhHans2(&m)
@@ -1331,6 +1333,7 @@ extension OrbitL10n {
         m["common.publicFooter"] = [.text("由 Orbit 分享 · 只读")]
         m["common.sharedUnavailableTitle"] = [.text("此分享链接不可用")]
         m["common.sharedUnavailableDesc"] = [.text("该链接可能已被撤销，或地址有误。")]
+        m["common.sharedAskNoAnswer"] = [.text("这个问题没有得到回答。")]
         m["common.sharedRunCrumb"] = [.text("运行 · "), .arg("date")]
         m["common.sharedCoordinatorCrumb"] = [.text("协调员")]
         m["common.sharedLoadingEarlier"] = [.text("正在加载更早的消息…")]
@@ -1379,10 +1382,10 @@ extension OrbitL10n {
         m["common.guideResendLast"] = [.text("重新发送上一条消息")]
         m["common.guideProposed"] = [.text("助手提出的建议")]
         m["common.guideReason"] = [.text("助手的理由："), .arg("reason")]
-        m["common.guideResend"] = [.text("重新发送")]
     }
 
     private static func fillCommonZhHans4(_ m: inout [String: [Node]]) {
+        m["common.guideResend"] = [.text("重新发送")]
         m["common.guideDismissed"] = [.text("已关闭。未进行任何更改。")]
         m["common.guideSettingStale"] = [.text("提出建议后此设置已更改。未进行任何更改。")]
         m["common.guideResendStale"] = [.text("此卡片已不再适用。未发送任何内容。")]
