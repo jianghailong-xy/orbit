@@ -56,8 +56,9 @@ func watchesDisabledByServer(err error) bool {
 
 // watchesOffMessage is what a watch tool or command answers in a session spawned with Watch off.
 func watchesOffMessage(what string) string {
-	return what + ": Watch is off for this session (ORBIT_WATCHES=off), so nothing on the server can hold a wait. " +
-		"Recheck tasks or sessions in a later turn, or tell the user what you are waiting for."
+	return what + ": Watch is switched off for this session on this Orbit server (ORBIT_WATCHES=off), so nothing " +
+		"on the server can hold a wait. Look at the tasks or sessions again in a later turn, or tell the user what " +
+		"you are waiting for."
 }
 
 // withoutWatchTools is tools without the watch tools: what `orbit mcp` lists in a session spawned with Watch off.
