@@ -2036,6 +2036,9 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
 
 /** Ids a request carries that name nothing of an account's to reach, each with why and where that is so. */
 export const TENANT_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> = {
+  'POST /accounts body key':
+    "names one press of Create team and no object: the team's id is derived from it and the caller's own id, so somebody "
+    + "else's key makes another team (accounts/accounts.service.ts:127); team-accounts.pg.spec.ts sends one",
   'PUT /runners/:id/assignee body userId':
     "looked for only among the members of the caller's own team, under its lock, before anything is written; anybody else "
     + 'is the 404 of an id that names nobody (managed-runners/team-machines.ts:138); team-machines.pg.spec.ts sends a '

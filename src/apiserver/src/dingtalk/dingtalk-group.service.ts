@@ -1,12 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import { DINGTALK_CHAT_TICKET_TTL_MINUTES, DINGTALK_CONNECT_GROUP_PATH, PermissionMode, toUuid, type DingTalkChatPerson } from '@orbit/shared';
+import { DINGTALK_CHAT_TICKET_TTL_MINUTES, DINGTALK_CONNECT_GROUP_PATH, PermissionMode, type DingTalkChatPerson } from '@orbit/shared';
 import { everybodyIn, visibleWhere } from '../auth/work-visibility';
 import { chatTicketFor, feishuGroupReplies, hashChatTicket } from '../feishu/feishu-chat-route.service';
 import { feishuGroupWorkReplies } from '../feishu/feishu-group.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ExternalTurnSender } from '../sessions/session-message';
 import { sessionTurnStateSql } from '../sessions/session-turn-state';
+import { SWITCH_SESSION, linkedSession } from '../sessions/switch-command';
 import { feishuDerivedUuid as derivedUuid } from '../feishu/feishu-derived-uuid';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 import { readableSecret } from './dingtalk-app.service';
@@ -20,20 +21,6 @@ export const NEW_SESSION = /^\/new(?:\s+([\s\S]+))?$/i;
 
 /** `/group`, alone or with the group's name. */
 export const NEW_GROUP = /^\/group(?:\s+([\s\S]+))?$/i;
-
-/** `/switch`, alone or with the link of the session to switch to. */
-export const SWITCH_SESSION = /^\/switch(?:\s+([\s\S]+))?$/i;
-
-/** The session a link of Orbit's opens; null when the words have none. */
-export function linkedSession(words: string): string | null {
-  const id = /\/sessions\/([0-9A-Za-z-]+)/.exec(words)?.[1];
-  if (!id) return null;
-  try {
-    return toUuid(id);
-  } catch {
-    return null;
-  }
-}
 
 const { notConnected, switchedOff, strangerConnect } = feishuGroupReplies('en');
 const { notAllowed, empty, busy, dailyLimit, gone } = feishuGroupWorkReplies('en');

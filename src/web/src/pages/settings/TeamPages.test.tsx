@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { acme, button, clear, drawIn, ME, MEI, member, OWN, press, text, type, VIV } from '../../test/teamAccount';
 import type { AccountRole } from '../../lib/accounts';
@@ -14,6 +15,8 @@ const { TeamMembersPage, TeamPushPage, TeamVisibilityPage } = await import('./Te
 let role: AccountRole;
 let emailQueued: boolean;
 let refuse: Error | null;
+let expiresAt: number;
+const Address = () => <p data-address>{useLocation().pathname}</p>;
 const written = () => vi.mocked(api).mock.calls.filter(([, options]) => options?.method).map(([path, options]) => [options!.method, path, options!.body]);
 
 beforeEach(() => {
@@ -21,6 +24,7 @@ beforeEach(() => {
   role = 'OWNER';
   emailQueued = true;
   refuse = null;
+  expiresAt = Date.now() + 3 * 86_400_000 - 1000;
   vi.mocked(api).mockReset().mockImplementation((async (path: string, options?: { method?: string }) => {
     if (options?.method) {
       if (refuse) throw refuse;
@@ -29,7 +33,7 @@ beforeEach(() => {
     if (path === '/account/members') {
       return {
         members: [member(ME, 'Hailong', role), member(MEI, 'Mei', role === 'OWNER' ? 'ADMIN' : 'OWNER'), member(VIV, 'Viv', 'VIEWER')],
-        invites: [{ id: 'i1', email: 'new@acme.test', role: 'MEMBER', createdAt: '', expiresAt: new Date(Date.now() + 3 * 86_400_000 - 1000).toISOString() }],
+        invites: [{ id: 'i1', email: 'new@acme.test', role: 'MEMBER', createdAt: '', expiresAt: new Date(expiresAt).toISOString() }],
       };
     }
     if (path === '/account/visibility-default') return { visibility: 'PRIVATE' };
@@ -44,18 +48,16 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 const draw = (page: JSX.Element) => drawIn(acme(role), [OWN, acme(role)], page);
-const email = () => document.querySelector<HTMLInputElement>('input[type="email"]');
 
 describe('the members of a team', () => {
-  it('an owner invites by email, withdraws, and cannot leave as the last owner', async () => {
+  it('an owner sends an invitation again, withdraws it, and cannot leave as the last owner', async () => {
     await draw(<TeamMembersPage />);
     expect(text()).toContain('new@acme.testMember · expires in 3 days');
     expect(button('Leave…')!.disabled).toBe(true);
-    await type(email()!, 'ana@acme.test');
-    await press(button('Invite'));
+    await press(button('Send again'));
     await press(button('Withdraw'));
     expect(written()).toEqual([
-      ['POST', '/account/invites', { email: 'ana@acme.test', role: 'MEMBER' }],
+      ['POST', '/account/invites', { email: 'new@acme.test', role: 'MEMBER' }],
       ['DELETE', '/account/invites/i1', undefined],
     ]);
     expect(button('Copy link')).toBeUndefined();
@@ -64,18 +66,23 @@ describe('the members of a team', () => {
   it('gives the link to copy when no email was sent', async () => {
     emailQueued = false;
     await draw(<TeamMembersPage />);
-    await type(email()!, 'ana@acme.test');
-    await press(button('Invite'));
-    expect(text()).toContain("Orbit couldn't email ana@acme.test");
+    await press(button('Send again'));
+    expect(text()).toContain("Orbit couldn't email new@acme.test");
     expect(button('Copy link')).toBeDefined();
   });
 
-  it('says a refusal in the form', async () => {
-    refuse = new ApiError('Already a member', 409, 'TEAM_MEMBER_EXISTS');
+  it('keeps an expired invitation in the list, to send again and not to withdraw', async () => {
+    expiresAt = Date.now() - 2.5 * 86_400_000;
     await draw(<TeamMembersPage />);
-    await type(email()!, 'mei@acme.test');
-    await press(button('Invite'));
-    expect(document.querySelector('.team-error')?.textContent).toBe('Already a member');
+    expect(text()).toContain('new@acme.testMember · expired 2 days ago');
+    expect(button('Send again')).toBeDefined();
+    expect(button('Withdraw')).toBeUndefined();
+  });
+
+  it('opens the page that invites people', async () => {
+    await draw(<><TeamMembersPage /><Address /></>);
+    await press(button('Invite people'));
+    expect(document.querySelector('[data-address]')?.textContent).toBe('/invite');
   });
 
   it('an owner deletes the team only with its name, told what goes, who loses access and by when', async () => {
@@ -119,8 +126,7 @@ describe('the members of a team', () => {
   it('is a list to a member, who may leave', async () => {
     role = 'MEMBER';
     await draw(<TeamMembersPage />);
-    expect(email()).toBeNull();
-    for (const name of ['Remove…', 'Withdraw', 'Rename']) expect(button(name)).toBeUndefined();
+    for (const name of ['Invite people', 'Send again', 'Remove…', 'Withdraw', 'Rename']) expect(button(name)).toBeUndefined();
     expect(document.querySelectorAll('[role="combobox"]')).toHaveLength(0);
     await press(button('Leave…'));
     expect(text()).toContain('your private work there passes to its owners');

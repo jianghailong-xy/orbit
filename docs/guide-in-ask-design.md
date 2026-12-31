@@ -568,8 +568,11 @@ removes the only scrubbing Ask has. The sent card shows the text as it was sent.
 
 **What the admins do with it** (`help/user-feedback.ts`, `/api/admin/user-feedback`).
 
-- The page lists reports by status, **New**, **Planned**, **Resolved**, **Declined**, and opens on New. The Admin nav
-  shows how many are new. Reports sent before the page existed are listed as New, with the task already made of them.
+- The page groups reports by status, **New**, **Planned**, **Resolved**, **Declined**, as the session list groups its rows;
+  a status with none has no group. The Admin nav shows how many are new. Reports sent before the page existed are listed as New, with the task already made of them.
+- The list and the open report stand side by side (owner, 2026-12-31; `docs/mocks/user-feedback-columns`): the first report
+  opens by itself, the updates and the reply box are under the report, and the status is a menu beside the title that is
+  changed by itself, not with each reply. A narrow window shows one of the two at a time.
 - What they tell the sender is a list of updates, below.
 - **New session** (owner, 2026-12-29; board 10, 2026-12-30) opens the New Session page with the report attached, and one
   sentence of instruction to change, through the same hand-off as Fix with an agent on a key (`lib/keyFixPrompt.ts`).

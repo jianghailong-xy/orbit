@@ -2546,6 +2546,89 @@ object Settings {
     const val teamUsageWholeTeam = "settings.teamUsageWholeTeam"
     const val teamUsageNothing = "settings.teamUsageNothing"
     const val teamUsageNote = "settings.teamUsageNote"
+    const val teamCreateTitle = "settings.teamCreateTitle"
+    const val teamCreateLead = "settings.teamCreateLead"
+    const val teamCreateName = "settings.teamCreateName"
+    const val teamCreateOwnStays = "settings.teamCreateOwnStays"
+    const val teamCreatePrivate = "settings.teamCreatePrivate"
+    const val teamCreateFailed = "settings.teamCreateFailed"
+    const val teamCreateAction = "settings.teamCreateAction"
+    const val teamStartNav = "settings.teamStartNav"
+    const val teamStartTitle = "settings.teamStartTitle"
+    const val teamStartLead = "settings.teamStartLead"
+    const val teamStartLeadReady = "settings.teamStartLeadReady"
+    const val teamStartLeadDone = "settings.teamStartLeadDone"
+    const val teamStartDone = "settings.teamStartDone"
+    const val teamStartToDo = "settings.teamStartToDo"
+    const val teamStartInvite = "settings.teamStartInvite"
+    const val teamStartInviteText = "settings.teamStartInviteText"
+    const val teamStartInviteWaiting = "settings.teamStartInviteWaiting"
+    const val teamStartWorkspace = "settings.teamStartWorkspace"
+    const val teamStartWorkspaceText = "settings.teamStartWorkspaceText"
+    const val teamStartWorkspaceAction = "settings.teamStartWorkspaceAction"
+    const val teamStartShare = "settings.teamStartShare"
+    const val teamStartShareText = "settings.teamStartShareText"
+    const val teamNewSession = "settings.teamNewSession"
+    const val teamInviteAction = "settings.teamInviteAction"
+    const val teamInviteTitle = "settings.teamInviteTitle"
+    const val teamInviteLead = "settings.teamInviteLead"
+    const val teamInviteEmails = "settings.teamInviteEmails"
+    const val teamInviteEmailsHint = "settings.teamInviteEmailsHint"
+    const val teamInviteNotAddress = "settings.teamInviteNotAddress"
+    const val teamInviteNotSent = "settings.teamInviteNotSent"
+    const val teamInviteAs = "settings.teamInviteAs"
+    const val teamInviteMember = "settings.teamInviteMember"
+    const val teamInviteMemberText = "settings.teamInviteMemberText"
+    const val teamInviteViewer = "settings.teamInviteViewer"
+    const val teamInviteViewerText = "settings.teamInviteViewerText"
+    const val teamInviteSend = "settings.teamInviteSend"
+    const val teamInviteSent = "settings.teamInviteSent"
+    const val teamInviteLinks = "settings.teamInviteLinks"
+    const val teamInviteLinksText = "settings.teamInviteLinksText"
+    const val teamInviteCopy = "settings.teamInviteCopy"
+    const val teamInviteCopyFor = "settings.teamInviteCopyFor"
+    const val teamInviteCopyAll = "settings.teamInviteCopyAll"
+    const val teamInviteCopied = "settings.teamInviteCopied"
+    const val teamInviteCopyFailed = "settings.teamInviteCopyFailed"
+    const val teamInviteAgain = "settings.teamInviteAgain"
+    const val teamInviteSentAgain = "settings.teamInviteSentAgain"
+    const val teamInviteAgainFailed = "settings.teamInviteAgainFailed"
+    const val teamInviteExpired = "settings.teamInviteExpired"
+    const val teamWelcomeTitle = "settings.teamWelcomeTitle"
+    const val teamWelcomeMember = "settings.teamWelcomeMember"
+    const val teamWelcomeViewer = "settings.teamWelcomeViewer"
+    const val teamWelcomeNoWorkspace = "settings.teamWelcomeNoWorkspace"
+    const val teamWelcomeManagers = "settings.teamWelcomeManagers"
+    const val teamWelcomeShared = "settings.teamWelcomeShared"
+    const val teamWelcomeProject = "settings.teamWelcomeProject"
+    const val teamWelcomeSession = "settings.teamWelcomeSession"
+    const val teamWelcomeTask = "settings.teamWelcomeTask"
+    const val teamWelcomeUntitled = "settings.teamWelcomeUntitled"
+    const val teamWelcomeNothing = "settings.teamWelcomeNothing"
+    const val teamWelcomeLoadFailed = "settings.teamWelcomeLoadFailed"
+    const val teamWelcomeSeeAll = "settings.teamWelcomeSeeAll"
+    const val teamJoinTitle = "settings.teamJoinTitle"
+    const val teamJoinInvited = "settings.teamJoinInvited"
+    const val teamJoinRoleOwner = "settings.teamJoinRoleOwner"
+    const val teamJoinRoleAdmin = "settings.teamJoinRoleAdmin"
+    const val teamJoinRoleMember = "settings.teamJoinRoleMember"
+    const val teamJoinRoleViewer = "settings.teamJoinRoleViewer"
+    const val teamJoinWhat = "settings.teamJoinWhat"
+    const val teamJoinAddress = "settings.teamJoinAddress"
+    const val teamJoinSignupBoth = "settings.teamJoinSignupBoth"
+    const val teamJoinSignupGoogle = "settings.teamJoinSignupGoogle"
+    const val teamJoinSignupApple = "settings.teamJoinSignupApple"
+    const val teamJoinNoSignup = "settings.teamJoinNoSignup"
+    const val teamJoinOpenAgain = "settings.teamJoinOpenAgain"
+    const val teamJoinSignIn = "settings.teamJoinSignIn"
+    const val teamJoinSees = "settings.teamJoinSees"
+    const val teamJoinDoesNotSee = "settings.teamJoinDoesNotSee"
+    const val teamJoinAction = "settings.teamJoinAction"
+    const val teamJoinAs = "settings.teamJoinAs"
+    const val teamJoinOtherAccount = "settings.teamJoinOtherAccount"
+    const val teamJoinNotNow = "settings.teamJoinNotNow"
+    const val teamJoinFailed = "settings.teamJoinFailed"
+    const val teamJoinLoadFailed = "settings.teamJoinLoadFailed"
 }
 
 private fun putSettingsEn0(m: MutableMap<String, List<Node>>) {
@@ -5166,9 +5249,95 @@ private fun putSettingsEn25(m: MutableMap<String, List<Node>>) {
     m["settings.teamUsageWholeTeam"] = listOf(Node.Text("Whole team"))
     m["settings.teamUsageNothing"] = listOf(Node.Text("Nobody used anything in "), Node.Arg("month"), Node.Text("."))
     m["settings.teamUsageNote"] = listOf(Node.Text("Months are in UTC. AI cost is an estimate at the models' list prices, not an Orbit charge."))
+    m["settings.teamCreateTitle"] = listOf(Node.Text("Create a team"))
+    m["settings.teamCreateLead"] = listOf(Node.Text("Work with other people on the same projects, workspaces and machines."))
+    m["settings.teamCreateName"] = listOf(Node.Text("Team name"))
+    m["settings.teamCreateOwnStays"] = listOf(Node.Text("Your own account stays as it is, and nobody in the team can see it."))
+    m["settings.teamCreatePrivate"] = listOf(Node.Text("What you make in the team is private to you until you share it."))
+    m["settings.teamCreateFailed"] = listOf(Node.Text("Couldn't create the team"))
+    m["settings.teamCreateAction"] = listOf(Node.Text("Create team"))
+    m["settings.teamStartNav"] = listOf(Node.Text("Get started"))
+    m["settings.teamStartTitle"] = listOf(Node.Text("Get "), Node.Arg("team"), Node.Text(" started"))
+    m["settings.teamStartLead"] = listOf(Node.Text("Invite people now or later. Sessions can start once there is a workspace."))
+    m["settings.teamStartLeadReady"] = listOf(Node.Text("What is left can wait. This page stays in the sidebar until it is done."))
+    m["settings.teamStartLeadDone"] = listOf(Node.Text("All done. The team is ready to work."))
+    m["settings.teamStartDone"] = listOf(Node.Text("Done"))
+    m["settings.teamStartToDo"] = listOf(Node.Text("To do"))
+    m["settings.teamStartInvite"] = listOf(Node.Text("Invite people"))
+    m["settings.teamStartInviteText"] = listOf(Node.Text("Send each person an invitation by email."))
+    m["settings.teamStartInviteWaiting"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" invitation is waiting to be accepted.")), "other" to listOf(Node.Arg("count"), Node.Text(" invitations are waiting to be accepted.")))))
+    m["settings.teamStartWorkspace"] = listOf(Node.Text("Set up a workspace"))
+    m["settings.teamStartWorkspaceText"] = listOf(Node.Text("A machine and a folder or repository on it. Your own machines are not shared unless you add one."))
+    m["settings.teamStartWorkspaceAction"] = listOf(Node.Text("Set up"))
+    m["settings.teamStartShare"] = listOf(Node.Text("Share the first work"))
+    m["settings.teamStartShareText"] = listOf(Node.Text("So that people who join have something to open. A shared task or project counts too."))
+    m["settings.teamNewSession"] = listOf(Node.Text("New session"))
+    m["settings.teamInviteAction"] = listOf(Node.Text("Invite people"))
+    m["settings.teamInviteTitle"] = listOf(Node.Text("Invite people to "), Node.Arg("team"))
+    m["settings.teamInviteLead"] = listOf(Node.Text("Each person joins with the address you invite, without asking you again. An invitation lasts 7 days."))
+    m["settings.teamInviteEmails"] = listOf(Node.Text("Email addresses"))
+    m["settings.teamInviteEmailsHint"] = listOf(Node.Text("Separate several with a comma or a space, or paste a list."))
+    m["settings.teamInviteNotAddress"] = listOf(Node.Arg("email"), Node.Text(" is not a full email address."))
+    m["settings.teamInviteNotSent"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" invitation was not sent.")), "other" to listOf(Node.Arg("count"), Node.Text(" invitations were not sent.")))))
+    m["settings.teamInviteAs"] = listOf(Node.Text("They join as"))
+    m["settings.teamInviteMember"] = listOf(Node.Text("Member"))
+    m["settings.teamInviteMemberText"] = listOf(Node.Text("Starts work and runs agents on the team's machines."))
+    m["settings.teamInviteViewer"] = listOf(Node.Text("Viewer"))
+    m["settings.teamInviteViewerText"] = listOf(Node.Text("Reads what is shared, and comments."))
+    m["settings.teamInviteSend"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Send invitation")), "other" to listOf(Node.Text("Send "), Node.Arg("count"), Node.Text(" invitations")))))
+    m["settings.teamInviteSent"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" invitation sent.")), "other" to listOf(Node.Arg("count"), Node.Text(" invitations sent.")))))
+    m["settings.teamInviteLinks"] = listOf(Node.Text("Links to send yourself"))
+    m["settings.teamInviteLinksText"] = listOf(Node.Text("Orbit couldn't email these people, so nobody has their links yet. Send each person their own. A link is shown only once and works only for that address."))
+    m["settings.teamInviteCopy"] = listOf(Node.Text("Copy link"))
+    m["settings.teamInviteCopyFor"] = listOf(Node.Text("Copy the link for "), Node.Arg("email"))
+    m["settings.teamInviteCopyAll"] = listOf(Node.Text("Copy all"))
+    m["settings.teamInviteCopied"] = listOf(Node.Text("Copied"))
+    m["settings.teamInviteCopyFailed"] = listOf(Node.Text("Couldn't copy"))
+    m["settings.teamInviteAgain"] = listOf(Node.Text("Send again"))
+    m["settings.teamInviteSentAgain"] = listOf(Node.Text("Invitation sent again"))
+    m["settings.teamInviteAgainFailed"] = listOf(Node.Text("Couldn't send the invitation again"))
+    m["settings.teamInviteExpired"] = listOf(Node.Plural("count", mapOf("=0" to listOf(Node.Text("expired today")), "one" to listOf(Node.Text("expired yesterday")), "other" to listOf(Node.Text("expired "), Node.Arg("count"), Node.Text(" days ago")))))
+    m["settings.teamWelcomeTitle"] = listOf(Node.Text("Welcome to "), Node.Arg("team"))
+    m["settings.teamWelcomeMember"] = listOf(Node.Text("You are in the team. What you start here is private to you until you share it."))
+    m["settings.teamWelcomeViewer"] = listOf(Node.Text("You are a viewer: you can read what the team shares and comment on it."))
+    m["settings.teamWelcomeNoWorkspace"] = listOf(Node.Arg("team"), Node.Text(" has no workspace yet, so no session can start."))
+    m["settings.teamWelcomeManagers"] = listOf(Node.Text("Owners and admins set one up: "), Node.Arg("names"), Node.Text("."))
+    m["settings.teamWelcomeShared"] = listOf(Node.Text("Shared with the team"))
+    m["settings.teamWelcomeProject"] = listOf(Node.Text("Project"))
+    m["settings.teamWelcomeSession"] = listOf(Node.Text("Session"))
+    m["settings.teamWelcomeTask"] = listOf(Node.Text("Task"))
+    m["settings.teamWelcomeUntitled"] = listOf(Node.Text("Untitled"))
 }
 
-internal val settingsEn: Map<String, List<Node>> = buildMap(2542) {
+private fun putSettingsEn26(m: MutableMap<String, List<Node>>) {
+    m["settings.teamWelcomeNothing"] = listOf(Node.Text("Nothing is shared here yet. Work is private until its owner shares it."))
+    m["settings.teamWelcomeLoadFailed"] = listOf(Node.Text("Couldn't load the shared work."))
+    m["settings.teamWelcomeSeeAll"] = listOf(Node.Text("See all shared work"))
+    m["settings.teamJoinTitle"] = listOf(Node.Text("Join "), Node.Arg("team"), Node.Text(" on Orbit"))
+    m["settings.teamJoinInvited"] = listOf(Node.Arg("name"), Node.Text(" invited you."))
+    m["settings.teamJoinRoleOwner"] = listOf(Node.Text("You join as an owner: everything an admin can do, and deleting the team."))
+    m["settings.teamJoinRoleAdmin"] = listOf(Node.Text("You join as an admin: you can also manage its people, machines and workspaces."))
+    m["settings.teamJoinRoleMember"] = listOf(Node.Text("You join as a member: you can start work and run agents on the team's machines."))
+    m["settings.teamJoinRoleViewer"] = listOf(Node.Text("You join as a viewer: you can read what is shared, and comment."))
+    m["settings.teamJoinWhat"] = listOf(Node.Text("Orbit is where the team works with coding agents."))
+    m["settings.teamJoinAddress"] = listOf(Node.Text("Sign in with the address it was sent to: "), Node.Arg("email"), Node.Text("."))
+    m["settings.teamJoinSignupBoth"] = listOf(Node.Text("New here? Google or Apple sign-in creates your account."))
+    m["settings.teamJoinSignupGoogle"] = listOf(Node.Text("New here? Google sign-in creates your account."))
+    m["settings.teamJoinSignupApple"] = listOf(Node.Text("New here? Apple sign-in creates your account."))
+    m["settings.teamJoinNoSignup"] = listOf(Node.Text("No account here yet? Ask this server's administrator for one."))
+    m["settings.teamJoinOpenAgain"] = listOf(Node.Text("If signing in takes you to another browser, open the invitation there again afterwards."))
+    m["settings.teamJoinSignIn"] = listOf(Node.Text("Sign in to join"))
+    m["settings.teamJoinSees"] = listOf(Node.Text("The team sees your name, your email and the work you share there."))
+    m["settings.teamJoinDoesNotSee"] = listOf(Node.Text("The team does not see your own account or anything in it."))
+    m["settings.teamJoinAction"] = listOf(Node.Text("Join "), Node.Arg("team"))
+    m["settings.teamJoinAs"] = listOf(Node.Text("You are signed in as "), Node.Arg("email"), Node.Text("."))
+    m["settings.teamJoinOtherAccount"] = listOf(Node.Text("Use another account"))
+    m["settings.teamJoinNotNow"] = listOf(Node.Text("Not now"))
+    m["settings.teamJoinFailed"] = listOf(Node.Text("Couldn't join the team"))
+    m["settings.teamJoinLoadFailed"] = listOf(Node.Text("Couldn't open the invitation"))
+}
+
+internal val settingsEn: Map<String, List<Node>> = buildMap(2625) {
     putSettingsEn0(this)
     putSettingsEn1(this)
     putSettingsEn2(this)
@@ -5195,6 +5364,7 @@ internal val settingsEn: Map<String, List<Node>> = buildMap(2542) {
     putSettingsEn23(this)
     putSettingsEn24(this)
     putSettingsEn25(this)
+    putSettingsEn26(this)
 }
 
 private fun putSettingsZhHans0(m: MutableMap<String, List<Node>>) {
@@ -7815,9 +7985,95 @@ private fun putSettingsZhHans25(m: MutableMap<String, List<Node>>) {
     m["settings.teamUsageWholeTeam"] = listOf(Node.Text("整个团队"))
     m["settings.teamUsageNothing"] = listOf(Node.Arg("month"), Node.Text("没有任何用量。"))
     m["settings.teamUsageNote"] = listOf(Node.Text("月份按 UTC 计算。AI 费用按模型标价估算，并非 Orbit 收费。"))
+    m["settings.teamCreateTitle"] = listOf(Node.Text("创建团队"))
+    m["settings.teamCreateLead"] = listOf(Node.Text("和其他人一起使用同样的项目、工作区和机器。"))
+    m["settings.teamCreateName"] = listOf(Node.Text("团队名称"))
+    m["settings.teamCreateOwnStays"] = listOf(Node.Text("你自己的账号保持不变，团队里没有人能看到它。"))
+    m["settings.teamCreatePrivate"] = listOf(Node.Text("你在团队里创建的内容，在你分享之前只有你能看到。"))
+    m["settings.teamCreateFailed"] = listOf(Node.Text("无法创建团队"))
+    m["settings.teamCreateAction"] = listOf(Node.Text("创建团队"))
+    m["settings.teamStartNav"] = listOf(Node.Text("开始使用"))
+    m["settings.teamStartTitle"] = listOf(Node.Text("开始使用 "), Node.Arg("team"))
+    m["settings.teamStartLead"] = listOf(Node.Text("可以现在邀请成员，也可以稍后再邀请。有了工作区就能开始会话。"))
+    m["settings.teamStartLeadReady"] = listOf(Node.Text("剩下的可以稍后再做。完成之前，这个页面会一直留在侧边栏。"))
+    m["settings.teamStartLeadDone"] = listOf(Node.Text("全部完成，团队可以开始工作了。"))
+    m["settings.teamStartDone"] = listOf(Node.Text("已完成"))
+    m["settings.teamStartToDo"] = listOf(Node.Text("待完成"))
+    m["settings.teamStartInvite"] = listOf(Node.Text("邀请成员"))
+    m["settings.teamStartInviteText"] = listOf(Node.Text("通过邮件向每个人发送邀请。"))
+    m["settings.teamStartInviteWaiting"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 份邀请正在等待接受。")), "other" to listOf(Node.Arg("count"), Node.Text(" 份邀请正在等待接受。")))))
+    m["settings.teamStartWorkspace"] = listOf(Node.Text("设置工作区"))
+    m["settings.teamStartWorkspaceText"] = listOf(Node.Text("一台机器，以及机器上的一个文件夹或仓库。除非你主动添加，否则你自己的机器不会共享。"))
+    m["settings.teamStartWorkspaceAction"] = listOf(Node.Text("去设置"))
+    m["settings.teamStartShare"] = listOf(Node.Text("分享第一项工作"))
+    m["settings.teamStartShareText"] = listOf(Node.Text("让加入的人有内容可看。分享任务或项目也算。"))
+    m["settings.teamNewSession"] = listOf(Node.Text("新建会话"))
+    m["settings.teamInviteAction"] = listOf(Node.Text("邀请成员"))
+    m["settings.teamInviteTitle"] = listOf(Node.Text("邀请成员加入 "), Node.Arg("team"))
+    m["settings.teamInviteLead"] = listOf(Node.Text("对方用你邀请的邮箱地址直接加入，无需再经你同意。邀请 7 天内有效。"))
+    m["settings.teamInviteEmails"] = listOf(Node.Text("邮箱地址"))
+    m["settings.teamInviteEmailsHint"] = listOf(Node.Text("多个地址用逗号或空格分隔，也可以粘贴一份列表。"))
+    m["settings.teamInviteNotAddress"] = listOf(Node.Arg("email"), Node.Text(" 不是完整的邮箱地址。"))
+    m["settings.teamInviteNotSent"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 份邀请未发送。")), "other" to listOf(Node.Arg("count"), Node.Text(" 份邀请未发送。")))))
+    m["settings.teamInviteAs"] = listOf(Node.Text("加入后的角色"))
+    m["settings.teamInviteMember"] = listOf(Node.Text("成员"))
+    m["settings.teamInviteMemberText"] = listOf(Node.Text("可以发起工作，并在团队的机器上运行智能体。"))
+    m["settings.teamInviteViewer"] = listOf(Node.Text("查看者"))
+    m["settings.teamInviteViewerText"] = listOf(Node.Text("可以阅读已分享的内容并发表评论。"))
+    m["settings.teamInviteSend"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("发送邀请")), "other" to listOf(Node.Text("发送 "), Node.Arg("count"), Node.Text(" 份邀请")))))
+    m["settings.teamInviteSent"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("已发送 "), Node.Arg("count"), Node.Text(" 份邀请。")), "other" to listOf(Node.Text("已发送 "), Node.Arg("count"), Node.Text(" 份邀请。")))))
+    m["settings.teamInviteLinks"] = listOf(Node.Text("需要你自己发送的链接"))
+    m["settings.teamInviteLinksText"] = listOf(Node.Text("Orbit 无法给这些人发邮件，所以他们还没有收到链接。请把各自的链接发给每个人。链接只显示这一次，并且只对该地址有效。"))
+    m["settings.teamInviteCopy"] = listOf(Node.Text("复制链接"))
+    m["settings.teamInviteCopyFor"] = listOf(Node.Text("复制 "), Node.Arg("email"), Node.Text(" 的链接"))
+    m["settings.teamInviteCopyAll"] = listOf(Node.Text("全部复制"))
+    m["settings.teamInviteCopied"] = listOf(Node.Text("已复制"))
+    m["settings.teamInviteCopyFailed"] = listOf(Node.Text("无法复制"))
+    m["settings.teamInviteAgain"] = listOf(Node.Text("重新发送"))
+    m["settings.teamInviteSentAgain"] = listOf(Node.Text("已重新发送邀请"))
+    m["settings.teamInviteAgainFailed"] = listOf(Node.Text("无法重新发送邀请"))
+    m["settings.teamInviteExpired"] = listOf(Node.Plural("count", mapOf("=0" to listOf(Node.Text("今天已过期")), "one" to listOf(Node.Text("昨天已过期")), "other" to listOf(Node.Arg("count"), Node.Text(" 天前已过期")))))
+    m["settings.teamWelcomeTitle"] = listOf(Node.Text("欢迎加入 "), Node.Arg("team"))
+    m["settings.teamWelcomeMember"] = listOf(Node.Text("你已加入团队。你在这里开始的工作，在你分享之前只有你能看到。"))
+    m["settings.teamWelcomeViewer"] = listOf(Node.Text("你是查看者：可以阅读团队分享的内容并发表评论。"))
+    m["settings.teamWelcomeNoWorkspace"] = listOf(Node.Arg("team"), Node.Text(" 还没有工作区，所以暂时无法开始会话。"))
+    m["settings.teamWelcomeManagers"] = listOf(Node.Text("可以由所有者和管理员来设置："), Node.Arg("names"), Node.Text("。"))
+    m["settings.teamWelcomeShared"] = listOf(Node.Text("已分享给团队"))
+    m["settings.teamWelcomeProject"] = listOf(Node.Text("项目"))
+    m["settings.teamWelcomeSession"] = listOf(Node.Text("会话"))
+    m["settings.teamWelcomeTask"] = listOf(Node.Text("任务"))
+    m["settings.teamWelcomeUntitled"] = listOf(Node.Text("无标题"))
 }
 
-internal val settingsZhHans: Map<String, List<Node>> = buildMap(2542) {
+private fun putSettingsZhHans26(m: MutableMap<String, List<Node>>) {
+    m["settings.teamWelcomeNothing"] = listOf(Node.Text("这里还没有分享的内容。工作在其所有者分享之前都是私有的。"))
+    m["settings.teamWelcomeLoadFailed"] = listOf(Node.Text("无法加载已分享的内容。"))
+    m["settings.teamWelcomeSeeAll"] = listOf(Node.Text("查看全部已分享的内容"))
+    m["settings.teamJoinTitle"] = listOf(Node.Text("在 Orbit 上加入 "), Node.Arg("team"))
+    m["settings.teamJoinInvited"] = listOf(Node.Arg("name"), Node.Text(" 邀请了你。"))
+    m["settings.teamJoinRoleOwner"] = listOf(Node.Text("你将以所有者身份加入：拥有管理员的全部权限，还可以删除团队。"))
+    m["settings.teamJoinRoleAdmin"] = listOf(Node.Text("你将以管理员身份加入：还可以管理团队的成员、机器和工作区。"))
+    m["settings.teamJoinRoleMember"] = listOf(Node.Text("你将以成员身份加入：可以发起工作，并在团队的机器上运行智能体。"))
+    m["settings.teamJoinRoleViewer"] = listOf(Node.Text("你将以查看者身份加入：可以阅读已分享的内容并发表评论。"))
+    m["settings.teamJoinWhat"] = listOf(Node.Text("团队在 Orbit 上与编程智能体一起工作。"))
+    m["settings.teamJoinAddress"] = listOf(Node.Text("请用收到邀请的地址登录："), Node.Arg("email"), Node.Text("。"))
+    m["settings.teamJoinSignupBoth"] = listOf(Node.Text("还没有账号？用 Google 或 Apple 登录即可创建。"))
+    m["settings.teamJoinSignupGoogle"] = listOf(Node.Text("还没有账号？用 Google 登录即可创建。"))
+    m["settings.teamJoinSignupApple"] = listOf(Node.Text("还没有账号？用 Apple 登录即可创建。"))
+    m["settings.teamJoinNoSignup"] = listOf(Node.Text("在这里还没有账号？请联系此服务器的管理员开通。"))
+    m["settings.teamJoinOpenAgain"] = listOf(Node.Text("如果登录时转到了另一个浏览器，登录后请在那里重新打开邀请链接。"))
+    m["settings.teamJoinSignIn"] = listOf(Node.Text("登录并加入"))
+    m["settings.teamJoinSees"] = listOf(Node.Text("团队能看到你的姓名、邮箱，以及你在团队里分享的工作。"))
+    m["settings.teamJoinDoesNotSee"] = listOf(Node.Text("团队看不到你自己的账号，也看不到其中的任何内容。"))
+    m["settings.teamJoinAction"] = listOf(Node.Text("加入 "), Node.Arg("team"))
+    m["settings.teamJoinAs"] = listOf(Node.Text("你当前登录的账号是 "), Node.Arg("email"), Node.Text("。"))
+    m["settings.teamJoinOtherAccount"] = listOf(Node.Text("使用其他账号"))
+    m["settings.teamJoinNotNow"] = listOf(Node.Text("暂不加入"))
+    m["settings.teamJoinFailed"] = listOf(Node.Text("无法加入团队"))
+    m["settings.teamJoinLoadFailed"] = listOf(Node.Text("无法打开邀请"))
+}
+
+internal val settingsZhHans: Map<String, List<Node>> = buildMap(2625) {
     putSettingsZhHans0(this)
     putSettingsZhHans1(this)
     putSettingsZhHans2(this)
@@ -7844,4 +8100,5 @@ internal val settingsZhHans: Map<String, List<Node>> = buildMap(2542) {
     putSettingsZhHans23(this)
     putSettingsZhHans24(this)
     putSettingsZhHans25(this)
+    putSettingsZhHans26(this)
 }
