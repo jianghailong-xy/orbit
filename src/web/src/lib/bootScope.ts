@@ -8,8 +8,8 @@
  * App.tsx's own routes.
  */
 const WORKSPACE_PAGES: ReadonlySet<string> = new Set([
-  '', 'account', 'agents', 'documents', 'drive', 'files', 'following', 'guide', 'infrastructure', 'lists', 'projects',
-  'providers', 'runners', 'scheduled', 'sessions', 'tasks', 'waiting', 'wiki', 'workspaces',
+  '', 'account', 'agents', 'documents', 'drive', 'files', 'following', 'get-started', 'guide', 'infrastructure', 'invite', 'lists', 'projects',
+  'providers', 'runners', 'scheduled', 'sessions', 'tasks', 'teams', 'waiting', 'welcome', 'wiki', 'workspaces',
 ]);
 
 /** `pathname` is the router's own: without a team's `/a/<slug>` in front. */
