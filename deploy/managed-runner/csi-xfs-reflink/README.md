@@ -132,6 +132,15 @@ The [second patch](#second-patch-no-cgroup-qos-lookup-for-rbd-nbd-volumes) runs 
   cordon hpc and wait until it has no `rbd-nbd` volume. Then `helm upgrade --reuse-values` with the old tag, keeping
   `OnDelete`, and delete only hpc's plugin Pod.
 
+## Deployment record: 10-minute exit turned off (2026-12-31)
+
+- Helm release `ceph-csi-rbd` **revision 10**, chart 3.18.2 with
+  [the chart patch](#chart-patch-the-plugin-must-not-exit-on-a-slow-call), `--reuse-values` and
+  `nodeplugin.featureGates=SlowGRPCRestart=false`. The only manifest change was that one argument.
+- The DaemonSet stayed `OnDelete` and no Pod restarted. **Both plugin Pods still run without the flag**, so both nodes
+  still have the 10-minute exit until each Pod is recreated with no `rbd-nbd` volume on its node.
+- .3's plugin Pod was recreated during that day's recovery, before revision 10. It now runs the same image as hpc's.
+
 ## StorageClass
 
 Only the managed runner's class opts in:
