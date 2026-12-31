@@ -283,6 +283,41 @@ they edit, it mounts the worktree read-only and runs the app's dev server on the
 
 `sandbox_expose` takes a `command` from runner `0.2.5-beta.7` on.
 
+## The Go runner job in a sandbox
+
+`scripts/local-ci.sh go-runner` runs in a Linux sandbox as an ordinary user, as it does on GitHub's machines. Its
+temporary directory must be on the sandbox's tmpfs (`/run`): the sandbox's own disk answers `statfs` as 9p, which a
+mount refuses to serve, so on it every test that starts the mount's file server fails. As root in the sandbox, with the
+checkout in `/work`:
+
+```sh
+useradd -m ci
+install -d -o ci -g ci /run/ci
+chown -R ci:ci /work
+setpriv --reuid ci --regid ci --clear-groups env HOME=/home/ci \
+  GO_TEST_TMPDIR=/run/ci bash scripts/local-ci.sh go-runner
+```
+
+Give it 4 cores (about 35 minutes). An image older than the one that links `go` and `gofmt` into `/usr/local/bin` also
+needs `ln -s /usr/local/go/bin/go /usr/local/go/bin/gofmt /usr/local/bin/`.
+
+**What gVisor really lacks.** gVisor reports Linux 4.19, but its version number says nothing about what it does:
+`release-20261123.2` has `openat2` with every `RESOLVE_*` flag and statx mount IDs, and the escape table passes on it.
+Checked in its source and by probe, and still so in `release-20261231.0`:
+
+| Missing | Tests that fail for it |
+| --- | --- |
+| A zombie's exit status in `/proc/<pid>/stat` (always 0) | `TestManagedToolKernelOOMNotice`, `TestReportKernelOOMReturnsTheWatchdogNotice`, `TestClaudeShellLauncherReportsOnlyAKernelKill` |
+| `SIOCOUTQ` on a TCP socket (`ENOPROTOOPT`) | `TestAPongGoesAtOnceWhileTheUploadFillsTheSendBuffer` |
+| A new modification time after a write through a shared mapping of a tmpfs file | `TestMountSweep` |
+
+The tests that make a real FUSE mount (`TestMountW3LinkCut`, `TestLandingStepMountSlowTree`,
+`TestLandingStepMountSlowTreeReattach`, `TestLandingStepMountStoppedDaemonIsLost`, `TestLandingStepMountLostSaysWhy`)
+need root and `mount(2)`, which the supervisor's filter refuses to every command. They skip for an ordinary user, on
+GitHub's machines too.
+
+All of these pass in a KVM guest with its own kernel. They need one, or a real Linux host.
+
 ## When a sandbox stops on its own
 
 These are the stop reasons nobody asked for. For each one, the session the sandbox runs for gets a message with the
