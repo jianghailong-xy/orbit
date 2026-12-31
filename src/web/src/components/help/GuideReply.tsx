@@ -4,6 +4,7 @@ import { USER_FEEDBACK_NOTE_CHARS, type GuideReplyCard, type GuideReplyReport } 
 import { helpAskQuery, sendGuideReply } from '../../lib/help/helpAsk';
 import { useLocale } from '../../lib/locale';
 import { useGuide } from '../../lib/guide';
+import { clockTime } from './clockTime';
 import { FEEDBACK_STATUS_KEY } from './FeedbackParts';
 import { showGuideFeedback } from './GuideFeedback';
 
@@ -38,7 +39,7 @@ export function GuideReplyView({ askId, card, superseded }: {
       <div className="guide-card guide-feedback" data-guide-reply="sent">
         <div className="guide-card-head">
           <span className="guide-reply-sent">✓ {t('common.feedbackReplySent')}</span>
-          <span className="guide-card-tag">{card.sentAt && new Date(card.sentAt).toLocaleTimeString(resolved, { hour: '2-digit', minute: '2-digit' })}</span>
+          <span className="guide-card-tag">{card.sentAt && new Date(card.sentAt).toLocaleTimeString(resolved, clockTime(resolved))}</span>
         </div>
         <span className="guide-card-note">{t('common.feedbackReplyAbout', { title: report.title })}</span>
         <div className="guide-reply-note">{card.note}</div>

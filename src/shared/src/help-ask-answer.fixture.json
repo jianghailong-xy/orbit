@@ -1,0 +1,312 @@
+{
+  "about": [
+    "How the Orbit Assistant's conversation reads: one set of cases for every client that parses it. The web's",
+    "lib/help/helpAsk.test.ts, OrbitKit's HelpAskLogicTests and Android's AssistantLogicTest read this file.",
+    "`answers`: a whole answer, as parseAnswer reads it. `drafts`: an answer still being written, as parseDraft shows",
+    "it. `streamed`: an answer whose every prefix must show nothing half-written and only ever add words.",
+    "`links`: where a link of the app opens, as a path of the server, for a member with no machine and no workspace.",
+    "`exchanges`: messages, and the exchanges they make. `suggestions`: the questions a new conversation offers."
+  ],
+  "answers": [
+    {
+      "name": "a source list with no heading that closes the answer",
+      "text": "It sleeps [1].\n\n[1] [A machine shows Offline](orbit:/help/machines-and-engines/a-machine-shows-offline)",
+      "body": "It sleeps [1](cite:1).",
+      "sources": [
+        {
+          "n": 1,
+          "title": "A machine shows Offline",
+          "path": "/help/machines-and-engines/a-machine-shows-offline",
+          "slug": "a-machine-shows-offline"
+        }
+      ],
+      "buttons": []
+    },
+    {
+      "name": "a number no source names stays as it was",
+      "text": "I don't know: the articles do not say [3].",
+      "body": "I don't know: the articles do not say [3].",
+      "sources": [],
+      "buttons": []
+    },
+    {
+      "name": "an in-app link is one button, and its words stay",
+      "text": "Open [build-box](orbit:/settings/machines/r1), then [build-box](orbit:/settings/machines/r1) again. See https://x.test.",
+      "body": "Open build-box, then build-box again. See https://x.test.",
+      "sources": [],
+      "buttons": [
+        {
+          "label": "build-box",
+          "href": "orbit:/settings/machines/r1"
+        }
+      ]
+    },
+    {
+      "name": "a line of in-app links alone becomes the buttons",
+      "text": "It sleeps.\n\n[Open build-box](orbit:/settings/machines/r1) · [Register a machine](orbit:/settings/machines/new)\n\nThat is all.",
+      "body": "It sleeps.\n\nThat is all.",
+      "sources": [],
+      "buttons": [
+        {
+          "label": "Open build-box",
+          "href": "orbit:/settings/machines/r1"
+        },
+        {
+          "label": "Register a machine",
+          "href": "orbit:/settings/machines/new"
+        }
+      ]
+    },
+    {
+      "name": "[1][2] is two citations",
+      "text": "Run orbit doctor [1][2].\n\nSources:\n[1] [A](orbit:/help/x/a)\n[2] [B](orbit:/help/x/b)",
+      "body": "Run orbit doctor [1](cite:1) [2](cite:2).",
+      "sources": [
+        {
+          "n": 1,
+          "title": "A",
+          "path": "/help/x/a",
+          "slug": "a"
+        },
+        {
+          "n": 2,
+          "title": "B",
+          "path": "/help/x/b",
+          "slug": "b"
+        }
+      ],
+      "buttons": []
+    },
+    {
+      "name": "a bold heading and a list item marker",
+      "text": "Yes [1].\n\n**Sources:**\n- [1] [Connect a model](orbit:/help/get-started/connect-a-model)",
+      "body": "Yes [1](cite:1).",
+      "sources": [
+        {
+          "n": 1,
+          "title": "Connect a model",
+          "path": "/help/get-started/connect-a-model",
+          "slug": "connect-a-model"
+        }
+      ],
+      "buttons": []
+    },
+    {
+      "name": "a Chinese sources heading",
+      "text": "机器已离线 [1]。\n\n参考来源：\n[1] [机器显示为离线](orbit:/help/machines-and-engines/machine-offline)",
+      "body": "机器已离线 [1](cite:1)。",
+      "sources": [
+        {
+          "n": 1,
+          "title": "机器显示为离线",
+          "path": "/help/machines-and-engines/machine-offline",
+          "slug": "machine-offline"
+        }
+      ],
+      "buttons": []
+    },
+    {
+      "name": "Windows line endings",
+      "text": "Yes [1].\r\n\r\nSources:\r\n[1] [A](orbit:/help/x/a)\r\n",
+      "body": "Yes [1](cite:1).",
+      "sources": [
+        {
+          "n": 1,
+          "title": "A",
+          "path": "/help/x/a",
+          "slug": "a"
+        }
+      ],
+      "buttons": []
+    },
+    {
+      "name": "a link to the person's questions is a button like any page of the app, and an article's link in the text is not",
+      "text": "It is planned: [Merge spins](orbit:/help/questions/35Lab). See [Your questions](orbit:/help/questions) or [A](orbit:/help/x/a).",
+      "body": "It is planned: Merge spins. See Your questions or [A](orbit:/help/x/a).",
+      "sources": [],
+      "buttons": [
+        {
+          "label": "Merge spins",
+          "href": "orbit:/help/questions/35Lab"
+        },
+        {
+          "label": "Your questions",
+          "href": "orbit:/help/questions"
+        }
+      ]
+    },
+    {
+      "name": "the person's questions are no source, and an article is",
+      "text": "Yes [1].\n\nSources:\n[1] [A](orbit:/help/x/a)\n[2] [Your questions](orbit:/help/questions)\n[3] [Merge spins](orbit:/help/questions/35Lab)",
+      "body": "Yes [1](cite:1).",
+      "sources": [
+        {
+          "n": 1,
+          "title": "A",
+          "path": "/help/x/a",
+          "slug": "a"
+        }
+      ],
+      "buttons": []
+    }
+  ],
+  "links": [
+    {
+      "href": "orbit:/help/questions",
+      "path": "/help/questions"
+    },
+    {
+      "href": "orbit:/help/questions/35Lab",
+      "path": "/help/questions/35Lab"
+    },
+    {
+      "href": "orbit:/help/x/a",
+      "path": "/help/x/a"
+    }
+  ],
+  "drafts": [
+    {
+      "name": "a Chinese sources heading is held back",
+      "text": "机器离线。\n\n参考来",
+      "body": "机器离线。"
+    },
+    {
+      "name": "a citation is a chip before its source is written",
+      "text": "It sleeps [1]. Then",
+      "body": "It sleeps [1](cite:1). Then"
+    }
+  ],
+  "streamed": {
+    "text": "It is **offline** [1]. [Open build-box](orbit:/settings/machines/m1) and check.\n\nSources:\n[1] [A machine shows Offline](orbit:/help/machines-and-engines/machine-offline)",
+    "body": "It is **offline** [1](cite:1). Open build-box and check."
+  },
+  "exchanges": {
+    "messages": [
+      {
+        "role": "user",
+        "text": "First?",
+        "at": "2026-11-26T00:00:00.000Z"
+      },
+      {
+        "role": "assistant",
+        "text": "First answer",
+        "at": "2026-11-26T00:00:00.000Z",
+        "card": {
+          "kind": "change-setting",
+          "actionId": "a1"
+        }
+      },
+      {
+        "role": "user",
+        "text": "Second?",
+        "at": "2026-11-26T00:00:00.000Z"
+      },
+      {
+        "role": "assistant",
+        "text": "",
+        "at": "2026-11-26T00:00:00.000Z",
+        "error": "DeepSeek answered 503. Ask again in a moment."
+      },
+      {
+        "role": "user",
+        "text": "Third?",
+        "at": "2026-11-26T00:00:00.000Z"
+      }
+    ],
+    "exchanges": [
+      {
+        "question": "First?",
+        "images": [],
+        "index": 0,
+        "at": "2026-11-26T00:00:00.000Z",
+        "answer": "First answer",
+        "error": null,
+        "card": {
+          "kind": "change-setting",
+          "actionId": "a1"
+        }
+      },
+      {
+        "question": "Second?",
+        "images": [],
+        "index": 2,
+        "at": "2026-11-26T00:00:00.000Z",
+        "answer": "",
+        "error": "DeepSeek answered 503. Ask again in a moment.",
+        "card": null
+      },
+      {
+        "question": "Third?",
+        "images": [],
+        "index": 4,
+        "at": "2026-11-26T00:00:00.000Z",
+        "answer": "",
+        "error": null,
+        "card": null
+      }
+    ]
+  },
+  "suggestions": [
+    {
+      "name": "an error is asked about by its article",
+      "errors": [
+        "engine.signed-out"
+      ],
+      "articles": [
+        {
+          "title": "Connect a model",
+          "errors": [
+            "engine.signed-out"
+          ]
+        }
+      ],
+      "pageArticles": [],
+      "offlineMachine": null,
+      "questions": [
+        "What does \"Connect a model\" mean?",
+        "How do I add a second machine?",
+        "Which engines can run on a Linux server?"
+      ]
+    },
+    {
+      "name": "with nothing on the page, what anyone asks",
+      "errors": [],
+      "articles": [],
+      "pageArticles": [],
+      "offlineMachine": null,
+      "questions": [
+        "How do I add a second machine?",
+        "Which engines can run on a Linux server?",
+        "Why is my session waiting?"
+      ]
+    },
+    {
+      "name": "an offline machine by its name, then the page, then what anyone asks",
+      "errors": [
+        "runner.offline"
+      ],
+      "articles": [
+        {
+          "title": "A machine shows Offline",
+          "errors": [
+            "runner.offline"
+          ]
+        }
+      ],
+      "pageArticles": [
+        {
+          "title": "A machine shows Offline"
+        },
+        {
+          "title": "Add a second machine"
+        }
+      ],
+      "offlineMachine": "build-box",
+      "questions": [
+        "Why is build-box offline?",
+        "How do I add a second machine?",
+        "Which engines can run on a Linux server?"
+      ]
+    }
+  ]
+}

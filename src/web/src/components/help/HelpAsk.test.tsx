@@ -2,12 +2,13 @@
 import { readFileSync } from 'node:fs';
 import { ACCOUNT_HEADER } from '../../lib/accounts';
 import { resolve } from 'node:path';
-import { act, useState } from 'react';
+import { act, Fragment, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { managedRunnerDisplay, type GuideActionCard, type GuideCheck, type GuideCheckOffer, type GuideFeedbackCard, type GuideReplyCard, type HelpAskConversation, type HelpAskList, type HelpAskMessage, type HelpAskStuck, type HelpArticleMeta, type HelpIndex, type ManagedRunnerStatus } from '@orbit/shared';
+import { LocaleProvider, UI_LANGUAGE_STORAGE_KEY } from '../../lib/locale';
 import { HelpDrawerProvider, useHelpDrawer } from '../../lib/helpDrawer';
 import { GuideProvider, useGuide, type GuideAt } from '../../lib/guide';
 import { rightSlot, useSlotOccupant } from '../../lib/rightSlot';
@@ -205,9 +206,12 @@ async function mount(path: string, at?: GuideAt, errorCard = false) {
   root = createRoot(container);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   queryClient = client;
+  // Every test reads English without a provider; one that stored a language gets the provider that follows it.
+  const Language = localStorage.getItem(UI_LANGUAGE_STORAGE_KEY) ? LocaleProvider : Fragment;
   await act(async () => {
     root!.render(
       <QueryClientProvider client={client}>
+        <Language>
         <MemoryRouter initialEntries={[path]}>
           <HelpDrawerProvider>
             <GuideProvider>
@@ -223,6 +227,7 @@ async function mount(path: string, at?: GuideAt, errorCard = false) {
             </GuideProvider>
           </HelpDrawerProvider>
         </MemoryRouter>
+        </Language>
       </QueryClientProvider>,
     );
   });
@@ -805,7 +810,7 @@ describe('machine checks (guide-in-ask board 02 ③)', () => {
   });
 
   it('what was collected is read first: each check opens in full, and nothing is sent until Send to the assistant', async () => {
-    ask(PROPOSED, 'answered', [check('collected')]);
+    ask(PROPOSED, 'answered', [check('collected', { collectedAt: new Date(2026, 10, 26, 2, 25).toISOString() })]);
     doors = (url, init) => {
       if (url !== '/api/help/ask/s-ask/checks/c-1/send' || init?.method !== 'POST') return null;
       ask([...PROPOSED, said('user', 'Here are the checks build-box collected. What do they show?')], 'working', [check('sent')]);
@@ -814,7 +819,7 @@ describe('machine checks (guide-in-ask board 02 ③)', () => {
     await mount('/', { askSession: 's-ask' });
     expect(card()).toBeNull();
     const collected = pane().querySelector<HTMLElement>('[data-guide-check-state="collected"]')!;
-    expect(collected.querySelector('.guide-check-heading')!.textContent).toMatch(/^Collected from build-box · /u);
+    expect(collected.querySelector('.guide-check-heading')!.textContent).toBe('Collected from build-box · 2:25 AM');
     const rows = [...collected.querySelectorAll<HTMLElement>('.guide-check-result')];
     expect(rows.map((row) => [row.querySelector('.guide-card-title')!.textContent, row.querySelector('.guide-card-note')!.textContent])).toEqual([
       ['Runner log · 2 lines', 'spawn claude: exit 1 · cannot write [path]/.claude/settings.json: read-only file system'],
@@ -879,7 +884,7 @@ describe('action cards (guide-in-ask board 02 ①)', () => {
         return [200, { id: 'u1', email: 'ada@example.com', name: 'Ada', createdAt: '', role: 'MEMBER', preferences: JSON.parse(String(init.body)) }];
       }
       if (url !== `/api/help/ask/s-ask/actions/${action.id}/${what}` || init?.method !== 'POST') return null;
-      conversation = { ...conversation, actions: [{ ...action, state, decidedAt: '2026-11-26T14:06:00.000Z' }] };
+      conversation = { ...conversation, actions: [{ ...action, state, decidedAt: new Date(2026, 10, 26, 14, 6).toISOString() }] };
       return [200, conversation];
     };
   };
@@ -899,7 +904,7 @@ describe('action cards (guide-in-ask board 02 ①)', () => {
     expect(card()!.dataset.guideActionState).toBe('approved');
     expect(card()!.querySelector('.guide-card-head')!.textContent).toBe('✓ Changed');
     expect(card()!.querySelector('.guide-card-title')!.textContent).toBe('Model routing Off');
-    expect(card()!.textContent).toContain('Approved by you');
+    expect(card()!.textContent).toContain('Approved by you · 2:06 PM');
     expect(card()!.querySelector('a')!.textContent).toBe('Open in Settings');
     expect(button('Approve')).toBeUndefined();
 
@@ -967,6 +972,40 @@ describe('action cards (guide-in-ask board 02 ①)', () => {
     expect(copied).toEqual(['codex login --device-auth']);
     expect(button('Copied')).toBeDefined();
     expect(posts).toEqual([]);
+  });
+});
+
+describe("the time on the panel's cards", () => {
+  it.each([
+    ['en', '2:25 AM'],
+    ['zh-Hans', '02:25'],
+  ])('in %s, is %s on the reply, feedback, collected checks and applied change cards', async (language, time) => {
+    const at = new Date(2026, 10, 26, 2, 25).toISOString();
+    const report = { askId: 's-ask', feedbackId: 'f-time', title: 'Merge spins', status: 'planned' as const };
+    ask(
+      [
+        said('user', 'Reply?'), { ...said('assistant', 'Reply.'), card: { kind: 'reply-feedback', replyId: 'p-time', feedbackId: null, note: 'It works.' } },
+        said('user', 'Report?'), { ...said('assistant', 'Report.'), card: { kind: 'send-feedback', feedbackId: 'f-time', feedback: 'bug', title: 'Merge spins', report: 'It spins' } },
+        said('user', 'Change?'), { ...said('assistant', 'Change.'), card: { kind: 'change-setting', actionId: 'a-time' } },
+      ],
+      'answered',
+      [{ id: 'c-time', machineId: 'r-build', machine: 'build-box', state: 'collected', askedAt: AT, collectedAt: at, results: [] }],
+    );
+    conversation = {
+      ...conversation,
+      replies: [{ id: 'p-time', state: 'sent', note: 'It works.', report, choices: [], sentAt: at }],
+      feedback: [{ id: 'f-time', state: 'sent', feedback: 'bug', title: 'Merge spins', report: 'It spins', attachmentIds: [], receivable: true, sentAt: at, status: 'new', updates: [] }],
+      actions: [{ id: 'a-time', kind: 'change-setting', state: 'approved', title: 'Model routing On → Off', reason: '', decidedAt: at, setting: { key: 'modelRouting', title: 'Model routing', path: '/settings/model-routing', link: 'orbit-settings:modelRouting', from: true, to: false } }],
+    };
+    if (language !== 'en') {
+      localStorage.setItem(UI_LANGUAGE_STORAGE_KEY, language);
+      doors = (url) => (url === '/api/users/me' ? [200, { id: 'u1', email: 'ada@example.com', name: 'Ada', createdAt: '', role: 'MEMBER', preferences: { uiLanguage: language } }] : null);
+    }
+    await mount('/', { askSession: 's-ask' });
+    const shown = (selector: string) => pane().querySelector(selector)?.textContent?.match(/\d+:\d\d( [AP]M)?/u)?.[0];
+    for (const selector of ['[data-guide-reply="sent"] .guide-card-tag', '.guide-feedback-when', '.guide-check-heading', '[data-guide-action]']) {
+      await vi.waitFor(() => expect(shown(selector), selector).toBe(time));
+    }
   });
 });
 

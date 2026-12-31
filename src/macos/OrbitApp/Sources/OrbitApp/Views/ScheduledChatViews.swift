@@ -192,7 +192,7 @@ struct ScheduledChatButton: View {
         if let chat = app.scheduledChat {
             let counts = chat.chatButtonCounts(ScheduledChatLogic.scope)
             PageChatButton(
-                open: chat.presented && !chat.asSheet,
+                open: app.pageChatShowing(chat) && !chat.asSheet,
                 working: counts.working,
                 needsYouCount: counts.needsYou,
                 compact: glyphOnly,
@@ -201,7 +201,7 @@ struct ScheduledChatButton: View {
                 countAccessibilityLabel: ScheduledChatCopy.waiting(counts.needsYou, l10n: l10n),
                 identifier: "scheduled-chat-button"
             ) {
-                chat.toggleScheduled()
+                app.pressPageChatButton(chat, scope: ScheduledChatLogic.scope)
             }
         }
     }

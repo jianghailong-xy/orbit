@@ -1,0 +1,506 @@
+package io.orbitd.android.assistant
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.center
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.toOffset
+import io.orbitd.android.R
+import io.orbitd.android.attachments.ImageViewerPage
+import io.orbitd.android.composer.StagedAttachment
+import io.orbitd.android.composer.attachmentThumb
+import io.orbitd.android.core.assistant.AssistantAction
+import io.orbitd.android.core.assistant.AssistantCard
+import io.orbitd.android.core.assistant.AssistantCheck
+import io.orbitd.android.core.assistant.AssistantCheckOffer
+import io.orbitd.android.core.assistant.AssistantCheckResult
+import io.orbitd.android.core.assistant.AssistantFeedback
+import io.orbitd.android.core.assistant.AssistantFeedbackUpdate
+import io.orbitd.android.core.assistant.AssistantLogic
+import io.orbitd.android.core.cards.SettingsFromConversation
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Server
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
+import io.orbitd.android.ui.LocalOrbitColors
+import java.time.Instant
+import kotlinx.coroutines.delay
+
+// The cards under an answer (web GuideActions.tsx, GuideChecks.tsx, GuideFeedback.tsx). Nothing is changed, collected or sent until its
+// button is pressed.
+
+@Composable
+internal fun CardNote(text: String, modifier: Modifier = Modifier) =
+    Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+@Composable
+internal fun AssistantError(text: String, modifier: Modifier = Modifier) =
+    Text(text, modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+
+/** The board's card: a head with its [tag], the body, and the buttons at the end under a line. */
+@Composable
+private fun CardFrame(title: String, testTag: String, tag: (@Composable () -> Unit)? = null, titleColor: Color = Color.Unspecified, error: String? = null,
+    actions: (@Composable RowScope.() -> Unit)? = null, body: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    val line = assistantTones().line
+    Column(Modifier.fillMaxWidth().clip(shape).border(1.dp, line, shape).testTag(testTag)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, Modifier.weight(1f).semantics { heading() }, color = titleColor, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+            tag?.invoke()
+        }
+        HorizontalDivider(color = line)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            body()
+            error?.let { AssistantError(it) }
+        }
+        if (actions != null) {
+            HorizontalDivider(color = line)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically, content = actions)
+        }
+    }
+}
+
+/** The small grey words at a card's head: who proposed or drafted it. */
+@Composable
+private fun CardTag(text: String) = Text(text, Modifier.background(assistantTones().bubble, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
+    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+@Composable
+private fun QuietButton(label: String, enabled: Boolean, tag: String, press: () -> Unit) =
+    TextButton(press, Modifier.testTag(tag), enabled = enabled, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)) { Text(label) }
+
+@Composable
+private fun MainButton(label: String, enabled: Boolean, tag: String, press: () -> Unit) =
+    Button(press, Modifier.testTag(tag), enabled = enabled, contentPadding = PaddingValues(horizontal = 20.dp)) { Text(label) }
+
+@Composable
+private fun LinkButton(label: String, enabled: Boolean, tag: String, press: () -> Unit) =
+    TextButton(press, Modifier.testTag(tag), enabled = enabled, contentPadding = PaddingValues(horizontal = 10.dp)) { Text(label) }
+
+/** A command to run by hand: copying it is all this card does. */
+@Composable
+internal fun CommandCard(card: AssistantCard.CopyCommand) {
+    val l10n = LocalOrbitL10n.current
+    val context = LocalContext.current
+    var copied by remember(card) { mutableStateOf(false) }
+    CardFrame(card.title, "assistant-command", actions = {
+        MainButton(l10n.t(if (copied) Common.guideCopied else Common.guideCopyCommand), enabled = true, "assistant-copy") {
+            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(card.title, card.command))
+            copied = true
+        }
+    }) {
+        CodeLines(card.command)
+        if (card.note.isNotBlank()) CardNote(card.note)
+    }
+}
+
+@Composable
+private fun CodeLines(text: String) = Text(text, Modifier.fillMaxWidth().background(assistantTones().bubble, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 8.dp),
+    fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 17.sp)
+
+/**
+ * A change that waits for the person, or had their decision: a setting, or a failed session's last message to send again. Only a
+ * change this build can show has Apply; an applied setting can be undone, the person's own save of the value it replaced.
+ */
+@Composable
+internal fun ActionCard(store: AssistantStore, id: String, action: AssistantAction, links: AssistantLinks) {
+    val l10n = LocalOrbitL10n.current
+    val setting = action.setting
+    val resend = action.resend
+    val busy = store.pressing[action.id] == true
+    val error = store.failures[action.id]
+    val name = setting?.let { set -> if (SettingsFromConversation.place(set.key) != null) SettingsFromConversation.title(set.key, l10n) else set.title }
+    fun value(of: kotlinx.serialization.json.JsonElement) = SettingsFromConversation.valueLabel(setting!!.key, of, l10n)
+    if (action.state == "approved") {
+        val place = setting?.let { SettingsFromConversation.place(it.key) }
+        CardFrame(when { setting != null -> l10n.t(Common.guideChanged); resend != null -> l10n.t(Common.guideSentAgain); else -> action.title },
+            "assistant-action:approved", titleColor = LocalOrbitColors.current.success, error = error, actions = setting?.let { set -> {
+                if (action.id in store.undone) CardNote(l10n.t(Sessions.approvalSettingsUndone), Modifier.padding(horizontal = 10.dp))
+                else LinkButton(l10n.t(Common.undo), !busy, "assistant-undo") { store.undo(id, action, set) }
+                if (place != null) LinkButton(l10n.t(Sessions.approvalSettingsOpen), true, "assistant-open-setting") { links.follow("orbit-settings:${set.key}") }
+            } }) {
+            if (setting != null) SettingLine(name!!, value(setting.to))
+            resend?.let { Text(it.sessionTitle, style = MaterialTheme.typography.bodyMedium) }
+            CardNote(l10n.t(Sessions.approvalRecordApproved, mapOf("time" to AssistantLogic.saidAt(action.decidedAt, Instant.now(), l10n))))
+        }
+        return
+    }
+    CardFrame(when { setting != null -> l10n.t(Common.guideChangeSetting); resend != null -> l10n.t(Common.guideResendLast); else -> action.title },
+        "assistant-action:${action.state}", tag = { CardTag(l10n.t(Common.guideProposed)) }, error = error,
+        actions = if (action.state != "pending" || !action.shown) null else ({
+            QuietButton(l10n.t(Common.dismiss), !busy, "assistant-dismiss") { store.dismiss(id, action) }
+            MainButton(l10n.t(if (resend != null) Common.guideResend else Sessions.ownerRequestApply), !busy, "assistant-apply") { store.approve(id, action) }
+        })) {
+        if (setting != null) SettingLine(name!!, "${value(setting.from)} → ${value(setting.to)}")
+        if (resend != null) {
+            Text(resend.sessionTitle, style = MaterialTheme.typography.bodyMedium)
+            CodeLines(resend.text)
+        }
+        if (action.reason.isNotBlank()) CardNote(l10n.t(Common.guideReason, mapOf("reason" to action.reason)))
+        when (action.state) {
+            "dismissed" -> CardNote(l10n.t(Common.guideDismissed))
+            "stale" -> CardNote(l10n.t(if (resend != null) Common.guideResendStale else Common.guideSettingStale))
+        }
+    }
+}
+
+@Composable
+private fun SettingLine(name: String, value: String) = Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+    Text(value, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End)
+}
+
+/** The checks offered on one machine: the person ticks the ones they want, and Collect asks the machine. */
+@Composable
+internal fun CheckOfferCard(store: AssistantStore, id: String, offer: AssistantCheckOffer) {
+    val l10n = LocalOrbitL10n.current
+    val key = AssistantStore.offerKey(id, offer)
+    if (key in store.closedOffers) return
+    val machine = mapOf("machine" to offer.machine)
+    if (offer.unavailable != null) {
+        val outdated = offer.unavailable == "outdated"
+        CardFrame(l10n.t(if (outdated) Common.guideMachineOutdated else Common.guideMachineOffline, machine), "assistant-offer:${offer.unavailable}") {
+            CardNote(l10n.t(if (outdated) Common.guideMachineOutdatedDetail else Common.guideMachineOfflineDetail))
+        }
+        return
+    }
+    var chosen by rememberSaveable(key) { mutableStateOf(offer.items.filter { it.selected }.map { it.key }) }
+    val busy = store.pressing[key] == true
+    CardFrame(l10n.t(Common.guideCheckMachine, machine), "assistant-offer", error = store.failures[key], actions = {
+        QuietButton(l10n.t(Common.cancel), !busy, "assistant-offer-cancel") { store.closedOffers += key }
+        MainButton(l10n.t(if (busy) Common.guideAsking else Common.guideCollect), !busy && chosen.isNotEmpty(), "assistant-collect") {
+            store.collect(id, offer, offer.items.filter { it.key in chosen })
+        }
+    }) {
+        CardNote(l10n.t(Common.guideCheckMachineDesc, machine))
+        val group = l10n.t(Common.guideChecksOn, machine)
+        Column(Modifier.semantics { contentDescription = group }) {
+            offer.items.forEach { item ->
+                val on = item.key in chosen
+                Row(Modifier.fillMaxWidth().toggleable(on, enabled = !busy, role = Role.Checkbox) { chosen = if (it) chosen + item.key else chosen - item.key }
+                    .padding(vertical = 8.dp).testTag("assistant-check-item:${item.name}"), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Checkbox(on, onCheckedChange = null, enabled = !busy)
+                    Column(Modifier.weight(1f)) {
+                        Text(item.label, style = MaterialTheme.typography.bodyMedium)
+                        if (item.note.isNotBlank()) CardNote(item.note)
+                    }
+                }
+            }
+        }
+        CardNote(l10n.t(Common.guideCollectPrivacy))
+    }
+}
+
+/** One collection: waiting on the machine, collected and read before it is sent, or sent. Only Send to the assistant sends it. */
+@Composable
+internal fun CheckCard(store: AssistantStore, id: String, check: AssistantCheck, busy: Boolean) {
+    val l10n = LocalOrbitL10n.current
+    val pressing = store.pressing[check.id] == true
+    val error = store.failures[check.id]
+    val said = mapOf("machine" to check.machine, "time" to AssistantLogic.saidAt(check.collectedAt, Instant.now(), l10n))
+    when (check.state) {
+        "collecting" -> CardFrame(l10n.t(Common.guideCheckMachine, mapOf("machine" to check.machine)), "assistant-check:collecting", error = error,
+            actions = { QuietButton(l10n.t(Common.cancel), !pressing, "assistant-check-discard") { store.discardChecks(id, check.id) } }) {
+            Row(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                CardNote(l10n.t(Common.guideCollecting, mapOf("machine" to check.machine)))
+            }
+        }
+        "collected" -> CardFrame(l10n.t(Common.guideChecksCollected, said), "assistant-check:collected", error = error, actions = {
+            QuietButton(l10n.t(Common.guideDiscard), !pressing, "assistant-check-discard") { store.discardChecks(id, check.id) }
+            MainButton(l10n.t(Common.guideSendChecks), !pressing && !busy, "assistant-check-send") { store.sendChecks(id, check.id) }
+        }) { check.results.forEach { key(it.key) { CheckResult(it) } } }
+        // Sent: one quiet line (the board's "✓ …"), and what went under View.
+        else -> Column(Modifier.testTag("assistant-check:sent"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            var open by rememberSaveable(check.id) { mutableStateOf(false) }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(painterResource(R.drawable.ic_check), null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                CardNote(l10n.t(Common.guideChecksSent, said), Modifier.weight(1f))
+                LinkButton(l10n.t(if (open) Common.guideHide else Common.guideView), true, "assistant-check-view") { open = !open }
+            }
+            if (open) check.results.forEach { key(it.key) { CheckResult(it) } }
+        }
+    }
+}
+
+/** One collected check: its name, the line that says most, and the whole of it under View. */
+@Composable
+private fun CheckResult(result: AssistantCheckResult) {
+    val l10n = LocalOrbitL10n.current
+    var open by rememberSaveable { mutableStateOf(false) }
+    val log = result.name == "runner-log"
+    val lines = when { result.refused != null -> emptyList(); log -> result.lines; else -> AssistantLogic.factLines(result.facts) }
+    Column(Modifier.testTag("assistant-result:${result.name}"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(if (log && result.refused == null) l10n.t(Common.guideLogLines, mapOf("label" to result.label, "count" to lines.size)) else result.label,
+                    style = MaterialTheme.typography.bodyMedium)
+                CardNote(result.refused ?: if (log) lines.lastOrNull() ?: l10n.t(Common.guideNoLines) else lines.joinToString(" · ").ifEmpty { l10n.t(Common.guideNothingFound) })
+            }
+            if (lines.isNotEmpty()) LinkButton(l10n.t(if (open) Common.guideHide else Common.guideView), true, "assistant-result-view:${result.name}") { open = !open }
+        }
+        if (open) CodeLines(lines.joinToString("\n"))
+    }
+}
+
+// ── Send feedback ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+@Composable
+internal fun FeedbackCard(store: AssistantStore, id: String, card: AssistantFeedback, cards: List<AssistantFeedback>, page: String?, view: ViewImages) {
+    val edit = store.report(card)
+    when {
+        card.state == "sent" -> SentFeedback(store, id, card, view)
+        edit.closed -> {}
+        AssistantLogic.foldsDraft(card, cards, edit.opened) -> EarlierDraft { store.editReport(card) { it.copy(opened = true) } }
+        else -> OfferedFeedback(store, id, card, page, view)
+    }
+}
+
+@Composable
+private fun kindName(kind: String) = LocalOrbitL10n.current.t(if (kind == "request") Common.feedbackRequest else Common.feedbackBug)
+
+private fun statusName(status: String, l10n: OrbitL10n) = when (status) {
+    "new" -> l10n.t(Common.feedbackStatusNew)
+    "planned" -> l10n.t(Common.feedbackStatusPlanned)
+    "resolved" -> l10n.t(Common.feedbackStatusResolved)
+    "declined" -> l10n.t(Common.feedbackStatusDeclined)
+    else -> status
+}
+
+/** The headings the server writes in a report, bold where they stand; the sender's language may be another than the reader's. */
+private val REPORT_HEADINGS = listOf(Server.feedbackDid, Server.feedbackHappened, Server.feedbackExpected, Server.feedbackWhere, Server.feedbackOften,
+    Server.feedbackDifficulty, Server.feedbackWish)
+
+@Composable
+private fun ReportText(report: String) {
+    val l10n = LocalOrbitL10n.current
+    val headings = remember(l10n) { REPORT_HEADINGS.flatMap { listOf(l10n.t(it), OrbitL10n(UiLanguage.EN).t(it)) }.toSet() }
+    Text(buildAnnotatedString {
+        report.split("\n").forEachIndexed { i, line ->
+            if (i > 0) append("\n")
+            if (line in headings) withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(line) } else append(line)
+        }
+    }, style = MaterialTheme.typography.bodyMedium)
+}
+
+/** One line in place of a draft the conversation has a later card for. */
+@Composable
+private fun EarlierDraft(show: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
+    val line = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
+    Row(Modifier.fillMaxWidth().drawBehind {
+        drawRoundRect(line, cornerRadius = CornerRadius(16.dp.toPx()), style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))))
+    }.padding(start = 14.dp, end = 4.dp).testTag("assistant-feedback:earlier"), verticalAlignment = Alignment.CenterVertically) {
+        CardNote(l10n.t(Common.feedbackEarlierDraft), Modifier.weight(1f))
+        LinkButton(l10n.t(Common.feedbackEarlierShow), true, "assistant-feedback-earlier-show", show)
+    }
+}
+
+/** The report the assistant drafted: the person reads it and what goes with it, may edit it, and confirms before anything is sent. */
+@Composable
+private fun OfferedFeedback(store: AssistantStore, id: String, card: AssistantFeedback, page: String?, view: ViewImages) {
+    val l10n = LocalOrbitL10n.current
+    val edit = store.report(card)
+    val busy = store.pressing[card.id] == true
+    val error = store.failures[card.id]
+    val images = card.attachmentIds.filterNot { it in edit.leftOut }
+    CardFrame(l10n.t(Common.feedbackHead), "assistant-feedback:offered", tag = { CardTag(l10n.t(Common.feedbackDrafted)) }, error = error, actions = {
+        QuietButton(l10n.t(Common.dismiss), !busy, "assistant-feedback-dismiss") { store.editReport(card) { it.copy(closed = true) } }
+        QuietButton(l10n.t(if (edit.editing) Common.done else Common.edit), !busy && !(edit.editing && edit.empty), "assistant-feedback-edit") {
+            store.editReport(card) { it.copy(editing = !it.editing) }
+        }
+        MainButton(l10n.t(if (error != null) Common.feedbackTryAgain else Common.feedbackSend), !busy && card.receivable && !edit.empty, "assistant-feedback-send") {
+            store.sendReport(id, card, page != null)
+        }
+    }) {
+        if (edit.editing) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("bug", "request").forEach { kind -> FilterChip(edit.kind == kind, { store.editReport(card) { it.copy(kind = kind) } }, { Text(kindName(kind)) }, enabled = !busy) }
+            }
+            OutlinedTextField(edit.title, { text -> store.editReport(card) { it.copy(title = text.take(AssistantLogic.FEEDBACK_TITLE_CHARS)) } },
+                Modifier.fillMaxWidth().testTag("assistant-feedback-title"), readOnly = busy, label = { Text(l10n.t(Common.feedbackTitleAria)) })
+            OutlinedTextField(edit.report, { text -> store.editReport(card) { it.copy(report = text.take(AssistantLogic.FEEDBACK_REPORT_CHARS)) } },
+                Modifier.fillMaxWidth().testTag("assistant-feedback-report"), readOnly = busy, label = { Text(l10n.t(Common.feedbackReportAria)) }, minLines = 4, maxLines = 16)
+        } else {
+            Text(l10n.t(Common.feedbackSentLine, mapOf("kind" to kindName(edit.kind), "title" to edit.title)), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            ReportText(edit.report)
+        }
+        AssistantImages(store, images, view, remove = { image -> if (!busy) store.editReport(card) { it.copy(leftOut = it.leftOut + image) } })
+        HorizontalDivider(color = assistantTones().line)
+        Text(l10n.t(if (card.receivable) Common.feedbackGoesToAdmins else Common.feedbackNoAdmin), style = MaterialTheme.typography.bodyMedium)
+        CardNote(l10n.t(Common.feedbackSendsYou))
+        if (page != null) Row(Modifier.fillMaxWidth().toggleable(edit.includePage, enabled = !busy, role = Role.Checkbox) { on -> store.editReport(card) { it.copy(includePage = on) } }
+            .heightIn(min = 40.dp).testTag("assistant-feedback-page"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Checkbox(edit.includePage, onCheckedChange = null, enabled = !busy)
+            CardNote(l10n.t(Common.feedbackSendsPage, mapOf("page" to page)))
+        }
+        CardNote(l10n.t(if (images.isNotEmpty()) Common.feedbackSendsOnlyImages else Common.feedbackSendsOnly))
+    }
+}
+
+/** A sent report: where it stands, what the admins said since with the newest first, and its words as they went. */
+@Composable
+private fun SentFeedback(store: AssistantStore, id: String, card: AssistantFeedback, view: ViewImages) {
+    val l10n = LocalOrbitL10n.current
+    var open by rememberSaveable(card.id) { mutableStateOf(false) }
+    var all by rememberSaveable(card.id) { mutableStateOf(false) }
+    // Which updates were unread when the card was drawn: their dots stay while the person reads.
+    val fresh = remember(card.id) { mutableStateListOf<String>() }
+    val unread = card.updates.filterNot { it.read }.map { it.id }
+    LaunchedEffect(unread) { fresh += unread - fresh.toSet() }
+    val toSee = AssistantLogic.updateToSee(card)?.id
+    var onScreen by remember(card.id) { mutableStateOf<String?>(null) }
+    val sees = toSee != null && onScreen == toSee
+    // Not in passing: a conversation is drawn at its top before it scrolls to its end.
+    LaunchedEffect(toSee, sees) { if (sees) { delay(SEEN_MS); store.readUpdates(id, card) } }
+    fun at(time: String?) = AssistantLogic.saidAt(time, Instant.now(), l10n)
+    val (shown, earlier) = AssistantLogic.updates(card, fresh, all)
+    val shape = RoundedCornerShape(16.dp)
+    val line = assistantTones().line
+    Column(Modifier.fillMaxWidth().clip(shape).border(1.dp, line, shape).testTag("assistant-feedback:sent")) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(UPDATE_GAP)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.weight(1f)) {
+                    CardNote(l10n.t(if (card.feedback == "request") Common.feedbackYourRequest else Common.feedbackYourBug))
+                    Text(card.title, Modifier.semantics { heading() }, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                }
+                card.status?.let { StatusTag(it) }
+            }
+            shown.forEachIndexed { i, update ->
+                key(update.id) {
+                    val last = i == shown.lastIndex
+                    FeedbackUpdate(update, at(update.at), !update.read || update.id in fresh, last,
+                        // On screen: its middle is inside what the conversation's scrolling leaves visible.
+                        if (update.id == toSee) Modifier.onGloballyPositioned {
+                            onScreen = update.id.takeIf { _ -> it.boundsInWindow().contains(it.localToWindow(it.size.center.toOffset())) }
+                        } else Modifier) {
+                        if (last && earlier > 0) LinkButton(l10n.t(Common.feedbackEarlier, mapOf("count" to earlier)), true, "assistant-feedback-all") { all = true }
+                    }
+                }
+            }
+        }
+        HorizontalDivider(color = line)
+        Column(Modifier.padding(start = 14.dp, end = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CardNote(l10n.t(Common.feedbackSentAt, mapOf("time" to at(card.sentAt))), Modifier.weight(1f))
+                LinkButton(l10n.t(if (open) Common.feedbackHideSent else Common.feedbackShowSent), true, "assistant-feedback-show") { open = !open }
+            }
+            if (open) Column(Modifier.padding(end = 10.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ReportText(card.report); AssistantImages(store, card.attachmentIds, view)
+            }
+        }
+    }
+}
+
+/** Where a report stands. While nobody has decided on it, that it was sent. */
+@Composable
+private fun StatusTag(status: String) {
+    val l10n = LocalOrbitL10n.current
+    val ink = when (status) {
+        "planned" -> LocalOrbitColors.current.needsYou
+        "resolved" -> LocalOrbitColors.current.success
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Text(if (status == "new") l10n.t(Common.feedbackSent) else statusName(status, l10n),
+        Modifier.background(ink.copy(alpha = 0.13f), CircleShape).padding(horizontal = 10.dp, vertical = 2.dp).testTag("assistant-feedback-status"), fontSize = 12.sp, color = ink)
+}
+
+private val UPDATE_GAP = 10.dp
+private const val SEEN_MS = 300L
+
+/** One update, at a dot on the line that joins it to the [last]; the dot is red while the person has not read it. */
+@Composable
+private fun FeedbackUpdate(update: AssistantFeedbackUpdate, time: String, unread: Boolean, last: Boolean, modifier: Modifier, more: @Composable () -> Unit) {
+    val l10n = LocalOrbitL10n.current
+    val line = assistantTones().line
+    val dot = if (unread) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+    val marked = update.status?.let { l10n.t(Common.feedbackMarked, mapOf("status" to statusName(it, l10n))) }
+    Box(modifier.fillMaxWidth().testTag("assistant-feedback-update").drawBehind {
+        val x = 3.5.dp.toPx()
+        if (!last) drawLine(line, Offset(x, 19.dp.toPx()), Offset(x, size.height + (UPDATE_GAP + 4.dp).toPx()), 1.dp.toPx())
+        drawCircle(dot, x, Offset(x, 10.dp.toPx()))
+    }) {
+        if (unread) { val name = l10n.t(Common.feedbackNew); Box(Modifier.padding(top = 6.dp).size(7.dp).semantics { contentDescription = name }) }
+        Column(Modifier.padding(start = 16.dp)) {
+            (update.note ?: marked)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CardNote(listOfNotNull(time.ifEmpty { null }, marked?.takeIf { update.note != null }).joinToString(" · "), Modifier.weight(1f, fill = false))
+                more()
+            }
+        }
+    }
+}
+
+/** Images of a message or a report, by id: each opens full screen, and with [remove] can be left out. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun AssistantImages(store: AssistantStore, ids: List<String>, view: ViewImages, remove: ((String) -> Unit)? = null) {
+    if (ids.isEmpty()) return
+    val l10n = LocalOrbitL10n.current
+    val name = l10n.t(Sessions.composerMenuImage)
+    val pages = ids.map { id -> ImageViewerPage(id, name, "image/png") { store.image(id) } }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ids.forEachIndexed { i, id ->
+            key(id) {
+                val thumb = attachmentThumb(StagedAttachment(id, name, "image/png", size = 1), store::image)
+                Box(Modifier.size(56.dp)) {
+                    Box(Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                        .clickable(role = Role.Button) { view(pages, i) }.semantics { contentDescription = name }.testTag("assistant-image")) {
+                        thumb?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                    }
+                    if (remove != null) Box(Modifier.align(Alignment.TopEnd).size(28.dp).clip(CircleShape).clickable(role = Role.Button) { remove(id) }
+                        .testTag("assistant-image-remove"), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(18.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape), contentAlignment = Alignment.Center) {
+                            Icon(painterResource(R.drawable.ic_close), l10n.t(Common.feedbackRemoveImage), Modifier.size(10.dp), tint = Color.White)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

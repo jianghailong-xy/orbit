@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { HelpArticleMeta } from '@orbit/shared';
+import { createTranslator, type HelpArticleMeta, type UiLanguage } from '@orbit/shared';
+import { messages as chineseMessages } from '@orbit/shared/i18n/zh-Hans';
+import { englishTranslator } from '../localeState';
 import { forThisPage, getStartedArticles, highlightPieces, routeLabel, routeMatches } from './drawerArticles';
 
 const meta = (slug: string, over: Partial<HelpArticleMeta> = {}): HelpArticleMeta => ({
@@ -80,8 +82,26 @@ describe('highlightPieces', () => {
 });
 
 describe('routeLabel', () => {
-  it('names the page from its first words', () => {
-    expect(routeLabel('/settings/machines/0196f000')).toBe('Settings → Machines');
-    expect(routeLabel('/')).toBe('Home');
+  const english = { resolved: 'en' as UiLanguage, t: englishTranslator.t };
+  const chinese = { resolved: 'zh-Hans' as UiLanguage, t: createTranslator('zh-Hans', chineseMessages).t };
+
+  it.each([
+    ['/', 'Home', '首页'],
+    ['/workspaces', 'Workspaces', '工作区'],
+    ['/workspaces/34Ab/sessions/35Cd', 'Workspaces', '工作区'],
+    ['/tasks', 'Tasks', '任务'],
+    ['/settings/general', 'Settings → General', '设置 → 通用'],
+    ['/settings/machines/0196f000', 'Settings → Machines', '设置 → 机器'],
+    ['/settings/access-tokens', 'Settings → Access tokens', '设置 → 访问令牌'],
+    ['/admin/sign-in', 'Admin → Sign in', '管理 → 登录'],
+  ])('names %s in the person’s language', (pathname, en, zh) => {
+    expect(routeLabel(pathname, english)).toBe(en);
+    expect(routeLabel(pathname, chinese)).toBe(zh);
+  });
+
+  it('keeps the address’s own word where no title is known', () => {
+    for (const locale of [english, chinese]) expect(routeLabel('/infrastructure', locale)).toBe('Infrastructure');
+    expect(routeLabel('/constructor', chinese)).toBe('Constructor');
+    expect(routeLabel('/settings/team/members', chinese)).toBe('设置 → Team');
   });
 });

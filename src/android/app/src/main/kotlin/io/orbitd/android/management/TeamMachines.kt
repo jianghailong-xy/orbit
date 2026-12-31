@@ -43,8 +43,8 @@ internal object TeamMachines {
     /** The member it is assigned to, or null for nobody. */
     fun holder(runner: JsonObject): JsonObject? = runner.obj("assignedTo")
 
-    /** A Cloud Machine assigned to somebody other than the reader, whose own is [ownId]. */
-    fun isAnothers(runner: JsonObject, ownId: String?) = holder(runner) != null && !ObjectId.same(runner.text("id"), ownId)
+    /** A Cloud Machine assigned to somebody other than [readerId]. */
+    fun isAnothers(runner: JsonObject, readerId: String?) = holder(runner) != null && notTheReaders(runner, readerId)
 
     /** A team's Cloud Machine that is not assigned to [readerId], nobody's included. */
     fun notTheReaders(runner: JsonObject, readerId: String?) =

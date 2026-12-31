@@ -344,7 +344,7 @@ private fun LoginHeader(compact: Boolean, openServer: () -> Unit) {
     val l10n = LocalOrbitL10n.current
     val welcome = l10n.t(Auth.welcomeBack)
     // An invitation a link opened waits for this sign-in.
-    val subtitle = if (io.orbitd.android.teams.LocalAccountsStore.current?.invite != null) io.orbitd.android.core.teams.TeamAccounts.InviteCopy.SIGN_IN
+    val subtitle = if (io.orbitd.android.teams.LocalAccountsStore.current?.invite != null) io.orbitd.android.core.teams.TeamAccounts.InviteCopy.signIn(l10n)
         else l10n.t(Auth.signInSubtitle)
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     if (compact) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {

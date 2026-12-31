@@ -61,6 +61,9 @@ internal object Ink {
     @Composable fun tone(tone: String?) = when (tone) { "ok" -> green; "warn" -> amber; "bad" -> red; else -> muted }
 }
 
+/** The colour of a form section's own text where it is not the group's grey: a machine's pages name their rows in the main one, as iOS does. */
+internal val LocalFormInk = compositionLocalOf { Color.Unspecified }
+
 /** A grouped form section: header (and its trailing note), the card, and the footer under it — words, or [footerContent]. */
 @Composable
 internal fun FormSection(header: String? = null, trailing: String? = null, footer: String? = null,
@@ -72,7 +75,8 @@ internal fun FormSection(header: String? = null, trailing: String? = null, foote
             color = headerColor.takeOrElse { MaterialTheme.colorScheme.onSurfaceVariant })
         trailing?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }
     } else Spacer(Modifier.height(16.dp))
-    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant,
+        contentColor = LocalFormInk.current.takeOrElse { MaterialTheme.colorScheme.onSurfaceVariant }, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), content = content)
     }
     footer?.let { Text(it, Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp), style = MaterialTheme.typography.bodySmall,

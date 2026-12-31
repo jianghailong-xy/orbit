@@ -530,6 +530,10 @@ object Server {
     const val errFeedbackUpdateLimit = "server.errFeedbackUpdateLimit"
     const val helpAskReplyDraftFailed = "server.helpAskReplyDraftFailed"
     const val errFeedbackReplyLimit = "server.errFeedbackReplyLimit"
+    const val errFeedbackLinkInvalid = "server.errFeedbackLinkInvalid"
+    const val errFeedbackLinkStoppedAdmin = "server.errFeedbackLinkStoppedAdmin"
+    const val errFeedbackLinkStoppedSession = "server.errFeedbackLinkStoppedSession"
+    const val errFeedbackLinkStoppedShared = "server.errFeedbackLinkStoppedShared"
 }
 
 private fun putServerEn0(m: MutableMap<String, List<Node>>) {
@@ -1074,9 +1078,13 @@ private fun putServerEn5(m: MutableMap<String, List<Node>>) {
     m["server.errFeedbackUpdateLimit"] = listOf(Node.Text("Agents can add "), Node.Arg("count"), Node.Text(" updates a day to one report. Try again tomorrow."))
     m["server.helpAskReplyDraftFailed"] = listOf(Node.Text("The reply could not be drafted. Ask again to retry."))
     m["server.errFeedbackReplyLimit"] = listOf(Node.Text("You can add "), Node.Arg("count"), Node.Text(" replies a day to one report. Try again tomorrow."))
+    m["server.errFeedbackLinkInvalid"] = listOf(Node.Text("This token is not valid or has expired. Ask the administrator to attach the report again."))
+    m["server.errFeedbackLinkStoppedAdmin"] = listOf(Node.Text("Whoever gave you this report is no longer an administrator."))
+    m["server.errFeedbackLinkStoppedSession"] = listOf(Node.Text("The session this report was given to is completed or deleted."))
+    m["server.errFeedbackLinkStoppedShared"] = listOf(Node.Text("This session is shared or has guests, so it cannot write to the report. The administrator can write the update on the report's page."))
 }
 
-internal val serverEn: Map<String, List<Node>> = buildMap(526) {
+internal val serverEn: Map<String, List<Node>> = buildMap(530) {
     putServerEn0(this)
     putServerEn1(this)
     putServerEn2(this)
@@ -1627,9 +1635,13 @@ private fun putServerZhHans5(m: MutableMap<String, List<Node>>) {
     m["server.errFeedbackUpdateLimit"] = listOf(Node.Text("智能体每天最多可以给一条反馈添加 "), Node.Arg("count"), Node.Text(" 条进展。请明天再试。"))
     m["server.helpAskReplyDraftFailed"] = listOf(Node.Text("无法起草回复。请再试一次。"))
     m["server.errFeedbackReplyLimit"] = listOf(Node.Text("你每天最多可以在一条反馈里回复 "), Node.Arg("count"), Node.Text(" 次。请明天再试。"))
+    m["server.errFeedbackLinkInvalid"] = listOf(Node.Text("此令牌无效或已过期。请让管理员重新附上这份报告。"))
+    m["server.errFeedbackLinkStoppedAdmin"] = listOf(Node.Text("把这份报告交给你的那个人已不是管理员。"))
+    m["server.errFeedbackLinkStoppedSession"] = listOf(Node.Text("附上这份报告的那次会话已结束或已删除。"))
+    m["server.errFeedbackLinkStoppedShared"] = listOf(Node.Text("这次会话已分享或有访客，因此无法写入报告。管理员可以在报告页面上撰写进展。"))
 }
 
-internal val serverZhHans: Map<String, List<Node>> = buildMap(526) {
+internal val serverZhHans: Map<String, List<Node>> = buildMap(530) {
     putServerZhHans0(this)
     putServerZhHans1(this)
     putServerZhHans2(this)

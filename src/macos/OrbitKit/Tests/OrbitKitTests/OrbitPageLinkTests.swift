@@ -29,6 +29,7 @@ final class OrbitPageLinkTests: XCTestCase {
     func testOnePageOfASection() {
         XCTAssertEqual(page("/runners/HPC1"), .machine("HPC1"))
         XCTAssertEqual(page("/settings/machines/HPC1"), .machine("HPC1"))
+        XCTAssertEqual(page("/settings/machines"), .section(.runners))
         XCTAssertEqual(page("/runners/HPC1/new"), .newSessionOnMachine("HPC1"))
         XCTAssertEqual(page("/projects/\(projectID)/tasks/\(taskID)"), .task(taskID))
         XCTAssertEqual(page("/wiki/orbit/e/34UDFnrgM4q5oGQloG3uq"), .wikiEntry("34UDFnrgM4q5oGQloG3uq"))

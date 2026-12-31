@@ -527,10 +527,14 @@ extension OrbitL10n {
         public static let errFeedbackUpdateLimit = "server.errFeedbackUpdateLimit"
         public static let helpAskReplyDraftFailed = "server.helpAskReplyDraftFailed"
         public static let errFeedbackReplyLimit = "server.errFeedbackReplyLimit"
+        public static let errFeedbackLinkInvalid = "server.errFeedbackLinkInvalid"
+        public static let errFeedbackLinkStoppedAdmin = "server.errFeedbackLinkStoppedAdmin"
+        public static let errFeedbackLinkStoppedSession = "server.errFeedbackLinkStoppedSession"
+        public static let errFeedbackLinkStoppedShared = "server.errFeedbackLinkStoppedShared"
     }
 
     static let serverEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 526)
+        var m = [String: [Node]](minimumCapacity: 530)
         fillServerEn0(&m)
         fillServerEn1(&m)
         fillServerEn2(&m)
@@ -1082,10 +1086,14 @@ extension OrbitL10n {
         m["server.errFeedbackUpdateLimit"] = [.text("Agents can add "), .arg("count"), .text(" updates a day to one report. Try again tomorrow.")]
         m["server.helpAskReplyDraftFailed"] = [.text("The reply could not be drafted. Ask again to retry.")]
         m["server.errFeedbackReplyLimit"] = [.text("You can add "), .arg("count"), .text(" replies a day to one report. Try again tomorrow.")]
+        m["server.errFeedbackLinkInvalid"] = [.text("This token is not valid or has expired. Ask the administrator to attach the report again.")]
+        m["server.errFeedbackLinkStoppedAdmin"] = [.text("Whoever gave you this report is no longer an administrator.")]
+        m["server.errFeedbackLinkStoppedSession"] = [.text("The session this report was given to is completed or deleted.")]
+        m["server.errFeedbackLinkStoppedShared"] = [.text("This session is shared or has guests, so it cannot write to the report. The administrator can write the update on the report's page.")]
     }
 
     static let serverZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 526)
+        var m = [String: [Node]](minimumCapacity: 530)
         fillServerZhHans0(&m)
         fillServerZhHans1(&m)
         fillServerZhHans2(&m)
@@ -1637,5 +1645,9 @@ extension OrbitL10n {
         m["server.errFeedbackUpdateLimit"] = [.text("智能体每天最多可以给一条反馈添加 "), .arg("count"), .text(" 条进展。请明天再试。")]
         m["server.helpAskReplyDraftFailed"] = [.text("无法起草回复。请再试一次。")]
         m["server.errFeedbackReplyLimit"] = [.text("你每天最多可以在一条反馈里回复 "), .arg("count"), .text(" 次。请明天再试。")]
+        m["server.errFeedbackLinkInvalid"] = [.text("此令牌无效或已过期。请让管理员重新附上这份报告。")]
+        m["server.errFeedbackLinkStoppedAdmin"] = [.text("把这份报告交给你的那个人已不是管理员。")]
+        m["server.errFeedbackLinkStoppedSession"] = [.text("附上这份报告的那次会话已结束或已删除。")]
+        m["server.errFeedbackLinkStoppedShared"] = [.text("这次会话已分享或有访客，因此无法写入报告。管理员可以在报告页面上撰写进展。")]
     }
 }

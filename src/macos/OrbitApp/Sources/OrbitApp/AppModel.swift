@@ -248,6 +248,10 @@ final class AppModel {
     var settingsPresented: Bool {
         get { nav.settingsPresented }
         set {
+            #if os(iOS)
+            // Whatever goes to a page takes Settings' sheet down by this, and the assistant's covers the page too.
+            closeAssistant()
+            #endif
             if newValue { nav.openSettings() } else { nav.settingsPresented = false }
         }
     }
@@ -286,6 +290,9 @@ final class AppModel {
             // Selecting in a three-column shell replaces the page the detail pane shows; clearing
             // pops the task page that is there — never the directory beneath it.
             if let id = newValue {
+                #if os(macOS)
+                closeMacAssistant()
+                #endif
                 nav.replaceTop(with: .taskDetail(taskID: id))
             } else if case .taskDetail = nav.path.last {
                 nav.pop()
@@ -881,6 +888,8 @@ final class AppModel {
     /// The Scheduled page's chat (board docs/mocks/scheduled-chat/01-board-4.png): the Wiki chat's model and panel,
     /// opened by the page's toolbar button (`ChatOrigin.scheduled`).
     private(set) var scheduledChat: WikiChatModel?
+    /// The Orbit Assistant (`AssistantStore.swift`).
+    private(set) var assistant: AssistantStore?
     /// Warm cache of open consoles + their on-disk transcript store, scoped to this instance.
     private(set) var consoleRegistry: ConsoleRegistry?
     /// What the next cold launch draws first (`persistLaunchSnapshot` / `restoreLaunchSnapshot`),
@@ -1031,6 +1040,13 @@ final class AppModel {
         let scheduledChatModel = WikiChatModel(baseURL: url, tokenStore: tokenStore, origin: .scheduled)
         scheduledChatModel.l10nProvider = { [weak self] in self?.l10n ?? OrbitL10n(.en) }
         scheduledChat = scheduledChatModel
+        assistant?.panel.close()
+        let assistantStore = AssistantStore(api: client, attachments: AttachmentImageStore(baseURL: url, tokenStore: tokenStore, personal: true))
+        assistantStore.l10nProvider = { [weak self] in self?.l10n ?? OrbitL10n(.en) }
+        assistantStore.onProblem = { [weak self] message in self?.showToast(message, tone: .error) }
+        assistantStore.onSettingApproved = { [weak self] in await self?.reloadUser() }
+        assistantStore.undoSetting = { [weak self] values in try await self?.undoSettingsChange(values) }
+        assistant = assistantStore
         consoleRegistry = ConsoleRegistry(baseURL: url, tokenStore: tokenStore,
                                           store: ConsoleRegistry.defaultStore(for: url))
         launchSnapshots = LaunchSnapshotStore.defaultStore(for: url, account: client.account)
@@ -1704,7 +1720,8 @@ final class AppModel {
         do {
             let team = try await api.acceptTeamInvite(token: token)
             await accounts.load()
-            switchAccount(to: accounts.all.first { $0.id == team.id } ?? team, say: "Joined \(team.name)")
+            switchAccount(to: accounts.all.first { $0.id == team.id } ?? team,
+                          say: TeamAccounts.InviteCopy.joined(team: team.name, l10n))
             return nil
         } catch { return error }
     }
@@ -1762,6 +1779,7 @@ final class AppModel {
         // The console, Wiki and sign-in loops pause on this one (`VisibilityGate.pause`).
         VisibilityGate.app.set(visible)
         if visible { pollSleeper?.cancel() }
+        if let panel = assistant?.panel { Task { await panel.setVisible(visible) } }
     }
 
     #if os(macOS)
@@ -5293,9 +5311,10 @@ final class AppModel {
 
     /// A click on the conversation's title, or ⋯ Settings…: opens the column, or closes it when open.
     func toggleMacSessionSettings() {
-        if macSessionSettingsID != nil {
+        if macSessionSettingsID != nil, !macAssistantOpen {
             closeMacSessionSettings()
         } else if selectedAgentSessionID != nil {
+            closeMacAssistant()
             closeMacFilePreview()
             macSessionSettingsOpen = true
         }
@@ -5304,6 +5323,7 @@ final class AppModel {
     /// ⋯ Rename…: opens the column with its Name field focused.
     func renameInMacSessionSettings() {
         guard selectedAgentSessionID != nil else { return }
+        closeMacAssistant()
         closeMacFilePreview()
         macSessionSettingsOpen = true
         macSessionSettingsFocusName = true
@@ -5315,7 +5335,7 @@ final class AppModel {
     }
 
     func isMacProjectColumnShowing(_ projectID: String) -> Bool {
-        if macFilePreview != nil { return false }
+        if macFilePreview != nil || macAssistantOpen { return false }
         guard let shown = macProjectColumnAddress else { return false }
         return PublicID.storageKey(shown.projectID) == PublicID.storageKey(projectID)
     }
@@ -5353,10 +5373,11 @@ final class AppModel {
     /// Open `request` in the Mac's right-hand preview column, or close it if the same file is
     /// already open (toggle behavior matching web `PreviewFileChip`).
     func openMacFilePreview(_ request: FilePreviewRequest) {
-        if macFilePreview?.key == request.key {
+        if macFilePreview?.key == request.key, !macAssistantOpen {
             closeMacFilePreview()
             return
         }
+        closeMacAssistant()
         macFilePreview = request
         if taskOverPageID != nil {
             closeTaskOverPage()
@@ -5393,7 +5414,8 @@ final class AppModel {
     /// project column is attached.
     func toggleMacProjectColumn(projectID: String, session: Session?) {
         // The settings hold the slot: the button gives it back to the project's sessions.
-        let wasShowingFile = macFilePreview != nil || macSessionSettingsID != nil
+        let wasShowingFile = macFilePreview != nil || macSessionSettingsID != nil || macAssistantOpen
+        closeMacAssistant()
         closeMacSessionSettings()
         closeMacFilePreview()
         if let current = nav.projectSessionsColumn,
@@ -6321,6 +6343,13 @@ final class AppModel {
     /// detail store follows it, because that one slot is what every detail read loads into.
     func openTaskOverPage(_ id: String) {
         #if os(macOS)
+        closeMacAssistant()
+        #endif
+        showTaskOverPage(id)
+    }
+
+    private func showTaskOverPage(_ id: String) {
+        #if os(macOS)
         closeMacFilePreview()
         #endif
         if selectedSection == .agents, let sid = selectedAgentSessionID,
@@ -6349,6 +6378,9 @@ final class AppModel {
 
     /// Whether the right sidebar is currently open on `session`'s own task.
     func isOwnTaskSidebarOpen(for session: Session) -> Bool {
+        #if os(macOS)
+        if macAssistantOpen { return false }
+        #endif
         guard let taskID = session.taskId, let openID = taskOverPageID else { return false }
         return PublicID.storageKey(openID) == PublicID.storageKey(taskID)
     }
@@ -6390,7 +6422,7 @@ final class AppModel {
     /// - When the conversation stays the same (`sessionChanged == false`, e.g. `taskId` arrived or the
     ///   window became roomy), auto-open only while nothing else is open in the slot.
     /// On the Mac an open project column stays: a run picked from it switches only the conversation
-    /// (`docs/mocks/project-column-member-switch`).
+    /// (`docs/mocks/project-column-member-switch`). A task that comes along like this goes under an open assistant.
     func syncTaskRunSidebar(sessionID: String?, roomy: Bool, sessionChanged: Bool) {
         let resolved = sessionID.flatMap { session(id: $0) }
         let trashed = resolved?.effectiveLifecycleState == .trash
@@ -6413,7 +6445,7 @@ final class AppModel {
             closeMacFilePreview()
             #endif
             if let taskID = autoTask {
-                openTaskOverPage(PublicID.toPublic(taskID))
+                showTaskOverPage(PublicID.toPublic(taskID))
             } else {
                 closeTaskOverPage()
             }
@@ -6421,7 +6453,7 @@ final class AppModel {
             #if os(macOS)
             guard macFilePreview == nil else { return }
             #endif
-            openTaskOverPage(PublicID.toPublic(taskID))
+            showTaskOverPage(PublicID.toPublic(taskID))
         }
     }
 

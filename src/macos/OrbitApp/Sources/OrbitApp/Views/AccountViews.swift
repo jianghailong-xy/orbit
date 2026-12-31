@@ -604,6 +604,7 @@ extension View {
 struct TeamInviteSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.l10n) private var l10n
     let invite: TeamInviteLink
     @State private var busy = false
     @State private var failure: String?
@@ -617,22 +618,24 @@ struct TeamInviteSheet: View {
         VStack(spacing: 16) {
             Image(systemName: refusal == nil ? "person.2.fill" : "envelope.badge.shield.half.filled")
                 .font(.orbitHeroGlyph).foregroundStyle(Color.accentColor).padding(.top, 12)
-            Text(refusal?.title ?? Copy.title).font(.title2.weight(.semibold)).multilineTextAlignment(.center)
-            Text(refusal?.body ?? Copy.body(email: model.user?.email))
+            Text(refusal?.title ?? Copy.title(l10n)).font(.title2.weight(.semibold)).multilineTextAlignment(.center)
+            Text(refusal?.body ?? Copy.body(email: model.user?.email, l10n))
                 .font(.orbitProse).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             if let failure { Text(failure).font(.orbitLabel).foregroundStyle(.red).multilineTextAlignment(.center) }
             if refusal == nil {
                 Button(action: join) {
-                    Group { if busy { ProgressView().controlSize(.small) } else { Text(Copy.join) } }.approvalActionLabel()
+                    Group { if busy { ProgressView().controlSize(.small) } else { Text(Copy.join(l10n)) } }.approvalActionLabel()
                 }
                 .buttonStyle(.borderedProminent).disabled(busy)
             }
             if isAnothers {
-                Button(action: useAnotherAccount) { Text(Copy.useAnotherAccount).approvalActionLabel() }
+                Button(action: useAnotherAccount) { Text(Copy.useAnotherAccount(l10n)).approvalActionLabel() }
                     .buttonStyle(.borderedProminent)
             }
-            Button { dismiss() } label: { Text(refusal == nil || isAnothers ? Copy.notNow : "Close").approvalActionLabel() }
+            Button { dismiss() } label: {
+                Text(refusal == nil || isAnothers ? Copy.notNow(l10n) : l10n.t(OrbitL10n.Common.close)).approvalActionLabel()
+            }
                 .buttonStyle(.bordered).disabled(busy)
         }
         .controlSize(.large)
@@ -650,7 +653,7 @@ struct TeamInviteSheet: View {
         failure = nil
         Task {
             if let error = await model.acceptInvite(invite.token) {
-                refusal = Copy.refusal(error)
+                refusal = Copy.refusal(error, l10n)
                 isAnothers = APIClient.refusalCode(error) == "TEAM_INVITE_OTHER_EMAIL"
                 if refusal == nil { failure = APIClient.failureReason(error) }
                 busy = false

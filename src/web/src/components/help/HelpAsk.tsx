@@ -143,7 +143,8 @@ export function NewAsk({
   onAutoFocus?: ComposerAutoFocus;
   onAsked: (askId: string) => void;
 }) {
-  const { t } = useLocale();
+  const locale = useLocale();
+  const { t } = locale;
   const { pathname } = useLocation();
   const me = useQuery(meQuery());
   const firstName = me.data?.name?.trim().split(/\s+/u)[0];
@@ -164,7 +165,7 @@ export function NewAsk({
     ? null
     : handed
       ? askPage(helpArticlePath(handed), t('common.helpAskArticleChip', { title: handed.title }), [])
-      : askPage(pathname, routeLabel(pathname), errors);
+      : askPage(pathname, routeLabel(pathname, locale), errors);
   const qc = useQueryClient();
   const toast = useToast();
   const [localText, setLocalText] = useState(() => (query ?? '').slice(0, HELP_ASK_QUESTION_CHARS));
