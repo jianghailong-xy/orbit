@@ -2479,6 +2479,7 @@ object Settings {
     const val dingtalkGroupReadsTitle = "settings.dingtalkGroupReadsTitle"
     const val dingtalkGroupReadsDesc = "settings.dingtalkGroupReadsDesc"
     const val dingtalkGroupsHint = "settings.dingtalkGroupsHint"
+    const val dingtalkOffReasonBotRemoved = "settings.dingtalkOffReasonBotRemoved"
     const val dingtalkOffReasonBotPending = "settings.dingtalkOffReasonBotPending"
     const val dingtalkGroupToday = "settings.dingtalkGroupToday"
     const val dingtalkOnlyYou = "settings.dingtalkOnlyYou"
@@ -5222,7 +5223,8 @@ private fun putSettingsEn24(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkPeopleHint"] = listOf(Node.Text("DingTalk doesn't say who is in a group, so this lists people from your organization who mentioned the bot here in the last 7 days. With nobody chosen, only you can start sessions."))
     m["settings.dingtalkGroupReadsTitle"] = listOf(Node.Text("The group reads every answer"))
     m["settings.dingtalkGroupReadsDesc"] = listOf(Node.Text("Answers are posted in the group for everyone in it to read, people from other organizations included, though those people can't start or continue sessions. If the group spoke last in a session, the answer to what you write in Orbit is posted there too. Quoting one of the bot's messages continues its session."))
-    m["settings.dingtalkGroupsHint"] = listOf(Node.Text("Send /group in your direct chat with the bot to have it make a group for one session. To connect a group you already have, add the bot to it and send \"@bot connect\" there. The bot sends you a private link to choose whether the group starts sessions or follows one, and who can use it."))
+    m["settings.dingtalkGroupsHint"] = listOf(Node.Text("Send /group in your direct chat with the bot to have it make a group for one session. To use the bot in a group you already have, add it there and mention it: everyone in the group from your organization can then start sessions in Plan mode, and the bot tells you so. To choose the mode, who can use it, or one session to follow, send \"@bot connect\" there."))
+    m["settings.dingtalkOffReasonBotRemoved"] = listOf(Node.Text("The bot was removed from the group. Add it back and mention it there to switch the group on again."))
     m["settings.dingtalkOffReasonBotPending"] = listOf(Node.Text("Waiting for the bot: add it to this group in DingTalk, then mention it there."))
     m["settings.dingtalkGroupToday"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" session")), "other" to listOf(Node.Arg("count"), Node.Text(" sessions")))), Node.Text(" started today (UTC)."))
     m["settings.dingtalkOnlyYou"] = listOf(Node.Text("only you"))
@@ -5247,10 +5249,10 @@ private fun putSettingsEn24(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkAppApprovedToast"] = listOf(Node.Text("DingTalk app approved"))
     m["settings.dingtalkAppApprovedDetail"] = listOf(Node.Text("Orbit saved your app and is connecting to DingTalk."))
     m["settings.dingtalkSetupDecidedTitle"] = listOf(Node.Text("This setup request was already approved or declined"))
-    m["settings.dingtalkReplaceAppWarningTitle"] = listOf(Node.Text("This will replace your current DingTalk app"))
 }
 
 private fun putSettingsEn25(m: MutableMap<String, List<Node>>) {
+    m["settings.dingtalkReplaceAppWarningTitle"] = listOf(Node.Text("This will replace your current DingTalk app"))
     m["settings.dingtalkReplaceAppWarning"] = listOf(Node.Plural("count", mapOf("=0" to listOf(Node.Text("Replacing "), Node.Arg("clientId"), Node.Text(" removes its link to your DingTalk account and to the sessions started from its chats.")), "one" to listOf(Node.Text("Replacing "), Node.Arg("clientId"), Node.Text(" removes its connected group, and its links to your DingTalk account and to the sessions started from its chats.")), "other" to listOf(Node.Text("Replacing "), Node.Arg("clientId"), Node.Text(" removes its "), Node.Arg("count"), Node.Text(" connected groups, and its links to your DingTalk account and to the sessions started from its chats.")))), Node.Text(" You will need to connect your DingTalk account again."))
     m["settings.dingtalkReplaceConfirmCheck"] = listOf(Node.Text("I understand this replaces my current DingTalk app and removes its connected groups."))
     m["settings.dingtalkApproveSecretPlaceholder"] = listOf(Node.Text("Paste the Client Secret from the DingTalk console"))
@@ -5350,10 +5352,10 @@ private fun putSettingsEn25(m: MutableMap<String, List<Node>>) {
     m["settings.teamWelcomeNoWorkspace"] = listOf(Node.Arg("team"), Node.Text(" has no workspace yet, so no session can start."))
     m["settings.teamWelcomeManagers"] = listOf(Node.Text("Owners and admins set one up: "), Node.Arg("names"), Node.Text("."))
     m["settings.teamWelcomeShared"] = listOf(Node.Text("Shared with the team"))
-    m["settings.teamWelcomeProject"] = listOf(Node.Text("Project"))
 }
 
 private fun putSettingsEn26(m: MutableMap<String, List<Node>>) {
+    m["settings.teamWelcomeProject"] = listOf(Node.Text("Project"))
     m["settings.teamWelcomeSession"] = listOf(Node.Text("Session"))
     m["settings.teamWelcomeTask"] = listOf(Node.Text("Task"))
     m["settings.teamWelcomeUntitled"] = listOf(Node.Text("Untitled"))
@@ -5425,7 +5427,7 @@ private fun putSettingsEn26(m: MutableMap<String, List<Node>>) {
     m["settings.teamAskLoadFailed"] = listOf(Node.Text("Couldn't open the link"))
 }
 
-internal val settingsEn: Map<String, List<Node>> = buildMap(2669) {
+internal val settingsEn: Map<String, List<Node>> = buildMap(2670) {
     putSettingsEn0(this)
     putSettingsEn1(this)
     putSettingsEn2(this)
@@ -8002,7 +8004,8 @@ private fun putSettingsZhHans24(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkPeopleHint"] = listOf(Node.Text("钉钉不提供群成员名单，因此这里列出最近 7 天内在此群 @过机器人的本组织成员。如果不选择任何人，则只有你可以启动会话。"))
     m["settings.dingtalkGroupReadsTitle"] = listOf(Node.Text("群内可看到每条回答"))
     m["settings.dingtalkGroupReadsDesc"] = listOf(Node.Text("回答会发到群里，群内所有人（包括其他组织的成员）都能看到，但其他组织的成员无法启动或继续会话。如果某个会话最后由群内成员发言，你在 Orbit 中发送的消息的回答也会发到群里。引用机器人的消息即可继续对应会话。"))
-    m["settings.dingtalkGroupsHint"] = listOf(Node.Text("在与机器人的私聊中发送 /group，可让它为一个会话创建群。要连接已有的群聊，请将机器人添加到群中并发送“@bot connect”。机器人会私聊发给你一个链接，供你选择该群聊是启动新会话还是跟进一个会话，以及谁可以使用。"))
+    m["settings.dingtalkGroupsHint"] = listOf(Node.Text("在与机器人的私聊中发送 /group，可让它为一个会话创建群。要在已有的群聊中使用机器人，将它添加到群中并 @它即可：群内本组织的所有人都可以用“计划”模式启动会话，机器人会私聊通知你。如需选择权限模式、使用者或要跟进的会话，请在群里发送“@bot connect”。"))
+    m["settings.dingtalkOffReasonBotRemoved"] = listOf(Node.Text("机器人已被移出该群聊。请将其重新拉入群并 @它，即可重新开启。"))
     m["settings.dingtalkOffReasonBotPending"] = listOf(Node.Text("等待机器人入群：请在钉钉中将其添加到此群，然后在群里 @它。"))
     m["settings.dingtalkGroupToday"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("今天（UTC）已启动 "), Node.Arg("count"), Node.Text(" 个会话。")), "other" to listOf(Node.Text("今天（UTC）已启动 "), Node.Arg("count"), Node.Text(" 个会话。")))))
     m["settings.dingtalkOnlyYou"] = listOf(Node.Text("仅你自己"))
@@ -8027,10 +8030,10 @@ private fun putSettingsZhHans24(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkAppApprovedToast"] = listOf(Node.Text("已批准钉钉应用"))
     m["settings.dingtalkAppApprovedDetail"] = listOf(Node.Text("Orbit 已保存你的应用，正在连接钉钉。"))
     m["settings.dingtalkSetupDecidedTitle"] = listOf(Node.Text("此配置请求已被批准或拒绝"))
-    m["settings.dingtalkReplaceAppWarningTitle"] = listOf(Node.Text("这将替换你当前的钉钉应用"))
 }
 
 private fun putSettingsZhHans25(m: MutableMap<String, List<Node>>) {
+    m["settings.dingtalkReplaceAppWarningTitle"] = listOf(Node.Text("这将替换你当前的钉钉应用"))
     m["settings.dingtalkReplaceAppWarning"] = listOf(Node.Plural("count", mapOf("=0" to listOf(Node.Text("替换 "), Node.Arg("clientId"), Node.Text(" 将移除它与你的钉钉账号以及从其聊天中发起的会话之间的关联。")), "one" to listOf(Node.Text("替换 "), Node.Arg("clientId"), Node.Text(" 将移除其已连接的群聊，以及它与你的钉钉账号和从其聊天中发起的会话之间的关联。")), "other" to listOf(Node.Text("替换 "), Node.Arg("clientId"), Node.Text(" 将移除其 "), Node.Arg("count"), Node.Text(" 个已连接的群聊，以及它与你的钉钉账号和从其聊天中发起的会话之间的关联。")))), Node.Text("你需要重新连接钉钉账号。"))
     m["settings.dingtalkReplaceConfirmCheck"] = listOf(Node.Text("我了解这将替换我当前的钉钉应用并移除其已连接的群聊。"))
     m["settings.dingtalkApproveSecretPlaceholder"] = listOf(Node.Text("从钉钉开发者后台粘贴 Client Secret"))
@@ -8130,10 +8133,10 @@ private fun putSettingsZhHans25(m: MutableMap<String, List<Node>>) {
     m["settings.teamWelcomeNoWorkspace"] = listOf(Node.Arg("team"), Node.Text(" 还没有工作区，所以暂时无法开始会话。"))
     m["settings.teamWelcomeManagers"] = listOf(Node.Text("可以由所有者和管理员来设置："), Node.Arg("names"), Node.Text("。"))
     m["settings.teamWelcomeShared"] = listOf(Node.Text("已分享给团队"))
-    m["settings.teamWelcomeProject"] = listOf(Node.Text("项目"))
 }
 
 private fun putSettingsZhHans26(m: MutableMap<String, List<Node>>) {
+    m["settings.teamWelcomeProject"] = listOf(Node.Text("项目"))
     m["settings.teamWelcomeSession"] = listOf(Node.Text("会话"))
     m["settings.teamWelcomeTask"] = listOf(Node.Text("任务"))
     m["settings.teamWelcomeUntitled"] = listOf(Node.Text("无标题"))
@@ -8205,7 +8208,7 @@ private fun putSettingsZhHans26(m: MutableMap<String, List<Node>>) {
     m["settings.teamAskLoadFailed"] = listOf(Node.Text("无法打开链接"))
 }
 
-internal val settingsZhHans: Map<String, List<Node>> = buildMap(2669) {
+internal val settingsZhHans: Map<String, List<Node>> = buildMap(2670) {
     putSettingsZhHans0(this)
     putSettingsZhHans1(this)
     putSettingsZhHans2(this)
