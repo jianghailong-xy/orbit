@@ -354,6 +354,7 @@ export interface MessageParams {
   "common.publicFooter": undefined;
   "common.sharedUnavailableTitle": undefined;
   "common.sharedUnavailableDesc": undefined;
+  "common.sharedAskNoAnswer": undefined;
   "common.sharedRunCrumb": { date: string };
   "common.sharedCoordinatorCrumb": undefined;
   "common.sharedLoadingEarlier": undefined;
@@ -694,6 +695,7 @@ export interface MessageParams {
   "settings.sharedLinksKindTask": undefined;
   "settings.sharedLinksKindProject": undefined;
   "settings.sharedLinksKindWiki": undefined;
+  "settings.sharedLinksKindAsk": undefined;
   "settings.sharedLinksKindPreview": undefined;
   "settings.sharedLinksKindService": undefined;
   "settings.sharedLinksPreviewCannotReshare": undefined;
@@ -723,6 +725,7 @@ export interface MessageParams {
   "settings.shareTitleTask": undefined;
   "settings.shareTitleProject": undefined;
   "settings.shareTitleWiki": undefined;
+  "settings.shareTitleAsk": undefined;
   "settings.sharePublicDetailSession": undefined;
   "settings.sharePublicDetailOther": undefined;
   "settings.shareAccess": undefined;
@@ -758,6 +761,8 @@ export interface MessageParams {
   "settings.shareFootGuestsLink": undefined;
   "settings.shareLayerMessages": undefined;
   "settings.shareLayerMessagesDetail": undefined;
+  "settings.shareLayerAsk": undefined;
+  "settings.shareLayerAskDetail": undefined;
   "settings.shareLayerToolOutput": undefined;
   "settings.shareLayerToolOutputChip": undefined;
   "settings.shareLayerToolOutputDetail": undefined;

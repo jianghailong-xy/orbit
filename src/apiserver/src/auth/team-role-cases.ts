@@ -206,6 +206,8 @@ export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, re
     'POST /help/ask/:id/admin',
     'POST /help/ask/:id/messages',
     'POST /help/ask/:id/stuck',
+    'PUT /help/ask/:id/share',
+    'DELETE /help/ask/:id/share',
     'POST /help/ask/:id/checks',
     'POST /help/ask/:id/checks/:checkId/send',
     'POST /help/ask/:id/checks/:checkId/discard',

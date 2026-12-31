@@ -104,14 +104,14 @@ describe('getSessionEventPage', () => {
 describe('public links', () => {
   it('Settings → Shared links names every kind it draws, so a server lists a wiki link to it', async () => {
     // A server lists only the kinds a client asks for by name: an app that cannot decode a wiki link
-    // is never handed one. This client draws all four.
+    // is never handed one. This client draws them all.
     const fetchMock = vi.fn(async () => okJson({ links: [] }));
     vi.stubGlobal('fetch', fetchMock);
 
     await listShareLinks();
 
     const [url] = fetchMock.mock.calls[0] as unknown as [string];
-    expect(url).toContain('/api/share-links?kind=SESSION,TASK,PROJECT,WIKI,PREVIEW');
+    expect(url).toContain('/api/share-links?kind=SESSION,TASK,PROJECT,WIKI,ASK,PREVIEW');
   });
 
   it('a wiki space’s link lives under its space', async () => {

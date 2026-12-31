@@ -350,6 +350,7 @@
   "publicFooter": "由 Orbit 分享 · 只读",
   "sharedUnavailableTitle": "此分享链接不可用",
   "sharedUnavailableDesc": "该链接可能已被撤销，或地址有误。",
+  "sharedAskNoAnswer": "这个问题没有得到回答。",
   "sharedRunCrumb": "运行 · {date}",
   "sharedCoordinatorCrumb": "协调员",
   "sharedLoadingEarlier": "正在加载更早的消息…",

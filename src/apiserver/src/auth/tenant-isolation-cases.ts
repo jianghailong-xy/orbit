@@ -1288,6 +1288,12 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     'the counter update matches both the Ask id and the person asking, so another person\'s Ask matches no row and answers 404 with nothing counted (help/help-ask.ts:527, :530); help-ask-stage0.spec.ts sends it as another account',
   'POST /help/ask/:id/admin':
     'the Ask is read by (id, the person asking) before the admin is looked up or the task made, so another person\'s Ask answers 404 and no task is made or Ask marked sent (help/help-ask.ts:554, :510); help-ask.pg.spec.ts "another account" sends it and counts both',
+  'GET /help/ask/:id/share':
+    'the Ask is read by (id, the person asking) before its link or counts, so another person\'s Ask answers 404 (share-links/share-links.service.ts:253, :727); share-links-ask.pg.spec.ts sends it as another account',
+  'PUT /help/ask/:id/share':
+    'the Ask is read by (id, the person asking) before anything is written, so another person\'s Ask answers 404 with no link made (share-links/share-links.service.ts:285, :727); share-links-ask.pg.spec.ts sends it as another account',
+  'DELETE /help/ask/:id/share':
+    'the Ask is read by (id, the person asking) before anything is written, so another person\'s Ask answers 404 and its link stays open (share-links/share-links.service.ts:373, :727); share-links-ask.pg.spec.ts sends it as another account',
   // ── The guide's machine checks (docs/guide-in-ask-design.md §4.4): an Ask and a collection, which the fixture has none of ──
   'POST /help/ask/:id/checks':
     'the Ask is read by (id, the person asking) and the machine by (id, the caller\'s account) before anything is written or asked of a machine, so another person\'s Ask or another account\'s machine answers 404 (help/help-ask-probes.ts:268, :215); help-ask-probes.pg.spec.ts section 2 sends it as another account, on its own machine and on the owner\'s, and counts no collection',
