@@ -24,7 +24,9 @@ final class TaskOverPageWiringTests: XCTestCase, WiringTestCase {
     /// that store back on the stack's page.
     func testTheTaskOverThePageIsNotAFrameOfTheStacks() throws {
         let app = code(try appSource("AppModel.swift"))
-        let open = try slice(app, from: "func openTaskOverPage(_ id: String) {", to: "\n    }")
+        let press = try slice(app, from: "func openTaskOverPage(_ id: String) {", to: "\n    }")
+        XCTAssertTrue(press.contains("showTaskOverPage(id)"))
+        let open = try slice(app, from: "func showTaskOverPage(_ id: String) {", to: "\n    }")
         XCTAssertTrue(open.contains("taskOverPageID = id"), "the task is the overlay's, not a frame")
         XCTAssertTrue(open.contains("tasks?.setSelectedDetailID(id)"),
                       "the one detail slot every detail read loads into follows it")

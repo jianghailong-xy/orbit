@@ -33,18 +33,23 @@ public struct ServerCapabilities: Decodable, Equatable, Sendable {
     /// Drive (the drive, `/drive`), the deployment switch ORBIT_DRIVE_ENABLED. A server from before
     /// the switch omits it; `DriveLogic.shown` reads that as on.
     public let documents: DriveCapability?
+    /// The Orbit Assistant. A server from before it omits it; `HelpAskLogic.available` reads that as off.
+    public let helpAsk: HelpAskCapability?
 
-    public init(managedRunners: ManagedRunnerCapability?, documents: DriveCapability? = nil) {
+    public init(managedRunners: ManagedRunnerCapability?, documents: DriveCapability? = nil,
+                helpAsk: HelpAskCapability? = nil) {
         self.managedRunners = managedRunners
         self.documents = documents
+        self.helpAsk = helpAsk
     }
 
-    private enum CodingKeys: String, CodingKey { case managedRunners, documents }
+    private enum CodingKeys: String, CodingKey { case managedRunners, documents, helpAsk }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         managedRunners = try? values.decode(ManagedRunnerCapability.self, forKey: .managedRunners)
         documents = try? values.decode(DriveCapability.self, forKey: .documents)
+        helpAsk = try? values.decode(HelpAskCapability.self, forKey: .helpAsk)
     }
 }
 

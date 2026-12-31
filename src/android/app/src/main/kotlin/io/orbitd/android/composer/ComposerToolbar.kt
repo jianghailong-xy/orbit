@@ -313,7 +313,7 @@ internal fun AttachmentStrip(attachments: List<StagedAttachment>, uploads: Map<S
 
 /** An image, or a video's first frame, small enough for its chip; null until it is read, or when it can't be. */
 @Composable
-private fun attachmentThumb(att: StagedAttachment, bytes: suspend (String) -> ByteArray): Bitmap? {
+internal fun attachmentThumb(att: StagedAttachment, bytes: suspend (String) -> ByteArray): Bitmap? {
     val bitmap by produceState<Bitmap?>(null, att.id, att.size) {
         if (att.size <= 0) return@produceState
         value = try {

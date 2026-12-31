@@ -123,6 +123,31 @@ final class MacSidebarAccountTests: XCTestCase {
         }
     }
 
+    /// With the Orbit Assistant's ✦ beside the account, or under it in the icon rail, the menu still opens above both
+    /// and inside the window.
+    func testTheMenuOpensInTheWindowWithTheAssistantBesideTheAccount() async throws {
+        for dark in [false, true] {
+            for collapsed in [false, true] {
+                try await shell(accounts: Self.teams, collapsed: collapsed, assistant: true, dark: dark) { _, window in
+                    let account = try XCTUnwrap(nodes(window).first { $0.button && $0.text.hasPrefix("Account: ") })
+                    let assistant = try XCTUnwrap(nodes(window).first { $0.button && $0.text == "Orbit Assistant" })
+                    if collapsed {
+                        XCTAssertLessThanOrEqual(assistant.frame.maxY, account.frame.minY)
+                    } else {
+                        XCTAssertGreaterThanOrEqual(assistant.frame.minX, account.frame.maxX)
+                        XCTAssertEqual(assistant.frame.midY, account.frame.midY, accuracy: 1)
+                    }
+                    XCTAssertTrue(press(account))
+                    try await pump(0.6)
+                    try picture("assistant-\(collapsed ? "rail" : "foot")-menu-\(dark ? "dark" : "light")", window)
+                    let card = try card(window)
+                    XCTAssertTrue(window.frame.contains(card), "\(card) in \(window.frame)")
+                    XCTAssertGreaterThanOrEqual(card.minY, max(account.frame.maxY, assistant.frame.maxY), "the menu covers the foot")
+                }
+            }
+        }
+    }
+
     func testManageOpensTheTeamsMembersInThatTeam() async throws {
         try await shell(accounts: Self.teams) { app, window in
             try await press("Manage Acme…", in: try await openMenu(window))
@@ -200,6 +225,7 @@ final class MacSidebarAccountTests: XCTestCase {
 
     /// The app signed in as Hailong on a stub server, its window up, and `team` on screen.
     private func shell(accounts: [String], in team: String? = nil, collapsed: Bool = false, height: CGFloat = 720, runners: String = "[]",
+                       assistant: Bool = false, dark: Bool = false,
                        _ body: (AppModel, NSWindow) async throws -> Void) async throws {
         NSApplication.shared.setActivationPolicy(.regular)
         NSApplication.shared.activate(ignoringOtherApps: true)
@@ -214,6 +240,7 @@ final class MacSidebarAccountTests: XCTestCase {
             "/api/agents": Data(#"[{"id":"ws1","name":"orbit-ws01","runnerId":"r1"},{"id":"ws2","name":"orbit-ws02","runnerId":"r1"}]"#.utf8),
             "/api/runners": Data(runners.utf8),
             "/api/sessions": Data("[]".utf8),
+            "/api/auth/capabilities": Data(#"{"helpAsk":{"enabled":\#(assistant)}}"#.utf8),
             "/api/accounts": Data("[\(accounts.joined(separator: ","))]".utf8),
         ])
         let url = try await stub.start()
@@ -234,6 +261,7 @@ final class MacSidebarAccountTests: XCTestCase {
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
+        if dark { window.appearance = NSAppearance(named: .darkAqua) }
         window.contentViewController = controller
         window.setContentSize(NSSize(width: 1100, height: height))
         window.makeKeyAndOrderFront(nil)

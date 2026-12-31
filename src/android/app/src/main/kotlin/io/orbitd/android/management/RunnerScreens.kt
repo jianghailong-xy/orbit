@@ -277,11 +277,22 @@ internal fun managedToneColour(tone: ManagedRunner.Tone): Color = when (tone) {
 
 /** The managed runner's mark in place of the heartbeat's dot: a spinner while it moves by itself, else a dot of its tone. */
 @Composable
-internal fun ManagedRunnerMark(tone: ManagedRunner.Tone, size: Int = 9) {
+internal fun ManagedRunnerMark(tone: ManagedRunner.Tone, size: Int = 9, ringed: Boolean = false) {
     if (tone == ManagedRunner.Tone.PROGRESS) CircularProgressIndicator(Modifier.size((size + 3).dp).testTag("managed-runner-spinner"), strokeWidth = 2.dp,
         color = MaterialTheme.colorScheme.primary)
-    else Dot(if (tone == ManagedRunner.Tone.IDLE) IDLE_DOT else managedToneColour(tone), size)
+    else Dot(if (tone == ManagedRunner.Tone.IDLE) IDLE_DOT else managedToneColour(tone), size, ringed)
 }
+
+/** The mark of the OS a machine reported, a monitor when it has not said. */
+private fun osMark(runner: JsonObject) = when (RunnerPage.os(runner)) {
+    "darwin" -> R.drawable.ic_os_apple
+    "linux" -> R.drawable.ic_os_linux
+    "windows" -> R.drawable.ic_os_windows
+    else -> R.drawable.ic_runner
+}
+
+/** A press that is a row of its own starts where the other rows' words do. */
+private val ROW_BUTTON = PaddingValues(vertical = 8.dp)
 
 @Composable
 internal fun Dot(colour: Color, size: Int = 8, ringed: Boolean = false) {
@@ -405,6 +416,8 @@ private fun RunnerRow(runner: JsonObject, workspaces: List<JsonObject>, latest: 
     val items = RunnerPage.attention(runner, workspaces, now, latest, managed = pinned, l10n = l10n,
         team = accounts.team != null, readerId = accounts.user?.id)
     val name = RunnerPage.displayName(runner, managedId, l10n = l10n)
+    // A team has several of them, and the reader's own is drawn as the others are.
+    val teamCloud = TeamMachines.isCloudMachine(runner)
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).clickable(role = Role.Button, onClick = open).semantics {
@@ -412,23 +425,17 @@ private fun RunnerRow(runner: JsonObject, workspaces: List<JsonObject>, latest: 
                     CustomAccessibilityAction(l10n.t(Projects.machineMoveDown)) { move(1); true }.takeIf { canMoveDown })
             }.padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (pinned) Icon(painterResource(R.drawable.ic_cloud), null, Modifier.size(18.dp).testTag("managed-runner-icon"),
-                tint = MaterialTheme.colorScheme.primary)
-            // Every other machine by the OS it reported, a monitor when it has not said (docs/mocks/machine-menu-icons, A).
-            else {
-                val os = RunnerPage.os(runner)
-                val mark = when (os) {
-                    "darwin" -> R.drawable.ic_os_apple
-                    "linux" -> R.drawable.ic_os_linux
-                    "windows" -> R.drawable.ic_os_windows
-                    else -> R.drawable.ic_runner
-                }
-                Icon(painterResource(mark), null, Modifier.size(16.dp).testTag("runner-os-icon:${os ?: "unknown"}"), tint = Ink.muted)
+            // The marks take the same width whichever they are, so every row's text starts at one edge.
+            Box(Modifier.size(18.dp), Alignment.Center) {
+                if (pinned || teamCloud) Icon(painterResource(R.drawable.ic_cloud), null, Modifier.size(18.dp).testTag("managed-runner-icon"),
+                    tint = MaterialTheme.colorScheme.primary)
+                // Every other machine by the OS it reported, a monitor when it has not said (docs/mocks/machine-menu-icons, A).
+                else Icon(painterResource(osMark(runner)), null, Modifier.size(16.dp).testTag("runner-os-icon:${RunnerPage.os(runner) ?: "unknown"}"), tint = Ink.muted)
             }
-            if (managed != null) ManagedRunnerMark(managed.tone) else StatusDot(RunnerPage.presence(runner, now), ringed = true)
+            if (managed != null) ManagedRunnerMark(managed.tone, ringed = true) else StatusDot(RunnerPage.presence(runner, now), ringed = true)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(name, Modifier.weight(1f), maxLines = 2, fontWeight = FontWeight.SemiBold.takeIf { pinned })
+                    Text(name, Modifier.weight(1f), maxLines = 2, fontWeight = FontWeight.SemiBold.takeIf { pinned && !teamCloud })
                     // An older build is running and nothing is moving it yet: the machine row's update dot.
                     if (updateDot) Box(Modifier.padding(horizontal = 6.dp).size(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)
                         .semantics { contentDescription = ManagedRunnerCopy.rowTitle(l10n = l10n) }.testTag("runner-update-dot"))
@@ -444,7 +451,7 @@ private fun RunnerRow(runner: JsonObject, workspaces: List<JsonObject>, latest: 
                     } else if (RunnerPage.isOffline(runner, now)) Text(l10n.t(Settings.runnerOffline), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
                 }
                 // Whose a team's Cloud Machine is.
-                TeamMachines.listLine(runner)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                TeamMachines.listLine(runner)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.muted) }
                 // iOS 0dcc890868's order: the managed row's asleep line, then what needs a person in the engines' summary's place —
                 // a Ready Orbit Cloud row has no detail, so attention still shows on it — then the summary.
                 val detail = managed?.detail
@@ -485,12 +492,12 @@ private fun RunnerRow(runner: JsonObject, workspaces: List<JsonObject>, latest: 
 @Composable
 fun RunnerScreen(api: ManagementApi, runnerId: String?, record: String?, revision: Long, open: (OrbitRoute) -> Unit,
                  back: () -> Unit, openWorkspace: (String) -> Unit) {
-    when {
-        runnerId == null -> MachinesAndModelsPage(api, revision, open, record = record)
+    if (runnerId == null) MachinesAndModelsPage(api, revision, open, record = record)
+    else CompositionLocalProvider(LocalFormInk provides MaterialTheme.colorScheme.onSurface) { when {
         record == "name" -> TeamAdminOnly { RunnerNamePage(api, runnerId, revision, back) }
         record?.startsWith("engine:") == true -> TeamMemberPage { RunnerEnginePage(api, runnerId, record.removePrefix("engine:"), revision, open) }
         else -> TeamMemberPage { RunnerDetail(api, runnerId, record, revision, open, back, openWorkspace) }
-    }
+    } }
 }
 
 @Composable
@@ -526,7 +533,7 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
     LaunchedEffect(model, id, resumed) { if (resumed) model.loadTeams(id) }
     // The account's managed runner: its state's label in the head and the banner at the top; nothing is read without the capability.
     val managedReader = rememberManagedRunner(api, ask = true)
-    FollowManagedRunner(managedReader, follow = resumed && managedReader.shown != null)
+    FollowManagedRunner(managedReader, follow = resumed && managedReader.follows)
     val managed = managedReader.shown?.takeIf { ObjectId.same(it.status.runnerId, id) }
     val managedRow = ManagedRunner.row(id, managed?.status, l10n)
     val runner = model.runner(id)
@@ -586,7 +593,8 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
                     // It may have become the reader's own, or stopped being it.
                     .also { if (it == null) managedReader.read() }
             }
-            managed?.let { ManagedRunnerNotice(managedReader, it) { open(OrbitRoute(Destination.RUNNER, null)) } }
+            // Ready is said by the head alone, as on iOS.
+            managed?.takeIf { it.display.kind != "available" }?.let { ManagedRunnerNotice(managedReader, it) { open(OrbitRoute(Destination.RUNNER, null)) } }
             if (model.failed) model.error?.let { Text("⚠ $it", Modifier.padding(top = 8.dp), color = Ink.amber, style = MaterialTheme.typography.labelMedium) }
             if (managed != null) ManagedRunnerUpdateSection(managedReader, notice::show, open = open)
             // Held back from a newer beta by the account's Beta updates: that line, in the Update card's place, with no Update Now.
@@ -686,7 +694,7 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
                 }
                 if (!offline && manages) {
                     HorizontalDivider()
-                    TextButton(onClick = { updateEngines() }, enabled = !RunnerPage.engineUpdateInFlight(runner.obj("install"))) { Text(l10n.t(Settings.runnerUpdateEnginesNow)) }
+                    TextButton(onClick = { updateEngines() }, enabled = !RunnerPage.engineUpdateInFlight(runner.obj("install")), contentPadding = ROW_BUTTON) { Text(l10n.t(Settings.runnerUpdateEnginesNow)) }
                     RunnerPage.updateRelayLines(runner.obj("install"), l10n = l10n).forEach { Text(it.text, style = MaterialTheme.typography.labelMedium, color = if (it.failed) Ink.red else Ink.muted) }
                     // A failed line: an agent can be sent to fix it, under the report (docs/mocks/engine-update-fix-with-agent/03-mobile.png).
                     RunnerPage.agentFixOnUpdate(runner, l10n = l10n)?.let { view ->
@@ -699,14 +707,15 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
                     }
                     TextButton(onClick = { scope.launch {
                         notice.show(model.press { api.post("runners/$id/refresh-models") } ?: l10n.t(Projects.machineModelsRefreshing))
-                    } }) { Text(l10n.t(Settings.runnerRefreshModelLists)) }
+                    } }, contentPadding = ROW_BUTTON) { Text(l10n.t(Settings.runnerRefreshModelLists)) }
                 }
             }
             MemberSignInsSection(runner)
             AdminsPart { FormSection(l10n.t(Settings.runnerWorkspaces), workspaces.size.takeIf { it > 0 }?.toString(),
                 footer = if (workspaces.isEmpty() || !manages) null else MachineSetupCopy.runnerWorkspacesTap(l10n = l10n)) {
                 if (workspaces.isEmpty()) Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(MachineSetupCopy.machineEmptyHere(RunnerPage.displayName(runner, l10n = l10n), l10n = l10n), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+                    // Starting one here is an admin's, so a member is not told to.
+                    Text(if (manages) MachineSetupCopy.machineEmptyHere(RunnerPage.displayName(runner, l10n = l10n), l10n = l10n) else MachineSetupCopy.noWorkspacesYet(l10n), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
                     if (manages) Button(onClick = { open(OrbitRoute(Destination.DRAFT, id = id)) }) { Text(MachineSetupCopy.startASession(l10n = l10n)) }
                 }
                 workspaces.forEachIndexed { index, workspace ->
@@ -740,7 +749,7 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
                 // A managed runner never installs a release into itself: Orbit replaces its image.
                 AboutRow(l10n.t(Settings.runnerAboutVersion), version?.first,
                     if (aboutManaged) null else RunnerPage.lastUpdate(runner, l10n = l10n), version?.second)
-                if (manages && RunnerPage.canUpdateNow(runner, now)) { HorizontalDivider(); TextButton(onClick = { updateRunner() }) { Text(l10n.t(Settings.runnerUpdateRunnerNow)) } }
+                if (manages && RunnerPage.canUpdateNow(runner, now)) { HorizontalDivider(); TextButton(onClick = { updateRunner() }, contentPadding = ROW_BUTTON) { Text(l10n.t(Settings.runnerUpdateRunnerNow)) } }
                 AboutRow(l10n.t(Settings.runnerAboutRunsAs), RunnerPage.runsAsValue(runner, l10n = l10n),
                     if (runner.bool("runsAsRoot") == true) l10n.t(Settings.runnerRootNoBypassHere) else null)
                 AboutRow(l10n.t(Settings.runnerAboutReposFolder), runner.str("reposRoot")?.let(RunnerPage::tildePath))
@@ -751,13 +760,13 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
             // Orbit Cloud is part of the account: the server refuses both for it, so neither is offered.
             if (manages && managedRow == null && !RunnerPage.isManaged(runner)) {
                 FormSection(footer = l10n.t(Settings.runnerRotateTokenFooter)) {
-                    TextButton(onClick = { confirmingRotate = true }) { Text(l10n.t(Settings.runnerRotateToken)) }
+                    TextButton(onClick = { confirmingRotate = true }, contentPadding = ROW_BUTTON) { Text(l10n.t(Settings.runnerRotateToken)) }
                     rotatedToken?.let { token ->
                         SelectionContainer { Text(token, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
                         TextButton(onClick = { copy(token) }) { Text(l10n.t(Settings.runnerCopy)) }
                     }
                 }
-                FormSection(l10n.t(Settings.dangerZone), headerColor = Ink.red, footer = l10n.t(Settings.runnerRemoveFooter)) {
+                FormSection(l10n.t(Settings.dangerZone), headerColor = Ink.red, footer = l10n.t(Settings.runnerRemoveFooterApple)) {
                     TextButton(onClick = { confirmingRemove = true }, Modifier.fillMaxWidth()) { Text(l10n.t(Settings.runnerRemove), color = Ink.red) }
                 }
             }
@@ -782,7 +791,7 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
         confirmButton = { TextButton(onClick = { confirmingUpdateNow = false; updateRunner() }) { Text(RunnerUpdateLater.updateNowConfirm(l10n)) } },
         dismissButton = { TextButton(onClick = { confirmingUpdateNow = false }) { Text(l10n.t(Common.cancel)) } })
     if (confirmingRemove) AlertDialog(onDismissRequest = { confirmingRemove = false }, title = { Text(l10n.t(Projects.runnerRemoveTitle, mapOf("name" to name))) },
-        text = { Text(l10n.t(Settings.runnerRemoveFooter)) }, confirmButton = {
+        text = { Text(l10n.t(Settings.runnerRemoveFooterApple)) }, confirmButton = {
             TextButton(onClick = { confirmingRemove = false; scope.launch {
                 model.press { api.delete("runners/$id") }?.let(notice::show) ?: back()
             } }) { Text(l10n.t(Settings.runnerRemove), color = Ink.red) }
@@ -795,7 +804,8 @@ private fun RunnerHead(runner: JsonObject, now: Long, managed: ManagedRunner.Row
     val presence = RunnerPage.presence(runner, now)
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Box(Modifier.size(56.dp).clip(RoundedCornerShape(15.dp)).background(Color(0xFF6E7076)), Alignment.BottomEnd) {
-            Text("▣", Modifier.align(Alignment.Center).clearAndSetSemantics { }, color = Color.White, style = MaterialTheme.typography.titleLarge)
+            Icon(painterResource(if (RunnerPage.isManaged(runner) || TeamMachines.isCloudMachine(runner)) R.drawable.ic_cloud else osMark(runner)), null,
+                Modifier.align(Alignment.Center).size(26.dp).testTag("runner-head-icon"), tint = Color.White)
             Box(Modifier.padding(3.dp)) { if (managed != null) ManagedRunnerMark(managed.tone, 14) else StatusDot(presence, 14) }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -935,7 +945,7 @@ private fun RunnerCapacity(runner: JsonObject, now: Long, model: RunnersModel, n
         // (online only), amber once all are. Edit opens the dialog that changes the limit.
         val slots = capacity?.let { it.active to it.max }
         Column(Modifier.padding(bottom = if (slots != null) 8.dp else 0.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(l10n.t(Settings.runnerMaxConcurrent), Modifier.weight(1f))
                 val reading = capacity?.let { c ->
                     buildAnnotatedString {
@@ -947,8 +957,8 @@ private fun RunnerCapacity(runner: JsonObject, now: Long, model: RunnersModel, n
                     }
                 }
                 Text(reading ?: AnnotatedString("$serverMax"), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
-                // No padding after Edit, so it ends where the bar under it does.
-                TextButton({ draft = minOf(serverMax, ceiling); editing = true },
+                // The limit is an admin's to change. No padding after Edit, so it ends where the bar under it does.
+                if (LocalAccounts.current.manages) TextButton({ draft = minOf(serverMax, ceiling); editing = true },
                     Modifier.semantics { contentDescription = "${l10n.t(Settings.runnerEdit)} ${l10n.t(Settings.runnerMaxConcurrent)}" },
                     contentPadding = PaddingValues(start = 12.dp)) { Text(l10n.t(Settings.runnerEdit)) }
             }

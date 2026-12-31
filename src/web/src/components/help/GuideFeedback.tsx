@@ -4,6 +4,7 @@ import { GUIDE_FEEDBACK_KINDS, GUIDE_FEEDBACK_REPORT_CHARS, GUIDE_FEEDBACK_TITLE
 import { feedbackUnreadQuery, helpAskQuery, readFeedbackUpdates, replyToFeedback, sendGuideFeedback } from '../../lib/help/helpAsk';
 import { useLocale } from '../../lib/locale';
 import { AttachmentImage } from '../Transcript';
+import { clockTime } from './clockTime';
 import { CloseOutlined } from '@ant-design/icons';
 import { FeedbackEvent, FeedbackReport, FeedbackSaid, FeedbackStatus } from './FeedbackParts';
 
@@ -57,7 +58,7 @@ export function GuideFeedbackView({ askId, card, pageLabel, superseded }: {
   const time = (at: string | null) => {
     if (!at) return '';
     const day = new Date(at).toDateString() === new Date().toDateString() ? {} : { month: 'short', day: 'numeric' } as const;
-    return new Date(at).toLocaleString(resolved, { ...day, hour: '2-digit', minute: '2-digit' });
+    return new Date(at).toLocaleString(resolved, { ...day, ...clockTime(resolved) });
   };
   const el = useUpdatesRead(askId, card);
   // Which updates were unread when the card was drawn: their marks stay while the person reads.
