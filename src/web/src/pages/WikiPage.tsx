@@ -412,6 +412,7 @@ function WikiFrame({
               </Link>
               <h1 className="page-title wk-name-title wk-rail-head">
                 <WikiHeadSpace space={space} spaces={rows} />
+                <PageAccountChip />
               </h1>
               {search}
             </div>
