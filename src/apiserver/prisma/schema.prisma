@@ -11530,7 +11530,8 @@ model DingTalkThread {
 /// A session's message in a chat (docs/design/dingtalk-bot.md §5, migration 2440), written by dingtalk/dingtalk-outbox.ts
 /// before the send. Kept as long as the app: a quoted reply names one by `messageKey`.
 model DingTalkMessage {
-  /// The dingtalk_outbox row it was sent from.
+  /// The dingtalk_outbox row it was sent from; for a card that shows a reply while it is written
+  /// (dingtalk/dingtalk-progress.ts), the card's outTrackId, with `posted_at` set from the start.
   id             String      @id(map: "dingtalk_message_pkey") @db.Uuid
   appId          String      @map("app_id") @db.Uuid
   app            DingTalkApp @relation(fields: [appId], references: [id], onDelete: Cascade, map: "dingtalk_message_app_id_fkey")

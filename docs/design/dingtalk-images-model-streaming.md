@@ -114,6 +114,9 @@ refused at save; a removed key is refused in the chat; a group session; a web te
 
 ## 4. Part C: streamed replies
 
+**Built 2026-12-31, off by default** (migration 2541, `dingtalk/dingtalk-progress.ts`). §4.5 is still open: it is answered on the owner's own
+organization with the switch on, and the default stays off until then.
+
 ### 4.1 What the owner sees
 
 With "Show replies as they are written" on, in the direct chat only: when the first words of a reply arrive, the bot posts a card with the
@@ -147,6 +150,8 @@ already turned down.
 4. It redraws the card as §4.4 allows, one call at a time, so an older text can never overwrite a newer one, and moves `posted_at` along.
 5. It draws the closing line once and unsubscribes when its turn ends (`TURN_END` or `INTERRUPT`), or on a final `STATUS`, which `/finalize` and the reaper
    send without a turn. Some endings only announce that the session changed, so on `sessionUpdatesForRun` it reads whether the turn is still open.
+   When the turn succeeded, the line takes the place of the words, since all of them follow as the message; at any other end the last words stay
+   above it. The closing call waits for its turn to call DingTalk, as a reply does.
    The line is the same for a stopped or failed turn, with "Any reply" for "The reply", since the watcher does not know which it was.
 
 **Limits.** At most 50 watchers per process. One that has seen no text of its turn for 10 minutes stops, so a message that waits longer
@@ -160,8 +165,8 @@ behind another turn gets no card. One ends after an hour in any case. A card tha
 
 **A known blemish.** If the process stops while a card is out, the card keeps its last text and "Writing…" for good. The reply still comes.
 
-**Sub-agents.** The runner marks a sub-agent's `assistant` text with `parentToolUseId`, but not its `text_delta` (`claude.go`). Whether Claude Code sends such deltas has to
-be checked; if it does, the runner marks them and the watcher leaves them out.
+**Sub-agents.** The runner marks a sub-agent's `assistant` text with `parentToolUseId`, but not its `text_delta` (`claude.go`). Claude Code 2.1.358 sends
+none (one real run with a sub-agent, 2026-12-31), so the runner is unchanged. The watcher leaves out any that are marked.
 
 ### 4.4 Pacing and the quota
 
@@ -173,6 +178,9 @@ hours, in one organization (F1, Bot §7.1). So:
 - A redraw that is refused, or that the limiter would make wait, is dropped and not retried: the next one carries all the text. The limiter gets a
   way to ask without waiting, which lets the card's calls through only while less than half of the app's and the deployment's calls of that second are used, so
   replies always have the other half.
+- A create that the limiter would make wait is tried again a second later, until the turn ends: otherwise one busy second would cost the whole
+  reply its card. Any other refusal of the create means no card for that reply.
+- A long reply is shown by its last 4,000 characters.
 - While the organization is over its quota, or DingTalk refuses this server's address, no card is made.
 
 ### 4.5 To find out first (S0-C, on a real organization)

@@ -102,6 +102,8 @@ First release: `dingtalk_app` (with `robot_code`), `dingtalk_link`, `dingtalk_in
 - A third, "Show Orbit in DingTalk", is on by default, as in Feishu (added 2026-12-31 at the owner's request). Off, no message or card
   links to Orbit, a failed turn in a group included; the words may still name Orbit. Only the link of `@bot connect` is still sent: it
   goes to the owner alone, who asked for it, and there is no other way to connect a group.
+- A fourth, "Show replies as they are written", is off by default (added 2026-12-31): in the direct chat a card shows a reply while the
+  agent writes it, and the reply then arrives as without it ([design](dingtalk-images-model-streaming.md), §4).
 - One card per approval, not one per stretch as in Feishu, so a click can mean no other approval. Every card has Open in Orbit while Orbit is shown,
   as a Markdown link, because DingTalk refuses the Link that opens a URL (§7.1).
 - A call too long to show whole (4,000 characters) has no buttons: nobody should allow what they cannot see. The call is plain text,
