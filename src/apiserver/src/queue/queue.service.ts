@@ -130,7 +130,7 @@ import { currentWatchRollout, watchClaimFields } from '../watches/watch-rollout'
 import { currentWikiRollout, wikiClaimFields } from '../wiki/wiki-rollout';
 import { documentsClaimFields } from '../drive/drive-switch';
 import { workflowClaimFields } from '../runner-api/workflow-run';
-import { branchName } from '../projects/project-criterion-landing';
+import { branchName, LIVE_BINDING_WHERE } from '../projects/project-criterion-landing';
 import { codelessClaimFields } from '../sessions/codeless-checkout';
 import { sessionHandoffSeedOf } from '../sessions/session-move';
 import { managedRunnerInstanceClaimable, type ManagedRunnerInstance } from '../managed-runners/managed-runner-instance';
@@ -1102,7 +1102,7 @@ export class QueueService {
             project: {
               select: {
                 codebases: {
-                  where: { slot: 'primary' },
+                  where: LIVE_BINDING_WHERE,
                   select: { integrationRef: true },
                   take: 1,
                 },

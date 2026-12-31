@@ -66,7 +66,7 @@ import {
   recordEngineReportedModes,
 } from '../sessions/actual-permission-mode';
 import {
-  branchName, PROJECT_FOLDER_SELECT, projectFolderNotGit,
+  branchName, LIVE_BINDING_WHERE, PROJECT_FOLDER_SELECT, projectFolderNotGit,
 } from '../projects/project-criterion-landing';
 import { TasksService } from '../tasks/tasks.service';
 import { MergeReceiptService } from '../sessions/merge-receipt.service';
@@ -5255,7 +5255,7 @@ export class RunnerApiController {
             project: {
               select: {
                 codebases: {
-                  where: { slot: 'primary' },
+                  where: LIVE_BINDING_WHERE,
                   select: { integrationRef: true },
                   take: 1,
                 },
