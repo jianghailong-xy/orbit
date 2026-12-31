@@ -831,8 +831,8 @@ model BillingAccount {
   @@map("billing_account")
 }
 
-/// One period of a paid plan with the terms it was sold on (docs/account-balance-design.md §3), which limits and charges
-/// read and never the current price list. `billing_period_terms_chk` lives only in the migration.
+/// One period of a paid plan, or of Free for a person who has had a balance, with the terms it was sold on
+/// (docs/account-balance-design.md §3), which limits and charges read and never the current price list. `billing_period_terms_chk` lives only in the migration.
 model BillingPeriod {
   id                  String          @id @default(uuid(7)) @db.Uuid
   billingAccountId    String          @map("billing_account_id") @db.Uuid
@@ -853,6 +853,7 @@ model BillingPeriod {
   priceMicros         BigInt          @map("price_micros")
   coreHourPriceMicros BigInt          @map("core_hour_price_micros")
   // An administrator's period, which the renewal job follows with the next. False once it has, or once the plan was ended.
+  // Always false on FREE, which billing.ts#isFollowed says is followed.
   renews              Boolean
   // When its last charge was written, 72 hours after it ended (2501). Nothing is charged for it after that.
   closedAt            DateTime?       @map("closed_at") @db.Timestamptz(3)

@@ -9,7 +9,7 @@ import { planEnded, SEATED_MEMBER_WHERE, seatsInUse, TEAM_PLAN_NOT_STARTED } fro
 import {
   addedSeatMillicoreMs, BILLED, type Billed, billingView, type BillingView, MICROS, type PaidPlan, type Period, periodFrom,
 } from './billing';
-import { availableBalance, chargeDuePeriod, chargeNow, renewPeriods } from './billing-ledger';
+import { availableBalance, chargeDuePeriod, chargeNow, openFreePeriod, renewPeriods } from './billing-ledger';
 import { billingEnabled } from './billing-switch';
 
 type Tx = Prisma.TransactionClient;
@@ -23,7 +23,7 @@ export const BALANCE_NOT_EMPTY = 'BALANCE_NOT_EMPTY';
 
 /**
  * How often periods that ended, and days that were not charged, are looked for. A renewal that is late reads as written
- * (billing.ts#currentPeriod), and usage that is not charged yet is off what is available (billing-ledger.ts).
+ * (billing.ts#periodAt), and usage that is not charged yet is off what is available (billing-ledger.ts).
  */
 const RUN_EVERY_MS = 60 * 60 * 1000;
 const FIRST_RUN_DELAY_MS = 60 * 1000;
@@ -49,7 +49,7 @@ interface Locked {
   billing: Billed;
   /** When it was read: under the lock, so not before what another change wrote. */
   at: Date;
-  /** The paid period `at` is in, or null. */
+  /** The paid period `at` is in, or null: one of Free is no plan. */
   period: Period | null;
 }
 
@@ -98,16 +98,28 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
       });
   }
 
-  /** Writes the next period of every plan whose period ended by `at`, but of no account that was closed. */
+  /**
+   * Writes the next period of every plan whose period ended by `at`, and of every person on Free who has had a balance, but of
+   * no account that was closed. Somebody on Free with a balance and no period yet, which a release before 2027 gave them, is in
+   * one from `at` on.
+   */
   async renewDue(at: Date = new Date()): Promise<void> {
-    const due = await this.prisma.billingPeriod.findMany({
-      where: { renews: true, endsAt: { lte: at }, billingAccount: { account: OPEN } },
-      select: { billingAccount: { select: { accountId: true } } },
+    const due = await this.prisma.billingAccount.findMany({
+      where: {
+        OR: [
+          { account: OPEN, periods: { some: { renews: true, endsAt: { lte: at } } } },
+          { account: { ...OPEN, kind: 'PERSONAL' }, periods: { none: { endsAt: { gt: at } } }, entries: { some: { amountMicros: { gt: 0n } } } },
+        ],
+      },
+      select: { accountId: true },
     });
-    for (const { billingAccount } of due) {
-      const accountId = billingAccount.accountId!;
+    for (const { accountId: id } of due) {
+      const accountId = id!;
       try {
-        await withTransactionRetry(this.prisma, (tx) => this.lock(tx, accountId, at), loggedRetry(this.log, 'billing.renew'));
+        await withTransactionRetry(this.prisma, async (tx) => {
+          await this.lock(tx, accountId, at);
+          await openFreePeriod(tx, accountId, at);
+        }, loggedRetry(this.log, 'billing.renew'));
       } catch (error) {
         // Closed meanwhile, or a failure of this account's alone: the others are renewed all the same.
         if (!(error instanceof NotFoundException)) this.log.error(`account ${accountId}: its plan was not renewed: ${(error as Error).message}`);
@@ -169,7 +181,7 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
   // What each writes under the account's lock. Each answers whether an allowance went up.
 
   /**
-   * The plan starts now. A currency other than the account's starts it over with no cap: the cap was an amount in the old one.
+   * The plan starts now, and Free's period ends, charged up to now at its own terms. A currency other than the account's starts it over with no cap: the cap was an amount in the old one.
    * So was the balance, which an administrator therefore brings to 0 first (§3.1).
    */
   private async start(
@@ -201,6 +213,8 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
       ? await tx.billingAccount.create({ data: { accountId: account.id, currency }, select: { id: true } })
       : account.billing.currency === currency ? account.billing
         : await tx.billingAccount.update({ where: { id: account.billing.id }, data: { currency, spendCapMicros: null }, select: { id: true } });
+    // No paid period is under way, so this is Free's, where there is one.
+    await tx.billingPeriod.updateMany({ where: { billingAccountId, endsAt: { gt: account.at } }, data: { endsAt: account.at } });
     await tx.billingPeriod.create({
       data: { billingAccountId, ...periodFrom({ plan, seats, currency, anchorDay: account.at.getUTCDate() }, account.at) },
     });
@@ -208,11 +222,12 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
     return true;
   }
 
-  /** The plan ends now: the account has what it has without one from this moment. */
+  /** The plan ends now: the account has what it has without one from this moment, and a person's balance goes on paying on Free. */
   private async end(tx: Tx, account: Locked, adminId: string): Promise<boolean> {
     const period = started(account);
     await chargeNow(tx, account.id, account.at);
     await tx.billingPeriod.update({ where: { id: period.id }, data: { endsAt: account.at, renews: false, nextSeats: null } });
+    await openFreePeriod(tx, account.id, account.at);
     await this.record(tx, account, adminId, 'plan_ended', { plan: period.plan });
     return false;
   }
@@ -239,9 +254,15 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
     return seats > now;
   }
 
-  /** The most extra usage may cost in each period, in the account's currency; null for no cap, up to what is available. */
+  /**
+   * The most extra usage may cost in each period, in the account's currency; null for no cap, up to what is available. A team
+   * needs a plan for one, and a person only the currency that a plan or a first amount gave them.
+   */
   private async cap(tx: Tx, account: Locked, adminId: string, spendCap: number | null): Promise<boolean> {
-    started(account);
+    if (account.kind === 'TEAM') started(account);
+    else if (!account.billing) {
+      throw new ConflictException({ code: PLAN_NOT_STARTED, message: 'This account has no plan and never had a balance, so its cap has no currency. Grant it an amount or start a plan first.' });
+    }
     const before = account.billing!;
     const spendCapMicros = spendCap === null ? null : BigInt(Math.round(spendCap * 100)) * BigInt(MICROS / 100);
     if (before.spendCapMicros === spendCapMicros) return false;
@@ -252,7 +273,7 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
 
   /**
    * One entry of the balance by an administrator, who names the currency they mean: another than the account's is refused. An
-   * account that never had a plan is billed in it from now on.
+   * account that never had a plan is billed in it from now on. A person's first balance opens Free's period, which it pays for.
    */
   private async enter(
     tx: Tx, account: Locked, actorId: string,
@@ -267,6 +288,7 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
     const { id: entryId } = await tx.billingEntry.create({
       data: { billingAccountId, kind, amountMicros, currency, reason, actorId }, select: { id: true },
     });
+    await openFreePeriod(tx, account.id, account.at);
     await this.record(tx, account, actorId, kind === 'GRANT' ? 'balance_granted' : 'balance_adjusted', { entryId, amount, currency, reason });
     const { balanceMicros, availableMicros } = await availableBalance(tx, account.id, account.at);
     return {
@@ -304,7 +326,7 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
     const period = account.billing ? await renewPeriods(tx, account.billing.id, account.billing.periods[0], at) : undefined;
     return {
       id: account.id, kind: account.kind, seatedMembers: account._count.members, billing: account.billing, at,
-      period: period && period.endsAt > at ? period : null,
+      period: period && period.plan !== 'FREE' && period.endsAt > at ? period : null,
     };
   }
 
