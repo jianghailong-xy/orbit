@@ -138,7 +138,8 @@ class LandingEvidenceRowsTest {
         // Leaving the card ends the load that is still running.
         assertFalse(ended)
         compose.runOnUiThread { compose.activity.setContent { } }
-        compose.waitUntil(10_000) { ended }
+        compose.waitForIdle()
+        assertTrue(ended)
     }
 
     @Test fun heightsFollowTheRowsWidthAndWhetherThePictureIsAlone() {
