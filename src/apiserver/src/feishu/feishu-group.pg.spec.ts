@@ -618,8 +618,10 @@ test('Feishu: a connected group sends work, one topic per request', {
     const { chatId, sessionId } = made!;
     const row = () => db.feishuChatRoute.findUniqueOrThrow({ where: { appId_chatId: { appId: X.appId, chatId } } });
     const before = await row();
-    await mention(chatId, ALICE, 'connect');
+    const asked = await mention(chatId, ALICE, 'connect');
+    assert.deepEqual(textsTo(asked.messageId), ["I've sent you a link in our direct chat to choose who can give work in this group."]);
     const card = JSON.stringify(sentTo(ALICE).at(-1)!.body);
+    assert.ok(card.includes('Settings for Work for days') && !card.includes('Choose the workspace'), 'the card asks only who may instruct it');
     const ticket = decodeURIComponent(/ticket=([\w%-]+)/.exec(card)![1]!);
     const { pending, routes } = await settings(`?ticket=${ticket}`);
     assert.equal(pending.follows.session.title, 'Work  for days');

@@ -20,7 +20,8 @@
  *       group, and in the owner's own chat only a quote reaches it, until the group is off;
  *   (13) `/group` in the owner's chat makes a group for one session, from the template when one is set; it is asked for once, and is on
  *       only when the bot is in it;
- *   (14) nothing reaches another account's group, and no log line has a ticket or a message's words.
+ *   (14) `/switch` with a link, from the owner alone, has a connected group follow that session, instructed by nobody else until allowed;
+ *   (15) nothing reaches another account's group, and no log line has a ticket or a message's words.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/dingtalk/dingtalk-group.pg.spec.ts
  */
@@ -696,7 +697,64 @@ test('DingTalk: a connected group starts and continues sessions, within what its
     await allIdle();
   });
 
-  await t.test('(14) nothing reaches another account’s group, and nothing secret is logged', async () => {
+  await t.test('(14) /switch has the group follow the linked session', async () => {
+    const W = `${GROUP}-switch`;
+    const here = (text: string, o: MessageOptions = {}) => mention(alice, text, { chat: W, ...o, over: { conversationTitle: 'Switching', ...o.over } });
+    const link = (id: string) => `https://orbit.example/sessions/${uuidToBase62(id)}`;
+    const elsewhere = async (a: ChatAccount, title: string, o: { ended?: boolean } = {}) => {
+      const id = await chat.session(a, title, o);
+      await db.dingTalkThread.deleteMany({ where: { sessionId: id } });
+      return id;
+    };
+    const one = await elsewhere(alice, 'First matter');
+    const two = await elsewhere(alice, 'Second matter', { ended: true });
+    await refused(SAYS.notConnected, () => here(`/switch ${link(one)}`));
+
+    // A group that starts sessions, where everyone may.
+    const ticket = await connect(alice, { chat: W, over: { conversationTitle: 'Switching' } });
+    assert.equal((await chats(alice, 'POST', { ...choice, ticket, allowedStaffIds: null }, '/confirm')).status, 201);
+    const row = () => db.dingTalkChatRoute.findUniqueOrThrow({ where: { appId_conversationId: { appId: alice.appId, conversationId: W } } });
+    const before = await row();
+    await refused(SAYS.switchOwner, () => here(`/switch ${link(one)}`, BOB));
+    await refused(SAYS.switchUsage, () => here('/switch'));
+    await refused(SAYS.switchUnknown, () => here(`/switch ${link(randomUUID())}`));
+    // [isolation:switch-group] a link to another account's session.
+    const foreign = await elsewhere(other, 'another account’s');
+    await refused(SAYS.switchUnknown, () => here(`/switch ${link(foreign)}`));
+    assert.deepEqual(await row(), before);
+
+    const switchTo = async (id: string, title: string) => {
+      const turns = await db.conversationTurn.count();
+      const said = chat.sentToGroup(W).length;
+      const done = await here(`/switch ${link(id)}`);
+      assert.deepEqual([done.decision, done.sessionId, done.answer], ['NONE', null, null]);
+      await until('the switch said', () => chat.sentToGroup(W).length > said);
+      assert.equal(chat.sentToGroup(W).at(-1), `**${title}**\n\n${SAYS.switched}`);
+      await again(alice, done.msgId);
+      assert.equal(await db.dingTalkOutbox.count({ where: { sessionId: id, text: SAYS.switched } }), 1, 'said once');
+      assert.equal(await db.conversationTurn.count(), turns, 'no session got a turn');
+      const now = await row();
+      assert.deepEqual([now.sessionId, now.workspaceId, now.permissionMode, now.allowedSenders, now.enabled], [id, alice.workspaceId, 'default', [], true]);
+    };
+    await switchTo(one, 'First matter');
+    assert.equal((await here('go on')).sessionId, one);
+    await refused(SAYS.notAllowed, () => here('me too', BOB));
+    await refused(SAYS.following, () => here(`/switch ${link(one)}`));
+
+    // From there to another, which had ended and runs again.
+    await switchTo(two, 'Second matter');
+    assert.equal((await here('and this')).sessionId, two);
+    assert.equal((await db.session.findUniqueOrThrow({ where: { id: two } })).finishedAt, null);
+
+    // One that another group follows stays there.
+    const taken = await elsewhere(alice, 'Taken');
+    const held = await db.dingTalkChatRoute.create({ data: { appId: alice.appId, conversationId: `${W}-2`, sessionId: taken, workspaceId: alice.workspaceId, permissionMode: 'default', confirmedAt: new Date(), enabled: true } });
+    await refused(SAYS.switchFollowed, () => here(`/switch ${link(taken)}`));
+    await db.dingTalkChatRoute.deleteMany({ where: { id: { in: [held.id, before.id] } } });
+    await allIdle();
+  });
+
+  await t.test('(15) nothing reaches another account’s group, and nothing secret is logged', async () => {
     // [isolation:connect-group] the same group connected through another account's bot: its link connects that account's alone.
     const theirs = await connect(other);
     assert.equal((await chats(alice, 'POST', { ...choice, ticket: theirs }, '/confirm')).status, 409);

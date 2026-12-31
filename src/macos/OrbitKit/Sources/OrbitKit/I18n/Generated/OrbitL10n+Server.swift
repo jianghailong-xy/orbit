@@ -344,6 +344,9 @@ extension OrbitL10n {
         public static let feishuConnectGroupButton = "server.feishuConnectGroupButton"
         public static let feishuConnectGroupBody = "server.feishuConnectGroupBody"
         public static let feishuConnectGroupExpiry = "server.feishuConnectGroupExpiry"
+        public static let feishuFollowGroupTitle = "server.feishuFollowGroupTitle"
+        public static let feishuFollowGroupNamedTitle = "server.feishuFollowGroupNamedTitle"
+        public static let feishuFollowGroupBody = "server.feishuFollowGroupBody"
         public static let feishuPickerTitle = "server.feishuPickerTitle"
         public static let feishuPickerBody = "server.feishuPickerBody"
         public static let feishuPickerChosenTitle = "server.feishuPickerChosenTitle"
@@ -411,6 +414,7 @@ extension OrbitL10n {
         public static let feishuOpenTotalDaily = "server.feishuOpenTotalDaily"
         public static let feishuOpenSwitchedOff = "server.feishuOpenSwitchedOff"
         public static let feishuGroupConnectSent = "server.feishuGroupConnectSent"
+        public static let feishuGroupFollowSent = "server.feishuGroupFollowSent"
         public static let feishuGroupStrangerConnect = "server.feishuGroupStrangerConnect"
         public static let feishuGroupExternal = "server.feishuGroupExternal"
         public static let feishuGroupUnreadable = "server.feishuGroupUnreadable"
@@ -489,7 +493,7 @@ extension OrbitL10n {
     }
 
     static let serverEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 485)
+        var m = [String: [Node]](minimumCapacity: 489)
         fillServerEn0(&m)
         fillServerEn1(&m)
         fillServerEn2(&m)
@@ -851,6 +855,9 @@ extension OrbitL10n {
         m["server.feishuConnectGroupButton"] = [.text("Choose settings")]
         m["server.feishuConnectGroupBody"] = [.text("Choose the workspace, the permission mode, who in this group can start sessions, and the limits. Nothing runs from this group until you confirm.")]
         m["server.feishuConnectGroupExpiry"] = [.plural("minutes", ["one": [.text("Only you can use this link, once, within "), .arg("minutes"), .text(" minute.")], "other": [.text("Only you can use this link, once, within "), .arg("minutes"), .text(" minutes.")]])]
+        m["server.feishuFollowGroupTitle"] = [.text("Settings for this group")]
+        m["server.feishuFollowGroupNamedTitle"] = [.text("Settings for "), .arg("chatName")]
+        m["server.feishuFollowGroupBody"] = [.text("Choose who in this group can give work to the session it follows. The workspace and the permission mode stay as they are.")]
         m["server.feishuPickerTitle"] = [.text("Choose a default workspace")]
         m["server.feishuPickerBody"] = [.text("New messages here start a session in your default workspace. Choose one, then send your message again.")]
         m["server.feishuPickerChosenTitle"] = [.text("Default workspace set")]
@@ -905,12 +912,12 @@ extension OrbitL10n {
         m["server.failureRetryHours"] = [.text("in about "), .arg("hours"), .text(" hr")]
         m["server.feishuDirectNotStarted"] = [.text("Orbit didn't start a session: "), .arg("reason"), .text(".")]
         m["server.feishuDirectNotSent"] = [.text("Orbit didn't send this to the session: "), .arg("reason"), .text(".")]
-        m["server.feishuDirectWorkspaceGone"] = [.text("That workspace is no longer in Orbit. Send a new message to choose another.")]
-        m["server.feishuDirectWorkspaceChosen"] = [.text("Default workspace: "), .arg("name")]
-        m["server.feishuOpenDirectStarted"] = [.text("Started · "), .arg("title")]
     }
 
     private static func fillServerEn4(_ m: inout [String: [Node]]) {
+        m["server.feishuDirectWorkspaceGone"] = [.text("That workspace is no longer in Orbit. Send a new message to choose another.")]
+        m["server.feishuDirectWorkspaceChosen"] = [.text("Default workspace: "), .arg("name")]
+        m["server.feishuOpenDirectStarted"] = [.text("Started · "), .arg("title")]
         m["server.feishuOpenDirectNotLinked"] = [.text("This message isn't linked to a session. To start a new session, send a new message rather than a reply.")]
         m["server.feishuOpenDirectNotStarted"] = [.text("Nothing was started: "), .arg("reason"), .text(".")]
         m["server.feishuOpenDirectNotSent"] = [.text("This wasn't sent to the session: "), .arg("reason"), .text(".")]
@@ -921,6 +928,7 @@ extension OrbitL10n {
         m["server.feishuOpenTotalDaily"] = [.plural("count", ["one": [.text("This bot has started "), .arg("count"), .text(" session today, the most it allows in a day. Try again after midnight UTC.")], "other": [.text("This bot has started "), .arg("count"), .text(" sessions today, the most it allows in a day. Try again after midnight UTC.")]])]
         m["server.feishuOpenSwitchedOff"] = [.text("The owner has switched this bot off in this group, so nothing was started.")]
         m["server.feishuGroupConnectSent"] = [.text("I've sent you a link in our direct chat to finish connecting this group.")]
+        m["server.feishuGroupFollowSent"] = [.text("I've sent you a link in our direct chat to choose who can give work in this group.")]
         m["server.feishuGroupStrangerConnect"] = [.text("Only the owner of this bot can connect this group.")]
         m["server.feishuGroupExternal"] = [.text("This bot works only in groups inside your organization. This group has members from other organizations.")]
         m["server.feishuGroupUnreadable"] = [.text("The bot couldn't read this group's information from Feishu. Ask its owner to check the app's im:chat:readonly permission.")]
@@ -999,7 +1007,7 @@ extension OrbitL10n {
     }
 
     static let serverZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 485)
+        var m = [String: [Node]](minimumCapacity: 489)
         fillServerZhHans0(&m)
         fillServerZhHans1(&m)
         fillServerZhHans2(&m)
@@ -1361,6 +1369,9 @@ extension OrbitL10n {
         m["server.feishuConnectGroupButton"] = [.text("选择设置")]
         m["server.feishuConnectGroupBody"] = [.text("选择工作区、权限模式、允许发起会话的群成员及限额。在你确认前，此群聊不会运行任何会话。")]
         m["server.feishuConnectGroupExpiry"] = [.plural("minutes", ["one": [.text("仅你本人可使用此链接一次，有效期 "), .arg("minutes"), .text(" 分钟。")], "other": [.text("仅你本人可使用此链接一次，有效期 "), .arg("minutes"), .text(" 分钟。")]])]
+        m["server.feishuFollowGroupTitle"] = [.text("此群聊的设置")]
+        m["server.feishuFollowGroupNamedTitle"] = [.text("群聊 "), .arg("chatName"), .text(" 的设置")]
+        m["server.feishuFollowGroupBody"] = [.text("选择此群聊中谁可以向它跟进的会话下达指令。工作区和权限模式保持不变。")]
         m["server.feishuPickerTitle"] = [.text("选择默认工作区")]
         m["server.feishuPickerBody"] = [.text("在此发送新消息会在默认工作区开启会话。请先选择一个工作区，然后重新发送你的消息。")]
         m["server.feishuPickerChosenTitle"] = [.text("已设置默认工作区")]
@@ -1415,12 +1426,12 @@ extension OrbitL10n {
         m["server.failureRetryHours"] = [.text("约 "), .arg("hours"), .text(" 小时后")]
         m["server.feishuDirectNotStarted"] = [.text("Orbit 未能启动会话："), .arg("reason"), .text("。")]
         m["server.feishuDirectNotSent"] = [.text("Orbit 未能将此消息发送到会话："), .arg("reason"), .text("。")]
-        m["server.feishuDirectWorkspaceGone"] = [.text("该工作区在 Orbit 中已不存在，请发送新消息以选择其他工作区。")]
-        m["server.feishuDirectWorkspaceChosen"] = [.text("默认工作区："), .arg("name")]
-        m["server.feishuOpenDirectStarted"] = [.text("已启动 · "), .arg("title")]
     }
 
     private static func fillServerZhHans4(_ m: inout [String: [Node]]) {
+        m["server.feishuDirectWorkspaceGone"] = [.text("该工作区在 Orbit 中已不存在，请发送新消息以选择其他工作区。")]
+        m["server.feishuDirectWorkspaceChosen"] = [.text("默认工作区："), .arg("name")]
+        m["server.feishuOpenDirectStarted"] = [.text("已启动 · "), .arg("title")]
         m["server.feishuOpenDirectNotLinked"] = [.text("此消息未关联到任何会话。如需开启新会话，请直接发送新消息而不是回复。")]
         m["server.feishuOpenDirectNotStarted"] = [.text("未能启动会话："), .arg("reason"), .text("。")]
         m["server.feishuOpenDirectNotSent"] = [.text("未能将此消息发送到会话："), .arg("reason"), .text("。")]
@@ -1431,6 +1442,7 @@ extension OrbitL10n {
         m["server.feishuOpenTotalDaily"] = [.plural("count", ["one": [.text("此机器人今天已发起 "), .arg("count"), .text(" 个会话，达到每日总量上限。请在 UTC 午夜后再试。")], "other": [.text("此机器人今天已发起 "), .arg("count"), .text(" 个会话，达到每日总量上限。请在 UTC 午夜后再试。")]])]
         m["server.feishuOpenSwitchedOff"] = [.text("所有者已在此群聊中关闭机器人，未启动任何会话。")]
         m["server.feishuGroupConnectSent"] = [.text("我已在私聊中向你发送链接，请前往完成群聊连接。")]
+        m["server.feishuGroupFollowSent"] = [.text("我已在私聊中向你发送链接，请前往选择谁可以在此群聊中下达指令。")]
         m["server.feishuGroupStrangerConnect"] = [.text("只有此机器人的所有者才能连接此群聊。")]
         m["server.feishuGroupExternal"] = [.text("此机器人仅支持组织内部群聊，当前群聊包含外部组织成员。")]
         m["server.feishuGroupUnreadable"] = [.text("机器人无法从飞书读取此群聊信息，请联系所有者检查应用的 im:chat:readonly 权限。")]

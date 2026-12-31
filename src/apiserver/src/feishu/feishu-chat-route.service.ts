@@ -51,6 +51,8 @@ export function feishuGroupReplies(locale: UiLanguage = 'en') {
   return {
     /** `connect` from the owner: the card went to the owner's direct chat with the bot (§15.1). */
     connectSent: t('server.feishuGroupConnectSent'),
+    /** The same, in a group that follows a session (§8.5). */
+    followSent: t('server.feishuGroupFollowSent'),
     /** `connect` from anyone but the owner. */
     strangerConnect: t('server.feishuGroupStrangerConnect'),
     /** `connect` from a member of a team who is not an ADMIN of it, as in Settings. */
@@ -305,9 +307,12 @@ export class FeishuChatRouteService {
         "ticket_expires_at" = EXCLUDED."ticket_expires_at",
         "updated_at" = now()
       WHERE "feishu_chat_route"."ticket_event_id" IS DISTINCT FROM EXCLUDED."ticket_event_id"`;
+    const route = await this.prisma.feishuChatRoute.findUnique({
+      where: { appId_chatId: { appId: app.appId, chatId: message.chatId } }, select: { sessionId: true },
+    });
     // The card goes to the owner's direct chat with the bot, never into the group (§15.1): only the owner can use its
     // link, and the group reads one sentence saying so.
-    const card = renderConnectGroupCard(chat.name, confirmUrl(ticket), FEISHU_CHAT_TICKET_TTL_MINUTES, locale);
+    const card = renderConnectGroupCard(chat.name, confirmUrl(ticket), FEISHU_CHAT_TICKET_TTL_MINUTES, locale, Boolean(route?.sessionId));
     const sent = await this.outbound.send(credentials, { receiveIdType: 'open_id', receiveId: message.openId }, { msgType: 'interactive', content: card }, {
       uuid: feishuDedupeUuid('connect-card', app.appId, message.messageId),
     });
@@ -316,7 +321,7 @@ export class FeishuChatRouteService {
       return;
     }
     this.logger.log(`feishu app ${app.appId} of account ${app.ownerId}: the owner asked to connect a group; card sent to the owner`);
-    await this.replyText(app, message.messageId, replies.connectSent);
+    await this.replyText(app, message.messageId, route?.sessionId ? replies.followSent : replies.connectSent);
   }
 
   /**

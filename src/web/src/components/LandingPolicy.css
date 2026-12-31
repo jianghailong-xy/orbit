@@ -1370,8 +1370,6 @@
 
 .landing-term .job-out.is-tall .job-out-lines { max-height: 320px; }
 
-/* A wrapped line's rest is indented, so each line's start stands out. */
-.landing-term .job-out-line { padding-left: 16px; text-indent: -16px; }
 .landing-term .job-out-line.is-bad { color: var(--error); }
 .landing-term-path { color: var(--text-3); }
 
@@ -1391,6 +1389,7 @@
 .landing-details-body::-webkit-scrollbar,
 .candidate-step-output .job-out-lines::-webkit-scrollbar {
   width: 12px;
+  height: 12px;
 }
 .landing-details-body::-webkit-scrollbar-track {
   margin: 16px 0;

@@ -4220,6 +4220,7 @@ button.toast--pill:focus-visible {
   background: var(--bg-sunken);
 }
 .job-out-lines {
+  --sideways-thumb: transparent;
   max-height: calc(8 * 17.6px);
   margin: 0;
   padding: 0 10px;
@@ -4238,6 +4239,21 @@ button.toast--pill:focus-visible {
 .job-out.is-tall .job-out-lines {
   max-height: 480px;
 }
+/* The sideways scrollbar shows only under the pointer or keyboard focus; its gutter stays, so nothing shifts. */
+.job-out-lines:hover,
+.job-out-lines:focus-visible {
+  --sideways-thumb: var(--border);
+}
+.job-out-lines::-webkit-scrollbar-thumb:horizontal {
+  background-color: var(--sideways-thumb);
+}
+.job-out-lines::-webkit-scrollbar-thumb:horizontal:hover {
+  background-color: var(--scrollbar-hover);
+}
+.job-out-lines::-webkit-scrollbar-corner {
+  background: transparent;
+}
+/* A line stays whole, as a terminal prints it: the block scrolls sideways to a long one's end. */
 .job-out-line {
   --ansi-1: var(--error);
   --ansi-2: var(--success);
@@ -4246,8 +4262,7 @@ button.toast--pill:focus-visible {
   --ansi-5: #8a3ffc;
   --ansi-6: #0b7285;
   min-height: 17.6px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  white-space: pre;
 }
 .job-out-line:last-child {
   color: var(--text-1);
@@ -4284,15 +4299,18 @@ button.toast--pill:focus-visible {
 .job-out-note {
   white-space: normal;
 }
+/* Held at the window's right edge when the line runs past it. */
 .job-out-alike,
 .job-out-fold {
+  position: sticky;
+  right: -10px;
   margin-left: 10px;
+  padding: 0 10px 0 0;
+  background: var(--bg-sunken);
   user-select: none;
 }
 .job-out-fold {
-  padding: 0;
   border: 0;
-  background: none;
   font-size: 11px;
   line-height: inherit;
   cursor: pointer;
