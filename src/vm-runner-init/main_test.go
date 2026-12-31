@@ -254,6 +254,15 @@ func TestSplitStep(t *testing.T) {
 	}
 }
 
+// A slew makes up what it was set for by the next reading: 100 µs in 10 s is 10 ppm.
+func TestSlewRate(t *testing.T) {
+	for behind, ppm := range map[time.Duration]int64{100 * time.Microsecond: 10, -100 * time.Microsecond: -10, clockStep: 5000, 0: 0} {
+		if rate := slewRate(behind); rate != ppm<<16 {
+			t.Errorf("%v: %d, not %d ppm", behind, rate, ppm)
+		}
+	}
+}
+
 // The Drive's parent is told the runner's server and instance, and never a credential: it reads its own from /run.
 func TestDriveArgs(t *testing.T) {
 	cfg, err := parseConfig(configDisk(nil))

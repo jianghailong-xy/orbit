@@ -12,11 +12,11 @@ import (
 const (
 	clockDevice = "/dev/ptp0"
 	clockEvery  = 10 * time.Second
-	clockStep   = 50 * time.Millisecond // more than this is set at once; less is slewed, at 0.5 ms a second
+	clockStep   = 50 * time.Millisecond // more than this is set at once; less is slewed, at 0.5 ms a second at most
 
-	adjOffsetSingleshot = 0x8001
-	adjSetOffset        = 0x0100
-	adjNano             = 0x2000
+	adjFrequency = 0x0002
+	adjSetOffset = 0x0100
+	adjNano      = 0x2000
 )
 
 // startClock sets the guest's clock to the host's, which KVM gives it as /dev/ptp0 exact to microseconds, and keeps it
@@ -46,7 +46,7 @@ func startClock() {
 				logf("clock: %v behind the host's, setting it", behind)
 				err = stepClock(behind)
 			default:
-				_, err = syscall.Adjtimex(&syscall.Timex{Modes: adjOffsetSingleshot, Offset: behind.Microseconds()})
+				_, err = syscall.Adjtimex(&syscall.Timex{Modes: adjFrequency, Freq: slewRate(behind)})
 			}
 			if err != nil {
 				logf("WARNING clock: %v", err)
@@ -81,10 +81,17 @@ func readClock(id uintptr) (int64, error) {
 	return t.Nano(), nil
 }
 
-// stepClock moves the clock by d. The kernel wants the nanoseconds of a negative step positive too.
+// slewRate is the clock rate that makes up behind by the next reading, in the kernel's 1/65536 ppm; it takes 500 ppm at
+// most. Not adjtime(2), which runs at up to 500 ppm until a later timer tick ends it: a busy host that stalls the guest
+// for 14 s holds that tick back, and the clock ended 6 ms past the host's. This rate is a few ppm, so a stall adds little.
+func slewRate(behind time.Duration) int64 {
+	return int64(behind) * (1e6 << 16) / int64(clockEvery)
+}
+
+// stepClock moves the clock by d and ends any slew. The kernel wants the nanoseconds of a negative step positive too.
 func stepClock(d time.Duration) error {
 	sec, nsec := splitStep(d)
-	_, err := syscall.Adjtimex(&syscall.Timex{Modes: adjSetOffset | adjNano, Time: syscall.Timeval{Sec: sec, Usec: nsec}})
+	_, err := syscall.Adjtimex(&syscall.Timex{Modes: adjSetOffset | adjNano | adjFrequency, Time: syscall.Timeval{Sec: sec, Usec: nsec}})
 	return err
 }
 
