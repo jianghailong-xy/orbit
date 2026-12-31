@@ -492,6 +492,7 @@ struct ImagePagerView: View {
                         .id(id)
                         .opacity(zoomed ? 0 : 1 - dismissProgress)
                         .allowsHitTesting(!zoomed && dismissDY == 0)
+                        .accessibilityElement(children: .contain)
                         .accessibilityHidden(zoomed)
                 }
             }
