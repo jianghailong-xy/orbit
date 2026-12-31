@@ -2,9 +2,8 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
-  ServiceUnavailableException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, TaskStatus } from '@prisma/client';
 import {
   RunStatus,
   SessionSourceSnapshot,
@@ -18,7 +17,7 @@ import {
   SOURCE_REFUSAL_CODES,
 } from '@orbit/shared';
 import { retireSessionInboxGeneration } from '../common/session-inbox-fence';
-import { heldFilter } from '../common/session-release';
+import { heldFilter, isHeld, RELEASE_FAILURE_SELECT, releaseWasFailure } from '../common/session-release';
 import { PrismaService } from '../prisma/prisma.service';
 import { CLEARED_RUNNING_WORK } from '../sessions/running-work';
 import { carryingTurnOf, recordCarryingTurnOutcome } from '../common/carrying-turn';
@@ -32,8 +31,10 @@ import { returnQueuedTurns } from './project-open-item';
 // onto the session is RECORDED on the task by the door's caller, in the same transaction, through
 // `recordDispatchRefusal` — and that module reads `hasResolvedSource` from this one.
 import type { RefusedRunSource } from '../tasks/task-dispatch-refusal';
+import { sessionReportedWork } from './landing-source-branch';
 import {
-  branchName, canonicalRepoUrl, LANDED_RESULTS, LIVE_BINDING_WHERE, receiptTargetBranches, workOnProjectRepository,
+  branchName, canonicalRepoUrl, deliveredNothingOfItsOwn, LANDED_RESULTS, LIVE_BINDING_WHERE, receiptTargetBranches,
+  sessionHoldsWorkOfItsOwn, workOnProjectRepository,
 } from './project-criterion-landing';
 import {
   candidateCommitSelector,
@@ -44,7 +45,9 @@ import {
   SourceReason,
   SourceResolution,
   SourceResolutionInput,
+  type SubjectCandidate,
 } from './source-selector';
+import { latestAcceptedCheckpoint } from './task-checkpoint.service';
 
 /**
  * The SOURCE chain at the two moments it touches the database: the selector frozen when a Session
@@ -169,6 +172,8 @@ export interface SessionSourceDecision {
    * recorded it. The run may only be placed there; `SessionsService.create` refuses any other.
    */
   forkRunnerId?: string;
+  /** Row P1 with an unlanded candidate only: the machine whose repository has it. The run may only be placed there. */
+  subjectRunner?: SubjectRunner;
 }
 
 /**
@@ -281,9 +286,7 @@ export async function decideSessionSource(
     : null;
   // Whether one of P1-P5 answers: past P0', the reads below have a reader.
   const onLine = !!codebase && !task.codeless && (offCodebase === null || pinsRevision(task.pinnedRevision));
-  if (onLine) {
-    await assertCheckpointInputsAvailable(prisma, task);
-  }
+  const subject = onLine && task.verifiesTaskId ? await verificationSubject(prisma, task.verifiesTaskId, codebase) : null;
   // P4's two inputs (§1.5 L10): which tasks this one waits on, and the commit each of them landed
   // on this project's line. Read only for a code task with a binding — for anything else P0' has
   // already decided, and these would be two queries for an answer nobody reads.
@@ -324,7 +327,7 @@ export async function decideSessionSource(
       : null,
     onProjectCodebase: offCodebase === null,
     integrationLineHasLanding,
-    subjectCandidate: null,
+    subjectCandidate: subject?.candidate ?? null,
     prerequisiteCheckpoints: closure.checkpoints,
   });
   const forked = resolution.state === 'SELECTED' && resolution.selector.kind === 'SESSION_FORK';
@@ -335,6 +338,7 @@ export async function decideSessionSource(
       ? { ...resolution.reason, because: offCodebase }
       : resolution.reason,
     ...(forked && task.forkRunnerId ? { forkRunnerId: task.forkRunnerId } : {}),
+    ...(subject?.runner ? { subjectRunner: subject.runner } : {}),
   };
 }
 
@@ -445,20 +449,41 @@ async function prerequisiteLandingCommits(
   });
   const dependsOnTaskIds = [...new Set(edges.map((edge) => edge.dependsOnTaskId))];
   if (dependsOnTaskIds.length === 0) return { dependsOnTaskIds, checkpoints: [] };
+  const landed = await landedCommits(prisma, dependsOnTaskIds, codebase);
+  return { dependsOnTaskIds, checkpoints: landed.map(({ taskId, commitSha }) => ({ taskId, commitSha, kind: 'ACCEPTED' })) };
+}
+
+interface LandedCommit {
+  taskId: string;
+  /** The commit a branch of the project holds. */
+  commitSha: string;
+  /** The task's own commit the receipt was written for, which a rebase may have left on no branch. */
+  sourceSha: string;
+  result: string;
+  at: Date;
+}
+
+/** Each of these tasks' landed commits, newest first, by the rule `prerequisiteLandingCommits` states. */
+async function landedCommits(
+  prisma: PrismaService,
+  taskIds: string[],
+  codebase: { upstreamRef: string; integrationRef: string },
+): Promise<LandedCommit[]> {
   const receipts = await prisma.sessionMergeReceipt.findMany({
     where: {
-      taskId: { in: dependsOnTaskIds },
+      taskId: { in: taskIds },
       result: { in: [...LANDED_RESULTS] },
       targetBranch: { in: [branchName(codebase.integrationRef), branchName(codebase.upstreamRef)] },
     },
     select: {
       taskId: true, result: true, sourceBranch: true, sourceSha: true, targetBranch: true,
-      targetShaAfter: true,
+      targetShaAfter: true, createdAt: true,
     },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
   });
   const integration = branchName(codebase.integrationRef);
   const onLine = receipts.filter((receipt) => receipt.targetBranch === integration && receipt.result === 'MERGED');
-  const checkpoints = receipts.flatMap((receipt): PrerequisiteCommit[] => {
+  return receipts.flatMap((receipt): LandedCommit[] => {
     if (receipt.targetBranch !== integration && onLine.some((line) => line.taskId === receipt.taskId
       && line.targetShaAfter && [line.sourceSha, line.targetShaAfter].includes(receipt.sourceSha))) return [];
     const promotion = receipt.sourceBranch === integration && receipt.targetBranch !== integration;
@@ -466,36 +491,100 @@ async function prerequisiteLandingCommits(
       ? receipt.targetShaAfter
       : receipt.sourceSha;
     return receipt.taskId && commitSha
-      ? [{ taskId: receipt.taskId, commitSha, kind: 'ACCEPTED' }]
+      ? [{ taskId: receipt.taskId, commitSha, sourceSha: receipt.sourceSha, result: receipt.result, at: receipt.createdAt }]
       : [];
   });
-  return { dependsOnTaskIds, checkpoints };
 }
 
+/** The machine an unlanded candidate is on, with the name a refusal calls it by. */
+export interface SubjectRunner { id: string; name: string }
+
+const SETTLED_TASK: readonly TaskStatus[] = [TaskStatus.DONE, TaskStatus.FAILED, TaskStatus.CANCELLED];
+
 /**
- * P1's input is still gathered by nobody, and a refusal is still the honest answer for it.
+ * P1's input (§4.1, v1.5): the commit a verification of `subjectId` judges, and where it can be had.
  *
- * §4's P1 reads the subject's newest accepted checkpoint. Supplying an empty value would not be
- * "unimplemented", it would be WRONG in the specific way SR19 forbids: a verification would report
- * "no candidate" without having looked, and a baseline that merely looks runnable is the shape of
- * all three degradations in §0.
- *
- * P4 no longer refuses, and the thing that changed is not this guard — it is that its input exists.
- * `prerequisiteLandingCommits` above reads each prerequisite's landing off the receipts, so a task
- * with prerequisites resolves DEPENDENCY_CLOSURE against the integration line — whichever of its
- * two spellings exists yet (§4.1 P4) — with a containment requirement per prerequisite, rather
- * than falling through to P5 with none.
+ *  - Landed: the commit of its newest landing, which a branch of the project holds, so any machine can fetch it.
+ *  - Not landed: its newest ACCEPTED checkpoint (SR43); for a task that records none, the commit it was DONE
+ *    with, or else the tip of the last finished work session that committed anything. Only that session's
+ *    machine has it, so the run must be placed there. Work done after a landing is not landed.
+ *  - `NO_COMMIT`: it has none on this codebase and none is coming. It is a gate with no work of its own, or it
+ *    finished without committing, or it worked in another repository or in a folder that is not one.
+ *  - null: none yet. It never ran, is still running, failed, or left changes no commit carries. Starting from
+ *    the line instead would judge code its work is not in (SR19).
  */
-async function assertCheckpointInputsAvailable(
+export async function verificationSubject(
   prisma: PrismaService,
-  task: SessionSourceTaskRow,
-): Promise<void> {
-  if (task.verifiesTaskId === null) return;
-  throw new ServiceUnavailableException(
-    "this task's SOURCE needs the accepted checkpoint this verification was filed against, and "
-      + 'checkpoint resolution is not wired up yet (project-source-contract §4 P1). Refusing '
-      + 'rather than starting from a baseline nobody chose.',
-  );
+  subjectId: string,
+  codebase: { canonicalRepoUrl: string; upstreamRef: string; integrationRef: string; refAuthority: string },
+): Promise<{ candidate: SubjectCandidate | null; runner?: SubjectRunner }> {
+  const none = { candidate: { kind: 'NO_COMMIT', taskId: subjectId } as const };
+  const subject = await prisma.task.findUnique({
+    where: { id: subjectId },
+    select: {
+      ownerId: true, status: true, completionPolicy: true,
+      deliveredSha: true, deliveredBaseSha: true, deliveredSessionId: true, deliveredAt: true,
+      mergeReceipts: { select: { result: true } },
+      sessions: {
+        where: { startsTaskWork: true, deletedAt: null },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: {
+          ...RELEASE_FAILURE_SELECT, id: true, isolationStatus: true, branch: true, worktreeBranch: true, branchSha: true,
+          baseSha: true, worktreeDirty: true, changedFiles: true, workspace: { select: { repoUrl: true } },
+        },
+      },
+    },
+  });
+  if (!subject) return none;
+  const landed = await landedCommits(prisma, [subjectId], codebase);
+  // A merge that moved a branch outranks an empty identity: a landed branch's base can be read again as its tip.
+  if (!landed.some((commit) => commit.result === 'MERGED') && deliveredNothingOfItsOwn(subject)) return none;
+
+  // An isolation nobody reported yet may still be a worktree; any other than one is a folder shared with others.
+  const here = subject.sessions.filter((session) => (session.isolationStatus ?? 'worktree') === 'worktree'
+    && workOnProjectRepository(session.workspace?.repoUrl, codebase));
+  const moving = here.some(isHeld);
+  const checkpoint = await latestAcceptedCheckpoint(prisma, subject.ownerId, subjectId);
+  // Checkpoints and none accepted: what it committed so far is red, and red work is nobody's candidate (SR25).
+  const red = !checkpoint && (await prisma.taskCheckpoint.count({ where: { taskId: subjectId } })) > 0;
+  const finished = moving || red ? undefined : here
+    .filter((session) => sessionHoldsWorkOfItsOwn(session) && session.branchSha && session.branchSha !== session.baseSha)
+    .sort((a, b) => b.finishedAt!.getTime() - a.finishedAt!.getTime())[0];
+  const work = checkpoint
+    ? { commitSha: checkpoint.commitSha, at: checkpoint.createdAt, sessionId: checkpoint.sessionId }
+    : subject.deliveredSha && subject.deliveredAt && subject.deliveredSha !== subject.deliveredBaseSha
+      ? { commitSha: subject.deliveredSha, at: subject.deliveredAt, sessionId: subject.deliveredSessionId }
+      : finished && { commitSha: finished.branchSha!, at: finished.finishedAt!, sessionId: finished.id };
+
+  if (landed.length > 0 && (!work || work.at <= landed[0].at
+    || landed.some((commit) => [commit.sourceSha, commit.commitSha].includes(work.commitSha)))) {
+    return {
+      candidate: {
+        kind: 'COMMIT', taskId: subjectId, commitSha: landed[0].commitSha, refAuthority: codebase.refAuthority as SourceRefAuthority,
+      },
+    };
+  }
+  if (work) {
+    const ran = work.sessionId
+      ? await prisma.session.findUnique({
+          where: { id: work.sessionId },
+          select: { assignedRunner: { select: { id: true, name: true, displayName: true } } },
+        })
+      : null;
+    // A commit on no known machine cannot be had anywhere.
+    if (!ran?.assignedRunner) return { candidate: null };
+    const { id, name, displayName } = ran.assignedRunner;
+    return {
+      candidate: { kind: 'COMMIT', taskId: subjectId, commitSha: work.commitSha, refAuthority: 'RUNNER_LOCAL' },
+      runner: { id, name: displayName || name },
+    };
+  }
+  // Changes no commit carries, or work reported by a runner that did not say which commit it is.
+  const unnamed = here.some((session) => sessionHoldsWorkOfItsOwn(session) || (!session.branchSha && sessionReportedWork(session)));
+  if (moving || red || unnamed) return { candidate: null };
+  const willNotCommit = SETTLED_TASK.includes(subject.status) || subject.completionPolicy !== 'MANUAL'
+    || (here.length > 0 ? here[0].isolationStatus !== null && !releaseWasFailure(here[0]) : subject.sessions.length > 0);
+  return willNotCommit ? none : { candidate: null };
 }
 
 /** The session columns the claim/reclaim projection reads. */
@@ -588,17 +677,25 @@ export const SESSION_SOURCE_SELECT = {
 export type SourceAuthorityBinding = { remoteName: string; authorityRunnerId: string | null };
 
 /**
- * The authority of each forked run among `sessions`, keyed by session id: the machine its task's
- * snapshot is on (SR55), recorded on the task when it was forked. A binding answers this for every
- * other kind; a fork has none, so its claim and reclaim projections read it here, in one query for
- * the whole set.
+ * The authority of each run among `sessions` that starts from a commit only one machine has, keyed by
+ * session id; a binding answers this for every other run. For a forked run it is the machine its task's
+ * snapshot is on (SR55), recorded on the task when it was forked, read in one query for the whole set.
+ * For a verification of an unlanded commit (P1) it is the run's own machine: it was placed where the
+ * commit is, and a move takes its branch along.
  */
-export async function forkAuthorityBindings(
+export async function localAuthorityBindings(
   prisma: PrismaService,
-  sessions: readonly { id: string; sourceKind: string | null; taskId: string | null }[],
+  sessions: readonly {
+    id: string; sourceKind: string | null; sourceRefAuthority: string | null; taskId: string | null; assignedRunnerId: string | null;
+  }[],
 ): Promise<Map<string, SourceAuthorityBinding>> {
   const forked = sessions.filter((s) => s.sourceKind === 'SESSION_FORK' && s.taskId);
   const out = new Map<string, SourceAuthorityBinding>();
+  for (const s of sessions) {
+    if (s.sourceKind === 'VERIFICATION_SUBJECT' && s.sourceRefAuthority === 'RUNNER_LOCAL') {
+      out.set(s.id, { remoteName: 'origin', authorityRunnerId: s.assignedRunnerId });
+    }
+  }
   if (forked.length === 0) return out;
   const tasks = await prisma.task.findMany({
     where: { id: { in: [...new Set(forked.map((s) => s.taskId!))] } },

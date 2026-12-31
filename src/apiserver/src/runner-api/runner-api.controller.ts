@@ -654,7 +654,7 @@ import { coordinatorCreateAllowedBy } from './unstarted-project-create';
 import { sessionCreateAllowedBy } from './session-create-allowance';
 import {
   freezeSessionSourcePin,
-  forkAuthorityBindings, sessionSourceSnapshot,
+  localAuthorityBindings, sessionSourceSnapshot,
 } from '../projects/session-source';
 import { providerDispatchWhereOn } from '../providers/custom-provider';
 import { dispatchKeyRow, workspaceHoldsDshKey } from '../providers/engine-provider';
@@ -5343,8 +5343,8 @@ export class RunnerApiController {
         sourceBindings.set(binding.id, binding);
       }
     }
-    // A fork's authority is the machine its task's snapshot is on (SR55), not a binding's.
-    const forkBindings = await forkAuthorityBindings(this.prisma, sessions);
+    // A commit only one machine has (a fork's snapshot, an unlanded verification subject) is not a binding's to answer for.
+    const localBindings = await localAuthorityBindings(this.prisma, sessions);
     // Reclaim never mutates lifecycle/lease ownership. The runner takes each row over with an
     // expected-owner CAS after receiving the snapshot; therefore a timed-out, delayed request
     // cannot retire a generation activated from a newer response. The only writes below are an
@@ -5678,7 +5678,7 @@ export class RunnerApiController {
         // that happens to have the same id.
         source: sessionSourceSnapshot(
           s,
-          forkBindings.get(s.id)
+          localBindings.get(s.id)
             ?? (s.sourceCodebaseId ? (sourceBindings.get(s.sourceCodebaseId) ?? null) : null),
         ),
       });

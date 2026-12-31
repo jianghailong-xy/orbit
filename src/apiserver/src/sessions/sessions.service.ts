@@ -2,7 +2,7 @@ import { readSessionCoordinatorHandoffs } from '../projects/coordinator-handoff'
 import { CLEARED_RUN_FAILURE } from '../runner-api/run-failure-columns';
 import type {
   AgyHooksTrustCardInput, BackgroundJobStopResponse, BackgroundJobTailResponse, GuestQueuedMessage, HelpAskMarker, SessionPermissionModeChangePage, SubagentRunStatus, SubagentRunUpdateResponse, SubagentRunView, SubagentSlotWait, WorkflowRunView } from '@orbit/shared';
-import { AGY_HOOKS_TRUST_COPY, BG_JOB_STOPPED_BY_OWNER, BG_JOB_TAIL_MAX_BYTES, BG_OUTPUT_TAIL_V1, BG_OWNER_STOP_V1, newFolderPath } from '@orbit/shared';
+import { AGY_HOOKS_TRUST_COPY, BG_JOB_STOPPED_BY_OWNER, BG_JOB_TAIL_MAX_BYTES, BG_OUTPUT_TAIL_V1, BG_OWNER_STOP_V1, newFolderPath, SOURCE_FIX_ACTIONS } from '@orbit/shared';
 import { RunnerHints } from '../realtime/runner-hints';
 import { boundTailLines } from './background-job-tail';
 import { attemptsOf, modelLabels, subagentRunView } from '../runner-api/subagent-run';
@@ -16,7 +16,7 @@ import { checkedWorkSubdir } from './work-subdir';
 import {
   chatWorktreeRequired, resolveSessionMachineStart, resolveWorkspaceMachineStart, type SessionStartInput, type SkippedMachineRecord,
 } from './session-machine-start';
-import { forkRunnerNotAttached, machineManualOnly, runnerNotAttached } from './machine-selection';
+import { forkRunnerNotAttached, machineManualOnly, runnerNotAttached, subjectRunnerRequired } from './machine-selection';
 import { visibleQuestions, questionsWithCoordinator } from './run-question';
 import { isRunNotifyTurn, runNotifyContent } from './run-notify';
 import {
@@ -1842,7 +1842,7 @@ export class SessionsService implements OnModuleDestroy {
     //
     // A wiki chat is the one session that executes no task and still freezes a selector: origin/main,
     // by a constant rule rather than the table (SR54).
-    const source: Pick<SessionSourceDecision, 'columns' | 'forkRunnerId'> & Partial<Pick<SessionSourceDecision, 'reason'>> = opts?.candidateCommit
+    const source: Pick<SessionSourceDecision, 'columns' | 'forkRunnerId' | 'subjectRunner'> & Partial<Pick<SessionSourceDecision, 'reason'>> = opts?.candidateCommit
       ? { columns: candidateCommitSourceColumns(opts.candidateCommit) }
       : wikiChat
         ? { columns: chatSourceColumns(wikiChat.repository) }
@@ -1852,11 +1852,18 @@ export class SessionsService implements OnModuleDestroy {
           if (error instanceof SourceResolutionRefusal && error.code === 'FORK_IN_BOUND_PROJECT') {
             throw new ConflictException(forkRefusalBody('FORK_IN_BOUND_PROJECT', error.message, error.detail));
           }
+          // §10.1 answers this one 409 too: most often a verification whose subject has no commit yet (SR19).
+          if (error instanceof SourceResolutionRefusal && error.code === 'BASE_SHA_UNAVAILABLE') {
+            throw new ConflictException({
+              code: error.code, kind: 'REFUSAL', requiredAction: SOURCE_FIX_ACTIONS[error.code], message: error.message, detail: error.detail,
+            });
+          }
           throw error;
         });
     if (source.forkRunnerId && !workspace) throw forkRunnerNotAttached();
-    // A fork must use its attachment even while ordinary starts still read the rollout mirror.
-    const selectMachine = !!workspace && (source.forkRunnerId || multiMachineReads() || dto.machineId != null ||
+    if (source.subjectRunner && !workspace) throw subjectRunnerRequired(source.subjectRunner.name);
+    // A run only one machine can start must use its attachment even while ordinary starts still read the rollout mirror.
+    const selectMachine = !!workspace && (source.forkRunnerId || source.subjectRunner || multiMachineReads() || dto.machineId != null ||
       (dto.assignedRunnerId != null && dto.assignedRunnerId !== workspace.runnerId));
     const legacyRunnerId = selectMachine ? undefined : dto.assignedRunnerId ?? workspace?.runnerId;
     if (!selectMachine) {
@@ -1883,7 +1890,7 @@ export class SessionsService implements OnModuleDestroy {
     const start = selectMachine
       ? await resolveWorkspaceMachineStart(this.prisma, this.engineProviderDeps(), input, {
           assignedRunnerId: dto.assignedRunnerId, machineId: dto.machineId, ownerPick,
-          forkRunnerId: source.forkRunnerId, taskId: dto.taskId,
+          forkRunnerId: source.forkRunnerId, subjectRunner: source.subjectRunner, taskId: dto.taskId,
         })
       : { ...await resolveSessionMachineStart(this.prisma, this.engineProviderDeps(), input, legacyRunnerId!), skippedMachines: [] };
     const assignedRunnerId = start.runnerId;

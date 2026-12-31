@@ -21,7 +21,7 @@ function select(rows: ReturnType<typeof machine>[], placement: MachinePlacement 
   return selectWorkspaceMachine(candidates.map((m): MachineAssessment<string> => m.refusal
     ? { machine: m, refusal: m.refusal }
     : { machine: m, pass: assessMachineReadiness(m.facts).pass, start: m.id }),
-    placement.machineId || placement.assignedRunnerId || placement.forkRunnerId ? [] : rows.filter(m => m.schedulingMode === 'MANUAL')
+    placement.machineId || placement.assignedRunnerId || placement.forkRunnerId || placement.subjectRunner ? [] : rows.filter(m => m.schedulingMode === 'MANUAL')
       .map(m => ({ machine: m, refusal: machineManualOnly(m.runner.name) })));
 }
 
@@ -99,6 +99,19 @@ test('explicit machine and runner must name the same attachment, and a fork neve
   assert.equal(select(rows, { forkRunnerId: 'runner-B', ownerPick: false }), 'B');
   assert.throws(() => select(rows, { forkRunnerId: 'runner-C', ownerPick: false }), code('FORK_RUNNER_NOT_ATTACHED'));
   assert.throws(() => select(rows, { forkRunnerId: 'runner-B', machineId: 'A', ownerPick: true }), code('FORK_SOURCE_NOT_REACHABLE'));
+});
+
+test('a verification of an unlanded commit runs only on the machine that has it, and the refusal names it', () => {
+  const rows = [machine('A', 0), machine('B', 1, { online: false })];
+  const on = (id: string) => ({ subjectRunner: { id: 'runner-' + id, name: 'build ' + id }, ownerPick: false });
+  assert.equal(select(rows, on('B')), 'B', 'not A, though A is first and online');
+  for (const placement of [on('C'), { ...on('B'), machineId: 'A', ownerPick: true }, { ...on('B'), assignedRunnerId: 'runner-A' }]) {
+    assert.throws(() => select(rows, placement), (e: unknown) => {
+      assert.ok(code('SUBJECT_RUNNER_REQUIRED')(e));
+      assert.match((e as ConflictException).message, new RegExp(`only on ${placement.subjectRunner.name},`));
+      return true;
+    });
+  }
 });
 
 test('one refusal preserves the exception itself and all hard refusals retain the first recovery action', () => {
