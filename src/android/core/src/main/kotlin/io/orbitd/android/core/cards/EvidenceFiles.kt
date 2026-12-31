@@ -1,6 +1,7 @@
 package io.orbitd.android.core.cards
 
 import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.formatDay
 import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.i18n.generated.Common
 import io.orbitd.android.core.i18n.generated.Projects
@@ -10,10 +11,6 @@ import io.orbitd.android.core.net.HttpMethod
 import io.orbitd.android.core.protocol.Wire
 import java.time.Instant
 import java.time.ZoneId
-import java.time.chrono.IsoChronology
-import java.time.format.DateTimeFormatterBuilder
-import java.time.format.FormatStyle
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
@@ -144,15 +141,7 @@ open class EvidenceFileWords(val l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) {
 
     /** `Dec 2`, with the year when it is not this one, in the interface's language whatever the phone reads, as all copy is. */
     fun expiryDate(at: String, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String? =
-        EvidenceFiles.instant(at)?.atZone(zone)?.let { date ->
-            val thisYear = date.year == now.atZone(zone).year
-            val ui = Locale.forLanguageTag(l10n.language.tag)
-            if (l10n.language == UiLanguage.EN) DateTimeFormatter.ofPattern(if (thisYear) "MMM d" else "MMM d, yyyy", ui).format(date)
-            else {
-                val pattern = DateTimeFormatterBuilder.getLocalizedDateTimePattern(FormatStyle.MEDIUM, null, IsoChronology.INSTANCE, ui)
-                DateTimeFormatter.ofPattern(if (thisYear) pattern.replace(Regex("y+[^Md]*"), "").trim() else pattern, ui).format(date)
-            }
-        }
+        EvidenceFiles.instant(at)?.atZone(zone)?.let { l10n.formatDay(it.toLocalDate(), now.atZone(zone).toLocalDate()) }
 
     /** `Expires Dec 2`. */
     fun expires(at: String, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()) =

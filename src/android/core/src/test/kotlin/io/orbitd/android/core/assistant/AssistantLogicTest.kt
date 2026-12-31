@@ -146,13 +146,15 @@ class AssistantLogicTest {
             AssistantLogic.suggestions("build-box", en))
     }
 
-    @Test fun aRowSaysWhenWhereAndHowItEnded() {
+    @Test fun aRowSaysWhenOrHowItEnded() {
         val now = Instant.parse("2026-12-30T12:00:00Z")
-        fun line(row: AssistantRow, l10n: OrbitL10n = en) = AssistantLogic.rowLine(row, now, l10n, ZoneOffset.UTC)
-        assertEquals("Today 10:12 · from Machines · answered", line(AssistantRow("a", "q", "Machines", "answered", "2026-12-30T10:12:00Z")))
-        assertEquals("Dec 28, 2026 · did not finish", line(AssistantRow("a", "q", null, "failed", "2026-12-28T10:12:00Z")))
-        assertEquals("Today 10:12 · sent to Sam", line(AssistantRow("a", "q", null, "with-admin", "2026-12-30T10:12:00Z", "Sam")))
+        fun says(outcome: String, at: String, l10n: OrbitL10n = en) = AssistantLogic.rowWhen(AssistantRow("a", "q", "Machines", outcome, at), now, l10n, ZoneOffset.UTC)
+        assertEquals("10:12", says("answered", "2026-12-30T10:12:00Z"))
+        assertEquals("Dec 28", says("answered", "2026-12-28T10:12:00Z"))
+        assertEquals("Dec 28, 2025", says("answered", "2025-12-28T10:12:00Z"))
+        assertEquals("Did not finish", says("failed", "2026-12-28T10:12:00Z"))
         // A state a newer server adds, and a time that cannot be read.
-        assertEquals("answered", line(AssistantRow("a", "q", null, "archived", "")))
+        assertEquals("10:12", says("archived", "2026-12-30T10:12:00Z"))
+        assertEquals("", says("answered", ""))
     }
 }

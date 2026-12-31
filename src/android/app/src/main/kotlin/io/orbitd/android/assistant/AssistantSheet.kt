@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -60,6 +61,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import io.orbitd.android.OrbitApplication
 import io.orbitd.android.R
 import io.orbitd.android.attachments.ImageViewer
 import io.orbitd.android.attachments.ImageViewerPage
@@ -81,13 +83,16 @@ import io.orbitd.android.directory.DirectoryRunner
 import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.navigation.OrbitLinks
 import io.orbitd.android.navigation.OrbitRoute
+import io.orbitd.android.taskprojects.ShareRootKind
+import io.orbitd.android.taskprojects.ShareSheet
 import io.orbitd.android.text.openInBrowser
 import io.orbitd.android.ui.dismissKeyboardOnTap
 import io.orbitd.android.ui.rememberDismissKeyboard
 import java.time.Instant
 
 // The Orbit Assistant in the app (board docs/mocks/assistant-native 01 part 3; the web's GuidePanel.tsx and HelpAsk.tsx): the ✦ mark
-// the drawer opens it with, and its full-height sheet — the header, a new conversation, the past ones and the composer. The conversation
+// the drawer opens it with, and its full-height sheet — the header (board docs/mocks/assistant-history 02 ③), a new conversation, the
+// card of past ones and the composer. The conversation
 // itself is AssistantConversation.kt, its cards AssistantCards.kt.
 
 /** The assistant's mark: a white ✦ on its gradient (web `.guide-mark`). */
@@ -116,8 +121,8 @@ internal class AssistantLinks(private val server: String, val account: Assistant
 }
 
 /**
- * The assistant's sheet over the drawer and the page, while it is open. It is modal and full height; a pull on its top, ✕, a tap
- * outside it and the system back close it, and Back leaves the past conversations first. [runners] and [workspaces] are what an
+ * The assistant's sheet over the drawer and the page, while it is open. It is modal and full height; a pull on its top, its back arrow,
+ * a tap outside it and the system back close it, and either back leaves the past conversations first. [runners] and [workspaces] are what an
  * answer's links resolve to, the last used workspace first.
  */
 @Composable
@@ -126,7 +131,7 @@ fun AssistantLayer(store: AssistantStore, userName: String?, admin: Boolean, run
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(store.shown) { focus.clearFocus(); keyboard?.hide() }
-    BackHandler(enabled = store.shown) { if (store.history) store.history = false else store.close() }
+    BackHandler(enabled = store.shown) { store.back() }
     val links = AssistantLinks(store.handle.account.server, AssistantAccount(admin, runners.map { it.id to (it.online == false) }, workspaces),
         browse = { url -> runCatching { openInBrowser(context, url) } }, page = { route -> store.close(); open(route) })
     val offline = runners.firstOrNull { it.online == false }?.let { it.displayName?.trim()?.ifEmpty { null } ?: it.name }
@@ -165,13 +170,19 @@ private fun AssistantSheet(store: AssistantStore, userName: String?, offlineMach
             HorizontalDivider(color = tones.line)
             val id = store.askId
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                when {
-                    store.history -> AssistantHistory(store)
-                    id == null -> NewConversation(store, userName, offlineMachine)
-                    else -> key(id) { AssistantConversationView(store, id, links) { pages, at -> viewer = pages to at } }
+                Column(Modifier.fillMaxSize()) {
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        if (id == null) NewConversation(store, userName, offlineMachine)
+                        else key(id) { AssistantConversationView(store, id, links) { pages, at -> viewer = pages to at } }
+                    }
+                    key(id) { AssistantComposer(store) { pages, at -> viewer = pages to at } }
+                }
+                if (store.history) {
+                    // A tap outside the card puts it away.
+                    Box(Modifier.fillMaxSize().pointerInput(store) { detectTapGestures { store.history = false } })
+                    AssistantHistory(store, Modifier.align(Alignment.TopEnd))
                 }
             }
-            if (!store.history) key(id) { AssistantComposer(store) { pages, at -> viewer = pages to at } }
         }
     }
     // Over the sheet: a window of its own, composed after everything it covers.
@@ -181,17 +192,26 @@ private fun AssistantSheet(store: AssistantStore, userName: String?, offlineMach
 @Composable
 private fun AssistantHeader(store: AssistantStore) {
     val l10n = LocalOrbitL10n.current
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    val app = LocalContext.current.applicationContext as OrbitApplication
+    val dismissKeyboard = rememberDismissKeyboard()
+    val ink = MaterialTheme.colorScheme.onSurfaceVariant
+    var sharing by remember { mutableStateOf<String?>(null) }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp).padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = store::back, Modifier.testTag("assistant-back")) { Icon(painterResource(R.drawable.ic_chevron_back), l10n.t(Common.guideClose), tint = ink) }
         AssistantMark(26.dp)
         Text(l10n.t(Common.guideTitle), Modifier.weight(1f).padding(start = 10.dp).semantics { heading() }, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
-        val ink = MaterialTheme.colorScheme.onSurfaceVariant
-        IconButton(onClick = { store.history = !store.history }, Modifier.semantics { selected = store.history }.testTag("assistant-history-button")) {
-            Icon(painterResource(R.drawable.ic_history), l10n.t(Common.guideHistory), tint = if (store.history) MaterialTheme.colorScheme.primary else ink)
+        // A new conversation has nothing to share yet.
+        store.askId?.let { id ->
+            IconButton(onClick = { sharing = id }, Modifier.testTag("assistant-share")) { Icon(painterResource(R.drawable.ic_share), l10n.t(Sessions.listShareEllipsis), tint = ink) }
         }
-        IconButton(onClick = store::newConversation, Modifier.testTag("assistant-new")) { Icon(painterResource(R.drawable.ic_plus), l10n.t(Common.guideNewConversation), tint = ink) }
-        IconButton(onClick = store::close, Modifier.testTag("assistant-close")) { Icon(painterResource(R.drawable.ic_close), l10n.t(Common.guideClose), tint = ink) }
+        // The card needs the room the keyboard has.
+        IconButton(onClick = { dismissKeyboard(); store.history = !store.history }, Modifier.semantics { selected = store.history }.testTag("assistant-history-button"),
+            colors = IconButtonDefaults.iconButtonColors(containerColor = if (store.history) assistantTones().bubble else Color.Transparent)) {
+            Icon(painterResource(R.drawable.ic_history), l10n.t(Common.guideHistory), tint = ink)
+        }
     }
+    sharing?.let { id -> ShareSheet(app, store.handle, ShareRootKind.ASK, id, close = { sharing = null }) }
 }
 
 /** What the assistant does, and three questions to start with: pressing one asks it. */
@@ -214,34 +234,51 @@ private fun NewConversation(store: AssistantStore, userName: String?, offlineMac
     }
 }
 
-/** The past conversations, newest first; one picked goes on in the sheet. */
+/** The past conversations, newest first, in a card under ◷: one picked goes on in the sheet, and ＋ starts a new one. Eight rows, then it scrolls. */
 @Composable
-private fun AssistantHistory(store: AssistantStore) {
+private fun AssistantHistory(store: AssistantStore, modifier: Modifier) {
     val l10n = LocalOrbitL10n.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(store, lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { store.followPast() } }
     val rows = store.past
     val error = store.readErrors[AssistantStore.PAST]
     val name = l10n.t(Common.guideHistory)
-    LazyColumn(Modifier.fillMaxSize().semantics { paneTitle = name }.testTag("assistant-history"), contentPadding = PaddingValues(vertical = 8.dp)) {
-        item { Text(name, Modifier.padding(horizontal = 16.dp, vertical = 10.dp).semantics { heading() }, fontWeight = FontWeight.SemiBold,
-            style = MaterialTheme.typography.titleMedium) }
-        when {
-            rows == null && error == null -> item { Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
-            rows == null -> item { Text(error!!, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
-            rows.isEmpty() -> item { Text(l10n.t(Common.guideNoConversations), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            else -> items(rows, key = { it.id }) { row -> HistoryRow(row, current = row.id == store.askId) { store.show(row.id) } }
+    val tones = assistantTones()
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val shape = RoundedCornerShape(16.dp)
+    Surface(modifier.padding(horizontal = 10.dp, vertical = 2.dp).widthIn(max = 340.dp).fillMaxWidth().semantics { paneTitle = name }.testTag("assistant-history"),
+        shape = shape, color = tones.sheet, contentColor = MaterialTheme.colorScheme.onSurface, shadowElevation = 12.dp, border = BorderStroke(1.dp, tones.line)) {
+        Column(Modifier.padding(8.dp)) {
+            Row(Modifier.fillMaxWidth().padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(name, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.bodyMedium, color = muted)
+                IconButton(onClick = store::newConversation, Modifier.testTag("assistant-new")) {
+                    Icon(painterResource(R.drawable.ic_plus), l10n.t(Common.guideNewConversation), Modifier.size(20.dp), tint = muted)
+                }
+            }
+            when {
+                rows == null && error == null -> Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) }
+                rows == null -> Text(error!!, Modifier.padding(10.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                rows.isEmpty() -> Text(l10n.t(Common.guideNoConversations), Modifier.padding(horizontal = 10.dp, vertical = 8.dp), color = muted, style = MaterialTheme.typography.bodyMedium)
+                else -> LazyColumn(Modifier.heightIn(max = HISTORY_ROW * 8)) {
+                    items(rows, key = { it.id }) { row -> HistoryRow(row, current = row.id == store.askId) { store.show(row.id) } }
+                }
+            }
         }
     }
 }
 
+private val HISTORY_ROW = 48.dp
+
 @Composable
 private fun HistoryRow(row: AssistantRow, current: Boolean, open: () -> Unit) {
     val l10n = LocalOrbitL10n.current
-    Column(Modifier.fillMaxWidth().background(if (current) assistantTones().bubble else Color.Transparent).clickable(role = Role.Button, onClick = open)
-        .semantics { selected = current }.padding(horizontal = 16.dp, vertical = 12.dp).testTag("assistant-history-row"), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(row.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-        Text(AssistantLogic.rowLine(row, Instant.now(), l10n), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(Modifier.fillMaxWidth().heightIn(min = HISTORY_ROW).clip(RoundedCornerShape(9.dp)).background(if (current) assistantTones().bubble else Color.Transparent)
+        .clickable(role = Role.Button, onClick = open).semantics { selected = current }.padding(horizontal = 10.dp).testTag("assistant-history-row"),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Icon(painterResource(R.drawable.ic_conversation), null, Modifier.size(18.dp), tint = muted)
+        Text(row.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+        Text(AssistantLogic.rowWhen(row, Instant.now(), l10n), maxLines = 1, style = MaterialTheme.typography.bodySmall, color = muted)
     }
 }
 
