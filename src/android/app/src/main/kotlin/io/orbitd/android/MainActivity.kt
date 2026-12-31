@@ -106,9 +106,12 @@ import io.orbitd.android.composer.rememberManagedRunner
 import io.orbitd.android.composer.rememberNewAccount
 import io.orbitd.android.composer.ADD_MACHINE_ANCHOR
 import io.orbitd.android.core.teams.TeamAccounts
+import io.orbitd.android.core.teams.TeamPage
+import io.orbitd.android.core.teams.WorkScope
 import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.teams.PageAccountChip
 import io.orbitd.android.teams.TeamAccountsHost
+import io.orbitd.android.teams.TeamErrand
 import io.orbitd.android.text.LocalReaderResources
 import io.orbitd.android.reader.LandingPullRequestEnv
 import io.orbitd.android.reader.LocalLandingPullRequest
@@ -226,7 +229,8 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Inc
     }
     LaunchedEffect(incoming) {
         val arrived = incoming ?: return@LaunchedEffect
-        TeamAccounts.inviteToken(arrived.link)?.let { app.accounts.invite = it; return@LaunchedEffect }
+        TeamAccounts.link(arrived.link)?.let { app.accounts.open(it); return@LaunchedEffect }
+        app.accounts.leavePages()
         if (arrived.account != null || TeamAccounts.page(arrived.link) != null) accountLink = arrived else receive(arrived.link)
     }
     val context = LocalContext.current
@@ -430,6 +434,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Inc
             val handoff = share ?: return@LaunchedEffect
             if (!data.ready && data.error == null) return@LaunchedEffect
             shareTaken()
+            app.accounts.leavePages()
             val landing = if (!data.ready) handoff.target
                 else handoff.landing { id -> data.sessions["open"].orEmpty().any { ObjectId.same(it.id, id) } }
             if (landing != handoff.target) {
@@ -455,6 +460,22 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Inc
                 } else if (managedLandingReady && data.effectiveRunnerRows.isNotEmpty()) {
                     land("settings", OrbitRoute(Destination.RUNNER))
                 }
+            }
+        }
+        // What the first read found: a team with no workspace opens on its own first page.
+        LaunchedEffect(data.ready, data.cached, data.workspaces.isEmpty(), accounts.handle, accounts.team?.id) {
+            if (data.ready && !data.cached) app.accounts.landed(signedIn.handle, hasWorkspace = data.workspaces.isNotEmpty(), atHome = !navigation.canGoBack && navigation.pending == null)
+        }
+        LaunchedEffect(app.accounts.errand) {
+            val errand = app.accounts.errand ?: return@LaunchedEffect
+            app.accounts.errand = null
+            when (errand) {
+                TeamErrand.SET_UP_WORKSPACE -> if (firstOnline != null) land(machineDraftDestination(firstOnline), OrbitRoute(Destination.DRAFT, id = firstOnline))
+                    else open(OrbitRoute(Destination.RUNNER))
+                TeamErrand.NEW_SESSION -> openNewSession()
+                TeamErrand.SHARED_SESSIONS -> { app.accounts.show(WorkScope.TEAM); workspaces.firstOrNull()?.let { land(it.id, OrbitRoute(Destination.WORKSPACE, it.id, it.id)) } }
+                TeamErrand.SHARED_PROJECTS -> { app.accounts.opensShared = true; land("Projects", OrbitRoute(Destination.PROJECTS)) }
+                TeamErrand.SHARED_TASKS -> { app.accounts.opensShared = true; land("Tasks", OrbitRoute(Destination.TASKS)) }
             }
         }
         // iOS `resolveDefaultLanding`: the launch default gives way to the workspace used last, as soon as there is a list to pick from.
@@ -511,7 +532,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Inc
                 val sidebar by rememberProjectSidebar(app, signedIn.handle, api, live = drawerLive)
                 val landingWorkspaces = SessionProjectGrouping.landingWorkspaces(sidebar)
                 DrawerPanel(
-                    header = { DrawerHeader(accounts.current?.takeIf { accounts.several }) { scope.launch { drawer.close() }; open(OrbitRoute(Destination.SEARCH, origin = Origin.DRAWER)) } },
+                    header = { DrawerHeader(accounts.current?.takeIf { accounts.several || accounts.myInvites.isNotEmpty() }) { scope.launch { drawer.close() }; open(OrbitRoute(Destination.SEARCH, origin = Origin.DRAWER)) } },
                     actions = {
                         DrawerActionBar(onNewSession = { scope.launch { drawer.close() }; openNewSession(Origin.DRAWER) },
                             onSettings = { scope.launch { drawer.close() }; open(OrbitRoute(Destination.SETTINGS, origin = Origin.DRAWER)) },
@@ -522,6 +543,10 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Inc
                         val scheduled = remember(signedIn.handle) { ScheduledStore.of(app.session, signedIn.handle, app.processScope) }
                         val scheduledState by scheduled.state.collectAsState()
                         LaunchedEffect(scheduled, revision) { scheduled.load() }
+                        // What the team still needs, until all of it is there. Its page covers the app, so the row is never the selected one.
+                        if (accounts.progress?.unfinished == true) DrawerRow(selected = false, icon = R.drawable.ic_rocket,
+                            onClick = { scope.launch { drawer.close() }; app.accounts.open(TeamPage.GET_STARTED) },
+                            modifier = Modifier.testTag("drawer:get-started")) { DrawerLabel(l10n.t(SettingsKeys.teamStartNav)) }
                         listOfNotNull(
                             Triple("Projects", Destination.PROJECTS, R.drawable.ic_grid) to l10n.t(Common.navProjects),
                             Triple("Tasks", Destination.TASKS, R.drawable.ic_task) to l10n.t(Common.navTasks),

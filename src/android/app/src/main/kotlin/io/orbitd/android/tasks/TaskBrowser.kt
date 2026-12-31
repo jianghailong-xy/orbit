@@ -37,6 +37,7 @@ import io.orbitd.android.core.teams.WorkScope
 import io.orbitd.android.navigation.*
 import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.teams.LocalWorkScope
+import io.orbitd.android.teams.OpensShared
 import io.orbitd.android.teams.WorkScopeBar
 import io.orbitd.android.taskprojects.RefreshNudge
 import io.orbitd.android.taskprojects.canWrite
@@ -117,6 +118,7 @@ internal fun TaskBrowser(app: OrbitApplication, handle: SessionHandle, route: Or
     val accounts = LocalAccounts.current
     // Every list opens on Mine.
     var workScope by rememberSaveable { mutableStateOf(WorkScope.MINE) }
+    OpensShared { workScope = WorkScope.TEAM }
     val query = TaskQuery(listId, filter, search, labels, workScope = workScope)
     data.query = query
     DisposableEffect(data) { data.attached = true; onDispose { data.attached = false } }
