@@ -27,8 +27,9 @@ Data inside volumes is not in this backup. It is in Ceph.
 | What | Where |
 | --- | --- |
 | Scripts | `/usr/local/sbin/k3s-ceph-backup`, `/usr/local/sbin/k3s-ceph-restore` |
+| `age` 1.4.0, which encrypts and decrypts | `/usr/local/lib/age-1.4.0`. The scripts use only this one, never Debian's `age` in `PATH` ([why](#the-age-version)) |
 | Settings | `/etc/k3s-backup/env`, and `files`, the list of what a restore needs besides the database |
-| Keys that a backup is encrypted to | `/etc/k3s-backup/recipients`: HPC's check key and the owner's recovery key. The script refuses to run unless exactly these two are there |
+| Keys that a backup is encrypted to | `/etc/k3s-backup/recipients`: the public lines (`age1pq1…`) of HPC's check key and the owner's recovery key. The script refuses to run unless exactly these two are there |
 | Check key, private | `/etc/k3s-backup/check.key`, root only. The daily check and case A use it |
 | **Recovery key, private** | **With the owner, in two places outside HPC. Never on HPC, in Ceph, in Orbit or in this repository** |
 | S3 key | `/etc/k3s-backup/s3.curlrc`, root only. It can add and read backups, not delete them or change the rules |
@@ -60,7 +61,8 @@ k3s-ceph-restore list
 `systemctl start k3s-ceph-backup`.
 
 **Every three months** the owner opens one backup with the recovery key on their own computer. Nothing else proves that
-the stored key still works. This lists the names inside and writes nothing to the disk:
+the stored key still works. It needs [`age` 1.4.0 or newer](#the-age-version). This lists the names inside and writes
+nothing readable to the disk:
 
 ```bash
 scp root@192.168.1.12:/var/lib/k3s-backup/spool/<name>.age .
@@ -74,12 +76,47 @@ none at all. The journal names the step that failed.
 
 | `FAILED at:` | Look at |
 | --- | --- |
-| `check the keys` | `/etc/k3s-backup/recipients`: exactly two lines that are not comments |
+| `check the keys` | The line `refusing: …` above it says what is wrong. `/etc/k3s-backup/recipients` needs exactly two lines that are not comments, both `age1pq1…`, one of them the check key's; `/usr/local/lib/age-1.4.0` must be there |
 | `copy the database`, `collect the files` | k3s, the disk `/mnt/develop`, or a file of the list that has moved |
 | `upload …` | `ceph -s` and the S3 gateway. The backup waits in the spool and the hourly timer sends it. The spool keeps the newest three |
 | `check …` | What Ceph returned is not what was sent. The backup does not count. Keep the file in the spool and find out why |
 
 If the journal shows good runs and only the metrics are missing, look at node-exporter's metrics folder.
+
+## The age version
+
+The keys are post-quantum. **Opening a backup needs `age` 1.3.0 or newer; use 1.4.0 or newer.** Debian 13's own `age` is
+1.2.1. It can neither encrypt to these keys nor open these backups: it stops with `unknown identity type`.
+
+| | Looks like |
+| --- | --- |
+| Public line | `age1pq1…`, 1959 characters on one line |
+| Private line | `AGE-SECRET-KEY-PQ-1…`, 77 characters |
+| Old kind, not accepted | `age1…` with 62 characters, `AGE-SECRET-KEY-1…` |
+
+`age` refuses to encrypt to a post-quantum key and an old one together, because the old one would undo the protection. So
+the check key and the recovery key are always of the new kind.
+
+**On a server** (HPC, or its replacement), as root. The scripts look in exactly this folder, so neither `PATH` nor an apt
+upgrade changes which `age` runs:
+
+```bash
+cd "$(mktemp -d)"
+curl -fLO https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-amd64.tar.gz
+echo '63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd  age-v1.4.0-linux-amd64.tar.gz' | sha256sum -c &&
+  tar -xzf age-v1.4.0-linux-amd64.tar.gz --no-same-owner &&
+  install -d -m 755 /usr/local/lib/age-1.4.0 &&
+  install -m 755 age/age age/age-keygen /usr/local/lib/age-1.4.0/
+/usr/local/lib/age-1.4.0/age --version      # v1.4.0
+```
+
+That hash was checked on 2026-12-31 with the release's `.proof` file, as age's
+[SIGSUM.md](https://github.com/FiloSottile/age/blob/v1.4.0/SIGSUM.md) describes, and the two programs were built again
+from the source with the same result. For another version, check its `.proof` first, then change the folder in both
+scripts.
+
+**On the owner's computer:** `brew install age` on a Mac, `winget install FiloSottile.age` on Windows. On Debian or
+Ubuntu, download it as above if `apt` offers a version below 1.4.0. `age --version` shows what is installed.
 
 ## Restore
 
@@ -162,7 +199,8 @@ Ceph, Docker, the token and the certificates are on other disks and keep working
 cluster change is lost.** This case needs the owner's recovery key: the check key was on the lost disk.
 
 1. **Install Debian 13** with the same host name (`workstation`) and address (`192.168.1.12`). Ceph knows the machine by
-   both. Do not format any other disk. Install Docker, LVM, `age`, and `cephadm` for the Ceph version the monitors run.
+   both. Do not format any other disk. Install Docker, LVM, [`age` 1.4.0](#the-age-version) (not
+   Debian's), and `cephadm` for the Ceph version the monitors run.
 2. **Get Ceph's administrator key from `.3`.** Its monitor and production's still have a majority. In a `cephadm shell`
    for `mon.gateway` on `.3`:
 
@@ -250,17 +288,17 @@ backup, the checks, the restore of the files and a k3s control plane started fro
 
 As root on HPC, from a checkout of this repository.
 
-1. **Files.** Nothing runs yet: the timers stay off, and the script refuses to run without the owner's key.
+1. **Files.** Install [`age` 1.4.0](#the-age-version) first. Nothing runs yet: the timers stay off, and the script
+   refuses to run without the owner's key.
 
    ```bash
-   apt-get install age
    cd deploy/k3s-backup
    install -m 755 k3s-ceph-backup k3s-ceph-restore /usr/local/sbin/
    install -d -m 700 /etc/k3s-backup /var/lib/k3s-backup/spool
    install -d -m 755 /var/lib/k3s-backup /var/lib/k3s-backup/metrics
    install -m 600 env files /etc/k3s-backup/
    install -m 644 k3s-ceph-backup*.service k3s-ceph-backup*.timer /etc/systemd/system/
-   (umask 077; age-keygen -o /etc/k3s-backup/check.key; age-keygen -y /etc/k3s-backup/check.key > /etc/k3s-backup/recipients)
+   (umask 077; cd /usr/local/lib/age-1.4.0; ./age-keygen -o /etc/k3s-backup/check.key; ./age-keygen -y /etc/k3s-backup/check.key > /etc/k3s-backup/recipients)
    systemctl daemon-reload
    ```
 
@@ -277,7 +315,7 @@ As root on HPC, from a checkout of this repository.
    ```
 
 4. **The bucket**, with its lock, policy and expiry: `./bucket-setup.sh`.
-5. **The owner's public line** (`age1…`) goes into `/etc/k3s-backup/recipients`, on a line of its own.
+5. **The owner's public line** (`age1pq1…`) goes into `/etc/k3s-backup/recipients`, on a line of its own.
 6. **First backup:** `systemctl start k3s-ceph-backup`. The owner opens it with the recovery key as
    [above](#check-that-it-works).
 7. **Timers:** `systemctl enable --now k3s-ceph-backup.timer k3s-ceph-backup-upload.timer`.
@@ -288,13 +326,13 @@ As root on HPC, from a checkout of this repository.
 
 On the owner's own computer, never on HPC or in an Orbit session:
 
-1. Install `age`: `brew install age` on a Mac, `apt install age` on Debian or Ubuntu.
-2. Run `age-keygen -o recovery.key`. It prints `Public key: age1…`.
+1. Install [`age` 1.4.0 or newer](#the-age-version). Older versions make a key that the backup does not accept.
+2. Run `age-keygen -o recovery.key`. It prints `Public key: age1pq1…`, 1959 characters.
 3. Save the whole content of `recovery.key` as a note in the password manager, and print it once and keep the paper
-   somewhere other than HPC's room.
-4. Check the saved copy: `age-keygen -y FILE` on a file pasted from the password manager prints the same `age1…` line.
+   somewhere other than HPC's room. On paper the line `AGE-SECRET-KEY-PQ-1…` is enough.
+4. Check the saved copy: `age-keygen -y FILE` on a file pasted from the password manager prints the same `age1pq1…` line.
 5. Delete `recovery.key` and the pasted file from the computer.
-6. Send only the line that starts with `age1`. The line that starts with `AGE-SECRET-KEY-` stays private.
+6. Send only the line that starts with `age1pq1`. The line that starts with `AGE-SECRET-KEY-PQ-1` stays private.
 
 **If the recovery key is lost** while HPC is fine, create a new one and replace its public line. New backups use it.
 **If HPC's system disk and the recovery key are both lost, the backups cannot be opened.**
