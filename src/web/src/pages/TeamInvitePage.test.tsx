@@ -7,6 +7,7 @@ import { Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Account } from '../lib/accounts';
 import { LocaleProvider, UI_LANGUAGE_STORAGE_KEY } from '../lib/locale';
+import { englishTranslator, setActiveTranslator } from '../lib/localeState';
 
 let token: string | null = 'signed-in';
 vi.mock('../api', async (importOriginal) => ({
@@ -91,6 +92,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   document.body.innerHTML = '';
+  setActiveTranslator(englishTranslator, 'en');
   accountsLib.setAccounts(null);
   accountsLib.enterAccount(null);
 });
