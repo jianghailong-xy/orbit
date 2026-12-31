@@ -150,7 +150,7 @@ export const UNDER_WORK: Readonly<Record<string, string>> = {
   // A file is the task's it was put on, or the session's it was sent in. One in neither yet is nobody's to find: its id
   // is only in the hands of who uploaded it.
   attachment: 'COALESCE(c.task_id, c.session_id)',
-  // Whichever of the three it shows. A link to a wiki or a Drive file shows no work.
+  // Whichever of the three it shows. A link to a wiki, a Drive file or an assistant conversation shows no work.
   share_link: 'COALESCE(c.session_id, c.task_id, c.project_id)',
   watch: ofWatch('c.id'),
   watch_match: ofWatch('c.watch_id'),

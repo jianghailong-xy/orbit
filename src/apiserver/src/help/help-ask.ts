@@ -93,12 +93,12 @@ const CONVERSATION_SELECT = {
 
 type ConversationRow = Prisma.HelpAskConversationGetPayload<{ select: typeof CONVERSATION_SELECT }>;
 
-function messagesOf(value: Prisma.JsonValue): HelpAskMessage[] {
+export function messagesOf(value: Prisma.JsonValue): HelpAskMessage[] {
   return Array.isArray(value) ? (value as unknown as HelpAskMessage[]) : [];
 }
 
 /** Where an Ask stands, with a working one the process stopped waiting on read as failed. */
-function statusOf(row: Pick<ConversationRow, 'status' | 'updatedAt'>, now: number): HelpAskStatus {
+export function statusOf(row: Pick<ConversationRow, 'status' | 'updatedAt'>, now: number): HelpAskStatus {
   if (row.status === 'working' && now - row.updatedAt.getTime() > HELP_ASK_STALE_MS) return 'failed';
   return row.status as HelpAskStatus;
 }

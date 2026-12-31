@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 54 |
-| `user` | 741 |
+| `user` | 744 |
 | `admin` | 71 |
 | `runner` | 315 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1185** |
+| **Total** | **1188** |
 
 ## Public routes
 
@@ -352,6 +352,9 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/help/ask/:id/feedback/:feedbackId` | body `Object`; path `feedbackId`, `id` | `HelpAskController.sendFeedback` |
 | `POST` | `/api/help/ask/:id/feedback/:feedbackId/updates/:updateId/read` | path `feedbackId`, `id`, `updateId` | `HelpAskController.readUpdates` |
 | `POST` | `/api/help/ask/:id/messages` | body `Object`; path `id` | `HelpAskController.followUp` |
+| `DELETE` | `/api/help/ask/:id/share` | path `id` | `ShareLinksController.turnOffAskLink` |
+| `GET` | `/api/help/ask/:id/share` | path `id` | `ShareLinksController.askLink` |
+| `PUT` | `/api/help/ask/:id/share` | body `PutShareLinkDto`; path `id` | `ShareLinksController.putAskLink` |
 | `GET` | `/api/help/ask/:id/stuck` | path `id` | `HelpAskController.stuck` |
 | `POST` | `/api/help/ask/:id/stuck` | body `Object`; path `id` | `HelpAskController.recordStuck` |
 | `GET` | `/api/help/ask/conversations` | — | `HelpAskController.list` |
