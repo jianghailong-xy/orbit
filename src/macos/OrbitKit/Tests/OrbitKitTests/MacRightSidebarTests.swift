@@ -127,4 +127,15 @@ final class MacRightSidebarTests: XCTestCase {
         XCTAssertFalse(schedMac.contains(".inspector("), "macOS Scheduled chat must use MacRightSidebar, not .inspector")
         XCTAssertFalse(schedMac.contains(".overlay(alignment: .trailing)"), "macOS Scheduled chat must not hand-roll its own overlay")
     }
+
+    func testAssistantDocksWhileThePageBesideItStaysUsable() {
+        func placed(window: Double, page: Double) -> MacRightSidebarLayout.Placement {
+            MacRightSidebarLayout.assistantPlacement(windowWidth: window, pageWidth: page, width: MacRightSidebarLayout.assistantWidth)
+        }
+        XCTAssertEqual(placed(window: 1512, page: 920), .docked)
+        XCTAssertEqual(placed(window: 1280, page: 859), .overlay)
+        XCTAssertEqual(placed(window: 1280, page: 860), .docked)
+        XCTAssertEqual(placed(window: 1100, page: 1000), .overlay)
+        XCTAssertEqual(placed(window: 1512, page: 0), .docked)
+    }
 }

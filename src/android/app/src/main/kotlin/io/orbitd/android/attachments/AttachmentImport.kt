@@ -88,7 +88,12 @@ fun importAttachment(context: Context, model: ComposerModel, uri: Uri, source: S
 /** An image for a guest's message (the guest door takes PNG, JPEG, WebP or GIF up to 5 MB, [GuestImages]): one of those types goes
  * as its own bytes, anything else the picker hands over (HEIC, say) is converted to PNG as the owner's composer converts photos. A
  * file that cannot be read says why under the box. */
-fun importGuestImage(context: Context, scope: CoroutineScope, model: GuestConversation, uri: Uri, source: String) {
+fun importGuestImage(context: Context, scope: CoroutineScope, model: GuestConversation, uri: Uri, source: String) =
+    importImage(context, scope, uri, source, model::attach, model::refuse)
+
+/** [importGuestImage]'s reading, for any message that takes those images: the Orbit Assistant's composer too. */
+fun importImage(context: Context, scope: CoroutineScope, uri: Uri, source: String,
+    attach: (name: String, mime: String, bytes: ByteArray) -> Unit, refuse: (String) -> Unit) {
     val resolver = context.contentResolver
     val l10n = OrbitL10nStore.of(context).l10n
     scope.launch {
@@ -120,8 +125,8 @@ fun importGuestImage(context: Context, scope: CoroutineScope, model: GuestConver
                     Triple(if (source == "paste") "pasted.png" else "photo.png", "image/png", output.toByteArray())
                 }
             }
-            model.attach(name, mime, bytes)
+            attach(name, mime, bytes)
         } catch (cancel: CancellationException) { throw cancel }
-        catch (failure: Exception) { model.refuse(failure.message ?: l10n.t(Sessions.attachmentImportUnreadable)) }
+        catch (failure: Exception) { refuse(failure.message ?: l10n.t(Sessions.attachmentImportUnreadable)) }
     }
 }

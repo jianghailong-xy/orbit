@@ -128,18 +128,14 @@ struct WikiChatHost: ViewModifier {
             .overlay(alignment: .topTrailing) {
                 if shown {
                     PageChatButton(
-                        open: chat.presented,
+                        open: model.pageChatShowing(chat),
                         working: counts.working,
                         needsYouCount: counts.needsYou,
                         updated: counts.updated > 0,
                         identifier: "wiki-chat-button"
                     ) {
-                        if chat.presented {
-                            chat.closeByOwner()
-                        } else {
-                            detent = .medium
-                            chat.openFromButton(spaceID: space.id)
-                        }
+                        if !chat.presented { detent = .medium }
+                        model.pressPageChatButton(chat, scope: space.id)
                     }
                     .padding(.trailing, 20)
                     .padding(.top, 14)
@@ -520,17 +516,27 @@ struct WikiChatPanel: View {
             if wide {
                 WikiChatHeadIcon(systemImage: symbol, disabled: disabled)
             } else {
-                Image(systemName: symbol)
-                    .font(.orbitBarGlyph)
-                    .foregroundStyle(disabled ? Color.secondary.opacity(0.5) : Color.secondary)
-                    .frame(width: 30, height: 30)
-                    .background(Color.secondary.opacity(0.12), in: Circle())
+                ChatSheetHeadDisc(systemImage: symbol, disabled: disabled)
             }
         }
         .buttonStyle(.plain)
         .disabled(disabled)
         .accessibilityLabel(label)
         .help(label)
+    }
+}
+
+/// A chat sheet's round head button on a phone; the assistant's sheet has the same.
+struct ChatSheetHeadDisc: View {
+    let systemImage: String
+    var disabled = false
+
+    var body: some View {
+        Image(systemName: systemImage)
+            .font(.orbitBarGlyph)
+            .foregroundStyle(disabled ? Color.secondary.opacity(0.5) : Color.secondary)
+            .frame(width: 30, height: 30)
+            .background(Color.secondary.opacity(0.12), in: Circle())
     }
 }
 

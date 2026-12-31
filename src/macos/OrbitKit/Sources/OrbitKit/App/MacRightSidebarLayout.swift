@@ -36,6 +36,17 @@ public enum MacRightSidebarLayout {
         return windowWidth >= chatDockedWindowMin ? .docked : .overlay
     }
 
+    /// The assistant's width until it is dragged, as on the web (`useHelpPanelWidth`).
+    public static let assistantWidth: Double = 380
+
+    /// Docked or overlay placement for the assistant, which opens over any page: docked as a chat is, while the page
+    /// beside it (a conversation, without its list) keeps the width one keeps beside the Project Sessions column.
+    /// `pageWidth` is the page's before the assistant takes its share; `<= 0` is not measured yet.
+    public static func assistantPlacement(windowWidth: Double, pageWidth: Double, width: Double) -> Placement {
+        guard chatPlacement(windowWidth: windowWidth) == .docked else { return .overlay }
+        return pageWidth <= 0 || pageWidth - width >= SessionProjectSheet.minConversationWidthForColumn ? .docked : .overlay
+    }
+
     /// Allowed drag range for a chat sidebar whose upper bound is half the available width
     /// (Wiki Chat and Drive Chat).
     public static func chatDragRange(availableWidth: Double,

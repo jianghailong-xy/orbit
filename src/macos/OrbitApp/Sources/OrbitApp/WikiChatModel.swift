@@ -1010,12 +1010,6 @@ extension WikiChatModel {
         ScheduledChatLogic.toOpen(list(ScheduledChatLogic.scope)?.chats, openID: scheduledRead?.sessionId)
     }
 
-    /// The toolbar's Chat button (board 4 ①): opens the chat — the one with a card waiting, else the open one, else a
-    /// new one — or, pressed while it is open, closes it. Open or closed is kept on this device.
-    func toggleScheduled() {
-        if presented { closeByOwner() } else { openFromButton(spaceID: ScheduledChatLogic.scope) }
-    }
-
     /// The row selected in the list follows into the composer as its chip, until another is selected (§2.4).
     func followSchedule(_ schedule: (id: String, title: String)?) {
         follow(spaceID: ScheduledChatLogic.scope, page: nil)
