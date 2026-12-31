@@ -35,14 +35,12 @@ fun ObjectDestination(route: OrbitRoute, api: DirectoryApi, data: DirectoryData,
         Destination.RUNNER -> listOf("runners", route.id!!)
         Destination.PROJECTS -> listOf("projects")
         Destination.TASKS -> listOf("tasks")
-        Destination.LIST -> listOf("task-lists", route.id!!)
         else -> emptyList()
     }
     LaunchedEffect(route, revision, retry) {
         if (path.isEmpty()) { loading = false; return@LaunchedEffect }
         loading = true; error = null; fresh = false
-        try { content = api.read(path, JsonElement.serializer(),
-            if (route.destination == Destination.LIST) listOf("tasks" to "none") else emptyList()); fresh = true }
+        try { content = api.read(path, JsonElement.serializer()); fresh = true }
         catch (cancel: CancellationException) { throw cancel }
         catch (failure: Exception) {
             error = directoryError(failure, l10n)

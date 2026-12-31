@@ -705,20 +705,14 @@ class ProjectPageTest {
     @Test fun theRunQueueSaysWhatIsInItHowItIsSortedAndWhatStartingReleases() {
         assertEquals("7 ready · sorted by work unblocked", ProjectPage.queueSummary(j("""{"readyCount":7}""")))
         assertEquals("Ready tasks can start now.", ProjectPage.queueHelp(j("""{"readyCount":7}""")))
-        assertEquals("3 running · 1 queued · 2 ready · 1 ready in paused lists · ready tasks sorted by work unblocked",
-            ProjectPage.queueSummary(j("""{"readyCount":2,"queuedCount":1,"runningCount":3,"pausedCount":1}""")))
+        assertEquals("3 running · 1 queued · 2 ready · ready tasks sorted by work unblocked",
+            ProjectPage.queueSummary(j("""{"readyCount":2,"queuedCount":1,"runningCount":3}""")))
         assertEquals("4 ready · stable order", ProjectPage.queueSummary(j("""{"readyCount":4,"impactTruncated":{"maxTasks":2000}}""")))
         val row = j("""{"taskId":"t","title":"T","runState":"READY","downstreamBlocked":3}""")
         assertEquals("Prerequisites complete", ProjectPage.queueRowState(row))
         assertEquals("Unblocks 3 tasks", ProjectPage.queueImpact(row))
         assertEquals("Unblocks 1 task", ProjectPage.queueImpact(j("""{"taskId":"t","title":"T","runState":"READY","downstreamBlocked":1}""")))
         assertEquals("Ready now", ProjectPage.queueImpact(j("""{"taskId":"t","title":"T","runState":"READY","downstreamBlocked":null}""")))
-        val paused = j("""{"taskId":"t","title":"T","runState":"PAUSED","pausedList":{"id":"l","title":"Backlog","readyCount":3,"autoRunReadyCount":1},"downstreamBlocked":null}""")
-        assertEquals("List paused · Backlog", ProjectPage.queueRowState(paused))
-        assertEquals("Ready after resume", ProjectPage.queueImpact(paused))
-        assertEquals("Resume “Backlog”?", ProjectPage.resumeListQuestion(paused.obj("pausedList")!!))
-        assertEquals("This removes the pause from the entire list. 3 otherwise-ready tasks will become eligible. 1 is configured to auto-run and may start immediately. " +
-            "Other automatic or scheduled work in the list can also dispatch once resumed.", ProjectPage.resumeListDetail(paused))
         assertEquals("Waiting for runner", ProjectPage.queueRowState(j("""{"taskId":"t","title":"T","runState":"QUEUED"}""")))
     }
 

@@ -5,7 +5,7 @@ import java.net.URI
 import java.net.URLDecoder
 import kotlinx.serialization.Serializable
 
-enum class Destination { WORKSPACES, WORKSPACE, FOLDER, SEARCH, SESSION, DRAFT, PROJECTS, PROJECT, TASKS, TASK, LIST, WIKI, WIKI_ENTRY, RUNNER, SETTINGS, BUILD,
+enum class Destination { WORKSPACES, WORKSPACE, FOLDER, SEARCH, SESSION, DRAFT, PROJECTS, PROJECT, TASKS, TASK, WIKI, WIKI_ENTRY, RUNNER, SETTINGS, BUILD,
     /** A project's sessions page (A05-7): `id` the project, `workspaceId` the workspace it was entered over. */
     PROJECT_SESSIONS,
     WIKI_BROWSE, WIKI_INDEX, WIKI_ARTICLE, WIKI_DOC, WIKI_REVIEW, WIKI_SETTINGS, WIKI_RUN, WIKI_JOB, WIKI_PLAN, WIKI_PLAN_DOC, WIKI_PLAN_SECTION,
@@ -219,7 +219,9 @@ const val ENROLL_RECORD = "enroll:"
 
 object OrbitLinks {
     private val references = mapOf("session" to Destination.SESSION, "task" to Destination.TASK,
-        "project" to Destination.PROJECT, "wiki" to Destination.WIKI_ENTRY, "list" to Destination.LIST,
+        "project" to Destination.PROJECT, "wiki" to Destination.WIKI_ENTRY, 
+        // Task lists are gone: a link to one, still in older conversations, opens the tasks.
+        "list" to Destination.TASKS,
         // What the composer's `@` names besides a session (docs/mocks/at-workspace-machine): the workspace's page, the machine's.
         "workspace" to Destination.WORKSPACE, "machine" to Destination.RUNNER)
     // `orbit://project/<id>` is a merge push's (A11-9): the project's sessions page. Like `orbit://wiki/<space>`, no iOS DeepLink host.
@@ -355,12 +357,13 @@ object OrbitLinks {
             }
             if (parts.size == 2) {
                 kind = mapOf("sessions" to Destination.SESSION, "tasks" to Destination.TASK,
-                    "projects" to Destination.PROJECT, "lists" to Destination.LIST)[parts[0]]
-                id = parts[1].takeUnless { parts[0] == "lists" && it == "none" }
+                    "projects" to Destination.PROJECT, "lists" to Destination.TASKS)[parts[0]]
+                id = parts[1]
             } else if (parts.size == 4 && parts[0] in setOf("agents", "workspaces") && parts[2] == "sessions") {
                 kind = Destination.SESSION; id = parts[3]
             }
         }
+        if (kind == Destination.TASKS) return OrbitRoute(Destination.TASKS, origin = origin)
         val canonical = id?.let(ObjectId::canonical)
         if (kind == null || canonical == null) null else {
             val query = uri.rawQuery ?: if (uri.isOpaque) uri.rawSchemeSpecificPart.substringAfter('?', "") else null
