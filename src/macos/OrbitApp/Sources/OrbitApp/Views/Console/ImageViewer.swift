@@ -348,6 +348,9 @@ struct ImagePagerView: View {
             let captionLimit = geo.size.height * 0.45
             let reservedHeight = caption == nil ? 0 : min(captionHeight, captionLimit)
             let stageSize = CGSize(width: w, height: geo.size.height - reservedHeight)
+            // The picture is laid out above the caption at every zoom, so nothing jumps; zooming hides
+            // the caption, and the picture then draws and takes touches over the caption's space too.
+            let visibleHeight = zoomed ? geo.size.height : stageSize.height
             let shortSide = min(w, geo.size.height)
             let longerThan = caption != nil && shortSide > 0 ? Double(max(w, geo.size.height) / shortSide) : nil
             let fit = geometry(currentImage, in: stageSize, longerThan: longerThan)
@@ -454,12 +457,16 @@ struct ImagePagerView: View {
                 // The clear presentation background lets the transcript show through as the image peels away.
                 Color.black.opacity(1 - dismissProgress).ignoresSafeArea()
                 Group {
-                    if caption != nil { stage.clipped() } else { stage }
+                    if caption != nil {
+                        stage.frame(height: visibleHeight, alignment: .top).clipped()
+                    } else {
+                        stage
+                    }
                 }
                 .offset(y: dismissDY)
                 .scaleEffect(1 - dismissProgress * 0.12)
             }
-            .frame(height: caption == nil ? nil : stageSize.height)
+            .frame(height: caption == nil ? nil : visibleHeight)
             .contentShape(Rectangle())
             .gesture(drag)
             .simultaneousGesture(magnify)
@@ -485,6 +492,7 @@ struct ImagePagerView: View {
                         .id(id)
                         .opacity(zoomed ? 0 : 1 - dismissProgress)
                         .allowsHitTesting(!zoomed && dismissDY == 0)
+                        .accessibilityHidden(zoomed)
                 }
             }
         }

@@ -29,6 +29,19 @@ final class ComposerImagePreviewWiringTests: XCTestCase {
         return String(source[start.lowerBound..<end.lowerBound])
     }
 
+    /// Zooming hides the caption: the picture and its gestures take over the caption's space, and
+    /// VoiceOver loses the caption too. At rest the picture stays above it.
+    func testAZoomedPictureTakesTheHiddenCaptionsSpace() throws {
+        let pager = try section(try source(Self.viewerPath), from: "struct ImagePagerView: View {",
+                                to: "private func evidenceFooter(")
+        XCTAssertTrue(pager.contains("let visibleHeight = zoomed ? geo.size.height : stageSize.height"))
+        XCTAssertTrue(pager.contains("stage.frame(height: visibleHeight, alignment: .top).clipped()"),
+                      "the zoomed picture is cut off where the caption was")
+        XCTAssertTrue(pager.contains(".frame(height: caption == nil ? nil : visibleHeight)"),
+                      "a drag from the bottom of the screen misses the zoomed picture")
+        XCTAssertTrue(pager.contains(".accessibilityHidden(zoomed)"), "VoiceOver reaches the hidden caption")
+    }
+
     func testSharedImageHelpersPresentFullWindowOverlayAndAcceptClicksOnMacOS() throws {
         let viewer = try source(Self.viewerPath)
         let previewHelper = try section(viewer, from: "func imagePreview(", to: "func imageTap(")
