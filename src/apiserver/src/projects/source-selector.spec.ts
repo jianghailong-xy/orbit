@@ -205,7 +205,7 @@ test('P2 beats P3, and P1 beats both (D1–D3, on inputs where both predicates a
         attemptGeneration: 2n,
         inheritedKnownGoodSha: SHA('e'),
       },
-      subjectCandidate: { taskId: 't-subject', commitSha: SHA('f') },
+      subjectCandidate: { kind: 'COMMIT', taskId: 't-subject', commitSha: SHA('f'), refAuthority: 'REMOTE' },
     }),
   );
   assert.equal(verificationRetry.reason.rank, 'P1');
@@ -224,6 +224,33 @@ test('SR19: a matched row with no usable input refuses instead of falling to the
     (error: unknown) =>
       error instanceof SourceResolutionRefusal && error.code === 'BASE_SHA_UNAVAILABLE',
   );
+});
+
+test("P1: a verification pins its subject's commit, with the authority that commit can be had from", () => {
+  for (const refAuthority of ['REMOTE', 'RUNNER_LOCAL'] as const) {
+    const resolved = resolveSource(input({
+      task: { verifiesTaskId: 't-subject' },
+      integrationLineHasLanding: true,
+      subjectCandidate: { kind: 'COMMIT', taskId: 't-subject', commitSha: SHA('f'), refAuthority },
+    }));
+    assert.equal(resolved.state, 'SELECTED');
+    assert.equal(resolved.reason.rank, 'P1');
+    assert.equal(resolved.selector.kind, 'VERIFICATION_SUBJECT');
+    assert.equal(resolved.selector.revisionSha, SHA('f'));
+    assert.equal(resolved.selector.ref, null);
+    assert.equal(resolved.selector.refAuthority, refAuthority);
+  }
+});
+
+test('P1: a subject with no commit of its own leaves the baseline to the rows below', () => {
+  // Not SR19's fall-through: that the subject committed nothing is a known fact, not a missing input.
+  const none = (task: Partial<SourceResolutionInput['task']>, more: Parameters<typeof input>[0] = {}) => resolveSource(input({
+    ...more, task: { verifiesTaskId: 't-subject', ...task }, subjectCandidate: { kind: 'NO_COMMIT', taskId: 't-subject' },
+  }));
+  assert.equal(none({}).reason.rank, 'P5');
+  assert.equal(none({}, { prerequisiteCheckpoints: [{ taskId: 't-a', commitSha: SHA('b'), kind: 'ACCEPTED' }] }).reason.rank, 'P4');
+  assert.equal(none({ attemptGeneration: 1n, inheritedKnownGoodSha: SHA('e') }).reason.rank, 'P3');
+  assert.equal(none({ pinnedRevision: SHA('d') }).reason.rank, 'P2');
 });
 
 test('SR15: a pinned revision is a full SHA or a full-name ref; an abbreviation is refused', () => {

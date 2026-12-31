@@ -75,11 +75,21 @@ export interface SourceResolutionInput {
    * branch yet, not where any checkout currently is, so SR17's forbidden five stay unrepresentable.
    */
   integrationLineHasLanding: boolean;
-  /** The commit a verification is judging: its subject's newest ACCEPTED checkpoint (SR43). */
-  subjectCandidate: { taskId: string; commitSha: string } | null;
+  /** What a verification judges (row P1, v1.5), or null: its subject has no candidate yet. */
+  subjectCandidate: SubjectCandidate | null;
   /** Prerequisite products. Only `ACCEPTED` rows may enter the closure (SR25). */
   prerequisiteCheckpoints: readonly { taskId: string; commitSha: string; kind: string }[];
 }
+
+/**
+ * A verification's subject, as row P1 reads it (v1.5). `COMMIT`: the commit to judge, and the authority it can be
+ * had from — the binding's for one that landed, `RUNNER_LOCAL` for one that is only in the repository of the
+ * machine that made it. `NO_COMMIT`: the subject has none of its own on this codebase and will not get one, so
+ * what is judged is the line itself.
+ */
+export type SubjectCandidate =
+  | { kind: 'COMMIT'; taskId: string; commitSha: string; refAuthority: SourceRefAuthority }
+  | { kind: 'NO_COMMIT'; taskId: string };
 
 /** Which row of §4.1 won, and on what evidence (SR18). */
 export interface SourceReason {
@@ -234,13 +244,17 @@ export function resolveSource(input: SourceResolutionInput): SourceResolution {
 
   // P1 — a verification checks THE candidate it was filed against. Beats a pin (D1) and beats an
   // inherited known-good (D2): re-running a verification must re-check the same commit, or the code
-  // that failed last round escapes the re-check by the tip having moved.
-  if (task.verifiesTaskId !== null) {
-    if (input.subjectCandidate === null) {
+  // that failed last round escapes the re-check by the tip having moved. A subject with no commit of its
+  // own is a fact rather than a missing input, so it leaves the baseline to the rows below; a subject
+  // whose candidate does not exist YET is the missing input, and refuses (SR19).
+  if (task.verifiesTaskId !== null && input.subjectCandidate?.kind !== 'NO_COMMIT') {
+    const candidate = input.subjectCandidate;
+    if (candidate === null) {
       throw new SourceResolutionRefusal(
         'BASE_SHA_UNAVAILABLE',
         { sourceKind: 'VERIFICATION_SUBJECT', subjectTaskId: task.verifiesTaskId },
-        'the task this verification checks has no accepted checkpoint yet, so there is no candidate commit to verify',
+        'the task this verification checks has no finished commit yet, so there is nothing to verify. '
+          + 'Start this again once its work has finished and is committed.',
       );
     }
     return {
@@ -249,12 +263,13 @@ export function resolveSource(input: SourceResolutionInput): SourceResolution {
         ...base,
         kind: 'VERIFICATION_SUBJECT',
         ref: null,
-        revisionSha: input.subjectCandidate.commitSha,
+        revisionSha: candidate.commitSha,
+        refAuthority: candidate.refAuthority,
         requiredContains,
       },
       reason: {
         rank: 'P1',
-        because: `it verifies the accepted checkpoint ${input.subjectCandidate.commitSha.slice(0, 8)} of the task it was filed against`,
+        because: `it verifies commit ${candidate.commitSha.slice(0, 8)} of the task it was filed against`,
       },
     };
   }
