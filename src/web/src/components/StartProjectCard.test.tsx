@@ -603,6 +603,8 @@ describe('the words, as the copy table has them', () => {
     expect(shortBranch('project/bg-jobs')).toBe('project/bg-jobs');
     expect(runSettingsLine(requestOf().settings))
       .toBe('project/34Wvw… · 3 tasks at a time · merge check set');
+    // A folder that is not a git repository: nothing lands, so only the count is left.
+    expect(runSettingsLine({ maxConcurrentTasks: 2, mergeCheckCommand: null, folderNotGit: true })).toBe('2 tasks at a time');
     expect(runSettingsLine({ line: 'MAIN', maxConcurrentTasks: 1, mergeCheckCommand: null }))
       .toBe('Directly into main · 1 task at a time · no merge check');
     // A record stored before every project was Automatic still says it; the line does not.
@@ -1586,6 +1588,23 @@ describe('the main branch on the card', () => {
     expect(bodies[0]).not.toHaveProperty('upstreamRef');
     expect(bodies[0]).not.toHaveProperty('landingCheckCommand');
     expect(bodies[0]).toMatchObject({ requestId: 'item-1', mergeCheckCommand: null });
+  });
+
+  it('leaves landing out for a folder that is not a git repository, whatever the request suggested', async () => {
+    server.integration = integrationOf({ repository: null, branches: null, folderNotGit: true });
+    server.row = rowOf('item-1', suggestingMaster());
+    const { card } = await delivered();
+    expect(rowNames(card())).toEqual(['At most']);
+    expect(card().querySelector('[data-no-line="true"]')?.textContent).toContain('This folder is not a git repository');
+    expect(card().textContent).not.toMatch(/Tasks land on|Landing policy|Main branch|pushes it/u);
+    await act(async () => {
+      action(card(), START_PROJECT_ACTION).click();
+    });
+    await until(() => bodies.length === 1, 'the press');
+    expect(bodies[0]).toMatchObject({ requestId: 'item-1' });
+    for (const key of ['line', 'upstreamRef', 'deliveryMode', 'landingCheckCommand', 'landingPolicy']) {
+      expect(bodies[0]).not.toHaveProperty(key);
+    }
   });
 
   it('is read-only once the request no longer stands', async () => {

@@ -1,9 +1,7 @@
-import { open } from 'node:fs/promises';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
-import { COMPOSER_IMAGE_TYPES, MAX_UPLOAD_BYTES, imageBytesMatch } from '../attachments/attachments.media';
+import { MAX_UPLOAD_BYTES } from '../attachments/attachments.media';
+import { keepMessageFile } from '../attachments/message-file';
 import { flagDriveUsage } from '../drive/drive-usage-sql';
-import { TempFileTooLargeError, filesDirFrom, removeTempFile, uploadTempDir, writeHashedTempFile } from '../files/file-store';
 import { FilesService } from '../files/files.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { feishuDerivedUuid } from './feishu-derived-uuid';
@@ -95,39 +93,10 @@ export class FeishuAttachments {
             : FEISHU_FILE_REFUSALS.failed,
       );
     }
-    let written;
-    try {
-      written = await writeHashedTempFile(resource.stream, uploadTempDir(filesDirFrom()), undefined, MAX_UPLOAD_BYTES);
-    } catch (error) {
-      if (error instanceof TempFileTooLargeError) throw new BadRequestException(FEISHU_FILE_REFUSALS.tooLarge);
-      this.logger.warn(`feishu app ${app.appId}: a message's file was not kept: ${(error as Error).message}`);
-      throw new BadRequestException(FEISHU_FILE_REFUSALS.failed);
-    }
-    try {
-      if (written.size === 0) throw new BadRequestException(FEISHU_FILE_REFUSALS.empty);
-      const mimetype = (await sniffedType(written.path)) ?? resource.contentType ?? 'application/octet-stream';
-      const originalname = file.name ?? `image.${mimetype.startsWith('image/') ? mimetype.slice('image/'.length) : 'bin'}`;
-      await this.files.createAttachment({ ...written, fieldname: 'file', originalname, mimetype }, { id, ownerId: app.ownerId, sessionId });
-    } catch (error) {
-      // Another worker handling the same event kept it first.
-      if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) throw error;
-    } finally {
-      await removeTempFile(written.path);
-    }
-  }
-}
-
-/**
- * The type a file's own first bytes say, for the kinds an engine is shown rather than handed as a file: an engine
- * refuses an image whose declared type is not its real one, and Feishu may call either a plain binary.
- */
-async function sniffedType(path: string): Promise<string | null> {
-  const handle = await open(path, 'r');
-  try {
-    const { buffer } = await handle.read(Buffer.alloc(16), 0, 16, 0);
-    if (buffer.toString('latin1').startsWith('%PDF-')) return 'application/pdf';
-    return COMPOSER_IMAGE_TYPES.find((type) => imageBytesMatch(type, buffer)) ?? null;
-  } finally {
-    await handle.close();
+    const refused = await keepMessageFile(
+      this.files, { ...resource, name: file.name }, { id, ownerId: app.ownerId, sessionId },
+      (reason) => this.logger.warn(`feishu app ${app.appId}: a message's file was not kept: ${reason}`),
+    );
+    if (refused) throw new BadRequestException(FEISHU_FILE_REFUSALS[refused]);
   }
 }

@@ -147,7 +147,8 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
                       "settled = states.allSatisfy { state in state.map { $0.hasLoaded || $0.lastLoadFailed } ?? false }",
                       "workspaces = model.runners?.agents ?? []",
                       "MachinesAndModels.attention(runners: runners, workspaces: workspaces,",
-                      "memberPools: memberPools.map(SharedPools.asProviderPool), ownPools: ownPools, l10n: l10n)"] {
+                      "memberPools: memberPools.map(SharedPools.asProviderPool), ownPools: ownPools, l10n: l10n,",
+                      "team: team)"] {
             XCTAssertTrue(read.contains(piece), "the page's lists lost \(piece)")
         }
         let agents = code(try appSource("AgentsModel.swift"))
@@ -357,7 +358,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
         XCTAssertTrue(move.contains("order.move(fromOffsets: source, toOffset: destination)"))
         XCTAssertTrue(move.contains("await runners.reorder(ids)"))
         let model = code(try appSource("RunnersModel.swift"))
-        try assertInOrder(model, ["func reorder(", ".filter { !RunnerPageFormat.isManaged($0) }",
+        try assertInOrder(model, ["func reorder(", ".filter { !RunnerPageFormat.isOwnManaged($0) }",
                                   "runners = pinned + ordered + before.filter", "let ids = runners.map(\\.id)",
                                   "runners = try await api.reorderRunners(ids)"],
                           "Orbit Cloud stays first in the order sent, and the optimistic list keeps every row")
@@ -366,7 +367,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
     // MARK: a runner's page (ios-detail.png)
 
     /// The questions in the order they come: head → Needs Attention (only when there is something)
-    /// → Resources → Capacity → Engines → Workspaces → About → Rotate Token… → Remove Runner.
+    /// → Resources → Capacity → Engines → Workspaces → Teams → About → Rotate Token… → Remove Runner.
     func testTheSectionsComeInTheMocksOrder() throws {
         let page = try detail()
         let wholeBody = try slice(page, from: "Form {", to: ".formStyle(.grouped)")
@@ -375,9 +376,9 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
         try assertInOrder(macBlock, ["resourcesSection(workspaces, now: now)", "enginesSection(offline: offline, now: now)",
                                      "capacitySection(now: now)"], "the Mac's sections")
         let body = wholeBody.replacingOccurrences(of: macBlock, with: "")
-        try assertInOrder(body, ["head(now: now)", "if !items.isEmpty {", "attentionSection(items, now: now)",
+        try assertInOrder(body, ["head(now: now)", "sharedSection", "if !items.isEmpty {", "attentionSection(items, now: now)",
                                  "resourcesSection(workspaces, now: now)", "capacitySection(now: now)", "enginesSection(offline: offline, now: now)",
-                                 "workspacesSection(workspaces)", "aboutSection(now: now)", "rotateSection",
+                                 "workspacesSection(workspaces)", "teamsSection", "aboutSection(now: now)", "rotateSection",
                                  "removeSection"], "the page's sections")
         let sections = try slice(page, from: "private func head(now: Date) -> some View {", to: "private func statusLine(")
         try assertInOrder(sections, ["RunnerSectionHeader(RunnerPageCopy.needsAttention(l10n))",
@@ -396,8 +397,8 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
     func testTheHeadSaysWhereTheMachineStands() throws {
         let head = try slice(try detail(), from: "private func head(now: Date) -> some View {",
                              to: "private func attentionSection(")
-        for piece in ["RunnerMachineTile(presence: RunnerPageFormat.presence(runner, now: now))",
-                      "Text(statusLine(now: now))", "RunnerPageFormat.hostLine(runner, managed: managedRow != nil, l10n: l10n)",
+        for piece in ["RunnerMachineTile(presence: RunnerPageFormat.presence(runner, now: now), cloud: isCloudMachine)",
+                      "Text(statusLine(now: now))", "RunnerPageFormat.hostLine(runner, managed: isCloudMachine, l10n: l10n)",
                       ".listRowBackground(Color.clear)"] {
             XCTAssertTrue(head.contains(piece), "the head lost \(piece)")
         }
@@ -408,6 +409,30 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
                       "Text(statusLine(now: now))", "Text(host)"] {
             XCTAssertTrue(macHead.contains(piece), "the Mac's head lost \(piece)")
         }
+    }
+
+    /// Teams (docs/mocks/team-accounts, board 8): only for somebody in a team, each row the team and what the server says the
+    /// machine does for it, and its card in the server's words, with Take back once the machine is added. The notice about other
+    /// members' agents is the server's too.
+    func testATeamsRowOpensTheCardThatAddsTheMachineAndTakesItBack() throws {
+        let page = try detail()
+        let shared = try slice(page, from: "private var sharedSection: some View {", to: "private var teamsSection: some View {")
+        try assertInOrder(shared, ["if let notice = runner.sharedNotice {", "Text(notice)"], "the notice")
+        XCTAssertTrue(page.contains("if let answer = runners.teams[runner.id], !answer.teams.isEmpty {"))
+        XCTAssertTrue(page.contains("await runners.loadTeams(runner.id)"))
+        let teams = code(try appSource("Views/RunnerTeamsSection.swift"))
+        try assertInOrder(teams, ["ForEach(answer.teams)", "RunnerSectionHeader(RunnerPageCopy.RUNNER_TEAMS)", "Text(team.name)", "Text(team.line)",
+                                  "RunnerPageCopy.runnerTeamAddTitle(team: team.name)", "Text(card.files)", "if !opened {", "Text(card.own)",
+                                  "Toggle(isOn: $opened)", "Text(card.open)", "Text(card.openHint)", "Text(card.takeBack)", "Text(failure)"],
+                          "a team's row and card")
+        for actions in teams.components(separatedBy: "private var actions: some View {").dropFirst() {
+            try assertInOrder(actions, ["press("], "the card's presses")
+            XCTAssertTrue(actions.contains("RunnerPageCopy.RUNNER_TEAM_TAKE_BACK"))
+            XCTAssertTrue(actions.contains("press(opened)") && actions.contains("press(nil)"))
+        }
+        let model = code(try appSource("RunnersModel.swift"))
+        try assertInOrder(model, ["func setTeam(", "self.api.putRunnerTeam(id, team: team, opened: opened)",
+                                  "self.api.takeRunnerBack(id, team: team)", "await self.loadTeams(id)"], "the card's write")
     }
 
     /// ② Needs Attention is `RunnerAttention`'s list, and each item's action is on it.
@@ -567,7 +592,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
                       "Button(role: .destructive) { pendingRemoval = line } label: {",
                       ".orbitConfirmation({ _ in removalTitle },",
                       "await runners.removeAccount(id, engine: login, account: line.id)",
-                      ".disabled(offline || removal?.pending == true)",
+                      ".disabled(offline || !access.signsIn || removal?.pending == true)",
                       "Text(RunnerPageCopy.enginesOfflineFooter(l10n))",
                       "RunnerAttention.updateNoteOf(health.update, nowMs: RunnerPageFormat.nowMs(now),"] {
             XCTAssertTrue(page.contains(piece), "the engine page lost \(piece)")
@@ -632,11 +657,11 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
         let words = try slice(page, from: "private var removalTitle: String {", to: "private func closeSignIn()")
         XCTAssertTrue(words.contains("return removalQuestion(line).title"))
         XCTAssertTrue(words.contains("removalQuestion(line).message"))
-        XCTAssertTrue(words.contains("RunnerPageFormat.removalQuestion(line, health: health, runner: runner, l10n: l10n)"))
+        XCTAssertTrue(words.contains("RunnerPageFormat.removalQuestion(line, health: health, runner: runner, inTeam: access.inTeam, l10n: l10n)"))
 
         let section = try slice(page, from: "@ViewBuilder private func accountsSection(", to: "} header: {")
-        try assertInOrder(section, ["ForEach(RunnerPageFormat.accountLines(health, usage:",
-                                    "if let removed = RunnerPageFormat.removedDefaultLine(health, l10n: l10n),",
+        try assertInOrder(section, ["RunnerPageFormat.accountLines(health, usage:", "ForEach(lines) { line in",
+                                    "if !access.inTeam, let removed = RunnerPageFormat.removedDefaultLine(health, l10n: l10n),",
                                     "removedDefaultRow(removed, name: name, login: login)",
                                     "if RunnerPageFormat.canAddAccount(runner, engine: engine) {"],
                           "the accounts that remain, then Default's line, then Add Account")
@@ -665,7 +690,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
     func testSetAsDefaultIsOnTheMenuWithItsQuestionWaitingLineAndResult() throws {
         let page = code(try appSource("Views/RunnerEnginePage.swift"))
         let menu = try slice(page, from: "private func accountMenu(", to: "private func addAccountRow(")
-        try assertInOrder(menu, ["if RunnerPageFormat.offersSetDefault(line, engine: engine) {",
+        try assertInOrder(menu, ["if RunnerPageFormat.offersSetDefault(line, engine: engine, inTeam: access.inTeam) {",
                                  "RunnerPageFormat.setDefaultBlocked(runner, offline: offline, pressing: swapPressing, l10n: l10n)",
                                  "pendingSetDefault = line",
                                  "RunnerEngineSetDefaultViews.MenuItemLabel(blocked: blocked)",
@@ -731,7 +756,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
                                  "Label(l10n.t(OrbitL10n.Settings.accountCopyResumeNow), systemImage: \"play.fill\")",
                                  "Label(l10n.t(OrbitL10n.Settings.accountCopyChangeDuration), systemImage: \"clock\")",
                                  "Label(l10n.t(OrbitL10n.Settings.accountCopyPause), systemImage: \"pause.fill\")",
-                                 "RunnerPageFormat.offersSetDefault(line, engine: engine)",
+                                 "RunnerPageFormat.offersSetDefault(line, engine: engine, inTeam: access.inTeam)",
                                  "RunnerEngineSetDefaultViews.MenuItemLabel(blocked: blocked)",
                                  "Label(l10n.t(OrbitL10n.Settings.accountCopyRemove), systemImage: \"trash\")"],
                           "the menu holds everything the row and its swipe offer, and Set as default")
@@ -836,7 +861,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
         try assertInOrder(section, ["if workspaces.isEmpty {",
                                     "MachineSetupCopy.machineEmptyHere(machine: RunnerPageFormat.displayName(runner, l10n: l10n), l10n: l10n)",
                                     "Button(MachineSetupCopy.startASession(l10n)) { startSession() }",
-                                    "if !workspaces.isEmpty {", "Text(MachineSetupCopy.runnerWorkspacesTap(l10n))"],
+                                    "if !workspaces.isEmpty, model.accounts.manages {", "Text(MachineSetupCopy.runnerWorkspacesTap(l10n))"],
                           "the Workspaces section's empty state and footer")
         XCTAssertFalse(section.contains("RUNNER_WORKSPACES_FOOTER"), "the page no longer says on the web")
         let open = try slice(code(try runners()), from: "private func openWorkspace(_ id: String) {", to: "private func copy(")
@@ -853,7 +878,9 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
     func testAboutsNameIsAPageOfItsOwn() throws {
         let page = try detail()
         let about = try slice(page, from: "private func aboutSection(", to: "private var rotateSection: some View {")
-        XCTAssertTrue(about.contains("Button { model.push(.runnerName(runnerID: runner.id)) } label: {"))
+        XCTAssertTrue(about.contains("if access.manages {\n                Button { model.push(.runnerName(runnerID: runner.id)) } label: {"))
+        XCTAssertTrue(about.contains("} else {\n                aboutRow(RunnerPageCopy.aboutName(l10n), RunnerPageFormat.displayName(runner, l10n: l10n))"),
+                      "a member reads the name, with no arrow to a page they cannot use")
         for field in ["aboutHostname", "aboutVersion", "aboutRunsAs", "aboutReposFolder", "aboutLastCheckIn", "aboutRegistered"] {
             XCTAssertTrue(about.contains("aboutRow(RunnerPageCopy.\(field)(l10n),"), "About lost \(field)")
         }
@@ -872,6 +899,8 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
     /// shown once, to copy, and gone with the page.
     func testDangerousPressesAskFirstOnCardsOfTheirOwn() throws {
         let page = try detail()
+        XCTAssertTrue(page.contains("if !RunnerPageFormat.isManaged(runner), access.manages {\n                rotateSection\n                removeSection\n            }"),
+                      "neither is offered to a member, whom the server refuses")
         XCTAssertTrue(page.contains("Button(RunnerPageCopy.rotateToken(l10n)) { confirmingRotate = true }"))
         XCTAssertTrue(page.contains("Button(role: .destructive) { confirmingRemove = true } label: {"))
         XCTAssertTrue(page.contains("orbitConfirmation(l10n.t(OrbitL10n.Projects.runnerTokenRotateTitle"),

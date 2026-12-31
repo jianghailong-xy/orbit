@@ -15,7 +15,7 @@ import { foldFromAnywhere } from './foldHead';
 function mountHead(controls?: string) {
   const el = document.createElement('div');
   el.innerHTML =
-    '<button class="toggle">HPC</button><span class="summary">1 of 4 signed in</span>' +
+    '<button class="toggle">HPC</button><span class="summary">1 of 4 engines signed in</span>' +
     '<a class="manage">Manage →</a><input><div class="panel"><span class="words">Account name</span></div>';
   document.body.appendChild(el);
   const toggle = vi.fn();

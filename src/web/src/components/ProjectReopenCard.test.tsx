@@ -112,9 +112,9 @@ beforeEach(() => {
   apiMock.mockImplementation(async (path: string, init?: { method?: string; body?: unknown }) => {
     const method = init?.method ?? 'GET';
     if (method !== 'GET') writes.push({ path, method, body: init?.body });
-    if (path.endsWith('/reopen-project')) return reopenRequest({ state: 'DONE', resolvedAt: new Date(NOW).toISOString() });
+    if (path.endsWith('/reopen-project')) return reopenRequest({ state: 'DONE', resolvedByUserId: 'me', resolvedAt: new Date(NOW).toISOString() });
     if (path.endsWith('/decline')) {
-      return reopenRequest({ state: 'DECLINED', resolutionNote: (init?.body as { reason: string }).reason });
+      return reopenRequest({ state: 'DECLINED', resolvedByUserId: 'me', resolutionNote: (init?.body as { reason: string }).reason });
     }
     return { requests: open };
   });
@@ -130,11 +130,11 @@ afterEach(async () => {
 });
 
 describe('PROJECT_REOPEN card', () => {
-  it('draws title, DONE since with a project link, the reason, the planned work and both buttons — in the asking transcript', async () => {
+  it('draws title, Done since with a project link, the reason, the planned work and both buttons — in the asking transcript', async () => {
     await mount(<OwnerRequestCard request={reopenRequest()} now={NOW} viewedFromSessionId={ASKER} />);
     const text = words(host);
     expect(text).toContain('↺ Reopen project “Share to Orbit”?');
-    expect(text).toContain('DONE since Nov 18');
+    expect(text).toContain('Done since Nov 18');
     expect(text).toContain('The agent says: the release checklist found');
     expect(text).toContain('Planned work');
     expect(text).toContain('Add a criterion for the Android share target');
@@ -177,19 +177,19 @@ describe('PROJECT_REOPEN card', () => {
     });
     await press(button('Decline'));
     expect(writes).toEqual([{ path: `/owner-requests/${REQUEST_ID}/decline`, method: 'POST', body: { reason: 'Put it in a new project.' } }]);
-    expect(words(host)).toBe('Declined: Put it in a new project. View details');
+    expect(words(host)).toBe('Declined: Put it in a new project. · by you View details');
   });
 
   it('an answered request in the transcript is one line', async () => {
     await mount(
-      <OwnerRequestResolved request={reopenRequest({ state: 'DONE', resolvedAt: new Date(NOW).toISOString() })} now={NOW} />,
+      <OwnerRequestResolved request={reopenRequest({ state: 'DONE', resolvedByUserId: 'me', resolvedAt: new Date(NOW).toISOString() })} now={NOW} />,
     );
     expect(words(host)).toMatch(/^↺ Reopened “Share to Orbit” · /);
     await act(async () => root!.unmount());
     root = null;
     host.remove();
-    await mount(<OwnerRequestResolved request={reopenRequest({ state: 'DECLINED', resolutionNote: 'No.' })} now={NOW} />);
-    expect(words(host)).toBe('Declined: No. View details');
+    await mount(<OwnerRequestResolved request={reopenRequest({ state: 'DECLINED', resolvedByUserId: 'me', resolutionNote: 'No.' })} now={NOW} />);
+    expect(words(host)).toBe('Declined: No. · by you View details');
   });
 });
 

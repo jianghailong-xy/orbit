@@ -4,6 +4,10 @@ import { questionsWithCoordinator } from '../sessions/run-question';
 import { sessionQueuedReason } from '../sessions/queued-reason-sql';
 import { KEEP_BACKGROUND_WORK_END_CONTENT } from '../sessions/running-work';
 import { readMergeRecovery, type MergeRecoveryAction, type SessionPhaseFields } from '@orbit/shared';
+import { pinnedMergeCommand } from '../sessions/pinned-merge';
+import { moveMergeToLine } from '../sessions/queued-merge';
+import { landingHoldsInUse } from '../projects/landing-hold-check';
+import { derivedUuid } from '../projects/project-dispatch-identity';
 import { readOneSessionPhaseFields } from '../sessions/session-phase';
 import { readCreatedTasksActive, readOneSessionBackgroundFields } from '../sessions/task-work-carrier';
 import { sandboxQueuedSessions } from '../managed-runners/sandbox-queue';
@@ -37,7 +41,7 @@ import {
   SourceRefusalCode,
   SourceState,
 } from '@orbit/shared';
-import { Observable, Subject, defer, filter, finalize, map, merge, mergeMap } from 'rxjs';
+import { Observable, Subject, concatMap, defer, filter, finalize, map, merge, mergeMap } from 'rxjs';
 import { PrismaService } from '../prisma/prisma.service';
 import { sessionEngine } from '../providers/session-engine';
 import { PushService } from '../push/push.service';
@@ -57,7 +61,12 @@ import { readSessionCoordinatorHandoffs } from '../projects/coordinator-handoff'
 import { readSessionProjectMembership } from '../sessions/session-project-membership';
 import { readConfirmationsUnderReview } from '../tasks/owner-confirmation-read';
 import { WORKTREE_OPERATION_STALE_MS } from '../common/session-inbox-fence';
+import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { latestAcceptedCheckpoint } from '../projects/task-checkpoint.service';
+import { ACCOUNT_MEMBER_CHANNEL, AccountMemberships } from '../auth/account-memberships';
+import { idsIn } from '../auth/work-redaction';
+import { workAmong, type WorkViewer } from '../auth/work-visibility';
+import { WORK_VISIBILITY_CHANNEL, WorkVisibilityWatch } from '../auth/work-visibility-watch';
 import { ControlPlaneLeader } from './control-plane-leader';
 import { RUNNER_WAKE_CHANNEL } from './runner-wake';
 import { OwnerRequestHints } from './owner-request-hints';
@@ -76,8 +85,10 @@ import {
   backgroundPayloadOf,
   controlTypeFor,
   errorPayloadOf,
+  eventAsSeen,
   isUserScopedType,
 } from './control-events';
+import { endUnclaimed, sessionsWorkedFor } from '../runners/added-runner';
 import { APISERVER_PROCESS_QUIET_AFTER_MS, markRunnersChanged, RUNNER_BEATS } from '../runners/runner-presence';
 
 const EVENT_CHANNEL = 'orbit_event';
@@ -388,6 +399,12 @@ export function approvalRequestEvent(
 }
 
 /**
+ * Owns a merge this runner process has claimed until the hold on its branch was looked at (drainMergeRequests). One left so,
+ * by a server that stopped or by a heartbeat still looking, was never handed out: it is looked at again, not redelivered.
+ */
+const unlookedClaimOf = (leaseOwner: string): string => derivedUuid(`merge-claim-unlooked:${leaseOwner}`);
+
+/**
  * Realtime fan-out. Within a process it uses an in-memory RxJS hub (events) and an
  * EventEmitter (inbox wakeups) — zero latency. Across replicas it bridges those over
  * Postgres LISTEN/NOTIFY: every publish/notifyInbox also NOTIFYs (tagged with this
@@ -466,6 +483,10 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
     /** This process's id among the apiservers (control-plane-leader.ts), for listenerBack; absent in the specs that
      *  build this service by hand, where it is the only apiserver there is. */
     @Optional() private readonly leader?: ControlPlaneLeader,
+    /** Who is in which account, told here whose memberships changed; absent in the specs that build this service by hand. */
+    @Optional() private readonly memberships?: AccountMemberships,
+    /** What ends a stream of work its reader no longer sees, told here whose work changed; absent as `memberships` is. */
+    @Optional() private readonly visibility?: WorkVisibilityWatch,
   ) {
     this.waiters.setMaxListeners(0);
     this.listHints = new OpenListHints(prisma);
@@ -504,8 +525,12 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
       await client.query(`LISTEN ${EVENT_CHANNEL}`);
       await client.query(`LISTEN ${WAITERS_CHANNEL}`);
       await client.query(`LISTEN ${RUNNER_WAKE_CHANNEL}`);
+      await client.query(`LISTEN ${ACCOUNT_MEMBER_CHANNEL}`);
+      await client.query(`LISTEN ${WORK_VISIBILITY_CHANNEL}`);
       await client.query(`LISTEN ${VIEWER_CHANNEL}`);
       this.listener = client;
+      this.memberships?.listenerUp();
+      this.visibility?.listenerUp();
       this.log.log(`LISTEN/NOTIFY active (instance ${this.instanceId.slice(0, 8)})`);
       const lostAt = this.listenerLostAt;
       this.listenerLostAt = undefined;
@@ -524,6 +549,7 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
   private reconnect(): void {
     if (this.stopped) return;
     this.listenerLostAt ??= Date.now();
+    this.memberships?.listenerDown();
     const old = this.listener;
     this.listener = undefined;
     if (old) {
@@ -596,6 +622,16 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
 
   private onNotify(channel: string, payload?: string): void {
     if (!payload) return;
+    // From a trigger (migration 2357), so it names no apiserver and every one takes it.
+    if (channel === ACCOUNT_MEMBER_CHANNEL) {
+      this.memberships?.changed(payload);
+      return;
+    }
+    // From a trigger too (migration 2362).
+    if (channel === WORK_VISIBILITY_CHANNEL) {
+      this.visibility?.changed(payload);
+      return;
+    }
     let m: {
       i?: string; r: string; c?: true; e?: NormalizedRunEvent; s?: number; b?: NormalizedRunEvent[]; f?: number; t?: number;
       a?: string; ts?: string; u?: 1; x?: number; v?: ViewerRevocation;
@@ -1533,8 +1569,18 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
       driveChanged?: boolean;
       driveSyncs?: boolean;
       scheduleCards?: boolean;
+      /** Who the stream is for, asked for each event, when they do not see all of the account's work. */
+      viewer?: () => Promise<WorkViewer>;
+      /** The person the stream is for, when `userId` is a team they act in: their own `preferences.changed` and
+       *  `feedback.updates_changed` are sent too, and nothing else of their personal account's (docs/team-design.md §8.2). */
+      personId?: string;
     } = {},
   ): Observable<ControlEvent> {
+    const { viewer, personId } = options;
+    const ofPerson = (m: HubMessage) =>
+      personId !== undefined
+      && (m.event.type === RunEventType.PREFERENCES_CHANGED || m.event.type === RunEventType.FEEDBACK_UPDATES_CHANGED)
+      && m.runId === `${RealtimeService.USER_SCOPE}${personId}`;
     const events$ = this.hub.asObservable().pipe(
       filter((m) => controlTypeFor(m.event.type) !== null),
       // `drive.changed` only for a stream that declared it (`?hints=drive_changed`), for the same reason.
@@ -1543,9 +1589,12 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
       filter((m) => options.driveSyncs === true || m.event.type !== RunEventType.DRIVE_SYNC),
       // `schedule_cards.changed` only for a stream that declared it (`?hints=schedule_cards`), like the hints below.
       filter((m) => options.scheduleCards === true || m.event.type !== RunEventType.SCHEDULE_CARDS_CHANGED),
-      mergeMap((m) => this.toControlEvent(userId, m)),
+      mergeMap((m) => this.toControlEvent(ofPerson(m) ? personId! : userId, m)),
       filter((e): e is ControlEvent => e !== null),
     );
+    const seen$ = viewer
+      ? events$.pipe(concatMap((e) => this.asSeen(viewer, e)), filter((e): e is ControlEvent => e !== null))
+      : events$;
     // `sessions.list_changed` only for a stream that declared it (`?hints=list_changed`): a shipped
     // client re-reads everything on an event type it does not know (open-list-hints.ts).
     // `owner_requests.changed` likewise, for a stream that declared `?hints=owner_requests`. Only a stream that
@@ -1554,7 +1603,17 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
       ...(options.listChanged ? [this.listHints.watch(userId, { scoped: options.listScopes === true })] : []),
       ...(options.ownerRequests ? [this.ownerRequestHints.watch(userId)] : []),
     ];
-    return hinted.length > 0 ? merge(events$, ...hinted) : events$;
+    return hinted.length > 0 ? merge(seen$, ...hinted) : seen$;
+  }
+
+  /** `eventAsSeen` by who the stream is for now. One that cannot be asked about is not sent. */
+  private async asSeen(viewer: () => Promise<WorkViewer>, event: ControlEvent): Promise<ControlEvent | null> {
+    try {
+      return eventAsSeen(event, await workAmong(this.prisma, await viewer(), [...idsIn(event.sessionId), ...idsIn(event.data)]));
+    } catch (error) {
+      this.log.warn(`${event.type} not sent, whose work it is about was not read: ${(error as Error).message}`);
+      return null;
+    }
   }
 
   /** Map a hub run event to a control event for `userId`, or null if it isn't this user's
@@ -2099,7 +2158,7 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
         assignedRunnerId: runnerId,
         mergeStatus: 'pending',
         mergeOperationOwner: { not: null },
-        NOT: { mergeOperationOwner: leaseOwner },
+        NOT: { mergeOperationOwner: { in: [leaseOwner, unlookedClaimOf(leaseOwner)] } },
         mergeRequestedAt: { lt: staleBefore },
       },
       data: { mergeStatus: 'error', mergeError: abandoned },
@@ -2117,12 +2176,33 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * Of these merges or commits, the ones the runner is told of: those of the sessions it works for, and what it picked up
+   * while it did, until it reports. What was asked for in the moment its person closed it or took it back is done by nobody
+   * there, so it ends and says so, as what waited there did with their press (runners/added-runners.service.ts).
+   */
+  private async operationsOf<T extends { id: string }>(
+    runnerId: string, sessions: T[], ownerOf: (session: T) => string | null,
+  ): Promise<T[]> {
+    const worked = await sessionsWorkedFor(this.prisma, runnerId, sessions.map((s) => s.id));
+    const theirs = sessions.filter((s) => worked.has(s.id) || ownerOf(s));
+    if (theirs.length < sessions.length) {
+      const ended = await withTransactionRetry(
+        this.prisma, (tx) => endUnclaimed(tx, runnerId), loggedRetry(this.log, 'realtime.endUnclaimed'),
+      );
+      for (const id of ended) this.publishSessionUpdated(id);
+    }
+    return theirs;
+  }
+
+  /**
    * Branch merges this runner should perform: sessions it ran (assignedRunnerId) that the
    * user asked to merge into main (mergeStatus='pending'). At-least-once — redelivered each
    * heartbeat until the runner reports an outcome that flips mergeStatus off 'pending'. The
    * workDir comes from the session's workspace; the runner resolves the repo root from it.
+   * `mergesPinned`: this process declared `merge-pinned-commit/v1` (sessions/pinned-merge.ts).
    */
-  async drainMergeRequests(runnerId: string, leaseOwner: string): Promise<MergeCommand[]> {
+  async drainMergeRequests(runnerId: string, leaseOwner: string, mergesPinned = false): Promise<MergeCommand[]> {
+    const unlooked = unlookedClaimOf(leaseOwner);
     const sessions = await this.prisma.session.findMany({
       where: {
         assignedRunnerId: runnerId,
@@ -2133,7 +2213,7 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
         branch: { not: null },
         AND: [
           {
-            OR: [{ mergeOperationOwner: null }, { mergeOperationOwner: leaseOwner }],
+            OR: [{ mergeOperationOwner: null }, { mergeOperationOwner: { in: [leaseOwner, unlooked] } }],
           },
           {
             // Open sessions remain tied to their current supervisor process.
@@ -2153,39 +2233,55 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
         mergeTarget: true,
         mergeTargets: true,
         mergeRequestedBy: true,
+        mergeRequestedAt: true,
         mergeRecovery: true,
         mergeRecoveryAction: true,
         mergeOperationId: true,
         mergeOperationOwner: true,
+        mergePinnedSha: true,
         finishedAt: true,
         taskId: true,
         ownerId: true,
         workspace: !multiMachineReads() && { select: { workDir: true } },
       },
     });
+    const theirs = await this.operationsOf(runnerId, sessions, (s) => s.mergeOperationOwner);
     const claimed = await Promise.all(
-      sessions
+      theirs
         .filter((s) => s.branch && s.mergeOperationId)
         .map(async (s): Promise<MergeCommand | null> => {
           const workDir = multiMachineReads()
             ? (await sessionMachineCheckout(this.prisma, s.id))?.workDir
             : s.workspace?.workDir;
           if (!workDir) return null;
-          const claim = await this.prisma.session.updateMany({
+          const claim = (owner: string, from: Array<string | null>) => this.prisma.session.updateMany({
             where: {
               id: s.id,
               assignedRunnerId: runnerId,
               mergeStatus: 'pending',
               mergeOperationId: s.mergeOperationId,
-              OR: [{ mergeOperationOwner: null }, { mergeOperationOwner: leaseOwner }],
+              OR: from.map((mergeOperationOwner) => ({ mergeOperationOwner })),
               ...(isHeld(s) ? { ...heldFilter(), inboxLeaseOwner: leaseOwner } : releasedFilter()),
             },
             // Redelivery restamps requestedAt each heartbeat, so the staleness clock in
             // pendingWorktreeOperationMayBeExecuting measures time since the owning process
             // last showed up rather than time since the user clicked.
-            data: { mergeOperationOwner: leaseOwner, mergeRequestedAt: new Date() },
+            data: { mergeOperationOwner: owner, mergeRequestedAt: new Date() },
           });
-          if (claim.count === 0) return null;
+          const looks = landingHoldsInUse() && s.mergeOperationOwner !== leaseOwner;
+          const { count } = await (looks ? claim(unlooked, [null, unlooked]) : claim(leaseOwner, [null, leaseOwner, unlooked]));
+          if (count === 0) return null;
+          // Marked and committed, then looked: whoever takes a hold commits it and then looks for this mark, so one of the
+          // two sees the other (docs/design/parallel-landing-queue.md §3.12.2). Nothing was sent to the runner yet.
+          if (looks) {
+            if (await moveMergeToLine(this.prisma, {
+              sessionId: s.id, operationId: s.mergeOperationId!, claim: { leaseOwner: unlooked, requestedAt: s.mergeRequestedAt },
+            })) {
+              this.publishSessionUpdated(s.id);
+              return null;
+            }
+            if ((await claim(leaseOwner, [unlooked])).count === 0) return null;
+          }
           const recovery = readMergeRecovery(s.mergeRecovery);
           const recoveryFields = s.mergeRecoveryAction ? {
             recoveryAction: s.mergeRecoveryAction as MergeRecoveryAction,
@@ -2214,7 +2310,12 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
             // tip that is anything else — that comparison needs a repository, so it is made where
             // one exists rather than guessed here. Absent when the work is not under convergence
             // management, which leaves the merge behaving exactly as it always did.
-            ...(await this.requiredSourceSha(s.ownerId, s.taskId)),
+            //
+            // A pinned merge is held to the commit it was queued with instead: queueMerge let it name only
+            // the verified one, and a checkpoint accepted since then is about later work.
+            ...(s.mergePinnedSha
+              ? pinnedMergeCommand(s.mergePinnedSha, mergesPinned)
+              : await this.requiredSourceSha(s.ownerId, s.taskId)),
           };
         }),
     );
@@ -2284,11 +2385,13 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
         id: true,
         branch: true,
         commitOperationId: true,
+        commitOperationOwner: true,
         finishedAt: true,
       },
     });
+    const theirs = await this.operationsOf(runnerId, sessions, (s) => s.commitOperationOwner);
     const claimed = await Promise.all(
-      sessions
+      theirs
         .filter((s) => s.branch && s.commitOperationId)
         .map(async (s): Promise<CommitCommand | null> => {
           const claim = await this.prisma.session.updateMany({
@@ -2342,8 +2445,9 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
       orderBy: { createdAt: 'asc' },
       take: 20,
     });
+    const worked = await sessionsWorkedFor(this.prisma, runnerId, turns.map((t) => t.sessionId));
     return turns
-      .filter((t) => t.content)
+      .filter((t) => t.content && worked.has(t.sessionId))
       .map((t) => {
         const request = readWorktreeArtifactRequest(t.content);
         return {

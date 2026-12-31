@@ -88,7 +88,7 @@ class MachinesAndModelsPageTest {
             "${MachinesAndModels.API_KEYS_DETAIL} ${DeepSeekBalance.EDIT_ON_WEB}").forEach { compose.onNodeWithText(it).assertExists() }
         compose.onNodeWithText("1 machine · 0 / 2 slots busy").assertExists()
         // The machine's row: its slots and where its engines stand — Codex signed out there is no count of its own, as on the web's card.
-        compose.onNodeWithText("0 / 2 running · 1 of 3 signed in", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("0 / 2 running · 1 of 3 engines signed in", useUnmergedTree = true).assertExists()
         // A key switched off says so, beside its model and the engines it runs on.
         compose.onNodeWithText("GPT-5", useUnmergedTree = true).assertExists()
         compose.onNodeWithText(MachinesAndModels.DISABLED, useUnmergedTree = true).assertExists()
@@ -105,7 +105,7 @@ class MachinesAndModelsPageTest {
         page()
         await("Claude signed out")
         compose.onNodeWithText("0 / 2 running · Claude signed out").assertExists()
-        compose.onAllNodesWithText("0 / 2 running · 1 of 3 signed in").assertCountEquals(0)
+        compose.onAllNodesWithText("0 / 2 running · 1 of 3 engines signed in").assertCountEquals(0)
         compose.onAllNodesWithText("⚠", substring = true).assertCountEquals(0)
     }
 
@@ -201,10 +201,10 @@ class MachinesAndModelsPageTest {
         // ...and iOS's disclosure chevron in their place.
         compose.onAllNodesWithTag("runner-chevron:${fixture.RUNNER}").assertCountEquals(1)
         val machine = compose.onNode(machineRow()).fetchSemanticsNode().positionInRoot.y
-        assertTrue("Personal, then Machines, its machine, Add machine, Integrations, then Providers",
-            top(SETTINGS_PERSONAL) < top(MachinesAndModels.MACHINES) &&
+        assertTrue("Personal, then Providers, Machines, its machine, Add machine, then Integrations",
+            top(SETTINGS_PERSONAL) < top(SETTINGS_PROVIDERS) && top(SETTINGS_PROVIDERS) < top(MachinesAndModels.MACHINES) &&
             top(MachinesAndModels.MACHINES) < machine && machine < top(MachinesAndModels.ADD_MACHINE) &&
-            top(MachinesAndModels.ADD_MACHINE) < top(GithubCopy.INTEGRATIONS) && top(GithubCopy.INTEGRATIONS) < top(SETTINGS_PROVIDERS))
+            top(MachinesAndModels.ADD_MACHINE) < top(GithubCopy.INTEGRATIONS))
         // A machine offline is the Machines header's to count, and not the Providers row's.
         fixture.secondRunner = true; fixture.runnerTwoOnline = false
         revision++

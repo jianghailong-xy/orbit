@@ -8,6 +8,7 @@ import { kindTags, type OwnerRequest } from '../lib/ownerRequests';
 import { schedulePath } from '../lib/schedules';
 import { cardAgo } from '../lib/cardAgo';
 import { useLocale } from '../lib/locale';
+import { AnsweredBy, useWaitingOn } from './accounts/WorkInCharge';
 import { CardActionButton, CardActions } from './CardAction';
 import { scheduleErrorText } from './ScheduleCards';
 import './OwnerRequest.css';
@@ -29,9 +30,14 @@ interface Door {
  * frame: a condition that cannot be read, with Pause (a schedule's) and Look into it; and a task's condition that has
  * not held in 30 days, answered Keep waiting or Stop. The words are the server's own.
  */
-export function ConditionWaitingCard({ request, now = Date.now() }: { request: OwnerRequest; now?: number }): JSX.Element {
+export function ConditionWaitingCard(props: { request: OwnerRequest; now?: number }): JSX.Element {
+  return <AnsweredBy decider={props.request.decider}><ConditionWaitingBody {...props} /></AnsweredBy>;
+}
+
+function ConditionWaitingBody({ request, now = Date.now() }: { request: OwnerRequest; now?: number }): JSX.Element {
   const { t } = useLocale();
   const qc = useQueryClient();
+  const waitingOn = useWaitingOn();
   const navigate = useNavigate();
   const condition = useQuery({ ...conditionQuery(request.conditionId ?? ''), enabled: Boolean(request.conditionId) }).data;
   const [done, setDone] = useState(false);
@@ -89,7 +95,7 @@ export function ConditionWaitingCard({ request, now = Date.now() }: { request: O
     <section className="owner-request-card" id={`owner-request-${request.id}`} data-kind={request.kind}>
       <header className="owner-request-head">
         <span className="owner-request-dot" aria-hidden="true" />
-        <span className="owner-request-waiting">{t('sessions.ownerRequestWaitingOnYou')}</span>
+        <span className="owner-request-waiting">{waitingOn}</span>
         <span className="owner-request-age">{cardAgo(request.createdAt, now, t)}</span>
       </header>
       <div className="owner-request-body">

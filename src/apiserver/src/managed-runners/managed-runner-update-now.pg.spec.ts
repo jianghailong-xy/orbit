@@ -58,6 +58,8 @@ import { testDockerRunnerProfile } from '../test-support/docker-runner-profile.f
 import { FakeDockerChannel } from '../test-support/fake-docker-channel';
 import { installManagedRunnerAdmission } from '../test-support/managed-runner-admission.fixture';
 import { managedRunnerWorld } from '../test-support/managed-runner-world';
+import type { AuthUser } from '../common/current-user.decorator';
+import { ManagedRunnerController } from './managed-runner.controller';
 import { DockerBackend } from './docker-backend';
 import type { Pod } from './kube-client';
 import { podImages } from './managed-runner-admission';
@@ -135,7 +137,7 @@ test('an owner\'s Update Now moves an idle Orbit Cloud runner onto the current i
       start();
     };
     const advance = (ms: number) => void (clock.ms += ms);
-    const mappingOf = async (ownerId: string): Promise<ManagedRunner> => (await db.managedRunner.findUnique({ where: { ownerId } }))!;
+    const mappingOf = async (ownerId: string): Promise<ManagedRunner> => (await db.managedRunner.findFirst({ where: { ownerId } }))!;
 
     async function heartbeat(runnerId: string, workload: Partial<typeof IDLE> = {}) {
       const mapping = (await db.managedRunner.findUnique({ where: { runnerId } }))!;
@@ -293,6 +295,19 @@ test('an owner\'s Update Now moves an idle Orbit Cloud runner onto the current i
     assert.equal((await w.service.status(ownerId)).update, undefined);
     const current = await w.mappingOf(ownerId);
     assert.deepEqual({ sha: current.currentImageSha, since: current.imageOutdatedSince }, { sha: null, since: null });
+  });
+
+  await t.test('(1b) in a team it is recorded under the member who pressed it', async () => {
+    const w = world();
+    const { ownerId, mapping } = await w.outdatedRunner('pressed');
+    const actorId = randomUUID();
+    w.advance(1_000);
+    await w.heartbeat(mapping.runnerId);
+    const controller = Object.assign(Object.create(ManagedRunnerController.prototype), { managed: w.service }) as ManagedRunnerController;
+    await controller.updateNow({ ownerId, actorId } as AuthUser, {});
+    assert.equal((await w.mappingOf(ownerId)).updateRequestedBy, actorId);
+    const rows = await db.activity.findMany({ where: { type: MANAGED_RUNNER_UPDATE_NOW_ACTIVITY, payload: { path: ['mappingId'], equals: mapping.id } } });
+    assert.deepEqual(rows.map((row) => row.actorId), [actorId]);
   });
 
   await t.test('(2) refused: already current, a disabled account, not READY, and another account', async () => {

@@ -2,6 +2,7 @@ import { Body, Controller, Get, HttpCode, HttpStatus, Inject, Logger, NotFoundEx
 import type { AdminPublicServiceRouteView, ServiceAdminSettings } from '@orbit/shared';
 
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { Reads, ReadsNeither } from '../auth/owner-actor-reads.decorator';
 import { PatForbidden } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
@@ -34,21 +35,24 @@ export class ServiceAdminController {
   ) {}
 
   @Get()
+  @ReadsNeither()
   settings(): Promise<ServiceAdminSettings> {
     return this.settingsService.settings();
   }
 
   @Put()
+  @Reads('actorId')
   set(@CurrentUser() admin: AuthUser, @Body() dto: SetServiceAdminDto): Promise<ServiceAdminSettings> {
-    return this.settingsService.set(admin.userId, dto);
+    return this.settingsService.set(admin.actorId, dto);
   }
 
   /** The apps that are public now, and those an administrator revoked, with what visitors reported. */
   @Get('routes')
+  @ReadsNeither()
   async publicRoutes(): Promise<{ routes: AdminPublicServiceRouteView[] }> {
     const routes = await this.prisma.managedSandboxRoute.findMany({
       where: { serviceId: { not: null }, revokedAt: null, OR: [publicRouteWhere(new Date()), { publicBlockedAt: { not: null } }] },
-      include: { service: { select: { name: true, accountId: true, account: { select: { email: true } } } } },
+      include: { service: { select: { name: true, accountId: true, account: { select: { name: true, user: { select: { email: true } } } } } } },
       orderBy: [{ publicUntil: 'asc' }, { id: 'asc' }],
     });
     const reports = await this.reports(routes.map(({ id }) => id));
@@ -66,13 +70,14 @@ export class ServiceAdminController {
         latestReports: reports.filter(({ routeId }) => routeId === route.id)
           .map(({ at, reason, details }) => ({ at: at.toISOString(), reason, details })),
         userId: route.service!.accountId,
-        ownerEmail: route.service!.account.email,
+        ownerEmail: route.service!.account.user?.email ?? route.service!.account.name,
       })),
     };
   }
 
   /** Holds until an administrator allows it again: the owner cannot make the app public meanwhile. */
   @Post('routes/:id/revoke')
+  @Reads('actorId')
   @HttpCode(HttpStatus.OK)
   async revokeRoute(@CurrentUser() admin: AuthUser, @Param('id', PublicIdPipe) id: string) {
     const service = await this.serviceOf(id);
@@ -81,7 +86,7 @@ export class ServiceAdminController {
       data: { ...NOT_PUBLIC, publicBlockedAt: new Date() },
     });
     if (count === 1) {
-      this.logger.log(`administrator ${admin.userId} revoked public access to hosted service ${service.id}`);
+      this.logger.log(`administrator ${admin.actorId} revoked public access to hosted service ${service.id}`);
       await this.lifecycle?.notify(service.accountId, {
         serviceId: service.id, kind: 'PUBLIC_REVOKED', title: `${service.name} is no longer public`,
         message: 'An administrator of this Orbit server revoked its public access. You can still open it, but you cannot make it public until an administrator allows it again.',
@@ -92,6 +97,7 @@ export class ServiceAdminController {
 
   /** Gives the choice back to the owner. The app stays private until they make it public. */
   @Post('routes/:id/allow')
+  @Reads('actorId')
   @HttpCode(HttpStatus.OK)
   async allowRoute(@CurrentUser() admin: AuthUser, @Param('id', PublicIdPipe) id: string) {
     const service = await this.serviceOf(id);
@@ -100,7 +106,7 @@ export class ServiceAdminController {
       data: { publicBlockedAt: null },
     });
     if (count === 1) {
-      this.logger.log(`administrator ${admin.userId} allowed public access to hosted service ${service.id} again`);
+      this.logger.log(`administrator ${admin.actorId} allowed public access to hosted service ${service.id} again`);
       await this.lifecycle?.notify(service.accountId, {
         serviceId: service.id, kind: 'PUBLIC_ALLOWED', title: `${service.name} may be public again`,
         message: 'An administrator of this Orbit server allowed it. The app stays private until you make it public in Settings → Apps.',

@@ -1,4 +1,6 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import type { AccountKind } from '@prisma/client';
+import { effectiveTeamSeats, SEATED_MEMBER_WHERE, TEAM_DRIVE_BYTES_PER_SEAT } from '../accounts/allowances';
 import { FilesService } from '../files/files.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { DriveUsageStore } from './drive-usage.service';
@@ -61,12 +63,25 @@ export class DriveQuotaService {
     return this.files.config.accountQuotaBytes ?? null;
   }
 
-  /** The quota an account's row says, with the limit that applies. */
-  quotaOf(user: { driveQuotaBytes: bigint | null; driveQuotaUnlimited: boolean }): DriveQuota {
-    const defaultBytes = this.defaultBytes;
-    if (user.driveQuotaUnlimited) return { mode: 'UNLIMITED', customBytes: null, limitBytes: null, defaultBytes };
-    if (user.driveQuotaBytes !== null) {
-      const bytes = Number(user.driveQuotaBytes);
+  /** The quota an account's row says, with the limit that applies; for TEAM, DEFAULT is 1 TiB × seats (§8.1). */
+  quotaOf(
+    account:
+      | {
+          kind?: AccountKind;
+          seats?: number | null;
+          seatedMembers?: number;
+          driveQuotaBytes: bigint | null;
+          driveQuotaUnlimited: boolean;
+        }
+      | null
+      | undefined,
+  ): DriveQuota {
+    const defaultBytes = account?.kind === 'TEAM'
+      ? TEAM_DRIVE_BYTES_PER_SEAT * effectiveTeamSeats(account.seats, account.seatedMembers ?? 1)
+      : this.defaultBytes;
+    if (account?.driveQuotaUnlimited) return { mode: 'UNLIMITED', customBytes: null, limitBytes: null, defaultBytes };
+    if (account && account.driveQuotaBytes !== null) {
+      const bytes = Number(account.driveQuotaBytes);
       return { mode: 'CUSTOM', customBytes: bytes, limitBytes: bytes, defaultBytes };
     }
     return { mode: 'DEFAULT', customBytes: null, limitBytes: defaultBytes, defaultBytes };
@@ -74,11 +89,17 @@ export class DriveQuotaService {
 
   /** The limit that applies to `ownerId`'s Drive, null when there is none. */
   async limitOf(ownerId: string): Promise<number | null> {
-    const user = await this.prisma.user.findUnique({
+    const account = await this.prisma.account.findUnique({
       where: { id: ownerId },
-      select: { driveQuotaBytes: true, driveQuotaUnlimited: true },
+      select: {
+        kind: true,
+        seats: true,
+        driveQuotaBytes: true,
+        driveQuotaUnlimited: true,
+        _count: { select: { members: { where: SEATED_MEMBER_WHERE } } },
+      },
     });
-    return user ? this.quotaOf(user).limitBytes : this.defaultBytes;
+    return this.quotaOf(account && { ...account, seatedMembers: account._count.members }).limitBytes;
   }
 
   /**

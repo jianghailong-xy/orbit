@@ -48,6 +48,15 @@ describe('parseAnswer', () => {
   });
 });
 
+describe('a link to one of the person\'s questions', () => {
+  it('is a button like any page of the app, and an article\'s link in the text is not', () => {
+    const { body, sources, buttons } = parseAnswer('It is planned: [Merge spins](orbit:/help/questions/35Lab). See [Your questions](orbit:/help/questions) or [A](orbit:/help/x/a).');
+    expect(buttons).toEqual([{ label: 'Merge spins', href: 'orbit:/help/questions/35Lab' }, { label: 'Your questions', href: 'orbit:/help/questions' }]);
+    expect(body).toBe('It is planned: Merge spins. See Your questions or [A](orbit:/help/x/a).');
+    expect(sources).toEqual([]);
+  });
+});
+
 describe('parseDraft', () => {
   it('shows no half-written link, citation or source list at any point, and only ever adds words', () => {
     const answer = 'It is **offline** [1]. [Open build-box](orbit:/settings/machines/m1) and check.\n\nSources:\n[1] [A machine shows Offline](orbit:/help/machines-and-engines/machine-offline)';
@@ -78,9 +87,9 @@ describe('askExchanges', () => {
       { role: 'user', text: 'Third?', at },
     ]);
     expect(exchanges).toEqual([
-      { question: 'First?', index: 0, at, answer: 'First answer', error: null, card: { kind: 'change-setting', actionId: 'a1' } },
-      { question: 'Second?', index: 2, at, answer: '', error: 'DeepSeek answered 503. Ask again in a moment.', card: null },
-      { question: 'Third?', index: 4, at, answer: '', error: null, card: null },
+      { question: 'First?', images: [], index: 0, at, answer: 'First answer', error: null, card: { kind: 'change-setting', actionId: 'a1' } },
+      { question: 'Second?', images: [], index: 2, at, answer: '', error: 'DeepSeek answered 503. Ask again in a moment.', card: null },
+      { question: 'Third?', images: [], index: 4, at, answer: '', error: null, card: null },
     ]);
   });
 });

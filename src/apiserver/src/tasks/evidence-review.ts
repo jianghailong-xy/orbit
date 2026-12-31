@@ -553,6 +553,7 @@ export async function readEvidenceSendBackCard(
       decision: true,
       note: true,
       decidedByType: true,
+      decidedById: true,
       decidingSessionId: true,
       evidence: { select: { revision: true } },
       task: { select: { title: true } },
@@ -573,6 +574,7 @@ export async function readEvidenceSendBackCard(
     revision: decision.evidence.revision.toString(),
     note: decision.note ?? '',
     by: owner ? 'OWNER' : 'SESSION',
+    decidedById: owner ? decision.decidedById : null,
     bySessionId: bySession ? bySessionId : null,
     byTitle: bySession?.title ?? null,
   };

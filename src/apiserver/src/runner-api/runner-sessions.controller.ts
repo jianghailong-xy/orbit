@@ -6,6 +6,7 @@ import {
   ForbiddenException,
   Get,
   Headers,
+  HttpCode,
   NotFoundException,
   Optional,
   Param,
@@ -41,6 +42,10 @@ import { CurrentRunner } from './current-runner.decorator';
 import { CurrentServiceGrant, RunnerSessionAuthGuard } from './runner-session-auth.guard';
 import { RunnerOrchestrationAuthorizer } from './runner-orchestration-authorizer';
 import { ServiceTokenGrant, ServiceTokenScope } from './service-token.authorizer';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
+import { AgentViewer } from '../auth/agent-viewer';
+import type { WorkReader } from '../auth/work-visibility';
+import { MakesWork } from '../auth/work-visibility.interceptor';
 
 /** No calling session => the request comes from a headless process, not from a workspace. */
 function isHeadlessCaller(callingSessionId: string | undefined): boolean {
@@ -78,6 +83,7 @@ const RUNNER_CREDENTIAL_SCOPES: readonly ServiceTokenScope[] = [
  */
 @UseGuards(RunnerSessionAuthGuard)
 @Controller('runner')
+@ReadsNeither()
 export class RunnerSessionsController {
   constructor(
     private readonly sessions: SessionsService,
@@ -153,6 +159,7 @@ export class RunnerSessionsController {
     }
   }
 
+  @MakesWork()
   @Post('sessions')
   async createSession(
     @CurrentRunner() runner: Runner,
@@ -262,6 +269,7 @@ export class RunnerSessionsController {
    * a service token needs the session:create scope, and — that scope is only mintable pinned — may
    * import into exactly its pinned workspace, resolved from the transcript's cwd or given explicitly.
    */
+  @MakesWork()
   @Post('sessions/import')
   async importSession(
     @CurrentRunner() runner: Runner,
@@ -300,7 +308,7 @@ export class RunnerSessionsController {
       },
       // The transcript lives on this machine, so the import runs here whatever the workspace's
       // own runner binding says.
-      { assignedRunnerId: runner.id },
+      { assignedRunnerId: runner.id, ...(isHeadlessCaller(callingSessionId) ? {} : { fromSessionId: callingSessionId }) },
     );
   }
 
@@ -313,12 +321,13 @@ export class RunnerSessionsController {
     @Query('status') status: string | undefined,
     @Query('parentSessionId', PublicIdPipe) parentSessionId: string | undefined,
     @Query('folderId', PublicIdPipe) folderId?: string,
+    @AgentViewer() viewer: WorkReader = runner.ownerId,
   ) {
     // Ignore an unknown status rather than letting Prisma 500 on a bad enum value.
     const s =
       status && (Object.values(RunStatus) as string[]).includes(status) ? (status as RunStatus) : undefined;
     if (isHeadlessCaller(callingSessionId)) {
-      return this.sessions.listForOrchestration(runner.ownerId, {
+      return this.sessions.listForOrchestration(viewer, {
         status: s,
         parentSessionId,
         folderId,
@@ -327,11 +336,11 @@ export class RunnerSessionsController {
     }
     this.assertNoServiceToken(grant);
     await this.orchestration.assert(runner, callingSessionId, orchestrationToken);
-    return this.sessions.listForOrchestration(runner.ownerId, { status: s, parentSessionId, folderId });
+    return this.sessions.listForOrchestration(viewer, { status: s, parentSessionId, folderId });
   }
 
-  // Same cross-scope search the clients' ⌘K palette runs (SessionsService.search), scoped to the
-  // runner's owner. MUST stay above `sessions/:id` — Nest matches in declaration order, so below
+  // Same cross-scope search the clients' ⌘K palette runs (SessionsService.search), scoped to what
+  // the calling session's readers see. MUST stay above `sessions/:id` — Nest matches in declaration order, so below
   // it the literal path would be swallowed as an id.
   @Get('sessions/search')
   async searchSessions(
@@ -341,13 +350,14 @@ export class RunnerSessionsController {
     @Headers('x-orbit-session-token') orchestrationToken: string | undefined,
     @Query('q') q: string | undefined,
     @Query('limit') limit: string | undefined,
+    @AgentViewer() viewer: WorkReader = runner.ownerId,
   ) {
     // Deliberately no headless path: search spans every scope the OWNER has, including
     // conversation text from sessions on other machines, which is exactly what a machine-local
     // credential must not reach.
     this.assertNoServiceToken(grant);
     await this.orchestration.assert(runner, callingSessionId, orchestrationToken);
-    return this.sessions.search(runner.ownerId, q, Number(limit) || 20);
+    return this.sessions.search(viewer, q, Number(limit) || 20);
   }
 
   @Get('sessions/:id')
@@ -637,8 +647,46 @@ export class RunnerSessionsController {
     // on a PLATFORM project's main is put in front of the owner. A session merging itself asks from
     // inside its own turn, so its merge waits that turn out instead of being refused for it.
     return this.sessions.mergeToMain(runner.ownerId, id, dto.targetBranch, dto.waitSeconds, {
-      requestedBy: 'AGENT', selfRequest: caller === id,
+      requestedBy: 'AGENT', selfRequest: caller === id, requestedBySessionId: caller,
     });
+  }
+
+  /** `session_merge_cancel`: take a merge that waits for a held branch out of the line (docs/landing-hold-design.md §5). */
+  @Post('sessions/:id/queued-merge/cancel')
+  @HttpCode(200)
+  async cancelQueuedMerge(
+    @CurrentRunner() runner: Runner,
+    @CurrentServiceGrant() grant: ServiceTokenGrant | undefined,
+    @Headers('x-orbit-session-id') callingSessionId: string | undefined,
+    @Headers('x-orbit-session-token') orchestrationToken: string | undefined,
+    @Param('id', PublicIdPipe) id: string,
+  ) {
+    const caller = await this.queuedMergeCaller(runner, grant, callingSessionId, orchestrationToken, id);
+    return this.sessions.cancelQueuedMerge(runner.ownerId, id, { sessionId: caller });
+  }
+
+  /** Let a merge that waits take in the commits made since it was queued. It keeps its place. */
+  @Post('sessions/:id/queued-merge/include-newer')
+  @HttpCode(200)
+  async includeNewerCommits(
+    @CurrentRunner() runner: Runner,
+    @CurrentServiceGrant() grant: ServiceTokenGrant | undefined,
+    @Headers('x-orbit-session-id') callingSessionId: string | undefined,
+    @Headers('x-orbit-session-token') orchestrationToken: string | undefined,
+    @Param('id', PublicIdPipe) id: string,
+  ) {
+    const caller = await this.queuedMergeCaller(runner, grant, callingSessionId, orchestrationToken, id);
+    return this.sessions.includeNewerCommits(runner.ownerId, id, { sessionId: caller });
+  }
+
+  private async queuedMergeCaller(
+    runner: Runner, grant: ServiceTokenGrant | undefined, callingSessionId: string | undefined, orchestrationToken: string | undefined,
+    id: string,
+  ): Promise<string> {
+    this.assertNoServiceToken(grant);
+    const caller = await this.orchestration.assert(runner, callingSessionId, orchestrationToken);
+    await this.sessions.assertMayReach(runner.ownerId, caller, id, 'merge');
+    return caller;
   }
 
   /**

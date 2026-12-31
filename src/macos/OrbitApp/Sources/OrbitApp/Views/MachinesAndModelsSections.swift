@@ -21,8 +21,10 @@ struct MachinesAndModelsLists {
     /// Every list has had its answer, a failed one included: Needs you at the top waits for that, so it
     /// doesn't change under the reader as each list arrives.
     let settled: Bool
+    let team: Bool
 
     @MainActor init(_ model: AppModel) {
+        team = model.accounts.team != nil
         runners = model.runners?.runners ?? []
         workspaces = model.runners?.agents ?? []
         memberPools = model.sharedPools?.pools ?? []
@@ -39,7 +41,8 @@ struct MachinesAndModelsLists {
 
     func attention(l10n: OrbitL10n = OrbitL10n(.en)) -> [MachinesAndModels.Attention] {
         MachinesAndModels.attention(runners: runners, workspaces: workspaces,
-                                 memberPools: memberPools.map(SharedPools.asProviderPool), ownPools: ownPools, l10n: l10n)
+                                 memberPools: memberPools.map(SharedPools.asProviderPool), ownPools: ownPools, l10n: l10n,
+                                 team: team)
     }
 
     var attention: [MachinesAndModels.Attention] { attention(l10n: OrbitL10n(.en)) }

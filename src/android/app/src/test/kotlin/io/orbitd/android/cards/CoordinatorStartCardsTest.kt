@@ -280,4 +280,12 @@ class CoordinatorStartCardsTest {
         assertTrue(shows("turn-project-started:receipt-fold", "1. The iOS criteria receipt is orange"))
         assertTrue(shows("turn-project-started:receipt-fold", startCase.obj("expected")!!.text("seal")!!))
     }
+
+    /** A folder that is not a git repository: nothing lands, so only how many run at once is left. */
+    @Test fun aStartWhereNothingLandsSaysOnlyTheCount() {
+        val settings = kotlinx.serialization.json.buildJsonObject {
+            put("maxConcurrentTasks", kotlinx.serialization.json.JsonPrimitive(2)); put("folderNotGit", kotlinx.serialization.json.JsonPrimitive(true))
+        }
+        assertEquals("2 tasks at a time", RunSettingsSummary.line(settings))
+    }
 }

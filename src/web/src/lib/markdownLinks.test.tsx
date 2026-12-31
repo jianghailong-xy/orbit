@@ -59,4 +59,15 @@ describe('rehypeReferenceGaps', () => {
     expect(render('改了[LoginPage.tsx](src/pages/LoginPage.tsx)里的跳转')).toContain('<span class="md-link-gap has-gap-before has-gap-after">');
     expect(render('改了 [LoginPage.tsx](src/pages/LoginPage.tsx)。')).not.toContain('md-link-gap');
   });
+
+  it('gives a reference in a conversation the same room', () => {
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <Markdown rehypePlugins={[rehypeReferenceGaps]} urlTransform={transcriptUrlTransform} components={{ a: MarkdownLink }}>
+          {`启动[存储驱动](orbit-task:${TASK})和其他`}
+        </Markdown>
+      </MemoryRouter>,
+    );
+    expect(html).toContain('class="md-reference has-gap-before has-gap-after"');
+  });
 });

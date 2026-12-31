@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -129,12 +130,85 @@ func TestOpenCodeFailedTurnSendsItsOwnErrorBesideTheReply(t *testing.T) {
 			if len(errorEvents) != 1 || errorEvents[0] != c.error {
 				t.Fatalf("ERROR events = %q, want [%q]", errorEvents, c.error)
 			}
-			// OpenCode's table classifies nothing yet, and the admission says whether the agent had answered.
+			// OpenCode's table names none of these errors, and the admission says whether the agent had answered.
 			if req.Failure != nil {
 				t.Fatalf("failure = %+v, want none", req.Failure)
 			}
 			if req.Admission == nil || *req.Admission != c.admission {
 				t.Fatalf("admission = %v, want %v", req.Admission, c.admission)
+			}
+		})
+	}
+}
+
+// openCodeFailureSamples is one recorded error per row of openCodeFailureRules.
+var openCodeFailureSamples = []failureSample{
+	{
+		// Verbatim from a FAILED session on 2026-12-30 whose provider account had run out of money.
+		where: "session.error 2026-12-30 (out of balance)",
+		said:  "Insufficient Balance (request_id: bcc470f5-7ea2-4d10-8005-ee80cff05115)",
+		kind:  failureAccountAction, text: "Insufficient Balance (request_id: bcc470f5-7ea2-4d10-8005-ee80cff05115)",
+	},
+	{
+		// Verbatim from 28 FAILED sessions of 2026-12-29 and 30 (OpenCode 2.6.7, two free models).
+		where: "session.error 2026-12-30 (free limit, OpenCode 2)",
+		said:  openCodeLimitMessage,
+		kind:  failureUsageLimit, text: openCodeLimitMessage,
+	},
+	{
+		// OpenCode 1.x passes OpenCode Zen's own sentence on.
+		where: "opencode.log 2026-12-08 (free limit, OpenCode 1)",
+		said:  "Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go",
+		kind:  failureUsageLimit,
+	},
+}
+
+func TestOpenCodeFailureRulesFromRecordedErrors(t *testing.T) {
+	assertEveryRuleSampled(t, openCodeFailureRules, openCodeFailureSamples, func(s failureSample) engineFailure {
+		return openCodeTurnFailureOf(openCodeTurnResult{Status: stFailed, Error: s.said})
+	})
+}
+
+// Through the session loop: the account's refusal reaches /turn-complete classified, its words unedited.
+func TestOpenCodeOutOfBalanceTurnReportsAccountAction(t *testing.T) {
+	said := openCodeFailureSamples[0].said
+	done, _ := runOpenCodeSessionTurn(t, `printf '%s\n' '{"type":"error","sessionID":"ses_fail","error":{"name":"APIError","data":{"message":"`+said+`","statusCode":402}}}'
+`)
+	if done.Status != stFailed || done.Error != said {
+		t.Fatalf("turn-complete = %+v", done)
+	}
+	if done.Failure == nil || done.Failure.Kind != failureAccountAction || done.Failure.Said != said {
+		t.Fatalf("failure = %+v, want %s", done.Failure, failureAccountAction)
+	}
+}
+
+// Through the session loop: a spent free allowance is a usage limit, until the time OpenCode named and only if it did.
+func TestOpenCodeFreeLimitTurnReportsUsageLimit(t *testing.T) {
+	for _, c := range []struct {
+		name, event string
+		wait        time.Duration
+	}{
+		{"a retry time named", openCodeFreeLimitEvent, 63 * time.Minute},
+		{"no retry time", strings.Replace(openCodeFreeLimitEvent, `,"retryAfterMs":3780000`, "", 1), 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			before := time.Now().Truncate(time.Second)
+			done, _ := runOpenCodeSessionTurn(t, "cat <<'EOF'\n"+c.event+"\nEOF\nexit 1\n")
+			if done.Status != stFailed || done.Error != openCodeLimitMessage {
+				t.Fatalf("turn-complete = %s %q, want FAILED with OpenCode's words", done.Status, done.Error)
+			}
+			if done.Failure == nil || done.Failure.Kind != failureUsageLimit || done.Failure.Said != openCodeLimitMessage {
+				t.Fatalf("failure = %+v, want %s", done.Failure, failureUsageLimit)
+			}
+			if c.wait == 0 {
+				if done.Failure.Until != "" {
+					t.Fatalf("until = %q, want none: OpenCode named no time", done.Failure.Until)
+				}
+				return
+			}
+			until, err := time.Parse(time.RFC3339, done.Failure.Until)
+			if err != nil || until.Before(before.Add(c.wait)) || until.After(time.Now().Add(c.wait)) {
+				t.Fatalf("until = %q (%v), want %s after the failure", done.Failure.Until, err, c.wait)
 			}
 		})
 	}

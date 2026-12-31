@@ -86,6 +86,12 @@ import {
   runnersQuery,
   workspacesQuery,
 } from '../lib/queries';
+import { useMayWork, useTeam } from '../lib/accounts';
+import { useListScope } from '../lib/listScope';
+import type { WorkAccess } from '../lib/teamAccount';
+import { PageAccountChip } from '../components/accounts/AccountMark';
+import { AnsweredBy, answersToMe, useDeciderOf, WorkAccessMenu, type WorkRef } from '../components/accounts/WorkInCharge';
+import { InCharge, MineTeam, WorkLine } from '../components/accounts/WorkVisibility';
 import { type TaskDependencyGraphResponse } from '../lib/taskDependencyGraph';
 import { scheduledStart } from '../lib/taskSchedule';
 import { ProjectTasksGraph } from '../components/ProjectTasksGraph';
@@ -128,6 +134,7 @@ import { useLocale } from '../lib/locale';
 import { localizedAgo } from '../lib/cardAgo';
 import { formatUiNumber } from '@orbit/shared';
 import { t as englishT, type createTranslator, type PlainMessageKey } from '@orbit/shared';
+import { useDecidedBy } from '../lib/teamAccount';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
@@ -147,7 +154,7 @@ export { scheduledStart };
 // from here, where the page's tests and readers have always found them.
 export { projectsPath, projectsQueryKey };
 
-interface Project {
+interface Project extends WorkAccess {
   id: string;
   title: string;
   status: 'OPEN' | 'DONE' | 'CANCELLED';
@@ -168,6 +175,7 @@ interface Project {
   integration?: ProjectListIntegration | null;
   coordinatorActivity?: ProjectListCoordinatorActivity | null;
   doneBy?: 'OWNER' | 'DERIVED' | null;
+  doneById?: string | null;
   doneAt?: string | null;
   acceptedGaps?: readonly Record<string, unknown>[] | null;
 }
@@ -439,6 +447,7 @@ export const PROJECTS_REFRESH_MS = 60_000;
  *  and Cancelled are separate, flat history views ordered by latest activity. */
 export function ProjectsPage() {
   const { t, resolved } = useLocale();
+  const decidedBy = useDecidedBy();
   // Both lifecycle and the OPEN operational view are navigation state: either selection must
   // survive refresh and a visit to one of its project details. Open/All stays the clean URL.
   const [statusParams, setStatusParams] = useSearchParams();
@@ -500,13 +509,16 @@ export function ProjectsPage() {
     );
   };
   const [search, setSearch] = useState('');
+  const [whose, setWhose] = useListScope('projects');
+  const team = useTeam();
+  const mayWork = useMayWork();
   const navigate = useNavigate();
   const workspaces = useQuery(workspacesQuery());
   const runners = useQuery(runnersQuery());
   const projects = useQuery({
-    queryKey: projectsQueryKey(filter),
+    queryKey: projectsQueryKey(filter, whose),
     meta: { entities: ['project', 'task', 'session'] },
-    queryFn: () => api<Project[]>(projectsPath(filter)),
+    queryFn: () => api<Project[]>(projectsPath(filter, whose)),
     // Task writes and blocker ownership are server facts. Advancing only the local clock would
     // eventually label a still-active project quiet, so refresh the evidence at the same cadence.
     refetchInterval: PROJECTS_REFRESH_MS,
@@ -640,10 +652,11 @@ export function ProjectsPage() {
         onOpenViewChange={setOpenView}
         runningCount={projects.data === undefined ? undefined : runningCount}
         readyCount={projects.data === undefined ? undefined : readyCount}
-        onNewProject={onNewProject}
+        onNewProject={mayWork ? onNewProject : undefined}
         tab={tab}
         onTabChange={setTab}
         openCount={filter === 'OPEN' ? projects.data?.length : undefined}
+        whose={<MineTeam scope={whose} onChange={setWhose} />}
       />
 
       {brief && projects.data !== undefined ? (
@@ -676,10 +689,10 @@ export function ProjectsPage() {
       ) : empty === 'none' ? (
         // An OPEN-scoped read cannot distinguish a new account from one whose whole history is
         // closed. Say only what this response proves, and keep the useful next action beside it.
-        <Empty description={t('projects.projectNoneOpen')} style={{ marginTop: 48 }}>
-          <Button variant="primary" icon={<PlusOutlined />} onClick={onNewProject}>
+        <Empty description={whose === 'team' ? `Nobody has shared an open project in ${team?.name} yet` : t('projects.projectNoneOpen')} style={{ marginTop: 48 }}>
+          {mayWork && <Button variant="primary" icon={<PlusOutlined />} onClick={onNewProject}>
             {t('projects.projectNew')}
-          </Button>
+          </Button>}
         </Empty>
       ) : empty === 'no-match' ? (
         // The projects exist; this view is hiding them. No create CTA here — a project is not what
@@ -768,10 +781,11 @@ export function ProjectsPage() {
                         <Badge tone={tagTone(STATUS_COLOR[p.status])}>{t(STATUS_TAG[p.status])}</Badge>
                       ) : null}
                       {p.status === 'DONE' ? (
-                        <span className="project-row-done-provenance">{doneProvenance(p, t)}</span>
+                        <span className="project-row-done-provenance">{doneProvenance(p, t, decidedBy)}</span>
                       ) : null}
                     </div>
                     <div className="project-row-goal">{goal}</div>
+                    <WorkLine work={p} scope={whose} />
                   </div>
                   <ProjectRowMeter buckets={p.buckets} />
                   {/* Furthest right, and the smaller of the two: when the project last moved is
@@ -786,6 +800,7 @@ export function ProjectsPage() {
                       {t('projects.projectTaskTally', { count: p._count.tasks, n: formatUiNumber(p._count.tasks, resolved) })}
                     </span>
                   </div>
+                  <InCharge work={p} />
                 </Link>
               </li>
             );
@@ -1186,6 +1201,7 @@ function useRevealAnchor(hash: string, key: string): void {
  *  which is the account owner's alone to record, and deleting it. */
 export function ProjectDetailPage() {
   const { t } = useLocale();
+  const decidedBy = useDecidedBy();
   const params = useParams();
   const location = useLocation();
   // The route param can still arrive as a raw UUID (an old bookmark, a pasted link), so normalize
@@ -1249,10 +1265,14 @@ export function ProjectDetailPage() {
     doneAnchorOpenedFor.current = location.key;
     setDoneDialogOpen(true);
   }, [location.hash, location.key, doneReviewable]);
+  // In a team the project's own person starts, pauses, judges and closes it; everybody else reads it.
+  const work = useMemo<WorkRef | null>(() => (p ? { ...p, kind: 'project' } : null), [p]);
+  const decider = useDeciderOf(work);
 
   return (
-    // 1040 rather than the list page's 900: the panorama's middle row is two cards side by side,
-    // and the ranking bars in the left one stop being readable at half of 900.
+    <AnsweredBy decider={decider} work={work}>
+    {/* 1040 rather than the list page's 900: the panorama's middle row is two cards side by side,
+        and the ranking bars in the left one stop being readable at half of 900. */}
     <div style={{ maxWidth: 1040, margin: '0 auto' }}>
       <Link to={projectDetailBackPath(location.state)}>{t('projects.projectBack')}</Link>
 
@@ -1292,6 +1312,8 @@ export function ProjectDetailPage() {
             <h2 className="page-title orbit-typography">
               {p.title}
             </h2>
+            <PageAccountChip />
+            {work && <WorkAccessMenu work={work} />}
             <div className="project-detail-meta">
               {/* An open project nobody has started says so rather than reading like one that runs. */}
               {p.status === 'OPEN' && started === false ? (
@@ -1303,7 +1325,7 @@ export function ProjectDetailPage() {
                 <Badge tone="gold">{projectDoneCopy(t).readyToClose}</Badge>
               ) : null}
               {p.status === 'DONE' ? (
-                <span className="project-done-provenance">{doneProvenance(p, t)}</span>
+                <span className="project-done-provenance">{doneProvenance(p, t, decidedBy)}</span>
               ) : null}
               {/* Sharing and the project's own actions share one ⋯ menu at the end of the row: the
                   owner's status records, a start that needs no plan, and Delete — each listed only
@@ -1312,7 +1334,7 @@ export function ProjectDetailPage() {
                 <ProjectShareControls
                   projectId={id!}
                   project={p}
-                  moreItems={projectMenuItems(p, started, {
+                  moreItems={!answersToMe({ decider }) ? [] : projectMenuItems(p, started, {
                     start: () => setStarting(true),
                     press: setStatusPress,
                     recordDone: () => setDoneDialogOpen(true),
@@ -1534,6 +1556,7 @@ export function ProjectDetailPage() {
         </LazyBoundary>
       ) : null}
     </div>
+    </AnsweredBy>
   );
 }
 

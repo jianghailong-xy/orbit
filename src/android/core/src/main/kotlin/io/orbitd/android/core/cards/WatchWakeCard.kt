@@ -47,6 +47,7 @@ object WatchWakeCard {
         "TASK_DONE" to Projects.watchLeafTaskDoneMet, "TASK_FAILED" to Projects.watchLeafTaskFailedMet,
         "TASK_PROGRESS_AT_LEAST" to Projects.watchLeafTaskProgressAtLeastMet, "TASK_NO_PROGRESS_FOR" to Projects.watchLeafTaskNoProgressForMet,
         "SESSION_JOB_NO_OUTPUT_FOR" to Projects.watchLeafSessionJobNoOutputForMet, "SESSION_QUIESCENT" to Projects.watchLeafSessionQuiescentMet,
+        "LANDING_HOLD_FREE" to Projects.watchLeafLandingHoldFreeMet,
     )
 
     fun targets(wake: JsonObject): List<JsonObject> = wake.objects("changedTargets").filter { it.text("kind") != null && it.text("id") != null }
@@ -70,7 +71,8 @@ object WatchWakeCard {
         return if (parts.isEmpty()) reason else parts.joinToString(" · ")
     }
 
-    private fun noun(target: JsonObject, l10n: OrbitL10n) = l10n.t(if (target.text("kind") == "SESSION") Sessions.listSession else Sessions.ownerRequestTask)
+    private fun noun(target: JsonObject, l10n: OrbitL10n) = if (target.text("kind") == "LANDING_HOLD") l10n.t(Projects.watchNounLandingHold, mapOf("count" to 1))
+        else l10n.t(if (target.text("kind") == "SESSION") Sessions.listSession else Sessions.ownerRequestTask)
 
     /** The status its evaluation read, when the payload carries one: the wire's word, which [statusWord] says. */
     fun status(target: JsonObject): String? = target.obj("observed")?.text("status")?.takeIf { it.isNotEmpty() }
@@ -103,7 +105,7 @@ object WatchWakeCard {
             ?: "${noun(changed.single(), l10n)} ${changed.single().text("id").orEmpty().takeLast(8)}"
         if (changed.isEmpty()) return null
         val kinds = changed.map { it.text("kind") }.toSet()
-        val counted = if (kinds.size != 1) Projects.watchNounTarget else if ("TASK" in kinds) Projects.watchNounTask else Projects.watchNounSession
+        val counted = if (kinds.size != 1) Projects.watchNounTarget else if ("LANDING_HOLD" in kinds) Projects.watchNounLandingHold else if ("TASK" in kinds) Projects.watchNounTask else Projects.watchNounSession
         return l10n.t(Projects.watchTargetCount, mapOf("count" to changed.size.toString(), "noun" to l10n.t(counted, mapOf("count" to changed.size))))
     }
 

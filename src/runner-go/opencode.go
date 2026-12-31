@@ -43,6 +43,9 @@ type openCodeTurnResult struct {
 	CostUSD       float64
 	// Produced is whether the turn put out a reply or a tool call, for a failed turn's admission (§5.2).
 	Produced bool
+	// RetryAt is when the error event said to try again (OpenCode 2's retryAfterMs, the provider's Retry-After); zero
+	// when it named no time.
+	RetryAt time.Time
 }
 
 // openCodeTurnError is what a failed turn failed with, for /turn-complete's `error`: an error event, a broken output
@@ -55,12 +58,25 @@ func openCodeTurnError(result openCodeTurnResult) string {
 	return result.Error
 }
 
+// openCodeFailureRules is OpenCode's table (§5.3), matched on the provider's own words, which OpenCode relays as they
+// are. Each row's recorded sample is in opencode_failure_session_test.go.
+var openCodeFailureRules = []failureRule{
+	// The key works, but its account has no money left (DeepSeek's 402): a person has to top it up.
+	{Prefix: "Insufficient Balance", Kind: failureAccountAction},
+	// OpenCode's free models have one allowance between them, and it is spent.
+	{Prefix: "Free usage limit reached", Kind: failureUsageLimit},
+}
+
 // openCodeTurnFailureOf is a failed turn's error as OpenCode's table classifies it; unclassified for any other turn.
 func openCodeTurnFailureOf(result openCodeTurnResult) engineFailure {
 	if result.Status != stFailed {
 		return engineFailure{}
 	}
-	return matchFailure(engineFailureRules[providerOpenCode], result.Error, "")
+	failure := matchFailure(engineFailureRules[providerOpenCode], result.Error, "")
+	if failure.Kind == failureUsageLimit {
+		failure.Until = result.RetryAt
+	}
+	return failure
 }
 
 type openCodePreparedTurn struct {
@@ -311,6 +327,7 @@ func runOpenCodeSessionProcess(ctx context.Context, shutdownCtx context.Context,
 			// RunInterruptRequest.stopBackgroundWork — the composer's Stop ends this session's
 			// background work with the turn; see bgTailer.stopBackgroundWork.
 			stopBackgroundWorkForTurn(bg, resp)
+			server.stopFollowed()
 			// A Stop that ended a `!` shell command wrote its marker with that turn (shell_turn_stop.go).
 			if !inbox.stoppedShellTurn(resp) {
 				emit(evInterrupt, map[string]interface{}{})
@@ -690,7 +707,7 @@ func openCodeBaseEnv(job *ClaimedSession, execDir, scratchDir, configContent str
 	// another machine. OPENCODE_CONFIG_DIR is not the lever — 1.18.35 ignores it (`opencode debug
 	// paths` keeps reporting the global directory) — and OPENCODE_CONFIG only adds a layer.
 	// XDG_CONFIG_HOME moves the configuration directory; the data directory, where the sign-in
-	// lives, is a different variable and stays put.
+	// lives, is a different variable and stays put (but see openCodeOrbitDataHome).
 	_ = os.MkdirAll(openCodeConfigDir(scratchDir), machineHomePerm)
 	env := replaceEnv(envWithAgent(job.Agent.Env), map[string]string{
 		"PWD":                          execDir,
@@ -728,6 +745,10 @@ func openCodeBaseEnv(job *ClaimedSession, execDir, scratchDir, configContent str
 		envMCPPermissionPrompt:            "0",
 		envSpawnDepth:                     strconv.Itoa(job.SpawnDepth),
 	})
+	if job.NoMachineSetup {
+		_ = os.MkdirAll(openCodeOrbitDataHome(), machineHomePerm)
+		env = envWithValue(env, "XDG_DATA_HOME", openCodeOrbitDataHome())
+	}
 	if isLandingReadOnlySession(job) {
 		env = append(withoutOrbitGitCredential(env), envSessionRole+"="+job.OpenedBy)
 		env = append(env, readOnlySessionGitEnv()...)
@@ -736,12 +757,10 @@ func openCodeBaseEnv(job *ClaimedSession, execDir, scratchDir, configContent str
 	// inherit; also written into the MCP server's own environment block by
 	// openCodeConfigContent, since that is the one OpenCode passes it.
 	//
-	// OpenCode gets the transport and needs no guard, because it has no
-	// agent-facing background mechanism at all: its bash tool takes
-	// {command, timeout, workdir, description} and runs to completion under a
-	// timeout — there is no run_in_background to refuse. That makes bg_run the ONLY
-	// way an OpenCode agent can leave work running past its turn, which is why this
-	// engine gains the most from the wiring and loses nothing to the missing hook.
+	// OpenCode gets the transport and no guard. OpenCode 1's bash tool has no
+	// background mode to refuse. OpenCode 2's shell tool has one ("background":
+	// true), which lives and dies with the session's private server
+	// (opencode_background.go); bg_run is what outlasts it.
 	// An agent's `cmd &` still dies with the engine, and note that OpenCode spawns
 	// its shell tool with detached:true (its own process group), which is the case
 	// terminateSessionProcessTree's ppid walk exists to catch. Stage 4 verdict.
@@ -912,7 +931,7 @@ func runOpenCodeTurnWithServer(ctx context.Context, job *ClaimedSession, execDir
 				}
 			}
 			attachArgs := openCodeCommandArgsWithAttach(job, execDir, filePaths, running.agentName, major, running.url)
-			outcome := execOpenCodeProcess(ctx, job, binPath, attachArgs, execDir, attachEnv, prompt, emit, running.url, true, true, started)
+			outcome := execOpenCodeProcess(ctx, job, binPath, attachArgs, execDir, attachEnv, prompt, emit, running.url, true, true, started, server, running)
 			if ctx.Err() != nil {
 				// Interrupt/cancel/end must also reap the private server so no tool
 				// subprocess spawned by the server can outlive the cancelled turn.
@@ -950,7 +969,7 @@ func runOpenCodeTurnWithServer(ctx context.Context, job *ClaimedSession, execDir
 	}
 
 	args := openCodeCommandArgsWithAttach(job, execDir, filePaths, agentName, major, "")
-	return execOpenCodeProcess(ctx, job, binPath, args, execDir, baseEnv, prompt, emit, "", false, false, started).result
+	return execOpenCodeProcess(ctx, job, binPath, args, execDir, baseEnv, prompt, emit, "", false, false, started, nil, nil).result
 }
 
 // openCodeAttachStderrHold is how long an attached run's first error output waits, in case the attach fails at once.
@@ -965,12 +984,19 @@ type openCodeExecOutcome struct {
 	scannerErr   error
 }
 
-func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath string, args []string, execDir string, env []string, prompt string, emit emitFn, attachURL string, attached bool, allowFallback bool, started time.Time) openCodeExecOutcome {
+func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath string, args []string, execDir string, env []string, prompt string, emit emitFn, attachURL string, attached bool, allowFallback bool, started time.Time, server *openCodeSessionServer, running *openCodeRunningServer) openCodeExecOutcome {
 	result := openCodeTurnResult{Status: stSucceeded, Subtype: "success", RuntimeSessionID: job.RuntimeSessionID, Model: job.Agent.Model}
 	// procCtx is the process's own: cancelled with errOpenCodeNoOutput when the first-output limit passes, which
-	// kills its process tree as a cancelled turn's would (configureSessionProcessTree).
-	procCtx, cancelProc := context.WithCancelCause(ctx)
-	defer cancelProc(nil)
+	// kills its process tree as a cancelled turn's would (configureSessionProcessTree). It ends with the turn's, unless
+	// the turn is over before the process is (opencode_background.go).
+	procCtx, cancelProc := context.WithCancelCause(context.WithoutCancel(ctx))
+	untie := context.AfterFunc(ctx, func() { cancelProc(context.Cause(ctx)) })
+	followed := false
+	defer func() {
+		if !followed {
+			cancelProc(nil)
+		}
+	}()
 	cmd := engineCommandContext(procCtx, binPath, args...)
 	cmd.Dir = execDir
 	cmd.Env = env
@@ -1066,10 +1092,33 @@ func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath strin
 	var ctxPing contextPinger
 	sawEvent := false
 	var attachErrMsg string
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" {
+	lines := readOpenCodeLines(scanner)
+	// A `background_wait` of this turn, until its last events are in too (openCodeWaitSettle).
+	var wait map[string]interface{}
+	var settled <-chan time.Time
+	lastStepClosed := false
+	for {
+		if wait != nil && (lastStepClosed || settled == nil) {
+			if openCodeTurnOverAtWait(ctx, running, wait, emit, &result) && untie() {
+				followed = true
+				server.follow(running, cmd, cancelProc, lines, &stderrWG, emit, job)
+				if result.Result == "" {
+					result.Result = result.Error
+				}
+				return openCodeExecOutcome{result: result, sawEvent: true}
+			}
+			wait = nil
+		}
+		var line string
+		open := true
+		select {
+		case line, open = <-lines:
+		case <-settled:
+			settled = nil
 			continue
+		}
+		if !open {
+			break
 		}
 		var event map[string]interface{}
 		if err := json.Unmarshal([]byte(line), &event); err != nil {
@@ -1088,6 +1137,12 @@ func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath strin
 			gotOutput.Store(true)
 			silence.Stop()
 			showStderr()
+		}
+		switch eventType := firstString(event, "type"); {
+		case eventType == "background_wait" && running != nil:
+			wait, settled = event, time.After(openCodeWaitSettle)
+		case eventType == "step_start" || eventType == "step_finish":
+			lastStepClosed = openCodeLastStepClosed(event)
 		}
 		handleOpenCodeEvent(event, emit, &result)
 		ctxPing.ping(emit, result.ContextTokens, job)
@@ -1259,6 +1314,9 @@ func handleOpenCodeEvent(event map[string]interface{}, emit emitFn, result *open
 			message = "OpenCode reported an error without a message."
 		}
 		result.Status, result.Subtype, result.Error = stFailed, "error", message
+		if ms := toFloat(mapValue(event["error"])["retryAfterMs"]); ms > 0 {
+			result.RetryAt = time.Now().Add(time.Duration(ms) * time.Millisecond)
+		}
 		payload := map[string]interface{}{"message": message}
 		if isOpenCodeFreeModelFailure(result.Model, message) {
 			payload["code"], payload["model"] = freeModelUnavailableCode, result.Model
@@ -1461,6 +1519,14 @@ func newOpenCodeAgentName() (string, error) {
 // lives — unchanged.
 func openCodeConfigDir(scratchDir string) string {
 	return filepath.Join(scratchDir, "opencode-config")
+}
+
+// openCodeOrbitDataHome is where OpenCode keeps its data for the sessions that run without what it is set up with on the
+// machine (ClaimedSession.NoMachineSetup): beside the machine's own, with their conversations in it and nobody signed in.
+// OpenCode sends the sign-ins it finds in its data folder as it starts, whatever key it runs on, and runs a free model on
+// one; no variable of its own keeps it from that.
+func openCodeOrbitDataHome() string {
+	return filepath.Join(machineHome(), "opencode-data")
 }
 
 func openCodeConfigContent(job *ClaimedSession, scratchDir, agentName string, escapingPaths []string) (string, error) {

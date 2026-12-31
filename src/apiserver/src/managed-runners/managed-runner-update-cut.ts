@@ -79,7 +79,7 @@ export async function queueUpdateNowContinuation(
   runnerId: string,
   sessionId: string,
   turn: {
-    id: string; seq: number; kind: string; content: string | null; quotedMessage: string | null;
+    id: string; seq: number; kind: string; content: string | null; sentById: string | null; quotedMessage: string | null;
     externalSenderSource: string | null; externalSenderId: string | null; externalSenderName: string | null;
   },
   /** The runner reported the turn INTERRUPTED. */
@@ -128,6 +128,8 @@ export async function queueUpdateNowContinuation(
       externalSenderId: turn.externalSenderId,
       externalSenderName: turn.externalSenderName,
       status: 'PENDING',
+      // Still the message it continues, so still answering who sent that (docs/team-design.md §5.1).
+      sentById: turn.sentById,
     },
   });
   return true;

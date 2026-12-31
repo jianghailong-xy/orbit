@@ -34,7 +34,7 @@ import {
  * `ProjectDoneConversationTests.swift` and `ProjectWhyNotDoneGateTests.swift`, whose words
  * `ProjectDoneCopyParityTests` reads back against this source.
  */
-vi.mock('../api', () => ({ api: vi.fn() }));
+vi.mock('../api', () => ({ api: vi.fn(), tokenUserId: () => null }));
 
 const PROJECT = '34Y7My8sqhKLWtmCQYv1l';
 

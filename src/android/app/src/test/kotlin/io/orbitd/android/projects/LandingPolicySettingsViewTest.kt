@@ -66,6 +66,26 @@ class LandingPolicySettingsViewTest {
         confirmedAt = "2026-12-07T12:00:00Z",
     )
 
+    /** Even with a policy sealed before: Orbit merges nothing in a folder that is not a git repository. */
+    @Test fun aFolderThatIsNotAGitRepositoryDrawsNothingAboutLanding() {
+        compose.runOnUiThread { compose.activity.setContent { OrbitTheme(darkTheme = false) {
+            val state = ProjectPageState().apply {
+                integration = j("""{"folderNotGit":true,"deliveryMode":"PLATFORM"}""")
+                landingPolicy = samplePolicy()
+            }
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                RunSettingsSection(state, j("""{"id":"proj-1","maxConcurrentTasks":3,"configRevision":"1"}"""), now, true, {}, {}, {})
+            }
+        } } }
+        compose.waitForIdle()
+        compose.onNodeWithTag("project-not-git").assertExists()
+        compose.onNodeWithTag("project-coordinator").assertExists()
+        compose.onNodeWithTag("project-pause").assertExists()
+        compose.onAllNodesWithText("Stops new tasks and wake-ups. Running tasks finish.").assertCountEquals(1)
+        compose.onNodeWithTag("project-landing-heading").assertDoesNotExist()
+        compose.onNodeWithTag("project-line:MAIN").assertDoesNotExist()
+    }
+
     @Test fun settingsShowsLandingSectionWithZeroEscalateAfterAndCollapsedGuardrails() {
         val updates = mutableListOf<UpdateProjectLandingPolicyBody>()
         var currentPolicy by mutableStateOf(samplePolicy())

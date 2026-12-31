@@ -17,6 +17,8 @@ import { IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 import type { Request, Response } from 'express';
 
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { Reads, ReadsNeither } from '../auth/owner-actor-reads.decorator';
+import { TeamRole } from '../auth/team-role';
 import { PatForbidden } from '../auth/pat-scope.decorator';
 import { CurrentUser, type AuthUser } from '../common/current-user.decorator';
 import { visitorAddress } from '../shared/public-surface.guard';
@@ -54,6 +56,7 @@ export class PreviewController {
   constructor(private readonly previews: PreviewService) {}
 
   @Get('preview/authorize')
+  @ReadsNeither()
   async authorize(@Req() req: Request, @Res() res: Response, @Query('rt') rt?: string, @Query('authRequest') authRequest?: string): Promise<void> {
     previewResponseHeaders(res);
     let answer;
@@ -104,9 +107,11 @@ export class PreviewController {
 
   /** A short-lived code is an owner-interactive grant, never something a token, a terminal or an impersonation can mint. */
   @Post('previews/grant')
+  @TeamRole('ADMIN')
   @UseGuards(JwtAuthGuard)
   @PatForbidden('OWNER_INTERACTIVE')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   grant(@CurrentUser() user: AuthUser, @Req() req: Request, @Body() dto: PreviewGrantDto): Promise<{ authorizationUrl: string }> {
     if (user.credential?.kind !== 'LOGIN') {
       throw new ForbiddenException({ code: 'PREVIEW_OWNER_LOGIN_REQUIRED', message: 'Open the preview from the account owner\'s signed-in Orbit session.' });
@@ -114,10 +119,11 @@ export class PreviewController {
     if (actingSession(req.headers) !== null) {
       throw new ForbiddenException({ code: 'PREVIEW_OWNER_CHANNEL_ONLY', message: 'Only the account owner, signed in without an acting session, can open this preview.' });
     }
-    return this.previews.grant(user.userId, dto);
+    return this.previews.grant(user.ownerId, dto);
   }
 
   @Get('.orbit/auth')
+  @ReadsNeither()
   async auth(
     @Req() req: Request,
     @Res() res: Response,
@@ -136,6 +142,7 @@ export class PreviewController {
   }
 
   @Get('.orbit/report')
+  @ReadsNeither()
   async reportPage(@Req() req: Request, @Res() res: Response): Promise<void> {
     const answer = await this.previews.reportPage(req.headers.host);
     previewResponseHeaders(res);
@@ -145,6 +152,7 @@ export class PreviewController {
 
   @Post('.orbit/report')
   @HttpCode(HttpStatus.ACCEPTED)
+  @ReadsNeither()
   async report(@Req() req: Request, @Res() res: Response, @Body() dto: PreviewReportDto): Promise<void> {
     const answer = await this.previews.report(req.headers.host, dto.reason, dto.details, visitorAddress(req));
     previewResponseHeaders(res);
@@ -156,10 +164,21 @@ export class PreviewController {
   }
 
   @Get('.orbit/stopped')
+  @ReadsNeither()
   async stopped(@Req() req: Request, @Res() res: Response, @Query('format') format?: string): Promise<void> {
     const answer = await this.previews.stoppedPage(req.headers.host);
     previewResponseHeaders(res);
+    const state = answer.state ?? 'STOPPED';
+    if (state === 'STARTING') res.setHeader('Retry-After', '3');
     if (format === 'json') {
+      if (state === 'STARTING') {
+        res.status(503).json({ code: 'PREVIEW_STARTING', message: 'This preview is starting' });
+        return;
+      }
+      if (state === 'FAILED') {
+        res.status(503).json({ code: 'PREVIEW_FAILED', message: 'This preview could not start', sessionUrl: answer.sessionUrl });
+        return;
+      }
       res.status(503).json({ code: 'PREVIEW_STOPPED', message: 'This preview is stopped', sessionUrl: answer.sessionUrl });
       return;
     }

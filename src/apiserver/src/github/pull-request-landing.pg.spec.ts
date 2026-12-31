@@ -82,6 +82,15 @@
  *       and records it. A branch in use is left, and one GitHub refuses waits an hour behind the others.
  *  (29) The leading process sweeps `orbit/land/*` once: what no pull request, landing in flight or session's Merge uses
  *       is deleted, and nothing else.
+ *
+ * While another landing holds main (docs/design/parallel-landing-queue.md §3.12):
+ *  (30) A pull request GitHub would merge stays open and takes a place in the line; the holder lands; then it goes in on
+ *       its turn, once, and afterwards pull requests merge at once again.
+ *  (31) A LAND_PROMOTION job is not handed out while main is held, and is in its turn afterwards, behind the pull request
+ *       that waited longer. One claimed in the instant the hold was taken is given back.
+ *  (32) A hold being taken waits for a merge Orbit has asked GitHub for, and gives up on it after 2 minutes.
+ *  (34) With no repository switched on, or a hold that cannot be read, a pull request merges as soon as GitHub allows and a
+ *       LAND_PROMOTION job is handed out at once, whatever hold is there.
  */
 process.env.PROVIDER_SECRET_KEY = process.env.PROVIDER_SECRET_KEY || `pull-request-landing-pg-${Math.random()}`;
 process.env.PUBLIC_ORIGIN = 'https://orbit.example.test';
@@ -120,6 +129,10 @@ import { LandingCandidateService } from '../projects/landing-candidate.service';
 import { ProjectIntegrationRetryController } from '../projects/project-integration-retry.controller';
 import { readTaskIntegrationViews } from '../projects/project-task-integration';
 import { ProjectPromotionService } from '../projects/project-promotion.service';
+import { reapLandingHolds, releaseHold } from '../projects/landing-hold';
+import type { LandingHoldLineService } from '../projects/landing-hold-line.service';
+import { candidateHolds, landingHoldDtos, personReading } from '../projects/landing-hold-view';
+import { after, landingHoldFigures, landingHoldWorld } from '../test-support/landing-hold-world';
 import { recordSessionMergePullRequest } from '../projects/pull-request-landing';
 import { landingFixMessage, readLandingFixFacts } from '../projects/landing-fix-turn';
 import { queueTaskBranchCandidate } from '../projects/project-integration-job';
@@ -128,6 +141,7 @@ import { pullRequestFixTurnId } from '../sessions/pull-request-fix-turn';
 import { GITHUB_API, GITHUB_WEB, GithubClient } from './github-api.client';
 import { GithubAppConfigService } from './github-app-config.service';
 import { GithubConnectionService } from './github-connection.service';
+import { landingPerson } from './landing-person';
 import { FIRST_REFUSAL_ALERT, PushAsMeService, SECOND_REQUEST_ALERT } from './push-as-me.service';
 import { WorkspacesService } from '../workspaces/workspaces.service';
 import { WorkspacesController } from '../workspaces/workspaces.controller';
@@ -196,6 +210,8 @@ class PullRequestGithub {
   down: RegExp | null = null;
   /** What happens to a pull request in the instant before GitHub takes Orbit's close, and the status it refuses it with. */
   onClose: ((pull: FakePull) => number | void) | null = null;
+  /** What GitHub does before it answers a merge. */
+  onMerge: (() => Promise<void>) | null = null;
   /** The GitHub Actions jobs' logs, by job id. */
   readonly logs = new Map<number, string>();
   private nextNumber = 100;
@@ -289,6 +305,7 @@ class PullRequestGithub {
     if (method === 'PUT' && (match = url.pathname.match(/^\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/merge$/))) {
       const scenario = this.scenario(match[1]);
       const pull = this.pulls.find((row) => row.number === Number(match![2]))!;
+      await this.onMerge?.();
       if (scenario.baseModified) return json(405, { message: 'Base branch was modified. Review and try the merge again.' });
       if (scenario.refuses.includes(body.merge_method)) {
         return json(405, { message: `${body.merge_method[0].toUpperCase()}${body.merge_method.slice(1)} merges are not allowed on this repository.` });
@@ -426,11 +443,12 @@ async function harness(t: { after(fn: () => Promise<void> | void): void }) {
   /**
    * A DONE task's landing, queued as design §3's table has it. On a `MAIN` line the task's branch is a candidate: its
    * check comes back clean on main and the owner confirms it, which queues the LAND_PROMOTION into main — the push a
-   * protected main refuses. On a `PROJECT_BRANCH` line, a LAND_TASK onto the project's own branch.
+   * protected main refuses. On a `PROJECT_BRANCH` line, a LAND_TASK onto the project's own branch. In a team, `person`
+   * is the member who answers for the project.
    */
-  async function queuedLanding(ownerId: string, workspace: { runnerId: string; workspaceId: string; fullName: string }, label: string, line: 'MAIN' | 'PROJECT_BRANCH' = 'MAIN') {
+  async function queuedLanding(ownerId: string, workspace: { runnerId: string; workspaceId: string; fullName: string }, label: string, line: 'MAIN' | 'PROJECT_BRANCH' = 'MAIN', person = ownerId) {
     const projectId = randomUUID();
-    await prisma.project.create({ data: { id: projectId, ownerId, title: `The project ${label} lands into` } });
+    await prisma.project.create({ data: { id: projectId, ownerId, title: `The project ${label} lands into`, requestedById: person, responsibleId: person } });
     await prisma.projectRuntime.upsert({ where: { projectId }, create: { projectId }, update: {} });
     await prisma.projectCodebase.create({
       data: {
@@ -441,7 +459,7 @@ async function harness(t: { after(fn: () => Promise<void> | void): void }) {
     });
     const task = await tasks.create(ownerId, {
       title: label, projectId, completionCriterion: 'EXECUTABLE', acceptanceCommand: 'true', acceptanceExpectedExitCode: 0,
-    } as never);
+    } as never, { type: 'USER', id: person });
     const done = await sql.query(
       `UPDATE "task" SET "status" = 'DONE' WHERE "id" = $1::uuid AND "status" IN ('OPEN', 'IN_PROGRESS')`, [task.id]);
     assert.equal(done.rowCount, 1);
@@ -449,7 +467,7 @@ async function harness(t: { after(fn: () => Promise<void> | void): void }) {
     const branch = `orbit/work-${randomUUID().slice(0, 8)}`;
     await prisma.session.create({
       data: {
-        id: randomUUID(), ownerId, creatorId: ownerId, taskId: task.id, workspaceId: workspace.workspaceId,
+        id: randomUUID(), ownerId, creatorId: person, taskId: task.id, workspaceId: workspace.workspaceId,
         assignedRunnerId: workspace.runnerId, title: `ran ${label}`, prompt: 'do the work', branch,
         isolationStatus: 'worktree', turnState: null, baseSha: SHA(`base-${label}`), startsTaskWork: true,
         worktreeBranch: branch, worktreeDirty: false,
@@ -480,7 +498,7 @@ async function harness(t: { after(fn: () => Promise<void> | void): void }) {
       },
     });
     assert.ok(checked.answer.accepted, `the check was refused: ${JSON.stringify(checked.answer)}`);
-    await promotions.confirm({ userId: ownerId }, projectId, queued.promotionId, WORK_TIP);
+    await promotions.confirm({ userId: ownerId, actorId: person }, projectId, queued.promotionId, WORK_TIP);
     const landPromotion = await prisma.projectIntegrationJob.findFirstOrThrow({
       where: { promotionId: queued.promotionId, kind: 'LAND_PROMOTION' }, select: { id: true, landingId: true },
     });
@@ -510,10 +528,10 @@ async function harness(t: { after(fn: () => Promise<void> | void): void }) {
   const job = (jobId: string) => prisma.projectIntegrationJob.findUniqueOrThrow({ where: { id: jobId } });
 
   /** A door with the owner's devices and the sessions service faked: what it told the owner, and asked of sessions. */
-  function doorWith(fakes: { push?: unknown; sessions?: unknown; landingCandidates?: LandingCandidateService; leader?: { leads(): boolean } }): PullRequestDoorService {
+  function doorWith(fakes: { push?: unknown; sessions?: unknown; landingCandidates?: LandingCandidateService; leader?: { leads(): boolean }; holdLine?: LandingHoldLineService }): PullRequestDoorService {
     return new PullRequestDoorService(
       prisma as never, config, client, grants, promotions, undefined, undefined, fakes.push as never, undefined, fakes.leader as never, fakes.sessions as never,
-      fakes.landingCandidates,
+      fakes.landingCandidates, fakes.holdLine,
     );
   }
 
@@ -993,8 +1011,8 @@ function beatV2(h: Awaited<ReturnType<typeof harness>>, runnerId: string, pushAs
 function pushAsMeDoor(h: Awaited<ReturnType<typeof harness>>, fullName: string) {
   const config = new GithubAppConfigService(h.prisma as never, h.client);
   const connections = new GithubConnectionService(h.prisma as never, config, h.client);
-  const alerts: Array<{ ownerId: string; title: string; message: string }> = [];
-  const push = { notifyOwner: async (ownerId: string, input: { title: string; message: string }) => { alerts.push({ ownerId, ...input }); return { delivered: true, devices: 1 }; } };
+  const alerts: Array<{ ownerId: string; personId: string; title: string; message: string }> = [];
+  const push = { notifyOwner: async (ownerId: string, input: { title: string; message: string }, personId: string) => { alerts.push({ ownerId, personId, ...input }); return { delivered: true, devices: 1 }; } };
   // The owner's sight of the repository is GitHub's answer to the owner's token; the fake answers it by name.
   const workspaces = { repositoryFullName: async () => fullName };
   return { service: new PushAsMeService(h.prisma as never, workspaces as never, connections, push as never), alerts };
@@ -1299,11 +1317,11 @@ test('(14) the landing setting: GitHub workspaces only, Push as me needs a live 
   ]) {
     // The refusal is thrown before the service is reached, so the call itself throws rather than returning a promise.
     assert.equal(await code(Promise.resolve().then(() =>
-      controller.update({ userId: ownerId, email: 'x', credential } as never, ws.workspaceId, { landingMode: 'PULL_REQUEST' }))),
+      controller.update({ ownerId, actorId: ownerId, email: 'x', credential } as never, ws.workspaceId, { landingMode: 'PULL_REQUEST' }))),
     'LANDING_MODE_OWNER_ONLY');
   }
   assert.equal(await code(Promise.resolve().then(() =>
-    controller.update({ userId: ownerId, email: 'x', credential: { kind: 'LOGIN' } } as never, ws.workspaceId, { landingMode: 'PULL_REQUEST' }))), 'OK');
+    controller.update({ ownerId, actorId: ownerId, email: 'x', credential: { kind: 'LOGIN' } } as never, ws.workspaceId, { landingMode: 'PULL_REQUEST' }))), 'OK');
   assert.equal((await h.prisma.workspace.findUniqueOrThrow({ where: { id: ws.workspaceId } })).landingMode, 'PULL_REQUEST');
   assert.throws(() => sanitizeWorkspaceWrite({ landingMode: 'PUSH_AS_ME' }), (error: { getResponse?: () => { code?: string } }) =>
     error.getResponse?.()?.code === 'HUMAN_ONLY_WORKSPACE_FIELD');
@@ -2975,6 +2993,27 @@ async function sessionWaitingOnPullRequest(
   return { sessionId, prId, head, number: (await h.prisma.githubPullRequest.findUniqueOrThrow({ where: { id: prId } })).number! };
 }
 
+test('a session\'s Merge queued with one commit, landed through a pull request, leaves the branch\'s later commits to merge', { skip: !URL_, concurrency: 1, timeout: 300_000 }, async (t) => {
+  const h = await harness(t);
+  const ownerId = await h.newOwner('session-pinned');
+  const cloud = await h.newWorkspace(ownerId, 'session-pinned', { github: true });
+  const s = await sessionWaitingOnPullRequest(h, h.door, ownerId, cloud, 'Waited its turn');
+  await h.prisma.session.update({
+    where: { id: s.sessionId },
+    data: { mergePinnedSha: SHA('Waited its turn-source'), branchSha: SHA('a later commit'), baseSha: UPSTREAM_TIP },
+  });
+  const scenario = h.github.scenario(cloud.fullName);
+  scenario.mergeStateStatus = 'CLEAN';
+  scenario.baseSha = UPSTREAM_TIP;
+  scenario.mergeTree = () => SHA('pinned-tree');
+  await h.door.reread(s.prId);
+  const session = await h.prisma.session.findUniqueOrThrow({ where: { id: s.sessionId } });
+  assert.equal(session.mergeStatus, 'merged');
+  assert.equal(session.mergedSourceSha, SHA('Waited its turn-source'));
+  assert.equal(session.branchMerged, false, 'the later commit is not in the target');
+  assert.equal(session.baseSha, UPSTREAM_TIP);
+});
+
 test('§4.6 under D5: a session\'s Merge whose check fails is handed the log as a turn that merges again, at most twice; a moved target merges again; closed is an error', { skip: !URL_, concurrency: 1, timeout: 300_000 }, async (t) => {
   const h = await harness(t);
   const ownerId = await h.newOwner('session-fix');
@@ -3220,4 +3259,469 @@ test('(16) every state the web board draws is read, with the pull request block 
     manifest.grants = Object.fromEntries([...h.github.granted.entries()].map(([id, permissions]) => [String(id), permissions]));
     writeJson(out, JSON.stringify(manifest, null, 2));
   }
+});
+
+/** A member's answer that lets the team push with their GitHub connection. */
+const ALLOWED = { pushAsMeAnswer: 'ALLOWED', pushAsMeAnsweredAt: new Date() } as const;
+
+// docs/team-design.md §8.2: in a team the App's installation is the team's, and a member's own GitHub connection is used
+// only to attribute their landings.
+test("a team's landing is pushed with the connection of the member it answers to, and of nobody else", { skip: !URL_, concurrency: 1, timeout: 300_000 }, async (t) => {
+  const h = await harness(t);
+  const teamId = randomUUID();
+  await h.prisma.account.create({ data: { id: teamId, kind: 'TEAM', plan: 'TEAM', name: 'Harbor', slug: `harbor-${teamId.slice(0, 8)}` } });
+  const [olive, mina] = [await h.newOwner('team-olive'), await h.newOwner('team-mina')];
+  await h.prisma.accountMember.create({ data: { accountId: teamId, userId: olive, role: 'OWNER', ...ALLOWED } });
+  await h.prisma.accountMember.create({ data: { accountId: teamId, userId: mina, role: 'MEMBER', ...ALLOWED } });
+  await connectGithub(h, mina);
+  const ws = await h.newWorkspace(teamId, 'team-push-as-me', { github: true });
+  h.github.granted.set(ws.installationId, GRANTED);
+  await h.prisma.workspace.update({ where: { id: ws.workspaceId }, data: { landingMode: 'PUSH_AS_ME' } });
+  const leaseOwner = randomUUID();
+  const mergeOf = async (person: string) => {
+    const [sessionId, operationId] = [randomUUID(), randomUUID()];
+    await h.prisma.session.create({ data: {
+      id: sessionId, ownerId: teamId, creatorId: person, requestedById: person, responsibleId: person, workspaceId: ws.workspaceId, assignedRunnerId: ws.runnerId,
+      title: 'Merge', prompt: 'merge', branch: `orbit/team-${sessionId.slice(0, 6)}`, isolationStatus: 'worktree', turnState: null,
+      finishedAt: new Date(Date.now() - 60_000), mergeStatus: 'pending', mergeOperationId: operationId, mergeOperationOwner: leaseOwner, mergeTarget: 'main',
+    } });
+    return { sessionId, operationId, leaseOwner, branch: 'orbit/team', workDir: '/srv/team-push-as-me', targetBranch: 'main' };
+  };
+  const via = async (merge: Awaited<ReturnType<typeof mergeOf>>) => (await h.door.withMergeLanding([merge], true, true))[0]?.landVia;
+  const { service, alerts } = pushAsMeDoor(h, ws.fullName);
+  const ask = (merge: Awaited<ReturnType<typeof mergeOf>>) => service.ownerCredential({ id: ws.runnerId, ownerId: teamId }, {
+    workspaceId: ws.workspaceId, host: 'github.com', path: ws.fullName, sessionId: merge.sessionId, mergeOperationId: merge.operationId, leaseOwner,
+  });
+
+  const [olives, minas, later] = [await mergeOf(olive), await mergeOf(mina), await mergeOf(mina)];
+  assert.deepEqual([await via(olives), await via(minas)], ['PULL_REQUEST', 'PUSH_AS_ME'], "Olive is not connected, and Mina's connection is not Olive's to land with");
+  assert.match(await refusedWith(ask(olives)), /^PUSH_AS_ME_REFUSED: Your GitHub account is not connected/);
+  assert.equal((await ask(minas)).password, OWNER_TOKEN);
+  assert.match(await refusedWith(ask(minas)), /^PUSH_AS_ME_ALREADY_ANSWERED/);
+  assert.deepEqual(alerts.map(({ ownerId, personId }) => [ownerId, personId]), [[teamId, mina]], 'told to the member, as the team');
+
+  // A project's landing is the one's who answers for the project, whoever asked for it.
+  const { id: projectId } = await h.prisma.project.create({ data: { ownerId: teamId, title: 'Docs', requestedById: olive, responsibleId: mina } });
+  assert.equal(await landingPerson(h.prisma, teamId, { projectId }), mina);
+
+  // Nobody's connection is used for a team they have left.
+  await h.prisma.accountMember.update({ where: { accountId_userId: { accountId: teamId, userId: mina } }, data: { removedAt: new Date() } });
+  assert.equal(await via(later), 'PULL_REQUEST');
+  assert.match(await refusedWith(ask(later)), /^PUSH_AS_ME_REFUSED/);
+  assert.equal(await landingPerson(h.prisma, teamId, { projectId }), teamId);
+});
+
+// The owner's decision of 2026-12-22: "Ask each member once per team". The routes that take the answer are
+// accounts/team-accounts.pg.spec.ts's.
+test("a team lands as a member only while that member allows that team to, by a session's Merge and by a project's landing", { skip: !URL_, concurrency: 1, timeout: 300_000 }, async (t) => {
+  const h = await harness(t);
+  const mina = await h.newOwner('asked-mina');
+  await connectGithub(h, mina);
+  const newTeam = async (label: string) => {
+    const teamId = randomUUID();
+    await h.prisma.account.create({ data: { id: teamId, kind: 'TEAM', plan: 'TEAM', name: label, slug: `${label}-${teamId.slice(0, 8)}` } });
+    await h.prisma.accountMember.create({ data: { accountId: teamId, userId: mina, role: 'MEMBER' } });
+    const ws = await h.newWorkspace(teamId, label, { github: true });
+    h.github.granted.set(ws.installationId, GRANTED);
+    await h.prisma.workspace.update({ where: { id: ws.workspaceId }, data: { landingMode: 'PUSH_AS_ME' } });
+    const door = pushAsMeDoor(h, ws.fullName);
+    // Every token the door reads is read here.
+    const { connections } = door.service as unknown as { connections: GithubConnectionService };
+    const read = connections.ownerPushToken.bind(connections);
+    let tokensRead = 0;
+    connections.ownerPushToken = (personId) => { tokensRead += 1; return read(personId); };
+    return { teamId, ws, ...door, tokensRead: () => tokensRead };
+  };
+  type Team = Awaited<ReturnType<typeof newTeam>>;
+  const answer = (team: Team, given: 'ALLOWED' | 'REFUSED') => h.prisma.accountMember.update({
+    where: { accountId_userId: { accountId: team.teamId, userId: mina } }, data: { pushAsMeAnswer: given, pushAsMeAnsweredAt: new Date() },
+  });
+
+  /** A Merge of Mina's session, handed out, and its request for the token. */
+  const merge = async (team: Team) => {
+    const [sessionId, operationId, leaseOwner] = [randomUUID(), randomUUID(), randomUUID()];
+    await h.prisma.session.create({ data: {
+      id: sessionId, ownerId: team.teamId, creatorId: mina, requestedById: mina, responsibleId: mina, workspaceId: team.ws.workspaceId,
+      assignedRunnerId: team.ws.runnerId, title: 'Merge', prompt: 'merge', branch: `orbit/asked-${sessionId.slice(0, 6)}`, isolationStatus: 'worktree',
+      turnState: null, finishedAt: new Date(Date.now() - 60_000), mergeStatus: 'pending', mergeOperationId: operationId, mergeOperationOwner: leaseOwner, mergeTarget: 'main',
+    } });
+    const [command] = await h.door.withMergeLanding(
+      [{ sessionId, operationId, leaseOwner, branch: 'orbit/asked', workDir: '/srv/asked', targetBranch: 'main' }], true, true);
+    return {
+      landVia: command?.landVia,
+      ask: () => team.service.ownerCredential({ id: team.ws.runnerId, ownerId: team.teamId }, {
+        workspaceId: team.ws.workspaceId, host: 'github.com', path: team.ws.fullName, sessionId, mergeOperationId: operationId, leaseOwner,
+      }),
+      taken: async () => (await h.prisma.session.findUniqueOrThrow({ where: { id: sessionId } })).mergeOwnerTokenFor !== null,
+      reportBack: () => team.service.afterMergeResult(sessionId, {
+        operationId, leaseOwner, status: 'merged', targetBranch: 'main', landVia: 'PUSH_AS_ME', pushedAs: 'OWNER',
+      } as never),
+    };
+  };
+  /** The landing of a project Mina answers for, handed out and at its push, and its request for the token. */
+  const land = async (team: Team, label: string) => {
+    const { jobId } = await h.queuedLanding(team.teamId, team.ws, label, 'MAIN', mina);
+    const [command] = await beatV2(h, team.ws.runnerId, true);
+    assert.equal(command?.jobId, jobId);
+    await receiveIntegrationJobProgress(h.prisma as never, team.ws.runnerId, jobId, {
+      claimGeneration: command.claimGeneration, leaseOwner: command.leaseOwner, phase: 'PUSH',
+      testedSha: SHA(`tested-${label}`), testedTreeSha: SHA(`tested-tree-${label}`), sourceSha: WORK_TIP, targetShaBefore: UPSTREAM_TIP,
+    }, team.teamId);
+    return {
+      landVia: command.landVia,
+      ask: () => team.service.ownerCredential({ id: team.ws.runnerId, ownerId: team.teamId }, {
+        workspaceId: team.ws.workspaceId, host: 'github.com', path: team.ws.fullName,
+        jobId, claimGeneration: command.claimGeneration, leaseOwner: command.leaseOwner,
+      }),
+      taken: async () => (await h.job(jobId)).ownerTokenGeneration !== null,
+      reportBack: () => team.service.afterJobResult(jobId),
+      end: () => h.prisma.projectIntegrationJob.update({ where: { id: jobId }, data: { state: 'CANCELLED', finishedAt: new Date() } }),
+    };
+  };
+  const both = async (team: Team, label: string) => {
+    const landing = await land(team, label);
+    await landing.end();
+    return [(await merge(team)).landVia, landing.landVia];
+  };
+  const [harbor, quay] = [await newTeam('harbor'), await newTeam('quay')];
+
+  assert.deepEqual(await both(harbor, 'unanswered'), ['PULL_REQUEST', 'PULL_REQUEST'], 'nobody has asked her');
+  await answer(harbor, 'REFUSED');
+  assert.deepEqual(await both(harbor, 'refused'), ['PULL_REQUEST', 'PULL_REQUEST'], 'she refused');
+  assert.equal(harbor.tokensRead(), 0, 'and no token was read for either');
+
+  await answer(harbor, 'ALLOWED');
+  const [allowedMerge, allowedLanding] = [await merge(harbor), await land(harbor, 'allowed')];
+  for (const allowed of [allowedMerge, allowedLanding]) {
+    assert.equal(allowed.landVia, 'PUSH_AS_ME');
+    assert.equal((await allowed.ask()).password, OWNER_TOKEN, "it is Mina's token");
+  }
+  assert.equal(harbor.tokensRead(), 2);
+  assert.deepEqual(await both(quay, 'another team'), ['PULL_REQUEST', 'PULL_REQUEST'], 'allowing one team allows no other');
+  assert.equal(quay.tokensRead(), 0);
+
+  // Withdrawn with a landing of each kind handed out and not yet pushed: neither gets a token, or spends its one answer.
+  await allowedLanding.end();
+  const [heldMerge, heldLanding] = [await merge(harbor), await land(harbor, 'withdrawn')];
+  assert.deepEqual([heldMerge.landVia, heldLanding.landVia], ['PUSH_AS_ME', 'PUSH_AS_ME']);
+  await answer(harbor, 'REFUSED');
+  for (const held of [heldMerge, heldLanding]) {
+    assert.match(await refusedWith(held.ask()), /^PUSH_AS_ME_REFUSED: The member this landing answers to has not allowed/);
+    assert.equal(await held.taken(), false);
+  }
+  assert.equal(harbor.tokensRead(), 2, 'no token was read');
+
+  // The tokens handed out before it was withdrawn are still retired.
+  h.github.tokenCalls.splice(0);
+  assert.deepEqual(await allowedLanding.reportBack(), { refreshed: true, revoked: 1, failure: null });
+  assert.equal((await allowedMerge.reportBack())?.failure, null);
+  assert.ok(h.github.tokenCalls.some((call) => call.kind === 'REVOKE' && call.accessToken === OWNER_TOKEN));
+
+  // Raised to an answer again, then made a VIEWER: a VIEWER's connection is never used.
+  await answer(harbor, 'ALLOWED');
+  await heldLanding.end();
+  await h.prisma.accountMember.update({ where: { accountId_userId: { accountId: harbor.teamId, userId: mina } }, data: { role: 'VIEWER' } });
+  assert.deepEqual(await both(harbor, 'viewer'), ['PULL_REQUEST', 'PULL_REQUEST']);
+});
+
+/** Main of one repository, another project's landing that can hold it, and a door that knows the line. */
+async function mainToHold(t: Parameters<typeof landingHoldWorld>[0], label: string) {
+  const h = await harness(t);
+  const world = await landingHoldWorld(t, URL_!, { line: true });
+  const ownerId = await h.newOwner(label);
+  const cloud = await h.newWorkspace(ownerId, label, { github: true });
+  h.github.granted.set(cloud.installationId, GRANTED);
+  const repoUrl = `https://github.com/${cloud.fullName}`;
+  process.env.ORBIT_LANDING_HOLD_REPOS = repoUrl;
+  const account = { ownerId, runnerId: cloud.runnerId, workspaceId: cloud.workspaceId };
+  const holder = await world.judged(await world.submitted(await world.newProject(repoUrl, account)));
+  Object.assign(h.github.scenario(cloud.fullName), {
+    mergeStateStatus: 'CLEAN', baseSha: UPSTREAM_TIP, mergeTree: (pull: FakePull) => SHA(`tree of ${pull.headSha}`),
+  });
+  const door = h.doorWith({ holdLine: world.line });
+  /** A landing GitHub refused at main: pushed for a pull request that GitHub would merge. */
+  const pushed = async (title: string) => {
+    const { jobId } = await h.queuedLanding(ownerId, cloud, title);
+    const command = (await h.beat(cloud.runnerId, true)).find((one) => one.jobId === jobId);
+    assert.ok(command, `${title}: handed out`);
+    return forPullRequest(command);
+  };
+  const forPullRequest = async (command: IntegrationJobCommand) => {
+    const head = SHA(`head of ${command.jobId}`);
+    await applyIntegrationJobResult(h.prisma as never, {
+      jobId: command.jobId, runnerId: cloud.runnerId, ownerId, body: h.pullRequestResult(command, head, SHA(`tree of ${head}`)),
+    });
+    return { jobId: command.jobId, head, pullRequestId: (await h.job(command.jobId)).pullRequestId! };
+  };
+  const pull = (id: string) => h.prisma.githubPullRequest.findUniqueOrThrow({ where: { id } });
+  const merges = () => h.github.calls.filter((call) => call.method === 'PUT').map((call) => (call.body as { sha: string }).sha);
+  const release = (holdId: string) => releaseHold(world.db, { ownerId, holdId });
+  return { h, world, ownerId, cloud, holder, door, pushed, forPullRequest, pull, merges, release };
+}
+
+test('(30) a pull request stays open while main is held, and goes in on its turn', { skip: !URL_, concurrency: 1, timeout: 300_000 }, async (t) => {
+  const { h, world, holder, door, pushed, pull, merges } = await mainToHold(t, 'held-pull-request');
+  const first = await pushed('Waits for main first');
+  const second = await pushed('Waits for main second');
+  const hold = await world.start(holder, new Date());
+  assert.equal(hold.state, 'HELD', 'a pull request that is open moves nothing yet');
+
+  await door.advance([first.pullRequestId]);
+  await door.advance([second.pullRequestId]);
+  const waiting = await pull(first.pullRequestId);
+  assert.deepEqual([waiting.state, waiting.condition, waiting.mergingAt], ['OPEN', 'MERGEABLE', null]);
+  assert.ok(waiting.mergeHeldAt, 'it is in the line');
+  await door.reread(first.pullRequestId);
+  await world.line.advance();
+  assert.deepEqual((await pull(first.pullRequestId)).mergeHeldAt, waiting.mergeHeldAt, 'reading it again keeps its place');
+  assert.deepEqual(merges(), [], 'and GitHub was asked to merge nothing');
+  assert.equal((await h.job(first.jobId)).state, 'PULL_REQUEST');
+
+  // The landing that has the branch does not wait for its own hold.
+  await world.pass(holder);
+  assert.equal((await world.rowOf(holder.id)).state, 'LANDING');
+  await door.reread(first.pullRequestId);
+  assert.deepEqual(merges(), [], 'the others still wait while it lands');
+  // Afterwards they go in one before the other, each once: while GitHub merges the first, the second still waits.
+  let meanwhile: string[] = [];
+  h.github.onMerge = async () => {
+    h.github.onMerge = null;
+    await door.reread(second.pullRequestId);
+    meanwhile = merges();
+  };
+  await world.land(holder);
+  assert.equal((await world.rowOf(holder.id)).state, 'LANDED');
+  await world.line.advance();
+  assert.deepEqual(meanwhile, [first.head], 'the second waits for the first');
+  assert.deepEqual(merges(), [first.head, second.head], 'in the order they asked, with the commit each was pushed with');
+  for (const { pullRequestId, jobId } of [first, second]) {
+    const merged = await pull(pullRequestId);
+    assert.deepEqual([merged.state, merged.mergeHeldAt, merged.mergingAt], ['MERGED', null, null]);
+    assert.equal((await h.job(jobId)).state, 'LANDED');
+  }
+  assert.equal((await world.holdOf(hold.id)).state, 'FREE');
+
+  const later = await pushed('Nobody holds main any more');
+  await door.advance([later.pullRequestId]);
+  assert.equal((await pull(later.pullRequestId)).state, 'MERGED', 'merged as soon as GitHub allows');
+  assert.deepEqual(merges(), [first.head, second.head, later.head]);
+});
+
+test('(31) a LAND_PROMOTION job is not handed out while main is held, and is in its turn afterwards', { skip: !URL_, concurrency: 1, timeout: 300_000 }, async (t) => {
+  const { h, world, ownerId, cloud, holder, door, pushed, forPullRequest, pull, merges, release } = await mainToHold(t, 'held-promotion');
+  const waitsLonger = await pushed('Its pull request waits longer');
+  const another = await world.judged(await world.submitted(await world.newProject(holder.project.repoUrl, holder.project.account)));
+  const hold = await world.start(holder, new Date());
+  /** How many the hold's card says are waiting, and whether another landing is offered a hold. */
+  const shown = async () => {
+    const reader = await personReading(world.prisma, ownerId, ownerId);
+    const [card] = await landingHoldDtos(world.prisma, ownerId, [await world.holdOf(hold.id)], reader);
+    const offers = await candidateHolds(world.prisma, ownerId, [await world.rowOf(another.id)], () => reader);
+    return { state: card!.state, waiting: card!.waitingCount, offered: offers.get(another.id)!.canHold ?? false };
+  };
+  await door.advance([waitsLonger.pullRequestId]);
+  const { jobId } = await h.queuedLanding(ownerId, cloud, 'Confirmed while main is held');
+  const onProjectBranch = await h.queuedLanding(ownerId, cloud, 'Onto its project branch', 'PROJECT_BRANCH');
+  assert.deepEqual((await h.beat(cloud.runnerId, true)).map((one) => one.jobId), [onProjectBranch.jobId], 'only what moves another branch');
+  assert.deepEqual([(await h.job(jobId)).state, Number((await h.job(jobId)).claimGeneration)], ['QUEUED', 0]);
+  assert.deepEqual(await shown(), { state: 'HELD', waiting: 2, offered: false }, 'the pull request and the job are both counted');
+
+  await release(hold.id);
+  assert.deepEqual(await shown(), { state: 'DRAINING', waiting: 2, offered: false }, 'no new hold while they wait to go in');
+  assert.deepEqual(await h.beat(cloud.runnerId, true), [], 'not before its turn either');
+  await world.line.advance();
+  assert.deepEqual(merges(), [waitsLonger.head], 'the pull request that waited longer went first');
+  assert.deepEqual(await shown(), { state: 'DRAINING', waiting: 1, offered: false }, 'nor while the job alone is left');
+  const command = (await h.beat(cloud.runnerId, true)).find((one) => one.jobId === jobId);
+  assert.ok(command, 'then the job is handed out');
+  await world.line.advance();
+  assert.deepEqual(await shown(), { state: 'DRAINING', waiting: 0, offered: false }, 'the branch is not free while it lands');
+  const landing = await forPullRequest(command);
+  await world.line.advance();
+  assert.deepEqual(await shown(), { state: 'FREE', waiting: 0, offered: true });
+  await door.advance([landing.pullRequestId]);
+  assert.equal((await pull(landing.pullRequestId)).state, 'MERGED');
+
+  // Nobody holds main: handed out at the next heartbeat.
+  const next = await h.queuedLanding(ownerId, cloud, 'Main is free');
+  assert.deepEqual((await h.beat(cloud.runnerId, true)).map((one) => one.jobId), [next.jobId]);
+});
+
+test('(31) a LAND_PROMOTION job claimed in the instant main is taken is given back', { skip: !URL_, concurrency: 1, timeout: 300_000 }, async (t) => {
+  const { h, world, ownerId, cloud, holder, release } = await mainToHold(t, 'claimed-promotion');
+  const { jobId } = await h.queuedLanding(ownerId, cloud, 'Claimed as main is taken');
+  let hold: Awaited<ReturnType<typeof world.start>> | undefined;
+  const racing = new Proxy(h.prisma, {
+    get(target, name) {
+      const value = Reflect.get(target, name);
+      if (name !== '$queryRaw') return typeof value === 'function' ? value.bind(target) : value;
+      return async (...args: unknown[]) => {
+        const rows = await (value as (...given: unknown[]) => Promise<Array<{ id: string }>>).apply(target, args);
+        if (!hold && (await h.job(jobId)).state === 'RUNNING') hold = await world.start(holder, new Date());
+        return rows;
+      };
+    },
+  });
+  const handed = await new IntegrationJobRelay(racing as never, undefined, h.grants).dispatch({
+    runnerId: cloud.runnerId, leaseOwner: randomUUID(), draining: false, capabilities: [INTEGRATION_JOB_CLAIM, INTEGRATION_PULL_REQUEST_CAPABILITY],
+  });
+  assert.equal(hold?.state, 'TAKING', 'the claim is a write under way for whoever takes the branch');
+  assert.deepEqual(handed, []);
+  assert.deepEqual([(await h.job(jobId)).state, (await h.job(jobId)).claimLeaseOwner], ['QUEUED', null]);
+  await reapLandingHolds(world.db);
+  assert.equal((await world.holdOf(hold.id)).state, 'HELD');
+  await release(hold.id);
+  await world.line.advance();
+  assert.deepEqual((await h.beat(cloud.runnerId, true)).map((one) => one.jobId), [jobId]);
+});
+
+test('(32) a hold being taken waits for the merge Orbit has asked GitHub for, and for no longer than 2 minutes', { skip: !URL_, concurrency: 1, timeout: 300_000 }, async (t) => {
+  const { h, world, holder, door, pushed, pull, merges, release } = await mainToHold(t, 'merging-pull-request');
+  /** The door asks GitHub to merge it, and GitHub has not answered yet. */
+  const asking = async (id: string) => {
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => { answer = resolve; });
+    let read: Promise<void> = Promise.resolve();
+    await new Promise<void>((reached) => {
+      h.github.onMerge = async () => { h.github.onMerge = null; reached(); await answered; };
+      read = door.advance([id]);
+    });
+    return { mergingAt: (await pull(id)).mergingAt, answer: async () => { answer(); await read; } };
+  };
+
+  const quick = await pushed('GitHub answers');
+  const first = await asking(quick.pullRequestId);
+  assert.ok(first.mergingAt, 'marked, and committed, before GitHub is asked');
+  const hold = await world.start(holder, new Date());
+  assert.equal(hold.state, 'TAKING');
+  await reapLandingHolds(world.db, after(first.mergingAt, 1));
+  assert.equal((await world.holdOf(hold.id)).state, 'TAKING', 'it waits for the answer');
+  await first.answer();
+  assert.deepEqual([(await pull(quick.pullRequestId)).state, merges()], ['MERGED', [quick.head]], 'what was asked before the hold goes in');
+  await reapLandingHolds(world.db);
+  assert.equal((await world.holdOf(hold.id)).state, 'HELD');
+  await release(hold.id);
+  await world.line.advance();
+  assert.equal((await world.holdOf(hold.id)).state, 'FREE');
+
+  const lost = await pushed('GitHub never answers');
+  const second = await asking(lost.pullRequestId);
+  const project = await world.newProject(holder.project.repoUrl, holder.project.account);
+  const again = await world.start(await world.submitted(project), new Date());
+  assert.equal(again.state, 'TAKING');
+  await reapLandingHolds(world.db, new Date(second.mergingAt!.getTime() + 119_000));
+  assert.equal((await world.holdOf(again.id)).state, 'TAKING', 'not before 2 minutes');
+  await reapLandingHolds(world.db, after(second.mergingAt!, 2));
+  assert.equal((await world.holdOf(again.id)).state, 'HELD', 'then it is given up on');
+  await second.answer();
+});
+
+test('(33) a pull request and a LAND_PROMOTION that waited are in the figures of the hold, and not in the median', { skip: !URL_, concurrency: 1, timeout: 300_000 }, async (t) => {
+  const { h, world, ownerId, cloud, holder, door, pushed, forPullRequest, pull, release } = await mainToHold(t, 'held-figures');
+  const now = new Date();
+  const [goes, closed] = [await pushed('Goes in later'), await pushed('Closed while it waits')];
+  const hold = await world.start(holder, new Date());
+  await door.advance([goes.pullRequestId]);
+  await door.advance([closed.pullRequestId]);
+  const [lands, dropped] = [await h.queuedLanding(ownerId, cloud, 'Lands later'), await h.queuedLanding(ownerId, cloud, 'Stopped while it waits')];
+  // How long ago each took its place, so that whole minutes are exact.
+  await h.prisma.githubPullRequest.update({ where: { id: goes.pullRequestId }, data: { mergeHeldAt: after(now, -30) } });
+  await h.prisma.projectIntegrationJob.update({ where: { id: lands.jobId }, data: { createdAt: after(now, -20) } });
+  const figures = () => landingHoldFigures(world.side, { repo: holder.project.repoUrl, since: after(now, -60), until: after(now, 60) });
+  const waits = async () => {
+    const { delayed } = await figures();
+    return [goes.pullRequestId, closed.pullRequestId, lands.jobId, dropped.jobId].map((id) => {
+      const [one, ...more] = delayed.filter((entry) => entry.id === id);
+      assert.deepEqual(more, [], 'one wait is one entry');
+      return [one!.kind, one!.left, one!.left === 'SENT' ? Math.floor(one!.waited_minutes) : null, one!.skipped];
+    });
+  };
+  /** 90 seconds went by and what has the turn has not gone. */
+  const lapses = async () => {
+    await h.prisma.landingHold.update({ where: { id: hold.id }, data: { turnAt: new Date(Date.now() - 91_000) } });
+    await world.line.advance();
+  };
+
+  await world.line.advance();
+  assert.deepEqual(await waits(), [
+    ['PULL_REQUEST', 'WAITING', null, null], ['PULL_REQUEST', 'WAITING', null, null],
+    ['LAND_PROMOTION', 'WAITING', null, null], ['LAND_PROMOTION', 'WAITING', null, null],
+  ]);
+  Object.assign(h.github.pulls.find((one) => one.headSha === closed.head)!, { state: 'CLOSED', closedBy: 'somebody' });
+  await door.reread(closed.pullRequestId);
+  await h.prisma.$transaction((tx) => stopInFlightJob(tx, { projectId: dropped.projectId, jobId: dropped.jobId, now: new Date(), cause: 'TASK_REOPEN' }));
+  await world.line.advance();
+  const left = [['PULL_REQUEST', 'WITHDRAWN', null, null], ['LAND_PROMOTION', 'CANCELLED', null, null]];
+  assert.deepEqual((await waits()).filter((_, index) => index % 2 === 1), left);
+
+  // Each has its turn and cannot go: GitHub does not merge the one, and no runner takes up the other.
+  const scenario = h.github.scenario(cloud.fullName);
+  scenario.refuses = ['merge', 'rebase', 'squash'];
+  await release(hold.id);
+  await world.line.advance();
+  assert.equal((await world.holdOf(hold.id)).turnId, goes.pullRequestId);
+  await lapses();
+  assert.equal((await world.holdOf(hold.id)).turnId, lands.jobId);
+  await lapses();
+  assert.equal((await world.holdOf(hold.id)).state, 'FREE');
+  const skipped = (state: string, minutes: Array<number | null>) => [
+    ['PULL_REQUEST', state, minutes[0], 'NOT_MERGED x1'], left[0], ['LAND_PROMOTION', state, minutes[1], 'NOT_CLAIMED x1'], left[1],
+  ];
+  assert.deepEqual(await waits(), skipped('WAITING', [null, null]), 'their waits go on');
+
+  // They meet the next hold, and go in after it. Their waits stay with the hold they met first.
+  scenario.refuses = [];
+  const next = await world.start(await world.submitted(await world.newProject(holder.project.repoUrl, holder.project.account)), new Date());
+  await world.line.advance();
+  assert.deepEqual((await world.holdOf(next.id)).delayed, []);
+  await release(next.id);
+  await world.line.advance();
+  assert.equal((await pull(goes.pullRequestId)).state, 'MERGED');
+  const command = (await h.beat(cloud.runnerId, true)).find((one) => one.jobId === lands.jobId);
+  assert.ok(command, 'handed out on its turn');
+  await world.line.advance();
+  assert.equal((await waits())[2]![1], 'WAITING', 'its runner may still give it back');
+  await forPullRequest(command);
+  await world.line.advance();
+  assert.deepEqual(await waits(), skipped('SENT', [30, 20]));
+
+  const { summary, holds } = await figures();
+  assert.deepEqual([summary.holds, summary.pull_requests_delayed, summary.promotions_delayed], [2, 2, 2]);
+  assert.deepEqual([summary.merges_delayed, summary.merges_sent, summary.median_merge_wait_minutes], [0, 0, null], 'the trial is judged on session merges alone');
+  assert.deepEqual(holds.map((one) => [one.merges_delayed, one.pull_requests_delayed, one.promotions_delayed, one.projects_delayed, one.skipped]),
+    [[0, 2, 2, 4, 2], [0, 0, 0, 0, 0]]);
+});
+
+test('(34) with the switch unset, or a hold that cannot be read, a pull request merges at once and a LAND_PROMOTION job is handed out', { skip: !URL_, concurrency: 1, timeout: 300_000 }, async (t) => {
+  const { h, world, ownerId, cloud, holder, door, pushed, pull, merges } = await mainToHold(t, 'switched-off');
+  const goesIn = async (title: string) => {
+    const before = merges().length;
+    // `pushed` asserts that the job is handed out at the next heartbeat.
+    const { pullRequestId, jobId, head } = await pushed(title);
+    await door.advance([pullRequestId]);
+    const merged = await pull(pullRequestId);
+    assert.deepEqual([merged.state, merged.mergeHeldAt, merged.mergeSkippedAt], ['MERGED', null, null], title);
+    assert.deepEqual(merges().slice(before), [head], `${title}: GitHub is asked once`);
+    assert.equal((await h.job(jobId)).state, 'LANDED');
+    return merged;
+  };
+  const hold = await world.start(holder, new Date());
+  assert.equal(hold.state, 'HELD');
+
+  const repos = process.env.ORBIT_LANDING_HOLD_REPOS;
+  delete process.env.ORBIT_LANDING_HOLD_REPOS;
+  assert.equal((await goesIn('The switch is unset')).mergingAt, null);
+  assert.deepEqual(await world.holdOf(hold.id), hold, 'the hold from before is neither used nor changed');
+
+  process.env.ORBIT_LANDING_HOLD_REPOS = repos;
+  await h.prisma.$executeRaw`ALTER TABLE "landing_hold" RENAME TO "landing_hold_gone"`;
+  try {
+    await goesIn('The hold cannot be read');
+  } finally {
+    await h.prisma.$executeRaw`ALTER TABLE "landing_hold_gone" RENAME TO "landing_hold"`;
+  }
+
+  // The same landing does wait where the hold can be read, so what went in above is not the test's doing.
+  await h.queuedLanding(ownerId, cloud, 'Main is held');
+  assert.deepEqual(await h.beat(cloud.runnerId, true), []);
 });

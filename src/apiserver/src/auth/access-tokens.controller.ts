@@ -15,6 +15,8 @@ import { IssueAccessTokenDto } from './dto';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { PatForbidden, PatSelf } from './pat-scope.decorator';
 import { PAT_DEFAULT_EXPIRES_IN_DAYS, PatService } from './pat.service';
+import { Reads } from './owner-actor-reads.decorator';
+import { TeamRole } from './team-role';
 
 /**
  * A person's personal access tokens, managed signed in to Orbit (docs/personal-access-token-design.md
@@ -29,27 +31,31 @@ export class AccessTokensController {
   constructor(private readonly pats: PatService) {}
 
   @Post()
+  @Reads('ownerId', 'actorId')
   issue(@CurrentUser() user: AuthUser, @Body() dto: IssueAccessTokenDto) {
-    return this.pats.issue(user.userId, {
+    return this.pats.issue(user.ownerId, {
       name: dto.name,
       scopes: dto.scopes,
       workspaceIds: dto.workspaceIds,
       // Left out is the default lifetime; null is a token that never expires (§11.1).
       expiresInDays: dto.expiresInDays === undefined ? PAT_DEFAULT_EXPIRES_IN_DAYS : dto.expiresInDays,
       createdVia: 'WEB',
+      createdById: user.actorId,
     });
   }
 
   /** Every token the caller has issued, newest first, revoked and expired ones included. */
   @Get()
+  @Reads('ownerId')
   async list(@CurrentUser() user: AuthUser) {
-    return { tokens: await this.pats.list(user.userId) };
+    return { tokens: await this.pats.list(user.ownerId) };
   }
 
   /** Revoke one of the caller's tokens at once. Idempotent. */
   @Delete(':id')
+  @Reads('ownerId')
   revoke(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.pats.revoke(user.userId, id, 'USER');
+    return this.pats.revoke(user.ownerId, id, 'USER');
   }
 }
 
@@ -67,10 +73,11 @@ export class PatSelfController {
 
   @Get('self')
   @PatSelf()
+  @Reads('ownerId', 'actorId')
   async self(@CurrentUser() user: AuthUser) {
-    const token = await this.pats.self(user.userId, tokenIdOf(user));
+    const token = await this.pats.self(user.ownerId, tokenIdOf(user));
     if (!token) throw new UnauthorizedException('invalid token');
-    return { userId: user.userId, email: user.email, token };
+    return { userId: user.actorId, email: user.email, token };
   }
 
   /**
@@ -79,13 +86,15 @@ export class PatSelfController {
    */
   @Delete('self')
   @PatSelf()
+  @TeamRole('VIEWER')
+  @Reads('ownerId')
   revokeSelf(@CurrentUser() user: AuthUser) {
-    return this.pats.revoke(user.userId, tokenIdOf(user), 'USER');
+    return this.pats.revoke(user.ownerId, tokenIdOf(user), 'USER');
   }
 }
 
 /** The id of the personal access token a request was made with; 400 for a request signed in to Orbit. */
-function tokenIdOf(user: AuthUser): string {
+export function tokenIdOf(user: AuthUser): string {
   const credential = user.credential;
   if (credential?.kind !== 'PAT') {
     throw new BadRequestException({

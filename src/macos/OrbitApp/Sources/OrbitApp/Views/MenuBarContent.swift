@@ -444,6 +444,7 @@ private struct RunnerTraySection: View {
                 stageText: control.enrollStage
             ),
             busy: actionBusy,
+            mayConnect: model.accounts.manages,
             onStart: {
                 runAction {
                     await control.start()
@@ -485,6 +486,8 @@ private struct RunnerTrayCard: View {
     @Environment(\.l10n) private var l10n
     let snapshot: MenuBarRunnerSnapshot
     let busy: Bool
+    /// Connecting this Mac adds a machine to the account, which in a team is an owner's or admin's to do.
+    var mayConnect = true
     let onStart: () -> Void
     let onStop: () -> Void
     let onRestart: () -> Void
@@ -538,7 +541,7 @@ private struct RunnerTrayCard: View {
                     .buttonStyle(MenuCardActionButtonStyle())
                     .disabled(busy)
                 }
-            } else {
+            } else if snapshot.hasLocalRunner || mayConnect {
                 VStack(alignment: .leading, spacing: 5) {
                     Button(action: onStart) {
                         HStack(spacing: 5) {

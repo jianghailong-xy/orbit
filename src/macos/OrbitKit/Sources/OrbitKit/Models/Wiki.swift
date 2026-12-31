@@ -629,6 +629,8 @@ public struct WikiRevision: Codable, Equatable, Sendable, Identifiable {
     public let summary: String?
     public let authorKind: WikiAuthorKind?
     public let authorSessionId: String?
+    /// Who wrote it, for an owner's revision.
+    public var authorUserId: String? = nil
     public let changesetOpId: String?
     public let createdAt: String?
 }
@@ -953,6 +955,8 @@ public struct WikiTimelineItem: Codable, Equatable, Sendable, Identifiable {
     public let changesetId: String?
     /// …and the review mode that applied any op of it: not nil makes it a run, one row of Recently changed.
     public let changesetAppliedByMode: WikiReviewMode?
+    /// Who made or confirmed the change, where a person did.
+    public var authorUserId: String? = nil
 
     public var id: String { opId }
 
@@ -1156,16 +1160,26 @@ public struct WikiMaintenanceUpdate: Encodable, Equatable, Sendable {
 }
 
 /// What makes a wiki (`POST /wiki/spaces`): its name, its repository, and its maintenance from the start.
+/// `repoUrl` is left out for a workspace with no repository: the wiki is then that workspace's own.
 public struct WikiSpaceCreate: Encodable, Equatable, Sendable {
     public let title: String
-    public let repoUrl: String
+    public let repoUrl: String?
     public let maintenance: WikiMaintenanceUpdate
 
-    public init(title: String, repoUrl: String, maintenance: WikiMaintenanceUpdate) {
+    public init(title: String, repoUrl: String?, maintenance: WikiMaintenanceUpdate) {
         self.title = title
         self.repoUrl = repoUrl
         self.maintenance = maintenance
     }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(title, forKey: .title)
+        try c.encodeIfPresent(repoUrl, forKey: .repoUrl)
+        try c.encode(maintenance, forKey: .maintenance)
+    }
+
+    private enum CodingKeys: String, CodingKey { case title, repoUrl, maintenance }
 }
 
 /// The owner's Reject of an entry a review mode applied (`POST /wiki/entries/:id/reject`).

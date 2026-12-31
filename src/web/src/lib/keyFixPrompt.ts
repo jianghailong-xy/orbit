@@ -1,4 +1,5 @@
 import { AgentProvider } from '@orbit/shared';
+import type { FeedbackAttachment } from './feedbackReference';
 import { encodeId } from './idCodec';
 import { firstOpenableWorkspace } from './workspaceOrder';
 
@@ -90,6 +91,8 @@ const HANDOFF_KEY = 'orbit.keyFix';
 export interface KeyFixHandoff {
   label: string;
   text: string;
+  /** The report from Admin → User feedback the message goes with. */
+  feedback?: FeedbackAttachment;
 }
 
 export function setKeyFixHandoff(handoff: KeyFixHandoff): void {
@@ -105,7 +108,7 @@ export function readKeyFixHandoff(): KeyFixHandoff | null {
     const raw = sessionStorage.getItem(HANDOFF_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<KeyFixHandoff>;
-    return typeof parsed.text === 'string' && typeof parsed.label === 'string' ? { label: parsed.label, text: parsed.text } : null;
+    return typeof parsed.text === 'string' && typeof parsed.label === 'string' ? (parsed as KeyFixHandoff) : null;
   } catch {
     return null;
   }

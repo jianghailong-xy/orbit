@@ -121,7 +121,7 @@ export function FirstRunGuide({ managed, runners }: { managed: ManagedRunner; ru
           {wakeAgain && <Button size="small" onClick={() => wake.retry()}>{MODEL_STEP_CLOUD_WAKE}</Button>}
         </div>
         <div className="first-run-say">
-          <div className="first-run-say-who"><span className="guide-mark" aria-hidden>✦</span> Assistant</div>
+          <div className="first-run-say-who"><span className="guide-mark" aria-hidden>✦</span> Orbit Assistant</div>
           <p>{guideGreeting(me.data?.name)}. Orbit gives a coding agent a computer and a project,
             and keeps the conversation and its results here. Your computer is Orbit Cloud, in Orbit’s cloud:
             nothing to install. Two steps: a model for the agent to think with, then a workspace for it to work in.</p>
@@ -135,7 +135,7 @@ export function FirstRunGuide({ managed, runners }: { managed: ManagedRunner; ru
               )}</span>
             </div>
             <div className="first-run-say">
-              <div className="first-run-say-who"><span className="guide-mark" aria-hidden>✦</span> Assistant</div>
+              <div className="first-run-say-who"><span className="guide-mark" aria-hidden>✦</span> Orbit Assistant</div>
               <p>{!done && `${choice === 'free' && freeModel ? modelStepAfterFree(freeModel.label) : MODEL_STEP_AFTER_SKIP} `}
                 Next, a workspace: the project the agent works in.</p>
             </div>

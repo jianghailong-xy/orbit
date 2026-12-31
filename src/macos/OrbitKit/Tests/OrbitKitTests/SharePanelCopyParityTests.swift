@@ -194,7 +194,7 @@ final class SharePanelCopyParityTests: XCTestCase {
             (.session, try slice(web, from: "  SESSION: {", to: "  TASK: {")),
             (.task, try slice(web, from: "  TASK: {", to: "  PROJECT: {")),
             (.project, try slice(web, from: "  PROJECT: {", to: "  WIKI: {")),
-            (.wiki, try slice(web, from: "  WIKI: {", to: "/** Whether this dialog can be opened")),
+            (.wiki, try slice(web, from: "  WIKI: {", to: "  ASK: {")),
         ]
         XCTAssertEqual(blocks.map(\.0), ShareRootKind.allCases, "every kind's block, in the dialog's order")
         let everything = ShareCounts(messages: 2, toolCalls: 2, tasks: 2, comments: 2, files: 2, runs: 2, transcripts: 3,

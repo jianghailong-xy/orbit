@@ -48,6 +48,14 @@ const BASE = {
   outboxRetryCapMs: 10 * 60_000,
   /** While the organization is over its quota, how long an app sends nothing between two tries (§6). */
   quotaProbeMs: 60 * 60_000,
+  /** The wait before a progress card is first drawn again; it doubles each time (dingtalk-progress.ts). */
+  progressBaseMs: 1_000,
+  /** The longest of those waits. */
+  progressCapMs: 15_000,
+  /** How long a turn may write nothing before its progress is no longer followed. */
+  progressIdleMs: 10 * 60_000,
+  /** The longest a turn's progress is followed. */
+  progressMaxMs: 60 * 60_000,
   /** How often the leader deletes inbox rows and call counters older than their retention. */
   purgeMs: 60 * 60_000,
   /** How long a processed or given-up inbox row, and a settled outbox row, is kept. Not scaled. */

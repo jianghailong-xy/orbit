@@ -6,6 +6,7 @@ import { PROVIDERS_BASE, PROVIDERS_LIST_KEY, type ProviderRow } from '../lib/pro
 import { vendorName, vendorOf } from './ProviderGallery';
 import type { Runner } from './TasksSidePanel';
 import { Button } from './ui/Button';
+import { useManagesMachines } from '../lib/teamMachines';
 import { type createTranslator } from '@orbit/shared';
 import { useLocale } from '../lib/locale';
 
@@ -38,6 +39,7 @@ function keysSummary(count: number, vendors: string[], engines: string[], t: Tra
 export function EngineKeysFooter({ runner }: { runner: Runner }) {
   const { t } = useLocale();
   const navigate = useNavigate();
+  const manages = useManagesMachines();
   const keys = useQuery({
     queryKey: PROVIDERS_LIST_KEY,
     meta: { entities: ['provider'] },
@@ -52,7 +54,7 @@ export function EngineKeysFooter({ runner }: { runner: Runner }) {
         <span className="re-keys-text">
           <b>{t('settings.engineKeysLead')}</b> {t('settings.engineKeysRest')}
         </span>
-        <div className="re-act">
+        <div className="re-act" inert={!manages}>
           <Button size="small" className="re-action" onClick={() => navigate('/settings/providers/new')}>
             {t('settings.engineKeysConnect')}
           </Button>
@@ -72,7 +74,7 @@ export function EngineKeysFooter({ runner }: { runner: Runner }) {
       <span className="re-keys-text">
         <b>{summary.count}</b> {summary.rest}
       </span>
-      <div className="re-act">
+      <div className="re-act" inert={!manages}>
         <Button size="small" className="re-action" onClick={() => navigate('/settings/providers')}>
           {t('settings.engineKeysManage')}
         </Button>

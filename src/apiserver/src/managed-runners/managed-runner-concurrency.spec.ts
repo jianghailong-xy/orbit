@@ -61,6 +61,7 @@ function runnersWorld(options: { managed: boolean; runtime?: unknown; sizeMemory
   const mappingReads: unknown[] = [];
   let stored = 2;
   const prisma = {
+    $transaction: async (work: (tx: object) => unknown): Promise<unknown> => work(prisma),
     runner: {
       findFirst: async () => ({ id: RUNNER_ID, ownerId: OWNER_ID, maxConcurrent: stored }),
       update: async (args: { data: { maxConcurrent?: number } }) => {

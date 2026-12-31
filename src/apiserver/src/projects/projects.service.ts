@@ -17,7 +17,9 @@ import {
   ProjectIdentitySource,
   ProjectRole,
   ProjectStatus,
+  type Runner,
   TaskStatus,
+  type WorkVisibility,
 } from '@prisma/client';
 import {
   type CoordinatorFuseUsage,
@@ -41,6 +43,7 @@ import {
 } from '@orbit/shared';
 import { countLiveApprovals } from '../sessions/abandoned-approvals';
 import { refuseOwnerFieldsToToken } from '../auth/pat-scope.decorator';
+import { assertInCharge } from '../auth/work-decisions';
 import type { AuthCredential } from '../common/current-user.decorator';
 import { isSessionGenerating } from '../common/session-generating';
 import { codedRefusal } from '../common/refusal-recovery';
@@ -123,8 +126,8 @@ import {
   stillUnanswered,
   type OwnerPendingCriteriaDecisionQueue,
 } from './criteria-pending-decisions';
-import { CRITERIA_CHANGE_FIELDS, queueOwnerCardTranslation, translatedInto } from '../sessions/card-translation';
-import { translationLanguages, type TranslationLanguages } from '../sessions/turn-translation';
+import { CRITERIA_CHANGE_FIELDS, queueOwnerCardTranslation, translatedInto, translationInto } from '../sessions/card-translation';
+import { workTranslation, translationLanguages, type TranslationLanguages } from '../sessions/turn-translation';
 import {
   PROJECT_TEXT_FIELDS,
   projectTextDigest,
@@ -218,6 +221,8 @@ import { CRITERION_SATISFIED_BY, type CriterionSatisfiedByValue } from './projec
 import {
   type CriterionLanding,
   landingBranchesFor,
+  PROJECT_FOLDER_SELECT,
+  projectFolderNotGit,
 } from './project-criterion-landing';
 import {
   readCriterionLandingReasonFacts,
@@ -273,11 +278,16 @@ import {
   verificationFailureIsHistorySql,
 } from '../tasks/task-supersession';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
+import {
+  askerInSession, askerOf, personOf, preferencesHolderOf, SESSION_ASKER, WORK_PEOPLE, WORK_PREFERENCES,
+} from '../auth/work-people';
+import { newWorkVisibility, seenWhere, viewerFrom, viewerKey, type WorkReader, type WorkViewer } from '../auth/work-visibility';
 import { toolCallsInSession } from '../common/run-event-tool-calls';
 import {
   MAX_TASK_CRITERION_OVERRIDE_REASON_CHARS,
   normaliseTaskCriterionOverrideReason,
 } from '../tasks/task-criterion-shape-advice';
+import { personBehindAgent, recordForTeam } from '../accounts/team-audit';
 
 /**
  * "This project's coordinator belongs in a workspace that will not have it."
@@ -340,6 +350,8 @@ export interface ProjectCoordinatorSeed {
   sessionId: string;
   workspaceId: string;
   dispatchOrigin?: string | null;
+  /** The person that session works for now, who is the project's requester (auth/work-people.ts). */
+  personId?: string;
 }
 
 /** Provenance stamped on a spin-off project (`newCoordinator: true`), never read from the DTO. */
@@ -353,6 +365,9 @@ export interface ProjectSpinoffProvenance {
 export interface ProjectCreatePrincipal {
   type: 'OWNER' | 'RUNNER' | 'SYSTEM';
   id: string;
+  /** The requester of a project a session records without coordinating it. An OWNER is the requester. */
+  personId?: string;
+  sessionId?: string;
 }
 
 /** Internal retry signal: the coordinator pointer changed between the optimistic pre-read (which
@@ -528,6 +543,7 @@ const PROJECT_LIST_SELECT = {
   title: true,
   status: true,
   doneBy: true,
+  doneById: true,
   doneAt: true,
   acceptedGaps: true,
   goal: true,
@@ -1655,6 +1671,7 @@ export class ProjectsService {
     projectId: string,
     edit: ResolvedAcceptanceEdit,
     actingSessionId: string | undefined,
+    actorId: string,
   ): Promise<HeldCriteriaEdit> {
     const request = criteriaWeakeningRequest(projectId, edit.desired.map((criterion) => ({
       id: criterion.retainedId,
@@ -1728,10 +1745,10 @@ export class ProjectsService {
         projectId,
         ownerId,
         // WHO asked, in the vocabulary the column's CHECK allows. A request with no acting session
-        // reached the API as the account owner's own; one with a session is that session's ask,
+        // reached the API as a signed-in person's own; one with a session is that session's ask,
         // and neither classification is proof of who held a credential.
         principalType: actingSessionId ? 'AGENT' : 'OWNER',
-        principalId: actingSessionId ?? ownerId,
+        principalId: actingSessionId ?? actorId,
         triggerKind: 'MANUAL',
         effectClass: CRITERIA_WEAKENING_EFFECT_CLASS,
         ...contract,
@@ -1863,6 +1880,7 @@ export class ProjectsService {
     ownerId: string,
     projectId: string,
     actingSessionId?: string,
+    readerId = ownerId,
   ): Promise<OwnerPendingCriteriaDecisionQueue> {
     const refusal = refuseSessionAuthoredCriteriaDecision(actingSessionId);
     if (refusal) throw new ForbiddenException(refusal);
@@ -1878,14 +1896,14 @@ export class ProjectsService {
     // Decision 1A: a pending proposal with no translation in the owner's current language gets one queued as it
     // is read; one already tried in this language, failed or not, is left.
     if (queue.pending.length > 0) {
-      await translationLanguages(this.prisma, ownerId)
-        .then((langs) => {
-          if (!langs) return;
-          for (const row of queue.pending) {
-            if (!translatedInto(row.translation, langs)) this.queueProposalTranslation(ownerId, projectId, row.intentId, langs);
-          }
-        })
-        .catch((error: Error) => this.logger.warn(`queueing proposal translations failed: ${error.message}`));
+      const langs = await translationLanguages(this.prisma, readerId).catch((error: Error) => {
+        this.logger.warn(`queueing proposal translations failed: ${error.message}`);
+        return null;
+      });
+      for (const row of queue.pending) {
+        if (langs && !translatedInto(row.translation, langs)) this.queueProposalTranslation(ownerId, projectId, row.intentId, langs, readerId !== ownerId);
+        if (readerId !== ownerId) row.translation = translationInto(row.translation, langs?.owner) as typeof row.translation;
+      }
     }
     return queue;
   }
@@ -1896,8 +1914,9 @@ export class ProjectsService {
    * translation is kept in project_criteria_change_translation beside it; the owner's pending criteria
    * decisions are then announced changed, as filing it was. Returns at once: true when it queued one.
    */
-  queueProposalTranslation(ownerId: string, projectId: string, intentId: string, langs: TranslationLanguages): boolean {
+  queueProposalTranslation(ownerId: string, projectId: string, intentId: string, langs: TranslationLanguages, keepsEachLanguage = false): boolean {
     return queueOwnerCardTranslation({
+      keepsEachLanguage,
       key: `criteria-change:${intentId}`,
       read: async () => {
         const db = this.prisma as unknown as Prisma.TransactionClient;
@@ -1934,12 +1953,13 @@ export class ProjectsService {
    * alone; one made from older words is replaced. Once written, the project is announced changed, as an edit of it
    * is, so the clients read the document again. Returns at once: true when it queued one.
    */
-  queueProjectTextTranslation(ownerId: string, projectId: string, langs: TranslationLanguages): boolean {
+  queueProjectTextTranslation(ownerId: string, projectId: string, langs: TranslationLanguages, keepsEachLanguage = false): boolean {
     // What read() saw, so write() attaches the ids and the digest of exactly the words that were translated.
     let ids: string[] = [];
     let texts: string[] = [];
     let digest = '';
     return queueOwnerCardTranslation({
+      keepsEachLanguage,
       key: `project-text:${projectId}`,
       read: async () => {
         const project = await this.prisma.project.findFirst({
@@ -2023,11 +2043,13 @@ export class ProjectsService {
     intentId: string,
     dto: DecideCriteriaChangeDto,
     actingSessionId?: string,
+    actorId = ownerId,
   ): Promise<CriteriaDecisionResult> {
     // (1) THE CREDENTIAL. In the service and not at a controller, so the runner door, the user
     // door and a direct call all meet it — `coordinator-authority.ts` §2.
     const refusal = refuseSessionAuthoredCriteriaDecision(actingSessionId);
     if (refusal) throw new ForbiddenException(refusal);
+    await assertInCharge(this.prisma, ownerId, actorId, { projectId });
 
     // (2) THE KEY, as a shape. Restated here rather than left to the DTO's validators for the
     // reason above: a direct caller has no pipe in front of it, and "the token was missing" has
@@ -2222,7 +2244,7 @@ export class ProjectsService {
               ...(await ProjectAcceptanceService.confirmationWords(tx, projectId, resultingCriteria)),
               projectId,
               ownerId,
-              confirmedById: ownerId,
+              confirmedById: actorId,
               criteriaDigest: resulting.digest,
               criteriaMaterial: resulting.material as unknown as Prisma.InputJsonValue,
             },
@@ -2236,9 +2258,9 @@ export class ProjectsService {
           projectId,
           ownerId,
           decision,
-          // The credentialed actor. Same row as `ownerId` on the owner door, stored separately
-          // because it records WHO answered rather than whose project it is.
-          decidedById: ownerId,
+          // The credentialed actor. In a personal account the same row as `ownerId`, stored
+          // separately because it records WHO answered rather than whose project it is.
+          decidedById: actorId,
           baseSeal: currentSeal,
           resultingSeal,
           note,
@@ -2409,6 +2431,8 @@ export class ProjectsService {
           data: {
             title: dto.title,
             ownerId,
+            visibility: await newWorkVisibility(client, ownerId, principal.type === 'OWNER' ? principal.id : principal.personId ?? coordinator?.personId, coordinator?.sessionId ?? spinoff?.originSessionId ?? principal.sessionId),
+            requestedById: principal.type === 'OWNER' ? principal.id : principal.personId ?? coordinator?.personId,
             goal: ProjectsService.blankToNull(dto.goal),
             instructions: ProjectsService.blankToNull(dto.instructions),
             ...(dto.maxConcurrentTasks !== undefined
@@ -2501,10 +2525,10 @@ export class ProjectsService {
       const createdResult = coordinator
         ? await withTransactionRetry(this.prisma, async (tx) => {
             // The Project INSERT below re-checks its owner/workspace foreign keys. Take those
-            // exact key-share locks before the Session row, preserving the global 10 → 15 → 30 →
+            // exact key-share locks before the Session row, preserving the global 12 → 15 → 30 →
             // 40 order instead of discovering a lower-ranked parent after promotion has started.
             await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-              SELECT "id" FROM "user"
+              SELECT "id" FROM "account"
                WHERE "id" = ${ownerId}::uuid
                FOR KEY SHARE`);
             const landing = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
@@ -2630,8 +2654,13 @@ export class ProjectsService {
         project.id,
         // Read on its own rather than with the project, whose payload is returned as it is.
         modelRoutingEnabled(await this.prisma.user.findUnique({
-          where: { id: ownerId },
+          where: { id: seed.personId ?? ownerId },
           select: { preferences: true },
+        })),
+        false,
+        false,
+        projectFolderNotGit(await this.prisma.project.findUnique({
+          where: { id: project.id }, select: PROJECT_FOLDER_SELECT,
         })),
       ),
       // Keep the transition first in the serialized tool result. Project payloads can contain long
@@ -2679,7 +2708,7 @@ export class ProjectsService {
     let project = await findStampedProject();
     if (!project) {
       try {
-        project = await this.create(ownerId, dto, undefined, { type: 'RUNNER', id: runnerId }, undefined,
+        project = await this.create(ownerId, dto, undefined, { type: 'RUNNER', id: runnerId, personId: seed.personId }, undefined,
           { createdByApprovalId, originSessionId: seed.sessionId });
       } catch (error) {
         if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) throw error;
@@ -2730,6 +2759,7 @@ export class ProjectsService {
     credential?: AuthCredential,
   ) {
     ProjectsService.assertIntegrationIsNotWrittenFromASession(dto, actingSessionId);
+    if (principal.type !== 'OWNER') principal = { ...principal, personId: await askerInSession(this.prisma, actingSessionId), sessionId: actingSessionId };
     const project = await this.create(ownerId, dto, undefined, principal, credential);
     await this.coordinator(ownerId, project.id, workspaceId);
     return this.get(ownerId, project.id);
@@ -2865,12 +2895,12 @@ export class ProjectsService {
         // is non-nullable with a default, which is how sessions.create reads it.
         workspace: { deletedAt: null, enabled: true },
       },
-      select: { workspaceId: true, dispatchOrigin: true },
+      select: { workspaceId: true, dispatchOrigin: true, ...SESSION_ASKER },
     });
     if (!session?.workspaceId) throw new ForbiddenException(ProjectsService.NO_SESSION_COORDINATOR);
     // `id` rather than the header: what was validated is what gets bound, in the spelling the
     // column keys by.
-    return { sessionId: id, workspaceId: session.workspaceId, dispatchOrigin: session.dispatchOrigin };
+    return { sessionId: id, workspaceId: session.workspaceId, dispatchOrigin: session.dispatchOrigin, personId: askerOf(session) };
   }
 
   /**
@@ -2893,17 +2923,19 @@ export class ProjectsService {
    * blockers are folded separately into `attention`: their owner is the durable answer to who
    * must act, and joining them into the task aggregate would multiply both counts.
    */
-  list(ownerId: string, status?: ProjectStatus) {
+  list(reader: WorkReader, status?: ProjectStatus) {
     // A projects page refresh can arrive from several open clients at once. The aggregate is the
     // expensive part, so identical concurrent reads share it; settlement removes the promise and
     // the next request always reads fresh state.
-    return this.listSingleFlight.run(`${ownerId}:${status ?? '*'}`, () =>
-      this.loadList(ownerId, status));
+    const viewer = viewerFrom(reader);
+    return this.listSingleFlight.run(`${viewerKey(viewer)}:${status ?? '*'}`, () =>
+      this.loadList(viewer, status));
   }
 
-  private async loadList(ownerId: string, status?: ProjectStatus) {
+  private async loadList(viewer: WorkViewer, status?: ProjectStatus) {
+    const { ownerId } = viewer;
     const projects = await this.prisma.project.findMany({
-      where: { ownerId, ...(status ? { status } : {}) },
+      where: { ...seenWhere(viewer, 'project'), ...(status ? { status } : {}) },
       orderBy: { createdAt: 'desc' },
       select: PROJECT_LIST_SELECT,
     });
@@ -2976,7 +3008,7 @@ export class ProjectsService {
    * with the criterion it is about, which is what lets a card name the conversation and the work
    * that collide instead of showing a project that will not go green for no stated reason.
    */
-  async get(ownerId: string, id: string) {
+  async get(ownerId: string, id: string, readerId?: string) {
     const project = await this.prisma.project.findFirst({
       where: { id, ownerId },
       omit: NOT_IN_THE_PROJECT_DOCUMENT,
@@ -3001,7 +3033,7 @@ export class ProjectsService {
       mainBranchMemory,
       moveRecord,
       rulings,
-      langs,
+      translationTarget,
       storedTextTranslation,
       landingPolicyRow,
     ] = await Promise.all([
@@ -3070,7 +3102,8 @@ export class ProjectsService {
       readLiveRulings(this.prisma, ownerId, id),
       // Settings › Translation (migration 1600): the owner's languages, one statement (none with no translator
       // configured), and the stored translation of the title and criteria, one statement by primary key.
-      translationLanguages(this.prisma, ownerId),
+      // With no reader, the languages are those of who answers for the project, named on the row read above.
+      workTranslation(this.prisma, ownerId, { projectId: id }, readerId ?? personOf(project)),
       this.prisma.projectTextTranslation.findUnique({ where: { projectId: id }, select: { translation: true } }),
       // The landing policy row (Agent-First Landing §10.3), one statement by its unique project id:
       // the ruler a coordinator reads before it proposes a change. Its upstream comes off the
@@ -3079,12 +3112,13 @@ export class ProjectsService {
     ]);
     // Served only in the owner's current language and while made from the words the project has now; otherwise one
     // is queued (decision 1A), and this read serves none.
+    const langs = translationTarget?.langs;
     const textTranslation = langs && usableProjectTextTranslation(
-      storedTextTranslation?.translation,
+      translationInto(storedTextTranslation?.translation, langs.owner),
       langs,
       projectTextDigest(project.title, project.acceptanceCriterionDefinitions),
     );
-    if (langs && !textTranslation) this.queueProjectTextTranslation(ownerId, id, langs);
+    if (langs && !textTranslation) this.queueProjectTextTranslation(ownerId, id, langs, translationTarget.inTeam);
     const landingAnswers = criterionLandingWithReasons(
       landingFacts,
       landingBranchesFor(codebase),
@@ -3186,20 +3220,22 @@ export class ProjectsService {
    * reader, which reaches it with the same `projectTaskWorkStateSql` the index uses. A rail that
    * disagreed with the page it opens would be worse than a slow one.
    */
-  listSidebar(ownerId: string) {
+  listSidebar(reader: WorkReader) {
     // Several open tabs poll in lockstep, and a project write invalidates all of them at once.
     // Same argument as `list`: identical concurrent reads share one pass.
-    return this.listSingleFlight.run(`${ownerId}:sidebar`, () => this.loadSidebar(ownerId));
+    const viewer = viewerFrom(reader);
+    return this.listSingleFlight.run(`${viewerKey(viewer)}:sidebar`, () => this.loadSidebar(viewer));
   }
 
-  private async loadSidebar(ownerId: string) {
+  private async loadSidebar(viewer: WorkViewer) {
+    const { ownerId } = viewer;
     // A project recorded done while its work is still landing stays on the rail until it lands, with
     // its real status: without its row the session list could only say DONE over a landing that runs.
     const landing = await readClosedProjectsLanding(this.prisma, ownerId);
     const projects = await this.prisma.project.findMany({
       where: landing.length === 0
-        ? { ownerId, status: ProjectStatus.OPEN }
-        : { ownerId, OR: [{ status: ProjectStatus.OPEN }, { id: { in: landing } }] },
+        ? { ...seenWhere(viewer, 'project'), status: ProjectStatus.OPEN }
+        : { ...seenWhere(viewer, 'project'), OR: [{ status: ProjectStatus.OPEN }, { id: { in: landing } }] },
       orderBy: { createdAt: 'desc' },
       select: SIDEBAR_PROJECT_SELECT,
     });
@@ -3339,6 +3375,7 @@ export class ProjectsService {
     id: string,
     settings: IntegrationSettings,
     actingSessionId?: string,
+    actorId = ownerId,
   ): Promise<ProjectIntegrationView> {
     if (actingSessionId?.trim()) {
       throw new ForbiddenException({
@@ -3349,10 +3386,15 @@ export class ProjectsService {
           + 'the Orbit web app, the user API or `orbit project update` at their own terminal',
       });
     }
+    await assertInCharge(this.prisma, ownerId, actorId, { projectId: id });
     await this.assertOwned(ownerId, id);
     const written = await withTransactionRetry(
       this.prisma,
-      (tx) => configureProjectIntegration(tx, { ownerId, projectId: id, settings }),
+      async (tx) => {
+        const view = await configureProjectIntegration(tx, { ownerId, projectId: id, settings });
+        await recordForTeam(tx, ownerId, actorId, 'team.landing_rules_changed', { projectId: id });
+        return view;
+      },
       loggedRetry(this.logger, 'projects.configureIntegration'),
     );
     // The same shape the GET answers, composed after the write rather than inside it: what the
@@ -3375,6 +3417,7 @@ export class ProjectsService {
     id: string,
     dto: unknown,
     actingSessionId?: string,
+    actorId = ownerId,
   ): Promise<ProjectLandingPolicyDto> {
     const { policy, withdrawnRequestAskers, regated } = await updateProjectLandingPolicy(
       this.prisma,
@@ -3383,6 +3426,7 @@ export class ProjectsService {
       dto,
       actingSessionId,
       this.logger,
+      actorId,
     );
     await settleRegatedLandings(this.prisma, regated);
     for (const runnerId of regated.wakeRunnerIds) this.realtime?.notifyRunnerWake(runnerId);
@@ -3398,14 +3442,16 @@ export class ProjectsService {
    * door, or an agent at the runner door once the owner has said yes to its card (`BlockerResolver`
    * is where the difference is recorded).
    */
-  resolveBlocker(
+  async resolveBlocker(
     ownerId: string,
     projectId: string,
     blockerId: string,
     reason: unknown,
     resolvedBy?: BlockerResolver,
+    actorId = ownerId,
   ) {
-    return resolveProjectBlocker(this.prisma, { ownerId, projectId, blockerId, reason, resolvedBy });
+    await assertInCharge(this.prisma, ownerId, actorId, { projectId });
+    return resolveProjectBlocker(this.prisma, { ownerId, projectId, blockerId, reason, resolvedBy, actorId });
   }
 
   /**
@@ -4030,13 +4076,19 @@ export class ProjectsService {
    * whole: the line is still the owner's alone, while the merge check is written when a card the
    * owner has answered covers exactly this change (`assertIntegrationIsWrittenByItsOwner`). A token
    * stays refused the whole object, card or no card — it is not a session, so there is nothing for
-   * a card to be bound to — which is the one asymmetry here. */
+   * a card to be bound to — which is the one asymmetry here.
+   *
+   * In a team the fields a token is refused are the person's the project answers to, and every other
+   * field is any member's (`actorId`, docs/team-design.md §5). */
   async update(
     ownerId: string,
     id: string,
     dto: UpdateProjectDto,
     actingSessionId?: string,
     credential?: AuthCredential,
+    actorId = ownerId,
+    /** The runner an agent's call came from, which names no `actorId`: a team's audit log names the person behind it. */
+    runner?: Runner,
   ) {
     const current = await this.prisma.project.findFirst({
       where: { id, ownerId },
@@ -4052,12 +4104,16 @@ export class ProjectsService {
     }
     ProjectsService.assertStatusIsNotWrittenFromASession(dto, actingSessionId);
     this.assertIntegrationIsWrittenByItsOwner(dto, actingSessionId);
-    refuseOwnerFieldsToToken(credential, {
+    const ownerFields = {
       status: dto.status,
       integration: dto.integration,
       acceptanceCriteriaItems: dto.acceptanceCriteriaItems,
       ...ProjectsService.governanceFields(dto),
-    });
+    };
+    refuseOwnerFieldsToToken(credential, ownerFields);
+    if (Object.values(ownerFields).some((value) => value !== undefined)) {
+      await assertInCharge(this.prisma, ownerId, actorId, { projectId: id });
+    }
     // An Automatic off is refused here, before anything is locked or written. An on is accepted and
     // is not a write: no column, no `configRevision` bump, no pause lifted, nobody told
     // (`project-always-automatic.ts`).
@@ -4081,6 +4137,7 @@ export class ProjectsService {
       ...(dto.status !== undefined && dto.status !== SharedProjectStatus.DONE
         ? NO_DONE_RECORD
         : {}),
+      ...(dto.status === SharedProjectStatus.DONE ? { doneById: actorId } : {}),
       ...(dto.goal !== undefined ? { goal: ProjectsService.blankToNull(dto.goal) } : {}),
       ...(dto.instructions !== undefined
         ? { instructions: ProjectsService.blankToNull(dto.instructions) }
@@ -4150,6 +4207,7 @@ export class ProjectsService {
             projectId: id,
             settings: dto.integration,
           });
+          await recordForTeam(tx, ownerId, runner ? () => personBehindAgent(tx, runner, actingSessionId) : actorId, 'team.landing_rules_changed', { projectId: id });
         }
 
         // Definitions change under the already-held project lock. Nothing derives from them any
@@ -4176,7 +4234,7 @@ export class ProjectsService {
             );
           } else {
             held = await ProjectsService.holdWeakeningAcceptanceEdit(
-              tx, ownerId, id, edit, actingSessionId,
+              tx, ownerId, id, edit, actingSessionId, actorId,
             );
           }
         }
@@ -4193,7 +4251,7 @@ export class ProjectsService {
         const reopened = dto.status === SharedProjectStatus.OPEN && locked.status !== SharedProjectStatus.OPEN;
         const reopenRequests = reopened
           ? await settlePendingProjectReopens(tx, ownerId, id, 'DONE', {
-            resolvedByUserId: credential?.kind === 'LOGIN' ? ownerId : null,
+            resolvedByUserId: credential?.kind === 'LOGIN' ? actorId : null,
             resolutionNote: PROJECT_REOPEN_NOTES.reopenedFromPage,
           }, new Date())
           : [];
@@ -4276,8 +4334,8 @@ export class ProjectsService {
         this.realtime?.publishForUser(ownerId, RunEventType.PROJECT_CRITERIA_DECISIONS_CHANGED, id);
         // And translated for the owner in the background, when their translation is on (decision 1A).
         const { intentId } = held;
-        void translationLanguages(this.prisma, ownerId)
-          .then((langs) => { if (langs) this.queueProposalTranslation(ownerId, id, intentId, langs); })
+        void workTranslation(this.prisma, ownerId, { projectId: id })
+          .then((target) => { if (target) this.queueProposalTranslation(ownerId, id, intentId, target.langs, target.inTeam); })
           .catch((error: Error) => this.logger.warn(`translating proposal ${intentId} failed to queue: ${error.message}`));
       }
       // The criteria a project states are one of the two facts its `status` is projected from, and
@@ -4331,8 +4389,9 @@ export class ProjectsService {
    * orphan sweep wrote over an ended coordinator, becomes the owner's, which neither that switch nor
    * the coordinator coming back can then lift.
    */
-  async pause(ownerId: string, id: string, actingSessionId?: string): Promise<ProjectPauseState> {
+  async pause(ownerId: string, id: string, actingSessionId?: string, actorId = ownerId): Promise<ProjectPauseState> {
     ProjectsService.refusePauseFromSession(actingSessionId);
+    await assertInCharge(this.prisma, ownerId, actorId, { projectId: id });
     const written = await withTransactionRetry(
       this.prisma,
       (tx) => ProjectsService.writePause(tx, ownerId, id, 'PAUSE'),
@@ -4351,8 +4410,9 @@ export class ProjectsService {
    * next pass — the sweep within the minute, a prerequisite finishing at once — and start what is
    * ready then.
    */
-  async resume(ownerId: string, id: string, actingSessionId?: string): Promise<ProjectPauseState> {
+  async resume(ownerId: string, id: string, actingSessionId?: string, actorId = ownerId): Promise<ProjectPauseState> {
     ProjectsService.refusePauseFromSession(actingSessionId);
+    await assertInCharge(this.prisma, ownerId, actorId, { projectId: id });
     const written = await withTransactionRetry(
       this.prisma,
       (tx) => ProjectsService.writePause(tx, ownerId, id, 'RESUME'),
@@ -4371,7 +4431,7 @@ export class ProjectsService {
    * session may move work across projects without the owner's answer (project_crossings), and this
    * move IS that answer, so there is no coordinator door to it.
    *
-   * Locks, in the canonical order: the owner row (rank 10, the task-graph mutex, which also covers the
+   * Locks, in the canonical order: the owner's rows (10 and 12, the task-graph mutex, which also covers the
    * new project's foreign key), both projects FOR NO KEY UPDATE sorted (40), the source's serving
    * tasks FOR UPDATE NOWAIT sorted (50, CRITERION_MOVE_BUSY rather than a wait), and then the rows
    * written under them. Every refusal is decided under those locks before the first write.
@@ -4383,6 +4443,8 @@ export class ProjectsService {
     dto: MoveCriterionDto,
     actingSessionId?: string,
     credential?: AuthCredential,
+    /** The member moving it, who asked for the project the move makes. */
+    actorId: string = ownerId,
   ): Promise<MoveCriterionResult> {
     if (actingSessionId?.trim()) {
       throw new ForbiddenException({
@@ -4417,11 +4479,14 @@ export class ProjectsService {
         message: 'the criterion is already in this project; choose another one or create a new one',
       });
     }
+    // What each of the two is judged by changes, so both answer to the person moving it.
+    await assertInCharge(this.prisma, ownerId, actorId, { projectId });
+    if (targetId) await assertInCharge(this.prisma, ownerId, actorId, { projectId: targetId });
 
     const moved = await withTransactionRetry(this.prisma, async (tx) => {
       await lockOwnerTaskGraph(tx, ownerId);
-      const locked = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-        SELECT "id" FROM "project"
+      const locked = await tx.$queryRaw<Array<{ id: string; visibility: WorkVisibility }>>(Prisma.sql`
+        SELECT "id", "visibility" FROM "project"
          WHERE "id" = ANY(${orderedIds([projectId, targetId])}::uuid[])
            AND "owner_id" = ${ownerId}::uuid
          ORDER BY "id"
@@ -4465,6 +4530,9 @@ export class ProjectsService {
       const target = targetId ?? (await tx.project.create({
         data: {
           ownerId,
+          requestedById: actorId,
+          // Seen by whom the project it leaves is, so nobody loses sight of a task of theirs that moves with it.
+          visibility: locked[0].visibility,
           title: newTitle,
           goal: ProjectsService.blankToNull(newProject?.goal ?? undefined),
           runtime: { create: {} },
@@ -4472,7 +4540,7 @@ export class ProjectsService {
         select: { id: true },
       })).id;
       const seals = await writeCriterionMove(tx, ownerId, {
-        sourceId: projectId, targetId: target, criterionId, plan: decided.plan,
+        sourceId: projectId, targetId: target, criterionId, plan: decided.plan, actorId,
       }, credential);
       return { target, plan: decided.plan, seals };
     }, loggedRetry(this.logger, 'projects.moveCriterion')).catch((error: unknown) => {
@@ -4529,7 +4597,7 @@ export class ProjectsService {
    *
    * The owner's press: a request carrying an acting session is refused 403 before anything is read.
    */
-  async completeSessions(ownerId: string, id: string, actingSessionId?: string): Promise<{ completed: number }> {
+  async completeSessions(ownerId: string, id: string, actingSessionId?: string, actorId = ownerId): Promise<{ completed: number }> {
     const session = actingSessionId?.trim();
     if (session) {
       throw new ForbiddenException({
@@ -4540,6 +4608,7 @@ export class ProjectsService {
           + 'Orbit app with their own sign-in.',
       });
     }
+    await assertInCharge(this.prisma, ownerId, actorId, { projectId: id });
     return this.sessions.completeProjectSessions(ownerId, id);
   }
 
@@ -4989,7 +5058,12 @@ export class ProjectsService {
     /** The owner's first instruction to a plain `replace`'s new coordinator (the New Session page's draft): queued as
      *  their own next turn, after the opening, so the opening stays the platform's words. */
     firstMessage?: string,
-    options?: { anchor?: () => Promise<AnchorSeed | null>; brief?: string },
+    options?: {
+      anchor?: () => Promise<AnchorSeed | null>;
+      brief?: string;
+      /** The member at the button: the sender of `firstMessage`. The coordinator itself is for the project's person. */
+      actorId?: string;
+    },
   ): Promise<{
     sessionId: string;
     created: boolean;
@@ -5006,7 +5080,9 @@ export class ProjectsService {
         title: true,
         // Whether the opening asks for a tier: the owner's smart model selection, the switch
         // delivery reads (`coordinator-opening.ts`).
-        owner: { select: { preferences: true } },
+        ...WORK_PREFERENCES,
+        ...WORK_PEOPLE,
+        ...PROJECT_FOLDER_SELECT,
         originSessionId: true,
         coordinatorSessionId: true,
         coordinatorWorkspaceId: true,
@@ -5136,7 +5212,7 @@ export class ProjectsService {
           prompt: buildCoordinatorOpening(
             project.title,
             project.id,
-            modelRoutingEnabled(project.owner),
+            modelRoutingEnabled(preferencesHolderOf(project)),
             openingHandoff,
             originSessionId ? {
               sessionId: originSessionId,
@@ -5144,12 +5220,14 @@ export class ProjectsService {
               brief: options?.brief,
             } : null,
             policySealed,
+            projectFolderNotGit(project),
           ),
         },
         // The opening is the platform's own words, not the owner's (0493, design §3.5).
         {
           source: 'user',
           titleManagedByProject: true,
+          requestedById: personOf(project) ?? options?.actorId,
           promptByOrbit: true,
           openedBy: 'COORDINATOR',
           // A re-created or replacing coordinator starts where the one before it ran, not on the
@@ -5430,7 +5508,7 @@ export class ProjectsService {
           ownerId,
           session.id,
           { clientTurnId: randomUUID(), content: owed, intent: 'NEXT_TURN' },
-          { translate: true, listed: true },
+          { translate: true, listed: true, sentById: options?.actorId },
         );
         firstMessageQueued = true;
       } catch (error) {
@@ -5564,12 +5642,14 @@ export class ProjectsService {
    * read rather than opened, and the two refusals `sessions.create` would give for it.
    *
    * Nothing to check, and nothing refused here, for a project that is not there or already started
-   * (the start's own 404 and 409 say so), or that already has a coordinator.
+   * (the start's own 404 and 409 say so), or that already has a coordinator. In a team, whoever may
+   * not start it is told that first.
    */
-  async assertStartCanOpenCoordinator(ownerId: string, id: string): Promise<void> {
+  async assertStartCanOpenCoordinator(ownerId: string, id: string, actorId = ownerId): Promise<void> {
+    await assertInCharge(this.prisma, ownerId, actorId, { projectId: id });
     const project = await this.prisma.project.findFirst({
       where: { id, ownerId },
-      select: { startedAt: true, coordinatorSessionId: true, coordinatorWorkspaceId: true },
+      select: { ...WORK_PEOPLE, startedAt: true, coordinatorSessionId: true, coordinatorWorkspaceId: true },
     });
     if (!project || project.startedAt || project.coordinatorSessionId) return;
     const landing = project.coordinatorWorkspaceId ?? (await this.busiestAssignee(id));
@@ -5579,7 +5659,7 @@ export class ProjectsService {
           select: { enabled: true, runnerId: true },
         })
       : null;
-    if (workspace?.enabled && (multiMachineReads() ? await primaryAutoMachine(this.prisma, landing!) : workspace.runnerId)) return;
+    if (workspace?.enabled && (multiMachineReads() ? await primaryAutoMachine(this.prisma, landing!, personOf(project)) : workspace.runnerId)) return;
     throw new ConflictException({
       statusCode: 409,
       error: 'Conflict',
@@ -6156,6 +6236,7 @@ export class ProjectsService {
       where: { id: projectId, ownerId },
       select: {
         id: true,
+        ...WORK_PEOPLE,
         coordinatorSessionId: true,
         coordinatorWorkspaceId: true,
         coordinatorSession: { select: COORDINATOR_STATUS_SESSION_SELECT },
@@ -6190,7 +6271,7 @@ export class ProjectsService {
     // fixed branch — it is here so this read can say WHICH refusal rather than merely that there
     // is one. Evaluated in the order `coordinatorLanding` reaches them.
     const boundRunner = workspace && (multiMachineReads()
-      ? (await primaryAutoMachine(this.prisma, project.coordinatorWorkspaceId!))?.runnerId
+      ? (await primaryAutoMachine(this.prisma, project.coordinatorWorkspaceId!, personOf(project)))?.runnerId
       : workspace.runnerId);
     const landingRefusal: CoordinatorRefusalDetail =
       workspace == null

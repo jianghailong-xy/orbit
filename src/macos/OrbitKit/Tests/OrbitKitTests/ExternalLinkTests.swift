@@ -137,7 +137,7 @@ final class ExternalLinkTests: XCTestCase {
     /// (`orbitRef`), so the door has to be asked about it by name, or it leaves for the browser's /enroll page.
     func testTheTranscriptKeepsAnEnrollLinkInTheApp() throws {
         let text = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/SelectableText.swift")
-        XCTAssertTrue(text.contains("if app?.orbitRef(for: url) != nil || app?.enrollLinkCode(in: url) != nil {"))
+        XCTAssertTrue(text.contains("if app?.orbitRef(for: url) != nil || app?.enrollLinkCode(in: url) != nil || app?.isTeamLink(url) == true {"))
         let cards = try source("src/macos/OrbitApp/Sources/OrbitApp/OrbitLinkCards.swift")
         XCTAssertTrue(cards.contains("guard let code = enrollLinkCode(in: url) else { return false }"))
         XCTAssertTrue(cards.contains("if openEnrollLink(url) { return true }"))

@@ -222,12 +222,14 @@ iOS 会话详情右上角使用 `⋯` 菜单：Share… / Copy Link；Rename… 
 
 ### 5.8 Switching machines in the same workspace
 
-The conversation keeps its session ID, workspace and branch name. Both machines must be online, advertise `session-machine-move/v1` and share a Git origin. The runner declares the capability in `X-Orbit-Runner-Capabilities` and the link Hello. The server keeps the old assignment until the new machine confirms the checkout.
+The conversation keeps its session ID, workspace and branch name. Both machines must be online, advertise `session-machine-move/v1` and share a Git origin. The runner declares the capability in `X-Orbit-Runner-Capabilities` and the link Hello. The server keeps the old assignment until the new machine confirms the checkout. The old and new machine each have their own time limit, and a switch can outlast its request (see [Time limits](#time-limits)).
 
 1. **Release and push.** Give each attempt a fresh `moveSyncId`. End a held session with `MOVED` and include that ID in the response to the source runner's final `POST /runner/sessions/:id/takeover-leases`. This check runs whether the end arrived through the inbox or a heartbeat. Omit the ID for a cross-workspace move, which also uses `MOVED` but leaves the code behind.
    The runner checkpoints pending work and pushes the actual tip to `refs/orbit/session-move/<publicSessionId>` on origin with an explicit lease. The `/release` (or legacy `/finalize`) body echoes `moveSyncId` and reports `moveSyncRef` and `moveSyncSha` on success or `moveSyncError` on failure. Require the matching successful report. The ordinary `branchSha` can exclude the checkpoint.
 2. **Confirm the target.** Send a `fetch` command in the target's heartbeat response. The target fetches into a private ref, verifies the full commit SHA and checks out the branch. A returning session can fast-forward its old checkout. Conflicting commits or pending changes block the switch. The runner records the received tip locally, syncs managed storage and tries to delete the remote ref with a lease on that SHA. A failed cleanup is logged and a later push can replace the leftover ref.
 3. **Reassign.** Only accept `fetched` from the selected target for the same attempt, session, ref and SHA. Recheck the session is still released and unchanged under lock before writing the new machine and runner. Pass `moveSyncRef` and `moveSyncSha` on claim/reclaim until the new checkout is recorded. A matching local receipt allows reuse after remote cleanup and keeps the transferred checkpoint in history. Without that receipt the runner must fetch and verify again. It refuses a failed checkout with `SESSION_MOVE_SYNC_FAILED`.
+
+In a team, one of the two may be a member's own runner (docs/team-design.md §6.1). Not open to the team, it pushes and fetches only for its own person, in a session of theirs. The picker lists it with that reason, and the move is refused with the same words. A runner closed or taken back after the press is not sent the command or the `moveSyncId`.
 
 #### The conversation
 
@@ -242,7 +244,23 @@ A session can return to a machine it ran on before. The Claude conversation left
 - Server to runner, `sessionMoveRequests[]` with `{moveSyncId, leaseOwner, action, sessionId, workDir, branch, moveSyncRef?, moveSyncSha?}`. Use the heartbeat's process owner, the same session ID spelling as the claim and that machine's workspace path. Action `fetch` requires both sync fields. For an already released source, including a retry after failed confirmation, use action `push` without the pair. The runner checks for remaining edits and checkpoints them before pushing.
 - Runner to server, `sessionMoveResults[]` with `{moveSyncId, sessionId, status, moveSyncRef?, moveSyncSha?, moveSyncError?}`. Success is `pushed` or `fetched` with the pair. Failure is `failed` with a reason. Repeat requests until the matching result is accepted, then omit them. Ignore late results for expired attempts.
 
-A missing origin, failed capture, push or fetch, SHA mismatch, or missing confirmation leaves the assignment on the old machine. Its branch remains available. A failed verification leaves the remote ref in place. Return the failure reason to the person switching machines.
+#### Time limits
+
+| Step | Limit | Why |
+|---|---|---|
+| Release and push | 45 s from the start (`moveReleaseWaitMs`). The runner's push has 30 s of it. | An Apple client waits 60 s for an answer. |
+| Fetch and checkout | 10 min from when the new machine is asked (`moveCheckoutWaitMs`). The runner's fetch has 5 min of it. | The first live switch (2026-12-30) took about 52 s from release to finished checkout: 27 s before the checkout directory appeared and 25 s to fill it. Ten minutes is over ten times that, for a larger repository or a slower disk. |
+
+The request answers when the switch ends, or 45 s after it began if the new machine is still working. The switch then goes on without it. That answer is `409` with `code: MACHINE_SWITCH_RUNNING` and `Still moving to <machine>. The conversation will say whether it moved.` It is not a 2xx, because installed Apple and Android clients draw any 2xx as `Moved from <machine> just now`. They show a 409's own words, in their error color. Web shows this one as information.
+
+The result is in the session: its assigned machine, and the line `Moved from <old> to <new>` or `Couldn't move to <new>`. The server logs why a switch failed.
+
+- **A message or an edit of the session** during the fetch ends the switch at the next poll (250 ms). The session stays on the old machine. A recap written meanwhile does not count as an edit: ending a session asks for one. If its engine is already running, the runner writes the failure line (a `notice` turn), because it numbers the events then.
+- **Another switch** is refused with `A machine switch is already in progress.`
+- **A server that stops** ends its switches, removes the attempts and writes the failure line. One that is killed cannot. Its attempt lapses within 45 s, because the waiting server renews `expiresAt` in small steps, and the next switch replaces it. The conversation then keeps `Moving to …` without an outcome line.
+- **A retry** gets a new `moveSyncId` and pushes again. The new machine reuses the checkout from the earlier attempt. If that attempt is still working there, the retry is refused with `The session is still in use on this machine.`
+
+A missing origin, failed capture, push or fetch, SHA mismatch, or missing confirmation leaves the assignment on the old machine. Its branch remains available. A failed verification leaves the remote ref in place. Return the failure reason to the person switching machines while their request is open.
 
 ## 6. 分两期做
 

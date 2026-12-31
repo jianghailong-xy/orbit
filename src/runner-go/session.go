@@ -379,6 +379,11 @@ type sessionMeta struct {
 	// (movedSessionNote).
 	ArrivedWithHistory bool   `json:"arrivedWithHistory,omitempty"`
 	Title              string `json:"title"`
+	// NoMachineLogin is ClaimedSession.NoMachineLogin, for what is written for the session by its id
+	// (sessionCommitMessage).
+	NoMachineLogin bool `json:"noMachineLogin,omitempty"`
+	// NoMachineSetup is ClaimedSession.NoMachineSetup, for `orbit resume` to find an OpenCode conversation by.
+	NoMachineSetup bool `json:"noMachineSetup,omitempty"`
 }
 
 func runtimeProvider(job *ClaimedSession) string {
@@ -575,6 +580,17 @@ func writeSessionMetaRecord(scratch string, job *ClaimedSession, execDir, layout
 		PreviousWorkDir:      previousWorkDir,
 		ArrivedWithHistory:   arrived,
 		Title:                job.Title,
+		NoMachineLogin:       job.NoMachineLogin,
+		NoMachineSetup:       job.NoMachineSetup,
+	}
+	if meta.NoMachineLogin {
+		// The Commit button can still use the session checkout after its run directory is pruned.
+		// Look up that checkout directly because execDir can be a subdirectory or a shared checkout.
+		if gitDir, _ := checkoutGitDirs(filepath.Join(worktreesDir(), job.SessionID)); gitDir != "" {
+			if err := writeFileAtomically(filepath.Join(gitDir, noMachineLoginMarker), nil, 0o600); err != nil {
+				logln("session", job.SessionID, "could not record noMachineLogin in its checkout:", err)
+			}
+		}
 	}
 	if b, err := json.Marshal(meta); err == nil {
 		_ = writeFileAtomically(filepath.Join(scratch, "meta.json"), b, 0o644)
@@ -624,7 +640,8 @@ func writeFileAtomically(path string, data []byte, perm os.FileMode) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(tmpPath, path); err != nil {
+	// A Windows virus scanner holds a file just written for a moment, which refuses the rename.
+	if err := retryWhileFileBusy(func() error { return os.Rename(tmpPath, path) }); err != nil {
 		return err
 	}
 	ok = true
@@ -1406,6 +1423,10 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 			lastErrMu.Lock()
 			lastTurnFailure, lastTurnAdmission = req.Failure, req.Admission
 			lastErrMu.Unlock()
+		}
+		// Every engine's completion of a turn in a worktree passes here, so this is where it names the default target.
+		if req.IsolationStatus != "" {
+			req.DefaultMergeTarget = defaultMergeTargetForWT(job.WT)
 		}
 		// Kept before anything else: the flush below sends no completion when it fails, and a runner that
 		// stops, or is killed, before the control plane answers leaves it to its next process.

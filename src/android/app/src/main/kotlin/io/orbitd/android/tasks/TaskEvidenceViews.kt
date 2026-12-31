@@ -25,6 +25,8 @@ import io.orbitd.android.cards.LocalEvidenceFiles
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.*
 import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.navigation.OrbitRoute
+import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.text.LocalReaderResources
 import io.orbitd.android.text.ReaderResources
 import io.orbitd.android.i18n.LocalOrbitL10n
@@ -101,7 +103,7 @@ private fun EvidenceChecks(row: JsonObject, kept: (JsonObject) -> Boolean) {
 /** Everything one version submitted, whole: a sheet from the bottom, as the Evidence files page it opens. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun TaskEvidenceDetails(app: OrbitApplication, handle: SessionHandle, task: String, row: JsonObject, close: () -> Unit) {
+internal fun TaskEvidenceDetails(app: OrbitApplication, handle: SessionHandle, task: String, row: JsonObject, open: (OrbitRoute) -> Unit, close: () -> Unit) {
     val l10n = LocalOrbitL10n.current
     val words = TaskDetailWords(l10n)
     val revision = evidenceRevision(row)
@@ -119,7 +121,7 @@ internal fun TaskEvidenceDetails(app: OrbitApplication, handle: SessionHandle, t
             HorizontalDivider()
             LazyColumn(Modifier.fillMaxWidth().fillMaxHeight().testTag("task-evidence-page"), contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                item { Text(TaskDetailLogic.evidenceMeta(row, { iso -> iso?.let { TaskTime.relative(it, l10n = l10n) }.orEmpty() }, l10n),
+                item { Text(TaskDetailLogic.evidenceMeta(row, { iso -> iso?.let { TaskTime.relative(it, l10n = l10n) }.orEmpty() }, l10n, LocalAccounts.current.reader),
                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 fun part(title: String, content: @Composable () -> Unit) = item(key = title) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -138,6 +140,6 @@ internal fun TaskEvidenceDetails(app: OrbitApplication, handle: SessionHandle, t
                 if (has("TOOL_CALL")) part(words.evidenceRunsTitle) { EvidenceChecks(row) { it.text("kind") == "TOOL_CALL" } }
             }
         }
-        if (files.openCard != null) EvidenceFilesSheet(files, task, revision, row.objects("citations"), resources)
+        if (files.openCard != null) EvidenceFilesSheet(files, task, revision, row.objects("citations"), resources, open)
     }
 }

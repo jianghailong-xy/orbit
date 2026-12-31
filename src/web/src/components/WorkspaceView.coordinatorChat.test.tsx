@@ -14,6 +14,8 @@ import {
   COORDINATOR_CHAT_PLACEHOLDER,
   EXCEPTION_CHAT_PREFIX,
   MERGE_CHAT_PREFIX,
+  QUESTION_CHAT_PREFIX,
+  coordinatorChatPath,
 } from '../lib/coordinatorChat';
 import type { StandardSetConfirmationStanding } from '../lib/acceptanceConfirmation';
 import { ACCEPTANCE_PLAN_CHANGE_PREFIX } from './AcceptanceConfirmationCard';
@@ -140,6 +142,25 @@ const PROMOTION_ROW: ProjectOpenItemRow = {
   title: 'No word from the runner: Merge check for main',
   taskId: null,
   promotionId: PROMOTION_ID,
+};
+
+/** A question the coordinator put to the owner. */
+const QUESTION_ITEM = '4BLRNxGq7TOI1lIiOh4g1j';
+const QUESTION_ROW: ProjectOpenItemRow = {
+  ...TASK_ROW,
+  itemId: QUESTION_ITEM,
+  kind: 'COORDINATOR_QUESTION',
+  title: 'Coordinator asks: Paste the **public** key here.',
+  detailLine: 'If you don’t answer: k3s stays without a backup.',
+  taskId: null,
+  actions: [],
+  question: {
+    question: 'Paste the **public** key here.',
+    options: [],
+    recommendedOption: null,
+    blocksTaskIds: [],
+    ifUnanswered: 'k3s stays without a backup.',
+  },
 };
 
 /** The exception the blocked merge's MERGE_CHECK opened: the coordinator's. */
@@ -486,6 +507,46 @@ function chatPressOn(card: Element): HTMLButtonElement {
 }
 
 describe('Chat about this in the coordinator conversation', { timeout: 60_000 }, () => {
+  it.each(WIDTHS)('a coordinator question, $width: arms this composer and sends an ordinary turn, answering nothing', async (width) => {
+    narrow = width.narrow;
+    openItems = { needsYou: [QUESTION_ROW], withCoordinator: [], settled: [] };
+    await mount(`/sessions/${COORDINATOR_PUBLIC}`);
+    const anchor = (): Element | null => document.getElementById(`question-${QUESTION_ITEM}`);
+    await waitForUi(() => {
+      expect(anchor(), 'the question is not drawn').not.toBeNull();
+    });
+    if (narrow) await act(async () => anchor()!.querySelector<HTMLButtonElement>('.review-card-preview')!.click());
+    const card = (): Element | null =>
+      narrow ? document.querySelector('.review-card-dialog[data-open] .coordinator-question') : anchor();
+    await waitForUi(() => {
+      expect(card()).not.toBeNull();
+    });
+    await act(async () => chatPressOn(card()!).click());
+    await waitForUi(() => {
+      expect(armedBar()).toBe(`${QUESTION_CHAT_PREFIX}Paste the public key here.`);
+      expect(document.querySelector('.review-card-dialog[data-open]')).toBeNull();
+    });
+
+    await typeAndSend('which key do you mean?');
+    const [sessionId, content] = sendTurnMock.mock.calls[0]!;
+    expect(sessionId).toBe(COORDINATOR_PUBLIC);
+    expect(content).toContain(`About your question to the owner in “${PROJECT_TITLE}”. It is still open: this message is not an answer to it.`);
+    expect(content).toContain('Paste the **public** key here.');
+    expect(content).toContain(`open item ${QUESTION_ITEM}`);
+    expect(content).toContain('which key do you mean?');
+    expect(doorsPressed()).toEqual([]);
+    expect(anchor(), 'the question left with the chat').not.toBeNull();
+  });
+
+  it('a coordinator question chatted about from the project page: arrives armed, at its card', async () => {
+    openItems = { needsYou: [QUESTION_ROW], withCoordinator: [], settled: [] };
+    await mount(coordinatorChatPath(COORDINATOR_PUBLIC, { kind: 'item', row: QUESTION_ROW }));
+    await waitForUi(() => {
+      expect(armedBar()).toBe(`${QUESTION_CHAT_PREFIX}Paste the public key here.`);
+      expect(scrolledTo).toContain(document.getElementById(`question-${QUESTION_ITEM}`));
+    });
+  });
+
   it('task-scoped, escalated: arms this composer with the item, and sends it as an ordinary turn carrying the project, the item, what failed and where it stands — through no door', async () => {
     await mount(`/sessions/${COORDINATOR_PUBLIC}`);
     const card = (): Element | null => mounted().querySelector(`[data-open-item="${TASK_ITEM}"]`);

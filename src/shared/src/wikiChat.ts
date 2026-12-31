@@ -489,6 +489,8 @@ export function wikiChatCardTitle(
   label: string,
   inReview = false,
   t: WikiChatTranslate = wikiChatEnglishT,
+  /** A team's word for the member who applied it; null where the title says "you". */
+  name: string | null = null,
 ): string {
   switch (state) {
     case 'draft':
@@ -498,7 +500,8 @@ export function wikiChatCardTitle(
     case 'changed':
       return t('wiki.chatCardChanged');
     case 'applied':
-      return inReview ? t('wiki.chatCardAppliedInReview') : t('wiki.chatCardApplied');
+      return inReview ? t('wiki.chatCardAppliedInReview')
+        : name ? t('wiki.chatCardAppliedByMember', { name }) : t('wiki.chatCardApplied');
     case 'rewritten':
       return t('wiki.chatCardRewritten');
     case 'discarded':
@@ -690,6 +693,8 @@ export interface WikiChatDraftView {
   replacedBy: string | null;
   decision: 'applied' | 'edited' | 'discarded' | null;
   decidedAt: string | null;
+  /** The person who decided it. Absent on servers that predate the field. */
+  decidedById?: string | null;
   /** When the server queued a rewrite card's sections without a press (design §7.2, option A); null for every other card. */
   autoQueuedAt: string | null;
   /** Why an open rewrite card inside option A's other bounds waits for a press (wikiChatHeldLine); null otherwise. */
@@ -904,6 +909,8 @@ export interface WikiChatProposeAnswer {
   ops: WikiChatDraftOpOutcome[];
   similar: WikiSimilar[];
   rewrites: WikiChatDraftSectionView[];
+  /** WIKI_PRIVATE_SOURCE_NOTICE, when the chat is private in a team. */
+  notice?: string;
 }
 
 /** What wiki_draft answers (contract `agentSurface.chat.draft.returns`). */
@@ -1273,8 +1280,9 @@ export interface WikiDocVersionReason {
   planVersion?: number;
 }
 
-/** "after maintenance", "after <title> merged" … : the reason as a phrase (lower case, as a row reads it). */
-export function wikiDocVersionReason(reason: WikiDocVersionReason, t: WikiChatTranslate = wikiChatEnglishT): string {
+/** "after maintenance", "after <title> merged" … : the reason as a phrase (lower case, as a row reads it). `restorer` is the
+ *  team's word for who restored it, null when that is the reader. */
+export function wikiDocVersionReason(reason: WikiDocVersionReason, t: WikiChatTranslate = wikiChatEnglishT, restorer: string | null = null): string {
   switch (reason.kind) {
     case 'maintenance':
       return t('wiki.chatReasonMaintenance');
@@ -1287,13 +1295,13 @@ export function wikiDocVersionReason(reason: WikiDocVersionReason, t: WikiChatTr
     case 'chat':
       return t('wiki.chatReasonChat', { title: reason.title ?? '' });
     case 'restore':
-      return t('wiki.chatReasonRestore');
+      return restorer ? t('wiki.chatReasonRestoreByMember', { name: restorer }) : t('wiki.chatReasonRestore');
   }
 }
 
 /** See changes' heading: the reason with a capital, and the commit when there is one. */
-export function wikiDocVersionHeading(reason: WikiDocVersionReason, t: WikiChatTranslate = wikiChatEnglishT): string {
-  const phrase = wikiDocVersionReason(reason, t);
+export function wikiDocVersionHeading(reason: WikiDocVersionReason, t: WikiChatTranslate = wikiChatEnglishT, restorer: string | null = null): string {
+  const phrase = wikiDocVersionReason(reason, t, restorer);
   const head = phrase.charAt(0).toUpperCase() + phrase.slice(1);
   return reason.sha ? `${head} · ${reason.sha.slice(0, 7)}` : head;
 }

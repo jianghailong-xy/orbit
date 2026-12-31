@@ -4,9 +4,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { CheckOutlined, CloseOutlined, EditOutlined, FileTextOutlined, RightOutlined } from '@ant-design/icons';
-import { guideObjectLabel, type GuideActionCard, type GuideCheck, type GuideFeedbackCard, type HelpAskPage } from '@orbit/shared';
+import { HELP_ASK_IMAGES, guideObjectLabel, type GuideActionCard, type GuideCheck, type GuideFeedbackCard, type GuideReplyCard, type HelpAskPage } from '@orbit/shared';
 import Markdown from '../Markdown';
-import { SessionComposer } from '../WorkspaceView';
+import { fetchOwnAttachmentObjectUrl, uploadOwnAttachment } from '../../api';
+import { AttachmentImage, AttachmentResolverContext } from '../Transcript';
+import { SessionComposer, useComposerImages, type ComposerImage } from '../WorkspaceView';
 import { forThisPage, routeLabel } from '../../lib/help/drawerArticles';
 import { askAnswerId, useHelpVote } from '../../lib/help/helpFeedback';
 import { useHelpLanguage } from '../../lib/help/helpLanguage';
@@ -25,6 +27,7 @@ import {
   helpAskQuery,
   parseAnswer,
   parseDraft,
+  replyUnder,
   suggestedQuestions,
   type AskExchange,
   type AskSource,
@@ -43,6 +46,7 @@ import { useToast } from '../../lib/toast';
 import { GuideActionView, GuideCommandCard } from './GuideActions';
 import { GuideCheckOfferCard, GuideCheckView } from './GuideChecks';
 import { GuideFeedbackView } from './GuideFeedback';
+import { GuideReplyView } from './GuideReply';
 import './HelpAsk.css';
 
 type ComposerSelection = { start: number; end: number; direction: 'forward' | 'backward' | 'none' };
@@ -53,7 +57,46 @@ export function isCoarsePointer(): boolean {
   return typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
 }
 
-/** The line beside send in every Ask composer: the guide reads, and changes nothing without the owner's approval. */
+/**
+ * The images staged in an Ask's composer (guide-in-ask board 09 part 3): uploaded as they are pasted or dropped, at most
+ * HELP_ASK_IMAGES to a message. The line beside Send says where they go while there are any.
+ */
+function useAskImages(images: ComposerImage[], setImages: Dispatch<SetStateAction<ComposerImage[]>>) {
+  const { t } = useLocale();
+  const toast = useToast();
+  const { addImage, removeImage } = useComposerImages(true, undefined, setImages, { upload: uploadOwnAttachment, imagesOnly: true });
+  // Counted ahead of the render, as one paste can bring several.
+  const shown = useRef(0);
+  const count = useRef(0);
+  shown.current = images.length;
+  count.current = Math.max(count.current, images.length);
+  const add = async (file: File) => {
+    if (count.current >= HELP_ASK_IMAGES) {
+      toast.error(t('common.helpAskTooManyImages', { count: String(HELP_ASK_IMAGES) }));
+      return;
+    }
+    count.current += 1;
+    await addImage(file);
+    // Uploaded, refused or failed: what is staged is what counts again.
+    count.current = shown.current;
+  };
+  const clear = () => {
+    for (const image of images) if (image.previewUrl) URL.revokeObjectURL(image.previewUrl);
+    setImages([]);
+    count.current = 0;
+  };
+  return {
+    ids: images.flatMap((image) => (image.id ? [image.id] : [])),
+    uploading: images.some((image) => image.status === 'uploading'),
+    clear,
+    composer: {
+      images,
+      addImage: add,
+      removeImage: (uid: string) => { removeImage(uid); count.current = Math.max(0, shown.current - 1); },
+      readOnlyLine: t(images.length > 0 ? 'common.helpAskImagesLine' : 'common.helpAskReadOnly'),
+    },
+  };
+}
 
 /**
  * A new conversation in the guide's panel (docs/mocks/guide-in-ask 04 ④; help-center board 02 ①): the guide says
@@ -68,6 +111,8 @@ export function NewAsk({
   pageChip = true,
   draftText,
   onDraftTextChange,
+  draftImages,
+  onDraftImagesChange,
   draftSelection,
   onDraftSelectionChange,
   sending: sendingState,
@@ -86,6 +131,8 @@ export function NewAsk({
   /** Optional owner for drafts that must outlive this component's portal mount. */
   draftText?: string;
   onDraftTextChange?: Dispatch<SetStateAction<string>>;
+  draftImages?: ComposerImage[];
+  onDraftImagesChange?: Dispatch<SetStateAction<ComposerImage[]>>;
   draftSelection?: ComposerSelection;
   onDraftSelectionChange?: (selection: ComposerSelection) => void;
   sending?: boolean;
@@ -123,6 +170,8 @@ export function NewAsk({
   const [localText, setLocalText] = useState(() => (query ?? '').slice(0, HELP_ASK_QUESTION_CHARS));
   const text = draftText ?? localText;
   const setText: Dispatch<SetStateAction<string>> = onDraftTextChange ?? setLocalText;
+  const [localImages, setLocalImages] = useState<ComposerImage[]>([]);
+  const staged = useAskImages(draftImages ?? localImages, onDraftImagesChange ?? setLocalImages);
   const [localSelection, setLocalSelection] = useState<ComposerSelection>({ start: text.length, end: text.length, direction: 'none' });
   const selection = draftSelection ?? localSelection;
   const setSelection = onDraftSelectionChange ?? setLocalSelection;
@@ -159,12 +208,15 @@ export function NewAsk({
   );
   const ask = async (content: string, fromComposer = false) => {
     const words = content.trim();
-    if (!words || sending) return;
+    if (!words || sending || (fromComposer && staged.uploading)) return;
     setSending(true);
     try {
       const surface = handed ? 'article' : pathname === '/help' || pathname.startsWith('/help/') ? 'help-center' : 'drawer';
-      const made = await createHelpAsk({ content: words, page, surface });
-      if (fromComposer) setText((current) => current === content ? '' : current);
+      const made = await createHelpAsk({ content: words, page, surface, ...(fromComposer && staged.ids.length > 0 ? { attachmentIds: staged.ids } : {}) });
+      if (fromComposer) {
+        setText((current) => current === content ? '' : current);
+        staged.clear();
+      }
       void qc.invalidateQueries({ queryKey: ['help', 'ask', 'list'] });
       onAsked(made.id);
     } catch (error) {
@@ -212,8 +264,8 @@ export function NewAsk({
         composerPlaceholder={t('common.helpAskPlaceholder')}
         composerDisabled={false}
         maxLength={HELP_ASK_QUESTION_CHARS}
-        readOnlyLine={t('common.helpAskReadOnly')}
-        canSend={!!text.trim() && !sending}
+        {...staged.composer}
+        canSend={!!text.trim() && !sending && !staged.uploading}
         sending={sending}
         onSend={() => void ask(text, true)}
       />
@@ -247,6 +299,8 @@ export function AskConversation({
   askId,
   draftText,
   onDraftTextChange,
+  draftImages,
+  onDraftImagesChange,
   draftSelection,
   onDraftSelectionChange,
   sending: sendingState,
@@ -259,6 +313,8 @@ export function AskConversation({
   /** Optional owner for drafts that must outlive this component's portal mount. */
   draftText?: string;
   onDraftTextChange?: Dispatch<SetStateAction<string>>;
+  draftImages?: ComposerImage[];
+  onDraftImagesChange?: Dispatch<SetStateAction<ComposerImage[]>>;
   draftSelection?: ComposerSelection;
   onDraftSelectionChange?: (selection: ComposerSelection) => void;
   sending?: boolean;
@@ -277,6 +333,8 @@ export function AskConversation({
   const [localText, setLocalText] = useState('');
   const text = draftText ?? localText;
   const setText: Dispatch<SetStateAction<string>> = onDraftTextChange ?? setLocalText;
+  const [localImages, setLocalImages] = useState<ComposerImage[]>([]);
+  const staged = useAskImages(draftImages ?? localImages, onDraftImagesChange ?? setLocalImages);
   const [localSelection, setLocalSelection] = useState<ComposerSelection>({ start: 0, end: 0, direction: 'none' });
   const selection = draftSelection ?? localSelection;
   const setSelection = onDraftSelectionChange ?? setLocalSelection;
@@ -309,11 +367,12 @@ export function AskConversation({
   const followUp = async () => {
     const sentText = text;
     const words = text.trim();
-    if (!words || composerDisabled || sending) return;
+    if (!words || composerDisabled || sending || staged.uploading) return;
     setSending(true);
     try {
-      const next = await followUpHelpAsk(askId, words);
+      const next = await followUpHelpAsk(askId, words, staged.ids);
       setText((current) => current === sentText ? '' : current);
+      staged.clear();
       qc.setQueryData(helpAskQuery(askId).queryKey, next);
       void qc.invalidateQueries({ queryKey: ['help', 'ask', 'list'] });
     } catch (error) {
@@ -338,6 +397,8 @@ export function AskConversation({
         className="help-ask-scroll help-ask-thread"
         onScroll={({ currentTarget: el }) => { atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}
       >
+        {/* An Ask's images are in the person's own account, whichever one the tab is in. */}
+        <AttachmentResolverContext.Provider value={fetchOwnAttachmentObjectUrl}>
         {exchanges.map((ex, i) => (
           <Exchange
             key={ex.index}
@@ -349,6 +410,9 @@ export function AskConversation({
             checks={checksUnder(checks, exchanges, i)}
             action={actionUnder(data?.actions ?? [], ex)}
             feedback={feedbackUnder(data?.feedback ?? [], ex)}
+            lastFeedbackId={data?.feedback?.at(-1)?.id}
+            reply={replyUnder(data?.replies ?? [], ex)}
+            lastReplyId={data?.replies?.at(-1)?.id}
             pageLabel={data?.page?.label ?? null}
             onOpenArticle={onOpenArticle}
             unknownCause={!!data?.failure && !data.failure.failureKind && i === 0}
@@ -360,6 +424,7 @@ export function AskConversation({
             }
           />
         ))}
+        </AttachmentResolverContext.Provider>
         {conversation.isError && <div className="help-ask-error">{(conversation.error as Error).message || t('common.helpAskReadError')}</div>}
         <div ref={bottom} />
       </div>
@@ -381,8 +446,8 @@ export function AskConversation({
         composerPlaceholder={t('common.helpAskFollowUpPlaceholder')}
         composerDisabled={composerDisabled}
         maxLength={HELP_ASK_QUESTION_CHARS}
-        readOnlyLine={t('common.helpAskReadOnly')}
-        canSend={!!text.trim() && !composerDisabled && !sending}
+        {...staged.composer}
+        canSend={!!text.trim() && !composerDisabled && !sending && !staged.uploading}
         sending={sending}
         onSend={() => void followUp()}
       />
@@ -399,6 +464,9 @@ function Exchange({
   checks,
   action,
   feedback,
+  lastFeedbackId,
+  reply,
+  lastReplyId,
   pageLabel,
   unknownCause,
   onOpenArticle,
@@ -416,6 +484,12 @@ function Exchange({
   action: GuideActionCard | null;
   /** The Send feedback card this answer offered. */
   feedback: GuideFeedbackCard | null;
+  /** The conversation's newest Send feedback card. */
+  lastFeedbackId: string | undefined;
+  /** The reply to a report this answer drafted. */
+  reply: GuideReplyCard | null;
+  /** The conversation's newest drafted reply. */
+  lastReplyId: string | undefined;
   /** What the page this Ask was opened from is called, for the card to name. */
   pageLabel: string | null;
   unknownCause: boolean;
@@ -427,9 +501,15 @@ function Exchange({
   const { vote: verdict, choose: setVerdict } = useHelpVote('answer', askAnswerId(askId, exchange.index));
   const text = exchange.answer;
   const parsed = useMemo(() => (draft ? parseDraft(draft) : parseAnswer(text)), [draft, text]);
+  const sentReport = feedback?.state === 'sent' || reply?.state === 'sent';
   return (
     <div className="help-ask-exchange">
-      <div className="help-ask-question">{exchange.question}</div>
+      <div className="help-ask-question">
+        {exchange.images.length > 0 && (
+          <div className="help-ask-images">{exchange.images.map((id) => <AttachmentImage key={id} id={id} variant="chip" />)}</div>
+        )}
+        {exchange.question}
+      </div>
       {text || (draft && parsed.body) ? (
         <AskAnswer parsed={parsed} onOpenArticle={onOpenArticle} />
       ) : working ? (
@@ -446,15 +526,17 @@ function Exchange({
       ))}
       {exchange.card?.kind === 'copy-command' && <GuideCommandCard card={exchange.card} />}
       {action && <GuideActionView askId={askId} action={action} />}
-      {feedback && <GuideFeedbackView key={feedback.id} askId={askId} card={feedback} pageLabel={pageLabel} />}
-      {last && !working && text && (
+      {feedback && <GuideFeedbackView key={feedback.id} askId={askId} card={feedback} pageLabel={pageLabel} superseded={feedback.id !== lastFeedbackId} />}
+      {reply && <GuideReplyView key={reply.id} askId={askId} card={reply} superseded={reply.id !== lastReplyId} />}
+      {/* Under a sent report it would read as "is the bug fixed?". */}
+      {last && !working && text && !sentReport && (
         <div className="help-ask-verdict">
           <span>{t('common.helpAskDidThisAnswer')}</span>
           <button type="button" aria-pressed={verdict === 'yes'} onClick={() => setVerdict('yes')}>{t('common.helpYes')}</button>
           <button type="button" aria-pressed={verdict === 'no'} onClick={() => setVerdict('no')}>{t('common.helpNo')}</button>
         </div>
       )}
-      {last && !working && (unknownCause || verdict === 'no') && stillStuck}
+      {last && !working && (unknownCause || (verdict === 'no' && !sentReport)) && stillStuck}
     </div>
   );
 }

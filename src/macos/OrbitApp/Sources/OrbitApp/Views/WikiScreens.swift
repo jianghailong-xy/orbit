@@ -210,10 +210,10 @@ struct WikiHomePlaceholder: View {
     }
 }
 
-/// The Wiki of an account with no wiki (mock 41 ⑧): the same card, whose first step makes one. A wiki describes a
-/// repository, so with no workspace on one there is nothing to offer yet and the step says so — once the workspaces are
-/// read, so a first look does not say it of an account that has them. While Trash holds a wiki, the page says so and
-/// opens it (docs/mocks/wiki-trash): with no wiki left, that is the one way back to it.
+/// The Wiki of an account with no wiki (mock 41 ⑧): the same card, whose first step makes one. A wiki is made from a
+/// workspace, so with none there is nothing to offer yet and the step says so — once the workspaces are read, so a
+/// first look does not say it of an account that has them. While Trash holds a wiki, the page says so and opens it
+/// (docs/mocks/wiki-trash): with no wiki left, that is the one way back to it.
 struct WikiFirstStartScreen: View {
     @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
@@ -222,7 +222,7 @@ struct WikiFirstStartScreen: View {
     @State private var creating = false
 
     var body: some View {
-        let workspaces = model.wikiWorkspacesLoading || model.wikiWorkspaceChoices.contains { $0.repository != nil }
+        let workspaces = model.wikiWorkspacesLoading || !model.wikiWorkspaceChoices.isEmpty
         WikiFirstStartPage(card: WikiStartLogic.firstCard(workspaces: workspaces, l10n: l10n), trashed: wiki.trash.count,
                            openTrash: { model.push(.wikiTrash) }) { _ in creating = true }
             .sheet(isPresented: $creating) { WikiCreateSheet(wiki: wiki) }

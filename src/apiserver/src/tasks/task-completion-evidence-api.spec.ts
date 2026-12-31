@@ -20,7 +20,7 @@ test('user REST submit derives actor from auth and forwards the required source 
   const controller = new TaskCompletionEvidenceController(evidence as never);
 
   assert.deepEqual(await controller.submit(
-    { userId: OWNER, email: 'n10@invalid.test' },
+    { ownerId: OWNER, actorId: OWNER, email: 'n10@invalid.test' },
     TASK,
     { sourceSessionId: SESSION, evidence: { exitCode: 0 }, idempotencyKey: 'turn-1' },
   ), { id: 'evidence-1' });
@@ -30,7 +30,7 @@ test('user REST submit derives actor from auth and forwards the required source 
     { type: CreatorType.USER, id: OWNER },
     { sourceSessionId: SESSION, evidence: { exitCode: 0 }, idempotencyKey: 'turn-1' },
   ]);
-  assert.deepEqual(await controller.list({ userId: OWNER, email: 'n10@invalid.test' }, TASK), [
+  assert.deepEqual(await controller.list({ ownerId: OWNER, actorId: OWNER, email: 'n10@invalid.test' }, TASK), [
     { id: 'evidence-1' },
   ]);
   assert.deepEqual(calls[1], [OWNER, TASK]);
@@ -55,7 +55,7 @@ test('legacy comment import is a distinct authenticated user call, never a comme
   };
 
   assert.deepEqual(await controller.importLegacyComment(
-    { userId: OWNER, email: 'n8@invalid.test' },
+    { ownerId: OWNER, actorId: OWNER, email: 'n8@invalid.test' },
     TASK,
     dto,
   ), { id: 'legacy-evidence-1' });
@@ -121,7 +121,7 @@ test('the app decides through the same service call, naming the session instead 
     resolveAgentCreator: async () => ({ type: CreatorType.AGENT, id: WORKSPACE }),
   } as never);
 
-  await user.decide({ userId: OWNER, email: 'n10@invalid.test' }, TASK, {
+  await user.decide({ ownerId: OWNER, actorId: OWNER, email: 'n10@invalid.test' }, TASK, {
     decidingSessionId: SESSION,
     evidenceRevision: '2',
     decision: 'CONFIRM',
@@ -151,16 +151,17 @@ test('the pending queue refuses to answer without the session it would be read f
   const controller = new PendingEvidenceJudgmentsController(evidence as never);
 
   assert.deepEqual(
-    await controller.pending({ userId: OWNER, email: 'n10@invalid.test' }, SESSION),
+    await controller.pending({ ownerId: OWNER, actorId: OWNER, email: 'n10@invalid.test' }, SESSION),
     { count: 0, pending: [] },
   );
-  assert.deepEqual(calls, [[OWNER, SESSION]]);
+  const asked = [{ ownerId: OWNER, people: [OWNER] }, SESSION];
+  assert.deepEqual(calls, [asked]);
   // Not optional, and not defaulted to "whoever is signed in": every row says whether THIS session
   // may answer it, so a queue read for nobody could only report questions it could not place.
   // The handler is async (it answers 304 itself), so the refusal arrives as a rejection.
   await assert.rejects(
-    () => controller.pending({ userId: OWNER, email: 'n10@invalid.test' }, undefined),
+    () => controller.pending({ ownerId: OWNER, actorId: OWNER, email: 'n10@invalid.test' }, undefined),
     BadRequestException,
   );
-  assert.deepEqual(calls, [[OWNER, SESSION]], 'the refused read reached no service call');
+  assert.deepEqual(calls, [asked], 'the refused read reached no service call');
 });

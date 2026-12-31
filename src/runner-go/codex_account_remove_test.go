@@ -229,21 +229,18 @@ func hangUpOnFakeCodexSignIn(t *testing.T, h *codexLoginHarness, account string)
 	h.relay.wg.Wait()
 }
 
-// waitSlotGone waits for a slot to leave this machine, up to a deadline. The reclaim runs in the
-// sign-in's own teardown, after the report a test has already waited for.
-func waitSlotGone(t *testing.T, id string) {
+// waitSlotGone waits for a sign-in to end, up to a deadline, and holds that its slot left this
+// machine with it. The reclaim runs in the sign-in's own teardown, after the report a test has
+// already waited for, and takes the slot's directory before its record: a directory that is gone
+// does not say the reclaim is over, the run being finished does.
+func waitSlotGone(t *testing.T, run *loginRun, id string) {
 	t.Helper()
-	deadline := time.Now().Add(20 * time.Second)
-	for {
-		if codexRemoveSlotHome(t, id) == "" {
-			assertSlotGone(t, id)
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("slot %s is still on the machine", id)
-		}
-		time.Sleep(20 * time.Millisecond)
+	select {
+	case <-run.finished:
+	case <-time.After(20 * time.Second):
+		t.Fatalf("the sign-in that added slot %s has not ended", id)
 	}
+	assertSlotGone(t, id)
 }
 
 // "+ Account" that fails, is given up on, or times out leaves nothing behind: the slot the attempt
@@ -364,7 +361,7 @@ func TestCodexAccountSlotRemoveTakesBackTheSlotOfAnEarlierAttemptStillRunning(t 
 	if failed := h.waitReport(t, "attempt-1", loginFailed); failed.Account != first {
 		t.Fatalf("the failure names account %q, want %q", failed.Account, first)
 	}
-	waitSlotGone(t, first)
+	waitSlotGone(t, run, first)
 	if got := addedSlotIDs(t); len(got) != 1 || got[0] != second {
 		t.Fatalf("accounts on the machine = %v, want the second attempt's %q alone", got, second)
 	}

@@ -23,6 +23,7 @@ import { cardAgo } from '../lib/cardAgo';
 import { useLocale } from '../lib/locale';
 import { sameResourceId } from '../lib/watches';
 import { rememberRulesFor } from './ApprovalPanel';
+import { AnsweredBy, useWaitingOn } from './accounts/WorkInCharge';
 import { CardActionButton, CardActions } from './CardAction';
 import { scheduleErrorText } from './ScheduleCards';
 import './OwnerRequest.css';
@@ -64,9 +65,14 @@ interface Drawn {
  * run's approval with Always allow, and a run's request for a wider envelope. Each is answered through the door of
  * what it points at, not the generic done / decline: only a failure is the owner's to dismiss here.
  */
-export function ScheduleWaitingCard({ request, now = Date.now() }: { request: OwnerRequest; now?: number }): JSX.Element {
+export function ScheduleWaitingCard(props: { request: OwnerRequest; now?: number }): JSX.Element {
+  return <AnsweredBy decider={props.request.decider}><ScheduleWaitingBody {...props} /></AnsweredBy>;
+}
+
+function ScheduleWaitingBody({ request, now = Date.now() }: { request: OwnerRequest; now?: number }): JSX.Element {
   const { t } = useLocale();
   const qc = useQueryClient();
+  const waitingOn = useWaitingOn();
   const navigate = useNavigate();
   const timezone = viewerTimezone();
   const scheduleId = request.scheduleId ?? '';
@@ -231,7 +237,7 @@ export function ScheduleWaitingCard({ request, now = Date.now() }: { request: Ow
     <section className="owner-request-card" id={`owner-request-${request.id}`} data-kind={request.kind}>
       <header className="owner-request-head">
         <span className="owner-request-dot" aria-hidden="true" />
-        <span className="owner-request-waiting">{t('sessions.ownerRequestWaitingOnYou')}</span>
+        <span className="owner-request-waiting">{waitingOn}</span>
         <span className="owner-request-age">{cardAgo(request.createdAt, now, t)}</span>
       </header>
       <div className="owner-request-body">

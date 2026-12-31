@@ -32,7 +32,7 @@ import { returnQueuedTurns } from './project-open-item';
 // onto the session is RECORDED on the task by the door's caller, in the same transaction, through
 // `recordDispatchRefusal` — and that module reads `hasResolvedSource` from this one.
 import type { RefusedRunSource } from '../tasks/task-dispatch-refusal';
-import { branchName, LANDED_RESULTS, receiptTargetBranches } from './project-criterion-landing';
+import { branchName, LANDED_RESULTS, LIVE_BINDING_WHERE, receiptTargetBranches } from './project-criterion-landing';
 import {
   candidateCommitSelector,
   forkReason,
@@ -224,9 +224,10 @@ export async function decideSessionSource(
   if (!task) return LEGACY_DECISION;
   // `slot = 'primary'` is v1's one-codebase-per-task MVP (§14 trade-off 1). The column exists so a
   // second binding is expressible in the data model; only this filter keeps v1 to one.
+  // A binding whose project's folder is not a git repository is none: its tasks start in the folder (SR5).
   const codebase = task.projectId
     ? await prisma.projectCodebase.findFirst({
-        where: { projectId: task.projectId, slot: 'primary' },
+        where: { projectId: task.projectId, ...LIVE_BINDING_WHERE },
         select: {
           id: true,
           canonicalRepoUrl: true,
@@ -296,7 +297,8 @@ export async function decideSessionSource(
 /**
  * Row PF's input, or null for a task that was not forked. The forking session's title is read only
  * for SR18's sentence, and a session deleted since leaves the fork intact and the title unknown:
- * the task's own columns are the fact, and no foreign key ties them to that row.
+ * the task's own columns are the fact, and no foreign key ties them to that row. In a team the
+ * sentence says no title: it is kept on the run, whose readers may not see the session it names.
  */
 async function forkInput(
   prisma: PrismaService,
@@ -305,11 +307,11 @@ async function forkInput(
   if (task.forkSha == null || task.forkSessionId == null) return null;
   const forking = await prisma.session.findUnique({
     where: { id: task.forkSessionId },
-    select: { title: true },
+    select: { title: true, owner: { select: { kind: true } } },
   });
   return {
     sessionId: task.forkSessionId,
-    sessionTitle: forking?.title ?? null,
+    sessionTitle: forking?.owner?.kind === 'TEAM' ? null : forking?.title ?? null,
     sha: task.forkSha,
     includesUncommitted: task.forkIncludesUncommitted === true,
   };
@@ -377,6 +379,11 @@ type PrerequisiteCommit = { taskId: string; commitSha: string; kind: string };
  * on the pinned commit, and the last task of a chain could never start. Its `source_sha` is the
  * commit the task landed on this line: the same one its own landing receipt names.
  *
+ * And except an upstream receipt of work the line already has a landing of, which adds nothing to it. A
+ * landing candidate's receipt keeps the line receipt's own `source_sha` (landing-candidate-receipts.ts):
+ * the task branch's commit from before the line rebased it, which no branch holds. Requiring that one
+ * refused every dependent for good (2026-12-30), since no sync ever brings it in.
+ *
  * A prerequisite with no such receipt contributes NOTHING rather than a refusal, and that is safe
  * here for one reason only: §2.5 J9 will not let this task be dispatched at all while a code
  * prerequisite of it has not landed. The sweep, the run queue and Run Now read that predicate, so
@@ -406,7 +413,10 @@ async function prerequisiteLandingCommits(
     },
   });
   const integration = branchName(codebase.integrationRef);
+  const onLine = receipts.filter((receipt) => receipt.targetBranch === integration && receipt.result === 'MERGED');
   const checkpoints = receipts.flatMap((receipt): PrerequisiteCommit[] => {
+    if (receipt.targetBranch !== integration && onLine.some((line) => line.taskId === receipt.taskId
+      && line.targetShaAfter && [line.sourceSha, line.targetShaAfter].includes(receipt.sourceSha))) return [];
     const promotion = receipt.sourceBranch === integration && receipt.targetBranch !== integration;
     const commitSha = receipt.result === 'MERGED' && !promotion
       ? receipt.targetShaAfter

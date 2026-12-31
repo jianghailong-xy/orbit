@@ -433,7 +433,7 @@ struct SandboxesSettingsPage: View {
                     .font(.orbitLabel.weight(.medium))
                     .monospacedDigit()
                 Spacer(minLength: 8)
-                if live {
+                if live, model.accounts.mayWork {
                     Button(l10n.t(OrbitL10n.Settings.sandboxesStop)) { pendingStop = row }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
@@ -544,7 +544,7 @@ struct SandboxesSettingsPage: View {
                 .font(.orbitLabel)
                 .foregroundStyle(Color.accentColor)
 
-                if !row.deleted {
+                if !row.deleted, model.accounts.mayWork {
                     OrbitMenu(align: .trailing, minWidth: 180) {
                         if isQueued {
                             OrbitMenuAction(l10n.t(OrbitL10n.Settings.sandboxesStopWaiting), systemImage: "stop.circle") {
@@ -579,7 +579,7 @@ struct SandboxesSettingsPage: View {
         .padding(.vertical, 4)
         .opacity(busy ? 0.55 : 1)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            if !row.deleted {
+            if !row.deleted, model.accounts.mayWork {
                 Button(l10n.t(OrbitL10n.Settings.sandboxesDeleteConfirm), role: .destructive) {
                     pendingDelete = row
                 }

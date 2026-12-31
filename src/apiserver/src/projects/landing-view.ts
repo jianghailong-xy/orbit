@@ -10,7 +10,9 @@ import type {
 import { Prisma } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service';
+import { runnersIn } from '../runners/added-runner';
 import { hydrateLandingCandidateDtos, type LandingCandidateHydrationRow } from './landing-candidate-dto';
+import { candidateHolds, personReading } from './landing-hold-view';
 import { readInFlightJobs } from './project-integration-line';
 import { pushBoundaryPassed } from './project-integration-job';
 import { readLandingTimeline } from './landing-timeline';
@@ -39,6 +41,7 @@ export async function readLandingView(
   prisma: PrismaService,
   ownerId: string,
   landingSessionId: string,
+  personId = ownerId,
 ): Promise<SessionLandingView<Date> | null> {
   const landing = await prisma.projectLanding.findFirst({
     where: { sessionId: landingSessionId, ownerId },
@@ -111,7 +114,7 @@ export async function readLandingView(
 
   const [runner, sourceSession, jobRows] = await Promise.all([
     job?.runnerId
-      ? prisma.runner.findFirst({ where: { id: job.runnerId, ownerId }, select: { name: true } })
+      ? prisma.runner.findFirst({ where: { id: job.runnerId, ...runnersIn(ownerId) }, select: { name: true } })
       : Promise.resolve(null),
     // 0424: `job.session_id` is a history reference with no relation. A purged source session is
     // the NULL the column's old writer would have produced, never a 404 or a 500.
@@ -147,7 +150,7 @@ export async function readLandingView(
   const timeline = await readLandingTimeline(prisma, landing);
 
   const candidateDto = candidateRow
-    ? await buildLandingViewCandidateDto(prisma, ownerId, candidateRow, landing.sessionId, pullRequestRow)
+    ? await buildLandingViewCandidateDto(prisma, ownerId, candidateRow, landing.sessionId, pullRequestRow, personId)
     : null;
 
   const checks = Array.isArray(job?.checks)
@@ -215,6 +218,7 @@ async function buildLandingViewCandidateDto(
   candidateRow: LandingCandidateHydrationRow,
   landingSessionId: string,
   pullRequestRow: Parameters<typeof pullRequestViewOf>[0] | null,
+  personId: string,
 ): Promise<ProjectLandingCandidateDto> {
   const pullRequestById = new Map<string, NonNullable<ProjectLandingCandidateDto['pullRequest']>>();
   if (candidateRow.pullRequestId && pullRequestRow) {
@@ -223,6 +227,7 @@ async function buildLandingViewCandidateDto(
   const [dto] = await hydrateLandingCandidateDtos(prisma, ownerId, [candidateRow], {
     landingSessionIdById: new Map([[candidateRow.landingId, landingSessionId]]),
     pullRequestById,
+    holdById: await candidateHolds(prisma, ownerId, [candidateRow], () => personReading(prisma, ownerId, personId)),
   });
   return dto!;
 }

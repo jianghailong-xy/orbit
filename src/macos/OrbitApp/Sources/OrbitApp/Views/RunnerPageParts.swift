@@ -169,6 +169,8 @@ struct RunnerChevron: View {
 /// own colour (the Codex pool page's head, with a machine for a mark).
 struct RunnerMachineTile: View {
     let presence: RunnerPageFormat.Presence
+    /// A Cloud Machine wears the cloud its row in the list does.
+    var cloud = false
 
     var body: some View {
         RoundedRectangle(cornerRadius: 15, style: .continuous)
@@ -177,7 +179,7 @@ struct RunnerMachineTile: View {
                                  startPoint: .topLeading, endPoint: .bottomTrailing))
             .frame(width: 56, height: 56)
             .overlay {
-                Image(systemName: "desktopcomputer")
+                Image(systemName: cloud ? "cloud" : "desktopcomputer")
                     .font(.title2)
                     .foregroundStyle(Color.white)
             }
@@ -378,6 +380,7 @@ struct RunnerCapsule<Label: View>: View {
 /// window closest to its limit — with several accounts, that of the one a new session starts on, named.
 struct RunnerEngineRow: View {
     @Environment(\.l10n) private var l10n
+    @Environment(\.machineAccess) private var access
     let health: RunnerEngineHealth
     let runner: Runner
     let offline: Bool
@@ -411,7 +414,7 @@ struct RunnerEngineRow: View {
                         // On a machine blocked for the Claude region no Claude sign-in starts: the page
                         // draws Check Again under this row instead, a press of its own.
                         if !RunnerPageFormat.claudeRegionBlocked(runner, engine: health.engine) {
-                            RunnerCapsule(enabled: !offline) { Text(RunnerPageCopy.signIn(l10n)) }
+                            RunnerCapsule(enabled: !offline && access.signsIn) { Text(RunnerPageCopy.signIn(l10n)) }
                         }
                     } else if !RunnerPageFormat.claudeRegionBlocked(runner, engine: health.engine),
                               !(health.engine == CursorRuntime.engine

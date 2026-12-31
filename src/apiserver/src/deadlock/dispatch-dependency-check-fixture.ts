@@ -137,8 +137,14 @@ export const COUNT_INCOMPLETE_PREREQUISITES = `
      AND prerequisite."owner_id" = $2::uuid
      AND prerequisite."status"::text <> 'DONE'`;
 
-/** `TasksService.addDependency`: rank 10, then the edge. Nothing else since 0132. */
-export const LOCK_OWNER_GRAPH = 'SELECT "id" FROM "user" WHERE "id" = $1::uuid FOR UPDATE';
+/**
+ * `TasksService.addDependency`: the owner graph mutex, then the edge. The mutex is `lockOwnerTaskGraph`'s two
+ * statements, in order: the user row (rank 10), then the `account` row every owner key checks (rank 12).
+ */
+export const LOCK_OWNER_GRAPH = [
+  'SELECT "id" FROM "user" WHERE "id" = $1::uuid FOR NO KEY UPDATE',
+  'SELECT "id" FROM "account" WHERE "id" = $1::uuid FOR UPDATE',
+];
 export const INSERT_EDGE = `
   INSERT INTO "task_dependency" ("id", "task_id", "depends_on_task_id")
   VALUES (gen_random_uuid(), $1::uuid, $2::uuid)`;

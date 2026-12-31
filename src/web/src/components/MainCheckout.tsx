@@ -27,6 +27,7 @@ import {
   type MainCheckoutRepoHealth,
   type MainCheckoutResultNotice,
 } from '@orbit/shared';
+import { heldWork } from '../lib/landingHold';
 import {
   askAboutChanges,
   askCombine,
@@ -236,7 +237,9 @@ export function MainCheckoutResultRow({
   const r = notice.result;
   // The target session's title is only in the server's words: `into the worktree of “…”`.
   const targetTitle = /into the worktree of “([\s\S]*?)”\. /.exec(notice.notice)?.[1];
-  const line = mainCheckoutResultLine(r, { sessionId: host?.sessionId, targetTitle, isolated }, t);
+  const line = mainCheckoutResultLine(r, {
+    sessionId: host?.sessionId, targetTitle, isolated, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  }, t);
   // A missing git identity is asked for under its line, until a set_identity written after it saved one.
   const asksIdentity =
     r.code === 'GIT_IDENTITY_MISSING' &&
@@ -284,6 +287,20 @@ export function MainCheckoutResultRow({
       </span>
     </div>
   );
+  const later = transcript.results.some((x) => seq !== undefined && x.seq > seq && x.result.kind === 'push' && x.result.root === r.root);
+  if (r.code === 'BRANCH_HELD' && answerer?.pushAnyway && answerer.actionsSupported && !later) {
+    return (
+      <>
+        {row}
+        <div className="mck-push-anyway">
+          <span>{mainCheckoutPushCost(r, t)}</span>
+          <button type="button" className="mck-btn" disabled={!!answerer.inFlight} onClick={answerer.pushAnyway}>
+            {t('projects.holdPushAnyway')}
+          </button>
+        </div>
+      </>
+    );
+  }
   if (!asksIdentity) return row;
   return (
     <>
@@ -291,6 +308,14 @@ export function MainCheckoutResultRow({
       <MainCheckoutIdentityForm result={r} retry={notice.retry!} host={answerer!} />
     </>
   );
+}
+
+/** What pushing to a held branch costs the landing that holds it. */
+export function mainCheckoutPushCost(r: MainCheckoutActionResult, t: ReturnType<typeof useLocale>['t']): string {
+  const upstream = r.upstream ?? '';
+  return t('projects.holdPushCost', {
+    branch: upstream.slice(upstream.indexOf('/') + 1), work: heldWork(r.heldFor ?? { title: null, private: false }, t),
+  });
 }
 
 /** Under a GIT_IDENTITY_MISSING line: git's name and email for that repository, empty unless git already has one of them

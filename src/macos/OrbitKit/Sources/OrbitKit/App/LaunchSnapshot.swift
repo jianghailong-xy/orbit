@@ -18,14 +18,17 @@ public struct LaunchSnapshot: Codable, Equatable, Sendable {
     /// The Open sessions (`GET /sessions?view=open`): the session list's rows, the needs-you banner
     /// and the workspace rows' badges.
     public var openSessions: [Session]
+    /// Every account the person is in, for the drawer's top row. Absent from a file an older version wrote.
+    public var accounts: [AccountSummary]?
 
     public init(user: User?, agents: [Agent], runnerNames: [String: String], runnerOrder: [String],
-                openSessions: [Session]) {
+                openSessions: [Session], accounts: [AccountSummary]? = nil) {
         self.user = user
         self.agents = agents
         self.runnerNames = runnerNames
         self.runnerOrder = runnerOrder
         self.openSessions = openSessions
+        self.accounts = accounts
     }
 
     /// The workspace a cold launch shows before its fetch answers: the remembered one while this
@@ -109,12 +112,15 @@ public struct LaunchSnapshotStore: Sendable {
 
     /// Application Support/Orbit/Launch/<host>.json — scoped per instance, as the transcripts are
     /// (`ConsoleRegistry.defaultStore`), so two servers never share one.
-    public static func defaultStore(for baseURL: URL) -> LaunchSnapshotStore {
+    ///
+    /// A team's has the account's id after the host: each account opens on its own lists.
+    public static func defaultStore(for baseURL: URL, account: String? = nil) -> LaunchSnapshotStore {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
         let ok = Set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.")
         let host = String((baseURL.host ?? "default").map { ok.contains($0) ? $0 : "_" })
-        return LaunchSnapshotStore(file: support.appendingPathComponent("Orbit/Launch/\(host).json"))
+        let file = account.map { "\(host)~\(PublicID.storageKey($0))" } ?? host
+        return LaunchSnapshotStore(file: support.appendingPathComponent("Orbit/Launch/\(file).json"))
     }
 
     public func load() -> LaunchSnapshot? {

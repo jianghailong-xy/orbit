@@ -36,8 +36,9 @@ function makeController(target: Record<string, unknown> | null, refuse = false) 
     },
   } as unknown as PrismaService;
   const runners = {
+    // Its last argument is who asked, for a team's audit log (accounts/team-audit.pg.spec.ts).
     startInstall: async (...args: unknown[]) => {
-      seen.calls.push(['startInstall', ...args]);
+      seen.calls.push(['startInstall', ...args.slice(0, 3)]);
       return PENDING_INSTALL;
     },
     startEngineUpdate: async (...args: unknown[]) => {

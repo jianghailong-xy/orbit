@@ -53,6 +53,74 @@ Then validate and recreate the gateway:
 docker exec orbit-gateway nginx -t && docker compose up -d --wait --no-deps gateway
 ```
 
+## China preview alias
+
+For Orbit's dual-domain deployment, keep `sandbox.preview.domain` set to `orbitd.app`.
+After migration 2484 the API records the first successful sign-in on `orbitd.work` or `orbitd.io` for each account,
+including existing accounts on their next sign-in. Both main sites must preserve the browser's Host
+through to the API. For Google and Apple, the ticket exchange host determines the site. Check that the
+configured OAuth callback returns the browser to the intended site. Unknown hosts and token refreshes leave the field unchanged.
+
+### Fixed origin through ESA and Cloudflare Tunnel
+
+Keep the ordinary `*.orbitd.app` listener from [Switching it on](#switching-it-on). Use the current
+`http/preview.conf.example` when rendering it, including the HTTPS scheme map for the private hop.
+Do not add `*.orbitd.cn` to the public listener. This setup assumes the [private tunnel network](#behind-a-cloudflare-tunnel)
+and its `trusted-proxies/cloudflare.conf` are already installed. If the tunnel IP differs from
+`10.251.7.3`, update both references in `http/esa.conf` and the trust file to the same fixed IP.
+
+1. Route `cn-origin.orbitd.app` through cloudflared to `http://gateway:80`, keeping that Host.
+   Set ESA's HTTPS origin address, SNI and Host to `cn-origin.orbitd.app`. Serve `*.orbitd.cn`
+   over HTTPS. Both providers must bypass caching, preserve cookies, query strings, Origin and
+   WebSocket upgrades, and pass redirects back to the browser. Disable origin redirect following.
+2. Configure ESA to **overwrite** the following request headers on every origin request, including
+   `/.orbit/*`. Never append to client input. Restrict the secret to this origin.
+
+   | Header | Value |
+   | --- | --- |
+   | `X-Orbit-Original-Host` | Original lowercase hostname, one label under `orbitd.cn`, without a port |
+   | `X-Orbit-Client-IP` | Single visitor IPv4 or IPv6 address from ESA's connection metadata |
+   | `X-Orbit-ESA-Key` | Independent random 64-character hex secret shared with the gateway |
+
+3. Save the secret in the mounted listener directory. Use a password manager to generate and retain it.
+   The following Bash commands read it without echoing it. Keep `nginx -T` output private because it
+   includes the key. Run from the deployment root after rendering the current preview listener.
+
+   ```bash
+   (
+     set -eu
+     set +x
+     cd gateway/preview-listener
+     umask 077
+     read -rsp 'ESA origin key (64 hex characters): ' key
+     echo
+     [[ $key =~ ^[0-9a-fA-F]{64}$ ]] || exit 1
+     printf 'set $orbit_esa_key %s;\n' "$key" > esa-key.inc
+     chmod 600 esa-key.inc
+     cp server/esa.conf.example server/esa.conf
+     cp http/esa.conf.example http/esa.conf
+     docker exec orbit-gateway nginx -t
+     docker exec orbit-gateway nginx -s reload
+   )
+   ```
+
+The exact origin listener checks the tunnel peer and secret before forwarding to `127.0.0.1:18082`.
+Leave this port unpublished. It reuses the normal preview authorization, rate limits and edge target
+with the restored hostname and visitor IP. The three ESA headers are stripped before forwarding.
+The API returns `.cn` links for `orbitd.work` accounts automatically. Existing `.app` links keep working.
+
+**Verification.** Run `python3 scripts/runner-link/gateway-esa-check.py` with nginx on PATH on an
+isolated Linux host (loopback ports 18080–18083). This uses stand-in API and edge servers.
+On the live path, verify that direct access to the fixed origin without a key returns 403,
+then open the same private preview through each domain. The alias should challenge through
+`https://orbitd.work` and each hostname must require its own grant. Check a public service,
+a WebSocket upgrade to 101, and distinct visitor IPs from two networks. A 403 from the ingress
+indicates a peer or key mismatch. A 400 indicates a missing or invalid original host or visitor IP.
+
+**Rollback.** Move `http/esa.conf` and `server/esa.conf` out of the `*.conf` globs, then test and
+reload nginx. This disables the fixed origin. The API will continue returning `.cn` links for
+work accounts, so keep the existing `.app` addresses available during recovery.
+
 ## Behind a Cloudflare tunnel
 
 Where `*.PREVIEW_DOMAIN` reaches the gateway through a tunnel (`http://gateway:80` in the tunnel's configuration), the

@@ -56,7 +56,16 @@ import io.orbitd.android.composer.ManagedRunner
 import io.orbitd.android.composer.NewWorkspaceCopy
 import io.orbitd.android.composer.rememberManagedRunner
 import androidx.compose.runtime.saveable.rememberSaveable
+import io.orbitd.android.core.teams.AccountRole
+import io.orbitd.android.core.teams.TeamAccounts
 import io.orbitd.android.navigation.*
+import io.orbitd.android.teams.LocalAccounts
+import io.orbitd.android.teams.LocalAccountsStore
+import io.orbitd.android.teams.TEAM_MEMBERS
+import io.orbitd.android.teams.TEAM_PUSHING
+import io.orbitd.android.teams.TEAM_VISIBILITY
+import io.orbitd.android.teams.TeamAdminOnly
+import io.orbitd.android.teams.TeamSettingsPage
 import io.orbitd.android.translation.TranslationCopy
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
@@ -86,15 +95,20 @@ private fun SettingsPages(api: ManagementApi, route: OrbitRoute, revision: Long,
         "profile" -> EditProfile(api, revision, back)
         "account" -> ProfileSettingsPage(api, revision, open)
         "password" -> ChangePassword(api)
-        "machines-and-models" -> MachinesAndModelsSettings(api, revision, route.recordId, open, back, newSession)
+        TEAM_MEMBERS, TEAM_VISIBILITY, TEAM_PUSHING -> TeamSettingsPage(route.id)
+        "machines-and-models" -> {
+            val page = @Composable { MachinesAndModelsSettings(api, revision, route.recordId, open, back, newSession) }
+            // A member puts a key or an account of their own in a team's pool; everything else here is an admin's to change.
+            if (route.recordId != null) TeamAdminOnly(if (route.recordId.startsWith("shared:")) AccountRole.MEMBER else AccountRole.ADMIN, content = page) else page()
+        }
         // No Settings row opens it now (the list holds the machines); a task's Open account and an orbit://settings/machines link still do.
         "machines" -> MachinesAndModelsPage(api, revision, open, MachinesAndModelsPart.MACHINES)
-        "providers" -> MachinesAndModelsPage(api, revision, open, MachinesAndModelsPart.PROVIDERS)
-        "model-routing" -> ModelRoutingPage(api, revision)
+        "providers" -> TeamAdminOnly(opens = AccountRole.MEMBER) { MachinesAndModelsPage(api, revision, open, MachinesAndModelsPart.PROVIDERS) }
+        "model-routing" -> TeamAdminOnly { ModelRoutingPage(api, revision) }
         "appearance" -> AppearanceSettingsPage(api, revision)
         "sessions" -> SessionSettingsPage(api, revision)
-        "workspace" -> WorkspaceSettings(api, route.workspaceId, revision, back, workspaceDeleted, changed, open,
-            fromSettings = fromSettings, openWorkspace = route.workspaceId?.let { id -> { openWorkspace(id) } })
+        "workspace" -> TeamAdminOnly { WorkspaceSettings(api, route.workspaceId, revision, back, workspaceDeleted, changed, open,
+            fromSettings = fromSettings, openWorkspace = route.workspaceId?.let { id -> { openWorkspace(id) } }) }
         "sharing" -> SharingSettings(api, revision, open)
         "github" -> GithubSettingsPage(remember(api) { ManagementGithub(api) }, revision)
         "sandboxes" -> SandboxesSettingsPage(api, revision, open)
@@ -144,6 +158,7 @@ fun settingsTitle(page: String?, record: String? = null, l10n: OrbitL10n = Orbit
     "machines" -> l10n.t(Settings.groupMachines); "providers" -> l10n.t(Settings.groupProviders); "model-routing" -> l10n.t(Settings.pageModelRouting)
     "appearance" -> l10n.t(Settings.appearance)
     "sessions" -> l10n.t(Settings.pageGeneral); "workspace" -> l10n.t(Settings.pageWorkspaceSettings); "sharing" -> l10n.t(Settings.pageSharedLinks); "access-tokens" -> l10n.t(Settings.pageAccessTokens)
+    TEAM_MEMBERS -> "Members"; TEAM_VISIBILITY -> "Visibility"; TEAM_PUSHING -> TeamAccounts.PushAsMeCopy.TITLE
     "github" -> l10n.t(Settings.pageGithub); "sandboxes" -> l10n.t(Settings.pageSandboxes); "admin" -> l10n.t(Common.navAdmin); "notifications" -> l10n.t(Settings.pageNotifications); "about" -> l10n.t(Settings.pageAbout); else -> l10n.t(Settings.title)
 }
 
@@ -195,7 +210,8 @@ internal fun settingsWorkspaceMachineLabel(workspace: JsonObject, runners: List<
     } ?: attached?.mapNotNull { it as? JsonObject }?.firstOrNull()?.str("runnerId")
     val runnerId = recommendedId ?: workspace.str("runnerId") ?: return null
     val runner = runners.firstOrNull { ObjectId.same(it.text("id"), runnerId) } ?: return null
-    return if (RunnerPage.isManaged(runner.text("id"), managedRunnerId, runner.flag("managed"))) RunnerCopy.MANAGED_RUNNER_LABEL
+    // A team has a Cloud Machine for each of its seats, told apart by their names.
+    return if (!TeamMachines.isCloudMachine(runner) && RunnerPage.isManaged(runner.text("id"), managedRunnerId, runner.flag("managed"))) RunnerCopy.MANAGED_RUNNER_LABEL
     else runner.str("displayName")?.ifBlank { null } ?: runner.text("name").ifBlank { null }
 }
 
@@ -346,6 +362,10 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
     val user = record.value as? JsonObject
     val preferences = user?.get("preferences") as? JsonObject ?: JsonObject(emptyMap())
     val photo = rememberAccountPhoto(api, user)
+    val accounts = LocalAccounts.current
+    val accountsStore = LocalAccountsStore.current
+    val team = accounts.team
+    val manages = accounts.manages
     // The Machines header's value and the Providers row's are what their pages' Needs you holds: the machines, and the pools — a Codex one
     // of the account's own with its people and keys, which say whether it can run. Machines' is shown once the machines are read, as on iOS.
     val machinesAndModels = remember(api) { MachinesAndModelsModel(api) }
@@ -433,7 +453,8 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
                 Button(onClick = { page("notifications") }) { Text(l10n.t(Settings.turnOn)) }
             }
         }
-        SettingsGroup(l10n.t(Settings.groupPersonal)) {
+        // In a team what is the person's own is headed "You", beside the group the team heads (docs/mocks/team-accounts ㉒).
+        SettingsGroup(if (team != null) "You" else l10n.t(Settings.groupPersonal)) {
             // The account's session settings are a page of their own, as on iOS (SessionSettings).
             SettingsLink(l10n.t(Settings.pageGeneral), R.drawable.ic_settings) { page("sessions") }
             SettingsLink(l10n.t(Settings.pageNotifications), R.drawable.ic_bell, when (alerts) { true -> l10n.t(Common.on); false -> l10n.t(Common.off); null -> l10n.t(Common.unavailable) }) { page("notifications") }
@@ -441,6 +462,13 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
             SettingsLink(l10n.t(Settings.groupProfile), R.drawable.ic_person) { page("account") }
             SettingsLink(l10n.t(Settings.pageSharedLinks), R.drawable.ic_link, sharedLinks) { page("sharing") }
             SettingsLink(l10n.t(Settings.pageAccessTokens), R.drawable.ic_key, accessTokens) { page("access-tokens") }
+            // In a team the drawer's account switcher has it.
+            if (accounts.all.size == 1) SettingsLink(l10n.t(Settings.teamCreateTitle), R.drawable.ic_people) { accountsStore?.switching = true }
+        }
+        if (team != null) SettingsGroup(team.name) {
+            SettingsLink("Members", R.drawable.ic_people) { page(TEAM_MEMBERS) }
+            SettingsLink("Visibility", R.drawable.ic_eye) { page(TEAM_VISIBILITY) }
+            SettingsLink(TeamAccounts.PushAsMeCopy.TITLE, R.drawable.ic_upload) { page(TEAM_PUSHING) }
         }
         val sandboxesAvailable = user?.flag("sandboxesAvailable") == true
         if (driveStorage != null || sandboxesAvailable) {
@@ -460,12 +488,25 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
                 }
             }
         }
-        // Machines, between Personal and Integrations: each machine as the Machines & models page draws it, one tap from here, then Add
+        // No header over Providers: its one row says its name (SettingsHome.header).
+        SettingsGroup(null) {
+            // Only once both pool lists have answered, and only what needs you: the pools have no count of their own to show.
+            val poolsNeedYou = if (machinesAndModels.poolsSettled)
+                settingsNeedsYouValue(machinesAndModels.attention(runners.orEmpty(), workspaces, now).count { !it.isMachine }, l10n) else null
+            SettingsLink(l10n.t(Settings.groupProviders), R.drawable.ic_cloud, poolsNeedYou, valueColor = Ink.amber) { page("providers") }
+        }
+        // Machines, between Providers and Integrations: each machine as the Machines & models page draws it, one tap from here, then Add
         // machine. What needs a person is said in amber on the header.
-        val needsYou = machinesAndModels.attention(machines.runners, workspaces, now, managedRow?.let { managedRunnerId }).count { it.isMachine }
+        val needsYou = machinesAndModels.attention(machines.runners, workspaces, now, managedRow?.let { managedRunnerId },
+            team = accounts.team != null, readerId = accounts.user?.id).count { it.isMachine }
         SettingsGroup(l10n.t(Settings.groupMachines), trailing = runners?.let { MachinesAndModels.settingsValue(needsYou, it, l10n) },
             trailingColor = if (needsYou > 0) Ink.amber else null) {
-            managed.shown?.takeIf { it.display.ensure && it.display.kind == "setup" }?.let { shown ->
+            TeamMachines.seatsTaken(accounts, managedStatus)?.let {
+                Text(it, Modifier.padding(horizontal = 16.dp, vertical = 12.dp).testTag("managed-runner-seats"), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+                if (machines.loaded && machines.runners.isNotEmpty()) HorizontalDivider()
+            }
+            // A team's members each set up their own.
+            managed.shown?.takeIf { accounts.role >= AccountRole.MEMBER && it.display.ensure && it.display.kind == "setup" }?.let { shown ->
                 Box(Modifier.padding(horizontal = 16.dp)) {
                     ManagedRunnerEntryRow(shown.display, busy = managed.busy) {
                         // An account with a machine or a workspace is asked first (D3); a new one sets it up at once.
@@ -481,26 +522,19 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
                     MachineRows(machines, now, { id -> open(OrbitRoute(Destination.RUNNER, id)) }, managedStatus, remove = null)
                 }
             }
-            if (machines.loaded) HorizontalDivider()
-            ListItem(headlineContent = { Text(MachinesAndModels.ADD_MACHINE, color = MaterialTheme.colorScheme.primary) }, colors = settingsRowColors(),
+            if (machines.loaded && manages) HorizontalDivider()
+            if (manages) ListItem(headlineContent = { Text(MachinesAndModels.ADD_MACHINE, color = MaterialTheme.colorScheme.primary) }, colors = settingsRowColors(),
                 leadingContent = { Icon(painterResource(R.drawable.ic_plus), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary) },
                 modifier = Modifier.clickable(role = Role.Button) { adding = true })
         }
-        // Integrations → GitHub, between Machines and Providers as the web's settings nav groups it (docs/github-workspace-design.md §8).
+        // Integrations → GitHub, after Machines as on iOS (docs/github-workspace-design.md §8).
         SettingsGroup(l10n.t(Settings.groupIntegrations), footer = GithubCopy.rowHint(l10n)) {
             SettingsLink(l10n.t(Settings.pageGithub), R.drawable.ic_github) { page("github") }
         }
-        // No header over Providers: its one row says its name (SettingsHome.header).
-        SettingsGroup(null) {
-            // Only once both pool lists have answered, and only what needs you: the pools have no count of their own to show.
-            val poolsNeedYou = if (machinesAndModels.poolsSettled)
-                settingsNeedsYouValue(machinesAndModels.attention(runners.orEmpty(), workspaces, now).count { !it.isMachine }, l10n) else null
-            SettingsLink(l10n.t(Settings.groupProviders), R.drawable.ic_cloud, poolsNeedYou, valueColor = Ink.amber) { page("providers") }
-        }
-        // Workspaces, after Providers as on web, macOS, and iOS (docs/mocks/mobile-workspace-settings): every workspace
+        // Workspaces, last as on iOS (docs/mocks/mobile-workspace-settings): every workspace
         // ordered by recent use with no fold, then New workspace when at least one machine exists.
         val orderedWorkspaces = settingsWorkspacesByRecentUse(workspaces)
-        val newWorkspaceMachines = if (machines.loaded) MachineSetup.newWorkspaceMachines(machines.runners, workspaces, now, managedStatus) else emptyList()
+        val newWorkspaceMachines = if (machines.loaded && manages) MachineSetup.newWorkspaceMachines(machines.runners, workspaces, now, managedStatus) else emptyList()
         if (orderedWorkspaces.isNotEmpty() || newWorkspaceMachines.isNotEmpty()) {
             var newWorkspaceMenu by remember { mutableStateOf(false) }
             SettingsGroup(l10n.t(Settings.groupWorkspaces)) {

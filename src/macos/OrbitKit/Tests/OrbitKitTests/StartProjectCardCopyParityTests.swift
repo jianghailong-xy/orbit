@@ -163,7 +163,7 @@ final class StartProjectCardCopyParityTests: XCTestCase {
             "...(draft.line ? { line: draft.line } : {}),",
             "...(draft.line === 'PROJECT_BRANCH' ? {",
             "{draft.line === null ? (",
-            "<div className=\"start-card-hint\">{t('projects.startNoLine')}</div>",
+            "<div className=\"start-card-hint\">{t(notGit ? 'projects.startRunNotGitHint' : 'projects.startNoLine')}</div>",
             "{draft.line === 'MAIN' && draft.deliveryMode !== null ? (",
         ] {
             XCTAssertTrue(card.contains(literal), "\(Self.card) no longer says \(literal)")

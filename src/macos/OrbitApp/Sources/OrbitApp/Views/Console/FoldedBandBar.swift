@@ -186,7 +186,7 @@ struct FoldedBandBar: View {
 
     /// The Background row's own reading (`BackgroundRowRule`): no mark when the row shows nothing.
     private var processes: String? {
-        FoldedBand.processes(console.state.background,
+        FoldedBand.processes(console.state.backgroundProcesses,
                              clearedAt: BackgroundRowRule.clearedAt(items: console.state.items,
                                                                     lastAgentTurnStartedAt: console.state.agentTurnStartedAt),
                              sessionLive: console.isLive, l10n: l10n)

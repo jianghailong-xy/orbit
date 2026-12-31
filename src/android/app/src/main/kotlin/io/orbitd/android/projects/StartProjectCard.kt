@@ -55,6 +55,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import io.orbitd.android.cards.CardPreviewView
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.teams.AnswersToStrip
+import io.orbitd.android.teams.LocalCardAnswerer
+import io.orbitd.android.teams.ReviewHandOverLink
 import io.orbitd.android.core.i18n.generated.Common
 import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.translation.CardTranslationFoot
@@ -87,13 +90,16 @@ internal fun StartProjectCard(
     enabled: Boolean, starting: Boolean, error: String?, tag: String, startTag: String,
     onStart: () -> Unit, onViewTasks: () -> Unit, onChatAbout: (() -> Unit)? = null, chatEnabled: Boolean = true,
     branches: ProjectMainBranch.Branches? = null, lastChoice: ProjectMainBranch.LastChoice? = null, graph: DependencyGraph? = null,
+    /** The project's folder is not a git repository: the card says why there is nothing about landing to set. */
+    notGit: Boolean = false,
     recorded: Boolean = false, close: (() -> Unit)? = null, closeTag: String = "$tag-close", modifier: Modifier = Modifier,
     /** The coordinator's words in the owner's language (Settings › Translation): the card's "Translated · Show original" foot. */
     translationFoot: (@Composable () -> Unit)? = null,
 ) {
     val startWords = StartProjectWords(LocalOrbitL10n.current)
-    val editable = enabled && standing == StartProjectCopy.Standing.LIVE && !starting
-    val startEnabled = enabled && !starting && standing == StartProjectCopy.Standing.LIVE && draft.complete
+    val answersHere = LocalCardAnswerer.current == null
+    val editable = enabled && answersHere && standing == StartProjectCopy.Standing.LIVE && !starting
+    val startEnabled = enabled && answersHere && !starting && standing == StartProjectCopy.Standing.LIVE && draft.complete
     val focus = remember { FocusRequester() }
     // Enter starts the project while the review is open, and only here (section 6); a field that takes Enter itself keeps it.
     if (!recorded) LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
@@ -117,7 +123,7 @@ internal fun StartProjectCard(
             if (wide) HorizontalDivider()
             val decision: @Composable ColumnScope.() -> Unit = {
                 StartDecision(projectId, asked, request, criteria, plan, hasCoordinator, draft, onDraft, editable, recorded, tag,
-                    branches, lastChoice, translationFoot)
+                    branches, lastChoice, notGit, translationFoot)
             }
             val outcome = remember(graph, planWidth, layout) { StartProjectCopy.planOutcome(graph, planWidth, layout) }
             Box(Modifier.weight(1f).fillMaxWidth().testTag("$tag-layout:${layout.name.lowercase()}")) {
@@ -144,7 +150,7 @@ internal fun StartProjectCard(
             } else {
                 startWords.barCaption(!hasCoordinator, plan.startsNow, criteria.size, startWords.shortSeal(request.criteriaDigest))
             }
-            if (!recorded) StartReviewFooter(layout, standing, error, startEnabled, onStart, onChatAbout, chatEnabled && criteria.isNotEmpty(), tag, startTag,
+            if (!recorded) StartReviewFooter(layout, standing, error, startEnabled, onStart, onChatAbout, chatEnabled && answersHere && criteria.isNotEmpty(), tag, startTag,
                 footerCaption)
         }
     }
@@ -194,6 +200,7 @@ private fun StartReviewFooter(layout: StartProjectCopy.ReviewLayout, standing: S
     HorizontalDivider()
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).navigationBarsPadding()
         .padding(horizontal = StartReviewPadding, vertical = 10.dp).testTag("$tag-footer"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        AnswersToStrip()
         startWords.staleExplanation(standing)?.let {
             Text(it, Modifier.fillMaxWidth().testTag("$tag-stale"), style = MaterialTheme.typography.labelMedium, color = LocalOrbitColors.current.needsYou)
         }
@@ -208,6 +215,7 @@ private fun StartReviewFooter(layout: StartProjectCopy.ReviewLayout, standing: S
                 if (!compact) Text("  ${StartProjectCopy.enterHint}", Modifier.alpha(0.7f).clearAndSetSemantics {})
             }
         }
+        ReviewHandOverLink()
         Text(caption, Modifier.fillMaxWidth().testTag("$tag-caption"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.End)
     }
@@ -218,7 +226,7 @@ private fun StartReviewFooter(layout: StartProjectCopy.ReviewLayout, standing: S
 private fun ColumnScope.StartDecision(projectId: String, asked: Boolean, request: StartProjectCopy.Request, criteria: List<StartCriterion>,
     plan: StartProjectCopy.PlanView, hasCoordinator: Boolean, draft: StartProjectCopy.Draft,
     onDraft: (StartProjectCopy.Draft) -> Unit, editable: Boolean, recorded: Boolean, tag: String, branches: ProjectMainBranch.Branches?,
-    lastChoice: ProjectMainBranch.LastChoice?, translationFoot: (@Composable () -> Unit)?) {
+    lastChoice: ProjectMainBranch.LastChoice?, notGit: Boolean, translationFoot: (@Composable () -> Unit)?) {
     val startWords = StartProjectWords(LocalOrbitL10n.current)
     var criteriaOpen by remember { mutableStateOf(false) }
     var whyOpen by remember { mutableStateOf(false) }
@@ -244,13 +252,13 @@ private fun ColumnScope.StartDecision(projectId: String, asked: Boolean, request
     // How much is delegated: one row per setting, each opening its editor where it is. A record says what it started with, in one line.
     StartCardHead(startWords.howItRuns)
     if (recorded) StartCardPanel {
-        Text(startWords.settingsLine(draft, StartProjectCopy.branch(request.settings.projectBranchName, request.defaultProjectBranchName, projectId)),
+        Text(startWords.settingsLine(draft, StartProjectCopy.branch(request.settings.projectBranchName, request.defaultProjectBranchName, projectId), notGit),
             Modifier.padding(12.dp).testTag("$tag-settings"), style = MaterialTheme.typography.bodySmall, color = muted)
     } else {
         if (draft.landingPolicy != null) {
             StartLandingPolicySettings(draft.landingPolicy, plan, hasCoordinator, draft, onDraft, editable, tag, branches, lastChoice)
         } else {
-            StartSettings(projectId, request, plan, hasCoordinator, draft, onDraft, editable, tag, branches, lastChoice)
+            StartSettings(projectId, request, plan, hasCoordinator, draft, onDraft, editable, tag, branches, lastChoice, notGit)
         }
         Text(startWords.howItRunsNote(asked), Modifier.testTag("$tag-note"),
             style = MaterialTheme.typography.labelMedium, color = muted)
@@ -276,7 +284,7 @@ private fun ColumnScope.StartDecision(projectId: String, asked: Boolean, request
 @Composable
 private fun StartSettings(projectId: String, request: StartProjectCopy.Request, plan: StartProjectCopy.PlanView, hasCoordinator: Boolean,
     draft: StartProjectCopy.Draft, onDraft: (StartProjectCopy.Draft) -> Unit, editable: Boolean, tag: String,
-    branches: ProjectMainBranch.Branches?, lastChoice: ProjectMainBranch.LastChoice?) {
+    branches: ProjectMainBranch.Branches?, lastChoice: ProjectMainBranch.LastChoice?, notGit: Boolean) {
     val l10n = LocalOrbitL10n.current
     val startWords = StartProjectWords(l10n)
     var open by rememberSaveable { mutableStateOf<String?>(null) }
@@ -298,7 +306,7 @@ private fun StartSettings(projectId: String, request: StartProjectCopy.Request, 
                     ComesToYou(startWords.comesToYou(draft.line, plan.ownerConfirmed, main,
                         RunSettings.delivery(draft.line, draft.deliveryMode)), tag)
                 }
-                StartProjectCopy.SettingRow.NO_LINE -> NoLineRow(tag)
+                StartProjectCopy.SettingRow.NO_LINE -> NoLineRow(if (notGit) startWords.notGitHint else startWords.landsWhenATaskCommits, tag)
                 else -> {
                     val (name, value) = startWords.settingRow(row, draft) ?: return@forEachIndexed
                     val key = row.name
@@ -507,7 +515,7 @@ fun CoordinatorStartCard(card: InteractionCard, reads: Map<String, JsonElement>,
                 // The tasks the plan names, on the project's page (the browser's link when there is no list to open).
                 onViewTasks = { card.projectId?.let { open("orbit-project:$it") } },
                 onChatAbout = chat, chatEnabled = fresh && !result.busy,
-                branches = ProjectMainBranch.branches(integration), lastChoice = ProjectMainBranch.lastChoice(integration), graph = graph,
+                branches = ProjectMainBranch.branches(integration), lastChoice = ProjectMainBranch.lastChoice(integration), graph = graph, notGit = RunSettings.folderNotGit(integration),
                 recorded = recorded != null, close = close, closeTag = "card-review:close", modifier = Modifier.weight(1f),
                 translationFoot = if (translated != null && recorded == null) ({ CardTranslationFoot(showOriginal, { showOriginal = !showOriginal }) }) else null)
             if (pressed && recorded == null) message?.let { Text(it, Modifier.padding(horizontal = StartReviewPadding, vertical = 6.dp).testTag("card-result"),
@@ -567,7 +575,7 @@ private fun ComesToYou(items: List<StartProjectCopy.ComesToYouItem>, tag: String
 
 /** How it runs on a request with no line: the one sentence, on the tint the board gives it, and nothing to press. */
 @Composable
-private fun NoLineRow(tag: String) = Text(StartProjectWords(LocalOrbitL10n.current).landsWhenATaskCommits, Modifier.fillMaxWidth()
+private fun NoLineRow(text: String, tag: String) = Text(text, Modifier.fillMaxWidth()
     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.07f)).padding(horizontal = 12.dp, vertical = 12.dp).testTag("$tag-no-line"))
 
 /** A main branch as a row shows it: the name, monospaced, and the › that opens the picker. */

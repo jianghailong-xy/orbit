@@ -234,7 +234,7 @@ class MainCheckoutTest {
 
     @Test fun theMissingIdentityLineIsTheFixturesForMoveRescueDiscardAndCommit() {
         val results = fixture["results"]!!.jsonArray.map { it.jsonObject }
-        assertEquals(32, results.size)
+        assertEquals(35, results.size)
         for (kind in listOf("move", "rescue", "discard", "commit")) {
             val case = results.first { it["name"]!!.jsonPrimitive.content == "GIT_IDENTITY_MISSING $kind" }
             val result = MainCheckout.result(case["result"]!!.jsonObject)!!

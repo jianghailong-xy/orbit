@@ -5,6 +5,7 @@ import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.i18n.formatDate
 import io.orbitd.android.core.i18n.generated.Wiki
 import io.orbitd.android.core.net.ApiError
+import io.orbitd.android.core.teams.TeamAccounts
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -360,14 +361,16 @@ internal object WikiLogic {
         val at = RelativeTime.parse(a.validFrom) ?: Instant.MIN; val bt = RelativeTime.parse(b.validFrom) ?: Instant.MIN
         return if (at != bt) bt.compareTo(at) else b.id.compareTo(a.id)
     }
-    fun changeVerb(item: WikiTimelineItem, l10n: OrbitL10n = wikiEnL10n): String {
-        if (item.decision == "accepted") return WikiCopy.historyConfirmedBy(l10n)
-        if (item.decision == "edited") return l10n.t(Wiki.changeEditedByYou)
+    fun changeVerb(item: WikiTimelineItem, l10n: OrbitL10n = wikiEnL10n, reader: TeamAccounts.Reader? = null): String {
+        val name = reader?.decidedBy(item.authorUserId, l10n)
+        fun byPerson(byYou: String, byMember: String) = if (name != null) l10n.t(byMember, mapOf("name" to name)) else l10n.t(byYou)
+        if (item.decision == "accepted") return WikiCopy.historyConfirmedBy(l10n, name)
+        if (item.decision == "edited") return byPerson(Wiki.changeEditedByYou, Wiki.changeEditedByMember)
         return when (item.op) {
             "retire" -> l10n.t(Wiki.changeRetired); "supersede" -> l10n.t(Wiki.changeSuperseded)
             "reinforce" -> l10n.t(Wiki.changeReinforced); "challenge" -> l10n.t(Wiki.changeChallenged)
-            "add" -> if (item.origin == "owner") l10n.t(Wiki.changeAddedByYou) else if (item.appliedByMode != null) l10n.t(Wiki.changeAdded) else l10n.t(Wiki.changeProposed)
-            else -> if (item.origin == "owner") l10n.t(Wiki.changeAmendedByYou) else l10n.t(Wiki.changeAmended)
+            "add" -> if (item.origin == "owner") byPerson(Wiki.changeAddedByYou, Wiki.changeAddedByMember) else if (item.appliedByMode != null) l10n.t(Wiki.changeAdded) else l10n.t(Wiki.changeProposed)
+            else -> if (item.origin == "owner") byPerson(Wiki.changeAmendedByYou, Wiki.changeAmendedByMember) else l10n.t(Wiki.changeAmended)
         }
     }
     fun changeNote(item: WikiTimelineItem, l10n: OrbitL10n = wikiEnL10n): String? {

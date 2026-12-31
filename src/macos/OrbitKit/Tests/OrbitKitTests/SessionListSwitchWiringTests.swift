@@ -64,7 +64,7 @@ final class SessionListSwitchWiringTests: XCTestCase {
 
         let order = try positions(["let isCurrent = { self.lastSessionQuery?.source == scope.source }",
                                    "let read = try await sessionListReads.read(",
-                                   "guard isCurrent(), view == .open || limit == sessionLimit else { return }",
+                                   "guard isCurrent(), scope.isAppOpen || limit == sessionLimit else { return }",
                                    "SessionFilter.forAgent(all, agentID: agentID, view: view)"], in: load)
         XCTAssertEqual(order, order.sorted(),
                        "the currency check exists before the fetch and gates the write after it")
@@ -78,7 +78,7 @@ final class SessionListSwitchWiringTests: XCTestCase {
         // The pages of a Completed / All list are its own: they are written unless the workspace or the
         // view has moved on, whichever of its lists is on screen.
         let listing = try slice(agents, from: "private func loadListing(_ scope: SessionListScope) async {", to: "\n    }\n")
-        let pages = try positions(["let isHeld = { self.lastSessionQuery.map { $0.agentID == scope.agentID && $0.view == scope.view } ?? false }",
+        let pages = try positions(["let isHeld = {\n            self.lastSessionQuery.map { $0.agentID == scope.agentID && $0.view == scope.view && $0.whose == scope.whose } ?? false\n        }",
                                    "try await readListingPage(scope, after: pages.last?.next)",
                                    "guard isHeld() else { return }",
                                    "write(pages, placements, to: scope)"], in: listing)

@@ -31,6 +31,7 @@ import { PublicSurfaceGuard } from './public-surface.guard';
 import { shareCardHead } from './share-card';
 import { SHARED_STREAM_TARGET, SharedStreamGuard, type SharedStreamTarget } from './shared-stream.guard';
 import { videoTypeOf } from '../drive/drive-video-types';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 const num = (s?: string): number | undefined => {
   const n = Number(s);
@@ -47,6 +48,7 @@ const num = (s?: string): number | undefined => {
  */
 @Controller('shared')
 @UseGuards(PublicSurfaceGuard)
+@ReadsNeither()
 export class SharedController {
   constructor(
     private readonly links: ShareLinksService,
@@ -62,7 +64,8 @@ export class SharedController {
    * `hasMore` (`limit` / `maxPayload` as on the events page below). A task root is the task as its
    * layers show it (share-links/public-task.ts); a project root is the project's seven blocks
    * (share-links/public-project.ts) and `scope`, what the link opens besides it; a wiki root is the
-   * space's written documents by category (share-links/public-wiki.ts). The one request
+   * space's written documents by category (share-links/public-wiki.ts); an assistant root is its questions
+   * and answers (share-links/public-ask.ts). The one request
    * that counts as a view — unless it is the owner's Preview (`preview=1`), which is them looking,
    * not a visitor. The count is information, not a boundary, so the flag is taken at its word.
    */
@@ -85,6 +88,8 @@ export class SharedController {
           ? { ...head, root: await this.links.wikiPage(link) }
           : link.kind === 'DRIVE_FILE'
             ? { ...head, root: await this.driveFile(link) }
+            : link.kind === 'ASK'
+              ? { ...head, root: await this.links.askPage(link) }
           : { ...head, ...(await this.links.projectPage(link)) };
     if (preview !== '1') await this.links.recordView(link.id);
     return body;

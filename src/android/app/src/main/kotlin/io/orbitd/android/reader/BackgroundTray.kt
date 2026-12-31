@@ -12,6 +12,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -328,8 +329,10 @@ private fun ProcRow(proc: JsonObject, sessionLive: Boolean, expanded: Boolean, g
                 val tail = proc.text("latestOutput").orEmpty()
                 if (tail.isEmpty()) Text(l10n.t(Sessions.transcriptBackgroundNoOutput), style = MaterialTheme.typography.labelSmall, color = secondary)
                 else Text(tail.lines().takeLast(16).joinToString("\n"), Modifier.fillMaxWidth()
-                    .background(secondary.copy(alpha = 0.08f), RoundedCornerShape(6.dp)).padding(horizontal = 9.dp, vertical = 6.dp),
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace))
+                    .background(secondary.copy(alpha = 0.08f), RoundedCornerShape(6.dp)).padding(horizontal = 9.dp, vertical = 6.dp)
+                    // A line stays whole, as a terminal prints it: a long one scrolls sideways (web `.job-out-line`).
+                    .horizontalScroll(rememberScrollState()).testTag("background-proc:$id:tail"),
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace), softWrap = false)
                 if (goToCard != null) Text(l10n.t(Sessions.transcriptGoToCard), Modifier.clickable(role = Role.Button, onClick = goToCard)
                     .padding(vertical = 2.dp).testTag("background-proc:$id:go-to-card"),
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)

@@ -1,3 +1,4 @@
+import { ACCOUNT_OFF } from '../auth/disabled-accounts';
 import { sessionWorkspaceMachineIdSql } from '../common/session-workspace-machine';
 import { Prisma, type ManagedRunner } from '@prisma/client';
 
@@ -7,6 +8,7 @@ import { sessionExecutingOutsideTurnSql } from '../common/session-working';
 import { sessionTurnStateSql } from '../sessions/session-turn-state';
 import { autoRetryEligibleSql } from '../sessions/auto-retry-eligibility';
 import type { PrismaService } from '../prisma/prisma.service';
+import { OWES_SIGN_OUT_SQL } from '../runners/team-logins';
 
 /**
  * What the control plane records that a runner still has to do, and the demand counter a mapping
@@ -15,6 +17,9 @@ import type { PrismaService } from '../prisma/prisma.service';
  * a hook missed; written by the demand hook (managed-runner-demand.ts) and that sweep. Plain
  * functions over the database, so the manager uses them without the Nest service.
  */
+
+/** A mapping whose owner's account is not off (`accountOff`): no administrator disabled it, and it was not closed. */
+export const OWNER_NOT_DISABLED = { NOT: { owner: ACCOUNT_OFF } } satisfies Prisma.ManagedRunnerWhereInput;
 
 /**
  * Record demand on the runner's mapping: the demand counter and time, and RUNNING desired — which
@@ -29,7 +34,7 @@ export async function recordManagedDemand(
   now: Date,
 ): Promise<ManagedRunner | null> {
   const { count } = await prisma.managedRunner.updateMany({
-    where: { runnerId, desiredState: { not: 'DELETED' }, owner: { disabledAt: null } },
+    where: { runnerId, desiredState: { not: 'DELETED' }, ...OWNER_NOT_DISABLED },
     data: { demandRevision: { increment: 1 }, lastDemandAt: now, desiredState: 'RUNNING' },
   });
   return count === 0 ? null : prisma.managedRunner.findUnique({ where: { runnerId } });
@@ -48,6 +53,7 @@ export type ManagedRunnerWork =
   | 'RESET_OPERATION'
   | 'RUNNER_OPERATION'
   | 'ACTIVE_CONDITION'
+  | 'PREVIEW_MOUNT'
   | 'SANDBOX';
 
 /** The sign-in states with a CLI of the runner's still in play (runner-api.controller drainLoginRequest). */
@@ -60,7 +66,7 @@ const BACKGROUND_SHELL_SQL = `cardinality(s."running_bg_shells") > 0`;
  * One EXISTS per kind of work, about one runner. Shared by the sleep decision (all of it) and the
  * sweep (what can wake a runner), so the two read the same facts the same way.
  */
-function workSql(runner: Prisma.Sql) {
+function workSql(runner: Prisma.Sql, now: Date) {
   const onRunner = Prisma.sql`s."assigned_runner_id" = ${runner}`;
   // A turn in flight (RUNNING) or queued (PENDING), on the runner's held rows (session_runner_held_idx).
   const turn = (state: 'IN_FLIGHT' | 'QUEUED') =>
@@ -98,10 +104,11 @@ function workSql(runner: Prisma.Sql) {
     RESET_OPERATION: Prisma.sql`EXISTS (SELECT 1 FROM "codex_rate_limit_reset_operation" c WHERE c."runner_id" = ${runner}
       AND (c."consume_state" IN ('PENDING', 'CLAIMED') OR (c."consume_state" = 'CONFIRMED' AND c."refresh_state" = 'PENDING')))`,
     // The runner's one-slot relays: a sign-in, an install, a checkout clean-up, an account removal, a
-    // history scan, a directory probe, a catalog refresh or a release check asked for and not yet over.
+    // history scan, a directory probe, a catalog refresh or a release check asked for and not yet over. And a login of
+    // somebody who left the team, still to be signed out.
     RUNNER_OPERATION: Prisma.sql`EXISTS (SELECT 1 FROM "runner" r WHERE r."id" = ${runner} AND (
       r."login_status" = ANY (${LOGIN_IN_FLIGHT}) OR r."install_status" IN ('pending', 'installing')
-      OR r."repo_cleanup_status" = 'pending' OR r."codex_account_remove_status" = 'pending'
+      OR r."repo_cleanup_status" = 'pending' OR r."codex_account_remove_status" = 'pending' OR ${OWES_SIGN_OUT_SQL}
       OR r."claude_account_swap_status" = 'pending'
       OR r."claude_history_status" = 'pending' OR r."dir_probe_status" = 'pending' OR r."model_catalog_refresh_at" IS NOT NULL
       OR r."self_update_requested_at" IS NOT NULL OR r."self_update_postpone_until" IS NOT NULL
@@ -117,6 +124,37 @@ function workSql(runner: Prisma.Sql) {
        AND (EXISTS (SELECT 1 FROM "schedule" sc WHERE sc."id" = c."schedule_id" AND sc."state" = 'ACTIVE')
          OR EXISTS (SELECT 1 FROM "task" t WHERE t."id" = c."task_id" AND t."start_when_condition_id" = c."id"
               AND t."status" = 'OPEN')))`,
+    // A listed live-edit preview in the first three minutes of waiting for its session's files (preview-mounts.ts;
+    // the owner's ruling 35NNj32BKxqPOO2ZU6FhB): wakes a sleeping Orbit Cloud runner. A sandbox waiting for room
+    // (QUEUED), an overdue or refused wait, and a public, revoked or ended preview wake none.
+    PREVIEW_MOUNT: Prisma.sql`EXISTS (SELECT 1 FROM "managed_sandbox" sb
+      JOIN "session" s ON s."id" = sb."runs_for_session_id"
+      JOIN "runner" r ON r."id" = s."assigned_runner_id"
+      JOIN "managed_runner" mr ON mr."runner_id" = r."id"
+      JOIN "account" a ON a."id" = sb."account_id"
+      LEFT JOIN "user" u ON u."id" = a."id"
+     WHERE ${onRunner}
+       AND mr."desired_state" <> 'DELETED'
+       AND 'preview-mount/v1' = ANY (r."capabilities")
+       AND sb."kind" = 'LINUX'
+       AND sb."state" IN ('WAKING', 'SEEDING', 'RUNNING')
+       AND sb."kept_mount_state" = 'WAITING'
+       AND sb."kept_mount_session_id" = sb."runs_for_session_id"
+       AND sb."kept_mount_since" IS NOT NULL
+       AND (sb."state" <> 'RUNNING' OR sb."run_started_at" IS NULL
+            OR ${now}::timestamptz < GREATEST(sb."kept_mount_since", sb."run_started_at") + interval '3 minutes')
+       AND s."owner_id" = sb."account_id"
+       AND s."deleted_at" IS NULL AND s."completed_at" IS NULL AND s."archived_at" IS NULL
+       AND NOT ((s."finished_at" IS NOT NULL OR COALESCE(${sessionTurnStateSql('s')}::text, '') = 'ABANDONED')
+                AND COALESCE(s."end_reason", '') IN ('ended', 'completed', 'deleted', 'task_done', 'task_cancelled'))
+       AND COALESCE((CASE WHEN u."id" IS NOT NULL THEN u."preferences" ELSE a."preferences" END)->>'sandboxesEnabled', '') <> 'false'
+       AND COALESCE((CASE WHEN u."id" IS NOT NULL THEN u."preferences" ELSE a."preferences" END)->>'previewsEnabled', '') <> 'false'
+       AND EXISTS (SELECT 1 FROM "managed_sandbox_route" rt
+         WHERE rt."sandbox_id" = sb."id" AND rt."revoked_at" IS NULL AND rt."start_command" IS NOT NULL
+           AND NOT (rt."visibility" = 'PUBLIC'
+                    AND (rt."public_until_turned_off" OR (rt."public_until" IS NOT NULL AND rt."public_until" > ${now}::timestamptz)))
+           AND (rt."start_command" ~ '/mnt/worktree(?![A-Za-z0-9_-])'
+                OR COALESCE(rt."start_cwd", '') ~ '/mnt/worktree(?![A-Za-z0-9_-])')))`,
     // An Orbit Cloud sandbox running for one of the runner's sessions (docs/sandbox-design.md §6): one that holds compute
     // (managed-sandbox-capacity.ts), whatever its state on the way. The sleep decision only, never WAKING_WORK: a stopped
     // sandbox holds nothing, and one running for a registered machine's session or for the owner (no session) holds no
@@ -128,8 +166,8 @@ function workSql(runner: Prisma.Sql) {
 }
 
 /** Everything the control plane records that this runner still has to do. Empty: nothing. */
-export async function managedRunnerWork(prisma: Pick<PrismaService, '$queryRaw'>, runnerId: string): Promise<ManagedRunnerWork[]> {
-  const work = workSql(Prisma.sql`${runnerId}::uuid`);
+export async function managedRunnerWork(prisma: Pick<PrismaService, '$queryRaw'>, runnerId: string, now = new Date()): Promise<ManagedRunnerWork[]> {
+  const work = workSql(Prisma.sql`${runnerId}::uuid`, now);
   const kinds = Object.keys(work) as ManagedRunnerWork[];
   const [row] = await prisma.$queryRaw<Array<Record<ManagedRunnerWork, boolean>>>(Prisma.sql`
     SELECT ${Prisma.join(kinds.map((kind) => Prisma.sql`${work[kind]} AS ${Prisma.raw(`"${kind}"`)}`), ', ')}`);
@@ -142,11 +180,18 @@ const WAKING_WORK: readonly ManagedRunnerWork[] = [
   'QUEUED_TURN', 'WORKTREE_OPERATION', 'DUE_WAKEUP', 'DUE_RETRY', 'INTEGRATION_JOB', 'REPOSITORY_OPERATION', 'RESET_OPERATION', 'RUNNER_OPERATION',
   // A condition's probe runs only while its runner does: an active one keeps an Orbit Cloud workspace awake.
   'ACTIVE_CONDITION',
+  // A listed live-edit preview waiting for its session's files in the first three minutes of that wait.
+  'PREVIEW_MOUNT',
 ];
 
 /** The work, of what this runner holds, that needs it to run (WAKING_WORK): what a FAILED runner's slow retry waits for. */
-export async function managedRunnerWaitingWork(prisma: Pick<PrismaService, '$queryRaw'>, runnerId: string, reclaimRunningTurns = false): Promise<ManagedRunnerWork[]> {
-  return (await managedRunnerWork(prisma, runnerId))
+export async function managedRunnerWaitingWork(
+  prisma: Pick<PrismaService, '$queryRaw'>,
+  runnerId: string,
+  reclaimRunningTurns = false,
+  now = new Date(),
+): Promise<ManagedRunnerWork[]> {
+  return (await managedRunnerWork(prisma, runnerId, now))
     .filter((kind) => WAKING_WORK.includes(kind) || (reclaimRunningTurns && kind === 'ACTIVE_TURN'));
 }
 
@@ -156,12 +201,13 @@ export async function managedRunnerWaitingWork(prisma: Pick<PrismaService, '$que
  * them (demand would wake nothing, and they would keep the batch from the rest) until the account is
  * enabled again.
  */
-export async function sleepingRunnersWithDemand(prisma: Pick<PrismaService, '$queryRaw'>, limit: number): Promise<string[]> {
-  const work = workSql(Prisma.raw('m."runner_id"'));
+export async function sleepingRunnersWithDemand(prisma: Pick<PrismaService, '$queryRaw'>, limit: number, now = new Date()): Promise<string[]> {
+  const work = workSql(Prisma.raw('m."runner_id"'), now);
   const rows = await prisma.$queryRaw<Array<{ runnerId: string }>>(Prisma.sql`
     SELECT m."runner_id"::text AS "runnerId" FROM "managed_runner" m
-      JOIN "user" u ON u."id" = m."owner_id" AND u."disabled_at" IS NULL
-     WHERE m."management_state" = 'SLEEPING' AND m."desired_state" = 'SLEEPING'
+      LEFT JOIN "user" u ON u."id" = m."owner_id"
+      LEFT JOIN "account" o ON o."id" = m."owner_id"
+     WHERE m."management_state" = 'SLEEPING' AND m."desired_state" = 'SLEEPING' AND u."disabled_at" IS NULL AND o."closed_at" IS NULL
        AND (${Prisma.join(WAKING_WORK.map((kind) => work[kind]), ' OR ')})
      ORDER BY m."state_entered_at" ASC
      LIMIT ${limit}`);

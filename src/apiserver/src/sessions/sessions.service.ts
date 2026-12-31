@@ -37,14 +37,17 @@ import {
   NotFoundException,
   Optional,
   ServiceUnavailableException,
+  OnModuleDestroy,
 } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import {
   type ConversationTurn,
   Prisma,
+  type LandingHold,
   type Session,
   SessionDispatchOrigin,
   SessionRunSource,
+  type WorkVisibility,
 } from '@prisma/client';
 import { appendBackgroundWakeContext, isBackgroundWakeTurn } from '../runner-api/background-job-wake';
 import { appendScheduledWakeupContext, endWakeupLoop, readSessionWakeups } from '../runner-api/scheduled-wakeup';
@@ -254,6 +257,10 @@ import {
 } from '../common/permission-mode';
 import { cursorDefaultPermissionMode } from '../common/permission-semantics';
 import { PatRefusal, refuseOwnerFieldsToToken } from '../auth/pat-scope.decorator';
+import {
+  askerInSession, askerOf, askerSql, openingSenderOf, personOf, preferencesHolderOf, SESSION_ASKER, WORK_PEOPLE, WORK_PREFERENCES,
+} from '../auth/work-people';
+import { NOBODY, newWorkVisibility, hiddenWork, seenSql, seenWhere, seesAll, viewerFrom, viewerKey, visibleWhere, workAmong, type WorkReader, type WorkSeen, type WorkViewer } from '../auth/work-visibility';
 import type { AuthCredential } from '../common/current-user.decorator';
 import { AGY_HOOKS_TRUST_TOOL_NAME, AGY_HOOKS_USE_BYPASS_MESSAGE, recordAgyHookTrust } from './agy-hook-trust';
 import { orchestrationEnabled } from '../common/orchestration-switch';
@@ -302,8 +309,14 @@ import {
   deterministicTurnAttachmentCopyId,
 } from './landing-fix-turn-key';
 import { branchName } from '../projects/project-criterion-landing';
+import { landingHoldsInUse, mustWaitFor } from '../projects/landing-hold-check';
+import { recordMergeLeftInTx, recordMergeWaitsInTx, recordSkipInTx, type DelayedLeft } from '../projects/landing-hold-figures';
+import { lockHoldInTx } from '../projects/landing-hold-line';
 import { settleDeliveredIdentityAfterFinish } from '../projects/project-integration-job';
 import { INTEGRATION_ITEM_KINDS, openItemBeingRedone, openItemInWorkSessionHands, openItemOwed, openItemVisible } from '../projects/project-open-item';
+import {
+  QUEUED_MERGE_CLEARED, mergeHoldDto, queuedBehindHold, queuedCommit, queuedMergeBranch, queuedMergeDto, withoutQueuedMergeColumns,
+} from './queued-merge';
 import { landingContainerStatus, readSourceLanding } from '../projects/landing-session';
 import { readLandingIntegrationLog, type IntegrationLogSelectors } from '../projects/project-integration-log';
 import {
@@ -352,8 +365,10 @@ import {
   titleFromPrompt,
 } from './naming';
 import { enqueueRecap, type RecapOutcome } from './recap';
+import { answerersOf } from '../push/work-recipient';
 import { translate } from './translation';
-import { agentDecision, retranslateEvent, translatableText, type TranslationDeps } from './reply-translation';
+import { translationInto } from './card-translation';
+import { repliesForReader, translateApprovalCard, agentDecision, retranslateEvent, translatableText, type TranslationDeps } from './reply-translation';
 import {
   DRAIN_SKIPS_HELD,
   HELD_TURN_STATUS,
@@ -365,6 +380,8 @@ import {
   logOwnerTranslationFailure,
   readOptimizedTranslation,
   translationLanguages,
+  replyLanguages,
+  workTranslation,
   turnTranslationOf,
   turnTranslationQueue,
 } from './turn-translation';
@@ -404,6 +421,9 @@ import {
   readByRunningSubagent,
   runningSubagentCards,
 } from './abandoned-approvals';
+import { assertAdmin, assertInCharge, decidersFor } from '../auth/work-decisions';
+import { answeredBy } from '../owner-requests/request-deciders';
+import { RESOURCE_CARDS, ASKED_CARD, askersOf, assertAnswersCard, cardDeciders } from './card-deciders';
 import { holdsWorkspaceWriteValues, withoutEnvValues } from './workspace-write-card-values';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import {
@@ -425,6 +445,7 @@ import {
   resolveSessionSwitch,
   switchTargetSlug,
   type EngineProviderDeps,
+  type EngineProviderResolution,
   type SessionSwitch,
 } from '../providers/engine-provider';
 import { ownsModel, withPreset } from '../providers/preset-overlay';
@@ -448,6 +469,7 @@ import {
   type TranscriptPage,
   type TranscriptRecordKind,
 } from './transcript-around';
+import { announceSystemLine, writeSystemLine } from './session-system-line';
 import {
   collectSearchableTimelineMarkers,
   matchTimelineMarkers,
@@ -465,6 +487,8 @@ import {
   resumeBlockedRefusal, sessionRecoveryBody, sessionRefusal, spawnDiskBelowFloorRefusal, spawnRunnerOfflineRefusal,
 } from './session-recovery';
 import { isClaudeRegionError } from '../runners/runner-region';
+import { clearKeptMount } from '../managed-runners/kept-mount';
+import { lockSandboxAccount } from '../managed-runners/managed-sandbox-capacity';
 import { managedFirstSessionKey } from '../managed-runners/managed-runner-supply';
 import { SANDBOX_NOT_AT_REST, sandboxQueuedSessions } from '../managed-runners/sandbox-queue';
 import {
@@ -483,6 +507,9 @@ import {
   PI_RUNNER_UPGRADE_ERROR,
   dshRuntimeUnavailable,
 } from '../runner-api/runner-provider-support';
+import {
+  MACHINE_ADDED, type MachineAdded, machineRefusal, machinesTaking, onlyPersonOf, runnerRefusal, runnersIn,
+} from '../runners/added-runner';
 import { ACCOUNT_ID_PATTERN } from '../runners/dto';
 import {
   accountLabel,
@@ -492,6 +519,7 @@ import {
   workspaceLeavesAccountToOrbit,
   type WorkspaceAccountChoices,
 } from '../providers/plan-usage-accounts';
+import { everyLogin, loginsFor, RUNNER_LOGINS, withoutAccounts, withoutLoginFolders } from '../providers/runner-logins';
 import { countedAccountBeforeDispatch } from '../providers/active-sessions';
 import { withAccountHealth } from '../providers/account-health-blocked';
 import {
@@ -551,6 +579,7 @@ import {
   moveTargetOf,
   runnerLabel,
   sessionMoveVerdict,
+  unchangedButRecap,
 } from './session-move';
 import {
   RUNNER_BEATS,
@@ -559,6 +588,7 @@ import {
   withRunnerPresence,
 } from '../runners/runner-presence';
 import { PULL_REQUEST_VIEW_SELECT, pullRequestViewOf } from '../projects/pull-request-landing';
+import { cardSubject, recordForTeam } from '../accounts/team-audit';
 
 /** A POST /sessions request's own key (CreateSessionDto.clientRequestId): a UUID fits, as does any opaque token like it. */
 const CLIENT_REQUEST_ID_PATTERN = /^[A-Za-z0-9-]{8,100}$/;
@@ -785,9 +815,19 @@ const CURRENT_WORK_UNAVAILABLE = 'CURRENT_WORK_UNAVAILABLE';
  *  the one card whose yes may also start what it creates (`ApprovalDecisionRequest.startAfterCreate`). */
 const TASK_CREATE_APPROVAL_TOOL = 'orbit_task_create';
 
+/**
+ * Whether a message by `sentById` may go into this running turn. In a team another member's waits behind it and runs as a
+ * turn of its own (docs/team-design.md §5.1): one turn with two senders would ask one of them about the other's words.
+ */
+const takesMessageBy = (live: { askerId?: string | null }, sentById: string | null | undefined): boolean =>
+  !sentById || !live.askerId || live.askerId === sentById;
+
+const ANOTHER_MEMBERS_TURN = "another member's turn is running, so this message waits for the next one";
+
 function currentWorkUnavailable(
   reason:
     | 'NO_CURRENT_WORK'
+    | 'ANOTHER_MEMBERS_TURN'
     | 'TARGET_LEASE_EXPIRED'
     | 'STEER_UNSUPPORTED'
     | 'SHELL_UNSUPPORTED',
@@ -849,7 +889,7 @@ function expectedTurnAttachments(
 const SPAWN_UNNAMED_PERMISSION_MODE = PermissionMode.AUTO;
 
 /** The mode a session gets when nobody names one, as create() stores it. */
-function modeOfNoneNamed(owner: { preferences: unknown }, engine: string | null): PermissionMode {
+function modeOfNoneNamed(owner: { preferences: unknown } | null, engine: string | null): PermissionMode {
   const accountDefault = accountDefaultPermissionMode(owner);
   return engine === AgentProvider.CURSOR
     ? cursorDefaultPermissionMode(accountDefault)
@@ -1152,10 +1192,16 @@ function runnerCarriesAccounts(runner: { capabilities: string[] }, engine: Accou
 
 /** A session's runner as its detail serves it: the engines as the runner list serves them — named,
  *  paused, without a Default removed from Orbit (usedRunnerEngines) — and none of the columns they
- *  are read from. */
-function servedRunner<R extends { engines: unknown; accountNames: unknown; accountPauses: unknown; defaultRemoved: unknown }>(row: R) {
-  const { accountNames: _accountNames, accountPauses: _accountPauses, defaultRemoved: _defaultRemoved, ...runner } = row;
-  return { ...runner, engines: usedRunnerEngines(row) };
+ *  are read from. `theirs`: whether the reader asked for the session; its accounts are nobody else's to read. */
+function servedRunner<R extends {
+  engines: unknown; accountNames: unknown; accountPauses: unknown; defaultRemoved: unknown; ownerId: unknown; logins: unknown; noLoginFor?: unknown;
+}>(row: R, theirs: boolean) {
+  const {
+    accountNames: _accountNames, accountPauses: _accountPauses, defaultRemoved: _defaultRemoved, ownerId: _ownerId, logins: _logins,
+    noLoginFor: _noLoginFor, ...runner
+  } = row;
+  const engines = usedRunnerEngines(row);
+  return { ...runner, engines: theirs ? engines : withoutAccounts(engines) };
 }
 
 /** The account columns a provider switch writes (accountOnProviderSwitch); empty writes none. */
@@ -1229,7 +1275,7 @@ function mergeRepairOf<T extends { lastTurnOutcome: unknown; importSourceCwd: un
 }
 
 @Injectable()
-export class SessionsService {
+export class SessionsService implements OnModuleDestroy {
   private readonly logger = new Logger(SessionsService.name);
   /** The snapshots `listOpenSince` answers a cursor against — see open-list-delta.ts. */
   private readonly openListDelta = new OpenListDeltaStore();
@@ -1375,9 +1421,11 @@ export class SessionsService {
    * this a user could pin a session to another tenant's runner and have Claude
    * Code execute on a machine they don't own (cross-tenant RCE).
    */
-  private async assertOwnedRunner(ownerId: string, runnerId: string): Promise<void> {
-    const runner = await this.prisma.runner.findFirst({ where: { id: runnerId, ownerId }, select: { id: true } });
+  private async assertOwnedRunner(ownerId: string, runnerId: string, person: string): Promise<void> {
+    const runner = await this.prisma.runner.findFirst({ where: { id: runnerId, ...runnersIn(ownerId) }, select: { id: true } });
     if (!runner) throw new ForbiddenException('runner not found');
+    const refusal = await runnerRefusal(this.prisma, runnerId, ownerId, person);
+    if (refusal) throw refusal;
   }
 
   // `source` is retained as internal provenance for backwards compatibility. Current clients
@@ -1387,6 +1435,16 @@ export class SessionsService {
     ownerId: string,
     dto: CreateSessionDto,
     opts?: {
+      /**
+       * The person this session is for (docs/team-design.md §5): whoever is asking, or for one Orbit opens, whoever
+       * answers for what it is opened from (auth/work-people.ts). Every door passes it, except that a session executing a
+       * task is for the task's person. Absent, it is the account's own person, whom only a personal account has: a team's
+       * session that names nobody is refused by the database.
+       */
+      requestedById?: string;
+      /** Who may see it (docs/team-design.md §7.1): TEAM where Orbit opens it for the whole team, or what its person chose as
+       *  they started it. Absent, their default (auth/work-visibility.ts newWorkVisibility). Never an agent's word. */
+      visibility?: WorkVisibility;
       source?: string;
       batch?: { id: string; maxConcurrent: number };
       /** Spawn-tree membership. Independent of `batch`: a tree is open-ended and
@@ -1675,7 +1733,7 @@ export class SessionsService {
     // (docs/first-workspace-contract.md §3). Read and refused before anything else is resolved, so another account's
     // machine is a 403 whatever the rest of the body says. Every check below then reads it as a workspace with no
     // settings of its own, which is what it will be.
-    const newWorkspace = dto.newWorkspace == null ? null : await this.newWorkspaceFor(ownerId, dto, opts?.credential);
+    const newWorkspace = dto.newWorkspace == null ? null : await this.newWorkspaceFor(ownerId, dto, opts?.credential, opts?.requestedById);
     if (dto.machineId != null) {
       if (typeof dto.machineId !== 'string' || !dto.machineId.trim()) throw new BadRequestException('invalid machineId');
       if (!dto.workspaceId) throw new BadRequestException('machineId requires workspaceId');
@@ -1688,11 +1746,16 @@ export class SessionsService {
     // session that was really running the account's mode.
     // Only looked up when the caller named no mode: the web/native composers always send one,
     // so the common path stays at the query count it had before this moved off the workspace.
+    const person = opts?.requestedById
+      ?? (dto.taskId
+        ? personOf(await this.prisma.task.findFirst({ where: { id: dto.taskId, ownerId }, select: WORK_PEOPLE }))
+        : undefined)
+      ?? ownerId;
     const accountPermissionMode = dto.permissionMode
       ? undefined
       : opts?.unnamedPermissionMode ?? accountDefaultPermissionMode(
           await this.prisma.user.findUnique({
-            where: { id: ownerId },
+            where: { id: person },
             select: { preferences: true },
           }),
         );
@@ -1711,7 +1774,7 @@ export class SessionsService {
     // explicit *Default*, and it must not be overwritten by a remembered pick.
     const accountEffort =
       dto.effort === undefined
-        ? await this.resolveDefaultEffort(ownerId, dto.workspaceId)
+        ? await this.resolveDefaultEffort(ownerId, dto.workspaceId, person)
         : undefined;
     const workspaceScope: Prisma.WorkspaceWhereInput = driveChat ? { deletedAt: null } : VISIBLE_WORKSPACE;
     const workspace = dto.workspaceId ? await this.prisma.workspace.findFirst({
@@ -1740,7 +1803,7 @@ export class SessionsService {
       const managed = await this.prisma.managedRunner.findUnique({
         where: { runnerId: newWorkspace.runnerId }, select: { initialProvider: true },
       });
-      if (managed) newWorkspaceProvider = managed.initialProvider ?? await managedFirstSessionKey(this.prisma, ownerId) ?? undefined;
+      if (managed) newWorkspaceProvider = managed.initialProvider ?? await managedFirstSessionKey(this.prisma, ownerId, newWorkspace.runnerId) ?? undefined;
     }
     // A workspace made with this session has none to seed the free-model trial from either (trial-default.ts).
     const trialSeed = newWorkspace && !asked.engine && !asked.provider && !opts?.anchor
@@ -1804,7 +1867,7 @@ export class SessionsService {
     const legacyRunnerId = selectMachine ? undefined : dto.assignedRunnerId ?? workspace?.runnerId;
     if (!selectMachine) {
       if (!legacyRunnerId) throw new BadRequestException('pick a workspace bound to a runner, or pass assignedRunnerId');
-      await this.assertOwnedRunner(ownerId, legacyRunnerId);
+      await this.assertOwnedRunner(ownerId, legacyRunnerId, person);
     }
     const sourceRemote = source.columns.sourceState !== 'UNBOUND' && source.columns.sourceRefAuthority === 'REMOTE'
       ? (source.columns.sourceCodebaseId
@@ -1815,7 +1878,7 @@ export class SessionsService {
           : 'origin')
       : undefined;
     const input: SessionStartInput = {
-      ownerId, dto: { ...asked, provider: asked.provider ?? newWorkspaceProvider ?? trialSeed?.provider },
+      ownerId, requestedById: person, dto: { ...asked, provider: asked.provider ?? newWorkspaceProvider ?? trialSeed?.provider },
       workspace: workspace ?? undefined, accountPermissionMode, accountEffort, anchor: opts?.anchor,
       freeTrial, newWorkspaceTrialSeed: trialSeed, spawn: !!opts?.tree,
       worktree: wikiChat ? 'wiki' : source.columns.sourceKind === 'SESSION_FORK' ? 'fork' : undefined,
@@ -1865,6 +1928,9 @@ export class SessionsService {
     // a pinned run with no branch is refused at checkout (WORKTREE_REQUIRED), and running it in the
     // shared workDir would put it in the very directory the session it forked from may be writing.
     //
+    // So does every other run that starts from a SOURCE, a project task's: the workspace's setting is for
+    // sessions that name no commit, and with it off each start of the task was refused the same way.
+    //
     // A codeless task's run gets no branch here (design §3, B2): it is still isolated, in a checkout the claim
     // asks for detached, and its branch is made at finalize only if the run changed something.
     const codelessRun = isCodelessTaskRun({
@@ -1872,8 +1938,8 @@ export class SessionsService {
       sourceKind: source.columns.sourceKind ?? null,
       task: sourceTask,
     });
-    let branch = (enableWorktree && !codelessRun && source.columns.sourceKind !== 'CANDIDATE_COMMIT')
-      || source.columns.sourceKind === 'SESSION_FORK'
+    const pinnedRun = source.columns.sourceState !== 'UNBOUND';
+    let branch = (enableWorktree || pinnedRun) && !codelessRun && source.columns.sourceKind !== 'CANDIDATE_COMMIT'
       ? makeBranchName(title)
       : null;
     // §13.8: a conversation gets no worktree, nor does a session that asked for none (`worktree: false`, a
@@ -1886,7 +1952,7 @@ export class SessionsService {
     const runtimeSessionId = randomUUID();
     // The session INSERT, written by itself (writeFenced) or, for a session that makes its workspace, inside that
     // transaction with the workspace it made (createInNewWorkspace).
-    const insertSessionRow = (client: PrismaService | Prisma.TransactionClient, madeWorkspaceId: string | undefined, workspaceMachineId: string | null) => client.session.create({
+    const insertSessionRow = async (client: PrismaService | Prisma.TransactionClient, madeWorkspaceId: string | undefined, workspaceMachineId: string | null) => client.session.create({
       data: {
         ...(opts?.id ? { id: opts.id } : {}),
         ...(dto.clientRequestId ? { clientRequestId: dto.clientRequestId } : {}),
@@ -1951,7 +2017,9 @@ export class SessionsService {
         rootSessionId: opts?.tree?.rootSessionId ?? null,
         spawnDepth: opts?.tree?.depth ?? 0,
         parentSessionId: opts?.parentSessionId ?? null,
-        creatorId: ownerId,
+        creatorId: person,
+        requestedById: person,
+        visibility: opts?.visibility ?? await newWorkVisibility(client, ownerId, person, opts?.parentSessionId),
         ownerId,
         openingSenderClient: opts?.openingSenderClient?.client ?? null,
         // SR28: the SOURCE selector is frozen by THIS statement, not a follow-up UPDATE. The
@@ -2011,7 +2079,7 @@ export class SessionsService {
     const optimizedTranslation = readOptimizedTranslation(dto.optimizedTranslation);
     const heldFrom = opts?.translate && dto.skipTranslation !== true && !dto.taskId && !opts.helpAsk && !dto.shell && !attachmentsAlone
       && !opts.externalSender && !opts.fence && dto.prompt.trim() && !isSlashCommand(dto.prompt)
-      ? (await translationLanguages(this.prisma, ownerId))?.owner ?? null
+      ? (await translationLanguages(this.prisma, person))?.owner ?? null
       : null;
     const session = await (newWorkspace
       ? this.createInNewWorkspace(ownerId, newWorkspace, insertSession, {
@@ -2081,6 +2149,7 @@ export class SessionsService {
         kind: 'shell',
         content: dto.prompt,
         clientTurnId: SessionsService.initialTurnClientId(session.id),
+        ...openingSenderOf(session),
       });
     }
     // Opened with attachments alone: seed its first turn now too. The claim reads an empty prompt
@@ -2146,7 +2215,7 @@ export class SessionsService {
       clientRequestId: _clientRequestId,
       ...publicSession
     } = session;
-    return withSessionState(publicSession);
+    return withSessionState(withoutQueuedMergeColumns(publicSession));
   }
 
   /** The session an earlier POST /sessions with this key made, answered as `create` answered it then (migration 1730). */
@@ -2163,7 +2232,7 @@ export class SessionsService {
       clientRequestId: _clientRequestId,
       ...publicSession
     } = session;
-    return withSessionState(publicSession);
+    return withSessionState(withoutQueuedMergeColumns(publicSession));
   }
 
   /**
@@ -2180,6 +2249,7 @@ export class SessionsService {
     ownerId: string,
     dto: CreateSessionDto,
     credential: AuthCredential | undefined,
+    personId: string | undefined,
   ): Promise<NewWorkspaceTarget> {
     const ask = readNewWorkspace(dto.newWorkspace, dto);
     if (credential?.kind === 'PAT' && !credential.scopes.includes('workspaces:write')) {
@@ -2197,7 +2267,7 @@ export class SessionsService {
     if (ask.workDir !== undefined) {
       return { runnerId: runner.id, workDir: ask.workDir, name: folderNameOf(ask.workDir), autoCreateWorkDir: false };
     }
-    if (ask.github !== undefined) return this.githubWorkspaceFor(ownerId, runner, ask.github);
+    if (ask.github !== undefined) return this.githubWorkspaceFor(ownerId, runner, ask.github, personId);
     return {
       runnerId: runner.id,
       workDir: newFolderWorkDirOn(runner, ask.newFolder),
@@ -2219,11 +2289,13 @@ export class SessionsService {
     ownerId: string,
     runner: { id: string } & NewWorkspaceRunner,
     ask: NewWorkspaceGithubAsk,
+    /** Who is asking: a repository is picked from what their own GitHub connection sees (docs/team-design.md §8.2). */
+    personId = ownerId,
   ): Promise<NewWorkspaceTarget> {
     if (!this.githubConnections) {
       throw new ConflictException({ code: 'GITHUB_NOT_CONNECTED', message: 'Connect GitHub in Settings → Integrations first.' });
     }
-    const repo = await this.githubConnections.reachableRepository(ownerId, ask.repoId, { fresh: true });
+    const repo = await this.githubConnections.reachableRepository(personId, ask.repoId, { fresh: true });
     if (!repo) {
       throw new ForbiddenException({
         code: 'GITHUB_REPO_FORBIDDEN',
@@ -2263,7 +2335,7 @@ export class SessionsService {
    * turn in the same statement, so delivery hands them over with the words as it does a later message's. Locks: the
    * workspace (15) FOR SHARE, the session (30) it inserts, the turn and the attachment rows it links (60).
    */
-  private async writeChat<S extends { id: string }>(
+  private async writeChat<S extends { id: string } & Parameters<typeof openingSenderOf>[0]>(
     workspaceId: string,
     content: string,
     chat: {
@@ -2291,6 +2363,7 @@ export class SessionsService {
         kind: 'message',
         content,
         clientTurnId: chat.clientTurnId,
+        ...openingSenderOf(session),
         sendIntent: 'NEXT_TURN',
         ...(chat.wikiContext ? { wikiContext: chat.wikiContext as unknown as Prisma.InputJsonValue } : {}),
         ...(chat.driveContext ? { driveContext: chat.driveContext as unknown as Prisma.InputJsonValue } : {}),
@@ -2323,7 +2396,8 @@ export class SessionsService {
    * After the commit the runner is marked changed: its next heartbeat lists the new directory (`agentDirs`). One log
    * line says how it ended, either way: nothing else on this path does.
    */
-  private async createInNewWorkspace<S extends { id: string; prompt: string; importedAt: Date | null; wikiChatSpaceId: string | null; openedBy: string }>(
+  private async createInNewWorkspace<S extends { id: string; prompt: string; importedAt: Date | null; wikiChatSpaceId: string | null }
+    & Parameters<typeof openingSenderOf>[0]>(
     ownerId: string,
     target: NewWorkspaceTarget,
     insertSession: (tx: Prisma.TransactionClient, workspaceId: string) => PromiseLike<S>,
@@ -2367,6 +2441,7 @@ export class SessionsService {
           kind: 'shell',
           content: created.prompt,
           clientTurnId: SessionsService.initialTurnClientId(created.id),
+          ...openingSenderOf(created),
         });
       }
       if (opening.attachmentsAlone) await this.ensurePromptSeeded(tx, created);
@@ -2422,18 +2497,23 @@ export class SessionsService {
     opts?: {
       /** The runner that called this import (CLI door) — the transcript lives on its disk. */
       assignedRunnerId?: string;
+      /** The person it is for — see `create`'s own. */
+      requestedById?: string;
+      /** The session whose agent asks (CLI door): the import is for whoever asked it. */
+      fromSessionId?: string;
     },
   ) {
     if (!SessionsService.CLAUDE_SESSION_ID_RE.test(dto.claudeSessionId)) {
       throw new BadRequestException('claudeSessionId must be a UUID');
     }
+    const person = opts?.requestedById ?? (await askerInSession(this.prisma, opts?.fromSessionId)) ?? ownerId;
     // The reporting runner already has the transcript. Without one, use the primary AUTO machine.
     const runnerId = opts?.assignedRunnerId;
     const onThisMachine = runnerId ? ' on this machine' : '';
     const select = {
       id: true, name: true, enableWorktree: true, enabled: true,
       machines: {
-        ...(runnerId ? { where: { runnerId, deletedAt: null } } : PRIMARY_AUTO_MACHINE),
+        ...(runnerId ? { where: { runnerId, deletedAt: null, ...machinesTaking(person) } } : PRIMARY_AUTO_MACHINE),
         take: 1,
         select: { id: true, runnerId: true, workDir: true },
       },
@@ -2492,11 +2572,11 @@ export class SessionsService {
     const assignedRunnerId = machine.runnerId;
     const accountPermissionMode = accountDefaultPermissionMode(
       await this.prisma.user.findUnique({
-        where: { id: ownerId },
+        where: { id: person },
         select: { preferences: true },
       }),
     );
-    const accountEffort = await this.resolveDefaultEffort(ownerId, dto.workspaceId);
+    const accountEffort = await this.resolveDefaultEffort(ownerId, dto.workspaceId, person);
     const title = dto.title ?? importPlaceholderTitle(dto.claudeSessionId);
     const enableWorktree = workspace.enableWorktree;
     const branch = enableWorktree ? makeBranchName(title) : null;
@@ -2523,9 +2603,10 @@ export class SessionsService {
           select: { id: true, title: true },
         });
         if (claimed) {
-          throw new ConflictException(
-            `this Claude session is already imported as Orbit session ${claimed.id} ("${claimed.title}")`,
-          );
+          const theirs = (await hiddenWork(tx, { ownerId, people: [person] }, [claimed.id])).size > 0;
+          throw new ConflictException(theirs
+            ? 'this Claude session is already imported as an Orbit session of another member'
+            : `this Claude session is already imported as Orbit session ${claimed.id} ("${claimed.title}")`);
         }
         return tx.session.create({
           data: {
@@ -2561,7 +2642,9 @@ export class SessionsService {
             workspaceId: workspace.id,
             assignedRunnerId,
             workspaceMachineId: machine.id,
-            creatorId: ownerId,
+            creatorId: person,
+            requestedById: person,
+            visibility: await newWorkVisibility(tx, ownerId, person, opts?.fromSessionId),
             ownerId,
           },
         });
@@ -2572,7 +2655,7 @@ export class SessionsService {
     await this.wakeManagedRunner(session.assignedRunnerId, 'session');
     this.realtime.publishSessionCreated(session.id);
     // The workspace by name too, so whoever asked sees at once where the import landed.
-    return { ...withSessionState(session), workspace: { id: workspace.id, name: workspace.name } };
+    return { ...withSessionState(withoutQueuedMergeColumns(session)), workspace: { id: workspace.id, name: workspace.name } };
   }
 
   /**
@@ -2600,6 +2683,7 @@ export class SessionsService {
       workspaceId: string;
       transcripts: Array<{ claudeSessionId: string; title?: string }>;
     },
+    opts?: { requestedById?: string },
   ) {
     const items = dto?.transcripts ?? [];
     if (!dto?.workspaceId) throw new BadRequestException('pick a workspace to import into');
@@ -2625,7 +2709,7 @@ export class SessionsService {
           // user remembers instead of two hundred rows of "Imported session 4e453ab7". The runner
           // rewrites it from the transcript itself once the replay lands, either way.
           title: item?.title,
-        });
+        }, opts);
         sessionIds.push(session.id);
       } catch (err) {
         skipped.push({
@@ -2639,10 +2723,10 @@ export class SessionsService {
 
   /** How many of a workspace's live sessions came in as imported transcripts — what the offer to
    *  remove them again has to be able to say out loud before anyone presses it. */
-  async countImported(ownerId: string, workspaceId: string) {
+  async countImported(reader: WorkReader, workspaceId: string) {
     if (!workspaceId) throw new BadRequestException('workspaceId is required');
     const count = await this.prisma.session.count({
-      where: { ownerId, workspaceId, importedAt: { not: null }, deletedAt: null },
+      where: { ...seenWhere(reader, 'session'), workspaceId, importedAt: { not: null }, deletedAt: null },
     });
     return { count };
   }
@@ -2660,10 +2744,11 @@ export class SessionsService {
    * the same notification to whoever is watching it. One that ends or is deleted concurrently is
    * already where this was taking it, so it is counted as gone rather than failing the sweep.
    */
-  async removeImported(ownerId: string, workspaceId: string) {
+  async removeImported(reader: WorkReader, workspaceId: string) {
     if (!workspaceId) throw new BadRequestException('workspaceId is required');
+    const { ownerId } = viewerFrom(reader);
     const sessions = await this.prisma.session.findMany({
-      where: { ownerId, workspaceId, importedAt: { not: null }, deletedAt: null },
+      where: { ...seenWhere(reader, 'session'), workspaceId, importedAt: { not: null }, deletedAt: null },
       select: { id: true },
     });
     let removed = 0;
@@ -2930,11 +3015,12 @@ export class SessionsService {
         permissionMode: true,
         actualPermissionMode: true,
         engine: true,
-        owner: { select: { preferences: true } },
+        ...SESSION_ASKER,
+        ...WORK_PREFERENCES,
       },
     });
     if (!parent) throw new NotFoundException('parent session not found');
-    if (!parent.workspaceId || !orchestrationEnabled(parent.owner)) {
+    if (!parent.workspaceId || !orchestrationEnabled(preferencesHolderOf(parent))) {
       // Only the account owner turns orchestration on: a person's switch, never the caller's.
       throw sessionRefusal('ORCHESTRATION_DISABLED', 'orchestration is not enabled for this account', {
         resources: [{ type: 'SESSION', id: parentSessionId }],
@@ -3073,7 +3159,8 @@ export class SessionsService {
     // effort, else the owner's account default). create() normalizes it for the selected runtime
     // model. Without this the child's effort is empty, so a codex child falls back to the
     // runner's codex config default — which can be invalid for its model → 400 on the first turn.
-    const effort = await this.resolveDefaultEffort(ownerId, workspaceId);
+    const person = askerOf(parent);
+    const effort = await this.resolveDefaultEffort(ownerId, workspaceId, person);
     const created = await this.create(
       ownerId,
       // An explicit provider is the child's binding; create() checks the caller can dispatch it.
@@ -3096,6 +3183,7 @@ export class SessionsService {
         // Orchestrated children appear in Open like any other session; the
         // parentSessionId link is what marks them as spawned/orchestrated.
         parentSessionId,
+        requestedById: person,
         // Named neither, the child starts on its parent's pair, not the target workspace's seed
         // (docs/workspace-default-model-design.md §2.1).
         anchor: parentAnchor,
@@ -3158,14 +3246,13 @@ export class SessionsService {
       permissionMode: string | null;
       actualPermissionMode: string | null;
       engine: string | null;
-      owner: { preferences: unknown };
-    },
+    } & Parameters<typeof preferencesHolderOf<{ preferences: unknown }>>[0],
     dto: { permissionMode?: string; engine?: string; provider?: string; model?: string },
     workspaceId: string | undefined,
     anchor: () => Promise<AnchorSeed | null>,
   ): Promise<string | undefined> {
     // R3: judged by the mode the parent is actually running in, not its stored intent.
-    const starter = { mode: runningPermissionMode(parent, parent.owner), engine: parent.engine };
+    const starter = { mode: runningPermissionMode(parent, preferencesHolderOf(parent)), engine: parent.engine };
     if (!modeLimitsWhatItStarts(starter.mode)) return undefined;
     const engine = await this.engineOfStart(ownerId, { ...dto, workspaceId, anchor });
     if (dto.permissionMode) {
@@ -3208,14 +3295,14 @@ export class SessionsService {
     if (!actingSessionId || !UUID_SHAPE.test(actingSessionId)) return;
     const acting = await this.prisma.session.findFirst({
       where: { id: actingSessionId, ownerId },
-      select: { permissionMode: true, actualPermissionMode: true, engine: true, owner: { select: { preferences: true } } },
+      select: { permissionMode: true, actualPermissionMode: true, engine: true, ...WORK_PREFERENCES },
     });
     if (!acting) return;
     // R3: the mode the acting session is actually running in.
-    const starter = { mode: runningPermissionMode(acting, acting.owner), engine: acting.engine };
+    const starter = { mode: runningPermissionMode(acting, preferencesHolderOf(acting)), engine: acting.engine };
     if (!modeLimitsWhatItStarts(starter.mode)) return;
     const engine = await this.engineOfStart(ownerId, target);
-    const mode = target.permissionMode ?? modeOfNoneNamed(acting.owner, engine);
+    const mode = target.permissionMode ?? modeOfNoneNamed(preferencesHolderOf(acting), engine);
     if (isWiderThanStarter(starter, mode, engine)) throw widerModeRefusal(starter.mode, mode, engine, next);
   }
 
@@ -3263,13 +3350,13 @@ export class SessionsService {
   /**
    * Refuse, with create()'s own refusal, a start that create() would refuse: for a door that has to know
    * before it does something it cannot take back (a coordinator handoff completes the outgoing coordinator
-   * before its successor is created).
+   * before its successor is created). Answers what the start resolves to.
    */
   async assertStartResolves(
     ownerId: string,
     target: { engine?: string | null; provider?: string | null; model?: string | null; workspaceId?: string | null },
-  ): Promise<void> {
-    await this.startResolution(ownerId, target);
+  ): Promise<EngineProviderResolution> {
+    return this.startResolution(ownerId, target);
   }
 
   /**
@@ -3370,7 +3457,7 @@ export class SessionsService {
   /** The effort a normal new session under this workspace would inherit: the workspace's own effort if
    *  set, else the owner's account default (UserPreferences.defaultEffort). create() normalizes
    *  it per provider. Returns undefined only when neither is set. */
-  private async resolveDefaultEffort(ownerId: string, workspaceId?: string): Promise<string | undefined> {
+  private async resolveDefaultEffort(ownerId: string, workspaceId?: string, person = ownerId): Promise<string | undefined> {
     if (workspaceId) {
       const workspace = await this.prisma.workspace.findFirst({
         where: { id: workspaceId, ownerId, deletedAt: null },
@@ -3380,7 +3467,7 @@ export class SessionsService {
       if (workspace && workspace.effort !== null) return workspace.effort;
     }
     const user = await this.prisma.user.findUnique({
-      where: { id: ownerId },
+      where: { id: person },
       select: { preferences: true },
     });
     const prefs = (user?.preferences ?? {}) as { defaultEffort?: string };
@@ -3492,9 +3579,10 @@ export class SessionsService {
    *  `scope` narrows the list to one runner's (optionally one workspace's) sessions for headless
    *  callers. */
   async listForOrchestration(
-    ownerId: string,
+    reader: WorkReader,
     filters: { status?: string; parentSessionId?: string; folderId?: string; scope?: RunnerSessionScope },
   ) {
+    const { ownerId } = viewerFrom(reader);
     const sessions = await this.prisma.session.findMany({
       where: {
         ownerId,
@@ -3509,7 +3597,7 @@ export class SessionsService {
         // A scheduled task's run is reached by id (session_get), not listed (scheduled-tasks-design.md §7.4).
         runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] as SessionRunSource[] },
         // The rows the projector gives that word (plan §6), a held row not yet backfilled by its stored word.
-        ...(filters.status ? { AND: [statusWordFilter(filters.status) ?? {}] } : {}),
+        AND: [visibleWhere(reader, 'session'), (filters.status && statusWordFilter(filters.status)) || {}],
         ...(filters.parentSessionId ? { parentSessionId: filters.parentSessionId } : {}),
         // One folder's sessions (session_move's folderId), still only the owner's by ownerId above.
         ...(filters.folderId ? { folderId: filters.folderId } : {}),
@@ -3734,17 +3822,17 @@ export class SessionsService {
    * `folderId` narrows every tier and the recents to the sessions filed in that folder: the palette
    * opened from a folder's page searches that folder first.
    */
-  async search(ownerId: string, q: string | undefined, limit: number, folderId?: string | null) {
+  async search(reader: WorkReader, q: string | undefined, limit: number, folderId?: string | null) {
     const take = Math.min(Math.max(limit || 20, 1), 50);
     // Both sides lose `*` and backticks, exactly as in-session find does: the corpus in SQL, the
     // query here. Stripping the query first also means a query of nothing but marks normalizes to
     // null and answers with recents, rather than matching every row.
     const norm = normalizeSearchQuery(stripEmphasis(q ?? ''));
     if (!norm) {
-      const recents = await this.searchRows(ownerId, null, take, folderId);
+      const recents = await this.searchRows(reader, null, take, folderId);
       return { q: '', contentSearched: false, total: recents.total, hits: recents.hits };
     }
-    const first = await this.searchRows(ownerId, norm, take, folderId);
+    const first = await this.searchRows(reader, norm, take, folderId);
     if (first.total > 0) {
       return { q: norm.raw, contentSearched: norm.searchContent, total: first.total, hits: first.hits };
     }
@@ -3755,7 +3843,7 @@ export class SessionsService {
     if (!wide) {
       return { q: norm.raw, contentSearched: norm.searchContent, total: 0, hits: [] };
     }
-    const { hits, total } = await this.searchRows(ownerId, wide, take, folderId);
+    const { hits, total } = await this.searchRows(reader, wide, take, folderId);
     return { q: norm.raw, contentSearched: wide.searchContent, total, hits };
   }
 
@@ -3767,11 +3855,13 @@ export class SessionsService {
    * point of a fast palette.
    */
   private async searchRows(
-    ownerId: string,
+    reader: WorkReader,
     norm: NormalizedSearchQuery | null,
     take: number,
     folderId?: string | null,
   ): Promise<{ hits: SessionSearchHit[]; total: number }> {
+    // In every branch, so that no title, text or count comes from a session the reader does not see.
+    const seen = seenSql(reader, 'session', 's');
     // One folder's sessions only. Applied where the hits are scored (and to recents), so the count
     // the palette reports is the folder's, not the whole account's.
     const inFolder = folderId ? Prisma.sql`AND s.folder_id = ${folderId}::uuid` : Prisma.empty;
@@ -3853,7 +3943,7 @@ export class SessionsService {
               JOIN session s ON s.id = e.session_id
               LEFT JOIN conversation_turn ct
                 ON ct.id = e.turn_id AND ct.session_id = e.session_id
-              WHERE s.owner_id = ${ownerId}::uuid
+              WHERE ${seen}
                 AND s.kind = 'CONVERSATION' AND s.run_source NOT IN ('SCHEDULE', 'SCHEDULE_CHANGE')
                 AND e.type IN ('user', 'assistant')
                 -- Keep the exact indexed expression as the cheap candidate filter. On an ordinary
@@ -3966,7 +4056,7 @@ export class SessionsService {
             -- trigram plan used by the normal text branch below.
             SELECT s.id
             FROM session s
-            WHERE s.owner_id = ${ownerId}::uuid
+            WHERE ${seen}
               AND s.kind = 'CONVERSATION' AND s.run_source NOT IN ('SCHEDULE', 'SCHEDULE_CHANGE')
               AND s.id = ${norm.sessionId}::uuid
             UNION
@@ -3975,7 +4065,7 @@ export class SessionsService {
             -- the caller can disambiguate instead of silently choosing the wrong child.
             SELECT s.id
             FROM session s
-            WHERE s.owner_id = ${ownerId}::uuid
+            WHERE ${seen}
               AND s.kind = 'CONVERSATION' AND s.run_source NOT IN ('SCHEDULE', 'SCHEDULE_CHANGE')
               AND replace(s.id::text, '-', '') LIKE ${
                 norm.sessionIdPrefix ? `${norm.sessionIdPrefix}%` : null
@@ -3988,7 +4078,7 @@ export class SessionsService {
             -- for this shape on the same data, with the common-word case the worst hit.
             SELECT s.id
             FROM session s
-            WHERE s.owner_id = ${ownerId}::uuid
+            WHERE ${seen}
               AND s.kind = 'CONVERSATION' AND s.run_source NOT IN ('SCHEDULE', 'SCHEDULE_CHANGE')
               AND ${sessionPredicate}
             UNION
@@ -3996,7 +4086,7 @@ export class SessionsService {
             -- leaving the session side a cheap uuid comparison. Folding these into the session
             -- index instead would mean reindexing every session whenever a workspace is renamed.
             SELECT s.id FROM session s
-            WHERE s.owner_id = ${ownerId}::uuid
+            WHERE ${seen}
               AND s.kind = 'CONVERSATION' AND s.run_source NOT IN ('SCHEDULE', 'SCHEDULE_CHANGE')
               AND s.workspace_id IN (
                 -- Names the owner gave: not the Drive-chat workspace's (visible-workspace.ts).
@@ -4004,7 +4094,7 @@ export class SessionsService {
               )
             UNION
             SELECT s.id FROM session s
-            WHERE s.owner_id = ${ownerId}::uuid
+            WHERE ${seen}
               AND s.kind = 'CONVERSATION' AND s.run_source NOT IN ('SCHEDULE', 'SCHEDULE_CHANGE')
               AND s.task_id IN (
                 SELECT id FROM task WHERE ${matches(stripMarks(Prisma.sql`title`))}
@@ -4186,7 +4276,7 @@ export class SessionsService {
           FROM session s
           LEFT JOIN workspace a ON a.id = s.workspace_id
           LEFT JOIN task  t ON t.id = s.task_id
-          WHERE s.owner_id = ${ownerId}::uuid
+          WHERE ${seen}
             AND s.kind = 'CONVERSATION' AND s.run_source NOT IN ('SCHEDULE', 'SCHEDULE_CHANGE')
             AND s.deleted_at IS NULL
             ${inFolder}
@@ -4269,9 +4359,10 @@ export class SessionsService {
    * list header's `N waiting` chip is the two added up, every row drawn with the waiting clock.
    * Sessions with no workspace belong to no row and are skipped.
    */
-  async workspaceSessionCounts(ownerId: string) {
+  async workspaceSessionCounts(reader: WorkReader) {
+    const { ownerId } = viewerFrom(reader);
     const open = {
-      ownerId,
+      ...seenWhere(reader, 'session'),
       completedAt: null,
       archivedAt: null,
       deletedAt: null,
@@ -4297,7 +4388,7 @@ export class SessionsService {
         where: { ...open, ...turnStateFilter(['QUEUED']) },
         _count: { _all: true },
       }),
-      this.sessionTallies(ownerId, open),
+      this.sessionTallies(reader, open),
       this.diskHeldWorkspaces(open),
       this.capacityHeldSessions(open),
       this.sandboxQueuedParkedSessions(open),
@@ -4399,7 +4490,7 @@ export class SessionsService {
    * a folder row, the sidebar's workspace row and the row glyphs cannot say two things.
    */
   private async sessionTallies(
-    ownerId: string,
+    reader: WorkReader,
     open: Prisma.SessionWhereInput,
     /** The owner decisions of the sessions the caller tallies at least, when it already read them. */
     signals?: readonly OwnerDecisionSignal[],
@@ -4466,7 +4557,7 @@ export class SessionsService {
     // nothing is blocked on the start and the owner makes it when they choose, so it lights no
     // tally — the clients' bar leaves the same row out (`SessionGrouping.countsOnlyAStart`), and the
     // APNs badge never counted it.
-    const decisions = (signals ?? await readOwnerDecisionSignals(this.prisma, ownerId))
+    const decisions = (signals ?? await readOwnerDecisionSignals(this.prisma, reader))
       .filter((signal) => signal.kind !== 'START_REQUEST');
     const awaitingDecision =
       decisions.length === 0
@@ -4543,8 +4634,14 @@ export class SessionsService {
   /** The Open list's data version; see open-list-version.ts. Only the flat list reads it, for the
    *  plain read's 304 and `listOpenSince`'s empty delta — a project read is built every time (see
    *  the controller's list handler). */
-  openListVersion(ownerId: string): Promise<string> {
-    return readOpenListVersion(this.prisma, ownerId, Date.now());
+  async openListVersion(reader: WorkReader): Promise<string> {
+    const viewer = viewerFrom(reader);
+    return this.versionFor(viewer, await readOpenListVersion(this.prisma, viewer.ownerId, Date.now()));
+  }
+
+  /** The account's data version as one member's list has it: two members of a team hold two lists. */
+  private versionFor(viewer: WorkViewer, version: string): string {
+    return seesAll(viewer) ? version : shortHash([version, viewerKey(viewer)]);
   }
 
   /**
@@ -4737,7 +4834,7 @@ export class SessionsService {
   }
 
   async list(
-    ownerId: string,
+    reader: WorkReader,
     filters: {
       runnerId?: string;
       workspaceId?: string;
@@ -4757,18 +4854,19 @@ export class SessionsService {
      *  Open read is shared with every other read of the same version and filters (`sharedOpenList`). */
     version?: string,
   ) {
-    const { view, query } = this.listShape(ownerId, filters);
+    const viewer = viewerFrom(reader);
+    const { view, query } = this.listShape(viewer.ownerId, filters);
     if (version === undefined || view !== 'open' || filters.projectId !== undefined || filters.scheduled) {
       return this.coalescedList(JSON.stringify([
-        ownerId, view, filters.runnerId ?? null, filters.workspaceId ?? null, filters.tagId ?? null,
+        viewerKey(viewer), view, filters.runnerId ?? null, filters.workspaceId ?? null, filters.tagId ?? null,
         filters.projectId ?? null, filters.includeLanding ?? null, filters.confinedTo ?? null,
         filters.limit ?? null, filters.scheduled ?? null,
-      ]), () => this.listRows(ownerId, query));
+      ]), () => this.listRows(viewer, query));
     }
     const limit = typeof filters.limit === 'number' && Number.isFinite(filters.limit) && filters.limit > 0
       ? Math.floor(filters.limit)
       : null;
-    return (await this.sharedOpenBuild(ownerId, filters, version, limit, query)).rows;
+    return (await this.sharedOpenBuild(viewer, filters, version, limit, query)).rows;
   }
 
   /**
@@ -4778,18 +4876,18 @@ export class SessionsService {
    * carry each row's mark; the probe is read before the rows, so a mark can only lag its row.
    */
   private sharedOpenBuild(
-    ownerId: string,
+    viewer: WorkViewer,
     filters: { runnerId?: string; workspaceId?: string; tagId?: string; confinedTo?: readonly string[] },
     version: string,
     limit: number | null,
     query: { scope: Prisma.Sql; visibility: Prisma.Sql; orderBy: Prisma.Sql; pageLimit: Prisma.Sql },
   ) {
     return this.sharedOpenList(JSON.stringify([
-      ownerId, version, filters.runnerId ?? null, filters.workspaceId ?? null, filters.tagId ?? null,
+      viewerKey(viewer), version, filters.runnerId ?? null, filters.workspaceId ?? null, filters.tagId ?? null,
       filters.confinedTo ?? null, limit,
     ]), async () => {
-      const probe = limit === null ? (await this.openListProbe(ownerId, query)).rows : undefined;
-      const rows = await this.listRows(ownerId, query);
+      const probe = limit === null ? (await this.openListProbe(viewer, query)).rows : undefined;
+      const rows = await this.listRows(viewer, query);
       const marks = new Map<string, string>();
       if (probe) {
         const tokens = new Map(probe.map((row) => [row.id, row.token]));
@@ -4810,7 +4908,7 @@ export class SessionsService {
    * whole list. Every answer carries the cursor for the next read.
    */
   async listOpenSince(
-    ownerId: string,
+    reader: WorkReader,
     filters: {
       runnerId?: string;
       workspaceId?: string;
@@ -4821,6 +4919,10 @@ export class SessionsService {
     },
     since: string | undefined,
   ) {
+    const viewer = viewerFrom(reader);
+    const { ownerId } = viewer;
+    // Whose snapshots these are: in a team, each member's.
+    const holder = viewerKey(viewer);
     // A cursor is only valid for the list that produced it: the same filters with and without
     // landings are two different lists, and one's cursor must not be read as the other's.
     const scope = JSON.stringify([
@@ -4839,7 +4941,7 @@ export class SessionsService {
       ? await readOpenListVersionParts(this.prisma, ownerId, Date.now())
       : undefined;
     const version = parts !== undefined
-      ? openListEtag(parts.version, {
+      ? openListEtag(this.versionFor(viewer, parts.version), {
           runnerId: filters.runnerId,
           workspaceId: filters.workspaceId,
           tagId: filters.tagId,
@@ -4848,13 +4950,13 @@ export class SessionsService {
           confinedTo: filters.confinedTo?.join(','),
         })
       : undefined;
-    if (since && version !== undefined && this.openListDelta.unchanged(ownerId, scope, since, version)) {
+    if (since && version !== undefined && this.openListDelta.unchanged(holder, scope, since, version)) {
       countOpenListSince('unchanged');
       return { full: false as const, upserts: [], removedIds: [], cursor: since };
     }
     // Why this read would be the whole list, read before the build: answering records the new cursor, which may
     // be `since` itself. A snapshot held here now but evicted while the rows were built still ends up `full`.
-    const miss = since === undefined ? undefined : this.openListDelta.miss(ownerId, scope, since);
+    const miss = since === undefined ? undefined : this.openListDelta.miss(holder, scope, since);
     // A runner's heartbeat restamps every row it hosts every 30 seconds; with a few runners that
     // alone would resend most of the list on most polls. The clients that read this delta draw
     // nothing from the raw timestamp — what it decides (the queue gate, capabilities) are fields of
@@ -4865,27 +4967,27 @@ export class SessionsService {
     let delta;
     if (parts === undefined) {
       // A project read: built every time, as its plain read is.
-      const rows = await this.list(ownerId, { ...filters, view: 'open' });
-      delta = this.openListDelta.answer(ownerId, scope, rows, since, fingerprint);
+      const rows = await this.list(viewer, { ...filters, view: 'open' });
+      delta = this.openListDelta.answer(holder, scope, rows, since, fingerprint);
     } else {
       const { query } = this.listShape(ownerId, { ...filters, view: 'open' });
-      const base = since ? this.openListDelta.base(ownerId, scope, since) : undefined;
+      const base = since ? this.openListDelta.base(holder, scope, since) : undefined;
       // The cursor's snapshot stands, but the account moved: when everything that moved is a source
       // found row by row, and nothing the probe cannot see moved, only the rows whose mark moved are
       // built (`openListFromBase`). Shared like a whole build, by every device on this cursor.
       if (base?.marks && base.marks.steady === parts.steady && openListMovesAreRowLocal(base.marks.epochs, parts.epochs)) {
         delta = await this.sharedOpenList(
-          JSON.stringify(['since', ownerId, version, scope, since]),
-          () => this.openListFromBase(ownerId, scope, since!, base, query, parts, version, fingerprint),
+          JSON.stringify(['since', holder, version, scope, since]),
+          () => this.openListFromBase(viewer, scope, since!, base, query, parts, version, fingerprint),
         );
       } else {
         // A whole build, marked so that the next read can build only what moves: the same build
         // every read of this list at this version shares, the plain one's included.
-        const built = await this.sharedOpenBuild(ownerId, filters, parts.version, null, query);
+        const built = await this.sharedOpenBuild(viewer, filters, this.versionFor(viewer, parts.version), null, query);
         // No overlay inputs: a shared build cannot say which deadlines its overlay was read after,
         // so the first read from its cursor reads every row's overlay again.
         delta = this.openListDelta.answer(
-          ownerId, scope, built.rows, since, fingerprint, version,
+          holder, scope, built.rows, since, fingerprint, version,
           { epochs: parts.epochs, steady: parts.steady, overlayInputs: '', rows: built.marks },
         );
       }
@@ -4914,7 +5016,7 @@ export class SessionsService {
    * With nothing moved in this list, nothing is built and the answer is an empty delta.
    */
   private async openListFromBase(
-    ownerId: string,
+    viewer: WorkViewer,
     scope: string,
     since: string,
     base: OpenListBase,
@@ -4923,7 +5025,7 @@ export class SessionsService {
     version: string | undefined,
     fingerprint: (row: Awaited<ReturnType<SessionsService['listRows']>>[number]) => unknown,
   ) {
-    const { rows: probe, questions } = await this.openListProbe(ownerId, query);
+    const { rows: probe, questions } = await this.openListProbe(viewer, query);
     const held = base.marks!;
     const tokenOf = (mark: string | undefined) => mark?.slice(0, mark.indexOf('/'));
     const overlayPartOf = (mark: string | undefined) => mark?.slice(mark.indexOf('/') + 1);
@@ -4946,7 +5048,7 @@ export class SessionsService {
     const reread = everyOverlay
       ? probe
       : probe.filter((row) => moved.has(row.id) || row.coordinator || overlayPartOf(held.rows.get(row.id)) !== empty);
-    const overlay = reread.length === 0 ? new Map<string, ListOverlay>() : await this.listOverlay(ownerId, reread);
+    const overlay = reread.length === 0 ? new Map<string, ListOverlay>() : await this.listOverlay(viewer, reread);
     const marks = new Map(probe.map((row) => [
       row.id,
       `${row.token}/${overlay.has(row.id) ? shortHash(overlay.get(row.id)) : overlayPartOf(held.rows.get(row.id))}`,
@@ -4954,7 +5056,7 @@ export class SessionsService {
     for (const row of probe) {
       if (!moved.has(row.id) && held.rows.get(row.id) !== marks.get(row.id)) moved.add(row.id);
     }
-    const rebuilt = moved.size === 0 ? [] : await this.listRows(ownerId, {
+    const rebuilt = moved.size === 0 ? [] : await this.listRows(viewer, {
       ...query,
       scope: Prisma.sql`${query.scope} AND s.id = ANY(${[...moved]}::uuid[])`,
       pageLimit: Prisma.empty,
@@ -4964,7 +5066,7 @@ export class SessionsService {
     const left = new Set([...moved].filter((id) => !built.has(id)));
     const order = probe.map((row) => row.id).filter((id) => !left.has(id));
     return this.openListDelta.answerFrom(
-      ownerId, scope, since, base, order, rebuilt, fingerprint, version,
+      viewerKey(viewer), scope, since, base, order, rebuilt, fingerprint, version,
       { epochs: parts.epochs, steady: parts.steady, overlayInputs, rows: marks },
     );
   }
@@ -4983,10 +5085,10 @@ export class SessionsService {
    * whose root is a landing, or that shows its runner's slots (`countsRunner`) — is built on every read (`always`).
    */
   private async openListProbe(
-    ownerId: string,
+    viewer: WorkViewer,
     query: { scope: Prisma.Sql; visibility: Prisma.Sql; orderBy: Prisma.Sql },
   ): Promise<{ rows: OpenListProbeRow[]; questions: string }> {
-    const o = Prisma.sql`${ownerId}::uuid`;
+    const o = Prisma.sql`${viewer.ownerId}::uuid`;
     type Probed = ListOverlayInput & {
       own: string;
       workspaceId: string | null;
@@ -5038,7 +5140,7 @@ export class SessionsService {
       FROM session s
       LEFT JOIN task t ON t.id = s.task_id
       LEFT JOIN task ctx ON ctx.id = s.context_task_id
-      WHERE s.owner_id = ${o}
+      WHERE ${seenSql(viewer, 'session', 's')}
         ${query.scope}
         AND (${query.visibility})
       ORDER BY ${query.orderBy}
@@ -5102,7 +5204,8 @@ export class SessionsService {
     const sandboxes = new Map((account.sandboxes ?? []).map(([session, queued, coming]) => [session, [queued, coming]]));
     // What each row's task badge reads: its created tasks carried now, still open, and their tallies. Other sessions'
     // and tasks' rows, which the row's own version cannot see.
-    const createdTasks = await readCreatedTasksActive(this.prisma, ownerId, rows.map((row) => row.id));
+    const createdTasks = await readCreatedTasksActive(this.prisma, viewer, rows.map((row) => row.id));
+    const standing = await this.standingOf(viewer, rows);
     const nowMs = Date.now();
     return { questions: shortHash(account.questions ?? null), rows: rows.map((row) => {
       let unknown = false;
@@ -5123,6 +5226,8 @@ export class SessionsService {
         project(coordinatorOf.get(row.id)), project(wakeOf.get(row.id)),
         watching.has(row.id), shared.has(row.id), guests.has(row.id), sandboxes.get(row.id) ?? null,
         createdTasks.get(row.id) ?? null,
+        // A task's or a project's visibility is its sessions' too, and is not in their own rows.
+        standing.get(row.id)?.details ?? null,
       ]);
       return {
         id: row.id,
@@ -5146,11 +5251,11 @@ export class SessionsService {
    * here cannot say something different from the row the list draws for the same session.
    *
    * Open and Completed alike; a session in Trash is not returned, and neither is one that is not
-   * `ownerId`'s. No order is promised — key the result by `id`.
+   * the reader's to see. No order is promised — key the result by `id`.
    */
-  async listRowsByIds(ownerId: string, ids: readonly string[]) {
+  async listRowsByIds(reader: WorkReader, ids: readonly string[]) {
     if (ids.length === 0) return [];
-    return this.listRows(ownerId, {
+    return this.listRows(reader, {
       scope: Prisma.sql`AND s.id = ANY(${[...ids]}::uuid[])`,
       visibility: Prisma.sql`s.deleted_at IS NULL`,
       orderBy: Prisma.sql`s.created_at DESC`,
@@ -5172,18 +5277,19 @@ export class SessionsService {
    * the projects, their members' overlay inputs, the overlay, and the rows of the coordinators and the
    * waiting members alone. A project's whole member list is still the per-project read's.
    *
-   * Only `ownerId`'s projects are answered; an id that names none is left out of the answer.
+   * Only the projects the reader sees are answered; an id that names none is left out of the answer.
    */
   async projectPlacement(
-    ownerId: string,
+    reader: WorkReader,
     opts: { projectIds: readonly string[]; view: 'open' | 'completed' | 'all'; confinedTo?: readonly string[] },
   ): Promise<ProjectPlacement[]> {
     const requested = [...new Set(opts.projectIds)];
     if (requested.length === 0) return [];
+    const { ownerId } = viewerFrom(reader);
     const projects = await this.prisma.$queryRaw<Array<{ id: string; coordinatorSessionId: string | null }>>(Prisma.sql`
       SELECT p.id, p.coordinator_session_id AS "coordinatorSessionId"
         FROM project p
-       WHERE p.owner_id = ${ownerId}::uuid AND p.id = ANY(${requested}::uuid[])
+       WHERE ${seenSql(reader, 'project', 'p')} AND p.id = ANY(${requested}::uuid[])
     `);
     if (projects.length === 0) return [];
     const ids = projects.map((project) => project.id);
@@ -5199,13 +5305,13 @@ export class SessionsService {
              m.membership ->> 'projectId' AS "projectId"
         FROM session s
         CROSS JOIN LATERAL (SELECT ${sessionProjectMembershipSql('s')} AS membership) m
-       WHERE s.owner_id = ${ownerId}::uuid
+       WHERE ${seenSql(reader, 'session', 's')}
          ${query.scope}
          AND (${query.visibility})
          AND s.id = ANY(ARRAY(${projectsMembershipCandidatesSql(ids)}))
          AND (m.membership ->> 'projectId')::uuid = ANY(${ids}::uuid[])
     `);
-    const overlay = members.length === 0 ? new Map<string, ListOverlay>() : await this.listOverlay(ownerId, members);
+    const overlay = members.length === 0 ? new Map<string, ListOverlay>() : await this.listOverlay(reader, members);
     const waiting = members.filter((member) => (overlay.get(member.id)?.pendingApprovals ?? 0) > 0);
     const coordinatorIds = projects.flatMap((project) => project.coordinatorSessionId ? [project.coordinatorSessionId] : []);
     const confined = opts.confinedTo
@@ -5214,7 +5320,7 @@ export class SessionsService {
     const shown = [...new Set([...coordinatorIds, ...waiting.map((member) => member.id)])];
     // A coordinator in either lifecycle, never one in Trash: what the per-project Open and Completed reads
     // found between them.
-    const rows = shown.length === 0 ? [] : await this.listRows(ownerId, {
+    const rows = shown.length === 0 ? [] : await this.listRows(reader, {
       scope: Prisma.sql`AND s.help_ask IS NULL ${confined} AND s.id = ANY(${shown}::uuid[])`,
       visibility: Prisma.sql`s.deleted_at IS NULL AND s.kind = 'CONVERSATION'`,
       orderBy: Prisma.sql`s.id`,
@@ -5254,13 +5360,13 @@ export class SessionsService {
    * row of its own here. `sessionListing` shares its build between the reads of one state.
    */
   async sessionListingState(
-    ownerId: string,
+    reader: WorkReader,
     workspaceId: string,
     confinedTo?: readonly string[],
   ): Promise<{ version: string; folders: ListingFolder[]; folderMark: string }> {
     const [version, folders] = await Promise.all([
-      this.openListVersion(ownerId),
-      this.listingFolders(ownerId, workspaceId, confinedTo),
+      this.openListVersion(reader),
+      this.listingFolders(viewerFrom(reader).ownerId, workspaceId, confinedTo),
     ]);
     return { version, folders, folderMark: shortHash(folders.map((folder) => folder.id)) };
   }
@@ -5279,7 +5385,7 @@ export class SessionsService {
    * here, per read.
    */
   async sessionListing(
-    ownerId: string,
+    reader: WorkReader,
     opts: {
       workspaceId: string;
       view: ListingView;
@@ -5290,15 +5396,17 @@ export class SessionsService {
     },
     state?: { version: string; folders: readonly ListingFolder[] },
   ) {
+    const viewer = viewerFrom(reader);
+    const { ownerId } = viewer;
     const folders = state?.folders ?? await this.listingFolders(ownerId, opts.workspaceId, opts.confinedTo);
     const part = <T>(name: string, build: () => Promise<T>): Promise<T> => state
       ? this.sharedBuild(JSON.stringify([
-        'listing', name, ownerId, state.version, opts.workspaceId, opts.view, opts.confinedTo ?? null,
+        'listing', name, viewerKey(viewer), state.version, opts.workspaceId, opts.view, opts.confinedTo ?? null,
         folders.map((folder) => [folder.id, folder.name]),
       ]), build)
       : build();
-    const { signals, decisions, ...scope } = await part('scope', () => this.listingScope(ownerId, opts));
-    const tallies = () => part('tallies', () => this.listingTallies(ownerId, opts, scope.sessions, folders, signals));
+    const { signals, decisions, ...scope } = await part('scope', () => this.listingScope(viewer, opts));
+    const tallies = () => part('tallies', () => this.listingTallies(viewer, opts, scope.sessions, folders, signals));
     const listing = (activity: ListingActivity | null) => buildSessionListing({
       ...scope, folders, activity, view: opts.view, workspaceId: opts.workspaceId, folderId: opts.folderId,
     });
@@ -5316,7 +5424,7 @@ export class SessionsService {
     const rowConfined = opts.confinedTo
       ? Prisma.sql`AND s.workspace_id = ANY(${[...opts.confinedTo]}::uuid[])`
       : Prisma.empty;
-    const rows = shown.length === 0 ? [] : await this.listRows(ownerId, {
+    const rows = shown.length === 0 ? [] : await this.listRows(reader, {
       scope: Prisma.sql`AND s.help_ask IS NULL ${rowConfined} AND s.id = ANY(${shown}::uuid[])`,
       visibility: Prisma.sql`s.deleted_at IS NULL AND s.kind = 'CONVERSATION'`,
       orderBy: Prisma.sql`s.id`,
@@ -5363,9 +5471,10 @@ export class SessionsService {
    * Shared between reads, so nothing may change what it returns.
    */
   private async listingScope(
-    ownerId: string,
+    reader: WorkReader,
     opts: { workspaceId: string; view: ListingView; confinedTo?: readonly string[] },
   ) {
+    const { ownerId } = viewerFrom(reader);
     const { query } = this.listShape(ownerId, { workspaceId: opts.workspaceId, view: opts.view, confinedTo: opts.confinedTo });
     const scoped = await this.prisma.$queryRaw<ListingScoped[]>(Prisma.sql`
         SELECT s.id, s.folder_id AS "folderId", s.pinned_at AS "pinnedAt", s.listed_at AS "listedAt",
@@ -5381,7 +5490,7 @@ export class SessionsService {
                s.running_subagents AS "runningSubagents", s.running_bg_jobs AS "runningBgJobs",
                s.retry_at AS "retryAt", s.last_turn_outcome AS "lastTurnOutcome", s.end_reason AS "endReason"
           FROM session s
-         WHERE s.owner_id = ${ownerId}::uuid
+         WHERE ${seenSql(reader, 'session', 's')}
            ${query.scope}
            AND (${query.visibility})
          ORDER BY (s.pinned_at IS NOT NULL) DESC, COALESCE(s.listed_at, s.created_at) DESC, s.created_at DESC, s.id`);
@@ -5410,7 +5519,7 @@ export class SessionsService {
             OFFSET 0
           ) c ON true
          WHERE p.owner_id = ${ownerId}::uuid AND p.id = ANY(${projectIds}::uuid[])`);
-    const signals = opts.view === 'completed' ? null : await readOwnerDecisionSignals(this.prisma, ownerId, {
+    const signals = opts.view === 'completed' ? null : await readOwnerDecisionSignals(this.prisma, reader, {
       sessionIds: [...new Set([...scoped.map((session) => session.id), ...found.flatMap((row) => row.id ? [row.id] : [])])],
     });
     const decisions = signals && ownerDecisionsBySession(signals);
@@ -5430,14 +5539,14 @@ export class SessionsService {
    * the scope's owner decisions it reads none itself; Completed gives none. Shared as `listingScope` is.
    */
   private async listingTallies(
-    ownerId: string,
+    reader: WorkReader,
     opts: { workspaceId: string; view: ListingView },
     sessions: readonly ListingSession[],
     folders: readonly ListingFolder[],
     signals: readonly OwnerDecisionSignal[] | null,
   ): Promise<ListingActivity> {
     const tallyScope: Prisma.SessionWhereInput = {
-      ownerId,
+      ...seenWhere(reader, 'session'),
       workspaceId: opts.workspaceId,
       deletedAt: null,
       ...(opts.view === 'open'
@@ -5448,11 +5557,11 @@ export class SessionsService {
       wikiChatSpaceId: null,
     };
     const [counted, capacityHeld, createdTasks] = await Promise.all([
-      this.sessionTallies(ownerId, tallyScope, signals ?? undefined),
+      this.sessionTallies(reader, tallyScope, signals ?? undefined),
       // A folder's waiting clock reads the sessions a full runner holds, by the rule the sidebar's row does.
       this.capacityHeldSessions(tallyScope),
       // The filed sessions running a task they created: a folder row lights for them too.
-      readCreatedTasksActive(this.prisma, ownerId, folders.length === 0 ? []
+      readCreatedTasksActive(this.prisma, reader, folders.length === 0 ? []
         : sessions.filter((session) => session.folderId).map((session) => session.id)),
     ]);
     return {
@@ -5503,7 +5612,7 @@ export class SessionsService {
    * without building this, so a source it misses is a change the clients never see.
    */
   private async listRows(
-    ownerId: string,
+    reader: WorkReader,
     { scope, visibility, orderBy, pageLimit }: {
       scope: Prisma.Sql;
       visibility: Prisma.Sql;
@@ -5515,6 +5624,7 @@ export class SessionsService {
     /** The owner decisions of these rows at least, when the caller already read them. */
     decisions?: ReadonlyMap<string, OwnerDecisionsOnSession>,
   ) {
+    const { ownerId } = viewerFrom(reader);
     // Raw query so the (potentially multi-KB) last-reply preview is truncated in SQL —
     // only ~200 chars per row ever leave the DB. It also omits big unused columns like
     // `prompt`; together this keeps the list payload flat as the session count grows.
@@ -5924,7 +6034,7 @@ export class SessionsService {
       -- second copy would drift, and confidently naming the wrong gate is worse than naming
       -- none. Only PENDING rows carry an answer; for the rest the lateral yields NULLs.
       LEFT JOIN LATERAL (${queuedGateLateral()}) q ON true
-      WHERE s.owner_id = ${ownerId}::uuid
+      WHERE ${seenSql(reader, 'session', 's')}
         ${scope}
         AND (${visibility})
       ORDER BY ${orderBy}
@@ -6067,7 +6177,7 @@ export class SessionsService {
     // read it for these rows (`listOpenSince`), read here otherwise.
     const given = overlay ?? new Map<string, ListOverlay>();
     const missing = rows.filter((r) => !given.has(r.id));
-    const read = missing.length === 0 ? new Map<string, ListOverlay>() : await this.listOverlay(ownerId, missing, decisions);
+    const read = missing.length === 0 ? new Map<string, ListOverlay>() : await this.listOverlay(reader, missing, decisions);
     const overlays = new Map(rows.map((r) => [r.id, given.get(r.id) ?? read.get(r.id)!]));
     // phase, released, lastTurnOutcome, waitingOn (sessions/session-phase.ts), over the approvals the overlay counted.
     const phases = await readSessionPhaseFields(
@@ -6078,9 +6188,12 @@ export class SessionsService {
     // What each row's runner last said of a drain, for runnerAway below; the row itself does not carry it.
     const drains = new Map(rows.map((r) => [r.id, { heartbeatDraining: r.runnerHeartbeatDraining, selfUpdate: r.runnerDrainSelfUpdate }]));
     // The tasks each row's session created that are running or queued now: the count beside its title.
-    const createdTasks = await readCreatedTasksActive(this.prisma, ownerId, rows.map((r) => r.id));
+    const createdTasks = await readCreatedTasksActive(this.prisma, reader, rows.map((r) => r.id));
     // The sessions whose sandboxes are all waiting for room: "Sandbox waiting for room" on a parked row.
     const sandboxQueued = await sandboxQueuedSessions(this.prisma, rows.map((r) => r.id));
+    // In a team, who sees each and who is in charge. The door writes the same on every answer, which is after a
+    // `since=` read has compared its rows: read here too, so that sharing one is a change of its row.
+    const standing = await this.standingOf(viewerFrom(reader), rows);
     // The release column was read for the capabilities and the status words; the row does not carry it, nor the two
     // other columns read for the words alone (`lastTurnOutcome` comes with the phase fields), nor the seed-from-record
     // flag, read for the capabilities alone.
@@ -6100,8 +6213,13 @@ export class SessionsService {
         sandboxQueued: sandboxQueued.has(s.id),
         runnerUnreachable: away !== null,
         runnerAway: away,
+        ...standing.get(s.id)?.details,
       };
     });
+  }
+
+  private async standingOf(viewer: WorkViewer, rows: readonly { id: string }[]) {
+    return seesAll(viewer) ? new Map<string, WorkSeen>() : workAmong(this.prisma, viewer, rows.map((row) => row.id), true);
   }
 
   /**
@@ -6170,10 +6288,11 @@ export class SessionsService {
    * only the rows that moved, and compares them row by row.
    */
   private async listOverlay(
-    ownerId: string,
+    reader: WorkReader,
     inputs: ListOverlayInput[],
     known?: ReadonlyMap<string, OwnerDecisionsOnSession>,
   ): Promise<Map<string, ListOverlay>> {
+    const { ownerId } = viewerFrom(reader);
     const byId = await this.liveCardCounts(inputs);
     const heldQuestions = await questionsWithCoordinator(this.prisma, inputs.filter(s => s.taskId).map(s => s.id));
     // Plus the owner decisions each row is the surface for. A blocked tool call and an unanswered
@@ -6182,7 +6301,7 @@ export class SessionsService {
     // The count is a signal and grants nothing; the decision door re-reads every fact it needs.
     // A row whose only question is an owner confirmation also says which, so it can read "Waiting
     // for your confirmation" rather than "Waiting for approval" (`sessionWaitingKind`).
-    const decisions = known ?? await readOwnerDecisionsBySession(this.prisma, ownerId, {
+    const decisions = known ?? await readOwnerDecisionsBySession(this.prisma, reader, {
       sessionIds: inputs.map((s) => s.id),
     });
     // Who is waiting on whose reply (session-request.ts, contract §6): on each row, the sessions it
@@ -6243,7 +6362,8 @@ export class SessionsService {
     return readLandingIntegrationLog(this.prisma, { ownerId, sessionId: id, selectors });
   }
 
-  async get(ownerId: string, id: string) {
+  /** `personId`: who reads it. */
+  async get(ownerId: string, id: string, personId = ownerId) {
     const session = await this.prisma.session.findFirst({
       where: { id, ownerId },
       include: {
@@ -6254,7 +6374,7 @@ export class SessionsService {
           select: {
             id: true, name: true, displayName: true, version: true, engines: true, status: true, ...RUNNER_BEATS, capabilities: true,
             // What its engines are served with (servedRunner), and served without.
-            accountNames: true, accountPauses: true, defaultRemoved: true,
+            accountNames: true, accountPauses: true, defaultRemoved: true, ...RUNNER_LOGINS,
           },
         },
         tagLinks: {
@@ -6326,7 +6446,7 @@ export class SessionsService {
     });
     if (!session) {
       // LS1: before the first claim inserts the row, the link still reaches its subject.
-      const landing = await readLandingView(this.prisma, ownerId, id);
+      const landing = await readLandingView(this.prisma, ownerId, id, personId);
       if (landing) return SessionsService.landingOnlyDetail(id, landing);
       throw new NotFoundException('session not found');
     }
@@ -6435,10 +6555,11 @@ export class SessionsService {
     // liveness, blocking reason, todos and generations. Rendered from `project_landing` so the row
     // being there or not never changes the answer.
     const landing = session.sessionKind === SESSION_KIND_LANDING
-      ? await readLandingView(this.prisma, ownerId, session.id)
+      ? await readLandingView(this.prisma, ownerId, session.id, personId)
       : undefined;
     // As clients have always read it: `lastHeartbeatAt` is its last beat, from either record of it.
-    const assignedRunner = session.assignedRunner && servedRunner(withRunnerPresence(session.assignedRunner));
+    const assignedRunner = session.assignedRunner
+      && servedRunner(withRunnerPresence(loginsFor(session.assignedRunner, session)), personId === session.requestedById);
     // The engine it runs on: its recorded one, else what the old rules derive, null when nobody can
     // tell (docs/provider-engine-contract.md §6.1).
     const engine = await sessionEngine(this.prisma, session);
@@ -6452,8 +6573,16 @@ export class SessionsService {
     // Not stored per session: what the assigned runner last reported for this engine.
     const engineVersion = (engine
       && sanitizeRunnerEngines(session.assignedRunner?.engines)?.find((e) => e.engine === engine)?.version) || null;
+    // A merge that waits for a held branch, or the hold one pressed now would wait for (sessions/queued-merge.ts).
+    const viewer = { ownerId, people: [personId] };
+    const queuedMerge = await queuedMergeDto(this.prisma, viewer, session);
     const detail = withSessionCapabilities({
-      ...rest,
+      ...withoutQueuedMergeColumns(rest),
+      // Neither field where no repository is switched on, unless a merge queued before that still waits.
+      ...(landingHoldsInUse() || queuedMerge ? {
+        queuedMerge,
+        mergeHold: rest.branch && !queuedMerge ? await mergeHoldDto(this.prisma, viewer, session, mergeTarget) : null,
+      } : {}),
       // Which chat door opened it, for the header's origin tag (@orbit/shared SESSION_ORIGIN_TAGS: From Wiki, From
       // Drive, From Scheduled, Feishu, DingTalk); null for every other session. `openedBy` itself stays internal.
       chatOrigin: sessionChatOrigin({ wikiChatSpaceId: rest.wikiChatSpaceId, openedBy, scheduleChatAt: rest.scheduleChatAt }),
@@ -6602,6 +6731,7 @@ export class SessionsService {
         ownerId: true,
         mergeRecovery: true,
         sessionKind: true,
+        ...WORK_PEOPLE,
       },
     });
     if (!parent) throw new NotFoundException('session not found');
@@ -6619,12 +6749,12 @@ export class SessionsService {
     });
     const latestTurn = latest ? turnStateOf(latest) : null;
     if (latest && (latestTurn === 'QUEUED' || latestTurn === 'IN_FLIGHT')) {
-      return withSessionState(latest);
+      return withSessionState(withoutQueuedMergeColumns(latest));
     }
     // A repair that was not released by a failure (common/session-release.ts).
     if (latest && !releaseWasFailure(latest)) {
       const continued = await this.continueMergeRepair(ownerId, latest, mergeRecoveryContinuePrompt(recovery, preparePR));
-      if (continued) return withSessionState(continued);
+      if (continued) return withSessionState(withoutQueuedMergeColumns(continued));
     }
 
     const created = await this.create(
@@ -6639,7 +6769,7 @@ export class SessionsService {
       },
       // It works in the repair worktree the runner made for the recovery (recovery.repairWorktree), so a
       // worktree and branch of its own would only be left behind empty, reading as abandoned work.
-      { source: 'merge-repair', parentSessionId: parent.id, noWorktree: true },
+      { source: 'merge-repair', parentSessionId: parent.id, requestedById: personOf(parent), noWorktree: true },
     );
     return created;
   }
@@ -6819,7 +6949,7 @@ export class SessionsService {
    * handing all of it to whoever asked. Older events page in over getSharedEventPage, and newer
    * ones over getSharedEventsAfter.
    */
-  async getSharedTranscript(sessionId: string, opts: { limit?: number; maxPayload?: number } = {}) {
+  async getSharedTranscript(sessionId: string, opts: { guestId?: string; limit?: number; maxPayload?: number } = {}) {
     const { head, context } = await this.sharedHeadWithContext(sessionId);
     // A share is another historical transcript reader, so it observes the same replay contract as
     // the authenticated page/SSE paths. In particular, do not expose live-only rows accidentally
@@ -6833,7 +6963,7 @@ export class SessionsService {
       after: null,
       nextEventTs: null,
     });
-    return { ...head, events, markers, hasMore };
+    return repliesForReader(this.prisma, sessionId, opts.guestId, undefined, { ...head, events, markers, hasMore });
   }
 
   /**
@@ -6849,7 +6979,7 @@ export class SessionsService {
    */
   async getSharedEventsAfter(
     sessionId: string,
-    opts: { after: number; limit?: number; maxPayload?: number },
+    opts: { guestId?: string; after: number; limit?: number; maxPayload?: number },
   ) {
     const { head, context } = await this.sharedHeadWithContext(sessionId);
     const newer = await this.eventPageAfterWithNext(sessionId, opts);
@@ -6890,7 +7020,7 @@ export class SessionsService {
         });
       }
     }
-    return { ...head, events: newer.events, markers, after: newer.after };
+    return repliesForReader(this.prisma, sessionId, opts.guestId, undefined, { ...head, events: newer.events, markers, after: newer.after });
   }
 
   /**
@@ -7018,7 +7148,7 @@ export class SessionsService {
    *  markers for the page's time slice. Same query, cap and truncation as the owner's page. */
   async getSharedEventPage(
     sessionId: string,
-    opts: { before?: number; limit?: number; maxPayload?: number },
+    opts: { guestId?: string; before?: number; limit?: number; maxPayload?: number },
   ) {
     const session = await this.prisma.session.findFirst({
       where: { id: sessionId, deletedAt: null },
@@ -7050,7 +7180,7 @@ export class SessionsService {
       toTimelineSessionContext(session.ownerId ?? '', session),
       { events, before, after, nextEventTs },
     );
-    return { events, markers, hasMore };
+    return repliesForReader(this.prisma, sessionId, opts.guestId, undefined, { events, markers, hasMore });
   }
 
   /**
@@ -7061,6 +7191,7 @@ export class SessionsService {
   async getSharedEventFull(
     sessionId: string,
     seq: number,
+    guestId?: string,
   ): Promise<{ seq: number; type: string; payload: unknown; turnId: string | null; ts: Date }> {
     const [row] = await this.prisma.$queryRaw<
       { seq: number; type: string; payload: unknown; turnId: string | null; createdAt: Date }[]
@@ -7072,7 +7203,8 @@ export class SessionsService {
         AND ${replayableEventSql}
     `;
     if (!row) throw new NotFoundException('event not found');
-    return { seq: row.seq, type: row.type, payload: row.payload, turnId: row.turnId ?? null, ts: row.createdAt };
+    const event = { seq: row.seq, type: row.type, payload: row.payload, turnId: row.turnId ?? null, ts: row.createdAt };
+    return (await repliesForReader(this.prisma, sessionId, guestId, undefined, { events: [event] })).events[0];
   }
 
   /**
@@ -7798,7 +7930,7 @@ export class SessionsService {
     const namesMachine = (row: (typeof rows)[number]) => !!row.workspaceId && severalMachines.has(row.workspaceId);
     const syncTargets = [...new Set(rows.flatMap(row => row.targetRunnerId && (row.syncBaseSha || namesMachine(row)) ? [row.targetRunnerId] : []))];
     const targets = syncTargets.length ? await this.prisma.runner.findMany({
-      where: { ownerId: userId, id: { in: syncTargets } },
+      where: { ...runnersIn(userId), id: { in: syncTargets } },
       select: { id: true, name: true, displayName: true },
     }) : [];
     const targetNames = new Map(targets.map(r => [r.id, r.displayName?.trim() || r.name]));
@@ -8118,6 +8250,7 @@ export class SessionsService {
     ownerId: string,
     id: string,
     filePath: string | undefined,
+    readerId: string = ownerId,
   ): Promise<{ data: Buffer; mimeType: string; disposition: string }> {
     const session = await this.prisma.session.findFirst({
       where: { id, ownerId },
@@ -8135,7 +8268,7 @@ export class SessionsService {
     if (!session.assignedRunner || !runnerIsOnline(session.assignedRunner)) {
       throw new HttpException('The runner is offline. Try again when it is online.', HttpStatus.SERVICE_UNAVAILABLE);
     }
-    return this.readWorktreeArtifact(ownerId, id, filePath, session.assignedRunner.id);
+    return this.readWorktreeArtifact(ownerId, id, filePath, session.assignedRunner.id, readerId);
   }
 
   /** The bytes of one file in the session's checkout, read by its runner. The caller has already
@@ -8146,7 +8279,9 @@ export class SessionsService {
     id: string,
     filePath: string,
     runnerId: string,
+    readerId: string,
   ): Promise<{ data: Buffer; mimeType: string; disposition: string }> {
+    await this.assertRunnerReadsFor(ownerId, id, readerId);
     // A new request always reads fresh bytes, including two files with the same basename.
     const content = { source: 'worktree' as const, path: filePath };
     const turn = await this.insertTurn(id, {
@@ -8210,24 +8345,33 @@ export class SessionsService {
     }
   }
 
+  /** A file is read off the session's machine for whoever opens it, so by the rule of what that machine takes. */
+  private async assertRunnerReadsFor(ownerId: string, id: string, readerId: string): Promise<void> {
+    if (readerId === ownerId) return;
+    await this.assertRunnerTakes(this.prisma, await this.prisma.session.findUniqueOrThrow({
+      where: { id }, select: { ownerId: true, assignedRunnerId: true, requestedById: true, responsibleId: true },
+    }), readerId);
+  }
+
   async getLegacyArtifactForOwner(
     ownerId: string,
     id: string,
     rawPath: string | undefined,
+    readerId: string = ownerId,
   ): Promise<{ data: Buffer; mimeType: string; disposition: string }> {
     // A reply can name a file the way an agent works with one — relative to the checkout it is in
     // (`docs/mocks/x.png`). The runner rewrites such a link to an attachment when its upload lands,
     // but a reply that lost that upload still holds the path in the transcript; this is what reads
     // it back. The legacy branch below only knows absolute paths into the two `.orbit` directories.
     if (isWorktreeArtifactPath(rawPath)) {
-      return this.getWorktreeArtifactForTranscript(ownerId, id, rawPath);
+      return this.getWorktreeArtifactForTranscript(ownerId, id, rawPath, readerId);
     }
     const session = await this.prisma.session.findFirst({
       where: { id, ownerId },
       select: { id: true },
     });
     if (!session) throw new NotFoundException('session not found');
-    return this.getLegacyArtifact(session.id, rawPath);
+    return this.getLegacyArtifact(ownerId, session.id, rawPath, readerId);
   }
 
   /** A relative path from a transcript, read out of the session's checkout by its runner. Unlike
@@ -8238,6 +8382,7 @@ export class SessionsService {
     ownerId: string,
     id: string,
     filePath: string,
+    readerId: string,
   ): Promise<{ data: Buffer; mimeType: string; disposition: string }> {
     const session = await this.prisma.session.findFirst({
       where: { id, ownerId },
@@ -8250,7 +8395,7 @@ export class SessionsService {
     if (!session.assignedRunner || !runnerIsOnline(session.assignedRunner)) {
       throw new HttpException('The runner is offline. Try again when it is online.', HttpStatus.SERVICE_UNAVAILABLE);
     }
-    return this.readWorktreeArtifact(ownerId, id, filePath, session.assignedRunner.id);
+    return this.readWorktreeArtifact(ownerId, id, filePath, session.assignedRunner.id, readerId);
   }
 
   /**
@@ -8270,8 +8415,10 @@ export class SessionsService {
   }
 
   private async getLegacyArtifact(
+    ownerId: string,
     sessionId: string,
     rawPath: string | undefined,
+    readerId: string,
   ): Promise<{ data: Buffer; mimeType: string; disposition: string }> {
     const resolved = await this.resolveLegacyArtifactPath(sessionId, rawPath);
     const mentioned = await runEventPayloadMentions(this.prisma, sessionId, resolved.original);
@@ -8281,17 +8428,21 @@ export class SessionsService {
     const attached = await this.getLegacyArtifactAttachment(sessionId, filename);
     if (attached) return attached;
 
+    const request = async () => {
+      await this.assertRunnerReadsFor(ownerId, sessionId, readerId);
+      return this.requestAndWaitForLegacyArtifact(sessionId, resolved.file, filename);
+    };
     const localFile = await this.resolveExistingLocalArtifactFile(resolved.root, resolved.file);
-    if (!localFile) return this.requestAndWaitForLegacyArtifact(sessionId, resolved.file, filename);
+    if (!localFile) return request();
 
     let st: Awaited<ReturnType<typeof fs.stat>>;
     try {
       st = await fs.stat(localFile);
     } catch {
-      return this.requestAndWaitForLegacyArtifact(sessionId, resolved.file, filename);
+      return request();
     }
     if (!st.isFile() || st.size <= 0 || st.size > MAX_UPLOAD_BYTES) {
-      return this.requestAndWaitForLegacyArtifact(sessionId, resolved.file, filename);
+      return request();
     }
     const data = await fs.readFile(localFile);
     const local = {
@@ -8550,13 +8701,14 @@ export class SessionsService {
    */
   private async insertHeldOpeningLocked(
     tx: Prisma.TransactionClient,
-    session: { id: string; prompt: string },
+    session: { id: string; prompt: string } & Parameters<typeof openingSenderOf>[0],
     from: TranslationLanguage,
   ): Promise<ConversationTurn> {
     return this.insertTurnLocked(tx, session.id, {
       kind: 'message',
       content: session.prompt,
       clientTurnId: SessionsService.initialTurnClientId(session.id),
+      ...openingSenderOf(session),
       ...heldTurnColumns(session.prompt, from),
     });
   }
@@ -8578,7 +8730,7 @@ export class SessionsService {
   }
 
   /** `create`'s INSERT with its held or translated opening, in one transaction, so no claim ever sees the session without it. */
-  private async createWithOpening<S extends { id: string; prompt: string }>(
+  private async createWithOpening<S extends { id: string; prompt: string } & Parameters<typeof openingSenderOf>[0]>(
     insertSession: (tx: Prisma.TransactionClient) => PromiseLike<S>,
     insertOpening: (tx: Prisma.TransactionClient, created: S) => Promise<ConversationTurn>,
   ): Promise<S> {
@@ -8620,7 +8772,8 @@ export class SessionsService {
    */
   private async ensurePromptSeeded(
     tx: Prisma.TransactionClient,
-    session: { id: string; prompt: string; importedAt: Date | null; wikiChatSpaceId: string | null; openedBy: string },
+    session: { id: string; prompt: string; importedAt: Date | null; wikiChatSpaceId: string | null; openedBy: string }
+      & Parameters<typeof openingSenderOf>[0],
     excludedAttachmentIds: readonly string[] = [],
     externalSender?: ExternalTurnSender,
   ) {
@@ -8649,6 +8802,7 @@ export class SessionsService {
       kind: 'message',
       content: session.prompt,
       clientTurnId: SessionsService.initialTurnClientId(session.id),
+      ...openingSenderOf(session),
       ...externalSenderColumns(externalSender),
     });
     // Link any compose-page uploads (scoped to the session, still turn-less) to the seed
@@ -8669,7 +8823,7 @@ export class SessionsService {
    * transaction as the turn, so no runner can take the turn without them.
    */
   private async seedOpeningTurn(
-    session: { id: string; prompt: string; importedAt: Date | null; wikiChatSpaceId: string | null; openedBy: string },
+    session: Parameters<SessionsService['ensurePromptSeeded']>[1],
     externalSender?: ExternalTurnSender,
   ) {
     await withTransactionRetry(this.prisma, async (tx) => {
@@ -8722,9 +8876,9 @@ export class SessionsService {
     tx: Prisma.TransactionClient,
     sessionId: string,
     exactTurnId?: string,
-  ): Promise<{ id: string; seq: number } | null> {
-    const rows = await tx.$queryRaw<Array<{ id: string; seq: number }>>(Prisma.sql`
-      SELECT id, seq FROM "conversation_turn"
+  ): Promise<{ id: string; seq: number; askerId?: string | null } | null> {
+    const rows = await tx.$queryRaw<Array<{ id: string; seq: number; askerId?: string | null }>>(Prisma.sql`
+      SELECT id, seq, ${askerSql(sessionId)} AS "askerId" FROM "conversation_turn"
        WHERE "session_id" = ${sessionId}::uuid
          AND kind = 'message'
          AND status = 'IN_FLIGHT'
@@ -8813,6 +8967,34 @@ export class SessionsService {
   }
 
   /**
+   * A member's own runner takes no message of another member's until it is open to the team, and none of the team's once it
+   * was taken back (runners/added-runner.ts). Whoever sends one is told so, rather than left waiting for a start that does
+   * not come. A turn nobody sent is Orbit's own: that one waits in the queue, which says why.
+   */
+  private async assertRunnerTakesFrom(
+    tx: Prisma.TransactionClient,
+    session: Pick<Session, 'ownerId' | 'assignedRunnerId' | 'requestedById' | 'responsibleId'>,
+    sender: { sentById?: string; senderSessionId?: string } | undefined,
+  ): Promise<void> {
+    if (!session.assignedRunnerId || session.requestedById === session.ownerId) return;
+    const person = sender?.sentById ?? await askerInSession(tx, sender?.senderSessionId);
+    if (person) await this.assertRunnerTakes(tx, session, person);
+  }
+
+  /** The same for what `person` asks the session's machine to do: merge its branch, commit its checkout, read a file of it. */
+  private async assertRunnerTakes(
+    db: Prisma.TransactionClient | PrismaService,
+    session: Pick<Session, 'ownerId' | 'assignedRunnerId' | 'requestedById' | 'responsibleId'>,
+    person: string | null,
+  ): Promise<void> {
+    if (!session.assignedRunnerId || session.requestedById === session.ownerId) return;
+    const refusal = await runnerRefusal(
+      db, session.assignedRunnerId, session.ownerId, person === onlyPersonOf(session) ? person : null,
+    );
+    if (refusal) throw refusal;
+  }
+
+  /**
    * The engine turn a server-routed send is written into (createTurn's `steerIfLive`), or null for
    * one that waits behind it. Explicit CURRENT_WORK's questions in its order — a live engine turn, a
    * runtime and runner that take an exact-target steer, and that turn's lease asked again on the
@@ -8822,9 +9004,10 @@ export class SessionsService {
     tx: Prisma.TransactionClient,
     sessionId: string,
     session: SessionEngineFacts & { assignedRunnerId: string | null },
+    sentById?: string | null,
   ): Promise<{ id: string } | null> {
     const live = await this.liveEngineTurn(tx, sessionId);
-    if (!live || !(await this.runtimeTakesSteer(tx, session))) return null;
+    if (!live || !takesMessageBy(live, sentById) || !(await this.runtimeTakesSteer(tx, session))) return null;
     return this.liveEngineTurn(tx, sessionId, live.id);
   }
 
@@ -8855,6 +9038,8 @@ export class SessionsService {
       sendIntent?: SessionTurnIntent;
       targetTurnId?: string;
       senderSessionId?: string;
+      /** The member who sent it (migration 2360). */
+      sentById?: string;
       /** Who outside Orbit sent it (migration 0502), as `externalSenderColumns` writes it. */
       externalSenderSource?: string;
       externalSenderId?: string;
@@ -8906,6 +9091,7 @@ export class SessionsService {
       requestFingerprint?: string;
       sendIntent?: SessionTurnIntent;
       targetTurnId?: string;
+      sentById?: string;
     },
   ) {
     // Retried whole. The seq is allocated from a row read under the Session's own lock inside the
@@ -9073,10 +9259,13 @@ export class SessionsService {
     if (!isParked(session) || !session.assignedRunnerId) return null;
     const engine: AccountEngine | null = isAccountEngine(session.provider) ? session.provider : null;
     if (!engine || !isBuiltinProvider(session.provider, session.providerBuiltin)) return null;
-    const runner = await tx.runner.findUnique({
+    const row = await tx.runner.findUnique({
       where: { id: session.assignedRunnerId },
-      select: { engines: true, accountNames: true, accountPauses: true, defaultRemoved: true, planUsage: true, capabilities: true, runtimeDefaultModels: true, modelCatalog: true },
+      select: {
+        engines: true, accountNames: true, accountPauses: true, defaultRemoved: true, planUsage: true, capabilities: true, runtimeDefaultModels: true, modelCatalog: true, ...RUNNER_LOGINS,
+      },
     });
+    const runner = row && loginsFor(row, session);
     if (!runner || (!runnerCarriesAccounts(runner, engine) && !defaultRemovedOn(engine, runner))) return null;
     const workspace = session.workspaceId
       ? await tx.workspace.findUnique({
@@ -9214,6 +9403,11 @@ export class SessionsService {
        * door leaves it unset, which is what keeps a session busy with those where its owner left it.
        */
       listed?: boolean;
+      /**
+       * The member who sent this turn (`conversation_turn.sent_by_id`, docs/team-design.md §5.1): the request's own person
+       * at every door a person speaks at. An option of this call and never a field of `dto`. Written on a NEW turn only.
+       */
+      sentById?: string;
     },
   ) {
     assertPromptSize(dto.content, 'message');
@@ -9235,7 +9429,7 @@ export class SessionsService {
     const optimizedTranslation = readOptimizedTranslation(dto.optimizedTranslation);
     const translateFrom = opts?.translate && dto.skipTranslation !== true && dto.kind !== 'shell' && dto.content?.trim()
       && !isSlashCommand(dto.content)
-      ? (await translationLanguages(this.prisma, ownerId))?.owner ?? null
+      ? (await workTranslation(this.prisma, ownerId, { sessionId: id }, opts.sentById))?.langs.owner ?? null
       : null;
     // Retried whole. This is where a user turn serializes against the runner's claim and against
     // turnComplete, and every one of those decisions is taken from the Session row read under the
@@ -9351,12 +9545,13 @@ export class SessionsService {
       if (isReleased(session) || session.cancelRequestedAt) {
         throw SessionNotSendable.ended(session.id);
       }
+      await this.assertRunnerTakesFrom(tx, session, opts);
       // Settings › Translation: written HELD, routed and woken only once translated (releaseHeldTurn).
       if (translateFrom && dto.content) {
         return {
           turn: await this.insertHeldTurnLocked(
             tx, ownerId, session, dto, translateFrom, intent, wikiContext, driveContext, scheduleContext, opts?.clearSettledWorktreeState === true,
-            opts?.listed === true, opts?.externalSender, opts?.onTurnWritten,
+            opts?.listed === true, opts?.sentById, opts?.externalSender, opts?.onTurnWritten,
           ),
           placement: 'queued' as const,
           wakeQueue: false,
@@ -9368,7 +9563,7 @@ export class SessionsService {
       // turn or waits behind it decides which queued turn it can join, and a placement changed after
       // joining could only be undone in a second transaction — the fallback this lock exists to avoid.
       const steerTarget = opts?.steerIfLive && intent === 'NEXT_TURN' && dto.kind !== 'shell'
-        ? await this.steerTargetIfLive(tx, id, session)
+        ? await this.steerTargetIfLive(tx, id, session, opts.sentById)
         : null;
       const joined = await opts?.coalesce?.(
         tx,
@@ -9469,6 +9664,7 @@ export class SessionsService {
             'the current turn is being stopped, so there is no live message turn to receive CURRENT_WORK',
           );
         }
+        if (!takesMessageBy(liveTarget, opts?.sentById)) throw currentWorkUnavailable('ANOTHER_MEMBERS_TURN', ANOTHER_MEMBERS_TURN);
         if (!(await this.runtimeTakesSteer(tx, session))) {
           throw currentWorkUnavailable(
             'STEER_UNSUPPORTED',
@@ -9511,9 +9707,10 @@ export class SessionsService {
           // into the running turn would jump the queue (owner decision of 2026-11-14, which the
           // web composer kept on its own until clients stopped choosing). Behind a turn that is
           // starting, it is taken into that turn once it runs (joinStartingTurn).
+          const live = dto.kind === 'shell' ? null : await this.liveEngineTurn(tx, id);
           kind = dto.kind === 'shell'
             ? 'shell'
-            : (await this.liveEngineTurn(tx, id))
+            : live && takesMessageBy(live, opts?.sentById)
                 && !(await this.nextTurnWaiting(tx, id))
                 && (await this.runtimeTakesLegacySteer(tx, session))
               ? 'steer'
@@ -9546,6 +9743,7 @@ export class SessionsService {
         ...(steerTarget ? { sendIntent: 'CURRENT_WORK' } : intent ? { sendIntent: intent } : {}),
         ...(targetTurnId ? { targetTurnId } : {}),
         ...(opts?.senderSessionId ? { senderSessionId: opts.senderSessionId } : {}),
+        ...(opts?.sentById ? { sentById: opts.sentById } : {}),
         ...externalSenderColumns(opts?.externalSender),
         ...senderClientColumns(opts?.senderClient),
         ...(opts?.quotedMessage ? { quotedMessage: opts.quotedMessage } : {}),
@@ -9601,7 +9799,8 @@ export class SessionsService {
           // revive clears it (sessions/lost-runner-run.ts).
           ...(isHeldForLostRunner(session) ? { error: null, ...CLEARED_RUN_FAILURE } : {}),
           ...(accountMove ?? {}),
-          ...(session.mergeStatus === 'pending' && mergeFences && !mergeExecuting
+          // One that waited for a held branch is not dropped by a message: the turn starts once it is in, or back in the line.
+          ...(session.mergeStatus === 'pending' && mergeFences && !mergeExecuting && !session.mergeWaitedHoldId
             ? {
                 mergeStatus: null,
                 mergeOperationId: null,
@@ -9690,6 +9889,7 @@ export class SessionsService {
     scheduleContext: SchedulePageChatContext | null,
     clearSettledWorktreeState: boolean,
     listed: boolean,
+    sentById?: string,
     // A guest's message is held like the owner's, and stays the guest's (session-guests.service.ts).
     externalSender?: ExternalTurnSender,
     onTurnWritten?: (tx: Prisma.TransactionClient, turn: ConversationTurn) => Promise<void>,
@@ -9702,6 +9902,7 @@ export class SessionsService {
       content,
       clientTurnId: dto.clientTurnId,
       ...(listed ? { byPerson: true } : {}),
+      ...(sentById ? { sentById } : {}),
       ...(intent === 'NEXT_TURN' ? { sendIntent: 'NEXT_TURN' as const } : {}),
       ...(wikiContext ? { wikiContext: wikiContext as unknown as Prisma.InputJsonValue } : {}),
       ...(driveContext ? { driveContext: driveContext as unknown as Prisma.InputJsonValue } : {}),
@@ -9761,7 +9962,7 @@ export class SessionsService {
   private async translateHeldTurn(ownerId: string, sessionId: string, turnId: string, prepared: string | null = null): Promise<void> {
     const turn = await this.prisma.conversationTurn.findFirst({
       where: { id: turnId, sessionId, status: HELD_TURN_STATUS, translationState: 'TRANSLATING' },
-      select: { displayPrompt: true, translationLang: true },
+      select: { displayPrompt: true, translationLang: true, sentById: true },
     });
     if (!turn) return;
     const original = turnTranslationOf({ ...turn, translationState: 'TRANSLATING' });
@@ -9771,8 +9972,10 @@ export class SessionsService {
       translated = prepared;
     } else if (original) {
       try {
-        // Into the agent language the account has now: a held turn records only the language it was written in.
-        const agent = await accountAgentLanguage(this.prisma, ownerId);
+        // A held turn records only the source language. A guest's turn belongs to the session's person.
+        const person = turn.sentById ?? (await answerersOf(this.prisma, ownerId, [{ sessionId }]))[0];
+        if (!person) throw new Error('The session has no translation settings.');
+        const agent = await accountAgentLanguage(this.prisma, person);
         translated = await translate(original.original, original.from, agent);
       } catch (error) {
         failure = error;
@@ -9854,7 +10057,7 @@ export class SessionsService {
       }
       const isOpening = SessionsService.isOpeningTurn(session, turn);
       const steerTarget = turn.sendIntent == null && !isOpening
-        ? await this.steerTargetIfLive(tx, sessionId, session)
+        ? await this.steerTargetIfLive(tx, sessionId, session, turn.sentById)
         : null;
       const updated = await tx.conversationTurn.update({
         where: { id: turn.id },
@@ -9937,18 +10140,18 @@ export class SessionsService {
    * the result comes as a TRANSLATION on the session's stream, and is written into the event's payload.
    */
   async retryReplyTranslation(ownerId: string, sessionId: string, seq: number): Promise<ReplyTranslationRetryResponse> {
-    const session = await this.prisma.session.findFirst({ where: { id: sessionId, ownerId }, select: { id: true, sessionKind: true } });
+    const session = await this.prisma.session.findFirst({ where: { id: sessionId, ownerId }, select: { id: true, ownerId: true, sessionKind: true, requestedById: true } });
     if (!session) throw new NotFoundException('session not found');
     // A landing has no replies to translate: an engine door (§2.9 LS6).
     assertEngineSessionRow(session);
     const event = await this.prisma.runEvent.findUnique({
       where: { sessionId_seq: { sessionId, seq } },
-      select: { type: true, payload: true },
+      select: { type: true, payload: true, turnId: true },
     });
     if (!event || translatableText(event.type, event.payload) === null) {
       throw new NotFoundException('no reply to translate at this seq');
     }
-    const langs = await translationLanguages(this.prisma, ownerId);
+    const langs = (await replyLanguages(this.prisma, session, sessionId, event.turnId))?.langs;
     if (!langs) {
       throw new ConflictException({ code: 'TRANSLATION_OFF', message: 'Translation is off for this account.' });
     }
@@ -10017,6 +10220,8 @@ export class SessionsService {
       translate?: boolean;
       /** A person sent the follow-up — see `createTurn`'s own. A stop with no follow-up moves nothing. */
       listed?: boolean;
+      /** The member who did (docs/team-design.md §5.1) — see `createTurn`'s own. */
+      sentById?: string;
     },
   ) {
     // Stopping a turn — or stopping one and replacing it — is an engine door (§2.9 LS6).
@@ -10024,7 +10229,7 @@ export class SessionsService {
     const content = dto?.content ?? '';
     const followUp = content.trim().length > 0 || (dto?.attachmentIds?.length ?? 0) > 0;
     // Settings › Translation: the follow-up's words are held until translated; the interrupt is not.
-    const heldFrom = opts?.translate && content.trim() && !isSlashCommand(content) ? (await translationLanguages(this.prisma, ownerId))?.owner ?? null : null;
+    const heldFrom = opts?.translate && content.trim() && !isSlashCommand(content) ? (await workTranslation(this.prisma, ownerId, { sessionId: id }, opts.sentById))?.langs.owner ?? null : null;
     // The runner's copy of the request, and the only thing it reads off an interrupt turn: the
     // follow-up the server filed separately, and the flag that says this interrupt also ends the
     // session's background work. Shaped like `setconfig`'s payload — a JSON object in `content`,
@@ -10214,6 +10419,7 @@ export class SessionsService {
         clientTurnId: dto!.clientTurnId!,
         ...(opts?.listed ? { byPerson: true } : {}),
         ...(opts?.senderSessionId ? { senderSessionId: opts.senderSessionId } : {}),
+        ...(opts?.sentById ? { sentById: opts.sentById } : {}),
         ...(heldFrom ? heldTurnColumns(content, heldFrom) : {}),
       });
       await this.linkAttachments(turn.id, attachmentIds, tx);
@@ -10956,6 +11162,7 @@ export class SessionsService {
           targetTurnId: true,
           clientTurnId: true,
           senderSessionId: true,
+          sentById: true,
         },
       });
       if (turn?.kind === 'steer' && turn.sendIntent === 'CURRENT_WORK') return turn;
@@ -10980,6 +11187,7 @@ export class SessionsService {
           'the current turn is being stopped, so there is no live message turn to receive CURRENT_WORK',
         );
       }
+      if (!takesMessageBy(live, turn.sentById)) throw currentWorkUnavailable('ANOTHER_MEMBERS_TURN', ANOTHER_MEMBERS_TURN);
       if (!(await this.runtimeTakesSteer(tx, session))) {
         throw currentWorkUnavailable(
           'STEER_UNSUPPORTED',
@@ -11058,12 +11266,19 @@ export class SessionsService {
       previewId?: string;
       /** Who pressed (§10.6 O-R3): the owner's credential, or a session. Recorded with the operation. */
       requestedBy?: MergeRequester;
+      /** The person who pressed: the landing is theirs to decide, so in a team the one the session answers to. */
+      requestedById?: string;
+      /** The session it is asked from, when an agent asks. */
+      requestedBySessionId?: string;
+      /** The commit this merge was first queued with, for one that is run again: see queueMerge. */
+      pinnedSourceSha?: string;
       /** The session asked to merge ITSELF, which it can only do from inside one of its own turns: a
        *  turn that is running is waited out (`mergeAfterTurnAt`) rather than refused, see queueMerge. */
       selfRequest?: boolean;
     } = {},
   ) {
     await this.assertEngineSession(ownerId, id);
+    if (options.requestedById) await assertInCharge(this.prisma, ownerId, options.requestedById, { sessionId: id });
     if (options.recoveryAction && !['preview', 'apply', 'sync-local', 'confirm-landed'].includes(options.recoveryAction)) {
       throw new BadRequestException('invalid merge recovery action');
     }
@@ -11086,6 +11301,11 @@ export class SessionsService {
     // Have that runner heartbeat now instead of at its next 30s tick: whoever pressed Merge is
     // watching a spinner. Only a nudge; a lost wake leaves the merge to that tick.
     if (queuedOn) this.realtime.notifyRunnerWake(queuedOn);
+    if (workspaceId && typeof workspaceId === 'object' && 'behindHold' in workspaceId) {
+      this.realtime.publishSessionUpdated(id);
+      const answer = await this.queuedBehindHoldAnswer(ownerId, id, options);
+      if (answer) return answer;
+    }
     if (workspaceId && typeof workspaceId === 'object' && 'afterTurn' in workspaceId) {
       // Nothing is queued yet, so there is nothing to wait for either: the turn this request came from
       // is the one being waited out, and holding its tool call open would hold that turn open with it.
@@ -11108,7 +11328,7 @@ export class SessionsService {
       // Nothing was queued and nothing will be executed: the receipt that already says this landed
       // IS the answer. Handing it back rather than re-running the merge is the whole of CP4's
       // "重复投递的同一回执只生效一次" at the request end of the wire.
-      const landed = workspaceId.alreadyLanded;
+      const landed = workspaceId.alreadyLanded!;
       const receipt = await this.prisma.sessionMergeReceipt.findFirst({
         where: { id: landed.receiptId, ownerId },
       });
@@ -11135,13 +11355,13 @@ export class SessionsService {
     }
     // Remember a target the owner picked in their Merge menu on the workspace, so every session of it
     // defaults there. No other merge writes it back — see `rememberTarget` above.
-    if (options.rememberTarget && target && workspaceId) {
+    if (options.rememberTarget && target && typeof workspaceId === 'string') {
       await this.prisma.workspace.update({
         where: { id: workspaceId },
         data: { defaultMergeTarget: target },
       });
     }
-    if (wait !== null) return this.awaitMergeConclusion(ownerId, id, operationId, wait);
+    if (wait !== null) return this.awaitMergeConclusion(ownerId, id, operationId, wait, options);
     // The Merge button's answer stays `{ ok: true }` byte for byte: it watches the realtime stream.
     if (options.requestedBy !== 'AGENT') return { ok: true };
     // An agent reads `ok: true` as "merged" (see awaitMergeConclusion), so its door is told outright:
@@ -11174,7 +11394,13 @@ export class SessionsService {
     id: string,
     target: string | null,
     options: {
-      recoveryAction?: MergeRecoveryAction; previewId?: string; requestedBy?: MergeRequester; selfRequest?: boolean;
+      recoveryAction?: MergeRecoveryAction; previewId?: string; requestedBy?: MergeRequester; requestedById?: string | null;
+      requestedBySessionId?: string | null;
+      selfRequest?: boolean;
+      /** It waited for a held branch and goes now (dispatchQueuedMerge). */
+      itsTurn?: boolean;
+      /** The commit to merge rather than the branch's tip (sessions/pinned-merge.ts). Not for a recovery action. */
+      pinnedSourceSha?: string | null;
     },
     also: Pick<Prisma.SessionUncheckedUpdateInput, 'mergeRepairTurnEndedAt'> = {},
   ) {
@@ -11210,7 +11436,19 @@ export class SessionsService {
     if (session.commitStatus === 'pending') {
       throw new ConflictException('wait for the pending worktree commit to finish');
     }
-    if (SessionsService.mergeWaitsForTurn(session) && await this.mergeFencesTurnOn(tx, session.assignedRunnerId)) {
+    const landsOnTarget = !options.recoveryAction || options.recoveryAction === 'apply';
+    const recoveryTarget = options.recoveryAction ? readMergeRecovery(session.mergeRecovery)?.targetBranch ?? null : null;
+    let behind: LandingHold | null = null;
+    if (landsOnTarget && !options.itsTurn) {
+      const branch = target ?? recoveryTarget ?? session.mergeDefaultTarget;
+      if (session.mergeHeldAt) {
+        SessionsService.assertSameQueuedMerge(session, branch, options.previewId ?? null);
+        return { outcome: { behindHold: true as const }, operationId: null, queuedOn: null };
+      }
+      behind = await this.holdMergeWaitsFor(tx, session, branch);
+    }
+    // A merge that waits for its turn in line needs nothing of the turn running now.
+    if (!behind && SessionsService.mergeWaitsForTurn(session) && await this.mergeFencesTurnOn(tx, session.assignedRunnerId)) {
       // A session merging itself asks from inside its own turn, so "wait for the turn" can never be
       // answered by asking again. The request is kept instead, and mergeAfterOwnTurn queues it when the
       // turn ends. Anyone else can wait for the turn and ask then.
@@ -11269,8 +11507,7 @@ export class SessionsService {
     // — the API server has no repository, and a gate that guessed there would be refusing on a
     // value it invented. Those two are decided by the runner against `requiredSourceSha`, and by
     // the receipt writer when a caller claims a landing and names the commit it landed.
-    const effectiveTargetBranch =
-      target ?? (options.recoveryAction ? readMergeRecovery(session.mergeRecovery)?.targetBranch ?? '' : '');
+    const effectiveTargetBranch = target ?? recoveryTarget ?? '';
     const gate = await mergeDispatchGate(tx, {
       ownerId,
       sessionId: id,
@@ -11288,16 +11525,53 @@ export class SessionsService {
     if (gate.decision !== 'ALLOWED' && gate.decision !== 'ALREADY_LANDED' && options.recoveryAction !== 'sync-local') {
       throw new ConflictException(`${gate.decision}: ${gate.detail}`);
     }
+    // A pinned merge names its commit here, so §7's tip question is answered now rather than by the runner.
+    const pinnedSha = options.recoveryAction ? null : options.pinnedSourceSha ?? null;
+    if (pinnedSha && gate.decision === 'ALLOWED' && gate.checkpointId && gate.sourceSha !== pinnedSha) {
+      throw new ConflictException(
+        `BRANCH_TIP_MISMATCH: this merge is for ${pinnedSha.slice(0, 12)} but the verified checkpoint is ${gate.sourceSha?.slice(0, 12)}`);
+    }
     if (options.recoveryAction === 'confirm-landed') {
-      return { outcome: { alreadyLanded: await this.confirmLanded(tx, session, recovery!) }, operationId: null, queuedOn: null };
+      return {
+        outcome: { alreadyLanded: await this.confirmLanded(tx, session, recovery!, options.requestedById) },
+        operationId: null, queuedOn: null,
+      };
     }
 
+    await this.assertRunnerTakes(tx, session, onlyPersonOf(session));
+    if (behind) {
+      const now = new Date();
+      // A verified checkpoint's commit is the one this task may land, so it is the one queued.
+      const verified = gate.decision === 'ALLOWED' && gate.checkpointId ? gate.sourceSha : null;
+      const fixed = options.recoveryAction ? recovery?.sourceSha : pinnedSha ?? verified;
+      await tx.session.update({
+        where: { id },
+        data: {
+          ...QUEUED_MERGE_CLEARED,
+          mergeHeldAt: now,
+          mergeHeldHoldId: behind.id,
+          mergeHeldTarget: target ?? recoveryTarget,
+          mergeHeldSha: fixed ?? session.branchSha,
+          mergeHeldShaAskedAt: fixed ? null : now,
+          mergeHeldBy: options.requestedBy ?? null,
+          mergeHeldById: options.requestedById ?? null,
+          mergeHeldBySessionId: options.requestedBySessionId ?? null,
+          mergeHeldRunnerId: session.assignedRunnerId,
+          mergeHeldPreviewId: options.recoveryAction ? options.previewId ?? null : null,
+          mergeAfterTurnAt: null,
+          mergeAfterTurnTarget: null,
+          ...also,
+        },
+      });
+      await recordMergeWaitsInTx(tx, behind.id, { id, queuedAt: now, requestedBy: options.requestedBy ?? null });
+      return { outcome: { behindHold: true as const }, operationId: null, queuedOn: null };
+    }
     const operationId = randomUUID();
     await tx.session.update({
       where: { id },
       data: {
         mergeStatus: 'pending',
-        mergeTarget: target ?? (options.recoveryAction ? readMergeRecovery(session.mergeRecovery)?.targetBranch ?? null : null),
+        mergeTarget: target ?? recoveryTarget,
         mergeRecoveryAction: options.recoveryAction ?? null,
         // A merge being queued answers one a session asked for after its turn as well.
         ...(!options.recoveryAction ? { mergeRecovery: Prisma.DbNull, mergeAfterTurnAt: null, mergeAfterTurnTarget: null } : {}),
@@ -11305,7 +11579,18 @@ export class SessionsService {
         // §10.6 O-R3: who pressed, for the receipt the result writes. Null for an operation the server
         // queued itself (a check after a repair turn), which lands nothing.
         mergeRequestedBy: options.requestedBy ?? null,
+        mergeRequestedById: options.requestedById ?? null,
+        mergeRequestedBySessionId: options.requestedBySessionId ?? null,
+        ...(options.itsTurn
+          ? {
+            ...QUEUED_MERGE_CLEARED, mergeWaitedHoldId: session.mergeHeldHoldId, mergeWaitedSince: session.mergeHeldAt,
+            // Kept while it is out: whoever asked was told that it was passed over, and is told that once.
+            mergeHeldSkippedAt: session.mergeHeldSkippedAt, mergeHeldSkippedReason: session.mergeHeldSkippedReason,
+          }
+          : landsOnTarget ? { mergeWaitedHoldId: null, mergeWaitedSince: null, mergeHeldSkippedAt: null, mergeHeldSkippedReason: null } : {}),
         mergeOperationId: operationId,
+        // Always written, so a merge that names no commit never inherits an earlier one's.
+        mergePinnedSha: pinnedSha,
         // `[K6]` §7: which checkpoint THIS operation was authorised for, persisted with the
         // operation id it is part of. When the result comes back the server checks the reported
         // commit against this rather than against anything the runner sent — a gate that only
@@ -11325,6 +11610,205 @@ export class SessionsService {
     return { outcome: session.workspaceId, operationId, queuedOn: session.assignedRunnerId };
   }
 
+  // ── A merge that waits for a held branch (sessions/queued-merge.ts) ─────────────────────────────
+
+  /** Told that a merge left the line, or that the one whose turn it is has settled (projects/landing-hold-line.service.ts). */
+  private mergeLine?: () => void;
+  setMergeLine(advance: () => void): void {
+    this.mergeLine = advance;
+  }
+
+  /** A runner has reported how a merge ended, so another one may have its turn now. */
+  mergeSettled(): void {
+    if (landingHoldsInUse()) this.mergeLine?.();
+  }
+
+  /** The hold a merge of this session into `branch` waits for (projects/landing-hold-check.ts), its row locked. */
+  private async holdMergeWaitsFor(
+    tx: Prisma.TransactionClient, session: Pick<Session, 'id' | 'ownerId' | 'workspaceId'>, branch: string | null,
+  ): Promise<LandingHold | null> {
+    if (!landingHoldsInUse() || !session.workspaceId) return null;
+    const workspace = await tx.workspace.findUnique({ where: { id: session.workspaceId }, select: { repoUrl: true } });
+    return mustWaitFor(tx, {
+      ownerId: session.ownerId, repoUrl: workspace?.repoUrl, branch, kind: 'SESSION_MERGE', id: session.id,
+    }, { lock: true });
+  }
+
+  /** Asking again is answered with the merge already queued, unless it asks for another one. */
+  private static assertSameQueuedMerge(session: Session, branch: string | null, previewId: string | null): void {
+    const queued = queuedMergeBranch(session);
+    const elsewhere = queued !== null && branch !== null && branchName(queued) !== branchName(branch);
+    if (!elsewhere && (previewId === null || previewId === session.mergeHeldPreviewId)) return;
+    throw new ConflictException({
+      code: 'MERGE_ALREADY_QUEUED',
+      message: `A merge of this session${queued ? ` into ${branchName(queued)}` : ''} is already waiting. Cancel it first.`,
+    });
+  }
+
+  /** What a merge that waits is answered with; null when it left the line meanwhile. */
+  private async queuedBehindHoldAnswer(
+    ownerId: string, id: string, by: { requestedBy?: MergeRequester; requestedById?: string; requestedBySessionId?: string },
+  ) {
+    const session = await this.prisma.session.findFirst({ where: { id, ownerId }, include: { workspace: { select: { repoUrl: true } } } });
+    if (!session) return null;
+    const viewer = { ownerId, people: [by.requestedById ?? await askerInSession(this.prisma, by.requestedBySessionId ?? id) ?? NOBODY] };
+    const queued = await queuedMergeDto(this.prisma, viewer, session);
+    return queued && queuedBehindHold(id, queued, by.requestedBy === 'AGENT');
+  }
+
+  /**
+   * Send a merge that waited, now that its turn has come: the hold's turn is this merge (`holdId`), or no hold has its
+   * branch any more (null). Every gate a merge pressed now meets is met again (docs/design/parallel-landing-queue.md
+   * §3.12.3). `SENT`: it is `pending`, like any merge. `SKIPPED`: it cannot go now and keeps its place; `SKIPPED_AGAIN`
+   * when whoever asked was told so before. `LEFT`: it is in no line any more; a refusal is recorded as a failed merge,
+   * because nobody is waiting on a response to read it from.
+   * `NOT_YET`: its commit is still being confirmed, its branch is held again, or, out of a line, another merge is out.
+   */
+  async dispatchQueuedMerge(id: string, holdId: string | null, now = new Date()): Promise<'SENT' | 'SKIPPED' | 'SKIPPED_AGAIN' | 'LEFT' | 'NOT_YET'> {
+    let queuedOn: string | null = null;
+    let asleep: string | null = null;
+    const outcome = await withTransactionRetry(this.prisma, async (tx) => {
+      queuedOn = null;
+      asleep = null;
+      // Two passes at the same moment take turns, so that also out of a line one merge of a repository goes in at a time.
+      if (!holdId) {
+        await tx.$executeRaw`
+          SELECT pg_advisory_xact_lock(4002532, hashtext("owner_id"::text)) FROM "session" WHERE "id" = ${id}::uuid`;
+      }
+      await tx.$queryRaw`SELECT id FROM "session" WHERE id = ${id}::uuid FOR UPDATE`;
+      const session = await tx.session.findUnique({
+        where: { id },
+        include: {
+          workspace: { select: { repoUrl: true } },
+          assignedRunner: { select: { status: true, capabilities: true, ...RUNNER_BEATS } },
+        },
+      });
+      if (!session?.mergeHeldAt) return 'LEFT' as const;
+      if (holdId) {
+        const hold = await lockHoldInTx(tx, holdId);
+        if (hold?.turnKind !== 'SESSION_MERGE' || hold.turnId !== id) return 'NOT_YET' as const;
+        // Two passes at the same moment were given the same turn, and the other has passed it over already.
+        if (session.mergeHeldSkippedAt && session.mergeHeldSkippedAt >= hold.turnAt!) return 'LEFT' as const;
+      } else if (await mustWaitFor(tx, {
+        ownerId: session.ownerId, repoUrl: session.workspace?.repoUrl, branch: queuedMergeBranch(session), kind: 'SESSION_MERGE', id,
+      }, { lock: true }) || await tx.session.count({
+        where: {
+          id: { not: id }, ownerId: session.ownerId, workspace: { repoUrl: session.workspace?.repoUrl ?? null },
+          mergeStatus: 'pending', mergeWaitedHoldId: { not: null },
+        },
+      }) > 0) {
+        return 'NOT_YET' as const;
+      }
+      const waited = { id, queuedAt: session.mergeHeldAt };
+      const leave = async (left: DelayedLeft, data: Prisma.SessionUncheckedUpdateInput = {}) => {
+        await tx.session.update({ where: { id }, data: { ...QUEUED_MERGE_CLEARED, ...data } });
+        await recordMergeLeftInTx(tx, waited, left, now);
+        return 'LEFT' as const;
+      };
+      if (session.deletedAt || session.assignedRunnerId !== session.mergeHeldRunnerId) return leave('WITHDRAWN');
+      const cannotGo = session.mergeStatus === 'pending' || session.commitStatus === 'pending' ? 'BUSY'
+        : !runnerIsOnline(session.assignedRunner, now.getTime()) ? 'RUNNER_OFFLINE'
+          : SessionsService.mergeWaitsForTurn(session) && mergeFencesTurn(session.assignedRunner?.capabilities) ? 'TURN_RUNNING'
+            : null;
+      if (cannotGo) {
+        if (cannotGo === 'RUNNER_OFFLINE') asleep = session.assignedRunnerId;
+        // Out of its line, it is looked at every minute; it was passed over once.
+        if (holdId || !session.mergeHeldSkippedAt) {
+          await tx.session.update({ where: { id }, data: { mergeHeldSkippedAt: now, mergeHeldSkippedReason: cannotGo } });
+          await recordSkipInTx(tx, { kind: 'SESSION_MERGE', ...waited }, cannotGo, now);
+        }
+        return session.mergeHeldSkippedAt ? 'SKIPPED_AGAIN' as const : 'SKIPPED' as const;
+      }
+      // The runner has yet to report the tip it was asked for. Its next report is due within half a minute.
+      if (session.mergeHeldShaAskedAt && now.getTime() - session.mergeHeldShaAskedAt.getTime() < 60_000) return 'NOT_YET' as const;
+      // Whoever asked is told how it ended, also when it never starts.
+      const settled = {
+        mergeRequestedBy: session.mergeHeldBy, mergeRequestedById: session.mergeHeldById,
+        mergeRequestedBySessionId: session.mergeHeldBySessionId, mergeOperationId: null,
+        mergeWaitedHoldId: session.mergeHeldHoldId, mergeWaitedSince: session.mergeHeldAt,
+      };
+      try {
+        if (session.mergeHeldById) await assertInCharge(tx, session.ownerId, session.mergeHeldById, { sessionId: id });
+        const queued = await this.queueMerge(tx, session.ownerId, id, session.mergeHeldTarget, {
+          ...(session.mergeHeldPreviewId
+            ? { recoveryAction: 'apply', previewId: session.mergeHeldPreviewId } : { pinnedSourceSha: queuedCommit(session) }),
+          requestedBy: session.mergeHeldBy === 'USER' || session.mergeHeldBy === 'AGENT' ? session.mergeHeldBy : undefined,
+          requestedById: session.mergeHeldById,
+          requestedBySessionId: session.mergeHeldBySessionId,
+          itsTurn: true,
+        });
+        if (!queued.operationId) return leave('ALREADY_MERGED', { ...settled, mergeStatus: 'merged', mergeError: null });
+        queuedOn = queued.queuedOn;
+        await recordMergeLeftInTx(tx, waited, 'SENT', now);
+        // The time a runner has to take it up counts from here.
+        if (holdId) await tx.landingHold.update({ where: { id: holdId }, data: { turnAt: now }, select: { id: true } });
+        return 'SENT' as const;
+      } catch (error) {
+        // queueMerge refuses before it writes anything, so this transaction is still good to write in.
+        if (!(error instanceof HttpException)) throw error;
+        return leave('REFUSED', { ...settled, mergeStatus: 'error', mergeError: error.message });
+      }
+    }, loggedRetry(this.logger, 'sessions.dispatchQueuedMerge'));
+    if (queuedOn) this.realtime.notifyRunnerWake(queuedOn);
+    // A Cloud Runner asleep is woken, and the merge goes in once it is there.
+    if (asleep) await this.wakeManagedRunner(asleep, 'session');
+    if (outcome !== 'NOT_YET') this.realtime.publishSessionUpdated(id);
+    return outcome;
+  }
+
+  /** The session row of a merge that waits, locked, for whoever asked for it or is in charge of the session. */
+  private async lockQueuedMerge(
+    tx: Prisma.TransactionClient, ownerId: string, id: string, by: { personId: string } | { sessionId: string },
+  ): Promise<Session> {
+    await tx.$queryRaw`SELECT id FROM "session" WHERE id = ${id}::uuid AND "owner_id" = ${ownerId}::uuid FOR UPDATE`;
+    const session = await tx.session.findFirst({ where: { id, ownerId } });
+    if (!session) throw new NotFoundException('session not found');
+    assertEngineSessionRow(session);
+    if (!session.mergeHeldAt) {
+      throw new ConflictException({ code: 'NO_QUEUED_MERGE', message: 'No merge of this session is waiting.' });
+    }
+    if ('personId' in by) {
+      if (by.personId !== session.mergeHeldById) await assertInCharge(tx, ownerId, by.personId, { sessionId: id });
+    } else if (by.sessionId !== id && by.sessionId !== session.mergeHeldBySessionId) {
+      throw new ForbiddenException('Only the session that asked for this merge, or the one it merges, may change it.');
+    }
+    return session;
+  }
+
+  /** Take a waiting merge out of the line. What is merged or running already is not undone. */
+  async cancelQueuedMerge(ownerId: string, id: string, by: { personId: string } | { sessionId: string }) {
+    await withTransactionRetry(this.prisma, async (tx) => {
+      const { mergeHeldAt } = await this.lockQueuedMerge(tx, ownerId, id, by);
+      await tx.session.update({ where: { id }, data: QUEUED_MERGE_CLEARED });
+      await recordMergeLeftInTx(tx, { id, queuedAt: mergeHeldAt! }, 'CANCELLED', new Date());
+    }, loggedRetry(this.logger, 'sessions.cancelQueuedMerge'));
+    this.realtime.publishSessionUpdated(id);
+    this.mergeLine?.();
+    return { ok: true as const, cancelled: true as const };
+  }
+
+  /** Let a waiting merge take in the commits made since it was queued. It keeps its place. */
+  async includeNewerCommits(ownerId: string, id: string, by: { personId: string } | { sessionId: string }) {
+    await withTransactionRetry(this.prisma, async (tx) => {
+      const session = await this.lockQueuedMerge(tx, ownerId, id, by);
+      if (session.mergeHeldPreviewId) {
+        throw new ConflictException('This merge is for a checked candidate. Cancel it and check the branch again to include newer commits.');
+      }
+      const gate = await mergeDispatchGate(tx, {
+        ownerId, sessionId: id, taskId: session.taskId, targetBranch: queuedMergeBranch(session) ?? '',
+        effectiveTargetBranch: session.mergeHeldTarget ?? '', requestedBy: 'personId' in by ? 'USER' : 'AGENT',
+      });
+      if (gate.decision === 'ALLOWED' && gate.checkpointId && gate.sourceSha !== session.branchSha) {
+        throw new ConflictException(`BRANCH_TIP_MISMATCH: the verified checkpoint of this task is ${gate.sourceSha?.slice(0, 12)}`);
+      }
+      await tx.session.update({ where: { id }, data: { mergeHeldSha: session.branchSha, mergeHeldShaAskedAt: new Date() } });
+    }, loggedRetry(this.logger, 'sessions.includeNewerCommits'));
+    this.realtime.publishSessionUpdated(id);
+    const session = await this.prisma.session.findFirstOrThrow({ where: { id, ownerId }, include: { workspace: { select: { repoUrl: true } } } });
+    const person = 'personId' in by ? by.personId : await askerInSession(this.prisma, by.sessionId) ?? NOBODY;
+    return { ok: true as const, queuedMerge: await queuedMergeDto(this.prisma, { ownerId, people: [person] }, session) };
+  }
+
   /**
    * Done on a check that found the session already on origin — `confirm-landed`, S3 of the merge-recovery repair
    * loop — inside {@link queueMerge}'s transaction, after every refusal it makes: the recovery is current (its
@@ -11340,6 +11824,7 @@ export class SessionsService {
     tx: Prisma.TransactionClient,
     session: { id: string; ownerId: string; taskId: string | null; branch: string | null },
     recovery: MergeRecovery,
+    confirmedById?: string | null,
   ) {
     const sourceSha = recovery.sourceSha!;
     const tip = /^[0-9a-f]{40}$/.test(recovery.remoteSha ?? '') ? recovery.remoteSha! : null;
@@ -11383,6 +11868,7 @@ export class SessionsService {
         recordedBy: 'USER',
         detail: {
           source: 'confirm-landed',
+          ...(confirmedById ? { requestedById: confirmedById } : {}),
           previewId: recovery.previewId,
           ...(recovery.checkedAt ? { checkedAt: recovery.checkedAt } : {}),
           // The origin commit that carries each of the session's: what keeps this row checkable later.
@@ -11445,7 +11931,7 @@ export class SessionsService {
         where: { id },
         select: {
           ownerId: true, ...TURN_STATE_SELECT, ...RELEASE_WORK_SELECT, cancelRequestedAt: true, mergeStatus: true,
-          mergeAfterTurnAt: true, mergeAfterTurnTarget: true,
+          mergeAfterTurnAt: true, mergeAfterTurnTarget: true, mergeHeldAt: true,
         },
       });
       if (!session.mergeAfterTurnAt) return 'NOTHING_OWED' as const;
@@ -11467,7 +11953,13 @@ export class SessionsService {
       }
       try {
         const queued = await this.queueMerge(tx, session.ownerId, id, session.mergeAfterTurnTarget,
-          { requestedBy: 'AGENT' });
+          { requestedBy: 'AGENT', requestedBySessionId: id });
+        if (queued.outcome && typeof queued.outcome === 'object' && 'behindHold' in queued.outcome) {
+          // Queueing it cleared the request; one that was in the line already answers it.
+          if (session.mergeHeldAt) await clear();
+          wrote = true;
+          return 'QUEUED' as const;
+        }
         if (!queued.operationId) {
           await clear();
           return 'ANSWERED' as const;
@@ -11506,11 +11998,14 @@ export class SessionsService {
         where: { id },
         select: {
           ownerId: true, ...TURN_STATE_SELECT, cancelRequestedAt: true, mergeStatus: true,
-          mergePullRequestId: true, mergeRequestedBy: true,
+          mergePullRequestId: true, mergeRequestedBy: true, mergeRequestedById: true, mergeRequestedBySessionId: true,
+          mergePinnedSha: true,
         },
       });
       if (session.mergeStatus !== 'pull_request' || session.mergePullRequestId !== pullRequestId) return 'MOVED_ON' as const;
-      if (SessionsService.mergeWaitsForTurn(session)) {
+      // A merge of one commit has nothing to wait for: the turn's own commits are not part of it, and the merge owed at
+      // the turn's end would take them. On a runner that cannot merge beside a turn, queueMerge refuses it.
+      if (SessionsService.mergeWaitsForTurn(session) && !session.mergePinnedSha) {
         await tx.session.update({ where: { id }, data: { mergeAfterTurnAt: new Date(), mergeAfterTurnTarget: target } });
         return 'AFTER_TURN' as const;
       }
@@ -11518,8 +12013,12 @@ export class SessionsService {
         ? session.mergeRequestedBy as MergeRequester
         : undefined;
       try {
-        const queued = await this.queueMerge(tx, session.ownerId, id, target, { requestedBy });
+        const queued = await this.queueMerge(tx, session.ownerId, id, target, {
+          requestedBy, requestedById: session.mergeRequestedById, requestedBySessionId: session.mergeRequestedBySessionId,
+          pinnedSourceSha: session.mergePinnedSha,
+        });
         queuedOn = queued.queuedOn;
+        if (queued.outcome && typeof queued.outcome === 'object' && 'behindHold' in queued.outcome) return 'QUEUED' as const;
         return queued.operationId ? 'QUEUED' as const : 'MOVED_ON' as const;
       } catch (error) {
         // queueMerge refuses before it writes anything, so this transaction is still good to write in.
@@ -11661,13 +12160,19 @@ export class SessionsService {
     sessionId: string,
     operationId: string | null,
     waitSeconds: number,
+    by: { requestedBy?: MergeRequester; requestedById?: string; requestedBySessionId?: string } = {},
   ) {
     const deadline = Date.now() + waitSeconds * 1000;
     for (;;) {
       const session = await this.prisma.session.findFirst({
         where: { id: sessionId, ownerId },
-        select: { mergeStatus: true },
+        select: { mergeStatus: true, mergeHeldAt: true },
       });
+      // The branch was held after this merge was asked for and before a runner took it up: it waits in line now.
+      if (session?.mergeHeldAt) {
+        const answer = await this.queuedBehindHoldAnswer(ownerId, sessionId, by);
+        if (answer) return answer;
+      }
       // The runner's report writes the receipt and this column in ONE transaction, so a status that
       // has left `pending` means whatever receipt this merge produced is already readable.
       const mergeStatus = session?.mergeStatus ?? null;
@@ -11773,7 +12278,7 @@ export class SessionsService {
    * is the whole precondition, and a session that really did commit everything reports false and
    * is refused exactly as before.
    */
-  async commitWorktree(ownerId: string, id: string) {
+  async commitWorktree(ownerId: string, id: string, personId?: string) {
     const session = await this.prisma.session.findFirst({ where: { id, ownerId } });
     if (!session) throw new NotFoundException('session not found');
     assertEngineSessionRow(session);
@@ -11800,6 +12305,7 @@ export class SessionsService {
     if (session.mergeStatus === 'pending') {
       throw new ConflictException('wait for the pending branch merge to finish');
     }
+    await this.assertRunnerTakes(this.prisma, session, personId ?? onlyPersonOf(session));
 
     // Close the read→write race with a turn starting (or background work being recorded)
     // after the checks above. A plain update would still queue a commit against the now-active
@@ -11911,6 +12417,7 @@ export class SessionsService {
         where: { id },
         data: {
           branch: target,
+          ...QUEUED_MERGE_CLEARED,
           // The adopted branch has its own fork point + merge state: clear the stale ones (they
           // described the old branch) so the runner's next report re-derives the diff base.
           baseSha: null,
@@ -12117,7 +12624,7 @@ export class SessionsService {
       /** A completed or trashed session is out of the auto-retry sweep for good: its arm could never fire. */
       retryAt?: null;
       retryClaimedAt?: null;
-    } = {};
+    } & Partial<typeof QUEUED_MERGE_CLEARED> = {};
     let finalCompletedAt = session.completedAt ?? session.archivedAt;
     let finalDeletedAt = session.deletedAt;
     if (lifecycle === 'completedAt' && finalCompletedAt == null) {
@@ -12130,6 +12637,8 @@ export class SessionsService {
     }
     if (lifecycle === 'deletedAt' && session.deletedAt == null) {
       lifecycleData.deletedAt = now;
+      // A merge that waits for a held branch leaves the line with it.
+      if (session.mergeHeldAt) Object.assign(lifecycleData, QUEUED_MERGE_CLEARED);
       lifecycleData.retryAt = null;
       lifecycleData.retryClaimedAt = null;
       finalDeletedAt = now;
@@ -12319,7 +12828,7 @@ export class SessionsService {
    * asks for any other status is untouched, and the question an unanswered evidence card was about
    * is still on the decision rail's derived read (`pending-evidence-judgments.ts`).
    */
-  async listApprovals(ownerId: string, id: string, status?: string, toolName?: string, credential?: AuthCredential): Promise<ApprovalInfo[]> {
+  async listApprovals(ownerId: string, id: string, status?: string, toolName?: string, credential?: AuthCredential, readerId = ownerId): Promise<ApprovalInfo[]> {
     const session = await this.prisma.session.findFirst({
       where: { id, ownerId },
       // The turn state's columns for isSessionGenerating (common/session-generating.ts).
@@ -12332,10 +12841,24 @@ export class SessionsService {
       orderBy: { createdAt: 'asc' },
     });
     const answerable = status === 'PENDING' ? await this.stillBeingAsked(session, approvals) : approvals;
-    const cards = (await visibleQuestions(this.prisma, answerable)).map((a) =>
-      this.toApprovalInfo(a, runAccessLevel(session.scheduleRun) === 'CHECK_ONLY'));
+    const shown = await visibleQuestions(this.prisma, answerable);
+    // In a team, whose answer each waits for (card-deciders.ts): everybody else reads the card with its buttons off.
+    const deciders = await decidersFor(this.prisma, ownerId, readerId,
+      readerId === ownerId ? new Map() : await cardDeciders(this.prisma, ownerId, shown.filter((a) => a.status === 'PENDING')));
+    const langs = readerId !== ownerId && shown.length ? await translationLanguages(this.prisma, readerId) : null;
+    const cards = shown.map((a) => {
+      if (readerId !== ownerId) {
+        const translation = translationInto(a.translation, langs?.owner);
+        if (!translation && langs && a.status === 'PENDING') {
+          translateApprovalCard(this.translationDeps(), id, a.id, a.input, langs, a.toolName, true);
+        }
+        a.translation = (translation ?? null) as Prisma.JsonValue;
+      }
+      const decider = deciders.get(a.id);
+      return { ...this.toApprovalInfo(a, runAccessLevel(session.scheduleRun) === 'CHECK_ONLY'), ...(decider ? { decider } : {}) };
+    });
     if (status === 'PENDING' && (!toolName || toolName === AGY_HOOKS_TRUST_TOOL_NAME)) {
-      cards.push(...await this.childTrustCards(ownerId, id, credential));
+      cards.push(...await this.childTrustCards(ownerId, id, readerId, credential));
     }
     const ids = cards.filter(card => card.toolName === 'orbit_project_create' && card.status === 'ALLOWED').map(card => card.id);
     if (!ids.length) return cards;
@@ -12348,21 +12871,54 @@ export class SessionsService {
   }
 
   /**
+   * The approvals of the account that wait on this reader, in whatever conversation each was asked, with who asks
+   * (docs/team-design.md §7.3). The title of a conversation the reader does not see is taken out of the answer
+   * (auth/work-redaction.ts).
+   */
+  async approvalsWaitingOn(ownerId: string, readerId: string): Promise<ApprovalInfo[]> {
+    const pending = await this.prisma.approval.findMany({
+      where: { status: 'PENDING', session: { ownerId, completedAt: null, archivedAt: null, deletedAt: null, cancelRequestedAt: null } },
+      orderBy: { createdAt: 'asc' },
+      select: { ...ASKED_CARD, session: { select: { title: true } } },
+    });
+    const answered = readerId === ownerId ? null : await answeredBy(this.prisma, { ownerId, people: [readerId] }, pending.map(({ id }) => id));
+    const waiting = pending.filter(({ id }) => !answered || answered.has(id));
+    const [askers, ...listed] = await Promise.all([
+      askersOf(this.prisma, ownerId, waiting),
+      // What an answer could still reach, as each conversation lists it.
+      ...[...new Set(waiting.map(({ sessionId }) => sessionId))].map((id) => this.listApprovals(ownerId, id, 'PENDING', undefined, undefined, readerId)),
+    ]);
+    const cards = new Map(listed.flat().map((card) => [card.id, card]));
+    return waiting.flatMap(({ id, session }) => {
+      const card = cards.get(id);
+      return card ? [{ ...card, sessionTitle: session.title, requestedById: askers.get(id) ?? null }] : [];
+    });
+  }
+
+  /**
    * The hooks trust cards still asked by the sessions this one created (agy-refusal-notice.ts): their owner may never
    * open those, so they can be answered here, where `decideApproval` takes them to the session that asked.
    */
-  private async childTrustCards(ownerId: string, parentSessionId: string, credential?: AuthCredential): Promise<ApprovalInfo[]> {
+  private async childTrustCards(ownerId: string, parentSessionId: string, readerId: string, credential?: AuthCredential): Promise<ApprovalInfo[]> {
     const asked = await this.prisma.approval.findMany({
       where: { status: 'PENDING', ...this.ofCreatedSession(ownerId, parentSessionId, credential) },
       include: { session: { select: { id: true, title: true, ...TURN_STATE_SELECT, engineTurnActive: true, runningBgShells: true } } },
       orderBy: { createdAt: 'asc' },
     });
-    const cards: ApprovalInfo[] = [];
-    for (const { session, ...card } of asked) {
-      if ((await this.stillBeingAsked(session, [card])).length === 0) continue;
-      cards.push({ ...this.toApprovalInfo(card), childSession: { id: session.id, title: session.title?.trim() || 'Untitled session' } });
+    const shown: typeof asked = [];
+    for (const card of asked) {
+      if ((await this.stillBeingAsked(card.session, [card])).length > 0) shown.push(card);
     }
-    return cards;
+    // In a team, whose answer each waits for, as the session that asked lists it (listApprovals).
+    const deciders = await decidersFor(this.prisma, ownerId, readerId,
+      readerId === ownerId ? new Map() : await cardDeciders(this.prisma, ownerId, shown));
+    return shown.map(({ session, ...card }) => {
+      const decider = deciders.get(card.id);
+      return {
+        ...this.toApprovalInfo(card), childSession: { id: session.id, title: session.title?.trim() || 'Untitled session' },
+        ...(decider ? { decider } : {}),
+      };
+    });
   }
 
   /** The hooks trust cards of the sessions `parentSessionId` created, inside the workspaces a token is confined to. */
@@ -12444,6 +13000,8 @@ export class SessionsService {
     approvalId: string,
     dto: ApprovalDecisionRequest,
     credential?: AuthCredential,
+    /** Who decides: the request's own person, and on a Feishu card the member its open_id maps to (docs/team-design.md §8.2). */
+    actorId = ownerId,
   ): Promise<ApprovalInfo> {
     const feishu = credential?.kind === 'FEISHU' ? credential : null;
     const dingtalk = credential?.kind === 'DINGTALK' ? credential : null;
@@ -12461,6 +13019,13 @@ export class SessionsService {
     if (!session) throw new NotFoundException('session not found');
     // Answering a tool-permission card is an engine door (§2.9 LS6).
     assertEngineSessionRow(session);
+    if (actorId !== ownerId) {
+      const card = await this.prisma.approval.findFirst({ where: { id: approvalId, sessionId: id }, select: ASKED_CARD });
+      // One that is not this session's may be a created session's: below, where who answers it is asked there.
+      if (card) await assertAnswersCard(this.prisma, ownerId, actorId, card);
+      // The rule is kept on the workspace, where it answers for everybody who works in it.
+      if (card && dto.rememberRules?.length) await assertAdmin(this.prisma, ownerId, actorId, '"Always allow" applies to the whole team, so only an admin can choose it. Allow this once instead.');
+    }
     if (dto.behavior !== 'allow' && dto.behavior !== 'deny') {
       throw new BadRequestException('behavior must be "allow" or "deny"');
     }
@@ -12516,8 +13081,9 @@ export class SessionsService {
         where: { id: approvalId, ...this.ofCreatedSession(ownerId, id, credential) },
         select: { sessionId: true, status: true },
       });
-      if (child?.status === 'PENDING') return this.decideApproval(ownerId, child.sessionId, approvalId, dto, credential);
+      if (child?.status === 'PENDING') return this.decideApproval(ownerId, child.sessionId, approvalId, dto, credential, actorId);
       if (child) throw new ConflictException('That session is no longer waiting for this answer.');
+      throw new NotFoundException('approval not found');
     }
     // A hooks trust card (agy-hook-trust.ts). Its yes writes the approval of that file for the account, so it is the
     // owner's own press in Orbit and nothing else: not a click in Feishu or DingTalk, and never with "always allow". Its "Use
@@ -12564,10 +13130,10 @@ export class SessionsService {
     // records nothing (422 TRANSLATION_FAILED). Only for a card still asking: a late click is a no-op anyway.
     let english: { message?: string; answers?: QuestionAnswers } = { message: dto.message, answers: dto.answers };
     if (answering?.status === 'PENDING' && (dto.message !== undefined || dto.answers)) {
-      const langs = await translationLanguages(this.prisma, ownerId);
+      const langs = await translationLanguages(this.prisma, actorId);
       english = await agentDecision(
         answering.input,
-        answering.translation as unknown as ApprovalTranslation | null,
+        (actorId === ownerId ? answering.translation : translationInto(answering.translation, langs?.owner)) as ApprovalTranslation | null,
         dto,
         langs,
         { door: 'approval-decision', sessionId: id },
@@ -12596,7 +13162,7 @@ export class SessionsService {
           dto.behavior === 'allow' && !checkOnlyRules && rememberRules?.length
             ? (rememberRules as unknown as Prisma.InputJsonValue)
             : Prisma.DbNull,
-        decidedById: ownerId,
+        decidedById: actorId,
         decidedCredentialKind: credential?.kind ?? null,
         decidedFeishuOpenId: feishu?.openId ?? null,
         decidedFeishuMessageId: feishu?.messageId ?? null,
@@ -12607,10 +13173,26 @@ export class SessionsService {
       if (trustCard && status === 'ALLOWED' && landed.count > 0) {
         await recordAgyHookTrust(db, ownerId, approvalId, trustCard);
       }
+      if (status === 'ALLOWED' && landed.count > 0) {
+        const by = { actorId, credential };
+        if (RESOURCE_CARDS.has(answering.toolName)) {
+          await recordForTeam(db, ownerId, by, 'team.card_allowed', {
+            card: answering.toolName, cardId: approvalId, name: cardSubject(answering.input),
+          });
+        }
+        // The rules apply to everybody's sessions in the agent. A rule can quote a command of a private one, so the log
+        // names the tools only.
+        if (rememberRules?.length && session.workspaceId) {
+          await recordForTeam(db, ownerId, by, 'team.card_allowed', async () => ({
+            card: 'ALWAYS_ALLOW', cardId: approvalId, keys: [...new Set(rememberRules.map((rule) => rule.toolName))],
+            name: (await db.workspace.findUnique({ where: { id: session.workspaceId! }, select: { name: true } }))?.name,
+          }));
+        }
+      }
       if (feishu && landed.count > 0) {
         await db.activity.create({
           data: {
-            actorId: ownerId,
+            actorId,
             type: 'feishu.approval.decided',
             credentialKind: 'FEISHU',
             payload: {
@@ -12643,7 +13225,7 @@ export class SessionsService {
       // click on an already-answered approval must not widen anything.
       if (dto.behavior === 'allow' && session.workspaceId) {
         await this.rememberForWorkspace(
-          session.workspaceId, ownerId, approvalId, rememberRules, checkOnlyRules,
+          session.workspaceId, actorId, approvalId, rememberRules, checkOnlyRules,
         );
       }
       this.realtime.publish(id, {
@@ -12666,6 +13248,15 @@ export class SessionsService {
     return this.toApprovalInfo(a);
   }
 
+  /** `decideApproval` for a card named by itself: whoever answers it may not see the conversation it was asked in. */
+  async decideApprovalById(
+    ownerId: string, approvalId: string, dto: ApprovalDecisionRequest, credential?: AuthCredential, actorId = ownerId,
+  ): Promise<ApprovalInfo> {
+    const asked = await this.prisma.approval.findFirst({ where: { id: approvalId, session: { ownerId } }, select: { sessionId: true } });
+    if (!asked) throw new NotFoundException('approval not found');
+    return this.decideApproval(ownerId, asked.sessionId, approvalId, dto, credential, actorId);
+  }
+
   /** Persist "always allow" rules on the workspace this session belongs to, so its other and
    *  later sessions start with them (see WorkspacePermissionRule). Duplicates are skipped by
    *  the unique index, so re-approving something already granted is a no-op rather than a
@@ -12673,7 +13264,7 @@ export class SessionsService {
    *  the running session through the runner's read of it, as it always did. */
   private async rememberForWorkspace(
     workspaceId: string,
-    ownerId: string,
+    createdById: string,
     approvalId: string,
     rules: PermissionRule[] | undefined,
     fromScheduleRun = false,
@@ -12688,7 +13279,7 @@ export class SessionsService {
         workspaceId,
         toolName: rule.toolName,
         ruleContent: rule.ruleContent,
-        createdById: ownerId,
+        createdById,
         approvalId,
         ...(fromScheduleRun ? { fromScheduleRun: true } : {}),
       })),
@@ -12869,7 +13460,7 @@ export class SessionsService {
     dto: SessionResumeDto,
     taskId: string | null,
     workspaceId: string | null,
-    opts?: { routeToCurrentRun?: boolean; translate?: boolean; listed?: boolean },
+    opts?: { routeToCurrentRun?: boolean; translate?: boolean; listed?: boolean; sentById?: string },
   ): Promise<SessionResumeAnswer> {
     if (taskId !== null) {
       // `NOT: { id }` is belt-and-braces — every path here arrives with THIS row terminal, so it
@@ -12926,7 +13517,7 @@ export class SessionsService {
           // attachment with a sentence about ids. Both are worse than the structured refusal this
           // door has always given, which at least names the run to open and re-send in.
           if (dto.attachmentIds?.length) throw inTheWay();
-          const delivered = await this.createTurn(ownerId, holder.id, dto, { translate: opts?.translate, listed: opts?.listed });
+          const delivered = await this.createTurn(ownerId, holder.id, dto, { translate: opts?.translate, listed: opts?.listed, sentById: opts?.sentById });
           return {
             ...delivered,
             revived: false as const,
@@ -13018,6 +13609,8 @@ export class SessionsService {
       onTurnWritten?: (tx: Prisma.TransactionClient, turn: ConversationTurn) => Promise<void>;
       /** Which client sent the turn — see `createTurn`'s own. Carried onto both branches. */
       senderClient?: TurnSenderClient;
+      /** The member who sent the turn — see `createTurn`'s own. Carried onto both branches. */
+      sentById?: string;
       /** The message a Feishu reply was made to — see `createTurn`'s own. Carried onto both branches. */
       quotedMessage?: string;
       /** The owner's words, translated already — see `createTurn`'s own. Carried onto both branches. */
@@ -13161,6 +13754,7 @@ export class SessionsService {
         fence: opts?.fence,
         participateSendTransaction: opts?.participateSendTransaction,
         senderSessionId: opts?.senderSessionId,
+        sentById: opts?.sentById,
         senderClient: opts?.senderClient,
         externalSender: opts?.externalSender,
         quotedMessage: opts?.quotedMessage,
@@ -13206,7 +13800,7 @@ export class SessionsService {
     const reviveOptimizedTranslation = readOptimizedTranslation(dto.optimizedTranslation);
     const reviveHeldFrom = opts?.translate && dto.skipTranslation !== true && dto.kind !== 'shell' && dto.content?.trim()
       && !isSlashCommand(dto.content)
-      ? (await translationLanguages(this.prisma, ownerId))?.owner ?? null
+      ? (await workTranslation(this.prisma, ownerId, { sessionId: id }, opts.sentById))?.langs.owner ?? null
       : null;
     const revived = await withTransactionRetry(this.prisma, async (tx) => {
       // THE RIGHT TO DO THIS, FIRST, and held to commit. A delivery whose lease was taken over
@@ -13395,6 +13989,7 @@ export class SessionsService {
         throw SessionsService.resumeBlocked(capabilities.resumeBlockedReason, id, current.assignedRunnerId);
       }
       if (existing) return { turn: existing, wasCompleted: false, wasRevived: false };
+      await this.assertRunnerTakesFrom(tx, current, opts);
       if (capabilities.resumeBlockedReason && !(capabilities.resumeBlockedReason === 'RUNNER_OFFLINE' && managedComingBack)) {
         throw SessionsService.resumeBlocked(capabilities.resumeBlockedReason, id, current.assignedRunnerId);
       }
@@ -13486,6 +14081,7 @@ export class SessionsService {
         requestFingerprint,
         ...(opts?.listed ? { byPerson: true } : {}),
         ...(opts?.senderSessionId ? { senderSessionId: opts.senderSessionId } : {}),
+        ...(opts?.sentById ? { sentById: opts.sentById } : {}),
         ...senderClientColumns(opts?.senderClient),
         ...externalSenderColumns(opts?.externalSender),
         ...(opts?.quotedMessage ? { quotedMessage: opts.quotedMessage } : {}),
@@ -13555,13 +14151,16 @@ export class SessionsService {
           ...(dto.content
             ? pendingMessageColumns(dto.content, sentBy, sentByOrbit, externalSenderOf(externalSenderColumns(opts?.externalSender)))
             : {}),
-          mergeStatus: null,
-          mergeOperationId: null,
-          mergeOperationOwner: null,
-          mergeError: null,
-          mergedAt: null,
-          mergedSourceSha: null,
-          branchMerged: null,
+          // A merge that waited for a held branch and is going in now goes on, as in createTurn.
+          ...(current.mergeStatus === 'pending' && current.mergeWaitedHoldId ? {} : {
+            mergeStatus: null,
+            mergeOperationId: null,
+            mergeOperationOwner: null,
+            mergeError: null,
+            mergedAt: null,
+            mergedSourceSha: null,
+            branchMerged: null,
+          }),
           commitStatus: null,
           commitOperationId: null,
           commitOperationOwner: null,
@@ -13942,6 +14541,7 @@ export class SessionsService {
       where: { id },
       select: {
         ownerId: true,
+        requestedById: true,
         assignedRunnerId: true,
         model: true,
         numTurns: true,
@@ -13955,12 +14555,14 @@ export class SessionsService {
             env: true, codexAccount: true, claudeAccount: true, antigravityAccount: true, kimiAccount: true, cursorAccount: true,
           },
         },
-        assignedRunner: { select: { engines: true, accountPauses: true, defaultRemoved: true, planUsage: true, capabilities: true, runtimeDefaultModels: true, modelCatalog: true } },
+        assignedRunner: {
+          select: { engines: true, accountPauses: true, defaultRemoved: true, planUsage: true, capabilities: true, runtimeDefaultModels: true, modelCatalog: true, ...RUNNER_LOGINS },
+        },
       },
     });
     const write = (to: string, pinned: boolean): AccountSwitchWrite =>
       ({ [ACCOUNT_CHOICE[engine]]: to, [ACCOUNT_PINNED[engine]]: pinned });
-    const runner = session.assignedRunner;
+    const runner = session.assignedRunner && loginsFor(session.assignedRunner, session);
     if (account === undefined || account === AUTOMATIC_ACCOUNT) {
       if (account === AUTOMATIC_ACCOUNT && !workspaceLeavesAccountToOrbit(engine, session.workspace, runner)) {
         throw new BadRequestException("this session's workspace decides its account");
@@ -14115,7 +14717,7 @@ export class SessionsService {
             },
           },
           // The account-level permission default, which replaced the per-workspace one.
-          owner: { select: { preferences: true } },
+          ...WORK_PREFERENCES,
           // A scheduled run's level, which holds its Claude engine in Auto (claimPermissionMode).
           scheduleRun: { select: { accessLevel: true, trigger: true, schedule: { select: { accessLevel: true } } } },
         },
@@ -14159,7 +14761,8 @@ export class SessionsService {
           accounts.antigravityAccount ?? session.antigravityAccount ?? session.workspace?.antigravityAccount,
         kimiAccount: accounts.kimiAccount ?? session.kimiAccount ?? session.workspace?.kimiAccount,
         cursorAccount: accounts.cursorAccount ?? session.cursorAccount ?? session.workspace?.cursorAccount,
-        runner: session.assignedRunner,
+        // Read for the model and what it takes, never for the environment: whose login runs it is dispatch's to say.
+        runner: session.assignedRunner && everyLogin(session.assignedRunner),
       });
       if (exec.provider === AgentProvider.DSH && (!session.assignedRunner?.capabilitiesReportedAt ||
         !session.assignedRunner.capabilities?.includes('provider:dsh'))) {
@@ -14179,7 +14782,7 @@ export class SessionsService {
       }
       const requestedPermissionMode =
         (dto.permissionMode as PermissionMode | undefined) ??
-        resolvePermissionMode(session.permissionMode, session.owner);
+        resolvePermissionMode(session.permissionMode, preferencesHolderOf(session));
       // What the engine is told; the row keeps requestedPermissionMode, the intent. As a claim hands it: the intent, but
       // for the substitutions that are not predictions (claim-permission-mode.ts), each logged here and carried on the
       // control turn for the mode change it causes. A model whose catalogue row lists no Auto is told Auto all the same.
@@ -14454,8 +15057,12 @@ export class SessionsService {
             },
           },
           assignedRunnerId: true,
+          ownerId: true,
+          requestedById: true,
           assignedRunner: {
-            select: { engines: true, accountNames: true, accountPauses: true, defaultRemoved: true, planUsage: true, capabilities: true },
+            select: {
+              engines: true, accountNames: true, accountPauses: true, defaultRemoved: true, planUsage: true, capabilities: true, ...RUNNER_LOGINS,
+            },
           },
         },
       });
@@ -14472,12 +15079,13 @@ export class SessionsService {
           "only a session on the built-in Codex, Claude, Antigravity, Kimi or Cursor CLI engine runs on one of its runner's accounts",
         );
       }
-      const runner = session.assignedRunner;
+      const runner = loginsFor(session.assignedRunner, session);
       const column = ACCOUNT_CHOICE[engine];
       const choice = { [column]: session[column] ?? session.workspace?.[column] };
       // Where it is by the runner's report alone, so a session still on a Default its owner removed from
-      // Orbit is seen to leave it.
-      const current = reportedRunAccount(engine, session.workspace?.env, choice, runner.engines);
+      // Orbit, or on no login of its requester's, is seen to leave it.
+      const env = withoutLoginFolders(session.workspace?.env as Record<string, string> | null, runner);
+      const current = reportedRunAccount(engine, env, choice, runner.engines);
       if (!current) throw new BadRequestException("this session spends a key of its own, not one of its runner's accounts");
       // As Orbit uses them: a Default its owner removed is no account to pick or to move to.
       const accounts = usedRunnerEngines(runner)?.find((entry) => entry.engine === engine)?.accounts;
@@ -14506,7 +15114,7 @@ export class SessionsService {
         const roomier = !offDefault && spent ? accountToMoveTo(engine, accountsOn(engine, healthy, now), usage, now, current, { model }) : null;
         if (offDefault) {
           to = offDefault.id;
-          notice = accountSwitchNotice(engine, { from: current, to, defaultRemoved: true }, runner);
+          notice = accountSwitchNotice(engine, { from: current, to, defaultRemoved: true, first: !!runner.noLoginFor }, runner);
         } else if (roomier) {
           to = roomier;
           notice = accountSwitchNotice(engine, {
@@ -14597,6 +15205,7 @@ export class SessionsService {
             engineTurnActive: true,
             poolSwitchNotice: true,
             ownerId: true,
+            requestedById: true,
             codexAccount: true,
             claudeAccount: true,
             antigravityAccount: true,
@@ -14608,11 +15217,13 @@ export class SessionsService {
               },
             },
             assignedRunner: {
-              select: { engines: true, accountNames: true, accountPauses: true, defaultRemoved: true, planUsage: true, capabilities: true },
+              select: {
+                engines: true, accountNames: true, accountPauses: true, defaultRemoved: true, planUsage: true, capabilities: true, ...RUNNER_LOGINS,
+              },
             },
           },
         });
-        const runner = session.assignedRunner;
+        const runner = session.assignedRunner && loginsFor(session.assignedRunner, session);
         if (
           !runner ||
           session.provider !== engine ||
@@ -14623,7 +15234,8 @@ export class SessionsService {
         }
         const column = ACCOUNT_CHOICE[engine];
         const choice = { [column]: session[column] ?? session.workspace?.[column] };
-        if (reportedRunAccount(engine, session.workspace?.env, choice, runner.engines) !== account) {
+        const env = withoutLoginFolders(session.workspace?.env as Record<string, string> | null, runner);
+        if (reportedRunAccount(engine, env, choice, runner.engines) !== account) {
           return 'leaving' as const;
         }
         const now = new Date();
@@ -14767,9 +15379,12 @@ export class SessionsService {
    * A reload already queued that will carry the env is the restart: nothing more is queued.
    *
    * An ended engine is refused 409 ENGINE_NOT_RUNNING: there is nothing to reload, and the claim that
-   * starts the next one builds it with the env as it is then.
+   * starts the next one builds it with the env as it is then. So is `person`'s on a member's own runner
+   * that does not take their work (assertRunnerTakes).
    */
-  async restart(ownerId: string, id: string, senderClient?: TurnSenderClient): Promise<SessionRestartResponse> {
+  async restart(
+    ownerId: string, id: string, senderClient?: TurnSenderClient, person: string = ownerId,
+  ): Promise<SessionRestartResponse> {
     const { afterTurn, queued } = await withTransactionRetry(this.prisma, async (tx) => {
       // Serialized with the settings PATCH and other restarts, so two restarts cannot both queue one.
       const locked = await tx.$queryRaw<Array<{ id: string }>>`
@@ -14789,6 +15404,7 @@ export class SessionsService {
           message: 'The session has ended, so there is no engine to restart. Its next message starts one with the new env.',
         });
       }
+      await this.assertRunnerTakes(tx, session, person);
       const inFlight = await tx.conversationTurn.findFirst({
         where: { sessionId: id, kind: { in: ['message', 'shell'] }, status: 'IN_FLIGHT' },
         select: { id: true },
@@ -14977,9 +15593,10 @@ export class SessionsService {
   private grantRunNowPass(ownerId: string, id: string) {
     return withTransactionRetry(this.prisma, async (tx) => {
       // The session row first, as every turn write takes it: the seed and the pass are then one decision about it.
-      const [session] = await tx.$queryRaw<Array<{
-        id: string; prompt: string; importedAt: Date | null; wikiChatSpaceId: string | null; openedBy: string;
-      }>>`SELECT id, prompt, imported_at AS "importedAt", wiki_chat_space_id AS "wikiChatSpaceId", opened_by AS "openedBy"
+      const [session] = await tx.$queryRaw<Array<
+        { id: string; prompt: string; importedAt: Date | null; wikiChatSpaceId: string | null } & Parameters<typeof openingSenderOf>[0]
+      >>`SELECT id, prompt, imported_at AS "importedAt", wiki_chat_space_id AS "wikiChatSpaceId", opened_by AS "openedBy",
+                requested_by_id AS "requestedById", prompt_by_orbit AS "promptByOrbit", parent_session_id AS "parentSessionId", task_id AS "taskId"
             FROM "session" WHERE id = ${id}::uuid AND owner_id = ${ownerId}::uuid FOR UPDATE`;
       if (!session) throw new NotFoundException('session not found');
       return grantRunNow(tx, ownerId, id, () => this.ensurePromptSeeded(tx, session));
@@ -15015,7 +15632,8 @@ export class SessionsService {
    * `POST /sessions/:id/move` (docs/session-folders-move-design.md §5.4): file a session in a
    * folder, or move it to another machine or workspace.
    *
-   * A machineId in its own workspace carries the branch through switchMachine.
+   * A machineId in its own workspace carries the branch through switchMachine, asked of both machines by `person`:
+   * without one, by nobody in particular.
    *
    * Without a machine choice, a move within its own workspace files it in one of that workspace's
    * folders, or in none. Any session outside Trash may be filed, a running one included: a folder
@@ -15032,7 +15650,7 @@ export class SessionsService {
    * is the lock the UPDATE's foreign-key check takes anyway, taken earlier rather than added. Then
    * the session FOR NO KEY UPDATE (30), written once.
    */
-  async move(ownerId: string, id: string, dto: MoveSessionDto) {
+  async move(ownerId: string, id: string, dto: MoveSessionDto, person: string = ownerId) {
     const folderId = dto.folderId ?? null;
     const workspaceId = dto.workspaceId ?? null;
     if (dto.machineId) {
@@ -15040,7 +15658,7 @@ export class SessionsService {
       if (!current) throw new NotFoundException('session not found');
       if (!workspaceId || workspaceId === current.workspaceId) {
         if (!current.workspaceId) throw new ConflictException('The session has no workspace.');
-        return this.switchMachine(ownerId, id, current.workspaceId, dto);
+        return this.switchMachine(ownerId, id, current.workspaceId, dto, person);
       }
     }
     if (workspaceId) await this.releaseForMove(ownerId, id, workspaceId, folderId, dto.machineId);
@@ -15086,6 +15704,9 @@ export class SessionsService {
   private async lockMoveRows(
     tx: Prisma.TransactionClient, ownerId: string, id: string, workspaceId: string | null, folderId: string | null,
   ) {
+    // A move to another workspace or machine also makes its sandboxes forget their previews' files (moveToWorkspaceLocked),
+    // under the account's sandbox lock, which every unit that holds it takes before any row.
+    if (workspaceId) await lockSandboxAccount(tx, ownerId);
     const [workspace] = workspaceId
       ? await tx.$queryRaw<Array<{ id: string }>>`
           SELECT "id" FROM "workspace"
@@ -15116,10 +15737,15 @@ export class SessionsService {
   }
 
   /** The attempt is committed with the end intent. Neither runner waits on an open transaction.
-   * A released source (including a retry) pushes through the heartbeat instead of ending again. */
-  private async switchMachine(ownerId: string, id: string, workspaceId: string, dto: MoveSessionDto) {
+   * A released source (including a retry) pushes through the heartbeat instead of ending again.
+   *
+   * The request waits as long as a client does (moveReleaseWaitMs). A first checkout on the new machine can take
+   * longer, so the switch goes on without the request, up to moveCheckoutWaitMs, and the session says how it ended.
+   * The answer is then a 409, since installed clients draw any 2xx as "Moved from …" and show a 409's own words. */
+  private async switchMachine(ownerId: string, id: string, workspaceId: string, dto: MoveSessionDto, person: string) {
     const operationId = randomUUID();
-    const expiresAt = new Date(Date.now() + SessionsService.moveReleaseWaitMs);
+    const answerBy = Date.now() + SessionsService.moveReleaseWaitMs;
+    const expiresAt = new Date(answerBy);
     const attempt = await withTransactionRetry(this.prisma, async tx => {
       await tx.$queryRaw`SELECT id FROM "session" WHERE id = ${id}::uuid AND owner_id = ${ownerId}::uuid FOR UPDATE`;
       const subject = await this.readMoveSubject(tx, ownerId, id);
@@ -15131,7 +15757,7 @@ export class SessionsService {
         select: { enabled: true, machines: SessionsService.MOVE_MACHINES },
       });
       if (!workspace || session.workspaceId !== workspaceId) throw new ConflictException('Workspace not found.');
-      const { machines, source, reason } = this.machineChoices(subject, workspace);
+      const { machines, source, reason } = this.machineChoices(subject, workspace, person);
       const target = machines.find(m => m.machineId === dto.machineId);
       if (reason) throw new ConflictException(reason);
       if (!source || !target) throw new ConflictException('Machine not found in this workspace.');
@@ -15152,38 +15778,65 @@ export class SessionsService {
       if (!inserted.count) throw new ConflictException('A machine switch is already in progress.');
       // The locked half of endOpen, so takeover-leases can never see MOVED without the attempt.
       const end = held ? await this.transitionEndLocked(tx, ownerId, id, SessionEndReason.MOVED) : null;
-      return { source, target, folderId, end, session };
+      const before = await tx.session.findUniqueOrThrow({ where: { id } });
+      return { source, target, folderId, end, before };
     }, loggedRetry(this.logger, 'sessions.switchMachine'));
-    const { source, target, folderId, end, session } = attempt;
+    const { source, target, folderId, end, before } = attempt;
     const key = { sessionId: id, operationId };
-    try {
+    let withTarget = () => {};
+    const stillMoving = new Promise<void>(resolve => { withTarget = resolve; }).then(async () => {
+      await new Promise(resolve => setTimeout(resolve, answerBy - Date.now()).unref());
+      throw new ConflictException({
+        code: 'MACHINE_SWITCH_RUNNING',
+        message: `Still moving to ${target.runnerName}. The conversation will say whether it moved.`,
+      });
+    });
+    const run = async () => {
       if (end?.changed) this.publishEndIntent(id, end);
       else this.realtime.notifyRunnerWake(source.runnerId);
-      const waitFor = async (phase: 'pushed' | 'fetched') => {
-        while (!isStopping() && Date.now() < expiresAt.getTime()) {
-          const row = await this.prisma.sessionMachineMove.findFirst({ where: key });
+      const waitFor = async (phase: 'pushed' | 'fetched', until: number, released?: Session) => {
+        while (!isStopping() && Date.now() < until) {
+          const row = await this.prisma.sessionMachineMove.findFirst({
+            where: key, include: { session: { select: { updatedAt: true } } },
+          });
           if (!row) break;
           if (row.error) throw new ConflictException(row.error);
+          // A message took the session back: the last transaction would refuse it, so say so now.
+          if (released && row.session.updatedAt.getTime() !== released.updatedAt.getTime()
+            && !unchangedButRecap(released, await this.prisma.session.findUniqueOrThrow({ where: { id } }))) {
+            throw new ConflictException(MOVE_REFUSAL.CHANGED);
+          }
           if (row.phase === phase && row.ref && row.sha) return { ref: row.ref, sha: row.sha };
+          // Kept alive from here rather than given the whole limit at once: the attempt of an apiserver that was
+          // killed then blocks the next switch no longer than moveReleaseWaitMs.
+          if (released && row.expiresAt.getTime() - Date.now() < SessionsService.moveReleaseWaitMs / 2) {
+            await this.prisma.sessionMachineMove.updateMany({
+              where: key, data: { expiresAt: new Date(Date.now() + SessionsService.moveReleaseWaitMs) },
+            });
+          }
           await new Promise(resolve => setTimeout(resolve, SessionsService.MOVE_RELEASE_POLL_MS));
         }
         throw new ConflictException(phase === 'pushed' ? MOVE_REFUSAL.RELEASE_TIMED_OUT
           : `${target.runnerName} did not confirm the session branch in time.`);
       };
-      const tip = await waitFor('pushed');
+      const tip = await waitFor('pushed', answerBy);
       const released = await this.prisma.session.findUniqueOrThrow({ where: { id } });
       if (!isReleased(released) || released.assignedRunnerId !== source.runnerId
-        || released.workspaceMachineId !== session.workspaceMachineId || released.workspaceId !== workspaceId
-        || released.branch !== session.branch || released.folderId !== session.folderId
-        || (end ? released.endReason !== SessionEndReason.MOVED : released.updatedAt.getTime() !== session.updatedAt.getTime())) {
+        || released.workspaceMachineId !== before.workspaceMachineId || released.workspaceId !== workspaceId
+        || released.branch !== before.branch || released.folderId !== before.folderId
+        || (end ? released.endReason !== SessionEndReason.MOVED : !unchangedButRecap(before, released))) {
         throw new ConflictException(MOVE_REFUSAL.END);
       }
-      await this.machineMoveLine(id, `Moving to ${target.runnerName}…`);
+      await this.machineMoveLine(key, `Moving to ${target.runnerName}…`);
       await this.prisma.sessionMachineMove.update({
-        where: key, data: { runnerId: target.runnerId, workDir: target.workDir, phase: 'fetch' },
+        where: key, data: {
+          runnerId: target.runnerId, workDir: target.workDir, phase: 'fetch',
+          expiresAt: new Date(Date.now() + SessionsService.moveReleaseWaitMs),
+        },
       });
+      withTarget();
       this.realtime.notifyRunnerWake(target.runnerId);
-      await waitFor('fetched');
+      await waitFor('fetched', Date.now() + SessionsService.moveCheckoutWaitMs, released);
       await withTransactionRetry(this.prisma, async tx => {
         const { workspace, folder } = await this.lockMoveRows(tx, ownerId, id, workspaceId, folderId);
         const consumed = await tx.sessionMachineMove.deleteMany({
@@ -15193,43 +15846,58 @@ export class SessionsService {
         await this.moveToWorkspaceLocked(tx, ownerId, id, {
           workspaceId, held: !!workspace, machineId: target.machineId,
           sync: {
-            ...tip, updatedAt: released.updatedAt, sourceRunnerId: source.runnerId, branch: session.branch!,
+            ...tip, person, released, sourceRunnerId: source.runnerId, branch: before.branch!,
             runnerId: target.runnerId, workDir: target.workDir,
           },
         }, folder, folderId);
       }, loggedRetry(this.logger, 'sessions.switchMachine'));
-    } catch (error) {
+    };
+    const switching = run().then(async () => {
+      this.realtime.publishSessionUpdated(id);
+      await this.machineMoveLine(key, `Moved from ${runnerLabel(source.runner)} to ${target.runnerName}`);
+      return { id, workspaceId, folderId };
+    }, async error => {
+      // The request that would have carried the reason may be gone.
+      this.logger.warn(`Session ${id} did not move to ${target.runnerName}: ${error}`);
       await this.prisma.sessionMachineMove.deleteMany({ where: key });
-      await this.machineMoveLine(id, `Couldn't move to ${target.runnerName}`);
+      await this.machineMoveLine(key, `Couldn't move to ${target.runnerName}`);
       throw error;
-    }
-    this.realtime.publishSessionUpdated(id);
-    await this.machineMoveLine(id, `Moved from ${runnerLabel(source.runner)} to ${target.runnerName}`);
-    return { id, workspaceId, folderId };
+    });
+    this.machineSwitches.add(switching);
+    const settled = () => { this.machineSwitches.delete(switching); };
+    switching.then(settled, settled);
+    return Promise.race([switching, stillMoving]);
   }
 
-  /** A live runner owns its event sequence. Append only after release, under the same lock as a restart. */
-  private async machineMoveLine(sessionId: string, notice: string) {
-    const event = await withTransactionRetry(this.prisma, async tx => {
-      const [released] = await tx.$queryRaw<{ id: string }[]>`
-        SELECT id FROM "session" WHERE id = ${sessionId}::uuid AND finished_at IS NOT NULL FOR UPDATE`;
-      if (!released) return;
-      const last = await tx.runEvent.findFirst({ where: { sessionId }, orderBy: { seq: 'desc' }, select: { seq: true } });
-      const seq = (last?.seq ?? 0) + 1;
-      const payload = { notice };
-      const type = RunEventType.SYSTEM;
-      const { createdAt } = await tx.runEvent.create({ data: { sessionId, seq, type, payload } });
-      return { seq, type, payload, ts: createdAt.toISOString() };
-    }, loggedRetry(this.logger, 'sessions.machineMoveLine')).catch(error => {
+  /** Switches still running, most of them without a request to hold the stop back (switchMachine). */
+  private readonly machineSwitches = new Set<Promise<unknown>>();
+
+  /** Each running switch sees the stop at its next poll. Wait while it takes its attempt back and says so. */
+  async onModuleDestroy(): Promise<void> {
+    await Promise.allSettled(this.machineSwitches);
+  }
+
+  /** One line of a switch. A message can have the session working again by now, and a live runner numbers its own
+   *  events: writeSystemLine hands it the line then. */
+  private async machineMoveLine({ sessionId, operationId }: { sessionId: string; operationId: string }, notice: string) {
+    const written = await withTransactionRetry(this.prisma,
+      tx => writeSystemLine(tx, sessionId, `machine-move:${operationId}:${notice}`, { notice }),
+      loggedRetry(this.logger, 'sessions.machineMoveLine'),
+    ).catch(error => {
       // A notice must not change a committed switch into an apparent failure or hide a runner's refusal.
       this.logger.warn(`Could not record the machine switch notice for ${sessionId}: ${error}`);
+      return null;
     });
-    if (event) this.realtime.publish(sessionId, event);
+    announceSystemLine(this.realtime, written);
   }
 
   /** How long a move waits for the session's runner to let it go (releaseForMove). Below the 60 seconds an
    *  Apple client's request waits for an answer by default. Not readonly: a spec shortens it. */
   static moveReleaseWaitMs = 45_000;
+  /** How long a machine switch waits for the new machine to fetch and check out the branch. The first live switch
+   *  (2026-12-30) took 52 seconds from the release, and a larger repository or a slower disk takes several times
+   *  that. No request waits this long, and a message ends the wait at once. Not readonly: a spec shortens it. */
+  static moveCheckoutWaitMs = 10 * 60_000;
   private static readonly MOVE_RELEASE_POLL_MS = 250;
 
   /**
@@ -15259,7 +15927,7 @@ export class SessionsService {
     });
     // A workspace that is gone: the transaction says which way.
     if (!workspace) return;
-    const target = moveTargetOf(workspace, machineId);
+    const target = moveTargetOf(workspace, onlyPersonOf(session), machineId);
     if (machineId && !target.machineId) throw new ConflictException('Machine not found in this workspace.');
     const sourceRunner = session.assignedRunner;
     const refusal = moveTargetRefusal({ runtime, assignedRunnerId: session.assignedRunnerId }, target);
@@ -15324,7 +15992,7 @@ export class SessionsService {
     ownerId: string,
     id: string,
     to: { workspaceId: string; held: boolean; machineId?: string; sync?: {
-      updatedAt: Date; sourceRunnerId: string; branch: string; runnerId: string; workDir: string; ref: string; sha: string;
+      person: string; released: Session; sourceRunnerId: string; branch: string; runnerId: string; workDir: string; ref: string; sha: string;
     } },
     folder: { ownerId: string; workspaceId: string } | undefined,
     folderId: string | null,
@@ -15350,19 +16018,19 @@ export class SessionsService {
       where: { id: to.workspaceId },
       select: { enabled: true, enableWorktree: true, machines: SessionsService.MOVE_MACHINES },
     });
-    const target = moveTargetOf(workspace, to.machineId);
+    const target = moveTargetOf(workspace, onlyPersonOf(session), to.machineId);
     if (to.machineId && !target.machineId) throw new ConflictException('Machine not found in this workspace.');
     const sourceRunner = session.assignedRunner;
     if (to.sync) {
-      const choices = this.machineChoices(subject, workspace);
+      const choices = this.machineChoices(subject, workspace, to.sync.person);
       const choice = choices.machines.find(m => m.machineId === to.machineId);
       const refusal = choices.reason ?? choice?.reason;
       if (refusal) throw new ConflictException(refusal);
       if (!isReleased(session) || session.workspaceId !== to.workspaceId
         || session.assignedRunnerId !== to.sync.sourceRunnerId || session.branch !== to.sync.branch
-        || session.updatedAt.getTime() !== to.sync.updatedAt.getTime()
+        || !unchangedButRecap(to.sync.released, await tx.session.findUniqueOrThrow({ where: { id } }))
         || target.runnerId !== to.sync.runnerId || target.workDir !== to.sync.workDir) {
-        throw new ConflictException('The session or machine changed during the move. Try again.');
+        throw new ConflictException(MOVE_REFUSAL.CHANGED);
       }
     } else {
       const refusal = moveTargetRefusal({ runtime, assignedRunnerId: session.assignedRunnerId }, target);
@@ -15370,6 +16038,8 @@ export class SessionsService {
     }
     const fromWorktree = session.workspace?.enableWorktree ?? session.branch != null;
     const sameRunner = target.runnerId === session.assignedRunnerId;
+    // Its files are elsewhere now, and a move takes no saved mount along: a preview of them asks its agent once more.
+    await clearKeptMount(tx, { accountId: ownerId, keptMountSessionId: id });
     await tx.session.update({
       where: { id },
       data: {
@@ -15391,6 +16061,8 @@ export class SessionsService {
         mergeRecovery: Prisma.DbNull,
         mergeRecoveryAction: null,
         mergeRequestedAt: null,
+        // A merge that waits for a held branch leaves the line: its commit is on the machine it was queued on.
+        ...QUEUED_MERGE_CLEARED,
         mergeOperationId: null,
         mergeOperationOwner: null,
         mergedAt: null,
@@ -15429,7 +16101,7 @@ export class SessionsService {
     orderBy: PRIMARY_AUTO_MACHINE.orderBy,
     where: { deletedAt: null },
     select: {
-      id: true, runnerId: true, workDir: true, schedulingMode: true, workDirIsGit: true, workDirExists: true,
+      id: true, runnerId: true, workDir: true, schedulingMode: true, workDirIsGit: true, workDirExists: true, ...MACHINE_ADDED,
       runner: { select: { name: true, displayName: true, status: true, ...RUNNER_BEATS, capabilities: true, engines: true } },
     },
   } as const;
@@ -15438,6 +16110,7 @@ export class SessionsService {
   private static readonly MOVE_SUBJECT = {
     id: true,
     ownerId: true,
+    ...WORK_PEOPLE,
     title: true,
     // The turn state (session-move.ts), with the release column below.
     ...TURN_STATE_SELECT,
@@ -15468,7 +16141,6 @@ export class SessionsService {
     folderId: true,
     sessionKind: true,
     workspaceMachineId: true,
-    updatedAt: true,
     assignedRunnerId: true,
     branch: true,
     // A handoff not taken yet: a move keeps the flag as it is (session-move.ts handoffAfterMove).
@@ -15550,10 +16222,14 @@ export class SessionsService {
     return { session, runtime, verdict, regionHeld };
   }
 
+  /** Both machines work for `person`, who switches: one pushes the branch, the other fetches it. So a member's own that is not
+   *  open to the team does so only for its person, in a session of theirs (assertRunnerTakes). */
   private machineChoices(
     { session, runtime, verdict }: NonNullable<Awaited<ReturnType<SessionsService['readMoveSubject']>>>,
     workspace: { enabled: boolean; machines: Prisma.WorkspaceMachineGetPayload<typeof SessionsService.MOVE_MACHINES>[] },
+    person: string,
   ) {
+    const notTaken = (m: MachineAdded) => machineRefusal(m, person === onlyPersonOf(session) ? person : null)?.message;
     const runner = session.assignedRunner;
     const runnerName = runner ? runnerLabel(runner) : 'its runner';
     const source = workspace.machines.find(m => session.workspaceMachineId
@@ -15564,6 +16240,7 @@ export class SessionsService {
     else if (!reason) {
       if (!runner.capabilities.includes(SESSION_MACHINE_MOVE_V1)) reason = `Update ${runnerName} to move sessions from here`;
       else if (!source) reason = 'The session’s machine is no longer in this workspace.';
+      else if (notTaken(source)) reason = notTaken(source)!;
       else if (!session.branch || source.workDirIsGit === false || source.workDirExists === false) {
         reason = 'This session needs a Git branch and a shared remote to switch machines.';
       } else if (isHeld(session) && (!verdict.needsEnd || session.cancelRequestedAt)) reason = MOVE_REFUSAL.STOP;
@@ -15573,7 +16250,7 @@ export class SessionsService {
       const current = source?.id === m.id;
       const refusal = moveTargetRefusal(
         { runtime, assignedRunnerId: session.assignedRunnerId },
-        { enabled: workspace.enabled, runnerId: m.runnerId, runner: m.runner },
+        { enabled: workspace.enabled, runnerId: m.runnerId, runner: m.runner, notTaken: notTaken(m) },
         { online: runnerOnline, git: m.workDirIsGit !== false && m.workDirExists !== false },
       );
       return {
@@ -15592,7 +16269,8 @@ export class SessionsService {
    * engines, liveness, the session's runtime. The same rules refuse `POST /sessions/:id/move`, which
    * asks them again on locked rows.
    */
-  async moveTargets(ownerId: string, id: string): Promise<SessionMoveTargets> {
+  async moveTargets(reader: WorkReader, id: string): Promise<SessionMoveTargets> {
+    const { ownerId, people: [person] } = viewerFrom(reader);
     const subject = await this.readMoveSubject(this.prisma, ownerId, id);
     if (!subject) throw new NotFoundException('session not found');
     const { session, runtime, verdict } = subject;
@@ -15623,7 +16301,7 @@ export class SessionsService {
       ? await this.prisma.session.groupBy({
           by: ['folderId'],
           // Open sessions only, as the list's Open view has them: a completed one is not counted.
-          where: { ownerId, deletedAt: null, completedAt: null, archivedAt: null, runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] as SessionRunSource[] }, wikiChatSpaceId: null, folderId: { in: folders.map((f) => f.id) } },
+          where: { ...seenWhere(reader, 'session'), deletedAt: null, completedAt: null, archivedAt: null, runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] as SessionRunSource[] }, wikiChatSpaceId: null, folderId: { in: folders.map((f) => f.id) } },
           _count: { _all: true },
         })
       : [];
@@ -15636,7 +16314,7 @@ export class SessionsService {
     const seeds = await lastProviderByWorkspace(this.prisma, others.map((w) => w.id));
     const changedFiles = changedFileCount(session.changedFiles);
     const own = workspaces.find(w => w.id === session.workspaceId);
-    const choices = own && this.machineChoices(subject, own);
+    const choices = own && this.machineChoices(subject, own, person);
     return {
       machineReason: choices?.reason ?? null,
       machines: choices?.machines ?? [],
@@ -15659,7 +16337,7 @@ export class SessionsService {
           )
         : null,
       targets: others.map((workspace): SessionMoveTarget => {
-        const w = { ...workspace, ...moveTargetOf(workspace) };
+        const w = { ...workspace, ...moveTargetOf(workspace, onlyPersonOf(session)) };
         const sameRunner = w.runnerId != null && w.runnerId === session.assignedRunnerId;
         return {
           workspaceId: w.id,
@@ -15722,10 +16400,11 @@ export class SessionsService {
    * elsewhere meanwhile is left alone. Pinned or cited files do not hold a session here, as they do the
    * hourly purge: the person asked for it all to go.
    */
-  async emptyTrash(ownerId: string, workspaceId: string): Promise<{ purged: number }> {
+  async emptyTrash(reader: WorkReader, workspaceId: string): Promise<{ purged: number }> {
+    const { ownerId } = viewerFrom(reader);
     const rows = await this.prisma.$queryRaw<Array<{ id: string }>>`
       SELECT s.id FROM "session" s
-      WHERE s.owner_id = ${ownerId}::uuid AND s.workspace_id = ${workspaceId}::uuid
+      WHERE ${seenSql(reader, 'session', 's')} AND s.workspace_id = ${workspaceId}::uuid
         AND s.deleted_at IS NOT NULL AND s.kind = 'CONVERSATION' AND s.help_ask IS NULL
         AND s.run_source NOT IN ('SCHEDULE', 'SCHEDULE_CHANGE') AND s.wiki_chat_space_id IS NULL`;
     let purged = 0;

@@ -215,13 +215,14 @@ test('a settled proposal names the criteria it moved, against Postgres\'s own co
           commitToken: randomUUID(),
         },
       });
+      const memberId = randomUUID();
       await db.projectCriteriaDecision.create({
         data: {
           intentId,
           projectId,
           ownerId,
           decision: 'APPROVE',
-          decidedById: ownerId,
+          decidedById: memberId,
           baseSeal: baseline.digest,
           resultingSeal: baseline.digest,
         },
@@ -230,6 +231,7 @@ test('a settled proposal names the criteria it moved, against Postgres\'s own co
       const settled = await recentlySettledCriteriaDecisions(db, ownerId, projectId);
 
       assert.equal(settled.length, 1);
+      assert.equal(settled[0]!.decidedById, memberId, 'the answer says who gave it, not whose account it is');
       const proposal = settled[0]!.proposal;
       assert.ok(proposal, 'the answer publishes what the proposal asked for');
       assert.deepEqual(

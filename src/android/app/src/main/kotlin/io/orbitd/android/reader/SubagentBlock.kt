@@ -1,6 +1,7 @@
 package io.orbitd.android.reader
 
 import androidx.compose.runtime.compositionLocalOf
+import io.orbitd.android.core.cards.NoLoginHere
 import io.orbitd.android.core.cards.SpanWords
 import io.orbitd.android.core.cards.SubagentFinished
 import io.orbitd.android.core.i18n.OrbitL10n
@@ -201,7 +202,7 @@ internal data class SubagentBlock(val type: String, val background: Boolean, val
             return reasons + run.removed.map { c ->
                 val engine = c.engine?.ifEmpty { null }?.takeIf { it != c.provider }?.let { " ($it)" }.orEmpty()
                 val model = c.model?.ifEmpty { null }?.let { m -> ", $m" + c.effort?.ifEmpty { null }?.let { " · $it" }.orEmpty() }.orEmpty()
-                l10n.t(Sessions.subagentRemovedLine, mapOf("line" to "${c.provider}$engine$model: ${c.reason}"))
+                l10n.t(Sessions.subagentRemovedLine, mapOf("line" to "${c.provider}$engine$model: ${NoLoginHere.routeReason(c.reason, l10n)}"))
             }
         }
 

@@ -134,8 +134,8 @@ async function world(label: string): Promise<World> {
     workspaceName,
     otherWorkspaceId,
     sessionId,
-    user: { userId: ownerId, email: 'owner@x', credential: { kind: 'LOGIN' } },
-    pat: { userId: ownerId, email: 'owner@x', credential: { kind: 'PAT', tokenId: randomUUID(), scopes: ['sessions:write'], workspaceIds: [] } },
+    user: { ownerId: ownerId, actorId: ownerId, email: 'owner@x', credential: { kind: 'LOGIN' } },
+    pat: { ownerId: ownerId, actorId: ownerId, email: 'owner@x', credential: { kind: 'PAT', tokenId: randomUUID(), scopes: ['sessions:write'], workspaceIds: [] } },
   };
 }
 
@@ -616,7 +616,7 @@ test('a run may not restate the intent; its prompt, rule, end and ending stay it
   );
   assert.equal((await db.schedule.findUniqueOrThrow({ where: { id: s.id } })).intent, CREATE.intent);
   const ok = await tools.update(w.runner, run.sessionId, s.id, {
-    prompt: 'Check the releases page instead.', rule: { kind: 'DAILY', time: '11:00' }, endAt: '2027-01-01T00:00:00Z',
+    prompt: 'Check the releases page instead.', rule: { kind: 'DAILY', time: '11:00' }, endAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
   } as never);
   assert.equal(ok.outcome, 'APPLIED');
   // The person restating the goal, from a session, still may.

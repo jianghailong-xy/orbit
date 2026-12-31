@@ -1345,10 +1345,13 @@ func TestSandboxCopyArgs(t *testing.T) {
 func TestSandboxExposeAndUnexposeCLI(t *testing.T) {
 	// Plan mode refuses expose and unexpose before anything is sent.
 	var reached bool
+	var exposed map[string]interface{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		reached = true
 		switch r.URL.Path {
 		case "/api/runner/sandboxes/sbx-1/expose":
+			exposed = nil
+			_ = json.NewDecoder(r.Body).Decode(&exposed)
 			_, _ = w.Write([]byte(`{"preview":{"id":"p1","sandboxId":"sbx-1","url":"https://p1.preview.invalid","port":3000,"visibility":"owner","state":"LIVE","publicUntil":null,"pendingPublicApproval":true}}`))
 		case "/api/runner/sandboxes/sbx-1/unexpose":
 			_, _ = w.Write([]byte(`{"sandboxId":"sbx-1","port":3000,"unexposed":true}`))
@@ -1392,6 +1395,16 @@ func TestSandboxExposeAndUnexposeCLI(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), `"pendingPublicApproval":true`) {
 		t.Errorf("expose --json output = %q", out.String())
+	}
+	if _, sent := exposed["command"]; sent {
+		t.Errorf("expose without --command sent one: %v", exposed)
+	}
+
+	if err := runOrbitCLI([]string{"sandbox", "expose", "sbx-1", "3000", "--command", "npm start -- --port 3000", "--cwd", "/work/app"}, strings.NewReader(""), io.Discard, io.Discard); err != nil {
+		t.Fatalf("expose --command failed: %v", err)
+	}
+	if exposed["command"] != "npm start -- --port 3000" || exposed["cwd"] != "/work/app" {
+		t.Errorf("expose --command sent %v", exposed)
 	}
 
 	out.Reset()

@@ -36,7 +36,9 @@ it('keeps the decline sentences on the same catalog keys across web, iOS and And
   const catalog = JSON.parse(readFileSync(new URL('../../../shared/locales/en/projects.json', import.meta.url), 'utf8')) as Record<string, string>;
   for (const [name, key, value] of [['declineHeading', 'doneDeclineHeading', DONE_DECLINE_HEADING], ['declineHint', 'doneDeclineHint', DONE_DECLINE_HINT]]) {
     expect(catalog[key]).toBe(value);
-    expect(swift).toContain(`public var ${name}: String { t(OrbitL10n.Projects.${key}) }`);
     expect(kotlin).toContain(`val ${name} get() = t(Projects.${key})`);
   }
+  // The heading also names the member who answered, so Swift asks for both keys at once.
+  expect(swift).toContain('l10n.decided(OrbitL10n.Projects.doneDeclineHeading, OrbitL10n.Projects.doneDeclineHeadingByMember, by: name)');
+  expect(swift).toContain('public var declineHint: String { t(OrbitL10n.Projects.doneDeclineHint) }');
 });

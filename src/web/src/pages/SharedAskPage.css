@@ -1,0 +1,5 @@
+/* A shared conversation with the assistant (SharedAskPage, docs/mocks/assistant-history 02 ⑤): the panel's own exchanges
+   (HelpAsk.css) at the public page's reading width. */
+.share-ask-title { margin: 0 0 16px; font-size: 18px; line-height: 1.4; overflow-wrap: anywhere; }
+.share-ask { font-size: 14px; line-height: 1.55; }
+.share-ask-source { font-size: 12px; }

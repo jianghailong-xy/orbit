@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { AgentProvider } from '@orbit/shared';
 import type { PrismaService } from '../prisma/prisma.service';
+import { runnersIn } from '../runners/added-runner';
 import { SessionsService as SessionsServiceClass, type SessionsService } from '../sessions/sessions.service';
 import { WorkspacesService } from './workspaces.service';
 import { renderRawQuery } from '../test-support/prisma-transaction-double';
@@ -117,7 +118,7 @@ test('the repair queue matches a runner that has never been asked', async () => 
     branches.some((b) => b.repoCleanupStatus === null),
     'the filter must accept a runner whose repoCleanupStatus is still NULL',
   );
-  assert.equal(where?.ownerId, 'owner-1'); // still owner-scoped: the runner is a separate row
+  assert.deepEqual(where?.AND, runnersIn('owner-1')); // still held to the account: the runner is a separate row
 });
 
 /**
@@ -301,6 +302,19 @@ test('a workspace patch that names no repository URL does not touch the column',
   }
 });
 
+test('moving a workspace to another directory drops the old checkout\'s URL, unless the patch names one', async () => {
+  const writes: Record<string, unknown>[] = [];
+  const prisma = prismaStub(writes);
+  const current = { id: 'workspace-1', name: 'w', source: 'MACHINE', workDir: '/srv/old', workDirIsGit: true, repoUrl: 'https://github.com/o/old' };
+  (prisma.workspace as unknown as { findFirst: () => Promise<unknown> }).findFirst = async () => current;
+  const service = new WorkspacesService(prisma);
+
+  await service.update('owner-1', 'workspace-1', { workDir: '/srv/new' });
+  await service.update('owner-1', 'workspace-1', { workDir: '/srv/new', repoUrl: 'https://github.com/o/new' });
+  await service.update('owner-1', 'workspace-1', { workDir: '/srv/old' });
+  assert.deepEqual(writes.map((write) => write.repoUrl), [null, 'https://github.com/o/new', undefined]);
+});
+
 test('deleting an agent that is already deleted is a no-op, not a second stamp', async () => {
   // The lock found no live row: another request got here first, and the caller asked for a state
   // this row is already in.
@@ -339,7 +353,7 @@ test('GET /workspaces/:id says when the workspace was last used and how many con
   assert.deepEqual(read.lastActiveAt, lastActive);
   // Conversations only: not the sessions spawned from another, and not the trashed ones.
   assert.deepEqual(counted, [
-    { where: { workspaceId: 'workspace-1', sessionKind: 'CONVERSATION', parentSessionId: null, deletedAt: null, runSource: { not: 'SCHEDULE' } } },
+    { where: { ownerId: 'owner-1', workspaceId: 'workspace-1', sessionKind: 'CONVERSATION', parentSessionId: null, deletedAt: null, runSource: { not: 'SCHEDULE' } } },
   ]);
 
   // A save reads the workspace back without counting.

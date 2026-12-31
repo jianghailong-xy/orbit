@@ -69,7 +69,7 @@ const SITES: Record<string, Record<string, Site>> = {
     },
     checkNotComparable: {
       write: 'outcome: turnEnd.outcome,',
-      code: "? (dto.status === RunStatus.FAILED ? 'CHECK_INTERRUPTED' : UNCLASSIFIED_FAILURE)",
+      code: "? (dto.status === RunStatus.SUCCEEDED ? 'RUNNER_TOO_OLD' : 'CHECK_INTERRUPTED')",
       within: 30,
     },
     noAnswer: {
@@ -166,10 +166,15 @@ const NOT_A_WRITE: Record<string, Record<string, string>> = {
   },
   'common/transaction-retry.ts': { "notify(options.onOutcome, { ...base, outcome: 'FAILED' });": 'a transaction retry\'s own outcome' },
   'common/carrying-turn.ts': { "outcome: 'FAILED',": 'the overload\'s parameter type, which takes the code beside it' },
+  'common/session-failure-words.ts': { "where: { sessionId, outcome: 'FAILED' }, orderBy: { seq: 'desc' }, select: { id: true },": 'a read' },
   'tasks/task-failure-to-creator.ts': { "where: { sessionId: runSessionId, outcome: 'FAILED' },": 'a read' },
   'email/resend.client.ts': {
     "| { outcome: 'FAILED'; status: number; error: string };": 'an email send result',
     "return { outcome: 'FAILED', status, error };": 'an email send result',
+  },
+  'projects/landing-hold.ts': {
+    "FAILED: { outcome: 'FAILED' },": 'how a hold on a branch ended, not a turn',
+    "CONFLICT: { outcome: 'FAILED', reason: 'CONFLICT' },": 'how a hold on a branch ended, not a turn',
   },
   'projects/criterion-check-ended.ts': { "outcome: 'FAILED',": 'a criterion confirmation, not a turn' },
   'runner-api/runner-api.controller.ts': { "where: { sessionId, outcome: 'FAILED' },": 'a read' },

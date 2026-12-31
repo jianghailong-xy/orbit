@@ -1,0 +1,25 @@
+# What a restore needs besides the database, relative to /. k3s-ceph-backup stops if one is missing.
+var/lib/rancher/k3s/server/token
+var/lib/rancher/k3s/server/agent-token
+var/lib/rancher/k3s/server/node-token
+var/lib/rancher/k3s/server/tls
+var/lib/rancher/k3s/server/cred
+var/lib/rancher/k3s/server/etc
+etc/rancher/k3s
+etc/rancher/node/password
+etc/systemd/system/k3s.service
+etc/systemd/system/k3s.service.env
+etc/systemd/system/k3s.service.d
+etc/systemd/system.control/k3s.service.d
+etc/systemd/system/system.slice.d
+etc/systemd/system.control/system.slice.d
+etc/systemd/system/var-lib-rancher-k3s-server-db.mount
+etc/systemd/system/k3s-host-firewall.service
+usr/local/sbin/k3s-host-firewall.sh
+var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.tmpl
+etc/containerd/runsc.toml
+etc/modules-load.d/nbd.conf
+etc/sysctl.d/99-orbit-inotify.conf
+etc/wireguard/wg1.conf
+etc/wireguard/wg1.key
+etc/fstab

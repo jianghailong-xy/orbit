@@ -14,7 +14,7 @@ import {
   TaskStatus,
 } from '@prisma/client';
 import { RunStatus } from '@orbit/shared';
-import { RunEventType, RunStatus as SharedRunStatus } from '@orbit/shared';
+import { RunEventType, RunStatus as SharedRunStatus, sessionFailureReason } from '@orbit/shared';
 import { Client } from 'pg';
 import {
   assertCoordinatorPgUrlIsIsolated,
@@ -605,9 +605,19 @@ suite('a SUCCEEDED acceptance turn that omits the exit code also reaches the sig
   const comments = await db.taskComment.findMany({ where: { taskId: f.taskId } });
   assert.equal(comments.length, 1);
   assert.match(comments[0].body, new RegExp(EXECUTABLE_ACCEPTANCE_UNAVAILABLE_SIGNAL_CODE));
+  // What is stored says what happened: the declaration did not move, the runner reported no code.
+  const sentence = 'The runner is too old to report the exit code of the acceptance command, so the check could not be decided. Update the runner.';
+  assert.ok(comments[0].body.includes(sentence), comments[0].body);
+  const session = await db.session.findUniqueOrThrow({ where: { id: f.sessionId } });
+  assert.equal(session.error, sentence);
+  assert.equal(session.failureCode, 'RUNNER_TOO_OLD');
+  assert.equal(sessionFailureReason(session)?.class, 'SETUP');
+  const turn = await db.conversationTurn.findUniqueOrThrow({ where: { id: acceptance.turnId } });
+  assert.deepEqual([turn.outcome, turn.error, turn.failureCode], ['FAILED', sentence, 'RUNNER_TOO_OLD']);
+  assert.equal(await db.conversationTurn.count({ where: { sessionId: f.sessionId, status: 'PENDING' } }), 0);
 });
 
-suite('an exit code judged against a declaration that moved is not judged at all', async (t) => {
+suite('a declaration edited while its check runs: the old result decides nothing and the current check runs', async (t) => {
   assertCoordinatorPgUrlIsIsolated(URL);
   const sql = new Client({ connectionString: URL });
   await sql.connect();
@@ -617,32 +627,195 @@ suite('an exit code judged against a declaration that moved is not judged at all
     await sql.end();
   });
   await empty(sql);
-
-  // The expectation is part of the queued turn's client id. Editing the declaration while the
-  // command runs makes the result an answer to a question nobody is asking, so it reaches the
-  // signal rather than settling the new declaration.
-  const f = await fixture(db, 'edited-declaration', { command: 'true', expectedExitCode: 0 });
   const api = controller(db);
-  await finishMessage(api, f);
-  const acceptance = await dequeueAcceptance(api, f);
-  await tasksService(db).update(f.ownerId, f.taskId, {
-    acceptanceCommand: 'true', acceptanceExpectedExitCode: 3,
+  const NEW = { acceptanceCommand: 'npm run check', acceptanceExpectedExitCode: 3 };
+
+  /** A run whose check of `true`, expecting 0, is out on the runner. */
+  async function checking(label: string, projectBound = false) {
+    const f = await fixture(db, label, { command: 'true', expectedExitCode: 0 }, projectBound);
+    await finishMessage(api, f);
+    return { f, old: await dequeueAcceptance(api, f) };
+  }
+  const edit = (f: Fixture, data: Record<string, unknown>) => tasksService(db).update(f.ownerId, f.taskId, data as never);
+  const report = (f: Fixture, turnId: string, body: Record<string, unknown>) =>
+    api.turnComplete({ id: f.runnerId }, f.sessionId, {
+      turnId, status: SharedRunStatus.SUCCEEDED, subtype: 'shell', shellOutput: '', ...body,
+    } as never);
+  const statusOf = async (f: Fixture) => (await db.task.findUniqueOrThrow({ where: { id: f.taskId } })).status;
+  const pending = (f: Fixture) => db.conversationTurn.findMany({
+    where: { sessionId: f.sessionId, status: 'PENDING' }, orderBy: { seq: 'asc' },
   });
-  await api.turnComplete({ id: f.runnerId }, f.sessionId, {
-    turnId: acceptance.turnId,
-    status: SharedRunStatus.SUCCEEDED,
-    subtype: 'shell',
-    shellExitCode: 0,
-    shellOutput: '',
+  /** The discarded result left the task, the session and its turn unharmed, and its round on the record. */
+  async function assertDiscarded(f: Fixture, turnId: string, word: RunStatus) {
+    assert.equal(await statusOf(f), TaskStatus.OPEN, 'the old result does not move the task');
+    const session = await db.session.findUniqueOrThrow({ where: { id: f.sessionId } });
+    assert.equal(wordOf(session), word);
+    assert.deepEqual(
+      [session.lastTurnOutcome, session.error, session.failureCode, session.checkUnavailable],
+      ['ANSWERED', null, null, false],
+    );
+    const turn = await db.conversationTurn.findUniqueOrThrow({ where: { id: turnId } });
+    assert.deepEqual([turn.status, turn.outcome, turn.error], ['ANSWERED', 'ANSWERED', null]);
+    const round = await db.taskAcceptanceRound.findUniqueOrThrow({ where: { turnId } });
+    assert.deepEqual([round.retryAt, round.needsAction], [null, false]);
+    assert.equal(await db.taskComment.count({ where: { taskId: f.taskId } }), 0, 'nobody is asked to act');
+    assert.equal(await db.projectOpenItem.count({ where: { taskId: f.taskId } }), 0);
+  }
+  /** Exactly one check is queued: `command`, expecting `code`. */
+  async function assertOneCheckQueued(f: Fixture, command: string, code: number) {
+    const queued = await pending(f);
+    assert.deepEqual(queued.map((turn) => [turn.kind, turn.content]), [['shell', command]]);
+    assert.match(queued[0].clientTurnId, new RegExp(`:${code}$`), 'it is bound to the current expected code');
+    return queued[0];
+  }
+
+  for (const oldExit of [0, 1]) {
+    for (const newExit of [3, 0]) {
+      await t.test(`the old check exits ${oldExit}, then the new one ${newExit}`, async () => {
+        const { f, old } = await checking(`edited-${oldExit}-${newExit}`);
+        await edit(f, NEW);
+        const answer = await report(f, old.turnId, { shellExitCode: oldExit, acceptanceEndReason: 'exited' });
+        assert.deepEqual(answer, { ok: true, status: RunStatus.RUNNING });
+        await assertDiscarded(f, old.turnId, RunStatus.RUNNING);
+        const queued = await assertOneCheckQueued(f, NEW.acceptanceCommand, 3);
+        // The runner re-posts a completion whose answer it lost: no second check.
+        await report(f, old.turnId, { shellExitCode: oldExit, acceptanceEndReason: 'exited' });
+        assert.equal((await assertOneCheckQueued(f, NEW.acceptanceCommand, 3)).id, queued.id);
+
+        const current = await dequeueAcceptance(api, f);
+        assert.equal(current.turnId, queued.id);
+        assert.equal(current.content, NEW.acceptanceCommand);
+        await report(f, current.turnId, { shellExitCode: newExit, acceptanceEndReason: 'exited' });
+        assert.equal(await statusOf(f), newExit === 3 ? TaskStatus.DONE : TaskStatus.FAILED, 'the new result decides');
+        assert.deepEqual(await pending(f), [], 'and with no further edit nothing more is queued');
+        const rounds = await db.taskAcceptanceRound.findMany({ where: { taskId: f.taskId }, orderBy: { finishedAt: 'asc' } });
+        assert.deepEqual(rounds.map((r) => [r.exitCode, r.expectedExitCode]), [[oldExit, 0], [newExit, 3]]);
+      });
+    }
+  }
+
+  await t.test('only the expected exit code is edited', async () => {
+    const { f, old } = await checking('edited-code');
+    await edit(f, { acceptanceCommand: 'true', acceptanceExpectedExitCode: 3 });
+    await report(f, old.turnId, { shellExitCode: 0 });
+    await assertDiscarded(f, old.turnId, RunStatus.RUNNING);
+    await assertOneCheckQueued(f, 'true', 3);
   });
-  assert.equal(
-    (await db.task.findUniqueOrThrow({ where: { id: f.taskId } })).status,
-    TaskStatus.OPEN,
-    'a stale expectation cannot be compared against the current declaration',
-  );
-  const comments = await db.taskComment.findMany({ where: { taskId: f.taskId } });
-  assert.equal(comments.length, 1);
-  assert.match(comments[0].body, new RegExp(EXECUTABLE_ACCEPTANCE_UNAVAILABLE_SIGNAL_CODE));
+
+  await t.test('the old check reports no exit code, or reports FAILED: there is still a current check to run', async () => {
+    for (const [label, body] of [
+      ['no-code', {}],
+      ['reported-failed', { status: SharedRunStatus.FAILED, result: 'runner did not return shellExitCode' }],
+    ] as const) {
+      const { f, old } = await checking(`edited-${label}`);
+      await edit(f, NEW);
+      await report(f, old.turnId, body);
+      await assertDiscarded(f, old.turnId, RunStatus.RUNNING);
+      await assertOneCheckQueued(f, NEW.acceptanceCommand, 3);
+    }
+  });
+
+  await t.test('edited again while the rerun runs: one more check, and only for that edit', async () => {
+    const { f, old } = await checking('edited-twice');
+    await edit(f, NEW);
+    await report(f, old.turnId, { shellExitCode: 0 });
+    const second = await dequeueAcceptance(api, f);
+    await edit(f, { acceptanceCommand: 'npm run check:all', acceptanceExpectedExitCode: 0 });
+    // What the second declaration asked for, which is no longer the question.
+    await report(f, second.turnId, { shellExitCode: 3 });
+    await assertDiscarded(f, second.turnId, RunStatus.RUNNING);
+    await assertOneCheckQueued(f, 'npm run check:all', 0);
+    const third = await dequeueAcceptance(api, f);
+    await report(f, third.turnId, { shellExitCode: 0 });
+    assert.equal(await statusOf(f), TaskStatus.DONE);
+    assert.equal(await db.taskAcceptanceRound.count({ where: { taskId: f.taskId } }), 3);
+    assert.deepEqual(await pending(f), []);
+  });
+
+  await t.test('edited and edited back while the check runs: its result is the current one', async () => {
+    const { f, old } = await checking('edited-back');
+    await edit(f, NEW);
+    await edit(f, { acceptanceCommand: 'true', acceptanceExpectedExitCode: 0 });
+    await report(f, old.turnId, { shellExitCode: 0 });
+    assert.equal(await statusOf(f), TaskStatus.DONE);
+    assert.deepEqual(await pending(f), []);
+  });
+
+  await t.test('a message sent while the check ran queues the current check itself when it is answered', async () => {
+    const { f, old } = await checking('edited-with-message');
+    await edit(f, NEW);
+    const messageId = randomUUID();
+    await db.conversationTurn.create({
+      data: {
+        id: messageId, sessionId: f.sessionId, seq: 3, clientTurnId: `message:${messageId}`, kind: 'message',
+        content: 'I changed the check', status: 'PENDING',
+      },
+    });
+    await report(f, old.turnId, { shellExitCode: 1 });
+    await assertDiscarded(f, old.turnId, RunStatus.RUNNING);
+    assert.deepEqual((await pending(f)).map((turn) => turn.id), [messageId], 'no check ahead of the message');
+    await db.conversationTurn.update({ where: { id: messageId }, data: { status: 'IN_FLIGHT', deliveredAt: new Date() } });
+    await db.runEvent.create({
+      data: { sessionId: f.sessionId, seq: 2000, type: RunEventType.ASSISTANT, payload: { text: 'ok' }, turnId: messageId },
+    });
+    await api.turnComplete({ id: f.runnerId }, f.sessionId, { turnId: messageId, status: SharedRunStatus.SUCCEEDED });
+    await assertOneCheckQueued(f, NEW.acceptanceCommand, 3);
+  });
+
+  for (const oldExit of [0, 1]) {
+    await t.test(`the command removed while the check ran (exit ${oldExit}): the run rests and nothing is queued`, async () => {
+      const { f, old } = await checking(`removed-${oldExit}`, true);
+      const cleared = await edit(f, {
+        acceptanceCommand: null, acceptanceExpectedExitCode: null,
+        completionCriterionOverrideReason: 'The command is withdrawn; this task settles on its evidence.',
+      });
+      assert.equal(cleared.completionCriterion, 'EVIDENCE_JUDGMENT');
+      const answer = await report(f, old.turnId, { shellExitCode: oldExit });
+      assert.deepEqual(answer, { ok: true, status: RunStatus.AWAITING_INPUT });
+      await assertDiscarded(f, old.turnId, RunStatus.AWAITING_INPUT);
+      assert.deepEqual(await pending(f), []);
+    });
+
+    await t.test(`the criterion changed while the check ran (exit ${oldExit}): the run rests and nothing is queued`, async () => {
+      const { f, old } = await checking(`criterion-${oldExit}`);
+      const changed = await edit(f, {
+        completionCriterion: 'OWNER_CONFIRMED', acceptanceCommand: null, acceptanceExpectedExitCode: null,
+        completionCriterionOverrideReason: 'The owner decides this one.',
+        ownerConfirmationReason: 'OWNER_TRADE_OFF',
+      });
+      assert.equal(changed.completionCriterion, 'OWNER_CONFIRMED');
+      const answer = await report(f, old.turnId, { shellExitCode: oldExit });
+      assert.deepEqual(answer, { ok: true, status: RunStatus.AWAITING_INPUT });
+      await assertDiscarded(f, old.turnId, RunStatus.AWAITING_INPUT);
+      assert.deepEqual(await pending(f), []);
+    });
+  }
+
+  await t.test('the task moved to another project while its result waited: refused whole, and decided when re-posted', async () => {
+    const { f, old } = await checking('moved-project', true);
+    const { projectId } = await db.task.findUniqueOrThrow({ where: { id: f.taskId } });
+    const other = await db.project.create({ data: { ownerId: f.ownerId, title: 'other' } });
+    await sql.query('BEGIN');
+    await sql.query(`SELECT 1 FROM "project" WHERE "id" = $1::uuid FOR UPDATE`, [projectId]);
+    const posted = report(f, old.turnId, { shellExitCode: 0 }).then(() => null, (error: unknown) => error);
+    // It has read the task's project and waits for that row.
+    for (let i = 0; ; i++) {
+      const waiting = await db.$queryRaw<unknown[]>`SELECT 1 FROM pg_locks WHERE NOT granted`;
+      if (waiting.length) break;
+      assert.ok(i < 100, 'the completion never waited for the project row');
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    // A task with a live run moves only on the owner's confirmation (TASK_CLAIMED_PROJECT_MOVE); the move is what matters.
+    await sql.query('SET LOCAL session_replication_role = replica');
+    await sql.query(`UPDATE "task" SET "project_id" = $2::uuid WHERE "id" = $1::uuid`, [f.taskId, other.id]);
+    await sql.query('COMMIT');
+    const refused = await posted as { getStatus?: () => number } | null;
+    assert.equal(refused?.getStatus?.(), 503, String(refused));
+    assert.equal(await statusOf(f), TaskStatus.OPEN);
+    assert.equal(await db.taskAcceptanceRound.count({ where: { taskId: f.taskId } }), 0);
+    await report(f, old.turnId, { shellExitCode: 0 });
+    assert.equal(await statusOf(f), TaskStatus.DONE);
+  });
 });
 
 suite('a task with no command keeps the pre-T10 turn-complete behaviour', async (t) => {
@@ -787,7 +960,7 @@ suite('environment endings leave the task pending and retry only the check', asy
     assert.equal((await db.taskAcceptanceRound.findUniqueOrThrow({ where: { turnId } })).endReason, null);
   });
 
-  await t.test('an environment end of a declaration edited while it ran blocks the task without a retry', async () => {
+  await t.test('an environment end of a declaration edited while it ran queues the current check, not a retry', async () => {
     const f = await fixture(db, 'edited-mid-check', { command: 'true', expectedExitCode: 0 }, true);
     await finishMessage(api, f);
     const { turnId } = await dequeueAcceptance(api, f);
@@ -795,26 +968,23 @@ suite('environment endings leave the task pending and retry only the check', asy
     const result = await api.turnComplete({ id: f.runnerId }, f.sessionId, {
       turnId, status: RunStatus.SUCCEEDED, acceptanceEndReason: 'killed_memory', shellExitCode: 137,
     });
-    assert.equal(result.status, RunStatus.AWAITING_INPUT);
+    assert.equal(result.status, RunStatus.RUNNING);
     const where = { taskId: f.taskId };
     const round = await db.taskAcceptanceRound.findUniqueOrThrow({ where: { turnId } });
     assert.equal(round.retryAt, null, 'the command a retry would run is no longer the check');
-    assert.equal(round.needsAction, true);
+    assert.equal(round.needsAction, false);
     assert.equal(await sweep(new Date(Date.now() + 3_600_000)), 0);
     assert.equal((await db.task.findUniqueOrThrow({ where: { id: f.taskId } })).status, TaskStatus.OPEN);
     const run = await db.session.findUniqueOrThrow({ where: { id: f.sessionId } });
-    assert.equal(wordOf(run), RunStatus.AWAITING_INPUT);
     assert.equal(run.error, null);
-    const items = await db.projectOpenItem.findMany({ where: { ...where, state: 'OPEN' } });
-    assert.deepEqual(items.map((item) => item.kind), ['CHECK_UNAVAILABLE']);
-    const comments = await db.taskComment.findMany({ where });
-    assert.equal(comments.length, 1);
-    assert.match(comments[0].body, /The check could not run[\s\S]*Command: true\n/);
-    // "Run check again" runs the declaration as it is now.
-    await db.runner.update({ where: { id: f.runnerId }, data: { lastHeartbeatAt: new Date() } });
-    const rerun = new TaskRerunCheckService(db as never, sessions, silent as never);
-    const receipt = await rerun.rerun(f.ownerId, f.taskId);
-    assert.equal((await db.conversationTurn.findUniqueOrThrow({ where: { id: receipt.turnId } })).content, 'true && true');
-    assert.equal(await db.projectOpenItem.count({ where: { ...where, state: 'OPEN' } }), 0);
+    assert.equal(run.checkUnavailable, false);
+    assert.equal(await db.projectOpenItem.count({ where }), 0);
+    assert.equal(await db.taskComment.count({ where }), 0);
+    const current = await dequeueAcceptance(api, f);
+    assert.equal(current.content, 'true && true');
+    await api.turnComplete({ id: f.runnerId }, f.sessionId, {
+      turnId: current.turnId, status: RunStatus.SUCCEEDED, acceptanceEndReason: 'exited', shellExitCode: 0,
+    });
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: f.taskId } })).status, TaskStatus.DONE);
   });
 });

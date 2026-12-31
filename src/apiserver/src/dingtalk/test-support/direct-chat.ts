@@ -11,6 +11,7 @@ import { hashPassword, sha256 } from '../../common/crypto.util';
 import { prismaClientFor } from '../../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../../projects/coordinator-pg-test-safety';
 import { encryptSecret } from '../../providers/provider-crypto';
+import { openingTurnId } from '../../sessions/orbit-authored-turn';
 import { turnStateOfWord } from '../../sessions/session-turn-state';
 import '../../test-support/daemon-routes-over-http';
 import { CREATE_CARD_PATH, DINGTALK_TEST_API_ENV, SEND_TO_GROUP_PATH, SEND_TO_USERS_PATH, UPDATE_CARD_PATH } from '../dingtalk-protocol';
@@ -26,6 +27,17 @@ export async function until<T>(what: string, probe: () => Promise<T> | T, ms = 3
     await sleep(25);
   }
 }
+
+/** A PNG of one pixel. */
+export const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+
+/** What `over` makes a message of: a picture alone, or a rich text of words and the download codes of pictures. */
+export const picture = (downloadCode: string) => ({ msgtype: 'picture', text: undefined, content: { downloadCode } });
+export const richText = (...items: Array<{ text: string } | { image: string }>) => ({
+  msgtype: 'richText', text: undefined, content: { richText: items.map((i) => ('image' in i ? { type: 'picture', downloadCode: i.image } : i)) },
+});
+
+const STARTED = 'Started a new session';
 
 /** What a spec says of a message beyond its text. */
 export interface MessageOptions {
@@ -107,6 +119,14 @@ export async function directChat(t: TestContext, url: string, scale: number) {
     };
   }
   type Account = Awaited<ReturnType<typeof account>>;
+  /** An API key of the account's, on an endpoint that keeps its own model list. */
+  const providerKey = (a: Account, name: string) => db.modelProvider.create({
+    data: {
+      ownerId: a.ownerId, slug: `key-${name}-${run}`, label: `Key ${name}`, runtime: 'claude', baseUrl: 'https://gateway.invalid/anthropic',
+      apiKeyEnc: encryptSecret('key'), defaultModel: 'glm-5.3',
+      models: [{ value: 'glm-5.3', label: 'GLM 5.3' }, { value: 'glm-5.3-air', label: 'GLM 5.3 Air' }],
+    },
+  });
 
   const event = (a: Account, msgId: string) => db.dingTalkInboundEvent.findFirst({ where: { appId: a.appId, msgId } });
   let seq = 0;
@@ -132,7 +152,15 @@ export async function directChat(t: TestContext, url: string, scale: number) {
     const row = await event(a, msgId);
     return row?.processedAt && row.attempts >= attempts ? row : null;
   }).catch(async (error: Error) => orExplain(new Error(`${error.message}: ${(await event(a, msgId))?.error}`)));
-  const dm = async (a: Account, text: string, o: MessageOptions = {}) => processed(a, await push(a, text, o));
+  /** A message handled, and the word that its session started out of the way of what a spec says of later sends. */
+  const dm = async (a: Account, text: string, o: MessageOptions = {}) => {
+    const row = await processed(a, await push(a, text, o));
+    if (row.decision !== 'START' || row.answer !== null) return row;
+    for (const until = Date.now() + 3_000; Date.now() < until; await sleep(25)) {
+      if (!(await db.dingTalkOutbox.count({ where: { sessionId: row.sessionId!, text: { startsWith: STARTED }, status: { in: ['PENDING', 'SENDING'] } } }))) break;
+    }
+    return row;
+  };
   /** Route a processed message once more, as after a worker that died before it stamped the row. */
   async function again(a: Account, msgId: string) {
     const { attempts } = (await event(a, msgId))!;
@@ -196,11 +224,11 @@ export async function directChat(t: TestContext, url: string, scale: number) {
   const firstRunner: Runner = { runnerId, runnerToken };
   const runnerRoute = (as: Runner, sessionId: string, rest: string, body: unknown) =>
     call(server(), 'POST', `/api/runner/sessions/${uuidToBase62(sessionId)}/${rest}`, as.runnerToken, body);
-  const complete = (sessionId: string, turnId: string, as = firstRunner) => runnerRoute(as, sessionId, 'turn-complete', {
-    turnId, leaseOwner: leases.get(sessionId)!.owner, status: 'SUCCEEDED', result: 'done', numTurns: 1, costUsd: 0,
+  const complete = (sessionId: string, turnId: string, as = firstRunner, over: Record<string, unknown> = {}) => runnerRoute(as, sessionId, 'turn-complete', {
+    turnId, leaseOwner: leases.get(sessionId)!.owner, status: 'SUCCEEDED', result: 'done', numTurns: 1, costUsd: 0, ...over,
   });
-  /** A runner's half of a turn: the session and the turn handed to it, its text, then turn-complete's answer. */
-  async function runTurn(sessionId: string, turnId: string, text: string, as = firstRunner) {
+  /** The session and the turn handed to the runner, which works on it until `complete`. */
+  async function claim(sessionId: string, turnId: string, as = firstRunner): Promise<void> {
     let lease = leases.get(sessionId);
     if (!lease) {
       lease = { owner: randomUUID(), generation: randomUUID() };
@@ -225,12 +253,21 @@ export async function directChat(t: TestContext, url: string, scale: number) {
       `UPDATE "conversation_turn" SET "status" = 'IN_FLIGHT', "delivered_at" = now(), "lease_deadline_at" = now() + interval '5 minutes',
               "lease_generation" = $2::uuid WHERE "id" = $1::uuid`,
       [turnId, lease.generation]);
+  }
+  /** What the runner says of a claimed turn as it goes: the type and the payload of each event. */
+  async function emit(sessionId: string, turnId: string, events: Array<[type: string, payload: Record<string, unknown>]>, as = firstRunner): Promise<void> {
     const posted = await runnerRoute(as, sessionId, 'events', {
-      leaseOwner: lease.owner,
-      events: [{ seq: ++eventSeq, type: 'assistant', turnId, ts: new Date().toISOString(), payload: { text } }],
+      leaseOwner: leases.get(sessionId)!.owner,
+      events: events.map(([type, payload]) => ({ seq: ++eventSeq, type, turnId, ts: new Date().toISOString(), payload })),
     });
     assert.equal(posted.status, 202, posted.text);
-    return complete(sessionId, turnId, as);
+  }
+  /** A runner's half of a turn: claimed, its text (null for none), then turn-complete's answer; `over` for one that failed, `during` while it runs. */
+  async function runTurn(sessionId: string, turnId: string, text: string | null, as = firstRunner, over: Record<string, unknown> = {}, during?: () => Promise<void>) {
+    await claim(sessionId, turnId, as);
+    await during?.();
+    if (text !== null) await emit(sessionId, turnId, [['assistant', { text }]], as);
+    return complete(sessionId, turnId, as, over);
   }
   /** The turn of a session's prompt, as the claim lays it down. */
   const firstTurn = async (sessionId: string): Promise<string> => {
@@ -238,12 +275,15 @@ export async function directChat(t: TestContext, url: string, scale: number) {
     const found = await db.conversationTurn.findFirst({ where: { sessionId, clientTurnId } });
     if (found) return found.id;
     const { prompt } = await db.session.findUniqueOrThrow({ where: { id: sessionId } });
-    return (await db.conversationTurn.create({ data: { sessionId, seq: 1, clientTurnId, kind: 'message', status: 'PENDING', content: prompt } })).id;
+    return (await db.conversationTurn.create({ data: { id: openingTurnId(sessionId), sessionId, seq: 1, clientTurnId, kind: 'message', status: 'PENDING', content: prompt } })).id;
   };
 
+  const markdown = (path: string, group?: string) => fake.requestsTo(path).filter((r) => !group || r.body.openConversationId === group)
+    .map((r) => (JSON.parse(r.body.msgParam as string) as { text: string }).text);
+
   return {
-    sql, db, fake, servers, server, start, logs, account, event, push, processed, dm, again, queue, settled, post, age, session,
-    runTurn, complete, firstTurn, click,
+    sql, db, fake, servers, server, start, logs, account, providerKey, event, push, processed, dm, again, queue, settled, post, age, session,
+    claim, emit, runTurn, complete, firstTurn, click,
     /** A runner, the first account's unless another's is named, as `orbit mcp` calls it. */
     runner: (method: string, path: string, body?: unknown, headers: Record<string, string> = {}, as = firstRunner) =>
       call(server(), method, `/api/runner${path}`, as.runnerToken, body, { 'x-orbit-runner-caller': 'mcp', ...headers }),
@@ -254,11 +294,12 @@ export async function directChat(t: TestContext, url: string, scale: number) {
     turns: (sessionId: string) => db.conversationTurn.findMany({ where: { sessionId, clientTurnId: { startsWith: 'dingtalk:' } }, orderBy: { seq: 'asc' } }),
     sessions: (a: Account) => db.session.findMany({ where: { ownerId: a.ownerId }, orderBy: { createdAt: 'asc' } }),
     app: (a: Account) => db.dingTalkApp.findUniqueOrThrow({ where: { id: a.appId } }),
-    /** What was sent to the owner through the send API: the markdown of each. */
-    sent: () => fake.requestsTo(SEND_TO_USERS_PATH).map((r) => (JSON.parse(r.body.msgParam as string) as { text: string }).text),
-    /** What was sent to a group through the send API: the markdown of each. */
-    sentToGroup: (chat: string) => fake.requestsTo(SEND_TO_GROUP_PATH).filter((r) => r.body.openConversationId === chat)
-      .map((r) => (JSON.parse(r.body.msgParam as string) as { text: string }).text),
+    /** What was sent to the owner through the send API: the markdown of each, without the word that a session started. */
+    sent: () => markdown(SEND_TO_USERS_PATH).filter((text) => !text.includes(STARTED)),
+    /** What was sent to a group through the send API, the same way. */
+    sentToGroup: (chat: string) => markdown(SEND_TO_GROUP_PATH, chat).filter((text) => !text.includes(STARTED)),
+    /** The words that a session started, to the owner or to a group. */
+    started: (group?: string) => markdown(group ? SEND_TO_GROUP_PATH : SEND_TO_USERS_PATH, group).filter((text) => text.includes(STARTED)),
     /** Orbit's own API, as the account signed in. */
     api: (a: Account, method: string, path: string, body?: unknown) => call(server(), method, path, a.bearer, body),
     settings: (a: Account, method = 'GET', body?: unknown, rest = '') => call(server(), method, `/api/integrations/dingtalk${rest}`, a.bearer, body),

@@ -79,20 +79,22 @@ supplied by its own owners does the same with that owner's tooling.
    | Resource | Verbs |
    | --- | --- |
    | Pods | get, create (dry runs too), delete, patch (only to take its own finalizer off) |
-   | PersistentVolumeClaims | get, create |
+   | PersistentVolumeClaims | get, create, delete (only a purged account's own claim, and the pool's) |
    | Secrets | get, create, delete |
    | ConfigMaps | get (fencing receipts; never written) |
-   | PersistentVolumes (cluster) | get |
+   | PersistentVolumes (cluster) | get, patch (only a purged account's PV, `Retain` to `Delete`, and the pool's reservation) |
    | VolumeAttachments (cluster) | list |
 
-   With the pool of blank volumes (the profile's `volumePool`, [its page](managed-runner-volume-pool.md)), also
-   PersistentVolumeClaims `delete` and PersistentVolumes `patch`, each guarded by the second admission configuration
-   (`volume-pool-admission-webhook.template.json`); without it, neither.
+   PersistentVolumeClaims `delete` and PersistentVolumes `patch` are used by the purge of a closed account and by the
+   pool of blank volumes (the profile's `volumePool`, [its page](managed-runner-volume-pool.md)). Grant them only
+   together with the second admission configuration (`volume-pool-admission-webhook.template.json`), which limits both
+   to those uses. Without them, a closed account that had a Cloud Machine is never erased: the purge logs
+   `ACCOUNT_MACHINES_LEFT` every hour and keeps it.
 
    Give the manager a JSON kubeconfig with one context, the API server's address and CA, and that ServiceAccount's
    token, mode 0600 on the apiserver host. `kubectl auth can-i --as=system:serviceaccount:NS:NAME …` must answer `no`
    for everything else (in the lab `single-writer.py identity` prints the table: no `update` or `list` of Pods, no
-   `pods/exec`, no ConfigMap create, no PVC delete, nothing in `kube-system`, no nodes, no webhooks).
+   `pods/exec`, no ConfigMap create, nothing in `kube-system`, no nodes, no webhooks).
 4. **The admission guard.** Without it the manager creates no Pod (`ADMISSION_GUARD_MISSING`).
    - Make a random webhook token. The API server presents it through its admission configuration: a
      `WebhookAdmissionConfiguration` whose kubeconfig has a user named after the Orbit host carrying `token:`
@@ -658,6 +660,12 @@ After a failover, read the next generation's start in its log:
 - failover across separate physical machines: the lab's two nodes are VMs on one host;
 - any cross-node move on the production deployment. It has two nodes and one server, `hpc`, whose failure also takes the
   API away (see [the deployment record](managed-runner-k3s-xfs-deployment.md#cluster-topology-since-2026-12-23)).
+
+## Grow a volume, or recover a node whose volumes all disconnected
+
+With the `rbd-nbd` mounter, one CSI call that runs for 10 minutes can disconnect every volume on its node, as a large
+ext4 grow did on `.3` on 2026-12-31. Read [Ceph volumes on k3s](ceph-volume-operations.md) before raising a claim's size,
+restarting a Ceph-CSI plugin Pod, or when Pods on a node report I/O errors.
 
 ## Session checkouts and the volume
 

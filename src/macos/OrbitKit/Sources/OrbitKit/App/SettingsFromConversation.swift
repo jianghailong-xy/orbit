@@ -15,6 +15,13 @@ public enum SettingsChangeCopy {
     public static func changed(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         l10n.t(OrbitL10n.Sessions.approvalSettingsChanged, ["count": .number(count)])
     }
+    /// A saved card's one line on a phone, after its icon: "Changed 2 settings · Nov 23 14:02", as a reopened project's.
+    public static func phoneLine(_ request: OwnerRequest, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let line = changed(SettingsFromConversation.entries(request.payload).count, l10n: l10n)
+        let words = line.hasPrefix("✓ ") ? String(line.dropFirst(2)) : line
+        guard let at = request.resolvedAt, let date = RelativeTime.parse(at) else { return words }
+        return "\(words) · \(ProjectReopenCopy.when(date, l10n))"
+    }
     // The static words are English; a view draws the same keys in the UI language.
     public static var newSessionsOnly: String { en.t(OrbitL10n.Sessions.approvalSettingsNewSessionsOnly) }
     public static var foot: String { en.t(OrbitL10n.Sessions.approvalSettingsFoot) }
@@ -133,6 +140,8 @@ public enum SettingsFromConversation {
         "defaultModels": OrbitL10n.Sessions.approvalSettingsDefaultModels,
         "defaultEffort": OrbitL10n.Sessions.approvalSettingsDefaultEffort,
         "coordinatorLivenessWindowSeconds": OrbitL10n.Sessions.approvalSettingsLivenessWindow,
+        // The DingTalk bot's own setting, not a preference.
+        "dingtalkSessionModel": OrbitL10n.Sessions.approvalSettingsDingTalkModel,
     ]
 
     /// The URL scheme for links to a Settings row (`orbit-settings:<key or anchor>`).
@@ -224,6 +233,10 @@ public enum SettingsFromConversation {
                 return models.keys.sorted().map { "\($0): \(models[$0]?.asString ?? "")" }.joined(separator: ", ")
             }
             return l10n.t(OrbitL10n.Common.none)
+        case "dingtalkSessionModel":
+            // The server names the key or pool and the engine: `Company gateway · Claude Code`.
+            guard let label = value["label"]?.stringValue else { return l10n.t(OrbitL10n.Settings.dingtalkSessionModelWorkspace) }
+            return "\(label) · \(value["model"]?.stringValue ?? l10n.t(OrbitL10n.Settings.providersDefaultModel))"
         case "subagentBlockedProviders":
             if case .array(let providers) = value, !providers.isEmpty {
                 return providers.compactMap(\.asString).joined(separator: ", ")

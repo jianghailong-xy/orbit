@@ -80,6 +80,7 @@ import { AttemptBudgetMeterService } from '../projects/attempt-budget-meter.serv
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { ProjectAcceptanceService } from '../projects/project-acceptance.service';
 import { PushService } from '../push/push.service';
+import { SESSION_CLAIM_LOCK } from '../queue/dispatch-pause';
 import { QueueService } from '../queue/queue.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { MergeReceiptService } from '../sessions/merge-receipt.service';
@@ -440,12 +441,17 @@ test('runner link calls: answers lost on the way back are made good, and nothing
       [runnerId],
     );
 
+  /**
+   * Under the claim lock, as DispatchPauseService.set switches it: a claim attempt already past its read of the pause
+   * is over before the pause commits, and every later attempt reads it.
+   */
   const setPause = (paused: boolean) =>
-    sql.query(
-      `INSERT INTO "dispatch_pause" ("id", "paused") VALUES (1, $1)
-       ON CONFLICT ("id") DO UPDATE SET "paused" = EXCLUDED."paused", "updated_at" = now()`,
-      [paused],
-    );
+    prisma.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe(SESSION_CLAIM_LOCK);
+      await tx.$executeRaw`
+        INSERT INTO "dispatch_pause" ("id", "paused") VALUES (1, ${paused})
+        ON CONFLICT ("id") DO UPDATE SET "paused" = EXCLUDED."paused", "updated_at" = now()`;
+    });
 
   const inboxPath = (s: { sessionId: string; generation: string }, runningTurnId?: string) =>
     `/api/runner/sessions/${s.sessionId}/inbox?acceptsSteer=1&leaseGeneration=${s.generation}`

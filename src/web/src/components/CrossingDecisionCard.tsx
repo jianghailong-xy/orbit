@@ -10,6 +10,7 @@ import { projectCrossingsQuery, sessionTaskMovesQuery } from '../lib/queries';
 import { streamPoll } from '../lib/listBudget';
 import { placeTimelineMarker, type TimelinePlacementInput } from '../lib/decisionReceipt';
 import { useLocale } from '../lib/locale';
+import { useDecidedBy } from '../lib/teamAccount';
 import { CROSSING_STATE_LABEL_KEY, wordsFor, type ProjectCrossingRow } from '../lib/attribution';
 import {
   CROSSING_SHOWN_ROWS,
@@ -18,6 +19,7 @@ import {
   answeredTitle,
   approveConsequence,
   batchDecidedAt,
+  batchDecidedBy,
   batchReasons,
   batchVerdict,
   crossingBatches,
@@ -94,12 +96,13 @@ function CrossingItem({ row, refusal, showState }: { row: ProjectCrossingRow; re
 function ReceiptLine({ batch, receipt }: { batch: CrossingBatch; receipt: CrossingReceipt }) {
   const { t, resolved } = useLocale();
   const verdict = batchVerdict(batch);
+  const name = useDecidedBy()(batchDecidedBy(batch));
   return (
     <span className="crossing-decision-receipt">
       {receipt.kind === 'BY_YOU' ? (
         <>
           {`${t('sessions.approvalDecisionRecorded')} · `}
-          <span className="crossing-decision-verdict">{receiptVerdict(verdict, receipt.at, t, resolved)}</span>
+          <span className="crossing-decision-verdict">{receiptVerdict(verdict, receipt.at, t, resolved, name)}</span>
         </>
       ) : (
         `${t('sessions.approvalDecisionRecorded')} · ${anotherEndLine(verdict, t)}`

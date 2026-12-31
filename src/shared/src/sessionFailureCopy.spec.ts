@@ -34,6 +34,10 @@ describe('sessionFailureCopy: the golden table', () => {
     expect(Object.fromEntries(SESSION_FAILURE_CLASSES.map((cls) => [cls, sessionFailureMark({ class: cls })]))).toEqual(
       golden.classMarks,
     );
+    for (const [code, mark] of Object.entries(golden.codeMarks)) {
+      expect(sessionFailureMark({ class: 'AUTH', code })).toBe(mark);
+      expect(sessionFailureMark({ class: 'SOMETHING_NEWER', code })).toBeNull();
+    }
     for (const cls of SESSION_FAILURE_CLASSES) {
       expect(golden.cards.some((row: any) => row.input.reason?.class === cls), cls).toBe(true);
     }

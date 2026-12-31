@@ -49,7 +49,7 @@ final class WatchWiringTests: XCTestCase {
         let band = try slice(source("Views/Console/ConsoleView.swift"),
                              from: "ComposerBand {", to: "ComposerView(console: console)")
         let card = try XCTUnwrap(band.range(of: "WatchingCardStack(sessionID: console.sessionID)"))
-        let tray = try XCTUnwrap(band.range(of: "BackgroundTrayView(procs: console.state.background"))
+        let tray = try XCTUnwrap(band.range(of: "BackgroundTrayView(procs: console.state.backgroundProcesses"))
         XCTAssertLessThan(card.lowerBound, tray.lowerBound)
     }
 
@@ -128,6 +128,6 @@ final class WatchWiringTests: XCTestCase {
         XCTAssertTrue(apply.contains("watches?.nudge()"))
         let configure = try slice(app, from: "private func configure(_ url: URL) {", to: "// MARK: settings")
         XCTAssertTrue(configure.contains("watchesModel.onMatched"))
-        XCTAssertTrue(configure.contains("Notifications.content(for: event, l10n: self.l10n)"))
+        XCTAssertTrue(configure.contains("Notifications.content(for: event, account: self.namedAccount, l10n: self.l10n)"))
     }
 }

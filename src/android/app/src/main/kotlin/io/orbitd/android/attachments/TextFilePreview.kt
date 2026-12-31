@@ -32,6 +32,9 @@ internal data class TextFilePreview(val text: String, val kind: Kind) {
             "mp3", "m4a", "aac", "wav", "aiff", "flac", "ogg", "mp4", "m4v", "mov", "avi", "mkv", "webm",
             "woff", "woff2", "ttf", "otf", "exe", "dll", "so", "dylib", "sqlite", "db")
 
+        /** Whether [fileName] names a Markdown file. */
+        fun namesMarkdown(fileName: String) = fileName.substringAfterLast('.', "").lowercase() in markdown
+
         fun of(bytes: ByteArray, fileName: String, mime: String? = null): TextFilePreview? {
             val name = fileName.substringAfterLast('/').ifEmpty { "file" }
             val ext = name.substringAfterLast('.', "").lowercase()

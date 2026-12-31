@@ -498,10 +498,27 @@ public enum OwnerRequests {
         return l10n.t(request.kind == .confirm ? OrbitL10n.Sessions.ownerRequestConfirmed : OrbitL10n.Sessions.ownerRequestMarkedDone)
     }
 
+    /// "by Mei": the member who ended it, where that is not the reader. `reader` is nil in a person's own account, where
+    /// every answer is theirs.
+    public static func byAnother(_ request: OwnerRequest, reader: TeamAccounts.Reader?,
+                                 l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        guard request.state != .expired, let id = request.resolvedByUserId,
+              let name = reader?.decidedBy(id, l10n: l10n) else { return nil }
+        return l10n.t(OrbitL10n.Sessions.ownerRequestByMember, ["name": .text(name)])
+    }
+
+    /// "by you", "by Mei" or "by this session": who ended it; nil for an expiry, which names nobody.
+    public static func endedBy(_ request: OwnerRequest, reader: TeamAccounts.Reader?,
+                               l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        guard request.state != .expired else { return nil }
+        return byAnother(request, reader: reader, l10n: l10n)
+            ?? l10n.t(request.resolvedByUserId != nil ? OrbitL10n.Sessions.ownerRequestByYou : OrbitL10n.Sessions.ownerRequestBySession)
+    }
+
     /// "by you · 10:58" — who ended it and when; an expiry names nobody.
-    public static func byLine(_ request: OwnerRequest, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String {
-        let who: String? = request.state == .expired ? nil
-            : l10n.t(request.resolvedByUserId != nil ? OrbitL10n.Sessions.ownerRequestByYou : OrbitL10n.Sessions.ownerRequestBySession)
+    public static func byLine(_ request: OwnerRequest, reader: TeamAccounts.Reader?, now: Date = Date(),
+                              l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let who = endedBy(request, reader: reader, l10n: l10n)
         let when = request.resolvedAt.map { EvidenceDecisions.receiptTime($0, now: now) }
         return [who, when].compactMap { $0 }.joined(separator: " · ")
     }
@@ -533,7 +550,6 @@ public enum OwnerRequests {
         "SESSION_ENDED": OrbitL10n.Sessions.ownerRequestGrantSessionEnded,
         "EXPIRED": OrbitL10n.Sessions.ownerRequestGrantExpired,
         "WITHDRAWN": OrbitL10n.Sessions.ownerRequestGrantWithdrawn,
-        "REVOKED": OrbitL10n.Sessions.ownerRequestGrantRevoked,
         "MOVED": OrbitL10n.Sessions.ownerRequestGrantMoved,
         "RUNNER_DELETED": OrbitL10n.Sessions.ownerRequestGrantRunnerDeleted,
         "KEY_UNREADABLE": OrbitL10n.Sessions.ownerRequestGrantKeyUnreadable,
@@ -541,8 +557,9 @@ public enum OwnerRequests {
     ]
 
     /// Where a delivered key stands now (design §6): in, being removed, or gone and why.
+    /// The grant keeps nobody, so a revoked one says "a member" in a team.
     public static func grantLine(_ grant: OwnerRequestSecretGrant, runner: String, now: Date = Date(),
-                                 l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+                                 l10n: OrbitL10n = OrbitL10n(.en), reader: TeamAccounts.Reader? = nil) -> String? {
         let at = { (iso: String) in EvidenceDecisions.receiptTime(iso, now: now) }
         switch grant.state {
         case .active:
@@ -556,7 +573,10 @@ public enum OwnerRequests {
             return l10n.t(OrbitL10n.Sessions.ownerRequestRemovalPending, ["runner": .text(runner)])
         case .removed:
             if let note = grant.removalNote, note.hasPrefix("Removal unconfirmed") { return note }
-            let why = l10n.t(grant.endReason.flatMap { grantEndings[$0] } ?? OrbitL10n.Sessions.ownerRequestGrantRemoved)
+            let why = grant.endReason == "REVOKED"
+                ? l10n.decided(OrbitL10n.Sessions.ownerRequestGrantRevoked, OrbitL10n.Sessions.ownerRequestGrantRevokedByMember,
+                               by: reader?.decidedBy(nil, l10n: l10n))
+                : l10n.t(grant.endReason.flatMap { grantEndings[$0] } ?? OrbitL10n.Sessions.ownerRequestGrantRemoved)
             return grant.removalNote.map {
                 l10n.t(OrbitL10n.Sessions.ownerRequestGrantRemovedNote, ["reason": .text(why), "note": .text($0)])
             } ?? why

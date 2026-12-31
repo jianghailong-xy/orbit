@@ -142,7 +142,7 @@ test('Drive usage: a large account answers within 5 s', { skip: !URL, concurrenc
   await t.test('GET /drive/usage, the whole route, answers within 50 ms', async () => {
     // A quota of its own, so the route's quota read answers one, as an account with a limit reads.
     const quotaBytes = 10 * driveBytes;
-    await db.user.update({ where: { id: owner }, data: { driveQuotaBytes: BigInt(quotaBytes) } });
+    await db.account.update({ where: { id: owner }, data: { driveQuotaBytes: BigInt(quotaBytes) } });
     const quota = new DriveQuotaService(db as never, files, store);
     const routeWith = (service: FilesService) => new DriveController(null!, null!, null!, null!, null!, service, null!, null!, store, quota);
     const timed = async <T>(read: () => Promise<T>): Promise<[T, number]> => {
@@ -161,9 +161,9 @@ test('Drive usage: a large account answers within 5 s', { skip: !URL, concurrenc
     };
     const route = routeWith(files);
     // Once first, so no time below is a connection opening or a statement's first plan.
-    await route.usage({ userId: owner } as never);
+    await route.usage({ ownerId: owner, actorId: owner } as never);
     const [stored, storedMs] = await best(5, () => store.stored(owner));
-    const [usage, usageMs] = await best(5, () => route.usage({ userId: owner } as never));
+    const [usage, usageMs] = await best(5, () => route.usage({ ownerId: owner, actorId: owner } as never));
     const figures = { totalBytes: driveBytes + otherBytes, driveBytes, trashBytes: 0, otherBytes, asOf: stored.asOf, stale: false, quotaBytes };
     assert.deepEqual(usage, figures);
 
@@ -171,11 +171,11 @@ test('Drive usage: a large account answers within 5 s', { skip: !URL, concurrenc
     // when FilesService has no figure yet (cold: a service made for each read), and not otherwise (warm).
     const storeQuotaBytes = 2 * VERSION_CHUNKS * CHUNK;
     const withStoreQuota = () => new FilesService(db as never, { dir, storage: 'local', storeQuotaBytes });
-    await routeWith(withStoreQuota()).usage({ userId: owner } as never);
-    const [cold, coldMs] = await best(3, () => routeWith(withStoreQuota()).usage({ userId: owner } as never));
+    await routeWith(withStoreQuota()).usage({ ownerId: owner, actorId: owner } as never);
+    const [cold, coldMs] = await best(3, () => routeWith(withStoreQuota()).usage({ ownerId: owner, actorId: owner } as never));
     const warmRoute = routeWith(withStoreQuota());
-    await warmRoute.usage({ userId: owner } as never);
-    const [warm, warmMs] = await best(5, () => warmRoute.usage({ userId: owner } as never));
+    await warmRoute.usage({ ownerId: owner, actorId: owner } as never);
+    const [warm, warmMs] = await best(5, () => warmRoute.usage({ ownerId: owner, actorId: owner } as never));
     const store3 = { storeUsedBytes: VERSION_CHUNKS * CHUNK, storeQuotaBytes, nearQuota: false };
     assert.deepEqual(cold, { ...figures, ...store3 });
     assert.deepEqual(warm, cold);

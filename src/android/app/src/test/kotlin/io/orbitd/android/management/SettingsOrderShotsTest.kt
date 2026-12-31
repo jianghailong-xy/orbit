@@ -26,8 +26,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /** The screenshots of Settings in the order the owner picked on docs/mocks/ios-settings-web-groups (1A 2A 3A), the web Settings nav's:
- * Personal — General, Notifications, Appearance, Profile, Shared links, Access tokens, Terminals — then Machines — one machine offline,
- * so it says what needs you — then Providers, then Sign out; the Profile page with the email and Change password; and the General page
+ * Personal — General, Notifications, Appearance, Profile, Shared links, Access tokens, Terminals — then Providers, then Machines — one machine offline,
+ * so it says what needs you — then Integrations, Workspaces and Sign out; the Profile page with the email and Change password; and the General page
  * with its settings, each with its hint under it; and Model routing, Optimize For's segments below Route by tier. Compose/Robolectric shots of the real `SettingsScreen` over fake
  * reads, written to PNGs under `src/android/build/evidence/ios-settings-order-android/`; what the pictures are for is asserted too, so
  * a shot that drew the old order fails rather than being kept. The account and machines are invented. */
@@ -105,7 +105,7 @@ class SettingsOrderShotsTest {
         open(null)
         await("1 needs you")
         val order = listOf(SETTINGS_PERSONAL, GENERAL, "Notifications", "Appearance", SETTINGS_PROFILE, "Shared links", AccessTokens.TITLE,
-            MachinesAndModels.MACHINES, MachinesAndModels.ADD_MACHINE, GithubCopy.INTEGRATIONS, SETTINGS_PROVIDERS,
+            SETTINGS_PROVIDERS, MachinesAndModels.MACHINES, MachinesAndModels.ADD_MACHINE, GithubCopy.INTEGRATIONS,
             SETTINGS_WORKSPACES, "alpha-repo", "beta-docs", NewWorkspaceCopy.NEW_WORKSPACE, "Sign out")
         val tops = order.map(::top)
         assertEquals("top to bottom: $order", tops.sorted(), tops)

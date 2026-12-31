@@ -247,9 +247,10 @@ private struct MachinePillCopy {
         let row = agents.runnerRow(machine.runnerId) ?? machine.runner
         let presence = ManagedRunnerLogic.row(runnerID: machine.runnerId, status: app.managedRunner?.status, l10n: l10n)?.label
             ?? (row.map(AgentListLogic.isOnline) == true ? RunnerPageCopy.online(l10n) : RunnerPageCopy.offline(l10n))
-        return WorkspaceMachinePickerCopy.machineDetail(machine: machine, presence: presence,
-                                                        automatic: console.automaticMachine,
-                                                        preview: console.machinePreview, full: full, l10n: l10n)
+        let detail = WorkspaceMachinePickerCopy.machineDetail(machine: machine, presence: presence,
+                                                              automatic: console.automaticMachine,
+                                                              preview: console.machinePreview, full: full, l10n: l10n)
+        return [detail, row.flatMap { TeamMachines.listLine($0) }].compactMap { $0 }.joined(separator: " · ")
     }
 }
 
@@ -425,9 +426,10 @@ private struct WorkspaceRunOnSheet: View {
     }
 
     private func detail(_ machine: WorkspaceMachine) -> String {
-        WorkspaceMachinePickerCopy.machineDetail(machine: machine, presence: presence(machine),
-                                                 automatic: console.automaticMachine,
-                                                 preview: console.machinePreview, full: full, l10n: l10n)
+        [WorkspaceMachinePickerCopy.machineDetail(machine: machine, presence: presence(machine),
+                                                  automatic: console.automaticMachine,
+                                                  preview: console.machinePreview, full: full, l10n: l10n),
+         runner(machine).flatMap { TeamMachines.listLine($0) }].compactMap { $0 }.joined(separator: " · ")
     }
 
     private func statusColor(_ machine: WorkspaceMachine) -> Color {

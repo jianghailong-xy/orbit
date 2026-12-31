@@ -72,6 +72,7 @@ function sessionRow() {
       lastHeartbeatAt: NOW,
       capabilities: [] as string[],
     },
+    ownerId: 'owner-1',
     taskId: null,
     taskTitle: null,
     projectId: '33333333-3333-4333-8333-333333333333',
@@ -126,6 +127,8 @@ test('UI list and detail payloads include the same derived capabilities', async 
     scheduleChangeRequest: { findMany: async () => [] },
     projectOpenItem: { findMany: async () => [] },
     dingTalkThread: { findMany: async () => [] },
+    feishuThread: { findFirst: async () => null },
+    feishuDeploymentSetting: { findUnique: async () => null },
   } as never;
   const service = new SessionsService(prisma, {} as never, {} as never);
 
@@ -206,6 +209,8 @@ test('the session list and detail carry the SOURCE snapshot the never-started ca
     scheduleChangeRequest: { findMany: async () => [] },
     projectOpenItem: { findMany: async () => [] },
     dingTalkThread: { findMany: async () => [] },
+    feishuThread: { findFirst: async () => null },
+    feishuDeploymentSetting: { findUnique: async () => null },
   } as never;
   const service = new SessionsService(prisma, {} as never, {} as never);
 
@@ -264,6 +269,8 @@ test('a session that resolves no SOURCE reports UNBOUND with null refusal keys',
     scheduleChangeRequest: { findMany: async () => [] },
     projectOpenItem: { findMany: async () => [] },
     dingTalkThread: { findMany: async () => [] },
+    feishuThread: { findFirst: async () => null },
+    feishuDeploymentSetting: { findUnique: async () => null },
   } as never;
   const service = new SessionsService(prisma, {} as never, {} as never);
 
@@ -288,6 +295,8 @@ test('merge recovery is offered only by a capable assigned runner', async () => 
         : [{ projectMembership: null }]),
       session: { findFirst: async () => row, findMany: async () => [] },
       dingTalkThread: { findMany: async () => [] },
+      feishuThread: { findFirst: async () => null },
+      feishuDeploymentSetting: { findUnique: async () => null },
       ...noAnswersOwed(),
       projectIntegrationJob: { findFirst: async () => null },
       coordinatorHandoff: { findFirst: async () => null },
@@ -302,6 +311,8 @@ test('merge recovery is offered only by a capable assigned runner', async () => 
       : [{ projectMembership: null }]),
     session: { findFirst: async () => ({ ...row, assignedRunner: null }), findMany: async () => [] },
     dingTalkThread: { findMany: async () => [] },
+    feishuThread: { findFirst: async () => null },
+    feishuDeploymentSetting: { findUnique: async () => null },
     ...noAnswersOwed(),
     projectIntegrationJob: { findFirst: async () => null },
     coordinatorHandoff: { findFirst: async () => null },
@@ -322,6 +333,8 @@ test('session detail resolves the embedded workspace key against its actual runn
       : [{ projectMembership: null }]),
     session: { findFirst: async () => ({ ...row, assignedRunner: runner, workspace }), findMany: async () => [] },
     dingTalkThread: { findMany: async () => [] },
+    feishuThread: { findFirst: async () => null },
+    feishuDeploymentSetting: { findUnique: async () => null },
     ...noAnswersOwed(),
     projectIntegrationJob: { findFirst: async () => null },
     coordinatorHandoff: { findFirst: async () => null },
@@ -354,6 +367,8 @@ test('session detail says which credential the runner runs built-in Antigravity 
       : [{ projectMembership: null }]),
     session: { findFirst: async () => ({ ...row, assignedRunner: runner, workspace }), findMany: async () => [] },
     dingTalkThread: { findMany: async () => [] },
+    feishuThread: { findFirst: async () => null },
+    feishuDeploymentSetting: { findUnique: async () => null },
     ...noAnswersOwed(),
     projectIntegrationJob: { findFirst: async () => null },
     coordinatorHandoff: { findFirst: async () => null },
@@ -390,14 +405,18 @@ test('session detail serves its runner’s engines as the runner list does, a De
     accountNames: { codex: { default: 'Machine login', '3fa91c2e': 'Work' } },
     accountPauses: null,
     defaultRemoved: ['codex', 'antigravity'],
+    ownerId: 'owner-1',
+    logins: [],
   };
   const workspace = { id: 'workspace-1', runnerId: runner.id, env: null };
   const service = new SessionsService({
     $queryRaw: async (query: unknown) => (isSessionPhaseFactsQuery(query)
       ? sessionPhaseFactsAnswer(query, { [row.id]: row })
       : [{ projectMembership: null }]),
-    session: { findFirst: async () => ({ ...row, assignedRunner: runner, workspace }), findMany: async () => [] },
+    session: { findFirst: async () => ({ ...row, requestedById: 'owner-1', assignedRunner: runner, workspace }), findMany: async () => [] },
     dingTalkThread: { findMany: async () => [] },
+    feishuThread: { findFirst: async () => null },
+    feishuDeploymentSetting: { findUnique: async () => null },
     ...noAnswersOwed(),
     projectIntegrationJob: { findFirst: async () => null },
     coordinatorHandoff: { findFirst: async () => null },
@@ -416,7 +435,7 @@ test('session detail serves its runner’s engines as the runner list does, a De
     },
   ]);
   // What those are read from stays on the server.
-  for (const column of ['accountNames', 'accountPauses', 'defaultRemoved']) {
+  for (const column of ['accountNames', 'accountPauses', 'defaultRemoved', 'ownerId', 'logins', 'noLoginFor']) {
     assert.equal(column in detail.assignedRunner!, false, column);
   }
   // The machine's key ran Antigravity on Default alone, which Orbit no longer uses.

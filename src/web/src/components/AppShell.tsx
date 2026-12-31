@@ -9,6 +9,8 @@ import { Outlet, useLocation } from 'react-router-dom';
  *  coordinator conversation). Null outside `AppShell`. */
 export const MobileNavContext = createContext<(() => void) | null>(null);
 export const useOpenMobileNav = (): (() => void) | null => useContext(MobileNavContext);
+import { useCurrentAccount, useSeveralAccounts } from '../lib/accounts';
+import { AccountChip } from './accounts/AccountMark';
 import { TasksSidePanel } from './TasksSidePanel';
 import { ImpersonationBanner } from './ImpersonationBanner';
 import { WebPushOffer } from './WebPushOffer';
@@ -59,6 +61,8 @@ export function AppShell() {
   const htmlMode = useSideFit(shell, { width: 560, keepMain: 400, dockAt: PANEL_BREAKPOINT.desktop });
   const loc = useLocation();
   const isMobile = useIsMobile();
+  const several = useSeveralAccounts();
+  const account = useCurrentAccount();
   const slot = useRightSlot();
   const [navOpen, setNavOpen] = useState(false);
   const [htmlExpanded, setHtmlExpanded] = useState(false);
@@ -102,7 +106,7 @@ export function AppShell() {
         >
           <MenuOutlined />
         </button>
-        <span className="app-topbar-name">Orbit</span>
+        {several && account ? <AccountChip account={account} /> : <span className="app-topbar-name">Orbit</span>}
       </header>
       <TasksSidePanel open={navOpen} onNavigate={() => setNavOpen(false)} />
       {navOpen && <div className="app-nav-backdrop" onClick={() => setNavOpen(false)} />}
@@ -130,7 +134,7 @@ export function AppShell() {
       {/* Help, docked at the right: a column that narrows the page (lib/helpDrawer). */}
       <HelpDrawer />
       {/* The guide's own panel, in the same slot (lib/guide). */}
-      <GuidePanel />
+      <GuidePanel besideNav />
       {overPage && (
         <LazyBoundary fallback={null}>
           <LazyTaskOverPagePanel taskId={overPage} />

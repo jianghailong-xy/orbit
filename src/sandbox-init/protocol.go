@@ -51,6 +51,7 @@ type ctlRequest struct {
 	Path        string              `json:"path,omitempty"`        // tar-in, tar-out
 	Port        int                 `json:"port,omitempty"`        // expose, unexpose
 	EdgeKey     string              `json:"edgeKey,omitempty"`     // expose, configure-service
+	Release     string              `json:"release,omitempty"`     // unexpose (optional active-release guard)
 	ServiceLogs *serviceLogsRequest `json:"serviceLogs,omitempty"` // service-logs
 }
 

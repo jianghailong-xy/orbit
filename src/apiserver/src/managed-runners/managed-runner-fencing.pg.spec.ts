@@ -132,7 +132,7 @@ test('managed runner single-writer gate: no new generation without a stop proof 
   }
   type World = ReturnType<typeof world>;
 
-  const mappingOf = async (ownerId: string): Promise<ManagedRunner> => (await db.managedRunner.findUnique({ where: { ownerId } }))!;
+  const mappingOf = async (ownerId: string): Promise<ManagedRunner> => (await db.managedRunner.findFirst({ where: { ownerId } }))!;
   const runnerOf = (runnerId: string) => db.runner.findUniqueOrThrow({ where: { id: runnerId } });
   /** The runner's heartbeat as the runner door records it, reporting a runtime ready (READY needs supply). */
   const heartbeat = (runnerId: string, at: Date) =>
@@ -608,7 +608,7 @@ test('managed runner instance binding over HTTP: the authorized instance only, a
   await runtime.worker.stop();
   const manager = runtime.manager;
 
-  const mappingOf = async (ownerId: string): Promise<ManagedRunner> => (await db.managedRunner.findUnique({ where: { ownerId } }))!;
+  const mappingOf = async (ownerId: string): Promise<ManagedRunner> => (await db.managedRunner.findFirst({ where: { ownerId } }))!;
   const credentialOf = (runnerId: string) => bootstrapCredentialOf(cluster.object<Secret>('secrets', managedSecretName(runnerId))!)!;
   /** What a managed runner sends: the instance its Pod is (runner-go managed_instance.go). */
   const instance = (generation: string, podUid: string): Record<string, string> => ({

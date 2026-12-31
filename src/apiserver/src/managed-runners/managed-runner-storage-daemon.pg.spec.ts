@@ -118,7 +118,7 @@ test('storage daemon stop record: a direct-attached generation is retired only o
     const controller = new ManagedRunnerSizeAdminController(w.prisma, w.runtime, new ManagedRunnerService(w.prisma, { enabled: true, problem: null }, w.runtime));
     const adminId = await w.makeUser('admin');
     const ownerId = await w.makeUser('pilot');
-    const select = (enabled: boolean) => controller.setVmShape({ userId: adminId, email: 'admin@example.invalid' }, ownerId, { enabled });
+    const select = (enabled: boolean) => controller.setVmShape({ ownerId: adminId, actorId: adminId, email: 'admin@example.invalid' }, ownerId, { enabled });
     await w.service.ensure(ownerId, `ensure-${ownerId}`);
     if (vm) await select(true);
     assert.equal((await w.drive(ownerId)).at(-1), 'READY');
@@ -676,7 +676,7 @@ test('storage daemon stop record: a direct-attached generation is retired only o
     const adminId = await w.makeUser('admin');
     const ownerId = await w.makeUser('pilot');
     await w.service.ensure(ownerId, `ensure-${ownerId}`);
-    await new ManagedRunnerSizeAdminController(w.prisma, w.runtime, new ManagedRunnerService(w.prisma, { enabled: true, problem: null }, w.runtime)).setVmShape({ userId: adminId, email: 'admin@example.invalid' }, ownerId, { enabled: true });
+    await new ManagedRunnerSizeAdminController(w.prisma, w.runtime, new ManagedRunnerService(w.prisma, { enabled: true, problem: null }, w.runtime)).setVmShape({ ownerId: adminId, actorId: adminId, email: 'admin@example.invalid' }, ownerId, { enabled: true });
     w.cluster.blkPlugin = false;
     w.cluster.podPhase = 'Pending';
     w.cluster.kubeletReportsDeletions = false;

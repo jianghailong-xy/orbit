@@ -5,9 +5,12 @@
  * the rows it has locked — judge by the same rules and give the same reasons. The reasons are
  * English sentences the clients show exactly as they are.
  */
+import { isDeepStrictEqual } from 'node:util';
+import type { Session } from '@prisma/client';
 import { AgentProvider, ENGINE_CLI_NAMES, type SessionHandoffSeed, type SessionMoveTarget } from '@orbit/shared';
 import { sanitizeRunnerEngines } from '../common/runner-engines';
 import { reportedRunAccount } from '../providers/plan-usage-accounts';
+import { type MachineAdded, machineRefusal } from '../runners/added-runner';
 import { SESSION_MACHINE_MOVE_V1 } from './session-machine-move';
 import { makeBranchName } from './naming';
 import { branchName } from '../projects/project-criterion-landing';
@@ -49,6 +52,8 @@ export const MOVE_REFUSAL = {
   /** The move itself only takes a released session, and `POST /sessions/:id/move` releases an idle one first; this
    *  is a session that a new message woke up again in between. */
   END: 'The session is working again. Try again when it’s idle.',
+  /** Something changed the session while the new machine fetched its branch: a message, or an edit of the session. */
+  CHANGED: 'The session or machine changed during the move. Try again.',
   /** The move asked the session's runner to let it go, and the runner was still committing what the session left
    *  uncommitted when the move stopped waiting. */
   RELEASE_TIMED_OUT: 'The session’s work is still being saved, so it wasn’t moved. Try again in a moment.',
@@ -160,19 +165,24 @@ export interface MoveTargetFacts {
   enabled: boolean;
   runnerId: string | null;
   runner: { name: string; displayName: string | null; capabilities: string[]; engines: unknown } | null;
+  /** Why the machine does not take this session's work: a member's own that is not open to them (runners/added-runner.ts). */
+  notTaken?: string;
 }
 
+/** The machine `machineId` names, or the first that takes the work of `person`, whose session it is. */
 export function moveTargetOf<R extends NonNullable<MoveTargetFacts['runner']>>(
-  workspace: { enabled: boolean; machines: { id: string; runnerId: string; workDir: string; runner: R; schedulingMode?: string }[] },
+  workspace: { enabled: boolean; machines: (MachineAdded & { id: string; runnerId: string; workDir: string; runner: R; schedulingMode?: string })[] },
+  person: string | null,
   machineId?: string,
 ) {
-  const machine = workspace.machines.find(m => machineId ? m.id === machineId : m.schedulingMode !== 'MANUAL');
+  const machine = workspace.machines.find(m => machineId ? m.id === machineId : m.schedulingMode !== 'MANUAL' && !machineRefusal(m, person));
   return {
     enabled: workspace.enabled,
     machineId: machine?.id ?? null,
     runnerId: machine?.runnerId ?? null,
     workDir: machine?.workDir ?? null,
     runner: machine?.runner ?? null,
+    notTaken: machine && machineRefusal(machine, person)?.message,
   };
 }
 
@@ -193,6 +203,7 @@ export function moveTargetRefusal(
   if (!target.enabled) return 'This workspace is disabled.';
   if (!target.runnerId || !target.runner) return 'This workspace has no runner.';
   if (session.runtime === null) return MOVE_REFUSAL.ENGINE_UNKNOWN;
+  if (target.notTaken) return target.notTaken;
   const runner = runnerLabel(target.runner);
   if (machine) {
     if (target.runnerId === session.assignedRunnerId) return 'This session is already on this machine.';
@@ -390,4 +401,12 @@ export function mergeTargetOf(
   if (projectIntegrationRef) return branchName(projectIntegrationRef);
   if (workspaceDefault) return workspaceDefault;
   return !session.mergeTargets.includes('main') && session.mergeTargets.includes('master') ? 'master' : 'main';
+}
+
+/** Whether a session is as it was at `before`, its recap aside. Ending a session asks for its last recap
+ *  (recap.ts), which is written to the row while a switch runs and changes nothing the switch carries. */
+export function unchangedButRecap(before: Session, now: Session): boolean {
+  const { updatedAt, recapText, recapAt, recapEventSeq, recapClaimedAt } = now;
+  return before.updatedAt.getTime() === updatedAt.getTime()
+    || isDeepStrictEqual({ ...before, updatedAt, recapText, recapAt, recapEventSeq, recapClaimedAt }, now);
 }

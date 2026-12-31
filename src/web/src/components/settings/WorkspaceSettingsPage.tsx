@@ -388,6 +388,10 @@ function WorkspaceSettingsPage({ id }: { id: string }) {
     !workspace.repoUrl?.trim() &&
     !workspace.autoInitGit;
 
+  // The server refuses a Repository URL on such a directory (REPO_URL_NEEDS_GIT), whatever isolation says.
+  const folderIsNotGit =
+    workspace.source !== 'GITHUB' && workspace.workDirIsGit === false && dir === (workspace.workDir ?? '').trim();
+
   const env = workspace.env ?? {};
   const envKeys = Object.keys(env);
   const instructions = workspace.appendSystemPrompt?.trim() ?? '';
@@ -484,7 +488,13 @@ function WorkspaceSettingsPage({ id }: { id: string }) {
           />}
           <SettingsRow
             title="Repository URL"
-            description="Used for project integration. Detected from origin when empty."
+            description={
+              !folderIsNotGit
+                ? 'Used for project integration. Detected from origin when empty.'
+                : workspace.repoUrl
+                  ? 'The working directory is not a git repository, so projects ignore this URL. Clear it, or point the workspace at the repository’s own folder.'
+                  : 'Unavailable: the working directory is not a git repository.'
+            }
             tooltip="Used for project integration. When empty, the runner detects origin on its next directory scan and fills this in. You can also enter the repository URL here."
             control={
               <TextSetting
@@ -492,6 +502,8 @@ function WorkspaceSettingsPage({ id }: { id: string }) {
                 mono
                 value={workspace.repoUrl ?? ''}
                 placeholder="https://github.com/owner/repo"
+                clearable={folderIsNotGit}
+                disabled={folderIsNotGit && !workspace.repoUrl}
                 onCommit={(repoUrl) => save({ repoUrl })}
               />
             }
@@ -781,7 +793,7 @@ function WorkspaceSettingsPage({ id }: { id: string }) {
 
 /**
  * A text setting saved on its own: on blur, or on Enter. A value that did not change sends nothing,
- * and an emptied field goes back to what is saved — none of these can be cleared from here (as before).
+ * and an emptied field goes back to what is saved, unless it is `clearable`: then it saves empty.
  */
 function TextSetting({
   label,
@@ -791,6 +803,8 @@ function TextSetting({
   placeholder,
   maxLength,
   mono,
+  clearable,
+  disabled,
 }: {
   label: string;
   value: string;
@@ -799,6 +813,8 @@ function TextSetting({
   placeholder?: string;
   maxLength?: number;
   mono?: boolean;
+  clearable?: boolean;
+  disabled?: boolean;
 }) {
   const [draft, setDraft] = useState(value);
   // The last value this field saved or was given: Enter and the blur after it send it once.
@@ -811,7 +827,7 @@ function TextSetting({
   }, [value]);
   const commit = () => {
     const next = draft.trim();
-    if (!next) {
+    if (!next && !clearable) {
       setDraft(committed.current);
       onDraft?.(null);
       return;
@@ -827,6 +843,7 @@ function TextSetting({
       value={draft}
       placeholder={placeholder}
       maxLength={maxLength}
+      disabled={disabled}
       onChange={(e) => {
         setDraft(e.target.value);
         onDraft?.(e.target.value);

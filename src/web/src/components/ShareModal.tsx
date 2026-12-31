@@ -23,6 +23,7 @@ import { Popconfirm } from './ui/Popconfirm';
 import { Select } from './ui/Select';
 import { Spinner } from './ui/Spinner';
 import { SessionGuestsSection } from './SessionGuests';
+import { appUrl } from '../lib/accounts';
 
 /** One row of Includes. `layer: null` is the root's own content, which a link always includes.
  *  `warn` marks the row whose detail is a risk, said in amber once the layer is on. `under` names
@@ -42,7 +43,7 @@ export const CONVERSATIONS_RISK = englishTranslator.t('settings.shareConversatio
 
 /** What the dialog says and does for one kind of root (docs/share-links-design.md §1, §8). */
 interface RootKindSpec {
-  titleKey: 'settings.shareTitleSession' | 'settings.shareTitleTask' | 'settings.shareTitleProject' | 'settings.shareTitleWiki';
+  titleKey: 'settings.shareTitleSession' | 'settings.shareTitleTask' | 'settings.shareTitleProject' | 'settings.shareTitleWiki' | 'settings.shareTitleAsk';
   /** Under "Anyone with the link": what a visitor can and cannot do. */
   publicDetailKey: 'settings.sharePublicDetailSession' | 'settings.sharePublicDetailOther';
   layers: readonly LayerRow[];
@@ -181,6 +182,20 @@ const ROOT_KINDS: { readonly [K in ShareRootKind]?: RootKindSpec } = {
     appPath: () => '/wiki',
     // The wiki header's pill reads the link under this dialog's own key, which every write here
     // updates.
+    shows: [],
+  },
+  ASK: {
+    titleKey: 'settings.shareTitleAsk',
+    publicDetailKey: 'settings.sharePublicDetailSession',
+    layers: [
+      {
+        layer: null,
+        name: (t) => t('settings.shareLayerAsk'),
+        detail: (t) => t('settings.shareLayerAskDetail'),
+        count: (t, counts) => t('settings.shareCountMessages', { count: counts.messages ?? 0 }),
+      },
+    ],
+    appPath: (id) => `/help/questions/${encodeId(id)}`,
     shows: [],
   },
 };
@@ -407,7 +422,7 @@ export function ShareModal({
             </span>
             <Button
               icon={<LinkOutlined />}
-              onClick={() => copy(`${window.location.origin}${appPath ?? spec.appPath(rootId)}`, t('settings.sharedLinksLinkCopied'))}
+              onClick={() => copy(appUrl(appPath ?? spec.appPath(rootId)), t('settings.sharedLinksLinkCopied'))}
             >
               {t('settings.sharedLinksCopyLink')}
             </Button>

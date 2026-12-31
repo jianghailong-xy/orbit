@@ -141,6 +141,7 @@ struct DoneFindingsView: View {
 /// Board 02 G: the criteria this project moved out — "Criterion 4 moved to <project> by you · <when>".
 struct MovedOutLines: View {
     @Environment(\.l10n) private var l10n
+    @Environment(AppModel.self) private var app: AppModel?
     private var done: ProjectDone.Words { ProjectDone.Words(l10n) }
     let movedOut: [CriterionMovedOut]
     var openProject: ((String) -> Void)? = nil
@@ -150,7 +151,7 @@ struct MovedOutLines: View {
             // One sentence that wraps as one, the destination's name in the link colour.
             let line = Text("\(ProjectDone.movedOutLead(moved, l10n: l10n)) ").foregroundColor(.secondary)
                 + Text(moved.toProjectTitle).foregroundColor(.accentColor)
-                + Text(" \(ProjectDone.movedByLine(moved.movedAt, l10n: l10n))").foregroundColor(.secondary)
+                + Text(" \(ProjectDone.movedByLine(moved.movedAt, l10n: l10n, movedByUserId: moved.movedByUserId, reader: app?.teamReader))").foregroundColor(.secondary)
             Group {
                 if let openProject {
                     Button { openProject(moved.toProjectId) } label: { line.multilineTextAlignment(.leading) }

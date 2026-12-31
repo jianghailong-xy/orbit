@@ -914,6 +914,24 @@ describe('Settings → Sandboxes: previews switch and active previews', () => {
     await click(button(previewRows[0], 'Remove'));
     expect(unexposeSandbox).toHaveBeenCalledWith(previewPayloads.accountPage.items[0].id, { port: 3000 });
   });
+
+  it('Try again on an active preview calls expose with the port only', async () => {
+    me = previewPayloads.me as unknown as Me;
+    const item = previewPayloads.accountPage.items[0] as unknown as AccountSandboxView;
+    const failedPreview = {
+      ...item.previews![0],
+      state: 'FAILED',
+      filesReason: 'RUNNER_NO_ANSWER',
+      failure: null,
+    };
+    mockAccountPages([{ ...item, previews: [failedPreview] }]);
+    vi.mocked(exposeSandbox).mockResolvedValue(previewPayloads.exposeOwner as never);
+    await mount();
+    const previewRow = container.querySelector<HTMLElement>('.sandbox-account-preview-row')!;
+    expect(previewRow.textContent).toContain('Your managed runner did not answer yet');
+    await click(button(previewRow, 'Try again'));
+    expect(exposeSandbox).toHaveBeenCalledWith(item.id, { port: failedPreview.port });
+  });
 });
 
 /** macOS machines as the apiserver answered Settings' reads (src/test/sandboxMacosPayloads.json), in the words of

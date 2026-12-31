@@ -38,6 +38,7 @@ import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.projects.RunSettings
 import io.orbitd.android.reader.personWords
+import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.serialization.json.JsonObject
 
@@ -58,6 +59,9 @@ object RunSettingsSummary {
      *  so the line says nothing of `automatic`, as web's `runSettingsParts` does not. */
     fun parts(settings: JsonObject, differs: List<String> = emptyList(), l10n: OrbitL10n = en): List<Part> {
         val tasks = settings.number("maxConcurrentTasks")
+        val count = Part("maxConcurrentTasks", l10n.t(Projects.startRunCountAtATime, mapOf("count" to (tasks ?: 0))), "maxConcurrentTasks" in differs)
+        // A folder that is not a git repository: nothing lands, so only how many run at once is left.
+        if (settings.flag("folderNotGit")) return listOf(count)
         val line = when {
             settings.text("line") == "MAIN" -> RunSettings.lineMain(RunSettings.mainBranchName(settings.text("upstreamRef")), l10n)
             !settings.text("projectBranchName").isNullOrEmpty() -> RunSettings.shortBranch(settings.text("projectBranchName")!!)
@@ -65,7 +69,7 @@ object RunSettingsSummary {
         }
         return listOf(
             Part("line", line, "line" in differs),
-            Part("maxConcurrentTasks", l10n.t(Projects.startRunCountAtATime, mapOf("count" to (tasks ?: 0))), "maxConcurrentTasks" in differs),
+            count,
             Part("mergeCheckCommand", l10n.t(if (settings.text("mergeCheckCommand").isNullOrEmpty()) Projects.startRunSummaryNoMergeCheck
                 else Projects.startRunSummaryMergeCheckSet), "mergeCheckCommand" in differs),
         )
@@ -150,7 +154,7 @@ internal fun CriteriaReceiptCard(card: InteractionCard) {
     val warning = LocalOrbitColors.current.needsYou
     val success = LocalOrbitColors.current.success
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
-    val words = CriteriaReceiptWords(LocalOrbitL10n.current)
+    val words = CriteriaReceiptWords(LocalOrbitL10n.current, LocalAccounts.current.reader)
     val fold = remember(settled, words.l10n) { words.fold(settled) }
     var open by rememberSaveable(card.key) { mutableStateOf(false) }
     var unchangedOpen by rememberSaveable(card.key) { mutableStateOf(false) }
@@ -196,7 +200,7 @@ internal fun CriteriaReceiptCard(card: InteractionCard) {
 @Composable
 internal fun StartReceiptCard(card: InteractionCard) {
     val confirmation = card.source
-    val words = StartReceiptWords(LocalOrbitL10n.current)
+    val words = StartReceiptWords(LocalOrbitL10n.current, LocalAccounts.current.reader)
     val blue = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     ReceiptFrame(card.key, blue) {
@@ -220,7 +224,8 @@ internal fun StartReceiptCard(card: InteractionCard) {
 @Composable
 internal fun ProjectStartedCardView(card: InteractionCard, event: RunEvent?, open: (String) -> Unit, undelivered: Boolean) {
     val started = remember(card.source) { ProjectStarted.parse(card.source) } ?: return
-    val copy = ProjectStartedWords(LocalOrbitL10n.current)
+    val reader = LocalAccounts.current.reader
+    val copy = ProjectStartedWords(LocalOrbitL10n.current, reader)
     val tone = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     var allTasks by rememberSaveable(card.key) { mutableStateOf(false) }
@@ -260,7 +265,7 @@ internal fun ProjectStartedCardView(card: InteractionCard, event: RunEvent?, ope
             Text(copy.moreInProject(unlisted), Modifier.clickable(role = Role.Button) { open("orbit-project:${started.projectId}") }
                 .padding(vertical = 4.dp), style = MaterialTheme.typography.labelMedium, color = tone)
         }
-        LocalStartConfirmations.current?.confirmationFor(started)?.let(StartReceiptWords(copy.l10n)::fold)?.let {
+        LocalStartConfirmations.current?.confirmationFor(started)?.let(StartReceiptWords(copy.l10n, reader)::fold)?.let {
             ReceiptFold(it, "turn-project-started", indent = 0.dp)
         }
         Text(copy.meta(started, event?.ts?.let { BackgroundWakeCard.relative(it) }), Modifier.testTag("turn-project-started:meta"),

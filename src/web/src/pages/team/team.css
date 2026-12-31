@@ -1,0 +1,210 @@
+/* A team's own pages: creating one, getting it started, inviting, and a member's first visit (docs/mocks/team-create). */
+.team-page {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 24px 0 48px;
+}
+.team-page-narrow {
+  max-width: 480px;
+  padding-top: 64px;
+}
+.team-page h1 {
+  margin: 0 0 4px;
+  color: var(--text-1);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 30px;
+  overflow-wrap: anywhere;
+}
+.team-page > h2 {
+  margin: 28px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.team-page-lead {
+  margin: 0 0 24px;
+  color: var(--text-2);
+}
+.team-page-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.team-page-head > h1 {
+  margin: 0;
+}
+.team-page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 24px;
+}
+.team-page-empty {
+  margin: 8px 0 0;
+  color: var(--text-2);
+}
+.team-name-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.team-name-field > .orbit-text-control {
+  flex: 1;
+  min-width: 0;
+}
+.team-mark-empty {
+  flex: none;
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
+  border: 1.5px dashed var(--border);
+  border-radius: 27%;
+}
+.team-facts {
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: var(--fill-muted);
+  color: var(--text-2);
+}
+.team-facts > p {
+  margin: 0;
+}
+.team-facts > p + p {
+  margin-top: 6px;
+}
+.team-facts + .orbit-alert {
+  margin-top: 16px;
+}
+
+.team-lines,
+.team-shared,
+.team-links > ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.team-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.team-line + .team-line {
+  margin-top: 12px;
+}
+.team-line-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  border: 1.5px solid var(--border);
+  border-radius: 50%;
+  font-size: 11px;
+}
+.team-line[data-done] .team-line-mark {
+  border-color: var(--success);
+  background: var(--success);
+  color: #fff;
+}
+.team-line-text {
+  flex: 1;
+  min-width: 0;
+}
+.team-line-text > h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+}
+.team-line-text > p {
+  margin: 2px 0 0;
+  color: var(--text-2);
+}
+
+.team-shared {
+  margin-top: 8px;
+}
+.team-shared > li {
+  border-top: 1px solid var(--border-subtle);
+}
+.team-shared a {
+  display: flex;
+  flex-direction: column;
+  padding: 10px 0;
+  color: var(--text-1);
+}
+.team-shared a:hover .team-shared-title {
+  color: var(--brand);
+}
+.team-shared-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.team-shared-what {
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.team-invite-sent {
+  margin: 0 0 16px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--success-bg);
+}
+.team-invite-emails.orbit-multi {
+  align-items: flex-start;
+  width: 100%;
+  min-height: 76px;
+}
+.team-choices-label {
+  margin: 8px 0;
+}
+.team-links {
+  margin-bottom: 20px;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.team-links > h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.team-links > p {
+  margin: 0 0 4px;
+  color: var(--text-2);
+}
+.team-links > .orbit-button {
+  margin-top: 8px;
+}
+.team-links li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+}
+.team-links li > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+  .team-page-narrow {
+    padding-top: 24px;
+  }
+  .team-line {
+    flex-wrap: wrap;
+  }
+  .team-line > .orbit-button {
+    margin-left: 32px;
+  }
+}

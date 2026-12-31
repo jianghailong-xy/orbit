@@ -25,7 +25,7 @@ struct SettingsChangeCardView: View {
     var body: some View {
         Group {
             if request.state == .declined {
-                folded(l10n.t(OrbitL10n.Sessions.ownerRequestDeclined), symbol: "xmark.circle.fill", tint: .red)
+                folded(l10n.t(OrbitL10n.Sessions.ownerRequestDeclined) + appModel.endedBy(request, l10n), symbol: "xmark.circle.fill", tint: .red)
             } else if request.state == .done {
                 VStack(alignment: .leading, spacing: 4) {
                     SettingsChangeDoneLine(request: request)
@@ -54,7 +54,7 @@ struct SettingsChangeCardView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(SettingsChangeCopy.heading(entries.count, l10n: l10n)).font(.headline)
             details
-            if declining { declineForm } else { actions }
+            CardAnswer { if declining { declineForm } else { actions } }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -90,14 +90,32 @@ struct SettingsChangeCardView: View {
     }
 
     private func changeRow(_ entry: SettingsChangeEntry) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(SettingsFromConversation.title(entry.key, l10n: l10n)).font(.orbitControl)
-                Spacer(minLength: 8)
-                Text(SettingsFromConversation.valueLabel(entry.key, entry.from, l10n: l10n))
-                    .strikethrough().foregroundStyle(.secondary)
-                Text("→").foregroundStyle(.secondary)
-                Text(SettingsFromConversation.valueLabel(entry.key, entry.to, l10n: l10n)).bold()
+        let title = Text(SettingsFromConversation.title(entry.key, l10n: l10n)).font(.orbitControl)
+        let from = Text(SettingsFromConversation.valueLabel(entry.key, entry.from, l10n: l10n)).strikethrough().foregroundStyle(.secondary)
+        let arrow = Text("→").foregroundStyle(.secondary)
+        let to = Text(SettingsFromConversation.valueLabel(entry.key, entry.to, l10n: l10n)).bold()
+        let row = HStack(alignment: .firstTextBaseline, spacing: 6) {
+            title
+            Spacer(minLength: 8)
+            from
+            arrow
+            to
+        }
+        return VStack(alignment: .leading, spacing: 2) {
+            Group {
+                #if os(macOS)
+                row
+                #else
+                // Where large text does not fit on the row, the values go under the title and wrap.
+                ViewThatFits(in: .horizontal) {
+                    row
+                    VStack(alignment: .leading, spacing: 2) {
+                        title
+                        Text("\(from) \(arrow) \(to)")
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                #endif
             }
             .font(.orbitSubtext)
             if entry.tier == 2 {
@@ -204,9 +222,22 @@ struct SettingsChangeDoneLine: View {
     @State private var failure: String?
 
     var body: some View {
+        #if os(macOS)
+        line
+        #else
+        // As a reopened project's card: the text, on however many lines, beside the icon and never under it.
+        Label { line } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+        #endif
+    }
+
+    private var line: some View {
         let undoBody = SettingsFromConversation.undoBody(request: request, user: appModel.user)
-        HStack(spacing: 6) {
-            Text(SettingsChangeCopy.changed(SettingsFromConversation.entries(request.payload).count, l10n: l10n))
+        return HStack(spacing: 6) {
+            #if os(macOS)
+            Text(SettingsChangeCopy.changed(SettingsFromConversation.entries(request.payload).count, l10n: l10n) + appModel.endedBy(request, l10n))
+            #else
+            Text(SettingsChangeCopy.phoneLine(request, l10n: l10n) + appModel.endedBy(request, l10n))
+            #endif
             if undone {
                 Text("·").foregroundStyle(.secondary)
                 Text(l10n.t(OrbitL10n.Sessions.approvalSettingsUndone)).foregroundStyle(.secondary)

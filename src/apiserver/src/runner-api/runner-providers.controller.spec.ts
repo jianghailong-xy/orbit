@@ -38,6 +38,9 @@ function harness(seed: Row[] = []) {
   // (ProvidersService.recordSessionEngines): the engine and the slug it was recorded for.
   const engineRecords: unknown[][] = [];
   const prisma = {
+    $transaction: async (work: (tx: object) => unknown): Promise<unknown> => work(prisma),
+    // The runner is a person's own.
+    account: { findUnique: async () => ({ kind: 'PERSONAL' }) },
     $executeRaw: async (...args: unknown[]) => {
       const rendered = renderRawQuery(args);
       if (rendered.text.includes('SET "engine"')) engineRecords.push(rendered.values.slice(0, 2));

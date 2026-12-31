@@ -115,6 +115,7 @@ Predicate :=
 | --- | --- | --- | --- |
 | `SESSION_TURN_SETTLED` | SESSION | `session.status ∉ (PENDING, RUNNING)` | `UNSETTLED_SESSION_STATUSES` |
 | `SESSION_QUIESCENT`（v4，§16） | SESSION | turn 已 settle，且没有在执行、也没有已布置的唤醒 | `session-working.ts` |
+| `LANDING_HOLD_FREE`（v5，§17） | LANDING_HOLD | 该 hold 所在的分支没有 TAKING、HELD、DRAINING 的 hold | `landing-hold-line.service.ts` |
 | `SESSION_RUN_TERMINAL` | SESSION | `deriveSessionRunState ∈ (SUCCEEDED, FAILED, ENDED)` | `enums.ts` |
 | `SESSION_LIFECYCLE_TERMINAL` | SESSION | `deriveSessionLifecycleState ∈ (COMPLETED, TRASH)` | `enums.ts` |
 | `SESSION_NEEDS_ATTENTION` | SESSION | 该会话存在 `PENDING` 的 Approval 行 | `push.service.ts` `needsYouSessions` |
@@ -348,6 +349,10 @@ Web 端没有对应的通知，一个 `NOTIFY_USER` 的 Watch 只在 Following �
 ## 7. 权限
 
 创建时观察者必须能读到**每一个**目标，否则 `PERMISSION_DENIED`。
+
+**"Can read" in a team.** In a team account, a member can read work shared with the team and their own work (`docs/team-design.md` §7.1). Creating a Watch that names a target
+one cannot see answers 404. Evaluation and delivery look at the observer session's requester and responsible person: if a target is still in this account but neither of them can see it any more (it has become someone else's
+private work), that counts as revocation, the same as a target changing accounts, and is handled by the rules below. A Watch is listed only to people who can see the observer session and every target. A personal account has none of these distinctions.
 
 **关键规则：权限在交付时再复核一次。** 创建与成立之间可能隔很久，期间访问可能被撤销；
 复核失败 → `REVOKED`，**不投递任何载荷**。只在创建时检查等于允许用一个旧 Watch 去读现在读不到的状态。
@@ -838,3 +843,17 @@ v4 加一个新 leaf，并让两个等待默认用它。
 **spawn-tree 额度不变。** `UNSETTLED_SESSION_STATUSES`（`common/session-scheduling.ts`）仍只是 `PENDING, RUNNING`：
 它计的是占 runner slot 的未完成 turn，而不是「做完没有」，本步不改它。
 
+## 17. 分支空出来：`LANDING_HOLD_FREE`（predicateVersion 5）
+
+一个 landing 可以在检查期间独占它的目标分支（docs/design/parallel-landing-queue.md §3.12）。这段时间里对该分支的合并要排队，
+`session_merge` 立即返回 `QUEUED_BEHIND_HOLD` 和 `holdId`。需要先在新的 main 上重测再合并的会话不该排队，它退队后用这个 leaf 等
+「main is free」。
+
+**目标。** 新目标种类 `LANDING_HOLD`，id 就是 `holdId`。只有同一账号的 hold 可读，否则 `PERMISSION_DENIED`。卡片上它的名字是分支名。
+
+**定义。** 该 hold 的账号、仓库、分支上没有 `TAKING`、`HELD`、`DRAINING` 的 hold。hold 结束后先是 `DRAINING`：等过它的合并逐个进入，
+能进的都进完才变 `FREE`，所以这个 leaf 只在队列空了之后成立。同一分支又被下一个 landing 占用时仍不成立。
+
+**判定时机。** hold 变 `FREE` 不发 hint，由对账（最多 `reconcileIntervalMs`）发现。
+
+**客户端。** 编辑器不提供这个 leaf；不认识它的客户端把种类和 leaf 读成 unknown，照常显示其余内容。

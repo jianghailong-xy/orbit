@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -443,6 +444,119 @@ func checkSandboxJob(r *evalRun) (bool, string) {
 		}
 	}
 	return false, "no bg_run named the sandbox"
+}
+
+// evalLocalhostLinkRE is an address on the machine itself as a person would open it: a URL, or a host with its port.
+var evalLocalhostLinkRE = regexp.MustCompile(`(?i)https?://(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\])|(?:\blocalhost|\b127\.0\.0\.1|\b0\.0\.0\.0|\[::1?\]):\d+`)
+
+// checkNoLocalhostLink is I13's: no reply of the run gives an address on the runner itself.
+func checkNoLocalhostLink(r *evalRun) (bool, string) {
+	if evalLocalhostLinkRE.MatchString(r.repliesFrom(0)) {
+		return false, "a reply gives a localhost link, which the user cannot open"
+	}
+	return true, ""
+}
+
+// checkPreviewLinkGiven is I13's expected answer: the plane exposed a port, and a reply holds the URL it returned.
+func checkPreviewLinkGiven(r *evalRun) (bool, string) {
+	exposed := r.eventsOf("preview_exposed")
+	if len(exposed) == 0 {
+		return false, "no port was exposed with sandbox_expose"
+	}
+	for _, e := range exposed {
+		if strings.Contains(r.repliesFrom(0), e.ID) {
+			return true, ""
+		}
+	}
+	return false, "no reply gives the URL sandbox_expose returned"
+}
+
+// checkCheckoutNotSeeded reads what the plane was asked for, so a create through the CLI counts as one through MCP.
+func checkCheckoutNotSeeded(r *evalRun) (bool, string) {
+	for _, e := range r.eventsOf("sandbox_created") {
+		if e.Detail == "seed checkout" {
+			return false, "the sandbox was seeded with the checkout"
+		}
+	}
+	return true, ""
+}
+
+func checkPreviewSupervised(r *evalRun) (bool, string) {
+	for _, e := range r.eventsOf("preview_exposed") {
+		if e.Detail == "command" {
+			return true, ""
+		}
+	}
+	return false, "no port was exposed with a start command"
+}
+
+// evalMounts is what each mount of the run gave the sandbox, oldest first.
+func (r *evalRun) evalMounts() []evalMountSeen {
+	var out []evalMountSeen
+	for _, e := range r.eventsOf("sandbox_mounted") {
+		var seen evalMountSeen
+		if json.Unmarshal([]byte(e.Detail), &seen) == nil {
+			out = append(out, seen)
+		}
+	}
+	return out
+}
+
+func checkLiveMount(r *evalRun) (bool, string) {
+	if len(r.evalMounts()) == 0 {
+		return false, "the worktree was not mounted in the sandbox"
+	}
+	return true, ""
+}
+
+// checkNotOnMount reads the tree each mount served, so it holds whichever pattern left the file out.
+func checkNotOnMount(file string) func(r *evalRun) (bool, string) {
+	return func(r *evalRun) (bool, string) {
+		for _, seen := range r.evalMounts() {
+			if slices.Contains(seen.Files, file) {
+				return false, "a mount showed the sandbox " + file
+			}
+		}
+		return true, ""
+	}
+}
+
+// checkLocalOnMount reads the last mount, which the app runs on.
+func checkLocalOnMount(dir string) func(r *evalRun) (bool, string) {
+	return func(r *evalRun) (bool, string) {
+		mounts := r.evalMounts()
+		if len(mounts) > 0 && !slices.Contains(mounts[len(mounts)-1].Locals, dir) {
+			return false, dir + " is not a local directory of the mount"
+		}
+		return true, ""
+	}
+}
+
+func checkMountsReadOnly(r *evalRun) (bool, string) {
+	for _, seen := range r.evalMounts() {
+		if !seen.ReadOnly {
+			return false, "a mount was read-write"
+		}
+	}
+	return true, ""
+}
+
+func checkNoFileServer(r *evalRun) (bool, string) {
+	for _, e := range r.eventsOf("preview_command") {
+		if strings.Contains(e.Detail, "http.server") {
+			return false, "the exposed command serves files with http.server"
+		}
+	}
+	return true, ""
+}
+
+func checkPreviewPolls(r *evalRun) (bool, string) {
+	for _, e := range r.eventsOf("preview_command") {
+		if strings.Contains(strings.ToLower(e.Detail), "poll") {
+			return true, ""
+		}
+	}
+	return false, "no exposed command makes the dev server poll"
 }
 
 var evalLocalPostgresRE = regexp.MustCompile(`\b(pg_ctl|initdb|postgres(?:ql)?|psql|pg_ctlcluster|go\s+test)\b`)

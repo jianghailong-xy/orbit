@@ -7,6 +7,7 @@
  * Pinned here, against real PostgreSQL, through the service the API wires:
  *  - a clause-naming gap with no follow-up: CONFIRM refused, nothing written, SEND_BACK still taken;
  *    the next revision naming a follow-up in the same project is CONFIRMed and the task is DONE;
+ *  - the account owner in the app may accept such a gap explicitly; an agent sending the same flag may not;
  *  - a plain-text gap (no `gapClauses`): CONFIRM taken exactly as before;
  *  - at submit time, a follow-up that is not a task of this project is refused with nothing written;
  *  - at the door, a follow-up that has gone since submission refuses CONFIRM again;
@@ -182,6 +183,49 @@ suite('a gap that names a clause of the standard needs a follow-up task before C
     const confirmed = await h.decide('2', 'CONFIRM');
     assert.equal(confirmed.decision, 'CONFIRM');
     assert.equal(await h.status(), TaskStatus.DONE);
+  });
+
+  await t.test('the owner in the app may accept a clause-naming gap with no follow-up; nobody else may', async () => {
+    const f = await fixture(db);
+    const h = harness(f);
+    await h.submit({ gaps: [GAP], gapClauses: [{ gap: 0, criterionClause: CLAUSE }] });
+    const input = { decidingSessionId: f.coordinatorSessionId, evidenceRevision: '1', decision: 'CONFIRM' as const };
+    const owner = { type: CreatorType.USER, id: f.ownerId } as const;
+    const inTheApp = { door: 'USER' as const, userId: f.ownerId };
+
+    const refusals = [
+      // The runner's door, which passes no principal.
+      () => service.decide(f.ownerId, f.taskId, { type: CreatorType.AGENT, id: f.workspaceId }, { ...input, acceptUnproven: true }),
+      // The app's door carrying an agent session's header.
+      () => service.decide(f.ownerId, f.taskId, owner, { ...input, acceptUnproven: true },
+        { ...inTheApp, actingSessionId: f.coordinatorSessionId }),
+      // The owner, without saying so.
+      () => service.decide(f.ownerId, f.taskId, owner, input, inTheApp),
+    ];
+    for (const run of refusals) {
+      assert.equal((await refusalOf(run)).code, 'EVIDENCE_JUDGMENT_GAP_WITHOUT_FOLLOW_UP');
+    }
+    assert.equal(await h.decisions(), 0);
+
+    const accepted = await service.decide(f.ownerId, f.taskId, owner, { ...input, acceptUnproven: true }, inTheApp);
+    assert.equal(accepted.decision, 'CONFIRM');
+    assert.equal(await h.status(), TaskStatus.DONE);
+  });
+
+  await t.test('accepting does not excuse a named follow-up that is gone', async () => {
+    const f = await fixture(db);
+    const h = harness(f);
+    await h.submit({
+      gaps: [GAP],
+      gapClauses: [{ gap: 0, criterionClause: CLAUSE, followUpTaskId: uuidToBase62(f.followUpId) }],
+    });
+    await db.task.delete({ where: { id: f.followUpId } });
+    const refused = await refusalOf(() => service.decide(
+      f.ownerId, f.taskId, { type: CreatorType.USER, id: f.ownerId },
+      { decidingSessionId: f.coordinatorSessionId, evidenceRevision: '1', decision: 'CONFIRM', acceptUnproven: true },
+      { door: 'USER', userId: f.ownerId },
+    ));
+    assert.equal(refused.code, 'EVIDENCE_JUDGMENT_GAP_WITHOUT_FOLLOW_UP');
   });
 
   await t.test('a plain-text gap does not block CONFIRM', async () => {

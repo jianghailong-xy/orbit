@@ -29,13 +29,14 @@ struct ConditionCommandBox: View {
 /// and re-arm lines, the rule in words — and How it checks — interval and runner, the command, when it was approved.
 struct ConditionBlocksView: View {
     @Environment(\.l10n) private var l10n
+    @Environment(AppModel.self) private var app: AppModel?
     let condition: ConditionView
     let timezone: String
     let now: Date
 
     var body: some View {
         let block = ConditionDisplay.conditionBlock(condition, now: now, l10n: l10n)
-        let checks = ConditionDisplay.checksBlock(condition, timezone: timezone, l10n: l10n)
+        let checks = ConditionDisplay.checksBlock(condition, timezone: timezone, l10n: l10n, reader: app?.teamReader)
         VStack(alignment: .leading, spacing: 14) {
             section(l10n.t(CC.conditionSection)) {
                 VStack(alignment: .leading, spacing: 8) {

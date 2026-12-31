@@ -113,9 +113,12 @@ struct LandingCandidateReceiptView: View {
     var onAnswer: ((Int) -> Void)? = nil
     /// E2's "It's safe · let agents continue" (`POST …/clear-injection`), drawn only when `ownerActions.clearInjection`.
     var onClearInjection: (() -> Void)? = nil
+    /// Closes the Details sheet once a session is opened from it: beside a conversation the card stays, and so would the sheet.
+    var onLeave: (() -> Void)? = nil
 
     @Environment(\.openURL) private var openURL
     @Environment(\.l10n) private var l10n
+    @Environment(AppModel.self) private var app: AppModel?
     /// The card's words in the reader's language.
     private var inline: InlineLandingCopy.Words { InlineLandingCopy.Words(l10n) }
     private var review: OwnerReviewLandingCopy.Words { OwnerReviewLandingCopy.Words(l10n) }
@@ -239,6 +242,8 @@ struct LandingCandidateReceiptView: View {
             }
             if let plan = candidate.plan {
                 policyAgentTurn1Box(plan)
+            } else if let sessionId = candidate.planningSessionId {
+                policyAgentPlanningRow(sessionId)
             }
             if let gateSummary = candidate.gateSummary, !gateSummary.isEmpty, candidate.gateVerdict != nil {
                 policyAgentTurn2Box(summary: gateSummary, verdict: candidate.gateVerdict)
@@ -427,7 +432,8 @@ struct LandingCandidateReceiptView: View {
                     onDecline: onDecline,
                     onCancel: onCancel,
                     onAnswer: onAnswer,
-                    onClearInjection: onClearInjection)
+                    onClearInjection: onClearInjection,
+                    onLeave: { detailsOpen = false })
                     .padding(16)
             }
         }
@@ -493,6 +499,8 @@ struct LandingCandidateReceiptView: View {
             }
             if let plan = candidate.plan {
                 compactPolicyDrillInRow(plan)
+            } else if let sessionId = candidate.planningSessionId {
+                policyAgentPlanningRow(sessionId)
             }
             if let skipped = candidate.plan?.explicitlySkipped, !skipped.isEmpty {
                 compactSkippedDrillInRow(skipped)
@@ -711,82 +719,86 @@ struct LandingCandidateReceiptView: View {
         let baseline = OwnerReviewLanding.baselineLine(for: step, l10n: l10n)
         let ownLine = step.status.isRed || step.fromHardGuardrail || step.quiet || baseline != nil
         let subtitle = waitLine ?? baseline ?? InlineLandingCompact.compactStepSubtitle(step, l10n: l10n)
-        return HStack(alignment: .top, spacing: 8) {
-            stepStatusGlyph(step, noResult: noResult, l10n: l10n)
-                .frame(width: 16, alignment: .center)
-                .padding(.top, 2)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(step.name)
-                        .font(.orbitSubtext.weight(.semibold))
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 4)
-                    HStack(spacing: 6) {
-                        if step.status == .reused {
-                            Text(audit.reusedTag)
-                                .font(.orbitMeta)
-                                .foregroundStyle(.secondary)
-                        } else if !waits, let dur = InlineLandingCopy.stepDuration(step, now: now, l10n: l10n) {
-                            Text(dur)
-                                .font(.orbitMeta)
-                                .foregroundStyle(step.status == .running ? Color.accentColor : Color.secondary)
-                                .monospacedDigit()
+        return LandingStepOpener(
+            step: step, landingSessionId: candidate.landingSessionId,
+            fill: isActiveHighlight ? Color.accentColor.opacity(0.04)
+                : needsDecision && folded ? Color.orange.opacity(0.06) : Color.clear
+        ) {
+            HStack(alignment: .top, spacing: 8) {
+                stepStatusGlyph(step, noResult: noResult, l10n: l10n)
+                    .frame(width: 16, alignment: .center)
+                    .padding(.top, 2)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(step.name)
+                            .font(.orbitSubtext.weight(.semibold))
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 4)
+                        HStack(spacing: 6) {
+                            if step.status == .reused {
+                                Text(audit.reusedTag)
+                                    .font(.orbitMeta)
+                                    .foregroundStyle(.secondary)
+                            } else if !waits, let dur = InlineLandingCopy.stepDuration(step, now: now, l10n: l10n) {
+                                Text(dur)
+                                    .font(.orbitMeta)
+                                    .foregroundStyle(step.status == .running ? Color.accentColor : Color.secondary)
+                                    .monospacedDigit()
+                            }
+                            stepTrailingLink(step)
                         }
-                        stepTrailingLink(step)
                     }
-                }
-                HStack(spacing: 5) {
-                    Text(step.kind == .agentCheck ? inline.badgeAgent : inline.badgeShell)
-                        .font(.orbitMicroLabel.weight(.bold))
-                        .foregroundStyle(step.kind == .agentCheck ? Color.purple : Color.secondary)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1.5)
-                        .background((step.kind == .agentCheck ? Color.purple : Color.secondary).opacity(0.12),
-                                    in: RoundedRectangle(cornerRadius: 4))
-                    if needsDecision { needsDecisionCapsule(l10n) }
-                    if step.status == .fastCarried { fastCarriedStepCapsule(l10n) }
-                    if step.status == .preexisting { onMainCapsule(l10n) }
-                    LandingSandboxBadge(step: step, detailed: false)
-                    if step.fromHardGuardrail {
-                        Text(inline.hardGuardrailBadge)
-                            .font(.orbitMicro.weight(.semibold))
+                    HStack(spacing: 5) {
+                        Text(step.kind == .agentCheck ? inline.badgeAgent : inline.badgeShell)
+                            .font(.orbitMicroLabel.weight(.bold))
+                            .foregroundStyle(step.kind == .agentCheck ? Color.purple : Color.secondary)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background((step.kind == .agentCheck ? Color.purple : Color.secondary).opacity(0.12),
+                                        in: RoundedRectangle(cornerRadius: 4))
+                        if needsDecision { needsDecisionCapsule(l10n) }
+                        if step.status == .fastCarried { fastCarriedStepCapsule(l10n) }
+                        if step.status == .preexisting { onMainCapsule(l10n) }
+                        LandingSandboxBadge(step: step, detailed: false)
+                        if step.fromHardGuardrail {
+                            Text(inline.hardGuardrailBadge)
+                                .font(.orbitMicro.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 5).padding(.vertical, 1.5)
+                                .background(Color.secondary.opacity(0.12), in: Capsule())
+                        }
+                        if step.quiet {
+                            Text(inline.quietLabel(seconds: step.quietSeconds))
+                                .font(.orbitMicroLabel.weight(.semibold))
+                                .foregroundStyle(.orange)
+                                .padding(.horizontal, 5).padding(.vertical, 1.5)
+                                .background(Color.orange.opacity(0.14), in: Capsule())
+                        }
+                        if !needsDecision, noResult == nil,
+                           let detail = subtitle, !detail.isEmpty, !ownLine {
+                            Text(detail)
+                                .font(step.kind == .shell && step.summary == nil && !waits ? .orbitMono : .orbitMeta)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                    if InlineLandingCopy.stepLeftWithoutResult(step) {
+                        noResultStepDetail(line: noResult, note: step.summary, l10n: l10n)
+                            .font(.orbitLabel)
                             .foregroundStyle(.secondary)
-                            .padding(.horizontal, 5).padding(.vertical, 1.5)
-                            .background(Color.secondary.opacity(0.12), in: Capsule())
-                    }
-                    if step.quiet {
-                        Text(inline.quietLabel(seconds: step.quietSeconds))
-                            .font(.orbitMicroLabel.weight(.semibold))
-                            .foregroundStyle(.orange)
-                            .padding(.horizontal, 5).padding(.vertical, 1.5)
-                            .background(Color.orange.opacity(0.14), in: Capsule())
-                    }
-                    if !needsDecision, noResult == nil,
-                       let detail = subtitle, !detail.isEmpty, !ownLine {
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else if let detail = subtitle, !detail.isEmpty, ownLine {
                         Text(detail)
-                            .font(step.kind == .shell && step.summary == nil && !waits ? .orbitMono : .orbitMeta)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                            .font(step.kind == .shell && step.summary == nil ? .orbitMono : .orbitLabel)
+                            .foregroundStyle(step.status.isRed ? Color.red : Color.secondary)
+                            .lineLimit(step.status.isRed ? 3 : 1)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                }
-                if InlineLandingCopy.stepLeftWithoutResult(step) {
-                    noResultStepDetail(line: noResult, note: step.summary, l10n: l10n)
-                        .font(.orbitLabel)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else if let detail = subtitle, !detail.isEmpty, ownLine {
-                    Text(detail)
-                        .font(step.kind == .shell && step.summary == nil ? .orbitMono : .orbitLabel)
-                        .foregroundStyle(step.status.isRed ? Color.red : Color.secondary)
-                        .lineLimit(step.status.isRed ? 3 : 1)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(isActiveHighlight ? Color.accentColor.opacity(0.04)
-                    : needsDecision && folded ? Color.orange.opacity(0.06) : Color.clear)
     }
 
     private func compactTurn2Box(summary: String, verdict: GateVerdict?) -> some View {
@@ -992,7 +1004,7 @@ struct LandingCandidateReceiptView: View {
     }
 
     private var headerTitle: String {
-        if isDeclined { return OwnerReviewLanding.declinedTitle(candidate, now: now, l10n: l10n) }
+        if isDeclined { return OwnerReviewLanding.declinedTitle(candidate, now: now, l10n: l10n, reader: app?.teamReader) }
         if isAgentsFixing { return review.agentsFixingTitle }
         let count = max(candidate.sourceTaskIds.count, candidate.sourceCommits.count)
         if let reviewMode { return OwnerReviewLanding.title(reviewMode, branch: branch, taskCount: count, l10n: l10n) }
@@ -1125,6 +1137,27 @@ struct LandingCandidateReceiptView: View {
         .accessibilityIdentifier("landing-smart-catchup-banner")
     }
 
+    /// The Policy Agent while it is still writing the plan: nothing to read yet, but its session is live.
+    private func policyAgentPlanningRow(_ sessionId: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "sparkle").font(.orbitMeta.weight(.bold)).foregroundStyle(.purple)
+            Text(inline.policyAgentIndependentGate)
+                .font(.orbitMeta.weight(.bold))
+                .foregroundStyle(.purple)
+                .lineLimit(1)
+            Spacer(minLength: 6)
+            Button("\(inline.watchLink) ›") { openSession(sessionId) }
+                .buttonStyle(.borderless)
+                .font(.orbitMeta.weight(.semibold))
+                .foregroundStyle(.purple)
+                .accessibilityIdentifier("landing-policy-watch-link")
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.purple.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.purple.opacity(0.22), lineWidth: 1))
+    }
+
     private func policyAgentTurn1Box(_ plan: ProjectLandingPlan) -> some View {
         let verifiedWiki = plan.wikiSourcesUsed.filter(\.verified)
         return VStack(alignment: .leading, spacing: 6) {
@@ -1232,68 +1265,72 @@ struct LandingCandidateReceiptView: View {
         let waits = waitLine != nil
         let noResult = InlineLandingCopy.noResultLine(for: step, candidate: candidate, hasCoordinator: hasCoordinator, l10n: l10n)
         let needsDecision = InlineLandingCopy.stepLeftWithoutResult(step) && noResult == nil
-        return HStack(alignment: .top, spacing: 8) {
-            stepStatusGlyph(step, noResult: noResult, l10n: l10n)
-                .frame(width: 16, alignment: .center)
-                .padding(.top, 2)
-            Text(step.kind == .agentCheck ? inline.badgeAgent : inline.badgeShell)
-                .font(.orbitMicroLabel.weight(.bold))
-                .foregroundStyle(step.kind == .agentCheck ? Color.purple : Color.secondary)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background((step.kind == .agentCheck ? Color.purple : Color.secondary).opacity(0.12),
-                            in: RoundedRectangle(cornerRadius: 4))
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(step.name)
-                        .font(.orbitSubtext.weight(.semibold))
-                        .fixedSize(horizontal: false, vertical: true)
-                    if needsDecision { needsDecisionCapsule(l10n) }
-                    if step.status == .fastCarried { fastCarriedStepCapsule(l10n) }
-                    if step.status == .preexisting { onMainCapsule(l10n) }
-                    LandingSandboxBadge(step: step, detailed: true)
-                    if step.fromHardGuardrail {
-                        Text(inline.hardGuardrailBadge)
-                            .font(.orbitMicro.weight(.semibold))
+        return LandingStepOpener(
+            step: step, landingSessionId: candidate.landingSessionId,
+            fill: needsDecision && folded ? Color.orange.opacity(0.06) : Color.clear
+        ) {
+            HStack(alignment: .top, spacing: 8) {
+                stepStatusGlyph(step, noResult: noResult, l10n: l10n)
+                    .frame(width: 16, alignment: .center)
+                    .padding(.top, 2)
+                Text(step.kind == .agentCheck ? inline.badgeAgent : inline.badgeShell)
+                    .font(.orbitMicroLabel.weight(.bold))
+                    .foregroundStyle(step.kind == .agentCheck ? Color.purple : Color.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background((step.kind == .agentCheck ? Color.purple : Color.secondary).opacity(0.12),
+                                in: RoundedRectangle(cornerRadius: 4))
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(step.name)
+                            .font(.orbitSubtext.weight(.semibold))
+                            .fixedSize(horizontal: false, vertical: true)
+                        if needsDecision { needsDecisionCapsule(l10n) }
+                        if step.status == .fastCarried { fastCarriedStepCapsule(l10n) }
+                        if step.status == .preexisting { onMainCapsule(l10n) }
+                        LandingSandboxBadge(step: step, detailed: true)
+                        if step.fromHardGuardrail {
+                            Text(inline.hardGuardrailBadge)
+                                .font(.orbitMicro.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 5).padding(.vertical, 1)
+                                .background(Color.secondary.opacity(0.12), in: Capsule())
+                        }
+                        if step.quiet {
+                            Text(inline.quietLabel(seconds: step.quietSeconds))
+                                .font(.orbitMicroLabel.weight(.semibold))
+                                .foregroundStyle(.orange)
+                                .padding(.horizontal, 6).padding(.vertical, 1)
+                                .background(Color.orange.opacity(0.14), in: Capsule())
+                        }
+                    }
+                    if InlineLandingCopy.stepLeftWithoutResult(step) {
+                        noResultStepDetail(line: noResult, note: step.summary, l10n: l10n)
+                            .font(.orbitLabel)
                             .foregroundStyle(.secondary)
-                            .padding(.horizontal, 5).padding(.vertical, 1)
-                            .background(Color.secondary.opacity(0.12), in: Capsule())
-                    }
-                    if step.quiet {
-                        Text(inline.quietLabel(seconds: step.quietSeconds))
-                            .font(.orbitMicroLabel.weight(.semibold))
-                            .foregroundStyle(.orange)
-                            .padding(.horizontal, 6).padding(.vertical, 1)
-                            .background(Color.orange.opacity(0.14), in: Capsule())
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else if let detail = waitLine ?? OwnerReviewLanding.baselineLine(for: step, l10n: l10n) ?? stepSubtitle(step), !detail.isEmpty {
+                        Text(detail)
+                            .font(step.kind == .shell && step.summary == nil && !waits ? .orbitMono : .orbitLabel)
+                            .foregroundStyle(step.status.isRed ? Color.red : Color.secondary)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                if InlineLandingCopy.stepLeftWithoutResult(step) {
-                    noResultStepDetail(line: noResult, note: step.summary, l10n: l10n)
-                        .font(.orbitLabel)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else if let detail = waitLine ?? OwnerReviewLanding.baselineLine(for: step, l10n: l10n) ?? stepSubtitle(step), !detail.isEmpty {
-                    Text(detail)
-                        .font(step.kind == .shell && step.summary == nil && !waits ? .orbitMono : .orbitLabel)
-                        .foregroundStyle(step.status.isRed ? Color.red : Color.secondary)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 6)
+                HStack(spacing: 6) {
+                    if !waits, let dur = InlineLandingCopy.stepDuration(step, now: now, l10n: l10n) {
+                        Text(dur)
+                            .font(.orbitMeta)
+                            .foregroundStyle(step.status == .running ? Color.accentColor : Color.secondary)
+                            .monospacedDigit()
+                    }
+                    stepTrailingLink(step)
                 }
             }
-            Spacer(minLength: 6)
-            HStack(spacing: 6) {
-                if !waits, let dur = InlineLandingCopy.stepDuration(step, now: now, l10n: l10n) {
-                    Text(dur)
-                        .font(.orbitMeta)
-                        .foregroundStyle(step.status == .running ? Color.accentColor : Color.secondary)
-                        .monospacedDigit()
-                }
-                stepTrailingLink(step)
-            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(needsDecision && folded ? Color.orange.opacity(0.06) : Color.clear)
     }
 
     private func stepSubtitle(_ step: ProjectLandingPlanStep) -> String? {
@@ -1425,6 +1462,7 @@ struct LandingCandidateReceiptView: View {
     }
 
     private func openSession(_ id: String) {
+        onLeave?()
         if let url = URL(string: "orbit-session:\(PublicID.toPublic(id))") {
             openURL(url)
         }
@@ -1781,94 +1819,98 @@ struct LandingCandidateAuditSheet: View {
     private func sheetStepRow(_ step: ProjectLandingPlanStep) -> some View {
         let noResult = InlineLandingCopy.noResultLine(for: step, candidate: candidate, hasCoordinator: hasCoordinator, l10n: l10n)
         let needsDecision = InlineLandingCopy.stepLeftWithoutResult(step) && noResult == nil
-        return HStack(alignment: .top, spacing: 8) {
-            stepStatusGlyph(step, noResult: noResult, l10n: l10n)
-                .frame(width: 16, alignment: .center)
-                .padding(.top, 2)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(step.name)
-                        .font(.orbitSubtext.weight(.semibold))
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 4)
-                    HStack(spacing: 6) {
-                        if step.status == .reused {
-                            Text(audit.reusedTag)
-                                .font(.orbitMeta)
-                                .foregroundStyle(.secondary)
-                        } else if let dur = InlineLandingCopy.stepDuration(step, now: now, l10n: l10n) {
-                            Text(dur)
-                                .font(.orbitMeta)
-                                .foregroundStyle(step.status == .running ? Color.accentColor : Color.secondary)
-                                .monospacedDigit()
-                        }
-                        if step.kind == .agentCheck, let verifierId = step.verifierSessionId, !verifierId.isEmpty {
-                            let label = step.status == .running
-                                ? inline.watchLink
-                                : (step.status == .failed && !step.evidenceFileIds.isEmpty
-                                   ? inline.screenshotLink
-                                   : inline.reportLink)
-                            Button("\(label) ›") {
-                                dismiss()
-                                onOpenSession(verifierId)
+        return LandingStepOpener(
+            step: step, landingSessionId: candidate.landingSessionId,
+            fill: step.status == .running ? Color.accentColor.opacity(0.04) : Color.clear
+        ) {
+            HStack(alignment: .top, spacing: 8) {
+                stepStatusGlyph(step, noResult: noResult, l10n: l10n)
+                    .frame(width: 16, alignment: .center)
+                    .padding(.top, 2)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(step.name)
+                            .font(.orbitSubtext.weight(.semibold))
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 4)
+                        HStack(spacing: 6) {
+                            if step.status == .reused {
+                                Text(audit.reusedTag)
+                                    .font(.orbitMeta)
+                                    .foregroundStyle(.secondary)
+                            } else if let dur = InlineLandingCopy.stepDuration(step, now: now, l10n: l10n) {
+                                Text(dur)
+                                    .font(.orbitMeta)
+                                    .foregroundStyle(step.status == .running ? Color.accentColor : Color.secondary)
+                                    .monospacedDigit()
                             }
-                            .buttonStyle(.borderless)
-                            .font(.orbitMeta.weight(.semibold))
+                            if step.kind == .agentCheck, let verifierId = step.verifierSessionId, !verifierId.isEmpty {
+                                let label = step.status == .running
+                                    ? inline.watchLink
+                                    : (step.status == .failed && !step.evidenceFileIds.isEmpty
+                                       ? inline.screenshotLink
+                                       : inline.reportLink)
+                                Button("\(label) ›") {
+                                    dismiss()
+                                    onOpenSession(verifierId)
+                                }
+                                .buttonStyle(.borderless)
+                                .font(.orbitMeta.weight(.semibold))
+                            }
                         }
                     }
-                }
-                HStack(spacing: 5) {
-                    Text(step.kind == .agentCheck ? inline.badgeAgent : inline.badgeShell)
-                        .font(.orbitMicroLabel.weight(.bold))
-                        .foregroundStyle(step.kind == .agentCheck ? Color.purple : Color.secondary)
-                        .padding(.horizontal, 5).padding(.vertical, 1.5)
-                        .background((step.kind == .agentCheck ? Color.purple : Color.secondary).opacity(0.12),
-                                    in: RoundedRectangle(cornerRadius: 4))
-                    if needsDecision { needsDecisionCapsule(l10n) }
-                    if step.status == .fastCarried { fastCarriedStepCapsule(l10n) }
-                    if step.status == .preexisting { onMainCapsule(l10n) }
-                    LandingSandboxBadge(step: step, detailed: true)
-                    if step.fromHardGuardrail {
-                        Text(inline.hardGuardrailBadge)
-                            .font(.orbitMicro.weight(.semibold))
+                    HStack(spacing: 5) {
+                        Text(step.kind == .agentCheck ? inline.badgeAgent : inline.badgeShell)
+                            .font(.orbitMicroLabel.weight(.bold))
+                            .foregroundStyle(step.kind == .agentCheck ? Color.purple : Color.secondary)
+                            .padding(.horizontal, 5).padding(.vertical, 1.5)
+                            .background((step.kind == .agentCheck ? Color.purple : Color.secondary).opacity(0.12),
+                                        in: RoundedRectangle(cornerRadius: 4))
+                        if needsDecision { needsDecisionCapsule(l10n) }
+                        if step.status == .fastCarried { fastCarriedStepCapsule(l10n) }
+                        if step.status == .preexisting { onMainCapsule(l10n) }
+                        LandingSandboxBadge(step: step, detailed: true)
+                        if step.fromHardGuardrail {
+                            Text(inline.hardGuardrailBadge)
+                                .font(.orbitMicro.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 5).padding(.vertical, 1.5)
+                                .background(Color.secondary.opacity(0.12), in: Capsule())
+                        }
+                        if step.quiet {
+                            Text(inline.quietLabel(seconds: step.quietSeconds))
+                                .font(.orbitMicroLabel.weight(.semibold))
+                                .foregroundStyle(.orange)
+                                .padding(.horizontal, 5).padding(.vertical, 1.5)
+                                .background(Color.orange.opacity(0.14), in: Capsule())
+                        }
+                    }
+                    if step.kind == .shell, let image = step.spec?.sandbox?.image {
+                        // A phone has no hover, so the full reference gets its own line here.
+                        Text(image)
+                            .font(.orbitMono)
                             .foregroundStyle(.secondary)
-                            .padding(.horizontal, 5).padding(.vertical, 1.5)
-                            .background(Color.secondary.opacity(0.12), in: Capsule())
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    if step.quiet {
-                        Text(inline.quietLabel(seconds: step.quietSeconds))
-                            .font(.orbitMicroLabel.weight(.semibold))
-                            .foregroundStyle(.orange)
-                            .padding(.horizontal, 5).padding(.vertical, 1.5)
-                            .background(Color.orange.opacity(0.14), in: Capsule())
+                    if InlineLandingCopy.stepLeftWithoutResult(step) {
+                        noResultStepDetail(line: noResult, note: step.summary, l10n: l10n)
+                            .font(.orbitLabel)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else if let detail = OwnerReviewLanding.waitLine(for: step, candidate: candidate, folded: reviewMode != nil, l10n: l10n)
+                                ?? OwnerReviewLanding.baselineLine(for: step, l10n: l10n) ?? InlineLandingCompact.compactStepSubtitle(step, l10n: l10n),
+                              !detail.isEmpty {
+                        Text(detail)
+                            .font(step.kind == .shell && step.summary == nil ? .orbitMono : .orbitLabel)
+                            .foregroundStyle(step.status.isRed ? Color.red : Color.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                }
-                if step.kind == .shell, let image = step.spec?.sandbox?.image {
-                    // A phone has no hover, so the full reference gets its own line here.
-                    Text(image)
-                        .font(.orbitMono)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if InlineLandingCopy.stepLeftWithoutResult(step) {
-                    noResultStepDetail(line: noResult, note: step.summary, l10n: l10n)
-                        .font(.orbitLabel)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else if let detail = OwnerReviewLanding.waitLine(for: step, candidate: candidate, folded: reviewMode != nil, l10n: l10n)
-                            ?? OwnerReviewLanding.baselineLine(for: step, l10n: l10n) ?? InlineLandingCompact.compactStepSubtitle(step, l10n: l10n),
-                          !detail.isEmpty {
-                    Text(detail)
-                        .font(step.kind == .shell && step.summary == nil ? .orbitMono : .orbitLabel)
-                        .foregroundStyle(step.status.isRed ? Color.red : Color.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .background(step.status == .running ? Color.accentColor.opacity(0.04) : Color.clear)
     }
 
     @ViewBuilder
@@ -2653,7 +2695,7 @@ extension LandingCandidateReceiptView {
                 Image(systemName: "minus.circle")
                     .font(.orbitSubtext)
                     .foregroundStyle(.secondary)
-                Text(OwnerReviewLanding.declinedTitle(candidate, now: now, l10n: l10n))
+                Text(OwnerReviewLanding.declinedTitle(candidate, now: now, l10n: l10n, reader: app?.teamReader))
                     .font(.orbitSubtext.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)

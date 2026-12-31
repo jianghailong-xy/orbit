@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
+import { ACCOUNT_HEADER } from '../../lib/accounts';
 import { resolve } from 'node:path';
 import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { managedRunnerDisplay, type GuideActionCard, type GuideCheck, type GuideCheckOffer, type GuideFeedbackCard, type HelpAskConversation, type HelpAskList, type HelpAskMessage, type HelpAskStuck, type HelpArticleMeta, type HelpIndex, type ManagedRunnerStatus } from '@orbit/shared';
+import { managedRunnerDisplay, type GuideActionCard, type GuideCheck, type GuideCheckOffer, type GuideFeedbackCard, type GuideReplyCard, type HelpAskConversation, type HelpAskList, type HelpAskMessage, type HelpAskStuck, type HelpArticleMeta, type HelpIndex, type ManagedRunnerStatus } from '@orbit/shared';
 import { HelpDrawerProvider, useHelpDrawer } from '../../lib/helpDrawer';
 import { GuideProvider, useGuide, type GuideAt } from '../../lib/guide';
 import { rightSlot, useSlotOccupant } from '../../lib/rightSlot';
@@ -57,11 +58,11 @@ const INDEX: HelpIndex = {
 const AT = '2026-11-26T10:00:00.000Z';
 const said = (role: HelpAskMessage['role'], text: string, error?: string): HelpAskMessage => ({ role, text, at: AT, ...(error ? { error } : {}) });
 /** The Ask GET /api/help/ask/s-ask answers with. */
-let conversation: HelpAskConversation = { id: 's-ask', title: '', page: null, status: 'answered', messages: [], createdAt: AT, checks: [], actions: [], feedback: [] };
-const otherConversation: HelpAskConversation = { id: 'other-ask', title: 'Other question', page: null, status: 'answered', messages: [said('user', 'Other question'), said('assistant', 'Other answer.')], createdAt: AT, checks: [], actions: [], feedback: [] };
+let conversation: HelpAskConversation = { id: 's-ask', title: '', page: null, status: 'answered', messages: [], createdAt: AT, checks: [], actions: [], feedback: [], replies: [] };
+const otherConversation: HelpAskConversation = { id: 'other-ask', title: 'Other question', page: null, status: 'answered', messages: [said('user', 'Other question'), said('assistant', 'Other answer.')], createdAt: AT, checks: [], actions: [], feedback: [], replies: [] };
 let historyList: HelpAskList = { questions: [] };
 const ask = (messages: HelpAskMessage[], status: HelpAskConversation['status'] = 'answered', checks: GuideCheck[] = []) => {
-  conversation = { id: 's-ask', title: messages[0]?.text ?? '', page: null, status, messages, createdAt: AT, checks, actions: [], feedback: [] };
+  conversation = { id: 's-ask', title: messages[0]?.text ?? '', page: null, status, messages, createdAt: AT, checks, actions: [], feedback: [], replies: [] };
 };
 /** What a case's own doors answer, before the stand-in server's: a status and a body, or null to pass. */
 let doors: (url: string, init?: RequestInit) => [number, unknown] | null = () => null;
@@ -246,8 +247,9 @@ async function resolveHeldPost(status = 201) {
 
 const pane = () => container.querySelector<HTMLElement>('[data-help-pane="ask"]')!;
 const where = () => container.querySelector<HTMLElement>('[data-testid="where"]')!.dataset;
+/** Anywhere on the page: the past conversations are a card outside the panel. */
 const button = (name: string) =>
-  [...container.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === name || b.getAttribute('aria-label') === name);
+  [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === name || b.getAttribute('aria-label') === name);
 
 describe('a new question (board 02 ①)', () => {
   it('suggestions from the page and its errors, the page chip, read-only until approved, and asking: no machine to pick', async () => {
@@ -489,14 +491,14 @@ describe('Still stuck (board 02 ② right frame, side note 5)', () => {
   });
 });
 
-describe('the Send feedback card (guide-in-ask board 08)', () => {
+describe('the Send feedback card (guide-in-ask boards 08 and 09)', () => {
   // A card's unsent edits outlive the panel, so each test has a card of its own.
   let DRAFT: GuideFeedbackCard;
   let SEND: string;
   let card = 0;
   beforeEach(() => {
     DRAFT = {
-      id: `f-${++card}`, state: 'offered', feedback: 'bug', title: 'Merge spins', report: 'What happened\nIt spins', to: { name: 'Alex Li', self: false }, sentAt: null, taskId: null,
+      id: `f-${++card}`, state: 'offered', feedback: 'bug', title: 'Merge spins', report: 'What happened\nIt spins', attachmentIds: [], receivable: true, sentAt: null, status: null, updates: [],
     };
     SEND = `/api/help/ask/s-ask/feedback/${DRAFT.id}`;
   });
@@ -526,11 +528,11 @@ describe('the Send feedback card (guide-in-ask board 08)', () => {
     offered(DRAFT);
     doors = (url) => {
       if (url !== SEND) return null;
-      conversation = { ...conversation, feedback: [{ ...DRAFT, state: 'sent', feedback: 'request', title: 'Merge never ends', sentAt: AT }] };
+      conversation = { ...conversation, feedback: [{ ...DRAFT, state: 'sent', feedback: 'request', title: 'Merge never ends', sentAt: AT, status: 'new' }] };
       return [200, conversation];
     };
     await mount('/', { askSession: 's-ask' });
-    for (const words of ['Send feedback', 'Drafted by the assistant', 'Goes to Alex Li, as a task', "Your name and email, and Orbit's version", 'The page: Session', 'Only this report, not the conversation']) {
+    for (const words of ['Send feedback', 'Drafted by the assistant', 'Goes to the admins of this Orbit', "Your name and email, and Orbit's version", 'The page: Session', 'Only this report, not the conversation']) {
       expect(feedback()!.textContent).toContain(words);
     }
     expect(posts).toEqual([]);
@@ -542,8 +544,7 @@ describe('the Send feedback card (guide-in-ask board 08)', () => {
     await press('Confirm and send');
     expect(posts).toEqual([{ url: SEND, body: { feedback: 'request', title: 'Merge never ends', report: 'It never ends', includePage: false } }]);
     expect(feedback()!.dataset.guideFeedback).toBe('sent');
-    expect(feedback()!.textContent).toContain('✓ Sent to Alex Li');
-    expect(feedback()!.textContent).toContain('Feature request: Merge never ends');
+    expect(feedback()!.textContent).toContain('Your feature request' + 'Merge never ends' + 'Sent');
     await press('Show what was sent');
     expect(feedback()!.querySelector('pre')!.textContent).toBe('What happened\nIt spins');
   });
@@ -581,24 +582,138 @@ describe('the Send feedback card (guide-in-ask board 08)', () => {
     expect(posts).toHaveLength(2);
   });
 
-  it('kept by the server but not sent, it shows the saved words and sends them again', async () => {
-    offered({ ...DRAFT, state: 'saved', title: 'Saved title' });
+  it('carries the images of the conversation, but for those left out', async () => {
+    offered({ ...DRAFT, attachmentIds: ['img-1', 'img-2'] });
     await mount('/', { askSession: 's-ask' });
-    expect(feedback()!.querySelector('[role="alert"]')!.textContent).toBe("Couldn't send it. Your report is saved; try again.");
-    expect(feedback()!.textContent).toContain('Bug: Saved title');
-    expect([...feedback()!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Dismiss', 'Try again']);
-    await press('Try again');
-    expect(posts.map((p) => p.url)).toEqual([SEND]);
+    const remove = () => feedback()!.querySelectorAll<HTMLButtonElement>('[aria-label="Leave this image out"]');
+    expect(remove()).toHaveLength(2);
+    expect(feedback()!.textContent).toContain('Only this report and its images, not the conversation');
+    await click(remove()[0]);
+    await press('Confirm and send');
+    expect((posts[0].body as { attachmentIds: string[] }).attachmentIds).toEqual(['img-2']);
   });
 
-  it("an admin's own goes to their tasks, and links to it once saved there", async () => {
-    offered({ ...DRAFT, to: { name: 'Alex Li', self: true } });
+  const thread = () => [...feedback()!.querySelectorAll('.feedback-said, .feedback-event')].map((row) => (row.querySelector('.feedback-said-words') ?? row.querySelector('.feedback-status'))!.textContent);
+
+  it('shows the unread updates oldest first, marked new, folds the read ones, and says once that they were read', async () => {
+    offered({ ...DRAFT, state: 'sent', sentAt: AT, status: 'resolved', updates: [
+      { id: 'u-1', note: 'In the next update.', status: 'planned', sender: false, by: 'Alex Li', agent: false, at: AT, read: true },
+      { id: 'u-2', note: 'Found the cause.', status: null, sender: false, by: 'Alex Li', agent: true, at: AT, read: false },
+      { id: 'u-3', note: null, status: 'resolved', sender: false, by: 'Alex Li', agent: true, at: AT, read: false },
+    ] });
+    doors = (url) => {
+      if (!url.endsWith('/read')) return null;
+      conversation = { ...conversation, feedback: conversation.feedback!.map((sent) => ({ ...sent, updates: sent.updates.map((update) => ({ ...update, read: true })) })) };
+      return [200, {}];
+    };
     await mount('/', { askSession: 's-ask' });
-    expect(feedback()!.textContent).toContain('Goes to your own tasks');
-    doors = (url) => (url === SEND ? [200, { ...conversation, feedback: [{ ...DRAFT, state: 'sent', to: { name: 'Alex Li', self: true }, sentAt: AT, taskId: 't-1' }] }] : null);
-    await press('Confirm and send');
-    expect(feedback()!.textContent).toContain('✓ Saved to your tasks');
-    expect(feedback()!.querySelector('a')!.getAttribute('href')).toBe('/tasks/t-1');
+    expect(feedback()!.textContent).toContain('Your bug report' + 'Merge spins' + 'Resolved');
+    expect(thread()).toEqual(['Found the cause.', 'Resolved']);
+    expect(feedback()!.textContent).not.toContain('Alex Li');
+    expect(pane().textContent).not.toContain('Did this answer it?');
+    expect(posts.map((post) => post.url)).toEqual([`${SEND}/updates/u-3/read`]);
+    // Read, the marks stay while the person is reading.
+    await press('Show 1 earlier message');
+    expect(thread()).toEqual(['In the next update.', 'Planned', 'Found the cause.', 'Resolved']);
+    expect(feedback()!.querySelectorAll('.feedback-new')).toHaveLength(2);
+  });
+
+  it('shows only the newest once all are read, with the reply it answers', async () => {
+    const read = { status: null, sender: false, by: 'Alex Li', agent: true, at: AT, read: true };
+    offered({ ...DRAFT, state: 'sent', sentAt: AT, status: 'planned', updates: [
+      { ...read, id: 'u-1', note: 'First.' }, { ...read, id: 'u-2', note: 'Mine.', sender: true, read: false }, { ...read, id: 'u-3', note: 'Third.' },
+    ] });
+    await mount('/', { askSession: 's-ask' });
+    expect(thread()).toEqual(['Mine.', 'Third.']);
+    expect(feedback()!.querySelectorAll('.feedback-new')).toHaveLength(0);
+    expect([...feedback()!.querySelectorAll('button')].map((b) => b.textContent)).toContain('Show 1 earlier message');
+    expect(posts).toEqual([]);
+  });
+
+  it('takes a reply on the card, and keeps the words when it was not sent', async () => {
+    const sent: GuideFeedbackCard = { ...DRAFT, state: 'sent', sentAt: AT, status: 'resolved', updates: [{ id: 'u-1', note: 'Fixed.', status: null, sender: false, by: 'Alex Li', agent: true, at: AT, read: true }] };
+    offered(sent);
+    let refuse = true;
+    doors = (url) => {
+      if (!url.endsWith('/replies')) return null;
+      if (refuse) return [429, { message: 'Try again tomorrow.' }];
+      conversation = { ...conversation, feedback: [{ ...sent, updates: [...sent.updates, { id: 'r-1', note: 'Still fails.', status: null, sender: true, by: 'Mia', agent: false, at: AT, read: false }] }] };
+      return [200, conversation];
+    };
+    await mount('/', { askSession: 's-ask' });
+    expect([...feedback()!.querySelectorAll('button')].some((b) => b.textContent === 'Reply')).toBe(false);
+    await type(field('Reply to the admins'), 'Still fails.');
+    await press('Reply');
+    expect(feedback()!.querySelector('[role="alert"]')!.textContent).toBe('Try again tomorrow.');
+    expect(field('Reply to the admins').value).toBe('Still fails.');
+    refuse = false;
+    await press('Reply');
+    expect(posts.at(-1)).toEqual({ url: `${SEND}/replies`, body: { note: 'Still fails.' } });
+    expect(thread()).toEqual(['Fixed.', 'Still fails.']);
+    expect(field('Reply to the admins').value).toBe('');
+  });
+
+  describe('a reply the assistant drafted', () => {
+    const REPORT = { askId: 's-ask', feedbackId: 'f-r', title: 'Merge spins', status: 'planned' as const };
+    const reply = () => pane().querySelector<HTMLElement>('[data-guide-reply]');
+    const pressReply = (name: string) => click([...reply()!.querySelectorAll('button')].find((b) => b.textContent!.startsWith(name))!);
+    const drafted = (id: string, over: Partial<GuideReplyCard> = {}) => {
+      ask([said('user', 'Tell them it works'), { ...said('assistant', 'I drafted a reply.'), card: { kind: 'reply-feedback', replyId: id, feedbackId: null, note: 'It works.' } }]);
+      conversation = { ...conversation, replies: [{ id, state: 'offered', note: 'It works.', report: REPORT, choices: [], sentAt: null, ...over }] };
+      doors = (url) => {
+        if (!url.includes('/replies/')) return null;
+        const { body } = posts.at(-1) as { body: { note: string } };
+        conversation = { ...conversation, replies: [{ ...conversation.replies[0], state: 'sent', note: body.note, report: REPORT, sentAt: AT }] };
+        return [200, conversation];
+      };
+    };
+
+    it('names its report, sends nothing by itself, and sends the words as edited', async () => {
+      drafted('p-1');
+      await mount('/', { askSession: 's-ask' });
+      for (const words of ['Reply to the admins', 'About: Merge spins', 'It works.']) expect(reply()!.textContent).toContain(words);
+      expect(posts).toEqual([]);
+      await pressReply('Edit');
+      await type(reply()!.querySelector('textarea')!, 'It works now.');
+      await pressReply('Confirm and send');
+      expect(posts).toEqual([{ url: '/api/help/ask/s-ask/replies/p-1', body: { note: 'It works now.', feedbackId: 'f-r' } }]);
+      expect(reply()!.dataset.guideReply).toBe('sent');
+      expect(reply()!.textContent).toContain('It works now.');
+    });
+
+    it('asks which report where that is not clear, and goes when it is not to be sent', async () => {
+      drafted('p-2', { report: null, choices: [{ ...REPORT, feedbackId: 'f-other', title: 'Paste' }, REPORT] });
+      await mount('/', { askSession: 's-ask' });
+      expect(reply()!.textContent).toBe('Which report is it about?' + 'PastePlanned' + 'Merge spinsPlanned');
+      await pressReply('Merge spins');
+      expect(reply()!.textContent).toContain('About: Merge spins');
+      await pressReply('Don');
+      expect(reply()).toBeNull();
+      expect(posts).toEqual([]);
+    });
+  });
+
+  it('folds an earlier draft once the conversation has a later card, and opens it again on Show', async () => {
+    const later: GuideFeedbackCard = { ...DRAFT, id: 'f-later', state: 'sent', sentAt: AT, status: 'new' };
+    const carries = (c: GuideFeedbackCard) => ({ kind: 'send-feedback' as const, feedbackId: c.id, feedback: c.feedback, title: c.title, report: c.report });
+    ask([
+      said('user', 'Merge is broken'), { ...said('assistant', 'Here is the report.'), card: carries(DRAFT) },
+      said('user', 'It is the button'), { ...said('assistant', 'Here it is again.'), card: carries(later) },
+    ]);
+    conversation = { ...conversation, feedback: [DRAFT, later] };
+    await mount('/', { askSession: 's-ask' });
+    expect(feedback()!.textContent).toBe('Earlier draft, not sent' + 'Show');
+    expect(pane().textContent).not.toContain('Confirm and send');
+    await press('Show');
+    expect(feedback()!.textContent).toContain('Bug: Merge spins');
+    expect(feedback()!.textContent).toContain('Confirm and send');
+  });
+
+  it('cannot be sent where nobody can receive it', async () => {
+    offered({ ...DRAFT, receivable: false });
+    await mount('/', { askSession: 's-ask' });
+    expect(feedback()!.textContent).toContain('There is no admin on this Orbit to send it to.');
+    expect([...feedback()!.querySelectorAll('button')].find((b) => b.textContent === 'Confirm and send')!.disabled).toBe(true);
   });
 
   it('is put away by Dismiss with nothing sent, and an empty report cannot be sent', async () => {
@@ -888,6 +1003,7 @@ describe('the shared SessionComposer (guide-in-ask §4.8, board 07 part 5)', () 
     expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Draft for this question');
     expect(pane().querySelector('[data-help-ask-chip]')).toBeNull();
 
+    await click(button('Past conversations')!);
     await click(button('New conversation')!);
     expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('');
     expect(pane().querySelector('[data-help-ask-chip]')).not.toBeNull();
@@ -1071,12 +1187,12 @@ describe('the shared SessionComposer (guide-in-ask §4.8, board 07 part 5)', () 
     await mount('/sessions/s-1', { askSession: 's-ask' });
     await act(async () => typeText(pane().querySelector<HTMLTextAreaElement>('textarea')!, 'Original draft'));
     await click(button('Past conversations')!);
-    const rows = [...container.querySelectorAll<HTMLElement>('[data-guide-history] [data-help-question]')];
+    const rows = [...document.querySelectorAll<HTMLElement>('[data-guide-history] [data-help-question]')];
     await click(rows.find((row) => row.dataset.helpQuestion === 'other-ask')!);
     expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('');
     await act(async () => typeText(pane().querySelector<HTMLTextAreaElement>('textarea')!, 'Other draft'));
     await click(button('Past conversations')!);
-    const again = [...container.querySelectorAll<HTMLElement>('[data-guide-history] [data-help-question]')];
+    const again = [...document.querySelectorAll<HTMLElement>('[data-guide-history] [data-help-question]')];
     await click(again.find((row) => row.dataset.helpQuestion === 's-ask')!);
     expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Original draft');
   });
@@ -1137,6 +1253,7 @@ describe('the shared SessionComposer (guide-in-ask §4.8, board 07 part 5)', () 
     holdPost('/api/help/ask');
     await act(async () => textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
     await settle();
+    await click(button('Past conversations')!);
     await click(button('New conversation')!);
     expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.disabled).toBe(false);
     await resolveHeldPost();
@@ -1180,14 +1297,14 @@ describe('the shared SessionComposer (guide-in-ask §4.8, board 07 part 5)', () 
     const helpAskCss = readWebFile('src/components/help/HelpAsk.css');
     const firstRunCss = readWebFile('src/components/FirstRunGuide.css');
 
-    expect(helpAskTsx).toContain("import { SessionComposer } from '../WorkspaceView'");
+    expect(helpAskTsx).toContain("import { SessionComposer, useComposerImages, type ComposerImage } from '../WorkspaceView'");
     expect(helpAskTsx.match(/<SessionComposer\b/g)).toHaveLength(2);
     expect(helpAskTsx).not.toContain('AskComposer');
     expect(helpAskTsx).not.toContain('help-ask-composer');
     expect(helpAskCss).not.toContain('.help-ask-composer');
     expect(helpAskCss).not.toContain('.help-ask-send');
     expect(firstRunCss).not.toContain('.help-ask-composer');
-    expect(helpAskCss).toMatch(/\.help-ask-pane\s*>\s*\.composer-box\s*\{[^}]*margin:\s*8px 16px 12px;/);
+    expect(helpAskCss).toMatch(/\.help-ask-pane\s*>\s*\.composer-box\s*\{[^}]*margin:\s*8px 16px 16px;/);
 
     // 1. Assistant side panel (NewAsk and AskConversation)
     await mount('/settings/machines');
@@ -1248,7 +1365,7 @@ describe('the shared SessionComposer (guide-in-ask §4.8, board 07 part 5)', () 
     expect(container.querySelector('.help-questions-thread .help-ask-readonly')?.textContent).toBe('Reads only · asks before changing');
   });
 
-  it('offers only text, the context chip, the read-only line and send; model, mode, effort, attachments, paste/drop, slash, references, Optimize and Stop neither appear nor act', async () => {
+  it('offers only text, images pasted or dropped, the context chip, the line beside Send and Send; model, mode, effort, the attachment picker, slash, references, Optimize and Stop neither appear nor act', async () => {
     doors = (url) => {
       if (url === '/api/users/me') {
         return [
@@ -1297,36 +1414,14 @@ describe('the shared SessionComposer (guide-in-ask §4.8, board 07 part 5)', () 
 
     const fetchCallsBefore = vi.mocked(fetch).mock.calls.length;
 
-    // Paste of a file and paste of a session URL do not upload or turn into chips.
-    const png = new File(['png'], 'shot.png', { type: 'image/png' });
+    // Paste of a session URL does not turn into a chip.
     await act(async () => {
       const paste = new Event('paste', { bubbles: true, cancelable: true });
       Object.defineProperty(paste, 'clipboardData', {
-        value: {
-          getData: (type: string) => (type === 'text/plain' ? 'https://orbit.example/sessions/12345' : ''),
-          items: [{ kind: 'file', type: 'image/png', getAsFile: () => png }],
-        },
+        value: { getData: (type: string) => (type === 'text/plain' ? 'https://orbit.example/sessions/12345' : ''), items: [] },
       });
       textarea.dispatchEvent(paste);
     });
-    expect(box.querySelector('.composer-attach')).toBeNull();
-
-    // Drag and drop of files are blocked cleanly with no upload or attachment chip.
-    const dragOver = new Event('dragover', { bubbles: true, cancelable: true }) as DragEvent;
-    const transfer = { types: ['Files'], files: [png], dropEffect: 'copy' };
-    Object.defineProperty(dragOver, 'dataTransfer', { value: transfer });
-    await act(async () => {
-      box.dispatchEvent(dragOver);
-    });
-    expect(dragOver.defaultPrevented).toBe(true);
-    expect(transfer.dropEffect).toBe('none');
-
-    const drop = new Event('drop', { bubbles: true, cancelable: true }) as DragEvent;
-    Object.defineProperty(drop, 'dataTransfer', { value: transfer });
-    await act(async () => {
-      box.dispatchEvent(drop);
-    });
-    expect(drop.defaultPrevented).toBe(true);
     expect(box.querySelector('.composer-attach')).toBeNull();
 
     // `!` shell prefix, `/` slash commands, `@` mentions and `#` project/task references open no menu and make no queries.
@@ -1738,5 +1833,87 @@ describe('the shared SessionComposer (guide-in-ask §4.8, board 07 part 5)', () 
       expect(up.defaultPrevented).toBe(false);
     });
     expect(textarea.value).toBe('');
+  });
+
+  // Board 09 part 3.
+  describe('images pasted or dropped on it', () => {
+    const png = (name: string, type = 'image/png') => new File(['bytes'], name, { type });
+    let uploads = 0;
+    beforeEach(() => {
+      uploads = 0;
+      URL.createObjectURL = () => 'blob:shot';
+      URL.revokeObjectURL = () => {};
+      doors = (url, init) => (url === '/api/attachments' && init?.method === 'POST' ? [201, { id: `img-${(uploads += 1)}` }] : null);
+      const base = vi.mocked(fetch).getMockImplementation()!;
+      // The upload is multipart: it is not one of the JSON posts.
+      vi.mocked(fetch).mockImplementation(async (url, init) => {
+        const answer = init?.body instanceof FormData ? doors(String(url), init) : null;
+        return answer ? new Response(JSON.stringify(answer[1]), { status: answer[0] }) : base(url, init);
+      });
+    });
+    const box = () => pane().querySelector<HTMLElement>('.composer-box')!;
+    const line = () => box().querySelector('.help-ask-readonly')?.textContent;
+    const chips = () => box().querySelectorAll('.composer-attach');
+    async function paste(...files: File[]) {
+      await act(async () => {
+        const event = new Event('paste', { bubbles: true, cancelable: true });
+        Object.defineProperty(event, 'clipboardData', {
+          value: { getData: () => '', items: files.map((file) => ({ kind: 'file', type: file.type, getAsFile: () => file })) },
+        });
+        box().querySelector('textarea')!.dispatchEvent(event);
+      });
+      await settle();
+    }
+
+    it('go with the question, and the line beside Send says where they go', async () => {
+      await mount('/settings/machines');
+      await paste(png('shot.png'));
+      expect(chips()).toHaveLength(1);
+      expect(line()).toBe("Reads your images · they go with a report");
+
+      const drop = new Event('drop', { bubbles: true, cancelable: true });
+      Object.defineProperty(drop, 'dataTransfer', { value: { types: ['Files'], files: [png('dropped.webp', 'image/webp')] } });
+      await act(async () => box().dispatchEvent(drop));
+      await settle();
+      expect(drop.defaultPrevented).toBe(true);
+      expect(chips()).toHaveLength(2);
+
+      await act(async () => typeText(box().querySelector('textarea')!, 'The button does nothing'));
+      await click(box().querySelector<HTMLElement>('.composer-send')!);
+      expect(posts[0]).toMatchObject({ url: '/api/help/ask', body: { content: 'The button does nothing', attachmentIds: ['img-1', 'img-2'] } });
+    });
+
+    it('are at most four, and images only', async () => {
+      await mount('/settings/machines');
+      await paste(png('notes.txt', 'text/plain'));
+      expect(chips()).toHaveLength(0);
+      await paste(...['1', '2', '3', '4', '5'].map((n) => png(`${n}.png`)));
+      expect(chips()).toHaveLength(4);
+      expect(uploads).toBe(4);
+      await click(box().querySelector<HTMLElement>('.composer-attach-remove')!);
+      expect(chips()).toHaveLength(3);
+      await paste(png('6.png'));
+      expect(chips()).toHaveLength(4);
+    });
+
+    it('are kept in the person’s own account, whichever one the tab is in', async () => {
+      localStorage.setItem('orbit_token', `x.${btoa(JSON.stringify({ sub: 'u1' }))}.x`);
+      await mount('/settings/machines');
+      await paste(png('shot.png'));
+      const upload = vi.mocked(fetch).mock.calls.find(([url]) => url === '/api/attachments')!;
+      expect((upload[1]!.headers as Record<string, string>)[ACCOUNT_HEADER]).toBe('u1');
+    });
+
+    it('cannot be sent without words, and are shown in the question once sent', async () => {
+      await mount('/settings/machines');
+      await paste(png('shot.png'));
+      expect(box().querySelector<HTMLButtonElement>('.composer-send')!.disabled).toBe(true);
+      await act(async () => root!.unmount());
+      root = null;
+      container.remove();
+      ask([{ ...said('user', 'It does nothing'), attachmentIds: ['img-1'] }, said('assistant', 'What did you expect?')]);
+      await mount('/', { askSession: 's-ask' });
+      expect(pane().querySelectorAll('.help-ask-question .help-ask-images > *')).toHaveLength(1);
+    });
   });
 });

@@ -500,7 +500,9 @@ export function runSettingsParts(
       text: settings.mergeCheckCommand ? t('projects.startRunSummaryMergeCheckSet') : t('projects.startRunSummaryNoMergeCheck'),
     },
   ];
-  return parts.map((part) => ({ ...part, differs: differs.includes(part.key) }));
+  // A folder that is not a git repository: nothing lands, so only how many run at once is left.
+  return parts.filter((part) => !settings.folderNotGit || part.key === 'maxConcurrentTasks')
+    .map((part) => ({ ...part, differs: differs.includes(part.key) }));
 }
 
 export function runSettingsLine(settings: ProjectStartSettings, t: TranslateFn = englishT): string {
@@ -685,4 +687,3 @@ export const startProject = (
     method: 'POST',
     body,
   });
-

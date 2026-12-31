@@ -355,6 +355,23 @@ test('Feishu: an app acts only on its own account — naming another account\'s 
     assert.deepEqual(await bState(), bBefore);
   });
 
+  await t.test('[isolation:direct-make-group] `/group` on B\'s alert card or chain names no session, and makes no group', async () => {
+    const bBefore = await bState();
+    const nothing = await message(APP_A, A_OWNER, { id: B_DM, type: 'p2p' }, '/group', { root: `om_nothing_${RUN}` });
+    assert.match(textOf(nothing.sent)[0]!, /^I can't tell which session the group is for/);
+    for (const root of [B_CARD, B_CHAIN]) {
+      await sameAsNothing(await message(APP_A, A_OWNER, { id: B_DM, type: 'p2p' }, '/group', { root }), nothing, bBefore);
+    }
+    assert.deepEqual(fake.chatsMade, []);
+  });
+
+  await t.test('[isolation:direct-switch] `/switch` with the link of B\'s session is a link to nothing', async () => {
+    const bBefore = await bState();
+    const nothing = await message(APP_A, A_OWNER, { id: A_DM, type: 'p2p' }, `/switch https://orbit.example/sessions/${randomUUID()}`);
+    assert.deepEqual(textOf(nothing.sent), ["Nothing was switched: I can't find the session this link is for."]);
+    await sameAsNothing(await message(APP_A, A_OWNER, { id: A_DM, type: 'p2p' }, `/switch https://orbit.example/sessions/${bSession}`), nothing, bBefore);
+  });
+
   await t.test('[isolation:direct-start] a default workspace that is B\'s opens nothing in it: answered as no default', async () => {
     const bBefore = await bState();
     // No route lets A's app hold B's workspace (the settings PATCH and the picker both refuse it); written here directly,
@@ -485,6 +502,16 @@ test('Feishu: an app acts only on its own account — naming another account\'s 
     const again_ = await again(APP_A.appId, named.eventId, named.messageId);
     assert.deepEqual(again_.stray, []);
     assert.deepEqual(again_.sent, named.sent);
+  });
+
+  await t.test('[isolation:group-switch] `/switch` with the link of B\'s session is a link to nothing, and in a group only B connected nobody\'s', async () => {
+    const bBefore = await bState();
+    const nothing = await message(APP_A, A_OWNER, { id: SHARED, type: 'group' }, `/switch https://orbit.example/sessions/${randomUUID()}`);
+    assert.deepEqual(textOf(nothing.sent), ["Nothing was switched: I can't find the session this link is for."]);
+    const words = `/switch https://orbit.example/sessions/${bSession}`;
+    await sameAsNothing(await message(APP_A, A_OWNER, { id: SHARED, type: 'group' }, words), nothing, bBefore);
+    const nowhere = await message(APP_A, A_OWNER, { id: NOWHERE, type: 'group' }, words);
+    await sameAsNothing(await message(APP_A, A_OWNER, { id: B_ONLY, type: 'group' }, words), nowhere, bBefore);
   });
 
   await t.test('[isolation:bot-removed] A\'s bot removed from a group only B connected switches off nothing', async () => {

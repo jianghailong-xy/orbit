@@ -13,7 +13,6 @@
   "navHelpFeedback": "Help feedback",
   "navFeishuBots": "Feishu bots",
   "navGithubApp": "GitHub App",
-
   "feishuDesc": "Lets each account connect a Feishu or Lark app of its own.",
   "feishuAllowLabel": "Allow accounts to connect Feishu bots",
   "feishuAllowHint": "Each account connects a Feishu or Lark app of its own. Every app that is switched on is one long connection from each apiserver to Feishu. Turning this off disconnects them all; the apps stay saved.",
@@ -25,7 +24,6 @@
   "feishuOffToast": "Feishu bots turned off",
   "feishuLoadError": "Couldn’t load the integrations: {error}",
   "couldNotChangeSetting": "Couldn't change the setting",
-
   "helpFeedbackDesc": "How readers answered Did this help? and Did this answer it?. Counts only: no text is collected, and questions asked in Ask are not shown.",
   "helpFeedbackLoadError": "Couldn’t load help feedback: {error}",
   "helpFeedbackAskAnswers": "Ask answers",
@@ -39,7 +37,22 @@
   "helpFeedbackColNo": "No",
   "helpFeedbackEmpty": "No one has answered Did this help? yet.",
   "helpFeedbackRemoved": "{slug} (removed)",
-
+  "navUserFeedback": "User feedback",
+  "navGroupSupport": "Support",
+  "userFeedbackLoadError": "Couldn’t load the feedback: {error}",
+  "userFeedbackEmpty": "Nothing here.",
+  "userFeedbackImages": "{count, plural, one {# screenshot} other {# screenshots}}",
+  "userFeedbackTaskLine": "Task: {title}",
+  "userFeedbackMore": "Show more",
+  "userFeedbackSessionsTitle": "Sessions",
+  "userFeedbackSessionsNone": "None yet. A session you start here is linked to this report.",
+  "userFeedbackYou": "You",
+  "userFeedbackMerged": "Merged",
+  "userFeedbackTaskOther": "{name} has a task for this",
+  "userFeedbackSessions": "{count, plural, one {# session} other {# sessions}}",
+  "userFeedbackSessionOther": "Started by {name}",
+  "userFeedbackNewSession": "New session",
+  "userFeedbackSessionImagesError": "Some screenshots couldn’t be added",
   "sandboxesDesc": "How large an Orbit Cloud sandbox may be on this server.",
   "sandboxesLoadError": "Couldn’t load the sandbox settings: {error}",
   "sandboxesLargestLabel": "Largest sandbox (CPU cores)",
@@ -65,7 +78,6 @@
   "sandboxesColOwner": "Owner",
   "sandboxesColPublicUntil": "Public until",
   "sandboxesRevoke": "Revoke",
-
   "sandboxUsageMenu": "Sandbox usage…",
   "sandboxUsageTitle": "Sandbox usage",
   "sandboxUsageLoadError": "Couldn’t load the sandbox usage: {error}",
@@ -76,7 +88,6 @@
   "sandboxUsageMonthsWithUsage": "Months with usage",
   "sandboxUsageNeverRun": "This account has never run a sandbox.",
   "sandboxUsageFootNote": "A core-hour is one CPU core a sandbox asked for, for one hour it ran. Days and months in UTC.",
-
   "signInDesc": "How people sign in to this server. A password always works; Google is optional.",
   "signInLoadError": "Couldn’t load the sign-in settings: {error}",
   "signInSaveSuccess": "Sign-in settings saved",
@@ -106,7 +117,6 @@
   "signInIncompleteWarning": "Google sign-in stays off until both the client ID and the client secret are saved.",
   "signInSecretUnreadableWarning": "The saved client secret can no longer be decrypted, usually because PROVIDER_SECRET_KEY changed. Google sign-in is not working: paste the client secret again and save.",
   "copy": "Copy",
-
   "emailDesc": "Email this server sends, through Resend.",
   "emailLoadError": "Couldn’t load the email settings: {error}",
   "emailSaveSuccess": "Email settings saved",
@@ -141,7 +151,6 @@
   "emailWelcomeSection": "Welcome email",
   "emailWelcomeLabel": "Send a welcome email to new accounts",
   "emailWelcomeDesc": "One email when an account is created, by Google sign-up or in Users.",
-
   "githubDesc": "Lets people connect GitHub and clone their repositories into workspaces.",
   "githubLoadError": "Couldn’t load the GitHub App: {error}",
   "githubSaveSuccess": "GitHub App saved",
@@ -173,7 +182,6 @@
   "githubRegisterStep4": "<0>Repository permissions:</0> <1>Contents: Read and write</1> <2>Metadata: Read-only</2> <3>Pull requests: Read and write</3> <4>Checks: Read-only</4> <5>Commit statuses: Read-only</5> <6>Actions: Read-only</6> <7>Workflows: Read and write</7>. Nothing else — no account or organization permissions. <8>Workflows: Read and write</8> lets Orbit push changes to CI workflow files, and workflows can read the repository’s secrets. Leave it out if you don’t want that. A landing that changes a workflow file is then refused by GitHub.",
   "githubRegisterStep5": "<0>Where can this app be installed:</0> Any account, so people can install it on their own repositories.",
   "githubRegisterStep6": "Create it, then <0>generate a private key</0> and a <1>client secret</1>, and enter them with the App ID and Client ID above.",
-
   "modelTiersDesc": "Which model routing picks for each task size. Within a size, models higher in the list go first. A person’s own tiers in Providers come before this table.",
   "modelTiersAddModel": "Add model",
   "modelTiersEditModel": "Edit model",
@@ -404,7 +412,6 @@
   "modelTiersNumByEngineId": "By engine and ID",
   "modelTiersNumRules": "Rules",
   "modelTiersNumRuleVersion": "version {version}",
-
   "usersTitle": "Users",
   "usersAddUser": "Add user",
   "usersSearchPlaceholder": "Search name or email",
@@ -503,7 +510,6 @@
   "usersReasonLabel": "Reason",
   "usersViewAsReasonPlaceholder": "Reason, e.g. the support request you are looking into",
   "usersAccessTokensDialogTitle": "Access tokens — {email}",
-
   "driveQuotaTitle": "Drive quota",
   "driveQuotaUpdated": "Drive quota updated",
   "driveQuotaError": "Couldn't change the Drive quota",
@@ -514,7 +520,6 @@
   "driveQuotaSizeAria": "Quota size",
   "driveQuotaUnitAria": "Unit",
   "driveQuotaOverWarning": "{name} already keeps {used}. Nothing is deleted; new Drive writes are refused until they are under {limit}.",
-
   "cloudRunnerSizeTitle": "Cloud Runner size",
   "cloudRunnerSizeSaved": "Cloud Runner size saved",
   "cloudRunnerSizeReset": "Cloud Runner back to the default size",
@@ -530,7 +535,6 @@
   "cloudRunnerRestartNote": "A new size restarts this account’s Cloud Runner once its running sessions finish. No running turn is stopped.",
   "cloudRunnerNoneWarning": "This account has no Cloud Runner yet. It gets one when it first uses Orbit Cloud, and its size can be set then.",
   "cloudRunnerSizeFormat": "{cores} / {memory}",
-
   "wikiDocsDialogTitle": "Update wiki documents — {email}",
   "wikiDocsUpdateButton": "Update documents",
   "wikiDocsUpdatingToast": "Updating the documents of {title}",
@@ -544,14 +548,12 @@
   "wikiDocsSpaceProgress": "v{version} in force · {written} of {total, plural, one {1 document} other {# documents}} written",
   "wikiDocsSpaceBuilding": "{progress} · being written now",
   "wikiDocsReasonPlaceholder": "Reason, e.g. the support request you are answering",
-
   "tokensRevoked": "Token revoked",
   "tokensRevokedDetail": "{email}’s “{name}” stopped working.",
   "tokensRevokeError": "Couldn't revoke the token",
   "tokensLoadError": "Couldn’t load the tokens: {error}",
   "tokensRevokeHint": "Revoking a token stops it at once and is recorded as revoked by an administrator. The tokens themselves are never shown — Orbit keeps only a hash of each.",
   "tokensEmpty": "This user has no access tokens.",
-
   "mobileAdminRequired": "Administrator access is required.",
   "mobileGeneratedPasswordHeader": "Generated password — copy now, shown once",
   "mobileNewUser": "New user",
@@ -561,7 +563,6 @@
   "mobileDeleteUser": "Delete user",
   "mobileDeleteUserDesc": "This permanently removes the account if the server permits it.",
   "mobileStrongPasswordHint": "A strong password is generated and shown once after creating.",
-
   "navDingTalkBots": "DingTalk bots",
   "dingtalkDesc": "Lets each account connect a DingTalk app of its own.",
   "dingtalkAllowLabel": "Allow accounts to connect DingTalk bots",
@@ -572,5 +573,24 @@
   "usersDingTalkRemoved": "DingTalk app removed.",
   "usersNoDingTalkApp": "This account has no DingTalk app.",
   "usersRemoveDingTalkTitle": "Remove the DingTalk app of {email}?",
-  "usersRemoveDingTalkDesc": "Orbit disconnects the DingTalk app this account connected and forgets its Client ID, Client Secret and owner. The app itself stays in DingTalk's developer console, and they can connect it again."
+  "usersRemoveDingTalkDesc": "Orbit disconnects the DingTalk app this account connected and forgets its Client ID, Client Secret and owner. The app itself stays in DingTalk's developer console, and they can connect it again.",
+  "userFeedbackUpdatesNone": "None yet.",
+  "userFeedbackUpdateStatusAria": "Status",
+  "userFeedbackUpdateAria": "Reply to the sender",
+  "userFeedbackUpdatePlaceholder": "Reply to {name}…",
+  "userFeedbackUpdateHint": "{name} sees it and can reply.",
+  "userFeedbackStatusError": "Couldn’t change the status",
+  "userFeedbackSendUpdate": "Reply",
+  "userFeedbackUpdateSent": "Reply sent",
+  "userFeedbackUpdateError": "Couldn’t send it",
+  "userFeedbackYourAgent": "Your agent",
+  "userFeedbackDeleteUpdate": "Delete this message",
+  "userFeedbackDeleteUpdateBody": "{name} no longer sees it. The status stays as it is.",
+  "userFeedbackDeleteUpdateError": "Couldn’t delete it",
+  "userFeedbackDiscussion": "Discussion",
+  "userFeedbackSender": "Sender",
+  "userFeedbackFrom": "from",
+  "userFeedbackNewReply": "New reply",
+  "userFeedbackSeen": "{name} has read up to here",
+  "userFeedbackNotSeen": "{name} hasn’t read it yet"
 }

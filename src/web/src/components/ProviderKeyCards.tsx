@@ -79,8 +79,8 @@ export function ProviderKeyRows({
   nowMs: number;
   /** The account pools each key is in, by name. */
   poolsOf: (row: ProviderRow) => string[];
-  /** Asks first (KeyImpact), then deletes. */
-  onDelete: (row: ProviderRow) => void;
+  /** Asks first (KeyImpact), then deletes. Absent for somebody who reads the keys and changes none: no row opens or has a ⋯. */
+  onDelete?: (row: ProviderRow) => void;
 }) {
   const { t, resolved } = useLocale();
   const navigate = useNavigate();
@@ -144,8 +144,8 @@ export function ProviderKeyRows({
             }
             // A press anywhere on the row opens the key's page, but not one on a control of its own (the
             // balance's refresh, a top-up link, the ⋯) nor one that ended a drag across the words.
-            onClick={foldFromAnywhere(edit, 'button, a, input, [role="menu"]')}
-            control={
+            onClick={onDelete && foldFromAnywhere(edit, 'button, a, input, [role="menu"]')}
+            control={onDelete && (
               <span className="vk-act">
                 {hasDeepSeekBalance(row) ? (
                   <DeepSeekKeyMenu row={row} edit={edit} onDelete={() => onDelete(row)} />
@@ -154,7 +154,7 @@ export function ProviderKeyRows({
                 )}
                 <RightOutlined className="vk-chev" aria-hidden />
               </span>
-            }
+            )}
           />
         );
       })}

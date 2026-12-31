@@ -29,6 +29,7 @@ import { ExportCtx } from './Transcript';
 import { Button } from './ui/Button';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
 import { useLocale } from '../lib/locale';
+import { DECIDED_BY_READER, type DecidedBy, useDecidedBy } from '../lib/teamAccount';
 
 /**
  * Five more of Orbit's own turns, drawn as what they are rather than as the reader's bubble or an
@@ -94,16 +95,19 @@ export function evidenceState(card: EvidenceReviewCard, now: Date = new Date()):
   }
 }
 
-export function sendBackWho(card: EvidenceSendBackCard): { lead: string; name: string; sessionId: string | null } {
+export function sendBackWho(card: EvidenceSendBackCard, decidedBy: DecidedBy = DECIDED_BY_READER): { lead: string; name: string; sessionId: string | null } {
   const lead = `Revision ${card.revision} · by `;
-  if (card.by === 'OWNER') return { lead, name: 'you', sessionId: null };
+  if (card.by === 'OWNER') return { lead, name: decidedBy(card.decidedById) ?? 'you', sessionId: null };
   return { lead, name: card.byTitle?.trim() || 'a session', sessionId: card.bySessionId };
 }
 
 /** The run question's state line, read from the request and its card as they stand now. */
-export function runQuestionState(card: RunQuestionCard, now: Date = new Date()): { text: string; tone?: 'warn' | 'ok' } {
+export function runQuestionState(card: RunQuestionCard, now: Date = new Date(), decidedBy: DecidedBy = DECIDED_BY_READER): { text: string; tone?: 'warn' | 'ok' } {
   if (card.answeredBy === 'SESSION') return { text: ANSWERED_BY_SESSION, tone: 'ok' };
-  if (card.answeredBy === 'OWNER') return { text: ANSWERED_BY_YOU, tone: 'ok' };
+  if (card.answeredBy === 'OWNER') {
+    const name = decidedBy(card.decidedById);
+    return { text: name ? `Answered by ${name}.` : ANSWERED_BY_YOU, tone: 'ok' };
+  }
   const due = decisionReceiptTime(card.replyBy, now);
   if (card.state === 'OPEN' && now.getTime() < new Date(card.replyBy).getTime()) {
     return { text: `The run is waiting. This session answers it; if it hasn't by ${due}, you're asked.` };
@@ -317,7 +321,7 @@ export function EvidenceToReviewCard({ card, seq, ts, undelivered, told, queued 
 }
 
 export function EvidenceSentBackCard({ card, seq, ts, undelivered, told, queued }: CardProps & { card: EvidenceSendBackCard }) {
-  const who = sendBackWho(card);
+  const who = sendBackWho(card, useDecidedBy());
   const session = who.sessionId ? routeId(who.sessionId) : null;
   return (
     <div className="crc-wrap">
@@ -341,6 +345,7 @@ export function EvidenceSentBackCard({ card, seq, ts, undelivered, told, queued 
 }
 
 export function RunQuestionTurnCard({ card: stored, seq, ts, undelivered, told, queued }: CardProps & { card: RunQuestionCard }) {
+  const decidedBy = useDecidedBy();
   // The card the echo carries was read when the turn was handed out, before anyone answered. Its
   // request carries the card as it stands now (`SessionRequestView.runQuestion`), so that one is
   // drawn over it: answered, by whom, or passed to the owner. Not read on paper, and not once the
@@ -379,7 +384,7 @@ export function RunQuestionTurnCard({ card: stored, seq, ts, undelivered, told, 
             </div>
           );
         })}
-        <StateLine state={runQuestionState(card)} />
+        <StateLine state={runQuestionState(card, undefined, decidedBy)} />
         {!answered ? <OpenTaskSession runSessionId={card.runSessionId} /> : null}
         <Told label={COORDINATOR_WAS_TOLD} text={told} />
         <Foot undelivered={undelivered} queued={queued} />

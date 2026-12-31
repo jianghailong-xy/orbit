@@ -297,7 +297,7 @@ final class PerfBaselineTests: XCTestCase {
             rowsMs += Double(DispatchTime.now().uptimeNanoseconds - t0) / 1_000_000
 
             t0 = DispatchTime.now().uptimeNanoseconds
-            let (stable, _) = splitStreamingMarkdown(open)
+            let stable = splitStreamingMarkdown(open).stable
             _ = parseMarkdownBlocks(String(stable))
             mdMs += Double(DispatchTime.now().uptimeNanoseconds - t0) / 1_000_000
         }

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Assistant · 10 · One report, linked to its sessions</title>
+<link rel="stylesheet" href="kit.css"><link rel="stylesheet" href="board.css">
+<style>
+body{font-family:"Helvetica Neue",Arial,"Liberation Sans",sans-serif}
+.pg{height:auto!important;display:block;background:#fff;width:1224px;padding:28px 44px 40px;font-size:13.5px;overflow:visible}
+.bk{color:var(--text-2);margin-bottom:12px}
+.hd{display:flex;align-items:flex-start;gap:20px}.hd h2{margin:0;font-size:22px;line-height:1.3}.hd .t{flex:1;min-width:0}.hd .btn{height:34px;padding:0 15px;font-size:13.5px}
+.by{color:var(--text-2);font-size:13px;margin-top:6px}.by i{font-style:normal;color:var(--text-4);margin:0 6px}
+.kd{display:inline-block;font-size:11.5px;font-weight:400;border-radius:5px;padding:1px 7px;margin-right:9px;background:var(--brand-tint);color:var(--brand);vertical-align:4px;line-height:1.5}
+.two{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:22px;align-items:start;margin-top:20px}
+.card{border:1px solid var(--border);border-radius:10px;padding:17px 19px;background:#fff;position:relative}.card+.card{margin-top:16px}.card h5{margin:0 0 11px;font-size:14px}
+.q{margin-top:13px;line-height:1.6;font-size:14px}.q:first-of-type{margin-top:0}.q b{display:block;font-size:12.5px;color:var(--text-2)}
+.shots{display:flex;gap:10px;margin-top:15px}.shot{border:1px solid var(--border);border-radius:8px;background:var(--bg-sunken);width:150px;height:92px;padding:9px;flex:none}.shot u{display:block;height:7px;border-radius:3px;background:#dfe2e7;margin-bottom:6px}.shot u.b{background:var(--brand);width:44%;height:12px}
+.ch{display:flex;align-items:center;justify-content:space-between;margin-bottom:4px}.ch h5{margin:0}.lnk{color:var(--brand)}
+.sr{display:grid;grid-template-columns:10px minmax(0,1fr) auto 10px;gap:12px;align-items:center;padding:12px 0;border-top:1px solid var(--border-subtle)}.ch+.sr{border-top:0}.sr:last-child{padding-bottom:0}
+.sr b{font-weight:500;font-size:14px}.sr small{display:block;color:var(--text-3);font-size:12.5px;margin-top:2px}.sr .c{color:var(--text-3)}
+.dt{width:8px;height:8px;border-radius:50%;background:var(--brand)}.dt.w{background:var(--warning-solid)}.dt.g{background:var(--success-solid)}.dt.o{background:var(--text-4)}
+.s{font-size:12.5px;color:var(--text-2);white-space:nowrap}.s.r{color:var(--brand)}.s.w{color:var(--warning)}.s.g{color:var(--success)}
+.sts{display:grid;grid-template-columns:1fr 1fr;gap:7px}.sts span{border:1px solid var(--border);border-radius:7px;padding:7px 11px;font-size:13px}.sts .on{border-color:var(--brand);background:var(--brand-tint);color:var(--brand);font-weight:600}
+.nt{border:1px solid var(--border);border-radius:8px;padding:9px 11px;margin:12px 0 7px;min-height:74px;font-size:13px;line-height:1.5}.nt.e{color:var(--text-4)}.hint{color:var(--text-3);font-size:12.5px;line-height:1.5}
+.rt{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:12px}
+.sw{height:520px!important;width:601px;display:flex;flex-direction:column;background:#fff;overflow:hidden;font-size:13.5px}
+.sh{display:flex;align-items:center;gap:10px;padding:14px 20px;border-bottom:1px solid var(--border-subtle);font-size:15px;font-weight:600}.bdy{flex:1;padding:18px 20px}
+.org{display:flex;align-items:center;gap:8px;padding:9px 20px;background:var(--bg-subtle);border-bottom:1px solid var(--border-subtle);font-size:12.5px;color:var(--text-2);position:relative}.org .lnk{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cen{text-align:center;padding-top:52px}.cen .lg{width:52px;height:52px;border-radius:13px;background:#c9694a;color:#fff;font-size:28px;line-height:52px;margin:0 auto 12px}.cen b{font-size:16px;display:block;margin-bottom:12px}.pill{border:1px solid var(--border);border-radius:16px;padding:5px 13px;font-size:13px}
+.cmp{margin:0 18px 18px;border:1px solid var(--border);border-radius:22px;padding:14px 16px 12px;position:relative}.cmp p{margin:12px 4px 26px;font-size:14.5px;line-height:1.5}.cmp .bar{display:flex;align-items:center;gap:14px;color:var(--text-2)}.cmp .send{margin-left:auto;width:30px;height:30px;font-size:15px}
+.fc{display:flex;gap:11px;align-items:center;border:1px solid var(--border);border-radius:10px;padding:9px 12px;background:var(--bg-subtle);position:relative}.fc .i{width:32px;height:32px;border-radius:8px;background:var(--brand-tint);color:var(--brand);text-align:center;line-height:32px;flex:none;font-size:15px}.fc div{flex:1;min-width:0;text-align:left}.fc b{font-weight:600;display:block;font-size:13.5px}.fc small{color:var(--text-3);font-size:12px}
+.you{margin-left:70px;background:var(--brand-tint);border-radius:14px;padding:12px 13px;line-height:1.5}.you .fc{background:#fff;margin-bottom:9px}.ai{margin-top:18px;line-height:1.6;font-size:14px}
+.st3{width:390px}.st3 .card{box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.rules{background:#fff;border-radius:12px;font-size:13.5px}.rules div{display:grid;grid-template-columns:210px 1fr;padding:11px 16px;border-top:1px solid var(--border-subtle)}.rules div:first-child{border-top:0}
+.dt{display:inline-block;flex:none}.cen .pill{display:inline-block}</style></head><body><div class="board">
+<h1>Assistant · 10 · One report, linked to its sessions</h1>
+<p class="lede">Replaces board 09 part 2. Owner's direction (2026-12-30): <b>redesign this page; a session you create links straight to the report.</b> Web, light theme. Names are made up.</p>
+<div class="legend"><span><i style="background:var(--new)"></i>New or changed</span></div>
+
+<div class="part"><div class="part-h"><span class="no">1</span><h2>One report</h2><small>what they said, who is working on it, what you tell them</small></div><div class="split"><div class="frames"><div class="win pg">
+<div class="bk">‹ User feedback</div>
+<div class="hd m"><div class="t"><h2><span class="kd">Feature request</span>DingTalk assistant: company models, live replies and images</h2><div class="by">Mia Chen<i>·</i>mia@example.com<i>·</i>Today, 11:41<i>·</i>Sessions<i>·</i>web 0.2.5</div></div><span class="btn primary">New session</span><span class="mk g" style="left:-26px;top:5px">1</span><span class="mk g" style="right:-10px;top:-10px">2</span></div>
+<div class="two"><div>
+<div class="card"><span class="mk g" style="right:-10px;top:-10px">3</span><div class="q"><b>What is hard today</b>The DingTalk assistant uses one fixed model and I want the ones on our company account. Replies only appear once they are finished. When I send a picture, it says it reads text messages only.</div><div class="q"><b>What I want</b>Choose a company model, see the reply as it is written, and send pictures.</div><div class="shots"><div class="shot"><u style="width:70%"></u><u></u><u style="width:86%"></u><u class="b"></u></div></div></div>
+<div class="card"><span class="mk g" style="right:-10px;top:-10px">4</span><div class="ch"><h5>Sessions</h5></div>
+<div class="sr"><span class="dt"></span><div><b>DingTalk assistant models and images</b><small>You · orbit-develop · Today, 11:45</small></div><span class="s r">Running</span><span class="c">›</span></div>
+<div class="sr"><span class="dt g"></span><div><b>Read pictures sent in DingTalk</b><small>You · orbit-develop · Today, 11:52</small></div><span class="s g">Merged</span><span class="c">›</span></div></div>
+</div><div>
+<div class="card"><span class="mk g" style="right:-10px;top:-10px">5</span><h5>Reply to Mia</h5><div class="sts"><span>New</span><span class="on">Planned</span><span>Resolved</span><span>Declined</span></div><div class="nt">Pictures come with the next update. Company models and live replies are next.</div><div class="hint">Mia sees the status and this note.</div><div class="rt"><span></span><span class="btn">Save</span></div></div>
+</div></div></div></div>
+<div class="side"><div class="it"><span class="n g">1</span><div><b>Who sent it, on one line.</b> The Sent by card is gone.</div></div><div class="it"><span class="n g">2</span><div><b>One main action.</b> New session is at the top. The Task card and Create task are gone.</div></div><div class="it"><span class="n g">3</span><div><b>Screenshots sit with the report,</b> not in a card of their own.</div></div><div class="it"><span class="n g">4</span><div><b>The work is on the page.</b> Every session started here is listed with its state now. Press one to open it. This fills the space that was empty.</div></div><div class="it"><span class="n g">5</span><div><b>Named for what it does:</b> what you save here is what the sender reads.</div></div></div></div></div>
+
+<div class="part"><div class="part-h"><span class="no">2</span><h2>New session, linked both ways</h2><small>the report is attached, not pasted as text</small></div><div class="split"><div class="frames">
+<div><p class="cap">After pressing New session</p><div class="win sw"><div class="bdy cen"><div class="lg">✳</div><b>Claude Code ▾</b><span class="pill">orbit-develop ▾</span></div>
+<div class="cmp"><span class="mk g" style="right:-8px;top:-10px">1</span><div class="fc"><span class="i">✦</span><div><b>DingTalk assistant: company models, live rep…</b><small>Feature request · Mia Chen · 1 screenshot</small></div><span class="c" style="color:var(--text-3)">✕</span></div><p>Look into this feature request and propose how to build it before you change anything.</p><div class="bar"><span style="font-size:18px">＋</span><span>Auto</span><span class="send">↑</span></div></div></div></div>
+<div><p class="cap">The session it starts</p><div class="win sw"><div class="sh"><span class="dt"></span>DingTalk assistant models and images</div><div class="org"><span class="mk g" style="right:8px;top:8px">2</span><span>From feedback:</span><span class="lnk">DingTalk assistant: company models, live replies…</span><span style="margin-right:30px">Planned</span></div>
+<div class="bdy"><div class="you"><div class="fc"><span class="i">✦</span><div><b>DingTalk assistant: company models…</b><small>Feature request · Mia Chen · 1 screenshot</small></div></div>Look into this feature request and propose how to build it before you change anything.</div><div class="ai">I'll read how the DingTalk assistant picks its model and handles pictures first, then propose the steps.</div></div></div></div>
+</div><div class="side"><div class="it"><span class="n g">1</span><div><b>The report is one attachment.</b> The message holds only your instruction, which you can change. The agent still gets the full report and its screenshots. Remove it with ✕ and the session is not linked. You still choose the workspace and model, and nothing starts until you send.</div></div><div class="it"><span class="n g">2</span><div><b>The way back.</b> A line under the session's title opens the report and shows its status. Only admins see it.</div></div></div></div></div>
+
+<div class="part"><div class="part-h"><span class="no">3</span><h2>Other states</h2></div><div class="split"><div class="frames">
+<div class="st3"><p class="cap">No session yet</p><div class="card"><div class="ch"><h5>Sessions</h5></div><div class="hint" style="margin-top:8px">None yet. A session you start here is linked to this report.</div></div></div>
+<div class="st3"><p class="cap">Needs you, another admin's, an older task</p><div class="card"><div class="ch"><h5>Sessions</h5></div><div class="sr"><span class="dt w"></span><div><b>DingTalk assistant models</b><small>You · orbit-develop · 11:45</small></div><span class="s w">Waiting for you</span><span class="c">›</span></div><div class="sr"><span class="dt o"></span><div><b style="color:var(--text-2)">Started by Alex Li</b><small>Yesterday, 16:20</small></div><span class="s">Completed</span><span></span></div><div class="sr"><span class="dt o"></span><div><b>Task: Dark shared pages</b><small>You · Dec 24</small></div><span class="s">Open</span><span class="c">›</span></div></div></div>
+<div class="st3" style="width:360px"><p class="cap">Answered</p><div class="card"><h5>Reply to Mia</h5><div class="sts"><span>New</span><span>Planned</span><span class="on">Resolved</span><span>Declined</span></div><div class="nt">Out in today's update.</div><div class="rt"><span class="hint">Alex Li · Today, 16:20</span><span class="btn" style="color:var(--text-4)">Save</span></div></div></div>
+</div><div class="side"><div class="it"><span class="n">!</span><div>Another admin's session shows who started it and its state, not its title, and it does not open.</div></div><div class="it"><span class="n">!</span><div>A task made before this change stays listed. No new ones are made here.</div></div></div></div></div>
+
+<div class="part"><div class="part-h"><span class="no">4</span><h2>Rules</h2></div><div class="rules">
+<div><b>When it links</b><span>When the session starts, if the report is still attached. Changing the text does not break the link</span></div>
+<div><b>Several sessions</b><span>One report can have any number. Deleted ones leave the list</span></div>
+<div><b>Status</b><span>Only an admin changes it. A merged or completed session does not mark the report Resolved, because the sender reads it</span></div>
+<div><b>What the sender sees</b><span>The status and the note, never the sessions</span></div>
+<div><b>Narrow windows</b><span>One column: report, Sessions, Reply</span></div>
+<div><b>Not in this version</b><span>Attaching a session that already exists · phone and Mac apps</span></div>
+</div></div>
+</div></body></html>

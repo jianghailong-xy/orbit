@@ -36,7 +36,8 @@ spec:
   storageClassName: ceph-rbd
   resources:
     requests:
-      storage: 100Gi
+      # Before raising storage: a large online grow can disconnect every volume on the node; see docs/ceph-volume-operations.md.
+      storage: 1Ti
 ---
 apiVersion: apps/v1
 kind: Deployment

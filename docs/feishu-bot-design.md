@@ -180,7 +180,7 @@ model FeishuApp {                     // feishu_app，每个账号至多一行
    企业租户里发布应用通常要管理员审核。
 2. 开通权限（名称以控制台为准，F0 第一步逐条核对）：以应用身份发消息（`im:message:send_as_bot`）；读取用户发给
    机器人的单聊消息（`im:message.p2p_msg:readonly`）；接收群里 @机器人 的消息（`im:message.group_at_msg:readonly`）；
-   获取单聊、群组消息（`im:message:readonly`，下载消息里的图片和文件用）；获取群信息（`im:chat:readonly`）；获取用户基本信息（`contact:user.base:readonly`，显示名字用）；管理应用自身资源
+   获取单聊、群组消息（`im:message:readonly`，下载消息里的图片和文件用）；获取群信息（`im:chat:readonly`）；创建群（`im:chat:create`，可选，`/group` 用，见 8.5）；获取用户基本信息（`contact:user.base:readonly`，显示名字用）；管理应用自身资源
    （`application:application:self_manage`，开放模式下核实发送者在可用范围内用，见 14.3）。
    **不申请**「读取群内所有消息」：群里只有 @机器人 的消息才会到 Orbit。
 3. 把 App ID / App Secret 填进 Orbit，等状态变成已连接。
@@ -235,6 +235,24 @@ model FeishuConnectCode {             // feishu_connect_code：短命，用掉�
 - 账号停用（`disabledAt`）：连接断开，不再受理任何事件。
 - 主人离开租户、被移出可用范围或屏蔽了机器人：发送失败时把原因记进 `lastError`，设置页提示。
 
+### 5.3 Team accounts: each member connects themselves (docs/team-design.md §8.2)
+
+A team's app has no "owner". Each member generates their own binding code in Settings and sends it to the bot from their own Feishu, which yields one `feishu_member` row (appId + openId → userId,
+migration 2370); `feishu_app.owner_open_id` belongs to personal accounts only.
+
+- **Identify the person first, then act**: once an event is routed, the openId is mapped to a member first. Someone who maps to nobody can do nothing except present a valid binding code, and gets a one-line refusal;
+  a member who has left the team, is disabled or has been lowered to VIEWER is looked up every time and treated as unmapped.
+- **Act as that person**: starting a session, replying, answering an approval and writing activity are all recorded under that member, not under the team or anyone else. Each member chooses their own default workspace.
+- **The card goes to the person being waited on**: only the person who received a card can press its buttons.
+- **A card outlives its reader's sight of the session**: once the member it went to no longer sees the session (docs/team-design.md §7.1), a click on its approval card answers what a click on an answered one does,
+  and draws the card closed with nothing of the session on it (`renderFeishuWithheldCard`): the title "Approval", the line `No longer waiting in Orbit · hh:mm UTC`, and Open in Orbit to the app itself. It does not say why.
+  The reconcile of §6.2 (`closeSettled`) draws the same card without a click, and a change of visibility or of the person in charge schedules one. It reaches the cards it closes anyway:
+  approval cards still `SENT`, at most 14 days old, of somebody still in the team. A card closed with its outcome before the session was hidden, and the `finished`, `failed`, `agent-message`, `owner-item` and `other` cards, keep what they said.
+  A card that lists only Orbit's own cards this member answers keeps its content (docs/team-design.md §7.3).
+- **Connecting a group** takes ADMIN; who can assign work in a group is still whoever the route allows, and they must be a connected member.
+- A team does not offer the `AVAILABILITY_SCOPE` of §14 (400 `FEISHU_TEAM_MEMBERS_ONLY`): that lets people who are not members act on the team's things.
+- Binding, unbinding and test messages are each member's own (MEMBER and above); the settings of the app itself take ADMIN.
+
 ## 6. 出站：提醒发到主人的飞书私聊
 
 ### 6.1 FeishuTransport 是 PushService 的第三个通道
@@ -249,7 +267,7 @@ model FeishuConnectCode {             // feishu_connect_code：短命，用掉�
 | `approval`：agent 的提问（AskUserQuestion） | 会话标题、`The agent asked you a question` | 问题与选项 | 详情模式下可在卡上作答；默认只有 Open in Orbit |
 | `approval`：编排确认卡（`orbit_task_create`、`orbit_project_create`、`orbit_agent_create` / `update`、删除 runner、MCP 授权等） | 会话标题、卡的种类 | 摘要 | 只有 Open in Orbit |
 | `approval`：别人发起的会话（上面三行都适用，任务 O5） | 卡片正文第一行多一句 `Started by <name> in <group>`（在接入的群里发起）或 `Started by <name> in a direct message`（私聊发起）；名字取会话首轮的外部发送者，飞书不给名字时写 `a Feishu user`，群没有名字时写 `a group`；主人自己的会话没有这一行。默认模式也显示：名字和群名与标题同级，不是谁说了什么。卡片终态保留这一行 | 同左 | 与对应的行相同；卡只发主人私聊，发起人收不到 |
-| `finished` / `failed` | 会话标题、`Finished` / `Failed` | recap 或失败原因（`settleAlert`） | 回复这条消息即回复会话 · Open in Orbit |
+| `finished` / `failed`（失败已在本人的私聊里说明的不发，§7.5） | 会话标题、`Finished` / `Failed` | recap 或失败原因（`settleAlert`） | 回复这条消息即回复会话 · Open in Orbit |
 | `agent-message` | 会话标题、`The agent sent you a message` | agent 写的那句话 | 回复即回复会话 · Open in Orbit |
 | owner item 四种 | 项目标题、事项种类 | `ownerItemAlert` 的正文 | 只有 Open in Orbit |
 | 其余 kind | 事件种类与标题 | 与推送同文 | Open in Orbit |
@@ -363,8 +381,9 @@ model FeishuConnectCode {             // feishu_connect_code：短命，用掉�
    agent 会被告知回复的是哪条消息：投递时在主人的话之后附 `<orbit-replied-to>`，引用被回复的回答或提醒卡的开头（至多 1000 字，
    `feishu/feishu-quoted-message.ts`，迁移 2378）；回执没有可引用的内容，不附。
 2. **私聊里的新消息**（不是回复）：在默认 workspace 开新会话。机器人回复这条消息，发回执
-   `Started · <title>`，不写 workspace 名，此后这条消息链就对应 S。没设默认 workspace 时回一张卡让主人选，选完记住。
-3. **命令**（英文、整句匹配）：`help`、`status`（等我处理的会话与 owner item，每条带 Open）、`disconnect`；
+   `Started · <title>`，不写用的 key、模型和 workspace 名，此后这条消息链就对应 S。没设默认 workspace 时回一张卡让主人选，选完记住。
+3. **命令**（英文、整句匹配；`/group` 见 §8.5，作为回复发送；`/switch` 见本节末）：`help`、`status`（等我处理的会话与 owner item，每条带 Open）、`disconnect`；
+   `/help`、`/status` 与不带斜杠的写法相同（2026-12-31，所有者要求）。作为回复发送时只有 `/help` 仍是命令，其余进会话。
    绑定码本身也算一条命令。
 4. **图片、文件、语音、视频和富文本**：文字作为消息，文件下载后作为这条消息的附件（`feishu/feishu-attachments.ts`），只发文件也算一条消息。
    群里 @机器人 的富文本同样处理。附件 id 由消息和文件 key 推出，同一事件处理两次不会存两份。单个文件上限 25 MB；
@@ -383,6 +402,14 @@ model FeishuConnectCode {             // feishu_connect_code：短命，用掉�
 - 幂等：turn 的 clientTurnId 由 appId 与 event_id 派生（`feishuTurnKey`：`feishu:` 前缀加派生 UUID；裸的派生 UUID 是 Orbit 自己写的 turn 的键，见 orbit-authored-turn.ts），新会话的 id 由 appId 与 message_id 派生，同一事件再处理找到第一次写的行；
   回执的飞书 uuid 由被回复的 message_id 与用途派生。每个新 turn / 新会话写一行 `activity`（`credential_kind = FEISHU`，
   payload 带 appId、open_id、message_id），0499 把 `activity_credential_chk` 放宽到 FEISHU。
+
+`/switch <会话链接>`（2026-12-31，所有者要求，与钉钉一致）：作为新消息发送，这条消息的链就归链接所指的会话，机器人回会话标题和怎么继续；
+回复这条消息或机器人的回答，就是该会话的一轮，会话接下来的回答也发到这里。
+
+- 与钉钉不同，飞书私聊没有「当前会话」：之后直接发的新消息仍开新会话。
+- 链接可用 base62 或 UUID。会话须属于本账号、不在 Trash、workspace 可见，团队里还须对发送者可见；否则一律回「找不到」。已结束的会话由下一条回复恢复。
+- 作为回复发送时不受理：那条链已属于别的会话，一条链只归一个会话。
+- 链已写就不再写，`activity`（`feishu.session.switched`）只随第一次写链记录，事件重放得到同一条链、同一句回答。
 
 ### 7.4 卡片按钮
 
@@ -433,6 +460,16 @@ model FeishuConnectCode {             // feishu_connect_code：短命，用掉�
   应用关了或 Secret 解不开也 `GAVE_UP`。该应用任一条回复发成功时，它其余 `FAILED` 的行立刻到期，恢复后马上补发。
   已发或放弃 7 天的行由 leader 删除。
 
+会话失败时（`feishu/feishu-failures.ts`，与钉钉共用 `common/session-failure-words.ts`）：
+
+- 失败的 turn 不走 `registerFeishuReply`，它最后的文本可能是引擎的原始报错。改由 `FeishuFailures` 监听本进程发布的
+  `final` STATUS，给最近说过话的那条链写一行 `feishu_outbox`，所以没有文字输出、runner 失联、没能启动的失败也会说。
+- 账号本人的私聊：失败卡片的原话（原因和下一步）。群和开放模式下别人的私聊：只有 `This run failed.`，
+  不提 key、账单、Orbit，也没有链接（§15.1）。文案跟随机器人的语言。
+- 服务器会自动重发时，第一次失败说大约多久后重试，之后只在最终失败时再说一次。
+- 已在本人私聊里说明的失败，不再发 `failed` 卡片：默认模式的卡片不带原因，留下说得清楚的那一条。团队里按最后从飞书说话的成员判断。
+- `turn_id` 用失败的那个 turn（没有就用会话 id，等待重试时用派生 id），同一次结束重复通知不会多写。
+
 ## 8. 群聊派活
 
 ### 8.1 接入一个群
@@ -475,6 +512,9 @@ model FeishuConnectCode {             // feishu_connect_code：短命，用掉�
   此后 §7.5 的发件箱把每轮正文回到这个话题。建会话前的拒绝把原因回到话题（`Nothing was started: <原因>.`，§15.1）；上限与预检的细化归 F3-4。
 - 话题里 @（事件带 `root_id`）：根在 `feishu_thread` 里属于会话 S，就以 `createTurn` 进 S（S 已结束时用 `resume` 恢复），不带 intent，按常规 steer / 排队；
   clientTurnId 由 appId 与 event_id 派生。根不属于任何会话时回一句说明，不开会话。
+- `/help`（2026-12-31，所有者要求，与钉钉一致）：整句匹配、不分大小写，`help` 相同；回一段在这个群里能发什么，零写入。能派活的人才有，其余的人与未接入、
+  已关闭的群照旧各回原来那句。说明分三种：每单一个话题的群、只跟进一个会话的群（§8.5），以及使用应用设置的开放群（§14.2，不列 `/switch`）。
+  话题里或带文件时，不带斜杠的 `help` 归会话；群里没有 `status`。
 - 每个新会话 / 新 turn 写一行 activity（`feishu.group.session.created` / `feishu.group.session.turn`，credential_kind FEISHU）。
 
 落地（F3-4，`feishu/feishu-group.service.ts`，无迁移）：上限与预检。
@@ -520,6 +560,42 @@ model FeishuConnectCode {             // feishu_connect_code：短命，用掉�
 5. 每条路由有并发与每日上限。
 6. 主人在 Orbit 里能看到每个群会话及其发送者，随时可以停止或解除。
 7. 建议给群路由单独一个只含非敏感目录的 workspace，必要时用单独的 runner 用户（`architecture.md` 的信任边界）。
+
+### 8.5 `/group`：机器人为一个会话建群（2026-12-31，所有者要求，与钉钉一致）
+
+主人在私聊里回复某个会话的消息（提醒卡片、回执或回答），内容为 `/group [群名]`，机器人就建一个私有群，并让这个群只跟进该会话。
+
+- **哪个会话**：只看被回复的消息（同 §7.3 第 1 条的归属规则）。不是回复、或归属不明时不建群，只提示要回复哪类消息：
+  飞书私聊里每条新消息都是一个新会话，没有「当前会话」可猜。
+- **建群**：`POST /open-apis/im/v1/chats`，群主是主人，机器人作为创建者自动在群里。群名默认取会话标题，最多 60 个字符。
+  需要 `im:chat:create`（可选权限；没有时回飞书的原话并提示补权限、发布新版本）。
+- **只建一次**：`uuid` 由消息派生，飞书 10 小时内对同一 `uuid` 只建一个群；路由行的 id 也由消息派生。事件重放得到同一个群、同一句回答。
+  飞书不响应时用同一 `uuid` 最多问 3 次，仍无结果就说「可能已建，也可能没有」。
+- **数据**：`feishu_chat_route.session_id`（迁移 2491，可空，无外键）非空即「跟进一个会话」；`feishu_thread.is_group` 标记这类群里的链，
+  因为会话早于群存在，不能像 §8.2 那样由根消息推出，路由删除后仍须认得它是群（不带 Orbit 链接、不算主人私聊）。
+- **群里的消息**：每次 @ 都是该会话的一轮，在话题里也一样，从不新开会话，也不占用 §8.1 的两个上限。回答是对那条消息的普通回复，不开话题。
+- **回答去哪里**：仍按 §7.5 回到最近说话的链。机器人建群后在群里说的第一句话就是一条链，所以之后的回答进群；主人在私聊里回复该会话时，
+  那一轮在私聊里答。
+- **谁能用**：默认只有主人（允许名单里只有主人的 open_id）。在群里发 `@<bot> connect` 会打开确认页，页面只问谁可以下达指令，会话、
+  工作区与权限模式不变。团队应用里只有 ADMIN 能建，且会话须对发送者可见。
+- **用自己的话要求**（2026-12-31，所有者要求）：主人在私聊里对会话说「建个群跟进这个事情」，由该会话的 agent 调用
+  `chat_group_create`（`orbit chat-group create`，`POST /runner/chat-group`）建群，与 `/group` 是同一个 `makeGroup`。没有关键词匹配。
+  服务端只认**正在回答的这一轮**：由轮次的 `clientTurnId`（开场则由会话 id）反查收件箱里的那条私聊消息，发送者须是现在的主人（团队应用里是
+  成员，仍需 ADMIN）。群里的话、别人的私聊、Orbit 客户端里的话、其他会话与后台任务的唤醒都不算，回 403 `CHAT_GROUP_NOT_ASKED`；同一轮里
+  混入了外部人员的话也不算。幂等键就是那条消息，重复调用得到同一个群。
+- **建群时正在跑的那一轮**在它被问的地方回答，不进新群：`registerFeishuReply` 把在该轮送达之后才建的群排在其他链之后；下一轮起进群。
+- 会话进了 Trash 或被删除：群里回答「没有发送」，不会变成新开会话的群。一个会话已有启用中的群时不再建第二个。
+
+### 8.6 `@<bot> /switch <会话链接>`：让已接入的群改为跟进一个会话（2026-12-31，所有者要求，与钉钉一致）
+
+- **谁能用**：机器人的主人；团队应用里是 ADMIN，且会话须对其可见（同 §7.3 的 `/switch`）。只在已确认、启用中的群里有效，使用应用设置的开放群（§14.2）不行。
+- **效果**：路由行的 `session_id`、workspace 与权限模式改为该会话的，允许名单重置为只有切换的人；此后与 §8.5 的群完全一样，放开给别人仍用 `@<bot> connect`。
+  机器人在群里发会话标题和说明，这条消息是该会话的链，所以之后的回答进群。
+- **切走之后**：原来跟进的会话，后续回答不再发到这个群（§7.5 记为放弃，仍在 Orbit 里）。原来「每单一个话题」的群，旧话题的会话已在进行的回答照常发回话题，
+  但话题里新的 @ 归新会话。
+- **一个会话一个群**：已有启用中的群跟进该会话时拒绝。
+- **回到每单一个话题**：在 Orbit 里移除这个群，再重新 `connect`；`connect` 本身不改变群跟进的会话（§8.5）。
+- **只切一次**：`activity`（`feishu.group.switched`）的 id 由消息派生，与路由在同一事务里写；事件重放看到它就不再改路由，只用同一 `uuid` 再说一遍。
 
 ### 8.4 与 tea-cli 派发器的关系
 
@@ -822,6 +898,7 @@ open_id；主人的消息链和接入过的群的话题这一列为空，不计�
 | 超出上限等没开成 | `Orbit didn't start a session:` 一律换成 `Nothing was started:`；gone 换成 `Nothing was started: this group is no longer connected.` |
 | notSent | `This wasn't sent to the session: <reason>.` |
 | 话题没关联会话 | `This topic isn't linked to a session. To start one, send "@<bot> <request>" in the group, not in a topic.` |
+| `/help` | `What you can send in this group:` 加逐条说明（§8.2） |
 | 外部群 | `This bot works only in groups inside your organization. This group has members from other organizations.` |
 | 非主人发 connect | `Only the owner of this bot can connect this group.` |
 | 读不到群信息 | `The bot couldn't read this group's information from Feishu. Ask its owner to check the app's im:chat:readonly permission.` |

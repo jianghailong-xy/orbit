@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
 import type {
-  GuideActionCard, GuideCard, GuideCheck, GuideCheckCollectBody, GuideFeedbackCard, GuideFeedbackSendBody, GuideProbeFacts, HelpArticleMeta, HelpAskConversation, HelpAskCreateBody, HelpAskList, HelpAskMessage,
+  FeedbackReplyBody, FeedbackUnreadList, GuideActionCard, GuideCard, GuideCheck, GuideCheckCollectBody, GuideFeedbackCard, GuideFeedbackSendBody, GuideReplyCard, GuideReplySendBody, GuideProbeFacts, HelpArticleMeta, HelpAskConversation, HelpAskCreateBody, HelpAskList, HelpAskMessage,
   HelpAskPage,
 } from '@orbit/shared';
 import { api } from '../../api';
@@ -28,7 +28,26 @@ export const helpAskQuery = (id: string) =>
     refetchInterval: (q) =>
       q.state.data?.status === 'working' ? HELP_ASK_DRAFT_POLL_MS
         : q.state.data?.checks?.some((check) => check.state === 'collecting') ? HELP_ASK_POLL_MS : false,
+    // Its answers are announced by no event; an update on a report it sent is.
+    meta: { entities: ['feedback'] },
   });
+
+/** How often the unread updates are read again without an event, in case one was missed. */
+const FEEDBACK_UNREAD_POLL_MS = 5 * 60_000;
+
+/** GET /api/help/ask/updates: the person's reports with updates they have not read (guide-in-ask board 11). */
+export const feedbackUnreadQuery = () =>
+  queryOptions({
+    queryKey: ['help', 'ask', 'updates'] as const,
+    queryFn: () => api<FeedbackUnreadList>('/help/ask/updates'),
+    refetchInterval: FEEDBACK_UNREAD_POLL_MS,
+    refetchOnWindowFocus: true,
+    meta: { entities: ['feedback'] },
+  });
+
+/** How many unread updates there are, over every report. */
+export const feedbackUnreadCount = (list: FeedbackUnreadList | undefined): number =>
+  (list?.reports ?? []).reduce((sum, report) => sum + report.count, 0);
 
 /** GET /api/help/ask/conversations: /help → Your questions. */
 export const helpAskListQuery = () =>
@@ -43,8 +62,8 @@ export const createHelpAsk = (body: HelpAskCreateBody) =>
   api<{ id: string }>('/help/ask', { method: 'POST', body });
 
 /** POST /api/help/ask/:id/messages: a follow-up; answers with the Ask, working. */
-export const followUpHelpAsk = (id: string, content: string) =>
-  api<HelpAskConversation>(`/help/ask/${id}/messages`, { method: 'POST', body: { content } });
+export const followUpHelpAsk = (id: string, content: string, attachmentIds: string[] = []) =>
+  api<HelpAskConversation>(`/help/ask/${id}/messages`, { method: 'POST', body: { content, ...(attachmentIds.length > 0 ? { attachmentIds } : {}) } });
 
 // ── machine checks (docs/mocks/guide-in-ask board 02 ③) ─────────────────────────────────────────────────────────
 
@@ -70,9 +89,21 @@ export const approveGuideAction = (askId: string, actionId: string) =>
 export const dismissGuideAction = (askId: string, actionId: string) =>
   api<HelpAskConversation>(`/help/ask/${askId}/actions/${actionId}/dismiss`, { method: 'POST' });
 
-/** POST /api/help/ask/:id/feedback/:feedbackId: Send. The report becomes a task of an admin's. Answers the Ask. */
+/** POST /api/help/ask/:id/feedback/:feedbackId: Send. The report goes to the admins. Answers the Ask. */
 export const sendGuideFeedback = (askId: string, feedbackId: string, body: GuideFeedbackSendBody) =>
   api<HelpAskConversation>(`/help/ask/${askId}/feedback/${feedbackId}`, { method: 'POST', body });
+
+/** POST /api/help/ask/:id/feedback/:feedbackId/replies: the sender's reply, on the report's card. Answers the Ask. */
+export const replyToFeedback = (askId: string, feedbackId: string, note: string) =>
+  api<HelpAskConversation>(`/help/ask/${askId}/feedback/${feedbackId}/replies`, { method: 'POST', body: { note } satisfies FeedbackReplyBody });
+
+/** POST /api/help/ask/:id/replies/:replyId: Send on a reply the assistant drafted. Answers the Ask it was drafted in. */
+export const sendGuideReply = (askId: string, replyId: string, body: GuideReplySendBody) =>
+  api<HelpAskConversation>(`/help/ask/${askId}/replies/${replyId}`, { method: 'POST', body });
+
+/** POST …/feedback/:feedbackId/updates/:updateId/read: the person has read the report up to that update. */
+export const readFeedbackUpdates = (askId: string, feedbackId: string, updateId: string) =>
+  api<void>(`/help/ask/${askId}/feedback/${feedbackId}/updates/${updateId}/read`, { method: 'POST' });
 
 /** A fact's name as words: `signedIn` reads "signed in". */
 const factName = (key: string) => key.replace(/([a-z0-9])([A-Z])/gu, '$1 $2').toLowerCase();
@@ -169,7 +200,7 @@ export interface ParsedAnswer {
 
 const SOURCES_HEADING = /^\s*(?:#+\s*)?\**(?:sources|参考来源|来源)[:：]?\**\s*$/iu;
 const SOURCE_LINE = /^\s*(?:[-*]\s*)?\[(\d{1,2})\]:?\s*\[([^\]]+)\]\((orbit:\/help\/[^)\s]+)\)/u;
-const APP_LINK = /\[([^\]]+)\]\((orbit:\/(?!help\/)[^)\s]*)\)/gu;
+const APP_LINK = /\[([^\]]+)\]\((orbit:\/(?!help\/(?!questions(?:\/|\))))[^)\s]*)\)/gu;
 
 /**
  * An Ask's answer as the drawer draws it: the source list after "Sources:" read into rows, `[n]` in the text made
@@ -260,6 +291,8 @@ export const isOrbitLink = (href: string | undefined): boolean => !!href?.starts
 
 export interface AskExchange {
   question: string;
+  /** The images the question carries. */
+  images: readonly string[];
   /** The question's place in the Ask's messages: what an answer's Yes / No is counted under. */
   index: number;
   /** When the question was asked: what happened in the Ask before the next question is drawn under this one. */
@@ -275,7 +308,7 @@ export function askExchanges(messages: readonly HelpAskMessage[]): AskExchange[]
   const out: AskExchange[] = [];
   messages.forEach((m, index) => {
     if (m.role === 'user') {
-      out.push({ question: m.text, index, at: m.at, answer: '', error: null, card: null });
+      out.push({ question: m.text, images: m.attachmentIds ?? [], index, at: m.at, answer: '', error: null, card: null });
       return;
     }
     const current = out[out.length - 1];
@@ -298,6 +331,12 @@ export function actionUnder(actions: readonly GuideActionCard[], exchange: AskEx
 export function feedbackUnder(feedback: readonly GuideFeedbackCard[], exchange: AskExchange): GuideFeedbackCard | null {
   const card = exchange.card;
   return card?.kind === 'send-feedback' ? feedback.find((f) => f.id === card.feedbackId) ?? null : null;
+}
+
+/** The reply to a report an answer drafted, and where it stands. */
+export function replyUnder(replies: readonly GuideReplyCard[], exchange: AskExchange): GuideReplyCard | null {
+  const card = exchange.card;
+  return card?.kind === 'reply-feedback' ? replies.find((reply) => reply.id === card.replyId) ?? null : null;
 }
 
 /**

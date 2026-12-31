@@ -137,6 +137,7 @@ final class AgentsModel {
         let view: SessionView
         let workspaceID: String
         let limit: Int?
+        var whose = WorkScope.mine
     }
     let sessionListReads = SingleFlightRead<SessionListReadKey, [Session]>()
     /// The same for the pages of `listings`, one on the wire per page.
@@ -718,7 +719,7 @@ final class AgentsModel {
 
     /// Whether there is more of the list behind what is loaded.
     func hasMore(_ scope: SessionListScope) -> Bool {
-        scope.isPaged ? listings[scope]?.next != nil : scope.view != .open && hasMoreSessions
+        scope.isPaged ? listings[scope]?.next != nil : !scope.isAppOpen && hasMoreSessions
     }
 
     /// The end of what is loaded while there is more behind it, nil at the list's own end. Not the same
@@ -746,7 +747,7 @@ final class AgentsModel {
         // Only the initial (`reset`) fetch of a *different* list blanks; re-entering the same one
         // revalidates in place. Compare before overwriting `lastSessionQuery` with the new query.
         // A folder page or a tag over the same workspace and view is no switch: its rows stay.
-        let sameList = lastSessionQuery.map { $0.agentID == agentID && $0.view == view } ?? false
+        let sameList = lastSessionQuery.map { $0.agentID == agentID && $0.view == view && $0.whose == scope.whose } ?? false
         if lastSessionQuery?.source != scope.source {
             sessionLimit = SessionListPage.size
             assignIfChanged(\.hasMoreSessions, false)
@@ -774,7 +775,7 @@ final class AgentsModel {
         if reset && !sameList {
             // With the app's Open snapshot in hand an Open list has its rows already: show them and
             // let the fetch below refresh them in place.
-            if view == .open, let openSnapshot {
+            if scope.isAppOpen, let openSnapshot {
                 assignIfChanged(\.agentSessions,
                                 SessionFilter.forAgent(openSnapshot, agentID: agentID, view: view))
             } else {
@@ -786,28 +787,28 @@ final class AgentsModel {
         // The app already keeps the Open list: refresh it through the app's one fetch rather than
         // a second of the same list beside it. A failed one falls through to this list's own, which
         // says what went wrong.
-        if view == .open, let refreshOpen, let all = await refreshOpen() {
+        if scope.isAppOpen, let refreshOpen, let all = await refreshOpen() {
             if isCurrent() { adoptOpen(all, agentID: agentID) }
             return
         }
         // Trash, and Completed and All by tag, are read flat, a page of this workspace longer at a time,
         // as the web's list reads them: the server builds those lists whole on every read, with no
         // version to answer an unchanged one from. Open stays the account's whole list, read as before.
-        let limit = view == .open ? nil : sessionLimit
-        let workspaceID = view == .open ? nil : agentID
+        let limit = scope.isAppOpen ? nil : sessionLimit
+        let workspaceID = scope.isAppOpen ? nil : agentID
         let api = api
         do {
-            let read = try await sessionListReads.read(SessionListReadKey(view: view, workspaceID: agentID, limit: limit)) {
-                try await api.listSessions(view: view, workspaceId: workspaceID, limit: limit)
+            let read = try await sessionListReads.read(SessionListReadKey(view: view, workspaceID: agentID, limit: limit, whose: scope.whose)) {
+                try await api.listSessions(view: view, workspaceId: workspaceID, limit: limit, scope: scope.whose)
             }
-            guard isCurrent(), view == .open || limit == sessionLimit else { return }
+            guard isCurrent(), scope.isAppOpen || limit == sessionLimit else { return }
             let all = SessionFilter.removing(trashing, from: read)
             // A page of one workspace no longer holds the coordinator of a project whose members it
             // shows when that coordinator runs in another workspace, which decides whether the
             // project is a row here; the projects the page names bring theirs, with their members
             // waiting on the owner, as the web's list does (`ProjectPlacement`).
-            let placed = view == .open ? [] : await projectPlacementRows(for: all, view: view)
-            guard isCurrent(), view == .open || limit == sessionLimit else { return }
+            let placed = scope.isAppOpen ? [] : await projectPlacementRows(for: all, view: view)
+            guard isCurrent(), scope.isAppOpen || limit == sessionLimit else { return }
             if let limit { assignIfChanged(\.hasMoreSessions, read.count >= limit) }
             let paged = Set(all.map(\.id))
             let projectRows = SessionFilter.removing(trashing, from: placed.filter { !paged.contains($0.id) })
@@ -839,7 +840,9 @@ final class AgentsModel {
     /// them together once the projects they name have been placed. Nothing is written when the
     /// workspace or the view has moved on meanwhile; another list of the same one keeps its own.
     private func loadListing(_ scope: SessionListScope) async {
-        let isHeld = { self.lastSessionQuery.map { $0.agentID == scope.agentID && $0.view == scope.view } ?? false }
+        let isHeld = {
+            self.lastSessionQuery.map { $0.agentID == scope.agentID && $0.view == scope.view && $0.whose == scope.whose } ?? false
+        }
         var pages: [SessionListingPage] = []
         var placements: [ProjectPlacement] = []
         var reads = 0
@@ -874,7 +877,7 @@ final class AgentsModel {
     private func readListingPage(_ scope: SessionListScope, after: String?) async throws -> SessionListingPage {
         let api = api
         return try await listingPageReads.read(ListingPageKey(scope: scope, after: after)) {
-            try await api.sessionListing(workspaceId: scope.agentID, view: scope.view, folderId: scope.folderID,
+            try await api.sessionListing(workspaceId: scope.agentID, view: scope.view, scope: scope.whose, folderId: scope.folderID,
                                          limit: SessionListPage.size, after: after)
         }
     }
@@ -958,7 +961,7 @@ final class AgentsModel {
     /// the snapshot kept here.
     func applyOpenSnapshot(_ all: [Session]) {
         openSnapshot = all
-        guard let q = lastSessionQuery, q.view == .open else { return }
+        guard let q = lastSessionQuery, q.isAppOpen else { return }
         adoptOpen(all, agentID: q.agentID)
     }
 
@@ -968,7 +971,7 @@ final class AgentsModel {
     /// not regroup and diff the whole sidebar multiple times a second.
     func applyOpenRow(_ all: [Session], old: Session, new: Session, workspaceIDs: Set<String?>) {
         openSnapshot = all
-        guard let q = lastSessionQuery, q.view == .open else { return }
+        guard let q = lastSessionQuery, q.isAppOpen else { return }
         skipProjectFilterOnNextAllSessionsWrite = (old.projectMembership == nil && new.projectMembership == nil)
         allSessions = all
         skipProjectFilterOnNextAllSessionsWrite = false
@@ -985,7 +988,7 @@ final class AgentsModel {
             guard !Task.isCancelled, let self else { return }
             self.openRowFlushTask = nil
             guard let current = self.lastSessionQuery,
-                  current.view == .open,
+                  current.isAppOpen,
                   current.agentID == agentID,
                   let latest = self.openSnapshot else { return }
             let mine = SessionFilter.forAgent(latest, agentID: agentID, view: .open)
@@ -1040,7 +1043,7 @@ final class AgentsModel {
                 try await api.projectPlacement(view: .open, projectIds: ids)
             }
             guard self.openPlacedKey == key, self.lastSessionQuery?.agentID == agentID,
-                  self.lastSessionQuery?.view == .open else { return }
+                  self.lastSessionQuery?.isAppOpen == true else { return }
             // A failed read is asked again the next time the list changes.
             guard let answers else { self.openPlacedKey = nil; return }
             self.openPlaced = answers.compactMap(\.coordinator)

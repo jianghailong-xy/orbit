@@ -32,6 +32,8 @@ function makeHarness() {
   let lastConnectedInput: any = null;
 
   const prisma = {
+    $transaction: async (work: (tx: object) => unknown): Promise<unknown> => work(prisma),
+    account: { findUnique: async () => ({ kind: 'PERSONAL' }) },
     feishuSetupSession: {
       count: async ({ where }: any) => {
         let n = 0;

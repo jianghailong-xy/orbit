@@ -3,6 +3,7 @@ package io.orbitd.android.composer
 import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.management.RunnerPage
+import io.orbitd.android.management.TeamMachines
 import io.orbitd.android.navigation.ObjectId
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -88,7 +89,9 @@ data class NewWorkspaceRequest(
 data class MachineToSetUp(val id: String, val name: String, val managed: Boolean = false)
 
 /** A machine the drawer's New workspace + offers, with how many workspaces it has (iOS `NewWorkspaceMachine`). */
-data class NewWorkspaceMachine(val id: String, val name: String, val online: Boolean, val workspaces: Int)
+data class NewWorkspaceMachine(val id: String, val name: String, val online: Boolean, val workspaces: Int,
+    /** Whose a team's Cloud Machine is; null on every other machine. */
+    val whose: String? = null)
 
 /**
  * How a checked path reads, and whether it may be used. Rule 4: what isn't there can't be picked; a folder that is not a git
@@ -458,6 +461,7 @@ object MachineSetup {
                 name = RunnerPage.displayName(runner, managedId),
                 online = !RunnerPage.isOffline(runner, nowMs),
                 workspaces = workspaces.count { holds(it, id) },
+                whose = TeamMachines.listLine(runner),
             )
         }
     }
@@ -564,19 +568,23 @@ object MachineSetup {
     /**
      * Rule 9: the machines that get a Set up row in the drawer, managed first and the rest in the runner list's order. Online, with no
      * workspace of this account on them: an offline one is already what Machines & models says needs you.
+     * None where the workspaces are not the reader's to make ([manages]): a team's members and viewers.
      */
     fun machinesToSetUp(
         runners: List<JsonObject>?,
         workspaces: List<JsonObject>,
         nowMs: Long = System.currentTimeMillis(),
         managedStatus: ManagedRunner.Status? = null,
+        manages: Boolean = true,
     ): List<MachineToSetUp> {
-        if (runners == null) return emptyList()
+        if (runners == null || !manages) return emptyList()
         val managedId = managedStatus?.runnerId ?: ManagedRunnerIdentity.runnerId
         return RunnerPage.managedRunnerFirst(runners, managedId).mapNotNull { runner ->
             val id = runner.text("id") ?: return@mapNotNull null
             if (RunnerPage.isOffline(runner, nowMs) && ManagedRunner.managedSetupState(id, managedStatus) == null) return@mapNotNull null
             if (workspaces.any { holds(it, id) }) return@mapNotNull null
+            // Another member's Cloud Machine is theirs to set up.
+            if (TeamMachines.isAnothers(runner, managedId)) return@mapNotNull null
             MachineToSetUp(id = id, name = RunnerPage.displayName(runner, managedId), managed = RunnerPage.isManaged(runner, managedId))
         }
     }
@@ -585,7 +593,8 @@ object MachineSetup {
      * Rule 11: the first online machine in the runner list's order, for landing or New session when the account has no workspaces.
      */
     fun firstOnlineRunnerId(runners: List<JsonObject>, nowMs: Long = System.currentTimeMillis(), managedStatus: ManagedRunner.Status? = null): String? =
-        runners.firstOrNull { !RunnerPage.isOffline(it, nowMs) || ManagedRunner.managedSetupState(it.text("id"), managedStatus) != null }?.text("id")
+        // Never on another member's Cloud Machine.
+        runners.filterNot { TeamMachines.isAnothers(it, managedStatus?.runnerId ?: ManagedRunnerIdentity.runnerId) }.firstOrNull { !RunnerPage.isOffline(it, nowMs) || ManagedRunner.managedSetupState(it.text("id"), managedStatus) != null }?.text("id")
 
     /**
      * What a machine's first draft stands on (`Agent.machineDraft` in OrbitKit). The composer's engine, model and account pickers

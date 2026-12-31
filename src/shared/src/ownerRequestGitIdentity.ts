@@ -59,7 +59,11 @@ export interface GitIdentityPausedWrite {
   promotionId?: string;
   /** MERGE: the branch it was merging into, and who asked for it. */
   mergeTarget?: string | null;
+  /** MERGE: the commit it was queued with, when it was queued with one; running it again merges that commit. */
+  pinnedSourceSha?: string;
   requestedBy?: 'USER' | 'AGENT' | null;
+  /** The person, where that is USER. */
+  requestedById?: string;
   pausedAt: string;
   resumed?: GitIdentityResumed;
 }

@@ -29,6 +29,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import io.orbitd.android.core.teams.AccountRole
+import io.orbitd.android.teams.AccountsState
+import io.orbitd.android.teams.LocalAccounts
+import io.orbitd.android.teams.accountsAs
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
@@ -92,9 +96,9 @@ class SandboxesTrayTest {
         override suspend fun stop(id: String) { stoppedIds += id }
     }
 
-    private fun setTray(door: FakeDoor, openId: String = sessionId, clock: () -> Instant = { capturedNow }) {
+    private fun setTray(door: FakeDoor, openId: String = sessionId, accounts: AccountsState = AccountsState(), clock: () -> Instant = { capturedNow }) {
         compose.setContent {
-            CompositionLocalProvider(LocalLifecycleOwner provides Owner()) {
+            CompositionLocalProvider(LocalLifecycleOwner provides Owner(), LocalAccounts provides accounts) {
                 OrbitTheme { SandboxesTray(door, openId, clock = clock) }
             }
         }
@@ -122,10 +126,10 @@ class SandboxesTrayTest {
         // Running first, then stopped, each headed by its purpose or its image line.
         compose.onNodeWithText("Run the apiserver pg specs for the canary fix").assertExists()
         compose.onNodeWithText("Linux · postgres:17").assertExists()
-        compose.onNodeWithText("Linux · orbit-sandbox · 1.2 GB of 10 GB · started ${clock(running["runStartedAt"]!!.jsonPrimitive.content)} · 1h 50m left").assertExists()
+        compose.onNodeWithText("Linux · orbit-sandbox · 1 core · 4 GB memory · 1.2 GB of 10 GB · started ${clock(running["runStartedAt"]!!.jsonPrimitive.content)} · 1h 50m left").assertExists()
         compose.onNodeWithText("Running").assertExists()
         compose.onNodeWithText("Stopped: idle for 15 minutes").assertExists()
-        compose.onNodeWithText("4 GB of 20 GB · Disk kept until ${keptUntil(stopped)}", substring = true).assertExists()
+        compose.onNodeWithText("2 cores · 8 GB memory · 4 GB of 20 GB · Disk kept until ${keptUntil(stopped)}", substring = true).assertExists()
         // Stop on the running one, and nothing else: no row offers Delete (owner ruling 2026-12-04 — a stopped
         // sandbox is deleted by itself 30 days after its last stop; Settings keeps Delete).
         compose.onNodeWithTag("sandbox-row:${running.id()}:stop").assertExists()
@@ -216,7 +220,7 @@ class SandboxesTrayTest {
         // The list is read again right after the stop.
         frames(1_000)
         compose.onNodeWithText("Stopped: stopped by you").assertExists()
-        compose.onNodeWithText("1.2 GB of 10 GB · Disk kept until ${keptUntil(byDisk("listAfterStop", 10))}", substring = true).assertExists()
+        compose.onNodeWithText("1 core · 4 GB memory · 1.2 GB of 10 GB · Disk kept until ${keptUntil(byDisk("listAfterStop", 10))}", substring = true).assertExists()
     }
 
     @Test fun noRowOffersDeleteNotEvenAKeptOne() {
@@ -275,6 +279,25 @@ class SandboxesTrayTest {
         compose.onNodeWithText("1 queued").assertExists()
     }
 
+    // MARK: what a role is offered (apiserver auth/team-role-cases.ts: a stop needs a MEMBER)
+
+    private fun stopsAs(role: AccountRole?): List<Int> {
+        val session = windowsSession("runningAndQueued")
+        setTray(FakeDoor(session), openId = windowsSessionId, accounts = accountsAs(role), clock = { windowsNow })
+        row().performClick(); settle()
+        return listOf("RUNNING" to "stop", "QUEUED" to "stop-waiting").map { (state, tag) ->
+            val id = session.single { it["state"]!!.jsonPrimitive.content == state }.id()
+            compose.onNodeWithTag("sandbox-row:$id").assertExists()
+            compose.onAllNodesWithTag("sandbox-row:$id:$tag").fetchSemanticsNodes().size
+        }
+    }
+
+    @Test fun aPersonalAccountStopsItsSandboxes() = assertEquals(listOf(1, 1), stopsAs(null))
+    @Test fun anOwnerStopsATeamsSandboxes() = assertEquals(listOf(1, 1), stopsAs(AccountRole.OWNER))
+    @Test fun anAdminStopsATeamsSandboxes() = assertEquals(listOf(1, 1), stopsAs(AccountRole.ADMIN))
+    @Test fun aMemberStopsATeamsSandboxes() = assertEquals(listOf(1, 1), stopsAs(AccountRole.MEMBER))
+    @Test fun aViewerIsOfferedNoStop() = assertEquals(listOf(0, 0), stopsAs(AccountRole.VIEWER))
+
     // MARK: its place in the band
 
     @Test fun theRowStandsAfterTheCreatedTasksCardWhereTheAgentsRowStands() {
@@ -304,13 +327,13 @@ class SandboxesTrayTest {
         val session = windowsSession("runningAndQueued")
         setTray(FakeDoor(session), openId = windowsSessionId, clock = { windowsNow })
         row().performClick(); settle()
-        compose.onNodeWithText("Windows · win11-dev · Waiting for room · position 2 · since", substring = true).assertExists()
-        compose.onNodeWithText("Windows · win11-dev · 1h 15m left").assertExists()
+        compose.onNodeWithText("Windows · win11-dev · 2 cores · 8 GB memory · Waiting for room · position 2 · since", substring = true).assertExists()
+        compose.onNodeWithText("Windows · win11-dev · 2 cores · 8 GB memory · 1h 15m left").assertExists()
         compose.onAllNodesWithText("GB disk", substring = true).assertCountEquals(0)
         compose.onAllNodesWithText("@cccccccccccc", substring = true).assertCountEquals(0)
         // A discarded one says why and when after the machine, under its head, not beside it (owner, W10 Q4).
-        compose.onNodeWithText("Windows · win11-dev · Stopped: stopped by you · Files deleted 45m ago").assertExists()
-        compose.onNodeWithText("Windows · win11-dev · Stopped: its time ran out · Files deleted 1h ago").assertExists()
+        compose.onNodeWithText("Windows · win11-dev · 2 cores · 8 GB memory · Stopped: stopped by you · Files deleted 45m ago").assertExists()
+        compose.onNodeWithText("Windows · win11-dev · 2 cores · 8 GB memory · Stopped: its time ran out · Files deleted 1h ago").assertExists()
         compose.onNodeWithText("Stopped: stopped by you · Files deleted 45m ago").assertDoesNotExist()
         compose.onNodeWithText("Check the Edge WebView2 login page").assertExists()
         // Live rows keep their state beside the head.
@@ -352,11 +375,11 @@ class SandboxesTrayTest {
 
     @Test fun macosRowsSayTheMachineAndStopDeletesTheirFiles() {
         setMacosTray("runningAndQueued")
-        compose.onNodeWithText("macOS · macos26-dev · Waiting for room · position 2 · since", substring = true).assertExists()
-        compose.onNode(hasText("macOS · macos26-dev · started ", substring = true) and hasText(" · 1h 15m left", substring = true)).assertExists()
-        compose.onNodeWithText("macOS · macos26-dev · Stopped: stopped by you · Files deleted 45m ago").assertExists()
-        compose.onNodeWithText("macOS · macos26-dev · Stopped: its time ran out · Files deleted 1h ago").assertExists()
-        compose.onNodeWithText("macOS · macos26-dev · Stopped · Files deleted 2h ago").assertExists()
+        compose.onNodeWithText("macOS · macos26-dev · 4 cores · 6 GB memory · Waiting for room · position 2 · since", substring = true).assertExists()
+        compose.onNode(hasText("macOS · macos26-dev · 4 cores · 6 GB memory · started ", substring = true) and hasText(" · 1h 15m left", substring = true)).assertExists()
+        compose.onNodeWithText("macOS · macos26-dev · 4 cores · 6 GB memory · Stopped: stopped by you · Files deleted 45m ago").assertExists()
+        compose.onNodeWithText("macOS · macos26-dev · 4 cores · 6 GB memory · Stopped: its time ran out · Files deleted 1h ago").assertExists()
+        compose.onNodeWithText("macOS · macos26-dev · 4 cores · 6 GB memory · Stopped · Files deleted 2h ago").assertExists()
         compose.onAllNodesWithText("GB disk", substring = true).assertCountEquals(0)
 
         val running = macos["runningAndQueued"]!!.jsonObject["session"]!!.jsonArray.map { it.jsonObject }.single { it["state"]!!.jsonPrimitive.content == "RUNNING" }

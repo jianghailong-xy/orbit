@@ -517,12 +517,7 @@ final class OrbitMenuShotsTests: XCTestCase {
                     systemImage: "desktopcomputer",
                     trailing: .text("2 of 3 online", tone: .secondary)
                 ) {}),
-                .action(OrbitMenuAction(
-                    "Model routing",
-                    id: "model-routing",
-                    systemImage: "list.number",
-                    trailing: .text("Balance", tone: .secondary)
-                ) {}),
+                .submenu(OrbitMenuSubmenu("Resources", id: "resources", systemImage: "cylinder.split.1x2") {}),
                 .action(OrbitMenuAction("Help center", id: "help", systemImage: "questionmark.circle") {}),
                 .action(OrbitMenuAction("Settings", id: "settings", systemImage: "gearshape") {}),
                 .action(OrbitMenuAction("Admin", id: "admin", systemImage: "person.2") {}),

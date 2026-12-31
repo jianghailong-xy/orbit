@@ -500,13 +500,13 @@ private struct CompactSections: View {
                     .refreshable { await model.runners?.load() }
                     .navigationDestination(for: NavNode.self) { node in
                         switch node {
-                        case .runnerDetail(let runnerID): RunnerDetailView(runnerID: runnerID)
-                        case .runnerEngine(let runnerID, let engine): RunnerEnginePage(runnerID: runnerID, engine: engine)
-                        case .runnerName(let runnerID):   RunnerNamePage(runnerID: runnerID)
-                        case .accountPool(let poolID):    AccountPoolSettingsPage(poolID: poolID)
-                        case .sharedPool(let poolID):     SharedPoolSettingsPage(poolID: poolID)
-                        case .providerDetail(let providerID): ProviderDetailSettingsPage(providerID: providerID)
-                        case .settingsPage(.modelRouting): ModelRoutingPage()
+                        case .runnerDetail(let runnerID): RunnerDetailView(runnerID: runnerID).teamMachinePage()
+                        case .runnerEngine(let runnerID, let engine): RunnerEnginePage(runnerID: runnerID, engine: engine).teamMachinePage()
+                        case .runnerName(let runnerID):   RunnerNamePage(runnerID: runnerID).teamAdminOnly()
+                        case .accountPool(let poolID):    AccountPoolSettingsPage(poolID: poolID).teamAdminOnly()
+                        case .sharedPool(let poolID):     SharedPoolSettingsPage(poolID: poolID).teamMembersOnly()
+                        case .providerDetail(let providerID): ProviderDetailSettingsPage(providerID: providerID).teamAdminOnly()
+                        case .settingsPage(.modelRouting): ModelRoutingPage().teamAdminOnly()
                         default:                          EmptyView()
                         }
                     }
@@ -868,7 +868,24 @@ struct NavigationDrawer: View {
             // the top of the screen and fade under it instead of being cut at its lower edge (the
             // owner, 2026-11-12, board docs/mocks/ios-header-soft-edge/03-board.html).
             .safeAreaInset(edge: .top, spacing: 0) {
-                if !inSidebarColumn { drawerHeader }
+                if inSidebarColumn {
+                    AccountSwitchRow().padding(.horizontal, DrawerMetrics.hInset).background(drawerSurface)
+                } else {
+                    drawerHeader
+                }
+            }
+            // The iPad column's title rides the bar, and the system's own edge effect let a row read through
+            // it: the same soft edge as the phone's header, behind the bar.
+            .overlay(alignment: .top) {
+                if inSidebarColumn {
+                    Color.clear.frame(height: 0)
+                        .background(alignment: .bottom) {
+                            SoftEdgeLayer(solidAt: .top, color: drawerSurface)
+                                .padding(.bottom, -12)
+                                .ignoresSafeArea(edges: .top)
+                        }
+                        .allowsHitTesting(false)
+                }
             }
             .overlay(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 8) {
@@ -908,20 +925,21 @@ struct NavigationDrawer: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    /// The phone drawer's header: title and search, standing on a soft edge of the drawer's own
+    /// The phone drawer's header: title, the account for somebody in a team, and search, standing on a soft edge of the drawer's own
     /// colour that runs up behind the status bar and fades out just past the header, over the rows
     /// scrolled under it. The iPad column has none: its title rides the column's bar (`columnBar`).
     private var drawerHeader: some View {
-        HStack {
-            drawerTitle
-            Spacer()
+        HStack(spacing: 10) {
+            HStack(spacing: 0) {
+                drawerTitle.fixedSize().padding(.leading, DrawerMetrics.padH)
+                if model.accounts.several { AccountSwitchRow() } else { Spacer() }
+            }
             searchButton {
                 DrawerCircleGlyph(systemName: "magnifyingglass")
             }
             .buttonStyle(.plain)
         }
-        .padding(.leading, DrawerMetrics.textLeading)
-        .padding(.trailing, DrawerMetrics.hInset)
+        .padding(.horizontal, DrawerMetrics.hInset)
         .padding(.top, 14)
         .padding(.bottom, 8)
         .background {
@@ -1191,7 +1209,7 @@ struct NavigationDrawer: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
-                NewWorkspaceButton(machines: model.agents?.newWorkspaceMachines ?? []) { runnerID in
+                NewWorkspaceButton(machines: model.accounts.manages ? model.agents?.newWorkspaceMachines ?? [] : []) { runnerID in
                     model.openNewWorkspace(runnerID)
                     close()
                 }
@@ -1344,8 +1362,8 @@ struct NavigationDrawer: View {
                 agentRow(agent, agents: agents,
                          namesMachine: sharedNames.contains(agent.name))
             }
-            ForEach(agents.machinesToSetUp) { machine in
-                setUpRow(machine, separates: machine.isManaged && agents.machinesToSetUp.count > 1)
+            ForEach(model.machinesToSetUp) { machine in
+                setUpRow(machine, separates: machine.isManaged && model.machinesToSetUp.count > 1)
             }
         }
     }

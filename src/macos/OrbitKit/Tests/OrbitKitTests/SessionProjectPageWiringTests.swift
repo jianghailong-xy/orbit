@@ -545,6 +545,8 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertFalse(detail.contains("systemGroupedBackground"),
                        "the project's column and a docked task are white to the top, as the conversation is")
         XCTAssertTrue(detail.contains("app.updateIPadProjectColumnLayout(detailWidth: width)"))
+        XCTAssertTrue(detail.contains("IPadRightSidebarSwipe(open: openRightSidebarAction)"),
+                      "a swipe left from the right edge opens it too")
 
         let app = code(try appSource("AppModel.swift"))
         let shown = try slice(app, from: "private var iPadProjectColumnProject: SessionProjectAddress? {", to: "\n    }")
@@ -651,7 +653,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         let first = try slice(page, from: "@ViewBuilder private var firstCard: some View {", to: "\n    }\n")
         XCTAssertTrue(first.contains("progressCard"))
         XCTAssertFalse(first.contains("landingCard"), "the legacy project-header Landing card is removed")
-        XCTAssertTrue(first.contains("ProjectNotDoneCard(subject: subject, confirmedAt: app.projectSessionsConfirmedAt, onReopen: {"),
+        XCTAssertTrue(first.contains("ProjectNotDoneCard(subject: subject, confirmedAt: app.projectSessionsConfirmedAt,"),
                       "a done project's ending still takes its place")
         let card = try slice(page, from: "private var progressBox: some View {", to: "\n    }")
         XCTAssertFalse(card.contains("landingLine"), "the landing is no longer a row inside the progress card")
@@ -912,6 +914,22 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertTrue(started.allSatisfy { $0 < firstWait }, "the merge card's follow-up reads go side by side")
     }
 
+    /// A paused project says so under the progress line, with the row's own Resume.
+    func testAPausedProjectOffersResumeUnderTheProgressLine() throws {
+        let source = code(try appSource("Views/SessionProjectPage.swift"))
+        let page = try slice(source, from: "struct SessionProjectPage: View {", to: "\n}\n")
+        XCTAssertTrue(try slice(page, from: "private var progressBox: some View {", to: "\n    }").contains("pausedLine"))
+        XCTAssertTrue(try slice(page, from: "private var columnProgress: some View {", to: "\n    }").contains("pausedLine"),
+                      "the iPad's column has it too")
+        let bar = "SessionProjectProgressBar(counts: counts, running: runningCount, paused: SessionProjectPause(project) != nil)"
+        XCTAssertEqual(page.components(separatedBy: bar).count - 1, 2, "both layouts draw a paused project's bar grey")
+        let row = try slice(page, from: "@ViewBuilder private var pausedLine: some View {", to: "private func openStart(")
+        for part in ["pause.line(project, now: Date(), l10n: l10n).text", "SessionProjectCopy.Words(l10n).resume",
+                     ".disabled(resuming)", "app.resumeProject(project.id, title: project.title, calls: calls)"] {
+            XCTAssertTrue(row.contains(part), "the paused row keeps `\(part)`")
+        }
+    }
+
     /// A project nobody has started says so on its progress line and offers its start under it
     /// (docs/mocks/project-start-sessions-page): the project page's own rule, the start card over
     /// this page, and the open items read only while the sidebar says nobody has started it.
@@ -994,7 +1012,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         let card = try slice(page, from: "@ViewBuilder private var firstCard: some View {", to: "\n    }")
         XCTAssertTrue(card.contains("if let subject = doneSubject, ProjectPage.drawsEnding(subject) {"),
                       "the shared rule — DONE, and a projection to tally — decides the card")
-        XCTAssertTrue(card.contains("ProjectNotDoneCard(subject: subject, confirmedAt: app.projectSessionsConfirmedAt, onReopen: {"),
+        XCTAssertTrue(card.contains("ProjectNotDoneCard(subject: subject, confirmedAt: app.projectSessionsConfirmedAt,"),
                       "the settled card the conversation draws, asked nothing and waiting on nobody")
         XCTAssertTrue(card.contains("await store.setStatus(.open)"), "reuse the project page's owner Reopen press")
         XCTAssertTrue(card.contains("await app.loadProjectDone(address)"), "refresh the ending after a successful press")
@@ -1013,7 +1031,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertTrue(load.contains("projectSessionsAddress == address, !Task.isCancelled"))
         XCTAssertTrue(load.contains("projectSessionsDone = document.doneSubject"))
         XCTAssertTrue(load.contains("api.acceptanceConfirmation(projectID: address.projectID)"))
-        XCTAssertTrue(load.contains("confirmedAt = standing?.confirmation?.confirmedAt"))
+        XCTAssertTrue(load.contains("confirmation = standing?.confirmation"))
         XCTAssertFalse(load.contains("async let"))
         let sessions = try slice(app, from: "func loadProjectSessions(_ address: SessionProjectAddress) async {",
                                  to: "\n    }")

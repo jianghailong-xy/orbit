@@ -15,7 +15,7 @@ import {
 
 import type { PrismaService } from '../prisma/prisma.service';
 import type { SessionsService } from '../sessions/sessions.service';
-import { branchName } from './project-criterion-landing';
+import { branchName, PROJECT_FOLDER_SELECT, projectFolderNotGit } from './project-criterion-landing';
 import { startCheckSummary } from './project-start-request';
 import { SESSION_ENDING_SELECT, sessionHasEnded } from './project-open-item';
 
@@ -225,16 +225,18 @@ export async function readProjectStartedCard(
   if (!ownerId || key.by === 'RESUME') return null;
   let projectId: string;
   let criteriaCount: number | null = null;
+  let confirmedById: string | null = null;
   // What the start recorded beside its confirmation (`project-start.ts`): only a start's
   // confirmation has one, and a card carries it only then.
   let record: ProjectStartRecord | null = null;
   if (key.by === 'CONFIRMATION') {
     const confirmation = await prisma.projectStandardSetConfirmation.findFirst({
       where: { id: key.confirmationId, ownerId },
-      select: { projectId: true, criteriaMaterial: true, startedWith: true },
+      select: { projectId: true, criteriaMaterial: true, startedWith: true, confirmedById: true },
     });
     if (!confirmation) return null;
     projectId = confirmation.projectId;
+    confirmedById = confirmation.confirmedById;
     criteriaCount = Array.isArray(confirmation.criteriaMaterial)
       ? confirmation.criteriaMaterial.length
       : null;
@@ -252,6 +254,7 @@ export async function readProjectStartedCard(
     projectId,
     projectTitle: project.title,
     criteriaCount,
+    confirmedById,
     ...(await readHeldTasks(prisma, projectId)),
     ...(record ? { settings: record.settings, differsFromRequest: record.differsFromRequest } : {}),
   };
@@ -268,15 +271,17 @@ const SETTING_NAMES: Record<ProjectStartSettingKey, string> = {
 
 /** The settings a start left the project with, in one line, as the message says them. "main" is
  *  the project's main branch by its name when the start recorded one. */
-function projectStartSettingsLine(settings: ProjectStartSettings): string {
+function projectStartSettingsLine(settings: ProjectStartSettings, folderNotGit: boolean): string {
   const line = settings.line === 'PROJECT_BRANCH'
     ? `tasks land on the project branch ${
       settings.projectBranchName ? branchName(settings.projectBranchName) : 'of its own'} first`
     : `tasks land directly into ${settings.upstreamRef ? branchName(settings.upstreamRef) : 'main'}`;
   const tasks = settings.maxConcurrentTasks === 1 ? 'task' : 'tasks';
+  const atMost = `at most ${settings.maxConcurrentTasks} ${tasks} at a time`;
+  if (folderNotGit) return `Orbit merges nothing, since the folder is not a git repository · ${atMost}`;
   return [
     line,
-    `at most ${settings.maxConcurrentTasks} ${tasks} at a time`,
+    atMost,
     settings.landingPolicy
       ? startCheckSummary(settings)
       : settings.mergeCheckCommand ? `merge check \`${settings.mergeCheckCommand}\`` : 'no merge check',
@@ -290,6 +295,8 @@ export function projectStartedMessage(input: {
   start: ProjectStart;
   held: readonly HeldTask[];
   heldCount: number;
+  /** Orbit lands nothing for this project (`projectFolderNotGit`). */
+  folderNotGit?: boolean;
 }): string {
   const { start } = input;
   const project = `project “${input.projectTitle}” (${uuidToBase62(input.projectId)})`;
@@ -307,7 +314,7 @@ export function projectStartedMessage(input: {
   // coordinator that suggested settings needs in order to know what the owner changed.
   if (start.by === 'CONFIRMATION' && start.record) {
     const { settings, differsFromRequest } = start.record;
-    let told = `It runs with: ${projectStartSettingsLine(settings)}.`;
+    let told = `It runs with: ${projectStartSettingsLine(settings, input.folderNotGit === true)}.`;
     if (differsFromRequest.length > 0) {
       told += ` Different from what the start asked for: ${
         differsFromRequest.map((key) => SETTING_NAMES[key]).join(', ')}.`;
@@ -362,6 +369,7 @@ export function projectPausedMessage(input: {
 interface LiveCoordinatorProject {
   title: string;
   sessionId: string;
+  folderNotGit: boolean;
 }
 
 /** The existing conversation that may receive a notification; an ended one is never revived. */
@@ -376,12 +384,13 @@ async function liveCoordinatorProject(
       title: true,
       coordinatorSessionId: true,
       coordinatorSession: { select: SESSION_ENDING_SELECT },
+      ...PROJECT_FOLDER_SELECT,
     },
   });
   const sessionId = project?.coordinatorSessionId;
   if (!project || !sessionId || !project.coordinatorSession) return null;
   if (sessionHasEnded(project.coordinatorSession)) return null;
-  return { title: project.title, sessionId };
+  return { title: project.title, sessionId, folderNotGit: projectFolderNotGit(project) };
 }
 
 /** Queue one fact-keyed notification, translating only ordinary conversation-state refusals. */
@@ -443,6 +452,7 @@ export async function tellCoordinatorProjectStarted(
       start: input.start,
       held,
       heldCount,
+      folderNotGit: project.folderNotGit,
     }),
   );
 }

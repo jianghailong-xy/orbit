@@ -22,7 +22,9 @@ function harness(row: Record<string, unknown> = {}) {
     },
     // The heartbeat also lists this runner's workspaces (the workDir probe targets). It shares one
     // try/catch with the relays, so a missing stub here would swallow them instead of failing.
-    workspace: { findMany: async () => [] },
+    workspace: {
+      findMany: async ({ where }: { where: { id?: { in: string[] } } }) => (where.id?.in ?? []).map((id) => ({ id, ownerId: OWNER_ID })),
+    },
   } as never;
   const realtime = {
     drainCancellations: async () => [],

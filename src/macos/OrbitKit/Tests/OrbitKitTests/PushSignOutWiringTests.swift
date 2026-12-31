@@ -51,6 +51,26 @@ final class PushSignOutWiringTests: XCTestCase {
         XCTAssertLessThan(disable.lowerBound, clear.lowerBound, "the access token is gone by then")
     }
 
+    /// `leaveAccount` also runs on a switch, a join and a leave, where the person stays signed in: what ends a
+    /// sign-in is `logout`'s alone. (`AppModel` makes its own Keychain store, so a test can't drive it.)
+    func testOnlySigningOutEndsTheSignIn() throws {
+        let app = try source("src/macos/OrbitApp/Sources/OrbitApp/AppModel.swift")
+        let logout = code(try slice(app, from: "func logout() {", to: "\n    }\n"))
+        let leave = code(try slice(app, from: "private func leaveAccount() {", to: "\n    }\n"))
+        for step in ["disablePush()", "api.revokeRefreshToken(refreshToken)", "tokenStore.setToken(nil, for: baseURL)",
+                     "tokenStore.setRefreshToken(nil, for: baseURL)", "UiLanguageCache.clearActive(server: baseURL)",
+                     "cachedUiLanguage = nil", "pendingUiLanguage = nil", " user = nil",
+                     "UserDefaults.standard.set(false, forKey: Self.signedInKey)", "signedIn = false"] {
+            XCTAssertEqual(logout.components(separatedBy: step).count - 1, 1, "sign-out does `\(step)` once")
+            XCTAssertFalse(leave.contains(step), "`\(step)` signs the person out of every account on a switch")
+        }
+        for (start, end) in [("func switchAccount(to", "\n    }\n"), ("private func leaveLostTeam(for", "\n    }\n")] {
+            let change = code(try slice(app, from: start, to: end))
+            XCTAssertTrue(change.contains("leaveAccount()"))
+            XCTAssertFalse(change.contains("logout()"))
+        }
+    }
+
     func testTheUnregisterCarriesTheTokenReadAtSignOut() throws {
         let disable = code(try slice(try source("src/ios/Sources/Push.swift"),
                                      from: "func disablePush() {", to: "\n    }"))

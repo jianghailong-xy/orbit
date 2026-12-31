@@ -414,6 +414,14 @@ export interface ManagedRunnerBackend {
    * the filesystem), so nothing is kept.
    */
   volumeMeasurement?(volume: ManagedVolume): VolumeFigures | null;
+  /**
+   * Delete the volume of a mapping that is DELETING, with the storage behind it, once its owner's closed account is
+   * purged (managed-runner-manager.ts `deleteForClosedAccount`), never otherwise. Only the recorded volume, by its UID,
+   * and only once nothing holds it. Null when it is gone, storage included; otherwise what is still waited for, and the
+   * call is made again. `boundTo`: the storage the volume named before the first call, to be found by once the volume
+   * itself has gone.
+   */
+  deleteVolume(mapping: ManagedRunner, boundTo: string | null): Promise<string | null>;
 
   // ── an operator's switch to a restored volume: Kubernetes only ──
   /**

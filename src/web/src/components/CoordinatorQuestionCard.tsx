@@ -1,5 +1,6 @@
 import { useContext, useEffect, useState, type ComponentProps, type JSX, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
 import {
   CheckCircleFilled,
   ClockCircleOutlined,
@@ -37,9 +38,11 @@ import { ReferenceLink, gapClass, referenceUrlTransform, rehypeReferenceGaps } f
 import { markdownToPlainText } from '../lib/markdownText';
 import { projectOpenItemsQuery } from '../lib/queries';
 import { cardAgo } from '../lib/cardAgo';
+import { chatRefusalLabel, coordinatorChatPath, itemChat, type CoordinatorChatSubject } from '../lib/coordinatorChat';
 import { useLocale } from '../lib/locale';
 import { streamPoll } from '../lib/listBudget';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
+import { DECIDED_BY_READER, type DecidedBy, myId, useDecidedBy } from '../lib/teamAccount';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
@@ -408,14 +411,18 @@ export function CoordinatorQuestionCard({
   projectId,
   row,
   now,
+  onChat,
 }: {
   projectId: string;
   row: ProjectOpenItemRow;
   /** Passed in so a test reads a fixed clock; the page gives it `Date.now()`. */
   now: number;
+  /** The coordinator conversation arms its composer; elsewhere the press opens that conversation. */
+  onChat?: (subject: CoordinatorChatSubject) => void;
 }): JSX.Element | null {
   const { t } = useLocale();
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const [reviewOpen, setReviewOpen] = useState(false);
   const original = row.question;
   const translated = useOwnerCardTranslation(row.translation);
@@ -463,6 +470,16 @@ export function CoordinatorQuestionCard({
       ...(chosenOption !== null ? { option: chosenOption } : {}),
       ...(trimmed ? { text: trimmed } : {}),
     });
+  };
+
+  const chat = itemChat(row);
+  const chatRefusal = chat.refusal ?? (!onChat && !chat.sessionId ? 'NO_COORDINATOR' : null);
+  // Talking about it answers nothing: the question stays open, and what is typed below stays typed.
+  const talkAbout = () => {
+    const subject: CoordinatorChatSubject = { kind: 'item', row };
+    setReviewOpen(false);
+    if (onChat) onChat(subject);
+    else if (chat.sessionId) navigate(coordinatorChatPath(chat.sessionId, subject));
   };
 
   return (
@@ -538,6 +555,12 @@ export function CoordinatorQuestionCard({
         <CardActionButton tone="primary" disabled={!sendable || answer.isPending} onClick={send}>
           {t('sessions.ownerRequestSendAnswer')}
         </CardActionButton>
+        <CardActionButton disabled={chatRefusal !== null || answer.isPending} onClick={talkAbout}>
+          {t('sessions.ownerRequestChat')}
+        </CardActionButton>
+        {chatRefusal !== null ? (
+          <span className="project-open-item-chat-refusal">{chatRefusalLabel(chatRefusal, t)}</span>
+        ) : null}
         <span className="coordinator-question-asked">{t('sessions.approvalCoordinatorAsked', { ago: cardAgo(row.waitingSince, now, t) })}</span>
       </CardActions>
     </div>
@@ -556,9 +579,11 @@ export function CoordinatorQuestionCard({
 export function CoordinatorQuestions({
   projectId,
   now = Date.now(),
+  onChat,
 }: {
   projectId: string | null | undefined;
   now?: number;
+  onChat?: (subject: CoordinatorChatSubject) => void;
 }): JSX.Element | null {
   const items = useQuery({
     ...projectOpenItemsQuery(projectId ?? ''),
@@ -570,7 +595,7 @@ export function CoordinatorQuestions({
   return (
     <>
       {questions.map((row) => (
-        <CoordinatorQuestionCard key={row.itemId} projectId={projectId} row={row} now={now} />
+        <CoordinatorQuestionCard key={row.itemId} projectId={projectId} row={row} now={now} onChat={onChat} />
       ))}
     </>
   );
@@ -634,7 +659,7 @@ export function closedQuestionLead(question: CoordinatorQuestion): string {
  * question asked without options), the owner's own words in quotes; the note beside a chosen
  * option, in quotes; an answer no coordinator has had yet (R11); or who withdrew it and why.
  */
-export function closedQuestionLines(record: ProjectClosedQuestion, t: TranslateFn = englishT): {
+export function closedQuestionLines(record: ProjectClosedQuestion, t: TranslateFn = englishT, decidedBy: DecidedBy = DECIDED_BY_READER): {
   answer: string | null;
   note: string | null;
   waiting: string | null;
@@ -643,11 +668,13 @@ export function closedQuestionLines(record: ProjectClosedQuestion, t: TranslateF
 } {
   if (withdrawn(record)) {
     const reason = record.withdrawReason?.trim();
+    const name = decidedBy(record.resolvedByUserId);
     return {
       answer: null,
       note: null,
       waiting: null,
-      withdrew: record.resolvedBy === 'USER' ? t('sessions.approvalCoordinatorYouWithdrew') : t('sessions.approvalCoordinatorItWithdrew'),
+      withdrew: record.resolvedBy !== 'USER' ? t('sessions.approvalCoordinatorItWithdrew')
+        : name ? t('sessions.approvalCoordinatorWithdrawnByMember', { name }) : t('sessions.approvalCoordinatorYouWithdrew'),
       reason: reason ? quoted(reason) : null,
     };
   }
@@ -668,12 +695,15 @@ export function closedQuestionFooter(
   record: ProjectClosedQuestion,
   now: Date = new Date(),
   t: TranslateFn = englishT,
+  decidedBy: DecidedBy = DECIDED_BY_READER,
 ): { line: string; detail: string | null; waiting: boolean } {
+  const name = decidedBy(record.resolvedByUserId);
   const who = withdrawn(record)
-    ? record.resolvedBy === 'USER' ? t('sessions.approvalCoordinatorWithdrawnByYou') : t('sessions.approvalCoordinatorWithdrawnByCoordinator')
-    : t('sessions.approvalCoordinatorAnsweredByYou');
+    ? record.resolvedBy !== 'USER' ? t('sessions.approvalCoordinatorWithdrawnByCoordinator')
+      : name ? t('sessions.approvalCoordinatorWithdrawnByMember', { name }) : t('sessions.approvalCoordinatorWithdrawnByYou')
+    : name ? t('sessions.approvalCoordinatorAnsweredByMember', { name }) : t('sessions.approvalCoordinatorAnsweredByYou');
   const line = `${who} · ${decisionReceiptTime(record.resolvedAt, now)}`;
-  if (withdrawn(record)) return { line, detail: closedQuestionLines(record, t).reason, waiting: false };
+  if (withdrawn(record)) return { line, detail: closedQuestionLines(record, t, decidedBy).reason, waiting: false };
   return {
     line,
     detail: record.delivery ? t('sessions.approvalCoordinatorDelivered') : t('sessions.approvalCoordinatorWaiting'),
@@ -700,6 +730,7 @@ export function answeredHere(
     askedAt: row.waitingSince,
     resolution: 'ANSWERED',
     resolvedBy: 'USER',
+    resolvedByUserId: myId(),
     resolvedAt: moment,
     answer: { option: body.option ?? null, text: body.text ?? null },
     delivery: receipt.delivery ? { sessionId: receipt.delivery.sessionId, at: moment } : null,
@@ -799,8 +830,10 @@ export function AnsweredQuestionCard({
   const isWithdrawn = withdrawn(record);
   const heading = isWithdrawn ? t('sessions.approvalCoordinatorWithdrawn') : t('sessions.approvalCoordinatorAnswered');
   const lead = closedQuestionLead(record.question);
-  const lines = closedQuestionLines(record, t);
-  const footer = closedQuestionFooter(record, now, t);
+  const decidedBy = useDecidedBy();
+  const name = decidedBy(record.resolvedByUserId);
+  const lines = closedQuestionLines(record, t, decidedBy);
+  const footer = closedQuestionFooter(record, now, t, decidedBy);
   const option = isWithdrawn ? null : chosenOptionOf(record);
   const said = isWithdrawn ? null : wordsOf(record);
   const { question } = record;
@@ -883,7 +916,7 @@ export function AnsweredQuestionCard({
               recommended={index === question.recommendedOption}
               chosen={option === index}
               said={option === index ? said : null}
-              saidLabel={t('sessions.approvalCoordinatorYourNote')}
+              saidLabel={name ? t('sessions.approvalCoordinatorMemberNote', { name }) : t('sessions.approvalCoordinatorYourNote')}
             />
           ))}
           {choseOther ? (
@@ -891,7 +924,7 @@ export function AnsweredQuestionCard({
           ) : null}
           {question.options.length === 0 && said ? (
             <span className="answered-question-words is-free">
-              <span className="answered-question-words-label">{t('sessions.ownerRequestYourAnswer')}</span>
+              <span className="answered-question-words-label">{name ? t('sessions.ownerRequestMemberAnswer', { name }) : t('sessions.ownerRequestYourAnswer')}</span>
               {said}
             </span>
           ) : null}

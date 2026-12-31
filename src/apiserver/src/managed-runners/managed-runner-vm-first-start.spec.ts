@@ -25,10 +25,10 @@ function world(options: { disabled?: boolean; eligible?: boolean } = {}) {
     available: true, profile: testManagedRunnerProfile(), manager: { backend } as never, worker: { kick: () => void (kicks.n += 1) } as never,
   } as ManagedRunnerRuntime;
   const prisma = {
-    user: { findUnique: async () => ({ disabledAt: options.disabled ? new Date() : null }) },
+    account: { findUnique: async () => ({ closedAt: null, user: { disabledAt: options.disabled ? new Date() : null } }) },
     runner: { create: async () => ({ id: 'runner-1' }) },
     managedRunner: {
-      findUnique: async () => null,
+      findFirst: async () => null,
       create: async ({ data }: { data: Record<string, unknown> }) => {
         created.push(data);
         return { id: 'mapping-1', ...data };

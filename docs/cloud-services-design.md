@@ -26,7 +26,7 @@ Remaining operational knobs to confirm before rollout or Phase 2 start are colle
 | --- | --- | --- |
 | What it is | An HTTP/WebSocket port on a running Linux sandbox given an HTTPS URL | A long-lived service with its own start command, independent of any session |
 | Primary records | `ManagedSandboxRoute` (child of `ManagedSandbox`) | `ManagedService`, `ManagedServiceRelease`, `ManagedServiceSecret`, `ManagedServiceRun` |
-| Lifetime | Follows the sandbox run (TTL 2 h default / 8 h max, 15 m idle, session end) | Runs until stopped or deleted; auto-restarts on crash and recovers after `.3` reboots |
+| Lifetime | Follows the sandbox run (TTL 2 h default / 8 h max, 15 m idle, session end; a failed or stopped run does not end it, see §4.1) | Runs until stopped or deleted; auto-restarts on crash and recovers after `.3` reboots |
 | URL stability | Stable per `(sandbox, port)` across stop/wake until the sandbox is purged | Stable per service across deploys and restarts |
 | Process startup | Started by the agent (`bg_run {sandbox}`) | Supervised by `orbit-sandbox-init` from the recorded start command |
 | Storage & deploy | Existing mutable sandbox PVC | Single chrooted PVC per service, recreate cutover first (C6) |
@@ -155,8 +155,9 @@ Reuses the write-only `owner-requests` secret card ([docs/design/owner-request-s
 ### 4.1 Phase 1: minimal sandbox preview lifecycle (C5)
 
 - A route row lives while its sandbox is kept and serves traffic only while the sandbox is `RUNNING`.
-- When the sandbox stops (`IDLE`, `TTL`, `SESSION_ENDED`, `STOPPED`), `expose-<id>` disappears with the Pod. Visiting the URL renders an Orbit interstitial (*"This preview is stopped"*) linking back to the session — **no Wake-on-HTTP in Phase 1**.
+- When the sandbox stops (`IDLE`, `TTL`, `SESSION_ENDED`, `STOPPED`), `expose-<id>` disappears with the Pod. Visiting the URL renders an Orbit interstitial (*"This preview is stopped"*) linking back to the session, whose Sandboxes row on the web offers **Start again**: the owner's wake, which restarts the saved start command at the same URL with no agent turn — **no Wake-on-HTTP in Phase 1**. A browser that opened the app before can show its cached copy instead of the interstitial until it is reloaded, when the app sends no `Cache-Control`. A run on a production Cloud runner, from a failed turn to Start again, is in [sandbox-operations.md](sandbox-operations.md#updating-to-server-started-preview-apps-preview-app-v1).
 - **Idle & TTL ([sandbox-sweep.ts](../src/apiserver/src/managed-runners/sandbox-sweep.ts)):** Owner-authenticated proxied requests count as activity for S12's 15-minute idle check (strictly capped by the sandbox's `stopsAt` TTL), whereas unauthenticated public requests do not keep a sandbox awake so bots cannot pin capacity.
+- **Session end ([sandbox-sweep.ts](../src/apiserver/src/managed-runners/sandbox-sweep.ts)):** A sandbox with a route that is not revoked stops with `SESSION_ENDED` only when its session is in Completed or Trash, or ended as `ended`, `completed`, `deleted`, `task_done` or `task_cancelled`. A failed turn, an engine exit, a lost runner, a stopped run (`cancelled`) and a move (`moved`) leave it running until idle or TTL, so the link outlives them.
 - Routes are purged automatically when their sandbox is deleted, expired or recycled.
 
 ### 4.2 Phase 2: single-PVC hosted services (C6)
@@ -187,7 +188,7 @@ All copy and tool descriptions are English. Phase 1 tools gate behind `ORBIT_MAN
 
 | Tool / CLI | Inputs | Returns | Gate |
 | --- | --- | --- | --- |
-| `sandbox_expose` / `orbit sandbox expose <id> <port>` | `id`, `port` (`1024–65535`), `name?`, `visibility?` (`"owner"` default \| `"public"`), `publicMinutes?` (default 1440, max 10080) | `{ preview: { id, url, port, visibility, state, publicUntil?, pendingPublicApproval?, sandboxId } }` | Owner-only: no card; refused in Plan & Don't Ask. Public: **owner card always** (`LOGIN` JWT) |
+| `sandbox_expose` / `orbit sandbox expose <id> <port>` | `id`, `port` (`1024–65535`), `command?`, `cwd?`, `name?`, `visibility?` (`"owner"` default \| `"public"`), `publicMinutes?` (default 1440, max 10080) | `{ preview: { id, url, port, visibility, state, publicUntil?, pendingPublicApproval?, sandboxId } }` | Owner-only: no card; refused in Plan & Don't Ask. Public: refused `PREVIEW_PUBLIC_OFF` while public previews are off, else **owner card always** (`LOGIN` JWT) |
 | `sandbox_unexpose` / `orbit sandbox unexpose <id> <port>` | `id`, `port` | `{ sandboxId, port, unexposed: true }` | Refused in Plan & Don't Ask |
 | `sandbox_list` | unchanged | Existing rows gain `previews[]` | — |
 

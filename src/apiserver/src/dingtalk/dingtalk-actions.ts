@@ -19,19 +19,19 @@ export const DINGTALK_ALLOWED_ACTIONS: readonly DingTalkAllowedAction[] = [
     service: 'SessionsService',
     method: 'create',
     condition: 'The owner’s direct message that starts a session (§5, rules 3 and 5), in the app’s default workspace or the'
-      + ' account’s only one, with no permissionMode: the account’s default applies. Or a mention in a connected group, by its owner or someone they allowed,'
+      + ' account’s only one, with no permissionMode: the account’s default applies. On the model the owner chose in Settings, if they chose one. Or a mention in a connected group, by its owner or someone they allowed,'
       + ' in the group’s workspace and permission mode and within its limits.',
   },
   {
     service: 'SessionsService',
     method: 'createTurn',
-    condition: 'The owner’s direct message that quotes a message of the session (rule 1), or that continues the chat’s live'
-      + ' current session while no other has posted (rule 4). In a connected group, only a quote, by the same people as above.',
+    condition: 'The owner’s direct message that quotes a message of the session (rule 1), or that continues the chat’s'
+      + ' current session, live or switched to, while no other has posted (rule 4). In a connected group, only a quote, by the same people as above.',
   },
   {
     service: 'SessionsService',
     method: 'resume',
-    condition: 'A quoting message createTurn takes above, when the session has ended: it revives the session with that turn, as'
+    condition: 'A quoting message createTurn takes above, or the first after `/switch`, when the session has ended: it revives the session with that turn, as'
       + ' the App does, and changes none of its settings. Never one in Trash.',
   },
   {
@@ -58,22 +58,31 @@ export const DINGTALK_INFRASTRUCTURE = [
   'DingTalkClient',
   'DingTalkDirectService',
   'DingTalkGroupService',
+  'DingTalkImages',
   'DingTalkInboxService',
   'DingTalkLimiter',
   'DingTalkLinkService',
   'DingTalkOutboxService',
   'DingTalkOwnerService',
+  'DingTalkProgress',
   'DingTalkRouter',
   // Agent-first setup (§10), reached from the owner's HTTP routes and never from a message.
   'DingTalkSetupSessionsService',
   'DingTalkAgentSetupService',
+  // Where DingTalkImages keeps a message's pictures, as attachments of the app's ownerId.
+  'FilesService',
   // Where the module hands its own alerts in, and nothing it asks on a message's behalf.
   'PushService',
+  // Where the module hears that a session settled (DingTalkFailures) and what a turn writes (DingTalkProgress): it only listens.
+  'RealtimeService',
   // What a Stream connection (dingtalk-stream.ts) hands its frames to: the link's own callbacks.
   'StreamHandlers',
 ] as const;
 
-/** Files whose calls answer the signed-in owner's HTTP request, not a DingTalk message: the list above does not cover them. */
+/**
+ * Files whose calls answer the signed-in owner's HTTP request, not a DingTalk message: the list above does not cover them. Nor does it
+ * see `checkedSessionModel` (dingtalk-session-model.ts), which the settings hand SessionsService to: it reads whether a start resolves.
+ */
 export const DINGTALK_OWNER_ROUTE_SOURCES: readonly string[] = ['dingtalk-agent-setup.service.ts'];
 
 /**
@@ -104,7 +113,8 @@ export const DINGTALK_ACTIONS: readonly DingTalkInboundAction[] = [
   },
   {
     key: 'start', handler: 'dingtalk-direct.service.ts#start', calls: ['SessionsService.create'],
-    scope: 'Names nothing: the app’s default workspace, read only as a workspace of the app’s ownerId, or that account’s only one.'
+    scope: 'Names nothing: the app’s default workspace, read only as a workspace of the app’s ownerId, or that account’s only one,'
+      + ' and the app’s model for new sessions, whose key or pool `create` resolves as that account’s.'
       + ' In a group, the workspace of this app’s dingtalk_chat_route row for it.',
   },
   {
@@ -114,8 +124,19 @@ export const DINGTALK_ACTIONS: readonly DingTalkInboundAction[] = [
   },
   {
     key: 'make-group', handler: 'dingtalk-group.service.ts#make', calls: [],
-    scope: 'The quoted message’s session, or the chat’s current one, as for `continue`: read only as a session of the app’s ownerId. The'
+    scope: 'The quoted message’s session, or the chat’s current one, as for `continue`: read only as a session of the app’s ownerId. Also called by'
+      + ' runner-api/session-chat-group.service.ts, for the session whose agent the owner’s message asked for a group. The'
       + ' group is a dingtalk_chat_route row of this app.',
+  },
+  {
+    key: 'switch', handler: 'dingtalk-direct.service.ts#planSwitch', calls: [],
+    scope: 'The session of the link: read only as a session of the app’s ownerId, and in a team only one the whole team sees or the chat has'
+      + ' already. It becomes a dingtalk_thread row of this app and chat.',
+  },
+  {
+    key: 'switch-group', handler: 'dingtalk-group.service.ts#planSwitch', calls: [],
+    scope: 'The session of the link, read as for `switch`, from the bound owner alone. It becomes the session of this app’s'
+      + ' dingtalk_chat_route row for the group.',
   },
   {
     key: 'continue', handler: 'dingtalk-direct.service.ts#continue', calls: ['SessionsService.createTurn', 'SessionsService.resume'],

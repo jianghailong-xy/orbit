@@ -13,6 +13,9 @@ import { PrismaService } from '../prisma/prisma.service';
 import { IN_FLIGHT_JOB_STATES, RUNNER_JOB_STATES } from '../projects/in-flight-job-states';
 import { recordCommittedIntegrationJobEvent } from '../projects/project-integration-event';
 import { LandingCandidateService } from '../projects/landing-candidate.service';
+import { landingHoldsInUse, mustWaitFor } from '../projects/landing-hold-check';
+import { pullRequestRepoUrl } from '../projects/landing-hold-line';
+import { LandingHoldLineService } from '../projects/landing-hold-line.service';
 import { ProjectOpenItemService } from '../projects/project-open-item.service';
 import { ProjectPromotionService } from '../projects/project-promotion.service';
 import { onLandingSettled, settleTaskSegmentAfterReceipt } from '../projects/landing-session';
@@ -33,10 +36,12 @@ import {
 } from './github-api.client';
 import { type GithubAppCredentials, GithubAppConfigService } from './github-app-config.service';
 import { GithubInstallationGrants } from './github-installation-grants';
+import { canPushAsMe, landingPerson } from './landing-person';
 import { type AbandonedLandingRef, landingCommandFields, landingModeOf } from '../projects/pull-request-landing';
 import { decidePullRequest, mergeMethodFor, mergeMethodRefused, mergeRefusedForMovedBase, type PullRequestSubject } from './pull-request-door';
 import { githubCheckResult } from '../projects/pull-request-landing';
 import { IntegrationJobRefused } from '../runner-api/integration-job-relay';
+import { pinnedMergeLeftCommits } from '../sessions/pinned-merge';
 import { SessionsService } from '../sessions/sessions.service';
 import {
   SESSION_FIX_ROUNDS,
@@ -123,7 +128,12 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
     @Optional() private readonly sessions?: SessionsService,
     /** Agent-First Landing Phase 1 (§7.5): transitions LAND_CANDIDATE PR settlements post-commit. */
     @Optional() private readonly landingCandidates?: LandingCandidateService,
-  ) {}
+    /** The line of a held branch (parallel-landing-queue.md §3.12.2), which says when a waiting pull request may merge. */
+    @Optional() holdLine?: LandingHoldLineService,
+  ) {
+    // Not awaited while it is being read: what that read lands works off the line itself, and would wait for itself.
+    holdLine?.setPullRequests({ merge: async (id) => { if (this.reading.has(id)) this.again.add(id); else await this.reread(id); } });
+  }
 
   onApplicationBootstrap(): void {
     onLandingSettled(this.prisma, (landingId) => void this.retireForLanding(landingId));
@@ -151,7 +161,8 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
    * `session-merge-pull-request/v1`. The landing branch is `orbit/land/<session id>`; a session whose pull request into
    * this target is open updates it. A merge recovery's operation keeps its own path, and so does every command handed
    * to a runner without the capability. A workspace whose owner chose Push as me lands as the owner (§3 rule 4) on a
-   * runner that declared `push-as-me/v1`, while the owner's GitHub connection is live.
+   * runner that declared `push-as-me/v1`, while the owner's GitHub connection is live; in a team that is
+   * the member the session answers to, once they have allowed it (landing-person.ts).
    */
   async withMergeLanding(commands: MergeCommand[], runnerDeclares: boolean, pushAsMeDeclared = false): Promise<MergeCommand[]> {
     if (!runnerDeclares || commands.length === 0) return commands;
@@ -162,6 +173,7 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
         select: {
           id: true,
           ownerId: true,
+          assignedRunnerId: true,
           workspace: { select: { githubRepoId: true, githubInstallationId: true, landingMode: true } },
         },
       }),
@@ -170,11 +182,6 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
         select: { sessionId: true, headSha: true, headRef: true, baseRef: true },
       }),
     ]);
-    const pushAsMeOwners = pushAsMeDeclared
-      ? await this.liveConnections([...new Set(sessions
-        .filter((session) => session.workspace?.landingMode === 'PUSH_AS_ME')
-        .map((session) => session.ownerId))])
-      : new Set<string>();
     return Promise.all(commands.map(async (command) => {
       if (command.recoveryAction) return command;
       const session = sessions.find((row) => row.id === command.sessionId) ?? null;
@@ -191,20 +198,11 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
         permissionsGranted: granted,
         landingKey: command.sessionId,
         openPullRequest: pr,
-        pushAsMe: workspace?.landingMode === 'PUSH_AS_ME' && !!session && pushAsMeOwners.has(session.ownerId),
+        pushAsMe: pushAsMeDeclared && !!session?.assignedRunnerId && workspace?.landingMode === 'PUSH_AS_ME'
+          && await canPushAsMe(this.prisma, session.ownerId, { sessionId: session.id }, session.assignedRunnerId),
       });
       return { ...command, ...landingCommandFields(mode, runnerDeclares) };
     }));
-  }
-
-  /** The owners among `ownerIds` whose GitHub connection is one GitHub still takes (§3 rule 4). */
-  private async liveConnections(ownerIds: string[]): Promise<Set<string>> {
-    if (ownerIds.length === 0) return new Set();
-    const rows = await this.prisma.githubConnection.findMany({
-      where: { ownerId: { in: ownerIds }, refreshExpiresAt: { gt: new Date() } },
-      select: { ownerId: true },
-    });
-    return new Set(rows.map((row) => row.ownerId));
   }
 
   /** After the commit that left these pull requests waiting (J-T14, a session's `pull_request`): open and read them. */
@@ -426,7 +424,10 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
       case 'MERGE':
         // Only a pull request somebody waits on is merged: a job in PULL_REQUEST, or a session's Merge. One whose
         // attempt was stopped (J-T18) stays open for the subject's next attempt.
-        if (!(await this.waitedOn(row))) return false;
+        if (!(await this.waitedOn(row))) {
+          if (row.mergeHeldAt) await this.leaveLine(row.id);
+          return false;
+        }
         return this.merge(row, reading, token, fullName);
       case 'CHECK_FAILED': {
         if (!(await this.waitedOn(row))) return false;
@@ -649,8 +650,16 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
       message: `Pull request #${reading.number} is waiting for review`,
       priority: 'normal',
       url: reading.url,
-    }).catch((error) => this.logger.warn(`review notice for pull request #${reading.number} not sent: ${describe(error)}`));
+    }, await this.personOf(row)).catch((error) => this.logger.warn(`review notice for pull request #${reading.number} not sent: ${describe(error)}`));
     this.announce(row);
+  }
+
+  /** Whose landing the pull request is of. */
+  private async personOf(row: GithubPullRequest): Promise<string> {
+    const landing = row.landingId
+      ? await this.prisma.projectLanding.findUnique({ where: { id: row.landingId }, select: { projectId: true } })
+      : null;
+    return landingPerson(this.prisma, row.ownerId, landing ?? { sessionId: row.sessionId });
   }
 
   /**
@@ -696,18 +705,22 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
    * lands it from what GitHub then says.
    */
   private async merge(row: GithubPullRequest, reading: GithubPullRequestReading, token: string, fullName: string): Promise<boolean> {
+    if (!(await this.mayMerge(row))) return false;
     const subject = await this.subjectOf(row);
     const refused = new Set<PullRequestMergeMethod>();
     for (let method = mergeMethodFor(subject, reading.allowed, refused); method; method = mergeMethodFor(subject, reading.allowed, refused)) {
       try {
         await this.github.mergePullRequest(token, fullName, row.number as number, { sha: row.headSha as string, method });
         await this.prisma.githubPullRequest.updateMany({ where: { id: row.id, state: 'OPEN' }, data: { mergeMethod: method } });
+        await this.leaveLine(row.id);
         return true;
       } catch (error) {
         if (error instanceof GithubCallError && error.status === 405 && mergeMethodRefused(error.githubError)) {
           refused.add(method);
           continue;
         }
+        // With no answer GitHub may still merge it: the mark stays, and is waited for no longer than any lost write.
+        if (error instanceof GithubCallError && error.status < 500) await this.mergeAnswered(row.id);
         if (error instanceof GithubCallError && error.status === 405 && mergeRefusedForMovedBase(error.githubError)) {
           // J-T17, counted (§4.5): GitHub refused the merge because the base moved since Orbit read it.
           await this.fail(row, reading, { kind: 'TARGET_MOVED', counted: true, condition: 'BEHIND' });
@@ -721,8 +734,45 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
         throw error;
       }
     }
+    await this.mergeAnswered(row.id);
     this.logger.warn(`pull request #${row.number} of ${fullName}: the repository allows no merge method Orbit can use`);
     return false;
+  }
+
+  /**
+   * Whether it may merge now, or waits for a held branch (parallel-landing-queue.md §3.12.2). `merging_at` is committed
+   * before the hold is looked at, and a hold being taken looks for it after it is committed, so one of the two sees the
+   * other. One that waits stays open and takes its place in the line.
+   */
+  private async mayMerge(row: GithubPullRequest): Promise<boolean> {
+    if (!landingHoldsInUse()) return true;
+    const now = this.now();
+    await this.prisma.githubPullRequest.updateMany({ where: { id: row.id, state: 'OPEN' }, data: { mergingAt: now } });
+    return withTransactionRetry(this.prisma, async (tx) => {
+      const [locked] = await tx.$queryRaw<Array<{ mergeHeldAt: Date | null }>>(Prisma.sql`
+        SELECT "merge_held_at" AS "mergeHeldAt" FROM "github_pull_request" WHERE "id" = ${row.id}::uuid FOR UPDATE`);
+      const hold = await mustWaitFor(tx, {
+        ownerId: row.ownerId, repoUrl: await pullRequestRepoUrl(tx, row.id), branch: row.baseRef, kind: 'PULL_REQUEST', id: row.id,
+      }, { lock: true });
+      if (!hold) return true;
+      await tx.githubPullRequest.update({
+        where: { id: row.id }, data: { mergingAt: null, mergeHeldAt: locked?.mergeHeldAt ?? now }, select: { id: true },
+      });
+      return false;
+    }, loggedRetry(this.logger, 'pullRequest.mayMerge'));
+  }
+
+  /** GitHub answered without merging it. */
+  private async mergeAnswered(id: string): Promise<void> {
+    await this.prisma.githubPullRequest.updateMany({ where: { id, mergingAt: { not: null } }, data: { mergingAt: null } });
+  }
+
+  /** It merged, or nobody waits on it any more. */
+  private async leaveLine(id: string): Promise<void> {
+    await this.prisma.githubPullRequest.updateMany({
+      where: { id, OR: [{ mergingAt: { not: null } }, { mergeHeldAt: { not: null } }] },
+      data: { mergingAt: null, mergeHeldAt: null, mergeSkippedAt: null },
+    });
   }
 
   /**
@@ -947,11 +997,12 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
       const [session] = await tx.$queryRaw<Array<{
         id: string; ownerId: string; taskId: string | null; branch: string | null; mergeStatus: string | null;
         mergePullRequestId: string | null; mergeOperationId: string | null; mergeRequestedBy: string | null;
-        mergeCheckpointId: string | null;
+        mergeRequestedById: string | null; mergeCheckpointId: string | null; mergePinnedSha: string | null; branchSha: string | null;
       }>>(Prisma.sql`
         SELECT "id", "owner_id" AS "ownerId", "task_id" AS "taskId", "branch", "merge_status" AS "mergeStatus",
                "merge_pull_request_id" AS "mergePullRequestId", "merge_operation_id" AS "mergeOperationId",
-               "merge_requested_by" AS "mergeRequestedBy", "merge_checkpoint_id" AS "mergeCheckpointId"
+               "merge_requested_by" AS "mergeRequestedBy", "merge_requested_by_id" AS "mergeRequestedById",
+               "merge_checkpoint_id" AS "mergeCheckpointId", "merge_pinned_sha" AS "mergePinnedSha", "branch_sha" AS "branchSha"
           FROM "session"
          WHERE "id" = ${row.sessionId}::uuid AND "owner_id" = ${row.ownerId}::uuid
          FOR UPDATE`);
@@ -960,15 +1011,16 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
         data: { state: 'MERGED', mergedSha, mergedBy, mergeMethod, mergedAt: this.now(), observedAt: this.now(), condition: null },
       });
       if (marked.count !== 1 || !session || session.mergeStatus !== 'pull_request' || session.mergePullRequestId !== row.id) return;
+      const leftCommits = pinnedMergeLeftCommits(session, row.sourceSha);
       await tx.session.update({
         where: { id: session.id },
         data: {
           mergeStatus: 'merged',
           mergeError: null,
           mergedAt: this.now(),
-          branchMerged: true,
+          branchMerged: !leftCommits,
           mergedSourceSha: row.sourceSha,
-          baseSha: mergedSha,
+          ...(leftCommits ? {} : { baseSha: mergedSha }),
           mergeRecovery: Prisma.DbNull,
           mergeRecoveryAction: null,
         },
@@ -996,6 +1048,7 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
         message: null,
         operationId: session.mergeOperationId,
         requestedBy: session.mergeRequestedBy === 'USER' || session.mergeRequestedBy === 'AGENT' ? session.mergeRequestedBy : null,
+        requestedById: session.mergeRequestedById,
         checkpointId: session.mergeCheckpointId
           ?? (await checkpointIdForCommit(tx, { ownerId: session.ownerId, taskId: session.taskId, commitSha: sourceSha })),
         pullRequest: { number: row.number as number, url: row.url as string, mergeMethod, mergedBy },

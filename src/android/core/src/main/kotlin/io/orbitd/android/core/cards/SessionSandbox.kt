@@ -46,6 +46,8 @@ data class SessionSandbox(
     val profile: String? = null,
     /** When its latest run started; null until it has run, or from an older apiserver. */
     val runStartedAt: String? = null,
+    val cpuMillis: Int? = null,
+    val memoryMiB: Int? = null,
 ) {
     val deleted: Boolean get() = state == "PURGED"
 
@@ -80,6 +82,10 @@ data class SessionSandbox(
 
     /** The image's short name: the reference's last path component with its tag, without the registry or a pin it carries. */
     val image: String get() = AccountSandboxes.imageName(imageRef)
+
+    /** "2 cores · 8 GB memory", the size it asked for; null when the answer leaves either out (web `sandboxComputeLine`). */
+    fun computeLine(l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? =
+        if (cpuMillis == null || memoryMiB == null) null else AccountSandboxes.sandboxComputeLine(cpuMillis, memoryMiB, l10n)
 
     /** "1.2 GB of 10 GB", or just the size until the supervisor has measured it; its size alone once it is deleted. Null
      *  for an Android, Windows or macOS machine, which keeps no disk (web `accountDiskLine`). */
@@ -146,6 +152,8 @@ data class SessionSandbox(
             failure = row.text("failure"),
             profile = row.text("profile"),
             runStartedAt = row.text("runStartedAt"),
+            cpuMillis = (row["cpuMillis"] as? JsonPrimitive)?.intOrNull,
+            memoryMiB = (row["memoryMiB"] as? JsonPrimitive)?.intOrNull,
         )
 
         /** The session's own rows (an apiserver from before the query answers the whole account's), in the panel's order:

@@ -381,7 +381,7 @@ final class AcceptanceConfirmationReceiptTests: XCTestCase {
                                to: "\n// MARK: -")
         XCTAssertTrue(view.contains("AcceptanceConfirmations.Words(l10n).receiptHeading"),
                       "the record draws OrbitKit's heading rather than one composed here")
-        XCTAssertTrue(view.contains("AcceptanceConfirmations.receiptLine(confirmed, l10n: l10n)"),
+        XCTAssertTrue(view.contains("AcceptanceConfirmations.receiptLine(confirmed, l10n: l10n, reader: app?.teamReader)"),
                       "and OrbitKit's line — started for a start, confirmed for anything else")
         XCTAssertTrue(view.contains("RunSettingsSummaryText(settings: started.settings,"),
                       "and a start's record says what the project was started with")
@@ -409,7 +409,7 @@ final class AcceptanceConfirmationReceiptTests: XCTestCase {
                       "a criterion whose words were never kept says so")
         XCTAssertTrue(view.contains("AcceptanceConfirmations.Words(l10n).receiptTagNew"),
                       "and what was new, moved or removed since is tagged")
-        XCTAssertTrue(view.contains("AcceptanceConfirmations.receiptNote(confirmed, l10n: l10n)"),
+        XCTAssertTrue(view.contains("AcceptanceConfirmations.receiptNote(confirmed, l10n: l10n, reader: app?.teamReader)"),
                       "with the note under the list when there is one")
         XCTAssertTrue(view.contains("AcceptanceConfirmations.receiptSeal(confirmed, l10n: l10n)"),
                       "and the seal the press locked as the fold's last line")

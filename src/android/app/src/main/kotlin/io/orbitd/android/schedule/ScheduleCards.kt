@@ -39,6 +39,12 @@ import io.orbitd.android.core.schedule.ScheduleRunView
 import io.orbitd.android.core.schedule.ScheduleView
 import io.orbitd.android.core.schedule.ScheduleWaitingItem
 import io.orbitd.android.core.schedule.scheduleChangeOpeningRows
+import io.orbitd.android.core.teams.WorkRef
+import io.orbitd.android.teams.AnsweredBy
+import io.orbitd.android.teams.AnswersToStrip
+import io.orbitd.android.teams.CardWhereLine
+import io.orbitd.android.teams.LocalAccounts
+import io.orbitd.android.teams.LocalCardAnswerer
 import java.time.Instant
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
@@ -75,11 +81,13 @@ internal fun costsText(runsPerWeek: Int, l10n: OrbitL10n): AnnotatedString {
 /** The two buttons at a card's foot: decline in the accent's words, allow filled. */
 @Composable
 private fun CardFoot(decline: String, allow: String, busy: Boolean, tag: String, onDecline: () -> Unit, onAllow: () -> Unit) {
+    val enabled = !busy && LocalCardAnswerer.current == null
+    AnswersToStrip(Modifier.padding(horizontal = 14.dp).padding(bottom = 14.dp))
     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-        TextButton(onClick = onDecline, Modifier.weight(1f).testTag("$tag-decline"), enabled = !busy, shape = RoundedCornerShape(0.dp),
+        TextButton(onClick = onDecline, Modifier.weight(1f).testTag("$tag-decline"), enabled = enabled, shape = RoundedCornerShape(0.dp),
             contentPadding = PaddingValues(vertical = 11.dp)) { Text(decline, fontWeight = FontWeight.Medium) }
-        Button(onClick = onAllow, Modifier.weight(1f).fillMaxHeight().testTag("$tag-allow"), enabled = !busy, shape = RoundedCornerShape(0.dp),
+        Button(onClick = onAllow, Modifier.weight(1f).fillMaxHeight().testTag("$tag-allow"), enabled = enabled, shape = RoundedCornerShape(0.dp),
             contentPadding = PaddingValues(vertical = 11.dp)) { Text(allow, fontWeight = FontWeight.SemiBold) }
     }
 }
@@ -162,6 +170,7 @@ fun ScheduleCreateCard(card: ScheduleCard, panel: Boolean = false, decide: suspe
                 card.today?.let { t -> FactRow(l10n.t(SC.CreateCard.today)) { Text(t.summary ?: t.key, style = MaterialTheme.typography.bodyMedium) } }
             }
             Text(card.notice?.let { ScheduleDisplay.noticeWords(it, l10n) } ?: ScheduleDisplay.createNotice(null, l10n), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (card.isPending) CardWhereLine(card.decider)
             press.said?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = scheduleRed()) }
         }
         if (card.isPending && !press.pressed) CardFoot(l10n.t(SC.Actions.notNow), l10n.t(SC.Actions.create), press.busy, "schedule-create-${card.id}",
@@ -235,7 +244,7 @@ fun ScheduleRecordLine(record: ScheduleChangeRecord, undo: (suspend () -> String
     var undone by remember { mutableStateOf(false) }
     var said by remember { mutableStateOf<String?>(null) }
     val l10n = LocalOrbitL10n.current
-    val parts = ScheduleDisplay.changeLineParts(record, l10n = l10n)
+    val parts = ScheduleDisplay.changeLineParts(record, l10n = l10n, reader = LocalAccounts.current.reader)
     val undoable = ScheduleDisplay.recordUndoable(record) && !undone
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f), RoundedCornerShape(10.dp))
         .padding(horizontal = 12.dp, vertical = 10.dp).testTag("schedule-record-line"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -453,7 +462,7 @@ sealed class ScheduleInsert {
 /** One [ScheduleInsert] drawn in its conversation. */
 @Composable
 fun ScheduleConversationInsert(insert: ScheduleInsert, store: ScheduledStore, sessionId: String,
-    openSchedule: (String) -> Unit) {
+    work: WorkRef? = null, openSchedule: (String) -> Unit) {
     val state by store.state.collectAsState()
     val l10n = LocalOrbitL10n.current
     SideEffect { store.l10n = l10n }
@@ -465,12 +474,12 @@ fun ScheduleConversationInsert(insert: ScheduleInsert, store: ScheduledStore, se
                 store.loadSessionNow(sessionId)
                 result
             }
-            if (card.isCreate) ScheduleCreateCard(card, decide = decide)
+            AnsweredBy(card.decider.takeIf { card.isPending }, work) { if (card.isCreate) ScheduleCreateCard(card, decide = decide)
             else {
                 val schedule = card.scheduleId?.let(state::schedule)
                 LaunchedEffect(card.scheduleId, schedule == null) { if (schedule == null) card.scheduleId?.let(store::loadDetail) }
                 ScheduleEnvelopeCard(card, schedule?.title, schedule?.rule, decide)
-            }
+            } }
         }
         is ScheduleInsert.Record -> ScheduleRecordLine(insert.record,
             undo = {

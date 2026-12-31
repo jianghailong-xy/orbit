@@ -3,6 +3,7 @@ import { Dialog as BaseDialog } from '@base-ui/react/dialog';
 import {
   CloseOutlined,
   CompressOutlined,
+  DownOutlined,
   FullscreenExitOutlined,
   FullscreenOutlined,
   LeftOutlined,
@@ -11,6 +12,7 @@ import {
   RotateLeftOutlined,
   RotateRightOutlined,
   SwapOutlined,
+  UpOutlined,
   ZoomInOutlined,
   ZoomOutOutlined,
 } from '@ant-design/icons';
@@ -54,6 +56,8 @@ export interface ImagePreviewProps {
   position?: (shown: number, total: number) => string;
   /** What the picture is, under the position. It gets a line of its own, and the picture moves up to leave it room. */
   caption?: ReactNode;
+  /** A longer text about the picture, under the caption: one line of it, and the rest in a panel that Show more opens. */
+  report?: string;
   /** More buttons, after the zoom buttons. */
   actions?: readonly ImagePreviewAction[];
   /** Open every picture whole, as a file browser does, rather than at its actual size (see opensWhole). */
@@ -78,6 +82,47 @@ const SCALE_STEP = 0.5;
 const MAX_SCALE = 50;
 /** A wheel or a trackpad that scrolls by lines moves the picture this many pixels a line. */
 const LINE_PX = 16;
+
+/**
+ * The caption with a report under it. The report's one line is cut to the bar, and Show more, there only when it is
+ * cut, opens all of it in a panel over the picture. The panel starts from its top for each picture.
+ */
+function CaptionReport({ caption, report, current, panel }: { caption: ReactNode; report: string; current: number; panel: RefObject<HTMLDivElement | null> }) {
+  const row = useRef<HTMLDivElement>(null);
+  const line = useRef<HTMLSpanElement>(null);
+  const [cut, setCut] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  useLayoutEffect(() => {
+    // Against the whole row, not the room the button leaves, so the button's own width never decides whether it shows.
+    const measure = () => {
+      if (row.current && line.current) setCut(line.current.scrollWidth > row.current.clientWidth);
+    };
+    measure();
+    if (!row.current || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(row.current);
+    return () => observer.disconnect();
+  }, [report]);
+  return (
+    <div className="orbit-image-preview-caption">
+      <div className="orbit-image-preview-name">{caption}</div>
+      <div ref={row} className="orbit-image-preview-report">
+        <span ref={line} className="orbit-image-preview-report-line">{report}</span>
+        {cut && (
+          <button type="button" className="orbit-image-preview-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+            {expanded ? 'Show less' : 'Show more'}
+            {expanded ? <DownOutlined aria-hidden /> : <UpOutlined aria-hidden />}
+          </button>
+        )}
+      </div>
+      {cut && expanded && (
+        <div key={current} ref={panel} className="orbit-image-preview-panel" role="region" aria-label="Full report" tabIndex={0}>
+          {report}
+        </div>
+      )}
+    </div>
+  );
+}
 
 /**
  * Scale 1 is the picture's actual size: one of its pixels on one of the screen's, which is how a screenshot or a
@@ -180,13 +225,14 @@ function useImageTransform(
  * moves it; ←/→ page a group. Esc, the close button or a press on the mask
  * closes it, and focus goes back where it was.
  */
-export function ImagePreview({ open, onClose, items, current = 0, onCurrentChange, group = false, origin, position, caption, actions: moreActions = [], whole = false, stage, allowFullscreen = false }: ImagePreviewProps) {
+export function ImagePreview({ open, onClose, items, current = 0, onCurrentChange, group = false, origin, position, caption, report, actions: moreActions = [], whole = false, stage, allowFullscreen = false }: ImagePreviewProps) {
   const layer = useOverlayChild(open, onClose);
   const popupNode = useRef<HTMLDivElement | null>(null);
   const image = useRef<HTMLImageElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const footer = useRef<HTMLDivElement>(null);
   const page = useRef<HTMLDivElement>(null);
+  const reportPanel = useRef<HTMLDivElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const enteredNativeFullscreen = useRef(false);
@@ -406,8 +452,8 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
   useEffect(() => {
     if (!open) return;
     const prevent = (event: TouchEvent) => {
-      // A page scrolls under a finger.
-      if (event.target instanceof Node && page.current?.contains(event.target)) return;
+      // A page or an open report scrolls under a finger.
+      if (event.target instanceof Node && (page.current?.contains(event.target) || reportPanel.current?.contains(event.target))) return;
       event.preventDefault();
     };
     window.addEventListener('touchmove', prevent, { passive: false });
@@ -431,8 +477,8 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
   }, []);
   const onWheel = useRef<(event: WheelEvent) => void>(() => {});
   onWheel.current = (event: WheelEvent) => {
-    // Over a page a plain wheel scrolls it, as anywhere else. Nothing else in the viewer scrolls or zooms.
-    const inside = event.target instanceof Node && page.current?.contains(event.target);
+    // Over a page or an open report a plain wheel scrolls it, as anywhere else. Nothing else in the viewer scrolls or zooms.
+    const inside = event.target instanceof Node && (page.current?.contains(event.target) || reportPanel.current?.contains(event.target));
     if (inside && !event.ctrlKey && !event.metaKey) return;
     event.preventDefault();
     if (!open || stage != null) return;
@@ -561,7 +607,7 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
       <BaseDialog.Portal container={typeof document === 'undefined' ? undefined : layer.getContainer()}>
         <BaseDialog.Popup
           ref={setPopup}
-          className={`orbit-image-preview${moving ? ' orbit-image-preview-moving' : ''}${caption != null ? ' orbit-image-preview-captioned' : ''}${stage != null ? ' orbit-image-preview-staged' : ''}${fullscreen ? ' orbit-image-preview-fullscreen' : ''}`}
+          className={`orbit-image-preview${moving ? ' orbit-image-preview-moving' : ''}${caption != null ? ' orbit-image-preview-captioned' : ''}${report ? ' orbit-image-preview-reported' : ''}${stage != null ? ' orbit-image-preview-staged' : ''}${fullscreen ? ' orbit-image-preview-fullscreen' : ''}`}
           style={{ zIndex: layer.zIndex + 80 }}
           aria-label={item?.alt || 'Image preview'}
           // Focus starts on the close button, as it did in the replaced preview; Base UI would move it a frame later.
@@ -656,7 +702,9 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
                   <bdi>{position ? position(current + 1, count) : `${current + 1} / ${count}`}</bdi>
                 </div>
               )}
-              {caption != null && <div className="orbit-image-preview-caption">{caption}</div>}
+              {caption != null && (report
+                ? <CaptionReport caption={caption} report={report} current={current} panel={reportPanel} />
+                : <div className="orbit-image-preview-caption">{caption}</div>)}
               <OverlayScope>
                 <div className="orbit-image-preview-actions">
                   {stage == null && <span className="orbit-image-preview-scale">{Math.round(scale * 100)}%</span>}

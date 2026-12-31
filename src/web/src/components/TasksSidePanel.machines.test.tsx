@@ -7,6 +7,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { ManagedRunnerStatus } from '@orbit/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { enterAccount, setAccounts } from '../lib/accounts';
+import { acme, OWN } from '../test/teamAccount';
 import { TasksSidePanel } from './TasksSidePanel';
 
 /**
@@ -130,6 +132,8 @@ afterEach(async () => {
   runners = [];
   managed = null;
   document.body.innerHTML = '';
+  setAccounts(null);
+  enterAccount(null);
   vi.unstubAllGlobals();
   vi.mocked(api).mockReset();
 });
@@ -148,7 +152,7 @@ describe('Machines in the account menu', () => {
     const labels = [...document.querySelectorAll<HTMLElement>('[role="menu"].tp-account-menu > [role="menuitem"]')]
       .filter((row) => !row.classList.contains('tp-account-profile'))
       .map((row) => row.textContent);
-    expect(labels).toEqual(['AppearanceSystem', 'Machines2 of 3 online', 'Model routingBalance', 'Download apps', 'Help center', 'Settings', 'Log out']);
+    expect(labels).toEqual(['AppearanceSystem', 'Machines2 of 3 online', 'Download apps', 'Help center', 'Settings', 'Log out']);
     expect(accountRow('Machines')!.getAttribute('aria-haspopup')).toBe('menu');
   });
 
@@ -294,5 +298,43 @@ describe('Machines in the account menu', () => {
 
     await press(machines);
     expect(pathname).toBe('/settings/machines/new');
+  });
+});
+
+/** Adding a machine and making a workspace are a team's owners' and admins' (apiserver auth/team-role-cases.ts). */
+describe('who is offered a machine to add or set up', () => {
+  const accounts = [
+    ['a personal account', OWN, true],
+    ['an OWNER', acme('OWNER'), true],
+    ['an ADMIN', acme('ADMIN'), true],
+    ['a MEMBER', acme('MEMBER'), false],
+    ['a VIEWER', acme('VIEWER'), false],
+  ] as const;
+  const setUpRows = () => [...container!.querySelectorAll('.tp-setup')].map((row) => row.textContent);
+
+  it.each(accounts)('with a machine that has no workspace: %s', async (_who, account, offered) => {
+    setAccounts([OWN, acme(account.role)]);
+    enterAccount(account);
+    runners = [{ id: 'r1', name: 'mbp', displayName: 'MacBook Pro', online: true }];
+    serve();
+    await visit('/projects');
+    expect(setUpRows()).toEqual(offered ? ['Set up MacBook Pro'] : []);
+    await openAccountMenu();
+    await press(accountRow('Machines'));
+    await act(async () => {
+      await vi.waitFor(() => expect(accountRow('MacBook Pro')).toBeDefined(), { timeout: 5_000, interval: 20 });
+    });
+    expect(accountRow('Add a machine') !== undefined).toBe(offered);
+    expect(accountRow('MacBook Pro')!.closest('[role="menu"]')!.querySelectorAll('[role="separator"]').length).toBe(offered ? 1 : 0);
+  });
+
+  it.each(accounts)('with no machine: %s', async (_who, account, offered) => {
+    setAccounts([OWN, acme(account.role)]);
+    enterAccount(account);
+    serve();
+    await visit('/projects');
+    await openAccountMenu();
+    expect(accountRow('Settings')).toBeDefined();
+    expect(accountRow('Machines') !== undefined).toBe(offered);
   });
 });

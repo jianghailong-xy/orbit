@@ -270,8 +270,8 @@ final class ProjectRunSettingsCopyParityTests: XCTestCase {
         let block = try flat(Self.block)
         assertSays(block, "{runLineLocked(view.startedAt ? cardAgo(view.startedAt, now, t) : null, t)}", in: Self.block)
         // What Pause stops, said of the main branch the project stands on.
-        assertSays(block, "? `${runPausedSince(cardAgo(project.pausedAt, now, t), t)} ${runPauseHint(stored.upstream ?? DEFAULT_MAIN_BRANCH, t)}`", in: Self.block)
-        assertSays(block, ": runPauseHint(stored.upstream ?? DEFAULT_MAIN_BRANCH, t)}", in: Self.block)
+        assertSays(block, "? `${runPausedSince(cardAgo(project.pausedAt, now, t), t)} ${pauseHint}`", in: Self.block)
+        assertSays(block, "const pauseHint = notGit ? t('projects.startRunNotGitPauseHint') : runPauseHint(stored.upstream ?? DEFAULT_MAIN_BRANCH, t);", in: Self.block)
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let twentyMinutes = ISO8601DateFormatter().string(from: now.addingTimeInterval(-20 * 60))
         XCTAssertEqual(RunSettings.pauseFootnote(pausedAt: twentyMinutes, now: now),

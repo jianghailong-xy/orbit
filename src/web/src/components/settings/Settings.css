@@ -270,6 +270,8 @@
   color: var(--text-3);
 }
 
+.settings-nav-count { flex-shrink: 0; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--brand); color: #fff; font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; }
+
 .settings-dot {
   flex-shrink: 0;
   width: 7px;
@@ -433,6 +435,103 @@
 .settings-row-title {
   font-size: 14px;
   color: var(--text-1);
+}
+.team-audit-entry {
+  overflow-wrap: anywhere;
+}
+.team-audit-more {
+  margin-top: 16px;
+  text-align: center;
+}
+/* A team's usage (docs/mocks/team-accounts, board 13): the month beside the title, and each member's figures as a table,
+   which a phone reads as one block for each member. */
+.team-usage-month {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-1);
+  white-space: nowrap;
+}
+.team-usage-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+}
+.team-usage-table th,
+.team-usage-table td {
+  padding: 10px 0 10px 16px;
+  text-align: right;
+  vertical-align: top;
+  font-weight: 400;
+}
+.team-usage-table th:first-child {
+  padding-left: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.team-usage-table thead th {
+  font-size: 12px;
+  color: var(--text-2);
+}
+.team-usage-table tbody tr,
+.team-usage-table tfoot tr {
+  border-top: 1px solid var(--border-subtle);
+}
+.team-usage-table tfoot th,
+.team-usage-table tfoot td > span {
+  font-weight: 600;
+}
+.team-usage-table small {
+  display: block;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.team-usage-who {
+  min-width: 0;
+}
+@media (max-width: 700px) {
+  .team-usage-header .settings-header {
+    flex-direction: column;
+  }
+  .team-usage-month {
+    margin-left: -7px;
+  }
+  .team-usage-table thead {
+    display: none;
+  }
+  .team-usage-table,
+  .team-usage-table tbody,
+  .team-usage-table tfoot,
+  .team-usage-table tr {
+    display: block;
+  }
+  .team-usage-table tr {
+    padding: 12px 0;
+  }
+  .team-usage-table tbody tr:first-child {
+    border-top: 0;
+  }
+  .team-usage-table th:first-child {
+    display: block;
+    padding: 0;
+  }
+  .team-usage-table td {
+    display: flex;
+    gap: 8px;
+    padding: 6px 0 0;
+  }
+  .team-usage-table td::before {
+    content: attr(data-label);
+    margin-right: auto;
+    color: var(--text-2);
+  }
+  .team-usage-table td small {
+    align-self: center;
+  }
 }
 .settings-row-description {
   margin-top: 2px;
@@ -926,6 +1025,74 @@
 }
 .machine-attention {
   margin-top: 20px;
+}
+/* Where other members' agents run on the machine too (docs/mocks/team-accounts, board 8). */
+.machine-shared-notice {
+  margin: 16px 0 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--fill-muted);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+/* The card that adds a runner to a team: what it means, the switch in a box of its own, and what taking it back does. */
+.runner-team-card p {
+  margin: 12px 0;
+  color: var(--text-2);
+}
+.runner-team-card .runner-team-files {
+  color: var(--text-1);
+}
+.runner-team-card [role='alert'] {
+  color: var(--error);
+}
+.machine-assign-choices.orbit-radio-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 12px 0;
+}
+.machine-assign-choices small {
+  margin-left: 6px;
+  color: var(--text-3);
+}
+.machine-assign-effects {
+  margin: 12px 0;
+  padding: 10px 14px 10px 30px;
+  border-radius: 10px;
+  background: var(--fill-muted);
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.settings-nav-row.settings-nav-row--two {
+  height: auto;
+  min-height: 36px;
+  padding-block: 5px;
+}
+.settings-nav-sortable:has(.settings-nav-row--two) .settings-nav-grip {
+  top: calc(50% - 10px);
+}
+.settings-nav-sub {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.settings-nav-row.active .settings-nav-sub {
+  color: var(--text-2);
+}
+.settings-nav-note {
+  margin: 0 0 6px;
+  padding: 4px 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+.runner-team-take-back.orbit-button {
+  margin-right: auto;
 }
 .machine-section-note {
   font-size: 12.5px;

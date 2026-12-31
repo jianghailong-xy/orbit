@@ -57,6 +57,7 @@ public enum SessionRunStart {
         case engineDied = "ENGINE_DIED"
         case regionUnsupported = "REGION_UNSUPPORTED"
         case workspaceCloneFailed = "WORKSPACE_CLONE_FAILED"
+        case waitingForSignIn = "WAITING_FOR_SIGN_IN"
     }
 
     /// Repository identity and failure text for `WORKSPACE_CLONE_FAILED`.
@@ -74,6 +75,8 @@ public enum SessionRunStart {
     /// machine facts under them, drawn monospaced.
     public struct Card: Equatable, Sendable {
         public let cause: Cause?
+        /// Set where the card is not about a run that never started; the shared title otherwise.
+        public let title: String?
         public let why: String
         public let body: String
         public let lines: [String]
@@ -85,8 +88,9 @@ public enum SessionRunStart {
         public let link: Link?
 
         public init(why: String, body: String, lines: [String] = [], actions: [Action] = [],
-                    footer: String? = nil, link: Link? = nil, cause: Cause? = nil) {
+                    footer: String? = nil, link: Link? = nil, cause: Cause? = nil, title: String? = nil) {
             self.cause = cause
+            self.title = title
             self.why = why
             self.body = body
             self.lines = lines
@@ -203,6 +207,7 @@ public enum SessionRunStart {
                     region: region,
                     now: now,
                     timeZone: timeZone,
+                    requestedByReader: AccountReader.isReader(session.standing?.requestedById),
                     sourceRef: session.sourceRef,
                     numTurns: session.numTurns,
                     engine: session.engine,
@@ -221,6 +226,7 @@ public enum SessionRunStart {
                             runnerName: String? = nil, runnerVersion: String? = nil,
                             region: RunnerRegionView? = nil,
                             now: Date = Date(), timeZone: TimeZone = .current,
+                            requestedByReader: Bool = false,
                             sourceRef: String? = nil,
                             numTurns: Int? = nil,
                             engine: String? = nil,
@@ -245,6 +251,10 @@ public enum SessionRunStart {
             return refused
         }
         guard machineReasonStands(status: status) else { return nil }
+        if status == .pending, let error, error.hasPrefix("Not signed in to "),
+           error.contains(" on this runner. A session runs only on a login of the member who asked for it,") {
+            return signInCard(error: error, requestedByReader: requestedByReader, l10n: l10n)
+        }
         if status != .pending && engineStartedAt != nil { return nil }
         if retryPending { return nil }
         if queuedReason == QueuedClone.cloning
@@ -466,6 +476,18 @@ public enum SessionRunStart {
                               Action(kind: .openRunner, label: l10n.t(P.runnerNeverOpenRunner))],
                     footer: l10n.t(waitingFoot),
                     cause: .workspaceCloneFailed)
+    }
+
+    // MARK: - a team's session waiting for its requester's sign-in
+
+    /// The server's sentence alone (docs/team-design.md §6.2). Only the one who asked for the session can sign in for it, so
+    /// only they are given the way to the runner's page, and only where signing in is what starts it.
+    static func signInCard(error: String, requestedByReader: Bool, l10n: OrbitL10n) -> Card {
+        let waits = NoLoginHere.of(error)
+        return Card(why: "", body: waits?.text(l10n) ?? error,
+                    actions: requestedByReader && (waits?.signInHelps ?? error.contains("once they sign in on the runner's page"))
+                        ? [Action(kind: .openRunner, label: l10n.t(OrbitL10n.Sessions.failureActionOpenTheRunner))] : [],
+                    cause: .waitingForSignIn, title: l10n.t(OrbitL10n.Sessions.noLoginHereTitle))
     }
 
     // MARK: - the machine side

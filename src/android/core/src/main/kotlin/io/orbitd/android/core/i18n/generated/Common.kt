@@ -355,6 +355,7 @@ object Common {
     const val publicFooter = "common.publicFooter"
     const val sharedUnavailableTitle = "common.sharedUnavailableTitle"
     const val sharedUnavailableDesc = "common.sharedUnavailableDesc"
+    const val sharedAskNoAnswer = "common.sharedAskNoAnswer"
     const val sharedRunCrumb = "common.sharedRunCrumb"
     const val sharedCoordinatorCrumb = "common.sharedCoordinatorCrumb"
     const val sharedLoadingEarlier = "common.sharedLoadingEarlier"
@@ -383,8 +384,6 @@ object Common {
     const val guideHistory = "common.guideHistory"
     const val guideClose = "common.guideClose"
     const val guideReadingArticle = "common.guideReadingArticle"
-    const val guideLookingForArticle = "common.guideLookingForArticle"
-    const val guideHelpCenterLink = "common.guideHelpCenterLink"
     const val guideNoConversations = "common.guideNoConversations"
     const val guideStillNotSure = "common.guideStillNotSure"
     const val guideAskAbout = "common.guideAskAbout"
@@ -439,23 +438,53 @@ object Common {
     const val feedbackRequest = "common.feedbackRequest"
     const val feedbackTitleAria = "common.feedbackTitleAria"
     const val feedbackReportAria = "common.feedbackReportAria"
-    const val feedbackGoesTo = "common.feedbackGoesTo"
-    const val feedbackGoesToSelf = "common.feedbackGoesToSelf"
     const val feedbackNoAdmin = "common.feedbackNoAdmin"
+    const val feedbackGoesToAdmins = "common.feedbackGoesToAdmins"
+    const val feedbackSendsOnlyImages = "common.feedbackSendsOnlyImages"
+    const val feedbackRemoveImage = "common.feedbackRemoveImage"
+    const val feedbackSent = "common.feedbackSent"
+    const val feedbackYourBug = "common.feedbackYourBug"
+    const val feedbackYourRequest = "common.feedbackYourRequest"
+    const val feedbackStatusNew = "common.feedbackStatusNew"
+    const val feedbackStatusPlanned = "common.feedbackStatusPlanned"
+    const val feedbackStatusResolved = "common.feedbackStatusResolved"
+    const val feedbackStatusDeclined = "common.feedbackStatusDeclined"
+    const val helpAskImagesLine = "common.helpAskImagesLine"
+    const val helpAskTooManyImages = "common.helpAskTooManyImages"
     const val feedbackSendsYou = "common.feedbackSendsYou"
     const val feedbackSendsPage = "common.feedbackSendsPage"
     const val feedbackSendsOnly = "common.feedbackSendsOnly"
     const val feedbackSend = "common.feedbackSend"
     const val feedbackTryAgain = "common.feedbackTryAgain"
-    const val feedbackSaved = "common.feedbackSaved"
     const val feedbackSendError = "common.feedbackSendError"
-    const val feedbackSentTo = "common.feedbackSentTo"
-    const val feedbackSentSelf = "common.feedbackSentSelf"
     const val feedbackSentLine = "common.feedbackSentLine"
     const val feedbackSentAt = "common.feedbackSentAt"
+    const val feedbackEarlier = "common.feedbackEarlier"
+    const val feedbackEarlierDraft = "common.feedbackEarlierDraft"
+    const val feedbackEarlierShow = "common.feedbackEarlierShow"
     const val feedbackShowSent = "common.feedbackShowSent"
     const val feedbackHideSent = "common.feedbackHideSent"
-    const val feedbackOpenTask = "common.feedbackOpenTask"
+    const val feedbackByAgent = "common.feedbackByAgent"
+    const val feedbackMarked = "common.feedbackMarked"
+    const val feedbackNew = "common.feedbackNew"
+    const val feedbackUnreadStatus = "common.feedbackUnreadStatus"
+    const val feedbackUnreadUpdate = "common.feedbackUnreadUpdate"
+    const val guideTitleUnread = "common.guideTitleUnread"
+    const val guideHistoryUnread = "common.guideHistoryUnread"
+    const val feedbackAdmins = "common.feedbackAdmins"
+    const val feedbackYou = "common.feedbackYou"
+    const val feedbackReply = "common.feedbackReply"
+    const val feedbackReplyPlaceholder = "common.feedbackReplyPlaceholder"
+    const val feedbackReplyAria = "common.feedbackReplyAria"
+    const val feedbackReplyHint = "common.feedbackReplyHint"
+    const val feedbackReplyError = "common.feedbackReplyError"
+    const val feedbackMarkedAs = "common.feedbackMarkedAs"
+    const val feedbackReplyHead = "common.feedbackReplyHead"
+    const val feedbackReplySent = "common.feedbackReplySent"
+    const val feedbackReplyAbout = "common.feedbackReplyAbout"
+    const val feedbackReplyDiscard = "common.feedbackReplyDiscard"
+    const val feedbackReplyWhich = "common.feedbackReplyWhich"
+    const val feedbackReplyOpen = "common.feedbackReplyOpen"
 }
 
 private fun putCommonEn0(m: MutableMap<String, List<Node>>) {
@@ -819,6 +848,7 @@ private fun putCommonEn3(m: MutableMap<String, List<Node>>) {
     m["common.publicFooter"] = listOf(Node.Text("Shared from Orbit · read-only"))
     m["common.sharedUnavailableTitle"] = listOf(Node.Text("This shared link isn’t available"))
     m["common.sharedUnavailableDesc"] = listOf(Node.Text("It may have been revoked, or the link is incorrect."))
+    m["common.sharedAskNoAnswer"] = listOf(Node.Text("This question got no answer."))
     m["common.sharedRunCrumb"] = listOf(Node.Text("Run · "), Node.Arg("date"))
     m["common.sharedCoordinatorCrumb"] = listOf(Node.Text("Coordinator"))
     m["common.sharedLoadingEarlier"] = listOf(Node.Text("Loading earlier messages…"))
@@ -841,14 +871,12 @@ private fun putCommonEn3(m: MutableMap<String, List<Node>>) {
     m["common.helpAskUnclassifiedCause"] = listOf(Node.Text("Cause not classified"))
     m["common.helpQuestionsEmptyHint"] = listOf(Node.Text("Press Ask the assistant, or ✦ beside your avatar in Orbit."))
     m["common.helpNoArticlesMatch"] = listOf(Node.Text("No articles match"))
-    m["common.guideTitle"] = listOf(Node.Text("Assistant"))
+    m["common.guideTitle"] = listOf(Node.Text("Orbit Assistant"))
     m["common.guideWhy"] = listOf(Node.Text("✦ Why?"))
     m["common.guideNewConversation"] = listOf(Node.Text("New conversation"))
     m["common.guideHistory"] = listOf(Node.Text("Past conversations"))
     m["common.guideClose"] = listOf(Node.Text("Close assistant"))
     m["common.guideReadingArticle"] = listOf(Node.Text("Reading the help article…"))
-    m["common.guideLookingForArticle"] = listOf(Node.Text("Looking for an article?"))
-    m["common.guideHelpCenterLink"] = listOf(Node.Text("Help center ›"))
     m["common.guideNoConversations"] = listOf(Node.Text("No conversations yet."))
     m["common.guideStillNotSure"] = listOf(Node.Text("Still not sure what to do?"))
     m["common.guideAskAbout"] = listOf(Node.Text("✦ Ask the assistant about this"))
@@ -868,10 +896,10 @@ private fun putCommonEn3(m: MutableMap<String, List<Node>>) {
     m["common.guideChangeSetting"] = listOf(Node.Text("Change a setting"))
     m["common.guideResendLast"] = listOf(Node.Text("Re-send the last message"))
     m["common.guideProposed"] = listOf(Node.Text("Proposed by the assistant"))
+    m["common.guideReason"] = listOf(Node.Text("The assistant's reason: "), Node.Arg("reason"))
 }
 
 private fun putCommonEn4(m: MutableMap<String, List<Node>>) {
-    m["common.guideReason"] = listOf(Node.Text("The assistant's reason: "), Node.Arg("reason"))
     m["common.guideResend"] = listOf(Node.Text("Re-send"))
     m["common.guideDismissed"] = listOf(Node.Text("Dismissed. Nothing was changed."))
     m["common.guideSettingStale"] = listOf(Node.Text("This setting changed since it was proposed. Nothing was changed."))
@@ -906,26 +934,56 @@ private fun putCommonEn4(m: MutableMap<String, List<Node>>) {
     m["common.feedbackRequest"] = listOf(Node.Text("Feature request"))
     m["common.feedbackTitleAria"] = listOf(Node.Text("Title"))
     m["common.feedbackReportAria"] = listOf(Node.Text("Report"))
-    m["common.feedbackGoesTo"] = listOf(Node.Text("Goes to "), Node.Arg("name"), Node.Text(", as a task"))
-    m["common.feedbackGoesToSelf"] = listOf(Node.Text("Goes to your own tasks"))
     m["common.feedbackNoAdmin"] = listOf(Node.Text("There is no admin on this Orbit to send it to."))
+    m["common.feedbackGoesToAdmins"] = listOf(Node.Text("Goes to the admins of this Orbit"))
+    m["common.feedbackSendsOnlyImages"] = listOf(Node.Text("Only this report and its images, not the conversation"))
+    m["common.feedbackRemoveImage"] = listOf(Node.Text("Leave this image out"))
+    m["common.feedbackSent"] = listOf(Node.Text("Sent"))
+    m["common.feedbackYourBug"] = listOf(Node.Text("Your bug report"))
+    m["common.feedbackYourRequest"] = listOf(Node.Text("Your feature request"))
+    m["common.feedbackStatusNew"] = listOf(Node.Text("New"))
+    m["common.feedbackStatusPlanned"] = listOf(Node.Text("Planned"))
+    m["common.feedbackStatusResolved"] = listOf(Node.Text("Resolved"))
+    m["common.feedbackStatusDeclined"] = listOf(Node.Text("Declined"))
+    m["common.helpAskImagesLine"] = listOf(Node.Text("Reads your images · they go with a report"))
+    m["common.helpAskTooManyImages"] = listOf(Node.Text("Attach at most "), Node.Arg("count"), Node.Text(" images to one message."))
     m["common.feedbackSendsYou"] = listOf(Node.Text("Your name and email, and Orbit's version"))
     m["common.feedbackSendsPage"] = listOf(Node.Text("The page: "), Node.Arg("page"))
     m["common.feedbackSendsOnly"] = listOf(Node.Text("Only this report, not the conversation"))
     m["common.feedbackSend"] = listOf(Node.Text("Confirm and send"))
     m["common.feedbackTryAgain"] = listOf(Node.Text("Try again"))
-    m["common.feedbackSaved"] = listOf(Node.Text("Couldn't send it. Your report is saved; try again."))
     m["common.feedbackSendError"] = listOf(Node.Text("Couldn't send it. Try again."))
-    m["common.feedbackSentTo"] = listOf(Node.Text("✓ Sent to "), Node.Arg("name"))
-    m["common.feedbackSentSelf"] = listOf(Node.Text("✓ Saved to your tasks"))
     m["common.feedbackSentLine"] = listOf(Node.Arg("kind"), Node.Text(": "), Node.Arg("title"))
-    m["common.feedbackSentAt"] = listOf(Node.Text("Sent by you · "), Node.Arg("time"))
+    m["common.feedbackSentAt"] = listOf(Node.Text("Sent "), Node.Arg("time"))
+    m["common.feedbackEarlier"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Show "), Node.Arg("count"), Node.Text(" earlier message")), "other" to listOf(Node.Text("Show "), Node.Arg("count"), Node.Text(" earlier messages")))))
+    m["common.feedbackEarlierDraft"] = listOf(Node.Text("Earlier draft, not sent"))
+    m["common.feedbackEarlierShow"] = listOf(Node.Text("Show"))
     m["common.feedbackShowSent"] = listOf(Node.Text("Show what was sent"))
     m["common.feedbackHideSent"] = listOf(Node.Text("Hide what was sent"))
-    m["common.feedbackOpenTask"] = listOf(Node.Text("Open task"))
+    m["common.feedbackByAgent"] = listOf(Node.Arg("name"), Node.Text("'s agent"))
+    m["common.feedbackMarked"] = listOf(Node.Text("marked "), Node.Arg("status"))
+    m["common.feedbackNew"] = listOf(Node.Text("New"))
+    m["common.feedbackUnreadStatus"] = listOf(Node.Arg("status"), Node.Text(": "), Node.Arg("title"))
+    m["common.feedbackUnreadUpdate"] = listOf(Node.Text("Update: "), Node.Arg("title"))
+    m["common.guideTitleUnread"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Orbit Assistant, "), Node.Arg("count"), Node.Text(" unread update")), "other" to listOf(Node.Text("Orbit Assistant, "), Node.Arg("count"), Node.Text(" unread updates")))))
+    m["common.guideHistoryUnread"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Past conversations, "), Node.Arg("count"), Node.Text(" unread update")), "other" to listOf(Node.Text("Past conversations, "), Node.Arg("count"), Node.Text(" unread updates")))))
+    m["common.feedbackAdmins"] = listOf(Node.Text("Admins"))
+    m["common.feedbackYou"] = listOf(Node.Text("You"))
+    m["common.feedbackReply"] = listOf(Node.Text("Reply"))
+    m["common.feedbackReplyPlaceholder"] = listOf(Node.Text("Reply…"))
+    m["common.feedbackReplyAria"] = listOf(Node.Text("Reply to the admins"))
+    m["common.feedbackReplyHint"] = listOf(Node.Text("The admins see it"))
+    m["common.feedbackReplyError"] = listOf(Node.Text("Couldn't send the reply. Try again."))
+    m["common.feedbackMarkedAs"] = listOf(Node.Text("Marked as"))
+    m["common.feedbackReplyHead"] = listOf(Node.Text("Reply to the admins"))
+    m["common.feedbackReplySent"] = listOf(Node.Text("Reply sent to the admins"))
+    m["common.feedbackReplyAbout"] = listOf(Node.Text("About: "), Node.Arg("title"))
+    m["common.feedbackReplyDiscard"] = listOf(Node.Text("Don't send"))
+    m["common.feedbackReplyWhich"] = listOf(Node.Text("Which report is it about?"))
+    m["common.feedbackReplyOpen"] = listOf(Node.Text("Open the discussion"))
 }
 
-internal val commonEn: Map<String, List<Node>> = buildMap(452) {
+internal val commonEn: Map<String, List<Node>> = buildMap(481) {
     putCommonEn0(this)
     putCommonEn1(this)
     putCommonEn2(this)
@@ -1294,6 +1352,7 @@ private fun putCommonZhHans3(m: MutableMap<String, List<Node>>) {
     m["common.publicFooter"] = listOf(Node.Text("由 Orbit 分享 · 只读"))
     m["common.sharedUnavailableTitle"] = listOf(Node.Text("此分享链接不可用"))
     m["common.sharedUnavailableDesc"] = listOf(Node.Text("该链接可能已被撤销，或地址有误。"))
+    m["common.sharedAskNoAnswer"] = listOf(Node.Text("这个问题没有得到回答。"))
     m["common.sharedRunCrumb"] = listOf(Node.Text("运行 · "), Node.Arg("date"))
     m["common.sharedCoordinatorCrumb"] = listOf(Node.Text("协调员"))
     m["common.sharedLoadingEarlier"] = listOf(Node.Text("正在加载更早的消息…"))
@@ -1316,14 +1375,12 @@ private fun putCommonZhHans3(m: MutableMap<String, List<Node>>) {
     m["common.helpAskUnclassifiedCause"] = listOf(Node.Text("原因尚未识别"))
     m["common.helpQuestionsEmptyHint"] = listOf(Node.Text("点击“询问助手”，或 Orbit 中头像旁的 ✦。"))
     m["common.helpNoArticlesMatch"] = listOf(Node.Text("没有匹配的文章"))
-    m["common.guideTitle"] = listOf(Node.Text("助手"))
+    m["common.guideTitle"] = listOf(Node.Text("Orbit 助手"))
     m["common.guideWhy"] = listOf(Node.Text("✦ 为什么？"))
     m["common.guideNewConversation"] = listOf(Node.Text("新对话"))
     m["common.guideHistory"] = listOf(Node.Text("历史对话"))
     m["common.guideClose"] = listOf(Node.Text("关闭助手"))
     m["common.guideReadingArticle"] = listOf(Node.Text("正在阅读帮助文章…"))
-    m["common.guideLookingForArticle"] = listOf(Node.Text("在找帮助文章？"))
-    m["common.guideHelpCenterLink"] = listOf(Node.Text("帮助中心 ›"))
     m["common.guideNoConversations"] = listOf(Node.Text("还没有对话。"))
     m["common.guideStillNotSure"] = listOf(Node.Text("仍然不确定该怎么做？"))
     m["common.guideAskAbout"] = listOf(Node.Text("✦ 向助手询问此事"))
@@ -1343,10 +1400,10 @@ private fun putCommonZhHans3(m: MutableMap<String, List<Node>>) {
     m["common.guideChangeSetting"] = listOf(Node.Text("更改设置"))
     m["common.guideResendLast"] = listOf(Node.Text("重新发送上一条消息"))
     m["common.guideProposed"] = listOf(Node.Text("助手提出的建议"))
+    m["common.guideReason"] = listOf(Node.Text("助手的理由："), Node.Arg("reason"))
 }
 
 private fun putCommonZhHans4(m: MutableMap<String, List<Node>>) {
-    m["common.guideReason"] = listOf(Node.Text("助手的理由："), Node.Arg("reason"))
     m["common.guideResend"] = listOf(Node.Text("重新发送"))
     m["common.guideDismissed"] = listOf(Node.Text("已关闭。未进行任何更改。"))
     m["common.guideSettingStale"] = listOf(Node.Text("提出建议后此设置已更改。未进行任何更改。"))
@@ -1381,26 +1438,56 @@ private fun putCommonZhHans4(m: MutableMap<String, List<Node>>) {
     m["common.feedbackRequest"] = listOf(Node.Text("功能需求"))
     m["common.feedbackTitleAria"] = listOf(Node.Text("标题"))
     m["common.feedbackReportAria"] = listOf(Node.Text("报告"))
-    m["common.feedbackGoesTo"] = listOf(Node.Text("作为任务发送给 "), Node.Arg("name"))
-    m["common.feedbackGoesToSelf"] = listOf(Node.Text("加入你自己的任务"))
     m["common.feedbackNoAdmin"] = listOf(Node.Text("此 Orbit 上没有可以接收反馈的管理员。"))
+    m["common.feedbackGoesToAdmins"] = listOf(Node.Text("发送给此 Orbit 的管理员"))
+    m["common.feedbackSendsOnlyImages"] = listOf(Node.Text("只发送这份报告和图片，不包含对话"))
+    m["common.feedbackRemoveImage"] = listOf(Node.Text("不发送这张图片"))
+    m["common.feedbackSent"] = listOf(Node.Text("已发送"))
+    m["common.feedbackYourBug"] = listOf(Node.Text("你反馈的问题"))
+    m["common.feedbackYourRequest"] = listOf(Node.Text("你提的功能需求"))
+    m["common.feedbackStatusNew"] = listOf(Node.Text("新反馈"))
+    m["common.feedbackStatusPlanned"] = listOf(Node.Text("已计划"))
+    m["common.feedbackStatusResolved"] = listOf(Node.Text("已解决"))
+    m["common.feedbackStatusDeclined"] = listOf(Node.Text("不处理"))
+    m["common.helpAskImagesLine"] = listOf(Node.Text("可读取图片 · 图片随反馈一起发送"))
+    m["common.helpAskTooManyImages"] = listOf(Node.Text("每条消息最多附上 "), Node.Arg("count"), Node.Text(" 张图片。"))
     m["common.feedbackSendsYou"] = listOf(Node.Text("你的姓名和邮箱，以及 Orbit 版本"))
     m["common.feedbackSendsPage"] = listOf(Node.Text("所在页面："), Node.Arg("page"))
     m["common.feedbackSendsOnly"] = listOf(Node.Text("只发送这份报告，不包含对话"))
     m["common.feedbackSend"] = listOf(Node.Text("确认提交"))
     m["common.feedbackTryAgain"] = listOf(Node.Text("重试"))
-    m["common.feedbackSaved"] = listOf(Node.Text("发送失败。报告已保存，请重试。"))
     m["common.feedbackSendError"] = listOf(Node.Text("发送失败，请重试。"))
-    m["common.feedbackSentTo"] = listOf(Node.Text("✓ 已发送给 "), Node.Arg("name"))
-    m["common.feedbackSentSelf"] = listOf(Node.Text("✓ 已加入你的任务"))
     m["common.feedbackSentLine"] = listOf(Node.Arg("kind"), Node.Text("："), Node.Arg("title"))
-    m["common.feedbackSentAt"] = listOf(Node.Text("由你发送 · "), Node.Arg("time"))
+    m["common.feedbackSentAt"] = listOf(Node.Text("发送于 "), Node.Arg("time"))
+    m["common.feedbackEarlier"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("查看更早的 "), Node.Arg("count"), Node.Text(" 条")), "other" to listOf(Node.Text("查看更早的 "), Node.Arg("count"), Node.Text(" 条")))))
+    m["common.feedbackEarlierDraft"] = listOf(Node.Text("较早的草稿，未提交"))
+    m["common.feedbackEarlierShow"] = listOf(Node.Text("展开"))
     m["common.feedbackShowSent"] = listOf(Node.Text("查看发送的内容"))
     m["common.feedbackHideSent"] = listOf(Node.Text("收起发送的内容"))
-    m["common.feedbackOpenTask"] = listOf(Node.Text("打开任务"))
+    m["common.feedbackByAgent"] = listOf(Node.Arg("name"), Node.Text(" 的智能体"))
+    m["common.feedbackMarked"] = listOf(Node.Text("标记为"), Node.Arg("status"))
+    m["common.feedbackNew"] = listOf(Node.Text("新消息"))
+    m["common.feedbackUnreadStatus"] = listOf(Node.Arg("status"), Node.Text("："), Node.Arg("title"))
+    m["common.feedbackUnreadUpdate"] = listOf(Node.Text("有进展："), Node.Arg("title"))
+    m["common.guideTitleUnread"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Orbit 助手，"), Node.Arg("count"), Node.Text(" 条未读进展")), "other" to listOf(Node.Text("Orbit 助手，"), Node.Arg("count"), Node.Text(" 条未读进展")))))
+    m["common.guideHistoryUnread"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("历史对话，"), Node.Arg("count"), Node.Text(" 条未读进展")), "other" to listOf(Node.Text("历史对话，"), Node.Arg("count"), Node.Text(" 条未读进展")))))
+    m["common.feedbackAdmins"] = listOf(Node.Text("管理员"))
+    m["common.feedbackYou"] = listOf(Node.Text("你"))
+    m["common.feedbackReply"] = listOf(Node.Text("回复"))
+    m["common.feedbackReplyPlaceholder"] = listOf(Node.Text("回复…"))
+    m["common.feedbackReplyAria"] = listOf(Node.Text("回复管理员"))
+    m["common.feedbackReplyHint"] = listOf(Node.Text("管理员会看到"))
+    m["common.feedbackReplyError"] = listOf(Node.Text("回复发送失败，请重试。"))
+    m["common.feedbackMarkedAs"] = listOf(Node.Text("标记为"))
+    m["common.feedbackReplyHead"] = listOf(Node.Text("回复管理员"))
+    m["common.feedbackReplySent"] = listOf(Node.Text("已回复管理员"))
+    m["common.feedbackReplyAbout"] = listOf(Node.Text("关于："), Node.Arg("title"))
+    m["common.feedbackReplyDiscard"] = listOf(Node.Text("不发送"))
+    m["common.feedbackReplyWhich"] = listOf(Node.Text("要回复哪一条反馈？"))
+    m["common.feedbackReplyOpen"] = listOf(Node.Text("查看讨论"))
 }
 
-internal val commonZhHans: Map<String, List<Node>> = buildMap(452) {
+internal val commonZhHans: Map<String, List<Node>> = buildMap(481) {
     putCommonZhHans0(this)
     putCommonZhHans1(this)
     putCommonZhHans2(this)

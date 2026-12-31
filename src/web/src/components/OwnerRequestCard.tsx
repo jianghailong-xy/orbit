@@ -49,13 +49,17 @@ import {
   type OwnerRequestSecretKey,
   type OwnerRequestSecretSpec,
   type OwnerRequestStep,
+  endedBy,
   resolutionProgressCopy,
   type ResolutionTurnProgress,
 } from '../lib/ownerRequests';
 import { accountSecretsQuery, ownerRequestsQuery, runnersQuery } from '../lib/queries';
 import { openRunnerBrowserTab } from '../lib/runnerBrowser';
 import { WIKI_CREATE_NOT_HERE, wikiCreateCardFacts } from '../lib/wikiStart';
+import { englishTranslator } from '../lib/localeState';
 import { linkId, sameResourceId } from '../lib/watches';
+import { useTeam } from '../lib/accounts';
+import { AnsweredBy, answersToMe, useAnswersToAnother, useWaitingOn } from './accounts/WorkInCharge';
 import { CardActionButton, CardActions } from './CardAction';
 import { QuestionOptions, RecordOption, optionIndex, type Choice } from './CoordinatorQuestionCard';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
@@ -78,6 +82,7 @@ import { LandingPolicyChangeAsked, LandingPolicyChangeCard, LandingPolicyChangeF
 import { ProjectReopenCard, ProjectReopenFolded } from './ProjectReopenCard';
 import './OwnerRequest.css';
 import { useMachineName } from '../lib/managedRunner';
+import { DECIDED_BY_READER, type DecidedBy, useDecidedBy } from '../lib/teamAccount';
 
 /**
  * What a session asked the owner to do, as a card in the conversation that asked and in the
@@ -407,6 +412,7 @@ function RequestAsked({ request: given, runner }: { request: OwnerRequest; runne
   const options = request.options ?? [];
   const picked = request.answer?.option;
   const said = request.answer?.text?.trim() || null;
+  const name = useDecidedBy()(request.resolvedByUserId);
   const git = request.kind === 'GIT_IDENTITY' ? (request.payload as GitIdentityPayload | null) : null;
   return (
     <>
@@ -432,7 +438,7 @@ function RequestAsked({ request: given, runner }: { request: OwnerRequest; runne
               recommended={index === request.recommendedOption}
               chosen={index === picked}
               said={index === picked ? said : null}
-              saidLabel={t('sessions.approvalCoordinatorYourNote')}
+              saidLabel={name ? t('sessions.approvalCoordinatorMemberNote', { name }) : t('sessions.approvalCoordinatorYourNote')}
             />
           ))}
           {picked === undefined && said ? (
@@ -729,13 +735,18 @@ function RemindLater({ request, now }: { request: OwnerRequest; now: number }): 
 type ChatAbout = (request: OwnerRequest) => void;
 
 /** A pending request, whole. */
-export function OwnerRequestCard(props: {
+interface OwnerRequestCardProps {
   request: OwnerRequest;
   now?: number;
   onChat?: ChatAbout;
   /** The conversation drawing the card, so a PROJECT_REOPEN names its askers only outside the asking session. */
   viewedFromSessionId?: string | null;
-}): JSX.Element {
+}
+export function OwnerRequestCard(props: OwnerRequestCardProps): JSX.Element {
+  return <AnsweredBy decider={props.request.decider}><RequestCard {...props} /></AnsweredBy>;
+}
+
+function RequestCard(props: OwnerRequestCardProps): JSX.Element {
   const { t } = useLocale();
   // A scheduled task's items (failed, held, a run's approval, a run's wider envelope) are answered through the door of
   // what they point at, so they draw their own body in the same frame.
@@ -779,7 +790,10 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
 }): JSX.Element {
   const qc = useQueryClient();
   const { t } = useLocale();
+  const decidedBy = useDecidedBy();
   const door = useSecretDoor(given);
+  const waitingOn = useWaitingOn();
+  const theirs = useAnswersToAnother();
   const translated = useOwnerCardTranslation(door.current.translation);
   const request = shownRequest(door.current, translated.shown);
   const [draft, setDraft] = useState<SecretDraft>(() => emptyDraft(request.secretSpec));
@@ -866,7 +880,7 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
     <section className="owner-request-card" id={`owner-request-${request.id}`} data-kind={request.kind}>
       <header className="owner-request-head">
         <span className="owner-request-dot" aria-hidden="true" />
-        <span className="owner-request-waiting">{t('sessions.ownerRequestWaitingOnYou')}</span>
+        <span className="owner-request-waiting">{waitingOn}</span>
         <span className="owner-request-age">
           {askedText(request, now, t)}{expiry ? ` · ${expiry}` : ''}
         </span>
@@ -879,16 +893,34 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
         </div>
         <RequestWhy request={request} />
         {request.kind === 'CHANGE' && request.changeSpec ? (
-          <ChangeSetting spec={request.changeSpec} value={maxValue} onValue={setMaxValue} />
+          theirs ? (
+            <fieldset disabled className="card-not-mine">
+              <ChangeSetting spec={request.changeSpec} value={maxValue} onValue={setMaxValue} />
+            </fieldset>
+          ) : (
+            <ChangeSetting spec={request.changeSpec} value={maxValue} onValue={setMaxValue} />
+          )
         ) : null}
         {request.kind === 'GIT_IDENTITY' && request.payload ? (
-          <GitIdentityForm
-            payload={request.payload as GitIdentityPayload}
-            name={gitName}
-            email={gitEmail}
-            onName={setGitName}
-            onEmail={setGitEmail}
-          />
+          theirs ? (
+            <fieldset disabled className="card-not-mine">
+              <GitIdentityForm
+                payload={request.payload as GitIdentityPayload}
+                name={gitName}
+                email={gitEmail}
+                onName={setGitName}
+                onEmail={setGitEmail}
+              />
+            </fieldset>
+          ) : (
+            <GitIdentityForm
+              payload={request.payload as GitIdentityPayload}
+              name={gitName}
+              email={gitEmail}
+              onName={setGitName}
+              onEmail={setGitEmail}
+            />
+          )
         ) : null}
         <RequestFacts request={request} runner={runner} />
 
@@ -910,7 +942,7 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
           ) : removing ? (
             <div className="owner-request-secret">
               <p className="owner-request-delivery">
-                <ClockCircleOutlined aria-hidden="true" /> {grantLine(grant!, runner, now, t)}
+                <ClockCircleOutlined aria-hidden="true" /> {grantLine(grant!, runner, now, t, decidedBy)}
               </p>
               <p className="owner-request-notice">
                 {t(keys ? 'sessions.ownerRequestReenterKeys' : 'sessions.ownerRequestReenterKey', { runner })}
@@ -927,36 +959,72 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
                     + t(keys.length === 2 ? 'sessions.ownerRequestEnterBothAgain' : 'sessions.ownerRequestEnterAllAgain')}
                 />
               ) : removalToTell(grant) ? (
-                <p className="owner-request-notice">{grantLine(grant!, runner, now, t)}</p>
+                <p className="owner-request-notice">{grantLine(grant!, runner, now, t, decidedBy)}</p>
               ) : null}
               {keys ? (
-                <SecretKeysEntry keys={keys} runner={runner} drafts={keyDrafts} onDrafts={setKeyDrafts} />
+                theirs ? (
+                  <fieldset disabled className="card-not-mine">
+                    <SecretKeysEntry keys={keys} runner={runner} drafts={keyDrafts} onDrafts={setKeyDrafts} />
+                  </fieldset>
+                ) : (
+                  <SecretKeysEntry keys={keys} runner={runner} drafts={keyDrafts} onDrafts={setKeyDrafts} />
+                )
               ) : (
-                <SecretEntry spec={request.secretSpec} runner={runner} draft={draft} onDraft={setDraft} />
+                theirs ? (
+                  <fieldset disabled className="card-not-mine">
+                    <SecretEntry spec={request.secretSpec} runner={runner} draft={draft} onDraft={setDraft} />
+                  </fieldset>
+                ) : (
+                  <SecretEntry spec={request.secretSpec} runner={runner} draft={draft} onDraft={setDraft} />
+                )
               )}
             </>
           )
         ) : null}
         {request.kind === 'DECISION' ? (
-          <div className="owner-request-decision">
-            <QuestionOptions
-              name={`owner-request-${request.id}`}
-              options={options}
-              recommendedOption={request.recommendedOption}
-              chosen={chosen}
-              onChoose={setChosen}
-            />
-            <Textarea
-              className="coordinator-question-free"
-              value={text}
-              maxLength={4000}
-              autoSize={{ minRows: 2, maxRows: 8 }}
-              placeholder={t(options.length === 0
-                ? 'sessions.ownerRequestYourAnswer'
-                : chosenOption !== null ? 'sessions.ownerRequestAddNote' : 'sessions.ownerRequestOwnAnswer')}
-              onChange={(event) => setText(event.target.value)}
-            />
-          </div>
+          theirs ? (
+            <fieldset disabled className="card-not-mine">
+              <div className="owner-request-decision">
+                <QuestionOptions
+                  name={`owner-request-${request.id}`}
+                  options={options}
+                  recommendedOption={request.recommendedOption}
+                  chosen={chosen}
+                  onChoose={setChosen}
+                />
+                <Textarea
+                  className="coordinator-question-free"
+                  value={text}
+                  maxLength={4000}
+                  autoSize={{ minRows: 2, maxRows: 8 }}
+                  placeholder={t(options.length === 0
+                    ? 'sessions.ownerRequestYourAnswer'
+                    : chosenOption !== null ? 'sessions.ownerRequestAddNote' : 'sessions.ownerRequestOwnAnswer')}
+                  onChange={(event) => setText(event.target.value)}
+                />
+              </div>
+            </fieldset>
+          ) : (
+            <div className="owner-request-decision">
+              <QuestionOptions
+                name={`owner-request-${request.id}`}
+                options={options}
+                recommendedOption={request.recommendedOption}
+                chosen={chosen}
+                onChoose={setChosen}
+              />
+              <Textarea
+                className="coordinator-question-free"
+                value={text}
+                maxLength={4000}
+                autoSize={{ minRows: 2, maxRows: 8 }}
+                placeholder={t(options.length === 0
+                  ? 'sessions.ownerRequestYourAnswer'
+                  : chosenOption !== null ? 'sessions.ownerRequestAddNote' : 'sessions.ownerRequestOwnAnswer')}
+                onChange={(event) => setText(event.target.value)}
+              />
+            </div>
+          )
         ) : null}
         {request.verifyHint ? <p className="owner-request-hint">{t('sessions.ownerRequestHowToCheck', { hint: request.verifyHint })}</p> : null}
         {translated.foot}
@@ -1001,9 +1069,9 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
               type="button"
               className="owner-request-link owner-request-not-here"
               disabled={end.isPending || closed}
-              onClick={() => end.mutate({ to: 'decline', body: { reason: WIKI_CREATE_NOT_HERE } })}
+              onClick={() => end.mutate({ to: 'decline', body: { reason: request.repoUrlNorm ? WIKI_CREATE_NOT_HERE : englishTranslator.t('sessions.ownerRequestWikiNotThisWorkspace') } })}
             >
-              {t('sessions.ownerRequestWikiNotHere')}
+              {t(request.repoUrlNorm ? 'sessions.ownerRequestWikiNotHere' : 'sessions.ownerRequestWikiNotThisWorkspace')}
             </button>
             {changing ? <WikiCreateDialog workspaceId={request.workspaceId ?? null} onClose={() => setChanging(false)} /> : null}
           </CardActions>
@@ -1122,11 +1190,6 @@ function outcomeLine(request: OwnerRequest, runner: string, t: TranslateFn): str
   return t(request.kind === 'CONFIRM' ? 'sessions.ownerRequestConfirmed' : 'sessions.ownerRequestMarkedDone');
 }
 
-function endedBy(request: OwnerRequest, t: TranslateFn): string | null {
-  if (request.state === 'EXPIRED') return null;
-  return t(request.resolvedByUserId ? 'sessions.ownerRequestByYou' : 'sessions.ownerRequestBySession');
-}
-
 const GRANT_ENDINGS = {
   TASK_ENDED: 'sessions.ownerRequestGrantTaskEnded',
   SESSION_ENDED: 'sessions.ownerRequestGrantSessionEnded',
@@ -1153,7 +1216,7 @@ function removalToTell(grant: OwnerRequestSecretGrant | null | undefined): boole
 }
 
 /** Where a delivered key stands now (design §6): in, being removed, or gone and why. */
-function grantLine(grant: OwnerRequestSecretGrant, runner: string, now: number, t: TranslateFn): string | null {
+function grantLine(grant: OwnerRequestSecretGrant, runner: string, now: number, t: TranslateFn, decidedBy: DecidedBy): string | null {
   const at = (iso: string) => decisionReceiptTime(iso, new Date(now));
   if (grant.state === 'ACTIVE') {
     return t((grant.keyCount ?? 1) > 1 ? 'sessions.ownerRequestGrantKeysIn' : 'sessions.ownerRequestGrantKeyIn', { time: at(grant.expiresAt) });
@@ -1166,7 +1229,9 @@ function grantLine(grant: OwnerRequestSecretGrant, runner: string, now: number, 
   if (grant.state === 'REMOVED') {
     // The server's own unconfirmed-removal note says it all; a runner's note follows the reason.
     if (/^Removal unconfirmed/.test(grant.removalNote ?? '')) return grant.removalNote!;
-    const reason = t((grant.endReason && GRANT_ENDINGS[grant.endReason as keyof typeof GRANT_ENDINGS]) || 'sessions.ownerRequestGrantRemoved');
+    // The grant keeps nobody's name: a team says a member revoked it.
+    const member = grant.endReason === 'REVOKED' ? decidedBy(null) : null;
+    const reason = member ? t('sessions.ownerRequestGrantRevokedByMember', { name: member }) : t((grant.endReason && GRANT_ENDINGS[grant.endReason as keyof typeof GRANT_ENDINGS]) || 'sessions.ownerRequestGrantRemoved');
     return grant.removalNote ? t('sessions.ownerRequestGrantRemovedNote', { reason, note: grant.removalNote }) : reason;
   }
   return null;
@@ -1222,6 +1287,7 @@ function ResolutionProgressLine({ progress, now }: { progress: ResolutionTurnPro
 
 function AgentRequestResolved({ request: given, now }: { request: OwnerRequest; now: number }): JSX.Element {
   const { t } = useLocale();
+  const decidedBy = useDecidedBy();
   const door = useSecretDoor(given);
   const request = door.current;
   // A delivered key's whole story on a DONE request; on any other ending, only a removal the owner must be told of —
@@ -1230,7 +1296,7 @@ function AgentRequestResolved({ request: given, now }: { request: OwnerRequest; 
   const grant = held && (request.state === 'DONE' || removalToTell(held)) ? held : null;
   const runner = useRunnerName(request.kind === 'SECRET' ? request.secretSpec?.runnerId : request.kind === 'CHANGE' ? request.changeSpec?.runnerId : undefined);
   const when = request.resolvedAt ? decisionReceiptTime(request.resolvedAt, new Date(now)) : null;
-  const by = [endedBy(request, t), when].filter(Boolean).join(' · ');
+  const by = [endedBy(request, t, decidedBy), when].filter(Boolean).join(' · ');
   const device = deviceLabel(request.resolvedClient, t);
   const via = device ? t('sessions.ownerRequestVia', { device }) : null;
   const progress = useContext(ResolutionTurnsCtx).get(request.id);
@@ -1240,7 +1306,7 @@ function AgentRequestResolved({ request: given, now }: { request: OwnerRequest; 
       <span className="owner-request-resolved-text">
         <span className="owner-request-resolved-title">{ownerRequestDisplayTitle(request, t)}</span>
         <span className="owner-request-resolved-outcome">{outcomeLine(request, runner, t)}</span>
-        {grant ? <span className="owner-request-resolved-outcome">{grantLine(grant, runner, now, t)}</span> : null}
+        {grant ? <span className="owner-request-resolved-outcome">{grantLine(grant, runner, now, t, decidedBy)}</span> : null}
         {door.failure ? <span className="owner-request-resolved-error">{door.failure}</span> : null}
       </span>
       {grant?.state === 'ACTIVE' ? (
@@ -1293,10 +1359,13 @@ export function useSessionOwnerRequestInserts(
 ): TranscriptInsert[] {
   const open = useQuery({ ...ownerRequestsQuery('open'), enabled: Boolean(sessionId) });
   const all = useQuery({ ...ownerRequestsQuery('all'), enabled: Boolean(sessionId) });
+  // In a shared conversation the cards of whoever is in charge of it are drawn too, with their buttons off.
+  const team = useTeam();
+  const theirs = useQuery({ ...ownerRequestsQuery('open', 'team'), enabled: Boolean(sessionId) && !!team });
   return useMemo(() => {
     if (!sessionId) return [];
     const byId = new Map<string, OwnerRequest>();
-    for (const request of [...(all.data?.requests ?? []), ...(open.data?.requests ?? [])]) {
+    for (const request of [...(all.data?.requests ?? []), ...(theirs.data?.requests ?? []), ...(open.data?.requests ?? [])]) {
       if (sameResourceId(request.askedBySessionId, sessionId)) byId.set(request.id, request);
     }
     // Oldest first — the read is newest first — so two filed between the same two events read in the order they were asked.
@@ -1320,7 +1389,7 @@ export function useSessionOwnerRequestInserts(
             element: <ConversationRequest request={request} onChat={onChat} />,
           }];
     });
-  }, [sessionId, placement, open.data, all.data, onChat]);
+  }, [sessionId, placement, open.data, all.data, theirs.data, onChat]);
 }
 
 /** One of this session's requests still waiting on its card, for the pinned strip to point at. */
@@ -1347,6 +1416,7 @@ export function useSessionOwnerRequestPointers(sessionId: string | null | undefi
     return (open.data?.requests ?? [])
       .filter((request) => sameResourceId(request.askedBySessionId, sessionId)
         && request.state === 'PENDING'
+        && answersToMe(request)
         && !((snoozes[request.id] ?? 0) > now)
         && Number.isFinite(Date.parse(request.createdAt)))
       .sort((x, y) => Date.parse(x.createdAt) - Date.parse(y.createdAt))
@@ -1364,7 +1434,7 @@ export function WaitingOnYouTaskBadge({ taskId }: { taskId: string }): JSX.Eleme
   const { t } = useLocale();
   const held = useQuery({
     ...ownerRequestsQuery('open'),
-    select: (data) => isTaskHeld(data.requests, taskId),
+    select: (data) => isTaskHeld(data.requests.filter(answersToMe), taskId),
   });
   return held.data ? <span className="owner-request-task-badge">{t('sessions.ownerRequestWaitingOnYou')}</span> : null;
 }

@@ -2,6 +2,7 @@ import { CodeOutlined, FolderOutlined, SearchOutlined } from '@ant-design/icons'
 import { useState, type ComponentPropsWithRef, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { AgentProvider } from '@orbit/shared';
+import { useManagesAccount } from '../lib/accounts';
 import { encodeId } from '../lib/idCodec';
 import { renderSegments, useLocale } from '../lib/locale';
 import { PROVIDER_GLYPHS } from '../lib/providerGlyphs';
@@ -212,6 +213,7 @@ export function NewSessionProviderHero({
   machine,
   cantRun = false,
   place = null,
+  audience = null,
 }: {
   /** The engine the draft runs on, landing on the provider it will spend. */
   current: EngineChoice;
@@ -238,8 +240,12 @@ export function NewSessionProviderHero({
   projectIntent?: boolean;
   /** Where the session runs, said and picked under the engine; none before the workspace is known. */
   place?: NewSessionPlace | null;
+  /** In a team, who will see the session. */
+  audience?: string | null;
 }) {
   const { t, segments } = useLocale();
+  // A team's keys are its owners' and admins' to add.
+  const manages = useManagesAccount();
   const [open, setOpen] = useState(false);
   const displayed = engines.some((engine) => engine.slug === current.slug) ? engines : [current, ...engines];
 
@@ -296,11 +302,15 @@ export function NewSessionProviderHero({
   const list = (
     <div className="np-list">
       {displayed.map(row)}
-      <div className="np-sep" />
-      <Link to="/settings/providers/new" className="np-row np-connect" data-row-focus="" onClick={() => setOpen(false)}>
-        <span className="np-plus">+</span>
-        <span className="np-row-name">{t('sessions.listConnectProvider')}</span>
-      </Link>
+      {manages && (
+        <>
+          <div className="np-sep" />
+          <Link to="/settings/providers/new" className="np-row np-connect" data-row-focus="" onClick={() => setOpen(false)}>
+            <span className="np-plus">+</span>
+            <span className="np-row-name">{t('sessions.listConnectProvider')}</span>
+          </Link>
+        </>
+      )}
     </div>
   );
 
@@ -432,6 +442,7 @@ export function NewSessionProviderHero({
         </Popover>
       )}
       {place && <PlacePill place={place} />}
+      {audience && <p className="np-audience">{audience}</p>}
       {fixSummary ??
         fallbackSummary ??
         (keySummary || (projectIntent ? (

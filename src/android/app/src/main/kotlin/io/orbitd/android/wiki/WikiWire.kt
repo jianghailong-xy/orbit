@@ -135,7 +135,8 @@ data class WikiSource(val id: String, val kind: String? = null, val ref: String?
 
 @Serializable
 data class WikiRevision(val id: String, val revision: Int? = null, val title: String? = null, val summary: String? = null,
-    val authorKind: String? = null, val authorSessionId: String? = null, val changesetOpId: String? = null, val createdAt: String? = null)
+    val authorKind: String? = null, val authorSessionId: String? = null, val changesetOpId: String? = null, val createdAt: String? = null,
+    val authorUserId: String? = null)
 
 @Serializable
 data class WikiExposure(val sessionId: String? = null, val entryId: String? = null, val revision: Int? = null,
@@ -220,6 +221,8 @@ data class WikiTimelineItem(
     val trust: String? = null, val supersededById: String? = null, val supersededByTitle: String? = null, val reason: String? = null,
     val appliedByMode: String? = null, val spotCheck: Boolean? = null, val changesetId: String? = null,
     val changesetAppliedByMode: String? = null,
+    /** The person who wrote the revision the op made; null for an op accepted as it was proposed, which keeps nobody. */
+    val authorUserId: String? = null,
 )
 
 @Serializable

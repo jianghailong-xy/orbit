@@ -19,13 +19,17 @@ import {
   scheduleRunsInText,
   scheduleUsageText,
   scheduleWhenLines,
+  type Decider,
   type ScheduleConditionReading,
   type ScheduleRule as SharedRule,
 } from '@orbit/shared';
 import type { Prisma, Schedule, ScheduleChangeRequest, ScheduleFinding, ScheduleRevision, ScheduleRun } from '@prisma/client';
 
+import { decidersFor } from '../auth/work-decisions';
 import { cloudWorkspaceIds } from '../managed-runners/managed-runner-work';
+import { askersOf } from '../sessions/card-deciders';
 import { runReasonText } from './schedule-attention';
+import { scheduleCardDeciders } from './schedule-card-deciders';
 import type { Envelope, EnvelopePart } from './schedule-envelope';
 import { SCHEDULE_RUN_STARTED } from './schedule-start-check';
 import { instantOfLocal, mergeRule, nextDueAt, offsetAt, parseRule, runsPerWeek, suggestedEndAt, type ScheduleRule } from './schedule-time';
@@ -255,7 +259,12 @@ export function scheduleCardView(request: ScheduleChangeRequest, ctx: ScheduleCa
   };
 }
 
-export type ScheduleCardView = ReturnType<typeof scheduleCardView>;
+export type ScheduleCardView = ReturnType<typeof scheduleCardView> & {
+  /** In a team, the member whose conversation asks. */
+  requestedById?: string | null;
+  /** In a team, who answers it. */
+  decider?: Decider;
+};
 
 /** Cards for a set of requests, with what they name read in two queries. */
 export async function scheduleCardViews(
@@ -264,7 +273,9 @@ export async function scheduleCardViews(
   requests: ScheduleChangeRequest[],
   now: Date,
   gate?: { enabled: boolean } | null,
-) {
+  /** Who reads them. In a team each says who answers it, and whether that is the reader. */
+  readerId = ownerId,
+): Promise<ScheduleCardView[]> {
   const scheduleIds = requests.map((r) => r.scheduleId).filter((id): id is string => id !== null);
   const schedules = scheduleIds.length
     ? await tx.schedule.findMany({
@@ -288,14 +299,20 @@ export async function scheduleCardViews(
     cloud: await cloudWorkspaceIds(tx, gate, whenWorkspaceIds),
     now,
   };
-  return requests.map((r) => scheduleCardView(r, ctx));
+  const views = requests.map((r) => scheduleCardView(r, ctx));
+  if (readerId === ownerId) return views;
+  const [askers, deciders] = await Promise.all([
+    askersOf(tx, ownerId, requests.flatMap(({ id, askedBySessionId: sessionId }) => (sessionId ? [{ id, sessionId, turnId: null }] : []))),
+    scheduleCardDeciders(tx, ownerId, requests).then((decided) => decidersFor(tx, ownerId, readerId, decided)),
+  ]);
+  return views.map((view) => ({ ...view, requestedById: askers.get(view.id) ?? null, decider: deciders.get(view.id) }));
 }
 
 /**
  * The record a change inside the envelope leaves in the session that made it (§4): what changed, who changed it,
  * and the door that undoes it.
  */
-export function scheduleRecordView(scheduleId: string, title: string, revision: ScheduleRevision, undoneBy: number | null) {
+export function scheduleRecordView(scheduleId: string, title: string, revision: ScheduleRevision, undoneBy: number | null, allowedByUserId: string | null = null) {
   const fields = revision.fields as unknown as { before: Record<string, unknown> | null; after: Record<string, unknown> };
   return {
     kind: 'SCHEDULE_CHANGE_RECORD' as const,
@@ -304,6 +321,7 @@ export function scheduleRecordView(scheduleId: string, title: string, revision: 
     revision: revision.revision,
     changedBy: revision.changedBy,
     sessionId: revision.sessionId,
+    allowedByUserId,
     changed: Object.keys(fields.after ?? {}),
     before: fields.before,
     after: fields.after,
@@ -315,6 +333,16 @@ export function scheduleRecordView(scheduleId: string, title: string, revision: 
       ? { method: 'POST', path: `/api/schedules/${scheduleId}/undo`, body: { revision: revision.revision } }
       : null,
   };
+}
+
+/** Who allowed the revisions a card's Allow wrote, by `<schedule>:<revision>`. */
+export async function allowedRevisions(tx: Pick<Tx, 'scheduleChangeRequest'>, scheduleIds: string[]): Promise<Map<string, string | null>> {
+  if (scheduleIds.length === 0) return new Map();
+  const rows = await tx.scheduleChangeRequest.findMany({
+    where: { scheduleId: { in: scheduleIds }, state: 'ALLOWED', resultRevision: { not: null } },
+    select: { scheduleId: true, resultRevision: true, decidedByUserId: true },
+  });
+  return new Map(rows.map((r) => [`${r.scheduleId}:${r.resultRevision}`, r.decidedByUserId]));
 }
 
 /** The instant this month began in `timezone`. */

@@ -97,8 +97,8 @@ export const OWNER_REQUEST_KEY_SPENT = 'OWNER_REQUEST_KEY_SPENT';
 export const OWNER_REQUEST_NOT_ASKER = 'OWNER_REQUEST_NOT_ASKER';
 /** A WIKI_CREATE filed for a repository whose card the owner already declined (design §3.6, D4). */
 export const WIKI_CREATE_DECLINED = 'WIKI_CREATE_DECLINED';
-/** A WIKI_CREATE filed from a workspace with no repository: there is nothing to make a wiki for. */
-export const WIKI_CREATE_NO_REPOSITORY = 'WIKI_CREATE_NO_REPOSITORY';
+/** A WIKI_CREATE filed by a session in no workspace: there is nothing to make a wiki for. */
+export const WIKI_CREATE_NO_WORKSPACE = 'WIKI_CREATE_NO_WORKSPACE';
 
 /** A settings proposal whose every change is already in force (design §5.1 step 2): nothing to ask the owner. */
 export const SETTINGS_ALREADY_SET = 'SETTINGS_ALREADY_SET';
@@ -161,9 +161,9 @@ export function wikiCreateTitle(repository: string): string {
   return `Create a wiki for ${wikiRepositoryName(repository)}?`;
 }
 
-/** The refusal of a filing after the owner declined a wiki for this repository, dated in UTC. */
-export function wikiCreateDeclinedMessage(declinedAt: Date): string {
-  return `The owner declined a wiki for this repository on ${declinedAt.toISOString().slice(0, 10)}.`;
+/** The refusal of a filing after the owner declined a wiki for this repository or folder, dated in UTC. */
+export function wikiCreateDeclinedMessage(declinedAt: Date, subject: 'repository' | 'workspace' = 'repository'): string {
+  return `The owner declined a wiki for this ${subject} on ${declinedAt.toISOString().slice(0, 10)}.`;
 }
 
 export const MAX_OWNER_REQUEST_TITLE = 200;
@@ -575,7 +575,9 @@ function wikiCreateMeaning(request: EndedOwnerRequest): string | undefined {
     const name = ((request.answer ?? {}) as { name?: string }).name ?? wikiRepositoryName(request.repoUrlNorm ?? '');
     return `The owner created the wiki ${name}. You can propose to it now.`;
   }
-  if (request.state === 'DECLINED') return 'The owner does not want a wiki for this repository. Do not ask again.';
+  if (request.state === 'DECLINED') {
+    return `The owner does not want a wiki for this ${request.repoUrlNorm ? 'repository' : 'workspace'}. Do not ask again.`;
+  }
   return undefined;
 }
 

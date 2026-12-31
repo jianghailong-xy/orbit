@@ -151,8 +151,22 @@ describe('the sidebar foot', () => {
     const foot = container!.querySelector('.tp-user')!;
     expect([...foot.children].map((child) => child.className.split(' ')[0])).toEqual(['tp-user-trigger', 'tp-guide']);
     expect(guideButton()!.textContent).toBe('✦');
-    expect(guideButton()!.getAttribute('aria-label')).toBe('Assistant');
+    expect(guideButton()!.querySelector('.tp-guide-unread')).toBeNull();
+    expect(guideButton()!.getAttribute('aria-label')).toBe('Orbit Assistant');
     expect(guideButton()!.getAttribute('aria-pressed')).toBe('false');
+  });
+});
+
+describe('an unread update on feedback the person sent (guide-in-ask board 11)', () => {
+  it('puts a red dot on ✦ and says how many there are', async () => {
+    serve('MEMBER');
+    const answers = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation((async (path: string) => (path === '/help/ask/updates'
+      ? { reports: [{ askId: 'a', feedbackId: 'f', title: 'Merge spins', count: 2, status: null, note: 'Found it.' }] }
+      : answers(path))) as never);
+    await visit('/projects');
+    expect(guideButton()!.querySelector('.tp-guide-unread')).not.toBeNull();
+    expect(guideButton()!.getAttribute('aria-label')).toBe('Orbit Assistant, 2 unread updates');
   });
 });
 
@@ -163,8 +177,8 @@ describe('the guide’s ✦ entrance (board guide-in-ask 04 B)', () => {
     expect(guide()).toBeNull();
     await press(guideButton()!);
     expect(guide()).toBeTruthy();
-    expect(guide()!.getAttribute('aria-label')).toBe('Assistant');
-    expect(guide()!.querySelector('.guide-panel-title')!.textContent).toBe('✦Assistant');
+    expect(guide()!.getAttribute('aria-label')).toBe('Orbit Assistant');
+    expect(guide()!.querySelector('.guide-panel-title')!.textContent).toBe('✦Orbit Assistant');
     expect(guideButton()!.getAttribute('aria-pressed')).toBe('true');
     expect(drawer(), 'the guide is not the Help center').toBeNull();
 
@@ -281,7 +295,7 @@ describe('the account menu', () => {
     serve('ADMIN');
     await visit('/projects');
     await openAccountMenu();
-    expect(menuRows()).toEqual(['MachinesNone', 'Model routingBalance', 'Download apps', 'Help center', 'Settings', 'Admin', 'Log out']);
+    expect(menuRows()).toEqual(['MachinesNone', 'Download apps', 'Help center', 'Settings', 'Admin', 'Log out']);
 
     const row = [...document.querySelectorAll<HTMLElement>('[role="menu"].tp-account-menu [role="menuitem"]')].find(
       (item) => item.textContent === 'Help center',
@@ -294,7 +308,7 @@ describe('the account menu', () => {
     serve('MEMBER');
     await visit('/projects');
     await openAccountMenu();
-    expect(menuRows()).toEqual(['MachinesNone', 'Model routingBalance', 'Download apps', 'Help center', 'Settings', 'Log out']);
+    expect(menuRows()).toEqual(['MachinesNone', 'Download apps', 'Help center', 'Settings', 'Log out']);
   });
 
   it('opens /download from the Download apps row', async () => {

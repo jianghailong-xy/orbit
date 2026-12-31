@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { HttpException, Inject, Injectable, Logger, forwardRef } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { hiddenWork } from '../auth/work-visibility';
 import type { UiLanguage } from '@orbit/shared';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { uiTranslator } from '../common/ui-language';
@@ -9,12 +10,13 @@ import type { ExternalTurnSender } from '../sessions/session-message';
 import { sessionTurnStateSql } from '../sessions/session-turn-state';
 import { SessionNotSendable, SessionsService } from '../sessions/sessions.service';
 import { FeishuAttachments } from './feishu-attachments';
-import { feishuDerivedUuid, feishuTurnKey, refusalWords } from './feishu-direct.service';
+import { directCommandOf, feishuDerivedUuid, feishuTurnKey, refusalWords } from './feishu-direct.service';
 import { feishuGroupReplies } from './feishu-chat-route.service';
 import { resolveFeishuLocale } from './feishu-locale';
 import { feishuOpenReplies, openSlotStarted, releaseOpenSlot, reserveOpenSlot } from './feishu-open-limits';
 import type { FeishuMessageFile } from './feishu-message-content';
 import { FeishuOutbound, feishuDedupeUuid } from './feishu-outbound';
+import { feishuViewerOf } from './feishu-member';
 import { credentialsOf, type FeishuOwnerApp } from './feishu-owner.service';
 import type { FeishuActor } from './feishu-router';
 
@@ -28,6 +30,12 @@ export function feishuGroupWorkReplies(locale: UiLanguage = 'en') {
     started: (title: string) => t('server.feishuOpenDirectStarted', { title }),
     notAllowed: t('server.feishuGroupNotAllowed'),
     empty: (bot: string) => t('server.feishuGroupEmpty', { bot }),
+    /** `/help`: a group on the app's open settings (§14.2) has no `/switch`. */
+    help: (bot: string, route: Pick<FeishuGroupRoute, 'followsSession' | 'openAccess'>) => [
+      t(route.followsSession ? 'server.feishuGroupHelpFollowing' : 'server.feishuGroupHelpNew', { bot }),
+      ...(route.openAccess ? [] : [t('server.feishuGroupHelpSwitch', { bot })]),
+      t('server.feishuGroupHelpEnd', { bot }),
+    ].join('\n'),
     notLinked: (bot: string) =>
       t('server.feishuGroupNotLinked', { bot, example: `<${t('server.feishuGroupRequestWord')}>` }),
     notStarted: (reason: string) => t('server.feishuOpenDirectNotStarted', { reason: groupReason(reason, locale) }),
@@ -80,6 +88,8 @@ export interface FeishuGroupRoute {
    * with a request's slot, named as Feishu gave the group, and its sessions count against the open bot's limits (§14.4).
    */
   openAccess?: { chatName: string | null };
+  /** The one session the group follows (§8.5): every mention is a turn of it, and none starts a session. */
+  followsSession?: string;
 }
 
 /** A mention of the bot in a connected group, as this branch reads it. */
@@ -100,7 +110,7 @@ export interface FeishuGroupMention {
  * Work sent from a connected group (docs/feishu-bot-design.md §8.2, decision 4: one topic per request). The router hands
  * here every mention of the bot in a group whose route is confirmed and switched on, other than `connect`.
  *
- *   - A sender who is neither the bot's owner nor on the route's allowed list (when it has one) is answered with one
+ *   - A sender who is neither the bot's owner (in a team, where every sender is a member, nobody is) nor on the route's allowed list (when it has one) is answered with one
  *     sentence and nothing is written.
  *   - A top-level mention opens a session through `SessionsService.create` in the route's workspace, in the route's
  *     permission mode, owned by the route's account. The bot answers in a topic on that message (`reply_in_thread`)
@@ -108,6 +118,9 @@ export interface FeishuGroupMention {
  *     back into the topic through the outbox (§7.5). A refusal before the session is written is answered in the topic.
  *   - A mention inside a topic whose root is a session's is a turn of that session through `SessionsService.createTurn`,
  *     with no intent, so the ordinary steer / queue rules apply. A topic no session owns is answered and starts nothing.
+ *   - In a group that follows one session (§8.5) every mention, in a topic or not, is a turn of that session, answered as
+ *     a reply to the mention.
+ *   - `/help` is answered with what can be sent in the group, and starts nothing.
  *   - Either way the turn records who sent it (§8.2, migration 0502): 'FEISHU', the sender's open_id and the name Feishu
  *     gives — unless the sender is the bot's owner, whose words are the owner's. Clients draw "From Feishu · <name>",
  *     and the runner tells the agent the message is not the account owner's.
@@ -137,7 +150,8 @@ export class FeishuGroupService {
     const resolvedLocale = locale ?? (await resolveFeishuLocale(this.prisma, app.ownerId, app.platform));
     const replies = feishuGroupWorkReplies(resolvedLocale);
     const inTopic = message.rootId !== undefined && message.rootId !== message.messageId;
-    const allowed = (app.ownerOpenId !== null && message.openId === app.ownerOpenId)
+    // In a team every sender here is a member: the list alone says which of them this group takes requests from.
+    const allowed = (!app.member && app.ownerOpenId !== null && message.openId === app.ownerOpenId)
       || route.allowedOpenIds.length === 0 || route.allowedOpenIds.includes(message.openId);
     if (!allowed) {
       this.logger.log(`feishu app ${app.appId}: a group request from someone the route does not allow; nothing started`);
@@ -149,8 +163,14 @@ export class FeishuGroupService {
       await this.reply(app, message.messageId, 'empty', replies.empty(bot), inTopic);
       return;
     }
+    // In a topic or with a file the bare word may be meant for the session; with its slash it is not.
+    if (directCommandOf(message.text) === 'help' && (message.text.trim().startsWith('/') || (!inTopic && message.files.length === 0))) {
+      await this.reply(app, message.messageId, 'help', replies.help(bot, route), inTopic);
+      return;
+    }
     const sender = await this.senderOf(app, message.openId);
-    if (inTopic) await this.turn(app, actor, route, message, message.rootId!, bot, sender, resolvedLocale);
+    if (route.followsSession) await this.follow(app, actor, route, message, route.followsSession, inTopic, sender, resolvedLocale);
+    else if (inTopic) await this.turn(app, actor, route, message, message.rootId!, bot, sender, resolvedLocale);
     else await this.start(app, actor, route, message, sender, resolvedLocale);
   }
 
@@ -202,7 +222,7 @@ export class FeishuGroupService {
         const made = await this.sessions.create(
           route.ownerId,
           { workspaceId: route.workspaceId, prompt: message.text, attachmentIds, permissionMode: route.permissionMode },
-          { id: sessionId, credential: actor.credential, openedBy: 'FEISHU', ...(sender ? { externalSender: sender } : {}), openingSenderClient: { client: 'feishu' } },
+          { id: sessionId, credential: actor.credential, openedBy: 'FEISHU', requestedById: actor.actorId, ...(sender ? { externalSender: sender } : {}), openingSenderClient: { client: 'feishu' } },
         );
         session = { id: made.id, title: made.title };
       } catch (error) {
@@ -224,7 +244,7 @@ export class FeishuGroupService {
     await withTransactionRetry(this.prisma, async (tx) => {
       if ((open ? await openSlotStarted(tx, slot) : await this.openReserved(tx, app, message.chatId, message.messageId, opened.id))
         || await this.registerTopic(tx, app, route, message.chatId, message.messageId, opened.id)) {
-        await this.recordActivity(tx, route.ownerId, actor, 'feishu.group.session.created', {
+        await this.recordActivity(tx, actor, 'feishu.group.session.created', {
           sessionId: opened.id, workspaceId: route.workspaceId, chatId: message.chatId,
         });
       }
@@ -245,16 +265,47 @@ export class FeishuGroupService {
     sender: ExternalTurnSender | undefined,
     locale: UiLanguage,
   ): Promise<void> {
-    const replies = feishuGroupWorkReplies(locale);
     const thread = await this.prisma.feishuThread.findFirst({
       where: { appId: app.appId, ownerId: route.ownerId, chatId: message.chatId, rootMessageId: root },
       select: { sessionId: true },
     });
-    if (!thread) {
-      await this.reply(app, message.messageId, 'not-linked', replies.notLinked(bot), true);
+    // In a team, a topic whose session another member keeps to themselves is not there for the sender.
+    if (!thread || (await hiddenWork(this.prisma, feishuViewerOf(actor), [thread.sessionId])).has(thread.sessionId)) {
+      await this.reply(app, message.messageId, 'not-linked', feishuGroupWorkReplies(locale).notLinked(bot), true);
       return;
     }
-    const sessionId = thread.sessionId;
+    await this.sendTurn(app, actor, route, message, { root, sessionId: thread.sessionId, inTopic: true }, sender, locale);
+  }
+
+  /** A mention in a group that follows session `sessionId`: a turn of it, whose answer is a reply to this message. */
+  private async follow(
+    app: FeishuOwnerApp,
+    actor: FeishuActor,
+    route: FeishuGroupRoute,
+    message: FeishuGroupMention,
+    sessionId: string,
+    inTopic: boolean,
+    sender: ExternalTurnSender | undefined,
+    locale: UiLanguage,
+  ): Promise<void> {
+    // In a team, a session its member keeps to themselves takes nothing from the others.
+    if ((await hiddenWork(this.prisma, feishuViewerOf(actor), [sessionId])).has(sessionId)) {
+      await this.reply(app, message.messageId, 'not-allowed', feishuGroupWorkReplies(locale).notAllowed, inTopic);
+      return;
+    }
+    await this.sendTurn(app, actor, route, message, { root: message.messageId, sessionId, inTopic }, sender, locale);
+  }
+
+  /** The mention as a turn of the session, whose answer goes back to the chain `root` starts. */
+  private async sendTurn(
+    app: FeishuOwnerApp,
+    actor: FeishuActor,
+    route: FeishuGroupRoute,
+    message: FeishuGroupMention,
+    { root, sessionId, inTopic }: { root: string; sessionId: string; inTopic: boolean },
+    sender: ExternalTurnSender | undefined,
+    locale: UiLanguage,
+  ): Promise<void> {
     try {
       const attachmentIds = await this.attachments.keep(app, message, sessionId);
       const turn = { clientTurnId: feishuTurnKey(app.appId, message.eventId), content: message.text, attachmentIds };
@@ -262,11 +313,11 @@ export class FeishuGroupService {
         senderClient: { client: 'feishu' },
         // A group member's message is a person's: the row moves to the top of the list.
         listed: true,
-        ...(sender ? { externalSender: sender } : {}),
+        ...(sender ? { externalSender: sender } : { sentById: actor.actorId }),
         // Written with the turn, so a replay of this clientTurnId records nothing again.
         onTurnWritten: async (tx, turn) => {
           await this.registerTopic(tx, app, route, message.chatId, root, sessionId);
-          await this.recordActivity(tx, route.ownerId, actor, 'feishu.group.session.turn', { sessionId, turnId: turn.id, chatId: message.chatId });
+          await this.recordActivity(tx, actor, 'feishu.group.session.turn', { sessionId, turnId: turn.id, chatId: message.chatId });
         },
       };
       try {
@@ -280,7 +331,7 @@ export class FeishuGroupService {
       if (!(error instanceof HttpException)) throw error;
       await this.attachments.discard(app, message, sessionId);
       this.logger.log(`feishu app ${app.appId}: a group message was not sent to session ${sessionId} (${error.getStatus()})`);
-      await this.reply(app, message.messageId, 'not-sent', replies.notSent(refusalWords(error, locale)), true);
+      await this.reply(app, message.messageId, 'not-sent', feishuGroupWorkReplies(locale).notSent(refusalWords(error, locale)), inTopic);
       return;
     }
     this.logger.log(`feishu app ${app.appId}: a group message went to session ${sessionId} as a turn`);
@@ -408,8 +459,9 @@ export class FeishuGroupService {
     tx: Prisma.TransactionClient, app: FeishuOwnerApp, route: FeishuGroupRoute, chatId: string, root: string, sessionId: string,
   ): Promise<boolean> {
     const rows = await tx.$queryRaw<Array<{ inserted: boolean }>>`
-      INSERT INTO "feishu_thread" ("id", "owner_id", "app_id", "chat_id", "root_message_id", "session_id")
-      VALUES (${feishuDerivedUuid('feishu-thread', app.appId, chatId, root)}::uuid, ${route.ownerId}::uuid, ${app.appId}, ${chatId}, ${root}, ${sessionId}::uuid)
+      INSERT INTO "feishu_thread" ("id", "owner_id", "app_id", "chat_id", "root_message_id", "session_id", "is_group")
+      VALUES (${feishuDerivedUuid('feishu-thread', app.appId, chatId, root)}::uuid, ${route.ownerId}::uuid, ${app.appId}, ${chatId}, ${root}, ${sessionId}::uuid,
+              ${route.followsSession !== undefined})
       ON CONFLICT ("app_id", "chat_id", "root_message_id") DO UPDATE
         SET "last_spoken_at" = now(), "updated_at" = now()
         WHERE "feishu_thread"."session_id" = EXCLUDED."session_id"
@@ -418,10 +470,10 @@ export class FeishuGroupService {
   }
 
   /** The record that this was done from Feishu, by whom, on which message (§7.2). */
-  private async recordActivity(tx: Prisma.TransactionClient, ownerId: string, actor: FeishuActor, type: string, payload: Record<string, unknown>): Promise<void> {
+  private async recordActivity(tx: Prisma.TransactionClient, actor: FeishuActor, type: string, payload: Record<string, unknown>): Promise<void> {
     const { appId, openId, messageId } = actor.credential;
     await tx.activity.create({
-      data: { actorId: ownerId, type, payload: { ...payload, appId, openId, messageId: messageId ?? null } as Prisma.InputJsonValue, credentialKind: 'FEISHU' },
+      data: { actorId: actor.actorId, type, payload: { ...payload, appId, openId, messageId: messageId ?? null } as Prisma.InputJsonValue, credentialKind: 'FEISHU' },
     });
   }
 
