@@ -352,7 +352,7 @@ function GroupTemplateField({ saved, canManage = true }: { saved: string; canMan
 }
 
 const OFF_REASONS = {
-  BOT_REMOVED: 'settings.feishuOffReasonBotRemoved',
+  BOT_REMOVED: 'settings.dingtalkOffReasonBotRemoved',
   BOT_PENDING: 'settings.dingtalkOffReasonBotPending',
   OWNER: 'settings.feishuOffReasonOwner',
 } as const satisfies Record<NonNullable<DingTalkChatRoute['disabledReason']>, string>;
@@ -495,7 +495,7 @@ function GroupRow({ route, workspaceName, canManage = true }: { route: DingTalkC
   );
 }
 
-/** The groups connected to this app. One is connected from DingTalk: the owner sends `@bot connect` in it. */
+/** The groups connected to this app. A group is opened by its first mention of the bot; the owner's `@bot connect` there changes how. */
 function GroupsSection({ canManage = true }: { canManage?: boolean }) {
   const { t } = useLocale();
   const chats = useQuery(dingtalkChatsQuery());

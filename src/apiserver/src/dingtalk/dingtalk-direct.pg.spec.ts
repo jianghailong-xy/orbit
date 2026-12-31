@@ -137,7 +137,7 @@ test('DingTalk: the owner starts and continues sessions by direct message, and a
       assert.deepEqual([row.decision, row.answer], ['ANSWER', OWNER.stranger], text);
       assert.deepEqual(fake.answersIn('chat-stranger').slice(at), [OWNER.stranger], 'one line');
     }
-    assert.equal((await dm(alice, 'hello', { group: true, chat: 'group-1' })).answer, DINGTALK_GROUP_REPLIES.notConnected);
+    assert.equal((await dm(alice, 'hello', { group: true, chat: 'group-1', over: { senderCorpId: 'corp-2' } })).answer, DINGTALK_GROUP_REPLIES.notAllowed);
     assert.deepEqual(await state(), before);
 
     await sql.query('UPDATE dingtalk_app SET owner_staff_id = NULL WHERE id = $1', [third.appId]);
@@ -326,7 +326,7 @@ test('DingTalk: the owner starts and continues sessions by direct message, and a
     assert.equal((await dm(alice, code, { staffId: 'staff-mallory', chat: 'chat-mallory' })).answer, OWNER.invalid);
     assert.equal((await chat.app(alice)).ownerStaffId, alice.staff);
     // [isolation:group-code] nor is it dropped when it is seen in a group of this bot's.
-    assert.equal((await dm(alice, code, { group: true, chat: 'group-1' })).answer, DINGTALK_GROUP_REPLIES.notConnected);
+    assert.equal((await dm(alice, code, { group: true, chat: 'group-1', over: { senderCorpId: 'corp-2' } })).answer, DINGTALK_GROUP_REPLIES.notAllowed);
     assert.equal(await db.dingTalkConnectCode.count({ where: { appId: other.appId } }), 1);
 
     // [isolation:continue] the id of a message another account's bot sent, even in a chat of the same name.

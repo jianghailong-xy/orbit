@@ -2944,6 +2944,7 @@ export interface MessageParams {
   "settings.dingtalkGroupReadsTitle": undefined;
   "settings.dingtalkGroupReadsDesc": undefined;
   "settings.dingtalkGroupsHint": undefined;
+  "settings.dingtalkOffReasonBotRemoved": undefined;
   "settings.dingtalkOffReasonBotPending": undefined;
   "settings.dingtalkGroupToday": { count: number };
   "settings.dingtalkOnlyYou": undefined;
