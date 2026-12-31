@@ -47,6 +47,8 @@ import {
 } from '../../lib/sandboxRows';
 import { useToast } from '../../lib/toast';
 import { linkId } from '../../lib/watches';
+import { BillingNotice, useAccountBilling } from './billing';
+import './Billing.css';
 import { usePreferences } from './preferences';
 import { PERSONAL_SETTINGS as S } from './settingsIndex';
 import { DailyChart, ShareBar } from './SandboxUsageCharts';
@@ -107,6 +109,7 @@ export function SandboxesSettingsPage() {
   const client = useQueryClient();
   const toast = useToast();
   const now = useNow(30_000);
+  const billing = useAccountBilling();
   const switchRef = useRef<HTMLDivElement>(null);
   const previewsSwitchRef = useRef<HTMLDivElement>(null);
   const loadMoreRef = useRef<HTMLDivElement>(null);
@@ -241,7 +244,9 @@ export function SandboxesSettingsPage() {
     t,
   );
   const cores = running.reduce((sum, row) => sum + row.cpuMillis / 1000, 0);
-  const queued = activeRows.filter((row) => row.state === 'QUEUED').length;
+  // What its account's plan holds waits for no room.
+  const held = activeRows.filter((row) => row.state === 'QUEUED' && row.hold).length;
+  const queued = activeRows.filter((row) => row.state === 'QUEUED').length - held;
   // Only the sandboxes running or on their way to it (starting, copying, waking, stopping): a stopped one is All sandboxes'.
   // Each with its share of this month; the running ones first, then the largest share. Every queued one is here too, waiting
   // for room (§16.8), with no share until it runs.
@@ -257,6 +262,7 @@ export function SandboxesSettingsPage() {
   return (
     <div className="settings-page sandboxes-page">
       <SettingsHeader title={t('settings.pageSandboxes')} description={t('settings.sandboxesPageDescription')} />
+      <BillingNotice billing={billing.data} low />
 
       {/* The switch, in a card of its own: whether agents may use sandboxes at all (board 05). */}
       <SettingsCard>
@@ -371,7 +377,7 @@ export function SandboxesSettingsPage() {
             <div className="sandbox-hero-now">
               <span>
                 {running.length > 0 && <span className="sandbox-state-mark" data-state="RUNNING" aria-hidden />}
-                {runningNowLine(running.length, cores, queued, t, locale)}
+                {runningNowLine(running.length, cores, queued, t, locale, held)}
               </span>
             </div>
           )}

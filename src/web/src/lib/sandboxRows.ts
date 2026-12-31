@@ -57,23 +57,19 @@ const STOP_WORD_KEY = {
   NETWORK_UNCONFINED: 'settings.sandboxesStopReasonNetwork',
   NO_CAPACITY: 'settings.sandboxesStopReasonNoCapacity',
   TURNED_OFF_IN_SETTINGS: 'settings.sandboxesStopReasonSettings',
+  PLAN_LIMIT: 'settings.sandboxesStopReasonPlanLimit',
+  PLAN_NOT_STARTED: 'settings.sandboxesStopReasonPlanNotStarted',
 } as const satisfies Record<NonNullable<SandboxView['stopReason']>, Parameters<Translator['t']>[0]>;
 
-export const STOP_WORDS: Record<NonNullable<SandboxView['stopReason']>, string> = {
-  AGENT: englishTranslator.t(STOP_WORD_KEY.AGENT),
-  OWNER: englishTranslator.t(STOP_WORD_KEY.OWNER),
-  ADMIN: englishTranslator.t(STOP_WORD_KEY.ADMIN),
-  SESSION_ENDED: englishTranslator.t(STOP_WORD_KEY.SESSION_ENDED),
-  TTL: englishTranslator.t(STOP_WORD_KEY.TTL),
-  IDLE: englishTranslator.t(STOP_WORD_KEY.IDLE),
-  ACCOUNT_DISABLED: englishTranslator.t(STOP_WORD_KEY.ACCOUNT_DISABLED),
-  SWITCHED_OFF: englishTranslator.t(STOP_WORD_KEY.SWITCHED_OFF),
-  LOST: englishTranslator.t(STOP_WORD_KEY.LOST),
-  OUT_OF_MEMORY: englishTranslator.t(STOP_WORD_KEY.OUT_OF_MEMORY),
-  NETWORK_UNCONFINED: englishTranslator.t(STOP_WORD_KEY.NETWORK_UNCONFINED),
-  NO_CAPACITY: englishTranslator.t(STOP_WORD_KEY.NO_CAPACITY),
-  TURNED_OFF_IN_SETTINGS: englishTranslator.t(STOP_WORD_KEY.TURNED_OFF_IN_SETTINGS),
-};
+/** Why a queued sandbox is held by its account's plan rather than waiting for room. */
+export const HOLD_REASON_KEY = {
+  PLAN_NOT_STARTED: 'settings.sandboxesStopReasonPlanNotStarted',
+  CORE_HOURS: 'settings.sandboxesHoldCoreHours',
+  BALANCE_EMPTY: 'settings.sandboxesHoldBalance',
+  SPEND_CAP: 'settings.sandboxesHoldCap',
+  MEMBER_CAP: 'settings.sandboxesHoldMember',
+  RUNNING: 'settings.sandboxesHoldRunning',
+} as const satisfies Record<NonNullable<SandboxView['hold']>, Parameters<Translator['t']>[0]>;
 
 const PURGE_WORD_KEY = {
   EXPIRED: 'settings.sandboxesPurgeReasonExpired',
@@ -86,8 +82,10 @@ const PURGE_WORD_KEY = {
 const resolveT = (t?: unknown): Translator['t'] => (typeof t === 'function' ? (t as Translator['t']) : englishTranslator.t);
 const resolveLocale = (locale?: unknown): UiLanguage => (locale === 'zh-Hans' || locale === 'en' ? locale : 'en');
 
-const stopReasonWord = (reason: SandboxView['stopReason'], t: Translator['t']): string => {
+/** Why a sandbox stopped. A team whose plan has ended has the code of one that never had a plan, and its own words. */
+export const stopReasonWord = ({ stopReason: reason, planEnded }: Partial<Pick<SandboxView, 'stopReason' | 'planEnded'>>, t: Translator['t'] = englishTranslator.t): string => {
   if (!reason) return '';
+  if (planEnded) return t('settings.sandboxesStopReasonPlanEnded');
   const key = STOP_WORD_KEY[reason];
   return key ? t(key) : reason;
 };
@@ -195,12 +193,12 @@ export function stateLine(row: SandboxView, tArg: Translator['t'] = englishTrans
   const t = resolveT(tArg);
   if (row.kind === 'ANDROID' && row.state === 'PURGED') {
     return row.stopReason
-      ? t('settings.sandboxesStateStoppedDeviceDiscarded', { reason: stopReasonWord(row.stopReason, t) })
+      ? t('settings.sandboxesStateStoppedDeviceDiscarded', { reason: stopReasonWord(row, t) })
       : t('settings.sandboxesStateDeviceDiscarded');
   }
   if ((row.kind === 'WINDOWS' || row.kind === 'MACOS') && row.state === 'PURGED') {
     return row.stopReason
-      ? t('settings.sandboxesStateStoppedFilesDeleted', { reason: stopReasonWord(row.stopReason, t) })
+      ? t('settings.sandboxesStateStoppedFilesDeleted', { reason: stopReasonWord(row, t) })
       : t('settings.sandboxesStateFilesDeleted');
   }
   // A reset of an Android, Windows or macOS machine is a stop with no reason, back to RUNNING with its TTL kept
@@ -208,7 +206,7 @@ export function stateLine(row: SandboxView, tArg: Translator['t'] = englishTrans
   if (isEphemeral(row) && row.state === 'STOPPING' && !row.stopReason) return t('settings.sandboxesStateResetting');
   const word = t(STATE_WORD_KEY[row.state]);
   if ((row.state === 'STOPPED' || row.state === 'CANCELLED') && row.stopReason) {
-    return `${word}: ${stopReasonWord(row.stopReason, t)}`;
+    return `${word}: ${stopReasonWord(row, t)}`;
   }
   return word;
 }
@@ -217,7 +215,8 @@ export function stateLine(row: SandboxView, tArg: Translator['t'] = englishTrans
 const clock = (iso: string): string => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
 /** "started 12:40 · 1h 50m left" for a running one ("1h 50m left" from an apiserver that does not send its run's
- *  start); "Waiting for room · position 2 · since 14:02" for a queued one (§16.8: since S35 no time it stops waiting);
+ *  start); "Waiting for room · position 2 · since 14:02" for a queued one (§16.8: since S35 no time it stops waiting), or the
+ *  server's words for what holds it when that is no room but its account's allowance (`hold`);
  *  "Disk kept until Jan 3, 2027" for a stopped one; null when it has none of these. */
 export function timeLine(
   row: SandboxView,
@@ -226,6 +225,7 @@ export function timeLine(
   t: Translator['t'] = englishTranslator.t,
   locale: UiLanguage = 'en',
 ): string | null {
+  if (row.hold && row.message) return row.message;
   if (row.state === 'QUEUED') {
     return [
       t('settings.sandboxesWaitingForRoom'),
@@ -424,17 +424,19 @@ export function sandboxPreviewsNeedFastRefresh(rows: SandboxView[] | undefined):
   );
 }
 
-/** A queued sandbox as All sandboxes says it: "Queued: waiting for room since 14:02" (no "until" since S35). */
+/** A queued sandbox as All sandboxes says it: "Queued: waiting for room since 14:02" (no "until" since S35), or what holds it. */
 export function queuedLine(row: SandboxView, tArg: Translator['t'] = englishTranslator.t): string {
+  if (row.hold && row.message) return row.message;
   const t = resolveT(tArg);
   return row.queuedAt
     ? t('settings.sandboxesQueuedWaitingSince', { time: clock(row.queuedAt) })
     : t('settings.sandboxesQueuedWaiting');
 }
 
-/** A queued sandbox on this month's by-sandbox list: "Queued · position 2". */
+/** A queued sandbox on this month's by-sandbox list: "Queued · position 2", or "Held: the plan has not started". */
 export function queuedPlaceLine(row: SandboxView, tArg: Translator['t'] = englishTranslator.t): string {
   const t = resolveT(tArg);
+  if (row.hold) return t('settings.sandboxesHeld', { reason: t(row.planEnded ? 'settings.sandboxesStopReasonPlanEnded' : HOLD_REASON_KEY[row.hold]) });
   return row.queuePosition
     ? t('settings.sandboxesQueuedPosition', { pos: String(row.queuePosition) })
     : t('settings.sandboxesStateQueued');
@@ -492,7 +494,7 @@ export function historyLine(event: SandboxEventView, tArg: Translator['t'] = eng
       return t('settings.sandboxesHistoryWoken');
     case 'STOPPED':
       return event.stopReason
-        ? `${t('settings.sandboxesStateStopped')}: ${stopReasonWord(event.stopReason, t)}`
+        ? `${t('settings.sandboxesStateStopped')}: ${stopReasonWord(event, t)}`
         : t('settings.sandboxesStateStopped');
     case 'FAILED':
       return event.detail
@@ -649,13 +651,14 @@ export function billName(
 
 /** What is adding to this month's figure: "2 running now · 3 cores · adds 3 core-hours an hour", or "Nothing running
  *  now". A queued sandbox adds nothing and is not counted as running; with any queued the line ends " · 1 waiting for
- *  room" (§16.8). */
+ *  room" (§16.8), and with any held for the account's plan or balance " · 1 held". */
 export function runningNowLine(
   count: number,
   cores: number,
   queued = 0,
   t: Translator['t'] = englishTranslator.t,
   locale: UiLanguage = 'en',
+  held = 0,
 ): string {
   const n = formatUiNumber(cores, locale, { maximumFractionDigits: 1 });
   const running =
@@ -664,7 +667,8 @@ export function runningNowLine(
       : cores === 1
         ? t('settings.sandboxesRunningNowSingleCore', { count: String(count), cores: n })
         : t('settings.sandboxesRunningNowMultiCore', { count: String(count), cores: n });
-  return queued > 0 ? t('settings.sandboxesRunningNowQueued', { running, queued: String(queued) }) : running;
+  const waiting = queued > 0 ? t('settings.sandboxesRunningNowQueued', { running, queued: String(queued) }) : running;
+  return held > 0 ? t('settings.sandboxesRunningNowHeld', { running: waiting, held: String(held) }) : waiting;
 }
 
 /** The large figure's number, "7.23": coreHoursLine's number without its unit. */

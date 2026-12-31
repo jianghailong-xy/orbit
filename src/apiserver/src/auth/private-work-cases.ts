@@ -452,6 +452,8 @@ export const SHOWS_NO_WORK: ReadonlyArray<{ why: string; routes: readonly string
       'GET /sandboxes/usage',
       'GET /services/usage',
       'GET /account/usage',
+      'GET /account/billing',
+      'GET /account/billing/entries',
     ],
   },
   {
@@ -610,6 +612,7 @@ export const SHOWS_NO_WORK: ReadonlyArray<{ why: string; routes: readonly string
       'GET /runner/model-tiers',
       'GET /runner/service-tokens',
       'GET /runner/settings',
+      'GET /runner/billing',
     ],
   },
   {

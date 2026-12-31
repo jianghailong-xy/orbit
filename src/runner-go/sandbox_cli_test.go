@@ -1063,6 +1063,10 @@ func TestSandboxCLISaysASandboxIsQueued(t *testing.T) {
 			t.Errorf("%v --json printed %q, want the receipt", args, got)
 		}
 	}
+	receipt = `{"id":"sbx-4","state":"QUEUED","queuePosition":1,"hold":"PLAN_NOT_STARTED","message":"Sandbox sbx-4 is held: the team's plan has not started."}`
+	if got, want := run("wake", "sbx-4"), "Sandbox sbx-4 is held: the team's plan has not started. `orbit sandbox stop sbx-4` stops waiting.\n"; got != want {
+		t.Errorf("a held sandbox printed %q, want %q", got, want)
+	}
 	receipt = `{"id":"sbx-3","state":"RESOLVING"}`
 	if got := run("create", "--purpose", "Run the pg specs"); strings.Contains(got, "queued") || !strings.Contains(got, `"state": "RESOLVING"`) {
 		t.Errorf("a create that was not queued printed %q", got)
