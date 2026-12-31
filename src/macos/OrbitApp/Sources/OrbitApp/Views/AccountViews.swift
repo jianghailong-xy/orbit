@@ -1,8 +1,8 @@
 import SwiftUI
 import OrbitKit
 
-// The account a person is in, as every page shows it: the small row by the title of a phone's or an iPad's drawer with the team's
-// colour over it and the accounts it opens (on the Mac both are the sidebar's foot, `AccountFooter`), and the chip a page's
+// The account a person is in, as every page shows it: the small row by the title of a phone's or an iPad's drawer and
+// the accounts it opens (on the Mac both are the sidebar's foot, `AccountFooter`, with the team's colour over the sidebar), and the chip a page's
 // header carries (docs/mocks/team-accounts, boards 1 to 3).
 
 extension Color {
@@ -13,7 +13,7 @@ extension Color {
     private static let teamSolids = TeamAccounts.palette.map { Color(rgb: $0.solid) }
     private static let teamInks = TeamAccounts.palette.map { Color(light: Color(rgb: $0.solid), dark: Color(rgb: $0.onDark)) }
 
-    /// A team's colour, from its name: the line over the drawer and the ground of its monogram.
+    /// A team's colour, from its name: the line over the Mac's sidebar and the ground of its monogram.
     static func team(_ name: String) -> Color { teamSolids[TeamAccounts.colorIndex(name)] }
     /// The same as text, legible in both appearances.
     static func teamInk(_ name: String) -> Color { teamInks[TeamAccounts.colorIndex(name)] }
@@ -117,17 +117,6 @@ struct PageAccountChip: View {
             } else {
                 CappedWidth(width: maxWidth) { AccountChip(account: account) }
             }
-        }
-    }
-}
-
-/// The team's colour along the top of the drawer. A person's own account has none, so its absence means "just me".
-struct TeamColorLine: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        if let team = model.accounts.team {
-            Rectangle().fill(Color.team(team.name)).frame(height: 3).allowsHitTesting(false).accessibilityHidden(true)
         }
     }
 }
@@ -263,6 +252,17 @@ struct AccountSwitcher: View {
 }
 
 #else
+/// The team's colour along the top of the sidebar. A person's own account has none, so its absence means "just me".
+struct TeamColorLine: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        if let team = model.accounts.team {
+            Rectangle().fill(Color.team(team.name)).frame(height: 3).allowsHitTesting(false).accessibilityHidden(true)
+        }
+    }
+}
+
 /// The accounts' part of the menu at the sidebar's foot: the person's accounts, for somebody in more than one,
 /// and what they can do about them. Somebody in no team has only Create a team.
 @MainActor @OrbitMenuBuilder

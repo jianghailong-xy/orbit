@@ -918,7 +918,6 @@ struct NavigationDrawer: View {
                     .ignoresSafeArea()
             }
         }
-        .overlay(alignment: .top) { TeamColorLine().ignoresSafeArea(edges: .top) }
         .toolbar {
             if inSidebarColumn { columnBar }
         }

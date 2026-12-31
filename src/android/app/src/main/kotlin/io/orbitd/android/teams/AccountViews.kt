@@ -70,12 +70,12 @@ import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
-// The account a person is in, as every page shows it: the small row by the drawer's title with the team's colour over it, the accounts it
+// The account a person is in, as every page shows it: the small row by the drawer's title, the accounts it
 // opens, and the chip a page's header carries (docs/mocks/team-accounts, boards 1 to 3; iOS AccountViews.swift).
 
 private fun rgb(value: Int) = Color(0xFF000000.toInt() or value)
 
-/** A team's colour, from its name: the line over the drawer and the ground of its monogram. */
+/** A team's colour, from its name: the ground of its monogram. */
 fun teamColor(name: String): Color = rgb(TeamAccounts.palette[TeamAccounts.colorIndex(name)].solid)
 
 /** The same as text, legible in both appearances. */
@@ -155,12 +155,6 @@ fun PageAccountChip(modifier: Modifier = Modifier, maxWidth: Dp = 120.dp, /** Wh
     val account = accounts.current?.takeIf { accounts.several } ?: return
     if (markOnly) Box(modifier.semantics { contentDescription = "Account: ${account.name}" }.testTag("account-chip")) { AccountMark(account, 22.dp) }
     else AccountChip(account, modifier.widthIn(max = maxWidth))
-}
-
-/** The team's colour along the top of the drawer. A person's own account has none, so its absence means "just me". */
-@Composable
-fun TeamColorLine(modifier: Modifier = Modifier) {
-    LocalAccounts.current.team?.let { Box(modifier.fillMaxWidth().height(3.dp).background(teamColor(it.name)).testTag("team-color-line")) }
 }
 
 /** Beside the drawer's title, for somebody in a team: whose account this is, and the way to the others. */

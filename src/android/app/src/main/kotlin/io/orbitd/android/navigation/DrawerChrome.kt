@@ -66,7 +66,6 @@ import io.orbitd.android.R
 import io.orbitd.android.core.teams.AccountSummary
 import io.orbitd.android.directory.QueuedDiskLow
 import io.orbitd.android.teams.AccountSwitchRow
-import io.orbitd.android.teams.TeamColorLine
 import io.orbitd.android.core.i18n.generated.Common
 import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.i18n.LocalOrbitL10n
@@ -279,7 +278,6 @@ fun DrawerPanel(header: @Composable () -> Unit, actions: @Composable () -> Unit,
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Start)).padding(bottom = 12.dp)) { header() }
         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Brush.verticalGradient(0f to clear, 0.3f to surface))
             .padding(top = 16.dp).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Start))) { actions() }
-        TeamColorLine(Modifier.align(Alignment.TopCenter))
     }
 }
 

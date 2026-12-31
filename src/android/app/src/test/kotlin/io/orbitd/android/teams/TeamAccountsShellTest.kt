@@ -70,7 +70,6 @@ class TeamAccountsShellTest {
         compose.onAllNodesWithTag("account-chip").assertCountEquals(0)
         compose.onAllNodesWithTag("work-scope").assertCountEquals(0)
         openDrawer()
-        compose.onAllNodesWithTag("team-color-line").assertCountEquals(0)
         compose.onAllNodesWithTag("account-row", useUnmergedTree = true).assertCountEquals(0)
         // Create a team is in Settings instead, and Cancel goes back there.
         compose.onNodeWithTag("drawer:settings").performClick()
@@ -102,7 +101,6 @@ class TeamAccountsShellTest {
         signIn()
         await { exists(hasTestTag("account-chip"), true) }
         openDrawer()
-        compose.onAllNodesWithTag("team-color-line").assertCountEquals(0)
         compose.onNodeWithTag("account-row-waiting", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("account-row").performClick()
         await { exists(hasTestTag("account-acme")) }
@@ -122,7 +120,7 @@ class TeamAccountsShellTest {
         compose.onNodeWithText("Waiting on Mei", useUnmergedTree = true).assertExists()
         compose.onNodeWithContentDescription("In charge: Mei", useUnmergedTree = true).assertExists()
         openDrawer()
-        compose.onNodeWithTag("team-color-line", useUnmergedTree = true).assertExists()
+        compose.onNodeWithContentDescription("Account: Acme, team").assertExists()
     }
 
     /** ㉑: a card on another member's work says whose answer it is, with its buttons off, and an Admin may put somebody else in charge. */
