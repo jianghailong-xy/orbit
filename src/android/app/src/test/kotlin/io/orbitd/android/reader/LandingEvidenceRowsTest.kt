@@ -21,6 +21,7 @@ import io.orbitd.android.core.net.NetworkException
 import io.orbitd.android.ui.OrbitTheme
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -96,6 +97,48 @@ class LandingEvidenceRowsTest {
         gate.complete(Unit)
         compose.waitUntil(10_000) { SemanticsProperties.StateDescription !in loading.fetchSemanticsNode().config }
         assertEquals(before, compose.onNodeWithTag("ev:bad").getUnclippedBoundsInRoot())
+    }
+
+    @Test fun oneSlowPictureHoldsUpNoOther() {
+        val one = passed.copy(stepId = "one", fileIds = listOf("slow"))
+        val five = passed.copy(stepId = "five", fileIds = listOf("c1", "c2", "c3", "c4", "c5"))
+        val asked = mutableListOf<String>()
+        show(one, failed, five) { asked += it; if (it == "slow") awaitCancellation() else picture("$it.png") }
+        val loading = SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription)
+        compose.waitUntil(10_000) { compose.onAllNodes(loading).fetchSemanticsNodes().size == 1 }
+        compose.onNode(loading).assert(hasTestTag("ev:one:picture:0")).assertHeightIsEqualTo(160.dp)
+        // Every file was asked for once, those behind "+2" as well.
+        compose.waitUntil(10_000) { asked.size == 9 }
+        assertEquals(listOf("slow") + failed.fileIds + five.fileIds, asked.sorted().sortedBy { it != "slow" })
+    }
+
+    @Test fun picturesThatLoadTogetherFailRetryAndEndOnTheirOwn() {
+        val asked = mutableListOf<String>()
+        var offline = true
+        var ended = false
+        show(failed.copy(fileIds = listOf("slow", "gone", "a2")), passed) {
+            asked += it
+            when {
+                it == "slow" -> try { awaitCancellation() } finally { ended = true }
+                it == "gone" -> throw ApiError.parse(404, "{}".encodeToByteArray())
+                it == "a2" && offline -> throw NetworkException()
+                else -> picture("$it.png")
+            }
+        }
+        val loading = SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription)
+        waitFor(hasText("Retry"))
+        compose.waitUntil(10_000) { compose.onAllNodes(loading).fetchSemanticsNodes().size == 1 }
+        head("bad").assertContentDescriptionEquals("Failed, Settings page, 2 screenshots")
+        offline = false
+        asked.clear()
+        compose.onNodeWithText("Retry").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Retry").fetchSemanticsNodes().isEmpty() }
+        compose.onNode(loading).assert(hasTestTag("ev:bad:picture:0"))
+        assertEquals(listOf("a2"), asked)
+        // Leaving the card ends the load that is still running.
+        assertFalse(ended)
+        compose.runOnUiThread { compose.activity.setContent { } }
+        compose.waitUntil(10_000) { ended }
     }
 
     @Test fun heightsFollowTheRowsWidthAndWhetherThePictureIsAlone() {

@@ -56,7 +56,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 /** One stored evidence picture and the name it was stored under: [image] is scaled down for the card, [bytes] is the stored file. */
@@ -121,7 +123,12 @@ internal fun LandingEvidenceRows(
     if (load == null || checks.isEmpty()) return
     val pictures = remember(load) { LandingEvidencePictures(load) }
     val fileIds = remember(checks) { checks.flatMap { it.fileIds }.distinct() }
-    LaunchedEffect(fileIds, pictures) { fileIds.forEach { pictures.tryOpen(it) } }
+    LaunchedEffect(fileIds, pictures) {
+        // Side by side, so a slow picture holds up no other; not all at once, as the client sends the server five requests at a time
+        // and the card's own buttons need one.
+        val slots = Semaphore(3)
+        fileIds.forEach { launch { slots.withPermit { pictures.tryOpen(it) } } }
+    }
     val shown = checks.mapNotNull { it.without(pictures.dropped) }
     if (shown.isEmpty()) return
     val scope = rememberCoroutineScope()
