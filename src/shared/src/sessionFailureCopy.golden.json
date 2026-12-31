@@ -307,6 +307,32 @@
       "alert": "Failed · Usage limit reached"
     },
     {
+      "name": "PROVIDER_LIMIT, OpenCode's free usage limit",
+      "input": {
+        "reason": {
+          "class": "PROVIDER_LIMIT",
+          "code": "USAGE_LIMIT",
+          "said": "Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models."
+        },
+        "error": "Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.",
+        "provider": "OpenCode",
+        "engine": "OpenCode",
+        "resets": "at 6:20 PM",
+        "retrying": "in 28 sec"
+      },
+      "card": {
+        "title": "Usage limit reached",
+        "body": "The limit on OpenCode is used up. It resets at 6:20 PM.",
+        "tone": "grey",
+        "actions": [
+          "AUTO_RETRY",
+          "SWITCH_ACCOUNT_OR_MODEL"
+        ],
+        "autoRetryNote": "Trying again in 28 sec."
+      },
+      "alert": "Failed · Usage limit reached"
+    },
+    {
       "name": "PROVIDER_UNAVAILABLE",
       "input": {
         "reason": {

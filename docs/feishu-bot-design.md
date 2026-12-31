@@ -244,6 +244,11 @@ migration 2370); `feishu_app.owner_open_id` belongs to personal accounts only.
   a member who has left the team, is disabled or has been lowered to VIEWER is looked up every time and treated as unmapped.
 - **Act as that person**: starting a session, replying, answering an approval and writing activity are all recorded under that member, not under the team or anyone else. Each member chooses their own default workspace.
 - **The card goes to the person being waited on**: only the person who received a card can press its buttons.
+- **A card outlives its reader's sight of the session**: once the member it went to no longer sees the session (docs/team-design.md §7.1), a click on its approval card answers what a click on an answered one does,
+  and draws the card closed with nothing of the session on it (`renderFeishuWithheldCard`): the title "Approval", the line `No longer waiting in Orbit · hh:mm UTC`, and Open in Orbit to the app itself. It does not say why.
+  The reconcile of §6.2 (`closeSettled`) draws the same card without a click, and a change of visibility or of the person in charge schedules one. It reaches the cards it closes anyway:
+  approval cards still `SENT`, at most 14 days old, of somebody still in the team. A card closed with its outcome before the session was hidden, and the `finished`, `failed`, `agent-message`, `owner-item` and `other` cards, keep what they said.
+  A card that lists only Orbit's own cards this member answers keeps its content (docs/team-design.md §7.3).
 - **Connecting a group** takes ADMIN; who can assign work in a group is still whoever the route allows, and they must be a connected member.
 - A team does not offer the `AVAILABILITY_SCOPE` of §14 (400 `FEISHU_TEAM_MEMBERS_ONLY`): that lets people who are not members act on the team's things.
 - Binding, unbinding and test messages are each member's own (MEMBER and above); the settings of the app itself take ADMIN.
@@ -376,7 +381,7 @@ migration 2370); `feishu_app.owner_open_id` belongs to personal accounts only.
    agent 会被告知回复的是哪条消息：投递时在主人的话之后附 `<orbit-replied-to>`，引用被回复的回答或提醒卡的开头（至多 1000 字，
    `feishu/feishu-quoted-message.ts`，迁移 2378）；回执没有可引用的内容，不附。
 2. **私聊里的新消息**（不是回复）：在默认 workspace 开新会话。机器人回复这条消息，发回执
-   `Started · <title>`，下一行写用的 key 和模型（`Running on <key> · <model>`），不写 workspace 名，此后这条消息链就对应 S。没设默认 workspace 时回一张卡让主人选，选完记住。
+   `Started · <title>`，不写用的 key、模型和 workspace 名，此后这条消息链就对应 S。没设默认 workspace 时回一张卡让主人选，选完记住。
 3. **命令**（英文、整句匹配；`/group` 见 §8.5，作为回复发送；`/switch` 见本节末）：`help`、`status`（等我处理的会话与 owner item，每条带 Open）、`disconnect`；
    `/help`、`/status` 与不带斜杠的写法相同（2026-12-31，所有者要求）。作为回复发送时只有 `/help` 仍是命令，其余进会话。
    绑定码本身也算一条命令。
@@ -570,6 +575,12 @@ migration 2370); `feishu_app.owner_open_id` belongs to personal accounts only.
   那一轮在私聊里答。
 - **谁能用**：默认只有主人（允许名单里只有主人的 open_id）。在群里发 `@<bot> connect` 会打开确认页，页面只问谁可以下达指令，会话、
   工作区与权限模式不变。团队应用里只有 ADMIN 能建，且会话须对发送者可见。
+- **用自己的话要求**（2026-12-31，所有者要求）：主人在私聊里对会话说「建个群跟进这个事情」，由该会话的 agent 调用
+  `chat_group_create`（`orbit chat-group create`，`POST /runner/chat-group`）建群，与 `/group` 是同一个 `makeGroup`。没有关键词匹配。
+  服务端只认**正在回答的这一轮**：由轮次的 `clientTurnId`（开场则由会话 id）反查收件箱里的那条私聊消息，发送者须是现在的主人（团队应用里是
+  成员，仍需 ADMIN）。群里的话、别人的私聊、Orbit 客户端里的话、其他会话与后台任务的唤醒都不算，回 403 `CHAT_GROUP_NOT_ASKED`；同一轮里
+  混入了外部人员的话也不算。幂等键就是那条消息，重复调用得到同一个群。
+- **建群时正在跑的那一轮**在它被问的地方回答，不进新群：`registerFeishuReply` 把在该轮送达之后才建的群排在其他链之后；下一轮起进群。
 - 会话进了 Trash 或被删除：群里回答「没有发送」，不会变成新开会话的群。一个会话已有启用中的群时不再建第二个。
 
 ### 8.6 `@<bot> /switch <会话链接>`：让已接入的群改为跟进一个会话（2026-12-31，所有者要求，与钉钉一致）

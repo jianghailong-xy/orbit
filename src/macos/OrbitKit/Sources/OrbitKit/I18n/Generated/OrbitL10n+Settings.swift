@@ -2531,6 +2531,8 @@ extension OrbitL10n {
         public static let dingtalkApprovalsHint = "settings.dingtalkApprovalsHint"
         public static let dingtalkShowOrbit = "settings.dingtalkShowOrbit"
         public static let dingtalkShowOrbitHint = "settings.dingtalkShowOrbitHint"
+        public static let dingtalkLiveReplies = "settings.dingtalkLiveReplies"
+        public static let dingtalkLiveRepliesHint = "settings.dingtalkLiveRepliesHint"
         public static let dingtalkSetupStep4Title = "settings.dingtalkSetupStep4Title"
         public static let dingtalkSetupStep4Body = "settings.dingtalkSetupStep4Body"
         public static let dingtalkSetupStep5Title = "settings.dingtalkSetupStep5Title"
@@ -2743,7 +2745,7 @@ extension OrbitL10n {
     }
 
     static let settingsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2739)
+        var m = [String: [Node]](minimumCapacity: 2741)
         fillSettingsEn0(&m)
         fillSettingsEn1(&m)
         fillSettingsEn2(&m)
@@ -4452,7 +4454,7 @@ extension OrbitL10n {
         m["settings.feishuScopeAppSelfManage"] = [.text("Check that a person is in the app's availability before the bot answers them")]
         m["settings.feishuAlertsHint"] = [.text("Off by default. On, approvals, finished and failed sessions, owner items and other alerts are sent to you as cards in Feishu. Off, Orbit sends no alert cards there; you can still chat with the bot.")]
         m["settings.feishuMessageDetailHint"] = [.text("On by default: alerts carry tool inputs, recaps, failure reasons, the agent's messages and questions, and owner item text, and all of it is stored on Feishu's servers. Off, they carry only the session or project title, the kind of event and a tool's name.")]
-        m["settings.feishuApprovalsHint"] = [.text("On, a tool approval's card has Allow once and Deny, answered by you only. \"Always allow\", questions, and Orbit's own confirmation cards are answered in Orbit. Off, cards only open Orbit.")]
+        m["settings.feishuApprovalsHint"] = [.text("On, a tool approval's card has Allow once and Deny, answered by you only. \"Always allow\", questions, and Orbit's own confirmation cards are answered in Orbit. Off, cards have no buttons and every approval is answered in Orbit.")]
         m["settings.feishuShowOrbitHint"] = [.text("Off, cards have no Open in Orbit button and the bot sends nobody a link to Orbit. Alert cards, when sent, can still be answered there; open Orbit yourself for anything else.")]
         m["settings.feishuDefaultWorkspaceHint"] = [.text("A new direct message to the bot starts a session here. With none chosen, the bot asks you to choose one in Feishu.")]
         m["settings.feishuCopyNameAria"] = [.text("Copy "), .arg("name")]
@@ -5378,9 +5380,11 @@ extension OrbitL10n {
         m["settings.dingtalkSendAlerts"] = [.text("Send alerts to DingTalk")]
         m["settings.dingtalkAlertsHint"] = [.text("Off by default. On, approvals, finished and failed sessions, owner items and other alerts are sent to you in your chat with the bot, tool inputs and the agent's words included, and all of it is stored on DingTalk's servers. Each alert may count toward your organization's monthly quota of API calls.")]
         m["settings.dingtalkAnswerApprovals"] = [.text("Answer approvals in DingTalk")]
-        m["settings.dingtalkApprovalsHint"] = [.text("Off by default. On, a tool approval's card has Allow once and Deny, answered by you only. \"Always allow\", questions, and Orbit's own confirmation cards are answered in Orbit. Off, cards only open Orbit.")]
+        m["settings.dingtalkApprovalsHint"] = [.text("Off by default. On, a tool approval's card has Allow once and Deny, answered by you only. \"Always allow\", questions, and Orbit's own confirmation cards are answered in Orbit. Off, cards have no buttons and every approval is answered in Orbit.")]
         m["settings.dingtalkShowOrbit"] = [.text("Show Orbit in DingTalk")]
         m["settings.dingtalkShowOrbitHint"] = [.text("Off, messages and cards have no Open in Orbit link, and groups get no link to a session that failed. Only the link you ask for with \"@bot connect\" is still sent, to you alone. Approval cards with buttons can still be answered in DingTalk; open Orbit yourself for anything else.")]
+        m["settings.dingtalkLiveReplies"] = [.text("Show replies as they are written")]
+        m["settings.dingtalkLiveRepliesHint"] = [.text("Off by default. On, in your chat with the bot, a card shows the reply while the agent writes it, and the finished reply is then sent as a message, as now. Groups are not affected. One reply can take about 20 more API calls, which may count toward your organization's monthly quota.")]
         m["settings.dingtalkSetupStep4Title"] = [.text("Enter its Client ID and Client Secret in Orbit")]
         m["settings.dingtalkSetupStep4Body"] = [.text("Copy them from the app's credentials page into the form on this page, and wait until Orbit shows the app as connected.")]
         m["settings.dingtalkSetupStep5Title"] = [.text("Publish the app")]
@@ -5449,11 +5453,11 @@ extension OrbitL10n {
         m["settings.teamUsageAgainstToday"] = [.arg("month"), .text(", against what the team shares today")]
         m["settings.teamUsageRunningSandboxes"] = [.text("Sandboxes running")]
         m["settings.teamUsageCloudMachines"] = [.text("Cloud Machines")]
-        m["settings.teamUsageDrive"] = [.text("Orbit Drive")]
-        m["settings.teamUsageNow"] = [.text("Now")]
     }
 
     private static func fillSettingsEn26(_ m: inout [String: [Node]]) {
+        m["settings.teamUsageDrive"] = [.text("Orbit Drive")]
+        m["settings.teamUsageNow"] = [.text("Now")]
         m["settings.teamUsageStoredNow"] = [.text("Stored now")]
         m["settings.teamUsageStoredNoLimit"] = [.text("Stored now, no limit")]
         m["settings.teamUsageOf"] = [.arg("used"), .text(" of "), .arg("total")]
@@ -5552,11 +5556,11 @@ extension OrbitL10n {
         m["settings.teamJoinNotNow"] = [.text("Not now")]
         m["settings.teamJoinFailed"] = [.text("Couldn't join the team")]
         m["settings.teamJoinLoadFailed"] = [.text("Couldn't open the invitation")]
-        m["settings.teamLink"] = [.text("The team's link")]
-        m["settings.teamLinkText"] = [.text("Send this link to your group. Whoever opens it can ask to join, and you let each person in.")]
     }
 
     private static func fillSettingsEn27(_ m: inout [String: [Node]]) {
+        m["settings.teamLink"] = [.text("The team's link")]
+        m["settings.teamLinkText"] = [.text("Send this link to your group. Whoever opens it can ask to join, and you let each person in.")]
         m["settings.teamLinkFailed"] = [.text("Couldn't change the link")]
         m["settings.teamLinkReplace"] = [.text("Replace…")]
         m["settings.teamLinkEnd"] = [.text("Turn off…")]
@@ -5599,7 +5603,7 @@ extension OrbitL10n {
     }
 
     static let settingsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2739)
+        var m = [String: [Node]](minimumCapacity: 2741)
         fillSettingsZhHans0(&m)
         fillSettingsZhHans1(&m)
         fillSettingsZhHans2(&m)
@@ -7308,7 +7312,7 @@ extension OrbitL10n {
         m["settings.feishuScopeAppSelfManage"] = [.text("在机器人回复前检查用户是否在应用可用范围内")]
         m["settings.feishuAlertsHint"] = [.text("默认关闭。开启后，审批、已完成和失败的会话、待办事项及其他通知将以卡片形式发送到飞书。关闭后，Orbit 不再向飞书发送通知卡片，但你仍可与机器人对话。")]
         m["settings.feishuMessageDetailHint"] = [.text("默认开启：通知包含工具输入、摘要、失败原因、代理的消息与提问以及待办文本，且均会存储在飞书服务器。关闭后，仅包含会话或项目标题、事件类型和工具名称。")]
-        m["settings.feishuApprovalsHint"] = [.text("开启后，工具审批卡片会提供“允许一次”和“拒绝”按钮，仅限你本人操作。“始终允许”、提问和 Orbit 确认卡片仍在 Orbit 中处理。关闭后，卡片仅提供打开 Orbit 的链接。")]
+        m["settings.feishuApprovalsHint"] = [.text("开启后，工具审批卡片会提供“允许一次”和“拒绝”按钮，仅限你本人操作。“始终允许”、提问和 Orbit 确认卡片仍在 Orbit 中处理。关闭后，卡片不带按钮，所有审批都在 Orbit 中处理。")]
         m["settings.feishuShowOrbitHint"] = [.text("关闭后，卡片不显示“在 Orbit 中打开”按钮，机器人也不会发送任何 Orbit 链接。已发送的通知卡片仍可在飞书内回复；其他操作请自行打开 Orbit。")]
         m["settings.feishuDefaultWorkspaceHint"] = [.text("向机器人发送新私聊时将在此工作区启动会话。未选择时，机器人会在飞书中请你选择。")]
         m["settings.feishuCopyNameAria"] = [.text("复制 "), .arg("name")]
@@ -8234,9 +8238,11 @@ extension OrbitL10n {
         m["settings.dingtalkSendAlerts"] = [.text("向钉钉发送通知")]
         m["settings.dingtalkAlertsHint"] = [.text("默认关闭。开启后，审批、已完成和失败的会话、待办事项及其他通知将发送到你与机器人的私聊，其中包含工具输入和代理的原话，这些内容都会保存在钉钉的服务器上。每条通知都可能计入组织每月的 API 调用额度。")]
         m["settings.dingtalkAnswerApprovals"] = [.text("在钉钉中处理审批")]
-        m["settings.dingtalkApprovalsHint"] = [.text("默认关闭。开启后，工具审批卡片会提供“允许一次”和“拒绝”按钮，仅限你本人操作。“始终允许”、提问和 Orbit 确认卡片仍在 Orbit 中处理。关闭后，卡片仅提供打开 Orbit 的链接。")]
+        m["settings.dingtalkApprovalsHint"] = [.text("默认关闭。开启后，工具审批卡片会提供“允许一次”和“拒绝”按钮，仅限你本人操作。“始终允许”、提问和 Orbit 确认卡片仍在 Orbit 中处理。关闭后，卡片不带按钮，所有审批都在 Orbit 中处理。")]
         m["settings.dingtalkShowOrbit"] = [.text("在钉钉中显示 Orbit 入口")]
         m["settings.dingtalkShowOrbitHint"] = [.text("关闭后，消息和卡片不再附带“在 Orbit 中打开”链接，群里也不会收到失败会话的链接。只有你用“@机器人 connect”索取的链接仍会发送，且仅发给你本人。带按钮的审批卡片仍可在钉钉内处理；其他操作请自行打开 Orbit。")]
+        m["settings.dingtalkLiveReplies"] = [.text("实时显示正在生成的回复")]
+        m["settings.dingtalkLiveRepliesHint"] = [.text("默认关闭。开启后，在你与机器人的私聊中，代理撰写回复时会用一张卡片实时显示内容，写完后仍像现在一样以消息发送完整回复。群聊不受影响。每条回复最多可能多用约 20 次 API 调用，这些调用可能计入组织每月的额度。")]
         m["settings.dingtalkSetupStep4Title"] = [.text("在 Orbit 中填写 Client ID 和 Client Secret")]
         m["settings.dingtalkSetupStep4Body"] = [.text("从应用凭证页面复制并填入本页表单，等待 Orbit 显示应用已连接。")]
         m["settings.dingtalkSetupStep5Title"] = [.text("发布应用")]
@@ -8305,11 +8311,11 @@ extension OrbitL10n {
         m["settings.teamUsageAgainstToday"] = [.arg("month"), .text("，对照团队当前的共享额度")]
         m["settings.teamUsageRunningSandboxes"] = [.text("运行中的沙箱")]
         m["settings.teamUsageCloudMachines"] = [.text("Cloud Machine")]
-        m["settings.teamUsageDrive"] = [.text("Orbit Drive")]
-        m["settings.teamUsageNow"] = [.text("当前")]
     }
 
     private static func fillSettingsZhHans26(_ m: inout [String: [Node]]) {
+        m["settings.teamUsageDrive"] = [.text("Orbit Drive")]
+        m["settings.teamUsageNow"] = [.text("当前")]
         m["settings.teamUsageStoredNow"] = [.text("当前已存储")]
         m["settings.teamUsageStoredNoLimit"] = [.text("当前已存储，无上限")]
         m["settings.teamUsageOf"] = [.arg("used"), .text(" / "), .arg("total")]
@@ -8408,11 +8414,11 @@ extension OrbitL10n {
         m["settings.teamJoinNotNow"] = [.text("暂不加入")]
         m["settings.teamJoinFailed"] = [.text("无法加入团队")]
         m["settings.teamJoinLoadFailed"] = [.text("无法打开邀请")]
-        m["settings.teamLink"] = [.text("团队链接")]
-        m["settings.teamLinkText"] = [.text("把这个链接发到群里。打开它的人可以申请加入，由你逐个批准。")]
     }
 
     private static func fillSettingsZhHans27(_ m: inout [String: [Node]]) {
+        m["settings.teamLink"] = [.text("团队链接")]
+        m["settings.teamLinkText"] = [.text("把这个链接发到群里。打开它的人可以申请加入，由你逐个批准。")]
         m["settings.teamLinkFailed"] = [.text("无法更改链接")]
         m["settings.teamLinkReplace"] = [.text("更换…")]
         m["settings.teamLinkEnd"] = [.text("关闭…")]

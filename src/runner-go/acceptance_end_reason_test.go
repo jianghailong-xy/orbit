@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -23,6 +24,8 @@ func TestAcceptanceEndReason(t *testing.T) {
 		{"held output", "sleep 30 & exit 0", "exited", 0},
 		{"shell", "orbit_missing_program_345", "tool_missing", 127},
 		{"env", "env orbit_missing_program_345", "tool_missing", 127},
+		{"setpriv", "setpriv --pdeathsig KILL orbit_missing_program_345", "tool_missing", 127},
+		{"missing data file", "cat orbit_missing_data_345; exit 127", "exited", 127},
 		{"group", "kill -KILL -- -$$", "killed_signal", -1},
 		{"term", "kill -TERM $$", "killed_signal", -1},
 		{"child", child, "killed_signal", 137},
@@ -32,6 +35,11 @@ func TestAcceptanceEndReason(t *testing.T) {
 		{"deadline", "sleep 60", "budget", -1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.name == "setpriv" {
+				if _, err := exec.LookPath("setpriv"); err != nil {
+					t.Skip("setpriv is not installed")
+				}
+			}
 			oldRead, oldFind := readIntegrationCgroupOOMKills, findIntegrationKernelLogOOMKill
 			defer func() { readIntegrationCgroupOOMKills, findIntegrationKernelLogOOMKill = oldRead, oldFind }()
 			var count uint64
@@ -70,5 +78,55 @@ func TestAcceptanceEndReason(t *testing.T) {
 				t.Fatalf("want %s, exit %d with duration, got %s", tc.reason, tc.exit, wire)
 			}
 		})
+	}
+}
+
+// The matching lines are what each launcher printed, with exit 127, for a program that does not exist: util-linux
+// 2.41.5, coreutils 9.7, findutils 4.10.0, dash 0.5.12 and busybox 1.37.0/1.38.0. flock exits 69 (255 in busybox).
+func TestMissingShellCommand(t *testing.T) {
+	for _, tc := range []struct {
+		line string
+		want bool
+	}{
+		{"setpriv: failed to execute tsc: No such file or directory", true}, // production, 2026-12-29
+		{"setpriv: failed to execute orbit_missing_program_345: No such file or directory", true},
+		{"ionice: failed to execute orbit_missing_program_345: No such file or directory", true},
+		{"setsid: failed to execute orbit_missing_program_345: No such file or directory", true},
+		{"timeout: failed to run command ‘orbit_missing_program_345’: No such file or directory", true},
+		{"timeout: failed to run command 'orbit_missing_program_345': No such file or directory", true},
+		{"stdbuf: failed to run command ‘orbit_missing_program_345’: No such file or directory", true},
+		{"nohup: failed to run command 'orbit_missing_program_345': No such file or directory", true},
+		{"nice: ‘orbit_missing_program_345’: No such file or directory", true},
+		{"nice: 'orbit_missing_program_345': No such file or directory", true},
+		{"env: ‘orbit_missing_program_345’: No such file or directory", true},
+		{"xargs: orbit_missing_program_345: No such file or directory", true},
+		{"dash: 1: orbit_missing_program_345: not found", true},
+		{"dash: 1: exec: orbit_missing_program_345: not found", true},
+		{"sh: 1: exec: orbit_missing_program_345: not found", true},
+		{"bash: line 1: exec: orbit_missing_program_345: not found", true},
+		{"sh: orbit_missing_program_345: not found", true},
+		{"ash: orbit_missing_program_345: not found", true},
+		{"sh: exec: line 0: orbit_missing_program_345: not found", true},
+		{"env: can't execute 'orbit_missing_program_345': No such file or directory", true},
+		{"timeout: can't execute 'orbit_missing_program_345': No such file or directory", true},
+		{"nice: can't execute 'P': No such file or directory", true},
+		{"nohup: can't execute 'P': No such file or directory", true},
+		{"ionice: can't execute 'orbit_missing_program_345': No such file or directory", true},
+		{"setsid: can't execute 'P': No such file or directory", true},
+		{"setpriv: can't execute 'orbit_missing_program_345': No such file or directory", true},
+
+		{"fixture not found", false},
+		{"cat: /no/data: No such file or directory", false},
+		{"mytool: failed to execute step.json: No such file or directory", false},
+		{"mytimeout: failed to run command 'x': No such file or directory", false},
+		{"test log: setpriv: failed to execute tsc: No such file or directory", false},
+		{"timeout: fixture.json: No such file or directory", false},
+		{"xargs: Cannot open input file '/no/data': No such file or directory", false},
+		{"nohup: failed to run command '/etc/passwd': Permission denied", false},
+		{"setpriv: failed to execute /etc/passwd: Permission denied", false},
+	} {
+		if got := missingShellCommand.MatchString("compiling\n" + tc.line + "\n"); got != tc.want {
+			t.Errorf("%q: matched %v, want %v", tc.line, got, tc.want)
+		}
 	}
 }

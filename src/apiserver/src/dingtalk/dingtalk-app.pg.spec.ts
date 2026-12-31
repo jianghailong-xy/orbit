@@ -62,7 +62,7 @@ const WRONG = `wrong-secret-${randomUUID()}`;
 const SECRETS = [X.clientSecret, X_ROTATED, Y.clientSecret, WRONG];
 
 const APP_KEYS = [
-  'alertsInDingTalk', 'approvalsInDingTalk', 'clientId', 'connection', 'createdAt', 'defaultWorkspaceId', 'defaultWorkspacePublicId', 'enabled', 'groupTemplateId', 'hasSecret', 'lastConnectedAt', 'lastError', 'lastMessageAt', 'newSessionModel', 'nextAttemptAt',
+  'alertsInDingTalk', 'approvalsInDingTalk', 'clientId', 'connection', 'createdAt', 'defaultWorkspaceId', 'defaultWorkspacePublicId', 'enabled', 'groupTemplateId', 'hasSecret', 'lastConnectedAt', 'lastError', 'lastMessageAt', 'liveReplies', 'newSessionModel', 'nextAttemptAt',
   'ownerName', 'ownerStaffId', 'quotaExceededAt', 'secretUnreadable', 'showOrbit', 'undelivered', 'updatedAt',
 ];
 
@@ -221,8 +221,8 @@ test('DingTalk apps: saved only once DingTalk trades the credentials, one accoun
     assert.equal(decryptSecret(kept.client_secret_enc), X_ROTATED);
 
     assertApp(await ask('PATCH', ROUTE, a.bearer, { enabled: false }), { enabled: false }, 'switched off');
-    assertApp(await ask('GET', ROUTE, a.bearer), { showOrbit: true }, 'Orbit is shown until it is switched off');
-    const both = { alertsInDingTalk: true, approvalsInDingTalk: true, showOrbit: false };
+    assertApp(await ask('GET', ROUTE, a.bearer), { showOrbit: true, liveReplies: false }, 'Orbit is shown until it is switched off, and replies come whole until that is switched on');
+    const both = { alertsInDingTalk: true, approvalsInDingTalk: true, showOrbit: false, liveReplies: true };
     assertApp(await ask('PATCH', ROUTE, a.bearer, both), both, 'alerts and approvals on, Orbit hidden');
     // DingTalk's id can look like one of Orbit's, and is answered as it was given.
     const groupTemplateId = randomUUID();

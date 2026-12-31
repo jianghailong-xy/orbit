@@ -36,6 +36,7 @@ func runOpenCodeChild(ctx context.Context, c subagentChild) (ExecResult, string,
 	if res.NumTurns > 0 {
 		out.NumTurns = res.NumTurns
 	}
+	out.Failure = openCodeTurnFailureOf(res).wire()
 	return out, conversation, nil
 }
 

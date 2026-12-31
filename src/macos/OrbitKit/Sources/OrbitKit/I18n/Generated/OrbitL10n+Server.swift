@@ -294,6 +294,7 @@ extension OrbitL10n {
         public static let feishuReplyHint = "server.feishuReplyHint"
         public static let feishuAnswerInOrbit = "server.feishuAnswerInOrbit"
         public static let feishuUntitledSession = "server.feishuUntitledSession"
+        public static let feishuWithheldCardTitle = "server.feishuWithheldCardTitle"
         public static let feishuStartedBySomeone = "server.feishuStartedBySomeone"
         public static let feishuStartedBySomeGroup = "server.feishuStartedBySomeGroup"
         public static let feishuStartedByDirect = "server.feishuStartedByDirect"
@@ -394,7 +395,6 @@ extension OrbitL10n {
         public static let feishuDirectNotLinked = "server.feishuDirectNotLinked"
         public static let feishuDirectNoWorkspace = "server.feishuDirectNoWorkspace"
         public static let feishuDirectStarted = "server.feishuDirectStarted"
-        public static let feishuDirectStartedOn = "server.feishuDirectStartedOn"
         public static let feishuOthersFailed = "server.feishuOthersFailed"
         public static let feishuOthersRetrying = "server.feishuOthersRetrying"
         public static let failureRetryMinutes = "server.failureRetryMinutes"
@@ -809,16 +809,17 @@ extension OrbitL10n {
         m["server.feishuReplyHint"] = [.text("Reply to this message to reply to the session.")]
         m["server.feishuAnswerInOrbit"] = [.text("Answer this in Orbit.")]
         m["server.feishuUntitledSession"] = [.text("Untitled session")]
+        m["server.feishuWithheldCardTitle"] = [.text("Approval")]
         m["server.feishuStartedBySomeone"] = [.text("a Feishu user")]
         m["server.feishuStartedBySomeGroup"] = [.text("a group")]
         m["server.feishuStartedByDirect"] = [.text("Started by "), .arg("who"), .text(" in a direct message")]
         m["server.feishuStartedByGroup"] = [.text("Started by "), .arg("who"), .text(" in "), .arg("group")]
         m["server.feishuApprovalsNeedReply"] = [.plural("count", ["one": [.arg("count"), .text(" approval needs your reply")], "other": [.arg("count"), .text(" approvals need your reply")]])]
         m["server.feishuApprovalsCount"] = [.plural("count", ["one": [.arg("count"), .text(" approval")], "other": [.arg("count"), .text(" approvals")]])]
-        m["server.feishuStatusFinished"] = [.text("Finished")]
     }
 
     private static func fillServerEn3(_ m: inout [String: [Node]]) {
+        m["server.feishuStatusFinished"] = [.text("Finished")]
         m["server.feishuStatusFailed"] = [.text("Failed")]
         m["server.feishuAgentSentMessage"] = [.text("The agent sent you a message")]
         m["server.feishuNeedsYourReplyTool"] = [.text("Needs your reply · "), .arg("tool")]
@@ -912,7 +913,6 @@ extension OrbitL10n {
         m["server.feishuDirectNotLinked"] = [.text("This message isn't linked to an Orbit session. To start a new session, send a new message rather than a reply.")]
         m["server.feishuDirectNoWorkspace"] = [.text("You have no workspace in Orbit yet. Create one in Orbit, then send your message again.")]
         m["server.feishuDirectStarted"] = [.text("Started · "), .arg("title")]
-        m["server.feishuDirectStartedOn"] = [.text("Started · "), .arg("title"), .text("\nRunning on "), .arg("runsOn")]
         m["server.feishuOthersFailed"] = [.text("This run failed.")]
         m["server.feishuOthersRetrying"] = [.text("This run hit a problem. It will be tried again "), .arg("retrying"), .text(".")]
         m["server.failureRetryMinutes"] = [.text("in about "), .arg("minutes"), .text(" min")]
@@ -1330,16 +1330,17 @@ extension OrbitL10n {
         m["server.feishuReplyHint"] = [.text("直接回复此消息即可向会话发送回复。")]
         m["server.feishuAnswerInOrbit"] = [.text("请在 Orbit 中处理。")]
         m["server.feishuUntitledSession"] = [.text("未命名会话")]
+        m["server.feishuWithheldCardTitle"] = [.text("审批")]
         m["server.feishuStartedBySomeone"] = [.text("一位飞书用户")]
         m["server.feishuStartedBySomeGroup"] = [.text("某个群聊")]
         m["server.feishuStartedByDirect"] = [.text("由 "), .arg("who"), .text(" 在私聊中发起")]
         m["server.feishuStartedByGroup"] = [.text("由 "), .arg("who"), .text(" 在群聊 "), .arg("group"), .text(" 中发起")]
         m["server.feishuApprovalsNeedReply"] = [.plural("count", ["one": [.arg("count"), .text(" 项审批等待你的回复")], "other": [.arg("count"), .text(" 项审批等待你的回复")]])]
         m["server.feishuApprovalsCount"] = [.plural("count", ["one": [.arg("count"), .text(" 项审批")], "other": [.arg("count"), .text(" 项审批")]])]
-        m["server.feishuStatusFinished"] = [.text("已完成")]
     }
 
     private static func fillServerZhHans3(_ m: inout [String: [Node]]) {
+        m["server.feishuStatusFinished"] = [.text("已完成")]
         m["server.feishuStatusFailed"] = [.text("已失败")]
         m["server.feishuAgentSentMessage"] = [.text("智能体给你发来一条消息")]
         m["server.feishuNeedsYourReplyTool"] = [.text("等待你的回复 · "), .arg("tool")]
@@ -1433,7 +1434,6 @@ extension OrbitL10n {
         m["server.feishuDirectNotLinked"] = [.text("此消息未关联到任何 Orbit 会话。如需开启新会话，请直接发送新消息而不是回复。")]
         m["server.feishuDirectNoWorkspace"] = [.text("你在 Orbit 中还没有工作区。请先在 Orbit 中创建一个，然后重新发送消息。")]
         m["server.feishuDirectStarted"] = [.text("已启动 · "), .arg("title")]
-        m["server.feishuDirectStartedOn"] = [.text("已启动 · "), .arg("title"), .text("\n使用 "), .arg("runsOn")]
         m["server.feishuOthersFailed"] = [.text("本次运行失败。")]
         m["server.feishuOthersRetrying"] = [.text("本次运行遇到问题，将于"), .arg("retrying"), .text("自动重试。")]
         m["server.failureRetryMinutes"] = [.text("约 "), .arg("minutes"), .text(" 分钟后")]
