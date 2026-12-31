@@ -8,6 +8,14 @@ struct TaskAccountHoldLine: View {
     @Environment(AppModel.self) private var app
     @Environment(\.l10n) private var l10n
     let hold: TaskAccountHold
+    var workspaceID: String? = nil
+
+    /// The task's workspace, whose machine Connect your own signs in on.
+    func workspace(_ id: String?) -> Self {
+        var copy = self
+        copy.workspaceID = id
+        return copy
+    }
 
     var body: some View {
         HStack(spacing: 4) {
@@ -19,6 +27,10 @@ struct TaskAccountHoldLine: View {
                 Button(TaskAccountHoldCopy.Words(l10n).openAccount) { app.openAccounts() }
                     .buttonStyle(.borderless)
                     .foregroundStyle(Color.accentColor)
+                    .fixedSize()
+            }
+            if hold.connectsModel {
+                ConnectHeldModelButton(workspaceID: workspaceID)
                     .fixedSize()
             }
         }
@@ -36,6 +48,13 @@ struct TaskAccountHoldNote: View {
     @Environment(AppModel.self) private var app
     @Environment(\.l10n) private var l10n
     let hold: TaskAccountHold
+    var workspaceID: String? = nil
+
+    func workspace(_ id: String?) -> Self {
+        var copy = self
+        copy.workspaceID = id
+        return copy
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -67,8 +86,56 @@ struct TaskAccountHoldNote: View {
                 .buttonStyle(.borderless)
                 .font(.orbitLabel)
             }
+            if hold.connectsModel {
+                ConnectHeldModelButton(workspaceID: workspaceID)
+                    .font(.orbitLabel)
+            }
         }
         .accessibilityIdentifier("task-account-hold")
+    }
+}
+
+/// A held task's Connect your own: the stop card's words and ways to a model (`ConnectOwnModel`), in a sheet, on
+/// the task's machine. With no machine to sign in on, the web page an API key is added on.
+private struct ConnectHeldModelButton: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
+    @Environment(\.openURL) private var openURL
+    let workspaceID: String?
+    @State private var connecting = false
+
+    private var machine: Runner? {
+        TaskAccountHoldCopy.connectMachine(workspaceID: workspaceID, workspaces: app.agents?.items ?? [],
+                                           runners: app.agents?.runnerRows ?? [])
+    }
+
+    private var keyPage: URL? { app.baseURL?.appendingPathComponent("settings/providers/new") }
+
+    var body: some View {
+        Button(TaskAccountHoldCopy.Words(l10n).connectModel) {
+            if machine != nil {
+                connecting = true
+            } else if let keyPage {
+                openURL(keyPage)
+            }
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(Color.accentColor)
+        .accessibilityIdentifier("task-hold-connect-model")
+        .sheet(isPresented: $connecting) {
+            if let machine, let keyPage {
+                VStack(alignment: .leading, spacing: 8) {
+                    ConnectOwnModel(runnerID: machine.id, engines: machine.engines, keyPage: keyPage,
+                                    back: l10n.t(OrbitL10n.Common.close), onBack: { connecting = false },
+                                    onSignedIn: { _ in connecting = false })
+                }
+                .padding(16)
+                .frame(minWidth: 320, idealWidth: 420, maxWidth: .infinity, alignment: .leading)
+                .presentationDetents([.medium, .large])
+                .environment(app)
+                .environment(\.l10n, l10n)
+            }
+        }
     }
 }
 

@@ -3186,7 +3186,7 @@ struct ProjectDetailView: View {
                     if TaskAccountHoldCopy.showsOnRow(task.accountHold, signInHold: task.hold,
                                                       running: task.workState == "RUNNING", queued: false),
                        let hold = task.accountHold {
-                        TaskAccountHoldLine(hold: hold)
+                        TaskAccountHoldLine(hold: hold).workspace(task.assignee?.id)
                     }
                     if !tags.isEmpty || task.unmetCount > 0 || task.blocksCount > 0 {
                         HStack(spacing: 6) {

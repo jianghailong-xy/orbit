@@ -12,7 +12,8 @@ struct OrbitModelOfferCard: View {
     var body: some View {
         OrbitModelCardFrame(tint: .accentColor) {
             if draft.orbitConnecting {
-                ConnectOwnModel(console: draft, back: l10n.t(OrbitL10n.Sessions.orbitOfferBack),
+                ConnectOwnModel(runnerID: draft.runnerID, engines: draft.runnerEngines,
+                                keyPage: draft.webConnectProviderURL(), back: l10n.t(OrbitL10n.Sessions.orbitOfferBack),
                                 onBack: { draft.orbitConnecting = false },
                                 onSignedIn: { engine in Task { await draft.sendHeldMessage(on: engine) } })
             } else {
@@ -69,7 +70,8 @@ struct OrbitModelsStopCardView: View {
                 .fixedSize(horizontal: false, vertical: true)
             if live, let console {
                 if connecting {
-                    ConnectOwnModel(console: console, back: l10n.t(OrbitL10n.Common.close),
+                    ConnectOwnModel(runnerID: console.runnerID, engines: console.runnerEngines,
+                                    keyPage: console.webConnectProviderURL(), back: l10n.t(OrbitL10n.Common.close),
                                     onBack: { connecting = false }, onSignedIn: { _ in connecting = false })
                 } else {
                     Button(l10n.t(OrbitL10n.Sessions.freeTrialConnect)) { connecting = true }
@@ -96,10 +98,13 @@ private struct OrbitModelCardFrame<Content: View>: View {
 
 /// The ways to a model of one's own: a sign-in on this machine, in place, or an API key, added in the web app (web
 /// `ConnectStep`).
-private struct ConnectOwnModel: View {
+struct ConnectOwnModel: View {
     @Environment(\.l10n) private var l10n
     @Environment(\.openURL) private var openURL
-    let console: ConsoleModel
+    let runnerID: String?
+    let engines: [RunnerEngineHealth]?
+    /// Where an API key is added, in the web app.
+    let keyPage: URL
     let back: String
     let onBack: () -> Void
     let onSignedIn: (LoginEngine) -> Void
@@ -107,16 +112,16 @@ private struct ConnectOwnModel: View {
 
     var body: some View {
         Text(l10n.t(OrbitL10n.Sessions.freeTrialConnectTitle)).font(.orbitProse.bold())
-        if let engine = signingIn, let runnerID = console.runnerID {
+        if let engine = signingIn, let runnerID {
             RunnerSignInView(runnerID: runnerID, engine: engine, autoStart: true, onClose: { signingIn = nil },
                              onSignedIn: { onSignedIn(engine) })
         } else {
-            ForEach(MachineSetup.installedLogins(console.runnerEngines)) { engine in
+            ForEach(MachineSetup.installedLogins(engines)) { engine in
                 option(l10n.t(OrbitL10n.Sessions.freeTrialSignIn, ["engine": .text(engine.displayName)]),
                        meta: l10n.t(OrbitL10n.Sessions.freeTrialSignInMeta)) { signingIn = engine }
             }
             option(l10n.t(OrbitL10n.Sessions.freeTrialAddKey), meta: l10n.t(OrbitL10n.Sessions.freeTrialAddKeyMeta)) {
-                openURL(console.webConnectProviderURL())
+                openURL(keyPage)
             }
             Button(back, action: onBack).buttonStyle(.bordered)
         }

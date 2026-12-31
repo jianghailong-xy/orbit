@@ -1066,7 +1066,7 @@ struct TaskRowView: View {
     private var accountHoldLine: some View {
         if TaskAccountHoldCopy.showsOnRow(task.accountHold, signInHold: task.hold, running: task.running == true,
                                           queued: task.queued == true), let hold = task.accountHold {
-            TaskAccountHoldLine(hold: hold)
+            TaskAccountHoldLine(hold: hold).workspace(task.assigneeId)
         }
     }
 
@@ -1951,7 +1951,7 @@ private struct TaskDetailContent: View {
             }
             // No account that could run it can run now (contract §3): Held, why, and where to fix it.
             if let hold = task.accountHold {
-                TaskAccountHoldNote(hold: hold)
+                TaskAccountHoldNote(hold: hold).workspace(task.assigneeId)
             }
             // How this row is judged, which nothing else on the page said.
             if let chip = TaskJudgment.chip(task, inTeam: model.accounts.team != nil, l10n: l10n) { judgmentChip(chip) }

@@ -687,7 +687,7 @@ private struct MacTaskRow: View {
             }
             if TaskAccountHoldCopy.showsOnRow(task.accountHold, signInHold: task.hold, running: task.running == true,
                                               queued: task.queued == true), let hold = task.accountHold {
-                TaskAccountHoldLine(hold: hold)
+                TaskAccountHoldLine(hold: hold).workspace(task.assigneeId)
             }
             // The state has a column of its own here.
             TeamRowLine(standing: task.standing, waiting: TeamAccounts.taskWords(task).waiting)

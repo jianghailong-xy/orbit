@@ -1371,6 +1371,8 @@ public struct ProjectTaskRow: Codable, Equatable, Sendable, Identifiable {
     public var accountHold: TaskAccountHold? = nil
     /// The sign-in hold, which wins over `accountHold` when it stands. Read for its presence only.
     public var hold: TaskSignInHoldMark? = nil
+    /// The workspace the task is assigned to; its machine is where a held task's Connect your own signs in.
+    public var assignee: TaskAssignee? = nil
 
     public init(id: String, title: String, status: String = "OPEN", parentTaskId: String? = nil,
                 childCount: Int = 0, unmetCount: Int = 0, blocksCount: Int = 0, topoLevel: Int = 0,
@@ -1421,6 +1423,7 @@ public struct ProjectTaskRow: Codable, Equatable, Sendable, Identifiable {
         runStalled = try? c.decodeIfPresent(Bool.self, forKey: .runStalled)
         accountHold = try? c.decodeIfPresent(TaskAccountHold.self, forKey: .accountHold)
         hold = try? c.decodeIfPresent(TaskSignInHoldMark.self, forKey: .hold)
+        assignee = try? c.decodeIfPresent(TaskAssignee.self, forKey: .assignee)
     }
 }
 

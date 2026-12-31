@@ -25,8 +25,10 @@ public struct TaskAccountHold: Codable, Equatable, Sendable {
         }
     }
 
-    /// `ACCOUNT_NEEDS_ACTION` or `MODEL_TIER_UNAVAILABLE`.
+    /// `ACCOUNT_NEEDS_ACTION`, `MODEL_TIER_UNAVAILABLE` or `ORBIT_MODELS_STOPPED`.
     public let kind: String
+    /// `ORBIT_MODELS_STOPPED`: which of Orbit's free-use stops it is.
+    public var code: String? = nil
     /// The sentence to show: the provider's words and the next try, or the tiers the task waits for.
     public let reason: String
     /// When the first account is tried again (ISO).
@@ -35,8 +37,15 @@ public struct TaskAccountHold: Codable, Equatable, Sendable {
     /// A pinned task held with relaxation off: `orbit-settings:relaxBlockedPins`.
     public let setting: String?
 
-    /// A tier wait is answered by a model coming within reach, not on an account's page: it offers no Open account.
-    public var offersAccount: Bool { kind != "MODEL_TIER_UNAVAILABLE" }
+    /// A tier wait is answered by a model coming within reach, and Orbit's free use by a model of one's own or by
+    /// waiting, not on an account's page: neither offers Open account.
+    public var offersAccount: Bool { kind != "MODEL_TIER_UNAVAILABLE" && kind != "ORBIT_MODELS_STOPPED" }
+
+    /// The free-use stops a model of one's own ends; a held credit and the day's limit end by themselves.
+    public var connectsModel: Bool {
+        guard kind == "ORBIT_MODELS_STOPPED", let stop = code.flatMap(OrbitModelsStop.init(rawValue:)) else { return false }
+        return stop == .notAccepted || stop == .usedUp || stop == .ended
+    }
 
     public init(kind: String = "ACCOUNT_NEEDS_ACTION", reason: String, until: String? = nil,
                 accounts: [Account] = [], setting: String? = nil) {
@@ -50,6 +59,7 @@ public struct TaskAccountHold: Codable, Equatable, Sendable {
         until = try c.decodeIfPresent(String.self, forKey: .until)
         accounts = (try? c.decodeIfPresent([Account].self, forKey: .accounts)) ?? []
         setting = try c.decodeIfPresent(String.self, forKey: .setting)
+        code = try? c.decodeIfPresent(String.self, forKey: .code)
     }
 }
 
@@ -67,6 +77,8 @@ public enum TaskAccountHoldCopy {
         public var held: String { l10n.t(OrbitL10n.Projects.taskHeld) }
         public var openAccount: String { l10n.t(OrbitL10n.Projects.taskHoldOpenAccount) }
         public var runElsewhere: String { l10n.t(OrbitL10n.Projects.taskHoldRunElsewhere) }
+        /// The stop card's words.
+        public var connectModel: String { l10n.t(OrbitL10n.Sessions.freeTrialConnect) }
     }
 
     private static let en = Words(OrbitL10n(.en))
@@ -114,10 +126,21 @@ public enum TaskAccountHoldCopy {
             ? time : "\(l10n.formatDate(date, template: "MMMd", timeZone: timeZone)), \(time)"
     }
 
-    /// The whole sentence, the line's accessible name: `… · Open account` when the line offers it.
+    /// Where Connect your own signs a model in: the task's workspace's machine, else Orbit Cloud, else the first one.
+    public static func connectMachine(workspaceID: String?, workspaces: [Agent], runners: [Runner],
+                                      managedRunnerID: String? = ManagedRunnerIdentity.runnerID) -> Runner? {
+        let assigned = workspaces.first { $0.id == workspaceID }?.runnerId
+        return runners.first { $0.id == assigned }
+            ?? runners.first { RunnerPageFormat.isManaged($0, managedRunnerID: managedRunnerID) }
+            ?? runners.first
+    }
+
+    /// The whole sentence, the line's accessible name: `… · Open account` when the line offers it, or its
+    /// `Connect your own`.
     public static func accessibilityLine(_ hold: TaskAccountHold, now: Date = Date(), timeZone: TimeZone = .current,
                                          l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let text = line(hold, now: now, timeZone: timeZone, l10n: l10n)
+        if hold.connectsModel { return "\(text) · \(Words(l10n).connectModel)" }
         return hold.offersAccount ? "\(text) · \(Words(l10n).openAccount)" : text
     }
 
