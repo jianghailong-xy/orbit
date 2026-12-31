@@ -309,6 +309,19 @@ dashboard, with payment details, by the owner of the Cloudflare account.
 | 7 | The record is removed, comes back, moves to another app | The states Cloudflare reports, and how fast |
 | 8 | Before the certificate, and after removal | What a visitor sees, for the copy in §4.6 |
 
+**So far (2026-12-31).** The lab runs on `orbitd.app` with a tunnel of its own.
+
+| # | Result |
+| --- | --- |
+| 1 | Passed. With one CNAME to a name under the wildcard, the name was active within seconds and its certificate in about a minute |
+| 2 | Passed. The origin receives the custom Host; a named route of the same tunnel still answers by its own rule, and an existing app answered as before |
+| 3 | At Cloudflare: active with the flattened CNAME alone. **Elsewhere it is not enough**: a name that shows only addresses stays pending, "custom hostname does not CNAME to this zone". Cloudflare's own TXT record should settle that; it refuses to be tested on a zone that Cloudflare serves, so this waits for two records at Alibaba Cloud, on `orbitd.work` |
+| 4 | Not redirected by itself. The tunnel does tell the origin `X-Forwarded-Proto: http` or `https` correctly, so the gateway can redirect once it believes the tunnel (§6.1). No setting of the whole zone is needed |
+| 5 | Passed: a WebSocket, and five events one second apart |
+| 6 | The site stays up, and the CNAME disappears from DNS, as §6.3 expects |
+| 7 | A second registration of a name is refused ("Duplicate custom hostname"). The rest is being measured |
+| 8 | Name not active: HTTP 530, "error code: 1016". Removed with the record left: whatever the Cloudflare zone of the owner answers, here a 404 |
+
 If 1 fails, the target becomes `<the app's id>.<a target zone name>`, still different for every app. If 3 needs a third
 record, Orbit asks Cloudflare for the name only after its own TXT record is found, and shows Cloudflare's as a second step.
 
