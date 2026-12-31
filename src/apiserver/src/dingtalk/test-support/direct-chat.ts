@@ -27,6 +27,15 @@ export async function until<T>(what: string, probe: () => Promise<T> | T, ms = 3
   }
 }
 
+/** A PNG of one pixel. */
+export const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+
+/** What `over` makes a message of: a picture alone, or a rich text of words and the download codes of pictures. */
+export const picture = (downloadCode: string) => ({ msgtype: 'picture', text: undefined, content: { downloadCode } });
+export const richText = (...items: Array<{ text: string } | { image: string }>) => ({
+  msgtype: 'richText', text: undefined, content: { richText: items.map((i) => ('image' in i ? { type: 'picture', downloadCode: i.image } : i)) },
+});
+
 const STARTED = 'Started a new session';
 
 /** What a spec says of a message beyond its text. */
