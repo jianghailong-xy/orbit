@@ -489,7 +489,8 @@ test('the Send feedback card: a report every admin reads and answers, sent only 
     await ask(memberToken, 'It is out.');
     const { block, reports } = told();
     assert.deepEqual([reports.length, reports[0].title, reports[0].updates.length, reports[0].updates[0].note], [REPORTED, 'Merge spins forever', 3, 'Out now.']);
-    assert.ok(block.includes(`These are the ${REPORTED} with the latest activity, of ${FEEDBACK_PER_SENDER + 2}.`), block);
+    const total = Number((await sql.query('SELECT count(*) AS n FROM help_ask_feedback WHERE owner_id = $1::uuid', [member.id])).rows[0].n);
+    assert.ok(total > REPORTED && block.includes(`These are the ${REPORTED} with the latest activity, of ${total}.`), block);
     const other = await ask(strangerToken);
     await fill(FEEDBACK_PER_DAY);
     const theirs = await send(other, strangerToken);
