@@ -304,7 +304,9 @@ setpriv --reuid ci --regid ci --clear-groups env HOME=/home/ci \
   GO_TEST_TMPDIR=/run/ci bash scripts/local-ci.sh go-runner-sandbox
 ```
 
-Give it 4 cores (it took 29 minutes). An image older than the one that links `go` and `gofmt` into `/usr/local/bin` also
+Give it 4 cores on a node with CPU to spare: it took 29 minutes on 2026-12-31, and later that day, with the node at
+145% of its CPU, one half passed its 45-minute limit and eight tests failed on their own time limits. Run again at
+lower parallelism, those eight passed. An image older than the one that links `go` and `gofmt` into `/usr/local/bin` also
 needs `ln -s /usr/local/go/bin/go /usr/local/go/bin/gofmt /usr/local/bin/`.
 
 **What gVisor really lacks.** gVisor reports Linux 4.19, but its version number says nothing about what it does:
