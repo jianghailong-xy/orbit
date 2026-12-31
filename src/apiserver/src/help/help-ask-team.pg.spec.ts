@@ -19,7 +19,9 @@
  *   6. a card to send a message again is made for, and approved by, the one member in charge of its session (§5): not for
  *      an owner or an admin who sees that session too;
  *   7. a Send feedback card made in the team is O's alone to read and send, with images of O's own and none of the team's.
- *      It is no task; the instance's admin reads it with O as its sender, and an ADMIN of the team does not.
+ *      It is no task; the instance's admin reads it with O as its sender, and an ADMIN of the team does not;
+ *   8. an update on a report is marked read by the person who sent it while they are a VIEWER of the team they act in,
+ *      and by nobody else there; sending a report stays closed to a VIEWER.
  *
  * Not destructive: every row belongs to accounts this run creates.
  */
@@ -341,5 +343,41 @@ test("an Ask, its machine checks and its cards are the person's who asked, about
     const read = await api(admin, 'GET', inAdmin);
     assert.deepEqual([read.status, read.json.sender?.email], [200, (await db.user.findUniqueOrThrow({ where: { id: ownO.userId } })).email], read.text);
     for (const [name, who] of [['O', o], ...others] as const) assert.equal((await api(who, 'GET', inAdmin)).status, 403, `${name} reads it as an admin`);
+  });
+
+  await t.test('8. an update on a report is read by the person who sent it as a VIEWER of the team too, and by nobody else', async () => {
+    const [admin, ownV, ownW] = [await account('updates-admin', 'ADMIN'), await account('v', 'MEMBER'), await account('w', 'MEMBER')];
+    // Asked and sent in V's own account: the report is V's in every account V acts in.
+    const { id, conversation } = await ask(ownV, { kind: 'send-feedback', feedback: 'bug', title: `Dot stays ${RUN}`, happened: 'It stays' });
+    const report = (conversation.feedback as Json[])[0].id as string;
+    const door = `/help/ask/${pub(id)}/feedback/${report}`;
+    const sent = await api(ownV, 'POST', door, { feedback: 'bug', title: `Dot stays ${RUN}`, report: 'It stays', includePage: false, attachmentIds: [] });
+    assert.equal(sent.status, 200, sent.text);
+    const update = async (note: string) => {
+      const added = await api(admin, 'POST', `/admin/user-feedback/${report}/updates`, { note });
+      assert.equal(added.status, 200, added.text);
+      return ((await api(ownV, 'GET', `/help/ask/${pub(id)}`)).json.feedback[0].updates as Json[]).at(-1)!.id as string;
+    };
+
+    const viewing = await team('views', [[ownO, 'OWNER'], [ownV, 'VIEWER'], [ownW, 'VIEWER']]);
+    const [v, w, owner] = [ownV, ownW, ownO].map((who): CensusAccount => ({ ...who, accountId: viewing }));
+    const unread = async () => ((await api(v, 'GET', '/help/ask/updates')).json.reports as Json[]).map((each) => each.feedbackId);
+    const read = (who: CensusAccount, updateId: string) => api(who, 'POST', `${door}/updates/${updateId}/read`);
+
+    const first = await update('Looking.');
+    assert.deepEqual(await unread(), [report]);
+    const marked = await read(v, first);
+    assert.equal(marked.status, 204, `V, a VIEWER, marks their own read: ${marked.text}`);
+    assert.deepEqual(await unread(), []);
+
+    const second = await update('Fixed.');
+    for (const [name, who] of [['W, another VIEWER,', w], ["the team's OWNER", owner]] as const) {
+      const refused = await read(who, second);
+      assert.equal(refused.status, 404, `${name} marks it read: ${refused.text}`);
+    }
+    assert.deepEqual(await unread(), [report], 'it stays unread');
+    // The report's own Send stays closed to a VIEWER, as every other write of the Ask does.
+    const again = await api(v, 'POST', door, { feedback: 'bug', title: 'x', report: 'x', includePage: false, attachmentIds: [] });
+    assert.deepEqual([again.status, again.json?.code], [403, 'TEAM_ROLE_REQUIRED'], again.text);
   });
 });

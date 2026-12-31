@@ -29,6 +29,8 @@ import {
   runLineLocked,
 } from '../lib/projectStart';
 import { ProjectRunSettings, type RunSettingsProject } from './ProjectRunSettings';
+import { enterAccount, setAccounts } from '../lib/accounts';
+import { acme, OWN } from '../test/teamAccount';
 
 /**
  * "How it runs" — the settings a start card set, in one block once the project is started (mock
@@ -147,6 +149,8 @@ afterEach(async () => {
   client = null;
   vi.mocked(api).mockReset();
   vi.unstubAllGlobals();
+  setAccounts(null);
+  enterAccount(null);
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
 });
 
@@ -448,6 +452,14 @@ describe('How it runs — Pause project', () => {
     await until(() => writes.length > 0, 'the resume');
 
     expect(writes).toEqual([{ method: 'POST', path: `/projects/${PROJECT}/resume`, body: undefined }]);
+  });
+
+  it.each([['MEMBER', true], ['VIEWER', false]] as const)('offers a %s of the team Resume project: %s', async (role, offered) => {
+    setAccounts([OWN, acme(role)]);
+    enterAccount(acme(role));
+    const node = await mount(projectOf({ pausedAt: new Date(Date.now() - 20 * 60 * 1000).toISOString() }));
+    expect(node.textContent).toContain('Paused 20m ago.');
+    expect([...node.querySelectorAll('button')].some((each) => each.textContent?.trim() === RUN_RESUME)).toBe(offered);
   });
 });
 

@@ -1652,7 +1652,7 @@ struct ProjectDetailView: View {
                 .font(.orbitMeta)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            if let action = ProjectPage.primaryAction(row), let label = ProjectPage.actionLabel(action, l10n: l10n) {
+            if let action = ProjectPage.primaryAction(row, mayWork: model.accounts.mayWork), let label = ProjectPage.actionLabel(action, l10n: l10n) {
                 Button { perform(action, on: row, store: store) } label: {
                     Text(label).frame(maxWidth: .infinity)
                 }
@@ -2543,11 +2543,13 @@ struct ProjectDetailView: View {
                               folderNotGit: Bool = false, now: Date) -> some View {
         let paused = document.pausedAt != nil
         return VStack(alignment: .leading, spacing: 4) {
-            Button(paused ? RunSettings.resume : RunSettings.pause) {
-                Task { notice = await store.setPaused(!paused) }
+            if !paused || model.accounts.mayWork {
+                Button(paused ? RunSettings.resume : RunSettings.pause) {
+                    Task { notice = await store.setPaused(!paused) }
+                }
+                .buttonStyle(.borderless)
+                .disabled(store.busy)
             }
-            .buttonStyle(.borderless)
-            .disabled(store.busy)
             Text(RunSettings.pauseFootnote(pausedAt: document.pausedAt, now: now, main: main,
                                            folderNotGit: folderNotGit, l10n: l10n))
                 .font(.orbitLabel)
