@@ -207,13 +207,14 @@ The balance is the sum of an account's entries. No total is stored, so none can 
 | `TOP_UP` | + | the provider confirms a payment |
 | `GRANT` | + | an administrator gives a free amount |
 | `CHARGE` | − (+ for a correction) | §4 |
+| `MODEL` | − | once a day, for Orbit models an owner lets the balance pay for (orbit-models-design.md §6.2) |
 | `PLAN` | − | a plan, or a seat added to it, is paid from the balance (§6.7) |
 | `REFUND` | − | a refund is started |
 | `DISPUTE` | − | a cardholder disputes a payment |
 | `ADJUSTMENT` | ± | a refund failed, a dispute was won, or an administrator corrects something, with a reason |
 
-**Available** = the balance minus extra usage not charged yet, over **every period not closed**. Around a renewal two
-periods can both have some. Screens and limits use this figure, never the bare sum.
+**Available** = the balance minus extra usage not charged yet, over **every period not closed**, and minus the use of Orbit
+models not charged yet and what their running requests hold. Around a renewal two periods can both have some. Screens and limits use this figure, never the bare sum.
 
 The cap moves here from the team branch's `Account.spendCapCents`, which is whole US cents. It is in the account's
 currency, applies to each period, and 0 means no extra usage.
