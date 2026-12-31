@@ -353,6 +353,20 @@ final class HelpAskLogicTests: XCTestCase {
         XCTAssertEqual(HelpAskLogic.citation(of: "cite:2"), 2)
         XCTAssertNil(HelpAskLogic.citation(of: "https://x.test"))
     }
+
+    func testALinkThatWouldLeaveThisServerOpensNothing() throws {
+        let account = HelpLinkAccount(admin: false, machines: [.init(id: "m", offline: false)], workspaceIDs: ["w"])
+        for href in ["orbit://other.example/x", "orbit:/\\other.example/x", "orbit:/\\/other.example/x", "orbit://:id",
+                     "orbit://\u{301}other.example/x"] {
+            XCTAssertNil(HelpAskLogic.resolve(href, account: account), href)
+        }
+        // An encoded slash or backslash stays part of the path.
+        for href in ["orbit:/%2Fother.example/x", "orbit:/%5Cother.example/x"] {
+            let path = try XCTUnwrap(HelpAskLogic.resolve(href, account: account))
+            let url = HelpAskLogic.webURL(path, server: URL(string: "https://orbit.example.com"))
+            XCTAssertEqual(url?.host, "orbit.example.com", href)
+        }
+    }
 }
 
 // MARK: - requests
