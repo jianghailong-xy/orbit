@@ -120,7 +120,7 @@ describe('homepage language and pricing', () => {
       '$20/ seat / month',
       '+$0.04/core-h',
       'new cloud runs wait for you and existing files stay readable',
-      'Billed per minute while running',
+      'billed per minute while running',
       'off by default until you set a monthly spend cap',
     ]) expect(pricing).toContain(text);
   });
