@@ -1954,7 +1954,7 @@ export const messages: Messages = {
   "settings.machinesEnginesNotReported": [["text","Engines not reported"]],
   "settings.machinesEnginesNotUpdating": [["plural","count",{"one":[["text","1 engine not updating"]],"other":[["arg","count"],["text"," engines not updating"]]}]],
   "settings.machinesAllSignedIn": [["text","All signed in"]],
-  "settings.machinesSignedInOf": [["arg","ready"],["text"," of "],["arg","total"],["text"," signed in"]],
+  "settings.machinesSignedInOf": [["arg","ready"],["text"," of "],["arg","total"],["text"," engines signed in"]],
   "settings.machinesInstallEngine": [["text","Install "],["arg","engine"]],
   "settings.machinesLoadFailed": [["text","Machines couldn't be loaded"]],
   "settings.keyFixReady": [["text","A message to fix “"],["arg","label"],["text","” is ready."]],

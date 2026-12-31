@@ -9626,7 +9626,7 @@ extension OrbitL10n {
         m["projects.promoteStateBlocked"] = [.text("blocked")]
         m["projects.promoteStateMerged"] = [.text("merged")]
         m["projects.reopenHeading"] = [.text("↺ Reopen project “"), .arg("title"), .text("”?")]
-        m["projects.reopenDoneSince"] = [.text("DONE since "), .arg("date")]
+        m["projects.reopenDoneSince"] = [.text("Done since "), .arg("date")]
         m["projects.reopenCancelledSince"] = [.text("Cancelled since "), .arg("date")]
         m["projects.reopenPlannedWork"] = [.text("Planned work")]
         m["projects.reopenFoot"] = [.text("Reopening keeps what was accepted. The project closes again when its criteria are met.")]
