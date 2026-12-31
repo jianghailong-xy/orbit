@@ -125,7 +125,13 @@ export const DINGTALK_ACTIONS: readonly DingTalkInboundAction[] = [
   },
   {
     key: 'switch', handler: 'dingtalk-direct.service.ts#planSwitch', calls: [],
-    scope: 'The session of the link: read only as a session of the app’s ownerId. It becomes a dingtalk_thread row of this app and chat.',
+    scope: 'The session of the link: read only as a session of the app’s ownerId, and in a team only one the whole team sees or the chat has'
+      + ' already. It becomes a dingtalk_thread row of this app and chat.',
+  },
+  {
+    key: 'switch-group', handler: 'dingtalk-group.service.ts#planSwitch', calls: [],
+    scope: 'The session of the link, read as for `switch`, from the bound owner alone. It becomes the session of this app’s'
+      + ' dingtalk_chat_route row for the group.',
   },
   {
     key: 'continue', handler: 'dingtalk-direct.service.ts#continue', calls: ['SessionsService.createTurn', 'SessionsService.resume'],

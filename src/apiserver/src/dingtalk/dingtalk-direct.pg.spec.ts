@@ -28,7 +28,7 @@
  *   (17) a turn that fails is answered in plain words, with or without a text of its own, never with its raw error; one the
  *       server sends again is said to be, and its last failure follows;
  *   (18) /switch makes the linked session the current one, also one that ended or was never in the chat, and gives it no turn;
- *       without a link, or with one that is unknown, in Trash or followed by a group, nothing is switched.
+ *       without a link, or with one that is unknown, in Trash, followed by a group or another member's private one, nothing is switched.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/dingtalk/dingtalk-direct.pg.spec.ts
  */
@@ -641,5 +641,13 @@ test('DingTalk: the owner starts and continues sessions by direct message, and a
     ] as const) await nowhere(await dm(g, text), words, before);
     await age(g, 60);
     assert.equal((await dm(g, 'still here')).sessionId, ended);
+
+    // In a team, a private session is somebody's, and the bot does not know whose it may show; one the team shares, or the chat has, is fine.
+    const hidden = await elsewhere('private to a member');
+    await sql.query(`UPDATE account SET kind = 'TEAM', plan = 'TEAM' WHERE id = $1`, [g.ownerId]);
+    await nowhere(await dm(g, `/switch ${link(hidden)}`), SAYS.switchUnknown, before + 1);
+    await switchTo(`/switch ${link(live)}`, live);
+    await sql.query(`UPDATE session SET visibility = 'TEAM' WHERE id = $1`, [hidden]);
+    await switchTo(`/switch ${link(hidden)}`, hidden);
   });
 });

@@ -1,6 +1,6 @@
 import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { toUuid, type TranslationLanguage } from '@orbit/shared';
+import type { TranslationLanguage } from '@orbit/shared';
 import type { AuthCredential } from '../common/current-user.decorator';
 import { runsOnLabel } from '../common/runs-on-label';
 import { isReleased } from '../common/session-release';
@@ -14,31 +14,17 @@ import { SessionNotSendable, SessionsService } from '../sessions/sessions.servic
 import { isSlashCommand, translationLanguages } from '../sessions/turn-translation';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 import { DingTalkClient, describeFailure, mayHaveArrived } from './dingtalk-client';
-import { DingTalkGroupService, NEW_GROUP, NEW_SESSION } from './dingtalk-group.service';
+import { DingTalkGroupService, NEW_GROUP, NEW_SESSION, SWITCH_SESSION, linkedSession } from './dingtalk-group.service';
 import { DINGTALK_OWNER_REPLIES, DingTalkOwnerService } from './dingtalk-owner.service';
 import type { InboundMessage } from './dingtalk-protocol';
 import { newSessionModelOf } from './dingtalk-session-model';
-
-/** `/switch`, alone or with the link of the session to switch to. */
-const SWITCH_SESSION = /^\/switch(?:\s+([\s\S]+))?$/i;
-
-/** The session a link of Orbit's opens; null when the words have none. */
-function linkedSession(words: string): string | null {
-  const id = /\/sessions\/([0-9A-Za-z-]+)/.exec(words)?.[1];
-  if (!id) return null;
-  try {
-    return toUuid(id);
-  } catch {
-    return null;
-  }
-}
 
 /** What the bot answers in the chat. English, as every word the bot sends (CLAUDE.md §5). */
 export const DINGTALK_DIRECT_REPLIES = {
   unsupported: 'Orbit reads text messages only for now, so this one was not sent to any session.',
   newUsage: 'Write your message after /new, for example: /new Check why the build is slow.',
   switchUsage: 'Write the link of an Orbit session after /switch, for example: /switch https://orbit.example/sessions/… Copy it from the session in Orbit.',
-  switchUnknown: "I can't find that session among yours, or it is in Trash, so nothing was switched.",
+  switchUnknown: "I can't find that session among yours, or it is in Trash or private to someone in your team, so nothing was switched.",
   switchFollowed: 'A DingTalk group follows that session, so nothing was switched. Mention the bot in that group to continue it.',
   /** Sent as `started` is, so a quote of it continues the session too. */
   switched: 'Switched to this session. Your next message here continues it. If another session posts here first, quote this message instead.',
@@ -232,8 +218,7 @@ export class DingTalkDirectService {
   private async planSwitch(tx: Prisma.TransactionClient, app: DingTalkDirectApp, message: DingTalkDirectMessage, words: string): Promise<Plan> {
     const sessionId = linkedSession(words);
     if (sessionId === null) return answerWith(DINGTALK_DIRECT_REPLIES.switchUsage);
-    const found = await tx.session.count({ where: { id: sessionId, ownerId: app.ownerId, deletedAt: null, workspace: { is: VISIBLE_WORKSPACE } } });
-    if (found === 0) return answerWith(DINGTALK_DIRECT_REPLIES.switchUnknown);
+    if (!(await this.groups.switchable(tx, app, message, sessionId))) return answerWith(DINGTALK_DIRECT_REPLIES.switchUnknown);
     if (await this.followed(tx, app, sessionId)) return answerWith(DINGTALK_DIRECT_REPLIES.switchFollowed);
     await this.spokeTo(tx, app, message, sessionId, 'DIRECT');
     await this.announce(tx, app, message, sessionId, DINGTALK_DIRECT_REPLIES.switched);
