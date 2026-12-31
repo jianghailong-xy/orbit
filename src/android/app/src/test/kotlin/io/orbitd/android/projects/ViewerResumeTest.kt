@@ -6,6 +6,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -48,7 +49,8 @@ class ViewerResumeTest {
         for (role in listOf(null, AccountRole.OWNER, AccountRole.ADMIN, AccountRole.MEMBER, AccountRole.VIEWER)) {
             compose.runOnUiThread { compose.activity.setContent {
                 CompositionLocalProvider(LocalAccounts provides accountsAs(role)) { OrbitTheme(darkTheme = false) {
-                    Column(Modifier.verticalScroll(rememberScrollState())) { content() }
+                    // The next reader starts from a page of their own.
+                    key(content, role) { Column(Modifier.verticalScroll(rememberScrollState())) { content() } }
                 } }
             } }
             compose.waitForIdle()
