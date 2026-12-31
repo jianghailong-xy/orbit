@@ -878,7 +878,9 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
     func testAboutsNameIsAPageOfItsOwn() throws {
         let page = try detail()
         let about = try slice(page, from: "private func aboutSection(", to: "private var rotateSection: some View {")
-        XCTAssertTrue(about.contains("Button { model.push(.runnerName(runnerID: runner.id)) } label: {"))
+        XCTAssertTrue(about.contains("if access.manages {\n                Button { model.push(.runnerName(runnerID: runner.id)) } label: {"))
+        XCTAssertTrue(about.contains("} else {\n                aboutRow(RunnerPageCopy.aboutName(l10n), RunnerPageFormat.displayName(runner, l10n: l10n))"),
+                      "a member reads the name, with no arrow to a page they cannot use")
         for field in ["aboutHostname", "aboutVersion", "aboutRunsAs", "aboutReposFolder", "aboutLastCheckIn", "aboutRegistered"] {
             XCTAssertTrue(about.contains("aboutRow(RunnerPageCopy.\(field)(l10n),"), "About lost \(field)")
         }
@@ -897,6 +899,8 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
     /// shown once, to copy, and gone with the page.
     func testDangerousPressesAskFirstOnCardsOfTheirOwn() throws {
         let page = try detail()
+        XCTAssertTrue(page.contains("if !RunnerPageFormat.isManaged(runner), access.manages {\n                rotateSection\n                removeSection\n            }"),
+                      "neither is offered to a member, whom the server refuses")
         XCTAssertTrue(page.contains("Button(RunnerPageCopy.rotateToken(l10n)) { confirmingRotate = true }"))
         XCTAssertTrue(page.contains("Button(role: .destructive) { confirmingRemove = true } label: {"))
         XCTAssertTrue(page.contains("orbitConfirmation(l10n.t(OrbitL10n.Projects.runnerTokenRotateTitle"),

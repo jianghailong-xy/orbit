@@ -866,13 +866,11 @@ struct RunnerDetailContent: View {
                 aboutSection(now: now)
             }
             .disabled(!access.manages)
-            // Orbit Cloud is part of the account: the server refuses both for it, so neither is offered.
-            if !RunnerPageFormat.isManaged(runner) {
-                Group {
-                    rotateSection
-                    removeSection
-                }
-                .disabled(!access.manages)
+            // Orbit Cloud is part of the account: the server refuses both for it, so neither is offered. Nor is either to a
+            // team's member or viewer, whom it refuses too.
+            if !RunnerPageFormat.isManaged(runner), access.manages {
+                rotateSection
+                removeSection
             }
         }
         .formStyle(.grouped)
@@ -1576,19 +1574,23 @@ struct RunnerDetailContent: View {
     /// What it is. The name is a page of its own; the rest is read-only.
     @ViewBuilder private func aboutSection(now: Date) -> some View {
         Section {
-            Button { model.push(.runnerName(runnerID: runner.id)) } label: {
-                HStack {
-                    Text(RunnerPageCopy.aboutName(l10n))
-                    Spacer(minLength: 8)
-                    Text(RunnerPageFormat.displayName(runner, l10n: l10n))
-                        .foregroundStyle(Color.secondary)
-                        .lineLimit(1)
-                    RunnerChevron()
+            if access.manages {
+                Button { model.push(.runnerName(runnerID: runner.id)) } label: {
+                    HStack {
+                        Text(RunnerPageCopy.aboutName(l10n))
+                        Spacer(minLength: 8)
+                        Text(RunnerPageFormat.displayName(runner, l10n: l10n))
+                            .foregroundStyle(Color.secondary)
+                            .lineLimit(1)
+                        RunnerChevron()
+                    }
+                    .foregroundStyle(Color.primary)
+                    .contentShape(Rectangle())
                 }
-                .foregroundStyle(Color.primary)
-                .contentShape(Rectangle())
+                .runnerRowButtonStyle()
+            } else {
+                aboutRow(RunnerPageCopy.aboutName(l10n), RunnerPageFormat.displayName(runner, l10n: l10n))
             }
-            .runnerRowButtonStyle()
             // A managed runner never installs a release into itself: Orbit replaces its image.
             let lastUpdate = !isCloudMachine ? RunnerPageFormat.lastUpdate(runner, l10n: l10n) : nil
             #if os(macOS)
