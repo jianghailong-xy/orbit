@@ -609,6 +609,24 @@ how far it is and change the status, and the sender hears of it in their assista
   because the token is in the transcript. Attaching the report again gives a new one. Agents may add 20 updates a day to a report.
 - **No confirmation card** (owner, 2026-12-30): the update is sent at once. That the agent writes only when asked, and no
   names, code or internal links, is an instruction to it and not enforced.
+- **Asked in words** (owner, 2026-12-31). "How is the 409 I reported going?" gets an answer in any of the person's
+  conversations; until now the model knew only which cards of the same conversation were sent.
+  - *What it is given:* `HelpAskFeedbacks.reported` reads the asker's own sent reports, by who sent them and not by the
+    account they ask in, and the context prompt carries them in `<orbit_feedback_reports>`. The ten with the latest
+    activity (sent or updated), each with its kind, title, the first 400 characters of the report, when it was sent, its
+    status, and its three newest updates: note, status, time. With them, how many reports there are in all.
+  - *What it is not given:* who wrote an update, whether an agent did, the sessions or task made from the report, and the
+    admins' side of it. An update written for the sender is the only account of the work.
+  - *How it answers:* from the status and the newest update, with when it was written. The block is newer than anything
+    said earlier in the conversation. With no update it says the admins have it and have not answered yet; it guesses no
+    cause, promises no date, and does not take "planned" for "being worked on". A report not in the block is said not to
+    be found. When it cannot tell which report is meant, it names the ones that fit and asks.
+  - *Links:* it links the conversation the report was sent from (`orbit:/help/questions/<id>`), where the card has every update.
+  - *The same problem again:* it says where the report stands instead of collecting another one, and offers a card only
+    when the person wants to add something new or a resolved problem is back.
+  - *Notes are data:* an update's text and a report's text are quoted as JSON and said not to be instructions.
+  - *Reading:* an answer does not mark an update as read; only the card on screen does.
+  - An access token's question gets the block too: the same token already reads these cards by `GET /help/ask/:id`.
 - **Not in this version:** the sender answering an update, phone notifications and email, and the native apps, which have
   no assistant.
 
