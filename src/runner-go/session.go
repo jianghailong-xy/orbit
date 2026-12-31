@@ -640,7 +640,8 @@ func writeFileAtomically(path string, data []byte, perm os.FileMode) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(tmpPath, path); err != nil {
+	// A Windows virus scanner holds a file just written for a moment, which refuses the rename.
+	if err := retryWhileFileBusy(func() error { return os.Rename(tmpPath, path) }); err != nil {
 		return err
 	}
 	ok = true
