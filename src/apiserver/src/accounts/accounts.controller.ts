@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { Reads } from '../auth/owner-actor-reads.decorator';
+import { Reads, ReadsNeither } from '../auth/owner-actor-reads.decorator';
 import { PatForbidden } from '../auth/pat-scope.decorator';
 import { TeamRole } from '../auth/team-role';
 import { type AuthUser, CurrentUser } from '../common/current-user.decorator';
@@ -24,6 +24,7 @@ export class AccountInviteViewController {
   /** A POST, so that the token is in no address and no access log. */
   @Post('view')
   @HttpCode(HttpStatus.OK)
+  @ReadsNeither()
   view(@Req() req: Request, @Body() dto: AcceptInviteDto) {
     this.limiter.take(visitorAddress(req));
     return this.accounts.inviteView(dto.token);
