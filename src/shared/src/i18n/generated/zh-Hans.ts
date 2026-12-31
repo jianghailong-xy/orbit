@@ -2923,7 +2923,7 @@ export const messages: Messages = {
   "settings.dingtalkSendAlerts": [["text","向钉钉发送通知"]],
   "settings.dingtalkAlertsHint": [["text","默认关闭。开启后，审批、已完成和失败的会话、待办事项及其他通知将发送到你与机器人的私聊，其中包含工具输入和代理的原话，这些内容都会保存在钉钉的服务器上。每条通知都可能计入组织每月的 API 调用额度。"]],
   "settings.dingtalkAnswerApprovals": [["text","在钉钉中处理审批"]],
-  "settings.dingtalkApprovalsHint": [["text","默认关闭。开启后，工具审批卡片会提供“允许一次”和“拒绝”按钮，仅限你本人操作。“始终允许”、提问和 Orbit 确认卡片仍在 Orbit 中处理。关闭后，卡片仅提供打开 Orbit 的链接。"]],
+  "settings.dingtalkApprovalsHint": [["text","默认关闭。开启后，工具审批卡片会提供“允许一次”和“拒绝”按钮，仅限你本人操作。“始终允许”、提问和 Orbit 确认卡片仍在 Orbit 中处理。关闭后，卡片不带按钮，所有审批都在 Orbit 中处理。"]],
   "settings.dingtalkShowOrbit": [["text","在钉钉中显示 Orbit 入口"]],
   "settings.dingtalkShowOrbitHint": [["text","关闭后，消息和卡片不再附带“在 Orbit 中打开”链接，群里也不会收到失败会话的链接。只有你用“@机器人 connect”索取的链接仍会发送，且仅发给你本人。带按钮的审批卡片仍可在钉钉内处理；其他操作请自行打开 Orbit。"]],
   "settings.dingtalkSetupStep4Title": [["text","在 Orbit 中填写 Client ID 和 Client Secret"]],
