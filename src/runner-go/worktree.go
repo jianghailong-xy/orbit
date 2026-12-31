@@ -703,12 +703,6 @@ func (ops worktreeGitOps) resolveBaseSha(repoRoot, sessionID, branch, persisted 
 	if err != nil || mb == "" {
 		return persisted
 	}
-	if against == "HEAD" && mb != persisted && ops.arrivedByMove(repoRoot, sessionID) {
-		mb = ops.belowOwnCommits(repoRoot, sessionID, branch, mb)
-		if ops.cancelled() {
-			return persisted
-		}
-	}
 	valid := false
 	if persisted != "" {
 		if _, err := ops.run(repoRoot, "merge-base", "--is-ancestor", persisted, branch); err == nil {
@@ -5177,8 +5171,7 @@ func restoreBranchOfAbsentCheckout(repoRoot, sessionID, branch string) {
 	if err != nil || tip == "" {
 		return
 	}
-	// Not "git branch", whose reflog entry would read as a session that starts here (ownCommits).
-	if _, err := git(repoRoot, "update-ref", "-m", "orbit: put back", "refs/heads/"+branch, tip, ""); err != nil {
+	if _, err := git(repoRoot, "branch", branch, tip); err != nil {
 		logln(fmt.Sprintf("session %s — its branch %s is gone while its checkout is away, and putting it back at %s failed: %v", sessionID, branch, shortSha(tip), err))
 		return
 	}

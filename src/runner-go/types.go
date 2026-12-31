@@ -1971,7 +1971,7 @@ type ClaimedSession struct {
 	// Pending machine switch. Both fields must name the same verified handoff.
 	MoveSyncRef string `json:"moveSyncRef,omitempty"`
 	MoveSyncSha string `json:"moveSyncSha,omitempty"`
-	// The session's diff base on the machine it left. Absent when that machine or the server does not know it.
+	// The session's diff base on the machine it left. Absent when that machine did not send it (moveBase) or the server does not know the field.
 	MoveSyncBaseSha string `json:"moveSyncBaseSha,omitempty"`
 	// CodelessCheckout: a codeless task's run with no branch yet (design §3 B2, codelessCheckoutCapabilityV1).
 	// It runs in its own checkout detached at its base; at finalize the checkout is removed when nothing
@@ -2250,7 +2250,7 @@ type ReclaimSession struct {
 	// Pending machine switch. Both fields must name the same verified handoff.
 	MoveSyncRef string `json:"moveSyncRef,omitempty"`
 	MoveSyncSha string `json:"moveSyncSha,omitempty"`
-	// The session's diff base on the machine it left. Absent when that machine or the server does not know it.
+	// The session's diff base on the machine it left. Absent when that machine did not send it (moveBase) or the server does not know the field.
 	MoveSyncBaseSha string `json:"moveSyncBaseSha,omitempty"`
 	// CodelessCheckout and CodelessBranch, cf. ClaimedSession.
 	CodelessCheckout bool   `json:"codelessCheckout,omitempty"`

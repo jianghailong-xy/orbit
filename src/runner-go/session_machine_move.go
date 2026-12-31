@@ -5,17 +5,12 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 )
 
 const sessionMachineMoveCapabilityV1 = "session-machine-move/v1"
-
-// moveReflogAction marks a return trip's fast-forward in the branch's reflog (ownCommits).
-const moveReflogAction = "orbit-machine-move"
 
 // The server asks for a push on the final lease confirmation. Both the inbox and
 // heartbeat ends pass through it. MOVED alone also covers moving to another
@@ -25,7 +20,7 @@ type MoveSyncReport struct {
 	MoveSyncRef   string `json:"moveSyncRef,omitempty"`
 	MoveSyncSha   string `json:"moveSyncSha,omitempty"`
 	MoveSyncError string `json:"moveSyncError,omitempty"`
-	// The commit this machine compares the session's work with. Empty when it has none to vouch for.
+	// The commit this machine compares the session's work with. Empty when it isn't safe to use elsewhere (moveBase).
 	MoveSyncBaseSha string `json:"moveSyncBaseSha,omitempty"`
 }
 
@@ -75,10 +70,12 @@ func pushReleasedSession(ctx context.Context, id string, job *ClaimedSession, re
 		// commit by ID so the SHA reported is exactly the one we sent.
 		report.MoveSyncRef = sessionMoveRef(job.SessionID)
 		report.MoveSyncSha, report.MoveSyncError = pushMoveTip(ctx, wt, report.MoveSyncRef)
-		if base := wt.baseSha(); report.MoveSyncError == "" && usableMoveBase(wt.RepoDir, base, report.MoveSyncSha) {
-			// This workspace can be on a branch that holds some of the session's commits, and the base
-			// has then moved up past them. The new machine can't tell, and would leave them out.
-			report.MoveSyncBaseSha = unboundedWorktreeGitOps.belowOwnCommits(wt.RepoDir, job.SessionID, wt.Branch, base)
+		if report.MoveSyncError == "" {
+			target := mergeTargetFor(job.SessionID)
+			if target == "" {
+				target = job.MergeTarget // it has ended here: what the server says
+			}
+			report.MoveSyncBaseSha = moveBase(wt, target, report.MoveSyncSha)
 		}
 	}
 	return report
@@ -87,6 +84,23 @@ func pushReleasedSession(ctx context.Context, id string, job *ClaimedSession, re
 func onSessionBranch(wt *Worktree) bool {
 	common := gitCommonDir(wt.Path)
 	return common != "" && common == gitCommonDir(wt.RepoDir) && currentBranch(wt) == wt.Branch
+}
+
+// moveBase is the session's base if origin has it both in the branch the session is merged into and in main, else "".
+// Everything below such a base is in both already, so no work of the session is left out by it. Main counts too: the
+// new machine judges by it when it has no such branch (branchMergedInto). A base worked out from another branch can be
+// above the session's own commits, and the new machine can't tell.
+func moveBase(wt *Worktree, target, tip string) string {
+	repo, base := wt.RepoDir, wt.baseSha()
+	onOrigin := func(branch string) string { return "refs/remotes/origin/" + branch }
+	main := onOrigin("main")
+	if _, err := git(repo, "rev-parse", "--verify", "--quiet", main); err != nil {
+		main = onOrigin("master")
+	}
+	if !usableMoveBase(repo, base, tip) || !gitIsAncestor(repo, base, main) || target != "" && !gitIsAncestor(repo, base, onOrigin(target)) {
+		return ""
+	}
+	return base
 }
 
 func usableMoveBase(repo, base, tip string) bool {
@@ -133,121 +147,6 @@ func updateMoveRef(ctx context.Context, repo, ref, tip, expected string) error {
 // when origin no longer has the ref. It also keeps the received commit reachable.
 func receivedMoveRef(id string) string {
 	return "refs/orbit/session-move-received/" + decodeSessionID(id)
-}
-
-// movedBaseRef is the base a session arrived with. Its commits from there to the received one are
-// its own, though this machine's reflogs did not see them made.
-func movedBaseRef(id string) string {
-	return "refs/orbit/session-move-base/" + decodeSessionID(id)
-}
-
-func (ops worktreeGitOps) arrivedByMove(repo, id string) bool {
-	_, err := ops.run(repo, "rev-parse", "--verify", "--quiet", movedBaseRef(id))
-	return err == nil
-}
-
-// belowOwnCommits is base, or the last commit before it that contains none of the session's own
-// commits main lacks. A branch other than main can hold those, and a base worked out from it moves
-// past them: they are then missing from the diff, from what a merge replays and from the check that
-// the work is in main. Other people's commits are no reason to hold the base back.
-func (ops worktreeGitOps) belowOwnCommits(repo, id, branch, base string) string {
-	main := "main"
-	if !ops.branchExists(repo, main) {
-		main = "master"
-	}
-	main = "refs/heads/" + main
-	if ops.isAncestor(repo, base, main) {
-		return base
-	}
-	from, err := ops.run(repo, "merge-base", main, base)
-	if err != nil || from == "" {
-		return base
-	}
-	out, err := ops.run(repo, "rev-list", "--topo-order", "--reverse", "--parents", base, "^"+main)
-	if err != nil {
-		return from
-	}
-	holds := ops.ownCommits(repo, id, branch, main) // grows to every commit that contains one
-	last, after := from, map[string]bool{from: true}
-	for _, line := range strings.Split(out, "\n") {
-		commit, parents, _ := strings.Cut(line, " ")
-		for _, parent := range strings.Fields(parents) {
-			holds[commit] = holds[commit] || holds[parent]
-			after[commit] = after[commit] || after[parent]
-		}
-		if after[commit] && !holds[commit] {
-			last = commit
-		}
-	}
-	return last
-}
-
-// ownCommits are the commits the session answers for: what it arrived with after a switch, and what
-// the reflogs of its branch and its checkout say it made or took in here. Only what it took from a
-// shared branch is other people's: main, the workspace's branch or the merge target. A helper's branch
-// is not one, nor is anything the reflog does not name. That can list too much, but loses no work.
-func (ops worktreeGitOps) ownCommits(repo, id, branch, main string) map[string]bool {
-	own := map[string]bool{}
-	add := func(from, to string) {
-		out, _ := ops.run(repo, "rev-list", from+".."+to)
-		for _, sha := range strings.Fields(out) {
-			own[sha] = true
-		}
-	}
-	if ops.arrivedByMove(repo, id) {
-		add(movedBaseRef(id), receivedMoveRef(id))
-	}
-	workspace, _ := ops.run(repo, "symbolic-ref", "--quiet", "--short", "HEAD")
-	shared := func(name string) bool {
-		name = strings.TrimPrefix(strings.TrimPrefix(name, "refs/remotes/"), "refs/heads/")
-		name = strings.TrimPrefix(name, "origin/")
-		return name != "" && name != branch && slices.Contains([]string{"main", "master", workspace, mergeTargetFor(id)}, name)
-	}
-	for _, log := range [][2]string{{repo, "refs/heads/" + branch}, {filepath.Join(worktreesDir(), id), "HEAD"}} {
-		out, _ := ops.run(log[0], "reflog", "show", "--format=%H %gs", log[1], "--")
-		entries := strings.Split(out, "\n")
-		slices.Reverse(entries)
-		before, been := "", map[string]bool{}
-		for _, entry := range entries {
-			sha, message, _ := strings.Cut(entry, " ")
-			from := before
-			before = sha
-			if from == "" && log[1] != "HEAD" && !strings.HasPrefix(message, "branch: Created from ") {
-				add(main, "refs/heads/"+branch) // the start is not on record: all of it may be the session's
-			}
-			if from == "" || been[sha] {
-				been[sha] = true
-				continue // where it began, or back at a commit it was on
-			}
-			been[sha] = true
-			action, detail, _ := strings.Cut(message, ": ")
-			verb, _, _ := strings.Cut(action, " ")
-			last := detail[strings.LastIndex(detail, " ")+1:]
-			names := strings.Fields(action) // "merge develop", "pull --rebase origin develop (start)"
-			switch {
-			case action == "commit (merge)": // "Merge branch 'develop'"
-				names = strings.Split(detail, "'")
-			case verb == "checkout": // "moving from a to b", and b can be new: "branch: Created from develop"
-				made, _ := ops.run(repo, "reflog", "show", "--format=%gs", "refs/heads/"+last, "--")
-				names = append(names, last, made[strings.LastIndex(made, " ")+1:])
-			case verb == "reset", strings.HasSuffix(action, "(start)"): // "moving to develop", "checkout develop"
-				names = append(names, last)
-			}
-			_, onto, finished := strings.Cut(detail, " onto ")
-			switch {
-			case strings.HasSuffix(action, "(finish)"):
-				if finished {
-					add(onto, sha)
-				}
-			case verb == moveReflogAction: // counted above
-			case !slices.ContainsFunc(names, shared):
-				add(from, sha)
-			case strings.HasPrefix(detail, "Merge") || verb == "commit":
-				own[sha] = true // the merge itself
-			}
-		}
-	}
-	return own
 }
 
 func receivedMoveTip(repo, id string) string {
@@ -303,19 +202,14 @@ func setupMovedCheckout(ctx context.Context, job *ClaimedSession, dir string, pr
 	if err != nil {
 		return "", err
 	}
-	if usableMoveBase(repo, job.MoveSyncBaseSha, sha) {
-		// As it was on the old machine. resolveBaseSha would judge it by this repository's HEAD,
-		// which can be behind the session's start or on another branch.
-		wt.BaseSha = job.MoveSyncBaseSha
-		if _, err := git(repo, "update-ref", movedBaseRef(id), wt.BaseSha); err != nil {
-			return "", errors.New("Could not record the moved session's base.")
-		}
+	base, _ := git(repo, "rev-parse", "--verify", "--quiet", baseRefName(id))
+	if needsSourcePin(job) {
+		base = job.Source.BaseSha
+	}
+	if sent := job.MoveSyncBaseSha; usableMoveBase(repo, sent, sha) && !(usableMoveBase(repo, base, sha) && gitIsAncestor(repo, sent, base)) {
+		// As on the old machine: this one's own refs can be behind the session's start.
+		wt.BaseSha = sent
 	} else {
-		_, _ = git(repo, "update-ref", "-d", movedBaseRef(id))
-		base, _ := git(repo, "rev-parse", "--verify", "--quiet", baseRefName(id))
-		if needsSourcePin(job) {
-			base = job.Source.BaseSha
-		}
 		wt.BaseSha = resolveBaseSha(repo, id, branch, base)
 	}
 	if wt.BaseSha != "" {
@@ -395,7 +289,7 @@ func checkoutMoveTip(wt *Worktree, sha string, received bool) (string, error) {
 		return "", errors.New("The target checkout has unsaved work.")
 	}
 	if old != "" && old != sha {
-		if _, err := gitEnv(path, append(os.Environ(), "GIT_REFLOG_ACTION="+moveReflogAction), "merge", "--ff-only", "--no-overwrite-ignore", sha); err != nil {
+		if _, err := git(path, "merge", "--ff-only", "--no-overwrite-ignore", sha); err != nil {
 			return "", errors.New("Could not fast-forward the target session branch.")
 		}
 	}

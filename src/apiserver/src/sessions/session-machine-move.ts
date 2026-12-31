@@ -2,6 +2,7 @@ import { uuidToBase62, type RunnerHeartbeatRequest, type RunnerHeartbeatResponse
 import type { Prisma } from '@prisma/client';
 
 import { WORK_PEOPLE } from '../auth/work-people';
+import { branchName } from '../projects/project-criterion-landing';
 import { onlyPersonOf, runnerRefusal } from '../runners/added-runner';
 
 export const SESSION_MACHINE_MOVE_V1 = 'session-machine-move/v1';
@@ -36,7 +37,19 @@ export async function sessionMoveHeartbeat(
   const requests: NonNullable<RunnerHeartbeatResponse['sessionMoveRequests']> = [];
   const pending = await db.sessionMachineMove.findMany({
     where: { runnerId, phase: { in: ['push', 'fetch'] }, expiresAt: { gt: new Date() } },
-    include: { session: { select: { ownerId: true, ...WORK_PEOPLE } } },
+    include: {
+      session: {
+        select: {
+          ownerId: true, ...WORK_PEOPLE, mergeTarget: true, workspace: { select: { defaultMergeTarget: true } },
+          task: {
+            select: {
+              codeless: true,
+              project: { select: { codebases: { where: { slot: 'primary' }, select: { integrationRef: true }, take: 1 } } },
+            },
+          },
+        },
+      },
+    },
   });
   for (const row of pending) {
     const { sessionId, operationId, branch, workDir, ref, sha, baseSha } = row;
@@ -58,11 +71,15 @@ export async function sessionMoveHeartbeat(
         await db.sessionMachineMove.updateMany({ where, data: { phase: 'failed', error: refusal.message } });
         continue;
       }
+      const { mergeTarget: recorded, workspace, task } = row.session;
+      const line = task && !task.codeless ? task.project?.codebases[0]?.integrationRef : null;
+      // As in the claim: the session has ended there, and its base is only sent if it is safe for this branch.
+      const mergeTarget = recorded ?? (line ? branchName(line) : workspace?.defaultMergeTarget);
       requests.push({
         moveSyncId: operationId, sessionId, leaseOwner, workDir, branch,
         ...(row.phase === 'fetch'
           ? { action: 'fetch', moveSyncRef: ref!, moveSyncSha: sha!, ...(baseSha ? { moveSyncBaseSha: baseSha } : {}) }
-          : { action: 'push' }),
+          : { action: 'push', ...(mergeTarget ? { mergeTarget } : {}) }),
       });
     }
   }

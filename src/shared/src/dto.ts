@@ -973,7 +973,7 @@ export interface SessionMoveReport {
   moveSyncId?: string;
   moveSyncRef?: string;
   moveSyncSha?: string;
-  /** The session's diff base on that machine. Absent from a runner that does not know it. */
+  /** The session's diff base on that machine. Absent from a runner that does not send it, or can't tell it is safe. */
   moveSyncBaseSha?: string;
   moveSyncError?: string;
 }
@@ -1877,6 +1877,8 @@ export interface RunnerHeartbeatResponse {
     moveSyncSha?: string;
     /** With `fetch`: cf. SessionMoveReport.moveSyncBaseSha. */
     moveSyncBaseSha?: string;
+    /** With `push`: cf. ClaimedSession.mergeTarget. */
+    mergeTarget?: string;
   }[];
   /** Session IDs the control plane wants the runner to interrupt / end. */
   cancelSessionIds: string[];

@@ -1119,6 +1119,33 @@ test('moving a session to another workspace: the panel, the move, its refusals a
       }
       assert.fail(`The move never reached ${phase}`);
     };
+    // The push names the branch the session is merged into, as its claims do: the old machine no longer remembers it.
+    const project = await db.project.create({ data: { ownerId, title: `target ${RUN}` } });
+    await db.projectCodebase.create({
+      data: {
+        ownerId, projectId: project.id, canonicalRepoUrl: `https://github.com/example/target-${project.id}`,
+        upstreamRef: 'refs/heads/main', integrationRef: 'refs/heads/project/line', refAuthority: 'REMOTE',
+      },
+    });
+    const lineTask = await db.task.create({
+      data: { ownerId, title: `target ${RUN}`, creatorType: 'USER', creatorId: ownerId, projectId: project.id },
+    });
+    await db.workspace.update({ where: { id: ws.home }, data: { defaultMergeTarget: 'develop' } });
+    for (const [overrides, mergeTarget] of [
+      [{ mergeTarget: 'release/1', taskId: lineTask.id }, 'release/1'], [{ taskId: lineTask.id }, 'project/line'], [{}, 'develop'],
+    ] as const) {
+      const sessionId = await create('Push target', overrides);
+      await db.sessionMachineMove.create({
+        data: {
+          sessionId, operationId: randomUUID(), runnerId: runners.wikova, phase: 'push', workDir: source.workDir,
+          branch: 'orbit/target', expiresAt: new Date(Date.now() + 60_000),
+        },
+      });
+      const [asked] = await sessionMoveHeartbeat(prisma, runners.wikova, leaseOwner, [], false);
+      assert.deepEqual([asked.action, asked.sessionId, asked.mergeTarget], ['push', sessionId, mergeTarget]);
+      await db.sessionMachineMove.delete({ where: { sessionId } });
+    }
+    await db.workspace.update({ where: { id: ws.home }, data: { defaultMergeTarget: null } });
     const released = await create('Push refusal');
     const before = await row(released);
     const failed = move(released, { machineId: body.machineId });
@@ -1126,6 +1153,7 @@ test('moving a session to another workspace: the panel, the move, its refusals a
     const [push] = await sessionMoveHeartbeat(prisma, runners.wikova, leaseOwner, [], false);
     assert.equal(push.action, 'push');
     assert.equal(push.workDir, source.workDir);
+    assert.equal('mergeTarget' in push, false);
     const moveSyncError = 'The source repository has no origin remote.';
     await sessionMoveHeartbeat(prisma, runners.wikova, leaseOwner, [
       { sessionId: released, moveSyncId: pushId, status: 'failed', moveSyncError },

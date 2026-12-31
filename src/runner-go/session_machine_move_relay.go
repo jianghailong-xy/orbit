@@ -19,6 +19,8 @@ type SessionMoveCommand struct {
 	MoveSyncSha string `json:"moveSyncSha,omitempty"`
 	// cf. ClaimedSession.MoveSyncBaseSha.
 	MoveSyncBaseSha string `json:"moveSyncBaseSha,omitempty"`
+	// With a push, cf. ClaimedSession.MergeTarget: the session has ended here, and this process no longer knows it.
+	MergeTarget string `json:"mergeTarget,omitempty"`
 }
 
 type SessionMoveResult struct {
@@ -114,7 +116,7 @@ func runSessionMove(ctx context.Context, pool *sessionPool, cmd SessionMoveComma
 	if reason := managedCheckoutDamage(dir, id); reason != "" {
 		return fail(reason + repositoryDamagedAdvice)
 	}
-	job := &ClaimedSession{SessionID: id, Branch: cmd.Branch, MoveSyncRef: cmd.MoveSyncRef, MoveSyncSha: cmd.MoveSyncSha, MoveSyncBaseSha: cmd.MoveSyncBaseSha}
+	job := &ClaimedSession{SessionID: id, Branch: cmd.Branch, MoveSyncRef: cmd.MoveSyncRef, MoveSyncSha: cmd.MoveSyncSha, MoveSyncBaseSha: cmd.MoveSyncBaseSha, MergeTarget: cmd.MergeTarget}
 	switch cmd.Action {
 	case "fetch":
 		if _, err := setupMovedCheckout(ctx, job, dir, true); err != nil {

@@ -2535,7 +2535,7 @@ model SessionMachineMove {
   branch      String
   ref         String?
   sha         String?
-  /// The session's diff base on the machine it leaves; null when that machine's runner does not report it.
+  /// The session's diff base on the machine it leaves; null when that machine's runner does not send one.
   baseSha     String?  @map("base_sha")
   error       String?
   expiresAt   DateTime @map("expires_at") @db.Timestamptz(3)

@@ -194,46 +194,6 @@ func TestMachineMoveOntoABranchHoldingTheWork(t *testing.T) {
 	}
 }
 
-// It can also hold only the first of them, while main has just a copy of the second.
-func TestMachineMoveOntoABranchHoldingPartOfTheWork(t *testing.T) {
-	p := newMovePair(t)
-	a := p.session(t, nil, false)
-	commitFile(t, a.WT.Path, "one.txt", "1", "first commit")
-	mustGit(t, p.repoA, "push", "origin", a.Branch+":refs/heads/develop")
-	commitFile(t, a.WT.Path, "two.txt", "2", "second commit")
-	report := pushed(t, releaseForMachineMove(t, a, "out", true).MoveSyncReport)
-	t.Setenv("ORBIT_HOME", p.homeB)
-	mustGit(t, p.repoB, "fetch", "origin", "develop:develop")
-	mustGit(t, p.repoB, "checkout", "develop")
-	b := arriveOn(t, a, report, p.repoB, nil)
-	wantChanged(t, "on B, its main still behind", b.WT, "one.txt two.txt")
-	mustGit(t, p.repoB, "checkout", "main")
-	mustGit(t, p.repoB, "pull", "--ff-only", "origin", "main")
-	mustGit(t, p.repoB, "cherry-pick", report.MoveSyncSha)
-	mustGit(t, p.repoB, "checkout", "develop")
-	wantChanged(t, "on B, its main caught up", b.WT, "one.txt two.txt")
-	if branchMergedInto(b.WT) {
-		t.Error("merged, though main lacks the first commit")
-	}
-	if got := replayAnchor(p.repoB, a.SessionID, report.MoveSyncSha, ""); got != p.start {
-		t.Errorf("a merge would replay from %q, want %s", got, p.start)
-	}
-}
-
-// wantBase checks what else starts from the base: what a merge replays, and that the work does not read as merged.
-func wantBase(t *testing.T, when, repo string, wt *Worktree, want string) {
-	t.Helper()
-	got := replayAnchor(repo, wt.Session, mustGit(t, repo, "rev-parse", wt.Branch), "")
-	merged := branchMergedInto(wt)
-	t.Logf("%s: a merge would replay from %s, reads as merged: %v", when, shortSha(got), merged)
-	if got != want {
-		t.Errorf("%s: a merge would replay from %s, want %s", when, shortSha(got), shortSha(want))
-	}
-	if merged {
-		t.Errorf("%s: reads as merged, though main lacks work of the session", when)
-	}
-}
-
 // restartOf is the session's checkout as a restarted runner finds it, with only the repository's own refs to go by.
 func restartOf(t *testing.T, a *ClaimedSession, repo string) *Worktree {
 	t.Helper()
@@ -245,157 +205,343 @@ func restartOf(t *testing.T, a *ClaimedSession, repo string) *Worktree {
 	return job.WT
 }
 
-// The old machine's workspace can be the one on such a branch. Its base has then moved up to the session's own first
-// commit, which main lacks and the new machine, on main, would never list.
-func TestMachineMoveFromABranchHoldingPartOfTheWork(t *testing.T) {
-	for _, landed := range []string{"as committed", "rebased first", "committed on a side branch",
-		"fast-forwarded from another checkout", "merged in from another checkout", "with its reflog expired", "after its branch was put back"} {
-		t.Run(landed, func(t *testing.T) {
-			p := newMovePair(t)
-			mustGit(t, p.repoB, "pull", "--ff-only", "origin", "main")
-			mustGit(t, p.repoA, "checkout", "-b", "develop")
-			a := p.session(t, nil, false)
-			want := p.start
-			if landed == "committed on a side branch" {
-				mustGit(t, a.WT.Path, "checkout", "-b", "side")
-			}
-			another := strings.HasSuffix(landed, "another checkout")
-			if another {
-				helper := filepath.Join(t.TempDir(), "helper")
-				mustGit(t, p.repoA, "worktree", "add", "-b", "helper", helper, "develop")
-				commitFile(t, helper, "one.txt", "1", "first commit")
-			} else {
-				commitFile(t, a.WT.Path, "one.txt", "1", "first commit")
-			}
-			switch landed {
-			case "fast-forwarded from another checkout":
-				mustGit(t, a.WT.Path, "merge", "--ff-only", "helper")
-			case "merged in from another checkout":
-				mustGit(t, a.WT.Path, "merge", "--no-ff", "--no-edit", "helper")
-			case "rebased first":
-				commitFile(t, p.repoA, "theirs.txt", "x", "someone else's commit on develop")
-				want = mustGit(t, p.repoA, "rev-parse", "develop")
-				mustGit(t, a.WT.Path, "rebase", "develop")
-			case "committed on a side branch":
-				mustGit(t, a.WT.Path, "checkout", a.Branch)
-				mustGit(t, a.WT.Path, "merge", "--ff-only", "side")
-			}
-			mustGit(t, p.repoA, "merge", "--ff-only", a.Branch)
-			commitFile(t, a.WT.Path, "two.txt", "2", "second commit")
-			freshenBaseSha(a.WT)
-			switch landed {
-			case "after its branch was put back":
-				mustGit(t, p.repoA, "update-ref", absentRefName(a.SessionID), "refs/heads/"+a.Branch)
-				mustGit(t, a.WT.Path, "checkout", "--detach")
-				mustGit(t, p.repoA, "branch", "-D", a.Branch)
-				restoreBranchOfAbsentCheckout(p.repoA, a.SessionID, a.Branch)
-				mustGit(t, a.WT.Path, "checkout", a.Branch)
-				mustGit(t, a.WT.Path, "reflog", "expire", "--expire=now", "HEAD")
-			case "with its reflog expired":
-				mustGit(t, p.repoA, "reflog", "expire", "--expire=now", "--all")
-				mustGit(t, a.WT.Path, "reflog", "expire", "--expire=now", "HEAD")
-			}
-			t.Logf("on A: base %s, develop %s", shortSha(a.WT.baseSha()), shortSha(mustGit(t, p.repoA, "rev-parse", "develop")))
-			report := pushed(t, releaseForMachineMove(t, a, "out", true).MoveSyncReport)
-
-			t.Setenv("ORBIT_HOME", p.homeB)
-			b := arriveOn(t, a, report, p.repoB, nil)
-			const files = "one.txt two.txt"
-			wantChanged(t, "on B", b.WT, files)
-			wantBase(t, "on B", p.repoB, b.WT, want)
-			mustGit(t, p.repoB, "cherry-pick", report.MoveSyncSha)
-			for _, when := range []string{"once main has a copy of the second commit", "after a restart of B"} {
-				wantChanged(t, when, b.WT, files)
-				wantBase(t, when, p.repoB, b.WT, want)
-				b.WT = restartOf(t, a, p.repoB)
-			}
-		})
-	}
+// switched is one switch of a session whose base is not simply where main was.
+type switched struct {
+	movePair
+	t    *testing.T
+	a    *ClaimedSession
+	repo string // where the session is now
+	wt   *Worktree
+	got  []string
 }
 
-// Other people's commits are not the session's, whether or not main has them: a session that takes in a newer develop
-// has the base follow it, as on a machine it never left.
-func TestMachineMoveBetweenWorkspacesOnDevelop(t *testing.T) {
+func newSwitched(t *testing.T) *switched { return &switched{movePair: newMovePair(t), t: t} }
+
+func (m *switched) git(dir string, args ...string) string {
+	m.t.Helper()
+	return mustGit(m.t, dir, args...)
+}
+
+func (m *switched) commit(dir, name string) string {
+	m.t.Helper()
+	commitFile(m.t, dir, name+".txt", name, name)
+	return m.git(dir, "rev-parse", "HEAD")
+}
+
+// begin starts the session on A. target is the branch its claims name to merge into, if any.
+func (m *switched) begin(target string) {
+	m.t.Helper()
+	m.a = m.session(m.t, nil, false)
+	m.repo, m.wt = m.repoA, m.a.WT
+	rememberMergeTarget(m.a.SessionID, target)
+	m.t.Cleanup(func() { forgetMergeTarget(m.a.SessionID) })
+}
+
+func (m *switched) release() MoveSyncReport {
+	m.t.Helper()
+	freshenBaseSha(m.wt)
+	return pushed(m.t, releaseForMachineMove(m.t, m.a, "out", true).MoveSyncReport)
+}
+
+func (m *switched) arrive(report any, home, repo string, omit ...string) {
+	m.t.Helper()
+	m.t.Setenv("ORBIT_HOME", home)
+	m.repo, m.wt = repo, arriveOn(m.t, m.a, report, repo, nil, omit...).WT
+}
+
+// pushOn is a switch away from where the session is, once it has ended there. Only the server knows its target then.
+func (m *switched) pushOn() MoveSyncReport {
+	m.t.Helper()
+	freshenBaseSha(m.wt)
+	target := mergeTargetFor(m.a.SessionID)
+	forgetMergeTarget(m.a.SessionID)
+	defer rememberMergeTarget(m.a.SessionID, target)
+	var cmd SessionMoveCommand
+	relayMove(m.t, nil, map[string]any{"action": "push", "moveSyncId": "on", "sessionId": m.a.SessionID, "workDir": m.repo, "branch": m.a.Branch, "mergeTarget": target}, &cmd)
+	return pushed(m.t, runSessionMove(context.Background(), newSessionPool(1), cmd).MoveSyncReport)
+}
+
+// see records what starts from the base: the files listed, what a merge replays, and whether the work reads as merged.
+func (m *switched) see(when string) {
+	m.t.Helper()
+	files, _ := stagedLiveDiff(m.wt, false)
+	paths := changedPaths(files)
+	slices.Sort(paths)
+	anchor := replayAnchor(m.repo, m.wt.Session, m.git(m.repo, "rev-parse", m.wt.Branch), "")
+	if anchor == "" {
+		anchor = "all"
+	} else {
+		anchor = m.git(m.repo, "log", "-1", "--format=%s", anchor)
+	}
+	merged := map[bool]string{true: "merged", false: "not merged"}[branchMergedInto(m.wt)]
+	line := when + ": " + strings.ReplaceAll(strings.Join(paths, " "), ".txt", "") + " | " + anchor + " | " + merged
+	m.t.Log("STATE " + m.t.Name() + " | " + line)
+	m.got = append(m.got, line)
+}
+
+// seeAll is that on arrival, once the branch named has a copy of commit (if any), and after a restart.
+func (m *switched) seeAll(branch, commit string) {
+	m.t.Helper()
+	m.see("arrived")
+	if commit != "" {
+		on := m.git(m.repo, "symbolic-ref", "--short", "HEAD")
+		m.git(m.repo, "checkout", branch)
+		m.git(m.repo, "cherry-pick", commit)
+		m.git(m.repo, "checkout", on)
+		m.see(branch + " has a copy of two")
+	}
+	m.restart()
+}
+
+func (m *switched) restart() {
+	m.t.Helper()
+	m.wt = restartOf(m.t, m.a, m.repo)
+	m.see("restarted")
+}
+
+// Where the base is not simply where main was, a switch may do no worse than the runners before it that sent none.
+func TestMachineMoveIsNoWorseThanWithoutABase(t *testing.T) {
+	const start = "someone else's other-3.txt" // where the session began
+	catchUp := func(m *switched) { m.git(m.repoB, "pull", "--ff-only", "origin", "main") }
+	landedInMainOnly := func(m *switched, leave func() MoveSyncReport) {
+		m.git(m.repoA, "push", "origin", "main:refs/heads/develop")
+		m.git(m.repoB, "fetch", "origin", "develop:develop")
+		m.begin("develop")
+		m.commit(m.wt.Path, "one")
+		m.git(m.repoA, "merge", "--ff-only", m.a.Branch)
+		m.git(m.repoA, "push", "origin", "main")
+		m.commit(m.wt.Path, "two")
+		r := leave()
+		m.arrive(r, m.homeB, m.repoB)
+		m.seeAll("develop", r.MoveSyncSha)
+	}
+	for _, tc := range []struct {
+		name string
+		run  func(m *switched)
+		want []string
+	}{
+		{"A's develop holds the first commit", func(m *switched) {
+			catchUp(m)
+			m.git(m.repoA, "checkout", "-b", "develop")
+			m.begin("")
+			m.commit(m.wt.Path, "one")
+			m.git(m.repoA, "merge", "--ff-only", m.a.Branch)
+			m.commit(m.wt.Path, "two")
+			r := m.release()
+			m.arrive(r, m.homeB, m.repoB)
+			m.seeAll("main", r.MoveSyncSha)
+		}, []string{
+			"arrived: one two | " + start + " | not merged",
+			"main has a copy of two: one two | " + start + " | not merged",
+			"restarted: one two | " + start + " | not merged",
+		}},
+		{"A's main holds the first commit, not pushed", func(m *switched) {
+			catchUp(m)
+			m.begin("")
+			m.commit(m.wt.Path, "one")
+			m.git(m.repoA, "merge", "--ff-only", m.a.Branch)
+			m.commit(m.wt.Path, "two")
+			r := m.release()
+			m.arrive(r, m.homeB, m.repoB)
+			m.seeAll("main", r.MoveSyncSha)
+		}, []string{
+			"arrived: one two | " + start + " | not merged",
+			"main has a copy of two: one two | " + start + " | not merged",
+			"restarted: one two | " + start + " | not merged",
+		}},
+		{"rebased onto a develop with a copy of the first commit", func(m *switched) {
+			catchUp(m)
+			m.git(m.repoA, "checkout", "-b", "develop")
+			m.begin("")
+			one := m.commit(m.wt.Path, "one")
+			m.commit(m.repoA, "theirs")
+			m.git(m.repoA, "cherry-pick", one)
+			m.commit(m.wt.Path, "two")
+			m.git(m.wt.Path, "rebase", "develop")
+			r := m.release()
+			m.arrive(r, m.homeB, m.repoB)
+			m.seeAll("main", r.MoveSyncSha)
+		}, []string{
+			"arrived: one theirs two | " + start + " | not merged",
+			"main has a copy of two: one theirs two | " + start + " | not merged",
+			"restarted: one theirs two | " + start + " | not merged",
+		}},
+		{"on a branch cut from an earlier one, checkout made again", func(m *switched) {
+			catchUp(m)
+			m.git(m.repoA, "checkout", "-b", "develop")
+			m.begin("")
+			m.commit(m.wt.Path, "one")
+			m.git(m.repoA, "merge", "--ff-only", m.a.Branch)
+			m.git(m.wt.Path, "checkout", "-b", "next")
+			m.a.Branch, m.wt.Branch = "next", "next"
+			m.commit(m.wt.Path, "two")
+			freshenBaseSha(m.wt)
+			m.git(m.repoA, "worktree", "remove", "--force", m.wt.Path)
+			m.git(m.repoA, "worktree", "add", m.wt.Path, "next")
+			r := m.release()
+			m.arrive(r, m.homeB, m.repoB)
+			m.seeAll("main", r.MoveSyncSha)
+		}, []string{
+			"arrived: one two | " + start + " | not merged",
+			"main has a copy of two: one two | " + start + " | not merged",
+			"restarted: one two | " + start + " | not merged",
+		}},
+		{"on to a third machine from a develop holding the first commit", func(m *switched) {
+			m.begin("")
+			m.commit(m.wt.Path, "one")
+			m.git(m.repoA, "push", "origin", m.a.Branch+":refs/heads/develop")
+			m.commit(m.wt.Path, "two")
+			r := m.release()
+			m.git(m.repoB, "fetch", "origin", "develop:develop")
+			m.git(m.repoB, "checkout", "develop")
+			m.arrive(r, m.homeB, m.repoB, "moveSyncBaseSha")
+			on := m.pushOn()
+			repoC := m.t.TempDir()
+			m.git(repoC, "clone", m.origin, ".")
+			m.git(repoC, "config", "user.name", "C")
+			m.git(repoC, "config", "user.email", "c@local")
+			m.arrive(on, m.t.TempDir(), repoC)
+			m.seeAll("main", on.MoveSyncSha)
+		}, []string{
+			"arrived: one two | " + start + " | not merged",
+			"main has a copy of two: one two | " + start + " | not merged",
+			"restarted: one two | " + start + " | not merged",
+		}},
+		{"B's develop holds the first commit", func(m *switched) {
+			m.begin("")
+			m.commit(m.wt.Path, "one")
+			m.git(m.repoA, "push", "origin", m.a.Branch+":refs/heads/develop")
+			m.commit(m.wt.Path, "two")
+			r := m.release()
+			catchUp(m)
+			m.git(m.repoB, "fetch", "origin", "develop:develop")
+			m.git(m.repoB, "checkout", "develop")
+			m.arrive(r, m.homeB, m.repoB)
+			m.seeAll("main", r.MoveSyncSha)
+		}, []string{
+			"arrived: two | one | not merged",
+			"main has a copy of two: two | one | merged",
+			"restarted: two | one | merged",
+		}},
+		{"the first commit is in a target B does not have", func(m *switched) {
+			catchUp(m)
+			m.git(m.repoA, "checkout", "-b", "project/x")
+			m.begin("project/x")
+			m.commit(m.wt.Path, "one")
+			m.git(m.repoA, "merge", "--ff-only", m.a.Branch)
+			m.git(m.repoA, "push", "origin", "project/x")
+			m.commit(m.wt.Path, "two")
+			r := m.release()
+			m.arrive(r, m.homeB, m.repoB)
+			m.seeAll("main", r.MoveSyncSha)
+		}, []string{
+			"arrived: one two | " + start + " | not merged",
+			"main has a copy of two: one two | " + start + " | not merged",
+			"restarted: one two | " + start + " | not merged",
+		}},
+		{"the first commit is in main, not in the target", func(m *switched) { landedInMainOnly(m, m.release) }, []string{
+			"arrived: one two | " + start + " | not merged",
+			"develop has a copy of two: one two | " + start + " | not merged",
+			"restarted: one two | " + start + " | not merged",
+		}},
+		{"the first commit is in main, not in the target, and the session has ended", func(m *switched) { landedInMainOnly(m, m.pushOn) }, []string{
+			"arrived: one two | " + start + " | not merged",
+			"develop has a copy of two: one two | " + start + " | not merged",
+			"restarted: one two | " + start + " | not merged",
+		}},
+		{"back on A, whose develop start was not sent", func(m *switched) {
+			m.git(m.repoA, "checkout", "-b", "develop")
+			m.commit(m.repoA, "theirs")
+			m.begin("")
+			m.commit(m.wt.Path, "one")
+			m.arrive(m.release(), m.homeB, m.repoB)
+			m.commit(m.wt.Path, "two")
+			m.git(m.repoA, "checkout", "main")
+			m.arrive(m.pushOn(), m.homeA, m.repoA)
+			m.seeAll("", "")
+		}, []string{
+			"arrived: one two | theirs | not merged",
+			"restarted: one two | theirs | not merged",
+		}},
+		{"claimed again after its base moved on", func(m *switched) {
+			m.begin("")
+			m.commit(m.wt.Path, "one")
+			r := m.release()
+			m.arrive(r, m.homeB, m.repoB)
+			catchUp(m)
+			m.commit(m.repoB, "theirs")
+			m.git(m.wt.Path, "merge", "--no-edit", "main")
+			m.see("merged main in")
+			var claim ReclaimSession
+			relayMove(m.t, r, map[string]any{"sessionId": m.a.SessionID, "branch": m.a.Branch}, &claim)
+			b := claimedSessionFromReclaim(claim)
+			settleSessionCheckout(b, setupWorktree(b, m.repoB))
+			m.wt = b.WT
+			m.see("claimed again")
+			m.restart()
+		}, []string{
+			"merged main in: one | theirs | not merged",
+			"claimed again: one | theirs | not merged",
+			"restarted: one | theirs | not merged",
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newSwitched(t)
+			tc.run(m)
+			wantStates(t, m.got, tc.want)
+		})
+	}
+	// Someone else's commit on develop, taken in on B in each way git has for it.
 	for _, how := range []string{"merge", "rebase"} {
-		t.Run(how, func(t *testing.T) {
-			p := newMovePair(t)
-			mustGit(t, p.repoA, "checkout", "-b", "develop")
-			commitFile(t, p.repoA, "develop.txt", "d", "someone else's commit on develop")
-			mustGit(t, p.repoA, "push", "origin", "develop")
-			mustGit(t, p.repoB, "fetch", "origin", "develop:develop")
-			mustGit(t, p.repoB, "checkout", "develop")
-			fork := mustGit(t, p.repoA, "rev-parse", "develop")
-
-			a := p.session(t, nil, false)
-			commitFile(t, a.WT.Path, "one.txt", "1", "first commit")
-			wantChanged(t, "on A", a.WT, "one.txt")
-			report := pushed(t, releaseForMachineMove(t, a, "out", true).MoveSyncReport)
-			t.Setenv("ORBIT_HOME", p.homeB)
-			wt := arriveOn(t, a, report, p.repoB, nil).WT
-			wantChanged(t, "on B", wt, "one.txt")
-			wantBase(t, "on B", p.repoB, wt, fork)
-
-			files := "one.txt"
-			for _, name := range []string{"theirs-1.txt", "theirs-2.txt"} {
-				commitFile(t, p.repoB, name, name, "someone else's "+name)
-				theirs := mustGit(t, p.repoB, "rev-parse", "develop")
-				args := []string{how, "develop"}
+		for _, by := range []string{"develop", "its SHA", "FETCH_HEAD", "its SHA, A's reflogs expired"} {
+			t.Run(how+" of "+by, func(t *testing.T) {
+				m := newSwitched(t)
+				m.git(m.repoA, "checkout", "-b", "develop")
+				m.commit(m.repoA, "develop")
+				m.git(m.repoA, "push", "origin", "develop")
+				m.git(m.repoB, "fetch", "origin", "develop:develop")
+				m.git(m.repoB, "checkout", "develop")
+				m.begin("")
+				m.commit(m.wt.Path, "one")
+				if strings.HasSuffix(by, "expired") {
+					m.git(m.repoA, "reflog", "expire", "--expire=now", "--all")
+					m.git(m.wt.Path, "reflog", "expire", "--expire=now", "HEAD")
+				}
+				m.arrive(m.release(), m.homeB, m.repoB)
+				m.see("arrived")
+				theirs := m.commit(m.repoB, "theirs")
+				from := map[string]string{"develop": "develop", "FETCH_HEAD": "FETCH_HEAD"}[by]
+				if from == "" {
+					from = theirs
+				}
+				if by == "FETCH_HEAD" {
+					m.git(m.repoB, "push", "origin", "develop")
+					m.git(m.wt.Path, "fetch", "origin", "develop")
+				}
 				if how == "merge" {
-					args = []string{how, "--no-edit", "develop"}
+					m.git(m.wt.Path, "merge", "--no-edit", from)
+				} else {
+					m.git(m.wt.Path, "rebase", from)
 				}
-				mustGit(t, wt.Path, args...)
-				wantChanged(t, "after the "+how+" of "+name, wt, files)
-				wantBase(t, "after the "+how+" of "+name, p.repoB, wt, theirs)
-				wt = restartOf(t, a, p.repoB)
-				wantChanged(t, "after a restart of B", wt, files)
-				wantBase(t, "after a restart of B", p.repoB, wt, theirs)
-				commitFile(t, wt.Path, "more-"+name, "m", "more work on B")
-				files = strings.Replace(files, "one.txt", "more-"+name+" one.txt", 1)
-				if name == "theirs-1.txt" {
-					wantChanged(t, "after more work", wt, files)
-					wantBase(t, "after more work", p.repoB, wt, theirs)
-				}
-			}
-			if how == "rebase" {
-				return // A still has the branch as it was, and refuses the rebased one
-			}
-			mustGit(t, p.repoB, "push", "origin", "develop")
-			back := runSessionMove(context.Background(), newSessionPool(1), SessionMoveCommand{Action: "push", MoveSyncID: "back", SessionID: a.SessionID, WorkDir: p.repoB, Branch: a.Branch})
-			pushed(t, back.MoveSyncReport)
-			t.Setenv("ORBIT_HOME", p.homeA)
-			wt = arriveOn(t, a, back, p.repoA, nil).WT
-			wantChanged(t, "back on A", wt, files)
-			mustGit(t, p.repoA, "pull", "--ff-only", "origin", "develop")
-			commitFile(t, p.repoA, "theirs-3.txt", "3", "someone else's theirs-3.txt")
-			mustGit(t, wt.Path, "merge", "--no-edit", "develop")
-			for _, when := range []string{"back on A, after a merge", "after a restart of A"} {
-				wantChanged(t, when, wt, files)
-				wantBase(t, when, p.repoA, wt, mustGit(t, p.repoA, "rev-parse", "develop"))
-				wt = restartOf(t, a, p.repoA)
-			}
-		})
+				m.see("took it in")
+				m.restart()
+				m.commit(m.wt.Path, "two")
+				m.see("more work")
+				wantStates(t, m.got, []string{
+					"arrived: one | develop | not merged",
+					"took it in: one | theirs | not merged",
+					"restarted: one | theirs | not merged",
+					"more work: one two | theirs | not merged",
+				})
+			})
+		}
 	}
 }
 
-// develop can hold the session's own commit below someone else's. One base can't leave out the second and keep the
-// first, so it stays below both: a file too many is listed, and none of the session's work goes missing.
-func TestMachineMoveKeepsOwnWorkBelowSomeoneElses(t *testing.T) {
-	p := newMovePair(t)
-	mustGit(t, p.repoB, "checkout", "-b", "develop")
-	a := p.session(t, nil, false)
-	commitFile(t, a.WT.Path, "one.txt", "1", "first commit")
-	report := pushed(t, releaseForMachineMove(t, a, "out", true).MoveSyncReport)
-	t.Setenv("ORBIT_HOME", p.homeB)
-	wt := arriveOn(t, a, report, p.repoB, nil).WT
-	commitFile(t, wt.Path, "two.txt", "2", "second commit")
-	mustGit(t, p.repoB, "merge", "--ff-only", a.Branch)
-	commitFile(t, p.repoB, "theirs.txt", "x", "someone else's commit")
-	mustGit(t, wt.Path, "merge", "--ff-only", "develop")
-	commitFile(t, wt.Path, "three.txt", "3", "third commit")
-	for _, when := range []string{"on B", "after a restart of B"} {
-		wantChanged(t, when, wt, "one.txt theirs.txt three.txt two.txt")
-		wantBase(t, when, p.repoB, wt, p.start)
-		wt = restartOf(t, a, p.repoB)
+func wantStates(t *testing.T, got, want []string) {
+	t.Helper()
+	if g, w := strings.Join(got, "\n"), strings.Join(want, "\n"); g != w {
+		t.Errorf("got:\n%s\nwant:\n%s", g, w)
 	}
 }
 
