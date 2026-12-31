@@ -506,7 +506,38 @@ struct ImagePagerView: View {
 
     private func evidenceFooter(_ caption: LandingEvidenceGallery.Caption, limit: CGFloat,
                                 viewerHeight: CGFloat) -> some View {
-        let content = VStack(alignment: .leading, spacing: 4) {
+        // The collapsed footer continues to measure the picture's viewport while
+        // the expanded footer overlays it and grows up over the picture.
+        let collapsed = evidenceFooterContent(caption, expanded: Binding(
+            get: { false }, set: { captionExpanded = $0 }
+        ))
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { captionHeight = $0 }
+
+        return ZStack(alignment: .bottom) {
+            Group {
+                if captionHeight > limit {
+                    ScrollView { collapsed }.frame(height: limit)
+                } else {
+                    collapsed
+                }
+            }
+            .background(LandingEvidenceCaptionName.fill.opacity(0.92))
+            .opacity(captionExpanded ? 0 : 1)
+            .allowsHitTesting(!captionExpanded)
+            .accessibilityHidden(captionExpanded)
+
+            if captionExpanded {
+                evidenceFooterContent(caption, expanded: $captionExpanded)
+                    .frame(maxHeight: viewerHeight * 0.4, alignment: .bottom)
+                    .background(LandingEvidenceCaptionName.fill.opacity(0.92))
+            }
+        }
+        .environment(\.colorScheme, .dark)
+    }
+
+    private func evidenceFooterContent(_ caption: LandingEvidenceGallery.Caption,
+                                       expanded: Binding<Bool>) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
             LandingEvidencePosition(index: index, total: images.count)
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 12).padding(.vertical, 4)
@@ -516,7 +547,7 @@ struct ImagePagerView: View {
             LandingEvidenceCaptionName(caption: caption)
             if let text = caption.conclusion, !text.isEmpty {
                 LandingEvidenceConclusion(text: text, name: caption.name, placement: .phoneViewer,
-                                          expanded: $captionExpanded)
+                                          expanded: expanded)
             }
         }
         .frame(maxWidth: 640, alignment: .leading)
@@ -524,27 +555,6 @@ struct ImagePagerView: View {
         .padding(.top, 12)
         .padding(.bottom, 30)
         .frame(maxWidth: .infinity)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { captionHeight = $0 }
-
-        return Group {
-            if captionHeight > limit {
-                ScrollView { content }.frame(height: limit)
-            } else {
-                content
-            }
-        }
-        .background(LandingEvidenceCaptionName.fill.opacity(0.92))
-        .overlay(alignment: .top) {
-            if captionExpanded, let text = caption.conclusion {
-                LandingEvidenceExpandedCaption(text: text, height: viewerHeight * 0.4)
-                    .frame(maxWidth: 640)
-                    .frame(maxWidth: .infinity)
-                    .background(LandingEvidenceCaptionName.fill.opacity(0.92))
-                    // Stand on the footer's top edge: an alignment guide is lost inside this `if`.
-                    .frame(height: 0, alignment: .bottom)
-            }
-        }
-        .environment(\.colorScheme, .dark)
     }
 
     /// Commits a new zoom for the current page, keeping the point at the centre of the screen where

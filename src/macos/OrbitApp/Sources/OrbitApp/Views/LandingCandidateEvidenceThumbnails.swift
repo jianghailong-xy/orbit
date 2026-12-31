@@ -261,13 +261,28 @@ struct LandingEvidenceConclusion: View {
             }
         } else {
             VStack(alignment: .leading, spacing: 4) {
-                conclusion
+                if placement == .phoneViewer && expanded {
+                    ViewThatFits(in: .vertical) {
+                        expandedConclusion
+                        ScrollView { expandedConclusion }
+                    }
+                } else {
+                    conclusion
+                }
                 if canExpand { toggle }
             }
         }
     }
 
     private var canExpand: Bool { expanded || fullHeight > shownHeight + 1 }
+
+    private var expandedConclusion: some View {
+        Text(text)
+            .font(.orbitLabel)
+            .foregroundStyle(.white.opacity(0.86))
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
 
     private var conclusion: some View {
         let lineLimit: Int? = expanded && placement == .row ? nil : (placement == .macViewer ? 1 : 2)
