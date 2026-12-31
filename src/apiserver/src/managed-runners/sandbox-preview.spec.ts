@@ -318,8 +318,8 @@ test("previewView reports every step and failure reason in section 3's tables, i
   const checkoutGone = previewView(failedAppRoute, baseSandbox({ keptMountState: 'REFUSED', keptMountReason: 'CHECKOUT_GONE' }), started);
   assert.deepEqual([checkoutGone.state, checkoutGone.filesReason, checkoutGone.failure], ['FAILED', 'CHECKOUT_GONE', null]);
   // Nor is it while the files are being connected again.
-  const connecting = previewView(failedAppRoute, baseSandbox({ keptMountState: 'WAITING', keptMountSince: started }), started);
-  assert.deepEqual([connecting.state, connecting.filesStep !== undefined, connecting.failure], ['FAILED', true, null]);
+  const reconnectingFailed = previewView(failedAppRoute, baseSandbox({ keptMountState: 'WAITING', keptMountSince: started }), started);
+  assert.deepEqual([reconnectingFailed.state, reconnectingFailed.filesStep !== undefined, reconnectingFailed.failure], ['FAILED', true, null]);
   // 4. Lost three times in ten minutes (also while live)
   const lostWhileLive = previewView(liveRoute, baseSandbox({ keptMountState: 'REFUSED', keptMountReason: 'LOST_TOO_OFTEN' }), started);
   assert.deepEqual([lostWhileLive.state, lostWhileLive.filesReason, lostWhileLive.failure], ['LIVE', 'LOST_TOO_OFTEN', null]);
