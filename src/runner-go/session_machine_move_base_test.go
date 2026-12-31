@@ -194,6 +194,32 @@ func TestMachineMoveOntoABranchHoldingTheWork(t *testing.T) {
 	}
 }
 
+// It can also hold only the first of them, while main has just a copy of the second.
+func TestMachineMoveOntoABranchHoldingPartOfTheWork(t *testing.T) {
+	p := newMovePair(t)
+	a := p.session(t, nil, false)
+	commitFile(t, a.WT.Path, "one.txt", "1", "first commit")
+	mustGit(t, p.repoA, "push", "origin", a.Branch+":refs/heads/develop")
+	commitFile(t, a.WT.Path, "two.txt", "2", "second commit")
+	report := pushed(t, releaseForMachineMove(t, a, "out", true).MoveSyncReport)
+	t.Setenv("ORBIT_HOME", p.homeB)
+	mustGit(t, p.repoB, "fetch", "origin", "develop:develop")
+	mustGit(t, p.repoB, "checkout", "develop")
+	b := arriveOn(t, a, report, p.repoB, nil)
+	wantChanged(t, "on B, its main still behind", b.WT, "one.txt two.txt")
+	mustGit(t, p.repoB, "checkout", "main")
+	mustGit(t, p.repoB, "pull", "--ff-only", "origin", "main")
+	mustGit(t, p.repoB, "cherry-pick", report.MoveSyncSha)
+	mustGit(t, p.repoB, "checkout", "develop")
+	wantChanged(t, "on B, its main caught up", b.WT, "one.txt two.txt")
+	if branchMergedInto(b.WT) {
+		t.Error("merged, though main lacks the first commit")
+	}
+	if got := replayAnchor(p.repoB, a.SessionID, report.MoveSyncSha, ""); got != p.start {
+		t.Errorf("a merge would replay from %q, want %s", got, p.start)
+	}
+}
+
 func TestMachineMoveOfASessionThatMergedMainIn(t *testing.T) {
 	for _, side := range []string{"A", "B"} {
 		t.Run("on "+side, func(t *testing.T) {

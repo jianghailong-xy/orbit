@@ -238,7 +238,7 @@ The changed files, line counts, commit list and merge state all start from one c
 - **A base is used only if it is an ancestor of the moved commit.** Each runner checks that. Anything else is ignored and does not stop the switch.
 - **Without one** (an older runner or server on either side) the new machine works the base out from its own refs, as `resolveBaseSha` does after any restart, or takes the pinned source's commit.
 - **It wins over what a machine remembers.** On a return trip the base left there can be older than a merge of `main` made on the other machine. For a pinned session it wins over the pin, which has the same problem.
-- **Afterwards it is healed as on any machine** (`freshenBaseSha`): it moves forward when the session's branch shares a later commit with its merge target, or with the workspace's checked-out branch when no target is recorded.
+- **Afterwards it is healed as on any machine** (`freshenBaseSha`): it moves forward when the session's branch shares a later commit with its merge target, or with the workspace's checked-out branch when no target is recorded. That branch can hold some of the session's own commits, so in the second case a switched session's base does not move up to a commit `main` lacks: the commits below it would be left out of the merge and of the check that the work is in `main`.
 
 #### The conversation
 
