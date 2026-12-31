@@ -3,7 +3,7 @@ import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { FeedbackUnreadList, HelpAskConversation, HelpAskList, HelpAskMessage, HelpArticleMeta, HelpIndex } from '@orbit/shared';
 import { GuideProvider, useGuide, type GuideAt } from '../lib/guide';
 import { HelpDrawerProvider } from '../lib/helpDrawer';
@@ -395,6 +395,9 @@ describe('the panel (board 04 ④)', () => {
   it('◷ lists past conversations over the current one and continues the one picked; a hand-off closes the list', async () => {
     const row = { id: 's-ask', title: 'Why is build-box offline?', origin: 'Machines', outcome: 'answered' as const, createdAt: AT, sentTo: null };
     list = { questions: [row, { ...row, id: 's-two', title: 'Merge is broken', outcome: 'with-admin' }] };
+    // A row says the year once it is not this one, so "Nov 26" holds only while today is in AT's year.
+    vi.setSystemTime(new Date('2026-12-01T12:00:00.000Z'));
+    onTestFinished(() => void vi.useRealTimers());
     await mount();
     await click(button('Past conversations')!);
     expect(button('Past conversations')!.getAttribute('aria-expanded')).toBe('true');
