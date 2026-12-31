@@ -2812,6 +2812,7 @@
   "composerReplyAboutException": "About this exception: {title}",
   "composerReplyAboutPause": "About this pause: {title}",
   "composerReplyAboutMerge": "About this merge: {title}",
+  "composerReplyAboutQuestion": "About this question: {title}",
   "composerReplyGraphKept": "Leaving the graph alone: {title}",
   "composerReplyLeftOpen": "Leaving this open: {title}",
   "composerReplyChecked": "Checking it after all: {title}",

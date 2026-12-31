@@ -33,6 +33,12 @@ Feishu bots are on by default. If [Settings → Feishu](orbit:/settings/integrat
 
 Under **Your Feishu account**, press **Connect your Feishu account**. Send the code shown to the bot in a direct message, not in a group. The code works once, for a limited time. The card then says **Connected**.
 
+## Continue a session you already have
+
+Send the bot `/switch` and the session's link, which you can copy from the session's page. The bot answers with the session's title. Reply to that message to continue the session.
+
+Send `/switch` as a new message, not as a reply. A new message that isn't a reply still starts a new session.
+
 ## Groups
 
 Add the bot to a group. It replies with a card; open it to connect the group in Orbit. Connected groups are listed under **Groups**.
@@ -48,6 +54,12 @@ For work that runs for days, let the bot make a group that follows one session:
 Only you can give instructions there at first. To let others, add them to the group, send `@bot connect` in it, and open the link the bot sends you.
 
 This needs the permission `im:chat:create`. If your app was set up without it, add it in the developer console and publish a new version.
+
+### Have a connected group follow a session
+
+In a connected group, the bot's owner sends `@bot /switch` and the session's link. In a team, an admin does. From then on every @mention there continues that session, and its answers go to the group. Only the person who switched it can give instructions at first; `@bot connect` lets them add others.
+
+One session can have only one group. To have the group start new sessions again, remove it under **Groups** and connect it again.
 
 ## If the bot says it isn't allowed to download files
 

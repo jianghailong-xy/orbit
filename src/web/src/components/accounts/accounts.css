@@ -99,11 +99,6 @@
 .account-menu-check {
   color: var(--brand);
 }
-.account-dialog-lead {
-  margin: 0 0 16px;
-  color: var(--text-2);
-}
-
 .team-delete-lead {
   margin: 0 0 12px;
 }
@@ -137,17 +132,6 @@
 }
 .team-role {
   color: var(--text-2);
-}
-.team-invite {
-  padding: 12px 0;
-}
-/* The link nobody was sent, in a card of its own under the invitation it came from. */
-.settings-section:has(.team-invite) + .settings-card {
-  margin-top: 16px;
-}
-.team-invite > .orbit-text-control {
-  flex: 1;
-  min-width: 0;
 }
 .team-error {
   margin: 0;
@@ -279,6 +263,27 @@
   margin-top: 14px;
 }
 
+/* The team's link, wherever it is given out. */
+.team-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.team-link-url {
+  flex: 1 1 220px;
+  min-width: 0;
+  overflow: hidden;
+  padding: 4px 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-1);
+  text-overflow: ellipsis;
+  user-select: all;
+  white-space: nowrap;
+}
+
 /* The page an invitation's link opens. */
 .invite-page {
   display: grid;
@@ -298,6 +303,58 @@
 }
 .invite-page .orbit-alert {
   margin-top: 12px;
+}
+
+.invite-join {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: min(400px, 100%);
+  text-align: center;
+}
+.invite-join > h2 {
+  margin: 4px 0 0;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 30px;
+  overflow-wrap: anywhere;
+}
+.invite-join > p {
+  color: var(--text-2);
+}
+.invite-join > .orbit-button {
+  align-self: stretch;
+  margin-top: 8px;
+}
+.invite-join > .orbit-alert {
+  align-self: stretch;
+  text-align: left;
+}
+.invite-join > .invite-hint {
+  color: var(--text-3);
+  font-size: 13px;
+}
+.invite-facts {
+  align-self: stretch;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+.invite-facts > li {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.invite-facts > li + li {
+  margin-top: 8px;
+}
+.invite-others {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
 }
 
 /* Who sees a piece of work, and who is in charge of it. */
@@ -472,6 +529,28 @@ button.work-access[data-popup-open] {
 .page-title > .account-chip {
   margin-left: 6px;
   vertical-align: middle;
+}
+/* A wiki's name keeps its room beside the chip: the chip goes under a name it does not fit beside, and the head's
+   buttons go under both. */
+.wk-title-row:has(.account-chip) {
+  flex-wrap: wrap;
+}
+.wk-title-row:has(.account-chip) > .wk-title-stack {
+  flex: 1 1 auto;
+}
+.wk-title-row:has(.account-chip) > .wk-actions {
+  margin-left: 0;
+}
+.wk-name-title:has(> .account-chip) {
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+.wk-name-title > .account-chip {
+  margin-left: 0;
+}
+.wk-rail-head:has(> .account-chip) {
+  height: auto;
+  min-height: 32px;
 }
 .sched-head-title > .account-chip {
   align-self: center;

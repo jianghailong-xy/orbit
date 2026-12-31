@@ -137,6 +137,16 @@ class CardReviewCloseTest : ComposerShellTest() {
         assertFalse("and then it leaves, with nobody closing it", up())
     }
 
+    /** Chat about this hands the question to the composer and closes the review; the question stays open. */
+    @Test fun chatAboutACoordinatorsQuestionFillsTheComposerAndAnswersNothing() {
+        coordinatorAsks()
+        signIn(); openSession()
+        press("item:q1", "chat")
+        await { !up() }
+        await { has(hasText("this message is not an answer to it", substring = true) and hasSetTextAction()) }
+        assertTrue("the question is still asked", has(hasTestTag("item:q1:preview")))
+    }
+
     /** A coordinator's conversation is re-read as the answer reaches it, and the read lands inside the two seconds. A re-read on a
      * live connection keeps `fresh` (RealtimeStore.invalidate, since 325c7673d9), and the record is the read's by then, so the review
      * goes on drawing it and the seconds run on: a busy conversation cannot hold it up. */

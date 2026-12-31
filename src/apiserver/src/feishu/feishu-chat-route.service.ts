@@ -31,6 +31,7 @@ import type { FeishuAppCredentials } from './feishu-open-platform';
 import { FeishuOutbound, feishuDedupeUuid, type FeishuCreateChatResult } from './feishu-outbound';
 import { feishuDerivedUuid } from './feishu-derived-uuid';
 import type { FeishuGroupRoute } from './feishu-group.service';
+import { SWITCH_SESSION, linkedSession } from '../sessions/switch-command';
 import type { FeishuActor } from './feishu-router';
 import { FEISHU_OPEN_REPLIES } from './feishu-open-limits';
 import { feishuOpenIdOf, feishuViewerOf } from './feishu-member';
@@ -51,6 +52,8 @@ export function feishuGroupReplies(locale: UiLanguage = 'en') {
   return {
     /** `connect` from the owner: the card went to the owner's direct chat with the bot (§15.1). */
     connectSent: t('server.feishuGroupConnectSent'),
+    /** The same, in a group that follows a session (§8.5). */
+    followSent: t('server.feishuGroupFollowSent'),
     /** `connect` from anyone but the owner. */
     strangerConnect: t('server.feishuGroupStrangerConnect'),
     /** `connect` from a member of a team who is not an ADMIN of it, as in Settings. */
@@ -83,6 +86,23 @@ export function feishuMakeGroupReplies(locale: UiLanguage = 'en') {
     unsure: t('server.feishuMakeGroupUnsure'),
     /** In the group itself, under the session's title. */
     following: t('server.feishuGroupFollowing'),
+  };
+}
+
+/** What `/switch` is answered, in a group (§8.6) and in the owner's direct chat (§7.3). A group reads some, so none names Orbit (§15.1). */
+export function feishuSwitchReplies(locale: UiLanguage = 'en') {
+  const { t } = uiTranslator(locale);
+  return {
+    usage: t('server.feishuSwitchUsage'),
+    unknown: t('server.feishuSwitchUnknown'),
+    /** Sent as a reply in a direct chat, where the chain it is in is another session's. */
+    asReply: t('server.feishuSwitchAsReply'),
+    direct: (title: string) => t('server.feishuSwitchedDirect', { title }),
+    notOwner: t('server.feishuSwitchNotOwner'),
+    followed: t('server.feishuSwitchFollowed'),
+    /** The group already follows it. */
+    already: t('server.feishuGroupFollowing'),
+    group: t('server.feishuSwitchedGroup'),
   };
 }
 
@@ -163,7 +183,7 @@ function present(row: FeishuChatRouteRow, sessionsToday: number, follows: Readon
  * ticket works once, within FEISHU_CHAT_TICKET_TTL_MINUTES, and only while the open_id it was issued to is still the app's
  * owner. Until then, and while a confirmed route is off, a mention in the group starts nothing and is answered with one
  * sentence. A group that follows one session (`makeGroup`, §8.5) keeps it when it is connected again: only who may instruct it
- * is chosen. The bot removed from the group (`botRemoved`) switches its route off.
+ * is chosen. `/switch <link>` in a connected group (`switchGroup`, §8.6) has it follow another. The bot removed from the group (`botRemoved`) switches its route off.
  */
 @Injectable()
 export class FeishuChatRouteService {
@@ -175,11 +195,12 @@ export class FeishuChatRouteService {
   ) {}
 
   /**
-   * A group message that @-mentions the bot: `connect`, or anything else in a group that cannot run it — answered here.
+   * A group message that @-mentions the bot: `connect`, `/switch` in a connected group, or anything else in a group that
+   * cannot run it — answered here.
    * In a group whose route is confirmed and on, the route is returned, and the request is FeishuGroupService's (§8.2);
    * while the bot is open, so is one of a group that uses the app's settings (§14.2, `openGroup`).
    */
-  async handleGroupMessage(app: FeishuChatApp, message: FeishuGroupMessage, locale?: UiLanguage): Promise<FeishuGroupRoute | null> {
+  async handleGroupMessage(app: FeishuChatApp, actor: FeishuActor, message: FeishuGroupMessage, locale?: UiLanguage): Promise<FeishuGroupRoute | null> {
     const resolvedLocale = locale ?? (await resolveFeishuLocale(this.prisma, app.ownerId, app.platform));
     if (message.text.trim().toLowerCase() === 'connect') {
       await this.connect(app, message, resolvedLocale);
@@ -200,6 +221,11 @@ export class FeishuChatRouteService {
     }
     // A confirmed route always holds both (the confirm writes them together).
     if (!route.workspaceId || !route.permissionMode) return null;
+    const target = SWITCH_SESSION.exec(message.text.trim());
+    if (target) {
+      await this.switchGroup(app, actor, message, route.sessionId, target[1] ?? '', resolvedLocale);
+      return null;
+    }
     this.logger.log(`feishu app ${app.appId}: a mention in a connected group`);
     return { ownerId: route.ownerId, chatId: route.chatId, workspaceId: route.workspaceId, permissionMode: route.permissionMode, allowedOpenIds: route.allowedOpenIds,
       ...(route.sessionId === null ? {} : { followsSession: route.sessionId }) };
@@ -305,9 +331,12 @@ export class FeishuChatRouteService {
         "ticket_expires_at" = EXCLUDED."ticket_expires_at",
         "updated_at" = now()
       WHERE "feishu_chat_route"."ticket_event_id" IS DISTINCT FROM EXCLUDED."ticket_event_id"`;
+    const route = await this.prisma.feishuChatRoute.findUnique({
+      where: { appId_chatId: { appId: app.appId, chatId: message.chatId } }, select: { sessionId: true },
+    });
     // The card goes to the owner's direct chat with the bot, never into the group (§15.1): only the owner can use its
     // link, and the group reads one sentence saying so.
-    const card = renderConnectGroupCard(chat.name, confirmUrl(ticket), FEISHU_CHAT_TICKET_TTL_MINUTES, locale);
+    const card = renderConnectGroupCard(chat.name, confirmUrl(ticket), FEISHU_CHAT_TICKET_TTL_MINUTES, locale, Boolean(route?.sessionId));
     const sent = await this.outbound.send(credentials, { receiveIdType: 'open_id', receiveId: message.openId }, { msgType: 'interactive', content: card }, {
       uuid: feishuDedupeUuid('connect-card', app.appId, message.messageId),
     });
@@ -316,7 +345,7 @@ export class FeishuChatRouteService {
       return;
     }
     this.logger.log(`feishu app ${app.appId} of account ${app.ownerId}: the owner asked to connect a group; card sent to the owner`);
-    await this.replyText(app, message.messageId, replies.connectSent);
+    await this.replyText(app, message.messageId, route?.sessionId ? replies.followSent : replies.connectSent);
   }
 
   /**
@@ -374,6 +403,60 @@ export class FeishuChatRouteService {
     }
     await this.announce(app, credentials, chatId, sessionId, `${session.title}\n\n${replies.following}`, messageId);
     return replies.made(name);
+  }
+
+  /**
+   * `/switch <link>` in a connected group (§8.6): have it follow the session the link opens, in place of what it did. Only
+   * the bot's owner may, in a team an ADMIN, for a session they see; as in `makeGroup`, only they may instruct it then, and
+   * one session has one group.
+   *
+   * Keyed on the message: the activity row, written with the route under an id derived from it, says the switch was made,
+   * so the event handled again changes nothing and says the same.
+   */
+  private async switchGroup(
+    app: FeishuChatApp, actor: FeishuActor, message: FeishuGroupMessage, follows: string | null, words: string, locale: UiLanguage,
+  ): Promise<void> {
+    const replies = feishuSwitchReplies(locale);
+    const answer = (text: string) => this.replyText(app, message.messageId, text);
+    const credentials = credentialsOf(app);
+    if (!credentials) return;
+    if (!app.ownerOpenId || message.openId !== app.ownerOpenId || (app.member && !roleCovers(app.member.role, 'ADMIN'))) {
+      this.logger.log(`feishu app ${app.appId}: /switch sent in a group by someone who may not, refused`);
+      return answer(replies.notOwner);
+    }
+    const sessionId = linkedSession(words);
+    if (!sessionId) return answer(replies.usage);
+    const session = await this.switchTarget(actor, sessionId);
+    if (!session) return answer(replies.unknown);
+    const { appId } = app;
+    const { chatId, messageId, openId } = message;
+    const id = feishuDerivedUuid('feishu-group-switched', appId, messageId);
+    if (!(await this.prisma.activity.findUnique({ where: { id }, select: { id: true } }))) {
+      if (follows === sessionId) return answer(replies.already);
+      if (await this.prisma.feishuChatRoute.count({ where: { appId, ownerId: app.ownerId, sessionId, enabled: true } })) return answer(replies.followed);
+      await withTransactionRetry(this.prisma, async (tx) => {
+        const { count } = await tx.activity.createMany({
+          data: [{ id, actorId: actor.actorId, type: 'feishu.group.switched', credentialKind: 'FEISHU', payload: { sessionId, chatId, appId, openId, messageId } }],
+          skipDuplicates: true,
+        });
+        if (count === 0) return;
+        await tx.feishuChatRoute.updateMany({
+          where: { appId, chatId, ownerId: app.ownerId },
+          data: { sessionId, workspaceId: session.workspaceId, permissionMode: session.permissionMode ?? PermissionMode.DEFAULT, allowedOpenIds: [openId] },
+        });
+      }, loggedRetry(this.logger, 'feishuChatRoute.switchGroup'));
+      this.logger.log(`feishu app ${appId}: a group was switched to session ${sessionId}`);
+    }
+    await this.announce(app, credentials, chatId, sessionId, `${session.title}\n\n${replies.group}`, messageId);
+  }
+
+  /** The session a `/switch` link names, when it is the account's, not in Trash, and one the sender sees; else null. */
+  async switchTarget(actor: FeishuActor, sessionId: string): Promise<{ title: string; workspaceId: string | null; permissionMode: string | null } | null> {
+    const session = await this.prisma.session.findFirst({
+      where: { id: sessionId, ownerId: actor.ownerId, deletedAt: null, workspace: { is: VISIBLE_WORKSPACE } },
+      select: { title: true, workspaceId: true, permissionMode: true },
+    });
+    return session && !(await hiddenWork(this.prisma, feishuViewerOf(actor), [sessionId])).has(sessionId) ? session : null;
   }
 
   /** Ask Feishu for a group, and again under the same `uuid` while it does not answer or fails on its side. */

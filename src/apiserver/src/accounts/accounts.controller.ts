@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import type { Request } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import type { Runner } from '@prisma/client';
 import { Reads, ReadsNeither } from '../auth/owner-actor-reads.decorator';
@@ -9,16 +10,52 @@ import { PublicIdPipe } from '../common/public-id';
 import type { WorkKind } from '../auth/work-visibility';
 import { CurrentRunner } from '../runner-api/current-runner.decorator';
 import { RunnerAuthGuard } from '../runner-api/runner-auth.guard';
+import { SharedRateLimiter, visitorAddress } from '../shared/public-surface.guard';
 import { AccountsService } from './accounts.service';
 import { BillingEnabledGuard } from './billing-switch';
-import { AcceptInviteDto, ChangeRoleDto, ConfirmPoolMoveDto, DeleteTeamDto, HandOverDto, InviteMemberDto, PushAsMeAnswerDto, SetMemberCapDto, SetSpendCapDto, SetTeamSeatsDto, TeamNameDto, WorkVisibilityDto } from './dto';
+import { TeamJoinService } from './team-join.service';
+import { AcceptInviteDto, ChangeRoleDto, ConfirmPoolMoveDto, CreateTeamDto, DeleteTeamDto, HandOverDto, InviteMemberDto, LetInDto, MakeJoinLinkDto, PushAsMeAnswerDto, SetMemberCapDto, SetSpendCapDto, SetTeamSeatsDto, TeamNameDto, WorkVisibilityDto } from './dto';
+
+/** How often one address may ask what an invitation is for: a person asks once or twice. */
+const INVITE_VIEW_RATE_LIMIT = { max: 60, windowMs: 60_000 };
+
+/** What an invitation or a team's link is for, read by whoever holds it: the page says it before asking anybody to sign in. */
+@Controller('accounts')
+export class AccountInviteViewController {
+  private readonly limiter = new SharedRateLimiter(INVITE_VIEW_RATE_LIMIT, 'too many invitations opened from this address, slow down');
+
+  constructor(
+    private readonly accounts: AccountsService,
+    private readonly joins: TeamJoinService,
+  ) {}
+
+  /** A POST, so that the token is in no address and no access log. */
+  @Post('invites/view')
+  @HttpCode(HttpStatus.OK)
+  @ReadsNeither()
+  view(@Req() req: Request, @Body() dto: AcceptInviteDto) {
+    this.limiter.take(visitorAddress(req));
+    return this.accounts.inviteView(dto.token);
+  }
+
+  @Post('join/view')
+  @HttpCode(HttpStatus.OK)
+  @ReadsNeither()
+  viewLink(@Req() req: Request, @Body() dto: AcceptInviteDto) {
+    this.limiter.take(visitorAddress(req));
+    return this.joins.view(dto.token);
+  }
+}
 
 /** The person's own side: which accounts they are in, a team of their making, and an invitation they were sent. */
 @PatForbidden('ACCOUNT')
 @UseGuards(JwtAuthGuard)
 @Controller('accounts')
 export class AccountsController {
-  constructor(private readonly accounts: AccountsService) {}
+  constructor(
+    private readonly accounts: AccountsService,
+    private readonly joins: TeamJoinService,
+  ) {}
 
   /** Every account the caller is in, their own first, with their role, its size and what waits on them there. */
   @Get()
@@ -30,8 +67,8 @@ export class AccountsController {
   /** A new team, with the caller as its OWNER. */
   @Post()
   @Reads('actorId')
-  create(@CurrentUser() user: AuthUser, @Body() dto: TeamNameDto) {
-    return this.accounts.create(user.actorId, dto.name);
+  create(@CurrentUser() user: AuthUser, @Body() dto: CreateTeamDto) {
+    return this.accounts.create(user.actorId, dto.name, dto.key);
   }
 
   /** Joins the team an emailed invitation is for. Only the account with the invited address can. */
@@ -39,7 +76,44 @@ export class AccountsController {
   @HttpCode(HttpStatus.OK)
   @Reads('actorId')
   accept(@CurrentUser() user: AuthUser, @Body() dto: AcceptInviteDto) {
-    return this.accounts.accept(user.actorId, dto.token);
+    return this.accounts.accept(user.actorId, { token: dto.token });
+  }
+
+  /** The open invitations sent to the caller's own address. */
+  @Get('invites')
+  @Reads('actorId')
+  invites(@CurrentUser() user: AuthUser) {
+    return this.accounts.invitesFor(user.actorId);
+  }
+
+  /** Joins the team one of them is for. */
+  @Post('invites/:id/accept')
+  @HttpCode(HttpStatus.OK)
+  @Reads('actorId')
+  acceptMine(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
+    return this.accounts.accept(user.actorId, { id });
+  }
+
+  /** Where the caller stands with the team of a link: in it, or what came of asking. */
+  @Post('join/mine')
+  @HttpCode(HttpStatus.OK)
+  @Reads('actorId')
+  myRequest(@CurrentUser() user: AuthUser, @Body() dto: AcceptInviteDto) {
+    return this.joins.mine(user.actorId, dto.token);
+  }
+
+  /** Asks to join the team of a link. Nobody is in by it: an owner or admin answers. */
+  @Post('join')
+  @HttpCode(HttpStatus.OK)
+  @Reads('actorId')
+  ask(@CurrentUser() user: AuthUser, @Body() dto: AcceptInviteDto) {
+    return this.joins.ask(user.actorId, dto.token);
+  }
+
+  @Delete('join/:id')
+  @Reads('actorId')
+  withdraw(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
+    return this.joins.withdraw(user.actorId, id);
   }
 }
 
@@ -52,7 +126,10 @@ export class AccountsController {
 @TeamRole('ADMIN')
 @Controller('account')
 export class AccountController {
-  constructor(private readonly accounts: AccountsService) {}
+  constructor(
+    private readonly accounts: AccountsService,
+    private readonly joins: TeamJoinService,
+  ) {}
 
   @Patch()
   @Reads('actorId', 'ownerId')
@@ -142,6 +219,46 @@ export class AccountController {
   @Reads('actorId', 'ownerId')
   revokeInvite(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.accounts.revokeInvite(user.ownerId, user.actorId, id);
+  }
+
+  /** The team's link, by which people ask to join (docs/team-onboarding-design.md §4). */
+  @Get('join-link')
+  @TeamRole('ADMIN')
+  @Reads('ownerId')
+  joinLink(@CurrentUser() user: AuthUser) {
+    return this.joins.link(user.ownerId);
+  }
+
+  @Post('join-link')
+  @HttpCode(HttpStatus.OK)
+  @Reads('actorId', 'ownerId')
+  makeJoinLink(@CurrentUser() user: AuthUser, @Body() dto: MakeJoinLinkDto) {
+    return this.joins.makeLink(user.ownerId, user.actorId, dto.replace === true);
+  }
+
+  @Delete('join-link')
+  @Reads('actorId', 'ownerId')
+  endJoinLink(@CurrentUser() user: AuthUser) {
+    return this.joins.endLink(user.ownerId, user.actorId);
+  }
+
+  @Get('join-requests')
+  @TeamRole('ADMIN')
+  @Reads('ownerId')
+  joinRequests(@CurrentUser() user: AuthUser) {
+    return this.joins.requests(user.ownerId);
+  }
+
+  @Post('join-requests/:id/approve')
+  @Reads('actorId', 'ownerId')
+  letIn(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: LetInDto) {
+    return this.joins.decide(user.ownerId, user.actorId, id, dto.role);
+  }
+
+  @Post('join-requests/:id/decline')
+  @Reads('actorId', 'ownerId')
+  declineJoin(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
+    return this.joins.decide(user.ownerId, user.actorId, id, null);
   }
 
   @Patch('members/:userId')

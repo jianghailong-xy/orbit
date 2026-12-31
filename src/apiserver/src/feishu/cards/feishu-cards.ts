@@ -218,9 +218,10 @@ export const CONNECT_GROUP_BODY =
   'Choose the workspace, the permission mode, who in this group can start sessions, and the limits. '
   + 'Nothing runs from this group until you confirm.';
 
-/** `Connect <group name>`, or `Connect this group` when Feishu gave no name. */
-export function connectGroupTitle(chatName: string | null, locale: UiLanguage = 'en'): string {
+/** `Connect <group name>`, or `Connect this group` when Feishu gave no name. A group that follows a session is connected already. */
+export function connectGroupTitle(chatName: string | null, locale: UiLanguage = 'en', follows = false): string {
   const { t } = uiTranslator(locale);
+  if (follows) return chatName ? t('server.feishuFollowGroupNamedTitle', { chatName }) : t('server.feishuFollowGroupTitle');
   return chatName ? t('server.feishuConnectGroupNamedTitle', { chatName }) : t('server.feishuConnectGroupTitle');
 }
 
@@ -229,9 +230,11 @@ export function renderConnectGroupCard(
   confirmUrl: string,
   ttlMinutes: number,
   locale: UiLanguage = 'en',
+  /** The group follows one session (§8.5): only who may instruct it is chosen. */
+  follows = false,
 ): FeishuCard {
   const { t } = uiTranslator(locale);
-  const title = connectGroupTitle(chatName, locale);
+  const title = connectGroupTitle(chatName, locale, follows);
   return {
     schema: '2.0',
     config: { update_multi: true, summary: { content: title } },
@@ -239,7 +242,7 @@ export function renderConnectGroupCard(
     body: {
       direction: 'vertical',
       elements: [
-        text(t('server.feishuConnectGroupBody')),
+        text(t(follows ? 'server.feishuFollowGroupBody' : 'server.feishuConnectGroupBody')),
         note(t('server.feishuConnectGroupExpiry', { minutes: ttlMinutes })),
         row([{ tag: 'button', text: plain(t('server.feishuConnectGroupButton')), type: 'primary', behaviors: [{ type: 'open_url', default_url: confirmUrl }] }]),
       ],

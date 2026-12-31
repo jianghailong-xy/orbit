@@ -1,0 +1,6 @@
+# Settings of k3s-ceph-backup and k3s-ceph-restore. No secret goes in here: the S3 key is in s3.curlrc.
+ENDPOINT=http://127.0.0.1:7480
+BUCKET=k3s-backup
+LOCK_DAYS=30
+SPOOL=/var/lib/k3s-backup/spool
+PROM=/var/lib/k3s-backup/metrics/k3s-backup.prom

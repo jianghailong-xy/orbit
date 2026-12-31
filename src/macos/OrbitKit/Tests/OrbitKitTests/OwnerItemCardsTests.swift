@@ -160,6 +160,24 @@ final class OwnerItemCardsTests: XCTestCase {
                            waitingSince: since, question: q)
     }
 
+    /// Chat about this carries the question and says it is still open: it answers nothing.
+    func testChatAboutThisCarriesTheQuestionStillOpen() {
+        let q = question(), row = questionRow(q)
+        XCTAssertEqual(CoordinatorQuestions.chatBanner(q), "About this question: \(q.question)")
+        XCTAssertEqual(ComposerWords(OrbitL10n(.zhHans)).replyBanner(CoordinatorQuestions.chatBanner(q)),
+                       CoordinatorQuestions.chatBanner(q, l10n: OrbitL10n(.zhHans)))
+        let now = ISO8601DateFormatter().date(from: "2026-09-13T12:00:00Z")!
+        XCTAssertEqual(CoordinatorQuestions.chatContext(projectTitle: "HPC", row: row, question: q, now: now), """
+            About your question to the owner in “HPC”. It is still open: this message is not an answer to it.
+
+            Start t4 first, or run t4 and t7 together?
+            Blocks: 1 task · If you don’t answer: t4 waits
+            Where it stands: waiting on the owner for 2h
+
+            (open item item-1, waiting since 2026-09-13T10:00:00Z)
+            """)
+    }
+
     /// Only the owner's group, and only rows that carry a question: an item in the coordinator's
     /// group is not one this card could be the answer to, whatever its kind says.
     func testOnlyTheOwnersQuestionsAreDrawn() {

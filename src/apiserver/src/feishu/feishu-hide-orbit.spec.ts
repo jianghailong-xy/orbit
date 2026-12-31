@@ -21,6 +21,7 @@ const withoutBot = (words: string) => words.split(`@${BOT}`).join('@<bot>');
 
 const sentences: Array<[string, string, string]> = [
   ['connect sent', FEISHU_GROUP_REPLIES.connectSent, "I've sent you a link in our direct chat to finish connecting this group."],
+  ['connect sent, following', FEISHU_GROUP_REPLIES.followSent, "I've sent you a link in our direct chat to choose who can give work in this group."],
   ['not connected', FEISHU_GROUP_REPLIES.notConnected(BOT),
     `This group isn't connected, so nothing was started. The bot's owner can connect it by sending "@${BOT} connect" here.`],
   ['switched off', FEISHU_GROUP_REPLIES.switchedOff,
@@ -96,6 +97,14 @@ test('§15.1 the connect card the owner gets in a direct chat: Connect <group>, 
   const button = card.body.elements[2].columns[0].elements[0];
   assert.deepEqual(button, { tag: 'button', text: { tag: 'plain_text', content: 'Choose settings' }, type: 'primary', behaviors: [{ type: 'open_url', default_url: url }] });
   assert.equal(renderConnectGroupCard(null, url, 30).header.title.content, 'Connect this group');
+
+  // A group that follows a session is asked only who may instruct it.
+  const follows = renderConnectGroupCard('Platform team', url, 30, 'en', true);
+  assert.equal(follows.header.title.content, 'Settings for Platform team');
+  assert.equal(follows.body.elements[0].text.content,
+    'Choose who in this group can give work to the session it follows. The workspace and the permission mode stay as they are.');
+  assert.deepEqual(follows.body.elements[2], card.body.elements[2]);
+  assert.equal(renderConnectGroupCard(null, url, 30, 'en', true).header.title.content, 'Settings for this group');
 });
 
 test('§15.1 zh-Hans group, open-access, and non-owner replies never name Orbit (except bot name)', () => {
@@ -109,6 +118,7 @@ test('§15.1 zh-Hans group, open-access, and non-owner replies never name Orbit 
 
   const zhSentences = [
     group.connectSent,
+    group.followSent,
     group.strangerConnect,
     group.external,
     group.unreadable,

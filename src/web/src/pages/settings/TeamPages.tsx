@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import { api } from '../../api';
+import { JoinLink } from '../../components/accounts/JoinLink';
+import { JoinRequestAnswer } from '../../components/accounts/JoinRequests';
 import { PersonMark } from '../../components/accounts/AccountMark';
 import { membersText } from '../../components/accounts/AccountSwitcher';
 import { DeleteTeamDialog, TEAM_PURGE_DAYS } from '../../components/accounts/DeleteTeamDialog';
@@ -16,7 +18,9 @@ import { Spinner } from '../../components/ui/Spinner';
 import { refreshAccounts, useSwitchAccount } from '../../lib/accountLinks';
 import { leavingTeam, roleAtLeast, ROLE_LABEL, useAccounts, useTeam, type Account, type AccountRole } from '../../lib/accounts';
 import { copyText } from '../../lib/clipboard';
-import { isMe, pushAsMeQuery, teamMembersQuery, teamRefusal, visibilityDefaultQuery, type TeamInvite, type TeamMember, type Visibility } from '../../lib/teamAccount';
+import { useLocale, type LocaleContextValue } from '../../lib/locale';
+import { isMe, joinRequestsQuery, pushAsMeQuery, teamMembersQuery, teamRefusal, visibilityDefaultQuery, type TeamInvite, type TeamMember, type Visibility } from '../../lib/teamAccount';
+import { INVITE_PATH } from '../../lib/teamSetup';
 import { useToast } from '../../lib/toast';
 
 const ROLES: AccountRole[] = ['VIEWER', 'MEMBER', 'ADMIN', 'OWNER'];
@@ -36,12 +40,15 @@ export const TeamPushPage = () => <TeamPage>{(team) => <PushingToGithub team={te
 
 /** Who is in the team and who was asked. An owner or admin changes it; for everybody else it is a list. */
 function Members({ team }: { team: Account }) {
+  const { t } = useLocale();
+  const navigate = useNavigate();
   const client = useQueryClient();
   const message = useToast();
   const people = useQuery(teamMembersQuery());
   const own = useAccounts().find((account) => account.kind === 'PERSONAL');
   const switchTo = useSwitchAccount();
   const manages = roleAtLeast(team.role, 'ADMIN');
+  const joining = useQuery({ ...joinRequestsQuery(), enabled: manages }).data ?? [];
   const [asking, setAsking] = useState<ConfirmOptions | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [link, setLink] = useState<{ email: string; url: string } | null>(null);
@@ -52,6 +59,15 @@ function Members({ team }: { team: Account }) {
     mutationFn: (request: { method: string; path: string; body?: unknown }) => api(request.path, request),
     onSuccess: changed,
     onError: (error) => message.error("Couldn't change the team", teamRefusal(error)),
+  });
+  const again = useMutation({
+    mutationFn: ({ email, role }: TeamInvite) => api<{ emailQueued: boolean; link: string }>('/account/invites', { method: 'POST', body: { email, role } }),
+    onSuccess: (made, { email }) => {
+      setLink(made.emailQueued ? null : { email, url: made.link });
+      if (made.emailQueued) message.success(t('settings.teamInviteSentAgain'), email);
+      void changed();
+    },
+    onError: (error) => message.error(t('settings.teamInviteAgainFailed'), teamRefusal(error)),
   });
   const owners = (people.data?.members ?? []).filter((member) => member.role === 'OWNER').length;
 
@@ -76,9 +92,26 @@ function Members({ team }: { team: Account }) {
 
   return (
     <>
-      <SettingsHeader title="Members" description={`${team.name} · ${membersText(team.memberCount)}`} />
-      {manages && <TeamName team={team} />}
-      {manages && <Invite team={team} onInvited={(made) => { setLink(made); void changed(); }} />}
+      <SettingsHeader
+        title="Members"
+        description={`${team.name} · ${membersText(team.memberCount)}`}
+        action={manages && <Button variant="primary" onClick={() => navigate(INVITE_PATH)}>{t('settings.teamInviteAction')}</Button>}
+      />
+      {manages && (
+        <SettingsCard>
+          <TeamName team={team} />
+          <SettingsRow title={t('settings.teamLink')} description={<>{t('settings.teamLinkText')}<JoinLink manage /></>} />
+        </SettingsCard>
+      )}
+      {joining.length > 0 && (
+        <SettingsSection title={t('settings.teamAskSection')}>
+          <SettingsCard>
+            {joining.map((request) => (
+              <SettingsRow key={request.id} title={request.email} description={request.name} control={<JoinRequestAnswer request={request} />} />
+            ))}
+          </SettingsCard>
+        </SettingsSection>
+      )}
       {link && (
         <SettingsCard>
           <SettingsRow
@@ -133,16 +166,22 @@ function Members({ team }: { team: Account }) {
       {(people.data?.invites.length ?? 0) > 0 && (
         <SettingsSection title="Invited">
           <SettingsCard>
-            {people.data!.invites.map((invite) => (
-              <SettingsRow
-                key={invite.id}
-                title={invite.email}
-                description={`${ROLE_LABEL[invite.role]} · ${expiresIn(invite)}`}
-                control={manages && (invite.role !== 'OWNER' || team.role === 'OWNER') && (
-                  <Button size="small" disabled={act.isPending} onClick={() => act.mutate({ method: 'DELETE', path: `/account/invites/${invite.id}` })}>Withdraw</Button>
-                )}
-              />
-            ))}
+            {people.data!.invites.map((invite) => {
+              const expired = Date.parse(invite.expiresAt) <= Date.now();
+              return (
+                <SettingsRow
+                  key={invite.id}
+                  title={invite.email}
+                  description={`${ROLE_LABEL[invite.role]} · ${expiresIn(invite, t)}`}
+                  control={manages && (invite.role !== 'OWNER' || team.role === 'OWNER') && (
+                    <span className="team-person-controls">
+                      <Button size="small" disabled={act.isPending || again.isPending} loading={again.isPending && again.variables.id === invite.id} onClick={() => again.mutate(invite)}>{t('settings.teamInviteAgain')}</Button>
+                      {!expired && <Button size="small" disabled={act.isPending || again.isPending} onClick={() => act.mutate({ method: 'DELETE', path: `/account/invites/${invite.id}` })}>Withdraw</Button>}
+                    </span>
+                  )}
+                />
+              );
+            })}
           </SettingsCard>
         </SettingsSection>
       )}
@@ -165,9 +204,9 @@ function Members({ team }: { team: Account }) {
   );
 }
 
-function expiresIn(invite: TeamInvite): string {
+function expiresIn(invite: TeamInvite, t: LocaleContextValue['t']): string {
   const days = Math.ceil((Date.parse(invite.expiresAt) - Date.now()) / DAY_MS);
-  return days <= 0 ? 'expired' : days === 1 ? 'expires within a day' : `expires in ${days} days`;
+  return days <= 0 ? t('settings.teamInviteExpired', { count: -days }) : days === 1 ? 'expires within a day' : `expires in ${days} days`;
 }
 
 function TeamName({ team }: { team: Account }) {
@@ -183,44 +222,16 @@ function TeamName({ team }: { team: Account }) {
   });
   const ready = name.trim() !== '' && name.trim() !== team.name;
   return (
-    <SettingsCard>
-      <SettingsRow
-        title="Team name"
-        description="The team's colour comes from its name."
-        control={
-          <form className="team-form" onSubmit={(event) => { event.preventDefault(); if (ready) rename.mutate(); }}>
-            <Input aria-label="Team name" value={name} maxLength={80} onChange={(event) => setName(event.target.value)} />
-            <Button type="submit" disabled={!ready} loading={rename.isPending}>Rename</Button>
-          </form>
-        }
-      />
-    </SettingsCard>
-  );
-}
-
-function Invite({ team, onInvited }: { team: Account; onInvited: (made: { email: string; url: string } | null) => void }) {
-  const message = useToast();
-  const [email, setEmail] = useState('');
-  const [role, setRole] = useState<AccountRole>('MEMBER');
-  const invite = useMutation({
-    mutationFn: () => api<{ emailQueued: boolean; link: string }>('/account/invites', { method: 'POST', body: { email: email.trim(), role } }),
-    onSuccess: (made) => {
-      if (made.emailQueued) message.success('Invitation sent', email.trim());
-      onInvited(made.emailQueued ? null : { email: email.trim(), url: made.link });
-      setEmail('');
-    },
-  });
-  return (
-    <SettingsSection title="Invite somebody" description="They join with their own Orbit account. An invitation lasts 7 days.">
-      <SettingsCard>
-        <form className="team-form team-invite" onSubmit={(event) => { event.preventDefault(); if (email.trim()) invite.mutate(); }}>
-          <Input type="email" aria-label="Email address" placeholder="name@company.com" value={email} invalid={invite.isError} onChange={(event) => { setEmail(event.target.value); invite.reset(); }} />
-          <Select<AccountRole> aria-label="Role" matchTriggerWidth={false} value={role} options={givable(team.role)} onValueChange={(next) => next && setRole(next)} />
-          <Button type="submit" variant="primary" disabled={!email.trim()} loading={invite.isPending}>Invite</Button>
+    <SettingsRow
+      title="Team name"
+      description="The team's colour comes from its name."
+      control={
+        <form className="team-form" onSubmit={(event) => { event.preventDefault(); if (ready) rename.mutate(); }}>
+          <Input aria-label="Team name" value={name} maxLength={80} onChange={(event) => setName(event.target.value)} />
+          <Button type="submit" disabled={!ready} loading={rename.isPending}>Rename</Button>
         </form>
-        {invite.isError && <p className="team-error" role="alert">{teamRefusal(invite.error)}</p>}
-      </SettingsCard>
-    </SettingsSection>
+      }
+    />
   );
 }
 

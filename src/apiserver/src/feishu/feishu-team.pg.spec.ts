@@ -403,6 +403,23 @@ test('Feishu in a team: an open_id acts as the member it maps to, and as nobody 
     assert.deepEqual(await lastTurnOf(theirs.id), ['And this', max.id]);
   });
 
+  await t.test('(6b) /switch reaches only a session its sender sees, and in a group is an ADMIN\'s', async () => {
+    const { sessionId } = await asking(mina);
+    const words = `/switch https://orbit.example/sessions/${sessionId}`;
+    const route = () => db.feishuChatRoute.findFirstOrThrow({ where: { appId: X.appId } });
+    const before = await route();
+    assert.equal((await db.session.findUniqueOrThrow({ where: { id: sessionId } })).visibility, 'PRIVATE');
+    assert.deepEqual(textOf(await say(max.openId, words)), ['没有切换：找不到此链接对应的会话。']);
+    assert.match(textOf(await say(mina.openId, words))[0], /^Deploy the docs\n\n/);
+    assert.match(textOf(await say(mina.openId, words, { group: true }))[0], /^没有切换：只有机器人的所有者/);
+    assert.deepEqual(textOf(await say(adam.openId, words, { group: true })), ['没有切换：找不到此链接对应的会话。']);
+    assert.deepEqual(await route(), before);
+    await db.session.update({ where: { id: sessionId }, data: { visibility: 'TEAM' } });
+    await tell(adam.openId, words, { group: true });
+    const after = await route();
+    assert.deepEqual([after.sessionId, after.allowedOpenIds], [sessionId, [adam.openId]]);
+  });
+
   await t.test('(7) someone who left the team or became a VIEWER is nobody from their next message on', async () => {
     const code = await codeOf(max);
     const asked = await asking(max);

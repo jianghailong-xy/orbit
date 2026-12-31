@@ -24,6 +24,7 @@ import {
   chatRefusalLabel,
   EXCEPTION_CHAT_PREFIX,
   PAUSE_CHAT_PREFIX,
+  QUESTION_CHAT_PREFIX,
   coordinatorChatPath,
   itemChat,
   type CoordinatorChatSubject,
@@ -61,6 +62,7 @@ import { Textarea } from './ui/Textarea';
 import { useProjectIntegration } from '../lib/pollOwner';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 import { useLocale } from '../lib/locale';
+import { markdownToPlainText } from '../lib/markdownText';
 import { cardAgo } from '../lib/cardAgo';
 import { spanWords } from '../lib/timeWords';
 import { signInHoldText, t as englishT, type createTranslator, type PlainMessageKey } from '@orbit/shared';
@@ -1722,6 +1724,7 @@ export function itemStandingLine(row: ProjectOpenItemRow, now: number, main: str
 
 /** What the composer's bar says once "Chat about this" armed it for this item. */
 export function openItemChatBanner(row: ProjectOpenItemRow): string {
+  if (row.question) return QUESTION_CHAT_PREFIX + markdownToPlainText(row.question.question);
   return (row.kind === 'FUSE_PAUSED' ? PAUSE_CHAT_PREFIX : EXCEPTION_CHAT_PREFIX) + row.title;
 }
 
@@ -1757,10 +1760,14 @@ export function openItemChatContext({
     ...(row.promotionId ? [`promotion ${row.promotionId}`] : []),
     `waiting since ${row.waitingSince}`,
   ];
+  const inProject = projectTitle ? ` in “${projectTitle}”` : '';
   return [
-    `About the ${what}${projectTitle ? ` in “${projectTitle}”` : ''}:`,
+    // A question stays open under the chat, and the coordinator must not read the message as its answer.
+    row.question
+      ? `About your question to the owner${inProject}. It is still open: this message is not an answer to it.`
+      : `About the ${what}${inProject}:`,
     '',
-    row.title,
+    row.question?.question ?? row.title,
     ...(row.detailLine ? [row.detailLine] : []),
     ...itemFactLines(row),
     `Where it stands: ${itemStandingLine(row, now, main)}`,

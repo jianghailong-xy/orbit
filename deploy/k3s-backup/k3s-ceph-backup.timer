@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up the k3s server to Ceph every day
+
+[Timer]
+OnCalendar=*-*-* 04:20:00 Asia/Shanghai
+RandomizedDelaySec=10m
+Persistent=true
+
+[Install]
+WantedBy=timers.target
