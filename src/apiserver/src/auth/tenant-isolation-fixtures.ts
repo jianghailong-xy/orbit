@@ -381,6 +381,13 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
       expiresAt: new Date(Date.now() + 86_400_000),
     } });
 
+    const asker = await account(`${name}-asker`, 'MEMBER');
+    // An account has one link at a time, and a second set of its own (privateSet) is asked for by the same one.
+    const { id: joinLinkId } = await db.accountJoinLink.findFirst({ where: { accountId: ownerId, revokedAt: null } }) ?? await db.accountJoinLink.create({ data: {
+      accountId: ownerId, createdById: personId, tokenHash: createHash('sha256').update(`${name}-${RUN}-link`).digest('hex'), tokenEnc: encryptSecret(`${name}-${RUN}-link`),
+    } });
+    const { id: joinRequestId } = await db.accountJoinRequest.create({ data: { accountId: ownerId, linkId: joinLinkId, userId: asker.userId } });
+
     const sessionId = await session(ownerId, workspaceId, runnerId, `${work} session`, personId);
     const approvalId = randomUUID();
     await db.approval.create({ data: { id: approvalId, sessionId, toolName: 'Bash', input: { command: 'true' } } });
@@ -1072,6 +1079,7 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
       inviteeEmail: invitee.email,
       teamMemberId,
       teamInviteId,
+      joinRequestId,
       joinedTeamId,
       sharedPoolKeyId,
       sharedPoolPersonId,
@@ -1194,6 +1202,11 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
       candidateId, ownerId, candidateCommitSha: 'a'.repeat(40), candidateTreeSha: 'b'.repeat(40), riskLevel: 'LOW', rationale: `${work} plan`,
     } }));
     const planStepId = await id(db.projectLandingPlanStep.create({ data: { planId, candidateId, ownerId, kind: 'AGENT_CHECK', name: work, why: 'census', spec: {} } }));
+    const holdId = await id(db.landingHold.create({ data: {
+      ownerId, repoKey: 'https://git.invalid/census', branchRef: 'refs/heads/main', projectId: made.projectId, rootCandidateId: candidateId, candidateId,
+      state: 'REQUESTED', requestedAt: now,
+      requestFacts: { checkMinutes: null, movesDuringChecks: 0, movesLast24Hours: 0, defaultLimitMinutes: 180, maxLimitMinutes: 180 },
+    } }));
     // Asked in a session of its own, as the CHANGE above is, and for its reason.
     const askingId = await session(ownerId, made.workspaceId, made.runnerId, `${work} asking session`, who.userId);
     const askRequestId = await id(db.ownerRequest.create({ data: {
@@ -1265,7 +1278,7 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
       stoppingRunnerId: stoppingId,
       doubtedEntryId,
       rows: {
-        conditionId, scheduleRunId, scheduleRequestId, scheduleDraftId, candidateId, planStepId, askRequestId, secretGrantId, secretRequestId,
+        conditionId, scheduleRunId, scheduleRequestId, scheduleDraftId, candidateId, planStepId, holdId, askRequestId, secretGrantId, secretRequestId,
         matchDeliveryId, sandboxId,
       },
     };

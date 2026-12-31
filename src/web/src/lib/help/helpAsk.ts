@@ -32,7 +32,7 @@ export const helpAskQuery = (id: string) =>
     meta: { entities: ['feedback'] },
   });
 
-/** How often the unread updates are read again without an event: one sent while the person is in a team account reaches no stream. */
+/** How often the unread updates are read again without an event, in case one was missed. */
 const FEEDBACK_UNREAD_POLL_MS = 5 * 60_000;
 
 /** GET /api/help/ask/updates: the person's reports with updates they have not read (guide-in-ask board 11). */
@@ -192,7 +192,7 @@ export interface ParsedAnswer {
 
 const SOURCES_HEADING = /^\s*(?:#+\s*)?\**(?:sources|参考来源|来源)[:：]?\**\s*$/iu;
 const SOURCE_LINE = /^\s*(?:[-*]\s*)?\[(\d{1,2})\]:?\s*\[([^\]]+)\]\((orbit:\/help\/[^)\s]+)\)/u;
-const APP_LINK = /\[([^\]]+)\]\((orbit:\/(?!help\/)[^)\s]*)\)/gu;
+const APP_LINK = /\[([^\]]+)\]\((orbit:\/(?!help\/(?!questions(?:\/|\))))[^)\s]*)\)/gu;
 
 /**
  * An Ask's answer as the drawer draws it: the source list after "Sources:" read into rows, `[n]` in the text made

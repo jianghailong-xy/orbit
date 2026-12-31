@@ -43,7 +43,7 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom';
 import type {
@@ -120,6 +120,7 @@ import { HELP_PATH } from '../lib/helpDrawer';
 import { useGuide } from '../lib/guide';
 import { useGuideAvailable } from '../lib/guideSwitch';
 import { feedbackUnreadCount, feedbackUnreadQuery } from '../lib/help/helpAsk';
+import { userFeedbackListQuery } from '../lib/help/userFeedback';
 import { availableResourcePages } from '../pages/settings/settingsIndex';
 import { RESOURCE_ICONS } from './settings/resourceIcons';
 import { useManagesAccount, useTeam } from '../lib/accounts';
@@ -446,6 +447,15 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   const avatar = useQuery(avatarQuery(me.data?.avatarUpdatedAt));
   const { mode, setMode } = useThemeMode();
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  // The reports nobody has answered yet, as Admin's own User feedback row counts them: the avatar's blue dot, and the
+  // number on the menu's Admin row. No control-plane event announces a report, so it is polled, and read as the menu opens.
+  const isAdmin = me.data?.role === 'ADMIN';
+  const feedbackReports = useInfiniteQuery({
+    ...userFeedbackListQuery('new'),
+    enabled: isAdmin,
+    refetchInterval: 5 * 60_000,
+  });
+  const unansweredFeedback = feedbackReports.data?.pages[0].counts.new;
   // The Wiki's amber count: what waits on the owner across every space — the proposals in Review and
   // what each plan waits for (design §12.3.3) — the number the Wiki head's Activity badge shows, from the
   // same function. Its own key root, so the control plane's `wiki.changed` refresh reaches it and nothing
@@ -1257,7 +1267,10 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
           side="top"
           align="start"
           open={accountMenuOpen}
-          onOpenChange={setAccountMenuOpen}
+          onOpenChange={(next) => {
+            setAccountMenuOpen(next);
+            if (next && isAdmin) void feedbackReports.refetch();
+          }}
           popupClassName="tp-account-menu"
           items={[
             {
@@ -1457,12 +1470,18 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
             // User management, for admins only. It opens a settings page as the row above does, so
             // it sits in that row's group. The menu opens from the collapsed rail's avatar too, so
             // Admin stays reachable with the panel collapsed.
-            ...(me.data?.role === 'ADMIN'
+            ...(isAdmin
               ? [
                   {
                     key: 'admin',
                     icon: <TeamOutlined />,
-                    label: t('common.navAdmin'),
+                    textValue: t('common.navAdmin'),
+                    label: (
+                      <span className="tp-account-appearance-label">
+                        <span>{t('common.navAdmin')}</span>
+                        {unansweredFeedback ? <span className="settings-nav-count">{unansweredFeedback}</span> : null}
+                      </span>
+                    ),
                     onSelect: () => navigate('/admin'),
                   },
                 ]
@@ -1480,23 +1499,26 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
             <button
               type="button"
               className={`tp-user-trigger ${accountMenuOpen ? 'open' : ''}`}
-              aria-label={`${t('common.accountMenu', { name: team?.name || me.data?.name || me.data?.email || t('settings.groupProfile') })}${switcher.waitingElsewhere ? '. Something is waiting on you in another account' : ''}`}
+              aria-label={`${t('common.accountMenu', { name: team?.name || me.data?.name || me.data?.email || t('settings.groupProfile') })}${switcher.waitingElsewhere ? '. Something is waiting on you in another account' : switcher.waitingHere ? '. Something is waiting on you' : ''}${unansweredFeedback ? `. ${t('admin.navUserFeedback')}: ${unansweredFeedback}` : ''}`}
             >
               {/* Whose account this is: the person in their own, the team while in one (docs/mocks/team-accounts 1). */}
-              {team ? (
-                <AccountMark account={team} size={32} />
-              ) : (
-                <Avatar
-                  size={32}
-                  src={avatar.data}
-                  icon={<UserOutlined />}
-                  style={{ background: 'var(--brand)', flex: 'none' }}
-                />
-              )}
+              <span className="tp-user-mark">
+                {team ? (
+                  <AccountMark account={team} size={32} />
+                ) : (
+                  <Avatar
+                    size={32}
+                    src={avatar.data}
+                    icon={<UserOutlined />}
+                    style={{ background: 'var(--brand)', flex: 'none' }}
+                  />
+                )}
+                {unansweredFeedback ? <span className="tp-user-feedback-dot" aria-hidden /> : null}
+              </span>
               {(team || me.data) && (
                 <span className="tp-user-name">{team?.name || me.data?.name || me.data?.email}</span>
               )}
-              {switcher.waitingElsewhere && <span className="account-dot" data-elsewhere="" aria-hidden />}
+              {(switcher.waitingElsewhere || switcher.waitingHere) && <span className="account-dot" data-elsewhere="" aria-hidden />}
             </button>
           }
         />

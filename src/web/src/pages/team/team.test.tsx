@@ -29,6 +29,7 @@ beforeEach(() => {
   reads = {
     '/accounts': [OWN, acme('OWNER')],
     '/workspaces': [],
+    '/account/join-link': { link: null },
     '/account/members': { members: [member(ME, 'Hailong', 'MEMBER'), member(MEI, 'Mei', 'OWNER')], invites: [] },
     '/sessions?view=all&limit=1&scope=team': [],
     '/sessions?view=all&limit=5&scope=team': [],
@@ -82,7 +83,17 @@ describe('Get started', () => {
     await draw(<GetStartedPage />, team('OWNER'));
     expect(lines()).toEqual([['Invite people', 'To do'], ['Set up a workspace', 'To do'], ['Share the first work', 'To do']]);
     expect(button('New session')!.disabled).toBe(true);
-    await press(button('Invite people'));
+    // The link is made by the first press of Copy link, and the same from then on.
+    const copied: string[] = [];
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: async (value: string) => { copied.push(value); } } });
+    write = () => ({ link: 'https://orbit.test/join#s3cret' });
+    expect(text()).not.toContain('/join#');
+    await press(button('Copy link'));
+    await press(button('Copy link'));
+    expect(written()).toEqual([['/account/join-link', {}]]);
+    expect(copied).toEqual(['https://orbit.test/join#s3cret', 'https://orbit.test/join#s3cret']);
+    expect(text()).toContain('https://orbit.test/join#s3cret');
+    await press(button('Invite by email'));
     expect(address()).toBe('/invite');
   });
 

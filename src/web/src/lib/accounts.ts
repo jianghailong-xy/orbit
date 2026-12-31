@@ -20,7 +20,12 @@ export interface Account {
   memberCount: number;
   /** How many answers wait on this person there. */
   waitingCount: number;
+  /** How many people ask to join it, for its owners and admins. */
+  joinRequests?: number;
 }
+
+/** What waits on this person in an account: its conversations, and the people who ask to join it. */
+export const waitingIn = (account: Account): number => account.waitingCount + (account.joinRequests ?? 0);
 
 export const ACCOUNT_HEADER = 'x-orbit-account';
 

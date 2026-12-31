@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { QueuedMergeDto } from '@orbit/shared';
 import type { Runner } from './TasksSidePanel';
 import { ToastViewport } from './ToastViewport';
 import { clearToasts } from '../lib/toastStore';
@@ -78,9 +79,10 @@ const server: {
   mergeTarget: string | null;
   mergeError: string | null;
   mergeTargets: string[];
+  queuedMerge: QueuedMergeDto | null;
 } = {
   commitStatus: null, commitError: null, commitResultMessage: null, worktreeDirty: true,
-  mergeStatus: null, mergeTarget: null, mergeError: null, mergeTargets: [],
+  mergeStatus: null, mergeTarget: null, mergeError: null, mergeTargets: [], queuedMerge: null,
 };
 
 const sessionRow = () => ({
@@ -116,6 +118,7 @@ const sessionDetail = () => ({
   mergeTarget: server.mergeTarget,
   mergeError: server.mergeError,
   mergeTargets: server.mergeTargets,
+  queuedMerge: server.queuedMerge,
 });
 
 class FakeEventSource {
@@ -179,6 +182,7 @@ beforeEach(() => {
   server.mergeTarget = null;
   server.mergeError = null;
   server.mergeTargets = [];
+  server.queuedMerge = null;
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
   vi.stubGlobal('EventSource', FakeEventSource);
   apiMock.mockReset();
@@ -456,5 +460,26 @@ describe('a merge conflict toast', () => {
     await act(async () => card.querySelector<HTMLElement>('.toast-reason')!.click());
     await waitForUi(() => expect(mounted().querySelector('.wt-bar')).not.toBeNull());
     expect(resumeMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('a merge into a held branch', () => {
+  it('reads its place in the line instead of saying it is merging', async () => {
+    server.worktreeDirty = false;
+    server.mergeTargets = ['main'];
+    mergeMock.mockImplementation(async () => {
+      server.queuedMerge = {
+        holdId: 'H', branch: 'main', holdState: 'HELD', heldFor: { projectId: 'P', candidateId: 'C', title: 'Implement team accounts', private: false },
+        heldUntil: '2026-12-30T08:36:00.000Z', position: 2, sourceSha: '13364a0ffffffff', newerCommits: 0, queuedAt: '2026-12-30T06:44:00.000Z',
+        requestedBy: 'USER', skippedAt: null, skippedReason: null, mayNeedRecheck: false, actions: { cancel: true, includeNewer: false },
+      };
+      return { outcome: 'QUEUED_BEHIND_HOLD' } as never;
+    });
+    await mountWorkspace();
+    const merge = [...mounted().querySelectorAll<HTMLButtonElement>('.wt-bar button')].find((button) => button.textContent === 'Merge to main');
+    await act(async () => merge!.click());
+    await waitForUi(() => expect(mounted().querySelector('.wt-bar')?.textContent).toContain('Merge queued · #2'));
+    expect(mounted().querySelector('.wt-bar')?.textContent).not.toContain('Merging');
+    expect(toastStatus()).toBeFalsy();
   });
 });

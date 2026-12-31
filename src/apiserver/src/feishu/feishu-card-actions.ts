@@ -117,6 +117,8 @@ function asksToRemember(click: { value: Json; formValue: Json }): boolean {
  *     web app's `QuestionAnswers`) go with an allow, as the web app's question form sends them;
  *   - an approval answered elsewhere, whose turn ended, or that is not this account's: `Already answered in Orbit.`,
  *     and the card is drawn as it stands — the same answer whether the approval exists or not;
+ *   - in a team, a session the member no longer sees: the same words, and the card is drawn closed with nothing of the
+ *     session on it;
  *   - otherwise the decision, exactly what the web app's decision route writes, recorded as FEISHU with the clicker's
  *     open_id and the card's message_id; the toast says what was decided and the card is drawn in place.
  *
@@ -176,9 +178,11 @@ export class FeishuCardActions implements OnModuleInit {
       where: { id: approvalId, session: { ownerId: actor.ownerId } },
       select: { id: true, sessionId: true, toolName: true, input: true },
     });
-    // In a team, nor does a session the member no longer sees, whose card is not drawn again either.
+    // In a team, so is one whose session the member no longer sees, and its card is drawn with nothing of the session on it.
     if (approval && (await hiddenWork(this.prisma, feishuViewerOf(actor), [approval.sessionId])).size > 0) {
-      return { toast: { type: 'info', content: replies.stale } };
+      const target = messageId ? await this.transport.target(actor.ownerId, actor.actorId) : null;
+      const card = target && messageId ? await this.transport.withholdCard(target, messageId) : null;
+      return { toast: { type: 'info', content: replies.stale }, ...(card ? { card: { type: 'raw', data: card } } : {}) };
     }
     // Allow once and Deny answer a tool permission; the form answers the agent's question; nothing answers the rest.
     if (approval && approvalClass(approval.toolName) !== (answering ? 'question' : 'tool')) {

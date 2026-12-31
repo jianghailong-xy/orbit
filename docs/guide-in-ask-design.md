@@ -585,6 +585,9 @@ removes the only scrubbing Ask has. The sent card shows the text as it was sent.
   and its status, in the task start card's shape (owner, 2026-12-30, in place of a line under the title). Every admin
   sees that there is one and whose it is; its title and link are for its owner, who alone can open it.
 - **There is no Create task** (owner, 2026-12-30): the sessions are the work. A task made before that stays listed.
+- Starting a session from a New report moves it to Planned (owner, 2026-12-31), as an update with no note by the admin who
+  started it, so the sender hears of it. A report in any other status stays as it is, and so does one an admin moved back
+  to New until another session is started from it.
 - A session that is merged or completed does not change the report's status, which the sender reads.
 - Only an admin signed in: no access token, and no session acting for them may write, delete or record a session. Images are read
   through the report, so an admin reaches none of the sender's other files.
@@ -599,8 +602,8 @@ how far it is and change the status, and the sender hears of it in their assista
 - **The sender** has a red dot on ✦ and the update as the first line of the panel, one line per report, until its card has
   been on screen; opening the panel alone does not read it. ◷ and its rows carry the dot too. Reading is per person, so it
   clears on every device (`POST /help/ask/:id/feedback/:feedbackId/updates/:updateId/read`). The stream's
-  `feedback.updates_changed` makes the dot live; `GET /help/ask/updates` is what it reads, and it is read again every five
-  minutes, because a stream opened in a team account does not carry a person's own events.
+  `feedback.updates_changed` makes the dot live, on a stream opened in a team account too (docs/team-design.md §8.2);
+  `GET /help/ask/updates` is what it reads, and it is read again every five minutes in case an event was missed.
 - **The sender's card** (board 12): the report's title, its status, and the updates with the newest first and a red dot on
   each unread one. Once all are read only the newest shows, the others behind "N earlier updates". It names nobody: who
   wrote an update is on the admins' page. "Did this answer it?" is not asked under a sent report.
@@ -617,6 +620,24 @@ how far it is and change the status, and the sender hears of it in their assista
   because the token is in the transcript. Attaching the report again gives a new one. Agents may add 20 updates a day to a report.
 - **No confirmation card** (owner, 2026-12-30): the update is sent at once. That the agent writes only when asked, and no
   names, code or internal links, is an instruction to it and not enforced.
+- **Asked in words** (owner, 2026-12-31; `HelpAskFeedbacks.reported`). "How is the 409 I reported going?" gets an answer in
+  any of the person's conversations; until then the model knew only which cards of the same conversation were sent.
+  - *What it is given,* in `<orbit_feedback_reports>`: the ten of the person's own reports with the latest activity (sent or
+    updated) and how many there are in all. Each has its kind, title, first 400 characters, link, when it was sent, status,
+    and three newest updates (note, status, time): the newest is often only a follow-up to the one before. The reports
+    are chosen by who sent them and not by the account they ask in. With none, the block says so.
+  - *What it is not given:* who wrote an update, whether an agent did, and the sessions or task made from the report.
+  - *How it answers,* said in the block itself, next to the reports: from the status and
+    the updates, with when they were written and a link to the conversation the report was sent from, whose card has
+    them all. With no update it says that nobody has answered yet. It guesses no cause or date, and for "planned" it
+    says neither that work has begun nor that it has not. When it cannot tell which report is meant, it asks.
+  - *The same problem again* (`proposalRules`): it says where the report stands and asks whether to send what is
+    new. A second card comes only when the person says so, or at once when a resolved problem is back.
+  - *Reading:* an answer does not mark an update as read; only the card on screen does.
+  - *A token or an acting session* that asks gets no block, as it gets no card: a token with `sessions:write` alone may ask
+    and may not read these cards.
+  - *The link* is a button under the answer. The web took every `orbit:/help/…` link for an article; `/help/questions` is not one.
+  - *A deleted update* leaves the block, but an earlier answer that quoted it stays in its conversation. Accepted.
 - **Not in this version:** the sender answering an update, phone notifications and email. The native apps had
   no assistant then; since 2026-12-30 their feedback cards show updates too.
 
@@ -643,7 +664,8 @@ report to an admin, a GitHub copy, native clients (they have no Ask).
 
 **What proves it.** A pg spec (`help-ask-feedback.pg.spec.ts`): two presses at once keep one report and make no task;
 every admin reads and answers it, and a member, a token and an acting session are refused; an image from outside the
-Ask is refused, and one outside the report is not served; a session is recorded once and leads back to
+Ask is refused, and one outside the report is not served; an answer is made from the asker's own reports, in a team too, without
+who wrote an update; a session is recorded once, moves a New report to Planned and leads back to
 its report; the report reaches the agent of an admin and nobody else's; both limits refuse; a report cannot leave its fence; a pasted key is removed. Unit tests: a broken or cut-off proposal. Web tests: the card's states. Test-set conversations (§4.1): a
 vague bug is asked about, a complete one gets its card at once, a report holds nothing the person or the account did
 not say, and a how-to question gets no card.
@@ -674,7 +696,7 @@ comes after stage 0 (§8 Q5).
 |---|---|
 | A wrong diagnosis (§1) | The test set and its pass mark (§4.1) before stage 1 ships; a fixed cause where one is classified (§4.2); citations; Still stuck one click away. |
 | Prompt injection | Session titles, raw errors, task titles and page text already enter the prompt. Today the worst result is a bad link; with stage 2 it would be a convincing card. The model only picks an action kind and an object id, and the server writes the card (§4.3). |
-| Data leaving the deployment | Ask already sends machine, workspace and session names, raw upstream error text and the images a person attaches to DeepSeek, and every follow-up replays the whole conversation. Stage 1 swaps raw errors for classified causes. Stage 3 output is redacted on the runner and shown to the person before it is sent. The admin hand-off is scrubbed the way the GitHub report is. The "what it sees" copy in the Ask pane is updated at each stage. |
+| Data leaving the deployment | Ask already sends machine, workspace and session names, raw upstream error text, the images a person attaches, and their own feedback reports with the admins' updates (§4.9) to DeepSeek, and every follow-up replays the whole conversation. Stage 1 swaps raw errors for classified causes. Stage 3 output is redacted on the runner and shown to the person before it is sent. The admin hand-off is scrubbed the way the GitHub report is. The "what it sees" copy in the Ask pane is updated at each stage. |
 | The model asks for the wrong thing, or never stops (stage 4) | Arguments are validated on the server and a bad one returns a plain error to the model; 8 lookups and one time limit per answer; one pending card per Ask; the lookup test set. |
 | Text in a lookup's result carries instructions (stage 4) | Results are marked as data. The worst a planted instruction can do is read more of the person's own data into their own answer, or file a card the server words and the person can dismiss. |
 | Cost on the server's key | The rate limit (stage 0); fixed answers for classified causes need no model call (stage 1). |

@@ -1509,6 +1509,22 @@ button.toast--pill:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: -2px;
 }
+/* The avatar, with an administrator's blue dot on its corner while user feedback waits for an answer. */
+.tp-user-mark {
+  position: relative;
+  display: flex;
+  flex: none;
+}
+.tp-user-feedback-dot {
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--brand);
+  box-shadow: 0 0 0 2px var(--bg-sunken);
+}
 .tp-user-name {
   flex: 1;
   min-width: 0;
@@ -1866,6 +1882,10 @@ button.toast--pill:focus-visible {
     top: 4px;
     right: 2px;
     box-shadow: 0 0 0 2px var(--bg-sunken);
+  }
+  /* That amber dot takes the avatar's corner on the rail, so the blue one gives way to it. */
+  .app-nav.collapsed .tp-user-trigger:has(.account-dot) .tp-user-feedback-dot {
+    display: none;
   }
   /* The rail keeps the footer narrow: the guide's ✦ over the avatar, which stays in the bottom corner. */
   .app-nav.collapsed .tp-user {
@@ -35226,6 +35246,17 @@ td > .routing-report-tier + .model-routing-flag {
 .mck-result-text strong {
   color: var(--text-1);
   font-weight: 600;
+}
+/* Under a BRANCH_HELD line: what a push anyway costs, and its button. */
+.mck-push-anyway {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-width: 520px;
+  margin: 2px 0 10px 20px;
+  color: var(--text-2);
+  font-size: 12px;
 }
 /* Under a GIT_IDENTITY_MISSING line: the name and email to save to that repository's .git/config. */
 .mck-identity {

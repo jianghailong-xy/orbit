@@ -15,6 +15,8 @@
 .user-feedback-rows > .admin-signin-error { margin: 16px 8px; }
 .user-feedback-empty { margin: 0; padding: 28px 16px; color: var(--text-3); text-align: center; }
 .user-feedback-row { display: flex; flex-direction: column; justify-content: center; gap: 3px; min-height: 64px; box-sizing: border-box; padding: 8px; border-bottom: 1px solid var(--bg-hover); border-radius: 6px; color: var(--text-1); text-decoration: none; }
+/* Clear of the group's heading, which stays at the top, when the arrow keys bring the row into view. */
+.user-feedback-row { scroll-margin-top: 34px; }
 .user-feedback-row:hover { background: var(--bg-hover); color: var(--text-1); }
 .user-feedback-row[aria-current] { background: var(--brand-tint); border-bottom-color: transparent; }
 .user-feedback-row[aria-current]:hover { background: var(--brand-tint-hover); }

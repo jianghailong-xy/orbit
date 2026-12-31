@@ -116,6 +116,8 @@ export const ADMINS: readonly string[] = [
   'POST /account-secrets/grants/:id/revoke',
   'POST /account/move-requests/:id/approve',
   'POST /account/move-requests/:id/decline',
+  'POST /account/join-requests/:id/approve',
+  'POST /account/join-requests/:id/decline',
   'POST /runners/device/:userCode/approve',
   'POST /runners/device/:userCode/deny',
   'POST /integrations/feishu/chats/confirm',
@@ -135,6 +137,11 @@ export const ADMINS: readonly string[] = [
   'PUT /services/:id/secrets/:name',
   'DELETE /services/:id/secrets/:name',
   'POST /previews/grant',
+  'POST /projects/:id/landings/:candidateId/hold',
+  'POST /landing-holds/:id/approve',
+  'POST /landing-holds/:id/decline',
+  'POST /landing-holds/:id/extend',
+  'POST /landing-holds/:id/merge-first',
 ];
 
 /** An agent is refused these too, and a team asks for no one member there: why. */
@@ -160,6 +167,10 @@ export const ANY_MEMBER: ReadonlyArray<{ why: string; routes: readonly string[] 
       'POST /sessions/:id/run-now',
       'POST /sessions/:id/start-anyway',
     ],
+  },
+  {
+    why: "gives a branch back to everybody: an admin's, and also the one's in charge of the project that holds it (projects/landing-hold-access.pg.spec.ts)",
+    routes: ['POST /landing-holds/:id/release'],
   },
   {
     why: "makes a chat of the presser's own, or hands a failed sync to one",

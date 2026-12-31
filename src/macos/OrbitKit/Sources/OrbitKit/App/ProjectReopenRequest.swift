@@ -45,27 +45,35 @@ public enum ProjectReopenCopy {
     public static var openProject: String { en.openProject }
     public static var foot: String { en.foot }
 
-    /// "↺ Reopened “Share to Orbit” · Nov 23 14:02", as the web folds an answered card. The server writes the
-    /// project's title into the request's own (`Reopen project “<title>”?`).
+    /// "↺ Reopened “Share to Orbit” · Nov 23 14:02", as the web folds an answered card.
     public static func reopenedLine(_ request: OwnerRequest, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        "↺ " + reopened(request, l10n: l10n)
+    }
+
+    /// An answered card's one line on a phone, after its icon: the project, and how it was answered.
+    /// "Reopened “Share to Orbit” · Nov 23 14:02" / "Reopen project “Share to Orbit”? · Declined: “Not now”".
+    public static func phoneLine(_ request: OwnerRequest, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        request.state == .done ? reopened(request, l10n: l10n)
+            : "\(OwnerRequests.displayTitle(request, l10n: l10n)) · \(outcomeLine(request, l10n: l10n))"
+    }
+
+    /// The server writes the project's title into the request's own (`Reopen project “<title>”?`).
+    private static func reopened(_ request: OwnerRequest, l10n: OrbitL10n) -> String {
         var title = request.title
         if title.hasPrefix("Reopen project “"), title.hasSuffix("”?") {
             title = String(title.dropFirst("Reopen project “".count).dropLast(2))
         }
         guard let at = request.resolvedAt, let date = RelativeTime.parse(at) else {
-            return "↺ " + l10n.t(OrbitL10n.Projects.reopenReopened, ["title": .text(title)])
+            return l10n.t(OrbitL10n.Projects.reopenReopened, ["title": .text(title)])
         }
-        return "↺ " + l10n.t(OrbitL10n.Projects.reopenReopenedAt, [
-            "title": .text(title),
-            "time": .text("\(monthDay(date, l10n)) \(clock(date, l10n))"),
-        ])
+        return l10n.t(OrbitL10n.Projects.reopenReopenedAt, ["title": .text(title), "time": .text(when(date, l10n))])
     }
 
-    /// "DONE since Nov 18" / "Cancelled since Nov 18".
+    /// "Done since Nov 18" / "Cancelled since Nov 18".
     public static func settledLine(status: String?, settledAt: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let cancelled = status == "CANCELLED"
         guard let settledAt, let date = RelativeTime.parse(settledAt) else {
-            return l10n.t(cancelled ? OrbitL10n.Common.statusCancelled : OrbitL10n.Projects.projectStatusTagDone)
+            return l10n.t(cancelled ? OrbitL10n.Common.statusCancelled : OrbitL10n.Common.statusDone)
         }
         return l10n.t(cancelled ? OrbitL10n.Projects.reopenCancelledSince : OrbitL10n.Projects.reopenDoneSince,
                       ["date": .text(monthDay(date, l10n))])
@@ -96,7 +104,7 @@ public enum ProjectReopenCopy {
                 return l10n.t(OrbitL10n.Projects.reopenOutcomeReopened)
             }
             return l10n.t(OrbitL10n.Projects.reopenOutcomeReopenedAt,
-                          ["time": .text("\(monthDay(date, l10n)) \(clock(date, l10n))")])
+                          ["time": .text(when(date, l10n))])
         case .expired: return l10n.t(OrbitL10n.Sessions.ownerRequestExpiredUnanswered)
         case .withdrawn:
             let note = request.resolutionNote?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -106,6 +114,8 @@ public enum ProjectReopenCopy {
         }
     }
 
+    /// "Nov 23 14:02": when a card was answered.
+    static func when(_ date: Date, _ l10n: OrbitL10n) -> String { "\(monthDay(date, l10n)) \(clock(date, l10n))" }
     private static func monthDay(_ date: Date, _ l10n: OrbitL10n) -> String {
         l10n.formatDate(date, template: "MMMd")
     }

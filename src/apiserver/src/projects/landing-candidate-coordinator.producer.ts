@@ -7,8 +7,9 @@ import {
   CoordinatorDeliveryService,
   type CoordinatorDeliveryOutcome,
 } from './coordinator-delivery.service';
-import { landingCandidateDeclinedFact, type WakeFact } from './coordinator-wake';
+import { landingCandidateDeclinedFact, landingHoldSuggestedFact, type WakeFact } from './coordinator-wake';
 import type { WakeAuthorization, WakeAuthorizer } from './coordinator-wake.service';
+import { holdSuggestionFor } from './landing-hold';
 
 /** The project disappeared between the committed decline and the wake's authorization. */
 export const LANDING_CANDIDATE_WAKE_PROJECT_GONE = 'PROJECT_GONE';
@@ -101,6 +102,15 @@ export class LandingCandidateCoordinatorProducer {
   ): Promise<CoordinatorDeliveryOutcome | null> {
     const fact = await this.declinedFactFor(candidateId, declineReason, declineReasonKind);
     return fact ? this.deliveries.queue(fact, this.authorize) : null;
+  }
+
+  /**
+   * `LANDING_HOLD_SUGGESTED`: a landing's checks started over because its branch moved, for the second time or later. Its
+   * coordinator is told once that it may ask for a hold; nothing asks for it (docs/landing-hold-design.md R2).
+   */
+  async afterStartedOver(candidateId: string): Promise<CoordinatorDeliveryOutcome | null> {
+    const suggestion = await holdSuggestionFor(this.prisma, candidateId);
+    return suggestion ? this.deliveries.queue(landingHoldSuggestedFact(suggestion), this.authorize) : null;
   }
 
   readonly authorize: WakeAuthorizer = async (fact, claim): Promise<WakeAuthorization> => {

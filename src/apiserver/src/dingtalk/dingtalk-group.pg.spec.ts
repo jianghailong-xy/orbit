@@ -3,8 +3,8 @@
  * `scripts/run-pg-spec.sh` migrates from empty, the production apiserver (`build/main.js`) and the fake DingTalk
  * (test-support/). "Rule N" is a safety rule of docs/feishu-bot-design.md §8.3. What it is held to:
  *
- *   (1) rule 1: only the owner's `connect` makes a link, which only the owner reads; until it is confirmed the group starts
- *       nothing; it is confirmed once, in time, by the account itself: not by another account, and not with a PAT;
+ *   (1) rule 1: only the owner's `connect` makes a link, which only the owner reads; while there is no telling
+ *       in which workspace, the group starts nothing before it is confirmed; it is confirmed once, in time, by the account itself: not by another account, and not with a PAT;
  *   (2) rule 2: a group's session runs in the workspace and permission mode the owner chose, whatever a message says;
  *   (3) rule 3: what a group's session asks goes to the owner's own chat and never to the group;
  *   (4) rule 4: the group reads the turn's last words alone, with no link and without a word of Orbit;
@@ -13,7 +13,9 @@
  *   (7) only the people the owner allowed, inside the owner's organization, start or continue anything;
  *   (8) a quote continues the quoted message's session, known by its id alone; any other quote reaches nothing;
  *   (9) an answer goes to the chat that asked, one to a message sent again after a failure too;
- *   (10) a group the bot is gone from is switched off by the send that finds out, and only `connect` brings it back;
+ *   (10) a group the bot is gone from is switched off by the send that finds out, and the next mention there switches it on as it was;
+ *   (18) a group nobody connected is open from its first mention, by the organization's people alone, in Plan mode; its owner is told
+ *       once, and one the owner switched off or removed stays so;
  *   (11) a message handled twice does everything once, and one whose answer a ban holds back does not hold up the group;
  *   (12) a group confirmed with a session follows it alone: every message goes to it, an ended one runs again, `/new` and another
  *       session's quote are refused, nobody but the owner instructs it unless allowed; what no chat asked is answered in the
@@ -22,7 +24,9 @@
  *       only when the bot is in it;
  *   (14) `/switch` with a link, from the owner alone, has a connected group follow that session, instructed by nobody else until allowed;
  *   (15) nothing reaches another account's group, and no log line has a ticket or a message's words;
- *   (16) a picture starts and continues a session as words do; one that cannot be fetched is refused without a word of Orbit.
+ *   (16) a picture starts and continues a session as words do; one that cannot be fetched is refused without a word of Orbit;
+ *   (17) `/help` and `help` from someone allowed are answered with what can be sent in that kind of group, and start nothing; under a
+ *       quote or with a picture the bare word goes to the session.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/dingtalk/dingtalk-group.pg.spec.ts
  */
@@ -39,7 +43,7 @@ import { PAT_SCOPES, PatService } from '../auth/pat.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { DingTalkClient } from './dingtalk-client';
 import { DINGTALK_DIRECT_REPLIES as DIRECT, dingtalkSessionId } from './dingtalk-direct.service';
-import { DINGTALK_GROUP_REPLIES as SAYS, DINGTALK_MAKE_GROUP_REPLIES as MAKES, DingTalkGroupService } from './dingtalk-group.service';
+import { DINGTALK_GROUP_OPENED as OPENED, DINGTALK_GROUP_REPLIES as SAYS, DINGTALK_MAKE_GROUP_REPLIES as MAKES, DingTalkGroupService } from './dingtalk-group.service';
 import { renderGroupMessage } from './dingtalk-outbox';
 import { CREATE_GROUP_PATH, CREATE_TEMPLATE_GROUP_PATH, SEND_TO_GROUP_PATH, SEND_TO_USERS_PATH } from './dingtalk-protocol';
 import { DINGTALK_IMAGE_REFUSALS } from './dingtalk-images';
@@ -113,7 +117,7 @@ test('DingTalk: a connected group starts and continues sessions, within what its
   const allIdle = () => sql.query(`UPDATE session SET turn_state = NULL WHERE id IN (SELECT session_id FROM dingtalk_thread WHERE is_group)`);
 
   await t.test('(1) rule 1: the owner alone connects a group, on a page of Orbit, once per link', async () => {
-    await refused(SAYS.notConnected, () => mention(alice, 'Fix the export bug'));
+    await refused(SAYS.noWorkspace, () => mention(alice, 'Fix the export bug'));
     await refused(SAYS.strangerConnect, () => mention(alice, 'connect', BOB));
     await refused(SAYS.strangerConnect, () => mention(alice, 'connect', { staffId: null }));
     await refused(SAYS.outside, () => mention(alice, 'connect', { over: { senderCorpId: 'corp-2' } }));
@@ -127,7 +131,7 @@ test('DingTalk: a connected group starts and continues sessions, within what its
     assert.match(chat.sent().at(-1)!, /the group “Release https:\/\/evil\.example train”.*\[Open in Orbit\]\(https:\/\/orbit\.example\/settings\/integrations\/dingtalk\/connect-group\?ticket=/s);
     assert.equal(inGroup(), SAYS.connectSent);
     const ticket = await connect(alice);
-    await refused(SAYS.notConnected, () => mention(alice, 'Fix the export bug'));
+    await refused(SAYS.noWorkspace, () => mention(alice, 'Fix the export bug'));
 
     const page = (await chats(alice, 'GET', undefined, `?ticket=${ticket}`)).json;
     assert.deepEqual([page.routes, page.pending.chatName, page.pending.connected], [[], 'Release train', false]);
@@ -239,7 +243,7 @@ test('DingTalk: a connected group starts and continues sessions, within what its
     const request = fake.requestsTo(SEND_TO_GROUP_PATH).at(-1)!.body;
     assert.deepEqual([request.robotCode, request.openConversationId, request.msgKey], [alice.clientId, GROUP, 'sampleMarkdown']);
     assert.equal(chat.sent().length, direct, 'and the owner’s chat reads no reply of it');
-    assert.equal(chat.started(GROUP).at(-1), `**${title}**\n\n${DIRECT.started(null)}`, 'nor is it told what the session runs on');
+    assert.equal(chat.started(GROUP).at(-1), `**${title}**\n\n${DIRECT.started}`);
     await idle(mine);
 
     // A failure: only that, and the way to the session; who pays for what is the owner's.
@@ -384,10 +388,10 @@ test('DingTalk: a connected group starts and continues sessions, within what its
       .map((f) => [f.mimeType, f.turn?.content]);
     const sessionId = await starts('', { over: picture('shot') });
     const key = await answers(sessionId, 'A chart.');
-    const next = await mention(alice, '', { quote: key, over: richText({ text: 'And this?' }, { image: 'shot' }) });
+    const next = await mention(alice, '', { quote: key, over: richText({ text: '@Orbitd' }, { text: '\n' }, { image: 'shot' }, { text: '\n' }, { text: 'And this?' }) });
     assert.deepEqual([next.decision, next.sessionId], ['QUOTED', sessionId]);
     assert.deepEqual(await files(sessionId), [['image/png', ''], ['image/png', 'And this?']]);
-    const fresh = await starts('', { over: richText({ text: '/new' }, { image: 'shot' }) });
+    const fresh = await starts('', { over: richText({ text: '@Orbitd' }, { text: ' /new' }, { image: 'shot' }) });
     assert.deepEqual(await files(fresh), [['image/png', '']]);
 
     const kept = await db.attachment.count();
@@ -432,6 +436,25 @@ test('DingTalk: a connected group starts and continues sessions, within what its
     assert.match(trashed.answer!, /^Your message was not sent: /);
     assert.doesNotMatch(trashed.answer!, /orbit/i);
     await allIdle();
+  });
+
+  await t.test('(17) /help says what can be sent in the group, and starts nothing', async () => {
+    const s = await starts('Something to quote', BOB);
+    const key = await answers(s, 'Quote me.');
+    for (const [text, o] of [['/help', BOB], ['/Help', {}], ['Help', BOB], ['/help', { ...BOB, quote: key }], ['/help', { quote: 'sent-unknown' }]] as const) {
+      await refused(SAYS.help, () => mention(alice, text, o));
+    }
+    assert.equal(inGroup(), SAYS.help);
+    await refused(SAYS.notAllowed, () => mention(alice, '/help', { ...BOB, over: { senderCorpId: 'corp-2' } }));
+    assert.deepEqual((await mention(alice, 'help', { ...BOB, quote: key })).sessionId, s, 'under a quote the bare word is the session’s');
+    fake.files.set('asked', { status: 200, contentType: 'image/png', body: PNG });
+    for (const row of [
+      await mention(alice, '/help me fix the build', BOB),
+      await mention(alice, '', { over: richText({ text: '@Orbitd' }, { text: ' help' }, { image: 'asked' }) }),
+    ]) {
+      assert.equal(row.decision, 'START');
+      await allIdle();
+    }
   });
 
   await t.test('(9) an answer goes to the chat that asked, one to a message sent again after a failure too', async () => {
@@ -499,7 +522,12 @@ test('DingTalk: a connected group starts and continues sessions, within what its
     const on = await chats(alice, 'PATCH', { enabled: true }, `/${(await route()).id}`);
     assert.deepEqual([on.status, on.json.code], [409, DINGTALK_CHAT_BOT_REMOVED]);
 
-    await refused(SAYS.notConnected, () => mention(alice, 'I am back', BOB));
+    // Added back, it is as the owner set it up: the mention that shows it is there is taken.
+    const { id: _, enabled: _e, disabledReason: _d, people: _p, sessionsToday: _s, ...settings } = await route();
+    assert.equal((await mention(alice, 'I am back', BOB)).decision, 'START');
+    const { enabled, disabledReason, ...now } = await route();
+    assert.deepEqual([enabled, disabledReason, { ...now, id: undefined, people: undefined, sessionsToday: undefined }], [true, null, { ...settings, id: undefined, people: undefined, sessionsToday: undefined }]);
+    await allIdle();
     const ticket = await connect(alice);
     assert.equal((await chats(alice, 'GET', undefined, `?ticket=${ticket}`)).json.pending.connected, true);
     const back = await chats(alice, 'POST', { ...choice, ticket, maxConcurrentSessions: 50, sessionsPerDay: 500 }, '/confirm');
@@ -599,6 +627,9 @@ test('DingTalk: a connected group starts and continues sessions, within what its
 
     // It starts nothing, and reaches no other session.
     await refused(SAYS.followsOne, () => here('/new Something else'));
+    // (17)
+    for (const text of ['/help', 'help']) await refused(SAYS.helpFollowing, () => here(text));
+    await refused(SAYS.helpFollowing, () => here('/help', { quote: key }));
     const elsewhere = await db.dingTalkMessage.create({ data: { id: randomUUID(), appId: alice.appId, conversationId: F, sessionId: randomUUID(), messageKey: `old-${RUN}`, postedAt: new Date() } });
     await refused(SAYS.followsAnother, () => here('go on', { quote: elsewhere.messageKey! }));
     await refused(SAYS.notAllowed, () => here('let me in', BOB));
@@ -737,7 +768,6 @@ test('DingTalk: a connected group starts and continues sessions, within what its
     };
     const one = await elsewhere(alice, 'First matter');
     const two = await elsewhere(alice, 'Second matter', { ended: true });
-    await refused(SAYS.notConnected, () => here(`/switch ${link(one)}`));
 
     // A group that starts sessions, where everyone may.
     const ticket = await connect(alice, { chat: W, over: { conversationTitle: 'Switching' } });
@@ -783,11 +813,107 @@ test('DingTalk: a connected group starts and continues sessions, within what its
     await allIdle();
   });
 
-  await t.test('(15) nothing reaches another account’s group, and nothing secret is logged', async () => {
+  await t.test('(15) the owner asks the session’s agent for a group: made once, and nobody else’s words make one', async () => {
+    const ask = (sessionId: string, name?: string) => chat.runner('POST', '/chat-group', { name }, { 'x-orbit-session-id': uuidToBase62(sessionId) });
+    const refusedIn = async (sessionId: string) => {
+      const answer = await ask(sessionId);
+      assert.deepEqual([answer.status, answer.json.code], [403, 'CHAT_GROUP_NOT_ASKED'], answer.text);
+    };
+    const asked = () => fake.requests.filter((r) => r.path.startsWith(`${CREATE_GROUP_PATH}?`)).length;
+    const before = asked();
+    /** Where the turn was answered, once the answer is there: while one of another session is on its way, the owner's next words start a session. */
+    const chatOfTurn = async (turnId: string) => {
+      const { id, conversationId } = await until('the reply', () => db.dingTalkOutbox.findFirst({ where: { turnId } }));
+      await chat.settled(id, 'SENT');
+      return conversationId;
+    };
+
+    // The opening asks, without a template: the group is there, and the bot is not in it yet.
+    const s = (await dm(alice, '/new Watch the release, and make a group for it')).sessionId!;
+    const opening = await chat.firstTurn(s);
+    fake.nextGroupSends.push({ status: 400, body: JSON.stringify({ code: 'resource.not.found', message: 'no such robot in the group' }) });
+    await chat.runTurn(s, opening, 'The group is there.', undefined, {}, async () => {
+      for (const name of ['Release watch', 'Another name']) {
+        const answer = await ask(s, name);
+        assert.deepEqual([answer.status, answer.json], [200, {
+          ok: true, platform: 'DINGTALK', group: { name: 'Release watch', state: 'BOT_PENDING' }, message: MAKES.madeWithoutBot('Release watch'),
+        }], answer.text);
+      }
+    });
+    assert.equal(asked() - before, 1);
+    assert.equal(await chatOfTurn(opening), alice.chat);
+    await idle(s);
+    await refusedIn(s);
+
+    // A later message asks: the bot is in the group at once, and the answer still goes where it was asked for.
+    const two = (await dm(alice, '/new Second watch')).sessionId!;
+    await answers(two, 'Watching.');
+    await idle(two);
+    await chat.age(alice, 60);
+    const row = await dm(alice, 'Make a group for it');
+    assert.equal(row.sessionId, two);
+    await chat.runTurn(two, row.turnId!, 'It is there.', undefined, {}, async () => {
+      assert.deepEqual((await ask(two, 'Second')).json, { ok: true, platform: 'DINGTALK', group: { name: 'Second', state: 'READY' }, message: MAKES.made('Second') });
+    });
+    assert.equal(await chatOfTurn(row.turnId!), alice.chat);
+    const { conversationId } = await db.dingTalkChatRoute.findFirstOrThrow({ where: { appId: alice.appId, sessionId: two } });
+    assert.deepEqual(chat.sentToGroup(conversationId).length, 1);
+    await idle(two);
+
+    // The owner's words in the group itself ask for nothing.
+    const there = await mention(alice, 'Make a group', { chat: conversationId });
+    await chat.runTurn(two, there.turnId!, 'No.', undefined, {}, () => refusedIn(two));
+    assert.equal(asked() - before, 2);
+    await db.dingTalkChatRoute.deleteMany({ where: { sessionId: { in: [s, two] } } });
+    await idle(two);
+    await allIdle();
+  });
+
+  await t.test('(18) a group is open from its first mention, for the organization, in Plan mode, and its owner is told', async () => {
+    const carl = await chat.account('carl');
+    const N = `${GROUP}-new`;
+    const here = (text: string, o: MessageOptions = {}) => mention(carl, text, { chat: N, ...o, over: { conversationTitle: '[New](x) team', ...o.over } });
+    const mine = () => db.dingTalkChatRoute.findFirst({ where: { appId: carl.appId, conversationId: N } });
+    const notices = () => chat.sent().filter((words) => words.startsWith(`**${OPENED.title}**`));
+
+    // Nobody outside the organization opens it.
+    for (const o of [{ ...BOB, over: { senderCorpId: 'corp-2' } }, { staffId: null }]) await refused(SAYS.notAllowed, () => here('let me in', o));
+    assert.equal(await mine(), null);
+
+    // Two people at once, with alerts off: one group, one notice, and the work of both.
+    const ids = await Promise.all([BOB, CAROL].map((who) => chat.push(carl, 'Look into it', { group: true, chat: N, ...who, over: { ...who.over, conversationTitle: '[New](x) team' } })));
+    const rows = await Promise.all(ids.map((id) => chat.processed(carl, id)));
+    assert.deepEqual(rows.map((row) => [row.decision, row.answer]), [['START', null], ['START', null]]);
+    for (const row of rows) {
+      const { workspaceId, permissionMode } = await db.session.findUniqueOrThrow({ where: { id: row.sessionId! } });
+      assert.deepEqual([workspaceId, permissionMode], [carl.workspaceId, 'plan']);
+    }
+    const [opened] = (await chats(carl)).json.routes as DingTalkChatRoute[];
+    assert.deepEqual([opened.enabled, opened.permissionMode, opened.allowedSenders, opened.maxConcurrentSessions, opened.sessionsPerDay], [true, 'plan', null, 2, 20]);
+    await until('the notice', () => notices().length > 0);
+    assert.deepEqual(fake.requestsTo(SEND_TO_USERS_PATH).filter((r) => JSON.stringify(r.body).includes(OPENED.title)).map((r) => r.body.userIds), [[carl.staff]]);
+    assert.match(notices()[0], /the group “New x team”[\s\S]*\[Open in Orbit\]\(https:\/\/orbit\.example\/settings\/integrations\/dingtalk\)$/);
+    await allIdle();
+
+    // Switched off, or removed, it stays so, until the owner connects it.
+    assert.equal((await chats(carl, 'PATCH', { enabled: false }, `/${opened.id}`)).status, 200);
+    await refused(SAYS.switchedOff, () => here('again', BOB));
+    assert.equal((await chats(carl, 'DELETE', undefined, `/${opened.id}`)).status, 200);
+    assert.deepEqual((await chats(carl)).json.routes, []);
+    assert.equal((await chats(carl, 'DELETE', undefined, `/${opened.id}`)).status, 404);
+    for (const who of [BOB, {}]) await refused(SAYS.notConnected, () => here('and again', who));
+    const ticket = await connect(carl, { chat: N });
+    const back = await chats(carl, 'POST', { ...choice, ticket, workspaceId: uuidToBase62(carl.workspaceId) }, '/confirm');
+    assert.deepEqual([back.status, back.json.enabled, back.json.permissionMode], [201, true, 'acceptEdits'], back.text);
+    assert.equal((await here('at last', BOB)).decision, 'START');
+    assert.equal(notices().length, 1);
+    await allIdle();
+  });
+
+  await t.test('(17) nothing reaches another account’s group, and nothing secret is logged', async () => {
     // [isolation:connect-group] the same group connected through another account's bot: its link connects that account's alone.
     const theirs = await connect(other);
     assert.equal((await chats(alice, 'POST', { ...choice, ticket: theirs }, '/confirm')).status, 409);
-    await refused(SAYS.notConnected, () => mention(other, 'Fix it'));
     const mine = await route();
     for (const [method, body] of [['PATCH', { enabled: false }], ['DELETE', undefined]] as const) {
       assert.equal((await chats(other, method, body, `/${mine.id}`)).status, 404);

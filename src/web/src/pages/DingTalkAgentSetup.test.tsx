@@ -25,7 +25,7 @@ const PAGE = '/settings/integrations/dingtalk';
 const CODE = 'WXYZ4-8K2QP';
 const saved = (over: Partial<DingTalkAppSettings> = {}): DingTalkAppSettings => ({
   clientId: 'ding-x', hasSecret: true, secretUnreadable: false, enabled: true, ownerStaffId: null, ownerName: null, connection: 'CONNECTED',
-  defaultWorkspaceId: null, newSessionModel: null, alertsInDingTalk: false, approvalsInDingTalk: false, undelivered: [], nextAttemptAt: null, lastConnectedAt: null,
+  defaultWorkspaceId: null, newSessionModel: null, alertsInDingTalk: false, approvalsInDingTalk: false, showOrbit: true, liveReplies: false, undelivered: [], nextAttemptAt: null, lastConnectedAt: null,
   lastMessageAt: null, lastError: null, quotaExceededAt: null, createdAt: '2026-12-28T07:00:00.000Z', updatedAt: '2026-12-28T07:00:00.000Z', ...over,
 });
 const staged = (over: Partial<DingTalkSetupLookupResponse> = {}): DingTalkSetupLookupResponse => ({

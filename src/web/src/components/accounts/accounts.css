@@ -263,6 +263,27 @@
   margin-top: 14px;
 }
 
+/* The team's link, wherever it is given out. */
+.team-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.team-link-url {
+  flex: 1 1 220px;
+  min-width: 0;
+  overflow: hidden;
+  padding: 4px 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-1);
+  text-overflow: ellipsis;
+  user-select: all;
+  white-space: nowrap;
+}
+
 /* The page an invitation's link opens. */
 .invite-page {
   display: grid;

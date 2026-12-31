@@ -150,6 +150,11 @@ export const COORDINATOR_WAKE_EVENTS = [
    * and nothing else re-derives the staged work it carried (`landing-candidate-coordinator.producer.ts`).
    */
   'LANDING_CANDIDATE_DECLINED',
+  /**
+   * A landing had to start over a second time because its target branch moved, and holds are switched on for its
+   * repository: its coordinator may ask the owner to hold the branch (docs/landing-hold-design.md R2).
+   */
+  'LANDING_HOLD_SUGGESTED',
 ] as const;
 
 export type CoordinatorWakeEvent = (typeof COORDINATOR_WAKE_EVENTS)[number];
@@ -1124,3 +1129,27 @@ export function landingCandidateDeclinedFact(
   };
 }
 
+/**
+ * `LANDING_HOLD_SUGGESTED` — a landing started over again because its target branch moved. Keyed on the first candidate
+ * of the chain, so a chain is told once however often it goes on to start over.
+ */
+export function landingHoldSuggestedFact(suggested: {
+  projectId: string;
+  rootCandidateId: string;
+  candidateId: string;
+  upstreamRef: string;
+  startedOver: number;
+}): WakeFact {
+  return {
+    event: 'LANDING_HOLD_SUGGESTED',
+    projectId: suggested.projectId,
+    subjectType: 'PROJECT',
+    subjectId: suggested.projectId,
+    subjectVersion: suggested.rootCandidateId,
+    detail: {
+      candidateId: suggested.candidateId,
+      upstreamRef: suggested.upstreamRef,
+      startedOver: suggested.startedOver,
+    },
+  };
+}

@@ -29,7 +29,9 @@ export async function registerDingTalkFailure(
     const { session, turnId } = failure;
     const turn = { sessionId, ownerId: session.ownerId, turnId };
     const key = session.retryAt ? derivedUuid('dingtalk-retrying', sessionId, turnId) : turnId;
-    const words = await dingtalkFailureWords(prisma, sessionId, session);
+    const app = await prisma.dingTalkApp.findUnique({ where: { ownerId: session.ownerId }, select: { showOrbit: true } });
+    if (!app) return;
+    const words = await dingtalkFailureWords(prisma, sessionId, session, app.showOrbit);
     await prisma.$executeRaw`
       INSERT INTO "dingtalk_outbox" ("id", "app_id", "session_id", "turn_id", "conversation_id", "staff_id", "text")
       SELECT ${randomUUID()}::uuid, t."app_id", t."session_id", ${key}::uuid, t."conversation_id", t."staff_id",

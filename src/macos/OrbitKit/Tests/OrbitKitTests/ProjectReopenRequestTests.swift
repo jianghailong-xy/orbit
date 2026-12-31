@@ -69,7 +69,8 @@ final class ProjectReopenRequestTests: XCTestCase {
         XCTAssertEqual(ProjectReopenCopy.askedBy("Fix share"), "Asked by Fix share")
         XCTAssertEqual(ProjectReopenCopy.alsoAskedBy(["A", "B"]), "Also asked by A, B")
         XCTAssertNil(ProjectReopenCopy.alsoAskedBy([]))
-        XCTAssertTrue(ProjectReopenCopy.settledLine(status: "DONE", settledAt: "2026-11-18T12:00:00Z").hasPrefix("DONE since Nov "))
+        XCTAssertTrue(ProjectReopenCopy.settledLine(status: "DONE", settledAt: "2026-11-18T12:00:00Z").hasPrefix("Done since Nov "))
+        XCTAssertEqual(ProjectReopenCopy.settledLine(status: "DONE", settledAt: nil), "Done")
         XCTAssertTrue(ProjectReopenCopy.settledLine(status: "CANCELLED", settledAt: "2026-11-18T12:00:00Z").hasPrefix("Cancelled since "))
         XCTAssertEqual(Notifications.ownerRequestActionTitle(.projectReopen), "Review")
     }
@@ -80,6 +81,8 @@ final class ProjectReopenRequestTests: XCTestCase {
         let done = try decode(pending.replacingOccurrences(of: #""state":"PENDING""#, with: #""state":"DONE","resolvedAt":"2026-11-23T14:02:00Z""#))
         XCTAssertTrue(OwnerRequests.outcomeLine(done, runner: "").hasPrefix("Reopened · Nov "))
         XCTAssertTrue(ProjectReopenCopy.reopenedLine(done).hasPrefix("↺ Reopened “Share to Orbit” · Nov "))
+        XCTAssertEqual(ProjectReopenCopy.phoneLine(done), String(ProjectReopenCopy.reopenedLine(done).dropFirst(2)))
+        XCTAssertEqual(ProjectReopenCopy.phoneLine(declined), "Reopen project “Share to Orbit”? · Declined: “Not now”")
     }
 
     /// The Mac's card says what the web's says under the project and at its foot (catalog-key parity).

@@ -65,6 +65,9 @@ export function toUuid(idOrPublicId: string): string {
  *  and every foreign key to one. Accepted in either spelling on the way in (`PublicIdPipe` /
  *  `IsPublicId`); to be rendered base62 on the way out. */
 export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
+  // `landing_hold.id` (2522) on a session's `queuedMerge` and `mergeHold` and in the `session_merge` answer: what a watch
+  // for "main is free" names (docs/design/parallel-landing-queue.md §3.12.6). An address, never a fence.
+  'holdId',
   // `task_route_decision.trial_row_id` (2196): the model tier table row a tier trial or an exploration run tried
   // (docs/model-tier-adaptive-design.md §6.6). An address of that row, never a fence.
   'trialRowId',
@@ -193,6 +196,8 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'landingCandidateId',
   'sourceTaskIds',
   'catchUpFromId',
+  // The first candidate of a chain of catch-ups, which its hold on the branch belongs to (`landing_hold`, 2522).
+  'rootCandidateId',
   // The candidate that resubmitted a DECLINED candidate's work (read-derived, never a column).
   'replacedByCandidateId',
   'policySessionId',
@@ -336,6 +341,14 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'doneById',
   'withdrawnById',
   'mergeRequestedById',
+  // Who asked for a merge that waits for a held branch, for which hold and on which runner (migration 2532). A session
+  // is answered with them as `queuedMerge`.
+  'mergeRequestedBySessionId',
+  'mergeHeldHoldId',
+  'mergeHeldById',
+  'mergeHeldBySessionId',
+  'mergeHeldRunnerId',
+  'mergeWaitedHoldId',
   'enteredById',
   // The user or authenticated runner principal recorded on a project criterion-set confirmation.
   // It is returned as audit provenance and is therefore an address just like `decidedById`.
@@ -472,6 +485,8 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // The version of that file the link is pinned to (`share_link.drive_version_id`): an address read back out of the
   // link's own row, never a fence.
   'driveVersionId',
+  // The assistant conversation a public link is rooted at (`share_link.help_ask_id`, 2543): an address, never a fence.
+  'helpAskId',
   // Owner Ratification's durable decision, reusable authority and two-phase action ledgers. These
   // all name rows a caller can inspect or hand back; whether the named authority is still valid is
   // decided by the database from its immutable scope, not by preserving UUID spelling.
@@ -600,6 +615,10 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'inviteId',
   'invitedById',
   'acceptedById',
+  // A team's join link and a person's request to join by it (`account_join_link`, `account_join_request`): row addresses
+  // like `inviteId`, never a fence. No request or response carries either name today.
+  'linkId',
+  'joinRequestId',
   // Who set a Cloud Runner's own size (`managed_runner.size_set_by`, migration 2282): an administrator today, a user like
   // `addedById` names one.
   'sizeSetBy',

@@ -95,7 +95,7 @@ Once it is connected, go back to the DingTalk developer console and publish the 
    - any direct message to the bot starts or continues a session;
    - **Send me a test message** on that page checks the way back;
    - alerts and approvals in DingTalk are off until they turn them on there;
-   - a group is connected by adding the bot to it and sending `@<bot> connect` there.
+   - to use the bot in a group, they add it there and mention it. Everyone in the group from their organization can then start sessions, in Plan mode (agents read and plan, and change nothing). With several workspaces, they first choose the default one on that page. Sending `@<bot> connect` in the group lets them choose the mode and who can use it.
 
 ---
 
@@ -131,7 +131,7 @@ Check that `qyapi_robot_sendmsg` is granted, and publish a version after grantin
 The organization used up its monthly API calls, which all its internal apps share. Until it resets, or the organization buys more, messages reach Orbit without their text and Orbit cannot reply. A code sent to the bot does not work then either.
 
 ### The bot was removed from a group
-Orbit switches the group off. Add the bot back and send `@<bot> connect` in the group.
+Orbit switches the group off. Add the bot back and mention it in the group, which switches the group on again as it was.
 
 ### The saved Client Secret can no longer be decrypted
 `PROVIDER_SECRET_KEY` changed on the Orbit server. Have the person enter the Client Secret again under **Replace credentials**.

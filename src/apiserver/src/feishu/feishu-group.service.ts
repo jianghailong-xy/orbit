@@ -10,7 +10,7 @@ import type { ExternalTurnSender } from '../sessions/session-message';
 import { sessionTurnStateSql } from '../sessions/session-turn-state';
 import { SessionNotSendable, SessionsService } from '../sessions/sessions.service';
 import { FeishuAttachments } from './feishu-attachments';
-import { feishuDerivedUuid, feishuTurnKey, refusalWords } from './feishu-direct.service';
+import { directCommandOf, feishuDerivedUuid, feishuTurnKey, refusalWords } from './feishu-direct.service';
 import { feishuGroupReplies } from './feishu-chat-route.service';
 import { resolveFeishuLocale } from './feishu-locale';
 import { feishuOpenReplies, openSlotStarted, releaseOpenSlot, reserveOpenSlot } from './feishu-open-limits';
@@ -30,6 +30,12 @@ export function feishuGroupWorkReplies(locale: UiLanguage = 'en') {
     started: (title: string) => t('server.feishuOpenDirectStarted', { title }),
     notAllowed: t('server.feishuGroupNotAllowed'),
     empty: (bot: string) => t('server.feishuGroupEmpty', { bot }),
+    /** `/help`: a group on the app's open settings (§14.2) has no `/switch`. */
+    help: (bot: string, route: Pick<FeishuGroupRoute, 'followsSession' | 'openAccess'>) => [
+      t(route.followsSession ? 'server.feishuGroupHelpFollowing' : 'server.feishuGroupHelpNew', { bot }),
+      ...(route.openAccess ? [] : [t('server.feishuGroupHelpSwitch', { bot })]),
+      t('server.feishuGroupHelpEnd', { bot }),
+    ].join('\n'),
     notLinked: (bot: string) =>
       t('server.feishuGroupNotLinked', { bot, example: `<${t('server.feishuGroupRequestWord')}>` }),
     notStarted: (reason: string) => t('server.feishuOpenDirectNotStarted', { reason: groupReason(reason, locale) }),
@@ -114,6 +120,7 @@ export interface FeishuGroupMention {
  *     with no intent, so the ordinary steer / queue rules apply. A topic no session owns is answered and starts nothing.
  *   - In a group that follows one session (§8.5) every mention, in a topic or not, is a turn of that session, answered as
  *     a reply to the mention.
+ *   - `/help` is answered with what can be sent in the group, and starts nothing.
  *   - Either way the turn records who sent it (§8.2, migration 0502): 'FEISHU', the sender's open_id and the name Feishu
  *     gives — unless the sender is the bot's owner, whose words are the owner's. Clients draw "From Feishu · <name>",
  *     and the runner tells the agent the message is not the account owner's.
@@ -154,6 +161,11 @@ export class FeishuGroupService {
     const bot = app.botName ?? 'bot';
     if (message.text === '' && message.files.length === 0) {
       await this.reply(app, message.messageId, 'empty', replies.empty(bot), inTopic);
+      return;
+    }
+    // In a topic or with a file the bare word may be meant for the session; with its slash it is not.
+    if (directCommandOf(message.text) === 'help' && (message.text.trim().startsWith('/') || (!inTopic && message.files.length === 0))) {
+      await this.reply(app, message.messageId, 'help', replies.help(bot, route), inTopic);
       return;
     }
     const sender = await this.senderOf(app, message.openId);

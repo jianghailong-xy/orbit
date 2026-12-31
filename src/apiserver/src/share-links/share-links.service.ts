@@ -21,6 +21,7 @@ import { WikiDocs } from '../wiki/wiki-docs';
 import { currentWikiRollout, wikiDisabledError, wikiOnFor } from '../wiki/wiki-rollout';
 import { documentsDisabledError, documentsEnabled } from '../drive/drive-switch';
 import type { PutShareLinkDto } from './dto';
+import { askShareCounts, type AskShareCounts, publicAskAttachmentWhere, type PublicAsk, readPublicAsk } from './public-ask';
 import {
   effectiveProjectInclude,
   projectShareCounts,
@@ -70,6 +71,7 @@ const ROOT_COLUMN = {
   PROJECT: 'projectId',
   WIKI: 'wikiSpaceId',
   DRIVE_FILE: 'driveEntryId',
+  ASK: 'helpAskId',
 } as const satisfies Record<ShareRootKind, keyof Prisma.ShareLinkUncheckedCreateInput>;
 
 /** The column a root of each kind is named by, as a `where`/`data` fragment. */
@@ -96,6 +98,7 @@ const LINK_SELECT = {
   wikiSpaceId: true,
   driveEntryId: true,
   driveVersionId: true,
+  helpAskId: true,
   include: true,
   expiresAt: true,
   revokedAt: true,
@@ -117,6 +120,7 @@ const LINK_SELECT = {
   wikiSpace: { select: { id: true, slug: true, title: true, repoUrlNorm: true, deletedAt: true } },
   // A drive file in Trash pauses its link. `currentVersionId` says whether the version it is pinned to is still the file's.
   driveEntry: { select: { id: true, name: true, trashedAt: true, currentVersionId: true } },
+  helpAsk: { select: { id: true, title: true } },
 } satisfies Prisma.ShareLinkSelect;
 
 type LinkRow = Prisma.ShareLinkGetPayload<{ select: typeof LINK_SELECT }>;
@@ -135,6 +139,8 @@ const OPEN_ATTEMPTS = 3;
 export type ShareRootSummary =
   | { id: string; title: string; status: string; lifecycleState: string; completedAt: Date | string | null }
   | { id: string; title: string; status: string }
+  /** A conversation with the assistant. */
+  | { id: string; title: string }
   | { id: string; title: string; slug: string }
   /** A drive file: its name, and whether the version the link is pinned to is the file's current one. */
   | { id: string; title: string; pinnedIsCurrent: boolean }
@@ -193,9 +199,10 @@ export type ConversationContext =
   | { task: { id: string; title: string; runs: { sessionId: string }[] } }
   | (ProjectConversation & { scope: ProjectScope });
 
-function kindOf(row: { sessionId: string | null; taskId: string | null; wikiSpaceId: string | null; driveEntryId: string | null }): ShareRootKind {
+function kindOf(row: { sessionId: string | null; taskId: string | null; wikiSpaceId: string | null; driveEntryId: string | null; helpAskId: string | null }): ShareRootKind {
   if (row.sessionId) return 'SESSION';
   if (row.driveEntryId) return 'DRIVE_FILE';
+  if (row.helpAskId) return 'ASK';
   if (row.taskId) return 'TASK';
   if (row.wikiSpaceId) return 'WIKI';
   return 'PROJECT';
@@ -242,13 +249,14 @@ export class ShareLinksService {
     ownerId: string,
     kind: ShareRootKind,
     rootId: string,
-  ): Promise<{ link: ShareLinkView | null; counts: SessionShareCounts | TaskShareCounts | ProjectShareCounts | WikiShareCounts }> {
+  ): Promise<{ link: ShareLinkView | null; counts: SessionShareCounts | TaskShareCounts | ProjectShareCounts | WikiShareCounts | AskShareCounts }> {
     await this.ownedRoot(ownerId, kind, rootId);
     const row = await this.openRow(ownerId, kind, rootId);
     const link = row ? this.view(row, new Date()) : null;
     if (kind === 'SESSION') return { link, counts: await this.sessionCounts(rootId) };
     if (kind === 'TASK') return { link, counts: await taskShareCounts(this.prisma, rootId) };
     if (kind === 'WIKI') return { link, counts: await wikiShareCounts(this.prisma, this.wikiDocs, ownerId, rootId) };
+    if (kind === 'ASK') return { link, counts: await askShareCounts(this.prisma, ownerId, rootId) };
     return { link, counts: await projectShareCounts(this.prisma, rootId) };
   }
 
@@ -521,7 +529,7 @@ export class ShareLinksService {
       ? { id: row.wikiSpace.id, title: wikiSpaceName(row.wikiSpace) }
       : row.driveEntry
         ? { id: row.driveEntry.id, title: row.driveEntry.name }
-        : (row.task ?? row.project);
+        : (row.helpAsk ?? row.task ?? row.project);
     const include = resolveInclude(kind, row.include);
     return {
       id: row.id,
@@ -602,6 +610,11 @@ export class ShareLinksService {
     return { name: link.root!.title, sizeBytes: Number(version.sizeBytes), versionId: version.id };
   }
 
+  /** An assistant link's root page: its questions and answers (public-ask.ts). */
+  askPage(link: OpenLink): Promise<PublicAsk> {
+    return readPublicAsk(this.prisma, link.ownerId, this.rootOf(link, 'ASK'));
+  }
+
   /** A wiki link's root page: the space's written documents by category (public-wiki.ts). */
   wikiPage(link: OpenLink): Promise<PublicWiki> {
     const spaceId = this.rootOf(link, 'WIKI');
@@ -657,16 +670,17 @@ export class ShareLinksService {
     return readPublicProjectConversation(this.prisma, this.rootOf(link, 'PROJECT'), link.include, sessionId);
   }
 
-  /** Which attachment a task or project link's layers include as `id` (input files, their runs'
-   *  images): the scope its bytes are read within (SharedController), or the one 404. */
+  /** Which attachment a task, project or assistant link includes as `id` (input files, their runs'
+   *  images, a question's images): the scope its bytes are read within (SharedController), or the one 404. */
   async rootAttachment(link: OpenLink, id: string): Promise<Prisma.AttachmentWhereInput> {
     if (link.kind === 'PROJECT') {
       return publicProjectAttachmentWhere(this.prisma, this.rootOf(link, 'PROJECT'), link.include, id);
     }
+    if (link.kind === 'ASK') return publicAskAttachmentWhere(this.prisma, link.ownerId, this.rootOf(link, 'ASK'), id);
     return publicTaskAttachmentWhere(this.rootOf(link, 'TASK'), link.include, id);
   }
 
-  private rootOf(link: OpenLink, kind: 'TASK' | 'PROJECT' | 'WIKI' | 'DRIVE_FILE'): string {
+  private rootOf(link: OpenLink, kind: 'TASK' | 'PROJECT' | 'WIKI' | 'DRIVE_FILE' | 'ASK'): string {
     if (link.kind !== kind || !link.root) throw linkNotFound();
     return link.root.id;
   }
@@ -708,6 +722,11 @@ export class ShareLinksService {
       const entry = await this.prisma.driveEntry.findFirst({ where: { id, ownerId, kind: 'FILE' }, select: { trashedAt: true } });
       if (!entry) throw new NotFoundException('file not found');
       return { inTrash: entry.trashedAt != null };
+    }
+    if (kind === 'ASK') {
+      const ask = await this.prisma.helpAskConversation.findFirst({ where: { id, ownerId }, select: { id: true } });
+      if (!ask) throw new NotFoundException('conversation not found');
+      return { inTrash: false };
     }
     const project = await this.prisma.project.findFirst({ where: { id, ownerId }, select: { id: true } });
     if (!project) throw new NotFoundException('project not found');
@@ -830,6 +849,7 @@ export class ShareLinksService {
     if (row.driveEntry) {
       return { id: row.driveEntry.id, title: row.driveEntry.name, pinnedIsCurrent: row.driveEntry.currentVersionId === row.driveVersionId };
     }
+    if (row.helpAsk) return { id: row.helpAsk.id, title: row.helpAsk.title };
     const root = (row.task ?? row.project)!;
     return { id: root.id, title: root.title, status: root.status };
   }

@@ -39,6 +39,7 @@ This is the entry point for Orbit's user, operator, contributor, and maintainer 
 | Back up, restore or recover managed runners on Docker | [Managed runners on Docker: operations](managed-runner-docker-operations.md) |
 | Deploy, back up, restore, roll back or fail over managed runners on Kubernetes (test environments) | [Managed runners on Kubernetes: operations](managed-runner-kubernetes-operations.md) |
 | Run and operate the .3 managed-runner environment (k3s, Ceph RBD, XFS reflink) | [Managed runners on .3: k3s, Ceph RBD and XFS reflink](managed-runner-k3s-xfs-deployment.md) |
+| Grow a Ceph volume on k3s, or recover a node whose volumes all disconnected | [Ceph volumes on k3s](ceph-volume-operations.md) |
 | Check, restore or set up the daily backup of the k3s server | [K3s backup and restore](k3s-backup-restore.md) |
 | Diagnose database conflicts, or deploy and roll back the code that handles them | [PostgreSQL conflict runbook](postgres-conflict-runbook.md) |
 | Understand project direction | [Project maturity and brand roadmap](project-maturity.md) |

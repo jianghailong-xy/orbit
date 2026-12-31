@@ -340,6 +340,7 @@ export class GitIdentityRequestsService implements OnModuleInit, OnModuleDestroy
         await this.sessions.mergeToMain(ownerId, write.sessionId!, write.mergeTarget ?? undefined, undefined, {
           ...(write.requestedBy ? { requestedBy: write.requestedBy } : {}),
           ...(write.requestedById ? { requestedById: write.requestedById } : {}),
+          ...(write.pinnedSourceSha ? { pinnedSourceSha: write.pinnedSourceSha } : {}),
         });
         return {};
       }

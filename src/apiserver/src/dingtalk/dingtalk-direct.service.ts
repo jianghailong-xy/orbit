@@ -2,22 +2,23 @@ import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { TranslationLanguage } from '@orbit/shared';
 import type { AuthCredential } from '../common/current-user.decorator';
-import { runsOnLabel } from '../common/runs-on-label';
 import { isReleased } from '../common/session-release';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { feishuDerivedUuid as derivedUuid } from '../feishu/feishu-derived-uuid';
 import { refusalWords } from '../feishu/feishu-direct.service';
 import { groupReason } from '../feishu/feishu-group.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { openingTurnId } from '../sessions/orbit-authored-turn';
 import { ownerWordsForAgent } from '../sessions/reply-translation';
 import { SessionNotSendable, SessionsService } from '../sessions/sessions.service';
 import { isSlashCommand, translationLanguages } from '../sessions/turn-translation';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 import { DingTalkClient, describeFailure, mayHaveArrived } from './dingtalk-client';
-import { DingTalkGroupService, NEW_GROUP, NEW_SESSION } from './dingtalk-group.service';
+import { DingTalkGroupService, NEW_GROUP, NEW_SESSION, newSessionWorkspace } from './dingtalk-group.service';
 import { DingTalkImages } from './dingtalk-images';
 import { SWITCH_SESSION, linkedSession } from '../sessions/switch-command';
 import { DINGTALK_OWNER_REPLIES, DingTalkOwnerService } from './dingtalk-owner.service';
+import { DingTalkProgress } from './dingtalk-progress';
 import type { InboundMessage } from './dingtalk-protocol';
 import { newSessionModelOf } from './dingtalk-session-model';
 
@@ -25,6 +26,16 @@ import { newSessionModelOf } from './dingtalk-session-model';
 export const DINGTALK_DIRECT_REPLIES = {
   unsupported: 'Orbit reads text and images only for now, so this one was not sent to any session.',
   newUsage: 'Write your message after /new, for example: /new Check why the build is slow.',
+  /** Said by webhook, as plain text: the angle brackets and the line breaks arrive as written. */
+  help: [
+    'What you can send here (text and pictures only for now):',
+    '- A message continues the current session, or starts a new one when there is none or it is unclear which one you mean.',
+    "- Quote one of this bot's replies to continue that session.",
+    '- /new <message> starts a new session.',
+    '- /switch <session link> makes that session the current one. Your next message continues it.',
+    '- /group [name] makes a DingTalk group for the current session, or for the one you quote.',
+    '- /help shows this message.',
+  ].join('\n'),
   switchUsage: 'Write the link of an Orbit session after /switch, for example: /switch https://orbit.example/sessions/… Copy it from the session in Orbit.',
   switchUnknown: "I can't find that session among yours, or it is in Trash or private to someone in your team, so nothing was switched.",
   switchFollowed: 'A DingTalk group follows that session, so nothing was switched. Mention the bot in that group to continue it.',
@@ -36,14 +47,14 @@ export const DINGTALK_DIRECT_REPLIES = {
   noWorkspace: 'You have no workspace in Orbit yet. Create one in Orbit, then send your message again.',
   chooseWorkspace:
     'Choose the default workspace for new sessions in Orbit (Settings → Integrations → DingTalk), then send your message again.',
-  /** Sent through the outbox, not said by webhook: a quote of it continues its session. A group is not told what it runs on. */
-  started: (runsOn: string | null) => `Started a new session${runsOn ? ` on ${runsOn}` : ''}. I'll reply here when it's done.`,
+  /** Sent through the outbox, not said by webhook: a quote of it continues its session. */
+  started: "Started a new session. I'll reply here when it's done.",
   notStarted: (why: string) => `The session was not started: ${why}.`,
   notSent: (why: string) => `Your message was not sent: ${why}.`,
 } as const;
 
 /** What `start` reads of the session it made. */
-const STARTED = { workspaceId: true, engine: true, provider: true, model: true } as const;
+const STARTED = { workspaceId: true } as const;
 
 /** A post this shortly before a message was sent may not have been seen by whoever was writing it (§5, rule 4). */
 const JUST_POSTED_MS = 5_000;
@@ -62,6 +73,8 @@ export interface DingTalkDirectApp {
   defaultEngine: string | null;
   defaultProvider: string | null;
   defaultModel: string | null;
+  /** "Show replies as they are written" (DingTalkProgress). */
+  liveReplies: boolean;
 }
 
 /** A message of the inbox, read. */
@@ -134,6 +147,7 @@ export class DingTalkDirectService {
     private readonly client: DingTalkClient,
     private readonly groups: DingTalkGroupService,
     private readonly images: DingTalkImages,
+    private readonly progress: DingTalkProgress,
   ) {}
 
   async handle(app: DingTalkDirectApp, message: DingTalkDirectMessage, chat: Chat): Promise<void> {
@@ -180,6 +194,10 @@ export class DingTalkDirectService {
     // For an owner bound before alerts were (migration 2453), or a chat DingTalk names differently since.
     if (conversationId !== app.ownerConversationId) await tx.dingTalkApp.updateMany({ where: { id: app.id }, data: { ownerConversationId: conversationId } });
     if (text === null || (text === '' && message.images.length === 0)) return answerWith(DINGTALK_DIRECT_REPLIES.unsupported);
+
+    // The whole message only. Under a quote or with a picture the bare word may be meant for the session; with its slash it is not.
+    const word = text.toLowerCase();
+    if (word === '/help' || (word === 'help' && !message.quote && message.images.length === 0)) return answerWith(DINGTALK_DIRECT_REPLIES.help);
 
     // Rule 3, before the quote's: /new says what it wants whatever it is written under.
     const fresh = NEW_SESSION.exec(text);
@@ -268,7 +286,7 @@ export class DingTalkDirectService {
   private async carryOut(app: DingTalkDirectApp, message: DingTalkDirectMessage, plan: Plan, chat: Chat): Promise<string | null> {
     if (plan.decision === 'CONNECT') return this.groups.sendLink(app, message);
     if (plan.sessionId === null) return null;
-    if (plan.decision === 'GROUP') return this.groups.make(app, message, plan.sessionId);
+    if (plan.decision === 'GROUP') return this.groups.make(app, message, plan.sessionId, NEW_GROUP.exec(message.text!)?.[1]);
     return plan.decision === 'START'
       ? this.start(app, message, plan.sessionId, chat)
       : this.continue(app, message, plan.sessionId, plan.decision === 'QUOTED' || chat === 'GROUP', chat);
@@ -304,6 +322,8 @@ export class DingTalkDirectService {
             ...said,
           },
         );
+        // Here alone, so a message handled twice is followed once.
+        if (chat === 'DIRECT') this.progress.follow(app, message, sessionId, openingTurnId(sessionId));
         session = await find();
         if (!session) return null;
       } catch (error) {
@@ -318,10 +338,9 @@ export class DingTalkDirectService {
       }
     }
     const { workspaceId } = session;
-    const words = DINGTALK_DIRECT_REPLIES.started(chat === 'GROUP' ? null : await runsOnLabel(this.prisma, { ...session, ownerId: app.ownerId }));
     await withTransactionRetry(this.prisma, async (tx) => {
       await this.spokeTo(tx, app, message, sessionId, chat);
-      await this.announce(tx, app, message, sessionId, words);
+      await this.announce(tx, app, message, sessionId, DINGTALK_DIRECT_REPLIES.started);
       await this.recordActivity(tx, app, message, 'dingtalk.session.created', { sessionId, workspaceId });
     }, loggedRetry(this.logger, 'dingtalkDirect.start'));
     this.logger.log(`dingtalk app ${app.clientId}: session ${sessionId} started from a ${chat === 'GROUP' ? 'group' : 'direct'} message`);
@@ -346,13 +365,9 @@ export class DingTalkDirectService {
 
   /** Where a new session starts: the workspace chosen in Settings, or the account's only one. */
   private async workspaceFor(app: DingTalkDirectApp): Promise<{ id: string; permissionMode?: undefined } | { refusal: string }> {
-    const chosen = app.defaultWorkspaceId === null
-      ? null
-      : await this.prisma.workspace.findFirst({ where: { id: app.defaultWorkspaceId, ownerId: app.ownerId, ...VISIBLE_WORKSPACE }, select: { id: true } });
-    if (chosen) return chosen;
-    const all = await this.prisma.workspace.findMany({ where: { ownerId: app.ownerId, enabled: true, ...VISIBLE_WORKSPACE }, take: 2, select: { id: true } });
-    if (all.length === 1) return all[0];
-    return { refusal: all.length === 0 ? DINGTALK_DIRECT_REPLIES.noWorkspace : DINGTALK_DIRECT_REPLIES.chooseWorkspace };
+    const workspace = await newSessionWorkspace(this.prisma, app);
+    if (!('none' in workspace)) return { id: workspace.id };
+    return { refusal: workspace.none === 'NO_WORKSPACE' ? DINGTALK_DIRECT_REPLIES.noWorkspace : DINGTALK_DIRECT_REPLIES.chooseWorkspace };
   }
 
   /** A turn of the session. A quote, or a group that follows it, revives one that has ended, as a message from the App does (`revive`); one in Trash is refused. */
@@ -361,6 +376,7 @@ export class DingTalkDirectService {
     const clientTurnId = dingtalkTurnKey(app.id, message.msgId);
     // Written by an earlier handling, with everything onTurnWritten adds. Looked for before the words are translated again.
     if ((await this.prisma.conversationTurn.count({ where: { sessionId, clientTurnId } })) > 0) return null;
+    let turnId: string | null = null;
     try {
       const said = await this.asSaid(app, message, content, chat);
       const turn = { clientTurnId, content, attachmentIds: await this.images.keep(app, message, sessionId) };
@@ -374,6 +390,8 @@ export class DingTalkDirectService {
           await this.spokeTo(tx, app, message, sessionId, chat);
           await this.keepTurn(tx, message, written.id);
           await this.recordActivity(tx, app, message, 'dingtalk.session.turn', { sessionId, turnId: written.id });
+          // One that joins a running turn has no reply of its own.
+          turnId = written.kind === 'steer' ? null : written.id;
         },
       };
       try {
@@ -382,6 +400,7 @@ export class DingTalkDirectService {
         if (!revive || !(error instanceof SessionNotSendable)) throw error;
         await this.sessions.resume(app.ownerId, sessionId, turn, opts);
       }
+      if (chat === 'DIRECT' && turnId !== null) this.progress.follow(app, message, sessionId, turnId);
     } catch (error) {
       if (!(error instanceof HttpException)) throw error;
       await this.images.discard(app, message, sessionId);

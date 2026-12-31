@@ -247,8 +247,9 @@ async function resolveHeldPost(status = 201) {
 
 const pane = () => container.querySelector<HTMLElement>('[data-help-pane="ask"]')!;
 const where = () => container.querySelector<HTMLElement>('[data-testid="where"]')!.dataset;
+/** Anywhere on the page: the past conversations are a card outside the panel. */
 const button = (name: string) =>
-  [...container.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === name || b.getAttribute('aria-label') === name);
+  [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === name || b.getAttribute('aria-label') === name);
 
 describe('a new question (board 02 ①)', () => {
   it('suggestions from the page and its errors, the page chip, read-only until approved, and asking: no machine to pick', async () => {
@@ -936,6 +937,7 @@ describe('the shared SessionComposer (guide-in-ask §4.8, board 07 part 5)', () 
     expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Draft for this question');
     expect(pane().querySelector('[data-help-ask-chip]')).toBeNull();
 
+    await click(button('Past conversations')!);
     await click(button('New conversation')!);
     expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('');
     expect(pane().querySelector('[data-help-ask-chip]')).not.toBeNull();
@@ -1119,12 +1121,12 @@ describe('the shared SessionComposer (guide-in-ask §4.8, board 07 part 5)', () 
     await mount('/sessions/s-1', { askSession: 's-ask' });
     await act(async () => typeText(pane().querySelector<HTMLTextAreaElement>('textarea')!, 'Original draft'));
     await click(button('Past conversations')!);
-    const rows = [...container.querySelectorAll<HTMLElement>('[data-guide-history] [data-help-question]')];
+    const rows = [...document.querySelectorAll<HTMLElement>('[data-guide-history] [data-help-question]')];
     await click(rows.find((row) => row.dataset.helpQuestion === 'other-ask')!);
     expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('');
     await act(async () => typeText(pane().querySelector<HTMLTextAreaElement>('textarea')!, 'Other draft'));
     await click(button('Past conversations')!);
-    const again = [...container.querySelectorAll<HTMLElement>('[data-guide-history] [data-help-question]')];
+    const again = [...document.querySelectorAll<HTMLElement>('[data-guide-history] [data-help-question]')];
     await click(again.find((row) => row.dataset.helpQuestion === 's-ask')!);
     expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Original draft');
   });
@@ -1185,6 +1187,7 @@ describe('the shared SessionComposer (guide-in-ask §4.8, board 07 part 5)', () 
     holdPost('/api/help/ask');
     await act(async () => textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
     await settle();
+    await click(button('Past conversations')!);
     await click(button('New conversation')!);
     expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.disabled).toBe(false);
     await resolveHeldPost();

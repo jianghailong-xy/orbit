@@ -200,6 +200,10 @@ const TYPES = {
   'team.invited': ['MEMBERS', (said, { invite }) => `invited ${invite(said.inviteId)} as ${role(said.role)}`],
   'team.invite_revoked': ['MEMBERS', (said, { invite }) => `withdrew the invitation to ${invite(said.inviteId)}`],
   'team.joined': ['MEMBERS', (said) => `joined the team as ${role(said.role)}`],
+  'team.join_link_made': ['MEMBERS', (said) => (said.replaced ? "replaced the team's link" : 'made a link by which people ask to join')],
+  'team.join_link_ended': ['MEMBERS', () => "turned off the team's link"],
+  'team.join_decided': ['MEMBERS', (said, { person }) => (said.state === 'APPROVED'
+    ? `let ${person(said.requestedById)} in as ${role(said.role)}` : `declined ${person(said.requestedById)}, who asked to join`)],
   'team.role_changed': ['MEMBERS', (said, { person }) => `made ${person(said.userId)} ${role(said.to)}, who was ${role(said.from)}`],
   'team.member_removed': ['MEMBERS', (said, names) => `removed ${names.person(said.userId)} from the team${passed(said, names)}`],
   'team.left': ['MEMBERS', (said, names) => `${said.closed ? 'closed their Orbit account and left' : 'left'} the team${passed(said, names)}`],

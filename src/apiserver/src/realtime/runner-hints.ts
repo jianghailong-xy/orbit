@@ -556,11 +556,11 @@ export class RunnerHints implements OnModuleInit, OnModuleDestroy {
     countNatsHintDropped();
   }
 
-  /** The runner a session is assigned to, remembered for ttlMs (default SESSION_RUNNER_TTL_MS). */
+  /** The runner a session is assigned to, remembered for ttlMs (default SESSION_RUNNER_TTL_MS); that it has none is not, since a new session gets one within moments. */
   private async runnerOf(sessionId: string, ttlMs = SESSION_RUNNER_TTL_MS): Promise<string | null> {
     const at = this.now();
     const hit = this.sessionRunners.get(sessionId);
-    if (hit && at - hit.at < ttlMs) {
+    if (hit?.runnerId && at - hit.at < ttlMs) {
       this.sessionRunners.delete(sessionId); // re-insert to mark most-recently-used
       this.sessionRunners.set(sessionId, hit);
       return hit.runnerId;
