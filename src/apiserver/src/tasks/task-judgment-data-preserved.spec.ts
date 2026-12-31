@@ -4369,7 +4369,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2491_feishu_make_group',
       // 2492 adds five nullable columns with no default to managed_sandbox, and their enum: what a sandbox remembers of its
       // preview's files. No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
-      '2492_sandbox_kept_mount'],
+      '2492_sandbox_kept_mount',
+      // 2493 adds a default-true flag to dingtalk_app: whether what the bot sends links to Orbit. Catalog only: no row is
+      // written, and no task, preserved relation, trigger, function or DONE fence is named.
+      '2493_dingtalk_show_orbit'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
