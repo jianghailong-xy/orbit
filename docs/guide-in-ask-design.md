@@ -620,8 +620,8 @@ how far it is and change the status, and the sender hears of it in their assista
     the updates, with when they were written and a link to the conversation the report was sent from, whose card has
     them all. With no update it says that nobody has answered yet. It guesses no cause or date, and "planned" is not
     "being worked on". When it cannot tell which report is meant, it asks.
-  - *The same problem again* (`proposalRules`): it says where the report stands and offers no second card, unless there is
-    something new, a resolved problem is back, or the person still wants to send one.
+  - *The same problem again* (`proposalRules`): it says where the report stands and asks whether to send what is
+    new. A second card comes only when the person says so, or at once when a resolved problem is back.
   - *Reading:* an answer does not mark an update as read; only the card on screen does.
   - *A token or an acting session* that asks gets no block, as it gets no card: a token with `sessions:write` alone may ask
     and may not read these cards.
