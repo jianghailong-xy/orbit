@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Create a team</title>
+<link rel="stylesheet" href="../../../src/web/src/index.css">
+<link rel="stylesheet" href="../../../src/web/src/components/ui/foundation.css">
+<style>
+body{margin:0;background:#eef0f3;font:14px/22px "Helvetica Neue",Arial,"Liberation Sans",sans-serif;color:#1f2329;height:auto;overflow:auto}
+.board{width:1380px;box-sizing:border-box;background:#fff;padding:36px 44px 40px;margin:0 0 24px}
+h1{font-size:26px;line-height:34px;margin:0 0 6px}.lead{color:#5b6270;margin:0 0 22px;max-width:1180px;font-size:15px}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:28px 26px}.grid.three{grid-template-columns:repeat(3,1fr)}
+.tag{display:inline-block;font-size:13px;font-weight:600;padding:1px 10px;border-radius:99px;background:#e7f0ff;color:#1f5fd1;margin-bottom:10px}.tag.old{background:#eef1f6;color:#4a5160}
+.cap{font-size:13.5px;color:#5b6270;margin:10px 0 0}
+.stage{height:400px;border:1px solid #d9dde3;border-radius:12px;display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative;background:#8b8c8e}
+.stage.dark{background:#0c0c0d}
+.notes{margin:26px 0 0;padding:0;list-style:none}.notes li{margin:7px 0;padding-left:14px;border-left:3px solid #d9dde3}
+/* product pieces, on the product's tokens */
+.dlg,.stage,.phone,.pop{--f:var(--orbit-font-family)}
+.dlg{box-sizing:border-box;width:440px;max-width:calc(100% - 16px);background:var(--bg-raised);color:var(--text-1);border:1px solid var(--border-subtle);border-radius:18px;padding:20px 24px;box-shadow:0 12px 32px rgba(0,0,0,.08);position:relative;text-align:left}
+.dlg h3{margin:0 0 8px;font-size:16px;line-height:24px;font-weight:600;padding-right:28px;display:flex;align-items:center;gap:10px}
+.x{position:absolute;right:20px;top:20px;color:var(--text-3);font-size:20px;line-height:22px}
+.sub{color:var(--text-2);margin:0 0 16px}.lab{margin:0 0 8px}
+.ctl{box-sizing:border-box;min-height:32px;border:1px solid var(--border);border-radius:10px;padding:4px 11px;background:var(--bg-raised);flex:1;min-width:0}
+.ctl.on{border-color:var(--orbit-control-primary);box-shadow:var(--orbit-input-focus-shadow)}.ctl.bad{border-color:var(--orbit-control-error)}
+.ph{color:var(--text-4)}.caret{display:inline-block;width:1px;height:15px;background:var(--text-1);vertical-align:-2px}
+.row{display:flex;gap:10px;align-items:center}.hint{color:var(--text-3);font-size:13px;margin:6px 0 0}.err{color:var(--error);margin:6px 0 0}
+.ft{display:flex;justify-content:flex-end;gap:8px;margin-top:22px}
+.b{height:32px;box-sizing:border-box;padding:4px 15px;border:1px solid var(--border);border-radius:10px;background:var(--bg-raised);white-space:nowrap}
+.b.p{background:var(--orbit-control-primary);border-color:transparent;color:#fff}.b.off{background:var(--orbit-control-disabled-bg,#f5f5f5);color:var(--orbit-control-disabled-text)}.b.t{border-color:transparent;color:var(--text-2);background:none}.b.s{height:26px;line-height:16px;padding:4px 9px;border-radius:6px;font-size:13px}
+.mark{flex:none;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:27%;color:#fff;font-weight:700;font-size:16px;line-height:1}
+.mark.none{background:none;border:1.5px dashed var(--border);box-sizing:border-box}
+.chips{display:flex;flex-wrap:wrap;gap:6px;min-height:76px;align-content:flex-start;padding:7px 8px}
+.chip{background:var(--fill-muted);border-radius:7px;padding:0 8px;line-height:24px;font-size:13px}.chip i{font-style:normal;color:var(--text-3);margin-left:6px}.chip.bad{background:var(--error-bg);color:var(--error)}
+.sel{border:1px solid var(--border);border-radius:10px;padding:4px 11px;min-width:96px;display:flex;justify-content:space-between}
+.sel::after{content:"⌄";color:var(--text-3);line-height:16px}
+.res{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--border-subtle)}.res>div{flex:1;min-width:0}.res small{display:block;color:var(--text-2);font-size:13px;line-height:18px}.res small.e{color:var(--error)}
+.app{position:absolute;inset:0;background:var(--bg-base);display:flex;text-align:left}.side{width:190px;background:var(--bg-sunken);border-right:1px solid var(--border-subtle);border-top:3px solid var(--tm);padding:12px;box-sizing:border-box;display:flex;flex-direction:column;gap:10px;color:var(--text-2)}
+.side b{color:var(--text-1)}.side .foot{margin-top:auto;display:flex;gap:8px;align-items:center;color:var(--text-1)}
+.main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:20px;text-align:center}
+.toast{position:absolute;top:14px;left:50%;background:#fff;border-radius:10px;padding:7px 14px;box-shadow:0 6px 20px rgba(0,0,0,.14);white-space:nowrap}
+.phone{width:340px;height:640px;margin:auto;border:9px solid #1c1c1f;border-radius:42px;overflow:hidden;background:#9b9c9e;position:relative}
+.sheet{position:absolute;left:0;right:0;bottom:0;top:44px;background:#fff;border-radius:16px 16px 0 0;padding:12px 18px;font-size:16px}
+.nav{display:flex;justify-content:space-between;align-items:center;margin:2px 0 22px;font-size:16px}.nav b{font-weight:600}.nav span{color:#2e62dc;min-width:56px}.nav span:last-child{text-align:right;font-weight:600}.nav .off{color:#b9bcc2}
+.sheet .big{width:64px;height:64px;font-size:32px;display:flex;margin:0 auto 18px}.sheet .ctl{padding:11px 12px;font-size:16px;flex:none}.sheet .hint{font-size:13px;line-height:18px}
+.kb{position:absolute;left:0;right:0;bottom:0;height:210px;background:#d3d6dc;text-align:center;color:#7b8089;padding-top:90px;box-sizing:border-box}
+</style></head><body>
+
+<section class="board" id="b1">
+<h1>Create a team: name it, invite people, start working</h1>
+<p class="lead">One dialog, two short steps. The team exists after step 1. The page behind changes to the team only when the dialog closes, so nothing jumps while you are still typing.</p>
+<div class="grid">
+<div><span class="tag old">Today</span><div class="stage"><div class="dlg"><span class="x">×</span><h3>Create a team</h3><p class="sub">A team has its own projects, workspaces and machines, beside your own account. Your own work stays yours, and nobody in the team can see it.</p><p class="lab">Team name</p><div class="ctl on"><span class="caret"></span></div><div class="ft"><span class="b">Cancel</span><span class="b off">Create team</span></div></div></div><p class="cap">Three lines to read before one field. Then it drops you on Settings → Members, a management page that opens with the name you just typed and ends with Delete team.</p></div>
+<div><span class="tag">① Name it</span><div class="stage"><div class="dlg"><span class="x">×</span><h3>Create a team</h3><p class="sub">A shared place for projects, workspaces and machines. Your own account stays separate and private.</p><p class="lab">Team name</p><div class="row"><span class="mark" data-n="Acme"></span><div class="ctl on">Acme<span class="caret"></span></div></div><p class="hint">You can rename it later. Its colour comes from the name.</p><div class="ft"><span class="b">Cancel</span><span class="b p">Create team</span></div></div></div><p class="cap">The mark beside the field is the one you will look for in the sidebar. Before you type it is an empty dashed square. The letter follows each key; the colour settles once you pause.</p></div>
+<div><span class="tag">② Invite people, or skip</span><div class="stage"><div class="dlg"><span class="x">×</span><h3><span class="mark" data-n="Acme"></span>Invite people to Acme</h3><p class="sub">Your team is ready. People join with their own Orbit account.</p><p class="lab">Email addresses</p><div class="ctl on chips"><span class="chip">li@acme.com<i>×</i></span><span class="chip">sam@acme.com<i>×</i></span><span><span class="caret"></span></span></div><p class="hint">Paste several at once. Invitations last 7 days.</p><div class="row" style="margin-top:14px"><span>They join as</span><span class="sel">Member</span><span class="hint" style="margin:0">Can start and run work</span></div><div class="ft"><span class="b t">Skip for now</span><span class="b p">Send 2 invitations</span></div></div></div><p class="cap">Viewer, Member or Admin, one role for everybody in this batch. Making another owner stays on the Members page. Skip, × and Esc all do the same thing: open the team.</p></div>
+<div><span class="tag">③ You are in the team</span><div class="stage"><div class="app"><div class="side" data-side="Acme"><b>Orbit</b><span>Projects</span><span>Tasks</span><span>Scheduled</span><span>Wiki</span><div class="foot"><span class="mark" data-n="Acme" style="width:26px;height:26px;font-size:13px"></span>Acme</div></div><div class="main"><b style="font-size:18px">Set up Acme's first workspace</b><span style="color:var(--text-2);max-width:300px">The first-run page an account with no workspace already gets. No new page is needed.</span></div></div><div class="toast">✓ 2 invitations sent</div></div><p class="cap">The team's home, not Settings. With no workspace yet, home is the existing first-run page. Members stays one click away in the account menu.</p></div>
+</div></section>
+
+<section class="board" id="b2">
+<h1>When something goes wrong</h1>
+<p class="lead">A failure keeps you where you are, keeps what you typed, and says what did happen.</p>
+<div class="grid">
+<div><span class="tag">④ The team could not be created</span><div class="stage"><div class="dlg"><span class="x">×</span><h3>Create a team</h3><p class="sub">A shared place for projects, workspaces and machines. Your own account stays separate and private.</p><p class="lab">Team name</p><div class="row"><span class="mark" data-n="Acme"></span><div class="ctl bad">Acme</div></div><p class="err">Couldn't reach Orbit. Check your connection and try again.</p><div class="ft"><span class="b">Cancel</span><span class="b p">Create team</span></div></div></div><p class="cap">The message takes the hint's place, so the dialog does not grow.</p></div>
+<div><span class="tag">⑤ Some invitations did not go</span><div class="stage"><div class="dlg"><span class="x">×</span><h3><span class="mark" data-n="Acme"></span>Invite people to Acme</h3><p class="sub" style="color:var(--success)">✓ Sent to li@acme.com and sam@acme.com</p><p class="lab">Email addresses</p><div class="ctl bad chips"><span class="chip bad">kim@acme<i>×</i></span></div><p class="err">kim@acme is not a full email address.</p><div class="ft"><span class="b t">Open Acme</span><span class="b p">Send 1 invitation</span></div></div></div><p class="cap">What was sent leaves the field; only what failed stays, with its reason. Skip for now becomes Open Acme.</p></div>
+<div><span class="tag">⑥ This server sends no email</span><div class="stage"><div class="dlg"><span class="x">×</span><h3><span class="mark" data-n="Acme"></span>Send these links yourself</h3><p class="sub">Orbit can't send email from this server. Each link works only for its address, lasts 7 days, and is shown only here.</p><div class="res"><div>li@acme.com<small>Member</small></div><span class="b s">Copy link</span></div><div class="res"><div>sam@acme.com<small>Member</small></div><span class="b s">Copied ✓</span></div><div class="ft"><span class="b">Copy all</span><span class="b p">Open Acme</span></div></div></div><p class="cap">Mostly self-hosted servers. Esc and a click outside do nothing here, because the links cannot be shown again.</p></div>
+<div><span class="tag">⑦ Dark</span><div class="stage dark" data-dark><div class="dlg"><span class="x">×</span><h3>Create a team</h3><p class="sub">A shared place for projects, workspaces and machines. Your own account stays separate and private.</p><p class="lab">Team name</p><div class="row"><span class="mark none"></span><div class="ctl on"><span class="caret"></span><span class="ph">Acme</span></div></div><p class="hint">You can rename it later. Its colour comes from the name.</p><div class="ft"><span class="b">Cancel</span><span class="b off">Create team</span></div></div></div><p class="cap">Also the empty state: the dashed square waits for a name.</p></div>
+</div></section>
+
+<section class="board" id="b3">
+<h1>iPhone, Android and Mac</h1>
+<p class="lead">The same two steps and the same words. iPhone is the reference; Android follows it in its own sheet.</p>
+<div class="grid three">
+<div><span class="tag">⑧ iPhone, name</span><div class="phone"><div class="sheet"><div class="nav"><span>Cancel</span><b>Create a team</b><span>Create</span></div><span class="mark big" data-n="Acme"></span><div class="ctl on">Acme<span class="caret"></span></div><p class="hint">A shared place for projects, workspaces and machines. Your own account stays separate and private.</p></div><div class="kb">Keyboard</div></div><p class="cap">Buttons move into the bar, so the keyboard never covers them.</p></div>
+<div><span class="tag">⑨ iPhone, invite</span><div class="phone"><div class="sheet"><div class="nav"><span>Skip</span><b>Invite people</b><span>Send 2</span></div><div class="ctl on chips" style="min-height:92px"><span class="chip">li@acme.com<i>×</i></span><span class="chip">sam@acme.com<i>×</i></span><span class="caret"></span></div><p class="hint">People join Acme with their own Orbit account. Invitations last 7 days.</p><div class="row" style="margin-top:18px;justify-content:space-between"><span>They join as</span><span class="sel">Member</span></div></div><div class="kb">Keyboard, with @ and . keys</div></div><p class="cap">Pushed inside the same sheet. There is no way back: the team already exists. Swiping down is Skip.</p></div>
+<div><span class="tag">⑩ Mac</span><div class="stage" style="height:640px;background:#d9dadd"><div class="dlg" style="border-radius:12px;width:380px"><h3>Create a team</h3><p class="sub">A shared place for projects, workspaces and machines. Your own account stays separate and private.</p><div class="row"><span class="mark" data-n="Acme"></span><div class="ctl on">Acme<span class="caret"></span></div></div><div class="ft"><span class="b">Cancel</span><span class="b p">Create team</span></div></div></div><p class="cap">A sheet on the window instead of today's popover. A popover closes on any click outside, which would lose the addresses in step 2.</p></div>
+</div></section>
+<script>
+const C=['#2563eb','#7c3aed','#be185d','#4d7c0f','#b45309','#0369a1','#a21caf','#0f8a7e'];
+const col=n=>{let h=0x811c9dc5;for(const b of new TextEncoder().encode(n.trim().toLowerCase()))h=Math.imul(h^b,0x01000193)>>>0;return C[h%8]};
+document.querySelectorAll('[data-n]').forEach(e=>{e.textContent=e.dataset.n[0];e.style.background=col(e.dataset.n)});
+document.querySelectorAll('[data-side]').forEach(e=>e.style.setProperty('--tm',col(e.dataset.side)));
+// The product's own dark values, put on one frame.
+const d=[...document.styleSheets].flatMap(s=>{try{return[...s.cssRules]}catch{return[]}}).filter(r=>r.selectorText===":root[data-theme=\"dark\"]");
+document.querySelectorAll('[data-dark]').forEach(e=>d.forEach(r=>e.style.cssText+=r.style.cssText));
+</script></body></html>
