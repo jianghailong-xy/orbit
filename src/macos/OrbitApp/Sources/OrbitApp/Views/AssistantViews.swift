@@ -110,14 +110,16 @@ struct AssistantBody: View {
             }
             AssistantComposer(store: store)
         }
-        .overlay(alignment: .topTrailing) {
+        .overlay {
             if panel.showsHistory {
-                // A press outside the card puts it away.
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onTapGesture { Task { await panel.showHistory(false) } }
-                    .accessibilityHidden(true)
-                AssistantHistoryCard(store: store)
+                ZStack(alignment: .topTrailing) {
+                    // A press outside the card puts it away.
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { Task { await panel.showHistory(false) } }
+                        .accessibilityHidden(true)
+                    AssistantHistoryCard(store: store)
+                }
             }
         }
         .sheet(isPresented: Binding(get: { store.sharing }, set: { store.sharing = $0 })) {
@@ -311,9 +313,8 @@ private struct AssistantHistoryCard: View {
             }
         }
         .padding(8)
-        .background(AssistantInk.bgRaised, in: shape)
+        .background { shape.fill(AssistantInk.bgRaised).shadow(color: .black.opacity(0.14), radius: 16, y: 6) }
         .overlay(shape.strokeBorder(AssistantInk.border))
-        .shadow(color: .black.opacity(0.14), radius: 16, y: 6)
         .frame(maxWidth: OrbitTextScale.points(340))
         .padding(.horizontal, 10)
         .padding(.top, 2)

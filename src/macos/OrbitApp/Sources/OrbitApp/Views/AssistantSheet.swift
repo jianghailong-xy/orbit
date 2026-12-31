@@ -33,7 +33,7 @@ private struct AssistantSheet: View {
     var body: some View {
         let panel = store.panel
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
+            HStack(spacing: 14) {
                 headButton("chevron.left", l10n.t(OrbitL10n.Common.guideClose)) {
                     if panel.showsHistory { Task { await panel.showHistory(false) } } else { model.closeAssistant() }
                 }
@@ -81,7 +81,7 @@ private struct AssistantSheet: View {
             ChatSheetHeadDisc(systemImage: symbol)
                 .background { if on { Circle().fill(Color.secondary.opacity(0.2)) } }
                 .overlay(alignment: .topTrailing) { if unread { AssistantUnreadDot() } }
-                .contentShape(Circle().inset(by: -5))
+                .contentShape(Circle().inset(by: -7))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)

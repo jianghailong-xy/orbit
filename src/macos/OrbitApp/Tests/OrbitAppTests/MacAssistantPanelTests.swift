@@ -77,6 +77,8 @@ final class MacAssistantPanelTests: XCTestCase {
             XCTAssertNil(find("New conversation", window))
             try await press("Past conversations", window)
             XCTAssertNotNil(find("Send", window), "the conversation is not under the card")
+            let greeting = try XCTUnwrap(top("Hi Dana. What can I help with?", window))
+            XCTAssertGreaterThan(try XCTUnwrap(top("New conversation", window)), greeting, "the card is not under ◷")
             try await press("Let build-box run 6 sessions at once", window)
             XCTAssertEqual(panel.askID, "a1")
             XCTAssertFalse(panel.showsHistory)
