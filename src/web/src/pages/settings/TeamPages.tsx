@@ -97,9 +97,9 @@ function Members({ team }: { team: Account }) {
         description={`${team.name} · ${membersText(team.memberCount)}`}
         action={manages && <Button variant="primary" onClick={() => navigate(INVITE_PATH)}>{t('settings.teamInviteAction')}</Button>}
       />
-      {manages && <TeamName team={team} />}
       {manages && (
         <SettingsCard>
+          <TeamName team={team} />
           <SettingsRow title={t('settings.teamLink')} description={<>{t('settings.teamLinkText')}<JoinLink manage /></>} />
         </SettingsCard>
       )}
@@ -222,18 +222,16 @@ function TeamName({ team }: { team: Account }) {
   });
   const ready = name.trim() !== '' && name.trim() !== team.name;
   return (
-    <SettingsCard>
-      <SettingsRow
-        title="Team name"
-        description="The team's colour comes from its name."
-        control={
-          <form className="team-form" onSubmit={(event) => { event.preventDefault(); if (ready) rename.mutate(); }}>
-            <Input aria-label="Team name" value={name} maxLength={80} onChange={(event) => setName(event.target.value)} />
-            <Button type="submit" disabled={!ready} loading={rename.isPending}>Rename</Button>
-          </form>
-        }
-      />
-    </SettingsCard>
+    <SettingsRow
+      title="Team name"
+      description="The team's colour comes from its name."
+      control={
+        <form className="team-form" onSubmit={(event) => { event.preventDefault(); if (ready) rename.mutate(); }}>
+          <Input aria-label="Team name" value={name} maxLength={80} onChange={(event) => setName(event.target.value)} />
+          <Button type="submit" disabled={!ready} loading={rename.isPending}>Rename</Button>
+        </form>
+      }
+    />
   );
 }
 
