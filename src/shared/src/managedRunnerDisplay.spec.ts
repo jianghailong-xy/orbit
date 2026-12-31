@@ -211,6 +211,43 @@ describe('managed-runner-states.fixture.json', () => {
     expect(managedRunnerNextTry(byName('preparing: provisioning, retrying a transient error'), now)).toBeNull();
   });
 });
+
+/** A data volume that could not be opened: restarting on it, and failed after it kept happening. */
+describe.each(['POD_RESTARTING_VOLUME_FAILED', 'POD_VOLUME_FAILED'])('the next try of a runner stopped for %s', (code) => {
+  const now = new Date('2026-10-09T08:00:00.000Z');
+  const later = '2026-10-09T08:30:00.000Z';
+  const base = fixture.states.find(({ name }) => name === 'failed: kept running out of memory, its slow retry scheduled')!.status;
+  const stopped = (change: Partial<ManagedRunnerStatus>): ManagedRunnerStatus => ({
+    ...base, attempt: 3, nextAttemptAt: later, reason: { code, message: 'x', retryable: true }, ...change,
+  });
+
+  it.each(['REQUESTED', 'WAITING_CAPACITY', 'FAILED'] as const)('is given while %s, and only with a next try recorded', (managementState) => {
+    expect(managedRunnerNextTry(stopped({ managementState }), now)).toEqual({ attempt: 3, at: new Date(later) });
+    // Its time has passed: due, with no time to show.
+    expect(managedRunnerNextTry(stopped({ managementState }), new Date(later))).toEqual({ attempt: 3, at: null });
+    expect(managedRunnerNextTry(stopped({ managementState, nextAttemptAt: null }), now)).toBeNull();
+  });
+
+  it('is given in no other state', () => {
+    // A record, so that a state added to the contract has to be listed here.
+    const given: Record<ManagedRunnerStatus['managementState'], boolean> = {
+      REQUESTED: true, WAITING_CAPACITY: true, FAILED: true,
+      NOT_PROVISIONED: false, PROVISIONING: false, STARTING: false, READY: false, DRAINING: false,
+      SLEEPING: false, FENCING: false, DELETING: false, DELETED: false,
+    };
+    const states = Object.keys(given) as (keyof typeof given)[];
+    expect(Object.fromEntries(states.map((managementState) => [
+      managementState, managedRunnerNextTry(stopped({ managementState }), now) !== null,
+    ]))).toEqual(given);
+  });
+
+  it('is given for a failure only when its reason is retryable', () => {
+    const failed = (retryable: boolean) => stopped({ managementState: 'FAILED', reason: { code, message: 'x', retryable } });
+    expect(managedRunnerNextTry(failed(true), now)).not.toBeNull();
+    expect(managedRunnerNextTry(failed(false), now)).toBeNull();
+  });
+});
+
 describe('a resize in the display', () => {
   const available = fixture.states.find(({ display }: { display: { kind: string } | null }) => display?.kind === 'available')!.status;
   it('says what a resize waits for while ready, and that it restarts while it drains', () => {
