@@ -43,7 +43,7 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom';
 import type {
@@ -120,6 +120,7 @@ import { HELP_PATH } from '../lib/helpDrawer';
 import { useGuide } from '../lib/guide';
 import { useGuideAvailable } from '../lib/guideSwitch';
 import { feedbackUnreadCount, feedbackUnreadQuery } from '../lib/help/helpAsk';
+import { userFeedbackListQuery } from '../lib/help/userFeedback';
 import { availableResourcePages } from '../pages/settings/settingsIndex';
 import { RESOURCE_ICONS } from './settings/resourceIcons';
 import { useManagesAccount, useTeam } from '../lib/accounts';
@@ -446,6 +447,11 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   const avatar = useQuery(avatarQuery(me.data?.avatarUpdatedAt));
   const { mode, setMode } = useThemeMode();
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  // The reports nobody has answered yet, as Admin's own User feedback row counts them. Read each time the menu opens.
+  const unansweredFeedback = useInfiniteQuery({
+    ...userFeedbackListQuery('new'),
+    enabled: accountMenuOpen && me.data?.role === 'ADMIN',
+  }).data?.pages[0].counts.new;
   // The Wiki's amber count: what waits on the owner across every space — the proposals in Review and
   // what each plan waits for (design §12.3.3) — the number the Wiki head's Activity badge shows, from the
   // same function. Its own key root, so the control plane's `wiki.changed` refresh reaches it and nothing
@@ -1462,7 +1468,13 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                   {
                     key: 'admin',
                     icon: <TeamOutlined />,
-                    label: t('common.navAdmin'),
+                    textValue: t('common.navAdmin'),
+                    label: (
+                      <span className="tp-account-appearance-label">
+                        <span>{t('common.navAdmin')}</span>
+                        {unansweredFeedback ? <span className="settings-nav-count">{unansweredFeedback}</span> : null}
+                      </span>
+                    ),
                     onSelect: () => navigate('/admin'),
                   },
                 ]
