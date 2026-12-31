@@ -14548,6 +14548,7 @@ export interface MessageParams {
   "server.feishuOpenTotalDaily": { count: number };
   "server.feishuOpenSwitchedOff": undefined;
   "server.feishuGroupConnectSent": undefined;
+  "server.feishuGroupFollowSent": undefined;
   "server.feishuGroupStrangerConnect": undefined;
   "server.feishuGroupExternal": undefined;
   "server.feishuGroupUnreadable": undefined;

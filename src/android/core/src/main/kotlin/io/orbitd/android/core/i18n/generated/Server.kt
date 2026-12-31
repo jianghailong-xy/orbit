@@ -417,6 +417,7 @@ object Server {
     const val feishuOpenTotalDaily = "server.feishuOpenTotalDaily"
     const val feishuOpenSwitchedOff = "server.feishuOpenSwitchedOff"
     const val feishuGroupConnectSent = "server.feishuGroupConnectSent"
+    const val feishuGroupFollowSent = "server.feishuGroupFollowSent"
     const val feishuGroupStrangerConnect = "server.feishuGroupStrangerConnect"
     const val feishuGroupExternal = "server.feishuGroupExternal"
     const val feishuGroupUnreadable = "server.feishuGroupUnreadable"
@@ -920,6 +921,7 @@ private fun putServerEn4(m: MutableMap<String, List<Node>>) {
     m["server.feishuOpenTotalDaily"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("This bot has started "), Node.Arg("count"), Node.Text(" session today, the most it allows in a day. Try again after midnight UTC.")), "other" to listOf(Node.Text("This bot has started "), Node.Arg("count"), Node.Text(" sessions today, the most it allows in a day. Try again after midnight UTC.")))))
     m["server.feishuOpenSwitchedOff"] = listOf(Node.Text("The owner has switched this bot off in this group, so nothing was started."))
     m["server.feishuGroupConnectSent"] = listOf(Node.Text("I've sent you a link in our direct chat to finish connecting this group."))
+    m["server.feishuGroupFollowSent"] = listOf(Node.Text("I've sent you a link in our direct chat to choose who can give work in this group."))
     m["server.feishuGroupStrangerConnect"] = listOf(Node.Text("Only the owner of this bot can connect this group."))
     m["server.feishuGroupExternal"] = listOf(Node.Text("This bot works only in groups inside your organization. This group has members from other organizations."))
     m["server.feishuGroupUnreadable"] = listOf(Node.Text("The bot couldn't read this group's information from Feishu. Ask its owner to check the app's im:chat:readonly permission."))
@@ -997,7 +999,7 @@ private fun putServerEn4(m: MutableMap<String, List<Node>>) {
     m["server.errFeedbackUpdateLimit"] = listOf(Node.Text("Agents can add "), Node.Arg("count"), Node.Text(" updates a day to one report. Try again tomorrow."))
 }
 
-internal val serverEn: Map<String, List<Node>> = buildMap(488) {
+internal val serverEn: Map<String, List<Node>> = buildMap(489) {
     putServerEn0(this)
     putServerEn1(this)
     putServerEn2(this)
@@ -1431,6 +1433,7 @@ private fun putServerZhHans4(m: MutableMap<String, List<Node>>) {
     m["server.feishuOpenTotalDaily"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("此机器人今天已发起 "), Node.Arg("count"), Node.Text(" 个会话，达到每日总量上限。请在 UTC 午夜后再试。")), "other" to listOf(Node.Text("此机器人今天已发起 "), Node.Arg("count"), Node.Text(" 个会话，达到每日总量上限。请在 UTC 午夜后再试。")))))
     m["server.feishuOpenSwitchedOff"] = listOf(Node.Text("所有者已在此群聊中关闭机器人，未启动任何会话。"))
     m["server.feishuGroupConnectSent"] = listOf(Node.Text("我已在私聊中向你发送链接，请前往完成群聊连接。"))
+    m["server.feishuGroupFollowSent"] = listOf(Node.Text("我已在私聊中向你发送链接，请前往选择谁可以在此群聊中下达指令。"))
     m["server.feishuGroupStrangerConnect"] = listOf(Node.Text("只有此机器人的所有者才能连接此群聊。"))
     m["server.feishuGroupExternal"] = listOf(Node.Text("此机器人仅支持组织内部群聊，当前群聊包含外部组织成员。"))
     m["server.feishuGroupUnreadable"] = listOf(Node.Text("机器人无法从飞书读取此群聊信息，请联系所有者检查应用的 im:chat:readonly 权限。"))
@@ -1508,7 +1511,7 @@ private fun putServerZhHans4(m: MutableMap<String, List<Node>>) {
     m["server.errFeedbackUpdateLimit"] = listOf(Node.Text("智能体每天最多可以给一条反馈添加 "), Node.Arg("count"), Node.Text(" 条进展。请明天再试。"))
 }
 
-internal val serverZhHans: Map<String, List<Node>> = buildMap(488) {
+internal val serverZhHans: Map<String, List<Node>> = buildMap(489) {
     putServerZhHans0(this)
     putServerZhHans1(this)
     putServerZhHans2(this)

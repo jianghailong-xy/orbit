@@ -414,6 +414,7 @@ extension OrbitL10n {
         public static let feishuOpenTotalDaily = "server.feishuOpenTotalDaily"
         public static let feishuOpenSwitchedOff = "server.feishuOpenSwitchedOff"
         public static let feishuGroupConnectSent = "server.feishuGroupConnectSent"
+        public static let feishuGroupFollowSent = "server.feishuGroupFollowSent"
         public static let feishuGroupStrangerConnect = "server.feishuGroupStrangerConnect"
         public static let feishuGroupExternal = "server.feishuGroupExternal"
         public static let feishuGroupUnreadable = "server.feishuGroupUnreadable"
@@ -492,7 +493,7 @@ extension OrbitL10n {
     }
 
     static let serverEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 488)
+        var m = [String: [Node]](minimumCapacity: 489)
         fillServerEn0(&m)
         fillServerEn1(&m)
         fillServerEn2(&m)
@@ -927,6 +928,7 @@ extension OrbitL10n {
         m["server.feishuOpenTotalDaily"] = [.plural("count", ["one": [.text("This bot has started "), .arg("count"), .text(" session today, the most it allows in a day. Try again after midnight UTC.")], "other": [.text("This bot has started "), .arg("count"), .text(" sessions today, the most it allows in a day. Try again after midnight UTC.")]])]
         m["server.feishuOpenSwitchedOff"] = [.text("The owner has switched this bot off in this group, so nothing was started.")]
         m["server.feishuGroupConnectSent"] = [.text("I've sent you a link in our direct chat to finish connecting this group.")]
+        m["server.feishuGroupFollowSent"] = [.text("I've sent you a link in our direct chat to choose who can give work in this group.")]
         m["server.feishuGroupStrangerConnect"] = [.text("Only the owner of this bot can connect this group.")]
         m["server.feishuGroupExternal"] = [.text("This bot works only in groups inside your organization. This group has members from other organizations.")]
         m["server.feishuGroupUnreadable"] = [.text("The bot couldn't read this group's information from Feishu. Ask its owner to check the app's im:chat:readonly permission.")]
@@ -1005,7 +1007,7 @@ extension OrbitL10n {
     }
 
     static let serverZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 488)
+        var m = [String: [Node]](minimumCapacity: 489)
         fillServerZhHans0(&m)
         fillServerZhHans1(&m)
         fillServerZhHans2(&m)
@@ -1440,6 +1442,7 @@ extension OrbitL10n {
         m["server.feishuOpenTotalDaily"] = [.plural("count", ["one": [.text("此机器人今天已发起 "), .arg("count"), .text(" 个会话，达到每日总量上限。请在 UTC 午夜后再试。")], "other": [.text("此机器人今天已发起 "), .arg("count"), .text(" 个会话，达到每日总量上限。请在 UTC 午夜后再试。")]])]
         m["server.feishuOpenSwitchedOff"] = [.text("所有者已在此群聊中关闭机器人，未启动任何会话。")]
         m["server.feishuGroupConnectSent"] = [.text("我已在私聊中向你发送链接，请前往完成群聊连接。")]
+        m["server.feishuGroupFollowSent"] = [.text("我已在私聊中向你发送链接，请前往选择谁可以在此群聊中下达指令。")]
         m["server.feishuGroupStrangerConnect"] = [.text("只有此机器人的所有者才能连接此群聊。")]
         m["server.feishuGroupExternal"] = [.text("此机器人仅支持组织内部群聊，当前群聊包含外部组织成员。")]
         m["server.feishuGroupUnreadable"] = [.text("机器人无法从飞书读取此群聊信息，请联系所有者检查应用的 im:chat:readonly 权限。")]

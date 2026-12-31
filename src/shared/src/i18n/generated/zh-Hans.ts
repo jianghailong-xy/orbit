@@ -14547,6 +14547,7 @@ export const messages: Messages = {
   "server.feishuOpenTotalDaily": [["plural","count",{"one":[["text","此机器人今天已发起 "],["arg","count"],["text"," 个会话，达到每日总量上限。请在 UTC 午夜后再试。"]],"other":[["text","此机器人今天已发起 "],["arg","count"],["text"," 个会话，达到每日总量上限。请在 UTC 午夜后再试。"]]}]],
   "server.feishuOpenSwitchedOff": [["text","所有者已在此群聊中关闭机器人，未启动任何会话。"]],
   "server.feishuGroupConnectSent": [["text","我已在私聊中向你发送链接，请前往完成群聊连接。"]],
+  "server.feishuGroupFollowSent": [["text","我已在私聊中向你发送链接，请前往选择谁可以在此群聊中下达指令。"]],
   "server.feishuGroupStrangerConnect": [["text","只有此机器人的所有者才能连接此群聊。"]],
   "server.feishuGroupExternal": [["text","此机器人仅支持组织内部群聊，当前群聊包含外部组织成员。"]],
   "server.feishuGroupUnreadable": [["text","机器人无法从飞书读取此群聊信息，请联系所有者检查应用的 im:chat:readonly 权限。"]],

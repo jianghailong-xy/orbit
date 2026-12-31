@@ -21,6 +21,7 @@ const withoutBot = (words: string) => words.split(`@${BOT}`).join('@<bot>');
 
 const sentences: Array<[string, string, string]> = [
   ['connect sent', FEISHU_GROUP_REPLIES.connectSent, "I've sent you a link in our direct chat to finish connecting this group."],
+  ['connect sent, following', FEISHU_GROUP_REPLIES.followSent, "I've sent you a link in our direct chat to choose who can give work in this group."],
   ['not connected', FEISHU_GROUP_REPLIES.notConnected(BOT),
     `This group isn't connected, so nothing was started. The bot's owner can connect it by sending "@${BOT} connect" here.`],
   ['switched off', FEISHU_GROUP_REPLIES.switchedOff,
@@ -117,6 +118,7 @@ test('§15.1 zh-Hans group, open-access, and non-owner replies never name Orbit 
 
   const zhSentences = [
     group.connectSent,
+    group.followSent,
     group.strangerConnect,
     group.external,
     group.unreadable,

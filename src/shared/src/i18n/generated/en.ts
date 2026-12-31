@@ -14547,6 +14547,7 @@ export const messages: Messages = {
   "server.feishuOpenTotalDaily": [["plural","count",{"one":[["text","This bot has started "],["arg","count"],["text"," session today, the most it allows in a day. Try again after midnight UTC."]],"other":[["text","This bot has started "],["arg","count"],["text"," sessions today, the most it allows in a day. Try again after midnight UTC."]]}]],
   "server.feishuOpenSwitchedOff": [["text","The owner has switched this bot off in this group, so nothing was started."]],
   "server.feishuGroupConnectSent": [["text","I've sent you a link in our direct chat to finish connecting this group."]],
+  "server.feishuGroupFollowSent": [["text","I've sent you a link in our direct chat to choose who can give work in this group."]],
   "server.feishuGroupStrangerConnect": [["text","Only the owner of this bot can connect this group."]],
   "server.feishuGroupExternal": [["text","This bot works only in groups inside your organization. This group has members from other organizations."]],
   "server.feishuGroupUnreadable": [["text","The bot couldn't read this group's information from Feishu. Ask its owner to check the app's im:chat:readonly permission."]],

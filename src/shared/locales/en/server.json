@@ -412,6 +412,7 @@
   "feishuOpenTotalDaily": "{count, plural, one {This bot has started # session today, the most it allows in a day. Try again after midnight UTC.} other {This bot has started # sessions today, the most it allows in a day. Try again after midnight UTC.}}",
   "feishuOpenSwitchedOff": "The owner has switched this bot off in this group, so nothing was started.",
   "feishuGroupConnectSent": "I've sent you a link in our direct chat to finish connecting this group.",
+  "feishuGroupFollowSent": "I've sent you a link in our direct chat to choose who can give work in this group.",
   "feishuGroupStrangerConnect": "Only the owner of this bot can connect this group.",
   "feishuGroupExternal": "This bot works only in groups inside your organization. This group has members from other organizations.",
   "feishuGroupUnreadable": "The bot couldn't read this group's information from Feishu. Ask its owner to check the app's im:chat:readonly permission.",
