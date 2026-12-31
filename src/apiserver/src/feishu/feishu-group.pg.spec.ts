@@ -399,6 +399,8 @@ test('Feishu: a connected group sends work, one topic per request', {
     }));
     assert.equal(turn.content, 'help');
     assert.deepEqual(textsTo(m.messageId), []);
+    await runTurn(started!.sessionId, turn.id, 'With what?');
+    await sentOutbox(turn.id);
   });
 
   await t.test('(6) the owner is always allowed', async () => {
