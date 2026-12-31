@@ -3,7 +3,6 @@
 package main
 
 import (
-	"bufio"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -20,9 +19,9 @@ func installerProcessTree(rootPID int) []installerProcess {
 	}
 	children := map[int][]int{}
 	command := map[int]string{}
-	scanner := bufio.NewScanner(strings.NewReader(string(out)))
-	for scanner.Scan() {
-		fields := strings.Fields(scanner.Text())
+	// Not a bufio.Scanner: it stops at a line over 64 KiB, and a command line can be longer.
+	for _, line := range strings.Split(string(out), "\n") {
+		fields := strings.Fields(line)
 		if len(fields) < 3 {
 			continue
 		}

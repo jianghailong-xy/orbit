@@ -4,6 +4,14 @@ import { Inject, Injectable, Logger, Optional, type OnApplicationBootstrap, type
 import { HttpAdapterHost, type ModuleRef } from '@nestjs/core';
 import type { Prisma, PrismaClient } from '@prisma/client';
 
+import {
+  accountOwnerUserIds,
+  decideServiceBilling,
+  LIMIT_STOPPED_SERVICE_REASONS,
+  SERVICE_STOPPABLE_STATES,
+  serviceBillingWarningNotice,
+} from '../accounts/billing-running';
+import { billingEnabled } from '../accounts/billing-switch';
 import { ACCOUNT_OFF } from '../auth/disabled-accounts';
 import { serviceKubeClientFromProfile } from './kube-http-client';
 import type { ManagedRunnerRuntime } from './managed-runner-runtime';
@@ -11,12 +19,39 @@ import { RegistryImageResolver } from './sandbox-registry';
 import type { SandboxRuntime } from './sandbox-worker';
 import { S3ServiceBackupBucket, type ServiceBackupConfig } from './service-backup-bucket';
 import { SERVICE_BACKUPS, ServiceBackups } from './service-backups';
-import { ServiceLifecycle } from './service-lifecycle';
+import { ServiceLifecycle, type ServiceNotice } from './service-lifecycle';
 
 export const SERVICE_LIFECYCLE = Symbol('SERVICE_LIFECYCLE');
+export const SERVICE_BILLING_SWEEP_EVERY_MS = 60_000;
 
 const POLL_MS = 5_000;
 const log = new Logger('HostedServices');
+
+export async function deliverServicePushNotice(
+  prisma: Pick<PrismaClient, 'account' | 'accountMember'>,
+  push: {
+    notifyOwner(
+      accountId: string,
+      notice: { title: string; message: string; priority: 'normal' },
+      userId?: string,
+    ): Promise<{ delivered: boolean; reason?: string }>;
+  },
+  accountId: string,
+  { serviceId, kind, title, message }: ServiceNotice,
+  ownerUserIds?: readonly string[],
+  logger: Pick<Logger, 'warn'> = log,
+): Promise<void> {
+  if (!billingEnabled()) {
+    const sent = await push.notifyOwner(accountId, { title, message, priority: 'normal' });
+    if (!sent.delivered) logger.warn(`The ${kind} notice of hosted service ${serviceId} reached no device: ${sent.reason}.`);
+    return;
+  }
+  const recipients = ownerUserIds ?? await accountOwnerUserIds(prisma, accountId);
+  for (const userId of recipients) {
+    const sent = await push.notifyOwner(accountId, { title, message, priority: 'normal' }, userId);
+    if (!sent.delivered) logger.warn(`The ${kind} notice of hosted service ${serviceId} reached no device of ${userId}: ${sent.reason}.`);
+  }
+}
 
 export function createServiceLifecycle(
   prisma: PrismaClient,
@@ -34,10 +69,10 @@ export function createServiceLifecycle(
       profile.sandbox, profile.environmentId, new RegistryImageResolver(), {
         enabled: enabled && !!profile.sandbox.preview,
         backups,
-        notify: async (accountId, { serviceId, kind, title, message }) => {
+        notify: async (accountId, notice, ownerUserIds) => {
           const { PushService } = await import('../push/push.service.js');
-          const sent = await moduleRef.get(PushService, { strict: false }).notifyOwner(accountId, { title, message, priority: 'normal' });
-          if (!sent.delivered) log.warn(`The ${kind} notice of hosted service ${serviceId} reached no device: ${sent.reason}.`);
+          const push = moduleRef.get(PushService, { strict: false });
+          await deliverServicePushNotice(prisma, push, accountId, notice, ownerUserIds, log);
         },
       });
   } catch {
@@ -51,11 +86,93 @@ export function createServiceBackups(lifecycle: ServiceLifecycle | null, config:
   return lifecycle && config ? new ServiceBackups(lifecycle, new S3ServiceBackupBucket(config)) : null;
 }
 
-/** No session, idle or TTL sweep. Each pass visits live Pods, incomplete work, crash loops due a retry, stops not yet told, volumes to delete and disabled accounts. */
+/** No session, idle or TTL sweep. Each pass visits billing limits (once a minute on the host), live Pods, incomplete work, crash loops due a retry, stops not yet told, volumes to delete and disabled accounts. */
 export class ServiceSweep {
-  constructor(private readonly lifecycle: ServiceLifecycle) {}
+  private lastBillingAt?: number;
+
+  constructor(
+    private readonly lifecycle: ServiceLifecycle,
+    private readonly billingEveryMs = 0,
+  ) {}
+
+  /** With billing off no limit holds: what billing stopped while it was on starts again, and nothing else is looked at. */
+  private async restartAfterBilling(): Promise<void> {
+    const { db, deploymentId } = this.lifecycle;
+    const stopped = await db.managedService.findMany({
+      where: { deploymentId, deletedAt: null, state: 'STOPPED', stopReason: { in: [...LIMIT_STOPPED_SERVICE_REASONS] } },
+      select: { id: true },
+    });
+    for (const { id } of stopped) {
+      await this.lifecycle.restartForBilling(id)
+        .catch(() => log.error(`Hosted service ${id} could not be restarted after billing was switched off. The next sweep will retry it.`));
+    }
+  }
+
+  async sweepBilling(): Promise<void> {
+    if (!billingEnabled()) return this.restartAfterBilling();
+    const { db, deploymentId } = this.lifecycle;
+    const [services, tracked] = await Promise.all([
+      db.managedService.findMany({
+        where: {
+          deploymentId,
+          deletedAt: null,
+          OR: [
+            { state: { in: [...SERVICE_STOPPABLE_STATES] } },
+            { state: 'STOPPED', stopReason: { in: [...LIMIT_STOPPED_SERVICE_REASONS] } },
+          ],
+        },
+        select: { accountId: true },
+        distinct: ['accountId'],
+      }),
+      db.billingLimitState.findMany({
+        where: {
+          OR: [
+            { serviceWarned3dAt: { not: null } },
+            { serviceWarned30mAt: { not: null } },
+            { serviceStoppedAt: { not: null } },
+            { serviceRecordedWarned3dAt: { not: null } },
+            { serviceRecordedWarned30mAt: { not: null } },
+            { serviceRecordedStoppedAt: { not: null } },
+          ],
+        },
+        select: { accountId: true },
+      }),
+    ]);
+    const accountIds = [...new Set([...services, ...tracked].map((r) => r.accountId))];
+    const now = this.lifecycle.now();
+    for (const accountId of accountIds) {
+      try {
+        const decision = await decideServiceBilling(db, deploymentId, accountId, this.lifecycle.enabled, now);
+        if (decision.action === 'stop') {
+          for (const id of decision.serviceIds) {
+            await this.lifecycle.stopForBilling(id, decision.stopReason)
+              .catch(() => log.error(`Hosted service ${id} could not be stopped for billing. The next sweep will retry it.`));
+          }
+        } else if (decision.action === 'warn') {
+          await this.lifecycle.notify(
+            accountId,
+            serviceBillingWarningNotice(
+              decision.services, decision.kind, decision.leftMillicoreMs, decision.rateCpu, decision.depletionReason,
+            ),
+          );
+        } else if (decision.action === 'restart') {
+          for (const id of decision.serviceIds) {
+            await this.lifecycle.restartForBilling(id)
+              .catch(() => log.error(`Hosted service ${id} could not be restarted after grant. The next sweep will retry it.`));
+          }
+        }
+      } catch {
+        log.error(`Hosted service billing sweep failed for account ${accountId}. The next sweep will retry it.`);
+      }
+    }
+  }
 
   async sweep(): Promise<void> {
+    const nowMs = this.lifecycle.now().getTime();
+    if (this.billingEveryMs <= 0 || this.lastBillingAt === undefined || Math.abs(nowMs - this.lastBillingAt) >= this.billingEveryMs) {
+      this.lastBillingAt = nowMs;
+      await this.sweepBilling();
+    }
     const { db, deploymentId } = this.lifecycle;
     const where = {
       deploymentId,
@@ -98,7 +215,7 @@ export class ServiceSweepHost implements OnApplicationBootstrap, OnModuleDestroy
 
   onApplicationBootstrap(): void {
     if (!this.lifecycle) return;
-    const sweep = new ServiceSweep(this.lifecycle);
+    const sweep = new ServiceSweep(this.lifecycle, SERVICE_BILLING_SWEEP_EVERY_MS);
     const loop = (what: string, work: () => Promise<void>) => {
       if (this.closed) return;
       this.passes.set(what, work()

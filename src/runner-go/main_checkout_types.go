@@ -58,6 +58,7 @@ const (
 	mainCheckoutPushRejected      = "PUSH_REJECTED"
 	mainCheckoutPushAuthFailed    = "PUSH_AUTH_FAILED"
 	mainCheckoutPushFailed        = "PUSH_FAILED"
+	mainCheckoutBranchHeld        = "BRANCH_HELD"
 	mainCheckoutRescueFailed      = "RESCUE_FAILED"
 	mainCheckoutActionFailed      = "ACTION_FAILED"
 	mainCheckoutActionInFlight    = "ACTION_IN_FLIGHT"
@@ -75,7 +76,7 @@ var mainCheckoutRefusalCodes = []string{
 	mainCheckoutFingerprintStale, mainCheckoutHeadMoved, mainCheckoutMoveConflict, mainCheckoutMoveSourceChanged,
 	mainCheckoutTargetBusy, mainCheckoutCheckoutBlocked, mainCheckoutDetached, mainCheckoutNoHead,
 	mainCheckoutNothingToPush, mainCheckoutNoRemote, mainCheckoutPushRejected, mainCheckoutPushAuthFailed,
-	mainCheckoutPushFailed, mainCheckoutRescueFailed, mainCheckoutActionFailed, mainCheckoutGitIdentityMissing, mainCheckoutActionInFlight, mainCheckoutNotReported, mainCheckoutRunnerOffline,
+	mainCheckoutPushFailed, mainCheckoutBranchHeld, mainCheckoutRescueFailed, mainCheckoutActionFailed, mainCheckoutGitIdentityMissing, mainCheckoutActionInFlight, mainCheckoutNotReported, mainCheckoutRunnerOffline,
 	mainCheckoutTimeout, mainCheckoutCancelled,
 }
 
@@ -157,8 +158,10 @@ type MainCheckoutActionRequest struct {
 type MainCheckoutActionCommand struct {
 	MainCheckoutActionRequest
 	TargetBranch string `json:"targetBranch,omitempty"`
-	RequestedAt  string `json:"requestedAt"`
-	ExpiresAt    string `json:"expiresAt"`
+	// HeldBranches: a push may not go to these, because a landing holds them.
+	HeldBranches []string `json:"heldBranches,omitempty"`
+	RequestedAt  string   `json:"requestedAt"`
+	ExpiresAt    string   `json:"expiresAt"`
 }
 
 // MainCheckoutActionResult is an action's outcome; the control plane writes it into the
@@ -190,7 +193,18 @@ type MainCheckoutActionResult struct {
 	// GIT_IDENTITY_MISSING: the user.name / user.email git already has for Root, when it has one of them.
 	IdentityName  string `json:"identityName,omitempty"`
 	IdentityEmail string `json:"identityEmail,omitempty"`
-	FinishedAt    string `json:"finishedAt"`
+	// BRANCH_HELD: the landing that holds the branch, and its end time. The control plane fills them in.
+	HeldFor    *MainCheckoutHeldFor `json:"heldFor,omitempty"`
+	HeldUntil  string               `json:"heldUntil,omitempty"`
+	FinishedAt string               `json:"finishedAt"`
+}
+
+// MainCheckoutHeldFor is LandingHoldSubject in the shared module. A runner never sends one.
+type MainCheckoutHeldFor struct {
+	ProjectID   *string `json:"projectId"`
+	CandidateID *string `json:"candidateId"`
+	Title       *string `json:"title"`
+	Private     bool    `json:"private"`
 }
 
 // MainCheckoutChangedFile is a file as the changed notice lists it.

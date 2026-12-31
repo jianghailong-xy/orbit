@@ -9,6 +9,7 @@ const DESCRIPTION: Record<ShareRootKind, string> = {
   PROJECT: 'A project shared from Orbit',
   WIKI: 'A wiki shared from Orbit',
   DRIVE_FILE: 'A file shared from Orbit',
+  ASK: 'A conversation shared from Orbit',
 };
 
 /** A title is cut here; a chat shows two lines of it at most. */

@@ -37,6 +37,10 @@ data class LandingStepOutput(
     /** What the copy button copies. */
     val plainText: String get() = stripAnsi(lines.joinToString("\n"))
     val failureCount: Int get() = lines.count(::isFailureLine)
+    /** The line that takes the most columns as drawn: what the output is as wide as, whichever lines are on screen. */
+    val widestLine: String by lazy {
+        plainText.replace(worktree, "…").split('\n').maxBy { line -> line.length + line.count { it.code >= 0x1100 } }
+    }
 
     /** One drawn line: the newest of a run of [hidden] + 1 lines alike, or a line of its own. */
     data class Line(

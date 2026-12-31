@@ -381,6 +381,9 @@ final class ExceptionCardsTests: XCTestCase {
                                                       $0.actions = [.resume] }),
                        "the door takes the episode by id; a card without one cannot press it")
         XCTAssertFalse(ExceptionCards.resumable(row { $0.fuseEpisodeId = "ep"; $0.actions = [] }))
+        XCTAssertFalse(ExceptionCards.resumable(row { $0.fuseEpisodeId = "ep"
+                                                      $0.actions = [.resume] }, mayWork: false),
+                       "the door is closed to a team's viewer")
     }
 
 

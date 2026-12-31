@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 54 |
-| `user` | 730 |
-| `admin` | 71 |
-| `runner` | 311 |
+| `user` | 748 |
+| `admin` | 77 |
+| `runner` | 316 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1170** |
+| **Total** | **1199** |
 
 ## Public routes
 
@@ -176,6 +176,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/account/approvals` | — | `WaitingApprovalsController.list` |
 | `POST` | `/api/account/approvals/:approvalId/decision` | body `Object`; path `approvalId` | `WaitingApprovalsController.decide` |
 | `GET` | `/api/account/audit-log` | query `before` | `AccountController.auditLog` |
+| `GET` | `/api/account/billing` | — | `AccountController.billing` |
+| `GET` | `/api/account/billing/entries` | query `before` | `AccountController.billingEntries` |
 | `POST` | `/api/account/invites` | body `InviteMemberDto` | `AccountController.invite` |
 | `DELETE` | `/api/account/invites/:id` | path `id` | `AccountController.revokeInvite` |
 | `DELETE` | `/api/account/join-link` | — | `AccountController.endJoinLink` |
@@ -350,8 +352,13 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/help/ask/:id/checks/:checkId/discard` | path `checkId`, `id` | `HelpAskController.discardChecks` |
 | `POST` | `/api/help/ask/:id/checks/:checkId/send` | path `checkId`, `id` | `HelpAskController.sendChecks` |
 | `POST` | `/api/help/ask/:id/feedback/:feedbackId` | body `Object`; path `feedbackId`, `id` | `HelpAskController.sendFeedback` |
+| `POST` | `/api/help/ask/:id/feedback/:feedbackId/replies` | body `Object`; path `feedbackId`, `id` | `HelpAskController.replyToFeedback` |
 | `POST` | `/api/help/ask/:id/feedback/:feedbackId/updates/:updateId/read` | path `feedbackId`, `id`, `updateId` | `HelpAskController.readUpdates` |
 | `POST` | `/api/help/ask/:id/messages` | body `Object`; path `id` | `HelpAskController.followUp` |
+| `POST` | `/api/help/ask/:id/replies/:replyId` | body `Object`; path `id`, `replyId` | `HelpAskController.sendReply` |
+| `DELETE` | `/api/help/ask/:id/share` | path `id` | `ShareLinksController.turnOffAskLink` |
+| `GET` | `/api/help/ask/:id/share` | path `id` | `ShareLinksController.askLink` |
+| `PUT` | `/api/help/ask/:id/share` | body `PutShareLinkDto`; path `id` | `ShareLinksController.putAskLink` |
 | `GET` | `/api/help/ask/:id/stuck` | path `id` | `HelpAskController.stuck` |
 | `POST` | `/api/help/ask/:id/stuck` | body `Object`; path `id` | `HelpAskController.recordStuck` |
 | `GET` | `/api/help/ask/conversations` | — | `HelpAskController.list` |
@@ -392,6 +399,13 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/integrations/github/repos` | query `cursor`, `q` | `GithubController.repositories` |
 | `GET` | `/api/integrations/github/repos/:id/branches` | path `id`; query `q` | `GithubController.branches` |
 | `GET` | `/api/integrations/github/start` | query `return` | `GithubController.start` |
+| `GET` | `/api/landing-holds` | query `projectId`, `state` | `LandingHoldController.list` |
+| `GET` | `/api/landing-holds/:id` | path `id` | `LandingHoldController.read` |
+| `POST` | `/api/landing-holds/:id/approve` | body `Object`; path `id` | `LandingHoldController.approve` |
+| `POST` | `/api/landing-holds/:id/decline` | path `id` | `LandingHoldController.decline` |
+| `POST` | `/api/landing-holds/:id/extend` | body `Object`; path `id` | `LandingHoldController.extend` |
+| `POST` | `/api/landing-holds/:id/merge-first` | body `Object`; path `id` | `LandingHoldController.mergeFirst` |
+| `POST` | `/api/landing-holds/:id/release` | path `id` | `LandingHoldController.release` |
 | `POST` | `/api/link-previews` | body `LinkPreviewsDto` | `LinkPreviewsController.read` |
 | `GET` | `/api/managed-runner` | — | `ManagedRunnerController.status` |
 | `POST` | `/api/managed-runner/delete` | body `ManagedRunnerWriteDto` | `ManagedRunnerController.delete` |
@@ -466,6 +480,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/projects/:id/landings/:candidateId/cancel` | body `Object`; path `candidateId`, `id` | `LandingCandidateController.cancel` |
 | `POST` | `/api/projects/:id/landings/:candidateId/clear-injection` | path `candidateId`, `id` | `LandingCandidateController.clearInjection` |
 | `POST` | `/api/projects/:id/landings/:candidateId/decline` | body `Object`; path `candidateId`, `id` | `LandingCandidateController.decline` |
+| `POST` | `/api/projects/:id/landings/:candidateId/hold` | body `Object`; path `candidateId`, `id` | `LandingHoldController.start` |
+| `POST` | `/api/projects/:id/landings/:candidateId/hold/request` | path `candidateId`, `id` | `LandingHoldController.request` |
 | `POST` | `/api/projects/:id/landings/candidates` | body `Object`; path `id` | `LandingCandidateController.submit` |
 | `GET` | `/api/projects/:id/open-items` | path `id`; query `scope` | `ProjectsController.openItemsOf` |
 | `POST` | `/api/projects/:id/open-items/:itemId/accept` | path `id`, `itemId` | `ProjectsController.acceptOpenItem` |
@@ -699,6 +715,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `DELETE` | `/api/sessions/:id/pin` | path `id` | `SessionsController.unpin` |
 | `POST` | `/api/sessions/:id/pin` | path `id` | `SessionsController.pin` |
 | `DELETE` | `/api/sessions/:id/purge` | path `id` | `SessionsController.purge` |
+| `POST` | `/api/sessions/:id/queued-merge/cancel` | path `id` | `SessionsController.cancelQueuedMerge` |
+| `POST` | `/api/sessions/:id/queued-merge/include-newer` | path `id` | `SessionsController.includeNewerCommits` |
 | `POST` | `/api/sessions/:id/recap` | path `id` | `SessionsController.refreshRecap` |
 | `POST` | `/api/sessions/:id/restart` | path `id` | `SessionsController.restart` |
 | `POST` | `/api/sessions/:id/restore` | path `id` | `SessionsController.restore` |
@@ -892,6 +910,11 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 
 | Method | Path | Request | Handler |
 | --- | --- | --- | --- |
+| `POST` | `/api/admin/accounts/:id/adjustments` | body `AdjustBalanceDto`; path `id` | `AdminBillingController.adjust` |
+| `POST` | `/api/admin/accounts/:id/grants` | body `GrantAmountDto`; path `id` | `AdminBillingController.grant` |
+| `DELETE` | `/api/admin/accounts/:id/plan` | path `id` | `AdminBillingController.end` |
+| `POST` | `/api/admin/accounts/:id/plan` | body `StartPlanDto`; path `id` | `AdminBillingController.start` |
+| `PUT` | `/api/admin/accounts/:id/spend-cap` | body `SetAdminSpendCapDto`; path `id` | `AdminBillingController.setSpendCap` |
 | `GET` | `/api/admin/dispatch-pause` | — | `DispatchPauseController.read` |
 | `PUT` | `/api/admin/dispatch-pause` | body `SetDispatchPauseDto` | `DispatchPauseController.set` |
 | `GET` | `/api/admin/email` | — | `AdminEmailController.get` |
@@ -943,6 +966,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `PUT` | `/api/admin/user-feedback/:id/sessions/:sessionId` | path `id`, `sessionId` | `UserFeedbackController.addSession` |
 | `POST` | `/api/admin/user-feedback/:id/updates` | body `Object`; path `id` | `UserFeedbackController.addUpdate` |
 | `DELETE` | `/api/admin/user-feedback/:id/updates/:updateId` | path `id`, `updateId` | `UserFeedbackController.removeUpdate` |
+| `POST` | `/api/admin/user-feedback/:id/updates/:updateId/read` | path `id`, `updateId` | `UserFeedbackController.readReplies` |
 | `GET` | `/api/admin/user-feedback/of-session/:sessionId` | path `sessionId` | `UserFeedbackController.ofSession` |
 | `GET` | `/api/admin/users` | — | `AdminController.listUsers` |
 | `POST` | `/api/admin/users` | body `CreateUserDto` | `AdminController.createUser` |
@@ -972,6 +996,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/runner/agents` | — | `RunnerAgentsController.listWorkspaces` |
 | `POST` | `/api/runner/agents` | body `Object` | `RunnerAgentsController.createWorkspace` |
 | `PATCH` | `/api/runner/agents/:id` | body `Object`; path `id` | `RunnerAgentsController.updateWorkspace` |
+| `GET` | `/api/runner/billing` | — | `RunnerBillingController.read` |
 | `GET` | `/api/runner/browser` | — | `RunnerBrowserController.status` |
 | `POST` | `/api/runner/browser/clear` | body `Object` | `RunnerBrowserController.clear` |
 | `POST` | `/api/runner/browser/open` | body `Object` | `RunnerBrowserController.open` |
@@ -1045,6 +1070,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/integration-jobs/:jobId/release` | body `Object`; path `jobId` | `RunnerApiController.integrationJobRelease` |
 | `POST` | `/api/runner/integration-jobs/:jobId/result` | body `Object`; path `jobId` | `RunnerApiController.integrationJobResult` |
 | `POST` | `/api/runner/integration-jobs/:jobId/sandbox` | body `Object`; path `jobId` | `RunnerApiController.integrationJobSandbox` |
+| `POST` | `/api/runner/landing-holds/:id/release` | path `id` | `RunnerLandingHoldsController.release` |
 | `GET` | `/api/runner/landings/:id` | path `id` | `RunnerSessionsController.getOwnTaskLanding` |
 | `POST` | `/api/runner/link-token` | body `Object` | `RunnerLinkTokenController.issue` |
 | `POST` | `/api/runner/link/welcome` | body `Object` | `RunnerLinkWelcomeController.welcome` |
@@ -1076,6 +1102,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/projects/:id/integration/observe` | body `ObserveIntegrationDto`; path `id` | `RunnerProjectsController.observeIntegration` |
 | `POST` | `/api/runner/projects/:id/landing-policy/propose-change` | body `ProposeLandingPolicyChangeDto`; path `id` | `RunnerProjectsController.proposeLandingPolicyChange` |
 | `GET` | `/api/runner/projects/:id/landings` | path `id`; query `candidateId`, `followLineage`, `state` | `RunnerProjectsController.getProjectLandings` |
+| `POST` | `/api/runner/projects/:id/landings/:candidateId/hold/request` | path `candidateId`, `id` | `RunnerLandingHoldsController.request` |
 | `POST` | `/api/runner/projects/:id/landings/:candidateId/policy-gate/amend` | body `Object`; path `candidateId`, `id` | `RunnerProjectsController.amendPolicyGatePlan` |
 | `POST` | `/api/runner/projects/:id/landings/:candidateId/policy-gate/plan` | body `Object`; path `candidateId`, `id` | `RunnerProjectsController.submitPolicyGatePlan` |
 | `POST` | `/api/runner/projects/:id/landings/:candidateId/policy-gate/verdict` | body `Object`; path `candidateId`, `id` | `RunnerProjectsController.recordPolicyGateVerdict` |
@@ -1184,6 +1211,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/sessions/:id/naming` | body `SessionNamingDto`; path `id` | `RunnerApiController.sessionNaming` |
 | `POST` | `/api/runner/sessions/:id/notify` | body `NotifyDto`; path `id` | `RunnerApiController.sessionNotify` |
 | `POST` | `/api/runner/sessions/:id/orchestration-credential` | path `id` | `RunnerApiController.refreshOrchestrationCredential` |
+| `POST` | `/api/runner/sessions/:id/queued-merge/cancel` | path `id` | `RunnerSessionsController.cancelQueuedMerge` |
+| `POST` | `/api/runner/sessions/:id/queued-merge/include-newer` | path `id` | `RunnerSessionsController.includeNewerCommits` |
 | `POST` | `/api/runner/sessions/:id/release` | body `Object`; path `id` | `RunnerApiController.release` |
 | `POST` | `/api/runner/sessions/:id/release-leases` | body `Object`; path `id` | `RunnerApiController.releaseLeases` |
 | `POST` | `/api/runner/sessions/:id/reply-file-wake` | body `ReplyFileWakeDto`; path `id` | `RunnerApiController.replyFileWake` |

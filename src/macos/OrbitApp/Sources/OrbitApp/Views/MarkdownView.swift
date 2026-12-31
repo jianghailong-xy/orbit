@@ -28,6 +28,9 @@ struct MarkdownView: View, Equatable {
     var inBubble: Bool = false
     /// Words drawn at the end of the last line, e.g. a translated reply's flip.
     var tail: MarkdownTail? = nil
+    /// The agent's reply in a conversation. On the Mac its blocks stand further apart than a card's, as the web's
+    /// `.chat-assistant .md` does; the phones draw both alike.
+    var reply: Bool = false
 
     /// `@Environment` can't take part in the synthesized `Equatable` (SwiftUI's `Environment` isn't
     /// one), and `StreamingProse` compares this view to skip a re-parse — so the two are written out:
@@ -35,6 +38,7 @@ struct MarkdownView: View, Equatable {
     static func == (lhs: MarkdownView, rhs: MarkdownView) -> Bool {
         lhs.source == rhs.source && lhs.base == rhs.base && lhs.ink == rhs.ink
             && lhs.fillWidth == rhs.fillWidth && lhs.inBubble == rhs.inBubble && lhs.tail == rhs.tail
+            && lhs.reply == rhs.reply
     }
 
     /// The links a message is showing as cards, from the app's one card store. Nil outside the app's
@@ -60,7 +64,7 @@ struct MarkdownView: View, Equatable {
         // the words: their own inset (below) plus this gap is the block gap the rest of the renderer
         // uses, and a card then stands closer to the bubble's edge than the text beside it.
         #if os(macOS)
-        let spacing: CGFloat = inBubble && hasCards ? 5 : 12
+        let spacing: CGFloat = inBubble && hasCards ? 5 : (reply ? 10 : 12)
         #else
         let spacing: CGFloat = inBubble && hasCards ? 5 : 10
         #endif
@@ -71,7 +75,7 @@ struct MarkdownView: View, Equatable {
         // headings, paragraphs, and nested list items in one gesture. Code blocks, tables, images,
         // rules, and Orbit/file cards stay as selection islands between the prose runs; inter-block
         // gaps within a run are baked into each segment's `spacingBefore`.
-        let groups = proseGroups(blocks, base: base)
+        let groups = proseGroups(blocks, base: base, reply: reply)
         // The tail ends the last run of prose when the text ends in one; otherwise its own line.
         let tailInline: Bool = {
             guard tail != nil, case .prose? = groups.last else { return false }
@@ -81,17 +85,19 @@ struct MarkdownView: View, Equatable {
             ForEach(groups.indices, id: \.self) { i in
                 switch groups[i] {
                 case .prose(let segments):
-                    #if os(macOS)
                     let startsHeading: Bool = { if case .heading? = segments.first?.role { return true }; return false }()
                     let endsHeading: Bool = { if case .heading? = segments.last?.role { return true }; return false }()
+                    #if os(macOS)
+                    let headingTop: CGFloat = 10
+                    #else
+                    let headingTop: CGFloat = 6
                     #endif
                     SelectableText(segments: segments, ink: ink, fillWidth: fillWidth,
                                    tail: tailInline && i == groups.count - 1 ? tail : nil)
                         .frame(maxWidth: fillWidth ? .infinity : nil, alignment: .leading)
-                        #if os(macOS)
-                        .padding(.top, startsHeading && i > 0 ? 10 : 0)
+                        // A heading beside a table or a code block keeps the gaps it has beside a paragraph.
+                        .padding(.top, startsHeading && i > 0 ? headingTop : 0)
                         .padding(.bottom, endsHeading && i < groups.count - 1 ? -4 : 0)
-                        #endif
                         .modifier(BubbleProseInset(active: inset))
                 case .block(let block):
                     MarkdownBlockView(block: block, base: base, ink: ink, fillWidth: fillWidth)
@@ -316,19 +322,21 @@ private enum ProseGroup {
 /// Fold a block list into render groups: maximal runs of flowable prose (headings, paragraphs,
 /// lists — and on macOS, blockquotes too) collapse into one `.prose` (`SelectableText`, one
 /// selection domain), while code/table/image/rule and cards/files stay standalone islands.
-private func proseGroups(_ blocks: [MarkdownRenderBlock], base: ProseRole) -> [ProseGroup] {
+private func proseGroups(_ blocks: [MarkdownRenderBlock], base: ProseRole, reply: Bool) -> [ProseGroup] {
     #if os(macOS)
     // The web's `.md` gaps on its 1.6 line: 6 between blocks (`p`/`ul` margins) and 2 between list items, which
     // on SelectableText's line box (about 1 pt taller than the web's) are 6 and 1 — measured on the transcript
     // and the run card, parity run 48499033717 (task 35BppJGi); main's 12 and 9 drew them 6–8 pt apart.
     // The heading gaps keep main's totals: 22 above a heading, 8 under it.
-    let blockGap: CGFloat = 6
-    let itemGap: CGFloat = 1
-    let headingExtraTop: CGFloat = 16
-    let headingBottomTighten: CGFloat = 2
+    // A reply has the web's `.chat-assistant .md` gaps: 10 between blocks, 4 between items (3 here, as above), 20 above
+    // a heading and 6 under it.
+    let blockGap: CGFloat = reply ? 10 : 6
+    let itemGap: CGFloat = reply ? 3 : 1
+    let headingExtraTop: CGFloat = reply ? 10 : 16
+    let headingBottomTighten: CGFloat = reply ? -4 : 2
     // A heading right after another heading: the web's 12 px heading `margin-top` (main cf46f47995), which main
     // drew as its blockGap of 12; the 6 above is the paragraph gap only.
-    let headingAfterHeadingGap: CGFloat = 12
+    let headingAfterHeadingGap: CGFloat = reply ? 20 : 12
     let headingCodeBackground = true
     #else
     let blockGap: CGFloat = 10
@@ -638,7 +646,7 @@ private struct MarkdownTableView: View {
                 switch blocks[i] {
                 case .image(let source, let alt):
                     MarkdownImageView(source: source, alt: alt, cap: MarkdownImageView.cellCap)
-                case .paragraph(let text) where !header && tableCellLinksFile(text):
+                case .paragraph(let text) where !header && (tableCellLinksFile(text) || tableCellLinksReference(text)):
                     SelectableText(segments: [ProseSegment(text: text, role: .tableCell, markdown: true)],
                                    ink: ink, fillWidth: false)
                 case .paragraph(let text):
@@ -653,21 +661,21 @@ private struct MarkdownTableView: View {
         // Only the header sets a weight: a body cell's `**bold**` runs keep their own.
         .fontWeight(header ? .semibold : nil)
         .frame(maxWidth: .infinity, alignment: frameAlignment(column))
+        .lineSpacing(ProseLayout.tableLineSpacing)
         #if os(iOS)
-        .padding(.vertical, 4)
+        .padding(.vertical, 6)
         .padding(.horizontal, 8)
         #else
-        // Web's `.md th, .md td` (4px 8px padding around 13px text at line-height 1.6 = ~30pt row):
+        // Web's `.md th, .md td` (6px 10px padding around 13px text at line-height 1.5 = ~32pt row):
         // split top/bottom padding slightly toward the bottom to offset SF Pro / PingFang SC's top
         // internal leading, and add 1pt horizontally so text clears the 1pt inner/outer border cleanly.
-        .lineSpacing(5)
-        .padding(.top, 5.5)
-        .padding(.bottom, 8.5)
-        .padding(.horizontal, 9)
+        .padding(.top, 6.5)
+        .padding(.bottom, 9.5)
+        .padding(.horizontal, 11)
         #endif
         // Fill the row's height so borders span full row height (never stopping under short text beside
-        // an image), and vertically center content to match HTML `<td>`/`<th>` `vertical-align: middle`.
-        .frame(maxHeight: .infinity, alignment: .center)
+        // an image), with a short cell level with the first line of a wrapped one beside it (web `vertical-align: top`).
+        .frame(maxHeight: .infinity, alignment: .top)
         .background(header ? headerFill : Color.clear)
         // Draw only inner 1pt dividers (mirroring web's `border-right` / `border-bottom` with
         // `:last-child` removed) so the outer rounded border is never double-stroked.

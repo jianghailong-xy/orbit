@@ -3689,9 +3689,10 @@ private struct EvidenceDecisionReceiptCard: View {
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
+            // Whole, as on web and the Mac: tasks filed in a row can differ only in their last words,
+            // and cut to one line their records read as one card drawn again.
             Text(decided.title)
                 .font(.orbitLabel)
-                .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Text(EvidenceDecisions.receiptLine(decided, l10n: l10n))
                 .font(.orbitLabel).foregroundStyle(.secondary)
@@ -6198,6 +6199,9 @@ private struct OwnerItemCardView: View {
     @State private var cancelling: ProjectOpenItemRow?
 
     @Environment(\.openURL) private var openURL
+    @Environment(AppModel.self) private var app: AppModel?
+
+    private var mayWork: Bool { app?.accounts.mayWork ?? true }
 
     private var standing: OwnerItemStanding { console.ownerItemStanding(itemID) }
 
@@ -6450,7 +6454,7 @@ private struct OwnerItemCardView: View {
                     // whether the merge card a `Review` points at is on screen. A pause is a card of its
                     // own on both clients: one press, and not one of these weights.
                     if isPause {
-                        if ExceptionCards.resumable(row) {
+                        if ExceptionCards.resumable(row, mayWork: mayWork) {
                             doorRow(ExceptionCards.actionConsequence(row, .resume, l10n: l10n)) {
                                 Button { press(row) } label: {
                                     Text(cardWords.resume).approvalActionLabel()
@@ -6585,7 +6589,7 @@ private struct OwnerItemCardView: View {
                         .disabled(sending)
                     }
                 }
-            } else if ExceptionCards.resumable(row) {
+            } else if ExceptionCards.resumable(row, mayWork: mayWork) {
                 Button { press(row) } label: { Text(cardWords.resume) }
                     .buttonStyle(.plain).font(.orbitLabel).foregroundStyle(.tint)
                     .disabled(sending)
@@ -7043,7 +7047,7 @@ private struct OwnerItemCardView: View {
     /// Lift the pause. The press re-reads what the button was rendered from (`resumeFuse` re-reads
     /// the item list), so a race between a render and a tap cannot resume twice.
     private func press(_ row: ProjectOpenItemRow) {
-        guard !sending, ExceptionCards.resumable(row) else { return }
+        guard !sending, ExceptionCards.resumable(row, mayWork: mayWork) else { return }
         PlatformHaptics.tap()
         sending = true
         Task {

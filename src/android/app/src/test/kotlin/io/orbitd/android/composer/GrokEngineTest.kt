@@ -97,7 +97,7 @@ class GrokEngineTest {
         assertEquals(RunnerCopy.NOT_INSTALLED to "muted", RunnerPage.engineStatus(missingHealth, missingRunner))
         assertTrue(MachinesAndModels.installable(missingRunner, ProviderEngines.GROK))
         assertTrue(MachinesAndModels.installsFromPage(missingRunner, ProviderEngines.GROK))
-        assertEquals("1 of 4 signed in", MachinesAndModels.summary(missingRunner, now))
+        assertEquals("1 of 4 engines signed in", MachinesAndModels.summary(missingRunner, now))
 
         val signedOutRunner = runner(claude, grokSignedOut)
         val signedOutHealth = RunnerPage.engines(signedOutRunner).single { it.text("engine") == ProviderEngines.GROK }

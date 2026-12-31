@@ -226,6 +226,7 @@ var guideTopics = []guideTopic{
 				Example: map[string]interface{}{"landingPolicy": map[string]interface{}{"policyText": "<what must be verified before work lands>", "authority": "ASK_OWNER"}}},
 			{Op: "landing_policy_propose_change", Optional: true, Why: "After Start the policy is the owner's: propose a change with a reason, and nothing changes until they confirm it."},
 			{Op: "landing_submit_candidate", Optional: true, Why: "Submit DONE tasks (or explicit commits) as one Landing Candidate. Orbit prepares the tree (PREPARE_CANDIDATE), the Policy Gate plans and runs the checks (LANDING_STEP_SHELL and agent checks), judges them, and lands it (LAND_CANDIDATE) or asks the owner first."},
+			{Op: "landing_hold_request", Optional: true, Why: "When Orbit says the same landing started over twice because the branch moved: ask the owner to hold the branch for it. Nothing is held until they approve; end it early with landing_hold_release."},
 			{Op: "project_landing_get", Optional: true, Why: "Follow a candidate: its state, Inspection Plan, each step's status and liveness, skipped checks, gate verdict and landed SHA, beside the landingPolicy."},
 		},
 		Rules: []string{
@@ -421,6 +422,7 @@ var guideTopics = []guideTopic{
 			liveEditRecovery,
 			"In every recipe bind any address including 127.0.0.1 and use a port 1024-65535 (not 7420 or 7421). Pass the command to sandbox_expose rather than starting the app with bg_run, which is stopped 10 minutes after its last client detaches: " +
 				"Orbit keeps the exposed command running and starts it again after each wake. state LIVE says the app answers on its port; FAILED or PREVIEW_START_FAILED says why it does not. " +
+				"STARTING after 60 seconds: it has 180 in all, so read sandbox_list until LIVE or FAILED. " +
 				"To look inside, run `orbit sandbox exec <id> -- curl localhost:<port>`. " + previewCommandSecretAdvice,
 			"Give the user the URL sandbox_expose returned, never a localhost link to an Orbit Cloud runner or a sandbox, and say who can open it: \"" + previewWhoCanOpen + "\" The link is owner-only. " + previewPublicAdvice,
 			"sandbox_create and sandbox_wake are refused in Plan and Don't Ask modes. Where the tools are absent, this server has no sandboxes.",

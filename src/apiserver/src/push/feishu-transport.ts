@@ -403,7 +403,8 @@ export class FeishuTransport {
    *
    * Only cards Feishu has (SENT, with a message_id) sent within FEISHU_CARD_UPDATE_DAYS: Feishu refuses to update an
    * older message, so those are left as they are. `needsYou` is the reconcile's own set (PushService.needsYouSessions):
-   * an approval card holds while its session is in it and an approval it lists is still pending. One that holds with
+   * an approval card holds while its session is in it and an approval it lists is still pending, or, for a member who
+   * does not see that session, while an approval it lists is in it by its own id. One that holds with
    * fewer pending than it lists is drawn again (the same pump as an announcement), so an answered approval loses its
    * buttons while the rest keep theirs. In a team, a card whose session its member no longer sees is closed with nothing
    * of the session on it (`withheldFrom`).
@@ -454,9 +455,10 @@ export class FeishuTransport {
             decidedAt: approvalById.get(a.id)?.decidedAt ?? null,
             decidedCredentialKind: approvalById.get(a.id)?.decidedCredentialKind ?? null,
           }));
-          const pending = rows.filter((a) => a.status === 'PENDING').length;
-          if (card.session_id && needsYou.has(card.session_id) && pending > 0) {
-            if (pending < rows.length) await this.redraw(card, target);
+          const seen = card.session_id !== null && needsYou.has(card.session_id);
+          const waiting = listed(card).filter((a) => approvalById.get(a.id)?.status === 'PENDING' && (seen || needsYou.has(a.id)));
+          if (waiting.length > 0) {
+            if (waiting.length < rows.length) await this.redraw(card, target, seen ? null : waiting);
             continue;
           }
           outcome = approvalOutcome(rows, now, target.locale ?? 'en');
@@ -571,12 +573,18 @@ export class FeishuTransport {
     }
   }
 
-  /** An approval card that still holds, drawn again with what is pending now. */
-  private async redraw(card: OpenCard, target: FeishuTarget): Promise<void> {
+  /**
+   * An approval card that still holds, drawn again with what is pending now; or, for a member who does not see its
+   * session, with `waiting` of what it lists, and nothing read from the session since.
+   */
+  private async redraw(card: OpenCard, target: FeishuTarget, waiting: FeishuApprovalItem[] | null): Promise<void> {
     await this.prisma.$executeRaw`
       UPDATE "feishu_message" SET "revision" = "revision" + 1, "updated_at" = now()
        WHERE "id" = ${card.id}::uuid AND "status" = 'SENT'`;
-    await this.pump(card.id, target, this.approvalCard(target, card.session_id!, card.approval_id));
+    const spec = this.approvalCard(target, card.session_id!, card.approval_id);
+    const { alert } = card;
+    if (waiting && alert?.kind === 'approval') spec.render = async () => ({ ...alert, approvals: waiting });
+    await this.pump(card.id, target, spec);
   }
 
   /**

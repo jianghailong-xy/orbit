@@ -121,7 +121,7 @@ extension Font {
     static var orbitTableCell: Font { .system(size: OrbitTextScale.points(13)) }
     /// `**bold**` inside a table cell: web's `<strong>` (700 bold) at 13pt, contrasting crisply against
     /// semibold (600) headers and regular body text.
-    static var orbitTableCellStrong: Font { .system(size: OrbitTextScale.points(13), weight: .bold) }
+    static var orbitTableCellStrong: Font { .system(size: OrbitTextScale.points(13), weight: .semibold) }
     static var orbitControl: Font { .system(size: OrbitTextScale.points(14)) }
     static var orbitSubtext: Font { .system(size: OrbitTextScale.points(13)) }
     // The web's ramp from here (board docs/mocks/macos-web-alignment, Shared foundation: Type ramp); the sizes are
@@ -336,7 +336,7 @@ extension NSFont {
     static var orbitProseStrong: NSFont { .systemFont(ofSize: OrbitTextScale.points(14), weight: .semibold) }
     static var orbitProseAside: NSFont { .systemFont(ofSize: OrbitTextScale.points(13)) }
     static var orbitProseAsideStrong: NSFont { .systemFont(ofSize: OrbitTextScale.points(13), weight: .semibold) }
-    static var orbitTableCellStrong: NSFont { .systemFont(ofSize: OrbitTextScale.points(13), weight: .bold) }
+    static var orbitTableCellStrong: NSFont { .systemFont(ofSize: OrbitTextScale.points(13), weight: .semibold) }
     static var orbitLabel: NSFont { .systemFont(ofSize: OrbitTextScale.points(12)) }
     static var orbitLabelStrong: NSFont { .systemFont(ofSize: OrbitTextScale.points(12), weight: .semibold) }
     static var orbitBilingual: NSFont { .systemFont(ofSize: OrbitTextScale.points(12.5)) }
@@ -464,11 +464,15 @@ enum ProseLayout {
     static let lineSpacing: CGFloat = 4.5
     static let bilingualLineSpacing: CGFloat = 4
     static let recapLineSpacing: CGFloat = 4.5
+    /// A wrapped table cell's 15pt lines, about Android's 23sp.
+    static let tableLineSpacing: CGFloat = 3
     #else
     static let lineSpacing: CGFloat = 6
     /// Additive leading for 12.5pt bilingual originals toward web's `line-height: 1.55`.
     static let bilingualLineSpacing: CGFloat = 5
     /// Additive leading for 13pt recap lines toward web's `line-height: 1.55`.
     static let recapLineSpacing: CGFloat = 4
+    /// Additive leading for 13pt table cells toward web's `line-height: 1.5`.
+    static let tableLineSpacing: CGFloat = 3.5
     #endif
 }

@@ -64,6 +64,7 @@ import { LandingStepTerminal } from './LandingStepTerminal';
 import { Alert } from './ui/Alert';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
 import { useLandingDetails } from './LandingDetails';
+import { CandidateHold } from './LandingHold';
 import { Button } from './ui/Button';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { Dialog } from './ui/Dialog';
@@ -891,6 +892,9 @@ export function CandidateReceiptCard({
       ? `✓ ${REVIEW.CHECKS_DONE(steps.length, treeSha7)}${preexistingCount > 0 ? ` · ${REVIEW.ALREADY_ON_MAIN(preexistingCount)}` : ''}`
       : `✓ ${COPY.VERIFIED_TREE(treeSha7)}`;
 
+  // Not again in the details, which open beside the card that says it.
+  const hold = details ? null : <CandidateHold candidate={candidate} projectId={projectId} now={now} />;
+
   // ── Auto-collapsed compact settled receipt in Coordinator Chat (§11.3) ───────────────────────
   const settledSummary = isLanded ? [
     candidate.fastCarried ? COPY.FAST_CARRIED_ONTO(branch) : null,
@@ -920,6 +924,7 @@ export function CandidateReceiptCard({
             {duration ? t('projects.landingCardAutomatically', { duration }) : COPY.GATE_PASSED}
           </span>
         </div>
+        {hold}
         <div className="candidate-receipt-foot">
           {treeSha7 ? (
             <span className="candidate-tree-seal">
@@ -1745,6 +1750,7 @@ export function CandidateReceiptCard({
         </div>
         {pills ? stageStrip(pills) : null}
         {errorAlert}
+        {hold}
         <div className="candidate-receipt-foot">
           <span className="candidate-compact-line">
             {fastCarriedLabel ? (
@@ -1813,6 +1819,7 @@ export function CandidateReceiptCard({
           </>
         ) : null}
         {tasksList}
+        {hold}
         <div className="candidate-receipt-foot">
           <span className="candidate-declined-tree">
             {treeSha7 ? REVIEW.TREE_NOTHING_PUSHED(treeSha7, branch) : COPY.NOTHING_PUSHED(branch)}
@@ -1905,6 +1912,7 @@ export function CandidateReceiptCard({
         {reviewerFold}
         {details ? null : pictures}
         {errorAlert}
+        {hold}
 
         <div className="candidate-receipt-foot">
           {mode === 'coordinator' ? (
@@ -1984,6 +1992,7 @@ export function CandidateReceiptCard({
         {stepsList}
         {tasksList}
         {reviewerFold}
+        {hold}
         <div className="candidate-receipt-foot">
           <span className="candidate-foot-quiet">{REVIEW.NOTHING_FOR_YOU_NOT_IN_NEEDS_YOU}</span>
         </div>
@@ -2085,6 +2094,7 @@ export function CandidateReceiptCard({
       {details ? null : pictures}
 
       {errorAlert}
+      {hold}
 
       <div className="candidate-receipt-foot">
         {isLanded ? (

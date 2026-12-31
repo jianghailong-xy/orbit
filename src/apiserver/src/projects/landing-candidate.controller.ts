@@ -41,7 +41,7 @@ export class LandingCandidateController {
   /** Observe landing candidates for a project, including read-derived `quiet`/`quietSeconds` (§7.3). */
   @PatScope('projects:read', { workspaceConfinable: false })
   @Get()
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   list(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -55,6 +55,7 @@ export class LandingCandidateController {
       candidateId,
       state: state?.trim() || undefined,
       followLineage: followLineage === 'true' || followLineage === '1',
+      personId: user.actorId,
     });
   }
 

@@ -917,7 +917,7 @@ import {
   type PromptOptimizerTarget,
 } from './PromptOptimizer';
 import { useProjectIntegration } from '../lib/pollOwner';
-import { appUrl, inAccount, pagePath, roleAtLeast, useCurrentAccount, useSeveralAccounts } from '../lib/accounts';
+import { appUrl, inAccount, pagePath, roleAtLeast, useCurrentAccount, useMayWork, useSeveralAccounts } from '../lib/accounts';
 import { useListScope, type ListScope } from '../lib/listScope';
 import { waitsOnAnother, type Visibility } from '../lib/teamAccount';
 import { PageAccountChip } from './accounts/AccountMark';
@@ -2079,6 +2079,7 @@ function SessionProjectPausedRow({ line, pause, resuming, onResume }: {
   onResume: () => void;
 }) {
   const { t } = useLocale();
+  const mayWork = useMayWork();
   const copy = sessionProjectCopy(t);
   return (
     <div className="session-project-start is-paused">
@@ -2092,9 +2093,9 @@ function SessionProjectPausedRow({ line, pause, resuming, onResume }: {
           <div className="session-project-start-suggestion">{copy.pausedStill(0)}</div>
         ) : null}
       </div>
-      <button type="button" className="session-project-start-press is-primary" disabled={resuming} onClick={onResume}>
+      {mayWork && <button type="button" className="session-project-start-press is-primary" disabled={resuming} onClick={onResume}>
         {copy.resume}
-      </button>
+      </button>}
     </div>
   );
 }
@@ -2600,7 +2601,7 @@ const ProjectEntryRow = memo(function ProjectEntryRow({
   const { t } = useLocale();
   const copy = sessionProjectCopy(t);
   const coordinator = s.coordinator;
-  const stateAction = projectStateAction(s, view);
+  const stateAction = projectStateAction(s, view, useMayWork());
   const runStateAction = (): void => {
     if (stateAction) actions.current.projectState(s, stateAction);
   };
@@ -4649,6 +4650,8 @@ export function WorkspaceView({
       // A merge recovery's repair loop: from the repair session running, through it stopping, until the check the
       // server runs after it has answered. Then it goes quiet.
       if (detail && mergeRepairLoopLive(detail)) return 3000;
+      // Its place in the line, and the hold's end, move without an event of this session's.
+      if (detail?.id === selectedId && (detail.queuedMerge || detail.mergeHold)) return 10_000;
       // A deep-linked/Completed ENDING row may already be absent from the Open list. Keep polling
       // its own current detail until terminal instead of relying solely on selectedFromList. Every
       // `session.*` event about it re-reads it (useControlPlane), so while the stream is live this
@@ -10163,7 +10166,12 @@ export function WorkspaceView({
   const mergeMut = useMutation({
     mutationFn: (vars: SessionToastTarget & { target?: string; recoveryAction?: MergeRecoveryAction; previewId?: string }) =>
       mergeSessionToMain(vars.id, vars.target, vars.recoveryAction, vars.previewId),
-    onSuccess: (_d, vars) => {
+    onSuccess: (answer, vars) => {
+      // A landing holds the branch, so nothing runs yet: the session reads its place in the line.
+      if (answer?.outcome === 'QUEUED_BEHIND_HOLD') {
+        void qc.invalidateQueries({ queryKey: ['session', vars.id] });
+        return;
+      }
       qc.setQueryData<any>(['session', vars.id], (old: any) =>
         old
           ? { ...old, mergeStatus: 'pending', mergeTarget: vars.target ?? old.mergeTarget, mergeError: null }

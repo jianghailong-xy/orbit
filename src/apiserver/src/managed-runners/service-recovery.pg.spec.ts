@@ -435,7 +435,8 @@ test('a hosted service recovers by itself, and its owner hears of every spell an
     const { route } = await w.cookieFor(live.id);
     await new ServiceAdminController(undefined as never, w.prisma).revokeRoute(ADMIN, route.id);
     await assert.rejects(authorize(live.id, visitor), /available only to its owner/);
-    assert.equal((await authorize(live.id)).kind, 'ALLOW', 'its owner still reaches it');
+    const owned = await authorize(live.id);
+    assert.equal(owned.kind === 'ALLOW' && owned.public, false, 'its owner still reaches it, and no shared cache may keep an answer');
 
     await db.managedSandboxRoute.update({ where: { id: route.id }, data: { revokedAt: w.world.clock.now } });
     await assert.rejects(authorize(live.id), /not found/);
@@ -481,6 +482,8 @@ test('a hosted service recovers by itself, and its owner hears of every spell an
     // With an end, it ends within 7 days and is not for search engines.
     await control.setVisibility(owner, live.id, { visibility: 'public', publicMinutes: 7 * 24 * 60 });
     assert.equal(await indexable(), false);
+    const timed = await authorize(live.id, visitor);
+    assert.equal(timed.kind === 'ALLOW' && timed.public, true, 'the gateway is told it is public');
     later(7 * DAY + SECOND);
     await refused();
 

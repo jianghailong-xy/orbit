@@ -26,14 +26,14 @@ const CONTRACT = readJson('contracts/watch.contract.json');
 const STATE_MACHINES = ['watch', 'target', 'delivery'] as const;
 
 describe('watch contract', () => {
-  it('is version 2, serves predicate versions 1 to 4, and points at a document that exists', () => {
+  it('is version 2, serves predicate versions 1 to 5, and points at a document that exists', () => {
     expect(CONTRACT.name).toBe('orbit.watch');
     expect(CONTRACT.contractVersion).toBe(2);
-    expect(CONTRACT.predicateVersion).toBe(4);
+    expect(CONTRACT.predicateVersion).toBe(5);
     // The newest grammar is served, and so is every one before it: a stored predicate is decided under
     // the version it was requested with, so dropping one would strand every watch written under it.
-    expect(CONTRACT.servedPredicateVersions).toEqual([1, 2, 3, 4]);
-    expect(Object.keys(CONTRACT.grammar.versions)).toEqual(['1', '2', '3', '4']);
+    expect(CONTRACT.servedPredicateVersions).toEqual([1, 2, 3, 4, 5]);
+    expect(Object.keys(CONTRACT.grammar.versions)).toEqual(['1', '2', '3', '4', '5']);
     expect(existsSync(path.join(ROOT, CONTRACT.doc))).toBe(true);
   });
 

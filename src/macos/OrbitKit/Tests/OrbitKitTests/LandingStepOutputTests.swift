@@ -73,4 +73,12 @@ final class LandingStepOutputTests: XCTestCase {
         XCTAssertEqual(opened.map(\.text), ["1%", "2%", "3%"])
         XCTAssertEqual(opened.map(\.foldable), [false, false, true])
     }
+
+    /// As drawn: no colour codes, the landing's own folder short, and a wide character counted as two.
+    func testTheWidestLineIsMeasuredAsDrawn() {
+        let folder = "/root/orbit/_integrate-0b1c2d3e4f5a6b7c8d9e/src"
+        XCTAssertEqual(LandingStepOutput(lines: ["\u{1B}[32mok\u{1B}[0m", folder, "twelve chars", "ab"]).widestLine, "twelve chars")
+        XCTAssertEqual(LandingStepOutput(lines: ["seven c", "一二三四"]).widestLine, "一二三四")
+        XCTAssertEqual(LandingStepOutput().widestLine, "")
+    }
 }

@@ -29,7 +29,7 @@ import { ProjectsService } from '../projects/projects.service';
 import { PublicIdPipe } from '../common/public-id';
 import { Prisma } from '@prisma/client';
 import { concatMap, defer, from, interval, map, merge, Observable, switchMap, throwError } from 'rxjs';
-import { ApprovalDecisionRequest, RunEventType, RunStatus, SessionSettingsPatch } from '@orbit/shared';
+import { ApprovalDecisionRequest, RunEventType, RunStatus, SessionSettingsPatch, toUuid } from '@orbit/shared';
 import { replayableEventSql } from '../common/system-noise';
 import { AllowQueryToken } from '../auth/allow-query-token.decorator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -103,6 +103,15 @@ const listingLifecycle = (view: string | undefined): 'open' | 'completed' | 'all
 
 const SSE_TRANSLATION_WINDOW = 500;
 const SSE_TRANSLATION_RESEND = 10;
+
+/** The session an `X-Orbit-Session-Id` header names; undefined for one that is no id. */
+function sessionIdOf(header: string): string | undefined {
+  try {
+    return toUuid(header.trim());
+  } catch {
+    return undefined;
+  }
+}
 
 @UseGuards(JwtAuthGuard)
 @Controller('sessions')
@@ -858,8 +867,27 @@ export class SessionsController {
     // session is the owner; a request made from a session is not, whatever credential it carries.
     return this.sessions.mergeToMain(user.ownerId, id, dto?.targetBranch, dto?.waitSeconds, {
       rememberTarget: true, recoveryAction: dto?.recoveryAction, previewId: dto?.previewId,
-      ...(actingSessionId?.trim() ? { requestedBy: 'AGENT' } : { requestedBy: 'USER', requestedById: user.actorId }),
+      ...(actingSessionId?.trim()
+        ? { requestedBy: 'AGENT', requestedBySessionId: sessionIdOf(actingSessionId) } : { requestedBy: 'USER', requestedById: user.actorId }),
     });
+  }
+
+  /** Take a merge that waits for a held branch out of the line (docs/landing-hold-design.md R6). */
+  @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
+  @Post(':id/queued-merge/cancel')
+  @HttpCode(200)
+  @Reads('actorId', 'ownerId')
+  cancelQueuedMerge(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
+    return this.sessions.cancelQueuedMerge(user.ownerId, id, { personId: user.actorId });
+  }
+
+  /** Let a merge that waits take in the commits made since it was queued. It keeps its place. */
+  @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
+  @Post(':id/queued-merge/include-newer')
+  @HttpCode(200)
+  @Reads('actorId', 'ownerId')
+  includeNewerCommits(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
+    return this.sessions.includeNewerCommits(user.ownerId, id, { personId: user.actorId });
   }
 
   /**

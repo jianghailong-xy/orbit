@@ -35,6 +35,10 @@ const (
 	moveFetchTimeout = 5 * time.Minute
 )
 
+// moveBaseFetchTimeout is what the branch the base is worked out from may take of that fetch. It is a
+// variable for the tests.
+var moveBaseFetchTimeout = time.Minute
+
 func moveGitError(operation string, err error) string {
 	logln("session move — could not", operation+":", moveGitDetail(err))
 	switch {
@@ -139,6 +143,8 @@ func setupMovedCheckout(ctx context.Context, job *ClaimedSession, dir string, pr
 		return "", errors.New("The moved session needs a writable Git branch.")
 	}
 	received := !preflight && receivedMoveTip(repo, id) == sha
+	fetchCtx, cancel := context.WithTimeout(ctx, moveFetchTimeout)
+	defer cancel()
 	if !received {
 		if !hasMoveOrigin(repo) {
 			return "", errors.New("Cannot fetch the session branch because the target repository has no origin remote.")
@@ -146,8 +152,6 @@ func setupMovedCheckout(ctx context.Context, job *ClaimedSession, dir string, pr
 		// Never rely on FETCH_HEAD: other sessions can fetch concurrently.
 		local := "refs/orbit/session-move-fetch/" + rand.Text()
 		defer git(repo, "update-ref", "-d", local)
-		fetchCtx, cancel := context.WithTimeout(ctx, moveFetchTimeout)
-		defer cancel()
 		if _, err := networkGitContext(fetchCtx, repo, "fetch", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin", ref+":"+local); err != nil {
 			return "", errors.New(moveGitError("fetch the session branch from origin", err))
 		}
@@ -155,6 +159,7 @@ func setupMovedCheckout(ctx context.Context, job *ClaimedSession, dir string, pr
 			return "", fmt.Errorf("The fetched session branch did not match the expected SHA %s (received %q).", sha, got)
 		}
 	}
+	against := movedBaseRefAgainst(fetchCtx, repo, id, branch, received)
 
 	if needsSourcePin(job) {
 		src := job.Source
@@ -172,11 +177,16 @@ func setupMovedCheckout(ctx context.Context, job *ClaimedSession, dir string, pr
 	if err != nil {
 		return "", err
 	}
-	base, _ := git(repo, "rev-parse", "--verify", "--quiet", baseRefName(id))
+	recorded, _ := git(repo, "rev-parse", "--verify", "--quiet", baseRefName(id))
+	base := recorded
 	if needsSourcePin(job) {
 		base = job.Source.BaseSha
 	}
-	wt.BaseSha = resolveBaseSha(repo, id, branch, base)
+	wt.BaseSha = unboundedWorktreeGitOps.resolveBaseShaAgainst(repo, id, branch, base, against)
+	// resolveBaseSha doesn't record a pin it was given. One recorded since, above the pin, stays.
+	if needsSourcePin(job) && (!gitIsAncestor(repo, recorded, "refs/heads/"+branch) || gitIsAncestor(repo, recorded, wt.BaseSha)) {
+		_, _ = git(repo, "update-ref", baseRefName(id), wt.BaseSha)
+	}
 	_, _ = git(repo, "update-ref", "-d", absentRefName(id))
 	if err := recordMachineMove(id, preflight, received); err != nil {
 		return "", errors.New("Could not record the session's move to this machine.")
@@ -200,6 +210,41 @@ func setupMovedCheckout(ctx context.Context, job *ClaimedSession, dir string, pr
 		rel = "."
 	}
 	return filepath.Join(wt.Path, rel), nil
+}
+
+// movedBaseRefAgainst is the ref a moved session's base is worked out against: resolveBaseSha's, as origin has it now.
+// This machine's own copy can be behind the session's start, and everything since would then count as the session's
+// work. Only the remote-tracking ref moves. Where origin can't say, or this machine's branch has commits origin lacks,
+// it is this machine's own.
+func movedBaseRefAgainst(ctx context.Context, repo, id, branch string, received bool) string {
+	against := unboundedWorktreeGitOps.baseRefAgainst(repo, id, branch)
+	workspace, _ := git(repo, "symbolic-ref", "--quiet", "--short", "HEAD")
+	name := strings.TrimPrefix(against, "refs/heads/")
+	if against == "HEAD" {
+		name = workspace
+	}
+	// The preflight has worked it out from the workspace's branch. Only the claim knows the session's merge target.
+	if name == "" || name == branch || received && name == workspace || !hasMoveOrigin(repo) {
+		return against
+	}
+	ctx, cancel := context.WithTimeout(ctx, moveBaseFetchTimeout)
+	defer cancel()
+	remote := "refs/remotes/origin/" + name
+	for attempt := 0; ; attempt++ {
+		_, err := networkGitContext(ctx, repo, "fetch", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin", "+refs/heads/"+name+":"+remote)
+		if err == nil {
+			break
+		}
+		// Other sessions fetch the same ref.
+		if !isRefLockConflict(err) || attempt == 2 {
+			logln("session", id, "—", moveGitError("fetch "+name+" from origin", err))
+			return against
+		}
+	}
+	if !gitIsAncestor(repo, against, remote) {
+		return against
+	}
+	return remote
 }
 
 func validMoveSession(id string) bool {

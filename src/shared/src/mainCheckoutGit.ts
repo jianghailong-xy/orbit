@@ -1,4 +1,5 @@
 import type { BranchCommit, RunnerRepoHealth } from './dto';
+import type { LandingHoldSubject } from './landing-hold';
 import { t as englishT } from './i18n/generated/en.js';
 import type { createTranslator } from './i18n/generated/keys.js';
 
@@ -147,12 +148,19 @@ export interface MainCheckoutActionRequest {
  *  pressed it in. That session gets the result line (§7); without one the outcome is only on the request. */
 export interface MainCheckoutActionPost extends MainCheckoutActionRequest {
   initiatedFromSessionId?: string;
+  /** push only: push although the branch is held (BRANCH_HELD). The account's owner, or a team's ADMIN or OWNER, signed in;
+   *  a new requestId, since the refused one answers with its refusal. */
+  overrideHold?: boolean;
 }
 
 /** Control plane → runner: the request, with the deadline after which the runner must not start it. */
 export interface MainCheckoutActionCommand extends MainCheckoutActionRequest {
-  /** move: the target session's worktree branch, so the runner needs no lookup. */
+  /** move: the target session's worktree branch, so the runner needs no lookup. push: the branch it goes to on the remote,
+   *  as the last heartbeat had it. */
   targetBranch?: string;
+  /** push: the branches it may not go to, because a landing holds them. The runner refuses with BRANCH_HELD when the
+   *  checkout's upstream turns out to be one of them. */
+  heldBranches?: string[];
   requestedAt: string;
   expiresAt: string;
 }
@@ -171,6 +179,7 @@ export const MAIN_CHECKOUT_REFUSAL_CODES = [
   'PUSH_REJECTED',
   'PUSH_AUTH_FAILED',
   'PUSH_FAILED',
+  'BRANCH_HELD',
   'RESCUE_FAILED',
   'ACTION_FAILED',
   'GIT_IDENTITY_MISSING',
@@ -232,6 +241,9 @@ export interface MainCheckoutActionResult {
    *  asking for the identity starts with these and nothing else. */
   identityName?: string;
   identityEmail?: string;
+  /** BRANCH_HELD: the landing that holds the branch, and the end time once it has one. The control plane fills them in. */
+  heldFor?: LandingHoldSubject;
+  heldUntil?: string;
   finishedAt: string;
 }
 
@@ -495,6 +507,8 @@ export interface MainCheckoutLineView {
   targetTitle?: string;
   /** false for a Shared session, which has no branch of its own to mention. Default true. */
   isolated?: boolean;
+  /** The reader's IANA time zone, for a clock time. Without one it is written in UTC and says so. */
+  timeZone?: string;
 }
 
 const NOTHING = {
@@ -560,6 +574,12 @@ function blockedState(state: string | undefined) {
     default:
       return 'projects.checkoutBlockedUnfinished';
   }
+}
+
+/** BRANCH_HELD: "16:36" on the reader's clock, or "14:36 UTC". */
+function clockTime(iso: string, timeZone: string | undefined): string {
+  const time = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: timeZone ?? 'UTC' }).format(new Date(iso));
+  return timeZone ? time : `${time} UTC`;
 }
 
 function remoteOf(upstream: string | undefined): string {
@@ -694,6 +714,14 @@ export function mainCheckoutResultLine(
         t('projects.checkoutPushFailed'),
         t('projects.checkoutPushCouldnt', { remote: remoteOf(upstream), reason }),
       );
+    case 'BRANCH_HELD': {
+      const held = upstream.slice(upstream.indexOf('/') + 1);
+      const work = r.heldFor?.private ? t('projects.checkoutHeldPrivate')
+        : r.heldFor?.title ? t('projects.checkoutHeldWork', { title: r.heldFor.title }) : t('projects.checkoutHeldAnother');
+      return line('refused', nothing, r.heldUntil
+        ? t('projects.checkoutBranchHeldUntil', { branch: held, work, time: clockTime(r.heldUntil, view.timeZone) })
+        : t('projects.checkoutBranchHeld', { branch: held, work }));
+    }
     case 'RESCUE_FAILED':
       return line('refused', nothing, t('projects.checkoutRescueFailed', { reason }));
     case 'ACTION_FAILED': {

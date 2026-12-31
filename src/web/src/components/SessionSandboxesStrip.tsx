@@ -245,7 +245,7 @@ function SandboxRow({
             {t('settings.sandboxesStopWaiting')}
           </button>
         )}
-        {mayWork && row.state === 'RUNNING' && (
+        {mayWork && row.state === 'RUNNING' && !row.sessionEnded && (
           <Popconfirm
             title={t('settings.sandboxesStopTitle')}
             description={ephemeralStopCopy(row, t) ?? t('sessions.transcriptSandboxStopDesc')}
@@ -424,7 +424,7 @@ function SandboxPreviewRow({ sandbox, preview }: { sandbox: SandboxView; preview
           {t('settings.sandboxesPreviewStartCommand')} <code>{preview.command}</code>
         </div>
       )}
-      {mayWork && stopped && (sandbox.sessionEnded || !preview.command) && (
+      {mayWork && (sandbox.sessionEnded ? preview.state === 'STOPPED' : stopped && !preview.command) && (
         <div className="sandbox-preview-note">
           {sandbox.sessionEnded ? t('settings.sandboxesPreviewSessionEnded') : t('settings.sandboxesPreviewNoCommand')}
         </div>

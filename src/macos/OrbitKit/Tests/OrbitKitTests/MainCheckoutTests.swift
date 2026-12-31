@@ -38,7 +38,7 @@ final class MainCheckoutTests: XCTestCase {
     /// Every result the fixture holds reads, word for word, as the shared builder writes it.
     func testEveryFixtureResultReadsAsTheSharedLine() throws {
         let results = try XCTUnwrap(Self.fixture()["results"] as? [[String: Any]])
-        XCTAssertEqual(results.count, 32)
+        XCTAssertEqual(results.count, 35)
         for sample in results {
             let name = sample["name"] as? String ?? "?"
             let result = try Self.decode(MainCheckoutActionResult.self, try XCTUnwrap(sample["result"]))
@@ -131,6 +131,7 @@ final class MainCheckoutTests: XCTestCase {
             "checkoutDetached", "checkoutNoHead", "checkoutNothingToPush", "checkoutAlreadyOn", "checkoutNoRemote",
             "checkoutPushRejected", "checkoutPushRejectedBehind", "checkoutPushRejectedCommits", "checkoutAskRebasePush",
             "checkoutPushFailed", "checkoutPushAuthFailed", "checkoutPushCouldnt", "checkoutGitReason",
+            "checkoutBranchHeld", "checkoutBranchHeldUntil", "checkoutHeldWork", "checkoutHeldPrivate", "checkoutHeldAnother",
             "checkoutRescueFailed", "checkoutGitCouldntCopy", "checkoutGitCouldnt", "checkoutIdentityMissing",
             "checkoutInFlight", "checkoutNotReported", "checkoutWaitingRunner", "checkoutWaitingRunnerRest",
             "checkoutTimedOut", "checkoutTimedOutRest", "checkoutCancelled", "checkoutCancelledRest",

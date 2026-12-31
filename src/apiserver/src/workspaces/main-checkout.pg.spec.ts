@@ -7,7 +7,8 @@
  * deadline is TIMEOUT and never stays pending; a late result changes nothing the control plane decided; each outcome is
  * one system line in the initiating session — through a `notice` turn while that session is live on a capable runner,
  * as a run_event at max(seq)+1 otherwise; a commit writes no merge receipt and no landing; the managed-branch flag; and
- * an old runner's refusal.
+ * an old runner's refusal. While a landing holds the branch, a push is refused with who holds it and until when, and the
+ * owner's own push goes anyway (docs/design/parallel-landing-queue.md §3.12.6).
  *
  * WHY REAL POSTGRESQL: the rules are two unique indexes (requestId per owner, one in-flight action per runner and root)
  * and compare-and-sets on the request row; a Prisma double answers whatever it was built to.
@@ -38,7 +39,9 @@ import { sanitizeRunnerRepoHealth } from '../common/runner-repo-health';
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
+import { reapLandingHolds, releaseHold } from '../projects/landing-hold';
 import { SessionsService } from '../sessions/sessions.service';
+import { landingHoldWorld } from '../test-support/landing-hold-world';
 import { MainCheckoutService } from './main-checkout.service';
 import { WorkspacesController } from './workspaces.controller';
 import { WorkspacesService } from './workspaces.service';
@@ -739,4 +742,217 @@ test('R9 checkout routes to the primary AUTO machine unless explicitly selected,
     w.sessions.importSession(w.ownerId, { claudeSessionId: randomUUID(), sourceCwd }, { assignedRunnerId: w.runnerId }),
     /no workspace of yours on this machine contains/,
   );
+});
+
+/** The checkout's repository, another landing that can hold its main, and pushes into it. */
+async function pushWorld(t: Parameters<typeof landingHoldWorld>[0]) {
+  const w = await world(t);
+  const holds = await landingHoldWorld(t, URL!, { line: true });
+  const repoUrl = holds.newRepo();
+  await w.prisma.workspace.update({ where: { id: w.workspaceId }, data: { repoUrl: `git@github.com:${repoUrl.split('github.com/')[1]}.git` } });
+  const project = await holds.newProject(repoUrl, { ownerId: w.ownerId, runnerId: w.runnerId, workspaceId: w.workspaceId });
+  const holder = await holds.judged(await holds.submitted(project));
+  const push = (over: Record<string, unknown> = {}) => w.service.act(w.ownerId, w.workspaceId, {
+    kind: 'push', root: ROOT, fingerprint: FINGERPRINT, requestId: randomUUID(), initiatedFromSessionId: w.sessionId, ...over,
+  } as never);
+  /** What the runner is handed. */
+  const handed = async () => (await handOut(w)).map((one) => {
+    assert.ok(one.op === 'action');
+    return one;
+  });
+  const pushed = (request: { id: string; command: { requestId: string } }, over: Partial<MainCheckoutActionResult> = {}) =>
+    w.service.actionResult(w.runnerId, request.id, done(request.command.requestId, { kind: 'push', ...over }));
+  const stateOf = async (requestId: string) => (await w.prisma.mainCheckoutRequest.findFirstOrThrow({ where: { requestId } })).state;
+  return { w, holds, holder, push, handed, pushed, stateOf };
+}
+
+test('push while main is held: refused with who holds it and until when; normal again afterwards', { skip }, async (t) => {
+  const { w, holds, holder, push, handed, pushed, stateOf } = await pushWorld(t);
+  const hold = await holds.start(holder, new Date());
+  const requestId = randomUUID();
+  const refused = await push({ requestId });
+  assert.equal(refused.status, 'finished', 'it does not queue');
+  const { code, status, upstream, heldFor, heldUntil } = refused.result!;
+  assert.deepEqual([code, status, upstream, heldFor?.title, heldUntil], ['BRANCH_HELD', 'refused', 'origin/main', 'hold', hold.expiresAt!.toISOString()]);
+  assert.equal((await push({ requestId })).result?.code, 'BRANCH_HELD', 'the same request answers the same');
+  assert.deepEqual(await handed(), [], 'and no runner is given it');
+  const [line, ...more] = await lines(w);
+  assert.equal(more.length, 0);
+  assert.equal(line!.notice, `Nothing pushed: main is held for “hold” until ${hold.expiresAt!.toISOString().slice(11, 16)} UTC, unless extended.`);
+  // Nothing else on the checkout waits for it.
+  const committed = await commit(w);
+  assert.equal(committed.status, 'pending');
+  const [request] = await handed();
+  await w.service.actionResult(w.runnerId, request!.id, done(committed.requestId));
+
+  await releaseHold(holds.db, { ownerId: w.ownerId, holdId: hold.id });
+  const after = await push();
+  assert.equal(after.status, 'pending');
+  const [normal] = await handed();
+  assert.equal(normal!.command.heldBranches, undefined);
+  // Who holds a branch is the control plane's to say, not a runner's.
+  await pushed(normal!, { heldFor: { projectId: randomUUID(), candidateId: randomUUID(), title: 'made up', private: false }, heldUntil: new Date().toISOString() });
+  assert.equal(await stateOf(after.requestId), 'finished');
+  const { result } = await w.prisma.mainCheckoutRequest.findFirstOrThrow({ where: { requestId: after.requestId } });
+  assert.deepEqual([(result as { heldFor?: unknown }).heldFor, (result as { heldUntil?: unknown }).heldUntil], [undefined, undefined]);
+});
+
+test('push asked for before main was held: refused when it is handed out, and by the runner when its upstream is held', { skip }, async (t) => {
+  const { w, holds, holder, push, handed, pushed, stateOf } = await pushWorld(t);
+  const early = await push();
+  assert.equal(early.status, 'pending');
+  const hold = await holds.start(holder, new Date());
+  assert.equal(hold.state, 'HELD', 'a push no runner has claimed moves nothing yet');
+  assert.deepEqual(await handed(), []);
+  assert.equal(await stateOf(early.requestId), 'finished');
+  assert.equal((await lines(w)).at(-1)!.result.code, 'BRANCH_HELD');
+
+  // The heartbeat said another upstream than the checkout has: only the runner finds out where the push goes.
+  const health = (await w.prisma.runner.findUniqueOrThrow({ where: { id: w.runnerId } })).repoHealth as unknown as Array<Record<string, unknown>>;
+  await w.prisma.runner.update({ where: { id: w.runnerId }, data: { repoHealth: health.map((one) => ({ ...one, upstream: 'origin/release' })) as never } });
+  const elsewhere = await push();
+  assert.equal(elsewhere.status, 'pending', 'another branch is not held');
+  const [request] = await handed();
+  assert.deepEqual([request!.command.targetBranch, request!.command.heldBranches], ['release', ['main']]);
+  await pushed(request!, { status: 'refused', code: 'BRANCH_HELD', upstream: 'origin/main' });
+  const said = (await lines(w)).at(-1)!.result;
+  assert.deepEqual([said.code, said.heldFor?.title, said.heldUntil], ['BRANCH_HELD', 'hold', hold.expiresAt!.toISOString()], 'with who holds it');
+});
+
+test('push anyway: the owner\'s push goes into a held branch, alone, and the branch stays held', { skip }, async (t) => {
+  const { w, holds, holder, push, handed, pushed, stateOf } = await pushWorld(t);
+  const hold = await holds.start(holder, new Date());
+  const turn = async () => {
+    const { state, turnKind, turnId } = await holds.holdOf(hold.id);
+    return [state, turnKind, turnId];
+  };
+  assert.equal((await push()).result?.code, 'BRANCH_HELD');
+  const anyway = await push({ overrideHold: true });
+  assert.equal(anyway.status, 'pending');
+  const row = await w.prisma.mainCheckoutRequest.findFirstOrThrow({ where: { requestId: anyway.requestId } });
+  assert.deepEqual(await turn(), ['HELD', 'PUSH', row.id]);
+  const { letFirst } = (await holds.holdOf(hold.id)).figures as { letFirst: Array<Record<string, string>> };
+  assert.deepEqual(letFirst.map(({ allowedAt: _, ...one }) => one), [{ kind: 'PUSH', id: row.id, allowedById: w.ownerId }], 'who let it in is written down');
+  await holds.line.advance();
+  assert.deepEqual(await turn(), ['HELD', 'PUSH', row.id], 'the turn lasts as long as the push');
+  // The holder's landing does not go in at the same moment.
+  await holds.pass(holder);
+  assert.equal((await holds.rowOf(holder.id)).state, 'QUEUED_TO_LAND');
+  const [request] = await handed();
+  assert.equal(request?.command.requestId, anyway.requestId);
+  await pushed(request!);
+  assert.equal(await stateOf(anyway.requestId), 'finished');
+  assert.deepEqual(await turn(), ['HELD', null, null], 'and the branch is still held');
+
+  // Something is moving the branch already: the push does not go beside it, and leaves nothing behind.
+  await holds.candidates.promoteQueue((await holds.rowOf(holder.id)).serialKey);
+  assert.equal((await holds.rowOf(holder.id)).state, 'LANDING');
+  const refusedId = randomUUID();
+  await assert.rejects(push({ overrideHold: true, requestId: refusedId }), (error: { getResponse(): { code?: string } }) => {
+    assert.equal(error.getResponse().code, 'LANDING_HOLD_BUSY');
+    return true;
+  });
+  assert.equal(await w.prisma.mainCheckoutRequest.count({ where: { requestId: refusedId } }), 0);
+
+  // Only push takes it.
+  await assert.rejects(commit(w, randomUUID(), { overrideHold: true }), BadRequestException);
+});
+
+/**
+ * A held branch whose landing has passed and waits for its turn, with nothing moving the branch; and a way to stop a
+ * transaction half way: `freeze` locks a table against writes from another connection, `waiting` lists what waits for a lock.
+ */
+async function aboutToLand(t: Parameters<typeof landingHoldWorld>[0]) {
+  const p = await pushWorld(t);
+  const { w, holds, holder, push, handed, pushed } = p;
+  const hold = await holds.start(holder, new Date());
+  await push({ overrideHold: true });
+  await holds.pass(holder);
+  await pushed((await handed())[0]!);
+  const stands = async () => {
+    const { turnKind } = await holds.holdOf(hold.id);
+    return { landing: (await holds.rowOf(holder.id)).state, turn: turnKind };
+  };
+  assert.deepEqual(await stands(), { landing: 'QUEUED_TO_LAND', turn: null });
+  const { serialKey } = await holds.rowOf(holder.id);
+  const lands = () => holds.candidates.promoteQueue(serialKey);
+  const freeze = async (table: 'landing_hold' | 'project_integration_job') => {
+    await holds.side.query('BEGIN');
+    await holds.side.query(`LOCK TABLE "${table}" IN SHARE MODE`);
+    return async () => void await holds.side.query('ROLLBACK');
+  };
+  const waiting = async () => (await w.prisma.$queryRaw<Array<{ query: string }>>`
+    SELECT "query" FROM pg_stat_activity
+     WHERE "wait_event_type" = 'Lock' AND "datname" = current_database() ORDER BY "query_start"`).map((one) => one.query);
+  /** Until `count` statements wait for a lock, or `call` has ended. */
+  const until = async (count: number, call?: Promise<unknown>) => {
+    let ended = false;
+    void call?.then(() => { ended = true; }, () => { ended = true; });
+    for (const deadline = Date.now() + 15_000; Date.now() < deadline;) {
+      if (ended || (await waiting()).length >= count) break;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    return { ended, waiting: await waiting() };
+  };
+  return { ...p, stands, lands, freeze, until };
+}
+const BRANCH_LOCK = /pg_advisory_xact_lock\(4002522/;
+
+test('push anyway while the holder is beginning to land: it waits for that, and is refused', { skip }, async (t) => {
+  const { w, push, stands, lands, freeze, until } = await aboutToLand(t);
+  // The landing has seen that nobody has the turn, and stops where it writes its job.
+  const thaw = await freeze('project_integration_job');
+  const landing = lands();
+  assert.match((await until(1, landing)).waiting[0] ?? '', /project_integration_job/);
+  const requestId = randomUUID();
+  const pushing = push({ overrideHold: true, requestId });
+  const refused = assert.rejects(pushing, (error: { getResponse(): { code?: string } }) => {
+    assert.equal(error.getResponse().code, 'LANDING_HOLD_BUSY');
+    return true;
+  });
+  refused.catch(() => undefined);
+  const seen = await until(2, pushing);
+  await thaw();
+  assert.equal(seen.ended, false, 'the push does not go beside it');
+  assert.match(seen.waiting[1] ?? '', BRANCH_LOCK);
+  assert.ok(await landing);
+  await refused;
+  assert.deepEqual(await stands(), { landing: 'LANDING', turn: null });
+  assert.equal(await w.prisma.mainCheckoutRequest.count({ where: { requestId } }), 0, 'and leaves nothing behind');
+});
+
+test('push anyway just before the holder lands: the landing waits until the push has finished', { skip }, async (t) => {
+  const { push, handed, pushed, stands, lands, freeze, until } = await aboutToLand(t);
+  // The push has seen that the holder is not landing, and stops where it takes the turn.
+  const thaw = await freeze('landing_hold');
+  const pushing = push({ overrideHold: true });
+  assert.match((await until(1, pushing)).waiting[0] ?? '', /landing_hold/);
+  const landing = lands();
+  const seen = await until(2, landing);
+  const meanwhile = await stands();
+  await thaw();
+  assert.deepEqual([meanwhile.landing, seen.ended], ['QUEUED_TO_LAND', false], 'the landing does not begin beside it');
+  assert.match(seen.waiting[1] ?? '', BRANCH_LOCK);
+  assert.equal((await pushing).status, 'pending');
+  assert.equal(await landing, null);
+  assert.deepEqual(await stands(), { landing: 'QUEUED_TO_LAND', turn: 'PUSH' });
+  await lands();
+  assert.equal((await stands()).landing, 'QUEUED_TO_LAND', 'nor before the push has finished');
+  await pushed((await handed())[0]!);
+  await lands();
+  assert.deepEqual(await stands(), { landing: 'LANDING', turn: null });
+});
+
+test('push claimed as main is taken: the hold waits for it, and the next one is refused', { skip }, async (t) => {
+  const { w, holds, holder, push, handed, pushed } = await pushWorld(t);
+  await push();
+  const [request] = await handed();
+  const hold = await holds.start(holder, new Date());
+  assert.equal(hold.state, 'TAKING');
+  // While it is being taken there is no end time to name yet.
+  const refused = await push();
+  assert.deepEqual([refused.result?.code, refused.result?.heldFor?.title, refused.result?.heldUntil], ['BRANCH_HELD', 'hold', undefined]);
+  await pushed(request!);
+  await reapLandingHolds(holds.db);
+  assert.equal((await holds.holdOf(hold.id)).state, 'HELD');
 });

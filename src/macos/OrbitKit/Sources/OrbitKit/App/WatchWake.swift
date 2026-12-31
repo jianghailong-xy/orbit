@@ -242,7 +242,8 @@ public enum WatchWakeCard {
         guard !changed.isEmpty else { return nil }
         let kinds = Set(changed.map(\.kind))
         typealias P = OrbitL10n.Projects
-        let counted = kinds.count != 1 ? P.watchNounTarget : (kinds.contains(.task) ? P.watchNounTask : P.watchNounSession)
+        let counted = kinds.count != 1 ? P.watchNounTarget : kinds.contains(.landingHold) ? P.watchNounLandingHold
+            : kinds.contains(.task) ? P.watchNounTask : P.watchNounSession
         return l10n.say(P.watchTargetCount, ["count": "\(changed.count)",
                                              "noun": l10n.t(counted, ["count": .number(changed.count)])])
     }
@@ -273,7 +274,8 @@ public enum WatchWakeCard {
     public static let details = OrbitL10n.Sessions.transcriptDetails
 
     private static func noun(_ target: WatchWakeTarget, l10n: OrbitL10n) -> String {
-        l10n.t(target.kind == .session ? OrbitL10n.Sessions.listSession : OrbitL10n.Sessions.ownerRequestTask)
+        if target.kind == .landingHold { return l10n.t(OrbitL10n.Projects.watchNounLandingHold, ["count": .number(1)]) }
+        return l10n.t(target.kind == .session ? OrbitL10n.Sessions.listSession : OrbitL10n.Sessions.ownerRequestTask)
     }
 
     /// "Queued by a watch, not typed by you · generation 1" — who queued the turn, said in the fold.

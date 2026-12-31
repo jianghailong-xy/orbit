@@ -34,6 +34,7 @@ function reaper(t: TestContext, over: { readFails?: boolean } = {}) {
     projectIntegrationJob: { findMany: async () => [] },
     projectLandingPlan: { findMany: async () => [] },
     projectLandingPlanStep: { findMany: async () => [] },
+    landingHold: { findMany: async () => [], updateMany: async () => ({ count: 0 }) },
   };
   const service = new LandingCandidateService(
     prisma as never, { endSettledGateSessions: async () => 0 } as never, {} as never,

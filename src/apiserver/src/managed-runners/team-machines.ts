@@ -2,6 +2,8 @@ import { ConflictException, ForbiddenException, type Logger, NotFoundException }
 import { MANAGED_RUNNER_NOT_ELIGIBLE, MANAGED_RUNNER_SEATS_TAKEN, type ManagedRunnerReason } from '@orbit/shared';
 import { type ManagedRunner, Prisma } from '@prisma/client';
 
+import { noPlanReason, planEnded, teamTerms } from '../accounts/allowances';
+import { BILLED } from '../accounts/billing';
 import { recordForTeam } from '../accounts/team-audit';
 import { roleCovers } from '../auth/team-role';
 import { assertAdmin } from '../auth/work-decisions';
@@ -13,6 +15,8 @@ import type { PrismaService } from '../prisma/prisma.service';
  * A team's Cloud Machines (docs/team-design.md §6.1): one for each of its seats. Each is the team's and assigned to one
  * member, whose sessions start on it. A member asks for theirs, an admin may assign it to another, and once its member has
  * left it is nobody's until an admin assigns it. A person's own account has one machine, and it is theirs.
+ *
+ * A team's first is made without anybody asking, and is an owner's (`TeamFirstMachine`, `teamsWithoutMachine`).
  *
  * So nothing looks for "the account's machine". It looks for one person's in that account (`theirMachine`).
  *
@@ -60,10 +64,10 @@ export async function noMachineReason(
   db: Pick<Tx, 'account'>, accountId: string, personId: string,
 ): Promise<ManagedRunnerReason | null> {
   if (accountId === personId) return null;
-  const { seats, members, _count } = await db.account.findUniqueOrThrow({
+  const { members, _count, ...team } = await db.account.findUniqueOrThrow({
     where: { id: accountId },
     select: {
-      seats: true, members: { where: { ...SEATED, userId: personId }, select: { userId: true } },
+      seats: true, ...BILLED, members: { where: { ...SEATED, userId: personId }, select: { userId: true } },
       _count: { select: { members: { where: SEATED }, managedRunners: true } },
     },
   });
@@ -71,12 +75,44 @@ export async function noMachineReason(
     return { code: MANAGED_RUNNER_NOT_ELIGIBLE, message: 'A viewer has no Cloud Machine in this team.', retryable: false };
   }
   // Where nobody has set a team's seats it has as many as it has members who take one.
-  if (_count.managedRunners < (seats ?? _count.members)) return null;
+  const { started, seats } = teamTerms(team, _count.members);
+  if (_count.managedRunners < seats) return null;
+  // The code every client shows the server's sentence for.
+  if (!started) {
+    return { code: MANAGED_RUNNER_SEATS_TAKEN, message: `This team has no Cloud Machines ${planEnded(team) ? 'now' : 'yet'}: ${noPlanReason(planEnded(team))}.`, retryable: false };
+  }
   return {
     code: MANAGED_RUNNER_SEATS_TAKEN,
     message: 'Every seat of this team has its Cloud Machine already. An admin can assign one of them to you.',
     retryable: false,
   };
+}
+
+/** What a team that was just made asks of managed runners. ManagedRunnerService provides it. */
+export interface TeamFirstMachine {
+  /** Records the team's first Cloud Machine, assigned to the owner who made the team, when the switch is on and the team
+   *  has a seat for it. Never throws and never waits for the machine to run. */
+  teamMade(accountId: string, ownerId: string): Promise<void>;
+}
+
+/** The DI token AccountsService injects it by. */
+export const TEAM_FIRST_MACHINE = Symbol('TEAM_FIRST_MACHINE');
+
+/**
+ * One page of the teams that never had a Cloud Machine, by id after `after`, each with the owner its first is for: the one
+ * who has been in it longest. A machine that was deleted keeps its row, so its team is not given another.
+ */
+export async function teamsWithoutMachine(
+  db: Pick<Tx, 'account'>, after: string | null, take: number,
+): Promise<Array<{ accountId: string; ownerId: string }>> {
+  const owner = { role: 'OWNER', removedAt: null, user: { disabledAt: null } } satisfies Prisma.AccountMemberWhereInput;
+  const teams = await db.account.findMany({
+    where: { kind: 'TEAM', closedAt: null, managedRunners: { none: {} }, members: { some: owner }, ...(after ? { id: { gt: after } } : {}) },
+    select: { id: true, members: { where: owner, orderBy: [{ addedAt: 'asc' }, { userId: 'asc' }], take: 1, select: { userId: true } } },
+    orderBy: { id: 'asc' },
+    take,
+  });
+  return teams.map(({ id, members }) => ({ accountId: id, ownerId: members[0].userId }));
 }
 
 /** The people a write names (rank 10, common/lock-order.ts), then the team (12), whose members and machines change under it. */

@@ -108,6 +108,38 @@ class InlineLandingCardViewTest {
             ),
         )
 
+    @Test fun aLongLineOfAShellChecksOutputStaysWholeAndKeepsItsWidthOutOfView() {
+        val base = sampleCandidate(LandingCandidateStates.VERIFYING)
+        val ended = sampleSteps()[0].copy(integrationJobId = "job-1")
+        val candidate = base.copy(plan = base.plan!!.copy(steps = listOf(ended)))
+        val words = listOf("alpha", "bravo", "charlie", "delta", "echo")
+        val text = "x".repeat(300) + "\n" + (0 until 60).joinToString("\n") { words[it % 5] } + "\n" + "y".repeat(100_000) + "\nlast\n"
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                OrbitTheme(darkTheme = false) {
+                    InlineLandingCandidateCard(candidate = candidate, now = now, compact = true,
+                        readLog = { _, _, _ -> LandingLogPage(listOf(LandingLogEntry(seq = 0, text = text))) })
+                }
+            }
+        }
+        val output = "inline-landing:cand-ui-1:steps:s1:output"
+        compose.onNodeWithTag("inline-landing:cand-ui-1:details").performClick()
+        compose.onNodeWithTag("inline-landing:cand-ui-1:steps:s1:toggle", useUnmergedTree = true).performScrollTo().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("last").fetchSemanticsNodes().isNotEmpty() }
+        val screen = compose.activity.resources.displayMetrics.widthPixels
+        fun width() = compose.onNodeWithTag(output).fetchSemanticsNode().size.width
+        assertTrue("the output does not scroll sideways", width() > screen)
+        compose.onNodeWithTag(output).performScrollToIndex(20)
+        compose.waitForIdle()
+        assertTrue("the width went with the long lines", width() > screen)
+        compose.onNodeWithTag(output).performScrollToIndex(0)
+        compose.waitForIdle()
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        compose.onAllNodesWithTag("$output:line", useUnmergedTree = true)[0]
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals("a long line wrapped", 1, layouts.single().lineCount)
+    }
+
     @Test fun aShellCheckOpensInDetailsOnItsCommandAndWhatItPrinted() {
         val base = sampleCandidate(LandingCandidateStates.VERIFYING)
         val running = sampleSteps()[0].copy(status = LandingPlanStepStatuses.RUNNING, finishedAt = null, integrationJobId = "job-1")

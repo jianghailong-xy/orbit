@@ -1,4 +1,4 @@
--- 2542: why a task's run starts where it does (docs/project-source-contract.md SR18, v1.5).
+-- 2546: why a task's run starts where it does (docs/project-source-contract.md SR18, v1.5).
 --
 -- `session.source_reason` is the one sentence the source resolver gives with its answer. It is written in the session's own
 -- INSERT and read by people only; no decision reads it. NULL is a session that executes no task, and every session made
@@ -15,7 +15,7 @@
 --
 -- NUMBERING
 -- ---------
--- 2542: on 2026-12-31 the highest number on main was 2540, and branches held 2541.
+-- 2546: on 2026-12-31 main held 2543 and 2545 after Cloud billing landed; this branch's column follows them.
 
 DO $$
 DECLARE

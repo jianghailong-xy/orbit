@@ -264,7 +264,7 @@ export async function decideSessionSource(
   if (!task) return LEGACY_DECISION;
   // `slot = 'primary'` is v1's one-codebase-per-task MVP (§14 trade-off 1). The column exists so a
   // second binding is expressible in the data model; only this filter keeps v1 to one. A binding nothing
-  // landed through, of a project whose folder is not a git repository, is none (SR5).
+  // landed through, of a project whose folder is not a git repository, is none: its tasks start in the folder (SR5).
   const codebase = task.projectId
     ? await prisma.projectCodebase.findFirst({
         where: { projectId: task.projectId, ...LIVE_BINDING_WHERE },

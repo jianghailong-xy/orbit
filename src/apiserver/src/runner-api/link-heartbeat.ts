@@ -908,6 +908,7 @@ function worktreeSnapshotsSql(runnerId: string, leaseOwner: string | null, sessi
     const dirty = optional(s.worktreeDirty, isBoolean, 'worktreeDirty');
     const branch = optional(s.worktreeBranch, isString, 'worktreeBranch');
     const merged = optional(s.branchMerged, isBoolean, 'branchMerged');
+    const defaultTarget = optional(s.defaultMergeTarget, isString, 'defaultMergeTarget');
     if (s.mergeTargets !== undefined && !(Array.isArray(s.mergeTargets) && s.mergeTargets.every(isString))) {
       throw new LinkReportUnwritable('mergeTargets is not a list of branch names');
     }
@@ -922,6 +923,8 @@ function worktreeSnapshotsSql(runnerId: string, leaseOwner: string | null, sessi
       worktreeDirty: dirty.value,
       mergeTargetsGiven: s.mergeTargets !== undefined,
       mergeTargets: s.mergeTargets ?? [],
+      defaultMergeTargetGiven: defaultTarget.given,
+      defaultMergeTarget: defaultTarget.value,
       worktreeBranchGiven: branch.given,
       worktreeBranch: branch.value,
       branchShaStorable: storableBranchSha(s.branchSha) !== undefined,
@@ -943,6 +946,7 @@ function worktreeSnapshotsSql(runnerId: string, leaseOwner: string | null, sessi
            "changed_files" = v."changedFiles",
            "worktree_dirty" = CASE WHEN v."worktreeDirtyGiven" THEN v."worktreeDirty" ELSE s."worktree_dirty" END,
            "merge_targets" = CASE WHEN v."mergeTargetsGiven" THEN ARRAY(SELECT jsonb_array_elements_text(v."mergeTargets")) ELSE s."merge_targets" END,
+           "merge_default_target" = CASE WHEN v."defaultMergeTargetGiven" THEN v."defaultMergeTarget" ELSE s."merge_default_target" END,
            "worktree_branch" = CASE WHEN v."worktreeBranchGiven" THEN v."worktreeBranch" ELSE s."worktree_branch" END,
            "branch_sha" = CASE WHEN v."branchShaStorable" THEN v."branchSha" ELSE s."branch_sha" END,
            "branch_merged" = CASE
@@ -961,7 +965,7 @@ function worktreeSnapshotsSql(runnerId: string, leaseOwner: string | null, sessi
       FROM jsonb_to_recordset(${JSON.stringify([...byId.values()].sort(byKey('sessionId')))}::jsonb) AS v(
              "sessionId" uuid, "isolationGiven" boolean, "isolationStatus" text, "baseShaGiven" boolean, "baseSha" text,
              "changedFiles" jsonb, "worktreeDirtyGiven" boolean, "worktreeDirty" boolean, "mergeTargetsGiven" boolean,
-             "mergeTargets" jsonb, "worktreeBranchGiven" boolean, "worktreeBranch" text, "branchShaStorable" boolean,
+             "mergeTargets" jsonb, "defaultMergeTargetGiven" boolean, "defaultMergeTarget" text, "worktreeBranchGiven" boolean, "worktreeBranch" text, "branchShaStorable" boolean,
              "branchSha" text, "branchShaGiven" boolean, "branchShaRaw" text, "branchMergedGiven" boolean, "branchMerged" boolean)
      WHERE s."id" = v."sessionId"
        AND s."assigned_runner_id" = ${runnerId}::uuid

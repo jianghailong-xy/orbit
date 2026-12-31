@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
+import { PRICE_LIST } from '@orbit/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderHomeDocument } from '../entry-home-ssr';
 import { HomePage } from './HomePage';
@@ -77,6 +78,9 @@ describe('homepage language and pricing', () => {
       expect(pricing).toContain('每月 ¥99 自动续订');
       expect(pricing).toContain('¥149/ 席位 / 月');
       expect(pricing).toContain('每核时 ¥0.2');
+      expect(pricing).toContain('新的云端任务会暂停等待');
+      expect(pricing).toContain('运行时按分钟计费');
+      expect(pricing).toContain('设置每月支出上限后才会开启');
     }
   });
 
@@ -108,7 +112,36 @@ describe('homepage language and pricing', () => {
     vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['zh-CN']);
     renderHome();
     expect(container.querySelector('h1')?.textContent).toContain('Distributed machines.');
-    expect(container.querySelector('#pricing')!.textContent).toContain('Try Pro for $1');
+    const pricing = container.querySelector('#pricing')!.textContent!;
+    expect(pricing).not.toContain('¥');
+    for (const text of [
+      'Try Pro for $1',
+      'first month · then $15 / mo',
+      '$20/ seat / month',
+      '+$0.04/core-h',
+      'new cloud runs wait for you and existing files stay readable',
+      'billed per minute while running',
+      'off by default until you set a monthly spend cap',
+    ]) expect(pricing).toContain(text);
+  });
+
+  it.each([
+    ['USD', 'https://orbitd.io/', '$'],
+    ['CNY', 'https://orbitd.work/', '¥'],
+  ] as const)('takes the %s prices from the shared price list', (currency, url, symbol) => {
+    const list = PRICE_LIST[currency] as Record<keyof (typeof PRICE_LIST)['USD'], bigint>;
+    const before = { ...list };
+    Object.assign(list, { PRO_FIRST_MONTH: 3_000_000n, PRO: 17_000_000n, TEAM: 23_000_000n, CORE_HOUR: 70_000n });
+    try {
+      vi.stubGlobal('location', new URL(url));
+      renderHome();
+      const pricing = container.querySelector('#pricing')!;
+      const amounts = [...pricing.querySelectorAll('.home-plan-price strong')].map((node) => node.textContent);
+      expect(amounts).toEqual([`${symbol}0`, `${symbol}3`, `${symbol}23`]);
+      for (const amount of ['17', '0.07']) expect(pricing.textContent).toContain(`${symbol}${amount}`);
+    } finally {
+      Object.assign(list, before);
+    }
   });
 });
 

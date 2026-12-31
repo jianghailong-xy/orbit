@@ -63,4 +63,11 @@ class LandingStepOutputTest {
         assertEquals(listOf("1%", "2%", "3%"), opened.map { it.text })
         assertEquals(listOf(false, false, true), opened.map { it.foldable })
     }
+
+    @Test fun theWidestLineIsMeasuredAsDrawn() {
+        val folder = "/root/orbit/_integrate-0b1c2d3e4f5a6b7c8d9e/src"
+        assertEquals("twelve chars", LandingStepOutput(listOf("\u001B[32mok\u001B[0m", folder, "twelve chars", "ab")).widestLine)
+        assertEquals("一二三四", LandingStepOutput(listOf("seven c", "一二三四")).widestLine)
+        assertEquals("", LandingStepOutput().widestLine)
+    }
 }

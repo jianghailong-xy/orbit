@@ -225,6 +225,8 @@ export interface HelpAskConversation {
   actions: GuideActionCard[];
   /** The Send feedback cards this Ask offered, oldest first. */
   feedback: GuideFeedbackCard[];
+  /** The replies to a report this Ask drafted, oldest first. */
+  replies: GuideReplyCard[];
 }
 
 /** `with-admin`: the person pressed Still stuck → Ask your admin, and an admin has the question as a task. */
@@ -419,7 +421,7 @@ export interface GuideCheck {
 // it signed in: never by an access token, and never by a request acting for a session.
 
 /** The actions the guide may propose. This is the whole list. */
-export const GUIDE_ACTION_KINDS = ['check-machine', 'copy-command', 'change-setting', 'resend-message', 'send-feedback'] as const;
+export const GUIDE_ACTION_KINDS = ['check-machine', 'copy-command', 'change-setting', 'resend-message', 'send-feedback', 'reply-feedback'] as const;
 export type GuideActionKind = (typeof GUIDE_ACTION_KINDS)[number];
 
 /** The actions that change something, and so wait for the owner's approval. */
@@ -439,6 +441,11 @@ export type GuideCard =
    * is read from HelpAskConversation.feedback, by this id.
    */
   | { kind: 'send-feedback'; feedbackId: string; feedback: GuideFeedbackKind; title: string; report: string }
+  /**
+   * A reply to a report, drafted from the conversation. `feedbackId` is null while it is not clear which report it is
+   * about. Where it stands is read from HelpAskConversation.replies, by `replyId`.
+   */
+  | { kind: 'reply-feedback'; replyId: string; feedbackId: string | null; note: string }
   /** A card that waits for approval. Its words and its state are read from HelpAskConversation.actions, by this id. */
   | { kind: GuideApprovedActionKind; actionId: string };
 
@@ -477,18 +484,20 @@ export type UserFeedbackStatus = (typeof USER_FEEDBACK_STATUSES)[number];
 /** The longest note of an update. */
 export const USER_FEEDBACK_NOTE_CHARS = 1_000;
 
-/** What an admin, or an agent they gave the report to, told its sender (board 11): a note, a change of status, or both. */
+/** One entry of a report's discussion: what an admin, or an agent they gave the report to, told its sender (board 11), a note, a change of status, or both; or a reply of the sender's, a note. */
 export interface FeedbackUpdate {
   id: string;
   note: string | null;
   /** The status it moved the report to; null when it moved none. */
   status: UserFeedbackStatus | null;
-  /** The admin who wrote it, or whose agent did; null once their account is gone. */
+  /** The person who sent the report wrote it. */
+  sender: boolean;
+  /** Who wrote it, or whose agent did; null once their account is gone. */
   by: string | null;
   /** An agent wrote it, in a session of that admin's. */
   agent: boolean;
   at: string;
-  /** Whether the sender has read it. */
+  /** Whether the other side has read it: the sender, or for the sender's own reply an admin. */
   read: boolean;
 }
 
@@ -535,6 +544,37 @@ export interface GuideFeedbackCard {
   updates: FeedbackUpdate[];
 }
 
+/** One report of the person's, as a drafted reply names it. */
+export interface GuideReplyReport {
+  /** The Ask its card is in. */
+  askId: string;
+  feedbackId: string;
+  title: string;
+  status: UserFeedbackStatus;
+}
+
+/** A reply to a report that the assistant drafted: `offered` until the person sends it. */
+export interface GuideReplyCard {
+  id: string;
+  state: 'offered' | 'sent';
+  /** The draft, or the words as they were sent. */
+  note: string;
+  /** The report it goes to; null while the person has to pick one of `choices`. */
+  report: GuideReplyReport | null;
+  choices: GuideReplyReport[];
+  sentAt: string | null;
+}
+
+/** POST /api/help/ask/:id/feedback/:feedbackId/replies: the sender's reply, on the report's card. Answers the Ask. */
+export interface FeedbackReplyBody {
+  note: string;
+}
+
+/** POST /api/help/ask/:id/replies/:replyId: the person's Send of a drafted reply, to the report it is about. Answers the Ask. */
+export interface GuideReplySendBody extends FeedbackReplyBody {
+  feedbackId: string;
+}
+
 /** POST /api/help/ask/:id/feedback/:feedbackId: the person's Send. Answers the Ask. */
 export interface GuideFeedbackSendBody {
   feedback: GuideFeedbackKind;
@@ -557,6 +597,8 @@ export interface UserFeedbackRow {
   page: string | null;
   images: number;
   sentAt: string;
+  /** The sender replied and no admin has read it yet. */
+  newReply: boolean;
   /** The task an admin made from it before sessions took its place (board 10). `mine` when it is the caller's, who alone can open it; for the others `title` is the report's. */
   task: { id: string; title: string; status: string; ownerName: string; mine: boolean } | null;
   /** The sessions admins started from it, oldest first, without the ones deleted since. */
@@ -583,8 +625,13 @@ export interface UserFeedbackSessionReport {
   report: { id: string; title: string; status: UserFeedbackStatus } | null;
 }
 
-/** GET /api/admin/user-feedback: newest first, a page at a time; `next` is the id to ask for more after. */
+/**
+ * GET /api/admin/user-feedback: newest first, a page at a time; `next` is the id to ask for more after. The first page
+ * also has every older report with a new reply, so a later page may repeat one.
+ */
 export interface UserFeedbackList {
+  /** The reports that wait for an admin: new ones, and those with a new reply. */
+  waiting: number;
   counts: Record<UserFeedbackStatus, number>;
   rows: UserFeedbackRow[];
   next: string | null;
