@@ -22,7 +22,9 @@
  *       only when the bot is in it;
  *   (14) `/switch` with a link, from the owner alone, has a connected group follow that session, instructed by nobody else until allowed;
  *   (15) nothing reaches another account's group, and no log line has a ticket or a message's words;
- *   (16) a picture starts and continues a session as words do; one that cannot be fetched is refused without a word of Orbit.
+ *   (16) a picture starts and continues a session as words do; one that cannot be fetched is refused without a word of Orbit;
+ *   (17) `/help` and `help` from someone allowed are answered with what can be sent in that kind of group, and start nothing; under a
+ *       quote or with a picture the bare word goes to the session.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/dingtalk/dingtalk-group.pg.spec.ts
  */
@@ -434,6 +436,25 @@ test('DingTalk: a connected group starts and continues sessions, within what its
     await allIdle();
   });
 
+  await t.test('(17) /help says what can be sent in the group, and starts nothing', async () => {
+    const s = await starts('Something to quote', BOB);
+    const key = await answers(s, 'Quote me.');
+    for (const [text, o] of [['/help', BOB], ['/Help', {}], ['Help', BOB], ['/help', { ...BOB, quote: key }], ['/help', { quote: 'sent-unknown' }]] as const) {
+      await refused(SAYS.help, () => mention(alice, text, o));
+    }
+    assert.equal(inGroup(), SAYS.help);
+    await refused(SAYS.notAllowed, () => mention(alice, '/help', CAROL));
+    assert.deepEqual((await mention(alice, 'help', { ...BOB, quote: key })).sessionId, s, 'under a quote the bare word is the session’s');
+    fake.files.set('asked', { status: 200, contentType: 'image/png', body: PNG });
+    for (const row of [
+      await mention(alice, '/help me fix the build', BOB),
+      await mention(alice, '', { over: richText({ text: '@Orbitd' }, { text: ' help' }, { image: 'asked' }) }),
+    ]) {
+      assert.equal(row.decision, 'START');
+      await allIdle();
+    }
+  });
+
   await t.test('(9) an answer goes to the chat that asked, one to a message sent again after a failure too', async () => {
     const both = await starts('Shared work', BOB);
     // The opening is answered in the group although the owner has spoken to the session directly since.
@@ -599,6 +620,9 @@ test('DingTalk: a connected group starts and continues sessions, within what its
 
     // It starts nothing, and reaches no other session.
     await refused(SAYS.followsOne, () => here('/new Something else'));
+    // (17)
+    for (const text of ['/help', 'help']) await refused(SAYS.helpFollowing, () => here(text));
+    await refused(SAYS.helpFollowing, () => here('/help', { quote: key }));
     const elsewhere = await db.dingTalkMessage.create({ data: { id: randomUUID(), appId: alice.appId, conversationId: F, sessionId: randomUUID(), messageKey: `old-${RUN}`, postedAt: new Date() } });
     await refused(SAYS.followsAnother, () => here('go on', { quote: elsewhere.messageKey! }));
     await refused(SAYS.notAllowed, () => here('let me in', BOB));
