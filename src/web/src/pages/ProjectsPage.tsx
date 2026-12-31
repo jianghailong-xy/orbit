@@ -2714,7 +2714,7 @@ function ProjectTaskRow({
                 </span>
               </h4>
               {/* No account that could run it can run now (§7.5): one quiet line under the title, never a chip in it. */}
-              {task.accountHold && !task.hold ? <TaskAccountHoldLine hold={task.accountHold} /> : null}
+              {task.accountHold && !task.hold ? <TaskAccountHoldLine hold={task.accountHold} workspaceId={task.assignee?.id} /> : null}
               <div className="orbit-list-item-meta-description">
                 <span className="project-task-row-description">
                   {excerpt(task.acceptanceCriteria, t('projects.projectNoTaskCriteria'))}

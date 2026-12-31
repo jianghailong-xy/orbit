@@ -1255,7 +1255,7 @@ export function TaskListView() {
           {/* The sweep holds it for a sign-in (the server's `hold`): Held, why, and Sign in. */}
           {r.hold && !r.running && !r.queued ? <TaskSignInHoldNote hold={r.hold} /> : null}
           {/* No account that could run it can run now (the server's `accountHold`): the provider's words and the next try. */}
-          {onAccountHold ? <TaskAccountHoldLine hold={r.accountHold} /> : null}
+          {onAccountHold ? <TaskAccountHoldLine hold={r.accountHold} workspaceId={r.assignee?.id} /> : null}
           {r.blocked ? (
             <Tooltip
               content={r.dependencyState === 'BLOCKED_FAILED' ? t('projects.listPrerequisiteCancelled') : t('projects.taskHintWaiting')}

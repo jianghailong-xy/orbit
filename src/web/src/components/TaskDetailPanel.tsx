@@ -2852,7 +2852,7 @@ export function TaskDetailPanel({
               words (docs/task-fork-from-session-design.md §2.3). Absent on an older server. */}
           {q.data?.forkSource && <div className="tdp-fork-source">{q.data.forkSource}</div>}
           {/* No account that could run it can run now (§7.5): the provider's words, the next try, and where to look. */}
-          {q.data?.accountHold && <div className="tdp-account-hold"><TaskAccountHoldNote hold={q.data.accountHold} /></div>}
+          {q.data?.accountHold && <div className="tdp-account-hold"><TaskAccountHoldNote hold={q.data.accountHold} workspaceId={q.data.assignee?.id} /></div>}
           {/* A task that starts when its condition holds says what it waits for (condition-triggers design §6.2):
               "Waiting for: 3 or more OSDs are in", while the condition has not fired. */}
           {q.data?.startWhen?.waitingLine && (

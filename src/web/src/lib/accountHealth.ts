@@ -1,3 +1,4 @@
+import type { OrbitModelsStopCode } from '@orbit/shared';
 import { queryOptions } from '@tanstack/react-query';
 import { api } from '../api';
 
@@ -46,9 +47,12 @@ export function runnerAccountBlock(
 }
 
 /** A task held because no account that could run it can run now (`accountHold` on the task reads; §7.5), or because
- *  the only models that can run are more than one tier below the tier it asks (MODEL_TIER_UNAVAILABLE). */
+ *  the only models that can run are more than one tier below the tier it asks (MODEL_TIER_UNAVAILABLE), or because
+ *  Orbit's free use answers no request now (ORBIT_MODELS_STOPPED). */
 export interface TaskAccountHold {
-  kind: 'ACCOUNT_NEEDS_ACTION' | 'MODEL_TIER_UNAVAILABLE';
+  kind: 'ACCOUNT_NEEDS_ACTION' | 'MODEL_TIER_UNAVAILABLE' | 'ORBIT_MODELS_STOPPED';
+  /** ORBIT_MODELS_STOPPED: which of Orbit's free-use stops it is. */
+  code?: OrbitModelsStopCode;
   /** The sentence to show: the provider's words and the next try, or the tiers the task waits for. */
   reason: string;
   /** When the first account is tried again (ISO); null when no end is known (a tier hold lists no account). */

@@ -35819,6 +35819,17 @@ td > .routing-report-tier + .model-routing-flag {
   color: var(--brand);
 }
 
+/* Connect your own opens a dialog, so it is a button drawn as the links beside it. */
+button.task-hold-line-action,
+button.task-sign-in-hold-action {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--brand);
+  cursor: pointer;
+}
+
 /* ── A failed landing handed first to the task's own session (revision 42, §12.5–§12.7; owner ruling
    2026-11-22, docs/mocks/landing-fix-own-session web a–e) ─────────────────────────────────────── */
 /* a ①: Orbit's card in the session that wrote the work — the warning wash, the step that stopped it, the
