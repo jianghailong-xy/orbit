@@ -528,8 +528,9 @@ struct ImagePagerView: View {
 
             if captionExpanded {
                 evidenceFooterContent(caption, expanded: $captionExpanded)
-                    .frame(maxHeight: viewerHeight * 0.4, alignment: .bottom)
+                    // Fill behind the content: the frame itself always grows to its maximum.
                     .background(LandingEvidenceCaptionName.fill.opacity(0.92))
+                    .frame(maxHeight: viewerHeight * 0.4, alignment: .bottom)
             }
         }
         .environment(\.colorScheme, .dark)
