@@ -326,7 +326,7 @@ Settings → Billing, on the web first, as the last page under Resources. The de
 - **On Free:** the balance and the history are always there, a zero before any amount, with what the balance pays for:
   "It pays for sandboxes and apps once the month's included core-hours are used, at $0.04 a core-hour." An account
   without a currency yet is shown the one of the domain's price list, as the homepage chooses it; nothing is saved.
-  Usage beyond the 10 from before the first balance is shown in hours only, "5 core-hours beyond that, not charged". It
+  Usage beyond the 10 from before the first balance is shown in hours only, "31.3 beyond that, not charged". It
   has no cost and is never shown as owed.
 - **History:** top-ups, daily charges, plan payments and refunds, each with its date and amount.
 
