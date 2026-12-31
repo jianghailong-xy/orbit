@@ -611,16 +611,16 @@ how far it is and change the status, and the sender hears of it in their assista
 - **Asked in words** (owner, 2026-12-31; `HelpAskFeedbacks.reported`). "How is the 409 I reported going?" gets an answer in
   any of the person's conversations; until then the model knew only which cards of the same conversation were sent.
   - *What it is given,* in `<orbit_feedback_reports>`: the ten of the person's own reports with the latest activity (sent or
-    updated) and how many there are in all. Each has its kind, title, first 400 characters, link, when it was sent, status,
-    and three newest updates (note, status, time): the newest is often only a follow-up to the one before. The reports
+    updated) and how many there are in all. Each has its id, kind, title, first 400 characters, link, when it was sent, status,
+    and three newest updates (note, status, time, and whether an admin or the person said it): the newest is often only a follow-up to the one before. The reports
     are chosen by who sent them and not by the account they ask in. With none, the block says so.
-  - *What it is not given:* who wrote an update, whether an agent did, and the sessions or task made from the report.
+  - *What it is not given:* which admin wrote an update, whether an agent did, and the sessions or task made from the report.
   - *How it answers,* said in the block itself, next to the reports: from the status and
     the updates, with when they were written and a link to the conversation the report was sent from, whose card has
     them all. With no update it says that nobody has answered yet. It guesses no cause or date, and for "planned" it
     says neither that work has begun nor that it has not. When it cannot tell which report is meant, it asks.
   - *The same problem again* (`proposalRules`): it says where the report stands and asks whether to send what is
-    new. A second card comes only when the person says so, or at once when a resolved problem is back.
+    new. When the person says so, or at once when a resolved problem is back, it drafts a reply on that report and no second report.
   - *Reading:* an answer does not mark an update as read; only the card on screen does.
   - *A token or an acting session* that asks gets no block, as it gets no card: a token with `sessions:write` alone may ask
     and may not read these cards.
@@ -635,7 +635,7 @@ sides read one list, oldest first: a box for each message, the sender's in blue,
   (`POST /help/ask/:id/feedback/:feedbackId/replies`). The card shows from the first unread message, or else the newest,
   with the other side's words just before it; the rest is behind "Show N earlier messages". The sender sees "Admins" and no name.
 - **In the conversation:** one more kind in `GUIDE_ACTION_KINDS`, `{"kind":"reply-feedback","reportId":"…","note":"…"}`. The
-  model is told of the person's ten newest reports, whichever conversation they came from, with what was said on each last.
+  model names one of the reports in `<orbit_feedback_reports>` (above).
   The card names the report and shows the words; the person edits, discards or confirms them
   (`POST /help/ask/:id/replies/:replyId`). The model leaves the report out when it is not clear which one is meant, and the
   card then lists the newest five to pick from. The draft's id becomes the reply's, so it is sent once.

@@ -525,10 +525,12 @@ extension OrbitL10n {
         public static let errUserFeedbackStatus = "server.errUserFeedbackStatus"
         public static let errUserFeedbackUpdate = "server.errUserFeedbackUpdate"
         public static let errFeedbackUpdateLimit = "server.errFeedbackUpdateLimit"
+        public static let helpAskReplyDraftFailed = "server.helpAskReplyDraftFailed"
+        public static let errFeedbackReplyLimit = "server.errFeedbackReplyLimit"
     }
 
     static let serverEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 524)
+        var m = [String: [Node]](minimumCapacity: 526)
         fillServerEn0(&m)
         fillServerEn1(&m)
         fillServerEn2(&m)
@@ -1078,10 +1080,12 @@ extension OrbitL10n {
         m["server.errUserFeedbackStatus"] = [.text("status must be new, planned, resolved or declined")]
         m["server.errUserFeedbackUpdate"] = [.text("An update needs a note of at most "), .arg("max"), .text(" characters, a changed status, or both.")]
         m["server.errFeedbackUpdateLimit"] = [.text("Agents can add "), .arg("count"), .text(" updates a day to one report. Try again tomorrow.")]
+        m["server.helpAskReplyDraftFailed"] = [.text("The reply could not be drafted. Ask again to retry.")]
+        m["server.errFeedbackReplyLimit"] = [.text("You can add "), .arg("count"), .text(" replies a day to one report. Try again tomorrow.")]
     }
 
     static let serverZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 524)
+        var m = [String: [Node]](minimumCapacity: 526)
         fillServerZhHans0(&m)
         fillServerZhHans1(&m)
         fillServerZhHans2(&m)
@@ -1631,5 +1635,7 @@ extension OrbitL10n {
         m["server.errUserFeedbackStatus"] = [.text("status 必须是 new、planned、resolved 或 declined")]
         m["server.errUserFeedbackUpdate"] = [.text("一条进展需要不超过 "), .arg("max"), .text(" 个字的说明、状态变更，或两者都有。")]
         m["server.errFeedbackUpdateLimit"] = [.text("智能体每天最多可以给一条反馈添加 "), .arg("count"), .text(" 条进展。请明天再试。")]
+        m["server.helpAskReplyDraftFailed"] = [.text("无法起草回复。请再试一次。")]
+        m["server.errFeedbackReplyLimit"] = [.text("你每天最多可以在一条反馈里回复 "), .arg("count"), .text(" 次。请明天再试。")]
     }
 }

@@ -137,7 +137,7 @@ test('a proposal line is taken out of every answer, and names an action only fro
   assert.equal(proposalReason({ reason: '  Runs  stall\nafter 3 min  ' }), 'Runs stall after 3 min');
   assert.equal(proposalReason({ reason: 'x'.repeat(900) }).length, 300);
   assert.equal(proposalReason({ reason: 7 }), '');
-  const rules = proposalRules([{ key: 'modelRouting', title: 'Model routing', value: true }], { feedback: [], receiver: true, questionsLeft: 3 });
+  const rules = proposalRules([{ key: 'modelRouting', title: 'Model routing', value: true }], { feedback: [], replies: [], receiver: true, questionsLeft: 3 });
   assert.match(rules, /^<orbit_actions>[\s\S]*<\/orbit_actions>$/u);
   assert.ok(rules.includes('{"key":"modelRouting","title":"Model routing","value":true}'), 'the settings a card can change are listed');
 });

@@ -4,6 +4,7 @@ import { classifyFailure, FailureCause, type RunnerEngineHealth, toUuid, uuidToB
 import { AgentViewers } from '../auth/agent-viewer';
 import { hiddenWork, viewerFrom, visibleSql, visibleWhere, type WorkViewer } from '../auth/work-visibility';
 import { FeedbackUpdateLinks } from '../help/feedback-update-links';
+import { feedbackDiscussion } from '../help/help-ask-feedback';
 import { PrismaService } from '../prisma/prisma.service';
 import { releaseWasFailureFilter } from '../common/session-release';
 import { LEGACY_STATUS_SELECT, legacySessionStatus } from '../sessions/session-legacy-words';
@@ -321,7 +322,11 @@ export class ReferenceExpansionService {
     const admins = await this.prisma.user.count({ where: { id: { in: people }, role: 'ADMIN', disabledAt: null } });
     if (admins !== people.length) return null;
     const report = await this.prisma.helpAskFeedback.findUnique({
-      where: { id }, select: { id: true, kind: true, title: true, description: true, attachmentIds: true },
+      where: { id },
+      select: {
+        id: true, kind: true, title: true, description: true, attachmentIds: true,
+        updates: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 20, select: { note: true, status: true, fromSender: true, createdAt: true } },
+      },
     });
     if (!report) return null;
     const sent = report.attachmentIds.length;
@@ -334,6 +339,7 @@ export class ReferenceExpansionService {
       ...(sent > 0
         ? ['', `The sender attached ${sent} screenshot${sent === 1 ? '' : 's'} to this report. In a session started from it, the first images on this message are copies of what the sender attached.`]
         : []),
+      ...feedbackDiscussion([...report.updates].reverse()),
       ...(this.feedbackLinks && sessionId && people.length === 1
         ? ['', this.feedbackLinks.instructions({ adminId: people[0], sessionId, feedbackId: report.id })]
         : []),
