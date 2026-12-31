@@ -92,6 +92,36 @@ struct ProseSegment: Hashable {
     var spacingBefore: CGFloat = 0
 }
 
+/// Room on each side of an icon link that touches a word (`LinkGap`), as kerning on the character the room follows:
+/// no character is added, so Copy and the selection's offsets stay as they were.
+private func addLinkGaps(_ spans: [NSRange], contentStart: Int, em: CGFloat, to result: NSMutableAttributedString) {
+    let text = result.string as NSString
+    func character(at index: Int) -> (range: NSRange, value: Character?) {
+        let range = text.rangeOfComposedCharacterSequence(at: index)
+        return (range, text.substring(with: range).first)
+    }
+    func addRoom(after range: NSRange) {
+        let existing = (result.attribute(.kern, at: range.location, effectiveRange: nil) as? CGFloat) ?? 0
+        result.addAttribute(.kern, value: existing + em * LinkGap.em, range: range)
+        #if os(macOS)
+        // A code chip that ends here is drawn to its last character's kerning; it stops short of this room.
+        if let chip = result.attribute(.orbitProseChip, at: range.location, effectiveRange: nil) as? MacProseChipAttr {
+            chip.trailingSkip += em * LinkGap.em
+        }
+        #endif
+    }
+    for span in spans where span.length > 0 {
+        if span.location > contentStart {
+            let before = character(at: span.location - 1)
+            if LinkGap.isNeeded(beside: before.value) { addRoom(after: before.range) }
+        }
+        let end = NSMaxRange(span)
+        if end < text.length, LinkGap.isNeeded(beside: character(at: end).value) {
+            addRoom(after: character(at: end - 1).range)
+        }
+    }
+}
+
 #if os(iOS)
 
 /// A read-only, self-sizing `UITextView` that renders inline-Markdown (or plain) prose with native
@@ -316,7 +346,11 @@ struct SelectableText: UIViewRepresentable {
                         color: UIColor, lastMarkerIndent: inout CGFloat, trailingNewline: Bool) {
         let base = baseFont(for: seg.role)
         let para = NSMutableParagraphStyle()
-        para.lineSpacing = (seg.role == .code) ? 2 : ProseLayout.lineSpacing
+        switch seg.role {
+        case .code:      para.lineSpacing = 2
+        case .tableCell: para.lineSpacing = ProseLayout.tableLineSpacing
+        default:         para.lineSpacing = ProseLayout.lineSpacing
+        }
         para.paragraphSpacingBefore = seg.spacingBefore
         if seg.role == .code { para.lineBreakMode = .byClipping }
 
@@ -493,30 +527,6 @@ struct SelectableText: UIViewRepresentable {
 
         if trailingNewline {
             result.append(NSAttributedString(string: "\n", attributes: [.font: base, .paragraphStyle: para]))
-        }
-    }
-
-    /// Room on each side of an icon link that touches a word (`LinkGap`), as kerning on the character the room follows:
-    /// no character is added, so Copy and the selection's offsets stay as they were.
-    private func addLinkGaps(_ spans: [NSRange], contentStart: Int, em: CGFloat, to result: NSMutableAttributedString) {
-        let text = result.string as NSString
-        func character(at index: Int) -> (range: NSRange, value: Character?) {
-            let range = text.rangeOfComposedCharacterSequence(at: index)
-            return (range, text.substring(with: range).first)
-        }
-        func addRoom(after range: NSRange) {
-            let existing = (result.attribute(.kern, at: range.location, effectiveRange: nil) as? CGFloat) ?? 0
-            result.addAttribute(.kern, value: existing + em * LinkGap.em, range: range)
-        }
-        for span in spans where span.length > 0 {
-            if span.location > contentStart {
-                let before = character(at: span.location - 1)
-                if LinkGap.isNeeded(beside: before.value) { addRoom(after: before.range) }
-            }
-            let end = NSMaxRange(span)
-            if end < text.length, LinkGap.isNeeded(beside: character(at: end).value) {
-                addRoom(after: character(at: end - 1).range)
-            }
         }
     }
 
@@ -2187,6 +2197,11 @@ struct SelectableText: NSViewRepresentable {
         var activeFileURL: URL?
         var activeCodeChipIndex: Int?
         var activeRefURL: URL?
+        // Each link drawn as an icon and a name, icon included, for the room beside it.
+        var iconLinks: [NSRange] = []
+        func extendIconLink() {
+            iconLinks[iconLinks.count - 1].length = result.length - iconLinks[iconLinks.count - 1].location
+        }
 
         for run in attributed.runs {
             let piece = String(attributed[run.range].characters).replacingOccurrences(of: "\n", with: "\u{2028}")
@@ -2202,6 +2217,7 @@ struct SelectableText: NSViewRepresentable {
                 let iconTint: NSColor = muted ? .orbitText3 : (clickable ? .orbitBrand : .orbitText3)
                 if activeFileURL != fileURL {
                     activeFileURL = fileURL
+                    iconLinks.append(NSRange(location: result.length, length: 0))
                     let clip = paperclipAttachment(font: fFont, para: para, tint: iconTint,
                                                    link: clickable ? fileURL : nil,
                                                    quoteBarX: seg.isQuote ? indentBase : nil,
@@ -2219,6 +2235,7 @@ struct SelectableText: NSViewRepresentable {
                 if clickable { attrs[.link] = fileURL }
                 if seg.isQuote { attrs[.orbitQuoteBar] = indentBase }
                 result.append(NSAttributedString(string: piece, attributes: attrs))
+                extendIconLink()
                 continue
             }
 
@@ -2265,6 +2282,7 @@ struct SelectableText: NSViewRepresentable {
                 // then the title in the link colour, with no pill (web `.md-reference` parity).
                 activeCodeChipIndex = nil
                 if activeRefURL != url {
+                    iconLinks.append(NSRange(location: result.length, length: 0))
                     let icon = referenceIconAttachment(
                         kind: refKind,
                         font: runFont,
@@ -2277,21 +2295,27 @@ struct SelectableText: NSViewRepresentable {
                     activeRefURL = url
                 }
                 result.append(NSAttributedString(string: piece, attributes: attrs))
+                extendIconLink()
             } else if seg.role == .tableCell, let url = liveLink, DriveLogic.linkedEntryID(url.absoluteString) != nil {
                 // In a table a drive link carries the paperclip an upload beside it does.
                 activeCodeChipIndex = nil
                 if activeRefURL != url {
+                    iconLinks.append(NSRange(location: result.length, length: 0))
                     result.append(paperclipAttachment(font: runFont, para: para, tint: .orbitBrand, link: url,
                                                       quoteBarX: nil, dark: dark))
                     activeRefURL = url
                 }
                 result.append(NSAttributedString(string: piece, attributes: attrs))
+                extendIconLink()
             } else {
                 activeCodeChipIndex = nil
                 activeRefURL = nil
                 result.append(NSAttributedString(string: piece, attributes: attrs))
             }
         }
+
+        // Before the chips, whose leading spacers move what follows them.
+        addLinkGaps(iconLinks, contentStart: paraContentStart, em: base.pointSize, to: result)
 
         // Apply horizontal padding/breathing room around each chip in reverse order so inserting a
         // leading spacer attachment at paragraph/line start never shifts earlier chip ranges.
@@ -2546,6 +2570,7 @@ struct SelectableText: NSViewRepresentable {
         case .bilingual:  return ProseLayout.bilingualLineSpacing
         case .code:       return 5
         case .heading:    return 2
+        case .tableCell:  return ProseLayout.tableLineSpacing
         default:          return ProseLayout.lineSpacing
         }
     }

@@ -79,7 +79,7 @@ final class DriveChatWiringTests: XCTestCase {
     func testATableCellThatLinksAFileIsDrawnByTheTextThatOpensIt() throws {
         let markdown = code(try source("Views/MarkdownView.swift"))
         let table = try slice(markdown, from: "private struct MarkdownTableView", to: "private func frameAlignment")
-        assertOrder(table, ["case .paragraph(let text) where !header && tableCellLinksFile(text):",
+        assertOrder(table, ["case .paragraph(let text) where !header && (tableCellLinksFile(text) || tableCellLinksReference(text)):",
                             "SelectableText(segments: [ProseSegment(text: text, role: .tableCell, markdown: true)]",
                             "case .paragraph(let text):", "inlineMarkdownRendered(text, style: .tableCell)"], "a cell")
     }
