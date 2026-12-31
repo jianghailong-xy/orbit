@@ -11,7 +11,7 @@ import {
   OnModuleInit,
   Optional,
 } from '@nestjs/common';
-import { Prisma, TaskStatus } from '@prisma/client';
+import { type LandingHold, Prisma, TaskStatus } from '@prisma/client';
 import {
   toUuid,
   uuidToBase62,
@@ -24,6 +24,7 @@ import {
   type SubmitLandingCandidateResponse,
 } from '@orbit/shared';
 import { assertInCharge } from '../auth/work-decisions';
+import type { WorkViewer } from '../auth/work-visibility';
 import { timeLoopTick, type LoopTick } from '../common/background-loop-metrics';
 import { isReleased } from '../common/session-release';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
@@ -88,6 +89,14 @@ import { candidateHostSession } from './landing-candidate-host-session';
 import { writeCandidateLandedReceiptsInTx } from './landing-candidate-receipts';
 import { carriedPlanSteps, fastCarryAttestOf, fastCarryOffer, type FastCarryProof } from './landing-fast-carry';
 import { openCandidateFailureItemInTx } from './landing-fix-handoff';
+import {
+  claimHoldReminders, claimHoldResults, followCandidateInTx, landingHoldEnabled, lockHeldBranchInTx, readLandingHoldSwitch,
+  reapLandingHolds,
+} from './landing-hold';
+import { holdOnBranch, landingHoldsInUse, waitsFor } from './landing-hold-check';
+import { recordSkipInTx } from './landing-hold-figures';
+import { LandingHoldLineService } from './landing-hold-line.service';
+import { candidateHolds, personReading, sessionReading, type HoldReader } from './landing-hold-view';
 import { openCandidateLanding, settleCandidateLanding } from './landing-session';
 import { appendIntegrationJobEvent, fastCarriedText } from './project-integration-event';
 import { stopInFlightJob } from './project-integration-line';
@@ -102,7 +111,7 @@ import { readProjectLandingPolicySummary } from './project-landing-policy';
 import { IN_FLIGHT_JOB_STATES, LIVE_CANDIDATE_STATES, LIVE_CANDIDATE_STATES_SQL, RUNNER_JOB_STATES_SQL } from './in-flight-job-states';
 import { PROJECT_FUSE_PAUSED, openFuseEpisodeId } from './project-fuse';
 import { ProjectFuseService } from './project-fuse.service';
-import { branchName, LIVE_BINDING_WHERE } from './project-criterion-landing';
+import { branchName, landingRepositoryIdentity, LIVE_BINDING_WHERE } from './project-criterion-landing';
 import { isTaskHoldingRef, shortBranchName } from './project-integration-job';
 import { ProjectMergedProducer } from './project-merged.producer';
 import { ProjectOpenItemService } from './project-open-item.service';
@@ -338,7 +347,12 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly fuse?: ProjectFuseService,
     @Optional() private readonly landingCoordinator?: LandingCandidateCoordinatorProducer,
     @Optional() private readonly completionInputs?: CompletionInputRouter,
+    @Optional() private readonly holdLine?: LandingHoldLineService,
   ) {
+    this.holdLine?.setLandings({
+      land: (serialKey) => this.landNext(serialKey),
+      takeBack: (candidateId, now) => this.takeBackLanding(candidateId, now),
+    });
     // The owner's answer to a coordinator question bound to a NEEDS_OWNER candidate approves through
     // `approveCandidate`, the owner's own door (`landing-owner-review.ts`). Registered rather than
     // injected: `ProjectOpenItemService` lives below this service in the module graph.
@@ -353,11 +367,17 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     void this.reconcileOwnerReviews().catch((error) => {
       this.logger.warn(`landing owner-review reconcile failed: ${(error as Error)?.message ?? error}`);
     });
+    for (const entry of readLandingHoldSwitch().unreadable) {
+      this.logger.warn(`ORBIT_LANDING_HOLD_REPOS names no repository in "${entry}": it is ignored`);
+    }
     this.reaperTimer = setInterval(() => {
       if (this.reapingOrphans) return;
       this.reapingOrphans = true;
       void timeLoopTick('landing_candidate_reaper', (tick) => runSettledStagingPass(this.prisma)
         .catch((error) => this.logger.warn(`settled staging pass failed: ${(error as Error)?.message ?? error}`))
+        .then(() => this.lookAfterHolds())
+        .catch((error) => this.logger.warn(`landing hold pass failed: ${(error as Error)?.message ?? error}`))
+        .then(() => this.holdLine?.advance())
         .then(() => this.reconcileCandidateJobs(undefined, tick))
         .then(() => this.reapOrphanedPolicyGateCandidates({}, tick))
         .then(() => this.surfaceOwnerReviewsDue(undefined, tick))
@@ -373,6 +393,16 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         });
     }, POLICY_GATE_ORPHAN_REAPER_TICK_MS);
     this.reaperTimer.unref();
+  }
+
+  /**
+   * The minute's pass over holds, and what it has to say: each end that comes within 15 minutes, and each hold that has
+   * ended. Each is told once, and at most a minute late.
+   */
+  async lookAfterHolds(now = new Date()): Promise<void> {
+    await reapLandingHolds(this.prisma, now);
+    for (const hold of await claimHoldReminders(this.prisma, now)) await this.push?.notifyLandingHold('REMINDER', hold, now);
+    for (const hold of await claimHoldResults(this.prisma, now)) await this.push?.notifyLandingHold('RESULT', hold, now);
   }
 
   onModuleDestroy(): void {
@@ -1256,6 +1286,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           data: { state: 'CONFLICT', settledAt: now },
           select: { id: true },
         });
+        await followCandidateInTx(tx, candidate.id, now);
         const prepareJob = await tx.projectIntegrationJob.findFirst({
           where: { landingId: candidate.landingId, kind: 'PREPARE_CANDIDATE' },
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -1288,6 +1319,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         data: { state: 'FAILED', failureCode: 'PREPARE_ERROR', settledAt: now },
         select: { id: true },
       });
+      await followCandidateInTx(tx, candidate.id, now);
       const openItemId = await this.policyGate.openCandidateExceptionItemInTx(tx, {
         ownerId: candidate.ownerId,
         projectId: candidate.projectId,
@@ -1725,6 +1757,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           },
           select: { id: true },
         });
+        await followCandidateInTx(tx, candidate.id, now);
       }
       return {
         candidateId: candidate.id,
@@ -1832,9 +1865,17 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
    * authority that queued it leaves the queue (`reconcileOwnerReview`: it is gated again, goes to agents,
    * or waits for the owner like any other candidate) and the next one is tried. `justQueuedId` names the
    * candidate the caller queued a moment ago. Returns the one it landed, null when none did. It never throws:
-   * whatever it could not land is still in the queue for the next call.
+   * whatever it could not land is still in the queue for the next call. What freed the line may have ended a hold, so
+   * whatever waited for the branch gets its turn as well.
    */
   async promoteQueue(serialKey: string, justQueuedId?: string): Promise<{ candidateId: string; landJobId: string } | null> {
+    const landed = await this.landNext(serialKey, justQueuedId);
+    if (landingHoldsInUse()) await this.holdLine?.advance();
+    return landed;
+  }
+
+  /** `promoteQueue` for the candidates alone. */
+  private async landNext(serialKey: string, justQueuedId?: string): Promise<{ candidateId: string; landJobId: string } | null> {
     try {
       for (;;) {
         const head = await this.promoteQueueHead(serialKey, justQueuedId);
@@ -1869,7 +1910,11 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
   /**
    * One transaction of `promoteQueue`. It locks the head of the queue and no other candidate row (rank 60),
    * and moves it to LANDING, or to AWAITING_OWNER (`landJobId` null) when its authority no longer holds.
-   * `LINE_BUSY` when another candidate is landing; null when the queue is empty or somebody else holds the head.
+   * `LINE_BUSY` when another candidate is landing; null when the queue is empty, somebody else holds the head, or the
+   * branch is held and it is not this candidate's turn.
+   *
+   * Under a hold the head is the first that may go (`headUnderHoldsInTx`): the landing that has the branch, however early
+   * the others were queued.
    */
   private async promoteQueueHead(serialKey: string, justQueuedId?: string): Promise<{
     candidate: LockedLandingCandidate;
@@ -1878,6 +1923,8 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
   } | 'LINE_BUSY' | null> {
     try {
       return await withTransactionRetry(this.prisma, async (tx) => {
+        const mayGo = landingHoldsInUse() ? await this.headUnderHoldsInTx(tx, serialKey) : undefined;
+        if (mayGo === null) return null;
         // SKIP LOCKED skips a held head and never passes it: its holder is deciding it, and promotes afterwards.
         const [candidate] = await tx.$queryRaw<LockedLandingCandidate[]>`
           SELECT ${LOCKED_CANDIDATE_COLUMNS}
@@ -1887,6 +1934,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
                      FROM "project_landing_candidate" head
                     WHERE head."serial_key" = ${serialKey}
                       AND head."state" = 'QUEUED_TO_LAND'
+                      ${mayGo ? Prisma.sql`AND head."id" = ${mayGo}::uuid` : Prisma.empty}
                     ORDER BY head."queued_to_land_at" ASC, head."id" ASC
                     LIMIT 1)
              AND "state" = 'QUEUED_TO_LAND'
@@ -1903,6 +1951,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
             data: { state: 'AWAITING_OWNER', queuedBy: null, decidedById: null },
             select: { id: true },
           });
+          await followCandidateInTx(tx, candidate.id);
           return { candidate, landJobId: null, wakeRunnerIds: [] };
         }
         return { candidate, ...await this.enterLandingInTx(tx, candidate, candidate.id !== justQueuedId) };
@@ -1911,6 +1960,59 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       if (error instanceof SerialLineTaken) return 'LINE_BUSY';
       throw error;
     }
+  }
+
+  /**
+   * The first candidate queued on this serial line that its account's hold lets land now (landing-hold-check.ts); null when
+   * every one has to wait. Each account's lock is the one a hold is taken under (landing-hold.ts#takeHold), so none begins
+   * meanwhile, and it comes before every row lock. A hold of one account keeps no other account's landing waiting.
+   */
+  private async headUnderHoldsInTx(tx: Prisma.TransactionClient, serialKey: string): Promise<string | null> {
+    const queued = await tx.projectLandingCandidate.findMany({
+      where: { serialKey, state: 'QUEUED_TO_LAND' }, orderBy: [{ queuedToLandAt: 'asc' }, { id: 'asc' }],
+      select: { id: true, ownerId: true, codebaseId: true, upstreamRef: true },
+    });
+    const codebases = await tx.projectCodebase.findMany({
+      where: { id: { in: queued.map((one) => one.codebaseId) } }, select: { id: true, canonicalRepoUrl: true },
+    });
+    const holds = new Map<string, LandingHold | null>();
+    for (const ownerId of [...new Set(queued.map((one) => one.ownerId))].sort()) {
+      const { codebaseId, upstreamRef } = queued.find((one) => one.ownerId === ownerId)!;
+      const repoUrl = codebases.find((codebase) => codebase.id === codebaseId)?.canonicalRepoUrl;
+      const repoKey = landingRepositoryIdentity(repoUrl);
+      if (!repoKey || !landingHoldEnabled(repoKey)) continue;
+      await lockHeldBranchInTx(tx, { ownerId, repoKey, branchRef: `refs/heads/${branchName(upstreamRef)}` });
+      holds.set(ownerId, await holdOnBranch(tx, { ownerId, repoUrl, branch: upstreamRef }, { inTransaction: true }));
+    }
+    const mayGo = queued.filter(({ id, ownerId, upstreamRef }) =>
+      !waitsFor(holds.get(ownerId) ?? null, { kind: 'PROJECT_LANDING', id, branch: upstreamRef }));
+    return (mayGo.find(({ id, ownerId }) => holds.get(ownerId)?.candidateId === id) ?? mayGo[0])?.id ?? null;
+  }
+
+  /**
+   * Take back a landing whose turn no runner took up in 90 seconds, so the next in line can go (§3.12.2). One conditional
+   * write cancels its job while it was never claimed, and the candidate goes back to its place only if that write changed
+   * the row: a runner claiming it at the same moment either has the job, and the landing goes on, or finds it cancelled.
+   */
+  private takeBackLanding(candidateId: string, now: Date): Promise<boolean> {
+    return withTransactionRetry(this.prisma, async (tx) => {
+      const [candidate] = await tx.$queryRaw<Array<{ state: string; landingId: string }>>`
+        SELECT "state", "landing_id" AS "landingId" FROM "project_landing_candidate" WHERE "id" = ${candidateId}::uuid FOR UPDATE`;
+      if (candidate?.state !== 'LANDING' && candidate?.state !== 'QUEUED_TO_LAND') return false;
+      if (candidate.state === 'LANDING') {
+        const cancelled = await tx.projectIntegrationJob.updateMany({
+          where: { landingId: candidate.landingId, kind: 'LAND_CANDIDATE', state: 'QUEUED', claimedAt: null, claimGeneration: 0 },
+          data: { state: 'CANCELLED', finishedAt: now, updatedAt: now },
+        });
+        if (cancelled.count === 0) return false;
+        assertValidCandidateTransition(candidate.state, 'QUEUED_TO_LAND');
+      }
+      const { queuedToLandAt } = await tx.projectLandingCandidate.update({
+        where: { id: candidateId }, data: { state: 'QUEUED_TO_LAND', landSkippedAt: now }, select: { queuedToLandAt: true },
+      });
+      await recordSkipInTx(tx, { kind: 'PROJECT_LANDING', id: candidateId, queuedAt: queuedToLandAt! }, 'NOT_CLAIMED', now);
+      return true;
+    }, loggedRetry(this.logger, 'landingCandidate.takeBackLanding'));
   }
 
   /**
@@ -2062,6 +2164,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         },
         select: { id: true },
       });
+      await followCandidateInTx(tx, candidate.id);
       return candidate;
     }, loggedRetry(this.logger, 'landingCandidate.decline'));
 
@@ -2125,6 +2228,9 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     state?: string;
     followLineage?: boolean;
     now?: Date;
+    /** Who reads, for what they may do about a hold: this person (the account's owner when absent), or an agent. */
+    personId?: string;
+    agent?: HoldReader;
   }): Promise<ProjectLandingsResponse> {
     const project = await this.prisma.project.findFirst({
       where: { id: input.projectId, ownerId: input.ownerId },
@@ -2133,6 +2239,9 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     if (!project) throw new NotFoundException('project not found');
 
     const now = input.now ?? new Date();
+    const holdsOf = (rows: Parameters<typeof candidateHolds>[2]) => candidateHolds(
+      this.prisma, input.ownerId, rows, () => input.agent ?? personReading(this.prisma, input.ownerId, input.personId ?? input.ownerId), now,
+    );
     const trimmedState = input.state?.trim();
     const stateFilter: Prisma.ProjectLandingCandidateWhereInput = trimmedState
       ? trimmedState.toLowerCase() === 'active'
@@ -2179,7 +2288,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       }
 
       const toHydrate = latestDescendant ? [requested, latestDescendant] : [requested];
-      const hydrated = await hydrateLandingCandidateDtos(this.prisma, input.ownerId, toHydrate, { now });
+      const hydrated = await hydrateLandingCandidateDtos(this.prisma, input.ownerId, toHydrate, { now, holdById: await holdsOf(toHydrate) });
       const requestedDto = hydrated[0]!;
       const latestInLineageDto = latestDescendant ? hydrated[1]! : null;
 
@@ -2214,7 +2323,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       return { projectId: input.projectId, landingPolicy, candidates: [], latestInLineage: null };
     }
 
-    const dtos = await hydrateLandingCandidateDtos(this.prisma, input.ownerId, candidates, { now });
+    const dtos = await hydrateLandingCandidateDtos(this.prisma, input.ownerId, candidates, { now, holdById: await holdsOf(candidates) });
 
     return { projectId: input.projectId, landingPolicy, candidates: dtos, latestInLineage: null };
   }
@@ -2227,6 +2336,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     ownerId: string;
     projectId: string;
     sessionId: string | undefined;
+    viewer: WorkViewer;
     candidateId?: string;
     state?: string;
     followLineage?: boolean;
@@ -2273,6 +2383,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       state: input.state,
       followLineage: input.followLineage,
       now: input.now,
+      agent: sessionReading(input.viewer, resolvedSessionId),
     });
   }
 
@@ -2368,6 +2479,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         },
         select: { id: true },
       });
+      await followCandidateInTx(tx, candidate.id);
       return {
         candidate,
         from: candidate.state as ProjectLandingCandidateState,
@@ -2549,6 +2661,8 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           reason: input.reason,
         });
       }
+
+      await followCandidateInTx(tx, candidate.id, now);
 
       const sessionIds = new Set<string>();
       if (candidate.policySessionId) sessionIds.add(candidate.policySessionId);
@@ -2842,6 +2956,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           },
           select: { id: true },
         });
+        await followCandidateInTx(tx, parent.id, now);
         const opened = await openCandidateFailureItemInTx(tx, {
           ownerId: parent.ownerId,
           projectId: parent.projectId,
@@ -2971,6 +3086,8 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         },
         select: { id: true },
       });
+      // The child goes on under its parent's hold, to the same limit.
+      await followCandidateInTx(tx, parent.id, now);
 
       return {
         action: 'SPAWNED_CHILD' as const,
@@ -2996,6 +3113,13 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       for (const runnerId of committed.wakeRunnerIds) this.realtime?.notifyRunnerWake(runnerId);
       if (committed.openItemId) {
         await this.openItems?.deliverForItems([committed.openItemId]).catch(() => undefined);
+      }
+      if (committed.childCandidateId) {
+        await this.landingCoordinator?.afterStartedOver(committed.childCandidateId).catch((error: unknown) => {
+          this.logger.warn(
+            `LANDING_HOLD_SUGGESTED delivery for candidate ${committed.childCandidateId} failed: ${(error as Error)?.message ?? error}`,
+          );
+        });
       }
     }
 
@@ -3227,6 +3351,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         },
         select: { id: true },
       });
+      await followCandidateInTx(tx, parent.id, now);
       await appendIntegrationJobEvent(tx, {
         jobId: input.jobId,
         key: `fast-carry:${carry.claimGeneration}`,
@@ -3670,6 +3795,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         data: { state: 'FAILED', failureCode: input.failureCode, settledAt: now },
         select: { id: true },
       });
+      await followCandidateInTx(tx, candidate.id, now);
       const opened = await openCandidateFailureItemInTx(tx, {
         ownerId: candidate.ownerId,
         projectId: candidate.projectId,
@@ -3853,6 +3979,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           where: { landingId: locked.landingId, state: 'QUEUED' },
           data: { state: 'CANCELLED', finishedAt: now, updatedAt: now },
         });
+        await followCandidateInTx(tx, locked.id, now);
         const opened = await openCandidateFailureItemInTx(tx, {
           ownerId: locked.ownerId,
           projectId: locked.projectId,
@@ -4052,6 +4179,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           data: { ownerReviewHolder: 'OWNER', ownerReviewEscalateAt: null },
         });
         if (updated.count === 0) return false;
+        await followCandidateInTx(tx, candidate.id, now);
         await settleOwnerReviewItemsInTx(tx, {
           projectId: candidate.projectId,
           candidateId: candidate.id,

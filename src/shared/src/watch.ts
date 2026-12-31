@@ -9,15 +9,15 @@ import type { SessionPhaseFields } from './session-phase';
 import type { SessionFailureFields } from './sessionFailureReason';
 
 /** The newest predicate grammar this build serves. */
-export const WATCH_PREDICATE_VERSION = 4;
+export const WATCH_PREDICATE_VERSION = 5;
 
 /**
  * Every grammar this build serves; any other version is refused, never guessed at. Version 2 is
  * version 1 plus the two progress leaves, the `params` a leaf takes and the `AT_LEAST` quorum; version 3
- * is version 2 plus `SESSION_JOB_NO_OUTPUT_FOR`; version 4 is version 3 plus `SESSION_QUIESCENT`. A predicate
- * is decided under the version it was stored with, so a version-1 watch never meets a term it did not ask for.
+ * is version 2 plus `SESSION_JOB_NO_OUTPUT_FOR`; version 4 is version 3 plus `SESSION_QUIESCENT`; version 5
+ * is version 4 plus `LANDING_HOLD_FREE`. A predicate is decided under the version it was stored with, so a version-1 watch never meets a term it did not ask for.
  */
-export const WATCH_PREDICATE_VERSIONS: readonly number[] = [1, 2, 3, 4];
+export const WATCH_PREDICATE_VERSIONS: readonly number[] = [1, 2, 3, 4, 5];
 
 /** Every leaf, and the only target kind each one can be evaluated against. */
 export const WATCH_LEAVES = {
@@ -32,6 +32,7 @@ export const WATCH_LEAVES = {
   TASK_NO_PROGRESS_FOR: 'TASK',
   SESSION_JOB_NO_OUTPUT_FOR: 'SESSION',
   SESSION_QUIESCENT: 'SESSION',
+  LANDING_HOLD_FREE: 'LANDING_HOLD',
 } as const;
 
 export type WatchLeaf = keyof typeof WATCH_LEAVES;
@@ -49,12 +50,14 @@ export const WATCH_LEAF_SINCE_VERSION: Readonly<Record<WatchLeaf, number>> = {
   TASK_NO_PROGRESS_FOR: 2,
   SESSION_JOB_NO_OUTPUT_FOR: 3,
   SESSION_QUIESCENT: 4,
+  LANDING_HOLD_FREE: 5,
 };
 
-/** What a target may name. Only `SESSION` and `TASK` are watchable; the other two are refused as live sets. */
-export type WatchResourceKind = 'SESSION' | 'TASK' | 'TASK_LIST' | 'PROJECT';
-export type WatchTargetKind = 'SESSION' | 'TASK';
-export const WATCH_RESOURCE_KINDS: readonly WatchResourceKind[] = ['SESSION', 'TASK', 'TASK_LIST', 'PROJECT'];
+/** What a target may name. The watchable ones are `WatchTargetKind`; the other two are refused as live sets. */
+export type WatchResourceKind = WatchTargetKind | 'TASK_LIST' | 'PROJECT';
+/** `LANDING_HOLD` names a hold on a branch, and asks about that branch. */
+export type WatchTargetKind = 'SESSION' | 'TASK' | 'LANDING_HOLD';
+export const WATCH_RESOURCE_KINDS: readonly WatchResourceKind[] = ['SESSION', 'TASK', 'LANDING_HOLD', 'TASK_LIST', 'PROJECT'];
 
 /**
  * What a parameterized leaf is asked (predicateVersion 2 and later). `TASK_PROGRESS_AT_LEAST` takes exactly

@@ -78,7 +78,7 @@ internal object WatchProjection {
      * task here ([waitedOn]). */
     fun targetNoun(watches: List<Watch>, count: Int, l10n: OrbitL10n = WATCH_EN): String {
         val kinds = watches.flatMap { w -> w.targets.map { it.waitedOn.targetKind } }.toSet()
-        val noun = if (kinds.size != 1) Projects.watchNounTarget
+        val noun = if (kinds.size != 1 || WatchTargetKind.UNKNOWN in kinds) Projects.watchNounTarget
             else if (WatchTargetKind.TASK in kinds) Projects.watchNounTask else Projects.watchNounSession
         return l10n.t(noun, mapOf("count" to count))
     }

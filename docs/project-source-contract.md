@@ -56,6 +56,8 @@ Branch 表达意图，commit SHA 表达运行事实，**两者必须同时留痕
 
 **SR5（非代码 Project 不被强迫使用 Git）**：一个 Project 可以没有 `ProjectCodebase`。没有绑定代码库的 Project，其任务的 SOURCE 状态恒为 `UNBOUND`（§6），走 Legacy 路径（§9），**不产生任何 Git 要求、不产生任何拒绝**。"这个 Project 需要代码"是一个**被显式记录的事实**，不是从任务文字里猜出来的。
 
+A binding counts as none here when the project's coordination folder is known not to be a git repository and nothing ever landed through it: it was made from a Repository URL naming one of the repositories inside that folder, and its tasks start in the folder.
+
 ---
 
 ## 2. 词汇表

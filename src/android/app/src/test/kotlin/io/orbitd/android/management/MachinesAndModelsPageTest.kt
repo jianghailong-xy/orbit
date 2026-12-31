@@ -88,7 +88,7 @@ class MachinesAndModelsPageTest {
             "${MachinesAndModels.API_KEYS_DETAIL} ${DeepSeekBalance.EDIT_ON_WEB}").forEach { compose.onNodeWithText(it).assertExists() }
         compose.onNodeWithText("1 machine · 0 / 2 slots busy").assertExists()
         // The machine's row: its slots and where its engines stand — Codex signed out there is no count of its own, as on the web's card.
-        compose.onNodeWithText("0 / 2 running · 1 of 3 signed in", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("0 / 2 running · 1 of 3 engines signed in", useUnmergedTree = true).assertExists()
         // A key switched off says so, beside its model and the engines it runs on.
         compose.onNodeWithText("GPT-5", useUnmergedTree = true).assertExists()
         compose.onNodeWithText(MachinesAndModels.DISABLED, useUnmergedTree = true).assertExists()
@@ -105,7 +105,7 @@ class MachinesAndModelsPageTest {
         page()
         await("Claude signed out")
         compose.onNodeWithText("0 / 2 running · Claude signed out").assertExists()
-        compose.onAllNodesWithText("0 / 2 running · 1 of 3 signed in").assertCountEquals(0)
+        compose.onAllNodesWithText("0 / 2 running · 1 of 3 engines signed in").assertCountEquals(0)
         compose.onAllNodesWithText("⚠", substring = true).assertCountEquals(0)
     }
 

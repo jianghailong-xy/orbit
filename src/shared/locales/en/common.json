@@ -350,6 +350,7 @@
   "publicFooter": "Shared from Orbit · read-only",
   "sharedUnavailableTitle": "This shared link isn’t available",
   "sharedUnavailableDesc": "It may have been revoked, or the link is incorrect.",
+  "sharedAskNoAnswer": "This question got no answer.",
   "sharedRunCrumb": "Run · {date}",
   "sharedCoordinatorCrumb": "Coordinator",
   "sharedLoadingEarlier": "Loading earlier messages…",

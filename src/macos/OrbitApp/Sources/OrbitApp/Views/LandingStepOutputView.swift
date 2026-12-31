@@ -146,7 +146,7 @@ private struct LandingStepOutputView: View {
     @State private var loaded = false
     @State private var unreadable = false
     @State private var opened: Set<String> = []
-    /// Held at the newest line until the reader scrolls up.
+    /// Held at the newest line's start until the reader scrolls up or sideways.
     @State private var following = true
     @State private var scrollToEnd = 0
 
@@ -162,8 +162,10 @@ private struct LandingStepOutputView: View {
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 10)
                 } else if output.lines.count <= 12, output.lines.reduce(0, { $0 + $1.count }) <= 800 {
-                    VStack(alignment: .leading, spacing: 2) { lineRows }
-                        .padding(.horizontal, 10)
+                    HorizontalScrollView(showsIndicators: false) {
+                        VStack(alignment: .leading, spacing: 2) { lineRows }
+                            .padding(.horizontal, 10)
+                    }
                 } else {
                     window
                 }
@@ -185,36 +187,44 @@ private struct LandingStepOutputView: View {
     }
 
     private var window: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
-                    lineRows
-                    Color.clear.frame(height: 1).id("end")
+        GeometryReader { viewport in
+            ScrollViewReader { proxy in
+                ScrollView([.vertical, .horizontal]) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        // The lines are drawn as they come into view: the widest holds the width they scroll across.
+                        Text(verbatim: output.widestLine).font(.orbitMono).fixedSize().frame(height: 0).hidden()
+                            .padding(.horizontal, 10)
+                        LazyVStack(alignment: .leading, spacing: 2) { lineRows }
+                            .padding(.horizontal, 10)
+                        // Outside the padding: scrolling to its leading edge is scrolling to 0, which `FollowsEnd` counts as the start.
+                        Color.clear.frame(height: 1).id("end")
+                    }
+                    .frame(minWidth: viewport.size.width, alignment: .leading)
+                    .background(GeometryReader { content in
+                        Color.clear.preference(key: ContentBottom.self,
+                                               value: content.frame(in: .named("landing-step-output")).maxY)
+                    })
                 }
-                .padding(.horizontal, 10)
-                .background(GeometryReader { content in
-                    Color.clear.preference(key: ContentBottom.self,
-                                           value: content.frame(in: .named("landing-step-output")).maxY)
-                })
-            }
-            .coordinateSpace(name: "landing-step-output")
-            .defaultScrollAnchor(.bottom)
-            .frame(height: Self.height)
-            .modifier(FollowsEnd(following: $following, height: Self.height))
-            .onChange(of: scrollToEnd) { proxy.scrollTo("end", anchor: .bottom) }
-            .overlay(alignment: .bottomTrailing) {
-                if !following {
-                    Button(l10n.t(OrbitL10n.Sessions.jobOutputNewest)) { scrollToEnd += 1 }
-                        .buttonStyle(.plain)
-                        .font(.orbitMeta.weight(.semibold))
-                        .foregroundStyle(Color.accentColor)
-                        .padding(.horizontal, 9).padding(.vertical, 4)
-                        .background(.regularMaterial, in: Capsule())
-                        .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.25), lineWidth: 1))
-                        .padding(8)
+                .coordinateSpace(name: "landing-step-output")
+                .defaultScrollAnchor(.bottomLeading)
+                .frame(height: Self.height)
+                .modifier(FollowsEnd(following: $following, height: Self.height))
+                .onChange(of: scrollToEnd) { proxy.scrollTo("end", anchor: .bottomLeading) }
+                .overlay(alignment: .bottomTrailing) {
+                    if !following {
+                        Button(l10n.t(OrbitL10n.Sessions.jobOutputNewest)) { scrollToEnd += 1 }
+                            .buttonStyle(.plain)
+                            .font(.orbitMeta.weight(.semibold))
+                            .foregroundStyle(Color.accentColor)
+                            .padding(.horizontal, 9).padding(.vertical, 4)
+                            .background(.regularMaterial, in: Capsule())
+                            .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.25), lineWidth: 1))
+                            .padding(8)
+                    }
                 }
             }
         }
+        .frame(height: Self.height)
     }
 
     @ViewBuilder private var lineRows: some View {
@@ -228,7 +238,8 @@ private struct LandingStepOutputView: View {
                     .font(.orbitMono)
                     .foregroundStyle(failed && LandingStepOutput.isFailureLine(line.text) ? Color.red
                                      : index == lines.count - 1 ? Color.primary : Color.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    // A line stays whole, as a terminal prints it: a long one scrolls sideways (web `.job-out-line`).
+                    .fixedSize()
                 if line.hidden > 0 || line.foldable {
                     Button(line.hidden > 0
                            ? l10n.t(OrbitL10n.Sessions.jobOutputAlike, ["count": .text(String(line.hidden))])
@@ -350,7 +361,7 @@ private struct LandingStepOutputView: View {
     }
 }
 
-/// Whether the window sits at its newest line. A scroll on the Mac moves the clip view without laying its content out
+/// Whether the window sits at its newest line's start. A scroll on the Mac moves the clip view without laying its content out
 /// again, so `ContentBottom` misses it; it is read only where `onScrollGeometryChange` is not there.
 private struct FollowsEnd: ViewModifier {
     @Binding var following: Bool
@@ -358,7 +369,9 @@ private struct FollowsEnd: ViewModifier {
 
     func body(content: Content) -> some View {
         if #available(macOS 15, iOS 18, *) {
-            content.onScrollGeometryChange(for: Bool.self) { $0.contentSize.height - $0.visibleRect.maxY < 8 } action: { _, atEnd in
+            content.onScrollGeometryChange(for: Bool.self) {
+                $0.contentSize.height - $0.visibleRect.maxY < 8 && $0.visibleRect.minX < 8
+            } action: { _, atEnd in
                 following = atEnd
             }
         } else {

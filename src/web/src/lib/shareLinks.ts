@@ -78,6 +78,7 @@ export function includeChips(
       ...(on('toolOutput', true) ? [{ label: t('settings.shareLayerToolOutputChip') }] : []),
     ];
   }
+  if (link.kind === 'ASK') return [{ label: t('settings.shareLayerMessages') }];
   if (link.kind === 'WIKI') {
     return [
       { label: t('settings.shareLayerDocuments') },

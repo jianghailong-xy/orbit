@@ -110,6 +110,7 @@ The bar reads these fields; the drawer fetches the full snapshot.
 | `message` | — | non-blank | — | — | — |
 | `targetSessionId` | session receiving the files | — | — | — | — |
 | `requestId` | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `overrideHold` | — | — | `true` pushes to a held branch | — | — |
 
 `set_identity` takes `root`, `fingerprint` (not checked; clients send the refused action's), `requestId`, and
 `name` and `email`: each non-blank and one line. It takes no `files`, `message` or `targetSessionId`.
@@ -130,9 +131,14 @@ or deleted. The result line in the conversation shows the subject.
   is refused as `CHECKOUT_NOT_REPORTED` (with `runnerName`), and its line is written into the
   initiating session like any other result. The runner scans a workspace's checkout as soon as a
   session of it starts, so this is a short window.
+- A push to a branch that a landing holds ([Hold main](design/parallel-landing-queue.md)) does not wait: it is
+  refused as `BRANCH_HELD` with who holds the branch and until when. The owner, or a team's `ADMIN` or `OWNER`,
+  can send it again under a new `requestId` with `overrideHold: true`. An access token or a request that acts for a
+  session is refused with HTTP 403. While something else is being merged into the branch the answer is HTTP 409
+  `LANDING_HOLD_BUSY`, and nothing is queued.
 - The apiserver relays a `MainCheckoutActionCommand` to the runner: the request plus
-  `targetBranch?`, `requestedAt` and `expiresAt`. The runner never starts a command after
-  `expiresAt`.
+  `targetBranch?`, `heldBranches?` (push: the branches it may not go to), `requestedAt` and `expiresAt`. The
+  runner never starts a command after `expiresAt`.
 - After `MAIN_CHECKOUT_ACTION_TIMEOUT_SECONDS` (300 s) without a result, the apiserver fails the
   request with `TIMEOUT`. A result that arrives later is still written as its own line.
 
@@ -186,7 +192,8 @@ already points to it is skipped, and the rescue branch name derives from a conte
 - Depending on kind and code: `branch`, `fileCount`, `remaining` (move: changed files left in the
   checkout), `rescueBranch`, `head`, `subject`, `upstream`, `remoteBefore`, `remoteAfter`,
   `targetSessionId`, `targetBranch`, `paths`, `state`, `ahead`, `behind`, `gitMessage`, `runnerName`,
-  `minutes`.
+  `minutes`, `heldFor`, `heldUntil` (`BRANCH_HELD`: the landing that holds the branch, whose title is null when it
+  is private, and the end time once it has one).
 
 `gitMessage` is git's own reason: one line, with credentials and URL userinfo removed.
 
@@ -253,6 +260,7 @@ Variants of the success lines:
 | `PUSH_REJECTED` | refused | runner | **board** Push rejected: origin/main has 2 commits the main checkout doesn't. Nothing was changed, and Orbit never force-pushes. | Ask the agent to rebase and push |
 | `PUSH_AUTH_FAILED` | refused | runner | **board** Push failed: the runner's git couldn't authenticate to origin (“Permission denied (publickey)”). Your commit is still in the main checkout. | — |
 | `PUSH_FAILED` | refused | runner | Push failed: git couldn't push to origin (“Could not resolve host: github.com”). Your commit is still in the main checkout. | — |
+| `BRANCH_HELD` | refused | apiserver, runner | Nothing pushed: main is held for “Implement team accounts” until 16:36 UTC, unless extended. | — |
 | `RESCUE_FAILED` | refused | runner | Nothing saved: Orbit couldn't save the main checkout to a rescue branch first (“…”). The main checkout was left as it was. | — |
 | `ACTION_FAILED` | refused | runner | Nothing committed: git couldn't commit (“unable to write new index file”). The main checkout was left as it was. A Discard that failed part way names its copy instead: Nothing discarded: git couldn't discard (“…”). A copy of what the main checkout held is on orbit/rescue-5f2c1a9. | — (Review again for that Discard) |
 | `GIT_IDENTITY_MISSING` | refused | runner | Nothing moved: git on orbit-hpc has no name or email for /root/orbit, so Orbit couldn't save a rescue branch. Nothing was changed. Add a name and email to continue. (Commit: "…so Orbit couldn't commit.") The apiserver fills in the runner's name; `identityName` / `identityEmail` carry the half git already has, which the form under the line starts with. | — (a name and email form) |

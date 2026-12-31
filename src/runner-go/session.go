@@ -1424,6 +1424,10 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 			lastTurnFailure, lastTurnAdmission = req.Failure, req.Admission
 			lastErrMu.Unlock()
 		}
+		// Every engine's completion of a turn in a worktree passes here, so this is where it names the default target.
+		if req.IsolationStatus != "" {
+			req.DefaultMergeTarget = defaultMergeTargetForWT(job.WT)
+		}
 		// Kept before anything else: the flush below sends no completion when it fails, and a runner that
 		// stops, or is killed, before the control plane answers leaves it to its next process.
 		completions.keep(req)

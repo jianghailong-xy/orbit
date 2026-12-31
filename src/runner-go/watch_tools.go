@@ -27,7 +27,7 @@ const watchPredicateVersion = 1
 // (minimalWatchPredicateVersion). So a version-1 predicate stays version 1, which a server older than the
 // later grammars still takes, and one that needs a later grammar is sent under it, which such a server
 // refuses by name (PREDICATE_VERSION_UNSUPPORTED) instead of reading it under a grammar it was not written in.
-var watchPredicateVersions = []int{1, 2, 3, 4}
+var watchPredicateVersions = []int{1, 2, 3, 4, 5}
 
 // watchLeafSinceVersion is the grammar each leaf first appears in (contract leaves[].sinceVersion).
 var watchLeafSinceVersion = map[string]int{
@@ -42,6 +42,7 @@ var watchLeafSinceVersion = map[string]int{
 	"TASK_NO_PROGRESS_FOR":       2,
 	"SESSION_JOB_NO_OUTPUT_FOR":  3,
 	"SESSION_QUIESCENT":          4,
+	"LANDING_HOLD_FREE":          5,
 }
 
 // The contract's limits, repeated so a schema states the bounds a request would be refused against.
@@ -297,6 +298,8 @@ var watchPredicateGrammar = "The condition, in Orbit's closed grammar: no shell,
 	"silence is the stall. " +
 	"Version 4 adds SESSION_QUIESCENT: the session's turn has settled, " + sessionQuiescentProse + ". It is what " +
 	"session_await and session_create(wait) wait for by default; SESSION_TURN_SETTLED is still only the turn. " +
+	"Version 5 adds LANDING_HOLD_FREE for a target of kind LANDING_HOLD, the holdId a session_merge that has to wait answers " +
+	"with: nobody holds that branch any more and everything that waited for it has gone in (\"main is free\"). " +
 	"\"All terminal or any failed\" is " +
 	"{\"kind\":\"ANY_OF\",\"operands\":[{\"kind\":\"ALL\",\"over\":\"ALL_TARGETS\",\"leaf\":\"TASK_TERMINAL\"}," +
 	"{\"kind\":\"ANY\",\"over\":\"ALL_TARGETS\",\"leaf\":\"TASK_FAILED\"}]}."

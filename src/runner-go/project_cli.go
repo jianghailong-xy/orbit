@@ -48,6 +48,8 @@ Usage:
   orbit project landings PROJECT_ID [--candidate-id ID] [--state STATE] [--json]
   orbit project landing-propose PROJECT_ID (--policy-text TEXT | --policy-text-file -) --reason TEXT [--authority AUTOMATIC|ASK_OWNER] [--hard-guardrails JSON] [--json]
   orbit project landing-submit PROJECT_ID (--task-ids ID1,ID2 | --commits JSON) [--note TEXT] [--json]
+  orbit project landing-hold-request PROJECT_ID --candidate-id ID [--json]
+  orbit project landing-hold-release HOLD_ID [--json]
   orbit project merge-evidence PROJECT_ID --requirement-id ID --target-branch REF --content-hash SHA256 [options]
   orbit project skip-merge-check PROJECT_ID TASK_ID --reason TEXT [--json]
   orbit project create --title TITLE [options]
@@ -373,6 +375,33 @@ Options:
   --note TEXT          why this batch is ready to land
   --json               emit compact JSON
 `,
+	"landing-hold-request": `orbit project landing-hold-request — ask the owner to hold the target branch for one landing
+
+Usage:
+  orbit project landing-hold-request PROJECT_ID --candidate-id ID [--json]
+
+Asks the account owner to keep other merges out of the target branch until one landing is in (the
+request behind landing_hold_request). Orbit suggests it when the same landing has started over twice
+because the branch moved. It blocks nobody while it waits, nothing is held until the owner approves,
+and Orbit computes the figures on their card. Only the conversation the project is coordinated from
+may ask (ORBIT_SESSION_ID).
+
+Options:
+  --candidate-id ID  the landing candidate to hold the branch for (required)
+  --json             emit compact JSON
+`,
+	"landing-hold-release": `orbit project landing-hold-release — end a hold of your project early
+
+Usage:
+  orbit project landing-hold-release HOLD_ID [--json]
+
+Ends the hold (the request behind landing_hold_release). Other merges go through again and the
+landing itself carries on. Read the hold's id from ` + "`orbit project landings PROJECT_ID`" + `. Only the conversation the project is
+coordinated from may release it (ORBIT_SESSION_ID).
+
+Options:
+  --json  emit compact JSON
+`,
 	"request-reopen": `orbit project request-reopen — ask the account owner to reopen a DONE or CANCELLED project
 
 Usage:
@@ -679,6 +708,10 @@ func cmdProjectCLI(args []string, in io.Reader, out io.Writer) error {
 		return cliProjectLandingPropose(args[1:], in, out)
 	case "landing-submit":
 		return cliProjectLandingSubmit(args[1:], out)
+	case "landing-hold-request":
+		return cliProjectLandingHoldRequest(args[1:], out)
+	case "landing-hold-release":
+		return cliProjectLandingHoldRelease(args[1:], out)
 	case "request-done":
 		return cliProjectRequestDone(args[1:], in, out)
 	case "request-reopen":
@@ -2115,6 +2148,68 @@ func cliProjectLandingSubmit(args []string, out io.Writer) error {
 	raw, err := t.submitLandingCandidate(sessionID, id, body)
 	if err != nil {
 		return fmt.Errorf("submit landing candidate: %w", err)
+	}
+	return writeCLIRawJSON(out, raw, *jsonOut)
+}
+
+// cliProjectLandingHoldRequest is the CLI half of landing_hold_request.
+func cliProjectLandingHoldRequest(args []string, out io.Writer) error {
+	id, rest := peelLeadingID(args)
+	fs := newCLIFlagSet("orbit project landing-hold-request")
+	candidateID := fs.String("candidate-id", "", "the landing candidate to hold the branch for")
+	jsonOut := fs.Bool("json", false, "emit compact JSON")
+	if err := fs.Parse(rest); err != nil {
+		return err
+	}
+	if err := rejectTrailing(fs); err != nil {
+		return err
+	}
+	if id == "" {
+		return fmt.Errorf("project id is required")
+	}
+	if strings.TrimSpace(*candidateID) == "" {
+		return fmt.Errorf("--candidate-id is required")
+	}
+	sessionID, err := projectCLISession("landing-hold-request")
+	if err != nil {
+		return err
+	}
+	t, err := cliTransport()
+	if err != nil {
+		return err
+	}
+	raw, err := t.requestLandingHold(sessionID, id, strings.TrimSpace(*candidateID))
+	if err != nil {
+		return fmt.Errorf("request landing hold: %w", err)
+	}
+	return writeCLIRawJSON(out, raw, *jsonOut)
+}
+
+// cliProjectLandingHoldRelease is the CLI half of landing_hold_release.
+func cliProjectLandingHoldRelease(args []string, out io.Writer) error {
+	id, rest := peelLeadingID(args)
+	fs := newCLIFlagSet("orbit project landing-hold-release")
+	jsonOut := fs.Bool("json", false, "emit compact JSON")
+	if err := fs.Parse(rest); err != nil {
+		return err
+	}
+	if err := rejectTrailing(fs); err != nil {
+		return err
+	}
+	if id == "" {
+		return fmt.Errorf("hold id is required")
+	}
+	sessionID, err := projectCLISession("landing-hold-release")
+	if err != nil {
+		return err
+	}
+	t, err := cliTransport()
+	if err != nil {
+		return err
+	}
+	raw, err := t.releaseLandingHold(sessionID, id)
+	if err != nil {
+		return fmt.Errorf("release landing hold: %w", err)
 	}
 	return writeCLIRawJSON(out, raw, *jsonOut)
 }

@@ -39,7 +39,7 @@ const REASON =
 const LEAF_LABEL = /^([A-Z][A-Z_]*)(?:\(\d+(?:%|s(?:, bgj_[0-9a-z]{1,64})?)?\))?$/;
 const REASON_MAX_CHARS = 1_000;
 const ERROR_MAX_CHARS = 1_000;
-const TARGET_KINDS: readonly string[] = ['SESSION', 'TASK'];
+const TARGET_KINDS: readonly string[] = ['SESSION', 'TASK', 'LANDING_HOLD'];
 const TARGET_STATES: readonly string[] = ['OBSERVED', 'SATISFIED', 'GONE'];
 
 /** A stored snapshot, rebuilt through the allowlist. A well-formed one comes back with the same keys and values. */

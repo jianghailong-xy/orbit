@@ -1202,6 +1202,11 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
       candidateId, ownerId, candidateCommitSha: 'a'.repeat(40), candidateTreeSha: 'b'.repeat(40), riskLevel: 'LOW', rationale: `${work} plan`,
     } }));
     const planStepId = await id(db.projectLandingPlanStep.create({ data: { planId, candidateId, ownerId, kind: 'AGENT_CHECK', name: work, why: 'census', spec: {} } }));
+    const holdId = await id(db.landingHold.create({ data: {
+      ownerId, repoKey: 'https://git.invalid/census', branchRef: 'refs/heads/main', projectId: made.projectId, rootCandidateId: candidateId, candidateId,
+      state: 'REQUESTED', requestedAt: now,
+      requestFacts: { checkMinutes: null, movesDuringChecks: 0, movesLast24Hours: 0, defaultLimitMinutes: 180, maxLimitMinutes: 180 },
+    } }));
     // Asked in a session of its own, as the CHANGE above is, and for its reason.
     const askingId = await session(ownerId, made.workspaceId, made.runnerId, `${work} asking session`, who.userId);
     const askRequestId = await id(db.ownerRequest.create({ data: {
@@ -1273,7 +1278,7 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
       stoppingRunnerId: stoppingId,
       doubtedEntryId,
       rows: {
-        conditionId, scheduleRunId, scheduleRequestId, scheduleDraftId, candidateId, planStepId, askRequestId, secretGrantId, secretRequestId,
+        conditionId, scheduleRunId, scheduleRequestId, scheduleDraftId, candidateId, planStepId, holdId, askRequestId, secretGrantId, secretRequestId,
         matchDeliveryId, sandboxId,
       },
     };

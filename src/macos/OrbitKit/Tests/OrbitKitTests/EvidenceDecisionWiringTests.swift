@@ -334,6 +334,9 @@ final class EvidenceDecisionWiringTests: XCTestCase {
                           + "reached the door")
         XCTAssertTrue(card.contains("EvidenceDecisions.receiptLine(decided, l10n: l10n)"),
                       "and the line is OrbitKit's, from the answer the row carries")
+        let title = try section(card, from: "Text(decided.title)", to: "Text(EvidenceDecisions.receiptLine")
+        XCTAssertFalse(title.contains("lineLimit"),
+                       "the task's title is whole: titles that differ only at the end must not read alike")
         XCTAssertFalse(card.contains("ApprovalActions"), "a record has no answers left to offer")
         XCTAssertFalse(card.contains("confirmButton"),
                        "and no button that would send a second decision to the door")

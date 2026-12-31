@@ -141,6 +141,8 @@ test('tenant isolation: past the runner gate and through the share links, anothe
   const jwt = new JwtService({ secret: jwtSecret });
   server = await startApiserver(url, jwtSecret, {
     ORBIT_WIKI: 'on',
+    // It closes a request to hold a branch whose repository is not switched on, which would be read as somebody's write.
+    ORBIT_DISABLE_LANDING_REAPER: '1',
     PROVIDER_SECRET_KEY,
     // No reaching models.dev from a spec: the catalogue keeps the lists this build shipped.
     MODEL_CATALOG_URL: 'http://127.0.0.1:9/',

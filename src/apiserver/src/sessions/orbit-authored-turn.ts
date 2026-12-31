@@ -23,6 +23,7 @@ import {
   WATCH_TURN_KEY_PREFIX,
 } from './watch-turn-key';
 import { PULL_REQUEST_FIX_TURN_KEY_PREFIX } from './pull-request-fix-turn';
+import { MERGE_QUEUE_TURN_KEY_PREFIX } from './merge-queue-turn';
 
 /**
  * Whether the control plane wrote this turn itself, rather than filing a message somebody sent.
@@ -36,7 +37,7 @@ import { PULL_REQUEST_FIX_TURN_KEY_PREFIX } from './pull-request-fix-turn';
  * run that submitted the revision, a standalone task failure handed to the session that created its
  * task (`task-failure:v1:`), a coordinator asked for its handoff note (`coordinator-handoff:v1:`),
  * a failed landing handed to its task's own work session (`landing-fix:v1:`), a session Merge's failed
- * pull request check handed back to that session (`pull-request-fix:v1:`), a reply's files the runner could not
+ * pull request check handed back to that session (`pull-request-fix:v1:`), a merge that waited (`merge-queue:v1:`), a reply's files the runner could not
  * attach handed back to the agent that linked them (`reply-file-wake:v1:`), a sandbox's lifecycle told to
  * the session it runs for (`sandbox:`), the end of a session's owner request handed back to it (`owner-request:`),
  * and the re-send of any of those after a failed turn
@@ -74,6 +75,7 @@ export function isOrbitAuthoredTurn(clientTurnId: string | null | undefined): bo
     COORDINATOR_HANDOFF_TURN_PREFIX,
     LANDING_FIX_TURN_KEY_PREFIX,
     PULL_REQUEST_FIX_TURN_KEY_PREFIX,
+    MERGE_QUEUE_TURN_KEY_PREFIX,
     UPDATE_NOW_CONTINUATION_TURN_PREFIX,
     REPLY_FILE_WAKE_TURN_PREFIX,
     // A sandbox's lifecycle told to the session it runs for (managed-runners/sandbox-sweep.ts), and the
