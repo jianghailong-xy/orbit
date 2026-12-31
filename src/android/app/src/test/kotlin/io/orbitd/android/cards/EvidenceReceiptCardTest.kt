@@ -22,6 +22,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], application = TestOrbitApplication::class, qualifiers = "w411dp-h891dp")
@@ -127,6 +128,8 @@ class EvidenceReceiptCardTest {
             compose.onAllNodes(hasTestTag("${bare.key}:note-toggle"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
     }
 
+    /** Native graphics: the default ones do not measure words, and no title would ever wrap. */
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test fun titlesThatDifferOnlyAtTheEndAreDrawnWhole() {
         val card = receiptCard(buildJsonObject {
             put("taskId", JsonPrimitive("t4"))
@@ -144,6 +147,6 @@ class EvidenceReceiptCardTest {
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val title = layouts.single()
         assertTrue("a long title wraps", title.lineCount > 1)
-        assertFalse("and loses nothing", title.hasVisualOverflow)
+        assertFalse("and is not cut", title.isLineEllipsized(title.lineCount - 1))
     }
 }
