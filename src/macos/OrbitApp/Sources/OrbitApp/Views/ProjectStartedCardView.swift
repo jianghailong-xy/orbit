@@ -26,6 +26,7 @@ struct ProjectStartedCardView: View {
 
     @Environment(\.openURL) private var openURL
     @Environment(\.l10n) private var l10n
+    @Environment(AppModel.self) private var app: AppModel?
     @Environment(\.startConfirmation) private var startConfirmation
     @State private var allTasks = false
     @State private var showingRaw = false
@@ -76,7 +77,7 @@ struct ProjectStartedCardView: View {
             if let confirmed = ProjectStarted.confirmedCriteria(for: card, in: startConfirmation) {
                 AcceptanceReceiptFold(confirmed: confirmed)
             }
-            Text(ProjectStartedCard.meta(card, ts: ts, l10n: l10n))
+            Text(ProjectStartedCard.meta(card, ts: ts, l10n: l10n, reader: app?.teamReader))
                 .font(.orbitMeta).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if undelivered {

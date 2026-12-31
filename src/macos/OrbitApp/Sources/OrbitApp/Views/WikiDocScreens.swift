@@ -335,7 +335,7 @@ struct WikiPlanScreen: View {
         let card = WikiPlanLogic.jobCard(state.job, now: Date(), runnerOnline: online,
                                          failed: failed.map { job -> (job: WikiPlanJob, state: WikiPlanState) in (job, state) },
                                          inForce: inForce, directory: wiki.docsDirectory)
-        let rows = WikiPlanLogic.versionRows(wiki.planVersions, l10n: l10n)
+        let rows = WikiPlanLogic.versionRows(wiki.planVersions, l10n: l10n, reader: model.teamReader)
         return WikiPlanPage(state: state, shown: shown, base: shown.flatMap { WikiPlanLogic.base(of: $0, in: state) }, versions: rows,
                             jobCard: card, written: written(wiki),
                             busy: wiki.busy, refused: refused, actions: actions(wiki))

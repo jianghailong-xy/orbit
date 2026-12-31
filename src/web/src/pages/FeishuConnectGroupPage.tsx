@@ -155,7 +155,7 @@ function ConnectForm({
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['integrations', 'feishu', 'chats'] });
       message.success(
-        t('settings.feishuGroupConnectedToast'),
+        t(follows ? 'settings.feishuFollowGroupSavedToast' : 'settings.feishuGroupConnectedToast'),
         follows
           ? t('settings.dingtalkGroupFollowsDetail', {
             group: pending.chatName ?? t('settings.feishuTheGroup'),
@@ -192,18 +192,18 @@ function ConnectForm({
   return (
     <div className="settings-page feishu-page">
       <SettingsHeader
-        title={t('settings.feishuConnectGroupTitle')}
+        title={t(follows ? 'settings.feishuFollowGroupTitle' : 'settings.feishuConnectGroupTitle')}
         description={
           <>
             {renderSegments(
-              segments(follows ? 'settings.dingtalkFollowGroupDesc' : 'settings.feishuConnectGroupDesc', { group: pending.chatName ?? t('settings.feishuThisGroup') }),
+              segments(follows ? 'settings.feishuFollowGroupDesc' : 'settings.feishuConnectGroupDesc', { group: pending.chatName ?? t('settings.feishuThisGroup') }),
               [(children) => <strong>{children}</strong>],
             )}
-            {pending.connected && t('settings.feishuConnectGroupAlreadyConnected')}
+            {pending.connected && !follows && t('settings.feishuConnectGroupAlreadyConnected')}
           </>
         }
       />
-      <form className="orbit-card feishu-card" onSubmit={submit} aria-label={t('settings.feishuConnectThisGroupAria')}>
+      <form className="orbit-card feishu-card" onSubmit={submit} aria-label={t(follows ? 'settings.feishuFollowGroupTitle' : 'settings.feishuConnectThisGroupAria')}>
         <div className="orbit-card-body feishu-fields">
           {follows ? <div className="admin-signin-field">
             <div className="admin-signin-label">{t('settings.dingtalkFollowSession')}</div>
@@ -293,13 +293,13 @@ function ConnectForm({
             </div>
           </div>}
 
-          {confirm.isError && <Alert type="error" title={t('settings.feishuConnectGroupFailed')} description={confirm.error.message} />}
+          {confirm.isError && <Alert type="error" title={t(follows ? 'settings.feishuFollowGroupFailed' : 'settings.feishuConnectGroupFailed')} description={confirm.error.message} />}
           <div className="feishu-actions">
             <Button onClick={() => navigate('/settings/integrations/feishu')} disabled={confirm.isPending}>
               {t('common.cancel')}
             </Button>
             <Button variant="primary" type="submit" disabled={!ready} loading={confirm.isPending}>
-              {t('settings.feishuConnectGroupAction')}
+              {t(follows ? 'common.save' : 'settings.feishuConnectGroupAction')}
             </Button>
           </div>
         </div>

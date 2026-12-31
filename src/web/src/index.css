@@ -1509,6 +1509,22 @@ button.toast--pill:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: -2px;
 }
+/* The avatar, with an administrator's blue dot on its corner while user feedback waits for an answer. */
+.tp-user-mark {
+  position: relative;
+  display: flex;
+  flex: none;
+}
+.tp-user-feedback-dot {
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--brand);
+  box-shadow: 0 0 0 2px var(--bg-sunken);
+}
 .tp-user-name {
   flex: 1;
   min-width: 0;
@@ -1867,14 +1883,18 @@ button.toast--pill:focus-visible {
     right: 2px;
     box-shadow: 0 0 0 2px var(--bg-sunken);
   }
-  /* The rail keeps the footer narrow: the avatar over the guide's ✦, both centred. */
+  /* That amber dot takes the avatar's corner on the rail, so the blue one gives way to it. */
+  .app-nav.collapsed .tp-user-trigger:has(.account-dot) .tp-user-feedback-dot {
+    display: none;
+  }
+  /* The rail keeps the footer narrow: the guide's ✦ over the avatar, which stays in the bottom corner. */
   .app-nav.collapsed .tp-user {
-    flex-direction: column;
+    flex-direction: column-reverse;
     align-items: center;
   }
-  /* Stacked, the account button is above it, 6px away. */
+  /* Stacked, the account button is below it, 6px away. */
   .app-nav.collapsed .tp-guide::after {
-    inset: -6px -8px -8px;
+    inset: -8px -8px -6px;
   }
 }
 
@@ -4220,6 +4240,7 @@ button.toast--pill:focus-visible {
   background: var(--bg-sunken);
 }
 .job-out-lines {
+  --sideways-thumb: transparent;
   max-height: calc(8 * 17.6px);
   margin: 0;
   padding: 0 10px;
@@ -4238,6 +4259,21 @@ button.toast--pill:focus-visible {
 .job-out.is-tall .job-out-lines {
   max-height: 480px;
 }
+/* The sideways scrollbar shows only under the pointer or keyboard focus; its gutter stays, so nothing shifts. */
+.job-out-lines:hover,
+.job-out-lines:focus-visible {
+  --sideways-thumb: var(--border);
+}
+.job-out-lines::-webkit-scrollbar-thumb:horizontal {
+  background-color: var(--sideways-thumb);
+}
+.job-out-lines::-webkit-scrollbar-thumb:horizontal:hover {
+  background-color: var(--scrollbar-hover);
+}
+.job-out-lines::-webkit-scrollbar-corner {
+  background: transparent;
+}
+/* A line stays whole, as a terminal prints it: the block scrolls sideways to a long one's end. */
 .job-out-line {
   --ansi-1: var(--error);
   --ansi-2: var(--success);
@@ -4246,8 +4282,7 @@ button.toast--pill:focus-visible {
   --ansi-5: #8a3ffc;
   --ansi-6: #0b7285;
   min-height: 17.6px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  white-space: pre;
 }
 .job-out-line:last-child {
   color: var(--text-1);
@@ -4284,15 +4319,18 @@ button.toast--pill:focus-visible {
 .job-out-note {
   white-space: normal;
 }
+/* Held at the window's right edge when the line runs past it. */
 .job-out-alike,
 .job-out-fold {
+  position: sticky;
+  right: -10px;
   margin-left: 10px;
+  padding: 0 10px 0 0;
+  background: var(--bg-sunken);
   user-select: none;
 }
 .job-out-fold {
-  padding: 0;
   border: 0;
-  background: none;
   font-size: 11px;
   line-height: inherit;
   cursor: pointer;
@@ -10572,6 +10610,11 @@ button.chat-jump-start:focus-visible {
   max-width: 80%;
   margin: 8px 0 8px auto;
 }
+/* The meta row's own height is the gap to the answer: with the 8px as well, a question stood further from its
+   answer than from the turn before it. */
+.chat-user-wrap:has(> .chat-user-meta) {
+  margin-bottom: 0;
+}
 .chat-user-wrap > .chat-user {
   margin: 0;
   max-width: 100%;
@@ -11040,10 +11083,10 @@ button.chat-jump-start:focus-visible {
    pair by pair, each block in the owner's language with its original right under it — the bilingual
    style (a size smaller, grey), no divider inside a pair, the usual block gap between pairs. */
 .chat-interleaved-pair + .chat-interleaved-pair {
-  margin-top: 8px;
+  margin-top: 10px;
 }
 .chat-interleaved-pair.is-heading {
-  margin-top: 14px;
+  margin-top: 20px;
 }
 .chat-interleaved-pair:first-child {
   margin-top: 0;
@@ -11827,6 +11870,7 @@ button.chat-jump-start:focus-visible {
    sits mid-sentence and must not disturb the line box. */
 /* A reference in a message reads as the composer's chip does: its kind's icon, then the title in the
    link colour, with no pill (`.composer-chip`). */
+/* More room outside than between the icon and its title, or the icon reads as the word before's. */
 /* Room on a side only where it touches a word (rehypeReferenceGaps; an inline file takes it on its
    `.md-link-gap` wrapper), since CJK prose has no spaces to
    set it off. Hover underlines the name alone, softly, so the line never runs through the icon. Named
@@ -11837,11 +11881,11 @@ a.md-reference {
 }
 a.md-reference.has-gap-before,
 .md-link-gap.has-gap-before {
-  margin-left: 0.2em;
+  margin-left: 0.3em;
 }
 a.md-reference.has-gap-after,
 .md-link-gap.has-gap-after {
-  margin-right: 0.2em;
+  margin-right: 0.3em;
 }
 a.md-reference:hover {
   text-decoration: none;
@@ -11854,7 +11898,7 @@ a.md-reference:hover .md-reference-name {
 }
 .md-reference-icon {
   display: inline-flex;
-  margin-right: 4px;
+  margin-right: 3px;
   font-size: 0.87em;
   vertical-align: -0.1em;
 }
@@ -13298,6 +13342,7 @@ a.md-reference:hover .md-reference-name {
   font-size: 13px;
   line-height: 1.55;
   color: var(--text-2);
+  text-autospace: normal;
 }
 /* Room at the end of the last line for the × (07-last-line B): as wide as the part of it inside the
    line, plus a gap, so the words never run under it. A last line with no room for it leaves it a
@@ -14323,6 +14368,15 @@ a.chat-quota-retry {
      mdast-util-to-hast injects between blocks/list-items don't render as blank
      lines and inflate the spacing. */
   white-space: normal;
+  /* A hair of room between Chinese and Latin or digits written without a space; an authored space is
+     left alone, and so is copied text. */
+  text-autospace: normal;
+}
+/* A reply runs the conversation's whole width (no reading cap, indexCss.codeWords.test.ts), so its lines are
+   long and need more leading than a card's. Only a reply: folded cards are cut to whole lines of the 1.6 above.
+   `:where` keeps this at `.md`'s own weight, so the bilingual size below still wins. */
+:where(.chat-assistant) .md {
+  line-height: 1.7;
 }
 
 /* The English is Markdown (.md sets its own 14px): a size smaller than the words above it. Kept after .md itself, whose rule it narrows. */
@@ -14373,6 +14427,31 @@ a.chat-quota-retry {
 .md h3 {
   font-size: 1.05em;
 }
+/* One weight for emphasis, a table's head and the headings: reset.css has bold at 700 and headings at 500,
+   which drew a heading lighter than a bold word under it. */
+.md h1,
+.md h2,
+.md h3,
+.md h4,
+.md strong {
+  font-weight: 600;
+}
+/* A reply's blocks stand apart by more than its lines do: line < list item < paragraph < heading. A heading
+   stays close to what it heads. After the rules above, which weigh the same. */
+:where(.chat-assistant) .md :is(p, ul, ol),
+:where(.chat-assistant) .md-html {
+  margin: 10px 0;
+}
+:where(.chat-assistant) .md li,
+:where(.chat-assistant) .md :where(li) > :is(ul, ol) {
+  margin: 4px 0;
+}
+:where(.chat-assistant) .md :is(h1, h2, h3, h4) {
+  margin: 20px 0 6px;
+}
+:where(.chat-assistant) .md :where(h1, h2, h3, h4) + :is(p, ul, ol) {
+  margin-top: 6px;
+}
 .md code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.88em;
@@ -14380,6 +14459,7 @@ a.chat-quota-retry {
   border: 1px solid var(--border);
   padding: 1px 5px;
   border-radius: 4px;
+  text-autospace: no-autospace;
 }
 .md pre {
   max-width: 100%;
@@ -14498,7 +14578,10 @@ a.chat-quota-retry {
 .md td {
   border-right: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
-  padding: 4px 8px;
+  padding: 6px 10px;
+  line-height: 1.5;
+  /* A short cell starts level with the first line of a wrapped one beside it. */
+  vertical-align: top;
 }
 .md th:last-child,
 .md td:last-child {
@@ -31706,7 +31789,8 @@ button.project-open-item-action:disabled {
 .wk-dir-row-ico svg { width: 15px; height: 15px; }
 .wk-dir-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .wk-dir-row-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.wk-dir-row-name { font-size: 14px; font-weight: 600; color: var(--text-1); white-space: nowrap; }
+.wk-dir-row-name { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+                   font-size: 14px; font-weight: 600; color: var(--text-1); white-space: nowrap; }
 .wk-dir-row-repo { font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wk-dir-row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-2); }
 .wk-dir-row-warn { color: var(--warning); font-weight: 500; }
@@ -31715,6 +31799,8 @@ button.project-open-item-action:disabled {
 .wk-dir-row-end { display: flex; align-items: center; gap: 10px; flex: none; }
 .wk-dir-row-when { font-size: 12px; color: var(--text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .wk-dir-row-badge { text-decoration: none; border: 1px solid var(--warning-border); }
+/* Its border needs the pill the dark theme takes from a needs-you count in a sidebar row. */
+:root[data-theme='dark'] .tp-count.wk-dir-row-badge { background: var(--warning-bg); padding: 1px 7px; }
 .wk-dir-row-badge:hover { filter: brightness(0.96); }
 .wk-dir-row-more { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px;
                    border: 0; border-radius: 6px; background: transparent; color: var(--text-3); cursor: pointer;

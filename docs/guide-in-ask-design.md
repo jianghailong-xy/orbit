@@ -557,8 +557,11 @@ removes the only scrubbing Ask has. The sent card shows the text as it was sent.
 
 **What the admins do with it** (`help/user-feedback.ts`, `/api/admin/user-feedback`).
 
-- The page lists reports by status, **New**, **Planned**, **Resolved**, **Declined**, and opens on New. The Admin nav
-  shows how many are new. Reports sent before the page existed are listed as New, with the task already made of them.
+- The page groups reports by status, **New**, **Planned**, **Resolved**, **Declined**, as the session list groups its rows;
+  a status with none has no group. The Admin nav shows how many are new. Reports sent before the page existed are listed as New, with the task already made of them.
+- The list and the open report stand side by side (owner, 2026-12-31; `docs/mocks/user-feedback-columns`): the first report
+  opens by itself, the updates and the reply box are under the report, and the status is a menu beside the title that is
+  changed by itself, not with each reply. A narrow window shows one of the two at a time.
 - What they tell the sender is a list of updates, below.
 - **New session** (owner, 2026-12-29; board 10, 2026-12-30) opens the New Session page with the report attached, and one
   sentence of instruction to change, through the same hand-off as Fix with an agent on a key (`lib/keyFixPrompt.ts`).
@@ -585,8 +588,8 @@ how far it is and change the status, and the sender hears of it in their assista
 - **The sender** has a red dot on ✦ and the update as the first line of the panel, one line per report, until its card has
   been on screen; opening the panel alone does not read it. ◷ and its rows carry the dot too. Reading is per person, so it
   clears on every device (`POST /help/ask/:id/feedback/:feedbackId/updates/:updateId/read`). The stream's
-  `feedback.updates_changed` makes the dot live; `GET /help/ask/updates` is what it reads, and it is read again every five
-  minutes, because a stream opened in a team account does not carry a person's own events.
+  `feedback.updates_changed` makes the dot live, on a stream opened in a team account too (docs/team-design.md §8.2);
+  `GET /help/ask/updates` is what it reads, and it is read again every five minutes in case an event was missed.
 - **The sender's card** (board 12): the report's title, its status, and the updates with the newest first and a red dot on
   each unread one. Once all are read only the newest shows, the others behind "N earlier updates". It names nobody: who
   wrote an update is on the admins' page. "Did this answer it?" is not asked under a sent report.

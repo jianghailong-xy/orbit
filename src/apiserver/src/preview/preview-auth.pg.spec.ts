@@ -190,6 +190,7 @@ test('owner-only preview authorization and cross-origin handshake', { skip: !PG_
     const allowed = await f.service.authorize({ host: f.host, method: 'GET', accept: '*/*', cookie, upgrade: 'websocket', origin: `https://${f.host}` });
     if (allowed.kind !== 'ALLOW') assert.fail(`expected a target, got ${allowed.kind}`);
     assert.equal(allowed.cookie, 'tenant=one; other=two');
+    assert.equal(allowed.public, false);
     const [payload, mac] = allowed.target.split('.');
     const target = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
     assert.deepEqual(target, {
@@ -265,6 +266,7 @@ test('owner-only preview authorization and cross-origin handshake', { skip: !PG_
     assert.equal(opened.cookie, 'tenant=one');
     const target = JSON.parse(Buffer.from(opened.target.split('.')[0], 'base64url').toString('utf8'));
     assert.equal(target.auth, 'public');
+    assert.equal(opened.public, true);
 
     for (const input of [
       { method: 'GET', accept: 'text/html', cookie: undefined },

@@ -19,6 +19,9 @@ export const PERSONAL_PAGES = [
 /** A team's audit log, for somebody who is an owner or an admin of a team (docs/team-design.md §8). */
 export const TEAM_AUDIT_PAGE = { path: '/settings/team/audit-log', label: 'Audit log' } as const;
 
+/** What a team shares and what each member used, for its owners (docs/mocks/team-accounts, board 13). */
+export const TEAM_USAGE_PAGE = { path: '/settings/team/usage', label: 'Usage', labelKey: 'settings.pageTeamUsage' } as const;
+
 /** A team's own part of Settings (docs/mocks/team-accounts 4 ⑱ and 7 ㉕㉙), under its name. Not there in a personal account. */
 export const TEAM_PAGES = [
   { path: '/settings/team/members', label: 'Members' },

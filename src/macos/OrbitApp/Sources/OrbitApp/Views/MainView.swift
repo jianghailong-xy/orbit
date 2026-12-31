@@ -363,9 +363,12 @@ struct MainView: View {
                                           horizontalInsets: insets.leading + insets.trailing,
                                           verticalInsets: insets.top + insets.bottom)
         } action: { now in
+            FullScreenCoverHold.shared.holdBriefly()
             portrait = now
             refold()
         }
+        // Before the new split view mounts: it opens on all its columns, whatever it was asked for.
+        .onChange(of: splitShape) { _, _ in FullScreenCoverHold.shared.holdBriefly() }
         #endif
         #if os(iOS)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
@@ -384,8 +387,8 @@ struct MainView: View {
             #if os(iOS)
             // The shell's own fold or return: nothing the reader chose.
             guard (now == .all) != sidebarShows else { return }
-            // A full-screen image viewer coming or going re-picks the split's columns by itself;
-            // that is not the reader's choice, so put back what they had instead of saving it.
+            // A full-screen image viewer coming or going, a turn of the iPad or another split view taking
+            // this one's place re-picks the split's columns by itself; that is not the reader's choice, so put back what they had instead of saving it.
             if FullScreenCoverHold.shared.holding {
                 columnVisibility = sidebarShows ? .all : .doubleColumn
             } else if wantsFold {
@@ -472,6 +475,12 @@ struct MainView: View {
     private var wantsFold: Bool { wikiChatColumn || portrait || taskSidebarColumn }
 
     #if os(iOS)
+    /// Which of `body`'s split views is on screen: Drive alone, Drive beside its chat, or every other section's.
+    private var splitShape: Int {
+        guard model.selectedSection == .drive else { return 0 }
+        return DriveChatDock.docked(model) ? 2 : 1
+    }
+
     private var sidebarShows: Bool {
         IPadSidebar.shows(wantsFold: wantsFold, temporary: temporarySidebar, remembered: sidebarVisible)
     }
@@ -739,7 +748,7 @@ struct SectionSidebar: View {
         // The rows in the order they are drawn, the ones of folded groups left out: what ↑/↓ walk through.
         let keyboardOrder = SidebarKeyboardOrder.rows(
             sections: sections.map(\.section), drivePlaces: drivePlaces,
-            workspaces: workspacesExpanded ? AgentListLogic.sidebarRows(agents?.orderedItems ?? [], machines: agents?.machinesToSetUp ?? []) : [],
+            workspaces: workspacesExpanded ? AgentListLogic.sidebarRows(agents?.orderedItems ?? [], machines: model.machinesToSetUp) : [],
             projects: projectsExpanded ? projects.map(\.id) : [],
             sharedWithMe: sharedWithMeExpanded && SharedWithMe.showsGroup(model.sharedWithMe) ? model.sharedWithMe.map(\.id) : [])
         return VStack(spacing: 0) {
@@ -989,7 +998,7 @@ struct SectionSidebar: View {
         // docs/mocks/workspace-runner-label E1). The row's menu (Show Machine) still says where it runs.
         let sharedNames = Set(Dictionary(grouping: agents?.orderedItems ?? [], by: \.name)
             .filter { $0.value.count > 1 }.keys)
-        return ForEach(AgentListLogic.sidebarRows(agents?.orderedItems ?? [], machines: agents?.machinesToSetUp ?? [])) { row in
+        return ForEach(AgentListLogic.sidebarRows(agents?.orderedItems ?? [], machines: model.machinesToSetUp)) { row in
             switch row {
             case .agent(let agent):
                 let configured = agents?.configuredProviders ?? []
@@ -1016,7 +1025,7 @@ struct SectionSidebar: View {
                 }
                 .contextMenu { workspaceMenu(agent) }
             case .setUp(let machine):
-                setUpRow(machine, separates: machine.isManaged && (agents?.machinesToSetUp.count ?? 0) > 1)
+                setUpRow(machine, separates: machine.isManaged && model.machinesToSetUp.count > 1)
                     .sidebarRow(.machine(machine.id), selection: $selection, frames: rowFrames)
             case .placeholder:
                 Text(emptyWorkspacesText(l10n.t(OrbitL10n.Common.noWorkspaces)))
@@ -1867,7 +1876,7 @@ struct AccountFooter: View {
         let display = accounts.team?.name ?? person ?? l10n.t(OrbitL10n.Common.account)
         let waiting = accounts.waitingElsewhere > 0
         HStack(spacing: 0) {
-            // As tall as the screen allows: with the accounts in it the menu passes the shared 460 cap.
+            // As tall as the window allows: with the accounts in it the menu passes the shared 460 cap.
             OrbitMenu(side: .top, align: .leading, minWidth: 280, maxWidth: 280, maxHeight: .infinity, itemMinHeight: 44,
                       onOpenChange: { open in if open { Task { await model.accounts.load() } } }) {
                 let now = Date()
@@ -1973,13 +1982,16 @@ struct AccountFooter: View {
                     }
 
                     if machines.isEmpty {
-                        OrbitMenuAction(
-                            AccountMenuLogic.machinesTitle(l10n: l10n),
-                            id: "machines",
-                            systemImage: "desktopcomputer",
-                            trailing: .text(machines.summary, tone: .secondary)
-                        ) {
-                            addingRunner = true
+                        // With none, the row is only a way to add the first.
+                        if model.accounts.manages {
+                            OrbitMenuAction(
+                                AccountMenuLogic.machinesTitle(l10n: l10n),
+                                id: "machines",
+                                systemImage: "desktopcomputer",
+                                trailing: .text(machines.summary, tone: .secondary)
+                            ) {
+                                addingRunner = true
+                            }
                         }
                     } else {
                         OrbitMenuSubmenu(

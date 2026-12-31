@@ -638,7 +638,7 @@ struct SessionProjectPage: View {
         guard let integration = app.projectSessionsIntegration, let mergeJob else { return nil }
         return ProjectPage.landingJobLines(
             integration, now: Date(), updatedAt: app.projectSessionsIntegrationReadAt,
-            refreshFailed: app.projectSessionsIntegrationReadFailed, l10n: l10n)
+            refreshFailed: app.projectSessionsIntegrationReadFailed, l10n: l10n, reader: app.teamReader)
             .first { $0.jobId == mergeJob.jobId }?.detail
     }
     /// Nothing has been read for this page until its own load has begun.
@@ -973,7 +973,8 @@ struct SessionProjectPage: View {
     /// (docs/mocks/project-landing-card, owner decision 2026-10-11).
     @ViewBuilder private var firstCard: some View {
         if let subject = doneSubject, ProjectPage.drawsEnding(subject) {
-            ProjectNotDoneCard(subject: subject, confirmedAt: app.projectSessionsConfirmedAt, onReopen: {
+            ProjectNotDoneCard(subject: subject, confirmedAt: app.projectSessionsConfirmedAt,
+                               confirmedById: app.projectSessionsConfirmedById, onReopen: {
                 guard let store = app.projects?.detail(address.projectID) else { return ProjectDone.Words(l10n).notReopened }
                 if let error = await store.setStatus(.open) { return error }
                 await app.loadProjectDone(address)

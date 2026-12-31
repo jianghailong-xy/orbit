@@ -138,6 +138,24 @@ final class TeamOwnerRequestCardsTests: XCTestCase {
             }
         }
     }
+
+    /// When a key goes is read whole on the narrowest card, on as many lines as it needs; a wide card keeps it on one.
+    func testAKeysExpiryIsReadWholeOnTheNarrowestCard() async throws {
+        let app = try await app(reader: Self.mei)
+        let grant = #""secretScope":"TASK","secretGrant":{"state":"ACTIVE","exposure":"ENV","expiresAt":"2027-12-28T10:55:00.000Z","runnerOnline":true}"#
+        let request = try request("d4", "SECRET", "Add a deploy key", "null", answered("DONE") + "," + grant)
+        var heights: [CGFloat] = []
+        for width in [Self.narrowest, 688] {
+            let nodes = try await draw(request, in: app, name: "key-expiry-\(Int(width))", width: width + 32)
+            let line = try XCTUnwrap(nodes.first { $0.text.hasPrefix("Key is in · expires ") }, "\(nodes)")
+            let font = NSFont.systemFont(ofSize: 11)
+            let needed = (line.text as NSString).size(withAttributes: [.font: font]).width
+            let lines = (line.frame.height / 13).rounded(.down)
+            XCTAssertGreaterThanOrEqual(line.frame.width * lines, needed, "\(line) at \(width)")
+            heights.append(line.frame.height)
+        }
+        XCTAssertGreaterThan(heights[0], heights[1], "it wraps where it does not fit, and only there")
+    }
     #endif
 
     // MARK: drawing and reading

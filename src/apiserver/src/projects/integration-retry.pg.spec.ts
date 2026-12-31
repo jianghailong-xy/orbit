@@ -1507,8 +1507,8 @@ test('timed out: the owner retries a landing whose runner never answered its cla
       assert.match(next.retryReason ?? '',
         /^Retried by the account owner after a timeout: no report from runner .+ for 11 minutes \(limit 10\), last step FETCH\.$/);
       // The press answers with the view the job list redraws from: the next generation, the owner's.
-      assert.deepEqual(view.inFlightJobs?.map((job) => [job.generation, job.state, job.retriedBy, job.timedOut]),
-        [[2, 'QUEUED', 'OWNER', false]]);
+      assert.deepEqual(view.inFlightJobs?.map((job) => [job.generation, job.state, job.retriedBy, job.retryRequestedByUserId, job.timedOut]),
+        [[2, 'QUEUED', 'OWNER', w.ownerId, false]]);
       // §2.9 LS6: the answer carries the landing session of the generation it queued, on the queue
       // item and on the task's current landing alike.
       const segment = await stack.db.projectLanding.findFirstOrThrow({

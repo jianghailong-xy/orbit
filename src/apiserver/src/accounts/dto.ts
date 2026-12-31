@@ -1,6 +1,6 @@
 import type { AccountRole, PushAsMeAnswer, WorkVisibility } from '@prisma/client';
 import { Transform } from 'class-transformer';
-import { IsEmail, IsIn, IsInt, IsNumber, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
+import { IsBoolean, IsEmail, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
 import { IsPublicId } from '../common/public-id';
 
 const trimmed = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -14,6 +14,13 @@ export class TeamNameDto {
   @MaxLength(80)
   @Matches(/^[^\p{Cc}]*$/u, { message: 'name must be one line of text' })
   name!: string;
+}
+
+export class CreateTeamDto extends TeamNameDto {
+  /** Made by the client for one press of Create team, and sent again with every retry of it. */
+  @IsOptional()
+  @IsUUID()
+  key?: string;
 }
 
 export class DeleteTeamDto {
@@ -34,11 +41,24 @@ export class InviteMemberDto {
   role!: AccountRole;
 }
 
+/** The token of an invitation's link or a team's, to read what it is for and to take it up. */
 export class AcceptInviteDto {
   @IsString()
   @MinLength(1)
   @MaxLength(200)
   token!: string;
+}
+
+export class MakeJoinLinkDto {
+  /** A new link in place of the one there is, which stops working. */
+  @IsOptional()
+  @IsBoolean()
+  replace?: boolean;
+}
+
+export class LetInDto {
+  @IsIn(['MEMBER', 'VIEWER'])
+  role!: 'MEMBER' | 'VIEWER';
 }
 
 export class ChangeRoleDto {

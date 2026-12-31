@@ -228,7 +228,9 @@ public enum WikiCopy {
     /// The history feed's words, by who wrote the revision.
     public static func historyProposedBy(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.historyProposedBy) }
     public static var historyProposedBy: String { historyProposedBy(OrbitL10n(.en)) }               // WIKI_HISTORY_PROPOSED_BY
-    public static func historyConfirmedBy(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.historyConfirmedBy) }
+    public static func historyConfirmedBy(_ l10n: OrbitL10n, by name: String? = nil) -> String {
+        l10n.decided(OrbitL10n.Wiki.historyConfirmedBy, OrbitL10n.Wiki.historyConfirmedByMember, by: name)
+    }
     public static var historyConfirmedBy: String { historyConfirmedBy(OrbitL10n(.en)) }             // WIKI_HISTORY_CONFIRMED_BY
     public static func historyMaintenance(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.historyMaintenance) }
     public static var historyMaintenance: String { historyMaintenance(OrbitL10n(.en)) }             // WIKI_HISTORY_MAINTENANCE
@@ -868,17 +870,19 @@ public enum WikiLogic {
     }
 
     /// The word a timeline row leads with, from what happened to the op (`wikiChangeVerb`).
-    public static func changeVerb(_ item: WikiTimelineItem, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
-        if item.decision == .accepted { return WikiCopy.historyConfirmedBy(l10n) }
-        if item.decision == .edited { return l10n.t(OrbitL10n.Wiki.changeEditedByYou) }
+    public static func changeVerb(_ item: WikiTimelineItem, l10n: OrbitL10n = OrbitL10n(.en),
+                                  reader: TeamAccounts.Reader? = nil) -> String {
+        let name = reader?.decidedBy(item.authorUserId, l10n: l10n)
+        if item.decision == .accepted { return WikiCopy.historyConfirmedBy(l10n, by: name) }
+        if item.decision == .edited { return l10n.decided(OrbitL10n.Wiki.changeEditedByYou, OrbitL10n.Wiki.changeEditedByMember, by: name) }
         switch item.op {
         case .retire?:    return l10n.t(OrbitL10n.Wiki.changeRetired)
         case .supersede?: return l10n.t(OrbitL10n.Wiki.changeSuperseded)
         case .reinforce?: return l10n.t(OrbitL10n.Wiki.changeReinforced)
         case .challenge?: return l10n.t(OrbitL10n.Wiki.changeChallenged)
         // What a review mode applied is in the wiki already — `Added`, and its mark says by whom.
-        case .add?:       return item.origin == .owner ? l10n.t(OrbitL10n.Wiki.changeAddedByYou) : (item.appliedByMode != nil ? l10n.t(OrbitL10n.Wiki.changeAdded) : l10n.t(OrbitL10n.Wiki.changeProposed))
-        default:          return item.origin == .owner ? l10n.t(OrbitL10n.Wiki.changeAmendedByYou) : l10n.t(OrbitL10n.Wiki.changeAmended)
+        case .add?:       return item.origin == .owner ? l10n.decided(OrbitL10n.Wiki.changeAddedByYou, OrbitL10n.Wiki.changeAddedByMember, by: name) : (item.appliedByMode != nil ? l10n.t(OrbitL10n.Wiki.changeAdded) : l10n.t(OrbitL10n.Wiki.changeProposed))
+        default:          return item.origin == .owner ? l10n.decided(OrbitL10n.Wiki.changeAmendedByYou, OrbitL10n.Wiki.changeAmendedByMember, by: name) : l10n.t(OrbitL10n.Wiki.changeAmended)
         }
     }
 

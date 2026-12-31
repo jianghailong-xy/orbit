@@ -82,8 +82,11 @@ export type PreviewInterstitialState = 'STOPPED' | 'STARTING' | 'FAILED';
 
 export type PreviewAuthorization =
   | { kind: 'RETRY'; retryAfter: number }
-  /** `indexable` permits indexing; `permanent` selects the gateway's permanent-App request budgets. */
-  | { kind: 'ALLOW'; target: string; cookie: string; indexable: boolean; permanent: boolean }
+  /**
+   * `public` lets the gateway pass the app's caching headers on; without it no shared cache may keep an answer.
+   * `indexable` permits indexing; `permanent` selects the gateway's permanent-App request budgets.
+   */
+  | { kind: 'ALLOW'; target: string; cookie: string; public: boolean; indexable: boolean; permanent: boolean }
   | { kind: 'CHALLENGE'; location: string; cookie: string }
   | { kind: 'STOPPED'; state?: PreviewInterstitialState; html: string; sessionUrl: string; navigation: boolean };
 
@@ -230,7 +233,7 @@ export class PreviewService {
       routeId: route.id, exp, auth: isPublic ? 'public' : 'owner',
     });
     const permanent = isPublic && route.publicUntilTurnedOff;
-    return { kind: 'ALLOW', target, cookie: sanitizedPreviewCookie(input.cookie), indexable: permanent, permanent };
+    return { kind: 'ALLOW', target, cookie: sanitizedPreviewCookie(input.cookie), public: isPublic, indexable: permanent, permanent };
   }
 
   /** Consume only once, after the browser proves the nonce bound into the code. */

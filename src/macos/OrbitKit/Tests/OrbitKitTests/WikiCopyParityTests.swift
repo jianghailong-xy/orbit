@@ -128,7 +128,7 @@ final class WikiCopyParityTests: XCTestCase {
             ("WIKI_QUOTE_VERIFIED", WikiCopy.quoteVerified),
             ("WIKI_QUOTE_UNVERIFIED", WikiCopy.quoteUnverified),
             ("WIKI_HISTORY_PROPOSED_BY", WikiCopy.historyProposedBy),
-            ("WIKI_HISTORY_CONFIRMED_BY", WikiCopy.historyConfirmedBy),
+            ("WIKI_HISTORY_CONFIRMED_BY", { WikiCopy.historyConfirmedBy($0) }),
             ("WIKI_HISTORY_MAINTENANCE", WikiCopy.historyMaintenance),
             ("WIKI_HISTORY_SYSTEM", WikiCopy.historySystem),
             ("WIKI_REVIEW_ACCEPT", WikiCopy.accept),
@@ -652,7 +652,7 @@ final class WikiCopyParityTests: XCTestCase {
                    in: Self.lib)
         assertSays(web, "return spaces.data !== undefined ? spaces.data !== null : spaces.isError;", in: Self.lib)
         let sidebar = try source(Self.sidebar)
-        assertSays(sidebar, "const topItems = TOP.filter((t) => (t.key !== 'wiki' || wikiShown(wikiSpaces)) && (t.key !== 'drive' || drive.enabled));",
+        assertSays(sidebar, "...TOP.filter((t) => (t.key !== 'wiki' || wikiShown(wikiSpaces)) && (t.key !== 'drive' || drive.enabled)),",
                    in: Self.sidebar)
         let page = try source(Self.page)
         assertSays(page, "<WikiEmpty>{currentTranslator().t('wiki.disabledNote')}</WikiEmpty>", in: Self.page)

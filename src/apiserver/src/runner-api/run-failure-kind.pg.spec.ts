@@ -13,6 +13,8 @@
  *   (4) an old runner's FAILED finalize          → all four NULL; a kind this server does not know is stored as none
  *   (5) the budget filters on PostgreSQL        → the runner's kind first, the markers only when it is NULL, and a run
  *                                                  with no kind and no error kept by the negated filter
+ *   (6) OpenCode's free usage limit              → PROVIDER_LIMIT / USAGE_LIMIT, not counted against its task or its
+ *                                                  model tier, and re-sent when OpenCode said to try again
  *
  *     bash scripts/run-pg-spec.sh src/apiserver/src/runner-api/run-failure-kind.pg.spec.ts
  *
@@ -24,9 +26,10 @@ import { test } from 'node:test';
 
 import { Prisma, PrismaClient, RunnerStatus, SessionDispatchOrigin, SessionRunSource } from '@prisma/client';
 import { RunStatus } from '@orbit/shared';
-import { RunFailureKind, RunStatus as SharedRunStatus } from '@orbit/shared';
+import { RunFailureKind, RunStatus as SharedRunStatus, sessionFailureReason } from '@orbit/shared';
 import { Client } from 'pg';
 
+import { countedFilter, notCountedSql, runNotCounted } from '../common/run-not-counted';
 import { failureKindIs, failureKindIsNot, failureKindIsSql } from '../common/run-failure-kind-filter';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { prismaClientFor } from '../prisma/prisma-client';
@@ -41,6 +44,8 @@ const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
 
 const PAYMENT = 'Cursor said: "Add a payment method to continue." The Cursor account needs this before the session can go on.';
+/** What OpenCode 2 says when its free models' allowance is spent (28 sessions of 2026-12-29 and 30). */
+const FREE_LIMIT = 'Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.';
 const QUOTA = "You've hit your session limit · resets 6:20pm (Europe/Berlin)";
 
 interface Stack {
@@ -314,5 +319,41 @@ test('a failed run stores its failure kind with its error, and a revive clears b
     assert.deepEqual(raw, [
       'kind USAGE_LIMIT, no marker', 'no kind, a marker', 'no kind, a marker past the opening', 'no kind, at capacity',
     ]);
+  });
+
+  await t.test("(6) OpenCode's free usage limit is a provider limit, as any other engine's", async () => {
+    const w = await world(s.db, 'opencode-free');
+    const failedTurn = async (failure?: { kind: RunFailureKind; said: string; until?: string }) => {
+      const run = await runningSession(s.db, w, { provider: 'opencode', engine: 'opencode', model: 'opencode/deepseek-v4.1-flash-free' });
+      await s.api.turnComplete({ id: w.runnerId }, run.id, {
+        turnId: run.turnId, status: SharedRunStatus.FAILED, subtype: 'error', error: FREE_LIMIT,
+        ...(failure ? { failure } : {}), admission: true, numTurns: 1, costUsd: 0,
+      });
+      return s.db.session.findUniqueOrThrow({ where: { id: run.id } });
+    };
+    const counted = async (id: string) => {
+      const inBudget = await s.db.session.count({ where: { AND: [{ id }, countedFilter()] } });
+      const [tier] = await s.db.$queryRaw<Array<{ skipped: boolean }>>(
+        Prisma.sql`SELECT ${notCountedSql('s')} AS skipped FROM "session" s WHERE s.id = ${id}::uuid`);
+      return { budget: inBudget === 1, tier: !tier.skipped };
+    };
+    const until = new Date(Date.now() + 63 * 60_000);
+    const said = { kind: RunFailureKind.USAGE_LIMIT, said: FREE_LIMIT };
+
+    const limited = await failedTurn({ ...said, until: until.toISOString() });
+    const reason = sessionFailureReason(limited);
+    assert.deepEqual([reason?.class, reason?.code, reason?.said], ['PROVIDER_LIMIT', 'USAGE_LIMIT', FREE_LIMIT]);
+    assert.equal(runNotCounted(limited), 'usage-limit');
+    assert.deepEqual(await counted(limited.id), { budget: false, tier: false });
+    assert.ok(limited.retryAt && limited.retryAt >= until, `re-sent at ${limited.retryAt?.toISOString()}, not before ${until.toISOString()}`);
+
+    const unnamed = await failedTurn(said);
+    assert.equal(sessionFailureReason(unnamed)?.class, 'PROVIDER_LIMIT');
+    assert.equal(unnamed.retryAt, null, 'no time named: nothing is armed, and the card offers Try again');
+
+    // What the runner sent before it knew the sentence.
+    const before = await failedTurn();
+    assert.deepEqual([sessionFailureReason(before)?.class, sessionFailureReason(before)?.code], [null, 'UNCLASSIFIED']);
+    assert.deepEqual(await counted(before.id), { budget: true, tier: true });
   });
 });

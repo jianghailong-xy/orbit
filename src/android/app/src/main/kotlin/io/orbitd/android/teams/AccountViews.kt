@@ -46,6 +46,7 @@ import io.orbitd.android.OrbitApplication
 import io.orbitd.android.R
 import io.orbitd.android.cards.ToolCallBody
 import io.orbitd.android.core.auth.AuthState
+import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.cards.InteractionCard
 import io.orbitd.android.core.cards.ToolCalls
 import io.orbitd.android.core.cards.approvalFamily
@@ -69,12 +70,12 @@ import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
-// The account a person is in, as every page shows it: the row at the top of the drawer with the team's colour over it, the accounts it
+// The account a person is in, as every page shows it: the small row by the drawer's title, the accounts it
 // opens, and the chip a page's header carries (docs/mocks/team-accounts, boards 1 to 3; iOS AccountViews.swift).
 
 private fun rgb(value: Int) = Color(0xFF000000.toInt() or value)
 
-/** A team's colour, from its name: the line over the drawer and the ground of its monogram. */
+/** A team's colour, from its name: the ground of its monogram. */
 fun teamColor(name: String): Color = rgb(TeamAccounts.palette[TeamAccounts.colorIndex(name)].solid)
 
 /** The same as text, legible in both appearances. */
@@ -89,7 +90,7 @@ internal val LocalOwnPhoto = compositionLocalOf<Bitmap?> { null }
 /** The accounts of the signed-in person for everything under it, and what an account puts over the whole app: the sheet that switches
  * it, and an invitation a link opened. Both outlive the shell, which is rebuilt with each change of account. */
 @Composable
-fun TeamAccountsHost(app: OrbitApplication, content: @Composable () -> Unit) {
+fun TeamAccountsHost(app: OrbitApplication, logout: () -> Unit, content: @Composable () -> Unit) {
     val store = app.accounts
     val accounts by store.state.collectAsState()
     val auth by app.session.state.collectAsState()
@@ -101,7 +102,7 @@ fun TeamAccountsHost(app: OrbitApplication, content: @Composable () -> Unit) {
         content()
         if (handle != null) {
             if (store.switching) AccountSwitcher(store)
-            store.invite?.let { token -> key(token) { TeamInviteSheet(store, token) } }
+            store.invite?.let { token -> key(token) { TeamInviteSheet(store, token, logout) } }
         }
     }
 }
@@ -156,39 +157,24 @@ fun PageAccountChip(modifier: Modifier = Modifier, maxWidth: Dp = 120.dp, /** Wh
     else AccountChip(account, modifier.widthIn(max = maxWidth))
 }
 
-/** The team's colour along the top of the drawer. A person's own account has none, so its absence means "just me". */
-@Composable
-fun TeamColorLine(modifier: Modifier = Modifier) {
-    LocalAccounts.current.team?.let { Box(modifier.fillMaxWidth().height(3.dp).background(teamColor(it.name)).testTag("team-color-line")) }
-}
-
-/** The card at the top of the drawer: whose account this is, and the way to the others. Somebody in no team sees their name in it, and
- * finds Create a team under it. */
+/** Beside the drawer's title, for somebody in a team: whose account this is, and the way to the others. */
 @Composable
 fun AccountSwitchRow(account: AccountSummary, modifier: Modifier = Modifier) {
-    val accounts = LocalAccounts.current
     val store = LocalAccountsStore.current
-    val waiting = accounts.waitingElsewhere > 0
-    val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(10.dp)
-    Row(modifier.clip(shape).background(if (colors.surface.luminance() < 0.5f) colors.surfaceVariant else Color.White)
-        .border(1.dp, colors.onSurface.copy(alpha = 0.12f), shape)
-        .clickable(role = Role.Button) { store?.switching = true }
+    val waiting = LocalAccounts.current.waitingElsewhere > 0
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(modifier.clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { store?.switching = true }
         .semantics(mergeDescendants = true) {
             contentDescription = "Account: ${account.name}, ${if (account.isTeam) "team" else "personal"}"
             if (waiting) stateDescription = "Something is waiting on you in another account"
         }
-        .testTag("account-row").padding(horizontal = 10.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        AccountMark(account, 32.dp)
-        Column(Modifier.weight(1f).clearAndSetSemantics {}) {
-            Text(account.name, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, lineHeight = MaterialTheme.typography.bodyLarge.fontSize * 1.25f),
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (accounts.several) Text(if (account.isTeam) TeamAccounts.subtitle(account) else "Personal",
-                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        if (waiting) Box(Modifier.size(8.dp).background(LocalOrbitColors.current.needsYou, CircleShape).testTag("account-row-waiting"))
-        Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
+        .testTag("account-row").heightIn(min = 44.dp).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        AccountMark(account, 20.dp)
+        Text(account.name, Modifier.weight(1f, fill = false).clearAndSetSemantics {}, style = MaterialTheme.typography.bodyMedium, color = muted,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(14.dp), tint = muted)
+        if (waiting) Box(Modifier.size(7.dp).background(LocalOrbitColors.current.needsYou, CircleShape).testTag("account-row-waiting"))
     }
 }
 
@@ -206,14 +192,16 @@ private enum class SwitcherPage { ACCOUNTS, CREATE, WAITING }
 /** Every account with what waits on the person in each. Create a team and Waiting on you open in the same place. */
 @Composable
 private fun AccountSwitcher(store: AccountsStore) {
-    var page by rememberSaveable { mutableStateOf(SwitcherPage.ACCOUNTS) }
+    // Somebody in no team opens this from Settings, for Create a team alone.
+    val several = LocalAccounts.current.several
+    var page by rememberSaveable { mutableStateOf(if (several) SwitcherPage.ACCOUNTS else SwitcherPage.CREATE) }
     val close = { store.switching = false }
     LaunchedEffect(Unit) { store.load() }
     ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.background, modifier = Modifier.testTag("account-switcher")) {
         when (page) {
             SwitcherPage.ACCOUNTS -> AccountList(store, close, create = { page = SwitcherPage.CREATE }) { page = SwitcherPage.WAITING }
-            SwitcherPage.CREATE -> CreateTeamForm(store) { page = SwitcherPage.ACCOUNTS }
+            SwitcherPage.CREATE -> CreateTeamForm(store) { if (several) page = SwitcherPage.ACCOUNTS else close() }
             SwitcherPage.WAITING -> WaitingOnYou(store, back = { page = SwitcherPage.ACCOUNTS }, close = close)
         }
     }
@@ -419,10 +407,12 @@ internal fun BusyLabel(busy: Boolean, label: String) {
 
 /** The invitation a link opened (boards ㉓ and ㉔): signed in it is accepted here, signed out it waits for the sign-in. */
 @Composable
-private fun TeamInviteSheet(store: AccountsStore, token: String) {
+private fun TeamInviteSheet(store: AccountsStore, token: String, logout: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     var refusal by remember { mutableStateOf<Pair<String, String>?>(null) }
+    // It was sent to an address other than the one signed in.
+    var isAnothers by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val close = { store.invite = null }
     fun join() {
@@ -430,7 +420,10 @@ private fun TeamInviteSheet(store: AccountsStore, token: String) {
         scope.launch {
             val error = store.acceptInvite(token)
             if (error == null) close()
-            else { refusal = InviteCopy.refusal(error); if (refusal == null) failure = teamSentence(error); busy = false }
+            else {
+                refusal = InviteCopy.refusal(error); isAnothers = (error as? ApiError)?.code == "TEAM_INVITE_OTHER_EMAIL"
+                if (refusal == null) failure = teamSentence(error); busy = false
+            }
         }
     }
     ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -444,8 +437,10 @@ private fun TeamInviteSheet(store: AccountsStore, token: String) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             failure?.let { FailureLine(it) }
             if (refusal == null) Button(onClick = ::join, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !busy) { BusyLabel(busy, InviteCopy.JOIN) }
+            // Out to the sign-in with the invitation kept: it opens again once somebody is in.
+            if (isAnothers) Button(onClick = logout, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(InviteCopy.USE_ANOTHER_ACCOUNT) }
             OutlinedButton(onClick = close, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !busy) {
-                Text(if (refusal == null) InviteCopy.NOT_NOW else "Close")
+                Text(if (refusal == null || isAnothers) InviteCopy.NOT_NOW else "Close")
             }
         }
     }

@@ -89,7 +89,9 @@ public enum WikiChatCopy {
     public static var cardWeb: String { cardWeb(OrbitL10n(.en)) }
     public static func cardWebNote(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.chatCardWebNote) }
     public static var cardWebNote: String { cardWebNote(OrbitL10n(.en)) }
-    public static func cardApplied(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.chatCardApplied) }
+    public static func cardApplied(_ l10n: OrbitL10n, by name: String? = nil) -> String {
+        l10n.decided(OrbitL10n.Wiki.chatCardApplied, OrbitL10n.Wiki.chatCardAppliedByMember, by: name)
+    }
     public static var cardApplied: String { cardApplied(OrbitL10n(.en)) }
     /// A rewrite card written from main without a press (design §7.2, option A): never `Confirmed by you`.
     public static func cardRewritten(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.chatCardRewritten) }

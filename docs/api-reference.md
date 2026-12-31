@@ -86,13 +86,13 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 
 | Caller | Routes |
 | --- | --- |
-| `public` | 52 |
-| `user` | 719 |
+| `public` | 54 |
+| `user` | 730 |
 | `admin` | 71 |
-| `runner` | 310 |
+| `runner` | 311 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1156** |
+| **Total** | **1170** |
 
 ## Public routes
 
@@ -100,6 +100,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | --- | --- | --- | --- |
 | `POST` | `/api/access-tokens/device/poll` | body `PollPatDeviceLoginDto` | `PatDeviceLoginController.poll` |
 | `POST` | `/api/access-tokens/device/start` | body `StartPatDeviceLoginDto` | `PatDeviceLoginController.start` |
+| `POST` | `/api/accounts/invites/view` | body `AcceptInviteDto` | `AccountInviteViewController.view` |
+| `POST` | `/api/accounts/join/view` | body `AcceptInviteDto` | `AccountInviteViewController.viewLink` |
 | `POST` | `/api/auth/apple` | body `AppleSignInDto` | `AppleAuthController.signIn` |
 | `POST` | `/api/auth/apple/callback` | — | `AppleAuthController.callback` |
 | `POST` | `/api/auth/apple/exchange` | body `AppleExchangeDto` | `AppleAuthController.exchange` |
@@ -176,6 +178,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/account/audit-log` | query `before` | `AccountController.auditLog` |
 | `POST` | `/api/account/invites` | body `InviteMemberDto` | `AccountController.invite` |
 | `DELETE` | `/api/account/invites/:id` | path `id` | `AccountController.revokeInvite` |
+| `DELETE` | `/api/account/join-link` | — | `AccountController.endJoinLink` |
+| `GET` | `/api/account/join-link` | — | `AccountController.joinLink` |
+| `POST` | `/api/account/join-link` | body `MakeJoinLinkDto` | `AccountController.makeJoinLink` |
+| `GET` | `/api/account/join-requests` | — | `AccountController.joinRequests` |
+| `POST` | `/api/account/join-requests/:id/approve` | body `LetInDto`; path `id` | `AccountController.letIn` |
+| `POST` | `/api/account/join-requests/:id/decline` | path `id` | `AccountController.declineJoin` |
 | `POST` | `/api/account/leave` | — | `AccountController.leave` |
 | `GET` | `/api/account/members` | — | `AccountController.members` |
 | `DELETE` | `/api/account/members/:userId` | path `userId` | `AccountController.removeMember` |
@@ -198,8 +206,13 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/account/work/task/:id/move-in` | path `id` | `AccountController.moveTaskIn` |
 | `POST` | `/api/account/work/task/:id/move-out` | path `id` | `AccountController.requestTaskMoveOut` |
 | `GET` | `/api/accounts` | — | `AccountsController.list` |
-| `POST` | `/api/accounts` | body `TeamNameDto` | `AccountsController.create` |
+| `POST` | `/api/accounts` | body `CreateTeamDto` | `AccountsController.create` |
+| `GET` | `/api/accounts/invites` | — | `AccountsController.invites` |
+| `POST` | `/api/accounts/invites/:id/accept` | path `id` | `AccountsController.acceptMine` |
 | `POST` | `/api/accounts/invites/accept` | body `AcceptInviteDto` | `AccountsController.accept` |
+| `POST` | `/api/accounts/join` | body `AcceptInviteDto` | `AccountsController.ask` |
+| `DELETE` | `/api/accounts/join/:id` | path `id` | `AccountsController.withdraw` |
+| `POST` | `/api/accounts/join/mine` | body `AcceptInviteDto` | `AccountsController.myRequest` |
 | `GET` | `/api/agents` | — | `WorkspacesController.list` |
 | `POST` | `/api/agents` | body `CreateWorkspaceDto` | `WorkspacesController.create` |
 | `DELETE` | `/api/agents/:id` | path `id` | `WorkspacesController.remove` |
@@ -964,6 +977,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/browser/open` | body `Object` | `RunnerBrowserController.open` |
 | `POST` | `/api/runner/browser/sign-in-requests` | body `BrowserSignInRequestDto` | `RunnerBrowserController.requestSignIn` |
 | `POST` | `/api/runner/browser/sign-in-result` | body `CloudBrowserSignInResultDto` | `RunnerBrowserController.signInResult` |
+| `POST` | `/api/runner/chat-group` | body `MakeChatGroupDto` | `RunnerChatGroupController.make` |
 | `POST` | `/api/runner/claude-account-swap-result` | body `Object` | `RunnerApiController.claudeAccountSwapResult` |
 | `POST` | `/api/runner/claude-history-result` | body `Object` | `RunnerApiController.claudeHistoryResult` |
 | `POST` | `/api/runner/codex-account-remove-result` | body `Object` | `RunnerApiController.codexAccountRemoveResult` |

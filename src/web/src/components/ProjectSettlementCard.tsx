@@ -16,6 +16,7 @@ import {
   doneCriterionRowState,
   doneFindingLine,
   doneProvenance,
+  doneRecordedBy,
   summarizedWarningLines,
   updateProjectStatus,
   formatDoneDate,
@@ -46,6 +47,7 @@ import { Textarea } from './ui/Textarea';
 import { streamPoll } from '../lib/listBudget';
 import { projectOpenItemsPath } from '../lib/queries';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
+import { myId, useDecidedBy } from '../lib/teamAccount';
 
 /**
  * WHY this project is not DONE — the projection, rendered.
@@ -890,6 +892,7 @@ function orbitCheckedText(
   runningCount: number,
   t: TranslateFn,
   language: UiLanguage,
+  name: string | null,
 ): string {
   const counts = project.derivedDone?.counts;
   const allMet = counts != null && counts.met === counts.criteria;
@@ -902,7 +905,9 @@ function orbitCheckedText(
       lead,
       t('projects.doneOrbitItemsRunning', { count: runningCount }),
       t('projects.doneOrbitOpenItems', { count: openItemsCount }),
-      ...(confirmedAt ? [t('projects.doneOrbitConfirmedOn', { date: confirmedAt })] : []),
+      ...(confirmedAt
+        ? [name ? t('projects.doneOrbitConfirmedOnByMember', { name, date: confirmedAt }) : t('projects.doneOrbitConfirmedOn', { date: confirmedAt })]
+        : []),
     ].join(' · '),
   });
 }
@@ -990,6 +995,7 @@ function DoneWhenSummary({
   onConfirm?: (definitionId: string) => void;
 }): JSX.Element {
   const { t, resolved } = useLocale();
+  const decidedBy = useDecidedBy();
   const criteria = project.derivedDone?.criteria ?? [];
   const criteriaCount = counts?.criteria ?? criteria.length;
   const [expanded, setExpanded] = useState(criteriaCount <= DONE_WHEN_OPEN_UP_TO);
@@ -1016,9 +1022,9 @@ function DoneWhenSummary({
         <ul className="project-done-criteria-list">
           {criteria.map((criterion, index) => {
             const item = labels.get(criterion.definitionId);
-            const state = doneCriterionRowState(criterion, { main }, t);
+            const state = doneCriterionRowState(criterion, { main }, t, decidedBy);
             const confirmed = criterion.satisfiedBy === 'CONFIRMATION' && criterion.satisfied
-              ? confirmationLine(criterion.confirmation?.current, t, resolved)
+              ? confirmationLine(criterion.confirmation?.current, t, resolved, decidedBy)
               : null;
             const canConfirm = criterion.satisfiedBy === 'CONFIRMATION' && !criterion.satisfied && onConfirm;
             return (
@@ -1184,6 +1190,7 @@ export function ProjectDoneCard({
   runningCount = 0,
 }: ProjectDoneCardProps): JSX.Element {
   const { t, resolved } = useLocale();
+  const decidedBy = useDecidedBy();
   const [notYetOpen, setNotYetOpen] = useState(false);
   const [note, setNote] = useState('');
   const [moving, setMoving] = useState<MoveCriterionSubject | null>(null);
@@ -1246,6 +1253,9 @@ export function ProjectDoneCard({
   // The receipt is the project's status, not its derived read: an OPEN project is asked the
   // question even while `derivedDone` says done or a leftover `doneBy` lingers.
   if (recorded) {
+    // A receipt is the answer to this window's own press.
+    const doneById = receipt ? myId() : project.doneById;
+    const recorder = decidedBy(doneById);
     return (
       <div ref={ref} className="approval-card project-settlement project-done-card is-receipt">
         <div className="approval-head project-settlement-head">
@@ -1254,12 +1264,12 @@ export function ProjectDoneCard({
         </div>
         <div className="approval-body is-questions project-settlement-body">
           <div className="project-settlement-meta">
-            {title} · {doneProvenance({ doneBy: receipt?.doneBy ?? project.doneBy, acceptedGaps: accepted }, t)}
+            {title} · {doneProvenance({ doneBy: receipt?.doneBy ?? project.doneBy, doneById, acceptedGaps: accepted }, t, decidedBy)}
             {receiptDate ? ` · ${receiptDate}` : ''}
           </div>
           <p className="project-done-receipt-line">
             {ownerRecorded
-              ? `${t('projects.doneCardReceipt')}${receiptDateTime ? ` · ${receiptDateTime}` : ''}`
+              ? `${recorder ? t('projects.doneCardReceiptByMember', { name: recorder }) : t('projects.doneCardReceipt')}${receiptDateTime ? ` · ${receiptDateTime}` : ''}`
               : `${t('projects.doneCardThisProjectIsDone')} · ${t('projects.doneProjectRecordedByOrbit')}`}
           </p>
           <p className="project-done-tally">
@@ -1267,7 +1277,7 @@ export function ProjectDoneCard({
           </p>
           {accepted.length > 0 ? (
             <details className="project-done-accepted">
-              <summary>{t('projects.doneCardSeeAccepted')}</summary>
+              <summary>{t(recorder ? 'projects.doneCardSeeAcceptedByMember' : 'projects.doneCardSeeAccepted')}</summary>
               <DoneGaps project={project} gaps={accepted as typeof gaps} words={words} />
             </details>
           ) : null}
@@ -1327,7 +1337,7 @@ export function ProjectDoneCard({
         {flip.foot}
         <div className="project-done-orbit-checked">
           <span aria-hidden="true">✓</span>{' '}
-          {orbitCheckedText(project, standing, openItemsCount, runningCount, t, resolved)}
+          {orbitCheckedText(project, standing, openItemsCount, runningCount, t, resolved, decidedBy(standing?.confirmation?.confirmedById))}
         </div>
         {!doneRequest && doneCheck && doneCheck.findings.length > 0 ? (
           <DoneFindings
@@ -1580,7 +1590,7 @@ export function ProjectSessionsDoneCard({ projectId, project }: { projectId: str
       await qc.invalidateQueries({ queryKey: ['projects'] });
     },
   });
-  return <ProjectWhyNotDoneCard project={project} confirmedAt={standing.data?.confirmation?.confirmedAt}
+  return <ProjectWhyNotDoneCard project={project} confirmedAt={standing.data?.confirmation?.confirmedAt} confirmedById={standing.data?.confirmation?.confirmedById}
     onReopen={() => reopen.mutate()} reopenBusy={reopen.isPending} reopenError={reopen.error} />;
 }
 
@@ -1590,6 +1600,7 @@ export interface ProjectWhyNotDoneCardProps {
   onReview?: () => void;
   onAskCoordinator?: () => void;
   confirmedAt?: string | null;
+  confirmedById?: string | null;
   onReopen?: () => void;
   reopenBusy?: boolean;
   reopenError?: Error | null;
@@ -1615,13 +1626,16 @@ export function ProjectWhyNotDoneCard({
   onReview,
   onAskCoordinator,
   confirmedAt,
+  confirmedById,
   onReopen,
   reopenBusy,
   reopenError,
   now = Date.now(),
 }: ProjectWhyNotDoneCardProps): JSX.Element {
   const { t, resolved } = useLocale();
+  const decidedBy = useDecidedBy();
   const confirmedDate = formatDoneDate(confirmedAt, resolved);
+  const confirmer = decidedBy(confirmedById);
   const criteria = project.derivedDone?.criteria ?? [];
   const byKey = new Map((project.acceptanceCriteriaItems ?? []).map((item) => [item.id, item]));
   const main = mainBranchName(project.integration?.upstreamRef);
@@ -1648,11 +1662,11 @@ export function ProjectWhyNotDoneCard({
       <div className={`approval-card project-settlement project-why-not-done is-settled${project.doneBy === 'DERIVED' ? ' is-derived' : ''}`}>
         <div className="approval-head project-settlement-head">
           <span className="project-settlement-heading">{t('projects.doneCardThisProjectIsDone')}</span>
-          <span className="criteria-provenance">{project.doneBy === 'OWNER' ? t('projects.doneProjectRecordedByYou') : t('projects.doneProjectRecordedByOrbit')}</span>
+          <span className="criteria-provenance">{project.doneBy === 'OWNER' ? doneRecordedBy(t, decidedBy(project.doneById)) : t('projects.doneProjectRecordedByOrbit')}</span>
         </div>
         <div className="approval-body is-questions project-settlement-body">
           <p className="project-done-tally">{projectWhyNotDoneTally(project.derivedDone, main, t)}</p>
-          {project.doneBy === 'DERIVED' && confirmedDate ? <p className="project-done-derived-line">{t('projects.doneCardDerivedFrom', { date: confirmedDate })} {t('projects.doneCardDerivedReopenHint')}</p> : null}
+          {project.doneBy === 'DERIVED' && confirmedDate ? <p className="project-done-derived-line">{confirmer ? t('projects.doneCardDerivedFromMember', { name: confirmer, date: confirmedDate }) : t('projects.doneCardDerivedFrom', { date: confirmedDate })} {t('projects.doneCardDerivedReopenHint')}</p> : null}
           {project.doneBy === 'DERIVED' && onReopen ? (
             <button type="button" className="card-action project-done-derived-reopen" disabled={reopenBusy} onClick={onReopen}>{t('projects.doneCardReopen')}</button>
           ) : null}

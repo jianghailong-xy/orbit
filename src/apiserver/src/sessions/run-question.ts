@@ -155,5 +155,6 @@ export async function readRunQuestionCard(db: Db, key: string): Promise<RunQuest
     questions: ((approval.input as Prisma.JsonObject).questions ?? []) as unknown as RunQuestionCard['questions'],
     approvalStatus: approval.status,
     answers: answered ? approval.answers as Record<string, string[]> : null,
-    answeredBy: answered ? (approval.decidedCredentialKind === 'COORDINATOR' ? 'SESSION' : 'OWNER') : null };
+    answeredBy: answered ? (approval.decidedCredentialKind === 'COORDINATOR' ? 'SESSION' : 'OWNER') : null,
+    decidedById: answered && approval.decidedCredentialKind !== 'COORDINATOR' ? approval.decidedById : null };
 }

@@ -133,11 +133,11 @@ describe('TasksSidePanel nav', () => {
 
   it('renders TOP-derived items in both the collapsed rail and the expanded nav', () => {
     // Both surfaces map one list derived from TOP — `topItems`, which is TOP less the Wiki for an
-    // account the server has not switched it on for — so a TOP entry reaches both surfaces without
-    // either render site needing its own list. Nothing is appended for admins: Admin is a row of the
-    // account menu (TasksSidePanel.admin.test.tsx).
+    // account the server has not switched it on for, under Get started while a team has it — so a TOP
+    // entry reaches both surfaces without either render site needing its own list. Nothing is appended
+    // for admins: Admin is a row of the account menu (TasksSidePanel.admin.test.tsx).
     expect(source).toContain(
-      "const topItems = TOP.filter((t) => (t.key !== 'wiki' || wikiShown(wikiSpaces)) && (t.key !== 'drive' || drive.enabled));",
+      "...TOP.filter((t) => (t.key !== 'wiki' || wikiShown(wikiSpaces)) && (t.key !== 'drive' || drive.enabled)),",
     );
     expect(source.match(/\{topItems\.map\(\(item\) => \{/g)).toHaveLength(2);
   });

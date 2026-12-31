@@ -568,14 +568,16 @@ object MachineSetup {
     /**
      * Rule 9: the machines that get a Set up row in the drawer, managed first and the rest in the runner list's order. Online, with no
      * workspace of this account on them: an offline one is already what Machines & models says needs you.
+     * None where the workspaces are not the reader's to make ([manages]): a team's members and viewers.
      */
     fun machinesToSetUp(
         runners: List<JsonObject>?,
         workspaces: List<JsonObject>,
         nowMs: Long = System.currentTimeMillis(),
         managedStatus: ManagedRunner.Status? = null,
+        manages: Boolean = true,
     ): List<MachineToSetUp> {
-        if (runners == null) return emptyList()
+        if (runners == null || !manages) return emptyList()
         val managedId = managedStatus?.runnerId ?: ManagedRunnerIdentity.runnerId
         return RunnerPage.managedRunnerFirst(runners, managedId).mapNotNull { runner ->
             val id = runner.text("id") ?: return@mapNotNull null

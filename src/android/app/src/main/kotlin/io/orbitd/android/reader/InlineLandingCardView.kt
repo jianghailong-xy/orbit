@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
@@ -22,8 +23,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.collapse
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.expand
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -50,6 +56,7 @@ import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.projects.ProjectApi
 import io.orbitd.android.projects.failureReason
 import io.orbitd.android.taskprojects.canWrite
+import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.ui.LocalOrbitColors
 import io.orbitd.android.ui.OrbitTheme
 import java.time.Instant
@@ -175,6 +182,7 @@ internal fun rememberLandingCandidateHost(
                 reviewItems = projectApi.openItems(projectId ?: return@landingReviewContext)
             },
             loadEvidence = projectApi::evidencePicture,
+            readLog = projectApi::landingLog,
             candidates = effectiveCandidates,
             lineageByAncestor = lineageByAncestor,
             activeCandidate = effectiveActive,
@@ -327,6 +335,7 @@ internal fun InlineLandingToolRowView(
             hasCoordinator = host.hasCoordinator,
             review = host.review,
             loadEvidence = host.loadEvidence,
+            readLog = host.readLog,
             compact = true,
         )
     }
@@ -354,6 +363,8 @@ internal fun InlineLandingCandidateCard(
     hasCoordinator: Boolean = false,
     /** Reads one evidence file as a stored picture, or null when it is not one; no reader draws no evidence. */
     loadEvidence: (suspend (String) -> LandingEvidencePicture?)? = null,
+    /** Reads what a shell check printed, for a check opened in the steps list. */
+    readLog: LandingLogReader? = null,
     /** The conversation's card: compact in every state, the full card in a Details sheet (board landing-card-compact-popup). */
     compact: Boolean = false,
     /** The conversation names the tool call above the compact card; a project page draws the card in its Coordinator section. */
@@ -421,19 +432,21 @@ internal fun InlineLandingCandidateCard(
             onCancel = onCancel?.let { { runAction(it) } },
             modifier = modifier,
         ) { close ->
-            InlineLandingCandidateCard(
-                candidate = candidate,
-                onOpenSession = { close(); onOpenSession(it) },
-                onApprove = onApprove,
-                onDecline = onDecline,
-                onClearInjection = onClearInjection,
-                onCancel = onCancel,
-                now = now,
-                hasCoordinator = hasCoordinator,
-                loadEvidence = loadEvidence,
-                startExpanded = true,
-                review = review,
-            )
+            CompositionLocalProvider(LocalLandingLog provides readLog) {
+                InlineLandingCandidateCard(
+                    candidate = candidate,
+                    onOpenSession = { close(); onOpenSession(it) },
+                    onApprove = onApprove,
+                    onDecline = onDecline,
+                    onClearInjection = onClearInjection,
+                    onCancel = onCancel,
+                    now = now,
+                    hasCoordinator = hasCoordinator,
+                    loadEvidence = loadEvidence,
+                    startExpanded = true,
+                    review = review,
+                )
+            }
         }
         return
     }
@@ -834,7 +847,7 @@ private fun CompactLandingCandidateCard(
     }
     val elapsed = InlineLandingCalls.durationLabel(candidate.createdAt, candidate.settledAt, now, LocalOrbitL10n.current)
     val heading = when {
-        isDeclined -> listOfNotNull("× ${reviewCopy.youDeclined}", candidate.settledAt?.let { OwnerReview.receiptTime(it, now) })
+        isDeclined -> listOfNotNull("× ${reviewCopy.declinedBy(candidate, LocalAccounts.current.reader)}", candidate.settledAt?.let { OwnerReview.receiptTime(it, now) })
             .joinToString(" · ")
         agentsFixing -> "◐ ${reviewCopy.agentsFixingTitle}"
         reviewMode == OwnerReviewMode.COORDINATOR -> "◐ ${reviewCopy.coordinatorSorting}"
@@ -1246,6 +1259,7 @@ internal fun CandidateStepsList(
             if (row > 0 || shell.isNotEmpty()) HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.16f))
             CandidateStepRow(
                 step = step,
+                landingSessionId = candidate.landingSessionId,
                 onOpenSession = onOpenSession,
                 now = now,
                 tag = "$tag:${step.id.ifEmpty { idx.toString() }}",
@@ -1269,6 +1283,7 @@ internal fun CandidateStepRow(
     noResultLine: String? = null,
     /** Set on a check that never ran: "Waits for the check above", "Didn't run", or "Didn't run yet · runs on the fixed landing". */
     waitLine: String? = null,
+    landingSessionId: String? = null,
 ) {
     val success = LocalOrbitColors.current.success
     val warning = LocalOrbitColors.current.needsYou
@@ -1280,6 +1295,8 @@ internal fun CandidateStepRow(
     // A rule that needs a person's judgment is not a failure: amber ◆ and the full note, never the red ✕ (board frame ⑥).
     val needsDecision = step.needsDecision && !handedOver && !waits
     var noteOpen by rememberSaveable(tag) { mutableStateOf(false) }
+    val command = step.spec?.command?.takeIf { step.isShell && it.isNotBlank() }
+    var opened by rememberSaveable(tag) { mutableStateOf(false) }
 
     val (mark, markColor) = when {
         waits -> "○" to muted
@@ -1301,6 +1318,8 @@ internal fun CandidateStepRow(
             .fillMaxWidth()
             .then(if (needsDecision) Modifier.background(warning.copy(alpha = 0.07f)) else Modifier)
             .padding(horizontal = 10.dp, vertical = 8.dp)
+            // The whole row answers a press; the chevron is what a screen reader presses.
+            .then(if (command != null) Modifier.pointerInput(tag) { detectTapGestures { opened = !opened } } else Modifier)
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1414,8 +1433,23 @@ internal fun CandidateStepRow(
                     color = accent,
                 )
             }
+            if (command != null) {
+                Text(
+                    if (opened) "⌃" else "⌄",
+                    Modifier
+                        .clickable(role = Role.Button) { opened = !opened }
+                        .semantics {
+                            contentDescription = step.name
+                            if (opened) collapse { opened = false; true } else expand { opened = true; true }
+                        }
+                        .testTag("$tag:toggle"),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = muted,
+                )
+            }
         }
     }
+    if (opened && command != null) LandingStepOpened(step, command, landingSessionId, tag)
 }
 
 /** One stored evidence picture and the name it was stored under: [image] is scaled down for the card, [bytes] is the stored file. */

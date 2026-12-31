@@ -69,6 +69,7 @@ import io.orbitd.android.realtime.PagePoll
 import io.orbitd.android.realtime.PagePolls
 import io.orbitd.android.taskprojects.canWrite
 import io.orbitd.android.taskprojects.writable
+import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.ui.LocalOrbitColors
 import io.orbitd.android.wiki.PageBar
 import io.orbitd.android.watch.WatchSessionSummary
@@ -449,7 +450,8 @@ private class ProjectSessionsState(initial: List<DirectorySession>) {
     var openItems by mutableStateOf<JsonObject?>(null)
     /** The project document, while the project may be done: what the page's ending is drawn from (`ProjectDone.drawsEnding`). */
     var done by mutableStateOf<JsonObject?>(null)
-    var confirmedAt by mutableStateOf<String?>(null)
+    /** The confirmation its criteria stand on, for one Orbit recorded done from them. */
+    var confirmation by mutableStateOf<JsonObject?>(null)
 }
 
 private enum class StartSheet { ASKED, OWN }
@@ -561,13 +563,13 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
         if (row?.text("status") == "OPEN") { state.done = null; return }
         val doc = try { projects.document(projectId) } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { null }
         if (doc != null) {
-            val confirmedAt = if (doc.text("doneBy") == "DERIVED") {
-                try { projects.confirmation(projectId)?.obj("confirmation")?.text("confirmedAt") }
+            val confirmation = if (doc.text("doneBy") == "DERIVED") {
+                try { projects.confirmation(projectId)?.obj("confirmation") }
                 catch (cancel: CancellationException) { throw cancel }
                 catch (_: Exception) { null }
             } else null
             state.done = doc
-            state.confirmedAt = confirmedAt
+            state.confirmation = confirmation
         }
     }
     LaunchedEffect(handle, projectId) {
@@ -696,7 +698,8 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
                         .background(success.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
                         .border(1.dp, success.copy(alpha = 0.3f), RoundedCornerShape(14.dp)).padding(12.dp)) {
-                        ProjectSettledCard(ending, "project-sessions-ending", confirmedAt = state.confirmedAt, enabled = app.canWrite(handle), onReopen = {
+                        ProjectSettledCard(ending, "project-sessions-ending", confirmedAt = state.confirmation?.text("confirmedAt"),
+                            confirmedById = state.confirmation?.text("confirmedById"), enabled = app.canWrite(handle), onReopen = {
                             try {
                                 projects.setStatus(projectId, "OPEN", "reopen:${ending.text("updatedAt")}")
                                 loadDone()
@@ -727,7 +730,8 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
                         blockedBy = merge.current?.let { ProjectMergeCard.blockedByLine(it, integration, l10n) },
                         now = now,
                         mergeJob = mergeJob,
-                        mergeJobDetail = integration?.let { ProjectPage.landingJobLines(it, now, state.integrationReadAt, state.integrationReadFailed, l10n = l10n) }
+                        mergeJobDetail = integration?.let { ProjectPage.landingJobLines(it, now, state.integrationReadAt, state.integrationReadFailed, l10n = l10n,
+                            reader = LocalAccounts.current.reader) }
                             ?.firstOrNull { it.jobId == mergeJob?.text("jobId") }?.detail,
                         jobCount = (integration?.number("integratingCount") ?: 0) + (integration?.number("queuedCount") ?: 0),
                         abandon = { jobId -> landingDoor { projects.abandonJob(projectId, jobId) } },
@@ -767,6 +771,7 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
                             now = now,
                             hasCoordinator = project?.text("coordinatorSessionId") != null,
                             loadEvidence = projects::evidencePicture,
+                            readLog = projects::landingLog,
                             compact = true,
                             callLabel = false,
                             review = landingReviewContext(projects, projectId, project, state.openItems, l10n) {

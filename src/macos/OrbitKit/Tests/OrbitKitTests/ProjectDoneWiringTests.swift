@@ -186,8 +186,8 @@ final class ProjectDoneWiringTests: XCTestCase {
                      "return ProjectDone.requestWaiting(askedAt, l10n: l10n)",
                      "Text(request.judgment)", "ProjectDone.doneWhenHead(count, l10n: l10n)",
                      "Text(ProjectDone.cardTally(subject, l10n: l10n))",
-                     "ProjectDone.criterionRowState(criterion, main: subject.main, l10n: l10n)",
-                     "ProjectDone.confirmationLine(criterion.confirmation?.current, l10n: l10n)",
+                     "ProjectDone.criterionRowState(criterion, main: subject.main, l10n: l10n, reader: app?.teamReader)",
+                     "ProjectDone.confirmationLine(criterion.confirmation?.current, l10n: l10n, reader: app?.teamReader)",
                      "DoneFindingsView(subject: subject, findings: findings, openTask: followUps.openTask,",
                      "MoveCriterionSheet(subject: moving, move: move, openProjects: followUps.openProjects)",
                      "ConfirmCriterionSheet(subject: confirming, confirm: confirm, upload: followUps.upload)",
@@ -204,9 +204,9 @@ final class ProjectDoneWiringTests: XCTestCase {
         }
         let receipt = code(try section(cards, from: "struct ProjectDoneReceiptCard: View {",
                                        to: "struct ProjectNotDoneCard: View {"))
-        for call in ["title: done.thisProjectIsDone", "ProjectDone.receiptMeta(subject, record: record, l10n: l10n)",
-                     "ProjectDone.receiptLine(subject, record: record, l10n: l10n)", "ProjectDone.receiptTally(subject, record: record, l10n: l10n)",
-                     "done.seeWhatAccepted", "Text(done.reopenProject)"] {
+        for call in ["title: done.thisProjectIsDone", "ProjectDone.receiptMeta(subject, record: record, l10n: l10n, reader: app?.teamReader)",
+                     "ProjectDone.receiptLine(subject, record: record, l10n: l10n, reader: app?.teamReader)", "ProjectDone.receiptTally(subject, record: record, l10n: l10n)",
+                     "done.seeWhatAccepted(by: recorder)", "Text(done.reopenProject)"] {
             XCTAssertTrue(receipt.contains(call), "the receipt no longer draws \(call)")
         }
         let why = code(try section(cards, from: "struct ProjectNotDoneCard: View {",
@@ -219,7 +219,7 @@ final class ProjectDoneWiringTests: XCTestCase {
                      "Text(ProjectDone.rowDetail(criterion, waitingOnWork: waiting, main: subject.main, l10n: l10n))",
                      "ProjectDone.askedAside(waiting: ProjectDone.requestWaiting($0, l10n: l10n), l10n: l10n)",
                      "Text(done.reviewDoneRequest)", "Text(done.askCoordinator)",
-                     "if why.saysCoordinatorIsOnIt {", "badge: ProjectDone.settledBadge(subject.doneBy, l10n: l10n))"] {
+                     "if why.saysCoordinatorIsOnIt {", "badge: ProjectDone.settledBadge(subject.doneBy, l10n: l10n, doneById: subject.doneById,"] {
             XCTAssertTrue(why.contains(call), "the Why-not-done card no longer draws \(call)")
         }
     }
@@ -262,7 +262,7 @@ final class ProjectDoneWiringTests: XCTestCase {
         XCTAssertTrue(header.contains("Text(ProjectDone.Words(l10n).readyToClose)"))
         XCTAssertTrue(header.contains("Text(ProjectDone.provenance(doneBy: document.doneBy,"))
         let list = code(try section(page, from: "struct ProjectRow: View {", to: "private var meterSegments:"))
-        XCTAssertTrue(list.contains("if let provenance = project.doneProvenance { Text(provenance)"),
+        XCTAssertTrue(list.contains("if let provenance = project.doneProvenance(reader: app?.teamReader, l10n: l10n) { Text(provenance)"),
                       "a done project's row says who recorded it")
 
         let model = try source(Self.projectsModel)

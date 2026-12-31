@@ -91,6 +91,7 @@ import {
 } from '../lib/wikiDocs';
 import { useLocale } from '../lib/locale';
 import { currentTranslator } from '../lib/localeState';
+import { useDecidedBy } from '../lib/teamAccount';
 
 /**
  * A document's page (criterion 10 revised 2026-09-28, mocks 23–24): the crumb, the title, the tags, when
@@ -588,9 +589,10 @@ function WikiDocSentence({
   const lit = open?.at === at;
   // Lit for a wiki chat: snapped from a selection, or quoted in its composer.
   const chatLit = useContext(WikiChatLitCtx);
+  const decidedBy = useDecidedBy();
   const snapped = sentence.id !== undefined && chatLit.has(sentence.id);
   const words = <WikiWords text={sentence.text} />;
-  const note = mark ? wikiMarkNote(sentence, section, doc) : null;
+  const note = mark ? wikiMarkNote(sentence, section, doc, undefined, undefined, decidedBy) : null;
   const explained: ReactNode = note ? (
     <div className="wk-dc-tip">
       <b>{note.title}</b> {note.text}
@@ -815,6 +817,7 @@ export function WikiDocFootnoteList({
   onOpen: (n: number) => void;
 }) {
   useLocale();
+  const decidedBy = useDecidedBy();
   const [all, setAll] = useState(false);
   const shown = all ? doc.footnotes : doc.footnotes.slice(0, WIKI_FOOTNOTES_SHOWN);
   const hidden = doc.footnotes.length - shown.length;
@@ -825,7 +828,7 @@ export function WikiDocFootnoteList({
       </h3>
       {shown.map((note) => {
         const entry = note.viaEntryId ? via.get(note.viaEntryId) : undefined;
-        const status = entry ? wikiViaEntryStatus(entry) : null;
+        const status = entry ? wikiViaEntryStatus(entry, undefined, decidedBy) : null;
         const session = note.kind === 'turn' || note.kind === 'event' || note.kind === 'tool_call';
         return (
           <div className={`wk-fn2-row${lit === note.n ? ' on' : ''}`} key={note.n}>
@@ -912,6 +915,7 @@ function WikiDocEntryGroup({
   shownFirst: number;
 }) {
   useLocale();
+  const decidedBy = useDecidedBy();
   const [all, setAll] = useState(false);
   const shown = all ? group.entries : group.entries.slice(0, shownFirst);
   const hidden = group.entries.length - shown.length;
@@ -930,7 +934,7 @@ function WikiDocEntryGroup({
       {shown.map((entry) => {
         const full = byId.get(entry.id);
         const gone = entry.status === 'rejected' || entry.status === 'retired' || entry.status === 'superseded';
-        const line = gone ? wikiViaEntryNote(entry, doc) : (summaries.get(entry.id) ?? null);
+        const line = gone ? wikiViaEntryNote(entry, doc, undefined, decidedBy) : (summaries.get(entry.id) ?? null);
         const mark = wikiAnchorMark(full ?? { anchorState: entry.anchorState, anchorCheckedRef: null });
         return (
           <div className={`wk-erow${gone ? ' sup' : ''}`} key={entry.id}>

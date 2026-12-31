@@ -1702,6 +1702,8 @@ export function TaskListView() {
                         ? t('projects.listEmptyReady')
                         : filter === 'RUNNING'
                           ? t('projects.listEmptyRunning')
+                        : activeRows.length > 0
+                          ? t('projects.listEmptyOther')
                         : whose === 'team'
                         ? `Nobody has shared a task in ${team?.name} yet.`
                         : isListView

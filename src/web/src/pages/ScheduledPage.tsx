@@ -117,6 +117,7 @@ import { useScheduledChatPanel } from '../components/ScheduledChatPanel';
 import { SessionChat, SessionChatNew, type ChatOpening } from '../components/WikiChatPanel';
 import { sessionQuery } from '../lib/queries';
 import '../components/Scheduled.css';
+import { useDecidedBy } from '../lib/teamAccount';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
@@ -1043,6 +1044,8 @@ function ConditionBlocks({ schedule, condition, now, timezone }: {
     repeatSeconds: condition ? condition.repeatSeconds : rule.repeatSeconds,
   }, t);
   const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
+  // The approval keeps nobody's name: a team says a member gave it.
+  const approver = useDecidedBy()(null);
   return (
     <>
       <div className="sched-section">{t(K.sections.condition)}</div>
@@ -1076,7 +1079,9 @@ function ConditionBlocks({ schedule, condition, now, timezone }: {
         <div>{conditionEveryText(condition?.intervalSeconds ?? rule.intervalSeconds, condition?.runnerName, t)}</div>
         <code className="sched-command">{condition?.probe.command ?? rule.command}</code>
         {condition ? (
-          <div className="sched-label">{t(K.approved, { date: scheduleDateText(new Date(condition.approvedAt), timezone, t) })}</div>
+          <div className="sched-label">{approver
+            ? t('projects.conditionApprovedByMember', { name: approver, date: scheduleDateText(new Date(condition.approvedAt), timezone, t) })
+            : t(K.approved, { date: scheduleDateText(new Date(condition.approvedAt), timezone, t) })}</div>
         ) : null}
         {condition?.keepsWorkspaceAwake ? <div className="sched-label" data-condition-awake="">{t(SCHEDULE_CONDITION_COPY.keepsAwake)}</div> : null}
       </div>
@@ -1387,6 +1392,7 @@ function ScheduleInspector({ schedule, ask, onAsked, onOpenRun }: {
   onOpenRun: (runId: string) => void;
 }): JSX.Element {
   const { t } = useLocale();
+  const decidedBy = useDecidedBy();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const timezone = viewerTimezone();
@@ -1701,7 +1707,7 @@ function ScheduleInspector({ schedule, ask, onAsked, onOpenRun }: {
             );
           }
           const { record } = entry;
-          const who = scheduleHistoryWho(record, t);
+          const who = scheduleHistoryWho(record, t, decidedBy);
           return (
             <div key={`rev:${record.revision}`} className="sched-history-row" data-history="revision">
               <span className="sched-history-when">{scheduleWhenText(new Date(entry.at), now, timezone, t)}</span>

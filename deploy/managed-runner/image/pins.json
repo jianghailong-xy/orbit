@@ -1,5 +1,5 @@
 {
-  "metadataVerifiedOn": "2026-12-30",
+  "metadataVerifiedOn": "2026-12-31",
   "supportedPlatforms": [
     "linux/amd64",
     "linux/arm64"
@@ -12,17 +12,17 @@
   "claudeCodePackage": "@anthropic-ai/claude-code@2.1.358",
   "openCodePackage": "@opencode/cli-linux-x64-baseline@2.7.0 (amd64), @opencode/cli-linux-arm64@2.7.0 (arm64)",
   "kimiCode": {
-    "version": "2.11.1",
+    "version": "2.12.0",
     "sha256": {
-      "linux/amd64": "1b428052374b7f1c2b5753bccdc4f7a2d07837982f83213664a3ae798126b218",
-      "linux/arm64": "5a197a64818bcacf832179cbb9ecfde67e9bf60eac98b64be27f596e36e371a1"
+      "linux/amd64": "0e835a435cf01a6c34b7f60f022801a9ca7bda5f139e45ed9dd281f916b1d56e",
+      "linux/arm64": "db9f488d349125f08371b1215b0943c810d044b37405665bdd9cb9f2d38343db"
     }
   },
   "antigravityCli": {
-    "version": "1.6.5",
+    "version": "1.6.6",
     "sha512": {
-      "linux/amd64": "3b9749fb83e1b10b22aa168449467d417b216a1dac595d574453f86c7f8022c46004381f9d5bf8898b44dd5bbc6cbacc9abc3c4b338dbcafb02f4962f36bb1f8",
-      "linux/arm64": "e9133262ff02b247489eca683d912334033875cc86e59300fcaa237b84696d7b66de345a69abdec01fa15a7fd4876abbd4d87347f06a8128ff891e89c664984e"
+      "linux/amd64": "c094bc26f28e5fe1808ad9dc68362cb1e3d3baa02ddbc7431da85aee76a240887556cb34f412810cc953851b32e5cb9667013795d574b1bcfbb637c89f49c96a",
+      "linux/arm64": "cadbc20a94043e7fd7d0c5441bdb98f8545171e8f9aa4f6cd68656278e12d6a9b1853928e26e334133bd6f0ecf25aaa74622f2f76960ee92f308c342e648e900"
     }
   },
   "cursorCli": {
@@ -64,7 +64,7 @@
     "debianSecurity": "https://snapshot.debian.org/archive/debian-security/20260928T000000Z/dists/trixie-security/Release",
     "playwrightMcp": "https://registry.npmjs.org/@playwright/mcp/0.0.85",
     "openCode": "https://registry.npmjs.org/@opencode/cli/2.7.0",
-    "kimiCode": "https://code.kimi.com/kimi-code/binaries/2.11.1/manifest.json",
+    "kimiCode": "https://code.kimi.com/kimi-code/binaries/2.12.0/manifest.json",
     "antigravityCli": "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json",
     "cursorCli": "https://downloads.cursor.com/lab/2026.10.14-941492e/linux/x64/agent-cli-package.tar.gz"
   }

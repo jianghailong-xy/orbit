@@ -24,16 +24,23 @@
  *       refused in the chat; each handled twice does it once; with Translation off it goes as written.
  *   (15) with a model chosen for new sessions, they run on it; one that could not start is refused when it is saved, and one
  *       that no longer can is refused in the chat, with nothing else run in its place;
- *   (16) a session that starts is said at once, once, with what it runs on; a quote of that continues it, which says nothing more;
+ *   (16) a session that starts is said at once, once; a quote of that continues it, which says nothing more;
  *   (17) a turn that fails is answered in plain words, with or without a text of its own, never with its raw error; one the
  *       server sends again is said to be, and its last failure follows;
  *   (18) /switch makes the linked session the current one, also one that ended or was never in the chat, and gives it no turn;
- *       without a link, or with one that is unknown, in Trash or followed by a group, nothing is switched.
+ *       without a link, or with one that is unknown, in Trash, followed by a group or another member's private one, nothing is switched;
+ *   (19) a picture, alone or in a rich text, goes with the message that starts or continues a session, once however often it is
+ *       handled; one that cannot be fetched refuses the message whole and nothing of it is kept;
+ *   (20) /help and help are answered with what can be sent, and the current session stays; with more words, or help under a
+ *       quote or with a picture, they are a message like any other.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/dingtalk/dingtalk-direct.pg.spec.ts
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { uuidToBase62 } from '@orbit/shared';
@@ -43,7 +50,9 @@ import { startDeepSeekStub } from '../test-support/deepseek-stub';
 import { DINGTALK_DIRECT_REPLIES as SAYS, dingtalkSessionId } from './dingtalk-direct.service';
 import { DINGTALK_GROUP_REPLIES } from './dingtalk-group.service';
 import { DINGTALK_OWNER_REPLIES as OWNER } from './dingtalk-owner.service';
-import { directChat, until, type ChatAccount } from './test-support/direct-chat';
+import { DINGTALK_IMAGE_REFUSALS } from './dingtalk-images';
+import { DOWNLOAD_FILE_PATH } from './dingtalk-protocol';
+import { PNG, directChat, picture, richText, until, type ChatAccount } from './test-support/direct-chat';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
@@ -65,7 +74,9 @@ test('DingTalk: the owner starts and continues sessions by direct message, and a
   const alice = await chat.account('alice', null);
   const other = await chat.account('other');
   const third = await chat.account('third');
-  await chat.start({ DEEPSEEK_API_KEY: 'stub-key', DEEPSEEK_BASE_URL: translator.url });
+  const filesDir = await mkdtemp(path.join(tmpdir(), 'dingtalk-files-'));
+  t.after(() => rm(filesDir, { recursive: true, force: true }));
+  await chat.start({ ORBIT_DRIVE_DIR: filesDir, DEEPSEEK_API_KEY: 'stub-key', DEEPSEEK_BASE_URL: translator.url });
   const codes: string[] = [];
   const newCode = async (a: ChatAccount): Promise<string> => {
     const reply = await chat.settings(a, 'POST', undefined, '/connect-codes');
@@ -120,7 +131,7 @@ test('DingTalk: the owner starts and continues sessions by direct message, and a
       return { app, counts };
     };
     const before = await state();
-    for (const [text, o] of [['Fix the export bug', {}], ['/new Fix it', {}], ['yes', { quote: 'sent-unknown' }], ['hello', { staffId: null }]] as const) {
+    for (const [text, o] of [['Fix the export bug', {}], ['/new Fix it', {}], ['/help', {}], ['yes', { quote: 'sent-unknown' }], ['hello', { staffId: null }]] as const) {
       const at = fake.answersIn('chat-stranger').length;
       const row = await dm(alice, text, { staffId: 'staff-stranger', chat: 'chat-stranger', ...o });
       assert.deepEqual([row.decision, row.answer], ['ANSWER', OWNER.stranger], text);
@@ -341,7 +352,7 @@ test('DingTalk: the owner starts and continues sessions by direct message, and a
 
   await t.test('(12) no text, over the quota or switched off: no session; and no words or codes in the log', async () => {
     const before = await db.conversationTurn.count();
-    await nowhere(await dm(alice, '', { over: { msgtype: 'picture', text: undefined, content: { downloadCode: 'x' } } }), SAYS.unsupported, before);
+    await nowhere(await dm(alice, '', { over: { msgtype: 'audio', text: undefined, content: { downloadCode: 'x' } } }), SAYS.unsupported, before);
     const at = fake.requests.length;
     const quota = await dm(alice, '', { over: { text: undefined, errorCode: 20001 } });
     assert.equal(quota.decision, null);
@@ -522,18 +533,16 @@ test('DingTalk: the owner starts and continues sessions by direct message, and a
     assert.notEqual((await started('Unset again')).provider, key.slug);
   });
 
-  await t.test('(16) a session that starts is said at once, once, with what it runs on; a quote of that continues it', async () => {
+  await t.test('(16) a session that starts is said at once, once; a quote of that continues it', async () => {
     const n = await chat.account('nina');
-    const key = await chat.providerKey(n, 'nina');
-    const first = await dm(n, 'On the engine');
     const line = async (sessionId: string) => (await db.dingTalkOutbox.findMany({ where: { sessionId } })).map((r) => r.text);
-    assert.match((await line(first.sessionId!))[0], /^Started a new session on \S.*\. I'll reply here when it's done\.$/);
-
-    assert.equal((await chat.settings(n, 'PATCH', { newSessionModel: { engine: 'claude', provider: key.slug, model: 'glm-5.3' } })).status, 200);
-    const second = await dm(n, '/new On the key');
-    const words = SAYS.started('Key nina · glm-5.3');
+    const words = SAYS.started;
+    const first = await dm(n, 'The first one');
+    assert.deepEqual(await line(first.sessionId!), [words]);
+    const second = await dm(n, '/new The second one');
     assert.deepEqual(await line(second.sessionId!), [words]);
-    assert.equal(chat.started().filter((x) => x.includes(words) && x.includes('[Open in Orbit](')).length, 1);
+    const { title } = await db.session.findUniqueOrThrow({ where: { id: second.sessionId! } });
+    assert.equal(chat.started().filter((x) => x.includes(`**${title}**`) && x.includes(words) && x.includes('[Open in Orbit](')).length, 1);
     await again(n, second.msgId);
     assert.deepEqual(await line(second.sessionId!), [words], 'handled twice, it is said once');
 
@@ -641,5 +650,121 @@ test('DingTalk: the owner starts and continues sessions by direct message, and a
     ] as const) await nowhere(await dm(g, text), words, before);
     await age(g, 60);
     assert.equal((await dm(g, 'still here')).sessionId, ended);
+
+    // In a team, a private session is somebody's, and the bot does not know whose it may show; one the team shares, or the chat has, is fine.
+    const hidden = await elsewhere('private to a member');
+    await sql.query(`UPDATE account SET kind = 'TEAM', plan = 'TEAM' WHERE id = $1`, [g.ownerId]);
+    await nowhere(await dm(g, `/switch ${link(hidden)}`), SAYS.switchUnknown, before + 1);
+    await switchTo(`/switch ${link(live)}`, live);
+    await sql.query(`UPDATE session SET visibility = 'TEAM' WHERE id = $1`, [hidden]);
+    await switchTo(`/switch ${link(hidden)}`, hidden);
+  });
+
+  await t.test('(19) pictures go with the message, once; one that cannot be fetched refuses it whole', async () => {
+    const h = await chat.account('hana');
+    const kept = () => db.attachment.findMany({ where: { ownerId: h.ownerId }, orderBy: { createdAt: 'asc' } });
+    /** The opening one too, which no DingTalk message wrote. */
+    const everyTurn = (sessionId: string) => db.conversationTurn.findMany({ where: { sessionId }, orderBy: { seq: 'asc' } });
+    const turnOf = async (sessionId: string, n: number) => {
+      const turn = (await everyTurn(sessionId))[n];
+      return { content: turn.content, files: (await kept()).filter((f) => f.turnId === turn.id).map((f) => f.mimeType) };
+    };
+    const exchanges = () => fake.requestsTo(DOWNLOAD_FILE_PATH).length;
+    // Its own bytes say what it is, whatever it is served as.
+    for (const code of ['shot', 'second']) fake.files.set(code, { status: 200, contentType: 'application/octet-stream', body: PNG });
+
+    // A picture alone starts a session; handled again it is neither fetched nor kept again.
+    const alone = await dm(h, '', { over: picture('shot') });
+    assert.deepEqual([alone.decision, alone.answer], ['START', null]);
+    const sessionId = alone.sessionId!;
+    const [file, ...more] = await kept();
+    assert.equal(more.length, 0);
+    assert.deepEqual([file.sessionId, file.mimeType, file.fileName, file.sha256], [sessionId, 'image/png', 'image.png', createHash('sha256').update(PNG).digest('hex')]);
+    assert.deepEqual(await turnOf(sessionId, 0), { content: '', files: ['image/png'] });
+    assert.deepEqual(fake.requestsTo(DOWNLOAD_FILE_PATH).at(-1)!.body, { downloadCode: 'shot', robotCode: h.clientId });
+    const fetched = fake.requests.find((r) => r.path.startsWith('/files/shot'))!;
+    assert.deepEqual([fetched.method, fetched.token], ['GET', undefined], 'no token goes with the link');
+    const once = exchanges();
+    await again(h, alone.msgId);
+    assert.deepEqual([exchanges(), (await kept()).length, (await sessions(h)).length], [once, 1, 1]);
+
+    // Words with two pictures continue it. A worker that died after the first was kept, before the turn, fetches only the second.
+    const both = await dm(h, '', { over: richText({ text: 'Compare ' }, { image: 'shot' }, { text: 'with' }, { image: 'second' }) });
+    assert.deepEqual([both.decision, both.sessionId], ['CURRENT', sessionId]);
+    assert.deepEqual(await turnOf(sessionId, 1), { content: 'Compare with', files: ['image/png', 'image/png'] });
+    const { id: turnId } = (await everyTurn(sessionId))[1];
+    const [first, last] = (await kept()).filter((f) => f.turnId === turnId);
+    await db.attachment.delete({ where: { id: last.id } });
+    await db.attachment.update({ where: { id: first.id }, data: { turnId: null } });
+    await db.activity.deleteMany({ where: { actorId: h.ownerId, type: 'dingtalk.session.turn' } });
+    await db.conversationTurn.delete({ where: { id: turnId } });
+    const before = exchanges();
+    await again(h, both.msgId);
+    assert.equal(exchanges(), before + 1);
+    assert.deepEqual(await turnOf(sessionId, 1), { content: 'Compare with', files: ['image/png', 'image/png'] });
+
+    // Under a quote, and after /new with nothing else.
+    const quoted = await dm(h, '', { quote: await post(h, sessionId), over: picture('shot') });
+    assert.deepEqual([quoted.decision, quoted.sessionId], ['QUOTED', sessionId]);
+    assert.deepEqual(await turnOf(sessionId, 2), { content: '', files: ['image/png'] });
+    const { originalProcessQueryKey: _key, ...lost } = (quoted.payload as Record<string, unknown>);
+    assert.equal((await dm(h, '', { over: { ...picture('shot'), content: { ...(lost.content as object), isReplyMsg: true } } })).answer, SAYS.unknownQuote, 'a quote without an id is one all the same');
+    const fresh = await dm(h, '', { over: richText({ text: '/new' }, { image: 'shot' }) });
+    assert.equal(fresh.decision, 'START');
+    assert.notEqual(fresh.sessionId, sessionId);
+    assert.deepEqual(await turnOf(fresh.sessionId!, 0), { content: '', files: ['image/png'] });
+
+    // Refused whole: nothing is started, sent or kept, not even the picture that did arrive.
+    await age(h, 60);
+    const state = async () => [(await sessions(h)).length, await db.conversationTurn.count(), (await kept()).length];
+    const now = await state();
+    fake.files.set('big', { status: 200, contentType: 'image/png', body: Buffer.alloc(25 * 1024 * 1024 + 1) });
+    fake.files.set('empty', { status: 200, contentType: 'image/png', body: '' });
+    fake.files.set('gone', { status: 403, contentType: 'application/xml', body: '<Error/>' });
+    fake.files.set('moved', { status: 302, location: fake.webhook('elsewhere'), body: '' });
+    fake.files.set('inside', { link: 'https://127.0.0.1:1/secret' });
+    fake.files.set('metadata', { link: 'http://169.254.169.254/latest?Signature=signed-link' });
+    fake.files.set('local', { link: 'file:///etc/passwd' });
+    const { failed, tooLarge, empty, tooMany } = DINGTALK_IMAGE_REFUSALS;
+    for (const [code, why] of [
+      ['big', tooLarge], ['empty', empty], ['expired', failed], ['gone', failed], ['moved', failed], ['inside', failed], ['metadata', failed], ['local', failed],
+    ] as const) {
+      const sent = await dm(h, '', { over: richText({ image: 'shot' }, { image: code }) });
+      assert.deepEqual([sent.answer, said(h)], [SAYS.notSent(why), SAYS.notSent(why)], code);
+      const started = await dm(h, '', { over: richText({ text: '/new look' }, { image: 'shot' }, { image: code }) });
+      assert.equal(started.answer, SAYS.notStarted(why), code);
+      assert.equal(await db.dingTalkThread.count({ where: { sessionId: started.sessionId! } }), 0);
+      assert.deepEqual(await state(), now, code);
+    }
+    assert.equal(fake.answersIn('elsewhere').length, 0, 'a redirect is not followed');
+    const calls = exchanges();
+    assert.equal((await dm(h, '', { over: richText(...Array.from({ length: 10 }, () => ({ image: 'shot' }))) })).answer, SAYS.notSent(tooMany));
+    assert.equal(exchanges(), calls, 'none of too many is fetched');
+    assert.deepEqual(await readdir(path.join(filesDir, 'tmp')), [], 'no temporary file is left');
+    const logs = chat.logs();
+    for (const words of ['signed-link', ...fake.credentials]) assert.ok(!logs.includes(words), 'the log has a link or a credential');
+  });
+
+  await t.test('(20) /help says what can be sent, and changes nothing', async () => {
+    const k = await chat.account('iris');
+    const before = await db.conversationTurn.count();
+    await nowhere(await dm(k, '/help'), SAYS.help, before);
+    assert.equal((await sessions(k)).length, 0, 'no session was started');
+
+    const current = (await dm(k, 'Something to do')).sessionId!;
+    const key = await post(k, current);
+    const turnsNow = await db.conversationTurn.count();
+    for (const [text, o] of [['/Help', {}], ['Help', {}], ['/help', { quote: key }], ['/help', { quote: 'sent-unknown' }]] as const) {
+      await nowhere(await dm(k, text, o), SAYS.help, turnsNow);
+    }
+    assert.equal(said(k), SAYS.help);
+
+    for (const [text, o] of [['help me fix it', {}], ['/help me fix it', {}], ['//help', {}], ['help', { quote: key }]] as const) {
+      assert.equal((await dm(k, text, o)).sessionId, current, text);
+    }
+    assert.deepEqual((await turns(current)).map((x) => x.content), ['help me fix it', '/help me fix it', '//help', 'help']);
+    fake.files.set('asked', { status: 200, contentType: 'image/png', body: PNG });
+    assert.equal((await dm(k, '', { over: richText({ text: 'help' }, { image: 'asked' }) })).sessionId, current, 'a picture asks for more than the list');
+    assert.equal((await sessions(k)).length, 1);
   });
 });

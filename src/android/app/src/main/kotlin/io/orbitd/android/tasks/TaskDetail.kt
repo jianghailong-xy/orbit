@@ -401,7 +401,7 @@ internal fun TaskDetail(app: OrbitApplication, handle: SessionHandle, id: String
                     is TaskActivityItem.Run -> RunRow(entry.session, task, data, open) { sheet = "why:${entry.session.text("id")}" }
                     is TaskActivityItem.Comment -> CommentRow(entry.comment, link)
                     else -> Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(TaskDetailLogic.activityText(entry, l10n).orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        Text(TaskDetailLogic.activityText(entry, l10n, accounts.reader).orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                         entry.at?.let { TaskTime.relative(it, l10n = l10n) }?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = muted) }
                     }
                 }
@@ -575,7 +575,7 @@ internal fun TaskDetail(app: OrbitApplication, handle: SessionHandle, id: String
                     }
                     is TaskActivityItem.Comment -> CommentRow(entry.comment, link)
                     else -> Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(TaskDetailLogic.activityText(entry, l10n).orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        Text(TaskDetailLogic.activityText(entry, l10n, accounts.reader).orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                         entry.at?.let { TaskTime.relative(it, l10n = l10n) }?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = muted) }
                     }
                 }
@@ -1010,6 +1010,7 @@ private fun NowSection(task: JsonObject, run: JsonObject, data: TaskDetailData, 
 @Composable
 private fun EvidenceSection(task: JsonObject, row: JsonObject, details: () -> Unit) {
     val l10n = LocalOrbitL10n.current
+    val reader = LocalAccounts.current.reader
     val detailWords = TaskDetailWords(l10n)
     val (label, accepted) = TaskDetailLogic.evidenceOutcome(row, l10n)
     val tint = when (accepted) { true -> LocalOrbitColors.current.success; false -> LocalOrbitColors.current.needsYou; null -> MaterialTheme.colorScheme.onSurfaceVariant }
@@ -1017,7 +1018,7 @@ private fun EvidenceSection(task: JsonObject, row: JsonObject, details: () -> Un
     Column(Modifier.fillMaxWidth().testTag("task-evidence"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(buildAnnotatedString {
             withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = tint)) { append((if (accepted == true) "✓ " else "") + label) }
-            append(" " + TaskDetailLogic.evidenceDecidedLine(row, { iso -> iso?.let { TaskTime.relative(it, l10n = l10n) }.orEmpty() }, l10n))
+            append(" " + TaskDetailLogic.evidenceDecidedLine(row, { iso -> iso?.let { TaskTime.relative(it, l10n = l10n) }.orEmpty() }, l10n, reader))
         }, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         row.obj("decision")?.takeIf { it.text("decision") == "SEND_BACK" }?.text("note")?.takeIf { it.isNotEmpty() }?.let {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {

@@ -522,10 +522,8 @@ object OwnerRequests {
      * theirs. */
     fun byAnother(request: OwnerRequest, reader: TeamAccounts.Reader?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? {
         val id = request.resolvedByUserId
-        if (request.state == "EXPIRED" || id == null || reader == null || reader.isYou(id)) return null
-        val members = reader.members ?: return l10n.t(Sessions.ownerRequestByAnotherMember)
-        return members.member(id)?.let { l10n.t(Sessions.ownerRequestByMember, mapOf("name" to it.shownName)) }
-            ?: l10n.t(Sessions.ownerRequestByFormerMember)
+        if (request.state == "EXPIRED" || id == null) return null
+        return reader?.decidedBy(id, l10n)?.let { l10n.t(Sessions.ownerRequestByMember, mapOf("name" to it)) }
     }
 
     fun endedBy(request: OwnerRequest, reader: TeamAccounts.Reader?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? = when {
@@ -563,9 +561,10 @@ object OwnerRequests {
         return grant.endReason == "RUNNER_DELETED" || !grant.removalNote.isNullOrBlank()
     }
 
-    /** Where a delivered key stands now (design §6): in, being removed, or gone and why. */
+    /** Where a delivered key stands now (design §6): in, being removed, or gone and why. The grant keeps nobody's name, so a team's
+     * [reader] is told a member revoked it. */
     fun grantLine(grant: OwnerRequestSecretGrant, runner: String, now: Instant, zone: ZoneId = ZoneId.systemDefault(),
-        l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? {
+        l10n: OrbitL10n = OrbitL10n(UiLanguage.EN), reader: TeamAccounts.Reader? = null): String? {
         fun at(iso: String?) = iso?.let { OwnerReview.receiptTime(it, now, zone) }.orEmpty()
         return when (grant.state) {
             "ACTIVE" -> l10n.t(if ((grant.keyCount ?: 1) > 1) Sessions.ownerRequestGrantKeysIn else Sessions.ownerRequestGrantKeyIn,
@@ -577,7 +576,9 @@ object OwnerRequests {
                 val note = grant.removalNote
                 if (note != null && note.startsWith("Removal unconfirmed")) note
                 else {
-                    val why = l10n.t(grant.endReason?.let(grantEndings::get) ?: Sessions.ownerRequestGrantRemoved)
+                    val why = reader?.takeIf { grant.endReason == "REVOKED" }?.decidedBy(null, l10n)
+                        ?.let { l10n.t(Sessions.ownerRequestGrantRevokedByMember, mapOf("name" to it)) }
+                        ?: l10n.t(grant.endReason?.let(grantEndings::get) ?: Sessions.ownerRequestGrantRemoved)
                     if (!note.isNullOrEmpty()) l10n.t(Sessions.ownerRequestGrantRemovedNote, mapOf("reason" to why, "note" to note)) else why
                 }
             }

@@ -123,6 +123,8 @@ public struct RecordedOwnerDecision: Codable, Equatable, Sendable, Identifiable 
     public let reviewRecordId: String?
     /// The owner's answers to that review's questions; empty when it asked none.
     public let answers: [OwnerConfirmationAnswer]
+    /// Who decided.
+    public var decidedById: String? = nil
 
     public init(id: String, decision: OwnerDecision, note: String? = nil, decidedAt: String,
                 decidedByType: String? = nil, requestId: String? = nil, sessionId: String? = nil,
@@ -145,7 +147,7 @@ public struct RecordedOwnerDecision: Codable, Equatable, Sendable, Identifiable 
 
     private enum CodingKeys: String, CodingKey {
         case id, decision, note, decidedAt, decidedByType, requestId, sessionId, report
-        case review, reviewStateAtDecision, reviewRecordId, answers
+        case review, reviewStateAtDecision, reviewRecordId, answers, decidedById
     }
 
     /// The review's fields are best-effort, as the card's are: a receipt is drawn from the decision,
@@ -164,6 +166,7 @@ public struct RecordedOwnerDecision: Codable, Equatable, Sendable, Identifiable 
         reviewStateAtDecision = try? box.decodeIfPresent(String.self, forKey: .reviewStateAtDecision)
         reviewRecordId = try? box.decodeIfPresent(String.self, forKey: .reviewRecordId)
         answers = (try? box.decodeIfPresent([OwnerConfirmationAnswer].self, forKey: .answers)) ?? []
+        decidedById = (try? box.decodeIfPresent(String.self, forKey: .decidedById)) ?? nil
     }
 }
 
@@ -781,12 +784,24 @@ public enum OwnerConfirmations {
         public var sentBackByReviewer: String { l10n.t(OrbitL10n.Projects.confirmReviewSentBack) }
         public var reviewEvidence: String { l10n.t(OrbitL10n.Projects.taskEvidenceTitle) }
         public var answersSentWithConfirm: String { l10n.t(OrbitL10n.Projects.confirmReviewAnswersSent) }
-        public var yourAnswers: String { l10n.t(OrbitL10n.Projects.confirmReviewYourAnswers) }
-        public var answerNotShown: String { l10n.t(OrbitL10n.Projects.confirmReviewAnswerNotShown) }
+        public var yourAnswers: String { answers(by: nil) }
+        public func answers(by name: String?) -> String {
+            l10n.decided(OrbitL10n.Projects.confirmReviewYourAnswers, OrbitL10n.Projects.confirmReviewMemberAnswers, by: name)
+        }
+        public var answerNotShown: String { answerNotShown(to: nil) }
+        public func answerNotShown(to name: String?) -> String {
+            l10n.decided(OrbitL10n.Projects.confirmReviewAnswerNotShown, OrbitL10n.Projects.confirmReviewAnswerNotShownToMember, by: name)
+        }
         public var beforeReview: String { l10n.t(OrbitL10n.Projects.confirmReviewBefore) }
         public var reviewRequested: String { l10n.t(OrbitL10n.Projects.confirmReviewRequested) }
-        public var youConfirmed: String { l10n.t(OrbitL10n.Projects.confirmReviewYouConfirmed) }
-        public var answersSentToReviewer: String { l10n.t(OrbitL10n.Projects.confirmReviewAnswersToReviewer) }
+        public var youConfirmed: String { confirmed(by: nil) }
+        public func confirmed(by name: String?) -> String {
+            l10n.decided(OrbitL10n.Projects.confirmReviewYouConfirmed, OrbitL10n.Projects.confirmReviewMemberConfirmed, by: name)
+        }
+        public var answersSentToReviewer: String { answersSentToReviewer(by: nil) }
+        public func answersSentToReviewer(by name: String?) -> String {
+            l10n.decided(OrbitL10n.Projects.confirmReviewAnswersToReviewer, OrbitL10n.Projects.confirmReviewMemberAnswersToReviewer, by: name)
+        }
         public var reviewerWasTold: String { l10n.t(OrbitL10n.Projects.confirmReviewerWasTold) }
         public var openTaskSession: String { l10n.t(OrbitL10n.Sessions.approvalOpenTaskSession) }
     }
@@ -930,8 +945,13 @@ public enum OwnerConfirmations {
     /// and not a contract between the two ends — and a moment this client cannot read is left out
     /// rather than rendered as a dangling separator.
     public static func receiptLine(_ decided: RecordedOwnerDecision, time: String?,
-                                   l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+                                   l10n: OrbitL10n = OrbitL10n(.en), reader: TeamAccounts.Reader? = nil) -> String {
         let confirmed = decided.decision == .confirm
+        if let name = reader?.decidedBy(decided.decidedById, l10n: l10n) {
+            return l10n.t(confirmed ? OrbitL10n.Projects.confirmTaskConfirmedByMember
+                                    : OrbitL10n.Projects.confirmTaskSentBackByMember,
+                          ["name": .text(name), "time": .text(time ?? decided.decidedAt)])
+        }
         guard let time else {
             return l10n.t(confirmed ? OrbitL10n.Projects.confirmTaskConfirmedByYouUntimed
                                     : OrbitL10n.Projects.confirmTaskSentBackByYouUntimed)

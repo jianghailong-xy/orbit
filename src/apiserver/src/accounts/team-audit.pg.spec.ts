@@ -112,6 +112,14 @@ test("a team's audit log: one entry for each change, by the person who made it, 
     await adds(admin, done(admin, 'PATCH', '/account', { name: `Pier ${RUN}` }), ['MEMBERS', new RegExp(`^renamed the team from “Harbor ${RUN}” to “Pier ${RUN}”$`)]);
     const { id } = await invited(admin, `late-${RUN}@tenant-isolation.invalid`, 'VIEWER');
     await adds(owner, done(owner, 'DELETE', `/account/invites/${id}`), ['MEMBERS', /^withdrew the invitation to late-/]);
+    const link = (await adds(admin, done(admin, 'POST', '/account/join-link', {}), ['MEMBERS', /^made a link by which people ask to join$/])).json.link as string;
+    await adds(admin, done(admin, 'POST', '/account/join-link', {}));
+    for (const [name, answer, told] of [['ivy', 'approve', /^let Tenant ivy in as a viewer$/], ['jo', 'decline', /^declined Tenant jo, who asked to join$/]] as const) {
+      const asker = await account(name, 'MEMBER');
+      const { request } = (await adds(admin, done(asker, 'POST', '/accounts/join', { token: link.split('#')[1] }))).json;
+      await adds(admin, done(admin, 'POST', `/account/join-requests/${request.id}/${answer}`, answer === 'approve' ? { role: 'VIEWER' } : undefined), ['MEMBERS', told]);
+    }
+    await adds(owner, done(owner, 'DELETE', '/account/join-link'), ['MEMBERS', /^turned off the team's link$/]);
     const casey = await joins('casey', 'MEMBER', admin);
     await adds(admin, done(admin, 'PATCH', `/account/members/${casey.userId}`, { role: 'VIEWER' }), ['MEMBERS', /^made Tenant casey a viewer, who was a member$/]);
     // Asked for what they are already: nothing changed, and nothing is said.

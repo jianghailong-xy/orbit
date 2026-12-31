@@ -193,6 +193,12 @@ export function batchDecidedAt(batch: CrossingBatch): string | null {
   );
 }
 
+/** Who gave the latest decision in the batch. */
+export function batchDecidedBy(batch: CrossingBatch): string | null {
+  const at = batchDecidedAt(batch);
+  return batch.rows.find((row) => at && row.decidedAt === at)?.decidedByUserId ?? null;
+}
+
 // ── copy ────────────────────────────────────────────────────────────────────────────────────────
 
 /** The card's question. `target` names the project the moves go into when it is not this
@@ -366,8 +372,15 @@ export function receiptVerdict(
   at: string,
   t: TranslateFn = englishT,
   language: UiLanguage = 'en',
+  /** The member who answered, or null when the reader did. */
+  name: string | null = null,
 ): string {
   const time = crossingReceiptClock(at, language);
+  if (name) {
+    if (verdict === 'APPROVED') return t('projects.criteriaDecisionApprovedByMember', { name, time });
+    if (verdict === 'REFUSED') return t('projects.criteriaDecisionRefusedByMember', { name, time });
+    return t('projects.crossingAnsweredByMember', { name, time });
+  }
   if (verdict === 'APPROVED') return t('projects.criteriaDecisionApprovedByYou', { time });
   if (verdict === 'REFUSED') return t('projects.criteriaDecisionRefusedByYou', { time });
   return t('projects.crossingAnsweredByYou', { time });

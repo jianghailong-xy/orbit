@@ -376,8 +376,9 @@ migration 2370); `feishu_app.owner_open_id` belongs to personal accounts only.
    agent 会被告知回复的是哪条消息：投递时在主人的话之后附 `<orbit-replied-to>`，引用被回复的回答或提醒卡的开头（至多 1000 字，
    `feishu/feishu-quoted-message.ts`，迁移 2378）；回执没有可引用的内容，不附。
 2. **私聊里的新消息**（不是回复）：在默认 workspace 开新会话。机器人回复这条消息，发回执
-   `Started · <title>`，下一行写用的 key 和模型（`Running on <key> · <model>`），不写 workspace 名，此后这条消息链就对应 S。没设默认 workspace 时回一张卡让主人选，选完记住。
-3. **命令**（英文、整句匹配；`/group` 见 §8.5，作为回复发送）：`help`、`status`（等我处理的会话与 owner item，每条带 Open）、`disconnect`；
+   `Started · <title>`，不写用的 key、模型和 workspace 名，此后这条消息链就对应 S。没设默认 workspace 时回一张卡让主人选，选完记住。
+3. **命令**（英文、整句匹配；`/group` 见 §8.5，作为回复发送；`/switch` 见本节末）：`help`、`status`（等我处理的会话与 owner item，每条带 Open）、`disconnect`；
+   `/help`、`/status` 与不带斜杠的写法相同（2026-12-31，所有者要求）。作为回复发送时只有 `/help` 仍是命令，其余进会话。
    绑定码本身也算一条命令。
 4. **图片、文件、语音、视频和富文本**：文字作为消息，文件下载后作为这条消息的附件（`feishu/feishu-attachments.ts`），只发文件也算一条消息。
    群里 @机器人 的富文本同样处理。附件 id 由消息和文件 key 推出，同一事件处理两次不会存两份。单个文件上限 25 MB；
@@ -396,6 +397,14 @@ migration 2370); `feishu_app.owner_open_id` belongs to personal accounts only.
 - 幂等：turn 的 clientTurnId 由 appId 与 event_id 派生（`feishuTurnKey`：`feishu:` 前缀加派生 UUID；裸的派生 UUID 是 Orbit 自己写的 turn 的键，见 orbit-authored-turn.ts），新会话的 id 由 appId 与 message_id 派生，同一事件再处理找到第一次写的行；
   回执的飞书 uuid 由被回复的 message_id 与用途派生。每个新 turn / 新会话写一行 `activity`（`credential_kind = FEISHU`，
   payload 带 appId、open_id、message_id），0499 把 `activity_credential_chk` 放宽到 FEISHU。
+
+`/switch <会话链接>`（2026-12-31，所有者要求，与钉钉一致）：作为新消息发送，这条消息的链就归链接所指的会话，机器人回会话标题和怎么继续；
+回复这条消息或机器人的回答，就是该会话的一轮，会话接下来的回答也发到这里。
+
+- 与钉钉不同，飞书私聊没有「当前会话」：之后直接发的新消息仍开新会话。
+- 链接可用 base62 或 UUID。会话须属于本账号、不在 Trash、workspace 可见，团队里还须对发送者可见；否则一律回「找不到」。已结束的会话由下一条回复恢复。
+- 作为回复发送时不受理：那条链已属于别的会话，一条链只归一个会话。
+- 链已写就不再写，`activity`（`feishu.session.switched`）只随第一次写链记录，事件重放得到同一条链、同一句回答。
 
 ### 7.4 卡片按钮
 
@@ -561,7 +570,24 @@ migration 2370); `feishu_app.owner_open_id` belongs to personal accounts only.
   那一轮在私聊里答。
 - **谁能用**：默认只有主人（允许名单里只有主人的 open_id）。在群里发 `@<bot> connect` 会打开确认页，页面只问谁可以下达指令，会话、
   工作区与权限模式不变。团队应用里只有 ADMIN 能建，且会话须对发送者可见。
+- **用自己的话要求**（2026-12-31，所有者要求）：主人在私聊里对会话说「建个群跟进这个事情」，由该会话的 agent 调用
+  `chat_group_create`（`orbit chat-group create`，`POST /runner/chat-group`）建群，与 `/group` 是同一个 `makeGroup`。没有关键词匹配。
+  服务端只认**正在回答的这一轮**：由轮次的 `clientTurnId`（开场则由会话 id）反查收件箱里的那条私聊消息，发送者须是现在的主人（团队应用里是
+  成员，仍需 ADMIN）。群里的话、别人的私聊、Orbit 客户端里的话、其他会话与后台任务的唤醒都不算，回 403 `CHAT_GROUP_NOT_ASKED`；同一轮里
+  混入了外部人员的话也不算。幂等键就是那条消息，重复调用得到同一个群。
+- **建群时正在跑的那一轮**在它被问的地方回答，不进新群：`registerFeishuReply` 把在该轮送达之后才建的群排在其他链之后；下一轮起进群。
 - 会话进了 Trash 或被删除：群里回答「没有发送」，不会变成新开会话的群。一个会话已有启用中的群时不再建第二个。
+
+### 8.6 `@<bot> /switch <会话链接>`：让已接入的群改为跟进一个会话（2026-12-31，所有者要求，与钉钉一致）
+
+- **谁能用**：机器人的主人；团队应用里是 ADMIN，且会话须对其可见（同 §7.3 的 `/switch`）。只在已确认、启用中的群里有效，使用应用设置的开放群（§14.2）不行。
+- **效果**：路由行的 `session_id`、workspace 与权限模式改为该会话的，允许名单重置为只有切换的人；此后与 §8.5 的群完全一样，放开给别人仍用 `@<bot> connect`。
+  机器人在群里发会话标题和说明，这条消息是该会话的链，所以之后的回答进群。
+- **切走之后**：原来跟进的会话，后续回答不再发到这个群（§7.5 记为放弃，仍在 Orbit 里）。原来「每单一个话题」的群，旧话题的会话已在进行的回答照常发回话题，
+  但话题里新的 @ 归新会话。
+- **一个会话一个群**：已有启用中的群跟进该会话时拒绝。
+- **回到每单一个话题**：在 Orbit 里移除这个群，再重新 `connect`；`connect` 本身不改变群跟进的会话（§8.5）。
+- **只切一次**：`activity`（`feishu.group.switched`）的 id 由消息派生，与路由在同一事务里写；事件重放看到它就不再改路由，只用同一 `uuid` 再说一遍。
 
 ### 8.4 与 tea-cli 派发器的关系
 

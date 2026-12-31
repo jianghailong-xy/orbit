@@ -6,12 +6,17 @@ import {
   ENGINE_CLI_NAMES,
   isAccountEngine,
   isOpenCodeFreeModelId,
+  NO_LOGIN_HERE_KEYS,
+  noLoginHereOf,
+  noLoginHereText,
+  type NoLoginWhy,
   openCodeKeyOf,
   type PlanUsageSnapshot,
   type RunnerEngineAccount,
   type RunnerEngineHealth,
 } from '@orbit/shared';
 import type { Prisma } from '@prisma/client';
+import { withErrorKey } from '../common/human-error';
 import { isLoginEngine, LOGIN_ENGINES, sanitizeRunnerEngines } from '../common/runner-engines';
 import { DEFAULT_ACCOUNT, envOutranksLogin, type AccountRunner } from './account';
 
@@ -211,19 +216,17 @@ export const NO_LOGIN_HERE = 'NO_LOGIN_HERE';
 
 /** Dispatch's refusal, which puts a session back to wait (custom-provider.ts credentialHoldMessage). */
 export function noLoginRefusal(message: string): BadRequestException {
-  return new BadRequestException({ code: NO_LOGIN_HERE, message });
+  const named = noLoginHereOf(message);
+  const body = { code: NO_LOGIN_HERE, message };
+  return new BadRequestException(named ? withErrorKey(body, NO_LOGIN_HERE_KEYS[named.why], { engine: named.engine }) : body);
 }
 
-const RULE = 'on this runner. A session runs only on a login of the member who asked for it';
+/**
+ * The pattern every such sentence matches (queue/hold-notice.ts, SQL LIKE), the ones already stored included. The
+ * sentences are the English catalogue's (shared noLoginHere.ts): changing their opening there needs the old one matched here too.
+ */
+export const NO_LOGIN_HERE_ERROR_LIKE =
+  'Not signed in to % on this runner. A session runs only on a login of the member who asked for it, %';
 
-/** The pattern every such sentence matches (queue/hold-notice.ts, SQL LIKE). */
-export const NO_LOGIN_HERE_ERROR_LIKE = `Not signed in to % ${RULE}, %`;
-
-function noLoginMessage(engine: string, why: 'NOT_THEIRS' | 'NOBODY_ASKED' | 'MEMBERS_OWN'): string {
-  const rest = {
-    NOT_THEIRS: "never on another member's. It starts once they sign in on the runner's page, or with one of the team's keys.",
-    NOBODY_ASKED: "and nobody asked for this one. It starts with one of the team's keys.",
-    MEMBERS_OWN: "and this runner is another member's own. It starts with one of the team's keys, or on another machine.",
-  }[why];
-  return `Not signed in to ${ENGINE_CLI_NAMES[engine as AgentProvider] ?? engine} ${RULE}, ${rest}`;
-}
+const noLoginMessage = (engine: string, why: NoLoginWhy): string =>
+  noLoginHereText(ENGINE_CLI_NAMES[engine as AgentProvider] ?? engine, why);

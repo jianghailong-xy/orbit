@@ -1,6 +1,7 @@
 package io.orbitd.android.management
 
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import io.orbitd.android.MainActivity
@@ -18,8 +19,12 @@ import io.orbitd.android.core.net.ApiResponse
 import io.orbitd.android.core.net.HttpMethod
 import io.orbitd.android.core.net.ServerAddress
 import io.orbitd.android.core.protocol.Wire
+import io.orbitd.android.core.teams.AccountRole
 import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.OrbitRoute
+import io.orbitd.android.teams.AccountsState
+import io.orbitd.android.teams.LocalAccounts
+import io.orbitd.android.teams.accountsAs
 import io.orbitd.android.ui.OrbitTheme
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
@@ -99,11 +104,11 @@ class SandboxesSettingsTest {
         }
     }
 
-    private fun open(api: StubApi, page: String?, driveStorage: String? = null, opened: MutableList<OrbitRoute> = mutableListOf()) {
+    private fun open(api: StubApi, page: String?, driveStorage: String? = null, accounts: AccountsState = AccountsState(), opened: MutableList<OrbitRoute> = mutableListOf()) {
         val management = ManagementApi(api, signedIn())
         compose.activityRule.scenario.onActivity { activity ->
             activity.setContent {
-                OrbitTheme {
+                CompositionLocalProvider(LocalAccounts provides accounts) { OrbitTheme {
                     SettingsScreen(
                         management,
                         OrbitRoute(Destination.SETTINGS, page),
@@ -118,7 +123,7 @@ class SandboxesSettingsTest {
                         about = {},
                         driveStorage = driveStorage,
                     )
-                }
+                } }
             }
         }
     }
@@ -188,6 +193,27 @@ class SandboxesSettingsTest {
         compose.onAllNodesWithText(AccountSandboxes.TITLE).assertCountEquals(0)
         compose.onAllNodesWithText(SETTINGS_RESOURCES).assertCountEquals(0)
     }
+
+    /** Stopping and deleting a sandbox need a MEMBER of the team (apiserver auth/team-role-cases.ts). */
+    private fun actionsAs(role: AccountRole?): Pair<Int, Int> {
+        open(StubApi(capture()), page = "sandboxes", accounts = accountsAs(role))
+        compose.waitUntil(60_000) {
+            compose.onAllNodesWithText("Run the apiserver pg specs for the canary fix").fetchSemanticsNodes().isNotEmpty()
+        }
+        val stops = compose.onAllNodesWithText("Stop").fetchSemanticsNodes().size
+        compose.onNodeWithTag("sandboxes-all-toggle").performScrollTo().performClick()
+        compose.waitUntil(60_000) {
+            compose.onAllNodesWithText("Cancelled: stopped by an agent", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        return stops to compose.onAllNodes(hasContentDescription("More for", substring = true)).fetchSemanticsNodes().size
+    }
+
+    @Test fun aMemberStopsAndDeletesATeamsSandboxes() {
+        val (stops, menus) = actionsAs(AccountRole.MEMBER)
+        assertTrue("Stop: $stops, menus: $menus", stops > 0 && menus > 0)
+    }
+
+    @Test fun aViewerIsOfferedNeitherStopNorDelete() = assertEquals(0 to 0, actionsAs(AccountRole.VIEWER))
 
     @Test fun sandboxesPageRendersHeroActiveRowsHistoryAndConfirmations() {
         val cap = capture()

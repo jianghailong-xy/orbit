@@ -2,6 +2,7 @@ import '../src/components/ui/root.css';
 import '../src/components/ui/reset.css';
 import '../src/index.css';
 import '../src/components/ui/foundation.css';
+import { MemoryRouter } from 'react-router-dom';
 import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -53,7 +54,7 @@ function Reviews() {
     <output data-testid="decisions">{JSON.stringify(decisions)}</output>
     <ApprovalPanel approval={background} active onDecide={decide} />
     <ApprovalPanel approval={question} onDecide={decide} />
-    <CoordinatorQuestionCard projectId="review-project" row={coordinatorQuestion} now={Date.parse('2026-10-04T00:01:00.000Z')} />
+    <MemoryRouter><CoordinatorQuestionCard projectId="review-project" row={coordinatorQuestion} now={Date.parse('2026-10-04T00:01:00.000Z')} /></MemoryRouter>
     <ApprovalPanel approval={plan} active onDecide={decide} />
     </main>
   </AppRoot>;
