@@ -220,7 +220,9 @@ function Entry({ entry }: { entry: BillingEntryView }) {
     ? t('settings.billingEntryGrant')
     : entry.kind === 'ADJUSTMENT'
       ? t('settings.billingEntryAdjustment')
-      : t(adds ? 'settings.billingEntryCorrection' : 'settings.billingEntryCharge');
+      : entry.kind === 'MODEL'
+        ? t('settings.billingEntryModel')
+        : t(adds ? 'settings.billingEntryCorrection' : 'settings.billingEntryCharge');
   const detail = entry.kind === 'CHARGE'
     ? entry.coreHours !== null && t('settings.billingEntryHours', { hours: coreHoursNumber(Math.abs(entry.coreHours), locale) })
     : entry.reason;

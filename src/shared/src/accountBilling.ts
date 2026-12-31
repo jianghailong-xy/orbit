@@ -57,7 +57,8 @@ export interface AccountBillingView {
 /** One change to the balance, as an owner reads it. */
 export interface BillingEntryView {
   id: string;
-  kind: 'GRANT' | 'CHARGE' | 'ADJUSTMENT';
+  /** MODEL is a day's use of Orbit models (orbit-models-design.md §6.2). */
+  kind: 'GRANT' | 'CHARGE' | 'ADJUSTMENT' | 'MODEL';
   /** The day it is for: a charge's is the day whose usage it is, not the one it was written on. */
   at: string;
   currency: 'USD' | 'CNY';

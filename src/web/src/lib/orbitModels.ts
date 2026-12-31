@@ -2,7 +2,7 @@ import {
   AgentProvider,
   ORBIT_MODEL_PRICES,
   ORBIT_MODELS_CREDIT_USD,
-  ORBIT_MODELS_FREE_REFUSALS,
+  ORBIT_MODELS_STOP_CODES,
   orbitModel,
   type createTranslator,
   type OrbitModel,
@@ -71,7 +71,7 @@ export function orbitModelPrice(model: string, t: TranslateFn): string | null {
 export const orbitModelLabel = (model: string, fallback: string, t: TranslateFn): string =>
   t('sessions.orbitModelLabel', { model: orbitModel(model)?.label ?? fallback });
 
-const STOP_CODES: ReadonlySet<unknown> = new Set(Object.values(ORBIT_MODELS_FREE_REFUSALS));
+const STOP_CODES: ReadonlySet<unknown> = new Set(ORBIT_MODELS_STOP_CODES);
 
 /** Whether a failure's code is Orbit's own models stopping the turn. */
 export const isOrbitModelsStop = (code: unknown): code is OrbitModelsStopCode => STOP_CODES.has(code);

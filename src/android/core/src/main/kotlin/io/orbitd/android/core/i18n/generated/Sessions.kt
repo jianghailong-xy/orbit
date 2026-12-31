@@ -3031,6 +3031,10 @@ object Sessions {
     const val orbitStopHeldBody = "sessions.orbitStopHeldBody"
     const val orbitStopDailyTitle = "sessions.orbitStopDailyTitle"
     const val orbitStopDailyBody = "sessions.orbitStopDailyBody"
+    const val orbitStopBalanceTitle = "sessions.orbitStopBalanceTitle"
+    const val orbitStopBalanceBody = "sessions.orbitStopBalanceBody"
+    const val orbitStopLimitTitle = "sessions.orbitStopLimitTitle"
+    const val orbitStopLimitBody = "sessions.orbitStopLimitBody"
     const val connectModelTitle = "sessions.connectModelTitle"
     const val connectModelSignInGroup = "sessions.connectModelSignInGroup"
     const val connectModelKeyGroup = "sessions.connectModelKeyGroup"
@@ -6390,6 +6394,10 @@ private fun putSessionsEn30(m: MutableMap<String, List<Node>>) {
     m["sessions.orbitStopHeldBody"] = listOf(Node.Text("The agent stopped and its work so far is kept. Send a message when that work finishes, or connect your own model."))
     m["sessions.orbitStopDailyTitle"] = listOf(Node.Text("Orbit's free use has reached its limit for today"))
     m["sessions.orbitStopDailyBody"] = listOf(Node.Text("The limit is for everyone's free use together. The agent stopped and its work so far is kept. Send a message after 00:00 UTC, or connect your own model."))
+    m["sessions.orbitStopBalanceTitle"] = listOf(Node.Text("Your balance is too low for Orbit's models"))
+    m["sessions.orbitStopBalanceBody"] = listOf(Node.Text("The agent stopped and its work so far is kept. Send a message once money is added, or connect your own model."))
+    m["sessions.orbitStopLimitTitle"] = listOf(Node.Text("Orbit's models have reached your monthly limit"))
+    m["sessions.orbitStopLimitBody"] = listOf(Node.Text("The agent stopped and its work so far is kept. Send a message once an owner raises the limit or a new month starts, or connect your own model."))
     m["sessions.connectModelTitle"] = listOf(Node.Text("Connect a model"))
     m["sessions.connectModelSignInGroup"] = listOf(Node.Text("Sign in on this machine"))
     m["sessions.connectModelKeyGroup"] = listOf(Node.Text("Or use a key"))
@@ -6459,13 +6467,13 @@ private fun putSessionsEn30(m: MutableMap<String, List<Node>>) {
     m["sessions.agentToolsSecPermission"] = listOf(Node.Text("Permission mode"))
     m["sessions.agentToolsSecInstructions"] = listOf(Node.Text("Instructions"))
     m["sessions.agentToolsSecInstructionsMeasured"] = listOf(Node.Text("in the order "), Node.Arg("engine"), Node.Text(" reads them"))
+}
+
+private fun putSessionsEn31(m: MutableMap<String, List<Node>>) {
     m["sessions.agentToolsSecInstructionsWorkspace"] = listOf(Node.Text("in the order the engine reads them"))
     m["sessions.agentToolsSecInstructionsUnmeasured"] = listOf(Node.Text("what the agent reads"))
     m["sessions.agentToolsInstructionsUnmeasuredBody"] = listOf(Node.Arg("engine"), Node.Text(" reads Orbit's runtime instructions, which begin with the primer, in the place its runner gives them; the order is laid out here for Claude Code and Codex, where it was measured."))
     m["sessions.agentToolsInstructionsAria"] = listOf(Node.Text("Instructions "), Node.Arg("engine"), Node.Text(" reads"))
-}
-
-private fun putSessionsEn31(m: MutableMap<String, List<Node>>) {
     m["sessions.agentToolsEngineAria"] = listOf(Node.Text("Engine"))
     m["sessions.agentToolsWorkspaceChars"] = listOf(Node.Text(" "), Node.Arg("count"), Node.Text(" characters."))
     m["sessions.agentToolsSecOrchestration"] = listOf(Node.Text("Session orchestration"))
@@ -6562,13 +6570,13 @@ private fun putSessionsEn31(m: MutableMap<String, List<Node>>) {
     m["sessions.failureUnavailableTitle"] = listOf(Node.Text("Provider unavailable"))
     m["sessions.failureUnavailableBody"] = listOf(Node.Arg("provider"), Node.Text(" couldn't answer. Your message didn't cause this."))
     m["sessions.failureAuthSignInTitle"] = listOf(Node.Text("Sign in to "), Node.Arg("engine"))
+}
+
+private fun putSessionsEn32(m: MutableMap<String, List<Node>>) {
     m["sessions.failureAuthSignInBody"] = listOf(Node.Arg("machine"), Node.Text("'s "), Node.Arg("engine"), Node.Text(" sign-in was refused. Sign in again, then retry."))
     m["sessions.failureAuthAccountTitle"] = listOf(Node.Arg("provider"), Node.Text(" account needs attention"))
     m["sessions.failureAuthAccountSaid"] = listOf(Node.Arg("provider"), Node.Text(" said: \""), Node.Arg("said"), Node.Text("\"."))
     m["sessions.failureAuthAccountFix"] = listOf(Node.Text("Fix it in your "), Node.Arg("provider"), Node.Text(" account, then retry."))
-}
-
-private fun putSessionsEn32(m: MutableMap<String, List<Node>>) {
     m["sessions.failureClaudeHoldTitle"] = listOf(Node.Text("Claude account on hold"))
     m["sessions.failureClaudeHoldBody"] = listOf(Node.Text("Anthropic says this account can’t use Claude Code. Trying again won’t help until the hold is lifted."))
     m["sessions.failureClaudeHoldAppeal"] = listOf(Node.Text("View details or appeal"))
@@ -6637,7 +6645,7 @@ private fun putSessionsEn32(m: MutableMap<String, List<Node>>) {
     m["sessions.transcriptEarlierWaiting"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Earlier · still waiting on you")), "other" to listOf(Node.Text("Earlier · "), Node.Arg("count"), Node.Text(" still waiting on you")))))
 }
 
-internal val sessionsEn: Map<String, List<Node>> = buildMap(3266) {
+internal val sessionsEn: Map<String, List<Node>> = buildMap(3270) {
     putSessionsEn0(this)
     putSessionsEn1(this)
     putSessionsEn2(this)
@@ -9791,6 +9799,10 @@ private fun putSessionsZhHans30(m: MutableMap<String, List<Node>>) {
     m["sessions.orbitStopHeldBody"] = listOf(Node.Text("智能体已停止，目前的工作已保留。待那些工作完成后再发送消息，或连接自己的模型。"))
     m["sessions.orbitStopDailyTitle"] = listOf(Node.Text("Orbit 的免费用量已达到今日上限"))
     m["sessions.orbitStopDailyBody"] = listOf(Node.Text("该上限由所有人的免费用量共用。智能体已停止，目前的工作已保留。请在 00:00 UTC 之后再发送消息，或连接自己的模型。"))
+    m["sessions.orbitStopBalanceTitle"] = listOf(Node.Text("余额不足，无法继续使用 Orbit 的模型"))
+    m["sessions.orbitStopBalanceBody"] = listOf(Node.Text("智能体已停止，目前的工作已保留。增加余额后再发送消息，或连接自己的模型。"))
+    m["sessions.orbitStopLimitTitle"] = listOf(Node.Text("Orbit 的模型已达到你的每月上限"))
+    m["sessions.orbitStopLimitBody"] = listOf(Node.Text("智能体已停止，目前的工作已保留。请在所有者提高上限或新的月份开始后再发送消息，或连接自己的模型。"))
     m["sessions.connectModelTitle"] = listOf(Node.Text("连接模型"))
     m["sessions.connectModelSignInGroup"] = listOf(Node.Text("在此机器上登录"))
     m["sessions.connectModelKeyGroup"] = listOf(Node.Text("或使用密钥"))
@@ -9860,13 +9872,13 @@ private fun putSessionsZhHans30(m: MutableMap<String, List<Node>>) {
     m["sessions.agentToolsSecPermission"] = listOf(Node.Text("权限模式"))
     m["sessions.agentToolsSecInstructions"] = listOf(Node.Text("指令"))
     m["sessions.agentToolsSecInstructionsMeasured"] = listOf(Node.Text("按 "), Node.Arg("engine"), Node.Text(" 读取的顺序"))
+}
+
+private fun putSessionsZhHans31(m: MutableMap<String, List<Node>>) {
     m["sessions.agentToolsSecInstructionsWorkspace"] = listOf(Node.Text("按引擎读取的顺序"))
     m["sessions.agentToolsSecInstructionsUnmeasured"] = listOf(Node.Text("代理读取的内容"))
     m["sessions.agentToolsInstructionsUnmeasuredBody"] = listOf(Node.Arg("engine"), Node.Text(" 会从其运行器提供的路径读取 Orbit 运行时指令（以 Primer 开头）；仅 Claude Code 和 Codex 测量并列出了具体顺序。"))
     m["sessions.agentToolsInstructionsAria"] = listOf(Node.Arg("engine"), Node.Text(" 读取的指令"))
-}
-
-private fun putSessionsZhHans31(m: MutableMap<String, List<Node>>) {
     m["sessions.agentToolsEngineAria"] = listOf(Node.Text("引擎"))
     m["sessions.agentToolsWorkspaceChars"] = listOf(Node.Text(" "), Node.Arg("count"), Node.Text(" 个字符。"))
     m["sessions.agentToolsSecOrchestration"] = listOf(Node.Text("会话编排"))
@@ -9963,13 +9975,13 @@ private fun putSessionsZhHans31(m: MutableMap<String, List<Node>>) {
     m["sessions.failureUnavailableTitle"] = listOf(Node.Text("服务商不可用"))
     m["sessions.failureUnavailableBody"] = listOf(Node.Arg("provider"), Node.Text(" 无法响应。这并非由你的消息引起。"))
     m["sessions.failureAuthSignInTitle"] = listOf(Node.Text("登录 "), Node.Arg("engine"))
+}
+
+private fun putSessionsZhHans32(m: MutableMap<String, List<Node>>) {
     m["sessions.failureAuthSignInBody"] = listOf(Node.Arg("machine"), Node.Text(" 的 "), Node.Arg("engine"), Node.Text(" 登录被拒绝。请重新登录后重试。"))
     m["sessions.failureAuthAccountTitle"] = listOf(Node.Arg("provider"), Node.Text(" 账号需要处理"))
     m["sessions.failureAuthAccountSaid"] = listOf(Node.Arg("provider"), Node.Text(" 返回：“"), Node.Arg("said"), Node.Text("”。"))
     m["sessions.failureAuthAccountFix"] = listOf(Node.Text("请在你的 "), Node.Arg("provider"), Node.Text(" 账号中处理后重试。"))
-}
-
-private fun putSessionsZhHans32(m: MutableMap<String, List<Node>>) {
     m["sessions.failureClaudeHoldTitle"] = listOf(Node.Text("Claude 账号已被暂停使用"))
     m["sessions.failureClaudeHoldBody"] = listOf(Node.Text("Anthropic 表示此账号无法使用 Claude Code。解除暂停之前，重试不会有效。"))
     m["sessions.failureClaudeHoldAppeal"] = listOf(Node.Text("查看详情或申诉"))
@@ -10038,7 +10050,7 @@ private fun putSessionsZhHans32(m: MutableMap<String, List<Node>>) {
     m["sessions.transcriptEarlierWaiting"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("较早 · 仍在等你处理")), "other" to listOf(Node.Text("较早 · "), Node.Arg("count"), Node.Text(" 项仍在等你处理")))))
 }
 
-internal val sessionsZhHans: Map<String, List<Node>> = buildMap(3266) {
+internal val sessionsZhHans: Map<String, List<Node>> = buildMap(3270) {
     putSessionsZhHans0(this)
     putSessionsZhHans1(this)
     putSessionsZhHans2(this)

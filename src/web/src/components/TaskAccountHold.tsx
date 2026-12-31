@@ -50,9 +50,10 @@ export function TaskAccountHoldNote({ hold, workspaceId }: { hold: TaskAccountHo
  *  waiting: neither on an account's page. */
 const offersAccount = (hold: TaskAccountHold) => hold.kind !== 'MODEL_TIER_UNAVAILABLE' && hold.kind !== 'ORBIT_MODELS_STOPPED';
 
-/** The free-use stops a model of one's own ends; a held credit and the day's limit end by themselves. */
+/** The stops of Orbit models a model of one's own ends; a held credit and the day's limit end by themselves. */
 const connectsModel = (hold: TaskAccountHold) =>
-  hold.code === 'ORBIT_MODELS_CREDIT_NONE' || hold.code === 'ORBIT_MODELS_CREDIT_USED_UP' || hold.code === 'ORBIT_MODELS_CREDIT_ENDED';
+  hold.code === 'ORBIT_MODELS_CREDIT_NONE' || hold.code === 'ORBIT_MODELS_CREDIT_USED_UP' || hold.code === 'ORBIT_MODELS_CREDIT_ENDED'
+  || hold.code === 'ORBIT_MODELS_BALANCE_EMPTY' || hold.code === 'ORBIT_MODELS_MONTHLY_LIMIT';
 
 /** The stop card's "Connect your own" (`OrbitModelsStopCard`), opening the same Connect a model dialog on the task's
  *  machine, else Orbit Cloud, else the first machine; with none, the page an API key is added on. */

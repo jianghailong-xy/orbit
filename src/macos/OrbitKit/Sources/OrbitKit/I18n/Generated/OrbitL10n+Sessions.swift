@@ -3028,6 +3028,10 @@ extension OrbitL10n {
         public static let orbitStopHeldBody = "sessions.orbitStopHeldBody"
         public static let orbitStopDailyTitle = "sessions.orbitStopDailyTitle"
         public static let orbitStopDailyBody = "sessions.orbitStopDailyBody"
+        public static let orbitStopBalanceTitle = "sessions.orbitStopBalanceTitle"
+        public static let orbitStopBalanceBody = "sessions.orbitStopBalanceBody"
+        public static let orbitStopLimitTitle = "sessions.orbitStopLimitTitle"
+        public static let orbitStopLimitBody = "sessions.orbitStopLimitBody"
         public static let connectModelTitle = "sessions.connectModelTitle"
         public static let connectModelSignInGroup = "sessions.connectModelSignInGroup"
         public static let connectModelKeyGroup = "sessions.connectModelKeyGroup"
@@ -3270,7 +3274,7 @@ extension OrbitL10n {
     }
 
     static let sessionsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 3266)
+        var m = [String: [Node]](minimumCapacity: 3270)
         fillSessionsEn0(&m)
         fillSessionsEn1(&m)
         fillSessionsEn2(&m)
@@ -6425,6 +6429,10 @@ extension OrbitL10n {
         m["sessions.orbitStopHeldBody"] = [.text("The agent stopped and its work so far is kept. Send a message when that work finishes, or connect your own model.")]
         m["sessions.orbitStopDailyTitle"] = [.text("Orbit's free use has reached its limit for today")]
         m["sessions.orbitStopDailyBody"] = [.text("The limit is for everyone's free use together. The agent stopped and its work so far is kept. Send a message after 00:00 UTC, or connect your own model.")]
+        m["sessions.orbitStopBalanceTitle"] = [.text("Your balance is too low for Orbit's models")]
+        m["sessions.orbitStopBalanceBody"] = [.text("The agent stopped and its work so far is kept. Send a message once money is added, or connect your own model.")]
+        m["sessions.orbitStopLimitTitle"] = [.text("Orbit's models have reached your monthly limit")]
+        m["sessions.orbitStopLimitBody"] = [.text("The agent stopped and its work so far is kept. Send a message once an owner raises the limit or a new month starts, or connect your own model.")]
         m["sessions.connectModelTitle"] = [.text("Connect a model")]
         m["sessions.connectModelSignInGroup"] = [.text("Sign in on this machine")]
         m["sessions.connectModelKeyGroup"] = [.text("Or use a key")]
@@ -6494,13 +6502,13 @@ extension OrbitL10n {
         m["sessions.agentToolsSecPermission"] = [.text("Permission mode")]
         m["sessions.agentToolsSecInstructions"] = [.text("Instructions")]
         m["sessions.agentToolsSecInstructionsMeasured"] = [.text("in the order "), .arg("engine"), .text(" reads them")]
+    }
+
+    private static func fillSessionsEn31(_ m: inout [String: [Node]]) {
         m["sessions.agentToolsSecInstructionsWorkspace"] = [.text("in the order the engine reads them")]
         m["sessions.agentToolsSecInstructionsUnmeasured"] = [.text("what the agent reads")]
         m["sessions.agentToolsInstructionsUnmeasuredBody"] = [.arg("engine"), .text(" reads Orbit's runtime instructions, which begin with the primer, in the place its runner gives them; the order is laid out here for Claude Code and Codex, where it was measured.")]
         m["sessions.agentToolsInstructionsAria"] = [.text("Instructions "), .arg("engine"), .text(" reads")]
-    }
-
-    private static func fillSessionsEn31(_ m: inout [String: [Node]]) {
         m["sessions.agentToolsEngineAria"] = [.text("Engine")]
         m["sessions.agentToolsWorkspaceChars"] = [.text(" "), .arg("count"), .text(" characters.")]
         m["sessions.agentToolsSecOrchestration"] = [.text("Session orchestration")]
@@ -6597,13 +6605,13 @@ extension OrbitL10n {
         m["sessions.failureUnavailableTitle"] = [.text("Provider unavailable")]
         m["sessions.failureUnavailableBody"] = [.arg("provider"), .text(" couldn't answer. Your message didn't cause this.")]
         m["sessions.failureAuthSignInTitle"] = [.text("Sign in to "), .arg("engine")]
+    }
+
+    private static func fillSessionsEn32(_ m: inout [String: [Node]]) {
         m["sessions.failureAuthSignInBody"] = [.arg("machine"), .text("'s "), .arg("engine"), .text(" sign-in was refused. Sign in again, then retry.")]
         m["sessions.failureAuthAccountTitle"] = [.arg("provider"), .text(" account needs attention")]
         m["sessions.failureAuthAccountSaid"] = [.arg("provider"), .text(" said: \""), .arg("said"), .text("\".")]
         m["sessions.failureAuthAccountFix"] = [.text("Fix it in your "), .arg("provider"), .text(" account, then retry.")]
-    }
-
-    private static func fillSessionsEn32(_ m: inout [String: [Node]]) {
         m["sessions.failureClaudeHoldTitle"] = [.text("Claude account on hold")]
         m["sessions.failureClaudeHoldBody"] = [.text("Anthropic says this account can’t use Claude Code. Trying again won’t help until the hold is lifted.")]
         m["sessions.failureClaudeHoldAppeal"] = [.text("View details or appeal")]
@@ -6673,7 +6681,7 @@ extension OrbitL10n {
     }
 
     static let sessionsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 3266)
+        var m = [String: [Node]](minimumCapacity: 3270)
         fillSessionsZhHans0(&m)
         fillSessionsZhHans1(&m)
         fillSessionsZhHans2(&m)
@@ -9828,6 +9836,10 @@ extension OrbitL10n {
         m["sessions.orbitStopHeldBody"] = [.text("智能体已停止，目前的工作已保留。待那些工作完成后再发送消息，或连接自己的模型。")]
         m["sessions.orbitStopDailyTitle"] = [.text("Orbit 的免费用量已达到今日上限")]
         m["sessions.orbitStopDailyBody"] = [.text("该上限由所有人的免费用量共用。智能体已停止，目前的工作已保留。请在 00:00 UTC 之后再发送消息，或连接自己的模型。")]
+        m["sessions.orbitStopBalanceTitle"] = [.text("余额不足，无法继续使用 Orbit 的模型")]
+        m["sessions.orbitStopBalanceBody"] = [.text("智能体已停止，目前的工作已保留。增加余额后再发送消息，或连接自己的模型。")]
+        m["sessions.orbitStopLimitTitle"] = [.text("Orbit 的模型已达到你的每月上限")]
+        m["sessions.orbitStopLimitBody"] = [.text("智能体已停止，目前的工作已保留。请在所有者提高上限或新的月份开始后再发送消息，或连接自己的模型。")]
         m["sessions.connectModelTitle"] = [.text("连接模型")]
         m["sessions.connectModelSignInGroup"] = [.text("在此机器上登录")]
         m["sessions.connectModelKeyGroup"] = [.text("或使用密钥")]
@@ -9897,13 +9909,13 @@ extension OrbitL10n {
         m["sessions.agentToolsSecPermission"] = [.text("权限模式")]
         m["sessions.agentToolsSecInstructions"] = [.text("指令")]
         m["sessions.agentToolsSecInstructionsMeasured"] = [.text("按 "), .arg("engine"), .text(" 读取的顺序")]
+    }
+
+    private static func fillSessionsZhHans31(_ m: inout [String: [Node]]) {
         m["sessions.agentToolsSecInstructionsWorkspace"] = [.text("按引擎读取的顺序")]
         m["sessions.agentToolsSecInstructionsUnmeasured"] = [.text("代理读取的内容")]
         m["sessions.agentToolsInstructionsUnmeasuredBody"] = [.arg("engine"), .text(" 会从其运行器提供的路径读取 Orbit 运行时指令（以 Primer 开头）；仅 Claude Code 和 Codex 测量并列出了具体顺序。")]
         m["sessions.agentToolsInstructionsAria"] = [.arg("engine"), .text(" 读取的指令")]
-    }
-
-    private static func fillSessionsZhHans31(_ m: inout [String: [Node]]) {
         m["sessions.agentToolsEngineAria"] = [.text("引擎")]
         m["sessions.agentToolsWorkspaceChars"] = [.text(" "), .arg("count"), .text(" 个字符。")]
         m["sessions.agentToolsSecOrchestration"] = [.text("会话编排")]
@@ -10000,13 +10012,13 @@ extension OrbitL10n {
         m["sessions.failureUnavailableTitle"] = [.text("服务商不可用")]
         m["sessions.failureUnavailableBody"] = [.arg("provider"), .text(" 无法响应。这并非由你的消息引起。")]
         m["sessions.failureAuthSignInTitle"] = [.text("登录 "), .arg("engine")]
+    }
+
+    private static func fillSessionsZhHans32(_ m: inout [String: [Node]]) {
         m["sessions.failureAuthSignInBody"] = [.arg("machine"), .text(" 的 "), .arg("engine"), .text(" 登录被拒绝。请重新登录后重试。")]
         m["sessions.failureAuthAccountTitle"] = [.arg("provider"), .text(" 账号需要处理")]
         m["sessions.failureAuthAccountSaid"] = [.arg("provider"), .text(" 返回：“"), .arg("said"), .text("”。")]
         m["sessions.failureAuthAccountFix"] = [.text("请在你的 "), .arg("provider"), .text(" 账号中处理后重试。")]
-    }
-
-    private static func fillSessionsZhHans32(_ m: inout [String: [Node]]) {
         m["sessions.failureClaudeHoldTitle"] = [.text("Claude 账号已被暂停使用")]
         m["sessions.failureClaudeHoldBody"] = [.text("Anthropic 表示此账号无法使用 Claude Code。解除暂停之前，重试不会有效。")]
         m["sessions.failureClaudeHoldAppeal"] = [.text("查看详情或申诉")]

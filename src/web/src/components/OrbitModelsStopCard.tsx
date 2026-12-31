@@ -8,6 +8,8 @@ const COPY = {
   ORBIT_MODELS_CREDIT_NONE: ['sessions.orbitStopNoneTitle', 'sessions.orbitStopNoneBody'],
   ORBIT_MODELS_CREDIT_HELD: ['sessions.orbitStopHeldTitle', 'sessions.orbitStopHeldBody'],
   ORBIT_MODELS_FREE_DAILY_LIMIT: ['sessions.orbitStopDailyTitle', 'sessions.orbitStopDailyBody'],
+  ORBIT_MODELS_BALANCE_EMPTY: ['sessions.orbitStopBalanceTitle', 'sessions.orbitStopBalanceBody'],
+  ORBIT_MODELS_MONTHLY_LIMIT: ['sessions.orbitStopLimitTitle', 'sessions.orbitStopLimitBody'],
 } as const satisfies Record<OrbitModelsStopCode, readonly [string, string]>;
 
 /**

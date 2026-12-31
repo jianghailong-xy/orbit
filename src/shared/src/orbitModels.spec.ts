@@ -13,11 +13,13 @@ describe('Orbit models', () => {
     }
   });
 
-  it('have a dollar price each, and no yuan list yet', () => {
+  it('have a price each in dollars and in yuan', () => {
     expect(Object.keys(ORBIT_MODEL_PRICES.USD)).toEqual(ORBIT_MODELS.map((model) => model.value));
     const { cachedInput, input, output } = ORBIT_MODEL_PRICES.USD['deepseek-flash'];
     expect([cachedInput / 1e6, input / 1e6, output / 1e6]).toEqual([0.003, 0.15, 0.6]);
-    expect(ORBIT_MODEL_PRICES.CNY).toBeNull();
+    expect(Object.keys(ORBIT_MODEL_PRICES.CNY)).toEqual(ORBIT_MODELS.map((model) => model.value));
+    const yuan = ORBIT_MODEL_PRICES.CNY['deepseek-flash'];
+    expect([yuan.cachedInput / 1e6, yuan.input / 1e6, yuan.output / 1e6]).toEqual([0.02, 1, 4]);
   });
 });
 

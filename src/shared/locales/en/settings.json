@@ -704,6 +704,7 @@
   "billingHistoryEmpty": "Nothing has changed the balance yet.",
   "billingEntryCharge": "Extra usage",
   "billingEntryCorrection": "Extra usage corrected",
+  "billingEntryModel": "Orbit models",
   "billingEntryGrant": "Free amount added",
   "billingEntryAdjustment": "Balance corrected",
   "billingEntryHours": "{hours} core-hours",

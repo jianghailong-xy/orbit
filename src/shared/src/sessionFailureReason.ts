@@ -73,6 +73,10 @@ export const SESSION_FAILURE_CODE_CLASSES = {
   ORBIT_MODELS_CREDIT_ENDED: 'PROVIDER_LIMIT',
   ORBIT_MODELS_CREDIT_HELD: 'PROVIDER_LIMIT',
   ORBIT_MODELS_FREE_DAILY_LIMIT: 'PROVIDER_LIMIT',
+  /** The same, paid from the balance: it does not cover more, or the account's own monthly limit is reached
+   *  (ORBIT_MODELS_BALANCE_REFUSALS). */
+  ORBIT_MODELS_BALANCE_EMPTY: 'PROVIDER_LIMIT',
+  ORBIT_MODELS_MONTHLY_LIMIT: 'PROVIDER_LIMIT',
 } as const satisfies Record<string, SessionFailureClass>;
 export type SessionFailureCode = keyof typeof SESSION_FAILURE_CODE_CLASSES;
 export const SESSION_FAILURE_CODES = Object.keys(SESSION_FAILURE_CODE_CLASSES) as SessionFailureCode[];

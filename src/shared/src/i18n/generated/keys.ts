@@ -1189,6 +1189,7 @@ export interface MessageParams {
   "settings.billingHistoryEmpty": undefined;
   "settings.billingEntryCharge": undefined;
   "settings.billingEntryCorrection": undefined;
+  "settings.billingEntryModel": undefined;
   "settings.billingEntryGrant": undefined;
   "settings.billingEntryAdjustment": undefined;
   "settings.billingEntryHours": { hours: string };
@@ -6448,6 +6449,10 @@ export interface MessageParams {
   "sessions.orbitStopHeldBody": undefined;
   "sessions.orbitStopDailyTitle": undefined;
   "sessions.orbitStopDailyBody": undefined;
+  "sessions.orbitStopBalanceTitle": undefined;
+  "sessions.orbitStopBalanceBody": undefined;
+  "sessions.orbitStopLimitTitle": undefined;
+  "sessions.orbitStopLimitBody": undefined;
   "sessions.connectModelTitle": undefined;
   "sessions.connectModelSignInGroup": undefined;
   "sessions.connectModelKeyGroup": undefined;

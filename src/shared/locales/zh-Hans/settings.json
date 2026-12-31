@@ -704,6 +704,7 @@
   "billingHistoryEmpty": "余额还没有变动。",
   "billingEntryCharge": "额外用量",
   "billingEntryCorrection": "额外用量更正",
+  "billingEntryModel": "Orbit 模型",
   "billingEntryGrant": "增加免费金额",
   "billingEntryAdjustment": "余额更正",
   "billingEntryHours": "{hours} 核时",
