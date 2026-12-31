@@ -36327,6 +36327,10 @@ td > .routing-report-tier + .model-routing-flag {
   gap: 8px;
   margin-left: auto;
 }
+.sandbox-preview-actions .chat-subagent-link:disabled {
+  color: var(--text-3);
+  cursor: default;
+}
 /* Settings → Sandboxes active previews: actions on their own line so Try again stays inside the card. */
 .settings-row.sandbox-account-preview-row {
   flex-wrap: wrap;
