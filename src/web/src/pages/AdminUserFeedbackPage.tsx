@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DeleteOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -18,6 +18,7 @@ import { Spinner } from '../components/ui/Spinner';
 import { Textarea } from '../components/ui/Textarea';
 import { taskStatusLabel } from '../components/TaskStatusPill';
 import { addUserFeedbackUpdate, deleteUserFeedbackUpdate, USER_FEEDBACK_KEY, userFeedbackListQuery, userFeedbackQuery } from '../lib/help/userFeedback';
+import { isTypingTarget } from '../lib/helpDrawer';
 import { keyFixTarget, setKeyFixHandoff } from '../lib/keyFixPrompt';
 import { useLocale } from '../lib/locale';
 import { timeAgo } from '../lib/modelTierAdaptive';
@@ -86,16 +87,45 @@ function Reports({ openId, openFirst }: { openId: string | undefined; openFirst:
   useEffect(() => {
     if (openFirst && !openId && top) navigate(`${HOME}/${top}`, { replace: true });
   }, [openFirst, openId, top, navigate]);
+  // Up/Down open the report above or below, as in the session list, and stop at the ends. Read at the key press and moved
+  // on by it, so that a key pressed again before the page has drawn takes the next step.
+  const ids = groups.flatMap(({ rows }) => rows.map((row) => row.id));
+  const cursor = useRef({ ids, openId });
+  useLayoutEffect(() => { cursor.current = { ids, openId }; });
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!openFirst) return undefined;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      if (e.defaultPrevented || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || isTypingTarget(e.target)) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) return;
+      // The closed status menu opens on them.
+      if (e.target instanceof Element && e.target.closest('[role="combobox"]')) return;
+      const { ids, openId } = cursor.current;
+      const down = e.key === 'ArrowDown';
+      const at = ids.indexOf(openId ?? '');
+      const next = ids[at === -1 ? (down ? 0 : ids.length - 1) : at + (down ? 1 : -1)];
+      if (!next) return;
+      e.preventDefault();
+      cursor.current = { ids, openId: next };
+      navigate(`${HOME}/${next}`);
+      const row = list.current?.querySelector<HTMLElement>(`[data-report="${CSS.escape(next)}"]`);
+      row?.focus({ preventScroll: true });
+      row?.scrollIntoView({ block: 'nearest' });
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [openFirst, navigate]);
   const now = Date.now();
   return (
     <section className="user-feedback-list" aria-label={t('admin.navUserFeedback')}>
       <h1>{t('admin.navUserFeedback')}</h1>
-      <div className="user-feedback-rows autohide-scrollbar">
+      <div ref={list} className="user-feedback-rows autohide-scrollbar">
         {groups.map(({ status, list, rows }) => rows.length > 0 && (
           <Fragment key={status}>
             <h2 className="session-section-head">{t(FEEDBACK_STATUS_KEY[status])}</h2>
             {rows.map((row) => (
-              <Link key={row.id} className="user-feedback-row" data-row-focus aria-current={row.id === openId || undefined} to={`${HOME}/${row.id}`}>
+              <Link key={row.id} className="user-feedback-row" data-row-focus data-report={row.id} aria-current={row.id === openId || undefined} to={`${HOME}/${row.id}`}>
                 <span className="user-feedback-row-title"><Kind kind={row.feedback} />{row.title}</span>
                 <span className="user-feedback-row-meta">
                   {[
