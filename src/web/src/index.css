@@ -1867,14 +1867,14 @@ button.toast--pill:focus-visible {
     right: 2px;
     box-shadow: 0 0 0 2px var(--bg-sunken);
   }
-  /* The rail keeps the footer narrow: the avatar over the guide's ✦, both centred. */
+  /* The rail keeps the footer narrow: the guide's ✦ over the avatar, which stays in the bottom corner. */
   .app-nav.collapsed .tp-user {
-    flex-direction: column;
+    flex-direction: column-reverse;
     align-items: center;
   }
-  /* Stacked, the account button is above it, 6px away. */
+  /* Stacked, the account button is below it, 6px away. */
   .app-nav.collapsed .tp-guide::after {
-    inset: -6px -8px -8px;
+    inset: -8px -8px -6px;
   }
 }
 
