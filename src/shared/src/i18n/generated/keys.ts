@@ -7607,6 +7607,7 @@ export interface MessageParams {
   "projects.taskStartShowDetails": undefined;
   "projects.taskStartHideDetails": undefined;
   "projects.taskStartCriteria": undefined;
+  "projects.taskStartProjectInstructions": undefined;
   "projects.taskStartInstructions": undefined;
   "projects.taskStartShowCommand": undefined;
   "projects.taskStartOpenTask": undefined;

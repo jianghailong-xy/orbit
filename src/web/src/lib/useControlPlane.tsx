@@ -25,15 +25,6 @@ import { accountQuery, doubtTeam } from './accounts';
 const REFRESH_DEBOUNCE_MS = 1_000;
 // Project progress is read separately from the member sessions, and can settle after their update.
 const PROJECTS_REFRESH_DEBOUNCE_MS = 2_000;
-// `['task-lists']` gets a slower floor of its own. The debounce above is a *trailing* window, so a
-// steady stream of task events never lets it close: a run writing tasks in bulk (a DAG being laid
-// down, a sweep dispatching a large list) holds it open and pins every query in the group at 2 Hz.
-// That is affordable for the task rows on screen and not for the list index, which is a per-list
-// aggregate over every task the owner has — six figures of rows on a large account, counted afresh
-// per request. What it feeds is a count and a coloured dot per list in the Tasks page's title menu,
-// where 5s of staleness costs nothing, so refetching it faster than that is strictly more work than
-// the poll this stream replaced.
-const LISTS_MIN_INTERVAL_MS = 5_000;
 // The project page's panorama reads (the header, the chain strip, ready-to-run, the dependency
 // graph, the coordinator's status) are read on the events that can move them at most this often:
 // `task.changed` names no project, so while a run writes tasks every one of them may have moved, and
@@ -257,7 +248,6 @@ export function ControlPlaneProvider({ children }: { children: ReactNode }) {
     let es: EventSource | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
     let refreshTimer: ReturnType<typeof setTimeout> | undefined;
-    let listsTimer: ReturnType<typeof setTimeout> | undefined;
     let projectsTimer: ReturnType<typeof setTimeout> | undefined;
     let projectPagesTimer: ReturnType<typeof setTimeout> | undefined;
     let projectPagesReadAt = -Infinity;
@@ -281,7 +271,6 @@ export function ControlPlaneProvider({ children }: { children: ReactNode }) {
     // named since its last read, and the window that read waits out.
     const placementDue = new Set<string>();
     let placementTimer: ReturnType<typeof setTimeout> | undefined;
-    let listsRefetchedAt = 0;
     let stopped = false;
     let dropped = false;
     // Whether a stream that opens has to read what is on screen again: once one has dropped, events
@@ -529,20 +518,6 @@ export function ControlPlaneProvider({ children }: { children: ReactNode }) {
         });
       }, wait);
     };
-    // The lists index, rate-limited to one refetch per LISTS_MIN_INTERVAL_MS. Leading —
-    // an idle tab still reflects a single task change immediately — then at most one trailing
-    // refetch per window while events keep arriving, so a bulk write costs one request per window
-    // instead of one per debounce tick. See LISTS_MIN_INTERVAL_MS for why this query, alone in the
-    // task group, is worth holding back.
-    const refetchTaskLists = (): void => {
-      if (listsTimer) return; // a refetch is already queued for this window
-      const wait = Math.max(0, LISTS_MIN_INTERVAL_MS - (Date.now() - listsRefetchedAt));
-      listsTimer = setTimeout(() => {
-        listsTimer = undefined;
-        listsRefetchedAt = Date.now();
-        refresh({ queryKey: ['task-lists'] });
-      }, wait);
-    };
     /**
      * A read the stream leaves to a budget of its own. These are the list budget's cost exclusions
      * (docs/list-freshness-design.md §4), not a whitelist of what an event may refresh: a read not
@@ -560,8 +535,6 @@ export function ControlPlaneProvider({ children }: { children: ReactNode }) {
       if (root === 'projects') return true;
       // The watch cards: they follow their own targets (watchFollows), not the entities they draw.
       if (root === 'watches') return true;
-      // The lists index: its own longer floor, refetchTaskLists.
-      if (root === 'task-lists') return true;
       // An evidence revision: an answered revision never changes.
       if (root === 'task-evidence') return true;
       // A search is a snapshot of a moving list, asked when its query changes and held for a
@@ -833,7 +806,6 @@ export function ControlPlaneProvider({ children }: { children: ReactNode }) {
         // One scan for the whole burst: a query several of the window's events reach (a session
         // list, on a rename and the event that announces it) is marked once, not once per path.
         refetchEntities(pending, [...pendingSubjects.values()], pendingAnySession, pendingTasks, pendingCards);
-        if (pending.has('task')) refetchTaskLists();
         if (pending.has('project')) refetchProjects();
         if (pending.has('watch') || pendingFlags.has('watches')) refetchWatches();
         if (pendingFlags.has('openList')) refetchOpenList(pendingOpenScopes, pendingFlags.has('ownWrite'));
@@ -964,9 +936,8 @@ export function ControlPlaneProvider({ children }: { children: ReactNode }) {
     // once what is on screen, so those cost exclusions do not apply. Four reads stay out — not as a
     // cost exclusion but because another owner reads them: a session's diff and worktree file are
     // the console's own, fetched on a turn end and the costliest reads it makes (see
-    // refetchSessionDetail), an answered evidence revision never changes, the lists index keeps
-    // its longer floor (refetchTaskLists), and the guest view follows its session over the guest
-    // door's own stream (see hasOwnBudget).
+    // refetchSessionDetail), an answered evidence revision never changes, and the guest view follows
+    // its session over the guest door's own stream (see hasOwnBudget).
     //
     // A browser back online during the gap has already sent this round for the polls it held while
     // offline (React Query resumes them on `online`), so those are not read a second time.
@@ -986,10 +957,8 @@ export function ControlPlaneProvider({ children }: { children: ReactNode }) {
             !(query.queryKey[0] === 'session' &&
               (query.queryKey[2] === 'diff' || query.queryKey[2] === 'worktree-file')) &&
             query.queryKey[0] !== 'task-evidence' &&
-            query.queryKey[0] !== 'task-lists' &&
             query.queryKey[0] !== 'guest-session',
         });
-        refetchTaskLists();
       } finally {
         answered = null;
       }
@@ -1220,7 +1189,6 @@ export function ControlPlaneProvider({ children }: { children: ReactNode }) {
       clearInterval(watchdog);
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (refreshTimer) clearTimeout(refreshTimer);
-      if (listsTimer) clearTimeout(listsTimer);
       if (projectsTimer) clearTimeout(projectsTimer);
       if (projectPagesTimer) clearTimeout(projectPagesTimer);
       if (openFoldersTimer) clearTimeout(openFoldersTimer);

@@ -36,11 +36,7 @@ vi.mock('../components/ui/Tooltip', async () => {
 vi.mock('../api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api')>()),
   api: vi.fn(() => new Promise(() => {})),
-  openTaskListConsole: () => new Promise(() => {}),
 }));
-
-const LIST_UUID = '00000000-0000-7000-8000-000000000001';
-const LIST_ID = encodeId(LIST_UUID);
 
 const task = (id: string, title: string, over: Record<string, unknown> = {}) => ({
   id: encodeId(`00000000-0000-7000-8000-00000000000${id}`),
@@ -55,33 +51,31 @@ const task = (id: string, title: string, over: Record<string, unknown> = {}) => 
 });
 
 /**
- * The list view at `/lists/<id>`, with only the *paged* task query seeded. A view that still
- * fetched the list whole (GET /task-lists/:id, which embeds every task) would find nothing here
- * and render its empty state — which is what makes these assertions worth making.
+ * The Tasks page, with only the *paged* task query seeded. A view that fetched every task instead
+ * would find nothing here and render its empty state — which is what makes these assertions worth
+ * making.
  */
 function renderList(
   page: unknown,
-  lists: { id: string; title: string }[],
   scopeCounts?: unknown,
   active?: unknown,
 ) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  qc.setQueryData(['task-lists'], lists);
-  qc.setQueryData(['tasks', 'page', { filter: 'ALL', query: '', listId: LIST_ID }], {
+  qc.setQueryData(['tasks', 'page', { filter: 'ALL', query: '', projectId: 'none' }], {
     pages: [page],
     pageParams: [null],
   });
   // The tallies are their own query, keyed by scope rather than by tab — seeded separately here
   // for the same reason they exist separately in the app.
-  if (scopeCounts) qc.setQueryData(['tasks', 'counts', LIST_ID, []], scopeCounts);
+  if (scopeCounts) qc.setQueryData(['tasks', 'counts', [], { projectId: 'none' }], scopeCounts);
   // The "Happening now" strip is fetched outside the paged list — running work sits at the far
   // end of a newest-first pagination — so pinning a row means seeding its own query.
-  if (active) qc.setQueryData(['tasks', 'active', LIST_ID], active);
+  if (active) qc.setQueryData(['tasks', 'active', { projectId: 'none' }], active);
   return renderToStaticMarkup(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={[`/lists/${LIST_ID}?filter=ALL`]}>
+      <MemoryRouter initialEntries={['/tasks?filter=ALL']}>
         <Routes>
-          <Route path="/lists/:key" element={<TaskListView />} />
+          <Route path="/tasks" element={<TaskListView />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -100,7 +94,7 @@ const counts = {
   runnable: 19700,
 };
 
-describe('opening one task list', () => {
+describe('opening the Tasks page', () => {
   it('renders the first page of rows and offers the rest, instead of the whole list at once', () => {
     const html = renderList(
       {
@@ -109,7 +103,6 @@ describe('opening one task list', () => {
         total: counts.total,
         counts,
       },
-      [{ id: LIST_ID, title: 'FineWeb Parquet' }],
     );
 
     expect(html).toContain('Download shard 000');
@@ -133,22 +126,12 @@ describe('opening one task list', () => {
         total: 3,
         counts: { ...counts, total: 3 },
       },
-      [{ id: LIST_ID, title: 'FineWeb Parquet' }],
     );
 
     // Anchored on the surrounding tags: the full title has always been in the row's `title=`
     // tooltip, so only asserting on the visible text node can tell the two behaviours apart.
     expect(html).toContain('>[FineWeb][CC-MAIN-2025-26] 004_00040.parquet<');
     expect(html).toContain('>[FineWeb][CC-MAIN-2025-26] 004_00042.parquet<');
-  });
-
-  it('titles the page from the lists index rather than the list detail', () => {
-    const html = renderList(
-      { items: [], nextCursor: null, total: 0, counts: { ...counts, total: 0 } },
-      [{ id: LIST_ID, title: 'FineWeb Parquet' }],
-    );
-
-    expect(html).toContain('FineWeb Parquet');
   });
 
   it('reports the whole list in its tallies, not just the page that has loaded', () => {
@@ -160,7 +143,6 @@ describe('opening one task list', () => {
         nextCursor: 'cursor-2',
         total: counts.total,
       },
-      [{ id: LIST_ID, title: 'FineWeb Parquet' }],
       counts,
     );
 
@@ -180,23 +162,11 @@ describe('opening one task list', () => {
         nextCursor: null,
         total: counts.total,
       },
-      [{ id: LIST_ID, title: 'FineWeb Parquet' }],
     );
 
     expect(html).not.toContain('task-progress-text');
   });
 
-  it('does not call a list missing on the strength of a stale index', () => {
-    // The title comes from the lists index the sidebar holds, which can be up to 15s behind —
-    // so a list created a moment ago (over MCP, and deep-linked straight into) is absent from it
-    // while being perfectly real. Only an index refetched for this page view may condemn a list;
-    // here nothing has been fetched at all, so the view must keep quiet. (The other side of that
-    // guard — the message a genuinely deleted list gets — needs a fetch to happen after mount,
-    // which a static render can't do.)
-    const html = renderList({ items: [], nextCursor: null, total: 0, counts: { ...counts, total: 0 } }, []);
-
-    expect(html).not.toContain('This list could not be loaded.');
-  });
 });
 
 /** Every row, cut at the next one — so a press found in one row cannot be a button belonging to a
@@ -238,7 +208,6 @@ describe('the press a row offers while a run of its task is going', () => {
   const rowWith = (over: Record<string, unknown>) =>
     actionCell(rows(renderList(
       { items: [task('1', 'Download shard 000', { assignee: ASSIGNEE, ...over })], nextCursor: null, total: 1 },
-      [{ id: LIST_ID, title: 'FineWeb Parquet' }],
     ))[0]);
 
   it('hands the row to the run instead of a retry that could only be refused', () => {
@@ -357,7 +326,6 @@ function rowsIn(
   return inTimeZone(tz, () =>
     renderList(
       { items: paged, nextCursor: null, total: paged.length },
-      [{ id: LIST_ID, title: 'FineWeb Parquet' }],
       undefined,
       rows.active ? { items: rows.active, total: rows.active.length, truncated: false } : undefined,
     ),
@@ -604,8 +572,8 @@ describe('what a Run from the task list refreshes', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     for (const id of [T1, T2, T3, UNFILED])
       qc.setQueryData(['task', id], { id, runAt: SCHEDULED_AT });
-    qc.setQueryData(['tasks', 'page', { filter: 'ALL', query: '', listId: null }], { pages: [] });
-    qc.setQueryData(['tasks', 'counts', null, []], counts);
+    qc.setQueryData(['tasks', 'page', { filter: 'ALL', query: '' }], { pages: [] });
+    qc.setQueryData(['tasks', 'counts', []], counts);
     qc.setQueryData(['project', PROJ_A], { id: PROJ_A });
     qc.setQueryData(['project', PROJ_A, 'tasks', 'root'], { items: [] });
     qc.setQueryData(['project', PROJ_A, 'tasks', 'children', 'parent62'], { items: [] });
@@ -661,8 +629,8 @@ describe('what a Run from the task list refreshes', () => {
     expect(message.success).toHaveBeenCalledWith('Run started');
     const invalidated = invalidatedIn(qc);
     expect(invalidated(['task', T1])).toBe(true);
-    expect(invalidated(['tasks', 'page', { filter: 'ALL', query: '', listId: null }])).toBe(true);
-    expect(invalidated(['tasks', 'counts', null, []])).toBe(true);
+    expect(invalidated(['tasks', 'page', { filter: 'ALL', query: '' }])).toBe(true);
+    expect(invalidated(['tasks', 'counts', []])).toBe(true);
     // The project page, whichever level of its tree happens to be cached.
     expect(invalidated(['project', PROJ_A])).toBe(true);
     expect(invalidated(['project', PROJ_A, 'tasks', 'root'])).toBe(true);
@@ -689,7 +657,7 @@ describe('what a Run from the task list refreshes', () => {
 
       const invalidated = invalidatedIn(qc);
       expect(invalidated(['task', UNFILED])).toBe(true);
-      expect(invalidated(['tasks', 'counts', null, []])).toBe(true);
+      expect(invalidated(['tasks', 'counts', []])).toBe(true);
       for (const project of [PROJ_A, PROJ_B, PROJ_C]) {
         expect(invalidated(['project', project])).toBe(false);
         expect(invalidated(['project', project, 'tasks', 'root'])).toBe(false);
@@ -716,7 +684,7 @@ describe('what a Run from the task list refreshes', () => {
     expect(observer.getCurrentResult().isError).toBe(true);
     const invalidated = invalidatedIn(qc);
     expect(invalidated(['task', T1])).toBe(false);
-    expect(invalidated(['tasks', 'page', { filter: 'ALL', query: '', listId: null }])).toBe(false);
+    expect(invalidated(['tasks', 'page', { filter: 'ALL', query: '' }])).toBe(false);
     expect(invalidated(['project', PROJ_A])).toBe(false);
     expect(invalidated(['project', PROJ_A, 'tasks', 'root'])).toBe(false);
     // The reason reaches the reader whole, through the existing toast path.
@@ -859,8 +827,8 @@ describe('what a Run from the task list refreshes', () => {
     });
     const invalidated = invalidatedIn(qc);
     for (const id of [T1, T2, T3, UNFILED]) expect(invalidated(['task', id])).toBe(true);
-    expect(invalidated(['tasks', 'page', { filter: 'ALL', query: '', listId: null }])).toBe(true);
-    expect(invalidated(['tasks', 'counts', null, []])).toBe(true);
+    expect(invalidated(['tasks', 'page', { filter: 'ALL', query: '' }])).toBe(true);
+    expect(invalidated(['tasks', 'counts', []])).toBe(true);
     expect(invalidated(['project', PROJ_A])).toBe(true);
     expect(invalidated(['project', PROJ_A, 'tasks', 'root'])).toBe(true);
     expect(invalidated(['project', PROJ_A, 'tasks', 'children', 'parent62'])).toBe(true);
@@ -936,8 +904,8 @@ describe('what a Run from the task list refreshes', () => {
 
     const invalidated = invalidatedIn(qc);
     expect(invalidated(['task', T1])).toBe(false);
-    expect(invalidated(['tasks', 'page', { filter: 'ALL', query: '', listId: null }])).toBe(false);
-    expect(invalidated(['tasks', 'counts', null, []])).toBe(false);
+    expect(invalidated(['tasks', 'page', { filter: 'ALL', query: '' }])).toBe(false);
+    expect(invalidated(['tasks', 'counts', []])).toBe(false);
     expect(invalidated(['project', PROJ_A])).toBe(false);
     expect(invalidated(['project', PROJ_B])).toBe(false);
     // ...while the modal still closes, the selection still drops, and the warning still says why.

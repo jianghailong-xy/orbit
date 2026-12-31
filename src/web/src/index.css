@@ -1929,54 +1929,6 @@ button.toast--pill:focus-visible {
   margin: 0;
   color: var(--text-1);
 }
-/* The Tasks page's title is also its scope picker: every task, the tasks in no list, or one list.
-   A button in the heading's own type, so it reads as the title and presses as the menu. */
-.tasks-scope-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: -6px;
-  padding: 2px 6px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-.tasks-scope-trigger:hover {
-  background: var(--bg-hover);
-}
-.tasks-scope-caret {
-  font-size: 12px;
-  color: var(--text-3);
-}
-/* Qualified by the menu's own class: its styles load after this file and outrank a single-class rule. */
-.orbit-menu.tasks-scope-menu {
-  min-width: 260px;
-  max-width: min(460px, calc(100vw - 24px));
-  max-height: 70vh;
-  overflow-y: auto;
-}
-.tasks-scope-row {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-}
-.tasks-scope-title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.tasks-scope-count {
-  flex: none;
-  margin-left: 16px;
-  color: var(--text-3);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
 .tasks-toolbar {
   display: flex;
   align-items: center;
@@ -2135,10 +2087,6 @@ button.toast--pill:focus-visible {
   white-space: nowrap;
 }
 
-/* The Batches view: one row per label, each carrying the same meter as the header above. */
-.tasks-viewswitch.orbit-segmented {
-  margin: 10px 0 0;
-}
 .tasks-labelfilter {
   min-width: 168px;
   max-width: 320px;
@@ -2158,76 +2106,6 @@ button.toast--pill:focus-visible {
   font-variant-numeric: tabular-nums;
   font-size: 12px;
 }
-.orbit-batchlist .col-head-row,
-.batch-row {
-  display: grid;
-  /* The trailing 1fr absorbs the spare width instead of the meter doing it: stretched across a
-     wide window the bar becomes a rule the eye has to travel before reaching its own numbers. */
-  grid-template-columns: minmax(150px, 220px) minmax(120px, 460px) 76px 76px 76px 1fr;
-  align-items: center;
-  gap: 12px;
-  padding: 0 16px;
-}
-.orbit-batchlist .col-head-row {
-  height: 34px;
-  border-bottom: 1px solid var(--border-subtle);
-}
-.orbit-batchlist .col-head {
-  font-size: 12px;
-  color: var(--text-3);
-  white-space: nowrap;
-}
-.orbit-batchlist .col-head.batch-num {
-  text-align: right;
-}
-.orbit-batchlist .col-head.sorted {
-  color: var(--text-2);
-}
-.batch-sort-caret {
-  margin-left: 4px;
-  font-size: 10px;
-}
-.batch-row {
-  height: 34px;
-  border-bottom: 1px solid var(--border-subtle);
-}
-.batch-row.clickable {
-  cursor: pointer;
-}
-.batch-row.clickable:hover {
-  background: var(--bg-hover);
-}
-.batch-name {
-  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-  font-size: 12.5px;
-  color: var(--text-1);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.batch-meter .task-progress-track {
-  height: 6px;
-}
-/* tabular-nums only where digits stack — these columns are read down, not across. */
-.batch-num {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-  font-size: 12.5px;
-  color: var(--text-2);
-}
-.batch-num.strong {
-  color: var(--text-1);
-  font-weight: 550;
-}
-.batch-num.muted {
-  color: var(--text-3);
-}
-.batch-truncated {
-  padding: 10px 16px;
-  font-size: 12px;
-  color: var(--text-3);
-}
-
 /* Filter tab labels carry a count badge (counts come from the unfiltered view). */
 .seg-opt {
   display: inline-flex;
@@ -31831,7 +31709,7 @@ button.project-open-item-action:disabled {
                 background: var(--fill-muted); font-size: 12.5px; color: var(--text-2); white-space: nowrap;
                 max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 /* The space's name is the Wiki's title, on every head that has a space (board docs/mocks/wiki-rail-name B): the heading's
-   type, no box, and with more than one space a picker drawn as the Tasks title's scope picker (.tasks-scope-trigger). */
+   type, no box, and with more than one space a picker in the title's own type. */
 .wk-name-title { display: flex; align-items: center; min-width: 0; }
 .wk-name-title .wk-select, .wk-name-title .wk-space-tag { height: auto; max-width: 100%; margin-left: -6px; padding: 0 6px; gap: 6px;
                                                          border: 0; border-radius: 6px; background: transparent; font: inherit; color: inherit; }
