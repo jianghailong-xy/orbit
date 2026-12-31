@@ -2812,6 +2812,7 @@
   "composerReplyAboutException": "关于此异常：{title}",
   "composerReplyAboutPause": "关于此次暂停：{title}",
   "composerReplyAboutMerge": "关于此次合并：{title}",
+  "composerReplyAboutQuestion": "关于此问题：{title}",
   "composerReplyGraphKept": "保持任务图不变：{title}",
   "composerReplyLeftOpen": "暂不解决：{title}",
   "composerReplyChecked": "仍然进行检查：{title}",

@@ -1,5 +1,6 @@
 import { useContext, useEffect, useState, type ComponentProps, type JSX, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
 import {
   CheckCircleFilled,
   ClockCircleOutlined,
@@ -37,6 +38,7 @@ import { ReferenceLink, gapClass, referenceUrlTransform, rehypeReferenceGaps } f
 import { markdownToPlainText } from '../lib/markdownText';
 import { projectOpenItemsQuery } from '../lib/queries';
 import { cardAgo } from '../lib/cardAgo';
+import { chatRefusalLabel, coordinatorChatPath, itemChat, type CoordinatorChatSubject } from '../lib/coordinatorChat';
 import { useLocale } from '../lib/locale';
 import { streamPoll } from '../lib/listBudget';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
@@ -409,14 +411,18 @@ export function CoordinatorQuestionCard({
   projectId,
   row,
   now,
+  onChat,
 }: {
   projectId: string;
   row: ProjectOpenItemRow;
   /** Passed in so a test reads a fixed clock; the page gives it `Date.now()`. */
   now: number;
+  /** The coordinator conversation arms its composer; elsewhere the press opens that conversation. */
+  onChat?: (subject: CoordinatorChatSubject) => void;
 }): JSX.Element | null {
   const { t } = useLocale();
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const [reviewOpen, setReviewOpen] = useState(false);
   const original = row.question;
   const translated = useOwnerCardTranslation(row.translation);
@@ -464,6 +470,16 @@ export function CoordinatorQuestionCard({
       ...(chosenOption !== null ? { option: chosenOption } : {}),
       ...(trimmed ? { text: trimmed } : {}),
     });
+  };
+
+  const chat = itemChat(row);
+  const chatRefusal = chat.refusal ?? (!onChat && !chat.sessionId ? 'NO_COORDINATOR' : null);
+  // Talking about it answers nothing: the question stays open, and what is typed below stays typed.
+  const talkAbout = () => {
+    const subject: CoordinatorChatSubject = { kind: 'item', row };
+    setReviewOpen(false);
+    if (onChat) onChat(subject);
+    else if (chat.sessionId) navigate(coordinatorChatPath(chat.sessionId, subject));
   };
 
   return (
@@ -539,6 +555,12 @@ export function CoordinatorQuestionCard({
         <CardActionButton tone="primary" disabled={!sendable || answer.isPending} onClick={send}>
           {t('sessions.ownerRequestSendAnswer')}
         </CardActionButton>
+        <CardActionButton disabled={chatRefusal !== null || answer.isPending} onClick={talkAbout}>
+          {t('sessions.ownerRequestChat')}
+        </CardActionButton>
+        {chatRefusal !== null ? (
+          <span className="project-open-item-chat-refusal">{chatRefusalLabel(chatRefusal, t)}</span>
+        ) : null}
         <span className="coordinator-question-asked">{t('sessions.approvalCoordinatorAsked', { ago: cardAgo(row.waitingSince, now, t) })}</span>
       </CardActions>
     </div>
@@ -557,9 +579,11 @@ export function CoordinatorQuestionCard({
 export function CoordinatorQuestions({
   projectId,
   now = Date.now(),
+  onChat,
 }: {
   projectId: string | null | undefined;
   now?: number;
+  onChat?: (subject: CoordinatorChatSubject) => void;
 }): JSX.Element | null {
   const items = useQuery({
     ...projectOpenItemsQuery(projectId ?? ''),
@@ -571,7 +595,7 @@ export function CoordinatorQuestions({
   return (
     <>
       {questions.map((row) => (
-        <CoordinatorQuestionCard key={row.itemId} projectId={projectId} row={row} now={now} />
+        <CoordinatorQuestionCard key={row.itemId} projectId={projectId} row={row} now={now} onChat={onChat} />
       ))}
     </>
   );

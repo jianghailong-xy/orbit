@@ -6014,6 +6014,7 @@ export const messages: Messages = {
   "sessions.composerReplyAboutException": [["text","关于此异常："],["arg","title"]],
   "sessions.composerReplyAboutPause": [["text","关于此次暂停："],["arg","title"]],
   "sessions.composerReplyAboutMerge": [["text","关于此次合并："],["arg","title"]],
+  "sessions.composerReplyAboutQuestion": [["text","关于此问题："],["arg","title"]],
   "sessions.composerReplyGraphKept": [["text","保持任务图不变："],["arg","title"]],
   "sessions.composerReplyLeftOpen": [["text","暂不解决："],["arg","title"]],
   "sessions.composerReplyChecked": [["text","仍然进行检查："],["arg","title"]],

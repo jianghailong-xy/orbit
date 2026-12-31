@@ -170,6 +170,9 @@ class CoordinatorQuestionsTest {
     @Test fun theRecordStandsWhereItsQuestionWasAndAsksNothing() {
         val open = catalog(items(open = listOf(openQuestion())))
         assertEquals(CardFamily.OWNER_QUESTION, open.single().family)
+        val chat = CardDiscussion.context(open.single())!!
+        assertTrue(chat.contains("It is still open: this message is not an answer to it."))
+        assertTrue(chat.contains(question.text("question")!!)); assertTrue(chat.contains("open item item-1"))
         val ended = catalog(items(closed = listOf(record()))).single()
         assertEquals(open.single().key, ended.key)
         assertEquals(CardFamily.QUESTION_RECORD, ended.family)

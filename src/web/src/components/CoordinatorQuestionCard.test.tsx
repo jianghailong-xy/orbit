@@ -3,6 +3,7 @@ import { act, type JSX } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ANSWERED_HEADING,
@@ -22,6 +23,7 @@ import {
   type ProjectOpenItemRow,
   type ProjectOpenItemsView,
 } from './CoordinatorQuestionCard';
+import { CHAT_ABOUT_THIS, CHAT_REFUSAL_LABEL } from '../lib/coordinatorChat';
 
 /**
  * The coordinator's question as a card (mock 5, contract §5.2): what it says, that it is marked as
@@ -77,7 +79,7 @@ function client() {
 }
 
 function markup(ui: JSX.Element): string {
-  return renderToStaticMarkup(<QueryClientProvider client={client()}>{ui}</QueryClientProvider>);
+  return renderToStaticMarkup(<QueryClientProvider client={client()}><MemoryRouter>{ui}</MemoryRouter></QueryClientProvider>);
 }
 
 describe('what the card says', () => {
@@ -224,7 +226,7 @@ describe('answering it', () => {
 
   async function draw(ui: JSX.Element) {
     await act(async () => {
-      root.render(<QueryClientProvider client={client()}>{ui}</QueryClientProvider>);
+      root.render(<QueryClientProvider client={client()}><MemoryRouter>{ui}</MemoryRouter></QueryClientProvider>);
     });
   }
 
@@ -291,6 +293,19 @@ describe('answering it', () => {
   /** …and its review, which is mounted behind the card (`ReviewCard` keeps it). */
   const review = (): string =>
     document.querySelector(`[data-question-record="${ITEM_ID}"]`)?.textContent ?? '';
+
+  it('says why the chat cannot be had, and still takes an answer', async () => {
+    await draw(
+      <CoordinatorQuestionCard
+        projectId={PROJECT_ID}
+        row={row({ chat: { sessionId: null, stage: 'WITH_OWNER', refusal: 'NO_COORDINATOR' } })}
+        now={NOW}
+      />,
+    );
+    expect(press(CHAT_ABOUT_THIS).disabled).toBe(true);
+    expect(host.textContent).toContain(CHAT_REFUSAL_LABEL.NO_COORDINATOR);
+    expect(press(SEND_ANSWER).disabled).toBe(false);
+  });
 
   it('posts the chosen option to the answer door and leaves the record of it', async () => {
     apiMock.mockResolvedValue({

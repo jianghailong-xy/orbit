@@ -6014,6 +6014,7 @@ export const messages: Messages = {
   "sessions.composerReplyAboutException": [["text","About this exception: "],["arg","title"]],
   "sessions.composerReplyAboutPause": [["text","About this pause: "],["arg","title"]],
   "sessions.composerReplyAboutMerge": [["text","About this merge: "],["arg","title"]],
+  "sessions.composerReplyAboutQuestion": [["text","About this question: "],["arg","title"]],
   "sessions.composerReplyGraphKept": [["text","Leaving the graph alone: "],["arg","title"]],
   "sessions.composerReplyLeftOpen": [["text","Leaving this open: "],["arg","title"]],
   "sessions.composerReplyChecked": [["text","Checking it after all: "],["arg","title"]],

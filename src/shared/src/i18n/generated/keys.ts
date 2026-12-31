@@ -6015,6 +6015,7 @@ export interface MessageParams {
   "sessions.composerReplyAboutException": { title: string };
   "sessions.composerReplyAboutPause": { title: string };
   "sessions.composerReplyAboutMerge": { title: string };
+  "sessions.composerReplyAboutQuestion": { title: string };
   "sessions.composerReplyGraphKept": { title: string };
   "sessions.composerReplyLeftOpen": { title: string };
   "sessions.composerReplyChecked": { title: string };
