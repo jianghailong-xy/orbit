@@ -295,6 +295,7 @@ test('the owner starts a project in one write, once', {
    */
   async function coordinated(label: string, options: {
     repoUrl?: string | null;
+    workDirIsGit?: boolean;
     dependent?: boolean;
     maxConcurrentTasks?: number;
   } = {}) {
@@ -322,6 +323,7 @@ test('the owner starts a project in one write, once', {
         name: `${label}-workspace`,
         enabled: true,
         repoUrl: options.repoUrl === undefined ? REPO : options.repoUrl,
+        workDirIsGit: options.workDirIsGit,
       },
     });
     await prisma.session.create({
@@ -726,6 +728,7 @@ test('the owner starts a project in one write, once', {
       projectId: locked.id,
       projectTitle: 'locked-line 的项目',
       criteriaCount: 2,
+      confirmedById: ownerId,
       held: [{ id: locked.heldId, title: HELD }],
       heldCount: 1,
       settings: {
@@ -979,6 +982,24 @@ test('the owner starts a project in one write, once', {
     assert.equal(kept.sessionId, uuidToBase62(bare.sessionId),
       'a project that has a coordinator is answered with it');
     assert.equal(kept.created, false, 'and nothing is opened');
+  });
+
+  await t.test('(10b) a URL recorded on a folder that is not a git repository is no repository', async () => {
+    const start = { automatic: true, maxConcurrentTasks: 3, mergeCheckCommand: null };
+    const folder = await coordinated('parent-folder', { repoUrl: REPO, workDirIsGit: false });
+    const digest = await seal(folder.id);
+    const onBranch = await press(folder.id, { ...start, criteriaDigest: digest, line: 'PROJECT_BRANCH' });
+    assert.equal(onBranch.status, 409);
+    assert.equal(onBranch.json.code, 'INTEGRATION_REPOSITORY_UNKNOWN');
+    const onMain = await press(folder.id, { ...start, criteriaDigest: digest, line: 'MAIN' });
+    assert.equal(onMain.status, 201, JSON.stringify(onMain.json));
+    assert.deepEqual((await world(folder.id, folder.sessionId)).bindings, [], 'bound to a repository it is not a checkout of');
+
+    // The paired positive: the same URL on a git folder is bound.
+    const checkout = await coordinated('checkout-folder', { repoUrl: REPO, workDirIsGit: true });
+    const bound = await press(checkout.id, { ...start, criteriaDigest: await seal(checkout.id), line: 'MAIN' });
+    assert.equal(bound.status, 201, JSON.stringify(bound.json));
+    assert.equal((await world(checkout.id, checkout.sessionId)).bindings.length, 1);
   });
 
   // ═══ (11) every project is Automatic, and Automatic needs a coordinator ════════════════════════

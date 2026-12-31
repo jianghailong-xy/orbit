@@ -8,6 +8,7 @@ import io.orbitd.android.core.i18n.generated.Projects
 import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.landing.*
 import io.orbitd.android.core.protocol.Wire
+import io.orbitd.android.core.teams.TeamAccounts
 import io.orbitd.android.directory.ProjectMergeCard
 import kotlinx.serialization.json.*
 import java.time.Instant
@@ -332,7 +333,7 @@ object ProjectPage {
      * own rendering of that job, its task's title in the name slot, on the row's terms: this app unable to read the server first, then
      * the server's judgement that the runner went silent, then the job's own clock. */
     fun landingJobLines(view: JsonObject, now: Instant, updatedAt: Instant?, refreshFailed: Boolean, zone: ZoneId = ZoneId.systemDefault(),
-        l10n: OrbitL10n = en): List<LandingJobLine> {
+        l10n: OrbitL10n = en, reader: TeamAccounts.Reader? = null): List<LandingJobLine> {
         val unavailable = cannotRead(now, updatedAt, refreshFailed)
         val main = mainOf(view)
         return inFlightJobs(view).orEmpty().map { job ->
@@ -346,7 +347,7 @@ object ProjectPage {
                     claim = job.number("claim"), round = job.number("round"), check = job.obj("check"), stepStartedAt = job.text("stepStartedAt"),
                     outputMovedAt = job.text("outputMovedAt"), typicalMs = job.number("typicalMs"), livenessWord = job.text("liveness"),
                     firstStartedAt = firstStartedAt(view, job.text("jobId")), blockingReason = job.obj("blockingReason"), onPullRequest = job.text("state") == "PULL_REQUEST", l10n = l10n)
-            LandingJobLine(job.text("jobId").orEmpty(), job.text("taskId"), line, landingJobDetail(job, zone, main, l10n), job.flag("retryable"),
+            LandingJobLine(job.text("jobId").orEmpty(), job.text("taskId"), line, landingJobDetail(job, zone, main, l10n, reader), job.flag("retryable"),
                 job.text("landingSessionId")?.takeIf { it.isNotEmpty() }, mergeJob, job.flag("skippable"), job.text("skipCheck"))
         }
     }
@@ -454,7 +455,7 @@ object ProjectPage {
 
     /** The line under a job: what a timed-out job's runner did, or which generation a retried job is and who asked for it. Whether a
      * push may have happened is read off the step it stopped at. */
-    private fun landingJobDetail(job: JsonObject, zone: ZoneId, main: String, l10n: OrbitL10n = en): String? {
+    private fun landingJobDetail(job: JsonObject, zone: ZoneId, main: String, l10n: OrbitL10n = en, reader: TeamAccounts.Reader? = null): String? {
         // An instant the clock cannot read is said to be one, never a wrong time.
         fun time(iso: String?) = iso?.let(ProjectTime::parse)?.let { landingClockTime(it, zone) } ?: "--:--"
         if (job.flag("timedOut")) {
@@ -470,7 +471,9 @@ object ProjectPage {
         }
         val retriedBy = job.text("retriedBy") ?: return null
         val generation = mapOf("generation" to (job.number("generation") ?: 1), "time" to time(job.text("queuedAt")))
-        return l10n.t(if (retriedBy == "OWNER") Projects.projectLandingGenerationYou else Projects.projectLandingGenerationCoordinator, generation)
+        if (retriedBy != "OWNER") return l10n.t(Projects.projectLandingGenerationCoordinator, generation)
+        return reader?.decidedBy(job.text("retryRequestedByUserId"), l10n)?.let { l10n.t(Projects.projectLandingGenerationMember, generation + ("name" to it)) }
+            ?: l10n.t(Projects.projectLandingGenerationYou, generation)
     }
 
     // MARK: criteria
@@ -924,12 +927,15 @@ object ProjectPage {
             else -> l10n.t(Projects.projectSinceDays, mapOf("count" to (elapsed / 86_400).toInt().toString()))
         }
     }
-    fun blockerResolution(blocker: JsonObject, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = en): String {
+    fun blockerResolution(blocker: JsonObject, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = en, reader: TeamAccounts.Reader? = null): String {
         val whenText = blocker.text("resolvedAt")?.let(ProjectTime::parse)?.atZone(zone)?.let { " (%02d-%02d %02d:%02d)".format(it.monthValue, it.dayOfMonth, it.hour, it.minute) } ?: ""
         val note = blocker.text("resolutionNote")?.trim().orEmpty()
         return when (blocker.text("resolvedBy")) {
             "AUTO" -> l10n.t(Projects.projectBlockerAutoResolved, mapOf("note" to note.ifEmpty { l10n.t(Projects.projectBlockerConditionGone) }, "when" to whenText))
-            "USER" -> l10n.t(Projects.projectBlockerResolvedByYou, mapOf("note" to note.ifEmpty { l10n.t(Projects.projectBlockerNoReason) }, "when" to whenText))
+            "USER" -> mapOf("note" to note.ifEmpty { l10n.t(Projects.projectBlockerNoReason) }, "when" to whenText).let { said ->
+                reader?.decidedBy(blocker.text("resolvedByUserId"), l10n)?.let { l10n.t(Projects.projectBlockerResolvedByMember, said + ("name" to it)) }
+                    ?: l10n.t(Projects.projectBlockerResolvedByYou, said)
+            }
             "COORDINATOR" -> if (note.isEmpty()) l10n.t(Projects.projectBlockerResolvedByCoordinator, mapOf("when" to whenText))
                 else l10n.t(Projects.projectBlockerResolvedByCoordinatorNote, mapOf("note" to note, "when" to whenText))
             else -> l10n.t(Projects.projectBlockerResolved, mapOf("when" to whenText))
@@ -938,13 +944,13 @@ object ProjectPage {
     fun blockersOpen(count: Int, l10n: OrbitL10n = en) = l10n.t(Projects.projectBlockersOpen, mapOf("count" to count.toString()))
     fun blockerName(blocker: JsonObject, l10n: OrbitL10n = en) =
         listOf(blockerHeadline(blocker, l10n).title, blocker.text("subjectTitle").orEmpty()).filter { it.isNotEmpty() }.joinToString(" · ")
-    fun blockerResolvedLine(blocker: JsonObject, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = en) =
-        "${blockerName(blocker, l10n)} — ${blockerResolution(blocker, zone, l10n)}"
-    fun blockersResolvedSummary(blockers: JsonObject, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = en): String? {
+    fun blockerResolvedLine(blocker: JsonObject, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = en, reader: TeamAccounts.Reader? = null) =
+        "${blockerName(blocker, l10n)} — ${blockerResolution(blocker, zone, l10n, reader)}"
+    fun blockersResolvedSummary(blockers: JsonObject, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = en, reader: TeamAccounts.Reader? = null): String? {
         val count = blockers.number("resolvedCount") ?: 0
         val latest = blockers.objects("resolved").firstOrNull()
         if (count <= 0 || latest == null) return null
-        return l10n.t(Projects.projectBlockersResolved, mapOf("count" to count.toString(), "line" to blockerResolution(latest, zone, l10n)))
+        return l10n.t(Projects.projectBlockersResolved, mapOf("count" to count.toString(), "line" to blockerResolution(latest, zone, l10n, reader)))
     }
     val resolveBlockerNote get() = en.t(Projects.projectBlockerRecords)
     val blockerDecisionLabel get() = en.t(Projects.projectBlockerYourDecision)
@@ -1339,6 +1345,8 @@ object StartProjectCopy : StartProjectWords(OrbitL10n(UiLanguage.EN)) {
              * that says how the work reaches it offers that choice — opened on what the project already chose when that is AGENT_PUSH
              * on a line that stays main, and otherwise on PLATFORM, the default. */
             fun of(settings: Settings, view: JsonObject? = null): Draft {
+                // A folder that is not a git repository: nothing lands, so whatever was suggested about landing is left out.
+                if (RunSettings.folderNotGit(view)) return Draft(null, settings.maxConcurrentTasks)
                 val policyDraft = settings.landingPolicy?.let { lp ->
                     LandingPolicyDraft(
                         authority = lp.authority ?: LandingAuthorities.ASK_OWNER,
@@ -1403,6 +1411,9 @@ object StartProjectCopy : StartProjectWords(OrbitL10n(UiLanguage.EN)) {
 
 object RunSettings {
     fun shown(started: Boolean?) = started != false
+    /** The project's folder is known not to be a git repository, and nothing landed for it: Orbit merges nothing there, so no setting
+     * about landing is drawn. False while the read has not answered, and from a server that predates it. */
+    fun folderNotGit(view: JsonObject?) = view?.flag("folderNotGit") == true
     val tasksLandOn get() = en.t(Projects.startRunTasksLandOn)
     val lineProjectBranch get() = en.t(Projects.startRunLineProjectBranch)
     val lineProjectBranchHint get() = en.t(Projects.startRunLineProjectBranchHint)
@@ -1530,9 +1541,10 @@ object RunSettings {
     fun mainBranchLocked(since: String?, main: String, l10n: OrbitL10n = en) =
         since?.let { l10n.t(Projects.startRunMainBranchLockedSince, mapOf("since" to it, "main" to main)) }
             ?: l10n.t(Projects.startRunMainBranchLocked, mapOf("main" to main))
-    fun pauseFootnote(pausedAt: String?, now: Instant, main: String = defaultMainBranch, l10n: OrbitL10n = en): String {
-        val since = pausedAt?.let { ProjectTime.ago(it, now, l10n) } ?: return pauseHint(main, l10n)
-        return "${l10n.t(Projects.startRunPausedSince, mapOf("since" to since))} ${pauseHint(main, l10n)}"
+    fun pauseFootnote(pausedAt: String?, now: Instant, main: String = defaultMainBranch, l10n: OrbitL10n = en, notGit: Boolean = false): String {
+        val hint = if (notGit) l10n.t(Projects.startRunNotGitPauseHint) else pauseHint(main, l10n)
+        val since = pausedAt?.let { ProjectTime.ago(it, now, l10n) } ?: return hint
+        return "${l10n.t(Projects.startRunPausedSince, mapOf("since" to since))} $hint"
     }
     /** One control, one write; null when nothing would change. A line moved off main while the agent pushes takes the delivery back
      * to Orbit's in the same write, which is what the door asks of it (409 `DELIVERY_MODE_NEEDS_MAIN_LINE` otherwise). */

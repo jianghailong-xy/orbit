@@ -210,8 +210,8 @@ private fun WikiHomePlaceholder(state: WikiState, store: WikiStore, data: Direct
     }
 }
 
-/** The Wiki of an account with no wiki (mock 41): the same card, whose first step makes one. A wiki describes a repository, so
- * with no workspace on one there is nothing to offer yet, and the step says so — once the workspaces are read, so neither a
+/** The Wiki of an account with no wiki (mock 41): the same card, whose first step makes one. A wiki is made from a
+ * workspace, so with none there is nothing to offer yet, and the step says so — once the workspaces are read, so neither a
  * first look nor a failed read says it of an account that has them. While Trash holds [trashed] wikis — the last one moved
  * there among them — the line under the lead says so, and [openTrash] is its way in (docs/mocks/wiki-trash). */
 @Composable
@@ -222,7 +222,7 @@ private fun WikiHomeFirstStart(store: WikiStore, data: DirectoryData, trashed: I
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp).testTag("wiki-home-first")) {
         Text(WikiCopy.title(l10n), Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp).semantics { heading() },
             style = MaterialTheme.typography.headlineLarge)
-        WikiStartSteps(WikiStartLogic.firstCard(workspaces.loading || workspaces.choices.any { it.repository != null }, l10n = l10n), busy = false,
+        WikiStartSteps(WikiStartLogic.firstCard(workspaces.loading || workspaces.choices.isNotEmpty(), l10n = l10n), busy = false,
             underLead = openTrash?.let { open -> { WikiFirstStartTrashLine(trashed, open) } }) { creating = true }
     }
     if (creating) WikiCreateSheet(store, data, close = { creating = false })

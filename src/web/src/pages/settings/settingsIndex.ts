@@ -16,6 +16,19 @@ export const PERSONAL_PAGES = [
   { path: '/settings/secrets', label: 'Secrets', labelKey: 'settings.pageSecrets' },
 ] as const;
 
+/** A team's audit log, for somebody who is an owner or an admin of a team (docs/team-design.md §8). */
+export const TEAM_AUDIT_PAGE = { path: '/settings/team/audit-log', label: 'Audit log' } as const;
+
+/** What a team shares and what each member used, for its owners (docs/mocks/team-accounts, board 13). */
+export const TEAM_USAGE_PAGE = { path: '/settings/team/usage', label: 'Usage', labelKey: 'settings.pageTeamUsage' } as const;
+
+/** A team's own part of Settings (docs/mocks/team-accounts 4 ⑱ and 7 ㉕㉙), under its name. Not there in a personal account. */
+export const TEAM_PAGES = [
+  { path: '/settings/team/members', label: 'Members' },
+  { path: '/settings/team/visibility', label: 'Visibility' },
+  { path: '/settings/team/github', label: 'Pushing to GitHub' },
+] as const;
+
 /**
  * The Resources group of Settings: account-level storage and Orbit Cloud sandboxes. Each page is left out of the nav
  * while the server has that feature off, and the group hides when neither is available.
@@ -29,6 +42,15 @@ export const RESOURCE_PAGES = [
   // The account's Orbit Cloud hosted services (docs/cloud-services-design.md §6).
   { path: '/settings/apps', label: 'Apps', labelKey: 'settings.pageServices' },
 ] as const;
+
+/** The Resources pages this server has: Settings' nav and the account menu list the same ones. */
+export const availableResourcePages = (has: { drive: boolean; sandboxes: boolean; services: boolean }) =>
+  RESOURCE_PAGES.filter(
+    (page) =>
+      (has.drive || page.path !== '/settings/storage') &&
+      (has.sandboxes || page.path !== '/settings/sandboxes') &&
+      (has.services || page.path !== '/settings/apps'),
+  );
 
 /**
  * Providers → Model routing: each model's tier beside how its runs went, and the account's routing switches (Route

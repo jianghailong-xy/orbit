@@ -744,6 +744,11 @@ button.toast--pill:focus-visible {
   border-right: 1px solid var(--border-subtle);
   background: var(--bg-raised);
 }
+/* A panel's width handle (ui/PanelResizer) shows keyboard focus as it shows hover, by its own rule, not with the
+   browser's ring: after a drag, the next key press framed the handle. */
+[role='separator'][tabindex='0']:focus-visible {
+  outline: none;
+}
 /* draggable handle straddling the panel's right border */
 .tp-resizer {
   position: absolute;
@@ -754,7 +759,7 @@ button.toast--pill:focus-visible {
   z-index: 5;
   cursor: col-resize;
 }
-.tp-resizer:hover {
+.tp-resizer:is(:hover, :focus-visible) {
   background: rgba(51, 112, 255, 0.12);
 }
 .tp-brand {
@@ -1467,6 +1472,8 @@ button.toast--pill:focus-visible {
   position: absolute;
   inset: -2px -8px -2px -6px;
 }
+/* An update on feedback the person sent (board docs/mocks/guide-in-ask/11). */
+.tp-guide-unread { position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--error); box-shadow: 0 0 0 2px var(--bg-sunken); }
 .tp-guide:hover,
 .tp-guide.active {
   background: var(--guide-tint-hover);
@@ -1624,7 +1631,8 @@ button.toast--pill:focus-visible {
   align-items: center;
   gap: 8px;
 }
-.tp-account-machine-os > .anticon {
+.tp-account-machine-os > .anticon,
+.tp-account-machine-os > svg {
   color: var(--text-3);
 }
 /* Log out: the label in the menu's own danger colour, its icon in --error, as the replaced menu drew them (the
@@ -1848,18 +1856,25 @@ button.toast--pill:focus-visible {
     margin-left: 0;
   }
   .app-nav.collapsed .tp-user-trigger {
+    position: relative;
     flex: none;
     width: 100%;
     justify-content: center;
   }
-  /* The rail keeps the footer narrow: the avatar over the guide's ✦, both centred. */
+  .app-nav.collapsed .tp-user-trigger .account-dot {
+    position: absolute;
+    top: 4px;
+    right: 2px;
+    box-shadow: 0 0 0 2px var(--bg-sunken);
+  }
+  /* The rail keeps the footer narrow: the guide's ✦ over the avatar, which stays in the bottom corner. */
   .app-nav.collapsed .tp-user {
-    flex-direction: column;
+    flex-direction: column-reverse;
     align-items: center;
   }
-  /* Stacked, the account button is above it, 6px away. */
+  /* Stacked, the account button is below it, 6px away. */
   .app-nav.collapsed .tp-guide::after {
-    inset: -6px -8px -8px;
+    inset: -8px -8px -6px;
   }
 }
 
@@ -3358,7 +3373,7 @@ button.toast--pill:focus-visible {
   position: absolute;
   inset: 0 -6px;
 }
-.session-resizer:hover,
+.session-resizer:is(:hover, :focus-visible),
 .session-resizer.resizing {
   background: var(--brand);
 }
@@ -4205,6 +4220,7 @@ button.toast--pill:focus-visible {
   background: var(--bg-sunken);
 }
 .job-out-lines {
+  --sideways-thumb: transparent;
   max-height: calc(8 * 17.6px);
   margin: 0;
   padding: 0 10px;
@@ -4223,6 +4239,21 @@ button.toast--pill:focus-visible {
 .job-out.is-tall .job-out-lines {
   max-height: 480px;
 }
+/* The sideways scrollbar shows only under the pointer or keyboard focus; its gutter stays, so nothing shifts. */
+.job-out-lines:hover,
+.job-out-lines:focus-visible {
+  --sideways-thumb: var(--border);
+}
+.job-out-lines::-webkit-scrollbar-thumb:horizontal {
+  background-color: var(--sideways-thumb);
+}
+.job-out-lines::-webkit-scrollbar-thumb:horizontal:hover {
+  background-color: var(--scrollbar-hover);
+}
+.job-out-lines::-webkit-scrollbar-corner {
+  background: transparent;
+}
+/* A line stays whole, as a terminal prints it: the block scrolls sideways to a long one's end. */
 .job-out-line {
   --ansi-1: var(--error);
   --ansi-2: var(--success);
@@ -4231,8 +4262,7 @@ button.toast--pill:focus-visible {
   --ansi-5: #8a3ffc;
   --ansi-6: #0b7285;
   min-height: 17.6px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  white-space: pre;
 }
 .job-out-line:last-child {
   color: var(--text-1);
@@ -4269,15 +4299,18 @@ button.toast--pill:focus-visible {
 .job-out-note {
   white-space: normal;
 }
+/* Held at the window's right edge when the line runs past it. */
 .job-out-alike,
 .job-out-fold {
+  position: sticky;
+  right: -10px;
   margin-left: 10px;
+  padding: 0 10px 0 0;
+  background: var(--bg-sunken);
   user-select: none;
 }
 .job-out-fold {
-  padding: 0;
   border: 0;
-  background: none;
   font-size: 11px;
   line-height: inherit;
   cursor: pointer;
@@ -6234,6 +6267,10 @@ button.toast--pill:focus-visible {
 .session-project-start-dot.is-asked {
   background: var(--warning-solid);
 }
+/* The glyph takes the dot's room, so the line under it starts where the title does. */
+.session-project-start-line .session-project-pause-glyph {
+  margin-right: -3px;
+}
 .session-project-start-title {
   color: var(--text-1);
   font-size: 13px;
@@ -6324,7 +6361,8 @@ button.toast--pill:focus-visible {
   background: var(--error);
 }
 /* A paused project's bar goes grey (§4.2 2b). */
-.session-project-progress.paused .session-project-progress-bar > span {
+.session-project-progress.paused .session-project-progress-bar > span,
+.session-project-page-progress.paused .session-project-progress-bar > span {
   background: var(--text-3);
 }
 .spl-spacer {
@@ -10552,6 +10590,11 @@ button.chat-jump-start:focus-visible {
   max-width: 80%;
   margin: 8px 0 8px auto;
 }
+/* The meta row's own height is the gap to the answer: with the 8px as well, a question stood further from its
+   answer than from the turn before it. */
+.chat-user-wrap:has(> .chat-user-meta) {
+  margin-bottom: 0;
+}
 .chat-user-wrap > .chat-user {
   margin: 0;
   max-width: 100%;
@@ -11020,10 +11063,10 @@ button.chat-jump-start:focus-visible {
    pair by pair, each block in the owner's language with its original right under it — the bilingual
    style (a size smaller, grey), no divider inside a pair, the usual block gap between pairs. */
 .chat-interleaved-pair + .chat-interleaved-pair {
-  margin-top: 8px;
+  margin-top: 10px;
 }
 .chat-interleaved-pair.is-heading {
-  margin-top: 14px;
+  margin-top: 20px;
 }
 .chat-interleaved-pair:first-child {
   margin-top: 0;
@@ -11807,6 +11850,7 @@ button.chat-jump-start:focus-visible {
    sits mid-sentence and must not disturb the line box. */
 /* A reference in a message reads as the composer's chip does: its kind's icon, then the title in the
    link colour, with no pill (`.composer-chip`). */
+/* More room outside than between the icon and its title, or the icon reads as the word before's. */
 /* Room on a side only where it touches a word (rehypeReferenceGaps; an inline file takes it on its
    `.md-link-gap` wrapper), since CJK prose has no spaces to
    set it off. Hover underlines the name alone, softly, so the line never runs through the icon. Named
@@ -11817,11 +11861,11 @@ a.md-reference {
 }
 a.md-reference.has-gap-before,
 .md-link-gap.has-gap-before {
-  margin-left: 0.2em;
+  margin-left: 0.3em;
 }
 a.md-reference.has-gap-after,
 .md-link-gap.has-gap-after {
-  margin-right: 0.2em;
+  margin-right: 0.3em;
 }
 a.md-reference:hover {
   text-decoration: none;
@@ -11834,7 +11878,7 @@ a.md-reference:hover .md-reference-name {
 }
 .md-reference-icon {
   display: inline-flex;
-  margin-right: 4px;
+  margin-right: 3px;
   font-size: 0.87em;
   vertical-align: -0.1em;
 }
@@ -13278,6 +13322,7 @@ a.md-reference:hover .md-reference-name {
   font-size: 13px;
   line-height: 1.55;
   color: var(--text-2);
+  text-autospace: normal;
 }
 /* Room at the end of the last line for the × (07-last-line B): as wide as the part of it inside the
    line, plus a gap, so the words never run under it. A last line with no room for it leaves it a
@@ -14303,6 +14348,15 @@ a.chat-quota-retry {
      mdast-util-to-hast injects between blocks/list-items don't render as blank
      lines and inflate the spacing. */
   white-space: normal;
+  /* A hair of room between Chinese and Latin or digits written without a space; an authored space is
+     left alone, and so is copied text. */
+  text-autospace: normal;
+}
+/* A reply runs the conversation's whole width (no reading cap, indexCss.codeWords.test.ts), so its lines are
+   long and need more leading than a card's. Only a reply: folded cards are cut to whole lines of the 1.6 above.
+   `:where` keeps this at `.md`'s own weight, so the bilingual size below still wins. */
+:where(.chat-assistant) .md {
+  line-height: 1.7;
 }
 
 /* The English is Markdown (.md sets its own 14px): a size smaller than the words above it. Kept after .md itself, whose rule it narrows. */
@@ -14353,6 +14407,31 @@ a.chat-quota-retry {
 .md h3 {
   font-size: 1.05em;
 }
+/* One weight for emphasis, a table's head and the headings: reset.css has bold at 700 and headings at 500,
+   which drew a heading lighter than a bold word under it. */
+.md h1,
+.md h2,
+.md h3,
+.md h4,
+.md strong {
+  font-weight: 600;
+}
+/* A reply's blocks stand apart by more than its lines do: line < list item < paragraph < heading. A heading
+   stays close to what it heads. After the rules above, which weigh the same. */
+:where(.chat-assistant) .md :is(p, ul, ol),
+:where(.chat-assistant) .md-html {
+  margin: 10px 0;
+}
+:where(.chat-assistant) .md li,
+:where(.chat-assistant) .md :where(li) > :is(ul, ol) {
+  margin: 4px 0;
+}
+:where(.chat-assistant) .md :is(h1, h2, h3, h4) {
+  margin: 20px 0 6px;
+}
+:where(.chat-assistant) .md :where(h1, h2, h3, h4) + :is(p, ul, ol) {
+  margin-top: 6px;
+}
 .md code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.88em;
@@ -14360,6 +14439,7 @@ a.chat-quota-retry {
   border: 1px solid var(--border);
   padding: 1px 5px;
   border-radius: 4px;
+  text-autospace: no-autospace;
 }
 .md pre {
   max-width: 100%;
@@ -14478,7 +14558,10 @@ a.chat-quota-retry {
 .md td {
   border-right: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
-  padding: 4px 8px;
+  padding: 6px 10px;
+  line-height: 1.5;
+  /* A short cell starts level with the first line of a wrapped one beside it. */
+  vertical-align: top;
 }
 .md th:last-child,
 .md td:last-child {
@@ -18987,7 +19070,7 @@ a.evidence-decision-receipt-title:hover {
   position: absolute;
   inset: 0 -5px;
 }
-.tdp-resizer:hover,
+.tdp-resizer:is(:hover, :focus-visible),
 .tdp-resizer.resizing {
   background: var(--brand);
 }
@@ -24082,7 +24165,8 @@ a.evidence-decision-receipt-title:hover {
   gap: 16px;
   margin: 10px 0 16px;
 }
-.pool-danger {
+.pool-danger,
+.pool-move {
   margin-top: 16px;
 }
 
@@ -25527,6 +25611,11 @@ a.evidence-decision-receipt-title:hover {
   color: var(--brand);
   text-decoration: none;
 }
+.np-audience {
+  margin: 12px 0 0;
+  color: var(--text-3);
+  font-size: 13px;
+}
 .np-note {
   margin-top: 9px;
   padding: 4px 10px;
@@ -26678,6 +26767,9 @@ a.evidence-decision-receipt-title:hover {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 28px;
+}
+.project-run-settings-grid.is-single {
+  grid-template-columns: minmax(0, 1fr);
 }
 .project-run-settings-group {
   min-width: 0;
@@ -28211,6 +28303,22 @@ a.evidence-decision-receipt-title:hover {
 .feishu-fields {
   display: grid;
   gap: 20px;
+}
+.dingtalk-session-model {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 12px;
+}
+.dingtalk-session-model > div {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.dingtalk-session-model-warning {
+  margin-top: 12px;
 }
 .feishu-hint {
   color: var(--text-3);
@@ -31661,7 +31769,8 @@ button.project-open-item-action:disabled {
 .wk-dir-row-ico svg { width: 15px; height: 15px; }
 .wk-dir-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .wk-dir-row-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.wk-dir-row-name { font-size: 14px; font-weight: 600; color: var(--text-1); white-space: nowrap; }
+.wk-dir-row-name { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+                   font-size: 14px; font-weight: 600; color: var(--text-1); white-space: nowrap; }
 .wk-dir-row-repo { font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wk-dir-row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-2); }
 .wk-dir-row-warn { color: var(--warning); font-weight: 500; }
@@ -31670,6 +31779,8 @@ button.project-open-item-action:disabled {
 .wk-dir-row-end { display: flex; align-items: center; gap: 10px; flex: none; }
 .wk-dir-row-when { font-size: 12px; color: var(--text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .wk-dir-row-badge { text-decoration: none; border: 1px solid var(--warning-border); }
+/* Its border needs the pill the dark theme takes from a needs-you count in a sidebar row. */
+:root[data-theme='dark'] .tp-count.wk-dir-row-badge { background: var(--warning-bg); padding: 1px 7px; }
 .wk-dir-row-badge:hover { filter: brightness(0.96); }
 .wk-dir-row-more { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px;
                    border: 0; border-radius: 6px; background: transparent; color: var(--text-3); cursor: pointer;
@@ -32502,7 +32613,7 @@ button.project-open-item-action:disabled {
      clips what lies past it. */
   .wk-page--railed > .wk-layout > .wk-dir-col > .wk-dir-resizer { display: block; position: absolute; top: 0; right: 0; width: 6px;
                                                                   height: 100%; z-index: 5; cursor: col-resize; }
-  .wk-page--railed > .wk-layout > .wk-dir-col > .wk-dir-resizer:hover { background: rgba(51, 112, 255, 0.12); }
+  .wk-page--railed > .wk-layout > .wk-dir-col > .wk-dir-resizer:is(:hover, :focus-visible) { background: rgba(51, 112, 255, 0.12); }
   .wk-rail-top { flex: none; padding: 0 16px 10px 0; }
   .wk-rail-head { height: 32px; }
   .wk-rail-top > .wk-search { margin-top: 10px; }
@@ -33913,15 +34024,16 @@ button.agent-progress-agent:hover {
 .wk-chat-grab { flex: none; display: flex; justify-content: center; padding: 7px 0 3px; border: 0; background: none; cursor: pointer; }
 .wk-chat-grab > span { width: 36px; height: 5px; border-radius: 3px; background: var(--border); }
 
-.wk-chat-resizer:hover { background: linear-gradient(to right, transparent 3px, var(--brand-border) 3px, var(--brand-border) 5px, transparent 5px); }
+.wk-chat-resizer:is(:hover, :focus-visible) { background: linear-gradient(to right, transparent 3px, var(--brand-border) 3px, var(--brand-border) 5px, transparent 5px); }
 .wk-chat-head { flex: none; display: flex; align-items: center; gap: 4px; padding: 9px 10px 9px 14px; border-bottom: 1px solid var(--border-subtle); }
 .wk-chat-title { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 7px; padding: 2px 0; border: 0; background: none;
                  font: inherit; font-size: 14px; font-weight: 600; color: var(--text-1); text-align: left; cursor: pointer; }
 .wk-chat-title .t { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .wk-chat-title .caret { flex: none; font-size: 10px; color: var(--text-3); }
-.wk-chat-ib { flex: none; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0;
-              border-radius: 6px; background: none; color: var(--text-2); font-size: 15px; cursor: pointer; }
-.wk-chat-ib:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-1); }
+/* The session header's glyphs at its size and colour (docs/mocks/macos-chat-header-icons). */
+.wk-chat-ib { flex: none; width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0;
+              border-radius: 6px; background: none; color: var(--text-1); font-size: 18px; cursor: pointer; }
+.wk-chat-ib:hover:not(:disabled) { background: var(--bg-hover); }
 .wk-chat-ib.is-active { background: var(--brand-tint); color: var(--brand); }
 .wk-chat-ib:disabled { color: var(--text-4); cursor: default; }
 /* The history the title opens over the whole panel (board 45 ④). */
@@ -35925,7 +36037,7 @@ td > .routing-report-tier + .model-routing-flag {
     background: transparent;
     z-index: 2;
   }
-  .panel-row > :is(.session-resizer, .side-panel-resizer):is(:hover, .resizing),
+  .panel-row > :is(.session-resizer, .side-panel-resizer):is(:hover, :focus-visible, .resizing),
   .sched-page.is-resizing > .sched-resizer {
     background: linear-gradient(var(--brand), var(--brand)) center / 1px 100% no-repeat;
   }
@@ -36195,6 +36307,37 @@ td > .routing-report-tier + .model-routing-flag {
   gap: 8px;
   margin-left: auto;
 }
+/* Settings → Sandboxes active previews: actions on their own line so Try again stays inside the card. */
+.settings-row.sandbox-account-preview-row {
+  flex-wrap: wrap;
+  align-items: flex-start;
+  row-gap: 10px;
+}
+.settings-row.sandbox-account-preview-row .settings-row-main {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.settings-row.sandbox-account-preview-row .settings-row-description {
+  overflow-wrap: anywhere;
+}
+.settings-row.sandbox-account-preview-row > .settings-row-control.sandbox-preview-actions {
+  flex: 1 1 100%;
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 100%;
+  margin-left: 0;
+}
+.sandbox-preview-progress {
+  color: var(--text-2);
+}
+.sandbox-preview-note {
+  flex-basis: 100%;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.sandbox-preview-note.is-error {
+  color: var(--error);
+}
 /* A table wider than its card (a phone) scrolls sideways inside it, not the whole page. */
 .admin-previews-scroll {
   overflow-x: auto;
@@ -36279,7 +36422,7 @@ td > .routing-report-tier + .model-routing-flag {
   width: 8px;
   margin: 0 -4px;
 }
-.side-panel-resizer.help-panel-resizer:is(:hover, .resizing) {
+.side-panel-resizer.help-panel-resizer:is(:hover, :focus-visible, .resizing) {
   background: linear-gradient(var(--brand), var(--brand)) center / 1px 100% no-repeat;
 }
 @media (min-width: 961px) {

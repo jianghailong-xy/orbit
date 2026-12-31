@@ -152,17 +152,26 @@ internal object MachinesAndModels {
      * web's machine card draws it nothing: the machine's own page says so, and signs it in (OrbitKit `MachinesAndModels.attention`).
      * [workspaces] are the account's, each on the machine it names. */
     fun attention(runners: List<JsonObject>, workspaces: List<JsonObject>, memberPools: List<Pool>, ownPools: List<Pool>,
-                  nowMs: Long, managedRunnerId: String? = null, l10n: OrbitL10n = en): List<Attention> {
+                  nowMs: Long, managedRunnerId: String? = null, l10n: OrbitL10n = en,
+                  team: Boolean = false, readerId: String? = null): List<Attention> {
         // The account's managed runner says where it stands by its own row's label (asleep is not offline), never as a machine away.
-        val offline = runners.filter { it.bool("online") != true && !ObjectId.same(it.text("id"), managedRunnerId) }.map { runner ->
+        val offline = runners.filter { it.bool("online") != true && !ObjectId.same(it.text("id"), managedRunnerId) &&
+            // Nor a team's Cloud Machine: its holder's to wake, or nobody's.
+            !TeamMachines.isCloudMachine(it) }.map { runner ->
             val machine = RunnerPage.displayName(runner, l10n = l10n)
             Attention(Kind.Offline(runner.text("id")), offlineLine(machine, l10n), listOf(machine), offlineDetail(runner.str("lastHeartbeatAt"), nowMs, l10n))
         }
         val noCli = runners.filter { it.bool("online") == true }.mapNotNull { runner ->
+            val inTeam = team || TeamMachines.isCloudMachine(runner)
+            if (inTeam && TeamMachines.notTheReaders(runner, readerId)) return@mapNotNull null
             val engines = RunnerPage.noCliSignedIn(runner, RunnerPage.workspacesOnRunner(runner.text("id"), workspaces))
                 ?: return@mapNotNull null
             val machine = RunnerPage.displayName(runner, l10n = l10n)
-            Attention(Kind.NoCliSignedIn(runner.text("id")), noCliLine(machine, l10n), listOf(machine), RunnerPage.noCliSignedInDetail(engines, l10n))
+            val names = engines.map { RunnerPage.loginCliName(it) }
+            val listed = if (names.size == 1) "${names.single()} is installed here." else "${names.dropLast(1).joinToString(", ")} and ${names.last()} are installed here."
+            Attention(Kind.NoCliSignedIn(runner.text("id")),
+                if (inTeam) "$machine: you're not signed in here" else noCliLine(machine, l10n), listOf(machine),
+                if (inTeam) "${TeamMachines.NOT_SIGNED_IN_DETAIL} $listed" else RunnerPage.noCliSignedInDetail(engines, l10n))
         }
         // Draining for its update while something of the reader's waits on it: GET /runners sends drainWaiting only then (D3).
         val updating = runners.filter { it.bool("online") == true }.mapNotNull { runner ->

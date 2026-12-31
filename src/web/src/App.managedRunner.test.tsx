@@ -8,6 +8,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter } from 'react-router-dom';
 import type { ManagedRunnerStatus } from '@orbit/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { enterAccount, setAccounts, type Account, type AccountRole } from './lib/accounts';
 import type { ManagedRunner } from './lib/managedRunner';
 
 /**
@@ -299,6 +300,43 @@ describe('without the capability, every landing and deep link is what it was', (
   }
 });
 
+
+describe('a team with no workspace', () => {
+  const inTeam = (role: AccountRole) => {
+    const team: Account = { id: 'acme-id', kind: 'TEAM', name: 'Acme', slug: 'acme', role, memberCount: 2, waitingCount: 0 };
+    setAccounts([team]);
+    enterAccount(team);
+  };
+  afterEach(() => {
+    setAccounts(null);
+    enterAccount(null);
+  });
+
+  it('opens on Get started for who can finish it, and its Set up goes on to the step that is next', async () => {
+    inTeam('ADMIN');
+    server = { capabilities: capability('switched off'), runners: [runner(MAC, 'Mac', true)], workspaces: [] };
+    await visit('/');
+    expect(addressBar()).toBe('/get-started');
+    await act(async () => [...container.querySelectorAll('button')].find((b) => b.textContent === 'Set up')!.click());
+    await vi.waitFor(() => expect(addressBar()).toBe(`/runners/${MAC}/new`));
+  });
+
+  it('opens on what is shared for a member, never on registering a machine', async () => {
+    inTeam('MEMBER');
+    server = { capabilities: capability('switched off'), runners: [], workspaces: [] };
+    for (const address of ['/', '/get-started']) {
+      await visit(address);
+      expect(addressBar()).toBe('/welcome');
+    }
+  });
+
+  it('opens its first workspace once there is one', async () => {
+    inTeam('OWNER');
+    server = { capabilities: capability('switched off'), runners: [runner(MAC, 'Mac', true)], workspaces: [workspace(MAC_WORKSPACE, MAC, '2026-09-01T00:00:00Z', 0)] };
+    await visit('/');
+    expect(addressBar()).toBe(`/workspaces/${MAC_WORKSPACE}`);
+  });
+});
 
 describe('with the capability switched on', () => {
   const on = capability('switched on');

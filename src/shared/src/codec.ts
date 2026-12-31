@@ -100,6 +100,9 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'createdBySessionId',
   'runsForSessionId',
   'createdByRunnerId',
+  'runActorId',
+  // `managed_sandbox.kept_mount_session_id` (2492): the session whose files a preview needs. An address, as `runsForSessionId`.
+  'keptMountSessionId',
   // `managed_sandbox_route_auth_code.route_id` (2379): the preview route a sign-in code is for. An address, as `sandboxId`.
   'routeId',
   'id',
@@ -328,6 +331,12 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'evidenceSessionId',
   'evidenceRunId',
   'decidedById',
+  // Who recorded a project done, took a criterion's confirmation back, pressed Merge and entered a request's key
+  // (migration 2390): people, as decidedById is.
+  'doneById',
+  'withdrawnById',
+  'mergeRequestedById',
+  'enteredById',
   // The user or authenticated runner principal recorded on a project criterion-set confirmation.
   // It is returned as audit provenance and is therefore an address just like `decidedById`.
   'confirmedById',
@@ -410,6 +419,10 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // A move request's target criterion (0386): the definition row `criterionDefinitionId` names on
   // a task, here as what the moved task WILL declare. An address for the same reason.
   'requestedCriterionDefinitionId',
+  // Who moved a criterion to a follow-up project, and who allowed the change a schedule's card asked for: people, as
+  // `decidedByUserId` is.
+  'movedByUserId',
+  'allowedByUserId',
   // The account owner who resolved a project blocker (0269), named exactly as `decidedByUserId` is.
   'resolvedByUserId',
   // And the one who resumed a paused coordinator (0280), which is the same kind of name.
@@ -556,6 +569,21 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // Agent is this now", so it has to survive the round trip in the spelling clients use.
   'legacyWorkspaceId',
   'creatorId',
+  // The people of a piece of work, and the member who sent a turn (docs/team-design.md §5, migration 2360): users, named
+  // the way `creatorId` names one.
+  'requestedById',
+  'responsibleId',
+  // The member whose own runner was added to a team (`added_runner`, migration 2410), and the one who asked for a main
+  // checkout request (migration 2412): users, as the two above.
+  'personId',
+  'askedById',
+  // The member whose sign-in is in flight on a team's runner (migration 2431), and the one a team's Cloud Machine is
+  // assigned to (`managed_runner`, migration 2432): users, as the two above.
+  'loginById',
+  'assignedToId',
+  // The work named by a cross-account move request.
+  'workId',
+  'sentById',
   'authorId',
   'createdById',
   'approvedById',
@@ -566,6 +594,12 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'updatedById',
   // Who added a model tier row (`model_tier`, migration 2143): the administrator, or the daily new-model schedule.
   'addedById',
+  // The administrator who last answered a user's feedback (`help_ask_feedback`, migration 2487).
+  'answeredById',
+  // An invitation to a team (`account_invite`, migration 2356), and who sent and who accepted it.
+  'inviteId',
+  'invitedById',
+  'acceptedById',
   // Who set a Cloud Runner's own size (`managed_runner.size_set_by`, migration 2282): an administrator today, a user like
   // `addedById` names one.
   'sizeSetBy',
@@ -600,6 +634,8 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'itemIds',
   'anchorTaskId',
   'attachmentIds',
+  // The sessions administrators started from a user's feedback (`help_ask_feedback`, migration 2487).
+  'startedSessionIds',
   // An account pool's membership (migration 0265): the pool and the provider a member row names, and
   // the providers a pool is created with. Addresses the pool list hands out and a caller hands straight
   // back to add or remove a member.

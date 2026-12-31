@@ -1490,16 +1490,26 @@ struct CollapsibleMono: View {
     /// The full-size viewer's title; `Tool output` where none is named.
     var viewerTitle: String? = nil
     var foldLines = MonospaceOutputLayout.previewLineLimit
+    /// Keeps each line whole and scrolls to a long one's end (a background process's log), instead of wrapping it.
+    var scrollsSideways = false
     @State private var open = false
     @State private var showingFullOutput = false
 
     var body: some View {
         let layout = MonospaceOutputLayout(text: text, foldLines: foldLines)
         return VStack(alignment: .leading, spacing: 4) {
-            transcriptText(layout.transcriptText(expanded: open))
-                .font(.orbitMono)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            Group {
+                if scrollsSideways {
+                    HorizontalScrollView(showsIndicators: false) {
+                        transcriptText(layout.transcriptText(expanded: open)).fixedSize()
+                    }
+                } else {
+                    transcriptText(layout.transcriptText(expanded: open))
+                }
+            }
+            .font(.orbitMono)
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
             if layout.isCollapsible {
                 if layout.requiresDedicatedViewer {
                     Button(viewerLabel(layout)) { showingFullOutput = true }

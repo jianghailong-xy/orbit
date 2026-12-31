@@ -11,7 +11,7 @@
  *
  * THE CASES
  * =========
- *   (1) `orbit settings get --json` reads every proposable key with its value in force, tier, title and
+ *   (1) `orbit settings get --json` reads every proposable key with its value in force, scope, tier, title and
  *       orbit-settings: link, through `GET /runner/settings`;
  *   (2) `orbit settings propose --set … --why … --json` files a PENDING SETTINGS_CHANGE card with the server's title
  *       and `{ changes: [{ key, from, to, tier }] }`, and writes no preference;
@@ -20,7 +20,10 @@
  *   (4) a proposal that widens agent reach, run with --receipt, is refused SETTING_OWNER_ONLY with the row's link in a
  *       receipt that says ok: false, and files nothing; one already in force is refused SETTINGS_ALREADY_SET;
  *   (5) a runner naming another account's session is refused 403 on both doors, and nothing of either account is read
- *       or written.
+ *       or written;
+ *   (6) `dingtalkSessionModel` is read once the account has a DingTalk bot, proposed alone, refused when a session could
+ *       not start on it, and written to the bot only by the owner's apply, which refuses a key turned off since and a
+ *       choice changed since; `null` clears it.
  *
  * Not destructive: every row belongs to accounts this run creates.
  */
@@ -130,10 +133,11 @@ test('orbit settings: propose files a card, the owner applies it, get reads the 
   const preferences = async (acc: Account) =>
     ((await db.user.findUniqueOrThrow({ where: { id: acc.ownerId }, select: { preferences: true } })).preferences ?? {}) as Record<string, unknown>;
 
-  await t.test('(1) orbit settings get reads every proposable key with its tier, title and link', () => {
+  await t.test('(1) orbit settings get reads every proposable key with its scope, tier, title and link', () => {
     const doc = json(orbit(a, ['settings', 'get', '--json']));
     assert.deepEqual(settingOf(doc, 'translationEnabled'),
-      { key: 'translationEnabled', tier: 1, value: false, title: settingOf(doc, 'translationEnabled')!.title, path: '/settings/general', link: 'orbit-settings:translationEnabled' });
+      { key: 'translationEnabled', scope: 'person', tier: 1, value: false, title: settingOf(doc, 'translationEnabled')!.title, path: '/settings/general', link: 'orbit-settings:translationEnabled' });
+    assert.equal(settingOf(doc, 'defaultModel')!.scope, 'account');
     assert.equal(settingOf(doc, 'theme')!.value, 'dark');
     assert.deepEqual(
       { tier: settingOf(doc, 'enableOrchestration')!.tier, value: settingOf(doc, 'enableOrchestration')!.value, title: settingOf(doc, 'enableOrchestration')!.title },
@@ -206,6 +210,85 @@ test('orbit settings: propose files a card, the owner applies it, get reads the 
     assert.deepEqual(await cards(a).then((rows) => rows.length), 1);
     assert.deepEqual(await cards(b), []);
     assert.deepEqual(await preferences(b), before);
+  });
+
+  await t.test('(6) the DingTalk bot\'s model for new sessions is proposed alone, checked, and written by the apply', async () => {
+    const KEY = 'dingtalkSessionModel';
+    const propose = (value: unknown, ...more: string[]) =>
+      orbit(a, ['settings', 'propose', '--set', `${KEY}=${JSON.stringify(value)}`, ...more, '--why', 'You asked for the company key.', '--json']);
+    const refused = (run: ReturnType<typeof orbit>, pattern: RegExp) => {
+      assert.notEqual(run.status, 0);
+      assert.match(run.stdout + run.stderr, pattern);
+    };
+    const apply = async () => {
+      const card = (await cards(a)).at(-1)!;
+      assert.equal(card.state, 'PENDING');
+      return call(server!, 'POST', `/api/owner-requests/${uuidToBase62(card.id)}/apply-settings`, login);
+    };
+    const saved = () => db.dingTalkApp.findUniqueOrThrow({
+      where: { ownerId: a.ownerId }, select: { defaultEngine: true, defaultProvider: true, defaultModel: true },
+    });
+    const key = (owner: Account, label: string) => db.modelProvider.create({
+      data: {
+        slug: `settings-cli-${randomUUID().slice(0, 8)}`, label, runtime: 'claude', baseUrl: 'https://gateway.invalid', apiKeyEnc: 'not read here',
+        models: [{ value: 'glm-5.3', label: 'GLM 5.3' }, { value: 'glm-5.3-air', label: 'GLM 5.3 Air' }], defaultModel: 'glm-5.3', ownerId: owner.ownerId,
+      },
+    });
+    const mine = await key(a, 'Company gateway');
+    const theirs = await key(b, 'Not yours');
+    const unset = { defaultEngine: null, defaultProvider: null, defaultModel: null };
+
+    // No bot: not listed, and nothing to change.
+    assert.equal(settingOf(json(orbit(a, ['settings', 'get', '--json'])), KEY), undefined);
+    refused(propose({ provider: mine.slug }), /404/);
+    await db.dingTalkApp.create({ data: { ownerId: a.ownerId, clientId: `settings-cli-${randomUUID()}`, clientSecretEnc: 'not read here' } });
+    assert.deepEqual(settingOf(json(orbit(a, ['settings', 'get', '--json'])), KEY), {
+      key: KEY, scope: 'account', tier: 2, value: null, title: "Model for the DingTalk bot's new sessions", path: '/settings/integrations/dingtalk', link: null,
+    });
+
+    const filedBefore = (await cards(a)).length;
+    refused(propose({ provider: theirs.slug }), /provider not available/);
+    refused(propose({ provider: 'claude' }), /Choose an API key or an account pool/);
+    refused(propose({ provider: mine.slug, model: 'claude-opus-5' }), /does not offer the model/);
+    refused(propose({ provider: mine.slug, engine: 'codex' }), /400/);
+    refused(propose({ provider: mine.slug, effort: 'high' }), /takes null, or/);
+    refused(propose({ provider: mine.slug }, '--set', 'theme=light'), /separately/);
+    refused(propose(null), /SETTINGS_ALREADY_SET/);
+    assert.equal((await cards(a)).length, filedBefore);
+
+    // The engine left out is the key's own, and the card names the key.
+    json(propose({ provider: mine.slug, model: 'glm-5.3-air' }));
+    const chosen = { engine: 'claude', provider: mine.slug, model: 'glm-5.3-air' };
+    const card = (await cards(a)).at(-1)!;
+    assert.equal(card.title, 'Change 1 setting?');
+    assert.deepEqual((card.payload as { changes: unknown }).changes,
+      [{ key: KEY, tier: 2, from: null, to: { ...chosen, label: 'Company gateway · Claude Code' } }]);
+    assert.deepEqual(await saved(), unset);
+
+    // Turned off while the card waited: refused, and the card stays for when it is on again.
+    await db.modelProvider.update({ where: { id: mine.id }, data: { enabled: false } });
+    const off = await apply();
+    assert.equal(off.status, 400, off.text);
+    assert.deepEqual(await saved(), unset);
+    await db.modelProvider.update({ where: { id: mine.id }, data: { enabled: true } });
+    const applied = await apply();
+    assert.equal(applied.status, 200, applied.text);
+    assert.deepEqual(await saved(), { defaultEngine: 'claude', defaultProvider: mine.slug, defaultModel: 'glm-5.3-air' });
+    assert.deepEqual(settingOf(json(orbit(a, ['settings', 'get', '--json'])), KEY)!.value, chosen);
+
+    // Changed in Settings while a card waited: the card is stale and writes nothing.
+    json(propose(null));
+    await db.dingTalkApp.update({ where: { ownerId: a.ownerId }, data: { defaultModel: null } });
+    const stale = await apply();
+    assert.equal(stale.status, 409, stale.text);
+    assert.match(stale.text, /SETTINGS_STALE/);
+    assert.equal((await saved()).defaultProvider, mine.slug);
+
+    // Proposed again from what it is now, it clears, though the key is off.
+    await db.modelProvider.update({ where: { id: mine.id }, data: { enabled: false } });
+    json(propose(null));
+    assert.equal((await apply()).status, 200);
+    assert.deepEqual(await saved(), unset);
   });
 });
 

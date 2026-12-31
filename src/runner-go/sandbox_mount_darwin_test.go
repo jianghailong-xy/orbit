@@ -21,7 +21,7 @@ func TestMountMacRefusalReachesTool(t *testing.T) {
 	if _, err := runSandboxTool(nil, "sMac", "sandbox_mount", map[string]any{"id": testSandbox}); err == nil || err.Error() != reason {
 		t.Fatalf("sandbox_mount returned %v, want %q", err, reason)
 	}
-	s.mounts.Range(func(_, _ any) bool {
+	s.host().mounts.Range(func(_, _ any) bool {
 		t.Error("refused mount allocated a mount slot")
 		return false
 	})

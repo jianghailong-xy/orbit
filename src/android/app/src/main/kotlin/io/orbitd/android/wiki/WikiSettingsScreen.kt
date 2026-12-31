@@ -428,7 +428,7 @@ internal fun WikiMaintenanceForm(title: String, note: String, submitLabel: Strin
                             Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp).testTag("wiki-settings-group:${option.group}"),
                                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(option.group, Modifier.weight(1f, fill = false), style = WikiType.label,
-                                    color = if (option.enabled) WikiPalette.secondary else WikiPalette.secondary.copy(alpha = 0.55f))
+                                    color = if (option.note == null) WikiPalette.secondary else WikiPalette.secondary.copy(alpha = 0.55f))
                                 option.note?.let { WikiHasAWikiTag(it) }
                             }
                         SettingsPickerItem(option.label, picked != null && sameWikiId(option.id, picked), "wiki-settings-workspace:${option.id}", option.offline,
@@ -535,9 +535,10 @@ internal fun wikiMaintenanceUpdate(choice: WikiMaintenanceChoice) = buildJsonObj
     }
 }
 
-/** Create wiki (`POST /api/wiki/spaces`): its name, its repository, and its maintenance from the start, as Set up writes it. */
-internal fun wikiSpaceCreate(title: String, repoUrl: String, choice: WikiMaintenanceChoice) = buildJsonObject {
-    put("title", title); put("repoUrl", repoUrl)
+/** Create wiki (`POST /api/wiki/spaces`): its name, its repository — left out for a workspace with none, whose own the wiki then
+ * is — and its maintenance from the start, as Set up writes it. */
+internal fun wikiSpaceCreate(title: String, repoUrl: String?, choice: WikiMaintenanceChoice) = buildJsonObject {
+    put("title", title); repoUrl?.let { put("repoUrl", it) }
     wikiMaintenanceUpdate(choice).forEach { (key, value) -> put(key, value) }
 }
 
@@ -567,7 +568,7 @@ internal fun wikiWorkspaceRows(reads: WikiMaintenanceReads, data: DirectoryData)
     } ?: data.workspaces.map { Workspace(it.id, it.name, it.runnerId, it.repoUrl) }
     return rows.map { row ->
         val machine = row.runner?.let { id -> machines.firstOrNull { sameWikiId(it.id, id) } }
-        WikiWorkspaceChoice(row.id, WikiModeLogic.workspaceLabel(row.name, machine?.name), WikiStartLogic.repositoryName(row.repoUrl), row.repoUrl, machine?.online ?: true)
+        WikiWorkspaceChoice(row.id, WikiModeLogic.workspaceLabel(row.name, machine?.name), WikiStartLogic.repositoryName(row.repoUrl), row.repoUrl, machine?.online ?: true, row.name)
     }
 }
 
@@ -611,11 +612,11 @@ internal fun WikiSetUpSheet(store: WikiStore, space: WikiSpace, data: DirectoryD
 }
 
 /** Create wiki (the web's `WikiCreateDialog`, mock 41): the same form, its workspaces under their repositories. Choosing the
- * workspace chooses the repository, so there is no second field; a workspace on no repository has nothing to describe and is
- * not offered. A repository with a wiki in use is listed greyed under `Has a wiki` and cannot be picked (design §3.4, board 46
- * part 5); the default comes only from the others, [workspaceId] first — the WIKI_CREATE card's Change settings… — then the
- * workspace the reader came from. The server makes the space, turns maintenance on and asks for the plan's first draft in the
- * one request, which is what the home then shows; [created] runs once it has. */
+ * workspace chooses the repository, so there is no second field; the workspaces with none come last, under `No repository`, each
+ * able to have a wiki of its own, named after it — one already in a wiki is greyed. A repository with a wiki in use is listed
+ * greyed under `Has a wiki` and cannot be picked (design §3.4, board 46 part 5); the default comes only from the others,
+ * [workspaceId] first — the WIKI_CREATE card's Change settings… — then the workspace the reader came from. The server makes the
+ * space, turns maintenance on and asks for the plan's first draft in the one request, which is what the home then shows; [created] runs once it has. */
 @Composable
 internal fun WikiCreateSheet(store: WikiStore, data: DirectoryData, workspaceId: String? = null, created: () -> Unit = {}, close: () -> Unit) {
     val l10n = LocalOrbitL10n.current
@@ -625,23 +626,30 @@ internal fun WikiCreateSheet(store: WikiStore, data: DirectoryData, workspaceId:
     LaunchedEffect(store) { store.loadSystemModel() }
     LaunchedEffect(store) { if (!store.state.value.spacesState.hasLoaded) store.loadSpaces() }
     val groups = WikiStartLogic.repositoryGroups(choices, state.spaces.map { it.repoUrlNorm })
-    val offered = WikiStartLogic.createOffered(groups)
+    val folders = WikiStartLogic.folderChoices(choices, state.spaces.flatMap { it.workspaceIds.orEmpty() })
+    val offered = WikiStartLogic.createOffered(groups) + folders.filter { !it.hasWiki }.map { it.choice }
     val maintenance = WikiMaintenanceSettings.default
     fun workspace(id: String?) = offered.firstOrNull { sameWikiId(it.id, id) }
     WikiMaintenanceForm(WikiStartCopy.create(l10n), WikiStartCopy.createNote(l10n), WikiStartCopy.createSubmit(l10n),
         groups.flatMap { group -> group.choices.map { it.option(group.repository).copy(enabled = !group.hasWiki,
-            note = WikiStartCopy.hasAWiki(l10n).takeIf { group.hasWiki }) } },
+            note = WikiStartCopy.hasAWiki(l10n).takeIf { group.hasWiki }) } } +
+            folders.map { it.choice.option(WikiStartCopy.createNoRepository(l10n)).copy(enabled = !it.hasWiki) },
         WikiStartLogic.workspaceDefault(offered, workspace(workspaceId)?.id, state.fromWorkspaceId),
-        { id -> workspace(id)?.repository?.let(WikiStartCopy::createRepositoryNote) ?: WikiModeCopy.repoFromNote(l10n) },
+        { id ->
+            val picked = workspace(id)
+            when {
+                picked == null -> WikiModeCopy.repoFromNote(l10n)
+                picked.repository == null -> WikiStartCopy.createFolderNote(l10n)
+                else -> WikiStartCopy.createRepositoryNote(picked.repository, l10n)
+            }
+        },
         WikiMaintenanceChoice(null, maintenance.dailyRunLimit, WikiModeLogic.lookbackChoice(maintenance.lookbackDays),
             WikiModeLogic.lookbackDaysOffered(maintenance.lookbackDays)),
         state.systemModel?.takeIf { state.serverExecutes }, state.busy, refusal, close = close) { choice ->
         val picked = workspace(choice.workspaceId)
-        val repository = picked?.repository
-        val repoUrl = picked?.repoUrl
-        if (repository == null || repoUrl == null) false else {
-            val title = WikiStartLogic.repositoryTitle(repository)
-            refusal = store.createSpace(title, wikiSpaceCreate(title, repoUrl, choice))
+        if (picked == null) false else {
+            val title = picked.repository?.let(WikiStartLogic::repositoryTitle) ?: picked.name?.takeIf { it.isNotEmpty() } ?: picked.label
+            refusal = store.createSpace(title, wikiSpaceCreate(title, picked.repoUrl.takeIf { picked.repository != null }, choice))
             if (refusal == null) created()
             refusal == null
         }

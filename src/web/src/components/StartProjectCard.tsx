@@ -165,9 +165,21 @@ export function startDraftOf(
   settings: ProjectStartSettings,
   standing: Pick<
     ProjectIntegrationView,
-    'repository' | 'upstreamRef' | 'upstreamChosenAt' | 'lastMainBranch' | 'deliveryMode'
+    'repository' | 'upstreamRef' | 'upstreamChosenAt' | 'lastMainBranch' | 'deliveryMode' | 'folderNotGit'
   > | null = null,
 ): StartSettingsDraft {
+  // A folder that is not a git repository: nothing lands, so whatever was suggested about landing is not
+  // offered, and the press sends none of it.
+  if (standing?.folderNotGit) {
+    return {
+      line: null,
+      upstream: null,
+      maxConcurrentTasks: settings.maxConcurrentTasks,
+      mergeCheckCommand: '',
+      mergeCheckTimeoutSeconds: null,
+      deliveryMode: null,
+    };
+  }
   const lp = settings.landingPolicy;
   const rawWikiCount = lp ? (lp as { wikiGuidesCount?: unknown }).wikiGuidesCount : undefined;
   const wikiGuidesCount = typeof rawWikiCount === 'number' ? rawWikiCount : undefined;
@@ -291,6 +303,7 @@ export function StartProjectCard({
   branch,
   branches = null,
   lastMainBranch = null,
+  notGit = false,
   draft,
   wikiGuidesCount = 0,
   stale = null,
@@ -326,6 +339,8 @@ export function StartProjectCard({
   branches?: ProjectBranchCandidates | null;
   /** The branch the owner last chose for this repository, which the menu tags. */
   lastMainBranch?: ProjectLastMainBranch | null;
+  /** The project's folder is not a git repository: the settings about landing are left out, and the card says why. */
+  notGit?: boolean;
   draft: StartSettingsDraft;
   /** Number of verified Repo Wiki guides grounding the proposed landing policy (shown strictly inside open editor). */
   wikiGuidesCount?: number;
@@ -643,7 +658,7 @@ export function StartProjectCard({
           </div>
           {draft.line === null ? (
             <div className="start-card-row start-card-no-line" data-no-line="true">
-              <div className="start-card-hint">{t('projects.startNoLine')}</div>
+              <div className="start-card-hint">{t(notGit ? 'projects.startRunNotGitHint' : 'projects.startNoLine')}</div>
             </div>
           ) : <>
           <div className="start-card-row">
@@ -1132,6 +1147,7 @@ export function SessionStartProjectCard({
       branch={startCardBranch(request, project)}
       branches={integration?.branches ?? null}
       lastMainBranch={integration?.lastMainBranch ?? null}
+      notGit={integration?.folderNotGit === true}
       draft={draft}
       stale={stale}
       busy={start.isPending}
@@ -1325,6 +1341,7 @@ function OwnerStartProjectCard({
       branch={startCardBranch(request, projectId)}
       branches={view?.branches ?? null}
       lastMainBranch={view?.lastMainBranch ?? null}
+      notGit={view?.folderNotGit === true}
       draft={draft}
       stale={stale}
       busy={start.isPending}

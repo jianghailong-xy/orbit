@@ -37,6 +37,14 @@ public enum Approvals {
     /// their yes. These carry the body about to be written rather than a preview.
     public static func isTaskCreate(toolName: String) -> Bool { toolName == "orbit_task_create" }
     public static func isProjectCreate(toolName: String) -> Bool { toolName == "orbit_project_create" }
+    /// Whether what a create files goes into a project, which then says who sees it.
+    public static func goesIntoProject(toolName: String?, input: JSONValue?) -> Bool {
+        guard !isProjectCreate(toolName: toolName ?? ""), let input else { return false }
+        let filed = { (value: JSONValue) in value["projectId"]?.stringValue?.isEmpty == false }
+        if filed(input) { return true }
+        guard case .array(let tasks)? = input["tasks"] else { return false }
+        return tasks.contains(where: filed)
+    }
     /// Ending one of a project's blockers: the one ask here that creates nothing. The blocker IS
     /// the project saying it needs a person, so the agent's part is to argue the condition is gone
     /// and the owner's is to agree or not. Web keys the same tool off `isBlockerResolve`.

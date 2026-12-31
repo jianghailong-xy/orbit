@@ -25,10 +25,12 @@ import {
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { decryptSecret, encryptSecret } from '../providers/provider-crypto';
+import { SessionsService } from '../sessions/sessions.service';
 import { conflictingUniqueKey } from '../tasks/task-supersession';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 import { DingTalkClient, describeFailure, mayHaveArrived, type DingTalkFailure } from './dingtalk-client';
 import { DingTalkLimiter } from './dingtalk-limiter';
+import { checkedSessionModel, newSessionModelOf, SESSION_MODEL_COLUMNS, sessionModelColumns } from './dingtalk-session-model';
 import { dingtalkTiming } from './dingtalk-timing';
 
 /** pg_advisory_xact_lock namespace for the per-account save serializer (`save`): 4,000,000 plus the migration's number. */
@@ -41,7 +43,10 @@ const CLIENT_ID_KEY = 'dingtalk_app_client_id_key';
 export const DINGTALK_TEST_MESSAGE = 'This is a test message from Orbit.';
 
 /** What a save reads of the app it replaces: all but the ids stay the account's choice. */
-const SAVED = { id: true, clientId: true, enabled: true, defaultWorkspaceId: true, alertsInDingTalk: true, approvalsInDingTalk: true } as const;
+const SAVED = {
+  id: true, clientId: true, enabled: true, defaultWorkspaceId: true, ...SESSION_MODEL_COLUMNS,
+  alertsInDingTalk: true, approvalsInDingTalk: true, showOrbit: true,
+} as const;
 
 /** How many undelivered messages the settings show. */
 const UNDELIVERED_SHOWN = 10;
@@ -66,9 +71,11 @@ function settingsOf(row: DingTalkApp & { link: DingTalkLink | null }, undelivere
     ownerStaffId: row.ownerStaffId,
     ownerName: row.ownerName,
     defaultWorkspaceId: row.defaultWorkspaceId,
+    newSessionModel: newSessionModelOf(row),
     groupTemplateId: row.groupTemplateId,
     alertsInDingTalk: row.alertsInDingTalk,
     approvalsInDingTalk: row.approvalsInDingTalk,
+    showOrbit: row.showOrbit,
     connection: (link?.state as DingTalkConnectionState | undefined) ?? 'DISCONNECTED',
     nextAttemptAt: link?.nextAttemptAt?.toISOString() ?? null,
     lastConnectedAt: row.lastConnectedAt?.toISOString() ?? null,
@@ -115,6 +122,7 @@ export class DingTalkAppService {
     private readonly prisma: PrismaService,
     private readonly client: DingTalkClient,
     private readonly limiter: DingTalkLimiter,
+    private readonly sessions: SessionsService,
   ) {}
 
   /** Whether accounts may connect DingTalk bots. No row is off. */
@@ -187,7 +195,8 @@ export class DingTalkAppService {
   /**
    * Write a checked app as the account's, under a per-account advisory lock, so two saves of one account run one after
    * the other. The same Client ID keeps its row and takes the new secret. Another one replaces the row, since a person's
-   * userId, the group template, the inbox and the status belong to the old app; only the switches and the default workspace carry over.
+   * userId, the group template, the inbox and the status belong to the old app; only the switches, the default workspace and the
+   * model for new sessions carry over.
    */
   private async save(ownerId: string, app: { clientId: string; clientSecretEnc: string }): Promise<void> {
     const lockKey = parseInt(createHash('sha256').update(ownerId).digest('hex').slice(0, 8), 16) & 0x7fffffff;
@@ -205,8 +214,8 @@ export class DingTalkAppService {
   }
 
   /**
-   * `PATCH /integrations/dingtalk`: the app's own switch, the default workspace, the group template, and the switches for alerts and approvals. 404 while the account has no app, and
-   * for a workspace that is not the account's own.
+   * `PATCH /integrations/dingtalk`: the app's own switch, the default workspace, the model for new sessions, the group template, and the switches for alerts, approvals and links to Orbit. 404 while the account has no app, and
+   * for a workspace that is not the account's own; 400 for a model its sessions could not start on.
    */
   async change(ownerId: string, change: DingTalkAppChange): Promise<DingTalkIntegration> {
     if (change.defaultWorkspaceId) {
@@ -215,9 +224,11 @@ export class DingTalkAppService {
       });
       if (!workspace) throw new NotFoundException('workspace not found');
     }
-    const { enabled, defaultWorkspaceId, alertsInDingTalk, approvalsInDingTalk } = change;
+    const chosen = change.newSessionModel && (await checkedSessionModel(this.sessions, ownerId, change.newSessionModel));
+    const model = chosen === undefined ? {} : sessionModelColumns(chosen);
+    const { enabled, defaultWorkspaceId, alertsInDingTalk, approvalsInDingTalk, showOrbit } = change;
     const groupTemplateId = change.groupTemplateId === undefined ? undefined : change.groupTemplateId?.trim() || null;
-    const { count } = await this.prisma.dingTalkApp.updateMany({ where: { ownerId }, data: { enabled, defaultWorkspaceId, groupTemplateId, alertsInDingTalk, approvalsInDingTalk } });
+    const { count } = await this.prisma.dingTalkApp.updateMany({ where: { ownerId }, data: { enabled, defaultWorkspaceId, ...model, groupTemplateId, alertsInDingTalk, approvalsInDingTalk, showOrbit } });
     if (count === 0) throw new NotFoundException(DINGTALK_NO_APP_MESSAGE);
     return this.integration(ownerId);
   }

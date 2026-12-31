@@ -198,16 +198,18 @@ public enum CoordinatorQuestions {
 
     /// The answer THIS device just sent, as the record the read will publish: what was asked, what
     /// was chosen and written, and where the door says it went — drawn from the press until the read
-    /// comes back, so the card never stands empty in between.
+    /// comes back, so the card never stands empty in between. `readerID` answered it, which the record says as "you".
     public static func answeredHere(row: ProjectOpenItemRow, question: CoordinatorQuestion,
                                     request: OwnerAnswerRequest, receipt: OwnerAnswerReceipt,
-                                    at: Date = Date()) -> ProjectClosedQuestion {
+                                    at: Date = Date(), readerID: String? = nil) -> ProjectClosedQuestion {
         let moment = RelativeTime.isoString(from: at)
-        return ProjectClosedQuestion(
+        var record = ProjectClosedQuestion(
             itemId: row.itemId, question: question, askedAt: row.waitingSince,
             resolution: "ANSWERED", resolvedBy: "USER", resolvedAt: moment,
             answer: .init(option: request.option, text: request.text),
             delivery: receipt.delivery.map { .init(sessionId: $0.sessionId, at: moment) })
+        record.resolvedByUserId = readerID
+        return record
     }
 
     /// The record's heading.
@@ -227,6 +229,24 @@ public enum CoordinatorQuestions {
                                   options: .regularExpression)
             .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// What the composer's bar says once Chat about this armed it for a question.
+    public static func chatBanner(_ question: CoordinatorQuestion, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.composerReplyAboutQuestion, ["title": .text(lead(question, l10n: l10n))])
+    }
+
+    /// What Chat about this carries ahead of the owner's message, as the browser's
+    /// `openItemChatContext`: the question, that it is still open, and its ids. It answers nothing.
+    public static func chatContext(projectTitle: String?, row: ProjectOpenItemRow, question: CoordinatorQuestion,
+                                   now: Date = Date()) -> String {
+        let inProject = projectTitle.map { " in “\($0)”" } ?? ""
+        var lines = ["About your question to the owner\(inProject). It is still open: this message is not an answer to it.",
+                     "", question.question]
+        if !row.detailLine.isEmpty { lines.append(row.detailLine) }
+        lines += ["Where it stands: waiting on the owner for \(ExceptionCards.waited(row, now: now))", "",
+                  "(open item \(row.itemId), waiting since \(row.waitingSince))"]
+        return lines.joined(separator: "\n")
     }
 
     /// A file the question links rather than draws: `[name](orbit-attachment:<id> "title")`.
@@ -307,9 +327,12 @@ public enum CoordinatorQuestions {
     }
 
     /// The withdrawn card's line above its reason: who took the question back.
-    public static func withdrewLine(_ record: ProjectClosedQuestion, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+    public static func withdrewLine(_ record: ProjectClosedQuestion, l10n: OrbitL10n = OrbitL10n(.en),
+                                    reader: TeamAccounts.Reader? = nil) -> String? {
         guard record.withdrawn else { return nil }
-        return l10n.t(record.resolvedBy == "USER" ? OrbitL10n.Sessions.approvalCoordinatorYouWithdrew : OrbitL10n.Sessions.approvalCoordinatorItWithdrew)
+        guard record.resolvedBy == "USER" else { return l10n.t(OrbitL10n.Sessions.approvalCoordinatorItWithdrew) }
+        return l10n.decided(OrbitL10n.Sessions.approvalCoordinatorYouWithdrew, OrbitL10n.Sessions.approvalCoordinatorWithdrawnByMember,
+                            by: reader?.decidedBy(record.resolvedByUserId, l10n: l10n))
     }
 
     /// The reason a question was withdrawn with, in quotes.
@@ -345,6 +368,20 @@ public enum CoordinatorQuestions {
         chosenOption(record) != nil && !record.withdrawn ? words(record) : nil
     }
 
+    /// The label over that note: `Your note`, or whose it is.
+    public static func noteLabel(_ record: ProjectClosedQuestion, l10n: OrbitL10n = OrbitL10n(.en),
+                                 reader: TeamAccounts.Reader? = nil) -> String {
+        l10n.decided(OrbitL10n.Sessions.approvalCoordinatorYourNote, OrbitL10n.Sessions.approvalCoordinatorMemberNote,
+                     by: reader?.decidedBy(record.resolvedByUserId, l10n: l10n))
+    }
+
+    /// The label over an answer in the owner's own words: `Your answer`, or whose it is.
+    public static func answerLabel(_ record: ProjectClosedQuestion, l10n: OrbitL10n = OrbitL10n(.en),
+                                   reader: TeamAccounts.Reader? = nil) -> String {
+        l10n.decided(OrbitL10n.Sessions.ownerRequestYourAnswer, OrbitL10n.Sessions.ownerRequestMemberAnswer,
+                     by: reader?.decidedBy(record.resolvedByUserId, l10n: l10n))
+    }
+
     /// The words the sheet puts under the ticked Other row, or in the read-only `Your answer` box of
     /// a question asked without options.
     public static func ownWords(_ record: ProjectClosedQuestion) -> String? {
@@ -353,11 +390,13 @@ public enum CoordinatorQuestions {
 
     /// The sheet footer's first line, where Send answer was: who ended it, and when.
     public static func footerLine(_ record: ProjectClosedQuestion, now: Date = Date(),
-                                  l10n: OrbitL10n = OrbitL10n(.en)) -> String {
-        let who = l10n.t(record.withdrawn
-            ? (record.resolvedBy == "USER" ? OrbitL10n.Sessions.approvalCoordinatorWithdrawnByYou
-                : OrbitL10n.Sessions.approvalCoordinatorWithdrawnByCoordinator)
-            : OrbitL10n.Sessions.approvalCoordinatorAnsweredByYou)
+                                  l10n: OrbitL10n = OrbitL10n(.en), reader: TeamAccounts.Reader? = nil) -> String {
+        let name = reader?.decidedBy(record.resolvedByUserId, l10n: l10n)
+        let who = !record.withdrawn
+            ? l10n.decided(OrbitL10n.Sessions.approvalCoordinatorAnsweredByYou, OrbitL10n.Sessions.approvalCoordinatorAnsweredByMember, by: name)
+            : record.resolvedBy == "USER"
+                ? l10n.decided(OrbitL10n.Sessions.approvalCoordinatorWithdrawnByYou, OrbitL10n.Sessions.approvalCoordinatorWithdrawnByMember, by: name)
+                : l10n.t(OrbitL10n.Sessions.approvalCoordinatorWithdrawnByCoordinator)
         return time(record, now: now).map { "\(who) · \($0)" } ?? who
     }
 
@@ -424,6 +463,10 @@ public enum PromotionCards {
         public var letAgentPushInstead: String { l10n.t(P.promoteLetAgentPush) }
         public var seeTheException: String { l10n.t(P.promoteSeeException) }
         public var byYou: String { l10n.t(P.mergeByYou) }
+        /// Who pressed Merge: "by you", or "by Mei".
+        func by(_ merged: ProjectPromotionView.Merged?, reader: TeamAccounts.Reader?) -> String {
+            l10n.decided(P.mergeByYou, P.mergeByMember, by: reader?.decidedBy(merged?.byUserId, l10n: l10n))
+        }
         public var automatically: String { l10n.t(P.mergeAutomatically) }
     }
     private static let en = Words(OrbitL10n(.en))
@@ -613,10 +656,11 @@ public enum PromotionCards {
     }
 
     /// C's commit row: what landed, who merged it, and when.
-    public static func mergedLine(_ view: ProjectPromotionView, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+    public static func mergedLine(_ view: ProjectPromotionView, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en),
+                                  reader: TeamAccounts.Reader? = nil) -> String {
         guard let merged = view.merged else { return l10n.t(P.promoteStateMerged) }
         let when = RelativeTime.elapsed(merged.at, now: now).map { " · \($0)" } ?? ""
-        let who = merged.automatic == true ? Words(l10n).byOrbit : Words(l10n).byYou
+        let who = merged.automatic == true ? Words(l10n).byOrbit : Words(l10n).by(merged, reader: reader)
         let of = l10n.t(P.promoteMergeOf, ["source": .text(shortRef(view.sourceRef))])
         return "\(String(merged.sha.prefix(7))) · \(of) · \(who)\(when)"
     }
@@ -987,8 +1031,9 @@ public enum PromotionCards {
     }
 
     /// The timeline row's second line: `8d5a868 · 2 tasks · by you`, or `· automatically`.
-    public static func timelineDetail(_ view: ProjectPromotionView, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
-        let who = view.merged?.automatic == true ? Words(l10n).automatically : Words(l10n).byYou
+    public static func timelineDetail(_ view: ProjectPromotionView, l10n: OrbitL10n = OrbitL10n(.en),
+                                      reader: TeamAccounts.Reader? = nil) -> String {
+        let who = view.merged?.automatic == true ? Words(l10n).automatically : Words(l10n).by(view.merged, reader: reader)
         return [view.merged.map { String($0.sha.prefix(7)) }, taskCount(view, l10n: l10n), who]
             .compactMap { $0 }.joined(separator: " · ")
     }

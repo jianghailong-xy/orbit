@@ -82,6 +82,7 @@ function runner(
     defaultRemoved: options.removed ?? ['codex'],
     accountPauses: options.pauses ?? null,
     planUsage: options.planUsage ?? null,
+    noLoginFor: null,
     accountNames: null,
   };
 }
@@ -266,7 +267,7 @@ test('the sign-in preflight judges the account the session will run on, not a re
       runtime: 'codex',
       bringsOwnCredentials: false,
       accounts: { codexAccount },
-      runner: { ...machine, engines, defaultRemoved: removed, accountPauses: null, planUsage: null },
+      runner: { ...machine, engines, defaultRemoved: removed, accountPauses: null, planUsage: null, noLoginFor: null },
     });
   // Default signed out on the machine, Work signed in: nothing to refuse, whatever the session named.
   for (const pick of [null, 'default', WORK]) assert.equal(refusal([report('codex', [WORK], ['default'])], pick), null, String(pick));
@@ -302,7 +303,7 @@ test('with no other account reported, every answer is the one it was before Defa
     accounts: { codexAccount: null },
     runner: {
       name: 'build-box', status: 'ONLINE', lastHeartbeatAt: new Date(),
-      engines: [report('codex', [], ['default'])], defaultRemoved: ['codex'], accountPauses: null, planUsage: null,
+      engines: [report('codex', [], ['default'])], defaultRemoved: ['codex'], accountPauses: null, planUsage: null, noLoginFor: null,
     },
   });
   assert.match(message ?? '', /^Codex is signed out on runner "build-box"/);

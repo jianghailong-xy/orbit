@@ -27,7 +27,7 @@ function harness(opts: { fail?: boolean } = {}) {
     if (extra?.locale !== undefined) headers['x-orbit-locale'] = extra.locale;
     const req = {
       headers,
-      user: userId ? { userId, ...(extra?.credentialKind ? { credential: { kind: extra.credentialKind } } : {}) } : undefined,
+      user: userId ? { ownerId: userId, actorId: userId, ...(extra?.credentialKind ? { credential: { kind: extra.credentialKind } } : {}) } : undefined,
     };
     const ctx = { switchToHttp: () => ({ getRequest: () => req }) };
     return interceptor.intercept(ctx as never, { handle: () => of('body') } as never);

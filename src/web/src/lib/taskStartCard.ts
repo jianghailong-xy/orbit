@@ -1,4 +1,5 @@
 import { t as englishT, type createTranslator, type TaskStartCard, type TaskStartCriterion } from '@orbit/shared';
+import { currentAccount } from './accounts';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
@@ -68,13 +69,24 @@ export const TASK_START_JUDGED_BY = {
   OWNER_CONFIRMED: 'sessions.approvalBatchJudgedOwner',
 } as const satisfies Record<TaskStartCriterion, string>;
 
+const inTeam = () => currentAccount()?.kind === 'TEAM';
+
+/** The same for the account on screen: in a team it is the person in charge who confirms, whoever owns the team. */
+export const taskJudgedBy = (criterion: string | null | undefined, t: TranslateFn = englishT): string | undefined => {
+  if (criterion === 'OWNER_CONFIRMED' && inTeam()) return 'Judged by · the person in charge';
+  const key = TASK_START_JUDGED_BY[criterion as TaskStartCriterion];
+  return key ? t(key) : undefined;
+};
+
 /** What the declared judgment means for this run, in one line. */
 export function taskStartJudgedHow(card: TaskStartCard, t: TranslateFn = englishT): string | null {
   switch (card.completionCriterion) {
     case 'EXECUTABLE':
       return t('projects.taskStartHowCommand', { code: String(card.acceptanceExpectedExitCode ?? 0) });
     case 'OWNER_CONFIRMED':
-      return t('projects.taskStartHowOwner');
+      return inTeam()
+        ? 'The person in charge confirms it in Orbit once the run says it is done, or sends it back.'
+        : t('projects.taskStartHowOwner');
     case 'EVIDENCE_JUDGMENT':
       return t('projects.taskStartHowEvidence');
     case 'VERIFICATION':

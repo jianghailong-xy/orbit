@@ -589,14 +589,18 @@ export async function assertGapFollowUpsValid(
  * that names a clause of the task's standard leaves that clause unproven, so accepting it means
  * naming the task that will prove it: CONFIRM is refused while such a gap has no follow-up, or one
  * that is no longer a task of this project. A plain-text gap, and SEND_BACK, are not affected.
+ * `acceptedUnproven` is the account owner's explicit acceptance of the gaps with no follow-up: some
+ * clauses, such as "no secret was printed", can never be proven once broken. A follow-up that IS
+ * named still has to be a task of this project.
  */
 export async function assertConfirmGapsFollowedUp(
   tx: PrismaTypes.TransactionClient,
   scope: GapFollowUpScope,
   evidence: unknown,
+  acceptedUnproven = false,
 ): Promise<void> {
   const clauses = storedEvidenceEnvelope(evidence)?.gapClauses ?? [];
-  const bare = clauses.filter((clause) => clause.followUpTaskId === undefined);
+  const bare = acceptedUnproven ? [] : clauses.filter((clause) => clause.followUpTaskId === undefined);
   const problem = bare.length > 0
     ? `${bare.length === 1 ? 'a gap names' : `${bare.length} gaps name`} a clause of this task's standard `
       + `with no follow-up task (${bare.map((clause) => `gaps[${clause.gap}]: "${clause.criterionClause}"`).join('; ')})`
@@ -606,7 +610,8 @@ export async function assertConfirmGapsFollowedUp(
     code: GAP_WITHOUT_FOLLOW_UP_CODE,
     message: `this evidence cannot be confirmed: ${problem}; nothing was written. A gap that hits the standard is `
       + 'accepted only with a follow-up task in this project that will prove it: SEND_BACK asking the run to file one '
-      + 'and name it in gapClauses, or file it yourself and send it back with its id.',
+      + 'and name it in gapClauses, or file it yourself and send it back with its id. Only the account owner can '
+      + 'accept it without one, on the card in the Orbit app.',
     requiredAction: GAP_WITHOUT_FOLLOW_UP_ACTION,
   });
 }

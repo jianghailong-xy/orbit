@@ -851,11 +851,32 @@ test("the manager's one PV change: a claimed pool volume's PV reserved for its r
     { allowed: true, reason: 'NOT_MANAGED' });
 });
 
+test("a runner's own volume goes only while its mapping is DELETING with no Pod: its recorded claim, and its PV's reclaim policy to Delete", () => {
+  const mapping = { runnerId: RUNNER, managementState: 'DELETING' as const, pvcUid: PVC_UID, pvUid: PV_UID, podUid: null };
+  const theirs = claimDelete(managedPvcName(RUNNER), PVC_UID);
+  assert.deepEqual(decideVolumePoolClaimDelete(theirs, null, policy, mapping), { allowed: true, reason: 'AUTHORIZED' });
+  refusedWith(decideVolumePoolClaimDelete(theirs, null, policy, null), 'DATA_VOLUME', 'no mapping');
+  refusedWith(decideVolumePoolClaimDelete(theirs, null, policy, { ...mapping, managementState: 'SLEEPING' }), 'DATA_VOLUME', 'a mapping that is only asleep');
+  refusedWith(decideVolumePoolClaimDelete(theirs, null, policy, { ...mapping, podUid: 'pod' }), 'DATA_VOLUME', 'a mapping with a Pod');
+  refusedWith(decideVolumePoolClaimDelete(theirs, null, policy, { ...mapping, runnerId: OTHER_RUNNER }), 'DATA_VOLUME', "another runner's mapping");
+  refusedWith(decideVolumePoolClaimDelete(claimDelete(managedPvcName(RUNNER), 'another-uid'), null, policy, mapping), 'DATA_VOLUME', 'a claim it did not record');
+
+  const bound = releasedPv({ kind: 'PersistentVolumeClaim', apiVersion: 'v1', namespace: NS, name: managedPvcName(RUNNER), uid: PVC_UID });
+  const doomed = (change: Partial<PersistentVolume['spec']> = {}): PersistentVolume => ({ ...bound, spec: { ...bound.spec, persistentVolumeReclaimPolicy: 'Delete', ...change } });
+  assert.deepEqual(decideVolumePoolPvUpdate(pvUpdate(doomed(), bound), null, policy, mapping), { allowed: true, reason: 'AUTHORIZED' });
+  refusedWith(decideVolumePoolPvUpdate(pvUpdate(doomed(), bound), null, policy, null), 'NOT_A_POOL_VOLUME', 'no mapping that is DELETING');
+  refusedWith(decideVolumePoolPvUpdate(pvUpdate(doomed(), bound), null, policy, { ...mapping, managementState: 'SLEEPING' }), 'NOT_A_POOL_VOLUME', 'only asleep');
+  refusedWith(decideVolumePoolPvUpdate(pvUpdate(doomed(), bound), null, policy, { ...mapping, pvUid: 'another-pv' }), 'IMMUTABLE_IDENTITY', 'a PV it did not record');
+  refusedWith(decideVolumePoolPvUpdate(pvUpdate(doomed(), bound), null, policy, { ...mapping, runnerId: OTHER_RUNNER }), 'IMMUTABLE_IDENTITY', "another runner's PV");
+  refusedWith(decideVolumePoolPvUpdate(pvUpdate(doomed({ claimRef: reservedClaimRef(OTHER_RUNNER, NS) }), bound), null, policy, mapping), 'IMMUTABLE_IDENTITY', 'moved to another claim as well');
+  refusedWith(decideVolumePoolPvUpdate(pvUpdate(doomed({ persistentVolumeReclaimPolicy: 'Recycle' }), bound), null, policy, mapping), 'IMMUTABLE_IDENTITY', 'another policy');
+});
+
 test('the volume guard reads the pool row by the claim\'s name or the PV\'s UID, in this location, and the controller sends claims and PVs to it', async () => {
   const reads: unknown[] = [];
   const row = poolRow({ state: 'CLAIMED', initializedAt: new Date(), runnerId: RUNNER });
   const prisma = {
-    managedRunner: { findMany: async () => [] },
+    managedRunner: { findMany: async () => [], findFirst: async () => null },
     managedVolumePool: {
       findFirst: async (query: unknown) => {
         reads.push(query);

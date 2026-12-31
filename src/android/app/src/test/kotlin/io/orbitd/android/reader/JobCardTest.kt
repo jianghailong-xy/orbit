@@ -363,6 +363,16 @@ class JobCardTest {
         all("job-show-all").assertCountEquals(0)
     }
 
+    @Test fun openedALongLineStaysWholeAndScrollsSideways() {
+        mount(call(2, "bgj_a1"), JobCards(shells = mapOf("bgj_a1" to shell("bgj_a1", "status" to "done", "terminal" to "done", "exitCode" to 0,
+            "endedAt" to endedAt, "latestOutput" to "short\n" + "x".repeat(400)))))
+        on("job-row").performClick(); settle()
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        on("job-output-text").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals("a long line wrapped", 2, layouts.single().lineCount)
+        assertTrue(on("job-output-text").fetchSemanticsNode().size.width > on("job-output").fetchSemanticsNode().size.width)
+    }
+
     // MARK: Stop (R3)
 
     @Test fun stopAsksFirstThenCallsTheStopRoute() {

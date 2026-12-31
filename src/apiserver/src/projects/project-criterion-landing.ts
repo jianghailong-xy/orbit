@@ -234,6 +234,45 @@ export function workOnProjectRepository(
   return bound === null || repository === null || repository === bound;
 }
 
+/**
+ * A project's primary binding, unless its folder is not a git repository and nothing ever landed
+ * through it. Such a row was made from a Repository URL naming one of the repositories inside the
+ * folder: it says nothing about where the project's work goes, so it is read as no binding. A line
+ * that started did so on work done in a real checkout, and counts. A GITHUB workspace's folder is
+ * its clone, whatever the last probe found.
+ *
+ * Said as what counts, not as a `NOT`: a folder nobody has probed has a null `workDirIsGit`, and SQL
+ * would leave its row out of a negation.
+ */
+export const LIVE_BINDING_WHERE = {
+  slot: 'primary',
+  OR: [
+    { integrationStartedAt: { not: null } },
+    { project: { coordinatorWorkspaceId: null } },
+    { project: { coordinatorWorkspace: { is: { OR: [
+      { workDirIsGit: null }, { workDirIsGit: true }, { source: 'GITHUB' },
+    ] } } } },
+  ],
+} satisfies Prisma.ProjectCodebaseWhereInput;
+
+/** What `projectFolderNotGit` reads of a project. */
+export const PROJECT_FOLDER_SELECT = {
+  coordinatorWorkspace: { select: { workDirIsGit: true, source: true } },
+  codebases: { where: { slot: 'primary', integrationStartedAt: { not: null } }, select: { id: true } },
+} satisfies Prisma.ProjectSelect;
+
+/** Whether Orbit lands nothing for this project because its folder is not a git repository. */
+export function projectFolderNotGit(project: {
+  coordinatorWorkspace?: { workDirIsGit: boolean | null; source: string } | null;
+  codebases?: readonly unknown[];
+} | null | undefined): boolean {
+  return ranInFolderNotGit(project?.coordinatorWorkspace) && !project?.codebases?.length;
+}
+
+function ranInFolderNotGit(workspace: { workDirIsGit?: boolean | null; source?: string } | null | undefined): boolean {
+  return workspace?.workDirIsGit === false && workspace.source !== 'GITHUB';
+}
+
 /** What counts as landed for one project: its binding's two branches, or the legacy pair without one. */
 export function landingBranchesFor(codebase: LandingCodebase | null): LandingBranches {
   if (!codebase) return LEGACY_LANDING_BRANCHES;
@@ -324,7 +363,9 @@ export interface LandingServingTask {
    *  session — the workspace whose `repo_url` it ran in — and the binding of the project the task is
    *  filed under (`workInAnotherRepository`). A reader that did not select them has nothing to say
    *  about the repository, which reads as work in the project's own. */
-  sessions?: ReadonlyArray<{ workspace?: { repoUrl: string | null } | null } & WorkReport>;
+  sessions?: ReadonlyArray<{
+    workspace?: { repoUrl: string | null; workDirIsGit?: boolean | null; source?: string } | null;
+  } & WorkReport>;
   project?: { codebases: ReadonlyArray<{ canonicalRepoUrl: string }> } | null;
   /** §12.15 P-M1's facts (`deliveredNothingOfItsOwn`). A reader that did not select them reads as a
    *  task that delivered something. */
@@ -1172,7 +1213,11 @@ export function ranNoBranch(task: LandingServingTask): boolean {
     || sessions.some((session) => !('isolationStatus' in session) || !('branch' in session))) {
     return false;
   }
-  return task.mergeReceipts.length === 0 && task.integrationJobs.length === 0
+  // A merge an agent recorded from a folder that is not a repository is a note about a repository
+  // Orbit does not land into: it neither proves a landing nor asks for one.
+  const receiptsAreNotes = sessions.length > 0
+    && sessions.every((session) => ranInFolderNotGit(session.workspace));
+  return (task.mergeReceipts.length === 0 || receiptsAreNotes) && task.integrationJobs.length === 0
     && !sessions.some((session) => (session.isolationStatus === 'worktree' && !!session.branch)
       || sessionReportedWork({ changedFiles: session.changedFiles ?? null }));
 }
@@ -1240,7 +1285,7 @@ export async function readLandingBranches(
   projectId: string,
 ): Promise<LandingBranches> {
   return landingBranchesFor(await prisma.projectCodebase.findFirst({
-    where: { projectId, slot: 'primary' },
+    where: { projectId, ...LIVE_BINDING_WHERE },
     select: { upstreamRef: true, integrationRef: true },
   }));
 }
@@ -1298,7 +1343,7 @@ export const WORK_SESSIONS_NEWEST_FIRST = {
   orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
   select: {
     ...WORK_OF_ITS_OWN_SELECT, id: true, worktreeBranch: true, finishedAt: true, changedFiles: true,
-    workspace: { select: { repoUrl: true } },
+    workspace: { select: { repoUrl: true, workDirIsGit: true, source: true } },
   },
 } satisfies Prisma.Task$sessionsArgs;
 

@@ -39,12 +39,12 @@ public enum PromotionReviewRows {
     public static func rows(_ view: ProjectPromotionView,
                             landings: [ProjectLandTask] = [], criteriaMet: (met: Int, total: Int)? = nil,
                             blockers: [ProjectBlocker] = [], now: Date = Date(),
-                            l10n: OrbitL10n = OrbitL10n(.en)) -> [Row] {
+                            l10n: OrbitL10n = OrbitL10n(.en), reader: TeamAccounts.Reader? = nil) -> [Row] {
         switch PromotionCards.stage(view) {
         case .askingYou: return ready(view, criteriaMet: criteriaMet, blockers: blockers, now: now, l10n: l10n)
         case .merging: return merging(view, now: now, l10n: l10n)
         case .blocked: return blocked(view, landings: landings, l10n: l10n)
-        case .merged: return merged(view, now: now, l10n: l10n)
+        case .merged: return merged(view, now: now, l10n: l10n, reader: reader)
         case .none: return []
         }
     }
@@ -165,11 +165,12 @@ public enum PromotionReviewRows {
 
     // MARK: C — it merged
 
-    private static func merged(_ view: ProjectPromotionView, now: Date, l10n: OrbitL10n) -> [Row] {
+    private static func merged(_ view: ProjectPromotionView, now: Date, l10n: OrbitL10n,
+                               reader: TeamAccounts.Reader?) -> [Row] {
         guard let merged = view.merged else { return [] }
         let source = PromotionCards.shortRef(view.sourceRef)
         let w = PromotionCards.Words(l10n)
-        let who = merged.automatic == true ? w.byOrbit : w.byYou
+        let who = merged.automatic == true ? w.byOrbit : w.by(merged, reader: reader)
         let when = RelativeTime.ago(merged.at, now: now).map { " · \(l10n.agoWords($0))" } ?? ""
         let ofSource = l10n.t(P.promoteMergeOf, ["source": .text(source)])
         var rows = [Row(l10n.t(S.approvalMergeCommit), [Run(short(merged.sha), .mono), Run(" · \(ofSource) · \(who)\(when)")]),

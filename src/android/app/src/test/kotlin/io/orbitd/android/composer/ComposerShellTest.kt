@@ -8,6 +8,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import io.orbitd.android.MainActivity
 import io.orbitd.android.OrbitApplication
+import io.orbitd.android.awaitSignedIn
 import io.orbitd.android.core.auth.AuthState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -55,7 +56,7 @@ abstract class ComposerShellTest {
         compose.waitUntil(60_000) { app().session.state.value is AuthState.SignedOut }
         app().realtime.setNetwork(true, "fixture")
         runBlocking { ComposerShell.signIn(app().session) }
-        compose.waitUntil(60_000) { app().session.state.value is AuthState.SignedIn && app().realtime.state.value.directoryFresh }
+        compose.awaitSignedIn()
     }
 
     /** A link as Android delivers one to the running Activity; the launch intent is put back for ActivityScenario. */

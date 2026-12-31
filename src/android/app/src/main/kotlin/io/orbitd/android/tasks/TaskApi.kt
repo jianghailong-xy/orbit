@@ -5,6 +5,7 @@ import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.*
 import io.orbitd.android.core.net.*
 import io.orbitd.android.core.protocol.Wire
+import io.orbitd.android.core.teams.WorkScope
 import io.orbitd.android.taskprojects.FeatureWrites
 import kotlinx.serialization.json.*
 
@@ -30,6 +31,9 @@ class TaskApi(private val api: AuthSession, private val handle: SessionHandle, w
     // Lists
     suspend fun page(query: TaskQuery, cursor: String? = null) = readObject(listOf("tasks", "page"), query.page(cursor))
     suspend fun counts(query: TaskQuery) = readObject(listOf("tasks", "counts"), query.scope())
+    /** How many tasks the team shares in [query]'s scope. */
+    suspend fun teamTotal(query: TaskQuery): Int? =
+        readObject(listOf("tasks", "page"), listOf("limit" to "1", "counts" to "total") + query.scope() + WorkScope.TEAM.query).number("total")
     suspend fun active(query: TaskQuery) = readObject(listOf("tasks", "active"), query.listScope())
     suspend fun labels(query: TaskQuery) = readObject(listOf("tasks", "labels"), query.listScope())
     suspend fun lists(): List<JsonObject> = (read(listOf("task-lists")) as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
@@ -123,9 +127,9 @@ class TaskApi(private val api: AuthSession, private val handle: SessionHandle, w
 
 /** One Tasks scope and its query, as `TasksModel.queryKey` names it. */
 data class TaskQuery(val listId: String? = null, val filter: TaskFilter = TaskFilter.ALL, val search: String = "",
-    val labels: List<String> = emptyList(), val creatorSessionId: String? = null) {
+    val labels: List<String> = emptyList(), val creatorSessionId: String? = null, val workScope: WorkScope = WorkScope.MINE) {
     val projectId get() = TaskListLogic.projectScope(listId, creatorSessionId)
-    /** `/tasks/counts`: the scope, creator and labels — never the tab or the search. */
+    /** `/tasks/counts`: the scope, creator and labels — never the tab or the search. The tallies are the reader's own tasks. */
     fun scope(): List<Pair<String, String>> = buildList {
         listId?.let { add("listId" to it) }
         creatorSessionId?.let { add("creatorSessionId" to it) }
@@ -133,7 +137,7 @@ data class TaskQuery(val listId: String? = null, val filter: TaskFilter = TaskFi
         labels.forEach { add("labels" to it) }
     }
     /** `/tasks/active` and `/tasks/labels`: the list and project scope only. */
-    fun listScope(): List<Pair<String, String>> = listOfNotNull(listId?.let { "listId" to it }, projectId?.let { "projectId" to it })
+    fun listScope(): List<Pair<String, String>> = listOfNotNull(listId?.let { "listId" to it }, projectId?.let { "projectId" to it }) + workScope.query
     /** A bounded page; its counts come from `/tasks/counts`, so the page asks for none. */
     fun page(cursor: String? = null): List<Pair<String, String>> = buildList {
         add("limit" to "200")
@@ -145,5 +149,6 @@ data class TaskQuery(val listId: String? = null, val filter: TaskFilter = TaskFi
         labels.forEach { add("labels" to it) }
         search.trim().takeIf { it.isNotEmpty() }?.let { add("q" to it) }
         add("counts" to "none")
+        addAll(workScope.query)
     }
 }

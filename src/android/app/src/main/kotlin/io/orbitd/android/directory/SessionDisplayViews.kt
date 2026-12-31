@@ -52,7 +52,8 @@ import kotlinx.serialization.json.contentOrNull
 /** A list row's facts. */
 internal val DirectorySession.displayFacts: SessionDisplay.Facts get() = SessionDisplay.Facts(phase, released, lastTurnOutcome, waitingOn,
     endReason, workFinished, activity, pendingApprovals, runningBgCount ?: 0, runnerUnreachable, holdReason, sandboxQueued,
-    failureReasonClass = (failureReason?.get("class") as? JsonPrimitive)?.contentOrNull)
+    failureReasonClass = (failureReason?.get("class") as? JsonPrimitive)?.contentOrNull,
+    failureReasonCode = (failureReason?.get("code") as? JsonPrimitive)?.contentOrNull)
 
 /** A search hit's facts. A hit carries no approval count: `waitingOn` says who it waits on. */
 internal val SearchHit.displayFacts: SessionDisplay.Facts get() = SessionDisplay.Facts(phase, released, lastTurnOutcome, waitingOn,
@@ -86,7 +87,7 @@ private val SessionMark.icon: Int get() = when (this) {
     // A failure class's mark by what its tone asks (sessionFailureCopy): the x of Failed, the hand of Needs you, or a clock
     // for one that is only a wait.
     SessionMark.ORBIT_ERROR, SessionMark.CHECK_FAILED -> R.drawable.ic_mark_failed
-    SessionMark.SIGN_IN_NEEDED, SessionMark.SETUP_NEEDED, SessionMark.MESSAGE_REFUSED -> R.drawable.ic_mark_needs_you
+    SessionMark.SIGN_IN_NEEDED, SessionMark.ACCOUNT_NEEDS_ACTION, SessionMark.SETUP_NEEDED, SessionMark.MESSAGE_REFUSED -> R.drawable.ic_mark_needs_you
     SessionMark.LIMIT_REACHED, SessionMark.PROVIDER_UNAVAILABLE, SessionMark.WAITING_FOR_PREREQUISITE -> R.drawable.ic_clock
 }
 

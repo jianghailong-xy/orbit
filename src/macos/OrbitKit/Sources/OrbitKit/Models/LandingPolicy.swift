@@ -846,6 +846,8 @@ public struct ProjectLandingCandidate: Codable, Equatable, Sendable, Identifiabl
     public let candidatePatchDigest: String?
     /// True when a durable owner approval carried automatically from an ancestor candidate.
     public let approvalCarried: Bool
+    /// Who decided it, for a candidate its owner approved or declined.
+    public var decidedById: String? = nil
 
     /// Merge is drawn unless the server says the merge door would refuse it (choice 9A); missing reads as allowed.
     /// An approval already queued behind the landing ahead is not pressed twice.
@@ -864,6 +866,11 @@ public struct ProjectLandingCandidate: Codable, Equatable, Sendable, Identifiabl
     public var isAgentsFixing: Bool { state == .failed && failureCode == "VERIFICATION_INCOMPLETE" }
     /// A landing a newer one took over: "This landing moved on".
     public var isMovedOn: Bool { state == .superseded }
+    /// The Policy Agent's live session while it is still writing the plan; nil once there is a plan to read.
+    public var planningSessionId: String? {
+        guard state == .planning, plan == nil, let id = policySessionId, !id.isEmpty else { return nil }
+        return id
+    }
     /// The plan's current steps: an AMENDED step was replaced by the reviewer and is history only.
     public var currentSteps: [ProjectLandingPlanStep] { (plan?.steps ?? []).filter { $0.status != .amended } }
     /// The steps the reviewer replaced, each with the name of the step that replaced it (nil when the amendment dropped it).
@@ -998,6 +1005,7 @@ public struct ProjectLandingCandidate: Codable, Equatable, Sendable, Identifiabl
         fastCarryFromBaseSha = try? c.decodeIfPresent(String.self, forKey: .fastCarryFromBaseSha)
         candidatePatchDigest = try? c.decodeIfPresent(String.self, forKey: .candidatePatchDigest)
         approvalCarried = (try? c.decodeIfPresent(Bool.self, forKey: .approvalCarried)) ?? false
+        decidedById = (try? c.decodeIfPresent(String.self, forKey: .decidedById)) ?? nil
     }
 }
 

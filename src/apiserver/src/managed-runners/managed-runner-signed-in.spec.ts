@@ -33,9 +33,9 @@ function world(owners: string[], options: { eligible?: (ownerId: string) => bool
         pages.push(after);
         return owners.filter((o) => after === null || o > after).slice(0, take).map((o) => ({ id: o }));
       },
-      // enabledAccountsOnly: nobody here is disabled.
-      findUnique: async () => ({ disabledAt: null }),
     },
+    // enabledAccountsOnly: nobody here is disabled.
+    account: { findUnique: async () => ({ closedAt: null, user: { disabledAt: null } }) },
   };
   const service = new ManagedRunnerService(prisma as never, ON, runtime(kicks), { eligible: async (o) => options.eligible?.(o) ?? true });
   (service as unknown as { log: typeof quiet }).log = quiet;

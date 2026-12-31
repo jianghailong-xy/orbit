@@ -1,0 +1,371 @@
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { DeleteOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import {
+  USER_FEEDBACK_NOTE_CHARS, USER_FEEDBACK_STATUSES, type GuideFeedbackKind, type UserFeedbackDetail, type UserFeedbackSession,
+  type UserFeedbackStatus, type UserFeedbackUpdate,
+} from '@orbit/shared';
+import { copyUserFeedbackImage, fetchUserFeedbackImageUrl } from '../api';
+import { SameOriginLink } from '../components/SameOriginLink';
+import { FEEDBACK_STATUS_KEY, FeedbackReport } from '../components/help/FeedbackParts';
+import { SettingsHeader } from '../components/settings';
+import { AttachmentImage, AttachmentResolverContext } from '../components/Transcript';
+import { Button } from '../components/ui/Button';
+import { Popconfirm } from '../components/ui/Popconfirm';
+import { Select } from '../components/ui/Select';
+import { Spinner } from '../components/ui/Spinner';
+import { Textarea } from '../components/ui/Textarea';
+import { taskStatusLabel } from '../components/TaskStatusPill';
+import { addUserFeedbackUpdate, deleteUserFeedbackUpdate, USER_FEEDBACK_KEY, userFeedbackListQuery, userFeedbackQuery } from '../lib/help/userFeedback';
+import { keyFixTarget, setKeyFixHandoff } from '../lib/keyFixPrompt';
+import { useLocale } from '../lib/locale';
+import { timeAgo } from '../lib/modelTierAdaptive';
+import { useSideFit } from '../lib/panelLayout';
+import { workspacesQuery } from '../lib/queries';
+import { SESSION_MARKS, sessionDisplayState, sessionMarks, sessionMarkWord } from '../lib/sessionDisplay';
+import { settingsReturnPath } from '../lib/settingsReturn';
+import { sessionHref } from '../lib/taskRunHandoff';
+import { useToast } from '../lib/toast';
+import './AdminUserFeedbackPage.css';
+
+const HOME = '/admin/user-feedback';
+
+function Kind({ kind }: { kind: GuideFeedbackKind }) {
+  const { t } = useLocale();
+  return <span className="user-feedback-kind" data-kind={kind}>{t(kind === 'bug' ? 'common.feedbackBug' : 'common.feedbackRequest')}</span>;
+}
+
+/** Where the list and a report stop fitting side by side, beside the nav (docs/mocks/user-feedback-columns). */
+const COLUMNS = { width: 400, keepMain: 460, dockAt: 1140 } as const;
+
+/**
+ * Admin → User feedback (docs/mocks/user-feedback-columns): the bug reports and feature requests people sent from the
+ * assistant, for every administrator, grouped by status, and the one that is open beside them. It opens on the first
+ * report. In a narrow window it shows the list or the report, one at a time.
+ */
+export function AdminUserFeedbackPage() {
+  const { t } = useLocale();
+  const { id } = useParams();
+  const page = useRef<HTMLDivElement>(null);
+  const both = useSideFit(page, COLUMNS) === 'docked';
+  // What was typed for each report and not sent, so that looking at another one keeps it.
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  return (
+    <div ref={page} className="user-feedback-page" data-open={id ? '' : undefined}>
+      {(both || !id) && <Reports openId={id} openFirst={both} />}
+      {id ? (
+        <Detail
+          key={id}
+          id={id}
+          back={both ? null : <Link className="user-feedback-back" to={HOME}><LeftOutlined /> {t('admin.navUserFeedback')}</Link>}
+          draft={drafts[id] ?? ''}
+          onDraft={(draft) => setDrafts((all) => ({ ...all, [id]: draft }))}
+        />
+      ) : both && <div className="user-feedback-detail" />}
+    </div>
+  );
+}
+
+/** The reports, grouped by status as the session list groups its rows. Each status is read by itself, a page at a time. */
+function Reports({ openId, openFirst }: { openId: string | undefined; openFirst: boolean }) {
+  const { t } = useLocale();
+  const navigate = useNavigate();
+  const lists = {
+    new: useInfiniteQuery(userFeedbackListQuery('new')),
+    planned: useInfiniteQuery(userFeedbackListQuery('planned')),
+    resolved: useInfiniteQuery(userFeedbackListQuery('resolved')),
+    declined: useInfiniteQuery(userFeedbackListQuery('declined')),
+  };
+  const groups = USER_FEEDBACK_STATUSES.map((status) => ({ status, list: lists[status], rows: lists[status].data?.pages.flatMap((page) => page.rows) ?? [] }));
+  const pending = groups.some(({ list }) => list.isPending);
+  const failed = groups.find(({ list }) => list.isError && !list.data)?.list.error;
+  // Not before the groups above it are read.
+  const top = groups.find(({ list, rows }) => list.isPending || rows.length > 0)?.rows[0]?.id;
+  // In the address, so that it stays open when its status changes.
+  useEffect(() => {
+    if (openFirst && !openId && top) navigate(`${HOME}/${top}`, { replace: true });
+  }, [openFirst, openId, top, navigate]);
+  const now = Date.now();
+  return (
+    <section className="user-feedback-list" aria-label={t('admin.navUserFeedback')}>
+      <h1>{t('admin.navUserFeedback')}</h1>
+      <div className="user-feedback-rows autohide-scrollbar">
+        {groups.map(({ status, list, rows }) => rows.length > 0 && (
+          <Fragment key={status}>
+            <h2 className="session-section-head">{t(FEEDBACK_STATUS_KEY[status])}</h2>
+            {rows.map((row) => (
+              <Link key={row.id} className="user-feedback-row" data-row-focus aria-current={row.id === openId || undefined} to={`${HOME}/${row.id}`}>
+                <span className="user-feedback-row-title"><Kind kind={row.feedback} />{row.title}</span>
+                <span className="user-feedback-row-meta">
+                  {[
+                    row.sender.name,
+                    timeAgo(row.sentAt, now, t),
+                    row.page,
+                    row.images > 0 ? t('admin.userFeedbackImages', { count: row.images }) : null,
+                    row.sessions.length > 0 ? t('admin.userFeedbackSessions', { count: row.sessions.length }) : null,
+                    row.task ? t('admin.userFeedbackTaskLine', { title: row.task.title }) : null,
+                  ].filter(Boolean).join(' · ')}
+                </span>
+              </Link>
+            ))}
+            {list.hasNextPage && (
+              <Button className="user-feedback-more" loading={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>{t('admin.userFeedbackMore')}</Button>
+            )}
+          </Fragment>
+        ))}
+        {pending && <Spinner />}
+        {failed && <p className="admin-signin-error" role="alert">{t('admin.userFeedbackLoadError', { error: failed.message })}</p>}
+        {!pending && !failed && groups.every(({ rows }) => rows.length === 0) && <p className="user-feedback-empty">{t('admin.userFeedbackEmpty')}</p>}
+      </div>
+    </section>
+  );
+}
+
+interface Draft { draft: string; onDraft: (draft: string) => void }
+
+/** One report: what was sent, the sessions started from it, what its sender was told since, and where the next update is written. */
+function Detail({ id, back, ...draft }: { id: string; back: ReactNode } & Draft) {
+  const { t } = useLocale();
+  const one = useQuery(userFeedbackQuery(id));
+  if (one.data) return <Report report={one.data} back={back} {...draft} />;
+  return (
+    <div className="user-feedback-detail">
+      <div className="user-feedback-scroll">
+        <div className="user-feedback-measure">
+          {back}
+          {one.isError ? <p className="admin-signin-error" role="alert">{t('admin.userFeedbackLoadError', { error: one.error.message })}</p> : <Spinner />}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Report({ report, back, draft, onDraft }: { report: UserFeedbackDetail; back: ReactNode } & Draft) {
+  const { t, resolved } = useLocale();
+  const time = (at: string) => new Date(at).toLocaleString(resolved, { dateStyle: 'medium', timeStyle: 'short' });
+  const resolveImage = useMemo(() => (id: string) => fetchUserFeedbackImageUrl(report.id, id), [report.id]);
+  const scroll = useRef<HTMLDivElement>(null);
+  // The update just sent goes last, which may be out of sight.
+  const [sent, setSent] = useState(0);
+  useEffect(() => {
+    if (sent && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
+  }, [sent]);
+  return (
+    <div className="user-feedback-detail">
+      <div ref={scroll} className="user-feedback-scroll">
+        <div className="user-feedback-measure">
+          {back}
+          <SettingsHeader
+            title={<><Kind kind={report.feedback} />{report.title}</>}
+            description={[report.sender.name, report.sender.email, time(report.sentAt), report.page, report.client].filter(Boolean).join(' · ')}
+            action={<><Status report={report} /><NewSession report={report} /></>}
+          />
+          <FeedbackReport report={report.report} />
+          {report.attachmentIds.length > 0 && (
+            <AttachmentResolverContext.Provider value={resolveImage}>
+              <div className="user-feedback-images">{report.attachmentIds.map((id) => <AttachmentImage key={id} id={id} />)}</div>
+            </AttachmentResolverContext.Provider>
+          )}
+          <Sessions report={report} time={time} />
+          <section className="user-feedback-section">
+            <h2>{t('admin.userFeedbackUpdates', { name: report.sender.name })}</h2>
+            {report.updates.length === 0 && <p>{t('admin.userFeedbackUpdatesNone')}</p>}
+            {report.updates.map((update) => <Update key={update.id} report={report} update={update} time={time(update.at)} />)}
+          </section>
+        </div>
+      </div>
+      <div className="user-feedback-measure">
+        <Composer report={report} draft={draft} onDraft={onDraft} onSent={() => setSent((n) => n + 1)} />
+      </div>
+    </div>
+  );
+}
+
+/** What a change to a report answers with is shown at once; the lists and the nav's count are read again. */
+function useKeepReport() {
+  const qc = useQueryClient();
+  return (next: UserFeedbackDetail) => {
+    qc.setQueryData(userFeedbackQuery(next.id).queryKey, next);
+    void qc.invalidateQueries({ queryKey: [...USER_FEEDBACK_KEY, 'list'] });
+  };
+}
+
+/** The report's status, changed by itself: the sender sees the change as an update with no note. */
+function Status({ report }: { report: UserFeedbackDetail }) {
+  const { t } = useLocale();
+  const toast = useToast();
+  const keep = useKeepReport();
+  const change = useMutation({
+    mutationFn: (status: UserFeedbackStatus) => addUserFeedbackUpdate(report.id, { status }),
+    onSuccess: keep,
+    onError: (error: Error) => toast.error(t('admin.userFeedbackStatusError'), error.message),
+  });
+  const drawn = (status: UserFeedbackStatus) => <span className="user-feedback-status" data-status={status}>{t(FEEDBACK_STATUS_KEY[status])}</span>;
+  return (
+    <Select
+      aria-label={t('admin.userFeedbackUpdateStatusAria')}
+      value={change.isPending ? change.variables : report.status}
+      loading={change.isPending}
+      disabled={change.isPending}
+      matchTriggerWidth={false}
+      align="end"
+      onValueChange={(next) => { if (next) change.mutate(next); }}
+      options={USER_FEEDBACK_STATUSES.map((value) => ({ value, label: t(FEEDBACK_STATUS_KEY[value]) }))}
+      renderOption={(option) => drawn(option.value)}
+      renderValue={drawn}
+    />
+  );
+}
+
+/** Where the next update to the sender is written. */
+function Composer({ report, draft, onDraft, onSent }: { report: UserFeedbackDetail; onSent: () => void } & Draft) {
+  const { t } = useLocale();
+  const toast = useToast();
+  const keep = useKeepReport();
+  const send = useMutation({
+    mutationFn: () => addUserFeedbackUpdate(report.id, { note: draft }),
+    onSuccess: (next) => { keep(next); onDraft(''); onSent(); toast.success(t('admin.userFeedbackUpdateSent')); },
+    onError: (error: Error) => toast.error(t('admin.userFeedbackUpdateError'), error.message),
+  });
+  return (
+    <div className="user-feedback-composer">
+      <Textarea
+        variant="borderless"
+        aria-label={t('admin.userFeedbackUpdateAria')}
+        placeholder={t('admin.userFeedbackUpdatePlaceholder')}
+        autoSize={{ minRows: 2, maxRows: 6 }}
+        maxLength={USER_FEEDBACK_NOTE_CHARS}
+        value={draft}
+        readOnly={send.isPending}
+        onChange={(e) => onDraft(e.target.value)}
+      />
+      <div className="user-feedback-send">
+        <p>{t('admin.userFeedbackUpdateHint', { name: report.sender.name })}</p>
+        <Button variant="primary" disabled={!draft.trim()} loading={send.isPending} onClick={() => send.mutate()}>{t('admin.userFeedbackSendUpdate')}</Button>
+      </div>
+    </div>
+  );
+}
+
+function Update({ report, update, time }: { report: UserFeedbackDetail; update: UserFeedbackUpdate; time: string }) {
+  const { t } = useLocale();
+  const toast = useToast();
+  const keep = useKeepReport();
+  const by = update.mine
+    ? t(update.agent ? 'admin.userFeedbackYourAgent' : 'admin.userFeedbackYou')
+    : update.by && (update.agent ? t('common.feedbackByAgent', { name: update.by }) : update.by);
+  const facts = [
+    by,
+    update.session && <SameOriginLink href={sessionHref(update.session.id)}>{update.session.title}</SameOriginLink>,
+    time,
+    update.status && t('common.feedbackMarked', { status: t(FEEDBACK_STATUS_KEY[update.status]) }),
+    t(update.read ? 'admin.userFeedbackRead' : 'admin.userFeedbackUnread'),
+  ].filter(Boolean);
+  return (
+    <div className="user-feedback-update">
+      <div>
+        {update.note}
+        <small>{facts.map((fact, i) => <span key={i}>{i > 0 && ' · '}{fact}</span>)}</small>
+      </div>
+      <Popconfirm
+        trigger={<button type="button" className="user-feedback-delete" aria-label={t('admin.userFeedbackDeleteUpdate')}><DeleteOutlined /></button>}
+        title={t('admin.userFeedbackDeleteUpdate')}
+        description={t('admin.userFeedbackDeleteUpdateBody', { name: report.sender.name })}
+        confirmText={t('common.delete')}
+        danger
+        onConfirm={() => deleteUserFeedbackUpdate(report.id, update.id).then(keep, (error: Error) => toast.error(t('admin.userFeedbackDeleteUpdateError'), error.message))}
+      />
+    </div>
+  );
+}
+
+/** Opens New Session with the report on its message and copies of its screenshots: the administrator picks where, and sends it. */
+function NewSession({ report }: { report: UserFeedbackDetail }) {
+  const { t } = useLocale();
+  const toast = useToast();
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const open = useMutation({
+    mutationFn: async () => {
+      const copies = await Promise.allSettled(report.attachmentIds.map((id, i) => copyUserFeedbackImage(report.id, id, `screenshot-${i + 1}`)));
+      // One its sender deleted since, for example: the report goes without it.
+      if (copies.some((copy) => copy.status === 'rejected')) toast.error(t('admin.userFeedbackSessionImagesError'));
+      setKeyFixHandoff({
+        label: report.title,
+        text: report.feedback === 'bug'
+          ? 'Find out what causes this bug and fix it.'
+          : 'Look into this feature request and propose how to build it before you change anything.',
+        feedback: {
+          id: report.id, title: report.title, kind: report.feedback, sender: report.sender.name,
+          images: copies.flatMap((copy) => (copy.status === 'fulfilled' ? [copy.value] : [])),
+        },
+      });
+      navigate(keyFixTarget(settingsReturnPath(), await qc.fetchQuery(workspacesQuery()).catch(() => undefined)));
+    },
+  });
+  return <Button variant="primary" loading={open.isPending} onClick={() => open.mutate()}>{t('admin.userFeedbackNewSession')}</Button>;
+}
+
+type Translate = ReturnType<typeof useLocale>['t'];
+
+/** Where a session stands, in one word: what it is doing or waits for first, then what came of it. */
+function sessionStanding(session: UserFeedbackSession, t: Translate): { word: string; tone: 'running' | 'amber' | 'green' | 'red' | 'grey' } | null {
+  const state = session.facts && sessionDisplayState(session.facts, t);
+  const mark = (session.facts && sessionMarks(session.facts))?.[0];
+  if (state?.phase === 'RUNNING' && mark !== 'NEEDS_YOU') return { word: state.word, tone: 'running' };
+  // Another administrator's waits on them, not on the reader.
+  if (mark === 'NEEDS_YOU' && session.mine) return { word: sessionMarkWord(mark, t), tone: 'amber' };
+  if (session.merged) return { word: t('admin.userFeedbackMerged'), tone: 'green' };
+  if (session.completed) return { word: t('common.statusCompleted'), tone: 'grey' };
+  if (mark && mark !== 'NEEDS_YOU') return { word: sessionMarkWord(mark, t), tone: SESSION_MARKS[mark].tone };
+  return state && { word: state.word, tone: 'grey' };
+}
+
+/** The work on the report: the sessions started from it, after the task one made before board 10 may have. */
+function Sessions({ report, time }: { report: UserFeedbackDetail; time: (at: string) => string }) {
+  const { t } = useLocale();
+  const { task, sessions } = report;
+  return (
+    <section className="user-feedback-section">
+      <h2>{t('admin.userFeedbackSessionsTitle')}</h2>
+      {!task && sessions.length === 0 && <p>{t('admin.userFeedbackSessionsNone')}</p>}
+      {task && (
+        <Work
+          // It is in the other admin's own account.
+          href={task.mine ? `/tasks/${encodeURIComponent(task.id)}` : null}
+          title={task.mine ? t('admin.userFeedbackTaskLine', { title: task.title }) : t('admin.userFeedbackTaskOther', { name: task.ownerName })}
+          about={task.mine ? t('admin.userFeedbackYou') : null}
+          standing={{ word: taskStatusLabel(task.status, undefined, undefined, undefined, t), tone: 'grey' }}
+        />
+      )}
+      {sessions.map((session) => (
+        <Work
+          key={session.id}
+          // Whether another admin may open it is up to its account.
+          href={session.mine ? sessionHref(session.id) : null}
+          title={session.mine ? session.title : t('admin.userFeedbackSessionOther', { name: session.startedBy ?? '—' })}
+          about={[session.mine ? t('admin.userFeedbackYou') : null, session.workspace, time(session.startedAt)].filter(Boolean).join(' · ')}
+          standing={sessionStanding(session, t)}
+        />
+      ))}
+    </section>
+  );
+}
+
+function Work({ href, title, about, standing }: { href: string | null; title: string | null; about: string | null; standing: ReturnType<typeof sessionStanding> }) {
+  const row = (
+    <>
+      <span className="user-feedback-dot" data-tone={standing?.tone} />
+      <span className="user-feedback-work-text">
+        <span className="user-feedback-work-title">{title}</span>
+        {about && <span className="user-feedback-row-meta">{about}</span>}
+      </span>
+      {standing && <span className="user-feedback-standing" data-tone={standing.tone}>{standing.word}</span>}
+      <RightOutlined className="user-feedback-chevron" style={href ? undefined : { visibility: 'hidden' }} />
+    </>
+  );
+  return href
+    ? <SameOriginLink className="user-feedback-work" href={href}>{row}</SameOriginLink>
+    : <div className="user-feedback-work">{row}</div>;
+}

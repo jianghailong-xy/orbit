@@ -1326,12 +1326,13 @@ public enum OwnerReviewLanding {
 
     /// "You declined this landing · 10:23".
     public static func declinedTitle(_ candidate: ProjectLandingCandidate, now: Date = Date(),
-                                     l10n: OrbitL10n = OrbitL10n(.en)) -> String {
-        let youDeclined = OwnerReviewLandingCopy.Words(l10n).youDeclined
+                                     l10n: OrbitL10n = OrbitL10n(.en), reader: TeamAccounts.Reader? = nil) -> String {
+        let declined = l10n.decided(PK.landingReviewYouDeclined, PK.landingReviewMemberDeclined,
+                                    by: reader?.decidedBy(candidate.decidedById, l10n: l10n))
         guard let at = candidate.settledAt.flatMap({ OwnerConfirmations.receiptTime($0, now: now) }) else {
-            return youDeclined
+            return declined
         }
-        return "\(youDeclined) · \(at)"
+        return "\(declined) · \(at)"
     }
 
     public static func declinedNext(_ candidate: ProjectLandingCandidate) -> LandingDeclinedNext {

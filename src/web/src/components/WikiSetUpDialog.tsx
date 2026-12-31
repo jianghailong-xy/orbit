@@ -26,8 +26,10 @@ import {
 import { readWikiFromWorkspace } from '../lib/wikiSpace';
 import {
   WIKI_CREATE,
+  wikiCreateFolderNote,
   wikiCreateOffered,
   wikiCreateRepositoryNote,
+  wikiFolderChoices,
   wikiRepositoryGroups,
   wikiRepositoryName,
   wikiRepositoryTitle,
@@ -69,6 +71,7 @@ export function useWikiWorkspaceChoices(): { choices: WikiWorkspaceChoice[]; loa
       return {
         id: row.id,
         label: wikiWorkspaceLabel(row, managedRunnerId),
+        name: row.name,
         repository: wikiRepositoryName(row.repoUrl),
         repoUrl: row.repoUrl ?? null,
         online: runner ? runner.online === true : true,
@@ -157,7 +160,10 @@ export function WikiCreateDialog({ onClose, workspaceId = null }: { onClose: () 
   const [picked, setPicked] = useState<string | null>(null);
 
   const groups = wikiRepositoryGroups(choices, (spaces.data ?? []).map((space) => space.repoUrlNorm));
-  const offered = wikiCreateOffered(groups);
+  // A workspace with no repository has a wiki of its own; one already in a wiki is greyed.
+  const inWiki = new Set((spaces.data ?? []).flatMap((space) => (space.workspaceIds ?? []).map(encodeId)));
+  const folders = wikiFolderChoices(choices, new Set(choices.filter((row) => inWiki.has(encodeId(row.id))).map((row) => row.id)));
+  const offered = [...wikiCreateOffered(groups), ...folders.filter((row) => !row.hasWiki).map((row) => row.choice)];
   const asked = offered.find((row) => sameId(row.id, workspaceId))?.id ?? null;
   const chosen = picked ?? wikiWorkspaceDefault(offered, { current: asked, from: fromWorkspace(offered) });
   const choice = offered.find((row) => row.id === chosen) ?? null;
@@ -168,21 +174,29 @@ export function WikiCreateDialog({ onClose, workspaceId = null }: { onClose: () 
       note={currentTranslator().t('wiki.createNote')}
       submit={currentTranslator().t('wiki.createWiki')}
       maintenance={wikiMaintenanceSettings(undefined)}
-      options={groups.map((group) => ({
-        label: group.repository,
-        ...(group.hasWiki ? { note: currentTranslator().t('wiki.hasAWiki') } : {}),
-        options: group.choices.map((row) => ({ ...optionOf(row), disabled: group.hasWiki })),
-      }))}
-      offline={groups.flatMap((group) => group.choices)}
+      options={[
+        ...groups.map((group) => ({
+          label: group.repository,
+          ...(group.hasWiki ? { note: currentTranslator().t('wiki.hasAWiki') } : {}),
+          options: group.choices.map((row) => ({ ...optionOf(row), disabled: group.hasWiki })),
+        })),
+        ...(folders.length
+          ? [{
+              label: currentTranslator().t('wiki.createNoRepository'),
+              options: folders.map(({ choice: row, hasWiki }) => ({ ...optionOf(row), disabled: hasWiki })),
+            }]
+          : []),
+      ]}
+      offline={choices}
       workspaceId={chosen}
       onWorkspace={setPicked}
-      workspaceNote={choice?.repository ? wikiCreateRepositoryNote(choice.repository) : currentTranslator().t('wiki.repoFromNote')}
+      workspaceNote={choice?.repository ? wikiCreateRepositoryNote(choice.repository) : choice ? wikiCreateFolderNote() : currentTranslator().t('wiki.repoFromNote')}
       loading={loading || spaces.isLoading}
       onClose={onClose}
       onSubmit={async (maintenance) => {
         const space = await write.mutateAsync({
-          title: wikiRepositoryTitle(choice!.repository!),
-          repoUrl: choice!.repoUrl!,
+          title: choice!.repository ? wikiRepositoryTitle(choice!.repository) : choice!.name || choice!.label,
+          ...(choice!.repository ? { repoUrl: choice!.repoUrl! } : {}),
           maintenance,
         });
         // `/wiki/:space` finds its space in this list: read it before going there, or it says there is no such wiki.

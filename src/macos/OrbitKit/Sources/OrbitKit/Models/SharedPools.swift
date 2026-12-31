@@ -211,6 +211,9 @@ public struct SharedPool: Codable, Equatable, Sendable, Identifiable {
     /// Codex pool of somebody's own (0323), which takes people and keys beside its owner's accounts (0358).
     /// An older server, which listed only the first kind, leaves it out: true.
     public let shared: Bool
+    /// A team's pool: its people are the team's members and its admins the team's, changed there
+    /// (docs/team-design.md §6.2). An older server leaves it out: false.
+    public let team: Bool
     /// The ChatGPT accounts the pool holds (migrations 0323/0371), as its owner's page reads them and as
     /// everyone in the pool reads them: whoever in it signed each one in — its owner or a member — the
     /// accounts run every person's sessions (pool-credential-select.ts). Which of them the reader's next
@@ -234,7 +237,7 @@ public struct SharedPool: Codable, Equatable, Sendable, Identifiable {
     public var offeredModels: [String]? = nil
 
     public init(id: String, slug: String, label: String, engine: String = "codex", shared: Bool = true,
-                logins: [CodexLogin] = [],
+                team: Bool = false, logins: [CodexLogin] = [],
                 membersCanAdd: Bool = true, membersCanAddAccounts: Bool = true,
                 ownKeyFirst: Bool = true, viewerRole: SharedPoolRole = .member,
                 window: SharedPoolWindow? = nil, people: [SharedPoolPerson] = [], keys: [SharedPoolKey] = []) {
@@ -243,6 +246,7 @@ public struct SharedPool: Codable, Equatable, Sendable, Identifiable {
         self.label = label
         self.engine = engine
         self.shared = shared
+        self.team = team
         self.logins = logins
         self.membersCanAdd = membersCanAdd
         self.membersCanAddAccounts = membersCanAddAccounts
@@ -260,6 +264,7 @@ public struct SharedPool: Codable, Equatable, Sendable, Identifiable {
         label = try c.decodeIfPresent(String.self, forKey: .label) ?? slug
         engine = try c.decodeIfPresent(String.self, forKey: .engine) ?? "codex"
         shared = (try? c.decodeIfPresent(Bool.self, forKey: .shared)) ?? true
+        team = (try? c.decodeIfPresent(Bool.self, forKey: .team)) ?? false
         // An account in a shape this build cannot read is no reason to lose the rest of the pool.
         logins = (try? c.decodeIfPresent([LossyDecodable<CodexLogin>].self, forKey: .logins))?
             .compactMap(\.value) ?? []

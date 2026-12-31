@@ -185,7 +185,7 @@ class WikiSettingsFixtureTest {
         // Before the reads come back (or when they fail), the directory this client already holds names them.
         val data = DirectoryData(workspaces = listOf(DirectoryWorkspace("w1", "orbit", "r1", repoUrl = "https://github.com/acme/orbit.git")),
             runners = listOf(DirectoryRunner("r1", "host-1", online = true)))
-        assertEquals(listOf(WikiWorkspaceChoice("w1", "orbit · host-1", "github.com/acme/orbit", "https://github.com/acme/orbit.git", true)),
+        assertEquals(listOf(WikiWorkspaceChoice("w1", "orbit · host-1", "github.com/acme/orbit", "https://github.com/acme/orbit.git", true, "orbit")),
             wikiWorkspaceRows(WikiMaintenanceReads(), data))
     }
 

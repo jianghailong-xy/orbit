@@ -21,7 +21,8 @@
  *   project as the task the evidence is for (both in no project counts as the same).
  *
  * The decision door refuses CONFIRM while any entry has no `followUpTaskId`: a gap that hits the
- * standard can be accepted only by naming who proves it later. SEND_BACK is not affected. A gap
+ * standard can be accepted only by naming who proves it later. The one exception is the account
+ * owner in the app, who may accept it as it is (`acceptUnproven`). SEND_BACK is not affected. A gap
  * with no entry is a plain-text gap and is read as before.
  *
  * The pending-evidence row (`PendingEvidenceJudgment`) carries the same `gapClauses` beside its

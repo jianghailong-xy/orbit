@@ -76,13 +76,18 @@ struct MainView: View {
             // Wide enough that a workspace and its runner both survive: two rows can share a
             // name ("orbit" on two different runners) and the runner is what tells them apart,
             // so truncating it costs the only distinguishing text on the row.
-            .navigationSplitViewColumnWidth(min: 260, ideal: 320, max: 360)
+            // In portrait it is open only for a moment, and iPadOS shrinks it to its minimum there: 260 was
+            // narrower than the phone's drawer, so portrait asks for one width.
+            .navigationSplitViewColumnWidth(min: portrait ? iPadSidebarWidth : 260, ideal: iPadSidebarWidth,
+                                            max: portrait ? iPadSidebarWidth : 360)
     }
+
+    private var iPadSidebarWidth: CGFloat { CGFloat(IPadSidebar.width(portrait: portrait)) }
 
     /// Drive's column while its chat is docked: the window less the sidebar (when it shows) and the Wiki card's width
     /// with its 8pt gaps, so Drive's card is as wide as the Wiki's.
     private var driveColumnWidth: CGFloat {
-        let sidebar: CGFloat = columnVisibility == .all ? 320 : 0
+        let sidebar: CGFloat = columnVisibility == .all ? iPadSidebarWidth : 0
         let card = CGFloat(WikiChatLogic.Column.ideal(Double(windowWidth))) + 16
         return max(320, windowWidth - sidebar - card - 1)
     }
@@ -582,7 +587,7 @@ struct MainView: View {
         let open = model.selectedSection == .scheduled
             && (model.scheduledChat.map { $0.presented && !$0.asSheet } ?? false)
         guard open, windowWidth > 0 else { return nil }
-        let sidebar: CGFloat = columnVisibility == .all ? 320 : 0
+        let sidebar: CGFloat = columnVisibility == .all ? iPadSidebarWidth : 0
         let card = CGFloat(WikiChatLogic.Column.ideal(Double(windowWidth))) + 16   // the card and its 8pt gaps
         return max(320, windowWidth - sidebar - card - 1)
     }
@@ -734,7 +739,7 @@ struct SectionSidebar: View {
         // The rows in the order they are drawn, the ones of folded groups left out: what ↑/↓ walk through.
         let keyboardOrder = SidebarKeyboardOrder.rows(
             sections: sections.map(\.section), drivePlaces: drivePlaces,
-            workspaces: workspacesExpanded ? AgentListLogic.sidebarRows(agents?.orderedItems ?? [], machines: agents?.machinesToSetUp ?? []) : [],
+            workspaces: workspacesExpanded ? AgentListLogic.sidebarRows(agents?.orderedItems ?? [], machines: model.machinesToSetUp) : [],
             projects: projectsExpanded ? projects.map(\.id) : [],
             sharedWithMe: sharedWithMeExpanded && SharedWithMe.showsGroup(model.sharedWithMe) ? model.sharedWithMe.map(\.id) : [])
         return VStack(spacing: 0) {
@@ -770,7 +775,7 @@ struct SectionSidebar: View {
                                  expanded: $workspacesExpanded, first: true) {
                         workspaceRows(shortcutIndex: shortcutIndex)
                     } trailing: { hovering in
-                        NewWorkspaceButton(machines: model.agents?.newWorkspaceMachines ?? [], visible: hovering) { model.openNewWorkspace($0) }
+                        NewWorkspaceButton(machines: model.accounts.manages ? model.agents?.newWorkspaceMachines ?? [] : [], visible: hovering) { model.openNewWorkspace($0) }
                     }
 
                     // A group, not a row: an account with no open project draws no Projects group at all.
@@ -857,6 +862,7 @@ struct SectionSidebar: View {
         }
         // The brand row adapts to macOS windowed vs. fullscreen: windowed reserves Row 1 for the traffic lights and
         // trailing search/collapse controls with the brand below; fullscreen collapses Row 1 into one 52pt row.
+        .overlay(alignment: .top) { TeamColorLine() }
         .ignoresSafeArea(.container, edges: .top)
         .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
         .trackCommandKeyHeld($commandHeld)
@@ -983,7 +989,7 @@ struct SectionSidebar: View {
         // docs/mocks/workspace-runner-label E1). The row's menu (Show Machine) still says where it runs.
         let sharedNames = Set(Dictionary(grouping: agents?.orderedItems ?? [], by: \.name)
             .filter { $0.value.count > 1 }.keys)
-        return ForEach(AgentListLogic.sidebarRows(agents?.orderedItems ?? [], machines: agents?.machinesToSetUp ?? [])) { row in
+        return ForEach(AgentListLogic.sidebarRows(agents?.orderedItems ?? [], machines: model.machinesToSetUp)) { row in
             switch row {
             case .agent(let agent):
                 let configured = agents?.configuredProviders ?? []
@@ -1010,7 +1016,7 @@ struct SectionSidebar: View {
                 }
                 .contextMenu { workspaceMenu(agent) }
             case .setUp(let machine):
-                setUpRow(machine, separates: machine.isManaged && (agents?.machinesToSetUp.count ?? 0) > 1)
+                setUpRow(machine, separates: machine.isManaged && model.machinesToSetUp.count > 1)
                     .sidebarRow(.machine(machine.id), selection: $selection, frames: rowFrames)
             case .placeholder:
                 Text(emptyWorkspacesText(l10n.t(OrbitL10n.Common.noWorkspaces)))
@@ -1840,9 +1846,10 @@ extension View {
 #endif
 
 /// Pinned to the bottom of the sidebar, the web's `tp-user` footer: the account's avatar plus the
-/// signed-in user's name, and no gear (owner ruling 3, 2026-12-01). Clicking it opens the web-aligned
-/// account menu (`TasksSidePanel.tsx` `.tp-account-menu`): Profile card, Appearance submenu,
-/// Machines submenu (Orbit Cloud pinned first, OS marks, status dots, Add a machine), Model routing,
+/// signed-in user's name, and no gear (owner ruling 3, 2026-12-01); in a team, the team's mark and name, so the
+/// corner says which account this is (owner ruling, 2026-12-30). Clicking it opens the web-aligned
+/// account menu (`TasksSidePanel.tsx` `.tp-account-menu`): Profile card, the person's accounts with Create a team,
+/// Appearance submenu, Machines submenu (Orbit Cloud pinned first, OS marks, status dots, Add a machine), Resources submenu,
 /// Help center, Settings, and Sign out.
 struct AccountFooter: View {
     @Environment(AppModel.self) private var model
@@ -1851,11 +1858,18 @@ struct AccountFooter: View {
     var collapsed: Bool = false
     @State private var hovering = false
     @State private var addingRunner = false
+    /// What Create a team or Waiting on you opened, over the footer.
+    @State private var form: AccountForm?
 
     var body: some View {
-        let display = model.user?.name ?? model.user?.email
+        let accounts = model.accounts
+        let person = model.user?.name ?? model.user?.email
+        let display = accounts.team?.name ?? person ?? l10n.t(OrbitL10n.Common.account)
+        let waiting = accounts.waitingElsewhere > 0
         HStack(spacing: 0) {
-            OrbitMenu(side: .top, align: .leading, minWidth: 280, maxWidth: 280, itemMinHeight: 44) {
+            // As tall as the window allows: with the accounts in it the menu passes the shared 460 cap.
+            OrbitMenu(side: .top, align: .leading, minWidth: 280, maxWidth: 280, maxHeight: .infinity, itemMinHeight: 44,
+                      onOpenChange: { open in if open { Task { await model.accounts.load() } } }) {
                 let now = Date()
                 let profile = AccountMenuLogic.profile(user: model.user, l10n: l10n)
                 let theme = AccountMenuLogic.ThemeChoice(rawValue: model.theme) ?? .system
@@ -1877,7 +1891,7 @@ struct AccountFooter: View {
                             nowMs: RunnerPageFormat.nowMs(now),
                             latestVersion: runnersModel.latestVersion,
                             managed: false
-                        , l10n: l10n)
+                        , l10n: l10n, team: model.accounts.team != nil)
                         return !items.isEmpty
                     }()
                     return LocalMacSidebarState.resolve(
@@ -1920,6 +1934,8 @@ struct AccountFooter: View {
                     }
                 }
 
+                accountMenuSections(model) { form = $0 }
+
                 OrbitMenuSection {
                     OrbitMenuSubmenu(
                         AccountMenuLogic.appearanceTitle(l10n: l10n),
@@ -1957,13 +1973,16 @@ struct AccountFooter: View {
                     }
 
                     if machines.isEmpty {
-                        OrbitMenuAction(
-                            AccountMenuLogic.machinesTitle(l10n: l10n),
-                            id: "machines",
-                            systemImage: "desktopcomputer",
-                            trailing: .text(machines.summary, tone: .secondary)
-                        ) {
-                            addingRunner = true
+                        // With none, the row is only a way to add the first.
+                        if model.accounts.manages {
+                            OrbitMenuAction(
+                                AccountMenuLogic.machinesTitle(l10n: l10n),
+                                id: "machines",
+                                systemImage: "desktopcomputer",
+                                trailing: .text(machines.summary, tone: .secondary)
+                            ) {
+                                addingRunner = true
+                            }
                         }
                     } else {
                         OrbitMenuSubmenu(
@@ -1978,26 +1997,43 @@ struct AccountFooter: View {
                                     machineMenuAction(row, runners: runners)
                                 }
                             }
-                            OrbitMenuSection {
-                                OrbitMenuAction(
-                                    AccountMenuLogic.addMachineTitle(l10n: l10n),
-                                    id: "machines-add",
-                                    icon: .system("plus", tone: .quiet),
-                                    iconInLabel: true
-                                ) {
-                                    addingRunner = true
+                            if model.accounts.manages {
+                                OrbitMenuSection {
+                                    OrbitMenuAction(
+                                        AccountMenuLogic.addMachineTitle(l10n: l10n),
+                                        id: "machines-add",
+                                        icon: .system("plus", tone: .quiet),
+                                        iconInLabel: true
+                                    ) {
+                                        addingRunner = true
+                                    }
                                 }
                             }
                         }
                     }
 
-                    OrbitMenuAction(
-                        l10n.t(OrbitL10n.Settings.pageModelRouting),
-                        id: "model-routing",
-                        systemImage: "list.number",
-                        trailing: .text(AccountMenuLogic.modelRoutingValue(model.user?.preferences, l10n: l10n), tone: .secondary)
-                    ) {
-                        model.openSettings(page: .routing)
+                    // Settings' Resources pages, a level down, as the web's menu has them; no row where the server has none.
+                    let resources = SettingsMacPage.resources(model)
+                    if !resources.isEmpty {
+                        OrbitMenuSubmenu(
+                            l10n.t(OrbitL10n.Settings.groupResources),
+                            id: "resources",
+                            systemImage: "cylinder.split.1x2",
+                            maxWidth: 240
+                        ) {
+                            OrbitMenuSection {
+                                for page in resources {
+                                    OrbitMenuAction(
+                                        page.title(l10n: l10n),
+                                        id: "resources-\(page.rawValue)",
+                                        icon: .system(page.symbol, tone: .quiet),
+                                        iconInLabel: true
+                                    ) {
+                                        model.openSettings(page: page)
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     OrbitMenuAction(
@@ -2026,13 +2062,17 @@ struct AccountFooter: View {
             } label: { isOpen in
                 // `.tp-user-trigger`: 44 tall, the 32pt avatar, the name at 14 medium (avatar alone when collapsed).
                 HStack(spacing: collapsed ? 0 : 10) {
-                    AccountAvatar(name: display)
+                    Group {
+                        if let team = accounts.team { AccountMark(account: team) } else { AccountAvatar(name: person) }
+                    }
+                    .overlay(alignment: .topTrailing) { if collapsed, waiting { waitingDot.offset(x: 2, y: -2) } }
                     if !collapsed {
-                        Text(display ?? l10n.t(OrbitL10n.Common.account))
+                        Text(display)
                             .font(.orbitSidebarLabel.weight(.medium))
                             .lineLimit(1)
                             .foregroundStyle(OrbitTokens.Palette.text1)
                         Spacer(minLength: 0)
+                        if waiting { waitingDot }
                     }
                 }
                 .padding(.horizontal, collapsed ? 0 : OrbitTokens.Space.sidebarRowPadding)
@@ -2043,9 +2083,13 @@ struct AccountFooter: View {
                         .fill(isOpen ? OrbitTokens.Palette.fillMuted : (hovering ? OrbitTokens.Palette.bgHover : Color.clear))
                 )
                 .contentShape(Rectangle())
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel((accounts.several ? "Account: \(display), \(accounts.team == nil ? "personal" : "team")" : display)
+                                    + (waiting ? ". Something is waiting on you in another account" : ""))
             }
             .onHover { hovering = $0 }
-            .orbitTooltip(collapsed ? (display ?? l10n.t(OrbitL10n.Common.account)) : "", side: .trailing)
+            .orbitTooltip(collapsed ? display : "", side: .trailing)
+            .popover(item: $form, arrowEdge: .top) { AccountFormPopover(form: $0) }
         }
         .padding(OrbitTokens.Space.sidebarInset)
         .sheet(isPresented: $addingRunner) { AddRunnerSheet() }
@@ -2054,9 +2098,11 @@ struct AccountFooter: View {
         #endif
     }
 
+    private var waitingDot: some View { Circle().fill(.orange).frame(width: 8, height: 8) }
+
     private func machineMenuAction(_ row: AccountMenuLogic.MachineRow, runners: [Runner]) -> OrbitMenuAction {
         let icon: OrbitMenuIcon
-        if row.isManaged {
+        if row.isManaged || row.assignedLine != nil {
             icon = .system("cloud", tone: .brand)
         } else if let path = MachineOSMark.path(row.os) {
             icon = .vectorPath(path, tone: .quiet)
@@ -2083,6 +2129,7 @@ struct AccountFooter: View {
         return OrbitMenuAction(
             row.name,
             id: "machine-\(row.id)",
+            subtitle: row.assignedLine,
             icon: icon,
             trailing: trailing,
             iconInLabel: true
@@ -3070,7 +3117,7 @@ struct SectionDetail: View {
         case .agents:
             AgentConsoleDetail()
         case .runners:
-            RunnerDetailView()
+            RunnerDetailView().teamMachinePage()
         case .settings:
             #if os(iOS)
             // A sheet on iOS, never the section — see `SectionContent`.

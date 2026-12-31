@@ -1,7 +1,9 @@
 import { HttpException, Inject, Injectable, Logger, forwardRef } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { hiddenWork } from '../auth/work-visibility';
 import { localizeErrorPayload } from '../common/human-error';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
+import { runsOnLabel } from '../common/runs-on-label';
 import { uiTranslator } from '../common/ui-language';
 import { PrismaService } from '../prisma/prisma.service';
 import { ownerRequestDisplayTitle, taskMovesRowWord, type TranslationLanguage, type UiLanguage } from '@orbit/shared';
@@ -11,6 +13,7 @@ import { PushService } from '../push/push.service';
 import { ownerWordsForAgent } from '../sessions/reply-translation';
 import type { ExternalTurnSender } from '../sessions/session-message';
 import { SessionNotSendable, SessionsService } from '../sessions/sessions.service';
+import { SWITCH_SESSION, linkedSession } from '../sessions/switch-command';
 import { isSlashCommand, translationLanguages } from '../sessions/turn-translation';
 import {
   DEFAULT_WORKSPACE_ACTION,
@@ -28,7 +31,9 @@ import { resolveFeishuLocale } from './feishu-locale';
 import { alertWords, quoteOf } from './feishu-quoted-message';
 import { messageContentOf, type FeishuMessageFile } from './feishu-message-content';
 import { openSlotStarted, releaseOpenSlot, reserveOpenSlot, type FeishuOpenRequest } from './feishu-open-limits';
+import { FeishuChatRouteService, feishuMakeGroupReplies, feishuSwitchReplies } from './feishu-chat-route.service';
 import { FeishuOutbound, feishuDedupeUuid } from './feishu-outbound';
+import { feishuViewerOf } from './feishu-member';
 import { credentialsOf, FeishuOwnerService, type FeishuOwnerApp } from './feishu-owner.service';
 import type { FeishuActor } from './feishu-router';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
@@ -44,7 +49,9 @@ export function feishuDirectReplies(locale: UiLanguage = 'en') {
     help: t('server.feishuDirectHelp'),
     notLinked: t('server.feishuDirectNotLinked'),
     noWorkspace: t('server.feishuDirectNoWorkspace'),
-    started: (title: string) => t('server.feishuDirectStarted', { title }),
+    /** `runsOn` is the key and model, `Company gateway · glm-5.3`: only the owner's own chat is told. */
+    started: (title: string, runsOn: string | null = null) =>
+      runsOn ? t('server.feishuDirectStartedOn', { title, runsOn }) : t('server.feishuDirectStarted', { title }),
     notStarted: (reason: string) => t('server.feishuDirectNotStarted', { reason }),
     notSent: (reason: string) => t('server.feishuDirectNotSent', { reason }),
     workspaceGone: t('server.feishuDirectWorkspaceGone'),
@@ -84,6 +91,9 @@ export interface FeishuOpenDirectApp extends FeishuDirectApp {
   openPermissionMode: string;
 }
 
+/** What `start` reads of the session it made. */
+const STARTED = { id: true, title: true, engine: true, provider: true, model: true } as const;
+
 type Json = Record<string, unknown>;
 const obj = (v: unknown): Json => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Json) : {});
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
@@ -110,11 +120,14 @@ export function directMessageOf(payload: unknown): DirectMessage | null {
   return { messageId, chatId, rootId: str(message.root_id), parentId: str(message.parent_id), text: content?.text ?? null, files: content?.files ?? [] };
 }
 
-/** `help` or `status`, matched as the whole message (§7.3); null for anything else. Exported for its spec. */
+/** `help` or `status`, with or without a slash, matched as the whole message (§7.3); null for anything else. Exported for its spec. */
 export function directCommandOf(text: string): 'help' | 'status' | null {
-  const word = text.trim().toLowerCase();
+  const word = text.trim().toLowerCase().replace(/^\//, '');
   return word === 'help' || word === 'status' ? word : null;
 }
+
+/** `/group`, alone or with the group's name (§8.5). */
+const NEW_GROUP = /^\/group(?:\s+([\s\S]+))?$/i;
 
 /**
  * The clientTurnId of a turn a Feishu event writes: derived from the app and the event, so the event handled twice
@@ -156,8 +169,10 @@ export function refusalWords(error: HttpException, locale: UiLanguage = 'en'): s
  *     message back in the inbox, which then starts it as any new message. A refusal
  *     before the session is written (no runner, a disabled workspace, a signed-out engine) is answered and nothing is
  *     made.
- *   - `help` and `status` answer; a kind of message the bot cannot read (a sticker, a card)
- *     is answered `FEISHU_DIRECT_REPLIES.unsupported`.
+ *   - `/group [name]`, sent as such a reply, makes a group that follows S (§8.5, FeishuChatRouteService.makeGroup).
+ *   - `/switch <link>`, as a new message, makes its chain the session's the link opens: a reply to it is a turn of that one.
+ *   - `help` and `status` answer, with or without a slash; as a reply only `/help` does. A kind of message the bot
+ *     cannot read (a sticker, a card) is answered `FEISHU_DIRECT_REPLIES.unsupported`.
  *   - The images, files, audio and video of a message go with its words as attachments (FeishuAttachments). One that
  *     cannot be downloaded refuses the message, and the bot answers why.
  *
@@ -177,6 +192,7 @@ export class FeishuDirectService {
     private readonly attachments: FeishuAttachments,
     @Inject(forwardRef(() => SessionsService)) private readonly sessions: SessionsService,
     @Inject(forwardRef(() => PushService)) private readonly push: PushService,
+    private readonly chats: FeishuChatRouteService,
   ) {}
 
   /** One direct message from the owner, not an owner code or `disconnect`. */
@@ -189,17 +205,29 @@ export class FeishuDirectService {
       await this.owner.replyTo(app, message.messageId, replies.nonText);
       return;
     }
-    if (message.rootId || message.parentId) {
-      await this.reply(app, actor, eventId, message, message.text, resolvedLocale);
+    const group = NEW_GROUP.exec(message.text);
+    if (group) {
+      await this.group(app, actor, message, group[1], resolvedLocale);
+      return;
+    }
+    const target = SWITCH_SESSION.exec(message.text.trim());
+    if (target) {
+      await this.switchTo(app, actor, message, target[1] ?? '', resolvedLocale);
       return;
     }
     const command = directCommandOf(message.text);
-    if (command === 'help') {
+    const isReply = !!(message.rootId || message.parentId);
+    // In a reply the bare word may be meant for the session; with its slash it is not.
+    if (command === 'help' && (!isReply || message.text.trim().startsWith('/'))) {
       await this.owner.replyTo(app, message.messageId, replies.help);
       return;
     }
+    if (isReply) {
+      await this.reply(app, actor, eventId, message, message.text, resolvedLocale);
+      return;
+    }
     if (command === 'status') {
-      await this.status(app, message, resolvedLocale);
+      await this.status(app, actor, message, resolvedLocale);
       return;
     }
     await this.start(app, actor, eventId, message, message.text, resolvedLocale);
@@ -263,7 +291,7 @@ export class FeishuDirectService {
       const held = await withTransactionRetry(this.prisma, async (tx) => {
         const answer = await reserveOpenSlot(tx, { ...slot, ownerId: app.ownerId, openId }, locale);
         if (!answer.ok && answer.limit !== 'NOT_OPEN') {
-          await this.recordActivityOnce(tx, app.ownerId, actor, 'feishu.open.refused', { chatId: message.chatId, limit: answer.limit, max: answer.max });
+          await this.recordActivityOnce(tx, actor, 'feishu.open.refused', { chatId: message.chatId, limit: answer.limit, max: answer.max });
         }
         return answer;
       }, loggedRetry(this.logger, 'feishuDirect.openStart'));
@@ -299,7 +327,7 @@ export class FeishuDirectService {
     const opened = session;
     await withTransactionRetry(this.prisma, async (tx) => {
       if (await openSlotStarted(tx, slot)) {
-        await this.recordActivity(tx, app.ownerId, actor, 'feishu.open.session.created', { sessionId: opened.id, workspaceId, chatId: message.chatId });
+        await this.recordActivity(tx, actor, 'feishu.open.session.created', { sessionId: opened.id, workspaceId, chatId: message.chatId });
       }
     }, loggedRetry(this.logger, 'feishuDirect.openStarted'));
     this.logger.log(`feishu app ${app.appId}: session ${opened.id} started from someone else's direct message`);
@@ -346,7 +374,7 @@ export class FeishuDirectService {
         // was held on, stamped as spoken in; no other chain is written for the session.
         onTurnWritten: async (tx, turn) => {
           await this.registerChain(tx, app, message.chatId, rootMessageId, sessionId);
-          await this.recordActivity(tx, app.ownerId, actor, 'feishu.open.session.turn', { sessionId, turnId: turn.id, chatId: message.chatId });
+          await this.recordActivity(tx, actor, 'feishu.open.session.turn', { sessionId, turnId: turn.id, chatId: message.chatId });
         },
       });
     } catch (error) {
@@ -379,7 +407,7 @@ export class FeishuDirectService {
   }
 
   /**
-   * The owner's click on a card this branch sent: a default-workspace button. The answer Feishu shows at once; null
+   * The owner's click on a card this branch sent: a default-workspace button, the app's default or, in a team, the member's own. The answer Feishu shows at once; null
    * for a click that is not this branch's.
    */
   async handleCardAction(app: FeishuDirectApp, payload: unknown, locale?: UiLanguage): Promise<unknown | null> {
@@ -393,14 +421,22 @@ export class FeishuDirectService {
       ? await this.prisma.workspace.findFirst({ where: { id: workspaceId, ownerId: app.ownerId, ...VISIBLE_WORKSPACE }, select: { id: true, name: true } })
       : null;
     if (!workspace) return { toast: { type: 'error', content: replies.workspaceGone } };
-    await this.prisma.feishuApp.updateMany({ where: { appId: app.appId, ownerId: app.ownerId }, data: { defaultWorkspaceId: workspace.id } });
+    if (app.member) {
+      await this.prisma.feishuMember.updateMany({ where: { appId: app.appId, userId: app.member.userId }, data: { defaultWorkspaceId: workspace.id } });
+    } else {
+      await this.prisma.feishuApp.updateMany({ where: { appId: app.appId, ownerId: app.ownerId }, data: { defaultWorkspaceId: workspace.id } });
+    }
     // The message the picker answered goes back to the inbox, whose next poll routes it afresh, now with a default. Not
     // started here: the click is due an answer within 3 seconds. Its session's id is derived from the message, so two
     // clicks start one session. A card sent before buttons named their event, or a purged event, has nothing to start.
+    // Nor has a card another member of the team forwarded: its message is theirs, not the clicker's.
     const eventId = str(value.eventId);
     const requeued = eventId
       ? await this.prisma.feishuInboundEvent.updateMany({
-        where: { appId: app.appId, eventId, eventType: 'im.message.receive_v1', processedAt: { not: null } },
+        where: {
+          appId: app.appId, eventId, eventType: 'im.message.receive_v1', processedAt: { not: null },
+          payload: { path: ['event', 'sender', 'sender_id', 'open_id'], equals: app.ownerOpenId! },
+        },
         data: { processedAt: null, processedBy: null, leaseUntil: null, attempts: 0 },
       })
       : { count: 0 };
@@ -409,6 +445,39 @@ export class FeishuDirectService {
       toast: { type: 'success', content: replies.workspaceChosen(workspace.name) },
       card: { type: 'raw', data: renderWorkspaceChosenCard(workspace.name, resolvedLocale, requeued.count > 0) },
     };
+  }
+
+  /** `/group`: a group for the session the message replies to, which has to be one the sender sees. */
+  private async group(app: FeishuDirectApp, actor: FeishuActor, message: DirectMessage, name: string | undefined, locale: UiLanguage): Promise<void> {
+    const sessionId = await this.sessionOfChain(app, message);
+    const answer = !sessionId || (await hiddenWork(this.prisma, feishuViewerOf(actor), [sessionId])).has(sessionId)
+      ? feishuMakeGroupReplies(locale).which
+      : await this.chats.makeGroup(app, actor, message.messageId, sessionId, name, locale);
+    if (answer) await this.owner.replyTo(app, message.messageId, answer);
+  }
+
+  /**
+   * `/switch <link>`: the message's chain is made the session's, as if it had started it, so a reply to it or to the
+   * answer is a turn of that session and what the session says next comes here. As a reply it is refused: that chain is
+   * another session's, and a chain is one session's.
+   */
+  private async switchTo(app: FeishuDirectApp, actor: FeishuActor, message: DirectMessage, words: string, locale: UiLanguage): Promise<void> {
+    const replies = feishuSwitchReplies(locale);
+    const answer = async (text: string) => {
+      await this.owner.replyTo(app, message.messageId, text);
+    };
+    if (message.rootId || message.parentId) return answer(replies.asReply);
+    const sessionId = linkedSession(words);
+    if (!sessionId) return answer(replies.usage);
+    const session = await this.chats.switchTarget(actor, sessionId);
+    if (!session) return answer(replies.unknown);
+    await withTransactionRetry(this.prisma, async (tx) => {
+      if (await this.registerChain(tx, app, message.chatId, message.messageId, sessionId)) {
+        await this.recordActivity(tx, actor, 'feishu.session.switched', { sessionId });
+      }
+    }, loggedRetry(this.logger, 'feishuDirect.switchTo'));
+    this.logger.log(`feishu app ${app.appId}: a direct message switched to session ${sessionId}`);
+    await this.receipt(app, message, replies.direct(session.title));
   }
 
   /** A reply: a turn of the session its chain belongs to (§7.3, 1). */
@@ -423,25 +492,27 @@ export class FeishuDirectService {
     const replies = feishuDirectReplies(locale);
     const root = message.rootId ?? message.parentId!;
     const sessionId = await this.sessionOfChain(app, message);
-    if (!sessionId) {
+    // In a team a chain may be of a session another member keeps to themselves: that one is not there for the sender.
+    if (!sessionId || (await hiddenWork(this.prisma, feishuViewerOf(actor), [sessionId])).has(sessionId)) {
       await this.owner.replyTo(app, message.messageId, replies.notLinked);
       return;
     }
     try {
-      const translated = await this.translated(app, text);
+      const translated = await this.translated(actor, text);
       const quotedMessage = await this.quotedMessage(app, message, sessionId);
       const attachmentIds = await this.attachments.keep(app, message, sessionId);
       const turn = { clientTurnId: feishuTurnKey(app.appId, eventId), content: text, attachmentIds };
       await this.sendOrRevive(app.ownerId, sessionId, turn, {
         ...(quotedMessage ? { quotedMessage } : {}),
         ...translated,
+        sentById: actor.actorId,
         senderClient: { client: 'feishu' },
         // A person's message, as at the owner's own doors: the row moves to the top of the list.
         listed: true,
         // Written with the turn, so a second handling — a replay of this clientTurnId — records nothing again.
         onTurnWritten: async (tx, turn) => {
           await this.registerChain(tx, app, message.chatId, root, sessionId);
-          await this.recordActivity(tx, app.ownerId, actor, 'feishu.session.turn', { sessionId, turnId: turn.id });
+          await this.recordActivity(tx, actor, 'feishu.session.turn', { sessionId, turnId: turn.id });
         },
       });
     } catch (error) {
@@ -459,15 +530,16 @@ export class FeishuDirectService {
    * when they go as written. Words that cannot be translated are refused (422 TRANSLATION_FAILED, answered in the chat
    * by the caller), before anything is written.
    */
-  private async translated(app: FeishuDirectApp, text: string): Promise<{ translated?: { content: string; from: TranslationLanguage } }> {
-    const langs = await translationLanguages(this.prisma, app.ownerId);
+  private async translated(actor: FeishuActor, text: string): Promise<{ translated?: { content: string; from: TranslationLanguage } }> {
+    const langs = await translationLanguages(this.prisma, actor.actorId);
     const translation = text === '' || isSlashCommand(text) ? null : await ownerWordsForAgent(text, langs);
     return translation && langs ? { translated: { content: translation.text, from: langs.owner } } : {};
   }
 
   /**
    * The session a reply's chain belongs to: the chain's root first, then the message replied to — a chain in
-   * feishu_thread, or an alert card in feishu_message — always of this app's own account.
+   * feishu_thread, or an alert card in feishu_message — always of this app's own account, and in a team a card sent to
+   * this very member.
    */
   private async sessionOfChain(app: FeishuDirectApp, message: DirectMessage): Promise<string | null> {
     for (const id of [message.rootId, message.parentId]) {
@@ -478,7 +550,7 @@ export class FeishuDirectService {
       });
       if (thread) return thread.sessionId;
       const card = await this.prisma.feishuMessage.findFirst({
-        where: { appId: app.appId, ownerId: app.ownerId, messageId: id, sessionId: { not: null } },
+        where: { appId: app.appId, ownerId: app.ownerId, messageId: id, sessionId: { not: null }, ...(app.member ? { receiveId: app.ownerOpenId! } : {}) },
         select: { sessionId: true },
       });
       if (card?.sessionId) return card.sessionId;
@@ -516,18 +588,18 @@ export class FeishuDirectService {
     }
     // Derived from the message, so the same event handled again finds the session the first handling made.
     const sessionId = feishuDerivedUuid('feishu-session', app.appId, message.messageId);
-    let session = await this.prisma.session.findFirst({ where: { id: sessionId, ownerId: app.ownerId }, select: { id: true, title: true } });
+    let session = await this.prisma.session.findFirst({ where: { id: sessionId, ownerId: app.ownerId }, select: STARTED });
     if (!session) {
       try {
-        const translated = await this.translated(app, text);
+        const translated = await this.translated(actor, text);
         // No permissionMode: the account's default applies (§7.2).
         const attachmentIds = await this.attachments.keep(app, message, null);
-        const made = await this.sessions.create(app.ownerId, { workspaceId: workspace.id, prompt: text, attachmentIds }, { id: sessionId, credential: actor.credential, openedBy: 'FEISHU', openingSenderClient: { client: 'feishu' }, ...translated });
-        session = { id: made.id, title: made.title };
+        const made = await this.sessions.create(app.ownerId, { workspaceId: workspace.id, prompt: text, attachmentIds }, { id: sessionId, requestedById: actor.actorId, credential: actor.credential, openedBy: 'FEISHU', openingSenderClient: { client: 'feishu' }, ...translated });
+        session = await this.prisma.session.findUniqueOrThrow({ where: { id: made.id }, select: STARTED });
       } catch (error) {
         // Written by another worker handling the same event: its key is taken, or its files are already the session's.
         if (error instanceof HttpException || (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) {
-          session = await this.prisma.session.findFirst({ where: { id: sessionId, ownerId: app.ownerId }, select: { id: true, title: true } });
+          session = await this.prisma.session.findFirst({ where: { id: sessionId, ownerId: app.ownerId }, select: STARTED });
         }
         if (!session) {
           if (!(error instanceof HttpException)) throw error;
@@ -541,12 +613,12 @@ export class FeishuDirectService {
     const opened = session;
     await withTransactionRetry(this.prisma, async (tx) => {
       if (await this.registerChain(tx, app, message.chatId, message.messageId, opened.id)) {
-        await this.recordActivity(tx, app.ownerId, actor, 'feishu.session.created', { sessionId: opened.id, workspaceId: workspace.id });
+        await this.recordActivity(tx, actor, 'feishu.session.created', { sessionId: opened.id, workspaceId: workspace.id });
       }
     }, loggedRetry(this.logger, 'feishuDirect.start'));
     this.logger.log(`feishu app ${app.appId}: session ${opened.id} started from a direct message`);
     // Keyed on the message alone, not the words: the title may have been renamed before a second handling.
-    await this.receipt(app, message, replies.started(opened.title));
+    await this.receipt(app, message, replies.started(opened.title, await runsOnLabel(this.prisma, { ...opened, ownerId: app.ownerId })));
   }
 
   /** No default workspace: a card to choose one, or how to make one. */
@@ -565,12 +637,13 @@ export class FeishuDirectService {
     await this.replyCard(app, message.messageId, 'workspace-picker', renderWorkspacePickerCard(workspaces, locale, eventId));
   }
 
-  /** `status`: the sessions waiting on the owner, the owner items in them, each with Open in Orbit. */
-  private async status(app: FeishuDirectApp, message: DirectMessage, locale: UiLanguage): Promise<void> {
-    const ids = await this.push.needsYouSessions(app.ownerId);
+  /** `status`: the sessions waiting on the owner, or in a team on the member asking, the owner items in them, each with Open in Orbit. */
+  private async status(app: FeishuDirectApp, actor: FeishuActor, message: DirectMessage, locale: UiLanguage): Promise<void> {
+    const viewer = feishuViewerOf(actor);
+    const ids = await this.push.needsYouSessions(viewer);
     const [sessions, decisions] = await Promise.all([
       this.prisma.session.findMany({ where: { id: { in: ids }, ownerId: app.ownerId }, orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }], select: { id: true, title: true } }),
-      readOwnerDecisionsBySession(this.prisma, app.ownerId, { sessionIds: ids }),
+      readOwnerDecisionsBySession(this.prisma, viewer, { sessionIds: ids }),
     ]);
     const requestIds = [...new Set(sessions.flatMap((s) => (decisions.get(s.id)?.ownerRequests ?? []).map((r) => r.ownerRequestId)))];
     const requestDetails = requestIds.length > 0
@@ -613,10 +686,10 @@ export class FeishuDirectService {
   }
 
   /** The record that this was done from Feishu, by whom, on which message (§7.2). */
-  private async recordActivity(tx: Prisma.TransactionClient, ownerId: string, actor: FeishuActor, type: string, payload: Json): Promise<void> {
+  private async recordActivity(tx: Prisma.TransactionClient, actor: FeishuActor, type: string, payload: Json): Promise<void> {
     const { appId, openId, messageId } = actor.credential;
     await tx.activity.create({
-      data: { actorId: ownerId, type, payload: { ...payload, appId, openId, messageId: messageId ?? null } as Prisma.InputJsonValue, credentialKind: 'FEISHU' },
+      data: { actorId: actor.actorId, type, payload: { ...payload, appId, openId, messageId: messageId ?? null } as Prisma.InputJsonValue, credentialKind: 'FEISHU' },
     });
   }
 
@@ -624,18 +697,18 @@ export class FeishuDirectService {
    * The same record for an act that leaves nothing else behind (a request refused for a limit): its id is derived from
    * the app and the message, so the same event handled again records it once.
    */
-  private async recordActivityOnce(tx: Prisma.TransactionClient, ownerId: string, actor: FeishuActor, type: string, payload: Json): Promise<void> {
+  private async recordActivityOnce(tx: Prisma.TransactionClient, actor: FeishuActor, type: string, payload: Json): Promise<void> {
     const { appId, openId, messageId } = actor.credential;
     await tx.activity.createMany({
       data: [{
         id: feishuDerivedUuid('feishu-activity', type, appId, messageId ?? ''),
-        actorId: ownerId, type, payload: { ...payload, appId, openId, messageId: messageId ?? null } as Prisma.InputJsonValue, credentialKind: 'FEISHU',
+        actorId: actor.actorId, type, payload: { ...payload, appId, openId, messageId: messageId ?? null } as Prisma.InputJsonValue, credentialKind: 'FEISHU',
       }],
       skipDuplicates: true,
     });
   }
 
-  /** The receipt of a session started from `message`: a thread started on it is the session's too. */
+  /** The receipt of a session started from, or switched to by, `message`: a thread started on it is the session's too. */
   private async receipt(app: FeishuDirectApp, message: DirectMessage, words: string): Promise<void> {
     const receiptId = await this.replyText(app, message.messageId, 'started', words);
     if (receiptId) await registerBotMessage(this.prisma, { appId: app.appId, chatId: message.chatId, rootMessageId: message.messageId }, receiptId);

@@ -378,7 +378,7 @@ async function operation(w: World, id: string): Promise<State> {
 async function confirmed(w: World, m: Machine, proc: Proc, fingerprint = FINGERPRINT): Promise<State> {
   const beat = await heartbeat(w, m, { proc, fingerprint });
   assert.equal(beat.command, undefined, 'a runner with no operation is handed nothing');
-  const created = await w.admission.create(m.ownerId, m.id, { clientRequestId: randomUUID(), accountFingerprint: fingerprint });
+  const created = await w.admission.create(m.ownerId, m.id, { clientRequestId: randomUUID(), accountFingerprint: fingerprint }, m.ownerId);
   assert.equal(created.replayed, false);
   const op = await operation(w, created.operation.id);
   assert.equal(codexResetOperationStatus(op), 'PENDING');

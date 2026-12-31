@@ -95,6 +95,59 @@ func TestGCEndedRunsPrunesOnlyOldConfirmedRemovableRunDirs(t *testing.T) {
 	}
 }
 
+func TestCommitMessageAfterGCEndedRuns(t *testing.T) {
+	f := newGCFixture(t)
+	isolateClaudeRegionEnv(t)
+	starts := fakeOwnClaude(t)
+	now := time.Now()
+	for _, tc := range []struct {
+		id             string
+		noMachineLogin bool
+		wantSubject    string
+	}{
+		{"team", true, "Update pending.txt"},
+		{"personal", false, "feat: written by claude"},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			checkout := f.checkout(t, tc.id)
+			writeTestFile(t, filepath.Join(checkout, "pending.txt"), "uncommitted work\n")
+			scratch := runDir(tc.id)
+			if err := os.MkdirAll(scratch, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			writeSessionMeta(scratch, &ClaimedSession{SessionID: tc.id, NoMachineLogin: tc.noMachineLogin}, checkout)
+			if _, err := os.Stat(filepath.Join(scratch, "meta.json")); err != nil {
+				t.Fatal(err)
+			}
+			setTreeTime(t, scratch, now.Add(-endedRunRetention-time.Hour))
+
+			gcEndedRuns(f.transport, poolSupervising(), now)
+
+			if _, err := os.Stat(scratch); !os.IsNotExist(err) {
+				t.Fatalf("run dir should have been pruned, stat error = %v", err)
+			}
+			gitDir := mustGit(t, checkout, "rev-parse", "--absolute-git-dir")
+			_, markerErr := os.Stat(filepath.Join(gitDir, "orbit-no-machine-login"))
+			if tc.noMachineLogin && markerErr != nil {
+				t.Errorf("checkout marker should have survived run GC: %v", markerErr)
+			}
+			if !tc.noMachineLogin && !os.IsNotExist(markerErr) {
+				t.Errorf("personal checkout should have no marker, stat error = %v", markerErr)
+			}
+			before := len(starts())
+			if res := commitWorktree(CommitCommand{SessionID: tc.id, Branch: "orbit/" + tc.id}); res.Status != "committed" {
+				t.Fatalf("Commit button: %s (%s)", res.Status, res.Message)
+			}
+			if got := mustGit(t, checkout, "log", "-1", "--format=%s"); got != tc.wantSubject {
+				t.Errorf("commit subject = %q, want %q", got, tc.wantSubject)
+			}
+			if ran, want := len(starts()) > before, !tc.noMachineLogin; ran != want {
+				t.Errorf("model started = %v, want %v", ran, want)
+			}
+		})
+	}
+}
+
 func TestGCClaudeAccountProjectsPrunesOnlyOldEndedWorktreeProjects(t *testing.T) {
 	f := newGCFixture(t)
 	now := time.Now()

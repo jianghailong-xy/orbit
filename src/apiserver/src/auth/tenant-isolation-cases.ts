@@ -25,9 +25,47 @@ import { underEveryDrivePrefix } from '../drive/drive-routes';
  * names nothing is, and write nothing that names anything of A's.
  */
 
+/**
+ * Routes a member acting in a team is refused on the team's own objects, and why: each the 403, or the 404 where they are
+ * told nothing of it, that the pg spec holds.
+ */
+export const REFUSED_IN_A_TEAM: Readonly<Record<string, { status: 403 | 404; why: string }>> = {
+  'GET /providers/mine/:id/key': { status: 403, why: "nobody reads a team's key back (docs/team-design.md §6.2; providers/providers.service.ts, revealKey)" },
+  ...Object.fromEntries(['GET /runners/:id/teams', 'PUT /runners/:id/teams/:teamId', 'DELETE /runners/:id/teams/:teamId'].map((route) => [route, {
+    status: 404, why: "only a person's own runner is added to a team, by them; a team's is its own already (docs/team-design.md §6.1; runners/added-runners.service.ts, theirs)",
+  }])),
+};
+
+/**
+ * Routes that still fail for a member acting in a team, and why. The pg spec holds each to its 500, so the change that
+ * mends one takes it out of here.
+ */
+export const FAILS_IN_A_TEAM: Readonly<Record<string, string>> = {};
+
+/**
+ * The streams behind JwtAuthGuard that carry an account's events. Each ends when its reader's membership of the account
+ * does (auth/account-memberships.ts, docs/team-design.md §8.2), which account-membership.pg.spec.ts holds each one to.
+ */
+export const ACCOUNT_STREAMS: readonly string[] = ['GET /events', 'GET /sessions/:id/events'];
+
+/** Password and Google profile routes act on the signed-in person, including when the request names a team.
+ * The Google link PG spec exercises these operations with real flows and tests whose ticket and person can complete them.
+ */
+export const PERSONAL_SIGN_IN_ISOLATION = [
+  'POST /auth/change-password',
+  'POST /auth/google/link',
+  'POST /auth/google/link/confirm',
+  'DELETE /auth/google/link',
+  'POST /auth/google/password',
+  'POST /auth/google/password/confirm',
+] as const;
+
 /** One account's objects, as a case names them. Each is that account's own, made for the census. */
 export interface Tenant {
+  /** The account: a person's own by their id, or a team. */
   userId: string;
+  /** Whose the set is: in a team, the member who made it and is in charge of its work. */
+  personId: string;
   runnerId: string;
   /** Accounts on the runner (its `engines` snapshot), as the account routes address them. */
   runnerAccount: { engine: string; account: string };
@@ -108,6 +146,12 @@ export interface Tenant {
   joinedSharedPoolId: string;
   /** An account that exists and is in none of the account's pools, to be added to one. */
   inviteeEmail: string;
+  /** Somebody in the account, as the member routes name them: in a person's own account, themselves. */
+  teamMemberId: string;
+  /** An invitation to the account that nobody has answered. */
+  teamInviteId: string;
+  /** A team the person is a member of, which is not the account: one they can add a runner of their own to. */
+  joinedTeamId: string;
   sharedPoolKeyId: string;
   /** Somebody else in the shared pool (neither A nor B). */
   sharedPoolPersonId: string;
@@ -146,6 +190,10 @@ export interface Tenant {
   /** For /admin/*: a user an administrator acts on (with a profile photo), one of its tokens, a global provider. */
   adminSubjectId: string;
   adminSubjectTokenId: string;
+  /** A report that user sent from the assistant, its one screenshot and an update on it. */
+  userFeedbackId: string;
+  userFeedbackImageId: string;
+  userFeedbackUpdateId: string;
   adminProviderId: string;
   /**
    * The account's drive (docs/drive-technical-design.md §4.1): a folder, a file in it with a replaced
@@ -275,13 +323,13 @@ const CENSUS_CHAT_TURN = randomUUID();
  * A dependency graph branch cursor, minted the way the server mints one for `ownerId` (tasks.service
  * `encodeDependencyGraphBranchCursor`) — which a caller can do for itself, so B's names A's task.
  */
-const graphCursor = (ownerId: string, focusTaskId: string, anchorTaskId = focusTaskId) =>
+export const graphCursor = (ownerId: string, focusTaskId: string, anchorTaskId = focusTaskId, direction = 'prerequisites') =>
   Buffer.from(JSON.stringify({
     version: 1,
     ownerScope: createHash('sha256').update(`dependency-graph-owner:${ownerId}`).digest('base64url'),
     focusTaskId,
     anchorTaskId,
-    direction: 'prerequisites',
+    direction,
   })).toString('base64url');
 
 /** The id of the bg_run job every census session has running (tenant-isolation-fixtures.ts). */
@@ -316,6 +364,8 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   // Followed from /role and /disabled (same AdminController, same admin-only guard): the subject is an enabled member whose
   // quota the administrator sets; mode DEFAULT is already what the account has, so it is answered as it is and nothing is written.
   'PATCH /admin/users/:id/drive-quota': { request: (of) => ({ params: { id: of.adminSubjectId }, body: { mode: 'DEFAULT' } }) },
+  'PATCH /admin/teams/:id/seats': { request: (of) => ({ params: { id: of.joinedTeamId }, body: { seats: null } }) },
+  'PATCH /admin/teams/:id/drive-quota': { request: (of) => ({ params: { id: of.joinedTeamId }, body: { mode: 'DEFAULT' } }) },
   // The subject is enabled, and an administrator besides it is too: the administrator disables it.
   'PATCH /admin/users/:id/disabled': { request: (of) => ({ params: { id: of.adminSubjectId }, body: { disabled: true } }) },
   // The subject has no Google account linked: the administrator is answered its sign-in methods as they are.
@@ -345,6 +395,16 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
     request: (of) => ({ params: { userCode: of.dingtalkSetupUserCode }, body: { clientSecret: 'census-secret' } }),
   },
   'POST /integrations/dingtalk/setup-sessions/:userCode/deny': { request: (of) => ({ params: { userCode: of.dingtalkSetupUserCode } }) },
+  // A report the subject sent from the assistant (Admin → User feedback): every administrator reads and answers it.
+  'GET /admin/user-feedback/:id': { request: (of) => ({ params: { id: of.userFeedbackId } }) },
+  'GET /admin/user-feedback/of-session/:sessionId': { request: (of) => ({ params: { sessionId: of.sessionId } }) },
+  // An image that is not the report's is refused too: help-ask-feedback.pg.spec.ts.
+  'GET /admin/user-feedback/:id/images/:attachmentId': {
+    request: (of) => ({ params: { id: of.userFeedbackId, attachmentId: of.userFeedbackImageId } }),
+  },
+  'POST /admin/user-feedback/:id/updates': { request: (of) => ({ params: { id: of.userFeedbackId }, body: { status: 'planned', note: 'the census' } }) },
+  'DELETE /admin/user-feedback/:id/updates/:updateId': { request: (of) => ({ params: { id: of.userFeedbackId, updateId: of.userFeedbackUpdateId } }) },
+  'PUT /admin/user-feedback/:id/sessions/:sessionId': { request: (of) => ({ params: { id: of.userFeedbackId, sessionId: of.sessionId } }) },
   'PATCH /admin/providers/:id': { request: (of) => ({ params: { id: of.adminProviderId }, body: { label: 'renamed by the census' } }) },
   // The wiki's support routes (contract `plan.jobs.rebuild.support`): the member's spaces read, and the administrator's
   // own space's build asked for — answered WIKI_RUNNER_EXECUTES under the census's default executor, and refused 403
@@ -677,6 +737,16 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
     nested: ['userId'],
   },
 
+  // ── a team's members and invitations ─────────────────────────────────────────────────────────
+  'DELETE /account/invites/:id': { request: (of) => ({ params: { id: of.teamInviteId } }) },
+  'PATCH /account/members/:userId': { request: (of) => ({ params: { userId: of.teamMemberId }, body: { role: 'VIEWER' } }) },
+  'PUT /account/members/:userId/cap': { request: (of) => ({ params: { userId: of.teamMemberId }, body: { sandboxCoreHoursCap: null } }) },
+  'DELETE /account/members/:userId': { request: (of) => ({ params: { userId: of.teamMemberId } }) },
+  // To the one in charge of it already, which changes nothing a later case asks for.
+  'PATCH /account/work/:kind/:id/responsible': {
+    request: (of) => ({ params: { kind: 'task', id: of.taskId }, body: { userId: of.personId } }),
+  },
+
   // ── runners ──────────────────────────────────────────────────────────────────────────────────
   'GET /runners/device/:userCode': { request: (of) => ({ params: { userCode: of.deviceUserCode } }) },
   'POST /runners/device/:userCode/approve': { request: (of) => ({ params: { userCode: of.deviceUserCode } }) },
@@ -689,6 +759,13 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'DELETE /runners/:id': { request: (of) => ({ params: { id: of.spare.runnerId } }) },
   // A machine's CPU, memory and disk: A's runner is not B's to read.
   'GET /runners/:id/resources': { request: (of) => ({ params: { id: of.runnerId } }) },
+  'GET /runners/:id/teams': { request: (of) => ({ params: { id: of.runnerId } }) },
+  'PUT /runners/:id/teams/:teamId': {
+    request: (of) => ({ params: { id: of.runnerId, teamId: of.joinedTeamId }, body: { opened: false } }), nested: ['teamId'],
+  },
+  'DELETE /runners/:id/teams/:teamId': {
+    request: (of) => ({ params: { id: of.runnerId, teamId: of.joinedTeamId } }), nested: ['teamId'],
+  },
   'GET /runners/:id/login': { request: (of) => ({ params: { id: of.runnerId } }) },
   'POST /runners/:id/login': { request: (of) => ({ params: { id: of.runnerId }, body: { engine: 'claude' } }) },
   'POST /runners/:id/login/code': { request: (of) => ({ params: { id: of.runnerId }, body: { code: 'census-code' } }) },
@@ -849,6 +926,10 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'GET /sessions/:id/move-targets': { request: (of) => ({ params: { id: of.sessionId } }) },
   'POST /sessions/:id/move': { request: (of, mine) => ({ params: { id: of.sessionId }, body: { workspaceId: mine.workspaceId } }) },
   'PUT /sessions/:id/tags': { request: (of, mine) => ({ params: { id: of.sessionId }, body: { tagIds: [mine.tagId] } }) },
+  // A card answered by its own id (sessions/waiting-approvals.controller.ts): another account's is not B's to answer.
+  'POST /account/approvals/:approvalId/decision': {
+    request: (of) => ({ params: { approvalId: of.approvalId }, body: { behavior: 'deny', message: 'the census' } }),
+  },
   'GET /sessions/:id/approvals': { request: (of) => ({ params: { id: of.sessionId } }) },
   'POST /sessions/:id/approvals/:approvalId/decision': {
     request: (of) => ({ params: { id: of.sessionId, approvalId: of.approvalId }, body: { behavior: 'deny', message: 'the census' } }),
@@ -1074,6 +1155,18 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
  * that shows the route finds its object only under the caller's own account. Kept as short as it can be.
  */
 export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
+  'POST /owner-requests/:id/apply-account-settings': 'Checks the id under the current account and account-settings scope before applying, then checks the admin role (owner-requests/owner-requests.service.ts:1312).',
+
+  'POST /account/work/task/:id/move-in': 'The source must be the person’s personal account and the destination must be a team they belong to. (accounts/accounts.service.ts:339)',
+  'GET /account/pools/:id/move-in': "The pool must be the person's own and the account a team they are an admin of; anything else is 404 or 409 (accounts/pool-move.ts:30); team-pools.pg.spec.ts sends them.",
+  'POST /account/pools/:id/move-in': "The pool is locked as the GET reads it, by (id, the person), under the lock of a team they are an admin of (accounts/pool-move.ts:30); team-pools.pg.spec.ts sends another person's.",
+  'POST /account/work/task/:id/move-out': 'Only the responsible member can request a move of a task in this team. (accounts/accounts.service.ts:367)',
+  'POST /account/move-requests/:id/approve': 'An admin of the account approves a pending request scoped to that account. (accounts/accounts.service.ts:389)',
+  'POST /account/move-requests/:id/decline': 'An admin of the account declines a pending request scoped to that account. (accounts/accounts.service.ts:389)',
+
+  'PATCH /account/members/:userId/visibility-default': 'Only the signed-in member may change their own default, under the current account membership lock. (accounts/accounts.service.ts:265)',
+  'PATCH /account/work/:kind/:id/visibility': 'The work lookup is scoped to the account and the responsible person alone may change it. (accounts/accounts.service.ts:311)',
+
   'GET /runners/:id/worktree-reclaim':
     'the runner is read by (id, ownerId), so another account\'s machine is the 404 of one that names nothing before any operation is read (runners/runners.service.ts:1564); worktree-reclaim.spec.ts also checks foreign-owner reads',
   // ── sandboxes (docs/sandbox-design.md §7.1): the census apiserver runs with the sandbox switch off ──────────────
@@ -1146,46 +1239,55 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     + 'is one UPDATE of the caller\'s own user row (WHERE "id" = the caller, providers/providers.service.ts:793 '
     + 'in setBuiltinModelTier), and the model is checked against the caller\'s own runners; no other account\'s row can be '
     + 'named. subagent-settings.pg.spec.ts section 5 sets and clears it and reads the caller\'s preferences back',
+  // ── a team's Cloud Machines (docs/team-design.md §6.1) ────────────────────────────────────────────────
+  'PUT /runners/:id/assignee':
+    "only a team's Cloud Machine is assigned, and the census's teams have none: the machine is read by (its runner, the "
+    + "caller's account), after the caller is found an admin of that account and before anything is written, so another "
+    + "team's is the 404 of one that is not there (managed-runners/team-machines.ts:133); team-machines.pg.spec.ts sends "
+    + "it as another team's admin and in a person's own account",
   // ── the managed runner browser (docs/runner-browser-design.md §5, §6) ──────────────────────────────────
   'GET /runners/:id/browser':
     'behind the browser switch, which the census server leaves off (every caller 404 there); on, the runner is read by '
-    + '(runner id, the caller) through its managed_runner row before anything else, and another account\'s runner, a '
-    + 'self-managed one or a guest\'s view is 404 (managed-runners/browser-state.ts:122); '
+    + '(runner id, the caller) through its managed_runner row before anything else, and another account\'s runner, another '
+    + 'member\'s of the team, a self-managed one or a guest\'s view is 404 (managed-runners/browser-state.ts:185); '
     + 'browser-state.pg.spec.ts section 2 sends it as another account, a session guest and the owner on a self-managed runner',
   'POST /runners/:id/browser/clear':
     'behind the browser switch, which the census server leaves off (every caller 404 there); on, the runner is read by '
     + '(runner id, the caller) through its managed_runner row before anything is written, and another account\'s runner, '
-    + 'a self-managed one or a guest\'s view is 404 with no row written (managed-runners/browser-state.ts:122); '
+    + 'another member\'s of the team, a self-managed one or a guest\'s view is 404 with no row written '
+    + '(managed-runners/browser-state.ts:185); '
     + 'browser-state.pg.spec.ts section 2 sends it as each and checks browser_clear_requested_at stayed NULL',
   'POST /runners/:id/browser/sign-in':
     "behind the browser switch, which the census server leaves off. The runner is read by (runnerId, ownerId) before its "
-    + "sign-in is read or updated, another account's answering 404 (managed-runners/browser-state.ts:198); "
+    + "sign-in is read or updated, another account's answering 404 (managed-runners/browser-state.ts:203); "
     + 'login-runner-browser.pg.spec.ts sends it as another account.',
   // ── The help center's Ask (board 02): the id is an Ask, which the census's fixture account has none of ──
   'GET /help/ask/:id':
-    'the Ask is read by (id, the caller) before anything else, so another account\'s Ask answers 404 (help/help-ask.ts:280, :412); help-ask.pg.spec.ts "another account" sends it with the owner\'s Ask',
+    'the Ask is read by (id, the person asking) before anything else, so another person\'s Ask answers 404 (help/help-ask.ts:309, :510); help-ask.pg.spec.ts "another account" sends it with the owner\'s Ask',
   'POST /help/ask/:id/messages':
-    'the follow-up is written by one UPDATE keyed by (id, the caller), and when it matches nothing the Ask is read by (id, the caller), so another account\'s Ask answers 404 and nothing is written or asked (help/help-ask.ts:264, :271, :412); help-ask.pg.spec.ts "another account" sends it and reads the owner\'s Ask unchanged',
+    'the follow-up is written by one UPDATE keyed by (id, the person asking), and when it matches nothing the Ask is read by the same two, so another person\'s Ask answers 404 and nothing is written or asked (help/help-ask.ts:288, :300, :510); help-ask.pg.spec.ts "another account" sends it and reads the owner\'s Ask unchanged',
   'GET /help/ask/:id/stuck':
-    'the Ask is read by (id, the caller) before anything else, so another account\'s Ask answers 404 (help/help-ask.ts:445, :412); help-ask.pg.spec.ts "another account" sends it with the owner\'s Ask',
+    'the Ask is read by (id, the person asking) before anything else, so another person\'s Ask answers 404 (help/help-ask.ts:537, :510); help-ask.pg.spec.ts "another account" sends it with the owner\'s Ask',
   'POST /help/ask/:id/stuck':
-    'the counter update matches both the Ask id and the caller as owner, so another account\'s Ask matches no row and answers 404 with nothing counted (help/help-ask.ts:438, :439); help-ask-stage0.spec.ts sends it as another account',
+    'the counter update matches both the Ask id and the person asking, so another person\'s Ask matches no row and answers 404 with nothing counted (help/help-ask.ts:527, :530); help-ask-stage0.spec.ts sends it as another account',
   'POST /help/ask/:id/admin':
-    'the Ask is read by (id, the caller) before the admin is looked up or the task made, so another account\'s Ask answers 404 and no task is made or Ask marked sent (help/help-ask.ts:464, :412); help-ask.pg.spec.ts "another account" sends it and counts both',
+    'the Ask is read by (id, the person asking) before the admin is looked up or the task made, so another person\'s Ask answers 404 and no task is made or Ask marked sent (help/help-ask.ts:554, :510); help-ask.pg.spec.ts "another account" sends it and counts both',
   // ── The guide's machine checks (docs/guide-in-ask-design.md §4.4): an Ask and a collection, which the fixture has none of ──
   'POST /help/ask/:id/checks':
-    'the Ask is read by (id, the caller) and the machine by (id, the caller) before anything is written or asked of a machine, so another account\'s Ask or machine answers 404 (help/help-ask-probes.ts:266, :215); help-ask-probes.pg.spec.ts section 2 sends it as another account, on its own machine and on the owner\'s, and counts no collection',
+    'the Ask is read by (id, the person asking) and the machine by (id, the caller\'s account) before anything is written or asked of a machine, so another person\'s Ask or another account\'s machine answers 404 (help/help-ask-probes.ts:268, :215); help-ask-probes.pg.spec.ts section 2 sends it as another account, on its own machine and on the owner\'s, and counts no collection',
   'POST /help/ask/:id/checks/:checkId/send':
-    'the Ask is read by (id, the caller) before anything else, and the collection is marked sent by one UPDATE keyed by (id, the Ask, the caller), so another account\'s answers 404 with nothing sent and the model not asked (help/help-ask.ts:238, help/help-ask-probes.ts:331); help-ask-probes.pg.spec.ts section 3 sends it as another account',
+    'the Ask is read by (id, the person asking) before anything else, and the collection is marked sent by one UPDATE keyed by (id, the Ask, the person asking), so another person\'s answers 404 with nothing sent and the model not asked (help/help-ask.ts:265, help/help-ask-probes.ts:333); help-ask-probes.pg.spec.ts section 3 sends it as another account',
   'POST /help/ask/:id/checks/:checkId/discard':
-    'the collection is discarded by one UPDATE keyed by (id, the Ask, the caller) and then read by the same key, so another account\'s answers 404 and keeps what it collected (help/help-ask-probes.ts:314); help-ask-probes.pg.spec.ts section 3 sends it as another account and reads the rows unchanged',
+    'the collection is discarded by one UPDATE keyed by (id, the Ask, the person asking) and then read by the same key, so another person\'s answers 404 and keeps what it collected (help/help-ask-probes.ts:316); help-ask-probes.pg.spec.ts section 3 sends it as another account and reads the rows unchanged',
   // ── The guide's action cards (docs/guide-in-ask-design.md §4.3): an Ask and a card, which the fixture has none of ──
   'POST /help/ask/:id/actions/:actionId/approve':
-    'the card is read by (id, the caller, the Ask) before anything is written, and taken by one UPDATE keyed the same, so another account\'s Ask or card answers 404 with no setting written and no message re-sent (help/help-ask-actions.ts:275, :295); help-ask-actions.pg.spec.ts section 2 presses it as another account and reads the card and the setting unchanged',
+    'the card is read by (id, the person asking, the Ask) before anything is written, and taken by one UPDATE keyed the same, so another person\'s Ask or card answers 404 with no setting written and no message re-sent (help/help-ask-actions.ts:291, :313); help-ask-actions.pg.spec.ts section 2 presses it as another account and reads the card and the setting unchanged',
   'POST /help/ask/:id/actions/:actionId/dismiss':
-    'the card is read by (id, the caller, the Ask) and declined by one UPDATE keyed the same, so another account\'s answers 404 and stays as it was (help/help-ask-actions.ts:275, :343); help-ask-actions.pg.spec.ts section 2 presses it as another account',
+    'the card is read by (id, the person asking, the Ask) and declined by one UPDATE keyed the same, so another person\'s answers 404 and stays as it was (help/help-ask-actions.ts:291, :367); help-ask-actions.pg.spec.ts section 2 presses it as another account',
   'POST /help/ask/:id/feedback/:feedbackId':
-    'the Ask is read by (id, the caller) before anything else and the card is looked for only in that Ask, so another account\'s Ask or card answers 404 with no row written and no task made (help/help-ask-feedback.ts:179); help-ask-feedback.pg.spec.ts section 2 sends it as another account',
+    'the Ask is read by (id, the person asking) before anything else and the card is looked for only in that Ask, so another person\'s Ask or card answers 404 with no row written (help/help-ask-feedback.ts:189); help-ask-feedback.pg.spec.ts section 2 sends it as another account',
+  'POST /help/ask/:id/feedback/:feedbackId/updates/:updateId/read':
+    'the update is read by (id, the report, the Ask, the person who sent it) before anything is written, so another person\'s answers 404 and stays unread (help/feedback-updates.ts:125); help-ask-feedback.pg.spec.ts section 6 sends it as another account',
   'GET /integrations/github/repos/:id/branches':
     '`:id` is GitHub\'s repository id, not an Orbit object: the repository is looked up only in the caller\'s own listing, '
     + 'read from GitHub with the caller\'s own user-to-server token (github/github-connection.service.ts:241), and '
@@ -1295,13 +1397,13 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
   'DELETE /account-secrets/:id':
     'read FOR UPDATE by (id, the caller) only, 404 when that matched nothing, before anything is written; the copies revokeCopies ends are read by (that id, the caller) (owner-requests/owner-secrets.service.ts:470); owner-secrets.pg.spec.ts (h) sends another account\'s',
   'POST /account-health/:id/check':
-    'the pressed row is read inside the one UPDATE by (id, owner = the caller, still live), so another account\'s id matches no row, clears nothing, and the controller answers 404 for the zero it returns (providers/account-health.service.ts:206, providers/account-health.controller.ts:90); account-health-check-again.pg.spec.ts (3) presses another owner\'s row and finds it still blocked. The census Tenant holds no account_health row to aim at, so no case is stood up here',
+    'the pressed row is read by (id, owner = the caller) first, 404 for another account\'s id (providers/account-health.controller.ts:108), and the one UPDATE that clears it finds it by (id, owner, still live) again (providers/account-health.service.ts:216); account-health-check-again.pg.spec.ts (3) presses another owner\'s row and finds it still blocked, and team-logins.pg.spec.ts (8) presses that of another member\'s login. The census Tenant holds no account_health row to aim at, so no case is stood up here',
   'POST /account-secrets/grants/:id/revoke':
     'the grant is read by (id, the caller) only, 404 for another account\'s, and its request is then revoked by (request id, the caller) (owner-requests/owner-secrets.service.ts:828); owner-secrets.pg.spec.ts (k) sends another account\'s',
   'POST /owner-requests/:id/create-wiki':
     'read by (id, the caller) first, 404 for another account\'s id (owner-requests/owner-requests.service.ts:306); the wiki is made under the caller\'s account through wiki.createSpace from that row\'s repository and workspace, never from the body, and the card is settled by a compare-and-set on (id, the caller, PENDING) (owner-requests/owner-requests.service.ts:521)',
   'POST /owner-requests/:id/apply-settings':
-    'read by (id, the caller) first, 404 for another account\'s id (owner-requests/owner-requests.service.ts:509); the preferences read FOR NO KEY UPDATE and written are the caller\'s own user row, never one the body names (owner-requests/settings-apply.ts:21, owner-requests/settings-apply.ts:39), and the card is settled by a compare-and-set on (id, the caller, PENDING) (owner-requests/owner-requests.service.ts:820)',
+    'read by (id, the caller\'s account) first, 404 for another account\'s id (owner-requests/owner-requests.service.ts:1607), and taken only from the one it waits for (owner-requests/owner-requests.service.ts:1608); the preferences read FOR NO KEY UPDATE and written are that person\'s own or that account\'s, never one the body names (owner-requests/settings-apply.ts:52, owner-requests/settings-apply.ts:71), and the card is settled by a compare-and-set on (id, the account, PENDING) (owner-requests/owner-requests.service.ts:1842)',
   'POST /owner-requests/:id/git-identity':
     'read by (id, the caller) first, 404 for another account\'s id (owner-requests/git-identity-requests.service.ts:91); the runner it writes to is read by (the id that row\'s payload names, the caller), 404 when that finds nothing, and the set_identity action is queued under the caller with that row\'s workspace, runner and repository, never ones the body names — the body carries only the name and email — and the card is settled by a compare-and-set on (id, the caller, PENDING) (owner-requests/git-identity-requests.service.ts:119)',
   'POST /owner-requests/:id/reopen-project':
@@ -1627,6 +1729,11 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
     request: (of, mine) => ({ params: { id: mine.scheduleId }, body: { text: 'from the census', attachmentIds: [of.attachmentId] } }),
   },
 
+  // B's task put in A's charge: nobody of that id is in B's account.
+  'PATCH /account/work/:kind/:id/responsible body userId': {
+    request: (of, mine) => ({ params: { kind: 'task', id: mine.taskId }, body: { userId: of.personId } }),
+  },
+
   // ── providers, phones, runners ───────────────────────────────────────────────────────────────
   'POST /providers/pools body providerIds[]': { request: (of) => ({ params: {}, body: { label: 'census pool', providerIds: [of.providerId] } }) },
   'POST /providers/pools/:id/members body providerId': {
@@ -1936,6 +2043,15 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
 
 /** Ids a request carries that name nothing of an account's to reach, each with why and where that is so. */
 export const TENANT_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> = {
+  'POST /accounts body key':
+    "names one press of Create team and no object: the team's id is derived from it and the caller's own id, so somebody "
+    + "else's key makes another team (accounts/accounts.service.ts:127); team-accounts.pg.spec.ts sends one",
+  'PUT /runners/:id/assignee body userId':
+    "looked for only among the members of the caller's own team, under its lock, before anything is written; anybody else "
+    + 'is the 404 of an id that names nobody (managed-runners/team-machines.ts:138); team-machines.pg.spec.ts sends a '
+    + "stranger's and a former member's",
+  'GET /account/audit-log query before':
+    'only a place in the order of ids: the rows are read by the account first, and the one it names is not looked up (accounts/team-audit.ts:204)',
   'POST /wiki/changesets/:id/revert body opId':
     'looked for only among the ops of the changeset the path names, which is read by id and owner first; any other id is the 404 with nothing written (wiki/wiki.service.ts:2651)',
   'POST /projects body approvalId':
@@ -1954,6 +2070,8 @@ export const TENANT_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     'the owner-scoped request must belong to the workspace and match the runner of its active machine (workspaces/main-checkout.service.ts:594)',
   'PUT /admin/model-tiers/order body ids[]':
     "rows of the server's one model tier table, which no account owns: admins only (AdminRoleGuard), and the list must name each row exactly once (providers/admin-model-tiers.service.ts:74); admin-model-tiers.pg.spec.ts sends it as a member and as a token",
+  'GET /admin/user-feedback query after':
+    "where a page of the reports starts, and every administrator reads every report: admins only (AdminRoleGuard), and an id that names nothing answers an empty page (help/user-feedback.ts:77)",
   'GET /schedules query workspaceId':
     "a filter on the caller's own schedules (ownerId, then workspaceId), so another account's workspace id answers the empty list an id that names nothing does (schedules/schedule-reads.service.ts:71)",
   'GET /schedules/runs query workspaceId':

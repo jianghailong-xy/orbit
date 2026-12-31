@@ -40,6 +40,7 @@ import {
   evidenceReportTitle,
   evidenceRevisionLine,
   evidenceTestReports,
+  isEvidenceMarkdown,
   isEvidencePicture,
   type EvidenceFile,
   type EvidenceFileCitation,
@@ -53,6 +54,7 @@ import { useToast } from '../lib/toast';
 import { useIsMobile } from '../lib/useMediaQuery';
 import { saveUserFile } from '../lib/userFile';
 import { refreshCardKeys } from './CardHotkey';
+import { FilePreviewBody, savePreviewFile, usePreviewFile } from './HtmlFileView';
 // Read at render, like every card's use of it, so it does not matter which module a bundle enters first.
 import { decisionReceiptTime } from './EvidenceDecisionCard';
 import { Button } from './ui/Button';
@@ -69,8 +71,9 @@ import './EvidenceFiles.css';
  * ONLY A RASTER IMAGE IS EVER DRAWN
  * ---------------------------------
  * Every byte here was written by whoever submitted the evidence. `isEvidencePicture` is the one test
- * for what becomes an `<img>`, and everything else, SVG and HTML included, is a tile that saves the
- * file (`saveUserFile`). Nothing here opens a file, and no object URL is made outside `lib/userFile`.
+ * for what becomes an `<img>`. A Markdown file is read as text by the conversation's own Markdown reader
+ * (`isEvidenceMarkdown`), which runs nothing the file carries. Everything else, SVG and HTML included, is
+ * a tile that saves the file (`saveUserFile`), and no object URL is made outside `lib/userFile`.
  *
  * WHAT OUTLIVES THE BYTES
  * -----------------------
@@ -337,13 +340,14 @@ function ReportBlock({ report, quiet }: { report: EvidenceTestReport; quiet: boo
   );
 }
 
-/** A tile on the page. A picture opens the viewer and any other file with bytes is saved, because neither
- *  an SVG nor a page may be opened. An expired one does neither, and says what it was.
+/** A tile on the page. A picture opens the viewer, a Markdown file its reader, and any other file with bytes
+ *  is saved, because neither an SVG nor a page may be opened. An expired one does neither, and says what it was.
  */
-function PageTile({ file, files, onView, onSave }: {
+function PageTile({ file, files, onView, onRead, onSave }: {
   file: EvidenceFile;
   files: FileUrls;
   onView: (file: EvidenceFile, event: ReactMouseEvent<HTMLElement>) => void;
+  onRead: (file: EvidenceFile) => void;
   onSave: (file: EvidenceFile) => void;
 }): JSX.Element {
   const { t } = useLocale();
@@ -355,18 +359,20 @@ function PageTile({ file, files, onView, onSave }: {
     if (seen && picture) read(file.id);
   }, [seen, picture, read, file.id]);
   const name = evidenceFileName(file);
+  const markdown = isEvidenceMarkdown(file);
+  const label = picture ? name : markdown ? t('sessions.transcriptPreviewNamed', { name }) : evidenceFileDownloadName(name, t);
   const face = <TileFace file={file} files={files} />;
   return (
     <div ref={tile} className="evidence-page-tile">
       {evidenceFileIsGone(file) ? (
         <div className="evidence-tile">{face}</div>
       ) : (
-        <Tooltip content={picture ? name : evidenceFileDownloadName(name, t)}>
+        <Tooltip content={label}>
           <button
             type="button"
             className="evidence-tile evidence-tile-press"
-            aria-label={picture ? name : evidenceFileDownloadName(name, t)}
-            onClick={(event) => (picture ? onView(file, event) : onSave(file))}
+            aria-label={label}
+            onClick={(event) => (picture ? onView(file, event) : markdown ? onRead(file) : onSave(file))}
           >
             {face}
           </button>
@@ -397,6 +403,7 @@ function EvidenceFilesPage({ revision, list, unread, reports, quiet, fetchingMor
   const urls = useFileUrls();
   const toast = useToast();
   const [viewing, setViewing] = useState<{ id: string; origin: { x: number; y: number } } | null>(null);
+  const [reading, setReading] = useState<EvidenceFile | null>(null);
   const suspendKeys = useCallback(() => {
     refreshCardKeys();
     // Tell cards again after this element leaves the document.
@@ -434,7 +441,7 @@ function EvidenceFilesPage({ revision, list, unread, reports, quiet, fetchingMor
           </h3>
           <div className="evidence-files-grid">
             {group.files.map((file) => (
-              <PageTile key={file.id} file={file} files={urls} onView={view} onSave={save} />
+              <PageTile key={file.id} file={file} files={urls} onView={view} onRead={setReading} onSave={save} />
             ))}
           </div>
         </section>
@@ -456,7 +463,41 @@ function EvidenceFilesPage({ revision, list, unread, reports, quiet, fetchingMor
           onSave={save}
         />
       ) : null}
+      {reading ? <EvidenceMarkdownReader file={reading} onClose={() => setReading(null)} /> : null}
     </div>
+  );
+}
+
+/** A Markdown file over the page, as a file in a conversation opens (`PreviewFileChip`), with the way to save it. */
+function EvidenceMarkdownReader({ file, onClose }: { file: EvidenceFile; onClose: () => void }): JSX.Element {
+  const { t } = useLocale();
+  const name = evidenceFileSaveName(file);
+  const { data, failed, retry } = usePreviewFile(file.id, 'markdown', () => fetchAttachmentObjectUrl(file.id), undefined, true);
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={name}
+      width="min(1100px, 94vw)"
+      className="chat-html-preview"
+      footer={(
+        <Button icon={<DownloadOutlined />} disabled={data === null} onClick={() => data !== null && savePreviewFile(data.blob, name)}>
+          {t('projects.evidenceFileDownload')}
+        </Button>
+      )}
+    >
+      {data !== null ? (
+        <FilePreviewBody name={name} data={data} frameClassName="chat-html-preview-page" docClassName="chat-file-preview-doc"
+          stateClassName="chat-html-preview-state" />
+      ) : failed ? (
+        <div className="chat-html-preview-state">
+          {t('sessions.transcriptCouldNotLoad', { name })}{' '}
+          <Button size="small" onClick={retry}>{t('sessions.transcriptTryAgain')}</Button>
+        </div>
+      ) : (
+        <div className="chat-html-preview-state">{t('sessions.transcriptLoadingPreview')}</div>
+      )}
+    </Dialog>
   );
 }
 

@@ -14,6 +14,7 @@ import { AppLink } from './AppLink';
 import { Button } from './ui/Button';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
 import { reviewDue } from './OwnerConfirmationReview';
+import { useDecidedBy } from '../lib/teamAccount';
 
 /**
  * The three turns a confirmation review puts into a conversation, drawn as the cards they are rather
@@ -177,6 +178,7 @@ export function YouConfirmedCard({
 }) {
   const { t, resolved } = useLocale();
   const task = routeId(card.taskId);
+  const name = useDecidedBy()(card.decidedById);
   return (
     <div className="crc-wrap">
       <div
@@ -186,19 +188,19 @@ export function YouConfirmedCard({
       >
         <div className="crc-head">
           <span className="crc-mark"><CheckCircleFilled /></span>
-          <span>{t('projects.confirmReviewYouConfirmed')}</span>
+          <span>{name ? t('projects.confirmReviewMemberConfirmed', { name }) : t('projects.confirmReviewYouConfirmed')}</span>
           <span className="crc-when">{decisionReceiptTime(card.decidedAt, undefined, dateLocales(resolved))}</span>
         </div>
         <div className="crc-title">
           {task ? <AppLink to={`/tasks/${encodeURIComponent(task)}`}>{card.title}</AppLink> : card.title}
         </div>
-        <div className="crc-lead">{t('projects.confirmReviewAnswersToReviewer')}</div>
+        <div className="crc-lead">{name ? t('projects.confirmReviewMemberAnswersToReviewer', { name }) : t('projects.confirmReviewAnswersToReviewer')}</div>
         <ul className="crc-answers">
           {card.answers.map((answer, index) => (
             <li key={answer.key || index}>
               <div className="crc-answer-question">{answer.question}</div>
               <div className="crc-answer">{confirmationAnswerText(answer)}</div>
-              {answer.notShown ? <div className="crc-answer-note">{t('projects.confirmReviewAnswerNotShown')}</div> : null}
+              {answer.notShown ? <div className="crc-answer-note">{name ? t('projects.confirmReviewAnswerNotShownToMember', { name }) : t('projects.confirmReviewAnswerNotShown')}</div> : null}
             </li>
           ))}
         </ul>

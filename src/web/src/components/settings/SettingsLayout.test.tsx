@@ -6,7 +6,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
+import { enterAccount, setAccounts } from '../../lib/accounts';
 import { resetSettingsReturn } from '../../lib/settingsReturn';
+import { acme, OWN } from '../../test/teamAccount';
 import { DANGER_ZONE, SettingsCard, SettingsRow, SettingsSection } from '.';
 
 /**
@@ -128,6 +130,8 @@ let runners: typeof RUNNERS = RUNNERS;
 let account: Record<string, unknown> = {};
 /** What GET /auth/capabilities answers: Drive on unless a test turns it off. */
 let capabilities: Record<string, unknown> = {};
+/** What GET /accounts answers. */
+let accounts: unknown[] = [];
 /** What POST /runners/reorder answers: the runners in the order asked, unless a test says otherwise. */
 let reorder: (ids: string[]) => Promise<unknown> = async (ids) => {
   runners = ids.map((id) => RUNNERS.find((r) => r.id === id)!);
@@ -145,6 +149,7 @@ beforeEach(() => {
   runners = RUNNERS;
   account = {};
   capabilities = {};
+  accounts = [];
   reorder = async (ids) => {
     runners = ids.map((id) => RUNNERS.find((r) => r.id === id)!);
     return runners;
@@ -158,6 +163,7 @@ beforeEach(() => {
     if (path === '/providers/pools') return pools;
     if (path === '/users/me') return account;
     if (path === '/auth/capabilities') return capabilities;
+    if (path === '/accounts') return accounts;
     return [];
   }) as typeof api);
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, json: async () => ({}) })));
@@ -181,6 +187,8 @@ afterEach(async () => {
     container.remove();
   }
   document.body.innerHTML = '';
+  setAccounts(null);
+  enterAccount(null);
   vi.unstubAllGlobals();
   apiMock.mockReset();
   localStorage.clear();
@@ -254,6 +262,37 @@ const button = (name: string) =>
   );
 
 describe('the Settings window', () => {
+  it("lists a team's audit log for its owners and admins, and for nobody else", async () => {
+    accounts = [{ id: 't1', kind: 'TEAM', name: 'Harbor', role: 'MEMBER' }];
+    await visit('/settings/general');
+    expect(group('Team')).toBeNull();
+    await act(async () => root!.unmount());
+    container.remove();
+    accounts = [{ id: 't1', kind: 'TEAM', name: 'Harbor', role: 'ADMIN' }];
+    await visit('/settings/general');
+    expect(rows('Team').map((r) => [r.label, r.href])).toEqual([['Audit log', '/settings/team/audit-log']]);
+  });
+
+  it.each([
+    ['OWNER', ['Members', 'Visibility', 'Pushing to GitHub', 'Usage']],
+    ['ADMIN', ['Members', 'Visibility', 'Pushing to GitHub']],
+    ['MEMBER', ['Members', 'Visibility', 'Pushing to GitHub']],
+    ['VIEWER', ['Members', 'Visibility', 'Pushing to GitHub']],
+  ] as const)("lists a team's usage for its owners alone: %s", async (role, pages) => {
+    const team = acme(role);
+    setAccounts([OWN, team]);
+    enterAccount(team);
+    await visit('/settings/general');
+    expect(rows('Acme').map((r) => r.label).filter((label) => label !== 'Audit log')).toEqual(pages);
+  });
+
+  it('lists no usage of a team in a personal account, though it owns one', async () => {
+    setAccounts([OWN, acme('OWNER')]);
+    enterAccount(OWN);
+    await visit('/settings/general');
+    expect(nav().querySelector('a[href*="/settings/team/usage"]')).toBeNull();
+  });
+
   it('takes over the window: no app sidebar, Back to Orbit, the title, a search box', async () => {
     await visit('/settings');
     expect(addressBar()).toBe('/settings/general');

@@ -114,6 +114,7 @@ interface StoredAppleFlowClaims {
 }
 
 export interface AppleSignInInput {
+  host?: string;
   identityToken: string;
   rawNonce: string;
   authorizationCode?: string;
@@ -212,7 +213,7 @@ export class AppleLoginService {
     const identity = verdict.identity;
     const user = await this.resolveWithRetry(identity, config.signup, input.name, input.locale);
     if (input.authorizationCode) await this.keepRefreshToken(config, identity, user.id, input.authorizationCode);
-    return this.auth.completeLogin(user);
+    return this.auth.completeLogin(user, input.host);
   }
 
   /** Start a web Sign in with Apple flow; returns Apple's authorize URL + binding cookie or a refusal code. */
@@ -295,7 +296,7 @@ export class AppleLoginService {
   }
 
   /** Exchange the callback's one-time ticket + PKCE verifier for an Orbit session. */
-  async exchange(input: { ticket: string; codeVerifier: string; visitor: string; locale?: UiLanguage }) {
+  async exchange(input: { host?: string; ticket: string; codeVerifier: string; visitor: string; locale?: UiLanguage }) {
     const config = this.apple.config();
     if (!config?.webClientId) throw notConfigured();
     this.exchangeLimiter.take(input.visitor);
@@ -314,7 +315,7 @@ export class AppleLoginService {
     if (stored.authorizationCode) {
       await this.keepRefreshToken(config, stored.identity, user.id, stored.authorizationCode, appleRedirectUri());
     }
-    return this.auth.completeLogin(user);
+    return this.auth.completeLogin(user, input.host);
   }
 
   private resolveWithRetry(

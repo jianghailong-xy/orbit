@@ -210,6 +210,8 @@ func runFakeOpenCode2Serve(args []string, stateDir string) int {
 		})
 	})
 
+	serveFakeOpenCodeBackground(mux)
+
 	var sessionCount atomic.Int32
 	mux.HandleFunc("/api/session", func(w http.ResponseWriter, r *http.Request) {
 		user, pass, ok := r.BasicAuth()
@@ -323,6 +325,8 @@ func runFakeOpenCode2Run(args []string, stateDir string) int {
 			return 1
 		case "silent", "stderr_only", "quota_hang":
 			return runFakeOpenCodeHang(os.Getenv("FAKE_ATTACH_MODE"), stateDir, sessionID)
+		case "background":
+			return runFakeOpenCodeBackground(attachURL, sessionID, prompt)
 		}
 		payload, _ := json.Marshal(map[string]string{
 			"prompt": prompt,

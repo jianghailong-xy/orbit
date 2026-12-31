@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { runnerTakesSessionSql } from '../runners/added-runner';
 import { sessionHeldSql } from './session-release';
 import { SPAWN_TREE_RUNNER_RESERVE } from './session-scheduling';
 
@@ -180,7 +181,7 @@ export function personWaitingSql(alias: string): Prisma.Sql {
 }
 
 /**
- * Whether a session a person is waiting on (personWaitingSql) is queued for runner `runnerIdSql`: the heartbeat
+ * Whether a session a person is waiting on (personWaitingSql) is queued for runner `runnerIdSql`, which takes it: the heartbeat
  * answer's `personWaiting`. A runner told so keeps its next free slot for a claim rather than hand it to a SubAgent
  * waiting in its own queue (runner-go session_pool.go holdForPerson), which would otherwise take it first.
  */
@@ -193,5 +194,6 @@ export function runnerPersonWaitingSql(runnerIdSql: Prisma.Sql): Prisma.Sql {
        AND pw."cancel_requested_at" IS NULL
        AND pw."kind" = 'CONVERSATION'
        AND ${personWaitingSql('pw')}
+       AND ${runnerTakesSessionSql(runnerIdSql, 'pw')}
   )`;
 }

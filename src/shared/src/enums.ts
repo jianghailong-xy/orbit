@@ -470,6 +470,9 @@ export enum RunEventType {
   // Owner-scoped, and only a nudge carrying the owner's id: clients re-read `GET /users/me` for the new
   // preferences (including `uiLanguage` and `theme`) across tabs and devices.
   PREFERENCES_CHANGED = 'preferences_changed',
+  // A report the user sent from the assistant got an update, lost one, or had one read. User-scoped, and only a nudge
+  // carrying the user's id: it goes to the sender and to whoever wrote the update.
+  FEEDBACK_UPDATES_CHANGED = 'feedback_updates_changed',
 }
 
 /** Control-plane-internal lifecycle signals (see RunEventType): published through the realtime
@@ -493,7 +496,8 @@ export function isLifecycleType(t: RunEventType): boolean {
     t === RunEventType.DRIVE_CHANGED ||
     t === RunEventType.DRIVE_SYNC ||
     t === RunEventType.SCHEDULE_CARDS_CHANGED ||
-    t === RunEventType.PREFERENCES_CHANGED
+    t === RunEventType.PREFERENCES_CHANGED ||
+    t === RunEventType.FEEDBACK_UPDATES_CHANGED
   );
 }
 

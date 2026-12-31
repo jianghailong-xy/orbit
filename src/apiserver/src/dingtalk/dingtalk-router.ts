@@ -4,6 +4,7 @@ import { DingTalkAppService } from './dingtalk-app.service';
 import { DingTalkCardActions } from './dingtalk-card-actions';
 import { DingTalkDirectService } from './dingtalk-direct.service';
 import { readClick, readInbound, readMessage } from './dingtalk-protocol';
+import { SESSION_MODEL_COLUMNS } from './dingtalk-session-model';
 
 /** The branches a message is routed to. */
 export type DingTalkRoute =
@@ -61,7 +62,7 @@ export class DingTalkRouter {
       where: { id: message.appId },
       select: {
         id: true, ownerId: true, clientId: true, enabled: true, ownerStaffId: true, ownerCorpId: true, ownerConversationId: true,
-        defaultWorkspaceId: true, alertsInDingTalk: true, approvalsInDingTalk: true,
+        defaultWorkspaceId: true, ...SESSION_MODEL_COLUMNS, alertsInDingTalk: true, approvalsInDingTalk: true,
       },
     });
     if (!app) return null;

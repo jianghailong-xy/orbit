@@ -9,6 +9,7 @@ import { ConditionsModule } from '../conditions/conditions.module';
 import { ProjectOrphanSweepService } from '../projects/project-orphan-sweep.service';
 import { TaskListsModule } from '../task-lists/task-lists.module';
 import { TasksController } from './tasks.controller';
+import { FeedbackUpdateLinks } from '../help/feedback-update-links';
 import { ReferenceExpansionService } from './reference-expansion';
 import { TasksService } from './tasks.service';
 import { TaskCompletionEvidenceController } from './task-completion-evidence.controller';
@@ -61,6 +62,7 @@ import { SubagentRoutingReportService } from './subagent-routing-report.service'
   providers: [
     TasksService,
     ReferenceExpansionService,
+    FeedbackUpdateLinks,
     TaskCompletionEvidenceService,
     TaskOwnerConfirmationService,
     OwnerConfirmationReviewService,
@@ -80,6 +82,8 @@ import { SubagentRoutingReportService } from './subagent-routing-report.service'
     EvidenceReviewService,
     TasksService,
     ReferenceExpansionService,
+    // What HelpAskModule opens an agent's update with.
+    FeedbackUpdateLinks,
     TaskCompletionEvidenceService,
     TaskOwnerConfirmationService,
     OwnerConfirmationReviewService,

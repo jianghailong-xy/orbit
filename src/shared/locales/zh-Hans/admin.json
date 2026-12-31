@@ -13,7 +13,6 @@
   "navHelpFeedback": "帮助反馈",
   "navFeishuBots": "飞书机器人",
   "navGithubApp": "GitHub App",
-
   "feishuDesc": "允许每个账号连接各自的飞书或 Lark 应用。",
   "feishuAllowLabel": "允许账号连接飞书机器人",
   "feishuAllowHint": "每个账号可连接一个自己的飞书或 Lark 应用。每个已开启的应用都会从每个 apiserver 维持一条长连接到飞书。关闭此项将断开所有连接，已保存的应用配置会保留。",
@@ -25,7 +24,6 @@
   "feishuOffToast": "已关闭飞书机器人",
   "feishuLoadError": "无法加载集成设置：{error}",
   "couldNotChangeSetting": "无法更改设置",
-
   "helpFeedbackDesc": "读者对“这篇有帮助吗？”和“这回答了你的问题吗？”的反馈统计。仅统计数量：不收集任何文本，也不显示提问内容。",
   "helpFeedbackLoadError": "无法加载帮助反馈：{error}",
   "helpFeedbackAskAnswers": "智能问答回复",
@@ -39,7 +37,22 @@
   "helpFeedbackColNo": "否",
   "helpFeedbackEmpty": "还没有人回答“这篇有帮助吗？”。",
   "helpFeedbackRemoved": "{slug}（已移除）",
-
+  "navUserFeedback": "用户反馈",
+  "navGroupSupport": "支持",
+  "userFeedbackLoadError": "无法加载反馈：{error}",
+  "userFeedbackEmpty": "这里没有反馈。",
+  "userFeedbackImages": "{count, plural, one {# 张截图} other {# 张截图}}",
+  "userFeedbackTaskLine": "任务：{title}",
+  "userFeedbackMore": "显示更多",
+  "userFeedbackSessionsTitle": "会话",
+  "userFeedbackSessionsNone": "还没有会话。从这里开始的会话会关联到这份反馈。",
+  "userFeedbackYou": "你",
+  "userFeedbackMerged": "已合并",
+  "userFeedbackTaskOther": "{name} 为此创建了一个任务",
+  "userFeedbackSessions": "{count, plural, one {# 个会话} other {# 个会话}}",
+  "userFeedbackSessionOther": "由 {name} 开始",
+  "userFeedbackNewSession": "新建会话",
+  "userFeedbackSessionImagesError": "部分截图无法添加",
   "sandboxesDesc": "此服务器上单个 Orbit Cloud 沙箱允许的最大规格。",
   "sandboxesLoadError": "无法加载沙箱设置：{error}",
   "sandboxesLargestLabel": "最大沙箱（CPU 核数）",
@@ -65,7 +78,6 @@
   "sandboxesColOwner": "所有者",
   "sandboxesColPublicUntil": "公开截止时间",
   "sandboxesRevoke": "撤销",
-
   "sandboxUsageMenu": "沙箱用量…",
   "sandboxUsageTitle": "沙箱用量",
   "sandboxUsageLoadError": "无法加载沙箱用量：{error}",
@@ -76,7 +88,6 @@
   "sandboxUsageMonthsWithUsage": "有记录的月份",
   "sandboxUsageNeverRun": "此账号从未运行过沙箱。",
   "sandboxUsageFootNote": "1 核时指沙箱申请 1 核 CPU 运行 1 小时。日期与月份按 UTC 统计。",
-
   "signInDesc": "用户如何登录此服务器。密码登录始终可用，Google 登录为可选项。",
   "signInLoadError": "无法加载登录设置：{error}",
   "signInSaveSuccess": "登录设置已保存",
@@ -106,7 +117,6 @@
   "signInIncompleteWarning": "同时保存客户端 ID 和客户端密钥后，Google 登录才会开启。",
   "signInSecretUnreadableWarning": "已保存的客户端密钥无法解密，通常是因为 PROVIDER_SECRET_KEY 已更改。Google 登录当前不可用：请重新粘贴客户端密钥并保存。",
   "copy": "复制",
-
   "emailDesc": "此服务器通过 Resend 发送的邮件。",
   "emailLoadError": "无法加载邮件设置：{error}",
   "emailSaveSuccess": "邮件设置已保存",
@@ -141,7 +151,6 @@
   "emailWelcomeSection": "欢迎邮件",
   "emailWelcomeLabel": "向新账号发送欢迎邮件",
   "emailWelcomeDesc": "通过 Google 注册或在「用户」中创建新账号时发送一封欢迎邮件。",
-
   "githubDesc": "允许用户连接 GitHub 并将其仓库克隆到工作区。",
   "githubLoadError": "无法加载 GitHub App 设置：{error}",
   "githubSaveSuccess": "GitHub App 已保存",
@@ -173,7 +182,6 @@
   "githubRegisterStep4": "<0>仓库权限（Repository permissions）：</0><1>Contents: Read and write</1> <2>Metadata: Read-only</2> <3>Pull requests: Read and write</3> <4>Checks: Read-only</4> <5>Commit statuses: Read-only</5> <6>Actions: Read-only</6> <7>Workflows: Read and write</7>。无需其他任何账号或组织权限。<8>Workflows: Read and write</8> 允许 Orbit 推送 CI 工作流文件变更，工作流可读取仓库密钥；若不需要可不勾选，此后修改工作流文件的合入会被 GitHub 拒绝。",
   "githubRegisterStep5": "<0>可安装范围（Where can this app be installed）：</0>选择 Any account，以便用户安装到自己的仓库。",
   "githubRegisterStep6": "创建完成后，<0>生成私钥</0>和<1>客户端密钥</1>，连同 App ID 与客户端 ID 一并填入上方。",
-
   "modelTiersDesc": "路由为各任务级别选择模型的规则表。同一级别内排在靠前的模型优先。用户在「提供商」中自定义的分级优先于此表。",
   "modelTiersAddModel": "添加模型",
   "modelTiersEditModel": "编辑模型",
@@ -404,7 +412,6 @@
   "modelTiersNumByEngineId": "按引擎与模型 ID",
   "modelTiersNumRules": "规则",
   "modelTiersNumRuleVersion": "第 {version} 版",
-
   "usersTitle": "用户",
   "usersAddUser": "添加用户",
   "usersSearchPlaceholder": "搜索姓名或邮箱",
@@ -503,7 +510,6 @@
   "usersReasonLabel": "原因",
   "usersViewAsReasonPlaceholder": "原因，例如正在排查的支持工单",
   "usersAccessTokensDialogTitle": "访问令牌 — {email}",
-
   "driveQuotaTitle": "网盘配额",
   "driveQuotaUpdated": "网盘配额已更新",
   "driveQuotaError": "无法更改网盘配额",
@@ -514,7 +520,6 @@
   "driveQuotaSizeAria": "配额大小",
   "driveQuotaUnitAria": "单位",
   "driveQuotaOverWarning": "{name} 当前已占用 {used}。现有文件不会被删除，但在降至 {limit} 以下前将拒绝新的网盘写入。",
-
   "cloudRunnerSizeTitle": "云执行器规格",
   "cloudRunnerSizeSaved": "云执行器规格已保存",
   "cloudRunnerSizeReset": "云执行器已恢复默认规格",
@@ -530,7 +535,6 @@
   "cloudRunnerRestartNote": "修改规格后，将在该账号运行中的会话结束后重启云执行器，不会中断正在执行的轮次。",
   "cloudRunnerNoneWarning": "此账号尚未拥有云执行器。首次使用 Orbit Cloud 时会自动创建，届时即可调整规格。",
   "cloudRunnerSizeFormat": "{cores} / {memory}",
-
   "wikiDocsDialogTitle": "更新知识库文档 — {email}",
   "wikiDocsUpdateButton": "更新文档",
   "wikiDocsUpdatingToast": "正在更新 {title} 的文档",
@@ -544,14 +548,12 @@
   "wikiDocsSpaceProgress": "当前生效 v{version} · 已生成 {written} / {total, plural, one {1 篇文档} other {# 篇文档}}",
   "wikiDocsSpaceBuilding": "{progress} · 正在生成",
   "wikiDocsReasonPlaceholder": "原因，例如正在处理的支持请求",
-
   "tokensRevoked": "令牌已吊销",
   "tokensRevokedDetail": "{email} 的“{name}”已停止生效。",
   "tokensRevokeError": "无法吊销令牌",
   "tokensLoadError": "无法加载令牌：{error}",
   "tokensRevokeHint": "吊销令牌将立即生效，并记录为由管理员吊销。令牌原文永不展示，Orbit 仅保存其哈希值。",
   "tokensEmpty": "此用户没有访问令牌。",
-
   "mobileAdminRequired": "需要管理员权限。",
   "mobileGeneratedPasswordHeader": "已生成密码 — 请立即复制，仅显示这一次",
   "mobileNewUser": "新建用户",
@@ -561,7 +563,6 @@
   "mobileDeleteUser": "删除用户",
   "mobileDeleteUserDesc": "若服务器允许，此操作将永久移除该账号。",
   "mobileStrongPasswordHint": "创建后将生成并仅显示一次高强度密码。",
-
   "navDingTalkBots": "钉钉机器人",
   "dingtalkDesc": "允许每个账号连接各自的钉钉应用。",
   "dingtalkAllowLabel": "允许账号连接钉钉机器人",
@@ -572,5 +573,21 @@
   "usersDingTalkRemoved": "钉钉应用已移除。",
   "usersNoDingTalkApp": "此账号未连接钉钉应用。",
   "usersRemoveDingTalkTitle": "要移除 {email} 的钉钉应用吗？",
-  "usersRemoveDingTalkDesc": "Orbit 将断开此账号连接的钉钉应用，并清除其 Client ID、Client Secret 及所有者信息。该应用本身仍保留在钉钉开发者后台，之后仍可重新连接。"
+  "usersRemoveDingTalkDesc": "Orbit 将断开此账号连接的钉钉应用，并清除其 Client ID、Client Secret 及所有者信息。该应用本身仍保留在钉钉开发者后台，之后仍可重新连接。",
+  "userFeedbackUpdates": "发给 {name} 的进展",
+  "userFeedbackUpdatesNone": "还没有。",
+  "userFeedbackUpdateStatusAria": "状态",
+  "userFeedbackUpdateAria": "发给提交人的进展",
+  "userFeedbackUpdatePlaceholder": "写一条进展…",
+  "userFeedbackUpdateHint": "{name} 会看到每条进展。",
+  "userFeedbackStatusError": "状态修改失败",
+  "userFeedbackSendUpdate": "发送进展",
+  "userFeedbackUpdateSent": "进展已发送",
+  "userFeedbackUpdateError": "发送失败",
+  "userFeedbackYourAgent": "你的智能体",
+  "userFeedbackRead": "已读",
+  "userFeedbackUnread": "未读",
+  "userFeedbackDeleteUpdate": "删除这条进展",
+  "userFeedbackDeleteUpdateBody": "{name} 将不再看到它。状态保持不变。",
+  "userFeedbackDeleteUpdateError": "删除失败"
 }

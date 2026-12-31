@@ -136,7 +136,7 @@ function world(opts: { translation?: boolean; preferences?: Record<string, unkno
     updateManyAndReturn: async () => [],
   };
   const sessionRow = {
-    id: SESSION, ownerId: OWNER, status: RunStatus.RUNNING, runtimeSessionId: 'runtime-1', cancelRequestedAt: null,
+    id: SESSION, ownerId: OWNER, requestedById: OWNER, status: RunStatus.RUNNING, runtimeSessionId: 'runtime-1', cancelRequestedAt: null,
     runningBgShells: [], runningBgJobs: [], runningSubagents: [], coordinatorContextEpoch: 0,
     assignedRunnerId: RUNNER_ID, provider: AgentProvider.CLAUDE, providerBuiltin: true, workspaceId: null,
     sessionKind: 'ENGINE', taskId: null, retryAttempts: 0, codexAccount: null, claudeAccount: null,

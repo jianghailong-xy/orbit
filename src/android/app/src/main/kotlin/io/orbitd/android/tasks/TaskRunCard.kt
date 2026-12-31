@@ -154,14 +154,14 @@ object TaskRunCardLogic {
         from?.let { id -> task.objects("sessions").firstOrNull { ObjectId.same(it.text("id"), id) } }
 
     /** The status pill, carrying its reason: `Failed · check exited 1`, `Needs you · evidence r1`, or the page's own pill.
-     * Needs you draws amber, a queued pill's colour. */
+     * Needs you draws amber, a queued pill's colour; where another member answers, [waitsOn] names them in grey. */
     fun pill(task: JsonObject, state: TaskRunCardState?, run: JsonObject?, evidenceRevision: String?, now: Instant = Instant.now(),
-        l10n: OrbitL10n = ENGLISH_TASK_WORDS): TaskPill {
+        waitsOn: String? = null, l10n: OrbitL10n = ENGLISH_TASK_WORDS): TaskPill {
         val words = TaskRunCardWords(l10n)
         return when (state) {
             TaskRunCardState.FAILED -> TaskPill(PillKind.FAILED,
                 TaskStatusReason.failure(run)?.text(l10n)?.let(words::failed) ?: words.FAILED)
-            TaskRunCardState.NEEDS_YOU -> TaskPill(PillKind.QUEUED, evidenceRevision?.let(words::needsYouEvidence) ?: words.NEEDS_YOU)
+            TaskRunCardState.NEEDS_YOU -> if (waitsOn != null) TaskPill(PillKind.OPEN, waitsOn) else TaskPill(PillKind.QUEUED, evidenceRevision?.let(words::needsYouEvidence) ?: words.NEEDS_YOU)
             else -> TaskDetailLogic.headPill(task, now, l10n)
         }
     }

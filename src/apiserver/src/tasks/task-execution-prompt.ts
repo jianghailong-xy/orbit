@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { uuidToBase62 } from '@orbit/shared';
-import { branchName } from '../projects/project-criterion-landing';
+import { branchName, LIVE_BINDING_WHERE } from '../projects/project-criterion-landing';
 import type { TaskCompletionCriterionValue } from './task-completion-criterion';
 
 /**
@@ -10,7 +10,7 @@ import type { TaskCompletionCriterionValue } from './task-completion-criterion';
  */
 export const TASK_DELIVERY_SELECT = {
   codebases: {
-    where: { slot: 'primary' },
+    where: LIVE_BINDING_WHERE,
     select: {
       deliveryMode: true,
       integrationStartedAt: true,

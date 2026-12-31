@@ -30,6 +30,9 @@ object SessionFacts {
      * build does not know reads as itself and draws the plain Failed mark — never absent, which an older server's payload is. */
     fun failureReasonClass(o: JsonObject): String? =
         (o["failureReason"] as? JsonObject)?.let { (it["class"] as? JsonPrimitive)?.takeIf { p -> p.isString }?.contentOrNull }
+    /** The code beside that class: within AUTH it tells an account that needs action from a refused sign-in. */
+    fun failureReasonCode(o: JsonObject): String? =
+        (o["failureReason"] as? JsonObject)?.let { (it["code"] as? JsonPrimitive)?.takeIf { p -> p.isString }?.contentOrNull }
     fun released(o: JsonObject): Boolean? = (o["released"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
     fun workFinished(o: JsonObject): Boolean? = (o["workFinished"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
 

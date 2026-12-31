@@ -857,6 +857,21 @@ final class LandingPolicyTests: XCTestCase {
         XCTAssertFalse(approval.contains("approveLandingCandidate"), "The question card never calls the merge door")
     }
 
+    func testPolicyAgentSessionIsWatchableOnlyWhileThePlanIsUnwritten() throws {
+        func candidate(_ state: String, plan: String = "null") throws -> ProjectLandingCandidate {
+            try JSONDecoder().decode(ProjectLandingCandidate.self, from: Data(
+                #"{"id":"c","projectId":"p","state":"\#(state)","policySessionId":"psess-1","plan":\#(plan)}"#.utf8))
+        }
+        XCTAssertEqual(try candidate("PLANNING").planningSessionId, "psess-1")
+        XCTAssertNil(try candidate("PREPARING").planningSessionId)
+        XCTAssertNil(try candidate("PLANNING", plan: #"{"id":"plan-1","candidateId":"c"}"#).planningSessionId)
+
+        let receipt = try appSource("Views/LandingCandidateReceiptView.swift")
+        XCTAssertEqual(receipt.components(separatedBy: "policyAgentPlanningRow(sessionId)").count - 1, 2,
+                       "The full receipt and the iPhone's card both draw it")
+        XCTAssertTrue(receipt.contains("onLeave: { detailsOpen = false }"), "Opening a session closes Details")
+    }
+
     func testInlineCoordinatorChatAndFixCardAreWiredWithoutLegacyLandings() throws {
         let toolCards = try appSource("Views/Console/ToolCards.swift")
         XCTAssertTrue(toolCards.contains("InlineLandingCandidateCardView(call: landingCall, rowID: card.id)"))

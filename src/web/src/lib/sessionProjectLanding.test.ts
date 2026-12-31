@@ -104,11 +104,30 @@ describe('the project row states a landing between the coordinator working and i
     expect(row.target).toEqual({ kind: 'session', id: 'coordinator' });
   });
 
-  it('yields to a coordinator mid-turn, a held exception and anything waiting on you', () => {
+  it('comes before a held exception, whose age is not this landing’s, unless a merge conflict holds the job', () => {
+    const attention = { coordinatorItems: { count: 1, leadKind: 'INTEGRATION_CHECK_FAILED' as const, oldestWaitingSince: ago(8 * 1440), nextEscalationAt: null } };
+    const verifying = integration({ activeCandidate: {
+      candidateId: 'c1', state: 'VERIFYING', upstreamRef: 'main', taskCount: 2, startedAt: ago(38),
+      stepProgress: { completed: 4, total: 5 }, quiet: false, quietSeconds: null,
+    } });
+    const row = lineOf([coordinator()], project({ integration: verifying, attention }));
+    expect(row.line).toEqual({ text: 'Merge check · verifying (4/5) · 38m', tone: 'running' });
+    expect(row.target).toEqual({ kind: 'session', id: 'coordinator' });
+    const running = coordinator({ motion: 'spinner', line: { text: 'Running Edit…', tone: 'running' } });
+    expect(lineOf([running], project({ integration: verifying, attention })).line.text).toBe('Merge check · verifying (4/5) · 38m');
+    expect(lineOf([coordinator()], project({ integration: integration(), attention })).line.text).toBe('Merge to main · queued · 13m');
+    const blocked = { taskTitle: 'P5', kind: 'LAND_TASK' as const, phase: null, state: 'QUEUED' as const, startedAt: ago(13), heartbeatAt: null,
+      blockingReason: { code: 'WAITING_MAIN_SYNC' as const, summary: 'Waiting' } };
+    expect(lineOf([coordinator()], project({ integration: integration({ inFlight: blocked }), attention })).line.text).toBe('Checks failed · 8d');
+    expect(lineOf([coordinator()], project({ integration: { ...verifying, inFlight: blocked }, attention })).line.text)
+      .toBe('Merge check · verifying (4/5) · 38m');
+  });
+
+  it('yields to a coordinator mid-turn and anything waiting on you, and leaves an exception alone once nothing lands', () => {
     const running = coordinator({ motion: 'spinner', line: { text: 'Running Edit…', tone: 'running' } });
     expect(lineOf([running], project({ integration: integration() })).line.text).toBe('Running Edit…');
     const held = project({
-      integration: integration(),
+      integration: integration({ activeJobCount: 0, inFlight: undefined }),
       attention: { coordinatorItems: { count: 1, leadKind: 'INTEGRATION_CHECK_FAILED', oldestWaitingSince: ago(12), nextEscalationAt: null } },
     });
     expect(lineOf([coordinator()], held).line.text).toBe('Checks failed · 12m');

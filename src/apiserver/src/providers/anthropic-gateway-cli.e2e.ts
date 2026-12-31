@@ -153,7 +153,7 @@ before(async () => {
         },
         session: {
           status: 'RUNNING', ownerId: USER, provider: SLUG, engine: 'claude', model: MODEL, completedAt: null,
-          deletedAt: null, cancelRequestedAt: null, endReason: null, owner: { disabledAt: null },
+          deletedAt: null, cancelRequestedAt: null, endReason: null, owner: { user: { disabledAt: null } },
         },
       },
     },

@@ -750,7 +750,8 @@ const cases = {
   const before = descriptors();
   await cases[process.env.CASE]();
   const held = descriptors();
-  for (let round = 0; round < 40; round += 1) {
+  // At least 40 rounds, for a descriptor that must stay; one that must close is waited for up to 1000.
+  for (let round = 0; round < 40 || (kept === undefined && descriptors() > before && round < 1000); round += 1) {
     globalThis.gc();
     await sleep(5);
   }

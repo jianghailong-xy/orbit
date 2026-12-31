@@ -1,0 +1,17 @@
+[Unit]
+Description=Send k3s backups that still wait for Ceph
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/k3s-ceph-backup --upload
+RuntimeDirectory=k3s-ceph-backup-upload
+RuntimeDirectoryMode=0700
+Environment=K3SBK_TMP=/run/k3s-ceph-backup-upload
+TimeoutStartSec=1h
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+ProtectSystem=full
+PrivateTmp=yes

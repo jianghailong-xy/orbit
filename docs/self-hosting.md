@@ -475,6 +475,7 @@ and the store ones `ORBIT_DRIVE_STORE_QUOTA_BYTES`. No label names an account, a
 | `orbit_sandboxes{state}` | Orbit Cloud sandboxes by state (`resolving` to `purged`; `other` is a state this version does not know). |
 | `orbit_sandbox_reserved{resource}` | What all sandboxes hold together: `cpu` (cores), `memory`, `ephemeral_storage` and `disk` (bytes), `pods` and `attachments`. Orbit keeps no total for them: that is the sandbox namespace's ResourceQuota, which Orbit does not read, so compare this with the quota you set. A sandbox queued for room holds no compute, and its compute is left out. |
 | `orbit_sandbox_account_limit{kind}`, `orbit_sandbox_accounts_at_limit{kind}` | The per-account limit Orbit enforces: the most sandboxes one account may have `kept` (1000, running and stopped together), and how many accounts are at it. An account at the kept limit recycles its oldest stopped sandbox on create (and refuses `SANDBOX_KEPT_LIMIT` only if all 1000 are running or queued). |
+| `orbit_sandbox_recycled_youngest_age_seconds` | Of the stopped sandboxes deleted in the last 24 hours to make room for new ones, how long the most recently stopped one had been stopped. No sample with none deleted. Stopped sandboxes are kept for 30 days when there is room; a low figure says the storage quota is too small. |
 | `orbit_sandbox_queue_length{kind, cause}` | Sandboxes queued for room now, `create` and `wake`, by `cause`: `quota` (the quota refused them), `scheduler` (the quota admitted their Pod, and for 30 seconds no node had room for it) or `behind` (behind an earlier request, with no refusal of their own). A queued create or wake waits until room frees or it is stopped: there is no time limit. |
 | `orbit_sandbox_queue_oldest_wait_seconds` | How long ago the earliest queued request was asked for; 0 with none queued. One that stays above 20 minutes is the sign of too little room: with cause `quota` the quota is too small; with cause `scheduler` the node is fuller than the quota allows for. |
 | `orbit_sandbox_queue_requested{resource}` | What the queued sandboxes ask for together: `cpu` (cores) and `memory` (bytes). |
@@ -845,7 +846,7 @@ docker compose exec grafana grafana cli admin reset-admin-password "$GRAFANA_ADM
 | Edge | The web gateway: whether it is read, requests per second, answers by status class and the 5xx ratio, and its connections; NATS: connections, messages, slow consumers and memory; the database proxy: healthy servers, sessions, traffic and failures; the [image registry](#the-image-registry): whether it is read, requests by method and status, latency, space used and free, and pushed and pulled manifests. The NATS and proxy panels are empty without the [runner link](#runner-link) or the [database proxy](postgres-standby.md#database-proxy), the registry's without a registry target. |
 | Ceph | Health and the active health checks; OSDs up and in; raw and per-pool usage and what each pool can still take; client throughput and operations; OSD apply and commit latency. Empty without a [ceph target](#ceph). |
 | Kubernetes | Are the cluster's metrics targets up and its nodes Ready; Pods by phase and namespace; container restarts; how full each mounted volume claim is; each ResourceQuota against its limit; node conditions; CPU and memory by namespace. Empty without [Kubernetes targets](#kubernetes). |
-| Orbit capacity | How full each limit is ([the capacity gauges](#capacity-metrics)): the managed runner pool by resource, the runners' storage pool and volumes, sandboxes by state and what they hold, the sandbox quota `sandbox-budget` (storage and volume claims used against their hard limits over time) and the sandboxes queued for room, the files and Drive store against its quota, and the Drive accounts near or at their quota. A panel is empty where the deployment has no such limit. |
+| Orbit capacity | How full each limit is ([the capacity gauges](#capacity-metrics)): the managed runner pool by resource, the runners' storage pool and volumes, sandboxes by state and what they hold, the sandbox quota `sandbox-budget` (storage used against its hard limit over time), the volume claims held and the sandboxes queued for room, the files and Drive store against its quota, and the Drive accounts near or at their quota. A panel is empty where the deployment has no such limit. |
 | Orbit Cloud runners | [Managed runners](#managed-runners) on Kubernetes: how many are awake and asleep; what the budget still admits; the CPU and memory they use against what they reserve, together and by runner; how full each awake runner's volume is, and the storage pool. Its budget panels are empty without managed runners, the others without [Kubernetes targets](#kubernetes). |
 | Orbit sandboxes | Why a sandbox waits: every resource of the sandbox quota `sandbox-budget` against its hard limit, and what it still admits; sandboxes by state; the queue by cause, its oldest wait and how requests leave it; the sandbox Pods by node, with what each reserves. It shows reservations, not measured use. Empty without [Kubernetes targets](#kubernetes) or sandboxes. |
 | Orbit Hosted apps | Which hosted apps run and are ready, their CPU, memory and volumes, their quota `service-budget`, and the edge that serves them. The apps' own traffic is not measured. Empty without [Kubernetes targets](#kubernetes). |
@@ -885,6 +886,7 @@ editable from its UI; to change a threshold, edit `rules.yml` and restart `grafa
 | Work queued with no runner online | Sessions are queued, no runner is `online`, and the gauges could be read. | 10 min |
 | Disk over 85% | A filesystem on any monitored machine (tmpfs, overlay and the like left out) is over 85% full and has less than 50 GiB free, so a very large disk with room to spare does not alert. Each machine and mount point alerts on its own. | 5 min |
 | Cluster database disk below 200 GiB free | A filesystem mounted at `/mnt/develop`, where the k3s server keeps its datastore ([K3s deployment](managed-runner-k3s-xfs-deployment.md)), has less than 200 GiB free. No machine with that mount means no data, which is OK. | 5 min |
+| Cluster database backup missing or old | The newest checked backup of the k3s datastore ([K3s backup and restore](k3s-backup-restore.md)) is over 30 hours old, or a machine with a filesystem at `/mnt/develop` reports no such backup at all. Critical. No machine with that mount means no data, which is OK. | 15 min |
 | Base backup older than its interval | The newest base backup is older than `ORBIT_BASE_BACKUP_INTERVAL` plus an hour. | 10 min |
 | WAL archiving failing | `pg_stat_archiver`'s last failure is newer than its last success. | 5 min |
 | Off-host backup mirror failing | A poll's off-host copy failed in the last hour. | at once |
@@ -910,10 +912,12 @@ editable from its UI; to change a threshold, edit `rules.yml` and restart `grafa
 | Pod stuck Pending | A Pod has not left `Pending`: it cannot be scheduled, pull its image or attach its volume. | 10 min |
 | Pod failed | A Pod is in the `Failed` phase. It fires until the Pod is deleted. | 5 min |
 | Volume claim over 85% | A mounted PersistentVolumeClaim is over 85% full and has less than 10 GiB free. | 5 min |
-| ResourceQuota over 90% | More than 90% of a resource of a ResourceQuota is used. One alert for each resource. The volume claims of `sandbox-budget` are left out: when they run out, Orbit deletes the oldest stopped sandboxes to make room. | 15 min |
-| Sandbox storage quota over 80% | The volumes of Orbit Cloud sandboxes request more than 80% of `requests.storage` in the ResourceQuota `sandbox-budget` (namespace `orbit-cloud-sandboxes`). At 100% every new sandbox queues for room. The volumes are thin Ceph RBD images, so a quota can promise more than Ceph holds: read it beside "Ceph pool over 80%" before raising it. | 15 min |
-| Sandbox storage quota over 95% | The same, over 95%. Critical. | 5 min |
-| Sandboxes queued for room over 10 minutes | `orbit_sandbox_queue_oldest_wait_seconds` is over 600: a sandbox create or wake has waited for room for more than 10 minutes. The capacity dashboard's queue panels say how many wait and why. Critical. | 1 min |
+| ResourceQuota over 90% | More than 90% of a resource of a ResourceQuota is used. One alert for each resource. The volume storage of `sandbox-budget` is left out: when it is full, Orbit deletes the sandboxes stopped the longest to make room, which the next two rules watch. | 15 min |
+| Stopped sandboxes deleted within 7 days | `orbit_sandbox_recycled_youngest_age_seconds` is under 7 days: in the last 24 hours a sandbox stopped for less than that was deleted to make room. Raise `requests.storage` of the ResourceQuota `sandbox-budget` (namespace `orbit-cloud-sandboxes`). The volumes are thin Ceph RBD images, so a quota can promise more than Ceph holds: read it beside "Ceph pool over 80%" first. | 5 min |
+| Stopped sandboxes deleted within 3 days | The same, under 3 days. Critical. | 5 min |
+| Sandboxes queued for room over 10 minutes | `orbit_sandbox_queue_oldest_wait_seconds` is over 600: a sandbox create or wake has waited for room for more than 10 minutes. The capacity dashboard's queue panels say how many wait and why. | 1 min |
+| Sandboxes queued for room over 60 minutes | The same, over 3600. Critical. | 1 min |
+| More than 10 sandboxes queued for room | `orbit_sandbox_queue_length` over all causes is over 10. | 15 min |
 | Kubernetes node not ready or under pressure | A node is not `Ready`, or reports `MemoryPressure` or `DiskPressure`. | 5 min |
 | Kubernetes metrics unreachable | A configured kube-state-metrics or kubelet target does not answer. | 5 min |
 | Image registry metrics unreachable | A configured [registry target](#the-image-registry) does not answer. | 5 min |
@@ -929,10 +933,9 @@ apiserver's own checks.
 
 The standby, Ceph, registry and capacity rules treat no data as OK, so a deployment with no such target never raises them: with no
 standby, ceph or registry target, managed runners off, or no store quota set, their gauges are not served and the rule stays quiet. No
-rule compares `orbit_sandbox_reserved` with a total, because Orbit does not know it; the sandbox quota rules read the
-ResourceQuota `sandbox-budget` from kube-state-metrics instead, and with no such quota they stay quiet. The sandbox
-storage rules overlap "ResourceQuota over 90%", which covers every quota but the sandboxes' volume claims; they add the early warning
-and the page.
+rule compares `orbit_sandbox_reserved` with a total, because Orbit does not know it; "ResourceQuota over 90%" reads the
+ResourceQuota `sandbox-budget` from kube-state-metrics instead, and with no such quota it stays quiet. It leaves out that quota's
+volume storage, which is full in normal use.
 
 A rule that cannot read Prometheus raises a "DatasourceError" alert of its own, so a broken Prometheus is not silent.
 

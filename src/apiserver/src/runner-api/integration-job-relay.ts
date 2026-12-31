@@ -1,3 +1,4 @@
+import { runnerAccountsSql } from '../runners/added-runner';
 import { HttpException, Injectable, Logger, Optional } from '@nestjs/common';
 import { CreatorType, Prisma } from '@prisma/client';
 import {
@@ -33,10 +34,13 @@ import {
   candidateIdOfOpenItem,
   createNextCandidateGenerationAfterStageInTx,
 } from '../projects/landing-fix-handoff';
+import { canPushAsMe } from '../github/landing-person';
+import { assertInCharge } from '../auth/work-decisions';
 import { baselineHoldSql } from '../projects/baseline-hold';
 import {
   SOURCE_RUNNER_FIRST_MS,
   jobCheckoutSql,
+  jobRunnersSql,
   jobWorkspaceIdSql,
   sourceRunnerFreeSql,
 } from '../projects/integration-job-runners';
@@ -339,6 +343,7 @@ interface HeldClaim {
   id: string;
   /** The account the job belongs to: J12's unknown-push list is that account's own queue. */
   ownerId: string;
+  projectId: string;
   kind: string;
   claimGeneration: bigint;
   targetRef: string;
@@ -377,9 +382,8 @@ interface HeldClaim {
   openPullRequestHeadSha?: string | null;
   openPullRequestHeadRef?: string | null;
   pullRequestOpen?: boolean | null;
-  /** §3 rule 4: the workspace's landing setting, and whether the owner's GitHub connection is live. */
+  /** §3 rule 4: the workspace's landing setting. */
   workspaceLandingMode?: string | null;
-  ownerGithubConnected?: boolean | null;
 }
 
 /** The row the claim statement returns: the claim it made, and what the row was before it. */
@@ -423,6 +427,7 @@ export async function dispatchIntegrationJobs(
   if (!heartbeat.capabilities?.includes(INTEGRATION_JOB_CLAIM)) return [];
   // docs/design/protected-branch-landing.md §3, §9 item 7: how this process's landings may reach a protected branch.
   const landing: LandingHandOut = {
+    runnerId: heartbeat.runnerId,
     runnerDeclares: heartbeat.capabilities?.includes(INTEGRATION_PULL_REQUEST_CAPABILITY) === true,
     pushAsMeDeclared: heartbeat.capabilities?.includes(PUSH_AS_ME_CAPABILITY) === true,
     fastCarryDeclared: heartbeat.capabilities?.includes(LANDING_FAST_CARRY_CAPABILITY) === true,
@@ -869,6 +874,7 @@ async function readCandidateCommandFields(
 
 /** What a hand-out knows about the process it hands to, for §3. */
 interface LandingHandOut {
+  runnerId: string;
   /** The process declared `integration-pull-request/v1`. */
   runnerDeclares: boolean;
   /** The process declared `push-as-me/v1`: it asks for the owner's token at the push boundary (§5.2). */
@@ -922,7 +928,7 @@ async function landingModeAtHandOut(
     pushAsMe: landing.pushAsMeDeclared === true
       && row.progressProtocol === INTEGRATION_PROGRESS_V2_PROTOCOL
       && row.workspaceLandingMode === 'PUSH_AS_ME'
-      && row.ownerGithubConnected === true,
+      && await canPushAsMe(prisma, row.ownerId, { projectId: row.projectId }, landing.runnerId),
   });
   const recorded = await prisma.projectIntegrationJob.updateMany({
     where: { id: row.id, state: 'RUNNING', claimGeneration: row.claimGeneration },
@@ -986,7 +992,7 @@ async function unresolvedUnknownPushes(
  *
  * WHERE IT RUNS (docs/design/parallel-landing-queue.md §3.4): in its source session's own checkout, on
  * that session's runner — or, for PREPARE_CANDIDATE and LAND_CANDIDATE on a REMOTE codebase, in any
- * ready checkout of the repository on any runner of the job's owner (`jobCheckoutSql`). The source
+ * ready checkout of the repository on any runner that takes the job (`jobCheckoutSql`, `jobRunnersSql`). The source
  * session's own runner goes first while it would take the job now, for SOURCE_RUNNER_FIRST_MS, and a
  * silent claim of either kind may be taken over from another runner. The checkout it was claimed for is
  * written on the row (`claimed_work_dir`), so the claim handed out again (J-T3a) runs in the same one while
@@ -1043,6 +1049,8 @@ async function claimOne(
               OR (${runsSandboxSteps}::boolean
                   AND NOT (c."created_at" > now() - (${SOURCE_RUNNER_FIRST_MS}::int * interval '1 millisecond')
                            AND ${sourceRunnerFreeSql('s')})))
+         -- A member's own runner lands their work for the team, and other members' once it is open (added-runner.ts).
+         AND ${runnerId}::uuid IN ${jobRunnersSql('c', 's')}
          AND NOT (c."serial_key" = ANY(${alreadyTaken}::text[]))
          -- J-T1a / §2.6 / §3.4: a job whose subject is work is not judged while that work can still
          -- move. The runner commits a worktree when it FINISHES the session (SR13), so a branch
@@ -1264,6 +1272,7 @@ async function claimOne(
 const HELD_CLAIM_COLUMNS = Prisma.sql`
       j."id" AS "id",
       j."owner_id" AS "ownerId",
+      j."project_id" AS "projectId",
       j."kind" AS "kind",
       j."claim_generation" AS "claimGeneration",
       j."target_ref" AS "targetRef",
@@ -1312,11 +1321,9 @@ const HELD_CLAIM_COLUMNS = Prisma.sql`
         LIMIT 1) AS "openPullRequestHeadRef",
       EXISTS (SELECT 1 FROM "github_pull_request" pr
         WHERE pr."landing_id" = j."landing_id" AND pr."state" IN ('OPENING', 'OPEN')) AS "pullRequestOpen",
-      -- §3 rule 4: the owner chose Push as me for this workspace, and their GitHub connection is one GitHub still
-      -- takes (a refused token or a spent refresh token stamps both expiries to the moment it was seen).
-      w."landing_mode" AS "workspaceLandingMode",
-      EXISTS (SELECT 1 FROM "github_connection" c
-        WHERE c."owner_id" = j."owner_id" AND c."refresh_expires_at" > now()) AS "ownerGithubConnected"`;
+      -- §3 rule 4: whether the owner chose Push as me for this workspace. Whether the one it would push as is still
+      -- connected to GitHub is read at the hand-out (github/landing-person.ts).
+      w."landing_mode" AS "workspaceLandingMode"`;
 
 /**
  * The claims this process holds and has gone silent on, to be handed to it again under the claim
@@ -1442,7 +1449,7 @@ async function claimObservation(
         CROSS JOIN LATERAL ${observationSourcesSql('c')} sources
         CROSS JOIN LATERAL ${observationWorkspaceSql(runnerId, 'c', 'cb', 'sources')} checkout
        WHERE c."kind" = 'OBSERVE_LANDING'
-         AND c."owner_id" = (SELECT claimant."owner_id" FROM "runner" claimant WHERE claimant."id" = ${runnerId}::uuid)
+         AND c."owner_id" IN ${runnerAccountsSql(Prisma.sql`${runnerId}::uuid`)}
          AND NOT (c."serial_key" = ANY(${alreadyTaken}::text[]))
          AND (cb."ref_authority" <> 'RUNNER_LOCAL' OR cb."authority_runner_id" = ${runnerId}::uuid)
          AND (cb."ref_authority" = 'RUNNER_LOCAL'
@@ -1802,6 +1809,8 @@ export interface IntegrationJobPlatformEnd {
   by: 'owner' | 'coordinator';
   /** The acting session the runner door names; checked against the project's coordinator pointer. */
   sessionId?: string;
+  /** Who pressed on the owner's door. */
+  userId?: string;
   /** The coordinator's explanation, kept on `error_detail`; the owner's door carries none. */
   reason?: string;
 }
@@ -4498,7 +4507,7 @@ interface ResultHandedTo { itemId: string; assignee: 'COORDINATOR' | 'OWNER'; it
 function leaseItemResolver(platformEnd: IntegrationJobPlatformEnd | undefined, ownerId: string): Parameters<typeof resolveLeaseExpiredItems>[2] {
   if (!platformEnd) return { resolvedBy: 'PLATFORM' };
   return platformEnd.by === 'owner'
-    ? { resolvedBy: 'USER', resolvedByUserId: ownerId }
+    ? { resolvedBy: 'USER', resolvedByUserId: platformEnd.userId ?? ownerId }
     : { resolvedBy: 'COORDINATOR', resolvedBySessionId: platformEnd.sessionId ?? null };
 }
 
@@ -4694,7 +4703,7 @@ async function appendResultEvents(
       actor: {
         type: by,
         sessionId: input.platformEnd.sessionId ?? null,
-        userId: by === 'OWNER' ? job.ownerId : null,
+        userId: by === 'OWNER' ? input.platformEnd.userId ?? job.ownerId : null,
       },
       reason: input.platformEnd.reason ?? null,
       data: {
@@ -4781,11 +4790,15 @@ export async function abandonIntegrationJob(
     by: 'owner' | 'coordinator';
     /** The coordinator's acting session, checked against the project's current one. */
     sessionId?: string;
+    /** Who pressed on the owner's door: in a team, only the project's person in charge may. */
+    userId?: string;
     /** The coordinator's explanation, kept on `error_detail`; the owner's door carries none. */
     reason?: string;
   },
   onRetry?: Parameters<typeof withTransactionRetry>[2],
 ): Promise<{ abandoned: AbandonedIntegrationJob; after: IntegrationResultAftermath | null }> {
+  const pressedBy = input.by === 'owner' ? input.userId ?? input.ownerId : null;
+  if (pressedBy) await assertInCharge(prisma, input.ownerId, pressedBy, { projectId: input.projectId });
   const applied = await applyIntegrationJobResult(prisma, {
     jobId: input.jobId,
     projectId: input.projectId,
@@ -4796,6 +4809,7 @@ export async function abandonIntegrationJob(
   }, onRetry, {
     by: input.by,
     ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+    ...(pressedBy ? { userId: pressedBy } : {}),
     ...(input.reason ? { reason: input.reason } : {}),
   });
   // The row is terminal and immutable now (J4), so this read is a fact, not a race.

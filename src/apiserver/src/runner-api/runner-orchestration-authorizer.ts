@@ -4,6 +4,7 @@ import { JwtService } from '@nestjs/jwt';
 import { Runner } from '@prisma/client';
 import { createHmac } from 'node:crypto';
 import { sessionRefusal } from '../sessions/session-recovery';
+import { preferencesHolderOf, WORK_PREFERENCES } from '../auth/work-people';
 import { orchestrationEnabled } from '../common/orchestration-switch';
 import { heldFilter } from '../common/session-release';
 import { PrismaService } from '../prisma/prisma.service';
@@ -76,12 +77,12 @@ export class RunnerOrchestrationAuthorizer {
     );
   }
 
-  /** Reissue only while the authenticated runner still owns an eligible live session. */
+  /** Reissue only while the authenticated runner still runs an eligible live session. */
   async reissue(
     runner: Pick<Runner, 'id' | 'ownerId'>,
     sessionId: string,
   ): Promise<string> {
-    await this.assertLiveOrchestrationSession(runner, sessionId);
+    await this.assertLiveOrchestrationSession({ id: runner.id }, sessionId);
     return this.issue(runner.id, sessionId);
   }
 
@@ -130,7 +131,7 @@ export class RunnerOrchestrationAuthorizer {
   }
 
   private async assertLiveOrchestrationSession(
-    runner: Pick<Runner, 'id' | 'ownerId'>,
+    runner: { id: string; ownerId?: string },
     sessionId: string,
   ): Promise<string> {
     const session = await this.prisma.session.findFirst({
@@ -143,7 +144,7 @@ export class RunnerOrchestrationAuthorizer {
         ...heldFilter(),
         workspace: { deletedAt: null },
       },
-      select: { id: true, owner: { select: { preferences: true } } },
+      select: { id: true, ...WORK_PREFERENCES },
     });
     // One message for both, as always; the code tells them apart. A caller that is no longer a live
     // session of this runner has nothing left to drive and stops. Orchestration switched off is the
@@ -154,7 +155,7 @@ export class RunnerOrchestrationAuthorizer {
         extra: { sessionId },
       });
     }
-    if (!orchestrationEnabled(session.owner)) {
+    if (!orchestrationEnabled(preferencesHolderOf(session))) {
       throw sessionRefusal('ORCHESTRATION_DISABLED', 'orchestration is not enabled for this session', {
         resources: [{ type: 'SESSION', id: sessionId }],
         extra: { sessionId },

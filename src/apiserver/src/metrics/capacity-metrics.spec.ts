@@ -45,7 +45,7 @@ const POOL_ROW = {
 const SANDBOX_ROW = {
   states: { RUNNING: 3, STOPPED: 4, PURGED: 9, FAILED: 1, QUEUED: 3 },
   cpu_millis: 2_500, memory_mib: 6_144, ephemeral_mib: 3_072, pods: 3, attachments: 3, disk_gib: 70,
-  accounts_kept: 2,
+  accounts_kept: 2, recycled_youngest_seconds: 356_400.5,
   queued: { create: { quota: 1, scheduler: 1, behind: 0 }, wake: { quota: 0, scheduler: 0, behind: 1 } }, oldest_wait_seconds: 754.5, queued_cpu_millis: 5_500, queued_memory_mib: 22_528,
 };
 /** The QUEUE_ENDED lines: nine requests ran, after waits counted at or under each of the twelve bounds. */
@@ -102,6 +102,7 @@ const POOL_FAMILIES = [
 ];
 const SANDBOX_FAMILIES = [
   'orbit_sandboxes', 'orbit_sandbox_reserved', 'orbit_sandbox_account_limit', 'orbit_sandbox_accounts_at_limit',
+  'orbit_sandbox_recycled_youngest_age_seconds',
   'orbit_sandbox_queue_length', 'orbit_sandbox_queue_oldest_wait_seconds', 'orbit_sandbox_queue_requested',
   'orbit_sandbox_queue_wait_seconds', 'orbit_sandbox_queue_ended_total',
 ];
@@ -112,7 +113,7 @@ const DRIVE_FAMILIES = ['orbit_drive_accounts_at_quota', 'orbit_drive_account_ma
 const MAX_SERIES =
   1 // up
   + 1 + POOL_RESOURCES.length * 2 + POOL_RATIO_RESOURCES.length + 4
-  + SANDBOX_STATES.length + SANDBOX_RESOURCES.length + SANDBOX_LIMIT_KINDS.length * 2
+  + SANDBOX_STATES.length + SANDBOX_RESOURCES.length + SANDBOX_LIMIT_KINDS.length * 2 + 1
   + SANDBOX_QUEUE_KINDS.length * SANDBOX_QUEUE_CAUSES.length + 1 + SANDBOX_QUEUE_RESOURCES.length + (SANDBOX_QUEUE_WAIT_BUCKETS.length + 3) + SANDBOX_QUEUE_OUTCOMES.length
   + 2
   + DRIVE_QUOTA_PERCENTS.length + 1;
@@ -163,6 +164,14 @@ test('sandboxes: every state of the schema, what they hold in base units, and th
   assert.match(body, /^orbit_sandbox_account_limit\{kind="kept"\} 1000$/m);
   assert.match(body, /^orbit_sandbox_accounts_at_limit\{kind="kept"\} 2$/m);
   assert.doesNotMatch(body, /kind="running"/);
+});
+
+test('the youngest sandbox deleted for room: its age in seconds, and no sample with none, so that no alert reads 0', async () => {
+  resetCapacityGauges();
+  assert.match(await renderCapacityMetrics(asReader(database()), EVERYTHING), /^orbit_sandbox_recycled_youngest_age_seconds 356400\.5$/m);
+  resetCapacityGauges();
+  const none = await renderCapacityMetrics(asReader(database({ sandboxRow: { ...SANDBOX_ROW, recycled_youngest_seconds: null } })), EVERYTHING);
+  assert.deepEqual(samplesOf(none).filter((line) => line.startsWith('orbit_sandbox_recycled')), []);
 });
 
 test('the sandbox queue: every series of the design, in seconds, cores and bytes, with the histogram\'s buckets', async () => {
@@ -271,7 +280,7 @@ test('the label space is capped by the code: rows of any shape add no series and
   const db = database({ sandboxRow: { ...SANDBOX_ROW, states: { ...strange, RUNNING: 3 } } });
   const samples = samplesOf(await renderCapacityMetrics(asReader(db), EVERYTHING));
   assert.equal(samples.length, MAX_SERIES, 'exactly the series the closed sets allow');
-  assert.equal(MAX_SERIES, 80);
+  assert.equal(MAX_SERIES, 81);
   const series = /^orbit_[a-z0-9_]+(?:\{([^}]*)\})? [0-9.e+]+$/;
   const label = /^(resource|state|kind|cause|percent|le|outcome)="([A-Za-z0-9_+]+)"$/;
   const allowed: Record<string, readonly string[]> = {

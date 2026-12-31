@@ -11,6 +11,8 @@ import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.net.ApiRequest
 import io.orbitd.android.core.net.HttpMethod
 import io.orbitd.android.core.protocol.Wire
+import io.orbitd.android.core.teams.CardDecider
+import io.orbitd.android.core.teams.TeamAccounts
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -101,6 +103,8 @@ data class OwnerRequest(
     /** The agent-written fields in the owner's language (Settings › Translation; `OwnerCardTranslation`); absent until translated. */
     val translation: JsonElement? = null,
     val createdAt: String,
+    /** In a team, the member the request answers to. */
+    val decider: CardDecider? = null,
 ) {
     val pending get() = state == OwnerRequests.PENDING
 }
@@ -514,16 +518,24 @@ object OwnerRequests {
         }
     }
 
-    fun endedBy(request: OwnerRequest, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? = when {
+    /** "by Mei": the member who ended it, where that is not the reader. [reader] is null in a person's own account, where every answer is
+     * theirs. */
+    fun byAnother(request: OwnerRequest, reader: TeamAccounts.Reader?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? {
+        val id = request.resolvedByUserId
+        if (request.state == "EXPIRED" || id == null) return null
+        return reader?.decidedBy(id, l10n)?.let { l10n.t(Sessions.ownerRequestByMember, mapOf("name" to it)) }
+    }
+
+    fun endedBy(request: OwnerRequest, reader: TeamAccounts.Reader?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? = when {
         request.state == "EXPIRED" -> null
-        request.resolvedByUserId != null -> l10n.t(Sessions.ownerRequestByYou)
+        request.resolvedByUserId != null -> byAnother(request, reader, l10n) ?: l10n.t(Sessions.ownerRequestByYou)
         else -> l10n.t(Sessions.ownerRequestBySession)
     }
 
     /** "by you · 16:00 · via Android" — who, when and from which device. */
-    fun byLine(request: OwnerRequest, now: Instant, zone: ZoneId = ZoneId.systemDefault(),
+    fun byLine(request: OwnerRequest, reader: TeamAccounts.Reader?, now: Instant, zone: ZoneId = ZoneId.systemDefault(),
         l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String =
-        listOfNotNull(endedBy(request, l10n), request.resolvedAt?.let { OwnerReview.receiptTime(it, now, zone) },
+        listOfNotNull(endedBy(request, reader, l10n), request.resolvedAt?.let { OwnerReview.receiptTime(it, now, zone) },
             device(request.resolvedClient, l10n)?.let { l10n.t(Sessions.ownerRequestVia, mapOf("device" to it)) }).joinToString(" · ")
 
     fun device(client: String?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? =
@@ -549,9 +561,10 @@ object OwnerRequests {
         return grant.endReason == "RUNNER_DELETED" || !grant.removalNote.isNullOrBlank()
     }
 
-    /** Where a delivered key stands now (design §6): in, being removed, or gone and why. */
+    /** Where a delivered key stands now (design §6): in, being removed, or gone and why. The grant keeps nobody's name, so a team's
+     * [reader] is told a member revoked it. */
     fun grantLine(grant: OwnerRequestSecretGrant, runner: String, now: Instant, zone: ZoneId = ZoneId.systemDefault(),
-        l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? {
+        l10n: OrbitL10n = OrbitL10n(UiLanguage.EN), reader: TeamAccounts.Reader? = null): String? {
         fun at(iso: String?) = iso?.let { OwnerReview.receiptTime(it, now, zone) }.orEmpty()
         return when (grant.state) {
             "ACTIVE" -> l10n.t(if ((grant.keyCount ?: 1) > 1) Sessions.ownerRequestGrantKeysIn else Sessions.ownerRequestGrantKeyIn,
@@ -563,7 +576,9 @@ object OwnerRequests {
                 val note = grant.removalNote
                 if (note != null && note.startsWith("Removal unconfirmed")) note
                 else {
-                    val why = l10n.t(grant.endReason?.let(grantEndings::get) ?: Sessions.ownerRequestGrantRemoved)
+                    val why = reader?.takeIf { grant.endReason == "REVOKED" }?.decidedBy(null, l10n)
+                        ?.let { l10n.t(Sessions.ownerRequestGrantRevokedByMember, mapOf("name" to it)) }
+                        ?: l10n.t(grant.endReason?.let(grantEndings::get) ?: Sessions.ownerRequestGrantRemoved)
                     if (!note.isNullOrEmpty()) l10n.t(Sessions.ownerRequestGrantRemovedNote, mapOf("reason" to why, "note" to note)) else why
                 }
             }

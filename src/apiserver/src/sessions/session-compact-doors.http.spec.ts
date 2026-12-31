@@ -8,6 +8,7 @@ import { JwtService } from '@nestjs/jwt';
 
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PAT_PREFIX, type PatGrant, PatService } from '../auth/pat.service';
+import { viewerFrom, type WorkReader } from '../auth/work-visibility';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { RunnerSessionsController } from '../runner-api/runner-sessions.controller';
@@ -50,7 +51,9 @@ const refuse = (name: string) => () => {
 };
 
 const sessions = {
-  listForOrchestration: async (ownerId: string, filters: { status?: string; parentSessionId?: string }) => {
+  listForOrchestration: async (reader: WorkReader, filters: { status?: string; parentSessionId?: string }) => {
+    const { ownerId, people } = viewerFrom(reader);
+    assert.deepEqual(people, [ownerId], 'as the person whose own account it is');
     asked.push(`list ${ownerId} ${filters.status} ${filters.parentSessionId}`);
     return compactRows;
   },

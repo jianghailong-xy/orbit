@@ -38,6 +38,8 @@ data class PushPayload(
     val conditionId: String? = null,
     /** `account-needs-action`: the account_health row Check again takes. A key or pool login names no runner. */
     val accountHealthId: String? = null,
+    /** The account the alert is of, where the person is in more than one: a team, or their own by its id. */
+    val accountId: String? = null,
 ) {
     val isOwnerItem get() = kind in ownerItemKinds
     val isReminder get() = kind == "approval" || isOwnerItem
@@ -153,7 +155,8 @@ data class PushMessage(
                 id("taskID"), id("recordID"), id("runnerID"), string("engine"), id("watchID"),
                 number("generation"), id("wikiSpaceID"), ownerRequestId = id("ownerRequestID"), ownerRequestKind = string("ownerRequestKind"),
                 handoffId = id("handoffID"), scheduleId = id("scheduleID"),
-                scheduleKind = string("scheduleKind"), conditionId = id("conditionID"), accountHealthId = string("accountHealthID"))
+                scheduleKind = string("scheduleKind"), conditionId = id("conditionID"), accountHealthId = string("accountHealthID"),
+                accountId = id("accountID"))
             if (type == PushType.ALERT) {
                 require(!payload.title.isNullOrBlank() && payload.body != null && payload.kind in kinds)
                 when (payload.kind) {

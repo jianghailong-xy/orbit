@@ -40,6 +40,7 @@ struct MacProjectsPage: View {
                 .padding(.bottom, 24)
             }
         }
+        .environment(\.workScope, store.workScope)
         .task { await store.load() }
         // A search is over every project: it reads All projects.
         .onChange(of: query) { if !query.isEmpty { tab = .all } }
@@ -87,6 +88,7 @@ struct MacProjectsPage: View {
                         tabs.padding(.leading, 14)
                     }
                     Spacer(minLength: 12)
+                    PageAccountChip()
                     Button(l10n.t(history == nil ? OrbitL10n.Projects.projectHistory : OrbitL10n.Projects.projectOpenProjects)) { history = history == nil ? .done : nil }
                         .buttonStyle(MacWebButtonStyle(kind: .text))
                     Button(action: newProject) {
@@ -98,6 +100,7 @@ struct MacProjectsPage: View {
                 .frame(height: MacChromeLayout.panelHeaderHeight)
                 .padding(.vertical, -(MacChromeLayout.panelHeaderHeight - 32) / 2)
                 .padding(.top, 25 + 5)
+                ProjectScopeBar(store: store)
                 MacSearchField(prompt: l10n.t(OrbitL10n.Projects.projectSearchPlaceholder), text: $query)
             }
             if !showsBrief {
@@ -122,7 +125,7 @@ struct MacProjectsPage: View {
                                    MacSegmented<ProjectStatus>.Option(value: .cancelled, label: l10n.t(OrbitL10n.Common.statusCancelled))],
                          selection: history, equalWidths: true) { self.history = $0 }
         } else {
-            let open = store.projects.filter { $0.status == .open }
+            let open = store.listed.filter { $0.status == .open }
             let running = open.filter(isWorking).count
             let ready = open.filter { !isWorking($0) && $0.buckets.ready > 0 }.count
             MacSegmented(options: [MacSegmented<OpenView>.Option(value: .all, label: l10n.t(OrbitL10n.Projects.projectScopeAll)),
@@ -176,7 +179,7 @@ struct MacProjectsPage: View {
         let rest = restFilter.map { filter in
             BriefRestLogic.projectIDs(store.briefInput(now: Date(), language: nil), filter)
         }
-        return store.projects.filter { project in
+        return store.listed.filter { project in
             if history == nil, let rest, !rest.contains(project.id) { return false }
             if let history {
                 guard project.status == history else { return false }
@@ -253,7 +256,7 @@ struct MacProjectsPage: View {
     }
 
     @ViewBuilder private var placeholder: some View {
-        switch LoadFailureLogic.presentation(store.loadState, isEmpty: store.projects.isEmpty) {
+        switch LoadFailureLogic.presentation(store.loadState, isEmpty: store.listed.isEmpty) {
         case .loading:
             ProgressView()
         case .failed:
@@ -264,8 +267,8 @@ struct MacProjectsPage: View {
             }
         case .empty, .content:
             VStack(spacing: 10) {
-                Text(l10n.t(query.isEmpty ? (history == nil ? OrbitL10n.Projects.projectNoneOpen : OrbitL10n.Projects.projectNativeNoProjectsHere)
-                            : OrbitL10n.Projects.projectNativeNoSearchMatch))
+                Text(query.isEmpty ? (history == nil ? model.accounts.nothingShared("project", in: store.workScope) ?? l10n.t(OrbitL10n.Projects.projectNoneOpen) : l10n.t(OrbitL10n.Projects.projectNativeNoProjectsHere))
+                     : l10n.t(OrbitL10n.Projects.projectNativeNoSearchMatch))
                     .font(.orbitListTitle)
                     .foregroundStyle(OrbitTokens.Palette.text3)
                 if !query.isEmpty {
@@ -280,6 +283,7 @@ struct MacProjectsPage: View {
 /// counts, and when it last moved over how many tasks it holds.
 private struct MacProjectRow: View {
     @Environment(\.l10n) private var l10n
+    @Environment(AppModel.self) private var app: AppModel?
     let project: ProjectSummary
     let now: Date
     let showsStatus: Bool
@@ -292,6 +296,7 @@ private struct MacProjectRow: View {
                 // The web's row: the goal's line 25pt under the title's, "N tasks" 22pt under when it moved.
                 VStack(alignment: .leading, spacing: 7) {
                     head
+                    TeamRowLine(standing: project.standing)
                     Text(goal)
                         .font(.orbitNote)
                         .foregroundStyle(OrbitTokens.Palette.text3)
@@ -310,6 +315,7 @@ private struct MacProjectRow: View {
                 }
                 .lineLimit(1)
                 .frame(width: 78, alignment: .trailing)
+                TeamRowMark(standing: project.standing)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 11)
@@ -342,7 +348,7 @@ private struct MacProjectRow: View {
                 badge(statusTag, ink: OrbitTokens.Palette.brandStrong,
                       fill: OrbitTokens.Palette.brandTint)
             }
-            if let provenance = project.doneProvenance {
+            if let provenance = project.doneProvenance(reader: app?.teamReader, l10n: l10n) {
                 Text(provenance)
                     .font(.orbitFine)
                     .foregroundStyle(OrbitTokens.Palette.text3)

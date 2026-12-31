@@ -11,8 +11,8 @@ import { createImpersonationJwt, Impersonation } from '../auth/impersonation';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatService } from '../auth/pat.service';
 import { call as rawCall, type Apiserver } from '../auth/pat-test-apiserver';
-import { stoppedPreviewHtml } from './preview-auth';
-import type { PreviewAuthorization, PreviewRedemption } from './preview.service';
+import { failedPreviewHtml, startingPreviewHtml, stoppedPreviewHtml } from './preview-auth';
+import type { PreviewAuthorization, PreviewInterstitialState, PreviewRedemption } from './preview.service';
 import { PreviewService } from './preview.service';
 import { PREVIEW_PREFIX_EXCLUSIONS, PreviewController } from './preview.controller';
 
@@ -25,7 +25,10 @@ const HOST = 'p-3000-id.preview.invalid';
 test('preview HTTP routes: owner credential, auth_request responses, callback and interstitial', { concurrency: 1, timeout: 120_000 }, async (t) => {
   let authorization: PreviewAuthorization;
   let redemption: PreviewRedemption;
-  let stopped = { html: stoppedPreviewHtml('https://orbit.example.test/sessions/abc'), sessionUrl: 'https://orbit.example.test/sessions/abc' };
+  let stopped: { state?: PreviewInterstitialState; html: string; sessionUrl: string } = {
+    html: stoppedPreviewHtml('https://orbit.example.test/sessions/abc', true),
+    sessionUrl: 'https://orbit.example.test/sessions/abc',
+  };
   const grants: Array<{ userId: string; body: unknown }> = [];
   const authorizeInputs: unknown[] = [];
   const redeems: unknown[] = [];
@@ -222,5 +225,85 @@ test('preview HTTP routes: owner credential, auth_request responses, callback an
     assert.match(page.text, /This preview is stopped/);
     assert.match(page.text, /Open the session/);
     assert.equal((await call('GET', '/api/.orbit/stopped')).status, 404);
+  });
+
+  await t.test('starting and could-not-start link pages need no sign-in, reload when starting, and disclose no reason, name, path or command', async () => {
+    const sessionUrl = 'https://orbit.example.test/sessions/abc';
+    const forbiddenTokens = [
+      'CHECKOUT_GONE',
+      'OTHER_MOUNT',
+      'PREVIEW_START_FAILED',
+      '/mnt/worktree/secret-app',
+      '/secret-path',
+      'TOKEN=super-secret-key npm run dev',
+      'Private Session Title',
+    ];
+
+    // Starting page (HTML navigation and JSON fetch, with no Authorization or Cookie header).
+    stopped = { state: 'STARTING', html: startingPreviewHtml(), sessionUrl };
+    authorization = { kind: 'STOPPED', ...stopped, navigation: true };
+    const startingAuth = await call('GET', '/api/preview/authorize?authRequest=1', {
+      headers: {
+        accept: 'text/html',
+        'x-orbit-original-method': 'GET',
+        'x-orbit-original-uri': '/secret-path?token=1',
+      },
+    });
+    assert.equal(startingAuth.status, 403);
+    assert.equal(startingAuth.headers.get('x-orbit-preview-action'), 'stopped');
+
+    const startingHtml = await call('GET', '/.orbit/stopped', {
+      headers: { accept: 'text/html', 'x-orbit-original-uri': '/secret-path?token=1' },
+    });
+    assert.equal(startingHtml.status, 503);
+    assert.equal(startingHtml.headers.get('retry-after'), '3');
+    assert.match(startingHtml.headers.get('content-type') ?? '', /^text\/html/);
+    assert.match(startingHtml.headers.get('content-security-policy') ?? '', /default-src 'none'/);
+    assert.match(startingHtml.text, /<meta http-equiv="refresh" content="3">/);
+    assert.match(startingHtml.text, /This preview is starting/);
+    assert.match(startingHtml.text, /This page opens it when it is ready\./);
+    for (const token of forbiddenTokens) assert.equal(startingHtml.text.includes(token), false, `starting HTML leaked ${token}`);
+
+    authorization = { kind: 'STOPPED', ...stopped, navigation: false };
+    const startingJsonAuth = await call('GET', '/api/preview/authorize?authRequest=1', {
+      headers: { accept: 'application/json', 'x-orbit-original-uri': '/secret-path' },
+    });
+    assert.equal(startingJsonAuth.status, 403);
+    assert.equal(startingJsonAuth.headers.get('x-orbit-preview-action'), 'stopped-json');
+    const startingJson = await call('GET', '/.orbit/stopped?format=json', { headers: { accept: 'application/json' } });
+    assert.equal(startingJson.status, 503);
+    assert.equal(startingJson.headers.get('retry-after'), '3');
+    assert.deepEqual(startingJson.json, { code: 'PREVIEW_STARTING', message: 'This preview is starting' });
+    for (const token of forbiddenTokens) assert.equal(startingJson.text.includes(token), false, `starting JSON leaked ${token}`);
+
+    // Could-not-start page (HTML navigation and JSON fetch, with no Authorization or Cookie header).
+    stopped = { state: 'FAILED', html: failedPreviewHtml(sessionUrl), sessionUrl };
+    authorization = { kind: 'STOPPED', ...stopped, navigation: true };
+    const failedAuth = await call('GET', '/api/preview/authorize?authRequest=1', {
+      headers: {
+        accept: 'text/html',
+        'x-orbit-original-method': 'GET',
+        'x-orbit-original-uri': '/secret-path?token=1',
+      },
+    });
+    assert.equal(failedAuth.status, 403);
+    assert.equal(failedAuth.headers.get('x-orbit-preview-action'), 'stopped');
+
+    const failedHtml = await call('GET', '/.orbit/stopped', {
+      headers: { accept: 'text/html', 'x-orbit-original-uri': '/secret-path?token=1' },
+    });
+    assert.equal(failedHtml.status, 503);
+    assert.equal(failedHtml.headers.get('retry-after'), null);
+    assert.match(failedHtml.headers.get('content-type') ?? '', /^text\/html/);
+    assert.match(failedHtml.headers.get('content-security-policy') ?? '', /default-src 'none'/);
+    assert.match(failedHtml.text, /This preview could not start/);
+    assert.ok(failedHtml.text.includes(sessionUrl));
+    assert.doesNotMatch(failedHtml.text, /http-equiv="refresh"/);
+    for (const token of forbiddenTokens) assert.equal(failedHtml.text.includes(token), false, `failed HTML leaked ${token}`);
+
+    const failedJson = await call('GET', '/.orbit/stopped?format=json', { headers: { accept: 'application/json' } });
+    assert.equal(failedJson.status, 503);
+    assert.deepEqual(failedJson.json, { code: 'PREVIEW_FAILED', message: 'This preview could not start', sessionUrl });
+    for (const token of forbiddenTokens) assert.equal(failedJson.text.includes(token), false, `failed JSON leaked ${token}`);
   });
 });

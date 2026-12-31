@@ -257,6 +257,32 @@ shared libraries need to be there because gVisor cannot memory-map FUSE files.
   on the Linux runner host and tune it there. Each mount can use up to 65,536 watches and at most one quarter of
   the limit, and the runner's mounts together can use at most half. Remount to apply the new watch budget.
 
+### Live edits in a preview
+
+An agent shows a finished result by copying only the build output into the sandbox. When the person wants to see changes as
+they edit, it mounts the worktree read-only and runs the app's dev server on the mount. The recipe agents follow is
+`liveEditRecipe` in `src/runner-go/agent_guide.go`. What to check when live edits do not work:
+
+- **No update after a save:** no file events reach a mount, so the dev server must poll:
+  `CHOKIDAR_USEPOLLING=1 CHOKIDAR_INTERVAL=300`, or `1000` for a large app.
+- **The dev server refuses the host:** Vite needs `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=.orbitd.app`. Another dev server
+  needs its own polling and allowed-host settings.
+- **The install fails or the app cannot load a binary:** `node_modules` must be a `local` directory of the mount, installed
+  inside the sandbox.
+- **Secrets:** the mount must exclude `.env`, `.env.*`, `*.pem`, `*.key` and any other secret file, by name. Never run
+  `python3 -m http.server` on a mount: it serves every file.
+- **While the sandbox runs on an Orbit Cloud runner:** a failed session turn does not unmount the files; the preview stops
+  when the sandbox stops or the session is ended, completed or trashed. **Start again** and **Try again** reconnect the
+  session read-only before the app restarts when the start command uses `/mnt/worktree`. The web UI shows each step and,
+  on failure, the files reason before the app's own error; **Try again** calls `expose` with the port only so the server
+  starts or joins a files wait.
+- **Self-hosted runners and older previews:** files are connected only while the agent keeps a mount up. Previews created
+  before the kept-mount release, or any preview without saved mount settings, may start without files until the agent
+  mounts again. The preview also stops when the agent's run fails for good; ask the agent to start it again. Nothing is
+  reinstalled and the URL stays the same.
+
+`sandbox_expose` takes a `command` from runner `0.2.5-beta.7` on.
+
 ## When a sandbox stops on its own
 
 These are the stop reasons nobody asked for. For each one, the session the sandbox runs for gets a message with the
@@ -273,6 +299,13 @@ also stays readable afterwards.
 A Linux `LOST` stop records what the Pod said, for example `The sandbox supervisor ended (exit 1, Error): …`. If the
 Pod is gone, the failure is `Its run Pod is gone: it was deleted, or its node was lost.` TTL and IDLE stops are
 announced five minutes before they happen. `SESSION_ENDED` and `ACCOUNT_DISABLED` have no session left to tell.
+
+**A sandbox with a preview outlives a failed turn.** Any end of its session stops a sandbox with no preview route, or
+with only revoked ones, as `SESSION_ENDED`. One with a preview route that is not revoked, running or queued, stops for
+its session only when the session is in Completed or Trash, or its end reason is `ended`, `completed`, `deleted`,
+`task_done` or `task_cancelled`. After a failed turn, an engine exit, a lost runner, a stopped run (`cancelled`) or a
+move to another workspace (`moved`) it runs on until it is idle for 15 minutes or reaches its TTL. No notice is given
+before that stop, because the released session takes no message.
 
 **Reading the reason afterwards.** `sandbox_list` and `orbit sandbox list` show each row's `stopReason` and `failure`.
 A Linux sandbox stays `STOPPED`. An Android or Windows sandbox is `PURGED` as soon as it stops. One that stopped for
@@ -335,17 +368,20 @@ deployment.
   volume; until then the row is `PURGED` and still holds its disk (`reserved_disk_gib > 0`).
 - **The quota is reached first, and makes its own room for a volume.** The kept limit bounds one account; the namespace's
   ResourceQuota bounds every account together, and usually fills long before one account keeps 1000. When it
-  refuses a new sandbox's volume on `persistentvolumeclaims` or `requests.storage` alone, the deployment's oldest stopped Linux sandboxes, of any
+  refuses a new sandbox's volume on `requests.storage` alone (or `persistentvolumeclaims`, which .3 no longer sets), the deployment's oldest stopped Linux sandboxes, of any
   account, are deleted until the volume fits (owner, 2026-12-15; [design §16.13](sandbox-design.md#1613-a-full-storage-budget-deletes-the-oldest-stopped-sandboxes-2026-12-15)).
   Each is `PURGED` with the reason `RECYCLED` and logged as a warning; the new sandbox waits `QUEUED` for a few seconds
   meanwhile. Running, queued and waking sandboxes are never deleted. If deleting every stopped one would not be enough,
   none is, and the new one waits.
-- **So a stopped sandbox is kept for 30 days at most,** not always. A PVC count at its total is normal and needs no
+- **So a stopped sandbox is kept for 30 days at most,** not always. Storage at its total is normal and needs no
   action. For how long they are really kept, look at the age of the oldest claim (`$S get pvc
-  --sort-by=.metadata.creationTimestamp`). To keep them longer, raise `persistentvolumeclaims`,
-  and `requests.storage` if that is what fills. A refused Pod (CPU, memory, Pods) deletes nothing.
+  --sort-by=.metadata.creationTimestamp`). To keep them longer, raise `requests.storage`.
+  Do not add the storage class's own `requests.storage` key: a refusal that names it deletes nothing. A refused Pod (CPU, memory, ephemeral
+  storage) deletes nothing.
 - **Metrics.** `orbit_sandbox_account_limit{kind="kept"}` is 1000, and `orbit_sandbox_accounts_at_limit{kind="kept"}`
   counts the accounts at it: for each of those, every create recycles one sandbox.
+  `orbit_sandbox_recycled_youngest_age_seconds` is the shortest stop among the sandboxes recycled in the last 24 hours, for either reason; the alerts
+  warn when it is under 7 days and page under 3.
 
 ## The largest sandbox
 
@@ -633,8 +669,8 @@ owner settles production licensing ([design §9](windows-sandbox-design.md#9-ope
    Check: `ls /var/lib/kubelet/seccomp/profiles/orbit-win-passt.json` and
    `grep -c orbit-win-passt /sys/kernel/security/apparmor/profiles` (at least 1).
 3. **Ephemeral-storage quota.** A Windows Pod requests 16 GiB of ephemeral storage, so the quota's 8Gi refuses every
-   one. `.3` runs `requests.ephemeral-storage` and `limits.ephemeral-storage` at **40Gi** (owner, 2026-12-13). CPU,
-   memory and Pods stay as they are. Keep the annotation in step with the values:
+   one. `.3` runs `requests.ephemeral-storage` and `limits.ephemeral-storage` at **40Gi** (owner, 2026-12-13). CPU
+   and memory stay as they are. Keep the annotation in step with the values:
 
    ```bash
    $S get resourcequota sandbox-budget -o json > sandbox-budget-before.json   # the backup
@@ -1130,6 +1166,114 @@ Run after enabling previews and after any change to `orbit-preview-edge`, `orbit
   $K -n orbit-cloud-ingress scale deployment/orbit-preview-edge --replicas=0
   ```
 
+### Updating to server-started preview apps (`preview-app-v1`)
+
+An `expose` call may optionally carry `command` (and `cwd`, `/work` by default). The apiserver stores `start_command`,
+`start_cwd`, `start_failure`, `start_claim_id`, and `start_claim_until` on `managed_sandbox_route` (migration
+`2474_preview_start_command`), starts and supervises the command via `ctl configure-service` over `pods/exec` stdin (never in
+argv or server logs), and restarts it on each wake or seed completion through the same `SandboxPreviews.open` path. Every
+`pods/exec` runs outside database transactions and advisory locks so a slow `configure-service` (for example, waiting out the
+`5 s` `SIGTERM` grace when replacing a running app) never hits Prisma's transaction timeout or blocks other sandbox calls of
+the same account. Only one start attempt may run per sandbox run across apiserver processes (`start_claim_id` /
+`start_claim_until`, carrying a monotonic generation passed to `configure-service` alongside `release = start_claim_id`), only
+the caller holding that claim may mark the route `FAILED` or run `ctl unexpose <port> --release <claim>`, and an infrastructure
+error immediately releases that caller's own claim so a retry starts fresh instead of waiting on a stale lease; `SandboxSweep`
+claims unstarted routes synchronously and polls readiness in the background so a slow preview start never holds up sweeping
+other sandboxes. One supervised command runs per sandbox: re-exposing the same port with a new `command` replaces and restarts
+it; re-exposing the same port without `command` keeps the saved command; exposing a second port with `command` while another
+unrevoked route already has one is refused `409 PREVIEW_COMMAND_CONFLICT` until the first port is unexposed. A command that
+exits or fails to bind its port within the `45 s` startup budget (`DEFAULT_START_TIMEOUT_MS`, paired with a `90 s` runner
+`sandboxExposeTimeout` so the runner never times out ahead of the server) returns `409 PREVIEW_START_FAILED`, leaves the route
+in `state: FAILED` with `failure` populated, and writes no `expose-<id>` NetworkPolicy. An `expose` with no `command` continues
+to use `ctl expose` unchanged, including from older runners.
+
+1. **Publish and pre-pull `orbit-sandbox-base` (`preview-app-v1`).** Publish a new `orbit-sandbox-base` image via
+   `deploy/two-stage/publish-sandbox-images.sh v<version>`, confirm its `org.orbit.sandbox-init.features` label contains
+   `preview-app-v1` (which excludes supervised preview processes from `ctl status` `commandsRunning` so 15-minute `IDLE`
+   stops still fire, echoes `service.release` in `ctl status`, refuses out-of-order stale `generation` calls in
+   `ctl configure-service`, scopes `ctl unexpose <port> --release <release>` to the active release, and falls back to
+   `[::1]:<port>` when probing TCP readiness), pre-pull the digest on the k3s nodes (`k3s crictl pull`), and set
+   `sandbox.baseImage` in `profile.json` to that digest in the same rollout as the apiserver upgrade.
+2. **Existing running sandboxes.** A sandbox started on an older base image keeps working for `expose` without `command`. If
+   `expose` with `command` runs on a pre-`service-v3` base image, it returns `409 PREVIEW_BASE_IMAGE_TOO_OLD` asking to stop
+   and wake. On a `service-v3` base image predating `preview-app-v1` (whose `ctl status` has no `service.release` field, ignores
+   `generation`, and exits `2` on `ctl unexpose --release`), single-start PostgreSQL leasing, transaction-free `pods/exec`,
+   infrastructure-error claim release, and CAS completion/failure checks still hold (with `ctl unexpose` falling back after a
+   PostgreSQL check that no newer start took over); stopping and waking moves the sandbox onto `preview-app-v1` for supervisor
+   `generation` ordering, `service.release` reporting, and `commandsRunning` exclusion. No cluster manifest, RBAC, or admission
+   webhook template changes.
+
+**Recorded single-machine lab run (2026-12-28 UTC, `orbit-mr-lab`):**
+- **Environment:** k3s `v1.36.5+k3s1`, gVisor (`runsc`), Ceph `20.2.4` RBD `sandbox-data-xfs`, `orbit-sandbox-base`
+  `sha256:751ead7bdc597f45fa733a484cdcad682588eb71226eb0461f9f1ec32b0beb9e` (`preview-app-v1`), `orbit-preview-edge` in
+  `orbit-cloud-ingress`, and the three sandbox admission webhooks (`orbit-cloud-sandbox-pods`, `orbit-cloud-sandbox-exec`,
+  `orbit-cloud-sandbox-network-policy`) backed by `ManagedRunnerAdmissionController`.
+- **Supervisor Step 1 check (`sandbox-019b6500-0000-7000-8000-000000000001-run`):** Verified `ctl configure-service` with no
+  secrets runs in an ordinary gVisor sandbox run Pod past the 10-minute `defaultUnattachedLimit` without detaching, and
+  identified that `ctl status` previously counted the supervised process in `commandsRunning: 1` (resolved in
+  `preview-app-v1`).
+- **End-to-end server run (`sandbox cf9b33e7-4251-4b64-9dfb-0a23440f6ebb`):**
+  - Linux readiness canary passed egress confinement and `:7421` Ed25519 mTLS checks at `16:34:14Z`; sandbox reached
+    `RUNNING` on Pod `112f919c-a5b4-4a68-a2a4-20330dc627f5` (`10.42.0.15`) at `16:34:37Z`.
+  - `expose` on port `3000` with a failing command (`exit 42`) returned `409 PREVIEW_START_FAILED`, left the preview in
+    `state: FAILED`, and created no `expose-<id>` NetworkPolicy (`16:34:42Z`).
+  - `expose` on port `3000` with `httpd -f -p 127.0.0.1:3000 -h /work` returned `state: LIVE` at
+    `https://p-3000-cf9b33e742514b649dfb0a23440f6ebb.orbitd.app` (`pid: 59`, `startedAt: 16:34:42.87Z`) and answered
+    `HTTP/1.1 200 OK` through `orbit-preview-edge` at `16:34:44Z` with `commandsRunning: 0` and `commands: []`.
+  - After `920 s` (`15.33` minutes, `16:34:44Z`–`16:50:16Z`) with zero runner command, `pods/exec`, or client attached,
+    `GET /` through `orbit-preview-edge` answered `HTTP/1.1 200 OK` (`pid: 59`, `restarts: 0`, `commandsRunning: 0`).
+  - `stop` (`16:50:29Z`, `state: STOPPED`) followed by `wake` (`16:50:48Z`) booted a new run Pod
+    (`5070f947-a1da-4d28-8b43-a526a425bb79`, `10.42.0.16`), rotated the Ed25519 peer key and `expose-<id>` owner reference,
+    automatically restarted the supervised command via `previews.restore`, and answered `HTTP/1.1 200 OK` through
+    `orbit-preview-edge` at the same URL.
+  - Zero log lines contained the preview command, `sandbox-egress` `.spec` SHA-256 stayed
+    `860a321ee6982de3d8154fd80a056fe0672bf39615272453594c2913fba36e59`, and `scripts/managed-runner/lab/stop.sh` shut the
+    lab VM down cleanly at `16:52:55Z`.
+- **Node 24 + React 19 + Vite 8 startup timings under gVisor (`orbit-vite-bench` `sha256:1cb536ba77a0836a9007e3147554242ebd75f5cfb646c3bebca04ba77289120e`, guest OS page cache dropped before every first start and wake):**
+  - `0.5` CPU, `vite preview` (pre-built `dist/`): first start `1.08 s` `expose` wall (`1.00 s` supervisor spawn-to-healthy,
+    `0.30 s` first HTTP `/` through `orbit-preview-edge`); after wake `1.01 s` supervisor spawn-to-healthy (`21.52 s` total
+    wake including RBD PVC attach and gVisor Pod boot, `0.43 s` HTTP `/`).
+  - `0.5` CPU, `npx vite` dev (cold `.vite` dependency pre-bundle on first start, cached on PVC after wake): first start
+    `7.29 s` `expose` wall (`7.00 s` supervisor spawn-to-healthy, `0.57 s` HTTP `/`, `0.17 s` `/src/main.jsx`); after wake
+    `3.01 s` supervisor spawn-to-healthy (`16.92 s` total wake, `0.46 s` HTTP `/`, `0.17 s` `/src/main.jsx`).
+  - `1.0` CPU, `vite preview`: first start `5.49 s` `expose` wall (`5.01 s` supervisor spawn-to-healthy, `1.28 s` HTTP `/`);
+    after wake `2.01 s` supervisor spawn-to-healthy (`23.02 s` total wake, `1.90 s` HTTP `/`).
+  - `1.0` CPU, `npx vite` dev: first start `4.15 s` `expose` wall (`4.01 s` supervisor spawn-to-healthy, `0.43 s` HTTP `/`,
+    `0.17 s` `/src/main.jsx`); after wake `4.01 s` supervisor spawn-to-healthy (`24.82 s` total wake, `0.68 s` HTTP `/`,
+    `0.21 s` `/src/main.jsx`).
+  - `DEFAULT_START_TIMEOUT_MS = 45_000` (`45 s`) gives more than `6x` headroom over cold `npx vite` dev under `0.5` CPU
+    gVisor + Ceph RBD XFS, and `sandboxExposeTimeout = 90 s` on the runner gives headroom above `45 s` + `15 s` `ctl`
+    overhead while staying below the `120 s` link-gateway `proxy_read_timeout`.
+- **`SIGTERM`-ignoring replacement and wake check on rebuilt `orbit-sandbox-base` (`sha256:c9d1a972dfd7d94f9b7e46471a31bf67d8f7143747cc822377b18b42aa5355c7`, `sandbox 57be1102-73a4-4bdd-95d9-add03c6c9217`):**
+  - Started an app ignoring `SIGTERM` (`22:39:32Z`), verified `ctl status` reported `service.release` matching
+    `start_claim_id` with `commandsRunning: 0`, and answered `HTTP/1.1 200 OK` through `orbit-preview-edge`.
+  - Replaced it via `expose` with a new command (`22:39:38Z`): `ctl configure-service` waited out the `5 s` `SIGTERM` grace
+    (`6.10 s` wall time) and ended `LIVE` answering `HTTP/1.1 200 OK` with the new response while a concurrent
+    `SandboxLifecycle.create` on the same account completed in `16 ms` without waiting on any transaction or advisory lock.
+  - `stop` (`22:39:51Z`) followed by `wake` (`22:40:12Z`) booted a new run Pod (`276018b2-10f6-41f5-bd31-db72e07d7b60`,
+    `10.42.0.12`), minted a new release, and answered `HTTP/1.1 200 OK` at the same URL; `sandbox-egress` `.spec` SHA-256
+    stayed `860a321ee6982de3d8154fd80a056fe0672bf39615272453594c2913fba36e59` and the lab VM stopped cleanly.
+
+**Recorded production run (2026-12-29 UTC, Orbit Cloud runner `0.2.5-beta.7`):** the original failure, repeated end to end.
+The run Pod used `orbit-sandbox-base` `sha256:8fbb9d219f33518196bfdd98c5508ec98d5155335792d814b24b13dbe64467ee`, and the
+agent ran OpenCode on `opencode/deepseek-v4.1-flash-free`. Every status below came from the server, not the browser's cache.
+
+| Step | Time | Answer at the same `orbitd.app` URL |
+| --- | --- | --- |
+| The agent built a static app and gave its link; opened signed in, at 1280 and 390 pixels wide | `12:29:56Z`, `12:30:09Z` | `200` |
+| Opened signed out | `12:29:36Z` | `302` to Orbit's sign-in for a page, `401` for a fetch |
+| A turn failed: `Free usage limit reached` | `12:46:26Z` | `200` at `12:59:24Z`, 12 min 58 s later |
+| **Stop** pressed on the session page | `12:59:52Z` | `503`, "This preview is stopped", at `13:00:14Z` |
+| **Start again** pressed, the free model still refusing | `13:00:27Z` | `200` at `13:00:34Z` |
+
+On the same base image, a preview whose app listens on `[::1]` alone answered `200` at `13:03:13Z`, and again at `13:03:55Z`
+after a stop and a wake, its saved command starting it. A hosted service created at `13:27:21Z` was live and healthy at
+`13:28:09Z`; it has since been deleted.
+
+**A stopped app can still show from the browser's cache.** After Stop, opening the link normally showed the app again, twice,
+until the page was reloaded past the cache. `python3 -m http.server` sends `Last-Modified` and no `Cache-Control`, and the
+gateway adds none, so the browser may reuse the page without asking. To check a stop, reload past the cache or use `curl`.
+
 ## Hosted services
 
 Orbit Cloud persistent hosted services ([docs/cloud-services-design.md](cloud-services-design.md), Phase 2) run long-lived
@@ -1338,6 +1482,11 @@ What is copied, how often, and what limits a delete: [cloud-services-design.md �
 and the archive of Orbit's database ([postgres-backup-restore.md](postgres-backup-restore.md)). Without either, every copy is
 unreadable once that host is lost.
 
+**Losing two places at once.** In production, Ceph holds both the Apps' disks and the archive of Orbit's database. If Ceph and
+the apiserver's host are lost together, the disks, the database, its archive and so the sets' keys are all gone, and every App
+backup in the bucket is unreadable, even with `PROVIDER_SECRET_KEY` kept elsewhere. Only a copy of the database archive in a
+third place prevents this, and none is set up today.
+
 1. Publish an `orbit-sandbox-base` whose label `org.orbit.sandbox-init.features` contains `service-backup-v1` and `service-wal-v1`,
    pull it on the nodes, and set `sandbox.baseImage` to its digest.
 2. Check the bucket: private, used for nothing else, with a lock of 15 days on every object, and a key that can read and write the
@@ -1348,7 +1497,9 @@ unreadable once that host is lost.
 
 `service-budget` needs room for one more Pod and one more PVC of the largest App's size, or two of each when Apps are copied at the
 same time. A copy that found no room says so in `backup.lastFailure`. Turning backups off is removing the five values: nothing is
-copied, tested or deleted from the bucket from then on.
+copied, tested or deleted from the bucket from then on. First check that no restore is running: if the apiserver is recreated
+without the values during one, that App stays down until its owner stops it and starts it again (it then has the data from
+before), or until the values are put back and the restore is tried again.
 
 **Databases of the Postgres preset** also send their log every half minute ([§9.10](cloud-services-design.md#910-the-database-within-5-minutes-and-a-restore-to-a-chosen-minute-as-built-step-5)).
 `backup.database` of an App says how far it is complete. One deployed before `service-wal-v1` has no log until a deploy that names

@@ -35,7 +35,9 @@ import { baselineHoldSql } from './baseline-hold';
 import { otherRunnerClaimsJobSql } from './integration-job-runners';
 import { lineSyncHoldSql } from './line-sync-hold';
 import { runnerOfflineSql } from '../runners/runner-presence';
-import { branchName, canonicalRepoUrl, workOnProjectRepository } from './project-criterion-landing';
+import {
+  branchName, canonicalRepoUrl, LIVE_BINDING_WHERE, workOnProjectRepository,
+} from './project-criterion-landing';
 import {
   INTEGRATION_JOB_CLAIM,
   INTEGRATION_PROGRESS_V2_PROTOCOL,
@@ -57,6 +59,7 @@ import { queueLandingObservationIfPending } from './landing-observation';
 import { medianMs } from './project-promotion';
 import { SKIP_CHECK_STOP_CAUSE, inFlightSkipRefusal } from './project-integration-skip-check';
 import {
+  blockerOwnerSql,
   queueBlockingSummary,
   type QueueBlockingFacts,
   type RunnerWait,
@@ -194,6 +197,9 @@ export function repositoryShortName(canonical: string): string {
   return canonical.split('/').filter((segment) => segment !== '').slice(-2).join('/');
 }
 
+/** A folder known not to be a git repository (`LIVE_BINDING_WHERE`), over a workspace row aliased `w`. */
+const FOLDER_NOT_GIT_SQL = Prisma.sql`(w."work_dir_is_git" IS FALSE AND w."source" <> 'GITHUB')`;
+
 /** The columns of a binding this module reads and serves. */
 const LINE_COLUMNS = {
   id: true,
@@ -208,13 +214,13 @@ const LINE_COLUMNS = {
 
 export type ProjectCodebaseLine = Prisma.ProjectCodebaseGetPayload<{ select: typeof LINE_COLUMNS }>;
 
-/** A project's primary binding, as this module needs it. One statement. */
+/** A project's primary binding, as this module needs it (`LIVE_BINDING_WHERE`). One statement. */
 export function readProjectCodebase(
   prisma: Pick<PrismaService, 'projectCodebase'>,
   projectId: string,
 ): Promise<ProjectCodebaseLine | null> {
   return prisma.projectCodebase.findFirst({
-    where: { projectId, slot: 'primary' },
+    where: { projectId, ...LIVE_BINDING_WHERE },
     select: LINE_COLUMNS,
   });
 }
@@ -260,7 +266,7 @@ export async function readProjectListBindings(
 ): Promise<Map<string, ProjectListBinding>> {
   if (projectIds.length === 0) return new Map();
   const rows = await prisma.projectCodebase.findMany({
-    where: { projectId: { in: [...projectIds] }, slot: 'primary' },
+    where: { projectId: { in: [...projectIds] }, ...LIVE_BINDING_WHERE },
     select: {
       ...LINE_COLUMNS,
       projectId: true,
@@ -450,6 +456,7 @@ export async function readProjectIntegrationView(
     ...settings,
     lastMainBranch: lastMainBranchView(memory),
     repository: memory.repository ? repositoryShortName(memory.repository) : null,
+    folderNotGit: memory.folderNotGit,
     branches,
     commitsAheadOfUpstream: ahead,
     commitsAheadOfUpstreamAbsentReason: ahead === null ? 'NO_LANDING_YET' : null,
@@ -469,6 +476,8 @@ export async function readProjectIntegrationView(
 export interface MainBranchMemory {
   /** Canonical: the binding's, or before there is one, the coordination workspace's. */
   repository: string | null;
+  /** The project's folder is not a git repository and nothing landed for it (`LIVE_BINDING_WHERE`). */
+  folderNotGit: boolean;
   /** The newest choice of the owner's for that repository, as `rememberedUpstreamRef` reads it. */
   last: { upstreamRef: string; chosenAt: Date } | null;
 }
@@ -493,11 +502,13 @@ export async function readMainBranchMemory(
   const rows = await prisma.$queryRaw<Array<{
     boundRepository: string | null;
     workspaceRepoUrl: string | null;
+    folderNotGit: boolean | null;
     chosenRepository: string | null;
     upstreamRef: string | null;
     chosenAt: Date | null;
   }>>(Prisma.sql`
     SELECT cb."canonical_repo_url" AS "boundRepository", w."repo_url" AS "workspaceRepoUrl",
+           (${FOLDER_NOT_GIT_SQL} AND cb."integration_started_at" IS NULL) AS "folderNotGit",
            chosen."canonical_repo_url" AS "chosenRepository", chosen."upstream_ref" AS "upstreamRef",
            chosen."upstream_ref_chosen_at" AS "chosenAt"
       FROM "project" p
@@ -516,11 +527,13 @@ export async function readMainBranchMemory(
       ) chosen ON true
      WHERE p."id" = ${projectId}::uuid`);
   const [first] = rows;
-  const repository = first?.boundRepository
+  const folderNotGit = first?.folderNotGit === true;
+  const repository = folderNotGit ? null : first?.boundRepository
     ?? (first?.workspaceRepoUrl ? canonicalRepoUrl(first.workspaceRepoUrl) : null);
   const last = repository ? rows.find((row) => row.chosenRepository === repository) : undefined;
   return {
     repository,
+    folderNotGit,
     last: last?.upstreamRef && last.chosenAt
       ? { upstreamRef: last.upstreamRef, chosenAt: last.chosenAt }
       : null,
@@ -752,7 +765,8 @@ function livenessOf(row: InFlightJobRow, timedOut: boolean): IntegrationJobLiven
  *
  * A blocking job of another account is named by neither id nor title — a serial key is a
  * repository and a ref, and another account's project may land on the same one — so the sentence
- * is the reason alone.
+ * is the reason alone. So is one of another project that not everybody in the account sees
+ * (`blockerOwnerSql`).
  */
 function blockingReasonOf(row: InFlightJobRow): IntegrationJobBlockingReason | null {
   const mine = (ownerId: string | null) => ownerId === row.ownerId;
@@ -873,6 +887,7 @@ function inFlightJobOf(row: InFlightJobRow, typicalMs: Map<string, number>): Pro
     heartbeatAt: row.heartbeatAt,
     runnerName: running ? row.runnerName : null,
     retriedBy: row.retryRequestedByUserId ? 'OWNER' : row.retryRequestedBySessionId ? 'COORDINATOR' : null,
+    retryRequestedByUserId: row.retryRequestedByUserId,
     timedOut,
     limitSeconds,
     progressProtocol: row.progressProtocol,
@@ -1204,7 +1219,7 @@ async function readInFlightJobsForProjects(
       -- claim. The claim reads the item, not a handling generation (T17), so this does too.
       -- The line-sync item (docs/design/project-line-upstream-sync.md §4.3) has no same-task exemption: lineSyncHoldSql.
       LEFT JOIN LATERAL (
-        SELECT f."id" AS "jobId", i."id" AS "openItemId", i."owner_id" AS "ownerId",
+        SELECT f."id" AS "jobId", i."id" AS "openItemId", ${blockerOwnerSql('i', Prisma.sql`j."project_id"`)} AS "ownerId",
                -- The line-sync item is about the line, not the task that happened to land next.
                CASE WHEN i."task_id" IS NOT NULL THEN ft."title" END AS "taskTitle",
                CASE WHEN handling."id" IS NOT NULL AND handling."state" IN ${IN_FLIGHT_JOB_STATES_SQL}
@@ -1227,7 +1242,7 @@ async function readInFlightJobsForProjects(
       ) baseline_block ON true
       -- J1: one RUNNING job per repository and target ref, whichever project queued it.
       LEFT JOIN LATERAL (
-        SELECT r."id" AS "jobId", r."owner_id" AS "ownerId", r."kind" AS "kind", rt."title" AS "taskTitle"
+        SELECT r."id" AS "jobId", ${blockerOwnerSql('r', Prisma.sql`j."project_id"`)} AS "ownerId", r."kind" AS "kind", rt."title" AS "taskTitle"
           FROM "project_integration_job" r
           LEFT JOIN "task" rt ON rt."id" = r."task_id"
          WHERE j."state" = 'QUEUED'
@@ -1239,7 +1254,7 @@ async function readInFlightJobsForProjects(
       -- same runner, repository and target ref — of whichever project. The one not itself waiting
       -- for the lock holds it; the earliest claimed of those is named.
       LEFT JOIN LATERAL (
-        SELECT o."id" AS "jobId", o."owner_id" AS "ownerId", o."kind" AS "kind",
+        SELECT o."id" AS "jobId", ${blockerOwnerSql('o', Prisma.sql`j."project_id"`)} AS "ownerId", o."kind" AS "kind",
                ot."title" AS "taskTitle", op."title" AS "projectTitle"
           FROM "project_integration_job" o
           JOIN "project_codebase" ocb ON ocb."id" = o."codebase_id"
@@ -2065,15 +2080,31 @@ function repositoryUnknown(message: string): ConflictException {
   return new ConflictException({ statusCode: 409, code: 'INTEGRATION_REPOSITORY_UNKNOWN', message });
 }
 
+/** The refusal where no repository can turn up by waiting: the folder itself is not one. */
+const FOLDER_NOT_GIT = 'this project\'s coordination workspace is a folder that is not a git repository, so Orbit '
+  + 'lands nothing for it and it has no project branch, main branch or delivery mode to set. Its agents commit '
+  + 'and push in each repository themselves: name the branch in the project\'s instructions.';
+
+async function folderNotGit(tx: Prisma.TransactionClient, ownerId: string, projectId: string): Promise<boolean> {
+  const [row] = await tx.$queryRaw<Array<{ notGit: boolean | null }>>(Prisma.sql`
+    SELECT ${FOLDER_NOT_GIT_SQL} AS "notGit"
+      FROM "project" p
+      JOIN "workspace" w ON w."id" = p."coordinator_workspace_id"
+     WHERE p."id" = ${projectId}::uuid AND p."owner_id" = ${ownerId}::uuid`);
+  return row?.notGit === true;
+}
+
 /** The repository a project with no binding yet would be bound to: the one its coordination
- *  workspace names, canonicalised — or null when that workspace names none. */
+ *  workspace names, canonicalised — or null when that workspace names none, or when its folder is
+ *  known not to be a git repository: a URL recorded there names a repository the folder is not a
+ *  checkout of. A GITHUB workspace's folder is its clone, whatever the last probe found. */
 async function coordinationRepository(
   tx: Prisma.TransactionClient,
   ownerId: string,
   projectId: string,
 ): Promise<string | null> {
   const [workspace] = await tx.$queryRaw<Array<{ repoUrl: string | null }>>(Prisma.sql`
-    SELECT w."repo_url" AS "repoUrl"
+    SELECT CASE WHEN ${FOLDER_NOT_GIT_SQL} THEN NULL ELSE w."repo_url" END AS "repoUrl"
       FROM "project" p
       LEFT JOIN "workspace" w ON w."id" = p."coordinator_workspace_id"
      WHERE p."id" = ${projectId}::uuid AND p."owner_id" = ${ownerId}::uuid`);
@@ -2091,7 +2122,7 @@ export async function projectRepository(
   projectId: string,
 ): Promise<string | null> {
   const bound = await tx.projectCodebase.findFirst({
-    where: { projectId, slot: 'primary' },
+    where: { projectId, ...LIVE_BINDING_WHERE },
     select: { canonicalRepoUrl: true },
   });
   return bound?.canonicalRepoUrl ?? coordinationRepository(tx, ownerId, projectId);
@@ -2148,12 +2179,14 @@ export async function configureProjectIntegration(
   }
 
   let row = await lockCodebase(tx, projectId);
+  if (!row?.integrationStartedAt && await folderNotGit(tx, ownerId, projectId)) {
+    throw repositoryUnknown(FOLDER_NOT_GIT);
+  }
   if (!row) {
     const repository = await coordinationRepository(tx, ownerId, projectId);
     if (!repository) {
-      throw repositoryUnknown('this project has no repository to integrate into: its coordination '
-        + 'workspace has no recorded remote. Wait for the runner to detect origin, or set Repository '
-        + 'URL in the workspace settings.');
+      throw repositoryUnknown('this project has no repository to integrate into: its coordination workspace has no '
+        + 'recorded remote. Wait for the runner to detect origin, or set Repository URL in the workspace settings.');
     }
     row = await bind(tx, { ownerId, projectId, canonicalRepoUrl: repository });
   }
@@ -2399,14 +2432,16 @@ export async function startProjectLine(
   }
   const row = await lockCodebase(tx, projectId);
   const locked = !!row?.integrationStartedAt;
-  if (!row && !(await coordinationRepository(tx, ownerId, projectId))) {
+  const notGit = !locked && await folderNotGit(tx, ownerId, projectId);
+  if (notGit || (!row && !(await coordinationRepository(tx, ownerId, projectId)))) {
     if (settings.line === 'PROJECT_BRANCH' || settings.upstreamRef !== undefined
       || settings.deliveryMode === 'AGENT_PUSH') {
-      throw repositoryUnknown('this project has no repository to integrate into, so it can have '
-        + 'no project branch, main branch or AGENT_PUSH delivery: its coordination '
-        + 'workspace has no recorded remote. Wait for the runner to detect origin, or set '
-        + 'Repository URL in the workspace settings. A project without a repository can start on '
-        + 'main.');
+      throw repositoryUnknown(notGit
+        ? `${FOLDER_NOT_GIT} It can start without them.`
+        : 'this project has no repository to integrate into, so it can have '
+          + 'no project branch, main branch or AGENT_PUSH delivery: its coordination '
+          + 'workspace has no recorded remote. Wait for the runner to detect origin, or set Repository URL '
+          + 'in the workspace settings. A project without a repository can start on main.');
     }
     return { line: 'MAIN', mergeCheckCommand: null, mergeCheckTimeoutSeconds: null, locked: false };
   }

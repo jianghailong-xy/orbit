@@ -215,7 +215,8 @@ pg spec 用执行计划钉住了这一点。它声明为 IMMUTABLE（里面的 `
   NULL 表示背后没有仓库的 space，这种可以有任意多个。`root_commit_sha` 等 runner 补报后用来区分同一 URL 背后的两个仓库。
 - **新建**（`space.create`，`POST /api/wiki/spaces`）：只属于 owner。带会话头一律 403 `WIKI_OWNER_CHANNEL_ONLY`（带不带 `maintenance` 都一样），
   agent 改发 `request_owner_action`（kind `WIKI_CREATE`）。仓库已有在用的 wiki 时先查、回 409 `WIKI_SPACE_EXISTS`，
-  消息 `This repository already has a wiki.`，什么都不写；并发撞上唯一索引的也回这个，不再 500。回收站里的 wiki 已让出仓库，不算
+  消息 `This repository already has a wiki.`，什么都不写；不带 `repoUrl`、`maintenance.workspaceId` 指向一个没有仓库的 workspace 时，
+  同一事务里把它绑进新 space，它已在别的在用 wiki 里则同样回 409（`This workspace is already in a wiki.`）；并发撞上唯一索引的也回这个，不再 500。回收站里的 wiki 已让出仓库，不算
   （`docs/wiki-explicit-creation-design.md` §3.1、§3.4）。
 - **slug**：`^[a-z0-9]+(?:-[a-z0-9]+)*$`，至多 64 字符，每个 owner 内唯一。主题的 slug 同形，在 space 内唯一。
 - **绑定**：一个 workspace 最多一行，且只能指向自己 owner 的 space（复合外键拒绝别的）。行代表 owner 或会话说过的话，优先于仓库。
@@ -3588,7 +3589,7 @@ C6（草稿与按压）、C8 与 C9（web）、C11（iOS）、C12（plan 卡）�
   附件里的节（新的在前）→ 有句子的脚注经由这张卡所改条目（`via_entry_id`）的节，按 plan 顺序 → 新条目按 `docs.affected.fit` 合得上的节，分数高的在前、同分按
   plan 顺序；去重，只取已确认 plan 里写过的节，至多 5 节（`chat.rules.rewritesMax`）。rewrite 卡的就是 `wiki_draft` 给的节。一节都没有的卡，Apply 只写条目。
 - **读**：`GET /api/wiki/chat-drafts/:id` 与 `GET /api/wiki/chats/:id/drafts`（一场聊天的全部卡，旧的在前）回
-  `{ id, sessionId, kind, state, label, rationale, ops, sections, rewrites, similar, tainted, replaces, replacedBy, decision, decidedAt, autoQueuedAt, held, undoneAt, undoable, changesetId, rewrite, change, createdAt }`；
+  `{ id, sessionId, kind, state, label, rationale, ops, sections, rewrites, similar, tainted, replaces, replacedBy, decision, decidedAt, decidedById, autoQueuedAt, held, undoneAt, undoable, changesetId, rewrite, change, createdAt }`；
   `autoQueuedAt` 是没按就排上的时间或 null，`held` 是草稿留给按的原因（`draft` 只在它等的卡仍是开着的草稿时）或 null；
   `ops` 带各自条目现在的样子，`rewrites` 带篇号、节号和标题，`rewrite` 是 `{ jobId, result, reason, sha, sections: [{ doc, key, where, result, changed, versionId }], seen, settledAt }` 或 null；
   `change` 只有 plan 卡有（别的卡是 null；C17）：`{ baseVersion, version, docs: [{ slug, title, number, added, category: { key, title, opens }, fields, sections: [{ key, title, number, edit, fields, covers }] }], moves: [{ title, from: { doc, number, key, section }, to: { doc, number, key, section }, fields, covers }] }`——
@@ -3798,7 +3799,7 @@ JSON 里是 `docs.versions`；设计 `docs/wiki-chat-design.md` §8.4，沿用 `
 | `merge` | 跟进作业，为会话合并到 main | `after <会话标题> merged` | `After <标题> merged · 7f3e2a1` |
 | `landing` | 跟进作业，为落地线进 main | `after <任务或项目标题> landed` | `After <标题> landed · a1b2c3d` |
 | `chat` | 跟进作业，为聊天按压 | `after chat <聊天标题>` | `After chat <标题>` |
-| `restore` | owner 恢复了一版 | `restored by you` | `Restored by you` |
+| `restore` | owner 恢复了一版 | `restored by you`（团队账号：`restored by a member`） | `Restored by you`（团队账号：`Restored by a member`） |
 
 `wikiDocVersionReason` 给一行里的说法，`wikiDocVersionHeading` 给 See changes 的标题（有提交就带短 sha）；客户端自己接上时间。
 

@@ -84,11 +84,14 @@ extension OrbitL10n {
         public static let changeAcceptFailed = "wiki.changeAcceptFailed"
         public static let changeAdded = "wiki.changeAdded"
         public static let changeAddedByYou = "wiki.changeAddedByYou"
+        public static let changeAddedByMember = "wiki.changeAddedByMember"
         public static let changeAmended = "wiki.changeAmended"
         public static let changeAmendedByYou = "wiki.changeAmendedByYou"
+        public static let changeAmendedByMember = "wiki.changeAmendedByMember"
         public static let changeChallenged = "wiki.changeChallenged"
         public static let changeEditFailed = "wiki.changeEditFailed"
         public static let changeEditedByYou = "wiki.changeEditedByYou"
+        public static let changeEditedByMember = "wiki.changeEditedByMember"
         public static let changeProposed = "wiki.changeProposed"
         public static let changeReinforced = "wiki.changeReinforced"
         public static let changeRejectFailed = "wiki.changeRejectFailed"
@@ -117,6 +120,7 @@ extension OrbitL10n {
         public static let chatCardAddKind = "wiki.chatCardAddKind"
         public static let chatCardAmend = "wiki.chatCardAmend"
         public static let chatCardApplied = "wiki.chatCardApplied"
+        public static let chatCardAppliedByMember = "wiki.chatCardAppliedByMember"
         public static let chatCardAppliedInReview = "wiki.chatCardAppliedInReview"
         public static let chatCardAppliedInReviewNote = "wiki.chatCardAppliedInReviewNote"
         public static let chatCardChallenge = "wiki.chatCardChallenge"
@@ -241,6 +245,7 @@ extension OrbitL10n {
         public static let chatReasonMaintenance = "wiki.chatReasonMaintenance"
         public static let chatReasonMerge = "wiki.chatReasonMerge"
         public static let chatReasonRestore = "wiki.chatReasonRestore"
+        public static let chatReasonRestoreByMember = "wiki.chatReasonRestoreByMember"
         public static let chatRemove = "wiki.chatRemove"
         public static let chatRename = "wiki.chatRename"
         public static let chatRenameField = "wiki.chatRenameField"
@@ -303,10 +308,12 @@ extension OrbitL10n {
         public static let contents = "wiki.contents"
         public static let createAnswer = "wiki.createAnswer"
         public static let createChangeSettings = "wiki.createChangeSettings"
+        public static let createFolderNote = "wiki.createFolderNote"
         public static let createMaintenance = "wiki.createMaintenance"
         public static let createMaintenanceText = "wiki.createMaintenanceText"
         public static let createNotHere = "wiki.createNotHere"
         public static let createNote = "wiki.createNote"
+        public static let createNoRepository = "wiki.createNoRepository"
         public static let createReadsFrom = "wiki.createReadsFrom"
         public static let createRepository = "wiki.createRepository"
         public static let createRepositoryNote = "wiki.createRepositoryNote"
@@ -462,6 +469,7 @@ extension OrbitL10n {
         public static let groupRecipes = "wiki.groupRecipes"
         public static let handledAgain = "wiki.handledAgain"
         public static let handledAnswered = "wiki.handledAnswered"
+        public static let handledAnsweredByMember = "wiki.handledAnsweredByMember"
         public static let handledChallenges = "wiki.handledChallenges"
         public static let handledDeferred = "wiki.handledDeferred"
         public static let handledFailed = "wiki.handledFailed"
@@ -471,6 +479,7 @@ extension OrbitL10n {
         public static let handledWaits = "wiki.handledWaits"
         public static let hasAWiki = "wiki.hasAWiki"
         public static let historyConfirmedBy = "wiki.historyConfirmedBy"
+        public static let historyConfirmedByMember = "wiki.historyConfirmedByMember"
         public static let historyMaintenance = "wiki.historyMaintenance"
         public static let historyProposedBy = "wiki.historyProposedBy"
         public static let historySystem = "wiki.historySystem"
@@ -653,6 +662,7 @@ extension OrbitL10n {
         public static let planCardRedraftOf = "wiki.planCardRedraftOf"
         public static let planCardTopicArticles = "wiki.planCardTopicArticles"
         public static let planCardWriting = "wiki.planCardWriting"
+        public static let planCardWritingByMember = "wiki.planCardWritingByMember"
         public static let planCardWritingHeld = "wiki.planCardWritingHeld"
         public static let planCardWrittenOfDocs = "wiki.planCardWrittenOfDocs"
         public static let planChange = "wiki.planChange"
@@ -679,8 +689,10 @@ extension OrbitL10n {
         public static let planConfirmed = "wiki.planConfirmed"
         public static let planConfirmedByMaintenance = "wiki.planConfirmedByMaintenance"
         public static let planConfirmedByYou = "wiki.planConfirmedByYou"
+        public static let planConfirmedByMember = "wiki.planConfirmedByMember"
         public static let planConfirmedOnByMaintenance = "wiki.planConfirmedOnByMaintenance"
         public static let planConfirmedOnByYou = "wiki.planConfirmedOnByYou"
+        public static let planConfirmedOnByMember = "wiki.planConfirmedOnByMember"
         public static let planContractCount = "wiki.planContractCount"
         public static let planDesignDocCount = "wiki.planDesignDocCount"
         public static let planDiffChanged = "wiki.planDiffChanged"
@@ -768,6 +780,7 @@ extension OrbitL10n {
         public static let planOpRemoveSection = "wiki.planOpRemoveSection"
         public static let planOpen = "wiki.planOpen"
         public static let planOriginAccepted = "wiki.planOriginAccepted"
+        public static let planOriginAcceptedByMember = "wiki.planOriginAcceptedByMember"
         public static let planOriginEdit = "wiki.planOriginEdit"
         public static let planOriginFirstDraft = "wiki.planOriginFirstDraft"
         public static let planOriginFirstDraftAsked = "wiki.planOriginFirstDraftAsked"
@@ -868,6 +881,7 @@ extension OrbitL10n {
         public static let planUpdateFailed = "wiki.planUpdateFailed"
         public static let planVerAccepted = "wiki.planVerAccepted"
         public static let planVerConfirmed = "wiki.planVerConfirmed"
+        public static let planVerConfirmedByMember = "wiki.planVerConfirmedByMember"
         public static let planVerConfirmedByMaintenance = "wiki.planVerConfirmedByMaintenance"
         public static let planVerEdit = "wiki.planVerEdit"
         public static let planVerFirstDraft = "wiki.planVerFirstDraft"
@@ -1002,6 +1016,7 @@ extension OrbitL10n {
         public static let pushedTo = "wiki.pushedTo"
         public static let questionAfter = "wiki.questionAfter"
         public static let questionAnswered = "wiki.questionAnswered"
+        public static let questionAnsweredByMember = "wiki.questionAnsweredByMember"
         public static let questionFound = "wiki.questionFound"
         public static let questionHead = "wiki.questionHead"
         public static let questionOwn = "wiki.questionOwn"
@@ -1330,6 +1345,7 @@ extension OrbitL10n {
         public static let verdictUnsupported = "wiki.verdictUnsupported"
         public static let viaEntry = "wiki.viaEntry"
         public static let viaRejectedByYou = "wiki.viaRejectedByYou"
+        public static let viaRejectedByMember = "wiki.viaRejectedByMember"
         public static let viaRetired = "wiki.viaRetired"
         public static let viaSentenceWithdrawn = "wiki.viaSentenceWithdrawn"
         public static let viaSentencesWithdrawn = "wiki.viaSentencesWithdrawn"
@@ -1350,6 +1366,7 @@ extension OrbitL10n {
         public static let withdrawAnchorMissing = "wiki.withdrawAnchorMissing"
         public static let withdrawLeft = "wiki.withdrawLeft"
         public static let withdrawRejected = "wiki.withdrawRejected"
+        public static let withdrawRejectedByMember = "wiki.withdrawRejectedByMember"
         public static let withdrawRetired = "wiki.withdrawRetired"
         public static let withdrawSuperseded = "wiki.withdrawSuperseded"
         public static let workspaceLeftOut = "wiki.workspaceLeftOut"
@@ -1362,7 +1379,7 @@ extension OrbitL10n {
     }
 
     static let wikiEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 1358)
+        var m = [String: [Node]](minimumCapacity: 1375)
         fillWikiEn0(&m)
         fillWikiEn1(&m)
         fillWikiEn2(&m)
@@ -1464,11 +1481,14 @@ extension OrbitL10n {
         m["wiki.changeAcceptFailed"] = [.text("Couldn't accept the change")]
         m["wiki.changeAdded"] = [.text("Added")]
         m["wiki.changeAddedByYou"] = [.text("Added by you")]
+        m["wiki.changeAddedByMember"] = [.text("Added by "), .arg("name")]
         m["wiki.changeAmended"] = [.text("Amended")]
         m["wiki.changeAmendedByYou"] = [.text("Amended by you")]
+        m["wiki.changeAmendedByMember"] = [.text("Amended by "), .arg("name")]
         m["wiki.changeChallenged"] = [.text("Challenged")]
         m["wiki.changeEditFailed"] = [.text("Couldn't edit the change")]
         m["wiki.changeEditedByYou"] = [.text("Edited by you")]
+        m["wiki.changeEditedByMember"] = [.text("Edited by "), .arg("name")]
         m["wiki.changeProposed"] = [.text("Proposed")]
         m["wiki.changeReinforced"] = [.text("Reinforced")]
         m["wiki.changeRejectFailed"] = [.text("Couldn't reject the change")]
@@ -1478,12 +1498,12 @@ extension OrbitL10n {
         m["wiki.changeSuperseded"] = [.text("Superseded")]
         m["wiki.changeWorkspace"] = [.text("Change workspace…")]
         m["wiki.changedSinceLastVisit"] = [.arg("count"), .text(" changed since last visit")]
-        m["wiki.chatActionApply"] = [.text("Apply")]
-        m["wiki.chatActionApplyRebuild"] = [.text("Apply & rebuild")]
-        m["wiki.chatActionDiscard"] = [.text("Discard")]
     }
 
     private static func fillWikiEn1(_ m: inout [String: [Node]]) {
+        m["wiki.chatActionApply"] = [.text("Apply")]
+        m["wiki.chatActionApplyRebuild"] = [.text("Apply & rebuild")]
+        m["wiki.chatActionDiscard"] = [.text("Discard")]
         m["wiki.chatActionEdit"] = [.text("Edit")]
         m["wiki.chatActionFailed"] = [.text("That didn’t work. Try again in a moment.")]
         m["wiki.chatActionOpenEntry"] = [.text("Open entry")]
@@ -1500,6 +1520,7 @@ extension OrbitL10n {
         m["wiki.chatCardAddKind"] = [.text("Add "), .arg("kind")]
         m["wiki.chatCardAmend"] = [.text("Amend entry")]
         m["wiki.chatCardApplied"] = [.text("Applied · Confirmed by you")]
+        m["wiki.chatCardAppliedByMember"] = [.text("Applied · Confirmed by "), .arg("name")]
         m["wiki.chatCardAppliedInReview"] = [.text("Applied · In Review")]
         m["wiki.chatCardAppliedInReviewNote"] = [.text("Keep, amend or retire the entry in Review.")]
         m["wiki.chatCardChallenge"] = [.text("Challenge entry")]
@@ -1580,13 +1601,13 @@ extension OrbitL10n {
         m["wiki.chatNeedYouCount"] = [.arg("count"), .text(" need you")]
         m["wiki.chatNew"] = [.text("New chat")]
         m["wiki.chatNoHistory"] = [.text("No chats in this space yet")]
+    }
+
+    private static func fillWikiEn2(_ m: inout [String: [Node]]) {
         m["wiki.chatNoMatch"] = [.text("No chats match")]
         m["wiki.chatNoWorktree"] = [.text("Turn on worktrees for a workspace in this repository to chat here")]
         m["wiki.chatNoteApplied"] = [.arg("n"), .text(" applied")]
         m["wiki.chatNoteChat"] = [.text("Wiki chat")]
-    }
-
-    private static func fillWikiEn2(_ m: inout [String: [Node]]) {
         m["wiki.chatNoteContents"] = [.text("Wiki contents")]
         m["wiki.chatNoteDiscarded"] = [.arg("n"), .text(" discarded")]
         m["wiki.chatNoteDrafts"] = [.text("Wiki drafts · "), .arg("counts")]
@@ -1627,6 +1648,7 @@ extension OrbitL10n {
         m["wiki.chatReasonMaintenance"] = [.text("after maintenance")]
         m["wiki.chatReasonMerge"] = [.text("after "), .arg("title"), .text(" merged")]
         m["wiki.chatReasonRestore"] = [.text("restored by you")]
+        m["wiki.chatReasonRestoreByMember"] = [.text("restored by "), .arg("name")]
         m["wiki.chatRemove"] = [.text("Remove "), .arg("what")]
         m["wiki.chatRename"] = [.text("Rename…")]
         m["wiki.chatRenameField"] = [.text("Chat name")]
@@ -1682,20 +1704,22 @@ extension OrbitL10n {
         m["wiki.colAnchor"] = [.text("Anchor")]
         m["wiki.colConfirmedBy"] = [.text("Confirmed by")]
         m["wiki.colThisWeek"] = [.text("This week")]
+    }
+
+    private static func fillWikiEn3(_ m: inout [String: [Node]]) {
         m["wiki.compareWith"] = [.text("Compare with r"), .arg("number")]
         m["wiki.comparedWith"] = [.text("compared with "), .arg("count"), .text(" entries")]
         m["wiki.confirm"] = [.text("Confirm")]
         m["wiki.confirmed"] = [.text("Confirmed")]
         m["wiki.contents"] = [.text("Contents")]
-    }
-
-    private static func fillWikiEn3(_ m: inout [String: [Node]]) {
         m["wiki.createAnswer"] = [.text("Create")]
         m["wiki.createChangeSettings"] = [.text("Change settings…")]
+        m["wiki.createFolderNote"] = [.text("This workspace has no repository, so this wiki will describe its folder. The server reads the folder through this workspace’s runner.")]
         m["wiki.createMaintenance"] = [.text("Maintenance")]
         m["wiki.createMaintenanceText"] = [.text("On · "), .arg("runs"), .text(" · last "), .arg("days"), .text(" days")]
         m["wiki.createNotHere"] = [.text("Not for this repository")]
         m["wiki.createNote"] = [.text("A wiki describes one repository and stays up to date from its sessions, tasks and receipts. Runs on the server with this deployment’s System model.")]
+        m["wiki.createNoRepository"] = [.text("No repository")]
         m["wiki.createReadsFrom"] = [.text("Reads from")]
         m["wiki.createRepository"] = [.text("Repository")]
         m["wiki.createRepositoryNote"] = [.text("This wiki will describe "), .arg("repository"), .text(". The server reads the repository through this workspace’s runner.")]
@@ -1783,6 +1807,9 @@ extension OrbitL10n {
         m["wiki.fieldCause"] = [.text("Cause")]
         m["wiki.fieldCheck"] = [.text("Check")]
         m["wiki.fieldConsequences"] = [.text("Consequences")]
+    }
+
+    private static func fillWikiEn4(_ m: inout [String: [Node]]) {
         m["wiki.fieldContext"] = [.text("Context")]
         m["wiki.fieldDecidedAt"] = [.text("Decided")]
         m["wiki.fieldDecision"] = [.text("Decision")]
@@ -1790,9 +1817,6 @@ extension OrbitL10n {
         m["wiki.fieldErrorSignature"] = [.text("Error signature")]
         m["wiki.fieldExample"] = [.text("Example")]
         m["wiki.fieldExpectedExit"] = [.text("Expected exit code")]
-    }
-
-    private static func fillWikiEn4(_ m: inout [String: [Node]]) {
         m["wiki.fieldFix"] = [.text("Fix")]
         m["wiki.fieldNotToConfuseWith"] = [.text("Not to be confused with")]
         m["wiki.fieldRationale"] = [.text("Rationale")]
@@ -1854,6 +1878,7 @@ extension OrbitL10n {
         m["wiki.groupRecipes"] = [.text("Recipes")]
         m["wiki.handledAgain"] = [.text("Maintenance will look into it again")]
         m["wiki.handledAnswered"] = [.text("You answered “"), .arg("answer"), .text("” · Maintenance continues from what it found.")]
+        m["wiki.handledAnsweredByMember"] = [.text("“"), .arg("answer"), .text("” was the answer · Maintenance continues from what it found.")]
         m["wiki.handledChallenges"] = [.plural("count", ["one": [.arg("count"), .text(" challenge handled by maintenance")], "other": [.arg("count"), .text(" challenges handled by maintenance")]])]
         m["wiki.handledDeferred"] = [.text("Maintenance concluded "), .arg("verdict"), .text(", applied in the next run")]
         m["wiki.handledFailed"] = [.text("These challenges could not be loaded.")]
@@ -1863,6 +1888,7 @@ extension OrbitL10n {
         m["wiki.handledWaits"] = [.text("Waits for the next maintenance run.")]
         m["wiki.hasAWiki"] = [.text("Has a wiki")]
         m["wiki.historyConfirmedBy"] = [.text("Confirmed by you")]
+        m["wiki.historyConfirmedByMember"] = [.text("Confirmed by "), .arg("name")]
         m["wiki.historyMaintenance"] = [.text("Wiki maintenance")]
         m["wiki.historyProposedBy"] = [.text("Proposed by a session")]
         m["wiki.historySystem"] = [.text("Recorded by the server")]
@@ -1884,6 +1910,9 @@ extension OrbitL10n {
         m["wiki.lagDays"] = [.arg("n"), .text("d")]
         m["wiki.lagHours"] = [.arg("n"), .text("h")]
         m["wiki.lagMinutes"] = [.arg("n"), .text("m")]
+    }
+
+    private static func fillWikiEn5(_ m: inout [String: [Node]]) {
         m["wiki.lastRun"] = [.text("last run "), .arg("ago")]
         m["wiki.lastRunFailed"] = [.text("Last run failed")]
         m["wiki.lastRunFailedLine"] = [.text("The last run failed")]
@@ -1893,9 +1922,6 @@ extension OrbitL10n {
         m["wiki.lookback"] = [.text("Look back")]
         m["wiki.lookbackAll"] = [.text("All history")]
         m["wiki.lookbackDays"] = [.plural("count", ["one": [.text("Last "), .arg("count"), .text(" day")], "other": [.text("Last "), .arg("count"), .text(" days")]])]
-    }
-
-    private static func fillWikiEn5(_ m: inout [String: [Node]]) {
         m["wiki.lookbackNote"] = [.text("How far back maintenance starts reading when you turn it on. Changing it later never moves maintenance back.")]
         m["wiki.lookbackNow"] = [.text("From now on")]
         m["wiki.lookbackUnit"] = [.text("days")]
@@ -1987,6 +2013,9 @@ extension OrbitL10n {
         m["wiki.opChallenge"] = [.text("CHALLENGE")]
         m["wiki.opReinforce"] = [.text("REINFORCE")]
         m["wiki.opRetire"] = [.text("RETIRE")]
+    }
+
+    private static func fillWikiEn6(_ m: inout [String: [Node]]) {
         m["wiki.opSupersede"] = [.text("SUPERSEDE")]
         m["wiki.openAtEvent"] = [.text("Open at this event")]
         m["wiki.openAtToolCall"] = [.text("Open at this tool call")]
@@ -1996,9 +2025,6 @@ extension OrbitL10n {
         m["wiki.openTheComment"] = [.text("Open the comment")]
         m["wiki.openTheEntry"] = [.text("Open the entry ›")]
         m["wiki.openTheProject"] = [.text("Open the project")]
-    }
-
-    private static func fillWikiEn6(_ m: inout [String: [Node]]) {
         m["wiki.openTheSession"] = [.text("Open the session")]
         m["wiki.openTheTask"] = [.text("Open the task")]
         m["wiki.originAgent"] = [.text("A session")]
@@ -2051,6 +2077,7 @@ extension OrbitL10n {
         m["wiki.planCardRedraftOf"] = [.text("redraft of v"), .arg("version")]
         m["wiki.planCardTopicArticles"] = [.text(" Until you confirm one, the Wiki shows its topic articles.")]
         m["wiki.planCardWriting"] = [.text("v"), .arg("version"), .text(" confirmed "), .arg("day"), .text(" by you · "), .arg("by"), .text(" is writing the documents: "), .arg("done"), .text(" of "), .arg("total"), .text(" written.")]
+        m["wiki.planCardWritingByMember"] = [.text("v"), .arg("version"), .text(" confirmed "), .arg("day"), .text(" by "), .arg("name"), .text(" · "), .arg("by"), .text(" is writing the documents: "), .arg("done"), .text(" of "), .arg("total"), .text(" written.")]
         m["wiki.planCardWritingHeld"] = [.text("Writing held · "), .arg("text")]
         m["wiki.planCardWrittenOfDocs"] = [.arg("written"), .text(" of "), .arg("docs"), .text(" written")]
         m["wiki.planChange"] = [.text("Change")]
@@ -2077,8 +2104,10 @@ extension OrbitL10n {
         m["wiki.planConfirmed"] = [.text("Plan v"), .arg("version"), .text(" confirmed")]
         m["wiki.planConfirmedByMaintenance"] = [.text("Confirmed by maintenance")]
         m["wiki.planConfirmedByYou"] = [.text("Confirmed by you")]
+        m["wiki.planConfirmedByMember"] = [.text("Confirmed by "), .arg("name")]
         m["wiki.planConfirmedOnByMaintenance"] = [.text("Confirmed "), .arg("day"), .text(" by maintenance")]
         m["wiki.planConfirmedOnByYou"] = [.text("Confirmed "), .arg("day"), .text(" by you")]
+        m["wiki.planConfirmedOnByMember"] = [.text("Confirmed "), .arg("day"), .text(" by "), .arg("name")]
         m["wiki.planContractCount"] = [.plural("count", ["one": [.arg("formatted"), .text(" contract")], "other": [.arg("formatted"), .text(" contracts")]])]
         m["wiki.planDesignDocCount"] = [.plural("count", ["one": [.arg("formatted"), .text(" design doc")], "other": [.arg("formatted"), .text(" design docs")]])]
         m["wiki.planDiffChanged"] = [.text("Changed")]
@@ -2087,6 +2116,9 @@ extension OrbitL10n {
         m["wiki.planDocSectionCount"] = [.plural("count", ["one": [.arg("formatted"), .text(" doc section")], "other": [.arg("formatted"), .text(" doc sections")]])]
         m["wiki.planDocsWrittenProgress"] = [.arg("written"), .text(" written, "), .arg("left"), .text(" to write")]
         m["wiki.planDocuments"] = [.text("Documents")]
+    }
+
+    private static func fillWikiEn7(_ m: inout [String: [Node]]) {
         m["wiki.planDraft"] = [.text("Draft plan")]
         m["wiki.planDraftFailed"] = [.text("Couldn't draft the plan")]
         m["wiki.planDraftSaved"] = [.text("Draft v"), .arg("version"), .text(" saved")]
@@ -2099,9 +2131,6 @@ extension OrbitL10n {
         m["wiki.planEdit"] = [.text("Edit")]
         m["wiki.planEditHead"] = [.text("Plan v"), .arg("version"), .text(" · "), .arg("status"), .text(" · "), .arg("category")]
         m["wiki.planEditKind"] = [.text("Kind")]
-    }
-
-    private static func fillWikiEn7(_ m: inout [String: [Node]]) {
         m["wiki.planEditSection"] = [.text("Edit §"), .arg("n")]
         m["wiki.planEditTitle"] = [.text("Edit "), .arg("number")]
         m["wiki.planEditTitleField"] = [.text("Title")]
@@ -2169,6 +2198,7 @@ extension OrbitL10n {
         m["wiki.planOpRemoveSection"] = [.text("REMOVE SECTION")]
         m["wiki.planOpen"] = [.text("Open plan")]
         m["wiki.planOriginAccepted"] = [.text("v"), .arg("base"), .text(" with the change you accepted")]
+        m["wiki.planOriginAcceptedByMember"] = [.text("v"), .arg("base"), .text(" with an accepted change")]
         m["wiki.planOriginEdit"] = [.text("v"), .arg("base"), .text(" with your edit")]
         m["wiki.planOriginFirstDraft"] = [.text("First draft")]
         m["wiki.planOriginFirstDraftAsked"] = [.text("First draft · at your request")]
@@ -2189,6 +2219,9 @@ extension OrbitL10n {
         m["wiki.planRedraftAlready"] = [.text("A draft is already on its way")]
         m["wiki.planRedraftAsked"] = [.text("Redraft asked for — it runs on the server with the System model")]
         m["wiki.planRedraftFailed"] = [.text("The redraft didn’t finish")]
+    }
+
+    private static func fillWikiEn8(_ m: inout [String: [Node]]) {
         m["wiki.planRedraftWriteFailed"] = [.text("Couldn't redraft the plan")]
         m["wiki.planRedraftGo"] = [.text("Redraft")]
         m["wiki.planRedraftNote"] = [.text("The System model drafts it again with what you write here.")]
@@ -2202,9 +2235,6 @@ extension OrbitL10n {
         m["wiki.planRefContract"] = [.text("Contract")]
         m["wiki.planRefCountAnchorPath"] = [.plural("count", ["one": [.arg("formatted"), .text(" anchor path")], "other": [.arg("formatted"), .text(" anchor paths")]])]
         m["wiki.planRefCountCategory"] = [.plural("count", ["one": [.arg("formatted"), .text(" category")], "other": [.arg("formatted"), .text(" categories")]])]
-    }
-
-    private static func fillWikiEn8(_ m: inout [String: [Node]]) {
         m["wiki.planRefCountCodePath"] = [.plural("count", ["one": [.arg("formatted"), .text(" code path")], "other": [.arg("formatted"), .text(" code paths")]])]
         m["wiki.planRefCountContract"] = [.plural("count", ["one": [.arg("formatted"), .text(" contract")], "other": [.arg("formatted"), .text(" contracts")]])]
         m["wiki.planRefCountDocPath"] = [.plural("count", ["one": [.arg("formatted"), .text(" doc path")], "other": [.arg("formatted"), .text(" doc paths")]])]
@@ -2272,6 +2302,7 @@ extension OrbitL10n {
         m["wiki.planUpdateFailed"] = [.text("Couldn’t update the documents")]
         m["wiki.planVerAccepted"] = [.text("Accepted change")]
         m["wiki.planVerConfirmed"] = [.arg("at"), .text(" · confirmed by you")]
+        m["wiki.planVerConfirmedByMember"] = [.arg("at"), .text(" · confirmed by "), .arg("name")]
         m["wiki.planVerConfirmedByMaintenance"] = [.arg("at"), .text(" · confirmed by maintenance")]
         m["wiki.planVerEdit"] = [.text("Your edit")]
         m["wiki.planVerFirstDraft"] = [.text("First draft")]
@@ -2291,6 +2322,9 @@ extension OrbitL10n {
         m["wiki.previewApplyAll"] = [.text("Apply all "), .arg("total"), .text(" & rebuild")]
         m["wiki.previewApplyPartial"] = [.text("Apply "), .arg("kept"), .text(" of "), .arg("total"), .text(" & rebuild")]
         m["wiki.previewAriaLabel"] = [.text("Chat draft preview")]
+    }
+
+    private static func fillWikiEn9(_ m: inout [String: [Node]]) {
         m["wiki.previewBackToPlan"] = [.text("Back to the plan")]
         m["wiki.previewBannerTitle"] = [.text("Previewing a chat draft")]
         m["wiki.previewCantDrop"] = [.text("Can’t drop this change.")]
@@ -2305,9 +2339,6 @@ extension OrbitL10n {
         m["wiki.previewChipAddCats"] = [.plural("count", ["one": [.text("+"), .arg("count"), .text(" category")], "other": [.text("+"), .arg("count"), .text(" categories")]])]
         m["wiki.previewChipAddDocs"] = [.plural("count", ["one": [.text("+"), .arg("count"), .text(" document")], "other": [.text("+"), .arg("count"), .text(" documents")]])]
         m["wiki.previewChipAddSections"] = [.plural("count", ["one": [.text("+"), .arg("count"), .text(" section")], "other": [.text("+"), .arg("count"), .text(" sections")]])]
-    }
-
-    private static func fillWikiEn9(_ m: inout [String: [Node]]) {
         m["wiki.previewChipChanged"] = [.text("~"), .arg("count"), .text(" changed")]
         m["wiki.previewChipDocFields"] = [.text("Document "), .arg("fields")]
         m["wiki.previewChipMoved"] = [.arg("count"), .text(" moved")]
@@ -2394,6 +2425,9 @@ extension OrbitL10n {
         m["wiki.previous"] = [.text("Previous")]
         m["wiki.principles"] = [.text("Principles")]
         m["wiki.principlesHint"] = [.text("written by you · pinned")]
+    }
+
+    private static func fillWikiEn10(_ m: inout [String: [Node]]) {
         m["wiki.privacyNote"] = [.text("The wiki sends its material — session summaries, entries and repository excerpts — to this deployment’s System model.")]
         m["wiki.probeChecking"] = [.text("Checking the folder…")]
         m["wiki.probeFailed"] = [.text("Could not check the folder")]
@@ -2408,10 +2442,8 @@ extension OrbitL10n {
         m["wiki.pushedBadge"] = [.text("Pushed")]
         m["wiki.pushedTo"] = [.plural("count", ["one": [.text("Pushed to "), .arg("count"), .text(" session this week · fetched "), .arg("fetched"), .text("×")], "other": [.text("Pushed to "), .arg("count"), .text(" sessions this week · fetched "), .arg("fetched"), .text("×")]])]
         m["wiki.questionAfter"] = [.text("Your answer goes back to maintenance, which continues from what it found and then settles the entry.")]
-    }
-
-    private static func fillWikiEn10(_ m: inout [String: [Node]]) {
         m["wiki.questionAnswered"] = [.text("You answered")]
+        m["wiki.questionAnsweredByMember"] = [.text("Answered by "), .arg("name")]
         m["wiki.questionFound"] = [.text("What it found")]
         m["wiki.questionHead"] = [.text("Maintenance has a question")]
         m["wiki.questionOwn"] = [.text("Or answer in your own words…")]
@@ -2496,6 +2528,9 @@ extension OrbitL10n {
         m["wiki.revertRunConfirm"] = [.text("Revert run")]
         m["wiki.revertTitle"] = [.text("Revert this run?")]
         m["wiki.reverted"] = [.text("Reverted")]
+    }
+
+    private static func fillWikiEn11(_ m: inout [String: [Node]]) {
         m["wiki.reviewAccept"] = [.text("Accept")]
         m["wiki.reviewEdit"] = [.text("Edit")]
         m["wiki.reviewKeep"] = [.text("Keep")]
@@ -2511,9 +2546,6 @@ extension OrbitL10n {
         m["wiki.rewritePending"] = [.text("Rewrite pending")]
         m["wiki.runAdded"] = [.text("Added")]
         m["wiki.runAmended"] = [.text("Amended")]
-    }
-
-    private static func fillWikiEn11(_ m: inout [String: [Node]]) {
         m["wiki.runCalls"] = [.plural("count", ["one": [.text("1 call")], "other": [.arg("formatted"), .text(" calls")]])]
         m["wiki.runCallsEnded"] = [.arg("ended"), .text(" of "), .arg("total"), .text(" calls ended")]
         m["wiki.runCancelled"] = [.text("Cancelled")]
@@ -2599,6 +2631,9 @@ extension OrbitL10n {
         m["wiki.setUpTitle"] = [.text("Set up maintenance")]
         m["wiki.settings"] = [.text("Settings")]
         m["wiki.settingsSaveFailed"] = [.text("Couldn't save the wiki settings")]
+    }
+
+    private static func fillWikiEn12(_ m: inout [String: [Node]]) {
         m["wiki.settingsSaved"] = [.text("Wiki settings saved")]
         m["wiki.settingsTitle"] = [.text("Wiki settings")]
         m["wiki.settledAmended"] = [.text("Amended")]
@@ -2614,9 +2649,6 @@ extension OrbitL10n {
         m["wiki.showLess"] = [.text("Show less")]
         m["wiki.showMore"] = [.text("Show "), .arg("count"), .text(" more")]
         m["wiki.showThePages"] = [.text("Show the pages")]
-    }
-
-    private static func fillWikiEn12(_ m: inout [String: [Node]]) {
         m["wiki.similarEntries"] = [.text("Similar entries")]
         m["wiki.similarNone"] = [.text("None")]
         m["wiki.sourceCommit"] = [.text("Commit")]
@@ -2702,6 +2734,9 @@ extension OrbitL10n {
         m["wiki.trashFailed"] = [.text("Couldn't move the wiki to Trash")]
         m["wiki.trashHolds"] = [.plural("count", ["one": [.text("Trash holds "), .arg("formatted"), .text(" wiki.")], "other": [.text("Trash holds "), .arg("formatted"), .text(" wikis.")]])]
         m["wiki.trashHoldsWhenEmpty"] = [.plural("count", ["one": [.arg("formatted"), .text(" wiki is in Trash.")], "other": [.arg("formatted"), .text(" wikis are in Trash.")]])]
+    }
+
+    private static func fillWikiEn13(_ m: inout [String: [Node]]) {
         m["wiki.trashKept"] = [.text("Workspaces and sessions are kept.")]
         m["wiki.trashLeaves"] = [.text("It leaves your wikis now, and sessions stop reading it.")]
         m["wiki.trashLoadFailed"] = [.text("Trash couldn't be loaded")]
@@ -2717,9 +2752,6 @@ extension OrbitL10n {
         m["wiki.trashPurgeQuestion"] = [.text("Delete permanently?")]
         m["wiki.trashQuestion"] = [.text("Move wiki “"), .arg("name"), .text("” to Trash?")]
         m["wiki.trashRestore"] = [.text("Restore")]
-    }
-
-    private static func fillWikiEn13(_ m: inout [String: [Node]]) {
         m["wiki.trashRowCount"] = [.plural("count", ["one": [.arg("formatted"), .text(" wiki")], "other": [.arg("formatted"), .text(" wikis")]])]
         m["wiki.trashRowLine"] = [.text("Moved to Trash "), .arg("deleted"), .text(" · "), .arg("entries"), .text(" · deleted for good "), .arg("purge")]
         m["wiki.trashTitle"] = [.text("Move to Trash")]
@@ -2749,6 +2781,7 @@ extension OrbitL10n {
         m["wiki.verdictUnsupported"] = [.text("not supported")]
         m["wiki.viaEntry"] = [.text("Via entry")]
         m["wiki.viaRejectedByYou"] = [.text("Rejected by you")]
+        m["wiki.viaRejectedByMember"] = [.text("Rejected by "), .arg("name")]
         m["wiki.viaRetired"] = [.text("Retired")]
         m["wiki.viaSentenceWithdrawn"] = [.text("its sentence in "), .arg("sections"), .text(" is withdrawn")]
         m["wiki.viaSentencesWithdrawn"] = [.text("its sentences in "), .arg("sections"), .text(" are withdrawn")]
@@ -2769,6 +2802,7 @@ extension OrbitL10n {
         m["wiki.withdrawAnchorMissing"] = [.text("whose anchor went missing")]
         m["wiki.withdrawLeft"] = [.text("which left the wiki")]
         m["wiki.withdrawRejected"] = [.text("which you rejected")]
+        m["wiki.withdrawRejectedByMember"] = [.text("which "), .arg("name"), .text(" rejected")]
         m["wiki.withdrawRetired"] = [.text("which was retired")]
         m["wiki.withdrawSuperseded"] = [.text("which was superseded")]
         m["wiki.workspaceLeftOut"] = [.text("Left out. It stays out until you turn it back on.")]
@@ -2781,7 +2815,7 @@ extension OrbitL10n {
     }
 
     static let wikiZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 1358)
+        var m = [String: [Node]](minimumCapacity: 1375)
         fillWikiZhHans0(&m)
         fillWikiZhHans1(&m)
         fillWikiZhHans2(&m)
@@ -2883,11 +2917,14 @@ extension OrbitL10n {
         m["wiki.changeAcceptFailed"] = [.text("无法接受此变更")]
         m["wiki.changeAdded"] = [.text("已添加")]
         m["wiki.changeAddedByYou"] = [.text("由你添加")]
+        m["wiki.changeAddedByMember"] = [.text("由 "), .arg("name"), .text(" 添加")]
         m["wiki.changeAmended"] = [.text("已修订")]
         m["wiki.changeAmendedByYou"] = [.text("由你修订")]
+        m["wiki.changeAmendedByMember"] = [.text("由 "), .arg("name"), .text(" 修订")]
         m["wiki.changeChallenged"] = [.text("已质疑")]
         m["wiki.changeEditFailed"] = [.text("无法编辑此变更")]
         m["wiki.changeEditedByYou"] = [.text("由你编辑")]
+        m["wiki.changeEditedByMember"] = [.text("由 "), .arg("name"), .text(" 编辑")]
         m["wiki.changeProposed"] = [.text("已提出")]
         m["wiki.changeReinforced"] = [.text("已佐证")]
         m["wiki.changeRejectFailed"] = [.text("无法驳回此变更")]
@@ -2897,12 +2934,12 @@ extension OrbitL10n {
         m["wiki.changeSuperseded"] = [.text("已替代")]
         m["wiki.changeWorkspace"] = [.text("更换工作区…")]
         m["wiki.changedSinceLastVisit"] = [.text("自上次访问后有 "), .arg("count"), .text(" 项变更")]
-        m["wiki.chatActionApply"] = [.text("应用")]
-        m["wiki.chatActionApplyRebuild"] = [.text("应用并重建")]
-        m["wiki.chatActionDiscard"] = [.text("放弃")]
     }
 
     private static func fillWikiZhHans1(_ m: inout [String: [Node]]) {
+        m["wiki.chatActionApply"] = [.text("应用")]
+        m["wiki.chatActionApplyRebuild"] = [.text("应用并重建")]
+        m["wiki.chatActionDiscard"] = [.text("放弃")]
         m["wiki.chatActionEdit"] = [.text("编辑")]
         m["wiki.chatActionFailed"] = [.text("操作失败，请稍后重试。")]
         m["wiki.chatActionOpenEntry"] = [.text("打开条目")]
@@ -2919,6 +2956,7 @@ extension OrbitL10n {
         m["wiki.chatCardAddKind"] = [.text("新增"), .arg("kind")]
         m["wiki.chatCardAmend"] = [.text("修订条目")]
         m["wiki.chatCardApplied"] = [.text("已应用 · 由你确认")]
+        m["wiki.chatCardAppliedByMember"] = [.text("已应用 · 由 "), .arg("name"), .text(" 确认")]
         m["wiki.chatCardAppliedInReview"] = [.text("已应用 · 审核中")]
         m["wiki.chatCardAppliedInReviewNote"] = [.text("请在审核页面保留、修订或停用该条目。")]
         m["wiki.chatCardChallenge"] = [.text("质疑条目")]
@@ -2999,13 +3037,13 @@ extension OrbitL10n {
         m["wiki.chatNeedYouCount"] = [.arg("count"), .text(" 项需要你处理")]
         m["wiki.chatNew"] = [.text("新建对话")]
         m["wiki.chatNoHistory"] = [.text("此空间尚无对话")]
+    }
+
+    private static func fillWikiZhHans2(_ m: inout [String: [Node]]) {
         m["wiki.chatNoMatch"] = [.text("没有匹配的对话")]
         m["wiki.chatNoWorktree"] = [.text("请为此仓库下的某个工作区开启 worktree 以在此对话")]
         m["wiki.chatNoteApplied"] = [.text("已应用 "), .arg("n"), .text(" 项")]
         m["wiki.chatNoteChat"] = [.text("知识库对话")]
-    }
-
-    private static func fillWikiZhHans2(_ m: inout [String: [Node]]) {
         m["wiki.chatNoteContents"] = [.text("知识库目录")]
         m["wiki.chatNoteDiscarded"] = [.text("已放弃 "), .arg("n"), .text(" 项")]
         m["wiki.chatNoteDrafts"] = [.text("知识库草稿 · "), .arg("counts")]
@@ -3046,6 +3084,7 @@ extension OrbitL10n {
         m["wiki.chatReasonMaintenance"] = [.text("维护后")]
         m["wiki.chatReasonMerge"] = [.text("合并 "), .arg("title"), .text(" 后")]
         m["wiki.chatReasonRestore"] = [.text("由你恢复")]
+        m["wiki.chatReasonRestoreByMember"] = [.text("由"), .arg("name"), .text("恢复")]
         m["wiki.chatRemove"] = [.text("移除 "), .arg("what")]
         m["wiki.chatRename"] = [.text("重命名…")]
         m["wiki.chatRenameField"] = [.text("对话名称")]
@@ -3101,20 +3140,22 @@ extension OrbitL10n {
         m["wiki.colAnchor"] = [.text("锚点")]
         m["wiki.colConfirmedBy"] = [.text("确认人")]
         m["wiki.colThisWeek"] = [.text("本周")]
+    }
+
+    private static func fillWikiZhHans3(_ m: inout [String: [Node]]) {
         m["wiki.compareWith"] = [.text("与 r"), .arg("number"), .text(" 对比")]
         m["wiki.comparedWith"] = [.text("已与 "), .arg("count"), .text(" 个条目比对")]
         m["wiki.confirm"] = [.text("确认")]
         m["wiki.confirmed"] = [.text("已确认")]
         m["wiki.contents"] = [.text("目录")]
-    }
-
-    private static func fillWikiZhHans3(_ m: inout [String: [Node]]) {
         m["wiki.createAnswer"] = [.text("创建")]
         m["wiki.createChangeSettings"] = [.text("更改设置…")]
+        m["wiki.createFolderNote"] = [.text("此工作区没有代码仓库，因此该知识库将描述其文件夹。服务端通过此工作区的运行器读取该文件夹。")]
         m["wiki.createMaintenance"] = [.text("维护")]
         m["wiki.createMaintenanceText"] = [.text("已开启 · "), .arg("runs"), .text(" · 最近 "), .arg("days"), .text(" 天")]
         m["wiki.createNotHere"] = [.text("不为此仓库创建")]
         m["wiki.createNote"] = [.text("知识库对应一个代码仓库，并随着会话、任务与合并凭据持续更新。在服务端使用当前部署的系统模型运行。")]
+        m["wiki.createNoRepository"] = [.text("无代码仓库")]
         m["wiki.createReadsFrom"] = [.text("读取自")]
         m["wiki.createRepository"] = [.text("代码仓库")]
         m["wiki.createRepositoryNote"] = [.text("此知识库将描述 "), .arg("repository"), .text("。服务端通过此工作区的运行器读取仓库。")]
@@ -3202,6 +3243,9 @@ extension OrbitL10n {
         m["wiki.fieldCause"] = [.text("原因")]
         m["wiki.fieldCheck"] = [.text("验证方式")]
         m["wiki.fieldConsequences"] = [.text("影响")]
+    }
+
+    private static func fillWikiZhHans4(_ m: inout [String: [Node]]) {
         m["wiki.fieldContext"] = [.text("背景")]
         m["wiki.fieldDecidedAt"] = [.text("决策时间")]
         m["wiki.fieldDecision"] = [.text("决策")]
@@ -3209,9 +3253,6 @@ extension OrbitL10n {
         m["wiki.fieldErrorSignature"] = [.text("错误特征")]
         m["wiki.fieldExample"] = [.text("示例")]
         m["wiki.fieldExpectedExit"] = [.text("预期退出码")]
-    }
-
-    private static func fillWikiZhHans4(_ m: inout [String: [Node]]) {
         m["wiki.fieldFix"] = [.text("修复方法")]
         m["wiki.fieldNotToConfuseWith"] = [.text("勿混淆")]
         m["wiki.fieldRationale"] = [.text("理由")]
@@ -3273,6 +3314,7 @@ extension OrbitL10n {
         m["wiki.groupRecipes"] = [.text("实践方法")]
         m["wiki.handledAgain"] = [.text("知识库维护将再次核查")]
         m["wiki.handledAnswered"] = [.text("你已回复“"), .arg("answer"), .text("” · 知识库维护将基于已有调查继续处理。")]
+        m["wiki.handledAnsweredByMember"] = [.text("已收到回复“"), .arg("answer"), .text("” · 知识库维护将基于已有调查继续处理。")]
         m["wiki.handledChallenges"] = [.plural("count", ["one": [.arg("count"), .text(" 条质疑正由维护处理")], "other": [.arg("count"), .text(" 条质疑正由维护处理")]])]
         m["wiki.handledDeferred"] = [.text("知识库维护结论为“"), .arg("verdict"), .text("”，将在下次运行时应用")]
         m["wiki.handledFailed"] = [.text("无法加载这些质疑记录。")]
@@ -3282,6 +3324,7 @@ extension OrbitL10n {
         m["wiki.handledWaits"] = [.text("等待下一次维护运行。")]
         m["wiki.hasAWiki"] = [.text("已有知识库")]
         m["wiki.historyConfirmedBy"] = [.text("由你确认")]
+        m["wiki.historyConfirmedByMember"] = [.text("由 "), .arg("name"), .text(" 确认")]
         m["wiki.historyMaintenance"] = [.text("知识库维护")]
         m["wiki.historyProposedBy"] = [.text("由会话提出")]
         m["wiki.historySystem"] = [.text("由服务端记录")]
@@ -3303,6 +3346,9 @@ extension OrbitL10n {
         m["wiki.lagDays"] = [.arg("n"), .text(" 天")]
         m["wiki.lagHours"] = [.arg("n"), .text(" 小时")]
         m["wiki.lagMinutes"] = [.arg("n"), .text(" 分钟")]
+    }
+
+    private static func fillWikiZhHans5(_ m: inout [String: [Node]]) {
         m["wiki.lastRun"] = [.text("上次运行 "), .arg("ago")]
         m["wiki.lastRunFailed"] = [.text("上次运行失败")]
         m["wiki.lastRunFailedLine"] = [.text("上次运行失败")]
@@ -3312,9 +3358,6 @@ extension OrbitL10n {
         m["wiki.lookback"] = [.text("回溯范围")]
         m["wiki.lookbackAll"] = [.text("全部历史")]
         m["wiki.lookbackDays"] = [.plural("count", ["one": [.text("最近 "), .arg("count"), .text(" 天")], "other": [.text("最近 "), .arg("count"), .text(" 天")]])]
-    }
-
-    private static func fillWikiZhHans5(_ m: inout [String: [Node]]) {
         m["wiki.lookbackNote"] = [.text("开启维护时向前读取历史会话的时间范围。之后修改此项不会让维护回退重跑。")]
         m["wiki.lookbackNow"] = [.text("从现在开始")]
         m["wiki.lookbackUnit"] = [.text("天")]
@@ -3406,6 +3449,9 @@ extension OrbitL10n {
         m["wiki.opChallenge"] = [.text("质疑")]
         m["wiki.opReinforce"] = [.text("佐证")]
         m["wiki.opRetire"] = [.text("停用")]
+    }
+
+    private static func fillWikiZhHans6(_ m: inout [String: [Node]]) {
         m["wiki.opSupersede"] = [.text("替代")]
         m["wiki.openAtEvent"] = [.text("跳转到此事件")]
         m["wiki.openAtToolCall"] = [.text("跳转到此工具调用")]
@@ -3415,9 +3461,6 @@ extension OrbitL10n {
         m["wiki.openTheComment"] = [.text("打开评论")]
         m["wiki.openTheEntry"] = [.text("打开条目 ›")]
         m["wiki.openTheProject"] = [.text("打开项目")]
-    }
-
-    private static func fillWikiZhHans6(_ m: inout [String: [Node]]) {
         m["wiki.openTheSession"] = [.text("打开会话")]
         m["wiki.openTheTask"] = [.text("打开任务")]
         m["wiki.originAgent"] = [.text("会话")]
@@ -3470,6 +3513,7 @@ extension OrbitL10n {
         m["wiki.planCardRedraftOf"] = [.text("重新起草自 v"), .arg("version")]
         m["wiki.planCardTopicArticles"] = [.text(" 在你确认计划前，知识库将展示按主题生成的文章。")]
         m["wiki.planCardWriting"] = [.text("v"), .arg("version"), .text(" 已由你于 "), .arg("day"), .text(" 确认 · "), .arg("by"), .text("正在撰写文档：已撰写 "), .arg("done"), .text(" / "), .arg("total"), .text(" 篇。")]
+        m["wiki.planCardWritingByMember"] = [.text("v"), .arg("version"), .text(" 已由 "), .arg("name"), .text(" 于 "), .arg("day"), .text(" 确认 · "), .arg("by"), .text("正在撰写文档：已撰写 "), .arg("done"), .text(" / "), .arg("total"), .text(" 篇。")]
         m["wiki.planCardWritingHeld"] = [.text("撰写已挂起 · "), .arg("text")]
         m["wiki.planCardWrittenOfDocs"] = [.text("已撰写 "), .arg("written"), .text(" / "), .arg("docs")]
         m["wiki.planChange"] = [.text("变更内容")]
@@ -3496,8 +3540,10 @@ extension OrbitL10n {
         m["wiki.planConfirmed"] = [.text("已确认计划 v"), .arg("version")]
         m["wiki.planConfirmedByMaintenance"] = [.text("由维护自动确认")]
         m["wiki.planConfirmedByYou"] = [.text("由你确认")]
+        m["wiki.planConfirmedByMember"] = [.text("由 "), .arg("name"), .text(" 确认")]
         m["wiki.planConfirmedOnByMaintenance"] = [.text("由维护于 "), .arg("day"), .text(" 确认")]
         m["wiki.planConfirmedOnByYou"] = [.text("由你于 "), .arg("day"), .text(" 确认")]
+        m["wiki.planConfirmedOnByMember"] = [.text("由 "), .arg("name"), .text(" 于 "), .arg("day"), .text(" 确认")]
         m["wiki.planContractCount"] = [.plural("count", ["one": [.arg("formatted"), .text(" 份契约")], "other": [.arg("formatted"), .text(" 份契约")]])]
         m["wiki.planDesignDocCount"] = [.plural("count", ["one": [.arg("formatted"), .text(" 篇设计文档")], "other": [.arg("formatted"), .text(" 篇设计文档")]])]
         m["wiki.planDiffChanged"] = [.text("已变更")]
@@ -3506,6 +3552,9 @@ extension OrbitL10n {
         m["wiki.planDocSectionCount"] = [.plural("count", ["one": [.arg("formatted"), .text(" 个文档章节")], "other": [.arg("formatted"), .text(" 个文档章节")]])]
         m["wiki.planDocsWrittenProgress"] = [.text("已撰写 "), .arg("written"), .text(" 篇，待撰写 "), .arg("left"), .text(" 篇")]
         m["wiki.planDocuments"] = [.text("文档")]
+    }
+
+    private static func fillWikiZhHans7(_ m: inout [String: [Node]]) {
         m["wiki.planDraft"] = [.text("起草计划")]
         m["wiki.planDraftFailed"] = [.text("无法起草计划")]
         m["wiki.planDraftSaved"] = [.text("草稿 v"), .arg("version"), .text(" 已保存")]
@@ -3518,9 +3567,6 @@ extension OrbitL10n {
         m["wiki.planEdit"] = [.text("编辑")]
         m["wiki.planEditHead"] = [.text("计划 v"), .arg("version"), .text(" · "), .arg("status"), .text(" · "), .arg("category")]
         m["wiki.planEditKind"] = [.text("类型")]
-    }
-
-    private static func fillWikiZhHans7(_ m: inout [String: [Node]]) {
         m["wiki.planEditSection"] = [.text("编辑 §"), .arg("n")]
         m["wiki.planEditTitle"] = [.text("编辑 "), .arg("number")]
         m["wiki.planEditTitleField"] = [.text("标题")]
@@ -3588,6 +3634,7 @@ extension OrbitL10n {
         m["wiki.planOpRemoveSection"] = [.text("移除章节")]
         m["wiki.planOpen"] = [.text("打开计划")]
         m["wiki.planOriginAccepted"] = [.text("基于 v"), .arg("base"), .text(" 并应用你接受的变更")]
+        m["wiki.planOriginAcceptedByMember"] = [.text("基于 v"), .arg("base"), .text(" 并应用已接受的变更")]
         m["wiki.planOriginEdit"] = [.text("基于 v"), .arg("base"), .text(" 并包含你的编辑")]
         m["wiki.planOriginFirstDraft"] = [.text("初稿")]
         m["wiki.planOriginFirstDraftAsked"] = [.text("初稿 · 应你要求")]
@@ -3608,6 +3655,9 @@ extension OrbitL10n {
         m["wiki.planRedraftAlready"] = [.text("已有草稿正在生成中")]
         m["wiki.planRedraftAsked"] = [.text("已发起重新起草 — 将在服务端由系统模型运行")]
         m["wiki.planRedraftFailed"] = [.text("重新起草未能完成")]
+    }
+
+    private static func fillWikiZhHans8(_ m: inout [String: [Node]]) {
         m["wiki.planRedraftWriteFailed"] = [.text("无法重新起草计划")]
         m["wiki.planRedraftGo"] = [.text("重新起草")]
         m["wiki.planRedraftNote"] = [.text("系统模型将根据你在此处的说明重新起草计划。")]
@@ -3621,9 +3671,6 @@ extension OrbitL10n {
         m["wiki.planRefContract"] = [.text("契约")]
         m["wiki.planRefCountAnchorPath"] = [.plural("count", ["one": [.arg("formatted"), .text(" 条锚点路径")], "other": [.arg("formatted"), .text(" 条锚点路径")]])]
         m["wiki.planRefCountCategory"] = [.plural("count", ["one": [.arg("formatted"), .text(" 个分类")], "other": [.arg("formatted"), .text(" 个分类")]])]
-    }
-
-    private static func fillWikiZhHans8(_ m: inout [String: [Node]]) {
         m["wiki.planRefCountCodePath"] = [.plural("count", ["one": [.arg("formatted"), .text(" 条代码路径")], "other": [.arg("formatted"), .text(" 条代码路径")]])]
         m["wiki.planRefCountContract"] = [.plural("count", ["one": [.arg("formatted"), .text(" 份契约")], "other": [.arg("formatted"), .text(" 份契约")]])]
         m["wiki.planRefCountDocPath"] = [.plural("count", ["one": [.arg("formatted"), .text(" 条文档路径")], "other": [.arg("formatted"), .text(" 条文档路径")]])]
@@ -3691,6 +3738,7 @@ extension OrbitL10n {
         m["wiki.planUpdateFailed"] = [.text("无法更新文档")]
         m["wiki.planVerAccepted"] = [.text("已接受变更")]
         m["wiki.planVerConfirmed"] = [.arg("at"), .text(" · 由你确认")]
+        m["wiki.planVerConfirmedByMember"] = [.arg("at"), .text(" · 由 "), .arg("name"), .text(" 确认")]
         m["wiki.planVerConfirmedByMaintenance"] = [.arg("at"), .text(" · 由维护确认")]
         m["wiki.planVerEdit"] = [.text("你的编辑")]
         m["wiki.planVerFirstDraft"] = [.text("初稿")]
@@ -3710,6 +3758,9 @@ extension OrbitL10n {
         m["wiki.previewApplyAll"] = [.text("应用全部 "), .arg("total"), .text(" 项并重建")]
         m["wiki.previewApplyPartial"] = [.text("应用 "), .arg("kept"), .text("/"), .arg("total"), .text(" 项并重建")]
         m["wiki.previewAriaLabel"] = [.text("对话草稿预览")]
+    }
+
+    private static func fillWikiZhHans9(_ m: inout [String: [Node]]) {
         m["wiki.previewBackToPlan"] = [.text("返回计划")]
         m["wiki.previewBannerTitle"] = [.text("正在预览对话草稿")]
         m["wiki.previewCantDrop"] = [.text("无法放弃此变更。")]
@@ -3724,9 +3775,6 @@ extension OrbitL10n {
         m["wiki.previewChipAddCats"] = [.plural("count", ["one": [.text("+"), .arg("count"), .text(" 个分类")], "other": [.text("+"), .arg("count"), .text(" 个分类")]])]
         m["wiki.previewChipAddDocs"] = [.plural("count", ["one": [.text("+"), .arg("count"), .text(" 篇文档")], "other": [.text("+"), .arg("count"), .text(" 篇文档")]])]
         m["wiki.previewChipAddSections"] = [.plural("count", ["one": [.text("+"), .arg("count"), .text(" 个章节")], "other": [.text("+"), .arg("count"), .text(" 个章节")]])]
-    }
-
-    private static func fillWikiZhHans9(_ m: inout [String: [Node]]) {
         m["wiki.previewChipChanged"] = [.text("~"), .arg("count"), .text(" 处变更")]
         m["wiki.previewChipDocFields"] = [.text("文档"), .arg("fields")]
         m["wiki.previewChipMoved"] = [.arg("count"), .text(" 处移动")]
@@ -3813,6 +3861,9 @@ extension OrbitL10n {
         m["wiki.previous"] = [.text("上一项")]
         m["wiki.principles"] = [.text("原则")]
         m["wiki.principlesHint"] = [.text("由你撰写 · 已置顶")]
+    }
+
+    private static func fillWikiZhHans10(_ m: inout [String: [Node]]) {
         m["wiki.privacyNote"] = [.text("知识库会将其材料（会话摘要、条目及仓库片段）发送至当前部署的系统模型。")]
         m["wiki.probeChecking"] = [.text("正在检查文件夹…")]
         m["wiki.probeFailed"] = [.text("无法检查文件夹")]
@@ -3827,10 +3878,8 @@ extension OrbitL10n {
         m["wiki.pushedBadge"] = [.text("已推送")]
         m["wiki.pushedTo"] = [.plural("count", ["one": [.text("本周已推送给 "), .arg("count"), .text(" 个会话 · 读取 "), .arg("fetched"), .text(" 次")], "other": [.text("本周已推送给 "), .arg("count"), .text(" 个会话 · 读取 "), .arg("fetched"), .text(" 次")]])]
         m["wiki.questionAfter"] = [.text("你的答复将返回给知识库维护，维护会基于已有发现继续处理并最终处理该条目。")]
-    }
-
-    private static func fillWikiZhHans10(_ m: inout [String: [Node]]) {
         m["wiki.questionAnswered"] = [.text("你已回复")]
+        m["wiki.questionAnsweredByMember"] = [.arg("name"), .text(" 已回复")]
         m["wiki.questionFound"] = [.text("调查发现")]
         m["wiki.questionHead"] = [.text("知识库维护有一个问题")]
         m["wiki.questionOwn"] = [.text("或用你自己的话回复…")]
@@ -3915,6 +3964,9 @@ extension OrbitL10n {
         m["wiki.revertRunConfirm"] = [.text("撤销运行")]
         m["wiki.revertTitle"] = [.text("撤销此次运行？")]
         m["wiki.reverted"] = [.text("已撤销")]
+    }
+
+    private static func fillWikiZhHans11(_ m: inout [String: [Node]]) {
         m["wiki.reviewAccept"] = [.text("接受")]
         m["wiki.reviewEdit"] = [.text("编辑")]
         m["wiki.reviewKeep"] = [.text("保留")]
@@ -3930,9 +3982,6 @@ extension OrbitL10n {
         m["wiki.rewritePending"] = [.text("待重写")]
         m["wiki.runAdded"] = [.text("已添加")]
         m["wiki.runAmended"] = [.text("已修订")]
-    }
-
-    private static func fillWikiZhHans11(_ m: inout [String: [Node]]) {
         m["wiki.runCalls"] = [.plural("count", ["one": [.text("1 次调用")], "other": [.arg("formatted"), .text(" 次调用")]])]
         m["wiki.runCallsEnded"] = [.text("已完成 "), .arg("ended"), .text("/"), .arg("total"), .text(" 次调用")]
         m["wiki.runCancelled"] = [.text("已取消")]
@@ -4018,6 +4067,9 @@ extension OrbitL10n {
         m["wiki.setUpTitle"] = [.text("配置知识库维护")]
         m["wiki.settings"] = [.text("设置")]
         m["wiki.settingsSaveFailed"] = [.text("无法保存知识库设置")]
+    }
+
+    private static func fillWikiZhHans12(_ m: inout [String: [Node]]) {
         m["wiki.settingsSaved"] = [.text("知识库设置已保存")]
         m["wiki.settingsTitle"] = [.text("知识库设置")]
         m["wiki.settledAmended"] = [.text("已修订")]
@@ -4033,9 +4085,6 @@ extension OrbitL10n {
         m["wiki.showLess"] = [.text("收起")]
         m["wiki.showMore"] = [.text("再显示 "), .arg("count"), .text(" 项")]
         m["wiki.showThePages"] = [.text("查看网页")]
-    }
-
-    private static func fillWikiZhHans12(_ m: inout [String: [Node]]) {
         m["wiki.similarEntries"] = [.text("相似条目")]
         m["wiki.similarNone"] = [.text("无")]
         m["wiki.sourceCommit"] = [.text("提交")]
@@ -4121,6 +4170,9 @@ extension OrbitL10n {
         m["wiki.trashFailed"] = [.text("无法将知识库移至废纸篓")]
         m["wiki.trashHolds"] = [.plural("count", ["one": [.text("废纸篓中有 "), .arg("formatted"), .text(" 个知识库。")], "other": [.text("废纸篓中有 "), .arg("formatted"), .text(" 个知识库。")]])]
         m["wiki.trashHoldsWhenEmpty"] = [.plural("count", ["one": [.text("有 "), .arg("formatted"), .text(" 个知识库在废纸篓中。")], "other": [.text("有 "), .arg("formatted"), .text(" 个知识库在废纸篓中。")]])]
+    }
+
+    private static func fillWikiZhHans13(_ m: inout [String: [Node]]) {
         m["wiki.trashKept"] = [.text("工作区和会话将被保留。")]
         m["wiki.trashLeaves"] = [.text("它将立即从你的知识库列表中移除，会话也会停止读取它。")]
         m["wiki.trashLoadFailed"] = [.text("无法加载回收站")]
@@ -4136,9 +4188,6 @@ extension OrbitL10n {
         m["wiki.trashPurgeQuestion"] = [.text("确定永久删除？")]
         m["wiki.trashQuestion"] = [.text("要将知识库“"), .arg("name"), .text("”移至废纸篓吗？")]
         m["wiki.trashRestore"] = [.text("恢复")]
-    }
-
-    private static func fillWikiZhHans13(_ m: inout [String: [Node]]) {
         m["wiki.trashRowCount"] = [.plural("count", ["one": [.arg("formatted"), .text(" 个知识库")], "other": [.arg("formatted"), .text(" 个知识库")]])]
         m["wiki.trashRowLine"] = [.arg("deleted"), .text(" 移入废纸篓 · "), .arg("entries"), .text(" · 将于 "), .arg("purge"), .text(" 永久删除")]
         m["wiki.trashTitle"] = [.text("移至废纸篓")]
@@ -4168,6 +4217,7 @@ extension OrbitL10n {
         m["wiki.verdictUnsupported"] = [.text("无依据")]
         m["wiki.viaEntry"] = [.text("经由条目")]
         m["wiki.viaRejectedByYou"] = [.text("已被你驳回")]
+        m["wiki.viaRejectedByMember"] = [.text("已被 "), .arg("name"), .text(" 驳回")]
         m["wiki.viaRetired"] = [.text("已停用")]
         m["wiki.viaSentenceWithdrawn"] = [.text("其在 "), .arg("sections"), .text(" 中的句子已撤回")]
         m["wiki.viaSentencesWithdrawn"] = [.text("其在 "), .arg("sections"), .text(" 中的句子已撤回")]
@@ -4188,6 +4238,7 @@ extension OrbitL10n {
         m["wiki.withdrawAnchorMissing"] = [.text("其锚点已缺失")]
         m["wiki.withdrawLeft"] = [.text("已移出知识库")]
         m["wiki.withdrawRejected"] = [.text("你已驳回该条目")]
+        m["wiki.withdrawRejectedByMember"] = [.arg("name"), .text(" 已驳回该条目")]
         m["wiki.withdrawRetired"] = [.text("该条目已停用")]
         m["wiki.withdrawSuperseded"] = [.text("该条目已被替代")]
         m["wiki.workspaceLeftOut"] = [.text("已排除。在你重新开启前将保持排除状态。")]

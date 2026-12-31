@@ -48,7 +48,11 @@ import io.orbitd.android.core.landing.LandingCandidateWords
 import io.orbitd.android.core.landing.ProjectLandingCandidate
 import io.orbitd.android.core.landing.ProjectOpenItemLandings
 import io.orbitd.android.core.realtime.SessionState
+import io.orbitd.android.core.teams.WorkRef
 import io.orbitd.android.directory.ProjectMergeCard
+import io.orbitd.android.teams.AnswersToStrip
+import io.orbitd.android.teams.CardAnsweredBy
+import io.orbitd.android.teams.LocalCardAnswerer
 import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.text.LocalReaderResources
 import io.orbitd.android.projects.CoordinatorDoneCard
@@ -110,7 +114,8 @@ class SessionCardsModel internal constructor(val handle: SessionHandle, val sess
             if (review != null && pressed === review) pressed = review.copy(state = answer)
             if (verb != CardVerb.OWNER_ANSWER) return@launch
             val taken = answer?.takeIf { it.settled && it.response != null } ?: return@launch
-            answered = answered + (card.objectId to CoordinatorQuestions.answeredHere(card.source, input.option, input.text, taken.response))
+            answered = answered + (card.objectId to CoordinatorQuestions.answeredHere(card.source, input.option, input.text, taken.response,
+                readerId = handle.account.userId))
         }
     }
 
@@ -262,6 +267,8 @@ internal class SessionCardsEnv(
     val focus: String?,
     val mergeCard: String?,
     val coordinatedMain: String,
+    /** In a team, the work this conversation goes by: who sees it and who its cards answer to. */
+    val work: WorkRef?,
 )
 
 @Composable
@@ -276,7 +283,8 @@ internal fun rememberSessionCardsEnv(
     val mergeCard = allShown.firstOrNull { it.family == CardFamily.PROMOTION && it.status != CardPreviews.stale }?.objectId
     val coordinatedProject = session.snapshot?.standing?.get("project") as? JsonObject
     val coordinatedMain = RunSettings.mainBranchName(coordinatedProject?.obj("integration")?.text("upstreamRef"))
-    return SessionCardsEnv(app, session, results, asked, focus, mergeCard, coordinatedMain)
+    return SessionCardsEnv(app, session, results, asked, focus, mergeCard, coordinatedMain,
+        WorkRef.of(session.snapshot?.detail))
 }
 
 /** One decision/request card rendered inline at its chronological moment or in the tail rail (matching iOS `DeliveredDecisionCardView`). */
@@ -314,7 +322,10 @@ internal fun SessionCardItem(
         val fresh = cards.fresh(session, card)
         val result = env.results[card.key]?.takeIf { it.binding == card.binding } ?: CardActionState()
         val submit = { verb: CardVerb, input: CardInput -> cards.submit(card, verb, input) }
-        when {
+        CardAnsweredBy(card, env.work) {
+            // A card that waits for somebody else is only read.
+            val answerable = fresh && LocalCardAnswerer.current == null
+            when {
             // A08-13: a question that has ended is the record it became, unfolded in place (board card-ui-polish ③).
             card.family == CardFamily.QUESTION_RECORD -> QuestionRecordCard(card, open = open)
             // A11-9: the merge into main is one line where it happened; its card is on the project's sessions page, and the line
@@ -333,10 +344,10 @@ internal fun SessionCardItem(
                 CompositionLocalProvider(LocalEvidenceFiles provides cards.evidenceFiles) { EvidenceReceiptCard(card) }
             CoordinatorQueue.isSent(card) -> SentToCoordinatorLine(card)
             // A08-17: a landing whose runner went silent, work that landed unconfirmed, or a pause, is its own card (iOS `OwnerItemCardView`).
-            card.family == CardFamily.EXCEPTION -> ExceptionCard(card, fresh, result, env.mergeCard, open, discuss,
+            card.family == CardFamily.EXCEPTION -> ExceptionCard(card, answerable, result, env.mergeCard, open, discuss,
                 review = { promotion -> CardFocus.request(session.id, "promotion:$promotion") }, main = env.coordinatedMain, submit = submit)
-            else -> CompositionLocalProvider(LocalEvidenceFiles provides cards.evidenceFiles) { BusinessCard(card, fresh, result, open, discuss, submit) }
-        }
+            else -> CompositionLocalProvider(LocalEvidenceFiles provides cards.evidenceFiles) { BusinessCard(card, answerable, result, open, discuss, submit) }
+        } }
     }
 }
 
@@ -558,11 +569,12 @@ internal fun CardPreviewView(key: String, preview: CardPreview, reason: String? 
         if (preview.summary.isNotBlank()) Text(preview.summary, style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
         // Why a preview that no longer asks is only there to be read, in one line; its press then reads View details, muted.
+        AnswersToStrip()
         reason?.let { Text(it, Modifier.testTag("$key:reason"), style = MaterialTheme.typography.bodySmall, color = LocalOrbitColors.current.needsYou) }
         HorizontalDivider(color = tone.copy(alpha = 0.28f))
         val press = if (reason != null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(preview.label(l10n), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = press)
+            Text(if (LocalCardAnswerer.current != null) CardPreviews.viewDetails else preview.label(l10n), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = press)
             Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(14.dp), tint = press)
         }
     } }
@@ -653,11 +665,14 @@ fun CardReviewSheet(cards: SessionCardsModel, states: SaveableStateHolder, open:
                         cards.pressed = CardPress(card, verb, input, java.time.Instant.now()); cards.submit(card, verb, input) }
                     // A question answered with its review open is its record now: the review replays it — and, drawn by the turn that
                     // told the coordinator, what that turn said.
-                    if (card.family == CardFamily.QUESTION_RECORD) QuestionRecordReview(card, LocalAnsweredQuestions.current?.told(card), open)
-                    else if (card.family == CardFamily.START) CoordinatorStartCard(card, session.snapshot?.standing.orEmpty(), fresh, result, open, talk,
-                        close = { cards.close() }, submit = submit)
-                    else if (card.family == CardFamily.PROMOTION) PromotionCardReview(cards, session, card, fresh, result)
-                    else BusinessCard(card, fresh, result, open, talk, submit, review = true)
+                    CardAnsweredBy(card, WorkRef.of(session.snapshot?.detail), inReview = true) {
+                        val answerable = fresh && LocalCardAnswerer.current == null
+                        if (card.family == CardFamily.QUESTION_RECORD) QuestionRecordReview(card, LocalAnsweredQuestions.current?.told(card), open)
+                        else if (card.family == CardFamily.START) CoordinatorStartCard(card, session.snapshot?.standing.orEmpty(), fresh, result, open, talk,
+                            close = { cards.close() }, submit = submit)
+                        else if (card.family == CardFamily.PROMOTION) PromotionCardReview(cards, session, card, answerable, result)
+                        else BusinessCard(card, answerable, result, open, talk, submit, review = true)
+                    }
                 }
             }
         }

@@ -1,6 +1,7 @@
 package io.orbitd.android.wiki
 
 import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.i18n.generated.Wiki
 import java.time.Instant
 import java.time.ZoneId
@@ -78,6 +79,12 @@ internal object WikiStartCopy {
     /** Under the workspace in the form that makes a wiki: what the wiki will be about, and how it gets there. */
     fun createRepositoryNote(repository: String, l10n: OrbitL10n = wikiEnL10n) =
         l10n.t(Wiki.createRepositoryNote, mapOf("repository" to repository))
+    /** The same, of a workspace with no repository. */
+    fun createFolderNote(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.createFolderNote)
+    val createFolderNote: String get() = createFolderNote(wikiEnL10n)
+    /** Over the workspaces with no repository in the Create wiki form. */
+    fun createNoRepository(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.createNoRepository)
+    val createNoRepository: String get() = createNoRepository(wikiEnL10n)
     fun draftQueued(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.startDraftQueued, mapOf("text" to WikiPlanCopy.queuedText(l10n)))
     val draftQueued: String get() = draftQueued(wikiEnL10n)
     fun drafting(attempt: Int, attempts: Int, ago: String, l10n: OrbitL10n = wikiEnL10n) =
@@ -87,8 +94,10 @@ internal object WikiStartCopy {
 }
 
 /** One workspace as the two forms offer it: its id and the words it is listed by, its repository ([WikiStartLogic.repositoryName])
- * and the URL as the workspace records it, and whether its runner is up — false only when that runner is known to be offline. */
-internal data class WikiWorkspaceChoice(val id: String, val label: String, val repository: String?, val repoUrl: String?, val online: Boolean) {
+ * and the URL as the workspace records it, and whether its runner is up — false only when that runner is known to be offline.
+ * [name] is the workspace's own, without its machine: what a wiki for one with no repository is called. */
+internal data class WikiWorkspaceChoice(val id: String, val label: String, val repository: String?, val repoUrl: String?, val online: Boolean,
+    val name: String? = null) {
     /** The form's row for it, under [group] where the form lists its repositories. */
     fun option(group: String? = null) = WikiPickerOption(id, label, offline = !online, group = group)
 }
@@ -175,8 +184,8 @@ internal object WikiStartLogic {
         return Card(WikiStartCopy.title(l10n), WikiStartCopy.lead(l10n), listOf(first, second, third))
     }
 
-    /** The card of an account with no wiki: the same three steps, the first of which makes one — or, with no workspace on a
-     * repository to make one from, says so and offers nothing to press. */
+    /** The card of an account with no wiki: the same three steps, the first of which makes one — or, with no workspace to
+     * make one from, says so and offers nothing to press. */
     fun firstCard(workspaces: Boolean, l10n: OrbitL10n = wikiEnL10n) = Card(WikiStartCopy.firstTitle(l10n), WikiStartCopy.firstLead(l10n), listOf(
         if (workspaces) Step(StepState.WAIT, WikiStartCopy.connectFirst(l10n), WikiStartCopy.connectFirstText(l10n), action = Action(WikiStartCopy.createOpen(l10n), ActionTo.CREATE, true))
         else Step(StepState.WAIT, WikiStartCopy.connectFirst(l10n), WikiStartCopy.noRepository(l10n)),
@@ -214,7 +223,7 @@ internal object WikiStartLogic {
     /** A repository the form that makes a wiki offers, with its workspaces; one that has a wiki already is greyed, not offered. */
     data class RepositoryGroup(val repository: String, val choices: List<WikiWorkspaceChoice>, val hasWiki: Boolean = false)
 
-    /** The repositories the form that makes a wiki groups its workspaces under, by name. A workspace with none is left out.
+    /** The repositories the form that makes a wiki groups its workspaces under, by name. A workspace with none is [folderChoices]'.
      * [wikis] are the repositories of the wikis in use (`repoUrlNorm`, not Trash's): their groups are `hasWiki`, since a
      * repository has one wiki (design §3.4) and the server refuses a second with 409 WIKI_SPACE_EXISTS. */
     fun repositoryGroups(choices: List<WikiWorkspaceChoice>, wikis: List<String?> = emptyList()): List<RepositoryGroup> {
@@ -225,6 +234,16 @@ internal object WikiStartLogic {
 
     /** The workspaces the form that makes a wiki lets one pick: those of the repositories with no wiki yet. */
     fun createOffered(groups: List<RepositoryGroup>) = groups.filter { !it.hasWiki }.flatMap { it.choices }
+
+    /** A workspace with no repository as the form that makes a wiki lists it; one in a wiki already is greyed, not offered. */
+    data class FolderChoice(val choice: WikiWorkspaceChoice, val hasWiki: Boolean)
+
+    /** The workspaces with no repository — a folder that is not a git repository, or one with no remote — each of which can have
+     * a wiki of its own. [inWiki] are the workspaces already in a wiki in use (the spaces' `workspaceIds`, in either spelling),
+     * greyed for the server's same refusal. */
+    fun folderChoices(choices: List<WikiWorkspaceChoice>, inWiki: List<String> = emptyList()): List<FolderChoice> =
+        choicesInOrder(choices).filter { it.repository.isNullOrEmpty() }
+            .map { choice -> FolderChoice(choice, inWiki.any { sameWikiId(it, choice.id) }) }
 
     /** What Set up maintenance offers, in order (mock 41): a wiki describes one repository, so only its own workspaces — the
      * ones the Workspaces section lists as in the wiki — and always the one in use ([current]); the workspaces of another
@@ -270,6 +289,9 @@ internal object WikiCreateCardCopy {
     val changeSettings: String get() = changeSettings(wikiEnL10n)
     fun notHere(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.createNotHere)
     val notHere: String get() = notHere(wikiEnL10n)
+    /** The decline of a card with no repository: the button in the reader's language, the reason it sends in English. */
+    fun notThisWorkspace(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Sessions.ownerRequestWikiNotThisWorkspace)
+    val notThisWorkspace: String get() = notThisWorkspace(wikiEnL10n)
     /** The maintenance a wiki made from the card starts with: the Create wiki form's defaults, on. */
     fun maintenanceText(l10n: OrbitL10n = wikiEnL10n) = WikiMaintenanceSettings.default.let {
         l10n.t(Wiki.createMaintenanceText, mapOf("runs" to WikiModeCopy.runsADay(it.dailyRunLimit, l10n), "days" to (it.lookbackDays ?: 0)))

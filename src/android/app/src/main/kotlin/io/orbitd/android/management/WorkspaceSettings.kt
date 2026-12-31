@@ -168,7 +168,7 @@ fun WorkspaceSettings(api: ManagementApi, workspaceId: String?, revision: Long, 
     }
     val subtitleL10n = io.orbitd.android.i18n.LocalOrbitL10n.current
     val subtitle = remember(live, saved, runners, subtitleL10n) {
-        val managedId = runners.firstOrNull { it.flag("managed") }?.text("id")
+        val managedId = runners.firstOrNull { it.flag("managed") && !TeamMachines.isCloudMachine(it) }?.text("id")
         settingsWorkspaceSubtitle(live ?: saved, runners, managedId, subtitleL10n)
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {

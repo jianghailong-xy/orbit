@@ -182,7 +182,7 @@ struct ProjectsListView: View {
                     .refreshable { await store.load() }
                     .softTopEdgeEffect()
                 } else {
-                    let groups = ProjectAttention.sections(filtered(store.projects, now: context.date),
+                    let groups = ProjectAttention.sections(filtered(store.listed, now: context.date),
                                                            now: context.date)
                         .filter { !$0.projects.isEmpty }
                     List(selection: rowNavigation == .selection ? $model.selectedProjectID : nil) {
@@ -199,6 +199,13 @@ struct ProjectsListView: View {
                     .softTopEdgeEffect()
                 }
             }
+            .environment(\.workScope, store.workScope)
+            .topInsetClearOfRefresh {
+                if model.accounts.team != nil {
+                    ProjectScopeBar(store: store).padding(.horizontal, 16).padding(.vertical, 6).background(.bar)
+                }
+            }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { PageAccountChip() } }
             .safeAreaInset(edge: .top, spacing: 0) { tabs(store) }
             // The sessions list's arrangement too: the field held under an inline title, where the
             // system lays it out, rather than floating at the bottom of the phone.
@@ -207,7 +214,7 @@ struct ProjectsListView: View {
             .overlay {
                 if tab == .all || !store.loadState.hasLoaded {
                     ProjectsPlaceholder(store: store,
-                                        noMatch: !query.isEmpty && filtered(store.projects, now: Date()).isEmpty)
+                                        noMatch: !query.isEmpty && filtered(store.listed, now: Date()).isEmpty)
                 }
             }
             .navigationTitle(l10n.t(OrbitL10n.Common.navProjects))
@@ -265,6 +272,17 @@ struct ProjectsListView: View {
         }
     }
     #endif
+}
+
+/// Mine | Team over the projects, each with its open ones counted.
+struct ProjectScopeBar: View {
+    let store: ProjectsModel
+
+    var body: some View {
+        WorkScopeBar(scope: store.workScope, mine: open(store.projects), team: open(store.teamProjects)) { store.workScope = $0 }
+    }
+
+    private func open(_ projects: [ProjectSummary]) -> Int { projects.filter { $0.status == .open }.count }
 }
 
 /// One lane of the projects index: its header and, unless crowded shut, its projects. A child view
@@ -331,10 +349,15 @@ private struct ProjectGroupSection: View {
 /// lanes as a meter with their counts; and the line its work lands on.
 struct ProjectRow: View {
     @Environment(\.l10n) private var l10n
+    @Environment(AppModel.self) private var app: AppModel?
     let project: ProjectSummary
     let now: Date
 
     var body: some View {
+        TeamRow(standing: project.standing) { row }
+    }
+
+    private var row: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(project.title)
@@ -345,9 +368,10 @@ struct ProjectRow: View {
                     Text(elapsed).font(.orbitLabel).foregroundStyle(.secondary)
                 }
             }
+            TeamRowLine(standing: project.standing)
             // A done project says who recorded it — the owner, with the gaps they accepted, or Orbit
             // (web's `doneProvenance` on the list).
-            if let provenance = project.doneProvenance {
+            if let provenance = project.doneProvenance(reader: app?.teamReader, l10n: l10n) {
                 Text(provenance)
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
@@ -415,13 +439,14 @@ struct ProjectRow: View {
 
 /// What stands where the rows would be. Only a fetch that succeeded may say there are none.
 private struct ProjectsPlaceholder: View {
+    @Environment(AppModel.self) private var model
     let store: ProjectsModel
     /// A search is on and matched nothing.
     let noMatch: Bool
     @Environment(\.l10n) private var l10n
 
     var body: some View {
-        switch LoadFailureLogic.presentation(store.loadState, isEmpty: store.projects.isEmpty) {
+        switch LoadFailureLogic.presentation(store.loadState, isEmpty: store.listed.isEmpty) {
         case .loading:
             ProgressView()
         case .failed:
@@ -433,7 +458,7 @@ private struct ProjectsPlaceholder: View {
                 Button(l10n.t(OrbitL10n.Common.retry)) { Task { await store.load() } }
             }
         case .empty:
-            ContentUnavailableView(l10n.t(OrbitL10n.Projects.projectNativeNoProjects), systemImage: "square.grid.2x2",
+            ContentUnavailableView(model.accounts.nothingShared("project", in: store.workScope) ?? l10n.t(OrbitL10n.Projects.projectNativeNoProjects), systemImage: "square.grid.2x2",
                                    description: Text(l10n.t(OrbitL10n.Projects.projectNativeNoProjectsDetail)))
         case .content:
             if noMatch {
@@ -1071,6 +1096,7 @@ struct ProjectDetailView: View {
         if let requests = model.ownerRequests, document.status != .open {
             ForEach(OwnerRequests.pendingReopens(requests.known, projectID: document.id)) { request in
                 ProjectReopenCardView(model: requests, request: request, onProjectPage: true)
+                    .answeredBy(request.decider, work: model.projectWork(document.id))
             }
         }
     }
@@ -1120,7 +1146,8 @@ struct ProjectDetailView: View {
     private func doneProvenance(_ document: ProjectDocument) -> some View {
         if document.status == .done {
             Text(ProjectDone.provenance(doneBy: document.doneBy,
-                                        acceptedGaps: document.acceptedGaps.count, l10n: l10n))
+                                        acceptedGaps: document.acceptedGaps.count, l10n: l10n,
+                                        doneById: document.doneById, reader: model.teamReader))
                 #if os(macOS)
                 .font(.orbitSubtext)
                 .foregroundStyle(OrbitTokens.Palette.text2)
@@ -1164,7 +1191,7 @@ struct ProjectDetailView: View {
         if let facts = ProjectPage.integrationFacts(view, now: now, l10n: l10n) {
             return (facts.joined(separator: " · "), view.line == .projectBranch)
         }
-        guard view.line == nil, document.started == false else { return nil }
+        guard view.line == nil, !view.folderNotGit, document.started == false else { return nil }
         // A project nobody has started: the start decides where its tasks land — and, once its
         // coordinator has asked, which line the coordinator suggests.
         let suggestion = store.openItems?.startRequest?.startRequest?.settings
@@ -2203,7 +2230,9 @@ struct ProjectDetailView: View {
     @ViewBuilder
     private func runSettingsSection(_ store: ProjectDetailModel, _ document: ProjectDocument,
                                     now: Date) -> some View {
-        if RunSettings.shown(started: document.started) {
+        if RunSettings.shown(started: document.started), let view = store.integration, view.folderNotGit {
+            notGitSettingsSection(store, view, document: document, now: now)
+        } else if RunSettings.shown(started: document.started) {
             pageSection {
                 if store.landingPolicy != nil || store.integration != nil {
                     ProjectLandingSettingsView(
@@ -2266,6 +2295,27 @@ struct ProjectDetailView: View {
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("project-run-settings-summary")
+    }
+
+    /// How it runs for a project whose folder is not a git repository: nothing lands there, so the
+    /// block says why and keeps what is left to set — how many run at once, and Pause.
+    private func notGitSettingsSection(_ store: ProjectDetailModel, _ view: ProjectIntegrationView,
+                                       document: ProjectDocument, now: Date) -> some View {
+        pageSection {
+            runSettingsSummary(store, view, document: document)
+                .id(Self.howItRunsAnchor)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(RunSettings.Words(l10n).coordinator)
+                Text(l10n.t(OrbitL10n.Projects.startRunNotGitCoordinator))
+                    .font(.orbitLabel)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            atMostSetting(store, document: document)
+            pauseSetting(store, document: document, main: RunSettings.defaultMainBranch, folderNotGit: true, now: now)
+        } header: {
+            sectionHeader(StartProject.Words(l10n).howItRuns, detail: RunSettings.HowItRunsWords(l10n).appliesFromNextTask)
+        }
     }
 
     /// Tasks land on: while nothing has landed, the two lines to choose from, each with what choosing
@@ -2490,7 +2540,7 @@ struct ProjectDetailView: View {
     /// once, and says since when it has been paused, and that it stops merges into the main branch
     /// the project stands on.
     private func pauseSetting(_ store: ProjectDetailModel, document: ProjectDocument, main: String,
-                              now: Date) -> some View {
+                              folderNotGit: Bool = false, now: Date) -> some View {
         let paused = document.pausedAt != nil
         return VStack(alignment: .leading, spacing: 4) {
             Button(paused ? RunSettings.resume : RunSettings.pause) {
@@ -2498,7 +2548,8 @@ struct ProjectDetailView: View {
             }
             .buttonStyle(.borderless)
             .disabled(store.busy)
-            Text(RunSettings.pauseFootnote(pausedAt: document.pausedAt, now: now, main: main, l10n: l10n))
+            Text(RunSettings.pauseFootnote(pausedAt: document.pausedAt, now: now, main: main,
+                                           folderNotGit: folderNotGit, l10n: l10n))
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -2578,10 +2629,10 @@ struct ProjectDetailView: View {
         if let blockers = document.blockers, !blockers.open.isEmpty {
             pageSection {
                 ForEach(blockers.open, id: \.briefAnchor) { blocker in blockerRow(blocker, store: store, now: now) }
-                if let summary = ProjectPage.blockersResolvedSummary(blockers, l10n: l10n) {
+                if let summary = ProjectPage.blockersResolvedSummary(blockers, l10n: l10n, reader: model.teamReader) {
                     DisclosureGroup {
                         ForEach(blockers.resolved) { blocker in
-                            Text(ProjectPage.blockerResolvedLine(blocker, l10n: l10n))
+                            Text(ProjectPage.blockerResolvedLine(blocker, l10n: l10n, reader: model.teamReader))
                                 .font(.orbitLabel)
                                 .foregroundStyle(.secondary)
                         }
@@ -2862,7 +2913,8 @@ struct ProjectDetailView: View {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text(ProjectDone.Words(l10n).movedFrom).foregroundStyle(.secondary)
                         Button(moved.fromProjectTitle) { model.openProject(moved.fromProjectId) }.linkButtonStyle()
-                        Text(ProjectDone.movedByLine(moved.movedAt, withTime: false, l10n: l10n)).foregroundStyle(.secondary)
+                        Text(ProjectDone.movedByLine(moved.movedAt, withTime: false, l10n: l10n,
+                                                          movedByUserId: moved.movedByUserId, reader: model.teamReader)).foregroundStyle(.secondary)
                     }
                     .font(.orbitLabel)
                 }
@@ -2923,7 +2975,7 @@ struct ProjectDetailView: View {
     /// wording, or nobody yet — what they said under it, and the owner's presses.
     @ViewBuilder
     private func confirmationWork(_ store: ProjectDetailModel, _ criterion: ProjectCriterion) -> some View {
-        let row = ProjectDone.confirmationRow(criterion.confirmation, l10n: l10n)
+        let row = ProjectDone.confirmationRow(criterion.confirmation, l10n: l10n, reader: model.teamReader)
         (Text(row.sentence).fontWeight(.semibold)
             .foregroundColor(row.met ? .green : row.failed || row.stale ? .red : .primary)
          + Text(row.when.map { " · \($0)" } ?? "").foregroundColor(.secondary))
@@ -3528,6 +3580,7 @@ struct OwnerStartProjectSheet: View {
     let store: ProjectDetailModel
     /// Where the card's "View tasks ›" goes: the page's own task list, under the sheet.
     let onViewTasks: () -> Void
+    @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.l10n) private var l10n
     /// The owner's edits, once there are any; until then the default rule's settings, as the reads
@@ -3597,6 +3650,7 @@ struct OwnerStartProjectSheet: View {
                 onViewTasks: onViewTasks,
                 error: error,
                 graph: store.graph)
+                .modifier(AnsweredByWhoeverIsInCharge(work: model.projectWork(document.id)))
         } else if store.confirmationUnread || store.integrationUnread {
             Text(AcceptanceConfirmations.staleExplanation(nil, l10n: l10n) ?? "")
                 .font(.orbitLabel)
@@ -3664,6 +3718,7 @@ private struct ProjectDoneSheet: View {
                 request: row?.shownDoneRequest(owner: owner, showOriginal: showOriginal),
                 askedAt: row?.waitingSince,
                 confirmedAt: store.confirmation?.confirmation?.confirmedAt,
+                confirmedById: store.confirmation?.confirmation?.confirmedById,
                 openItems: ProjectDone.openItemsCount(store.openItems),
                 running: ProjectDone.runningCount(subject),
                 record: record,
@@ -3691,6 +3746,7 @@ private struct ProjectDoneSheet: View {
                 onFlipTranslation: { showOriginal.toggle() },
                 notYetRefused: store.doneDeclineRefusedUntranslated,
                 onNotYetAsWritten: (row != nil || escalated) ? notYet(row, sendAsWritten: true) : nil)
+                .modifier(AnsweredByWhoeverIsInCharge(work: model.projectWork(document.id)))
         } else {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         }

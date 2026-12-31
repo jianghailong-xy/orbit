@@ -315,9 +315,9 @@ export class ConditionsService {
   }
 
   /**
-   * HeartbeatRequest.conditionSamples. A sample is taken only for a live condition of the runner's owner whose
-   * workspace this runner serves; any other is refused and stored nowhere. Each condition's samples are stored and
-   * evaluated under its row lock, oldest first.
+   * HeartbeatRequest.conditionSamples. A sample is taken only for a live condition whose workspace this runner serves,
+   * which is a team's too on a runner added to it; any other is refused and stored nowhere. Each condition's samples
+   * are stored and evaluated under its row lock, oldest first.
    */
   async intake(runner: { id: string; ownerId: string }, raw: unknown): Promise<ConditionIntake> {
     const result: ConditionIntake = { stored: 0, refused: 0, malformed: 0 };
@@ -334,7 +334,7 @@ export class ConditionsService {
       SELECT c."id" FROM "condition" c
         JOIN "workspace" w ON w."id" = c."workspace_id" AND w."owner_id" = c."owner_id"
         JOIN LATERAL (${primaryAutoMachineSql(Prisma.sql`w."id"`)}) m ON true
-       WHERE c."id" = ANY(${ids}::uuid[]) AND c."owner_id" = ${runner.ownerId}::uuid AND c."state" <> 'ENDED'
+       WHERE c."id" = ANY(${ids}::uuid[]) AND c."state" <> 'ENDED'
          AND m."runner_id" = ${runner.id}::uuid AND w."deleted_at" IS NULL
     `).map((r) => r.id));
     const alerts: ConditionAlert[] = [];
@@ -547,9 +547,10 @@ export class ConditionsService {
     const rows = await tx.$queryRaw<Array<{ asleep: boolean }>>`
       SELECT (m."desired_state" <> 'DELETED'
               AND m."management_state" IN ('REQUESTED', 'WAITING_CAPACITY', 'PROVISIONING', 'STARTING', 'DRAINING', 'SLEEPING')
-              AND u."disabled_at" IS NULL) AS "asleep"
+              AND u."disabled_at" IS NULL AND o."closed_at" IS NULL) AS "asleep"
         FROM "managed_runner" m
-        JOIN "user" u ON u."id" = m."owner_id"
+        LEFT JOIN "user" u ON u."id" = m."owner_id"
+        LEFT JOIN "account" o ON o."id" = m."owner_id"
        WHERE m."runner_id" = ${machine.runnerId}::uuid
     `;
     return rows[0]?.asleep === true;

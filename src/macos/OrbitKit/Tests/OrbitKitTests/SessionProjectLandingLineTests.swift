@@ -104,12 +104,69 @@ final class SessionProjectLandingLineTests: XCTestCase {
         XCTAssertEqual(out?.target, .session("coordinator"))
     }
 
-    func testALandingYieldsToACoordinatorMidTurnAHeldExceptionAndAnApproval() {
+    private func candidate(_ state: String, minutes: Double, steps: (Int, Int)? = nil, quietSeconds: Int? = nil,
+                           position: Int? = nil, job: ProjectIntegrationInFlight? = nil) -> ProjectListIntegration {
+        ProjectListIntegration(line: .main, ref: "main", activeJobCount: 1, inFlight: job, activeCandidate:
+            ProjectListActiveCandidate(state: state, upstreamRef: "main", startedAt: ago(minutes),
+                                       stepProgress: steps.map { .init(completed: $0.0, total: $0.1) },
+                                       quiet: quietSeconds != nil, quietSeconds: quietSeconds, queuePosition: position))
+    }
+
+    /// Web: "formats every moving activeCandidate stage and tone".
+    func testALiveCandidateIsSaidByItsStage() {
+        func line(_ integration: ProjectListIntegration) -> SessionLine? { SessionProjectCopy.landingLine(integration, now: now) }
+        let waiting = ProjectIntegrationInFlight(state: "QUEUED", startedAt: ago(1), kind: "PREPARE_CANDIDATE")
+        XCTAssertEqual(line(candidate("PREPARING", minutes: 2)), SessionLine(text: "Merge check · preparing · 2m", tone: .running))
+        XCTAssertEqual(line(candidate("PREPARING", minutes: 2, job: waiting)), SessionLine(text: "Merge check · preparing · 2m", tone: .queued))
+        XCTAssertEqual(line(candidate("PLANNING", minutes: 3)), SessionLine(text: "Merge check · planning · 3m", tone: .running))
+        XCTAssertEqual(line(candidate("VERIFYING", minutes: 5, steps: (1, 3))), SessionLine(text: "Merge check · verifying (1/3) · 5m", tone: .running))
+        XCTAssertEqual(line(candidate("VERIFYING", minutes: 5)), SessionLine(text: "Merge check · verifying · 5m", tone: .running))
+        XCTAssertEqual(line(candidate("JUDGING", minutes: 6)), SessionLine(text: "Merge check · reviewing results · 6m", tone: .running))
+        XCTAssertEqual(line(candidate("QUEUED_TO_LAND", minutes: 4, position: 2)), SessionLine(text: "Merge to main · queued (#2) · 4m", tone: .queued))
+        XCTAssertEqual(line(candidate("QUEUED_TO_LAND", minutes: 4)), SessionLine(text: "Merge to main · queued · 4m", tone: .queued))
+        XCTAssertEqual(line(candidate("LANDING", minutes: 1)), SessionLine(text: "Merge to main · landing · 1m", tone: .running))
+        XCTAssertEqual(line(candidate("PULL_REQUEST", minutes: 7)), SessionLine(text: "Merge to main · awaiting PR · 7m", tone: .queued))
+        XCTAssertEqual(line(candidate("VERIFYING", minutes: 30, quietSeconds: 18 * 60)), SessionLine(text: "Merge check · no progress for 18m", tone: .warning))
+        XCTAssertNil(line(candidate("AWAITING_OWNER", minutes: 5)))
+        // A settled candidate, and a stage a newer server names, leave the job to say.
+        let job = ProjectIntegrationInFlight(state: "QUEUED", startedAt: ago(13), kind: "LAND_PROMOTION")
+        for state in ["LANDED", "SOMETHING_NEW"] {
+            XCTAssertEqual(line(candidate(state, minutes: 5, job: job))?.text, "Merge to main · queued · 13m")
+        }
+    }
+
+    func testALiveCandidateIsReadOffTheSidebarRow() throws {
+        let json = #"{"line":"MAIN","ref":"main","activeJobCount":1,"inFlight":null,"activeCandidate":{"candidateId":"c1","state":"VERIFYING","upstreamRef":"main","taskCount":2,"startedAt":"\#(ago(38))","stepProgress":{"completed":4,"total":5},"quiet":false,"quietSeconds":null}}"#
+        let read = try JSONDecoder().decode(ProjectListIntegration.self, from: Data(json.utf8))
+        XCTAssertEqual(SessionProjectCopy.landingLine(read, now: now, l10n: OrbitL10n(.zhHans))?.text, "合并检查 · 验证中（4/5） · 38 分钟")
+    }
+
+    /// Web: "comes before a held exception, whose age is not this landing’s, unless a merge conflict holds the job".
+    func testALandingComesBeforeAHeldExceptionUnlessAMergeConflictHoldsTheJob() {
+        let held = ProjectListCoordinatorItems(count: 1, leadKind: .integrationCheckFailed,
+                                               oldestWaitingSince: ago(8 * 1440), nextEscalationAt: nil)
+        let idle = session("coordinator", role: .coordinator)
+        let verifying = candidate("VERIFYING", minutes: 38, steps: (4, 5))
+        let out = row([idle], project(verifying, held: held))
+        XCTAssertEqual(out?.line, SessionLine(text: "Merge check · verifying (4/5) · 38m", tone: .running))
+        XCTAssertEqual(out?.target, .session("coordinator"))
+        let working = session("coordinator", role: .coordinator, state: .running, tool: "Edit")
+        XCTAssertEqual(row([working], project(verifying, held: held))?.line.text, "Merge check · verifying (4/5) · 38m")
+        XCTAssertEqual(row([idle], project(queued(), held: held))?.line.text, "Merge to main · queued · 13m")
+        let blocked = ProjectIntegrationInFlight(taskTitle: "P5", state: "QUEUED", startedAt: ago(13), kind: "LAND_TASK",
+                                                 blockingReason: LandTaskBlockingReason(code: "WAITING_MAIN_SYNC", summary: "Waiting"))
+        let stuck = ProjectListIntegration(line: .main, ref: "main", activeJobCount: 1, inFlight: blocked)
+        XCTAssertEqual(row([idle], project(stuck, held: held))?.line.text, "Checks failed · 8d")
+        XCTAssertEqual(row([idle], project(candidate("VERIFYING", minutes: 38, steps: (4, 5), job: blocked), held: held))?.line.text,
+                       "Merge check · verifying (4/5) · 38m")
+    }
+
+    func testALandingYieldsToACoordinatorMidTurnAndAnApprovalAndLeavesAnExceptionAloneOnceNothingLands() {
         let working = session("coordinator", role: .coordinator, state: .running, tool: "Edit")
         XCTAssertEqual(row([working], project(queued()))?.line.text, "Running Edit…")
         let held = ProjectListCoordinatorItems(count: 1, leadKind: .integrationCheckFailed,
                                                oldestWaitingSince: ago(12), nextEscalationAt: nil)
-        XCTAssertEqual(row([session("coordinator", role: .coordinator)], project(queued(), held: held))?.line.text,
+        XCTAssertEqual(row([session("coordinator", role: .coordinator)], project(nil, held: held))?.line.text,
                        "Checks failed · 12m")
         let asking = session("coordinator", role: .coordinator, approvals: 1)
         XCTAssertEqual(row([asking], project(queued()))?.line.tone, .approval)

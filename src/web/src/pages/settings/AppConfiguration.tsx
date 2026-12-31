@@ -21,8 +21,10 @@ interface GroupProps {
 }
 
 /** Each component's environment variables and secrets, and what of them the running app does not have yet. */
-export function AppConfiguration({ service, onChanged, onRestart, restarting }: {
+export function AppConfiguration({ service, canManage = true, canWork = true, onChanged, onRestart, restarting }: {
   service: ServiceView;
+  canManage?: boolean;
+  canWork?: boolean;
   onChanged: () => Promise<void>;
   onRestart: () => void;
   restarting: boolean;
@@ -41,7 +43,7 @@ export function AppConfiguration({ service, onChanged, onRestart, restarting }: 
           type="warning"
           title="Not applied yet"
           description={`${changed.join('. ')}. The running app gets ${pending.length === 1 ? 'this change' : 'these changes'} at its next start.`}
-          action={<Button size="small" loading={restarting} onClick={onRestart}>Restart app</Button>}
+          action={<Button size="small" disabled={!canWork} loading={restarting} onClick={onRestart}>Restart app</Button>}
         />
       )}
       {service.state !== 'RUNNING' && <p className="app-panel-muted">Changes apply when the app next starts.</p>}
@@ -52,8 +54,8 @@ export function AppConfiguration({ service, onChanged, onRestart, restarting }: 
             <p className="app-panel-muted">Orbit sets the variables and secrets of {component.name} itself, its password included.</p>
           ) : (
             <>
-              <VariableGroup service={service} component={component} onChanged={onChanged} />
-              <SecretGroup service={service} component={component} onChanged={onChanged} />
+              <VariableGroup service={service} component={component} canWrite={canWork} onChanged={onChanged} />
+              <SecretGroup service={service} component={component} canWrite={canManage} onChanged={onChanged} />
             </>
           )}
         </div>
@@ -64,7 +66,7 @@ export function AppConfiguration({ service, onChanged, onRestart, restarting }: 
           <p className="app-panel-muted">The app has no component {name} now. These secrets are kept for one of that name.</p>
           <ul className="app-facts">
             {service.secrets.filter(({ component }) => component === name).map((secret) => (
-              <SecretRow key={secret.name} service={service} component={name} secret={{ ...secret, required: false }} onChanged={onChanged} />
+              <SecretRow key={secret.name} service={service} component={name} secret={{ ...secret, required: false }} canWrite={canManage} onChanged={onChanged} />
             ))}
           </ul>
         </div>
@@ -73,14 +75,14 @@ export function AppConfiguration({ service, onChanged, onRestart, restarting }: 
   );
 }
 
-function Group({ title, note, adding, onAdd, addLabel, children }: {
-  title: string; note: string; adding: boolean; onAdd: () => void; addLabel: string; children: ReactNode;
+function Group({ title, note, adding, canWrite = true, onAdd, addLabel, children }: {
+  title: string; note: string; adding: boolean; canWrite?: boolean; onAdd: () => void; addLabel: string; children: ReactNode;
 }) {
   return (
     <div className="app-config-group" role="group" aria-label={title}>
       <div className="app-panel-heading-row">
         <span className="app-config-title">{title}</span>
-        {!adding && <Button size="small" onClick={onAdd} aria-label={addLabel}>Add</Button>}
+        {!adding && canWrite && <Button size="small" onClick={onAdd} aria-label={addLabel}>Add</Button>}
       </div>
       <p className="app-panel-muted">{note}</p>
       {children}
@@ -91,7 +93,7 @@ function Group({ title, note, adding, onAdd, addLabel, children }: {
 const Refusal = ({ children }: { children: string | null }) =>
   children ? <div className="app-form-error" role="alert">{children}</div> : null;
 
-function VariableGroup({ service, component, onChanged }: GroupProps) {
+function VariableGroup({ service, component, canWrite = true, onChanged }: GroupProps & { canWrite?: boolean }) {
   const [adding, setAdding] = useState(false);
   const entries = Object.entries(component.environment);
 
@@ -106,10 +108,10 @@ function VariableGroup({ service, component, onChanged }: GroupProps) {
 
   return (
     <Group title="Environment variables" note="Anyone who can open this page or read the app’s approval cards sees these values."
-      adding={adding} onAdd={() => setAdding(true)} addLabel={`Add a variable to ${component.name}`}>
+      adding={adding} canWrite={canWrite} onAdd={() => setAdding(true)} addLabel={`Add a variable to ${component.name}`}>
       {entries.length > 0 ? (
         <ul className="app-facts">
-          {entries.map(([name, value]) => <VariableRow key={name} component={component.name} name={name} value={value} save={save} />)}
+          {entries.map(([name, value]) => <VariableRow key={name} component={component.name} name={name} value={value} canWrite={canWrite} save={save} />)}
         </ul>
       ) : !adding && <div className="app-panel-muted">No environment variables.</div>}
       {adding && (
@@ -125,8 +127,8 @@ function VariableGroup({ service, component, onChanged }: GroupProps) {
   );
 }
 
-function VariableRow({ component, name, value, save }: {
-  component: string; name: string; value: string; save: (change: (environment: Record<string, string>) => void) => Promise<void>;
+function VariableRow({ component, name, value, canWrite = true, save }: {
+  component: string; name: string; value: string; canWrite?: boolean; save: (change: (environment: Record<string, string>) => void) => Promise<void>;
 }) {
   const [editing, setEditing] = useState(false);
   const remove = useAppAction();
@@ -145,16 +147,18 @@ function VariableRow({ component, name, value, save }: {
         <code className="app-value">{value || '(empty)'}</code>
         <Refusal>{remove.error}</Refusal>
       </div>
-      <div className="service-secret-actions">
-        <Button size="small" onClick={() => setEditing(true)} aria-label={`Edit ${name}`}>Edit</Button>
-        <Popconfirm
-          title={`Remove ${name} from ${component}?`}
-          confirmText="Remove"
-          danger
-          onConfirm={() => remove.run(() => save((environment) => { delete environment[name]; }))}
-          trigger={<Button size="small" danger loading={remove.busy} aria-label={`Remove ${name}`}>Remove</Button>}
-        />
-      </div>
+      {canWrite && (
+        <div className="service-secret-actions">
+          <Button size="small" onClick={() => setEditing(true)} aria-label={`Edit ${name}`}>Edit</Button>
+          <Popconfirm
+            title={`Remove ${name} from ${component}?`}
+            confirmText="Remove"
+            danger
+            onConfirm={() => remove.run(() => save((environment) => { delete environment[name]; }))}
+            trigger={<Button size="small" danger loading={remove.busy} aria-label={`Remove ${name}`}>Remove</Button>}
+          />
+        </div>
+      )}
     </li>
   );
 }
@@ -191,11 +195,11 @@ function VariableForm({ name: fixed, value: old = '', taken, onSave, onCancel }:
   );
 }
 
-function SecretGroup({ service, component, onChanged }: GroupProps) {
+function SecretGroup({ service, component, canWrite = true, onChanged }: GroupProps & { canWrite?: boolean }) {
   const [adding, setAdding] = useState(false);
   return (
     <Group title="Secrets" note="Stored encrypted. A value is never shown again after it is saved."
-      adding={adding} onAdd={() => setAdding(true)} addLabel={`Add a secret to ${component.name}`}>
+      adding={adding} canWrite={canWrite} onAdd={() => setAdding(true)} addLabel={`Add a secret to ${component.name}`}>
       {component.setByOrbit.length + component.secrets.length > 0 ? (
         <ul className="app-facts">
           {component.setByOrbit.map((name) => (
@@ -204,7 +208,7 @@ function SecretGroup({ service, component, onChanged }: GroupProps) {
             </li>
           ))}
           {component.secrets.map((secret) => (
-            <SecretRow key={secret.name} service={service} component={component.name} secret={secret} onChanged={onChanged} />
+            <SecretRow key={secret.name} service={service} component={component.name} secret={secret} canWrite={canWrite} onChanged={onChanged} />
           ))}
         </ul>
       ) : !adding && <div className="app-panel-muted">No secrets.</div>}
@@ -221,8 +225,8 @@ function SecretGroup({ service, component, onChanged }: GroupProps) {
   );
 }
 
-function SecretRow({ service, component, secret, onChanged }: {
-  service: ServiceView; component: string; secret: { name: string; required: boolean; set: boolean }; onChanged: () => Promise<void>;
+function SecretRow({ service, component, secret, canWrite = true, onChanged }: {
+  service: ServiceView; component: string; secret: { name: string; required: boolean; set: boolean }; canWrite?: boolean; onChanged: () => Promise<void>;
 }) {
   const [replacing, setReplacing] = useState(false);
   const remove = useAppAction();
@@ -246,19 +250,21 @@ function SecretRow({ service, component, secret, onChanged }: {
         </div>
         <Refusal>{remove.error}</Refusal>
       </div>
-      <div className="service-secret-actions">
-        <Button size="small" onClick={() => setReplacing(true)} aria-label={`${set ? 'Replace' : 'Set'} ${name}`}>{set ? 'Replace' : 'Set'}</Button>
-        {set && (
-          <Popconfirm
-            title={`Remove ${name} from ${component}?`}
-            description={required ? 'The app needs this secret. It stops, and starts again once the secret is set.' : 'Its value is deleted and cannot be read back.'}
-            confirmText="Remove"
-            danger
-            onConfirm={() => remove.run(async () => { await deleteServiceSecret(service.id, component, name); await onChanged(); })}
-            trigger={<Button size="small" danger loading={remove.busy} aria-label={`Remove ${name}`}>Remove</Button>}
-          />
-        )}
-      </div>
+      {canWrite && (
+        <div className="service-secret-actions">
+          <Button size="small" onClick={() => setReplacing(true)} aria-label={`${set ? 'Replace' : 'Set'} ${name}`}>{set ? 'Replace' : 'Set'}</Button>
+          {set && (
+            <Popconfirm
+              title={`Remove ${name} from ${component}?`}
+              description={required ? 'The app needs this secret. It stops, and starts again once the secret is set.' : 'Its value is deleted and cannot be read back.'}
+              confirmText="Remove"
+              danger
+              onConfirm={() => remove.run(async () => { await deleteServiceSecret(service.id, component, name); await onChanged(); })}
+              trigger={<Button size="small" danger loading={remove.busy} aria-label={`Remove ${name}`}>Remove</Button>}
+            />
+          )}
+        </div>
+      )}
     </li>
   );
 }

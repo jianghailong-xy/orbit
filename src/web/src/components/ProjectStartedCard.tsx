@@ -9,6 +9,7 @@ import { AcceptanceReceiptFold } from './AcceptanceConfirmationCard';
 import { AppLink } from './AppLink';
 import { RunSettingsSummary } from './RunSettingsSummary';
 import { relTime } from './Transcript';
+import { useDecidedBy } from '../lib/teamAccount';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
@@ -56,7 +57,13 @@ export function projectStartedHeldLead(count: number, t: TranslateFn = englishT)
 }
 
 /** Who started it and how, as the foot line opens. */
-export function projectStartedBy(card: Pick<Started, 'by' | 'criteriaCount'>, t: TranslateFn = englishT): string {
+export function projectStartedBy(card: Pick<Started, 'by' | 'criteriaCount'>, t: TranslateFn = englishT, name: string | null = null): string {
+  if (name) {
+    if (card.by === 'SWITCH') return t('projects.startStartedBySwitchByMember', { name });
+    return card.criteriaCount === null
+      ? t('projects.startStartedByMember', { name })
+      : t('projects.startStartedByMemberConfirming', { name, count: card.criteriaCount });
+  }
   if (card.by === 'SWITCH') return t('projects.startStartedBySwitch');
   if (card.criteriaCount === null) return t('projects.startStartedByYou');
   return t('projects.startStartedByConfirming', { count: card.criteriaCount });
@@ -103,6 +110,7 @@ export function ProjectStartedCard({
 }) {
   const { t } = useLocale();
   const [allTasks, setAllTasks] = useState(false);
+  const decidedBy = useDecidedBy();
   const startCtx = useContext(StartConfirmationCtx);
   const confirmed = (() => {
     if (card.by !== 'CONFIRMATION') return null;
@@ -181,7 +189,7 @@ export function ProjectStartedCard({
         )}
         {confirmed ? <AcceptanceReceiptFold confirmation={confirmed} /> : null}
         <div className="psc-meta">
-          {projectStartedBy(card, t)} · {t('projects.startStartedNotification')}
+          {projectStartedBy(card, t, decidedBy(card.confirmedById))} · {t('projects.startStartedNotification')}
           {ts ? ` · ${relTime(ts, t)}` : ''}
         </div>
         {undelivered && (

@@ -439,6 +439,40 @@ export class KubernetesBackend implements ManagedRunnerBackend {
     return readStorageDaemonRecord(name, await this.kube.daemonRecords.get(name), predecessor, backing?.pv ?? null);
   }
 
+  /**
+   * The PV is Retained (deploy/managed-runner/storage), so deleting the claim alone would leave the disk: its reclaim
+   * policy is first changed to Delete, then the claim is deleted by its UID, and the CSI provisioner deletes the image
+   * and the PV. Needs `patch` on persistentvolumes and `delete` on persistentvolumeclaims, which the admission guard
+   * bounds to the volume of a mapping that is DELETING (`decideVolumePoolClaimDelete`, `decideVolumePoolPvUpdate`).
+   */
+  async deleteVolume(mapping: ManagedRunner, boundTo: string | null): Promise<string | null> {
+    const pvc = await this.kube.persistentVolumeClaims.get(mapping.pvcName);
+    const problem = pvc && pvcIdentityProblem(pvc, this.identity(mapping), this.profile, mapping.pvcUid);
+    if (problem) throw new ManagedRunnerConflict('PVC_CONFLICT', problem);
+    const claimUid = pvc?.metadata.uid ?? mapping.pvcUid;
+    // The name the external provisioner gives a claim's PV, for a claim that had gone before this was first asked.
+    const pvName = pvc?.spec.volumeName ?? boundTo ?? (claimUid ? `pvc-${claimUid}` : null);
+    const pv = pvName ? await this.kube.getPersistentVolume(pvName) : null;
+    if (pv) {
+      const foreign = pvIdentityProblem(pv, claimUid!, this.profile, { pvUid: mapping.pvUid, volumeHandle: mapping.volumeHandle });
+      if (foreign) throw new ManagedRunnerConflict('PV_CONFLICT', foreign);
+      const attached = (await this.kube.listVolumeAttachments()).filter((va) => va.spec.source.persistentVolumeName === pvName);
+      if (attached.length > 0) return `PV ${pvName} is still attached to ${attached.map((va) => va.spec.nodeName).join(', ')}`;
+      if (pv.spec.persistentVolumeReclaimPolicy !== 'Delete') {
+        if (!this.kube.patchPersistentVolume) throw new ManagedRunnerConflict('PV_CONFLICT', 'this cluster client cannot change a PV');
+        await this.kube.patchPersistentVolume(pvName!, [
+          { op: 'test', path: '/metadata/uid', value: pv.metadata.uid },
+          { op: 'test', path: '/spec/claimRef/uid', value: claimUid },
+          { op: 'replace', path: '/spec/persistentVolumeReclaimPolicy', value: 'Delete' },
+        ]);
+      }
+    }
+    if (pvc && !pvc.metadata.deletionTimestamp) await this.kube.persistentVolumeClaims.delete(mapping.pvcName, { uid: pvc.metadata.uid });
+    if (pvc && (await this.kube.persistentVolumeClaims.get(mapping.pvcName))) return `PVC ${mapping.pvcName} is still being deleted`;
+    if (pv && (await this.kube.getPersistentVolume(pvName!))) return `PV ${pvName} is still being deleted`;
+    return null;
+  }
+
   // ── an operator's switch to a restored volume ──────────────────────────────────────────────
 
   /**

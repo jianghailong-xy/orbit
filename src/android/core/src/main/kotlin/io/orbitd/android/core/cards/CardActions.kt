@@ -6,6 +6,7 @@ import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.net.*
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.core.realtime.*
+import io.orbitd.android.core.teams.TeamAccounts
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
@@ -108,6 +109,8 @@ class CardActions(private val auth: AuthSession, private val store: RealtimeStor
             fun refused(headline: String) = l10n.t(Sessions.approvalPressRefused, mapOf("headline" to headline, "reason" to reason.orEmpty()))
             val message = when {
                 unknown -> l10n.t(Sessions.approvalPressUncertain)
+                // A team's own refusals, said better than their codes: somebody else is in charge of it now, or has the turn.
+                TeamAccounts.refusal(error) != null -> TeamAccounts.refusal(error)
                 error is ApiError && error.status == 403 -> l10n.t(Sessions.approvalPressForbidden)
                 // The confirmation door's refusals in its own words (OrbitKit `OwnerConfirmations.refusalTitle`): an out-of-date
                 // card says so, whatever else refused it says "Not recorded".

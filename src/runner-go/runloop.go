@@ -813,6 +813,8 @@ func claimedSessionFromReclaim(r ReclaimSession) *ClaimedSession {
 		PreviewEnabled:     r.PreviewEnabled,
 		ServicesEnabled:    r.ServicesEnabled,
 		WorkflowsDisabled:  r.WorkflowsDisabled,
+		NoMachineLogin:     r.NoMachineLogin,
+		NoMachineSetup:     r.NoMachineSetup,
 		ScheduleRun:        r.ScheduleRun,
 		OpenedBy:           r.OpenedBy,
 		OrchestrationToken: r.OrchestrationToken,
@@ -1904,6 +1906,9 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		startupConcurrency = 1
 	}
 	pool := newSessionPool(startupConcurrency)
+	if previewMountsSupported() {
+		pool.previewMounts = newPreviewMountManager(t, pool)
+	}
 	t.draining = pool.isDrainingForUpdate // every inbox fetch says whether the pool drains for an update
 	// A slot with nothing running under it is given back while the pool drains (§7.3). Its callers run it on a
 	// goroutine of its own: it waits for the control plane's answer.
@@ -2059,6 +2064,9 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		}
 	}
 	pool.onSubagentQueueChange = beatNow
+	if pool.previewMounts != nil {
+		pool.previewMounts.wake = beatNow
+	}
 	// The merges and commits a beat left for later because their session's reclaim start had not ended.
 	var reclaimDeferred reclaimDeferredOps
 	// The sessions heartbeat answers named for this process to attach (attachSessionIds), which the claim loop takes.
@@ -2199,8 +2207,8 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		}
 	}()
 
-	// Default sign-outs in flight, one per engine (default_sign_out.go).
-	var signOuts defaultSignOuts
+	// Sign-outs in flight, one per engine (default_sign_out.go).
+	var signOuts accountSignOuts
 	// Set as default for Claude Code (claude_account_swap_relay.go): once a swap has ended either way the
 	// Claude engine is probed again and the runner beats at once, as after a removal, so the page shows
 	// the exchanged accounts now.
@@ -2531,6 +2539,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 				CloneReports:         cloneReports,
 				ConditionSamples:     conditionSamples,
 				SessionMoveResults:   moveResults,
+				PreviewMountRefusals: pool.previewMounts.refusals(),
 			}, t.heartbeat)
 			if err != nil {
 				// Kept for the next beat (bounded per condition).
@@ -2636,6 +2645,9 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			// Process ownership loss first. A terminal row can appear in both lists;
 			// marking its exact advertised epoch detaching before a durable cancel
 			// makes that overlap take the no-finalize path.
+			if !draining && loopCtx.Err() == nil {
+				pool.previewMounts.reconcile(resp.PreviewMounts)
+			}
 			applyLeaseLoss(pool, supervisors, resp)
 			// Before the cancel: a coordinator handing over may be heard of here before its inbox hands over the
 			// end turn that says the same (session_keep_work.go). Only a session this process supervises.
@@ -3134,10 +3146,10 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			// runner that answered a Claude request on the codex field would remove a path that
 			// never existed and report "done".
 			//
-			// A sign-out of Default (default_sign_out.go) rides on the engine-named field and runs
-			// off this goroutine: it may wait on a `codex logout` or a Keychain dialog.
+			// A sign-out (default_sign_out.go) rides on the engine-named field and runs off this
+			// goroutine: it may wait on a `codex logout`, a Keychain dialog or an engine to stop.
 			if rr := resp.AccountRemoveRequest; rr != nil && rr.Action == accountRemoveActionSignOut {
-				signOuts.handle(*rr, &heartbeatOps, pool.sessionIDs, t.accountRemoveResult, engineHealth.refreshEngine, beatNow)
+				signOuts.handle(*rr, &heartbeatOps, pool, login, t.accountRemoveResult, engineHealth.refreshEngine, beatNow)
 			} else if rr := resp.AccountRemoveRequest; rr != nil {
 				kind, ok := accountSlotKindFor(rr.Engine)
 				if !ok {
@@ -4022,6 +4034,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		stopHandBacks: stopHandBacks,
 		sweep:         worktreeGC.waitUntil,
 		joins: []stopJoin{
+			{"preview mounts", pool.previewMounts.stop},
 			{"session telemetry", telemetry.wait},
 			{"agent directories", agentDirs.wait},
 			{"sign-ins", login.stop},

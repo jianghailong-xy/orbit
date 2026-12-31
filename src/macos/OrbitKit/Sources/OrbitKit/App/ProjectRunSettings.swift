@@ -184,6 +184,11 @@ extension RunSettings {
     /// web's does.
     public static func summary(_ view: ProjectIntegrationView, projectID: String,
                                maxConcurrentTasks: Int?, l10n: OrbitL10n = OrbitL10n(.en)) -> Summary {
+        // A folder that is not a git repository: nothing lands, and the line says why.
+        if view.folderNotGit {
+            return Summary(title: l10n.t(OrbitL10n.Projects.startRunNotGit),
+                           line: l10n.t(OrbitL10n.Projects.startRunNotGitHint))
+        }
         let branch = view.line == .projectBranch && !(view.ref ?? "").isEmpty
             ? (view.ref ?? "") : (view.defaultProjectBranch ?? "project/\(projectID)")
         // The same two texts `parts` says for the line and how many run at once, in `l10n`.
@@ -262,13 +267,15 @@ extension RunSettings {
 
     /// The sentence under Pause project / Resume project: since when it is paused, then what a pause
     /// does — or only what it does, for a project that is running. Pausing stops merges into the main
-    /// branch the project stands on, `main`.
+    /// branch the project stands on, `main` — or nothing, for a folder that is not a git repository.
     public static func pauseFootnote(pausedAt: String?, now: Date, main: String = defaultMainBranch,
+                                     folderNotGit: Bool = false,
                                      l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let hint = folderNotGit ? l10n.t(OrbitL10n.Projects.startRunNotGitPauseHint) : pauseHint(main, l10n: l10n)
         guard let pausedAt, let since = RelativeTime.ago(pausedAt, now: now).map(l10n.agoWords) else {
-            return pauseHint(main, l10n: l10n)
+            return hint
         }
-        return "\(pausedSince(since, l10n: l10n)) \(pauseHint(main, l10n: l10n))"
+        return "\(pausedSince(since, l10n: l10n)) \(hint)"
     }
 
     /// Whether How it runs is drawn: once the project is started — and for a read that does not say,

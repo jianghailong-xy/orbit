@@ -239,6 +239,46 @@ public enum DeliveryMode: String, Codable, Sendable {
     }
 }
 
+/// The landing candidate a project has under way, as a list row states it (`ProjectListActiveCandidate`).
+public struct ProjectListActiveCandidate: Codable, Equatable, Sendable {
+    public struct StepProgress: Codable, Equatable, Sendable {
+        public let completed: Int
+        public let total: Int
+
+        public init(completed: Int, total: Int) {
+            self.completed = completed
+            self.total = total
+        }
+    }
+
+    /// The server's `ProjectLandingCandidateState`, as it spells it: a newer one is no decode failure.
+    public let state: String
+    /// The branch it lands on, by its short name.
+    public let upstreamRef: String?
+    public let startedAt: String
+    public let stepProgress: StepProgress?
+    public let quiet: Bool?
+    public let quietSeconds: Int?
+    /// Its place among the candidates queued to land, from 1.
+    public let queuePosition: Int?
+
+    public init(state: String, upstreamRef: String? = nil, startedAt: String, stepProgress: StepProgress? = nil,
+                quiet: Bool? = nil, quietSeconds: Int? = nil, queuePosition: Int? = nil) {
+        self.state = state
+        self.upstreamRef = upstreamRef
+        self.startedAt = startedAt
+        self.stepProgress = stepProgress
+        self.quiet = quiet
+        self.quietSeconds = quietSeconds
+        self.queuePosition = queuePosition
+    }
+
+    /// Web: `PROJECT_LANDING_CANDIDATE_TERMINAL_STATES`.
+    var isTerminal: Bool {
+        ["LANDED", "CONFLICT", "FAILED", "DECLINED", "CANCELLED", "SUPERSEDED"].contains(state)
+    }
+}
+
 /// The line a list row states beside its title (`ProjectListIntegration`).
 public struct ProjectListIntegration: Codable, Equatable, Sendable {
     public let line: IntegrationLine
@@ -249,13 +289,17 @@ public struct ProjectListIntegration: Codable, Equatable, Sendable {
     /// The job the project page's landing line would describe; nil when nothing is in flight and
     /// on older servers. The session list's project row states it.
     public let inFlight: ProjectIntegrationInFlight?
+    /// The live landing candidate; nil when none is, and on older servers.
+    public let activeCandidate: ProjectListActiveCandidate?
 
     public init(line: IntegrationLine, ref: String, activeJobCount: Int? = nil,
-                inFlight: ProjectIntegrationInFlight? = nil) {
+                inFlight: ProjectIntegrationInFlight? = nil,
+                activeCandidate: ProjectListActiveCandidate? = nil) {
         self.line = line
         self.ref = ref
         self.activeJobCount = activeJobCount
         self.inFlight = inFlight
+        self.activeCandidate = activeCandidate
     }
 }
 
@@ -325,6 +369,8 @@ public struct ProjectSummary: Codable, Equatable, Sendable, Identifiable {
     /// Who recorded a DONE project done, and the gaps they accepted — what its row says beside the
     /// status (`ProjectDone.provenance`). Nil and empty on an open project and from an older server.
     public let doneBy: ProjectDoneBy?
+    /// Who pressed Record, for a project its owner recorded done.
+    public var doneById: String? = nil
     public let acceptedGaps: [AcceptedGap]
     /// When the project was started, or nil for one nobody has started — `GET /projects/sidebar`
     /// carries it; the index and older servers do not.
@@ -342,6 +388,8 @@ public struct ProjectSummary: Codable, Equatable, Sendable, Identifiable {
     public let pausedReason: String?
     /// The daily limit's pause, apart from ``pausedAt``; ``ProjectSidebarFuse/notPaused`` when absent.
     public let fuse: ProjectSidebarFuse
+    /// Who sees it, asked for it and is in charge of it, in a team only.
+    public private(set) var standing: WorkStanding? = nil
 
     /// Whether the project has been started, read off `startedAt` as ``ProjectDocument/started``
     /// is. Nil for a read that did not carry the field, which no condition reads as either answer.
@@ -389,7 +437,7 @@ public struct ProjectSummary: Codable, Equatable, Sendable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case id, title, status, goal, createdAt, updatedAt, buckets, lastActivityAt, attention,
-             integration, coordinatorActivity, coordinatorWorkspaceId, taskCounts, doneBy, acceptedGaps, startedAt, mainBranch,
+             integration, coordinatorActivity, coordinatorWorkspaceId, taskCounts, doneBy, doneById, acceptedGaps, startedAt, mainBranch,
              pausedAt, pausedReason, fuse
         case counts = "_count"
     }
@@ -411,6 +459,7 @@ public struct ProjectSummary: Codable, Equatable, Sendable, Identifiable {
         coordinatorWorkspaceId = try c.decodeIfPresent(String.self, forKey: .coordinatorWorkspaceId)
         taskCounts = try c.decodeIfPresent(ProjectSidebarTaskCounts.self, forKey: .taskCounts)
         doneBy = try? c.decodeIfPresent(ProjectDoneBy.self, forKey: .doneBy)
+        doneById = (try? c.decodeIfPresent(String.self, forKey: .doneById)) ?? nil
         acceptedGaps = ((try? c.decodeIfPresent([AcceptedGap].self, forKey: .acceptedGaps)) ?? nil) ?? []
         startedAtRead = c.contains(.startedAt)
         startedAt = try c.decodeIfPresent(String.self, forKey: .startedAt)
@@ -418,6 +467,7 @@ public struct ProjectSummary: Codable, Equatable, Sendable, Identifiable {
         pausedAt = try? c.decodeIfPresent(String.self, forKey: .pausedAt)
         pausedReason = try? c.decodeIfPresent(String.self, forKey: .pausedReason)
         fuse = ((try? c.decodeIfPresent(ProjectSidebarFuse.self, forKey: .fuse)) ?? nil) ?? .notPaused
+        standing = WorkStanding.beside(decoder)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -437,17 +487,21 @@ public struct ProjectSummary: Codable, Equatable, Sendable, Identifiable {
         try c.encodeIfPresent(coordinatorWorkspaceId, forKey: .coordinatorWorkspaceId)
         try c.encodeIfPresent(taskCounts, forKey: .taskCounts)
         try c.encodeIfPresent(doneBy, forKey: .doneBy)
+        try c.encodeIfPresent(doneById, forKey: .doneById)
         if !acceptedGaps.isEmpty { try c.encode(acceptedGaps, forKey: .acceptedGaps) }
         if startedAtRead { try c.encode(startedAt, forKey: .startedAt) }
         try c.encodeIfPresent(mainBranch, forKey: .mainBranch)
         try c.encodeIfPresent(pausedAt, forKey: .pausedAt)
         try c.encodeIfPresent(pausedReason, forKey: .pausedReason)
         if fuse != .notPaused { try c.encode(fuse, forKey: .fuse) }
+        try standing?.encode(to: encoder)
     }
 
     /// What a DONE project's row says beside its status — who recorded it, and the gaps accepted —
     /// or nil for any other project. Web's `doneProvenance` on the projects list.
-    public var doneProvenance: String? {
-        status == .done ? ProjectDone.provenance(doneBy: doneBy, acceptedGaps: acceptedGaps.count) : nil
+    public var doneProvenance: String? { doneProvenance(reader: nil) }
+    public func doneProvenance(reader: TeamAccounts.Reader?, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        status == .done ? ProjectDone.provenance(doneBy: doneBy, acceptedGaps: acceptedGaps.count, l10n: l10n,
+                                                 doneById: doneById, reader: reader) : nil
     }
 }

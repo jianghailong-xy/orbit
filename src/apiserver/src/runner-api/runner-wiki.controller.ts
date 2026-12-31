@@ -17,6 +17,8 @@ import {
 import { Runner } from '@prisma/client';
 import { JUDGMENT_DISPATCH_ORIGIN } from '../projects/coordinator-authority';
 import { toUuid } from '@orbit/shared';
+import { AgentViewer } from '../auth/agent-viewer';
+import type { WorkReader } from '../auth/work-visibility';
 import { PublicIdPipe } from '../common/public-id';
 import { PrismaService } from '../prisma/prisma.service';
 import { WikiProposeDto } from '../wiki/dto';
@@ -30,6 +32,7 @@ import { enqueueWikiVerifyJob } from '../wiki/wiki-verify-jobs';
 import { answerFor, WikiService, WikiRefusalError, type WikiPrincipal } from '../wiki/wiki.service';
 import { CurrentRunner } from './current-runner.decorator';
 import { RunnerAuthGuard } from './runner-auth.guard';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /**
  * The runner door: `/api/runner/wiki/*`, reached by `orbit mcp` and the `orbit wiki` CLI from inside a
@@ -60,6 +63,7 @@ import { RunnerAuthGuard } from './runner-auth.guard';
  */
 @UseGuards(RunnerAuthGuard, WikiRolloutGuard)
 @Controller('runner/wiki')
+@ReadsNeither()
 export class RunnerWikiController {
   private readonly logger = new Logger(RunnerWikiController.name);
 
@@ -97,6 +101,7 @@ export class RunnerWikiController {
     @Query('limit') limit?: string,
     @Query('semantic') semantic?: string,
     @Query('includeChallenged') includeChallenged?: string,
+    @AgentViewer() viewer: WorkReader = runner.ownerId,
   ) {
     const sessionId = await this.callingSession(runner, callingSessionId);
     if (!sessionId) {
@@ -112,6 +117,7 @@ export class RunnerWikiController {
     const spaceId = found.spaceId;
     const answer = await this.retrieval.search({
       ownerId: runner.ownerId,
+      viewer,
       sessionId,
       spaceId,
       q,
@@ -153,9 +159,9 @@ export class RunnerWikiController {
     const chat = await this.chatOf(runner.ownerId, sessionId, spaceId);
     if (chat) {
       const answer = await this.chatDrafts().proposeInChat({ ...principal, sessionId: sessionId! }, chat.spaceId, dto);
-      return answer.status === 'draft' ? answer : answerFor(answer);
+      return { ...(answer.status === 'draft' ? answer : answerFor(answer)), ...(await this.wiki.proposalNotice(runner.ownerId, sessionId)) };
     }
-    return answerFor(await this.wiki.submitChangeset(principal, spaceId, dto));
+    return { ...answerFor(await this.wiki.submitChangeset(principal, spaceId, dto)), ...(await this.wiki.proposalNotice(runner.ownerId, sessionId)) };
   }
 
   /**
@@ -432,6 +438,7 @@ export class RunnerWikiController {
     @Param('id', PublicIdPipe) id: string,
     /** What the answer carries: nothing, or `sources` (the default) and `all` for its history too. */
     @Query('include') include?: string,
+    @AgentViewer() viewer: WorkReader = runner.ownerId,
   ) {
     const sessionId = await this.callingSession(runner, callingSessionId);
     if (!sessionId) {
@@ -448,7 +455,7 @@ export class RunnerWikiController {
     }
     const spaceId = found.spaceId;
     const entry = await this.wiki.getEntry(
-      runner.ownerId,
+      viewer,
       id,
       { sources: include !== 'none', history: include === 'all', exposure: false },
       spaceId,

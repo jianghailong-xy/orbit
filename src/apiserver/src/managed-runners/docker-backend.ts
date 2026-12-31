@@ -355,6 +355,18 @@ export class DockerBackend implements ManagedRunnerBackend {
     return holders.map((holder) => (holder.managed && holder.name ? holder.name : 'a container outside this instance'));
   }
 
+  /** The channel removes it, where an operator turned removal on (`allowVolumeRemoval`), and refuses it otherwise. */
+  async deleteVolume(mapping: ManagedRunner): Promise<string | null> {
+    const volume = await this.readVolume(mapping);
+    if (!volume) return null;
+    const problem = this.volumeProblem(volume, mapping);
+    if (problem) throw new ManagedRunnerConflict('PVC_CONFLICT', problem);
+    const holders = await this.channel.volumeHolders(volume.view.name);
+    if (holders.length > 0) return `${holders.length} container(s) still refer to volume ${volume.view.name}`;
+    await this.channel.removeVolume(volume.view.name, volume.uid);
+    return null;
+  }
+
   // ── the credential ─────────────────────────────────────────────────────────────────────────
 
   async readCredential(mapping: ManagedRunner): Promise<DockerCredential | null> {

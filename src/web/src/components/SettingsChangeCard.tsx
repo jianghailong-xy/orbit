@@ -1,7 +1,7 @@
 import { Fragment, useMemo, useRef, useState, type JSX } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
-import type { OwnerRequest } from '../lib/ownerRequests';
+import { endedBy, type OwnerRequest } from '../lib/ownerRequests';
 import { useLocale } from '../lib/locale';
 import { meQuery, type Me } from '../lib/queries';
 import {
@@ -15,12 +15,14 @@ import {
 } from '../lib/settingsChange';
 import type { createTranslator } from '@orbit/shared';
 import { sameResourceId } from '../lib/watches';
+import { AnsweredBy, useAnswersToAnother } from './accounts/WorkInCharge';
 import { CardActionButton, CardActions } from './CardAction';
 import { ENTER_HINT, useDecisionCardKeys } from './CardHotkey';
 import { OwnerRequestDetails } from './OwnerRequestDetails';
 import { Alert } from './ui/Alert';
 import { Textarea } from './ui/Textarea';
 import './SettingsChange.css';
+import { useDecidedBy } from '../lib/teamAccount';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
@@ -32,10 +34,15 @@ type TranslateFn = ReturnType<typeof createTranslator>['t'];
  * Always allow: every change to Settings asks (§2, Q3).
  */
 export function SettingsChangeCard({ request }: { request: OwnerRequest }): JSX.Element {
+  return <AnsweredBy decider={request.decider}><SettingsChangeBody request={request} /></AnsweredBy>;
+}
+
+function SettingsChangeBody({ request }: { request: OwnerRequest }): JSX.Element {
   const { t } = useLocale();
   const COPY = useMemo(() => settingsChangeCopy(t), [t]);
   const qc = useQueryClient();
   const anchor = useRef<HTMLDivElement>(null);
+  const theirs = useAnswersToAnother();
   const changes = settingsChangesOf(request.payload);
   const [stale, setStale] = useState(false);
   const [declining, setDeclining] = useState(false);
@@ -44,7 +51,11 @@ export function SettingsChangeCard({ request }: { request: OwnerRequest }): JSX.
   const apply = useMutation({
     mutationFn: () =>
       api<OwnerRequest>(`/owner-requests/${encodeURIComponent(request.id)}/apply-settings`, { method: 'POST' }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: meQuery().queryKey }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: meQuery().queryKey });
+      // The DingTalk bot's model is on its own page, which may be open.
+      void qc.invalidateQueries({ queryKey: ['integrations', 'dingtalk'] });
+    },
     onError: (error) => {
       // The server's machine code (ApiError.code), read off the error so a test's api double need not build one.
       if ((error as { code?: string }).code === 'SETTINGS_STALE') setStale(true);
@@ -69,7 +80,7 @@ export function SettingsChangeCard({ request }: { request: OwnerRequest }): JSX.
         <button
           type="button"
           className="owner-request-link"
-          disabled={decline.isPending}
+          disabled={decline.isPending || theirs}
           // The reason is read by the agent that asked, so it goes in English whatever the UI is in.
           onClick={() => decline.mutate(SETTINGS_CHANGE_COPY.stale)}
         >
@@ -94,6 +105,7 @@ export function SettingsChangeCard({ request }: { request: OwnerRequest }): JSX.
             value={reason}
             maxLength={2000}
             autoSize={{ minRows: 2, maxRows: 6 }}
+            disabled={theirs}
             placeholder={COPY.declinePlaceholder}
             aria-label={COPY.declineReason}
             onChange={(event) => setReason(event.target.value)}
@@ -175,6 +187,7 @@ function ChangeRow({ entry }: { entry: SettingsChangeEntry }): JSX.Element {
 export function SettingsChangeFolded({ request }: { request: OwnerRequest }): JSX.Element {
   const { t } = useLocale();
   const COPY = useMemo(() => settingsChangeCopy(t), [t]);
+  const by = endedBy(request, t, useDecidedBy());
   const qc = useQueryClient();
   const me = useQuery({ ...meQuery(), enabled: request.state === 'DONE' });
   const changes = settingsChangesOf(request.payload);
@@ -193,14 +206,14 @@ export function SettingsChangeFolded({ request }: { request: OwnerRequest }): JS
   if (request.state === 'DECLINED') {
     return (
       <div className="settings-change-folded is-declined" id={`owner-request-${request.id}`} data-kind="SETTINGS_CHANGE">
-        <span>{COPY.declined}</span>
+        <span>{[COPY.declined, by].filter(Boolean).join(' · ')}</span>
         <OwnerRequestDetails><SettingsChangeAsked request={request} /></OwnerRequestDetails>
       </div>
     );
   }
   return (
     <div className="settings-change-folded is-done" id={`owner-request-${request.id}`} data-kind="SETTINGS_CHANGE">
-      <span>{COPY.changed(changes.length)}</span>
+      <span>{[COPY.changed(changes.length), by].filter(Boolean).join(' · ')}</span>
       {undo.isSuccess ? (
         <>
           <span className="settings-change-sep" aria-hidden="true">·</span>

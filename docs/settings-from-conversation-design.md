@@ -56,7 +56,18 @@ adding a preference without placing it in a tier fails a census test (§9).
 | **1. Personal** | `theme`, `translationEnabled`, `translationLanguage`, `translationAgentLanguage`, `translationBilingual`, `notifySessionFinished`, `notifyAgentMessage`, `recaps`, `promptSuggestions`, `promptOptimizer` | Proposed, then a card |
 | **2. Defaults for new work** | `defaultModel`, `defaultModels`, `defaultEffort`, `modelRouting` | Proposed, then a card that also says "Applies to new sessions only." |
 | **3. Agent reach** | `enableOrchestration`, `defaultPermissionMode`, `subagentBlockedProviders` | Only the narrowing direction (§3.2) can be proposed, then a card. The widening direction is refused `SETTING_OWNER_ONLY` (§6). |
-| **Not a preference** | Profile (name, photo), access tokens, sign-in methods, push devices, integrations | Out of scope. `settings_propose` names preference keys only. |
+| **Not a preference** | Profile (name, photo), access tokens, sign-in methods, push devices, integrations | Out of scope, but for the two below. |
+
+Two settings are kept outside the preferences and can be proposed all the same, each on a card of its own. Neither is in
+the tier table; both are shown as tier 2.
+
+- `newWorkVisibility`: a team member's visibility of new work.
+- `dingtalkSessionModel`: what the sessions a DingTalk bot starts run on, for an account that has a bot. It takes
+  `null` (the same as the workspace) or `{ provider, engine, model }`, where `provider` is the slug of an API key or
+  account pool, and an engine or model left out is the provider's own. The server checks it as Settings does when it is
+  saved, both when it is proposed and when the owner applies it. In a team it is an account setting, so an admin
+  confirms it. It leaves no `changedBy` mark, so there is no Undo. The bot's other settings, and its credentials, stay
+  out of scope.
 
 ### 3.2 Narrowing in tier 3
 

@@ -27,6 +27,9 @@
  *      that owns the workspace: another runner of the same owner, another account's runner, another account's
  *      workspace, a different host and a different path are all refused with nothing minted; a token is handed again
  *      until five minutes before it expires; a repository the owner can no longer see is 403 and an uninstalled App 409;
+ *   7. in a team (docs/team-design.md §8.2) a repository is picked with the asking person's own connection, never another
+ *      member's, and from then on the workspace is reached through the App's installation: it keeps its access when that
+ *      person disconnects, and loses it when the installation no longer covers the repository;
  *   6. no token is stored in any table, nor written to the apiserver's log.
  *
  * Not destructive: every row belongs to accounts this run creates.
@@ -526,6 +529,50 @@ test('GitHub P1 on PostgreSQL: create from GitHub, the clone reconcile, the disp
     assert.equal((await workspaceRow(id)).workDir, '/home/orbit/cloud-app');
     const [machine] = await rows(`SELECT runner_id, work_dir, clone_state FROM workspace_machine WHERE workspace_id = $1 AND deleted_at IS NULL`, [id]);
     assert.deepEqual(machine, { runner_id: cloud.runnerId, work_dir: '/home/orbit/cloud-app', clone_state: 'PENDING' });
+  });
+
+  await t.test('7. a team picks with the asking person\'s connection and is then served by the installation', async () => {
+    const team = randomUUID();
+    await sql.query(`INSERT INTO account (id, kind, plan, name, slug) VALUES ($1, 'TEAM', 'TEAM', 'Lab', $2)`, [team, `lab-${RUN}`]);
+    await sql.query(`INSERT INTO account_member (account_id, user_id, role) VALUES ($1, $2, 'OWNER'), ($1, $3, 'ADMIN'), ($1, $4, 'MEMBER')`,
+      [team, owner.id, loner.id, stranger.id]);
+    const inTeam = { 'x-orbit-account': uuidToBase62(team) };
+    const asked = await api('POST', '/api/runners/enrollment-tokens', ownerToken, { label: `team ${RUN}` }, inTeam);
+    assert.equal(asked.status, 201, asked.text);
+    const registered = await api('POST', '/api/runner/register', undefined, { enrollmentToken: asked.json.token, name: `lab-${RUN}`, hostname: `lab-${RUN}` });
+    assert.equal(registered.status, 201, registered.text);
+    const lab: Machine = { runnerId: toUuid(registered.json.runnerId), token: registered.json.runnerToken };
+    await beat(lab, `create-workdir/v1,${CLONE}`, { reposRoot: '/srv/lab' });
+    const create = (bearer: string) => api('POST', '/api/workspaces', bearer, {
+      name: 'Lab lib', runnerId: uuidToBase62(lab.runnerId), github: { repoId: LIB_REPO },
+    }, inTeam);
+
+    // Another ADMIN who never connected GitHub does not borrow the owner's connection; a MEMBER may not make one at all.
+    const borrowed = await create(lonerToken);
+    assert.equal(borrowed.status, 409, borrowed.text);
+    assert.equal(borrowed.json.code, 'GITHUB_NOT_CONNECTED');
+    assert.equal((await create(strangerToken)).status, 403);
+    // The view is the asking person's connection, not a team one and not another member's.
+    const theirView = await api('GET', '/api/integrations/github', lonerToken, undefined, inTeam);
+    assert.equal(theirView.status, 200, theirView.text);
+    assert.equal(theirView.text.includes(octo.login), false, 'the owner\'s GitHub login is not shown to another member');
+    const made = await create(ownerToken);
+    assert.equal(made.status, 201, made.text);
+    const workspaceId = toUuid(made.json.id);
+    assert.equal((await rows(`SELECT count(*)::int AS n FROM github_connection WHERE owner_id = $1`, [team]))[0].n, 0);
+
+    const ask = { workspaceId, host: 'github.com', path: `octo-${RUN}/lib` };
+    const disconnected = await api('DELETE', '/api/integrations/github', ownerToken, undefined, inTeam);
+    assert.equal(disconnected.status, 200, disconnected.text);
+    assert.equal((await rows(`SELECT count(*)::int AS n FROM github_connection WHERE owner_id = $1`, [owner.id]))[0].n, 0, 'their own connection is gone');
+    assert.equal((await rows(`SELECT count(*)::int AS n FROM github_connection WHERE owner_id = $1`, [stranger.id]))[0].n, 1, 'and nobody else\'s');
+    const served = await credential(lab, ask);
+    assert.equal(served.status, 200, `the team keeps its repository: ${served.text}`);
+    assert.deepEqual(github.installationTokenRequests.at(-1)?.repositoryIds, [LIB_REPO]);
+    assert.equal((await credential(cloner, ask)).status, 404, 'the person\'s own runner is not the team\'s');
+    assert.equal((await credential(lab, { ...ask, path: `octo-${RUN}/app` })).status, 403, 'no other repository of the installation');
+    // The rest of this spec is the owner's personal account, which needs the connection back.
+    await connect(ownerToken, octo);
   });
 
   await t.test('6. no installation token is in any table, nor in the apiserver\'s log', async () => {

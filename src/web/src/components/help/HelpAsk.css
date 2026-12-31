@@ -71,10 +71,11 @@
   cursor: pointer;
 }
 
-/* The shared session composer in the Assistant's pane: 16px side margin, matching .help-ask-scroll's padding. */
+/* The shared session composer in the Assistant's pane: 16px side margin, matching .help-ask-scroll's padding, and 16px under it,
+   matching .workspace-view's, so it stands level with the session's beside it. */
 .help-ask-pane > .composer-box {
   flex: none;
-  margin: 8px 16px 12px;
+  margin: 8px 16px 16px;
 }
 .help-ask-chip-page {
   flex: none;
@@ -210,19 +211,30 @@
 .guide-card-link { border: none; background: none; padding: 0; color: var(--brand); font-size: 12px; cursor: pointer; text-decoration: none; }
 .guide-card-link:disabled { opacity: 0.5; cursor: default; }
 .guide-command { margin: 0; padding: 8px 10px; border-radius: 6px; background: var(--bg-subtle); color: var(--text-1); font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.help-ask-images { display: flex; flex-wrap: wrap; gap: 6px; }
+/* As .composer-attach sizes its picture (index.css). */
+.help-ask-images .orbit-image { display: block; width: 48px; height: 48px; overflow: hidden; border-radius: 8px; }
+.help-ask-images .orbit-image img { width: 48px; height: 48px; object-fit: cover; }
+.help-ask-question .help-ask-images { margin-bottom: 6px; }
 .guide-feedback-kinds { display: inline-flex; align-self: flex-start; padding: 2px; border-radius: 8px; background: var(--bg-hover); }
 .guide-feedback-kinds button { padding: 3px 11px; border: none; border-radius: 6px; background: none; color: var(--text-2); font-size: 12px; cursor: pointer; }
 .guide-feedback-kinds button[aria-pressed='true'] { background: var(--bg-base); color: var(--text-1); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
 .guide-feedback-kinds button:disabled { cursor: default; }
 .guide-feedback-field { width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-base); color: var(--text-1); font: inherit; font-size: 13px; line-height: 1.5; resize: vertical; }
-.guide-feedback-report { display: flex; flex-direction: column; color: var(--text-1); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
-.guide-feedback-report span { white-space: pre-wrap; }
-.guide-feedback-report span:empty { height: 6px; }
-.guide-feedback-report b { color: var(--text-2); font-size: 12px; font-weight: 600; }
 .guide-feedback-sends { display: flex; flex-direction: column; gap: 3px; padding-top: 8px; border-top: 1px solid var(--border-subtle); }
 .guide-feedback-sends label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .guide-feedback-sends input { margin: 0; accent-color: var(--brand); }
 .guide-feedback-to { color: var(--text-1); font-size: 13px; font-weight: 600; }
+.guide-feedback-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.guide-feedback-name { min-width: 0; color: var(--text-1); font-size: 14px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.guide-feedback-kind { display: block; color: var(--text-3); font-size: 12px; font-weight: 400; }
+.guide-feedback-updates { display: flex; flex-direction: column; gap: 10px; }
+.guide-feedback-update { position: relative; padding-left: 16px; color: var(--text-1); font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.guide-feedback-update::before, .guide-feedback-dot { content: ''; position: absolute; top: 6px; left: 0; width: 7px; height: 7px; border-radius: 50%; background: var(--border); }
+.guide-feedback-dot { background: var(--error); }
+.guide-feedback-update:not(:last-child)::after { content: ''; position: absolute; top: 17px; bottom: -13px; left: 3px; width: 1px; background: var(--border-subtle); }
+.guide-feedback-when { display: flex; justify-content: space-between; gap: 8px; margin: 2px -12px 0; padding: 8px 12px 0; border-top: 1px solid var(--border-subtle); color: var(--text-3); font-size: 12px; }
+.guide-feedback-earlier { display: flex; justify-content: space-between; gap: 8px; padding: 8px 12px; border: 1px dashed var(--border); border-radius: 10px; color: var(--text-3); font-size: 12px; }
 .guide-feedback-error { padding: 8px 10px; border-radius: 8px; background: var(--warning-bg); color: var(--warning); font-size: 12px; line-height: 1.4; }
 .guide-feedback .guide-card-head, .guide-feedback .guide-card-foot { margin: 0 -12px; padding: 8px 12px; }
 .guide-feedback { overflow: hidden; }
@@ -230,7 +242,6 @@
 .guide-feedback .guide-card-head { margin-top: -10px; border-bottom: 1px solid var(--border-subtle); background: var(--bg-subtle); }
 .guide-feedback .guide-card-foot { margin-bottom: -10px; border-top: 1px solid var(--border-subtle); }
 .guide-feedback .guide-card-tag { padding: 1px 6px; border-radius: 4px; background: var(--bg-hover); }
-.guide-feedback .guide-feedback-sent { background: var(--success-bg); color: var(--success); }
 .guide-check-items { display: flex; flex-direction: column; }
 .guide-check-item { display: flex; align-items: flex-start; gap: 10px; padding: 6px 0; cursor: pointer; }
 .guide-check-item + .guide-check-item, .guide-check-result + .guide-check-result { border-top: 1px solid var(--border-subtle); }
@@ -278,6 +289,7 @@
 .help-questions-row:hover { background: var(--bg-hover); }
 .help-questions-sub { color: var(--text-3); font-size: 12px; }
 .help-questions-outcome { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 12px; white-space: nowrap; }
+.help-questions-unread { display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--error); vertical-align: 1px; }
 .help-questions-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }
 .help-questions-dot.is-answered { background: #52c41a; }
 .help-questions-dot.is-working { background: var(--brand); }

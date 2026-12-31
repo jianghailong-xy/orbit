@@ -18,6 +18,14 @@
  *       deployment whose canary passed before, until each one's canary passes again;
  *   (4) TTL and idle: notices five minutes before; sandbox_extend up to 8 hours and refused past it; idle counts
  *       commands, attached clients and the session's turn and jobs (S12), and only commands for the owner's (S17);
+ *   (4b2) a command that starts and ends between two sweeps counts, from its end;
+ *   (4b3) a notice of a stop sent again by a restarted apiserver has the same key and the same words;
+ *   (4b4) an event whose notice could not be sent is told by a later sweep, once, unless it no longer holds or an hour passed,
+ *       and the log says so when a later try reaches the session;
+ *   (4c) a sandbox with a preview outlives its session's failed turn until it is idle or reaches its TTL, and stops for
+ *       each deliberate end; one with no preview, or only a revoked one, stops for any end;
+ *   (4d) the owner's wake of a sandbox with a preview keeps its session, app and URL and tells the session nothing; it is
+ *       refused when that session was deliberately ended; one with no live preview runs for no session;
  *   (5) the lifecycle's events told to the session: RUNNING, FAILED, OUT_OF_MEMORY with T1b's words;
  *   (6) orphans: a Pod no row knows is deleted after 10 minutes, and only one of this deployment; a PVC no row holds
  *       is reported once, with its labels and age, and never deleted, 31 days on included;
@@ -30,20 +38,25 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
-import type { ManagedSandboxStopReason, PrismaClient } from '@prisma/client';
+import type { ManagedSandboxStopReason, Prisma, PrismaClient } from '@prisma/client';
 import { uuidToBase62 } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { prismaClientFor } from '../prisma/prisma-client';
+import type { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { turnStateOfWord } from '../sessions/session-turn-state';
 import { managedRunnerWorld } from '../test-support/managed-runner-world';
-import { parkedSandboxSession, sandboxWorld, type SandboxWorld } from '../test-support/sandbox-world';
+import { parkedSandboxSession, PREVIEW_ENDS_WITH, PREVIEW_OUTLIVES, previewRoute, sandboxWorld, type SandboxWorld } from '../test-support/sandbox-world';
 import type { PersistentVolumeClaim, Pod } from './kube-client';
 import { SANDBOX_DEPLOYMENT_LABEL, sandboxRunPodName } from './managed-sandbox-pods';
 import { managedRunnerWaitingWork, managedRunnerWork, sleepingRunnersWithDemand } from './managed-runner-work';
+import { SandboxControl } from './sandbox-control';
+import { attachExec, endExec } from './sandbox-exec-records';
 import { SANDBOX_KEEP_DAYS, SANDBOX_TTL_OVER_MAX, SANDBOXES_OFF } from './sandbox-lifecycle';
 import { SANDBOX_NETWORK_UNPROVEN, SANDBOX_RUNTIME_MISSING, SANDBOX_STORAGE_MISSING } from './sandbox-readiness';
+import { SandboxSweep, type SandboxNotifier } from './sandbox-sweep';
+import type { SandboxRuntime } from './sandbox-worker';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const MINUTE = 60_000;
@@ -330,7 +343,7 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
     assert.ok(ttlNotice, 'told five minutes before its TTL');
     assert.equal(ttlNotice.sessionId, sessionId);
     assert.match(ttlNotice.text, new RegExp(`^Sandbox ${uuidToBase62(ttl.id)} stops at `));
-    assert.match(ttlNotice.text, /stops at .*, in 5 minutes, when its TTL runs out\. Its files are kept\. Call sandbox_extend/);
+    assert.match(ttlNotice.text, /stops at .*, in at most 5 minutes, when its TTL runs out\. Its files are kept\. Call sandbox_extend/);
     await w.sweepNow();
     assert.equal(w.told.filter((n) => n.key === ttlNotice.key).length, 1, 'once');
     const extended = await w.lifecycle.extend(accountId, ttl.id, 360);
@@ -373,7 +386,7 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
     const idleNotice = w.told.find((n) => n.key === `sandbox:${idle.id}:idle:${activeAt.getTime()}`);
     assert.ok(idleNotice, 'told at 10 idle minutes');
     assert.match(idleNotice.text, new RegExp(`^Sandbox ${uuidToBase62(idle.id)} has been idle since `));
-    assert.match(idleNotice.text, /has been idle since .*It stops at .*, in 5 minutes, unless something runs in it\. Its files are kept/);
+    assert.match(idleNotice.text, /has been idle since .*It stops at .*, in at most 5 minutes, unless something runs in it\. Its files are kept/);
     w.later(5 * MINUTE);
     assert.deepEqual((await w.sweepNow()).stopped, [{ id: idle.id, reason: 'IDLE' }]);
     await stoppedKeepingStorage(w, idle.id, 'IDLE');
@@ -415,6 +428,296 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
     assert.ok(notice.text.includes(`has been idle since ${startedAt.toISOString()}`), 'counted from this run');
     w.later(5 * MINUTE);
     assert.deepEqual((await w.sweepNow()).stopped, [{ id: first.id, reason: 'IDLE' }], 'stopped 15 minutes after this run started');
+  });
+
+  await t.test('(4b2) a command that ran between two sweeps counts: idle time starts at its end', async () => {
+    const w = await readyWorld();
+    const accountId = await w.account();
+    const sessionId = await w.session(accountId);
+    const sandbox = await w.running(accountId, sessionId);
+    // Four seconds long, and over before the next sweep: the supervisor never shows it running.
+    const shortCommand = async () => {
+      const { execId } = await attachExec(db, { accountId, sandboxId: sandbox.id, sessionId, tty: false }, w.clock.now);
+      w.later(4_000);
+      await endExec(db, execId, 'EXITED', 0, w.clock.now);
+      return new Date(w.clock.now);
+    };
+    const idleNotice = (since: Date) => w.told.some((n) => n.key === `sandbox:${sandbox.id}:idle:${since.getTime()}`);
+
+    w.later(9 * MINUTE);
+    const first = await shortCommand();
+    w.later(7 * MINUTE);
+    assert.deepEqual((await w.sweepNow()).stopped, [], '16 minutes into the run, 7 after its command');
+    assert.equal((await w.row(sandbox.id)).lastActiveAt?.getTime(), first.getTime(), "active at the command's end");
+    w.later(3 * MINUTE);
+    await w.sweepNow();
+    assert.ok(idleNotice(first), "told 10 minutes after the command's end");
+
+    // The notice says "unless something runs in it": a short command after it holds the sandbox too.
+    const second = await shortCommand();
+    w.later(14 * MINUTE);
+    assert.deepEqual((await w.sweepNow()).stopped, [], 'the command after the notice held it');
+    assert.ok(idleNotice(second), 'told again for the new stop time');
+    w.later(MINUTE);
+    assert.deepEqual((await w.sweepNow()).stopped, [{ id: sandbox.id, reason: 'IDLE' }], "stopped 15 minutes after the last command's end");
+  });
+
+  await t.test('(4b3) a restarted apiserver sends a stop notice again word for word, so it is one turn', async () => {
+    const w = await readyWorld();
+    const accountId = await w.account();
+    const sessionId = await w.session(accountId);
+    const idle = await w.running(accountId, sessionId);
+    const ttl = await w.running(accountId, sessionId, { ttlMinutes: 15 });
+    w.supervisors.set(sandboxRunPodName(ttl.id), { commandsRunning: 1 });
+    w.later(10 * MINUTE);
+    await w.sweepNow();
+    // Two minutes later a new process, which does not remember what it told, sweeps.
+    w.later(2 * MINUTE);
+    const again: typeof w.told = [];
+    const notifier: SandboxNotifier = { tell: async (account, session, key, text) => void again.push({ accountId: account, sessionId: session, key, text }) };
+    await new SandboxSweep(db, w.kube, w.lifecycle, w.readiness, { now: () => w.clock.now, log: { log: () => {}, warn: () => {}, error: () => {} }, notifier }).sweep();
+    for (const what of [`${idle.id}:idle`, `${ttl.id}:ttl`]) {
+      const first = w.told.find((n) => n.key.startsWith(`sandbox:${what}:`));
+      assert.ok(first, `${what}: told`);
+      assert.deepEqual(again.filter((n) => n.key === first.key), [first], `${what}: the same key, the same words`);
+    }
+  });
+
+  await t.test('(4b4) an event whose notice failed is told by a later sweep, once, while it still holds', async () => {
+    const w = await readyWorld();
+    const accountId = await w.account();
+    const sessionId = await w.session(accountId);
+    let down = true;
+    const tries: string[] = [];
+    const told: Array<{ key: string; text: string }> = [];
+    const notifier: SandboxNotifier = {
+      tell: async (_account, _session, key, text) => {
+        tries.push(text);
+        if (down) throw new Error('the database is away');
+        told.push({ key, text });
+      },
+    };
+    const errors: string[] = [];
+    const logged: string[] = [];
+    const log = { log: (message: string) => void logged.push(message), warn: () => {}, error: (message: string) => void errors.push(message) };
+    const toldLate = (id: string) => logged.filter((message) => message.startsWith(`sandbox ${id}: its session was told (`));
+    const sweep = new SandboxSweep(db, w.kube, w.lifecycle, w.readiness, { now: () => w.clock.now, log, notifier });
+    // The lifecycle does not wait for a notice, so a failure is recorded a moment after the step.
+    const untold = async (id: string) => {
+      for (let i = 0; i < 200 && !w.lifecycle.untold.has(id); i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+      assert.ok(w.lifecycle.untold.has(id), 'kept to be tried again');
+    };
+
+    const first = await w.running(accountId, sessionId);
+    await untold(first.id);
+    w.later(MINUTE);
+    await sweep.sweep();
+    assert.equal(tries.length, 2, 'tried again by the sweep');
+    // Extended meanwhile: the words stay those of the first try, which may have been kept.
+    await w.lifecycle.extend(accountId, first.id, 30);
+    down = false;
+    w.later(MINUTE);
+    await sweep.sweep();
+    await sweep.sweep();
+    assert.deepEqual(told, [{ key: `sandbox:${first.id}:running:${first.runStartedAt!.getTime()}`, text: tries[0] }], 'told once, in the same words');
+    assert.deepEqual(toldLate(first.id), [`sandbox ${first.id}: its session was told (RUNNING) after an earlier try failed`], 'logged once');
+
+    // The row could not even be read for its notice.
+    const { onEvent } = w.lifecycle;
+    w.lifecycle.onEvent = () => { throw new Error('the database is away'); };
+    const second = await w.running(accountId, sessionId);
+    w.lifecycle.onEvent = onEvent;
+    await sweep.sweep();
+    assert.equal(told.filter((n) => n.key.startsWith(`sandbox:${second.id}:running:`)).length, 1, 'told by the next sweep');
+    assert.equal(toldLate(second.id).length, 1, 'logged, though its first try failed before the send');
+
+    // A notice of a stop, whose first try failed. One told at its first try is not logged.
+    down = true;
+    w.later(10 * MINUTE);
+    await sweep.sweep();
+    down = false;
+    w.later(MINUTE);
+    await sweep.sweep();
+    await sweep.sweep();
+    assert.equal(toldLate(second.id).filter((message) => message.includes('(idle:')).length, 1, 'logged once');
+    const prompt = await w.running(accountId, sessionId);
+    for (let i = 0; i < 200 && !told.some((n) => n.key.startsWith(`sandbox:${prompt.id}:`)); i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.ok(told.some((n) => n.key.startsWith(`sandbox:${prompt.id}:running:`)));
+    assert.deepEqual(toldLate(prompt.id), []);
+
+    // Stopped before its notice could be sent: that it runs is no longer so.
+    down = true;
+    const stopped = await w.running(accountId, sessionId);
+    await untold(stopped.id);
+    await w.lifecycle.stop(accountId, stopped.id, 'AGENT');
+    down = false;
+    await sweep.sweep();
+    assert.ok(!told.some((n) => n.key.startsWith(`sandbox:${stopped.id}:`)), 'nothing stale is told');
+    assert.ok(!w.lifecycle.untold.has(stopped.id));
+    assert.deepEqual(toldLate(stopped.id), []);
+
+    // An hour of failures ends the tries.
+    down = true;
+    const never = await w.running(accountId, sessionId);
+    await untold(never.id);
+    w.supervisors.set(sandboxRunPodName(never.id), { commandsRunning: 1 });
+    w.later(59 * MINUTE);
+    await sweep.sweep();
+    assert.ok(w.lifecycle.untold.has(never.id), 'still tried at 59 minutes');
+    w.later(MINUTE);
+    await sweep.sweep();
+    assert.ok(!w.lifecycle.untold.has(never.id), 'given up after an hour');
+    assert.ok(errors.some((message) => message.includes(never.id) && message.includes('is not told any more')));
+  });
+
+  await t.test('(4c) a preview outlives a failed turn until IDLE or TTL, and stops for each deliberate end', async () => {
+    const w = await readyWorld();
+    const fresh = async (preview: 'live' | 'revoked' | 'none') => {
+      const accountId = await w.account();
+      const sessionId = await w.session(accountId);
+      const { id } = await w.running(accountId, sessionId, { ttlMinutes: 60 });
+      if (preview !== 'none') await previewRoute(db, id, preview === 'revoked');
+      return { id, sessionId };
+    };
+
+    for (const [how, data] of Object.entries(PREVIEW_OUTLIVES)) {
+      const [live, revoked, none] = [await fresh('live'), await fresh('revoked'), await fresh('none')];
+      for (const s of [live, revoked, none]) await db.session.update({ where: { id: s.sessionId }, data });
+      const ended = (await w.sweepNow()).stopped;
+      assert.deepEqual(new Set(ended.map((s) => `${s.id} ${s.reason}`)), new Set([`${revoked.id} SESSION_ENDED`, `${none.id} SESSION_ENDED`]), `${how}: only the two with no live preview stop`);
+      w.later(14 * MINUTE);
+      assert.deepEqual((await w.sweepNow()).stopped, [], `${how}: running 14 minutes on`);
+      assert.equal((await w.row(live.id)).state, 'RUNNING', how);
+      w.later(MINUTE);
+      assert.deepEqual((await w.sweepNow()).stopped, [{ id: live.id, reason: 'IDLE' }], `${how}: stopped idle at 15 minutes`);
+      await stoppedKeepingStorage(w, live.id, 'IDLE');
+    }
+
+    // Kept busy past its session's failure, it still stops at its TTL.
+    const busy = await fresh('live');
+    await db.session.update({ where: { id: busy.sessionId }, data: PREVIEW_OUTLIVES['a failed turn'] });
+    w.supervisors.set(sandboxRunPodName(busy.id), { commandsRunning: 1 });
+    w.later(59 * MINUTE);
+    assert.deepEqual((await w.sweepNow()).stopped, []);
+    w.later(MINUTE);
+    assert.deepEqual((await w.sweepNow()).stopped, [{ id: busy.id, reason: 'TTL' }]);
+    await stoppedKeepingStorage(w, busy.id, 'TTL');
+
+    for (const [how, data] of Object.entries(PREVIEW_ENDS_WITH)) {
+      const live = await fresh('live');
+      await db.session.update({ where: { id: live.sessionId }, data });
+      assert.deepEqual((await w.sweepNow()).stopped, [{ id: live.id, reason: 'SESSION_ENDED' }], how);
+      await stoppedKeepingStorage(w, live.id, 'SESSION_ENDED');
+    }
+  });
+
+  await t.test("(4d) the owner's wake: a preview keeps its session and its URL, a sandbox with no live preview runs for none", async () => {
+    const w = await sandboxWorld(db, { previews: true });
+    await w.sweepNow();
+    assert.equal(await w.readiness?.refusal(), null, 'ready');
+    const control = new SandboxControl(db as unknown as PrismaService, { enabled: true, lifecycle: w.lifecycle } as unknown as SandboxRuntime);
+    const owner = (accountId: string) => ({ accountId, runnerId: null });
+    /** A stopped sandbox that ran for a session, which then ended with `ending`. */
+    const asleep = async (preview: 'live' | 'revoked' | 'none', ending: Prisma.SessionUpdateInput | null) => {
+      const accountId = await w.account();
+      const sessionId = await w.session(accountId);
+      const { id } = await w.running(accountId, sessionId, { ttlMinutes: 60 });
+      if (preview !== 'none') await w.lifecycle.previews.expose({ accountId, sandboxId: id, sessionId, port: 3000, command: 'npm start' });
+      if (preview === 'revoked') await db.managedSandboxRoute.updateMany({ where: { sandboxId: id }, data: { revokedAt: w.clock.now } });
+      await w.lifecycle.stop(accountId, id, 'OWNER');
+      await w.drive(id, 'STOPPED');
+      if (ending) await db.session.update({ where: { id: sessionId }, data: ending });
+      w.later(MINUTE);
+      await new Promise((resolve) => setImmediate(resolve));
+      w.told.length = 0;
+      return { accountId, sessionId, id };
+    };
+    const listed = async (s: { accountId: string; sessionId: string; id: string }) =>
+      (await control.list(owner(s.accountId), s.accountId, s.sessionId)).find((row) => row.id === s.id);
+
+    for (const [how, ending] of [...Object.entries(PREVIEW_OUTLIVES), ['a session still open', null] as const]) {
+      const s = await asleep('live', ending);
+      const before = await listed(s);
+      assert.deepEqual([before?.previews?.[0].state, before?.previews?.[0].command, before?.sessionEnded], ['STOPPED', 'npm start', undefined], how);
+      assert.equal((await control.wake(owner(s.accountId), s.id, {})).runsForSessionId, s.sessionId, how);
+      await w.drive(s.id, 'RUNNING');
+      w.later(MINUTE);
+      assert.deepEqual((await w.sweepNow()).stopped, [], `${how}: the next sweep leaves it running`);
+      const after = await listed(s);
+      assert.deepEqual([after?.state, after?.previews?.[0].state, after?.previews?.[0].url], ['RUNNING', 'LIVE', before?.previews?.[0].url], how);
+      assert.equal(w.forwarderOf(sandboxRunPodName(s.id)).service?.command.at(-1), 'npm start', `${how}: its app was started again`);
+      // Ten more minutes bring the idle notice of a run an agent asked for; the owner's tells the session nothing at all.
+      w.later(10 * MINUTE);
+      await w.sweepNow();
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.deepEqual(w.told, [], `${how}: no turn is started`);
+      await w.lifecycle.stop(s.accountId, s.id, 'OWNER');
+      await w.drive(s.id, 'STOPPED');
+    }
+
+    // The agent's own wake afterwards runs for the agent's session, and tells it, as before.
+    const again = await asleep('live', null);
+    await control.wake(owner(again.accountId), again.id, {});
+    await w.drive(again.id, 'RUNNING');
+    await w.lifecycle.stop(again.accountId, again.id, 'OWNER');
+    await w.drive(again.id, 'STOPPED');
+    w.later(MINUTE);
+    const agent = await w.session(again.accountId);
+    assert.equal((await w.lifecycle.wake({ accountId: again.accountId, sandboxId: again.id, runsForSessionId: agent })).runsForSessionId, agent);
+    await w.drive(again.id, 'RUNNING');
+    for (let i = 0; i < 50 && w.told.length === 0; i += 1) await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(w.told.map((n) => [n.sessionId, /is running/.test(n.text)]), [[agent, true]]);
+    await w.lifecycle.stop(again.accountId, again.id, 'OWNER');
+    await w.drive(again.id, 'STOPPED');
+
+    // A session deliberately ended would stop it again: the list says so, and the wake is refused with nothing changed.
+    for (const [how, ending] of Object.entries(PREVIEW_ENDS_WITH)) {
+      const s = await asleep('live', ending);
+      assert.equal((await listed(s))?.sessionEnded, true, how);
+      await refused(control.wake(owner(s.accountId), s.id, {}), 409, 'SANDBOX_SESSION_ENDED', /Reopen that session by sending it a message/);
+      const row = await w.row(s.id);
+      assert.deepEqual([row.state, row.stopReason, row.runsForSessionId, row.reservedPods], ['STOPPED', 'OWNER', s.sessionId, 0], how);
+    }
+
+    // No preview, or only one an administrator revoked: the owner's wake runs for no session, whatever its session did.
+    for (const preview of ['none', 'revoked'] as const) {
+      for (const [how, ending] of [['open', null], ['failed', PREVIEW_OUTLIVES['a failed turn']], ['completed', PREVIEW_ENDS_WITH['filed in Completed']]] as const) {
+        const s = await asleep(preview, ending);
+        assert.equal((await listed(s))?.sessionEnded, undefined);
+        assert.equal((await control.wake(owner(s.accountId), s.id, {})).runsForSessionId, null, `${preview}, ${how}`);
+        await w.drive(s.id, 'RUNNING');
+        w.later(MINUTE);
+        assert.deepEqual((await w.sweepNow()).stopped, [], `${preview}, ${how}`);
+        assert.equal(await listed(s), undefined, `${preview}, ${how}`);
+        if (preview === 'revoked') assert.equal((await w.lifecycle.previews.viewsOf([await w.row(s.id)])).get(s.id)![0].state, 'REVOKED', 'the revoke holds');
+        assert.deepEqual([...w.forwarderOf(sandboxRunPodName(s.id)).ports], [], 'nothing is open');
+        await w.lifecycle.stop(s.accountId, s.id, 'OWNER');
+        await w.drive(s.id, 'STOPPED');
+      }
+    }
+
+    // In a team the kept session is one member's, and the run is counted to the member who asked for the wake.
+    const [teamId, theirs, waker] = [randomUUID(), await w.account(), await w.account()];
+    await db.account.create({
+      data: { id: teamId, kind: 'TEAM', plan: 'TEAM', name: 'Team', slug: teamId, members: { create: [theirs, waker].map((userId) => ({ userId, role: 'MEMBER' as const })) } },
+    });
+    const sessionId = await parkedSandboxSession(db, teamId, undefined, theirs);
+    await db.session.update({ where: { id: sessionId }, data: { requestedById: theirs, responsibleId: theirs } });
+    const { id } = await w.running(teamId, sessionId);
+    await previewRoute(db, id);
+    const wakes: Array<[string, () => Promise<unknown>, string]> = [
+      ['by another member', () => control.wake({ ...owner(teamId), actorId: waker }, id, {}), waker],
+      ['naming nobody, it stays with whom the last run was counted to', () => w.lifecycle.wake({ accountId: teamId, sandboxId: id, runsForSessionId: null }), waker],
+    ];
+    for (const [how, wake, person] of wakes) {
+      await w.lifecycle.stop(teamId, id, 'OWNER');
+      await w.drive(id, 'STOPPED');
+      w.later(MINUTE);
+      await wake();
+      await w.drive(id, 'RUNNING');
+      const run = await db.managedSandboxRun.findFirstOrThrow({ where: { sandboxId: id }, orderBy: { startedAt: 'desc' } });
+      assert.deepEqual([(await w.row(id)).runsForSessionId, run.actorId], [sessionId, person], how);
+    }
   });
 
   await t.test('(5) the session is told when its sandbox runs, fails or runs out of memory', async () => {

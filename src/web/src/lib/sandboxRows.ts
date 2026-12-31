@@ -3,6 +3,9 @@ import {
   formatUiNumber,
   type AccountSandboxView,
   type SandboxEventView,
+  type SandboxPreviewFilesReason,
+  type SandboxPreviewFilesStep,
+  type SandboxPreviewView,
   type SandboxPurgeReason,
   type SandboxView,
   type UiLanguage,
@@ -327,6 +330,100 @@ export function historyTime(iso: string, localeArg: UiLanguage = 'en'): string {
   return formatUiDate(new Date(iso), resolveLocale(localeArg), { ...DAY, hour: 'numeric', minute: '2-digit' });
 }
 
+const PREVIEW_FILES_STEP_KEY = {
+  WAKING_RUNNER: 'settings.sandboxesPreviewFilesWakingRunner',
+  RUNNER_WAITING_CAPACITY: 'settings.sandboxesPreviewFilesRunnerWaitingCapacity',
+  CONNECTING_FILES: 'settings.sandboxesPreviewFilesConnecting',
+  RECONNECTING_FILES: 'settings.sandboxesPreviewFilesReconnecting',
+} as const satisfies Record<SandboxPreviewFilesStep, Parameters<Translator['t']>[0]>;
+
+const PREVIEW_FILES_REASON_KEY = {
+  RUNNER_NO_ANSWER: 'settings.sandboxesPreviewFilesRunnerNoAnswer',
+  RUNNER_NO_CAPACITY: 'settings.sandboxesPreviewFilesRunnerNoCapacity',
+  CHECKOUT_GONE: 'settings.sandboxesPreviewFilesCheckoutGone',
+  LOST_TOO_OFTEN: 'settings.sandboxesPreviewFilesLostTooOften',
+  OTHER_MOUNT: 'settings.sandboxesPreviewFilesOtherMount',
+  ASK_AGENT: 'settings.sandboxesPreviewFilesAskAgent',
+} as const satisfies Record<SandboxPreviewFilesReason, Parameters<Translator['t']>[0]>;
+
+/** The step line on a preview row while its files connect (design.md §3 table 1). */
+export function previewProgressLine(
+  sandbox: SandboxView,
+  preview: SandboxPreviewView,
+  t: Translator['t'] = englishTranslator.t,
+): string | null {
+  if (preview.state === 'STOPPED' || preview.state === 'REVOKED') return null;
+  if (preview.filesStep) return t(PREVIEW_FILES_STEP_KEY[preview.filesStep]);
+  if (preview.state === 'STARTING') {
+    return sandbox.state === 'QUEUED'
+      ? t('settings.sandboxesPreviewStartQueued')
+      : t('settings.sandboxesPreviewStateStarting');
+  }
+  return null;
+}
+
+/** Why the preview's files are not connected, when the server sent `filesReason` (design.md §3 table 2). */
+export function previewFilesReasonLine(
+  preview: SandboxPreviewView,
+  t: Translator['t'] = englishTranslator.t,
+): string | null {
+  return preview.filesReason ? t(PREVIEW_FILES_REASON_KEY[preview.filesReason]) : null;
+}
+
+/** Files' reason first, then the app's own error, each on its own line when both are present. */
+export function previewFailureLines(
+  preview: SandboxPreviewView,
+  t: Translator['t'] = englishTranslator.t,
+): string[] {
+  const files = previewFilesReasonLine(preview, t);
+  return [files, preview.failure].filter((line): line is string => !!line);
+}
+
+/** One line for Settings → Active previews: progress, else live/starting/stopped, with failure text when relevant. */
+export function previewStatusLine(
+  sandbox: SandboxView,
+  preview: SandboxPreviewView,
+  t: Translator['t'] = englishTranslator.t,
+): string {
+  const progress = previewProgressLine(sandbox, preview, t);
+  const failures = previewFailureLines(preview, t);
+  if (progress) return failures.length > 0 ? `${progress} · ${failures.join(' · ')}` : progress;
+  if (preview.state === 'LIVE') {
+    return failures.length > 0
+      ? `${t('settings.sandboxesPreviewStateLive')} · ${failures.join(' · ')}`
+      : t('settings.sandboxesPreviewStateLive');
+  }
+  if (preview.state === 'STARTING') return t('settings.sandboxesPreviewStateStarting');
+  if (preview.state === 'FAILED') {
+    return failures.length > 0 ? failures.join(' · ') : t('settings.sandboxesStateFailed');
+  }
+  return t('settings.sandboxesPreviewStateStopped');
+}
+
+/** Beside every files failure and every app failure while the preview is not revoked (design.md §3 table 2). */
+export function previewShowsTryAgain(preview: SandboxPreviewView): boolean {
+  if (preview.state === 'REVOKED' || preview.state === 'STOPPED') return false;
+  if (preview.filesReason) return true;
+  if (preview.failure) return true;
+  return false;
+}
+
+/** Poll every three seconds while a preview connects its files or the sandbox is between states. */
+export function sandboxPreviewsNeedFastRefresh(rows: SandboxView[] | undefined): boolean {
+  if (!rows) return false;
+  const unsettled = new Set(['STOPPED', 'CANCELLED', 'FAILED', 'PURGED']);
+  return rows.some(
+    (row) =>
+      (row.state !== 'RUNNING' && !unsettled.has(row.state))
+      || row.previews?.some(
+        (preview) =>
+          preview.state === 'STARTING'
+          || preview.filesStep === 'CONNECTING_FILES'
+          || preview.filesStep === 'RECONNECTING_FILES',
+      ),
+  );
+}
+
 /** A queued sandbox as All sandboxes says it: "Queued: waiting for room since 14:02" (no "until" since S35). */
 export function queuedLine(row: SandboxView, tArg: Translator['t'] = englishTranslator.t): string {
   const t = resolveT(tArg);
@@ -631,6 +728,20 @@ export function sandboxSizeLine(
   const parts = [coreText, `${fmtOneDecimal(memGB, locale)} GB`];
   if (!isEphemeral(row)) parts.push(t('settings.sandboxesDiskSize', { gb: String(row.diskGiB) }));
   return parts.join(' · ');
+}
+
+/** A sandbox's requested CPU and memory, for a line that states its disk apart: "2 cores · 8 GB memory". */
+export function sandboxComputeLine(
+  row: Pick<SandboxView, 'cpuMillis' | 'memoryMiB'>,
+  t: Translator['t'] = englishTranslator.t,
+  locale: UiLanguage = 'en',
+): string {
+  const cores = row.cpuMillis / 1000;
+  const num = fmtOneDecimal(cores, locale);
+  return [
+    cores === 1 ? t('settings.sandboxesCoreSingle', { num }) : t('settings.sandboxesCorePlural', { num }),
+    t('settings.sandboxesMemorySize', { gb: fmtOneDecimal(row.memoryMiB / 1024, locale) }),
+  ].join(' · ');
 }
 
 export interface SandboxResourceStrip {

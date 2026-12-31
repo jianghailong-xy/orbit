@@ -120,6 +120,8 @@ function service(answer: ReturnType<typeof loginRow> | null, over: Record<string
     sessionRequest: noSessionRequests(),
     projectOpenItem: { findMany: async () => [] },
     dingTalkThread: { findMany: async () => [] },
+    feishuThread: { findFirst: async () => null },
+    feishuDeploymentSetting: { findUnique: async () => null },
   } as never;
   return new SessionsService(prisma, {} as never, {} as never);
 }

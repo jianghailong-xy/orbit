@@ -7,6 +7,7 @@ import { openWikiSearch } from './SessionSearch';
 import { SidebarNavIcon } from './SidebarNavIcon';
 import { WikiCreateDialog } from './WikiSetUpDialog';
 import { WikiTrashDialog, useMoveWikiToTrash } from './WikiTrashDialog';
+import { PageAccountChip } from './accounts/AccountMark';
 import { Button } from './ui/Button';
 import { Menu, type MenuItem } from './ui/Menu';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
@@ -131,6 +132,7 @@ export function WikiSpacesPage({ spaces }: { spaces: readonly WikiSpaceRow[] }) 
     <div className="wk-page wk-index-page">
       <div className="wk-index-head">
         <h1 className="page-title">{currentTranslator().t('wiki.title')}</h1>
+        <PageAccountChip />
         <div className="wk-index-actions">
           <button type="button" className="wk-index-search" onClick={() => openWikiSearch()}>
             <SearchOutlined className="ic" />

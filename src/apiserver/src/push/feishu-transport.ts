@@ -1,4 +1,5 @@
 import { visibleQuestions } from '../sessions/run-question';
+import { answeredBy } from '../owner-requests/request-deciders';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Injectable, Logger } from '@nestjs/common';
@@ -14,11 +15,15 @@ import {
   type FeishuCard,
   type FeishuCardContext,
 } from '../feishu/cards/feishu-cards';
+import { feishuAnsweredChain } from '../feishu/feishu-answered-chain';
 import { FeishuAppService } from '../feishu/feishu-app.service';
+import { feishuOpenIdOf } from '../feishu/feishu-member';
 import { resolveFeishuLocale } from '../feishu/feishu-locale';
 import type { FeishuAppCredentials } from '../feishu/feishu-open-platform';
 import { FeishuOutbound, feishuDedupeUuid, type FeishuSendResult } from '../feishu/feishu-outbound';
 import { feishuTiming, type FeishuTiming } from '../feishu/feishu-timing';
+import { translationInto } from '../sessions/card-translation';
+import { translationLanguages } from '../sessions/turn-translation';
 import { PrismaService } from '../prisma/prisma.service';
 import { decryptSecret } from '../providers/provider-crypto';
 
@@ -28,6 +33,8 @@ export interface FeishuTarget {
   appId: string;
   credentials: FeishuAppCredentials;
   openId: string;
+  /** In a team, the member `openId` is: their cards are theirs alone. */
+  personId?: string;
   detail: FeishuMessageDetail;
   approvalsInFeishu: boolean;
   /** "Show Orbit in Feishu" (§15.2): off, no card carries Open in Orbit or an Orbit link. */
@@ -162,6 +169,13 @@ interface OpenCard {
   alert: FeishuAlert | null;
 }
 
+/** Of these approvals, those a card to this target carries: in a team, the ones its member answers. */
+async function answeredHere<Row extends { id: string }>(prisma: PrismaService, { ownerId, personId }: FeishuTarget, approvals: Row[]): Promise<Row[]> {
+  if (!personId) return approvals;
+  const answered = await answeredBy(prisma, { ownerId, people: [personId] }, approvals.map(({ id }) => id));
+  return approvals.filter(({ id }) => answered.has(id));
+}
+
 /** The deployment's own address, as the other links it hands out are built (sign-in-providers.service.ts). */
 function publicOrigin(): string {
   return (process.env.PUBLIC_ORIGIN?.trim() || 'http://localhost:2086').replace(/\/+$/, '');
@@ -218,14 +232,21 @@ export class FeishuTransport {
     private readonly outbound: FeishuOutbound,
   ) {}
 
-  /** Where the account's alerts go in Feishu, or null when they go nowhere there. Never throws. */
-  async target(ownerId: string): Promise<FeishuTarget | null> {
+  /**
+   * Where the alerts of `personId` in the account go in Feishu, or null when they go nowhere there: the app's owner, and
+   * in a team the open_id that member connected (docs/team-design.md §8.2). Never throws.
+   */
+  async target(ownerId: string, personId = ownerId): Promise<FeishuTarget | null> {
     try {
       const app = await this.prisma.feishuApp.findUnique({
         where: { ownerId },
         select: { appId: true, platform: true, appSecretEnc: true, enabled: true, ownerOpenId: true, messageDetail: true, approvalsInFeishu: true, showOrbit: true, alertsInFeishu: true },
       });
-      if (!app || !app.enabled || !app.ownerOpenId) return null;
+      if (!app || !app.enabled) return null;
+      const openId = personId === ownerId
+        ? app.ownerOpenId
+        : (await feishuOpenIdOf(this.prisma, { appId: app.appId, ownerId }, personId))?.openId;
+      if (!openId) return null;
       if (!(await this.apps.allowed())) return null;
       let appSecret: string;
       try {
@@ -238,7 +259,8 @@ export class FeishuTransport {
         ownerId,
         appId: app.appId,
         credentials: { platform: app.platform as FeishuPlatform, appId: app.appId, appSecret },
-        openId: app.ownerOpenId,
+        openId,
+        ...(personId === ownerId ? {} : { personId }),
         detail: app.messageDetail === 'FULL' ? 'FULL' : 'TITLES_ONLY',
         approvalsInFeishu: app.approvalsInFeishu,
         showOrbit: app.showOrbit,
@@ -257,9 +279,11 @@ export class FeishuTransport {
    */
   async post(target: FeishuTarget, spec: FeishuCardSpec): Promise<boolean> {
     try {
+      // One card per person in a team: work handed to another member is a new card for them, not the first one's.
+      const collapseKey = target.personId ? `${spec.collapseKey}:${target.personId}` : spec.collapseKey;
       const rows = await this.prisma.$queryRaw<{ id: string }[]>`
         INSERT INTO "feishu_message" ("id", "owner_id", "app_id", "collapse_key", "kind", "receive_id", "session_id", "approval_id", "open_item_id")
-        VALUES (${randomUUID()}::uuid, ${target.ownerId}::uuid, ${target.appId}, ${spec.collapseKey}, ${spec.kind}, ${target.openId},
+        VALUES (${randomUUID()}::uuid, ${target.ownerId}::uuid, ${target.appId}, ${collapseKey}, ${spec.kind}, ${target.openId},
                 ${spec.sessionId ?? null}::uuid, ${spec.approvalId ?? null}::uuid, ${spec.openItemId ?? null}::uuid)
         ON CONFLICT ("app_id", "collapse_key") DO UPDATE
           SET "revision" = "feishu_message"."revision" + 1, "updated_at" = now()
@@ -272,14 +296,34 @@ export class FeishuTransport {
   }
 
   /**
+   * Whether this person reads why the session failed in their direct chat already (feishu-failures.ts), so a card would
+   * say it twice. In a team that chat is whoever's wrote to the session from Feishu last. Never throws.
+   */
+  async failureToldInChat(target: FeishuTarget, sessionId: string): Promise<boolean> {
+    try {
+      if (!(await feishuAnsweredChain(this.prisma, target.ownerId, sessionId))?.own) return false;
+      if (!target.personId) return true;
+      const spoke = await this.prisma.conversationTurn.findFirst({
+        where: { sessionId, OR: [{ clientTurnId: { startsWith: 'feishu:' } }, { clientTurnId: `initial-${sessionId}` }] },
+        orderBy: { seq: 'desc' }, select: { sentById: true },
+      });
+      return spoke?.sentById === target.personId;
+    } catch (err) {
+      this.log.warn(`feishu failure card check failed: ${(err as Error).message}`);
+      return false;
+    }
+  }
+
+  /**
    * One more approval of a stretch whose alert another call claimed (PushService.claimApprovalAlert answered false):
    * bump the stretch's card so it lists this approval too, and draw it unless its holder will. The card is the session's
    * approval card whose first approval opens this approval's stretch — the latest approval at or before it that no
    * earlier approval was pending at — or, for an approval that committed after a later one claimed the alert, the card
    * of the stretch that rang last, when that stretch began after this approval was asked. No card yet: the call that
-   * claimed the stretch has not inserted it, and draws this approval when it does.
+   * claimed the stretch has not inserted it, and draws this approval when it does. `elsewhere` are the session's
+   * approvals another member answers, which are no part of this one's stretch.
    */
-  async joinApprovalStretch(target: FeishuTarget, sessionId: string, approvalId: string): Promise<void> {
+  async joinApprovalStretch(target: FeishuTarget, sessionId: string, approvalId: string, elsewhere: readonly string[] = []): Promise<void> {
     try {
       const rows = await this.prisma.$queryRaw<{ id: string }[]>`
         UPDATE "feishu_message" AS m SET "revision" = m."revision" + 1, "updated_at" = now()
@@ -289,12 +333,15 @@ export class FeishuTransport {
              JOIN "approval" AS b ON b."id" = ${approvalId}::uuid AND b."session_id" = c."session_id"
              JOIN "session" AS s ON s."id" = b."session_id"
             WHERE c."app_id" = ${target.appId} AND c."session_id" = ${sessionId}::uuid AND c."kind" = 'approval'
+              AND (${target.personId === undefined} OR c."receive_id" = ${target.openId})
               AND ((y."created_at", y."id") = (
                      SELECT o."created_at", o."id" FROM "approval" AS o
                       WHERE o."session_id" = b."session_id" AND (o."created_at", o."id") <= (b."created_at", b."id")
+                        AND NOT (o."id" = ANY(${[...elsewhere]}::uuid[]))
                         AND NOT EXISTS (
                           SELECT 1 FROM "approval" AS p
                            WHERE p."session_id" = o."session_id" AND (p."created_at", p."id") < (o."created_at", o."id")
+                             AND NOT (p."id" = ANY(${[...elsewhere]}::uuid[]))
                              AND (p."status" = 'PENDING' OR p."decided_at" > o."created_at"))
                       ORDER BY o."created_at" DESC, o."id" DESC LIMIT 1)
                 OR (y."created_at" = s."alerted_approval_at" AND (y."created_at", y."id") > (b."created_at", b."id")))
@@ -307,7 +354,10 @@ export class FeishuTransport {
     }
   }
 
-  /** A stretch's approval card: the session's title and every approval of it still pending, each with its buttons. */
+  /**
+   * A stretch's approval card: the session's title and every approval of it still pending, each with its buttons; in a
+   * team, those this member answers.
+   */
   approvalCard(target: FeishuTarget, sessionId: string, firstApprovalId: string | null, coordinatorFallback = false): FeishuCardSpec {
     return {
       collapseKey: `approval-${firstApprovalId ?? ''}`,
@@ -325,8 +375,12 @@ export class FeishuTransport {
           }),
           feishuStartedBy(this.prisma, target, sessionId),
         ]);
-        const visible = await visibleQuestions(this.prisma, approvals);
+        const visible = await visibleQuestions(this.prisma, await answeredHere(this.prisma, target, approvals));
         if (!session || visible.length === 0) return null;
+        if (target.personId) {
+          const langs = await translationLanguages(this.prisma, target.personId);
+          for (const card of visible) card.translation = (translationInto(card.translation, langs?.owner) ?? null) as typeof card.translation;
+        }
         const fallbackPrefix = coordinatorFallback || visible.some((a) => a.coordinatorFallback)
           ? uiTranslator(target.locale ?? 'en').t('server.feishuCoordinatorFallbackPrefix')
           : '';
@@ -358,6 +412,7 @@ export class FeishuTransport {
         SELECT "id", "kind", "session_id", "approval_id", "open_item_id", "alert"
           FROM "feishu_message"
          WHERE "app_id" = ${target.appId} AND "owner_id" = ${target.ownerId}::uuid
+           AND (${target.personId === undefined} OR "receive_id" = ${target.openId})
            AND "status" = 'SENT' AND "message_id" IS NOT NULL AND "kind" IN ('approval', 'owner-item')
            AND "sent_at" > now() - make_interval(days => ${FEISHU_CARD_UPDATE_DAYS}::int)`;
       if (cards.length === 0) return { closed, busy };

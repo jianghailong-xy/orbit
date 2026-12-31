@@ -1,4 +1,5 @@
-import { ArrayMaxSize, IsArray, IsBoolean, IsEnum, IsInt, IsNotEmpty, IsOptional, IsString, Length, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
+import { Type } from 'class-transformer';
+import { ArrayMaxSize, IsArray, IsBoolean, IsEnum, IsInt, IsNotEmpty, IsOptional, IsString, Length, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 import {
   DINGTALK_CHAT_ALLOWED_MAX,
   DINGTALK_CHAT_MAX_CONCURRENT_LIMIT,
@@ -12,6 +13,7 @@ import {
   type DingTalkAppConnect,
   type DingTalkChatChange,
   type DingTalkChatConfirm,
+  type DingTalkSessionModel,
   type DingTalkSetupApproveRequest,
   type DingTalkSetupStartRequest,
 } from '@orbit/shared';
@@ -28,6 +30,23 @@ export class ConnectDingTalkAppDto implements DingTalkAppConnect {
   clientSecret!: string;
 }
 
+/** What the sessions the bot starts run on. Whether it can is the service's to say. */
+export class DingTalkSessionModelDto implements DingTalkSessionModel {
+  @IsString()
+  @Length(1, 64)
+  engine!: string;
+
+  @IsString()
+  @Length(1, 200)
+  provider!: string;
+
+  /** Null is the provider's own default, so leaving it out is a 400 rather than that. */
+  @ValidateIf((_, value) => value !== null)
+  @IsString()
+  @Length(1, 500)
+  model!: string | null;
+}
+
 /** `PATCH /integrations/dingtalk`: the app's own switch, where the owner's new direct messages start a session, and what else goes to them. */
 export class ChangeDingTalkAppDto implements DingTalkAppChange {
   @IsOptional()
@@ -39,6 +58,13 @@ export class ChangeDingTalkAppDto implements DingTalkAppChange {
   @ValidateIf((_, value) => value !== null)
   @IsPublicId()
   defaultWorkspaceId?: string | null;
+
+  /** Null clears it. */
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @ValidateNested()
+  @Type(() => DingTalkSessionModelDto)
+  newSessionModel?: DingTalkSessionModelDto | null;
 
   /** DingTalk's own id, not one of Orbit's. Null clears it. */
   @IsOptional()
@@ -56,6 +82,11 @@ export class ChangeDingTalkAppDto implements DingTalkAppChange {
   @IsOptional()
   @IsBoolean()
   approvalsInDingTalk?: boolean;
+
+  /** "Show Orbit in DingTalk". */
+  @IsOptional()
+  @IsBoolean()
+  showOrbit?: boolean;
 }
 
 /** `PUT /admin/integrations/dingtalk`: "Allow accounts to connect DingTalk bots". */

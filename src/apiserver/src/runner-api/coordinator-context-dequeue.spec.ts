@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { PROJECT_FOLDER_SELECT } from '../projects/project-criterion-landing';
 import { test } from 'node:test';
 import { RunStatus } from '@orbit/shared';
 import { AgentProvider, uuidToBase62, type RunInboxResponse } from '@orbit/shared';
@@ -21,6 +22,7 @@ const LEASE_GENERATION = '55555555-5555-4555-8555-555555555555';
 const PROJECT = {
   id: '44444444-4444-4444-8444-444444444444',
   title: 'Crawl',
+  owner: { user: { preferences: { modelRouting: false } } },
 };
 
 /** The context key for PROJECT. */
@@ -159,7 +161,7 @@ for (const kind of ['message', 'steer'] as const) {
     assert.deepEqual(
       (sessionReads[0] as { select: { coordinatorForProject: unknown } }).select
         .coordinatorForProject,
-      { select: { id: true, owner: { select: { preferences: true } } } },
+      { select: { ...PROJECT_FOLDER_SELECT, id: true, responsible: { select: { preferences: true } }, owner: { select: { user: { select: { preferences: true } } } } } },
     );
     assert.equal(
       (sessionReads[0] as { select: { titleBeforeProjectManagement: unknown } }).select

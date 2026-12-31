@@ -39,7 +39,8 @@ export class FeishuChannel implements ChatChannel {
     await this.feishu.post(this.target, this.feishu.approvalCard(this.target, sessionId, approvalId, coordinatorFallback));
   }
 
-  alert(alert: ChatAlert): Promise<boolean> {
+  async alert(alert: ChatAlert): Promise<boolean> {
+    if (alert.kind === 'failed' && (await this.feishu.failureToldInChat(this.target, alert.sessionId))) return false;
     return this.feishu.post(this.target, cardOf(alert));
   }
 }

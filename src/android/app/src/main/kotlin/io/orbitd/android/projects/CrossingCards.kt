@@ -5,6 +5,7 @@ import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.i18n.generated.Projects
 import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.core.teams.TeamAccounts
 import io.orbitd.android.navigation.ObjectId
 import java.time.Instant
 import java.time.ZoneId
@@ -32,6 +33,8 @@ data class CrossingBatch(val rows: List<JsonObject>, val inTarget: Boolean = tru
     }
     /** The latest answer among the rows. */
     val decidedAt get() = rows.mapNotNull { it.text("decidedAt") }.maxWithOrNull(CrossingCards.byTime)
+    /** Who gave that latest answer. */
+    val decidedBy get() = decidedAt?.let { at -> rows.first { it.text("decidedAt") == at }.text("decidedByUserId") }
 }
 
 /** A receipt under an answered card: "Decision recorded" ([head]) and who answered and when ([outcome]). */
@@ -202,7 +205,7 @@ open class CrossingCardsWords(val l10n: OrbitL10n) {
 
     /** The receipt under an answered card, or null while it still asks. The time is the batch's latest answer, the press's otherwise. */
     fun receipt(batch: CrossingBatch, answerer: CrossingCards.Answerer, pressedAt: Instant? = null, now: Instant = Instant.now(),
-        zone: ZoneId = ZoneId.systemDefault()): CrossingReceipt? {
+        zone: ZoneId = ZoneId.systemDefault(), reader: TeamAccounts.Reader? = null): CrossingReceipt? {
         val verdict = batch.verdict ?: return null
         if (answerer == CrossingCards.Answerer.ELSEWHERE) return CrossingReceipt(null, t(when (verdict) {
             CrossingCards.Verdict.APPROVED -> Projects.crossingApprovedElsewhere
@@ -210,7 +213,16 @@ open class CrossingCardsWords(val l10n: OrbitL10n) {
             CrossingCards.Verdict.MIXED -> Projects.crossingAnsweredElsewhere
         }), verdict)
         val time = listOfNotNull(batch.decidedAt, pressedAt?.toString()).firstNotNullOfOrNull { OwnerReview.receiptTime(it, now, zone) }
-        val outcome = if (time != null) t(when (verdict) {
+        val name = reader?.decidedBy(batch.decidedBy, l10n)
+        val outcome = if (name != null && time != null) t(when (verdict) {
+            CrossingCards.Verdict.APPROVED -> Projects.criteriaDecisionApprovedByMember
+            CrossingCards.Verdict.REFUSED -> Projects.criteriaDecisionRefusedByMember
+            CrossingCards.Verdict.MIXED -> Projects.crossingAnsweredByMember
+        }, "name" to name, "time" to time) else if (name != null) t(when (verdict) {
+            CrossingCards.Verdict.APPROVED -> Projects.crossingApprovedByMemberUntimed
+            CrossingCards.Verdict.REFUSED -> Projects.crossingRefusedByMemberUntimed
+            CrossingCards.Verdict.MIXED -> Projects.crossingAnsweredByMemberUntimed
+        }, "name" to name) else if (time != null) t(when (verdict) {
             CrossingCards.Verdict.APPROVED -> Projects.criteriaDecisionApprovedByYou
             CrossingCards.Verdict.REFUSED -> Projects.criteriaDecisionRefusedByYou
             CrossingCards.Verdict.MIXED -> Projects.crossingAnsweredByYou

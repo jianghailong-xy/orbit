@@ -50,6 +50,7 @@ import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.projects.ProjectApi
 import io.orbitd.android.projects.failureReason
 import io.orbitd.android.taskprojects.canWrite
+import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.ui.LocalOrbitColors
 import io.orbitd.android.ui.OrbitTheme
 import java.time.Instant
@@ -834,7 +835,7 @@ private fun CompactLandingCandidateCard(
     }
     val elapsed = InlineLandingCalls.durationLabel(candidate.createdAt, candidate.settledAt, now, LocalOrbitL10n.current)
     val heading = when {
-        isDeclined -> listOfNotNull("× ${reviewCopy.youDeclined}", candidate.settledAt?.let { OwnerReview.receiptTime(it, now) })
+        isDeclined -> listOfNotNull("× ${reviewCopy.declinedBy(candidate, LocalAccounts.current.reader)}", candidate.settledAt?.let { OwnerReview.receiptTime(it, now) })
             .joinToString(" · ")
         agentsFixing -> "◐ ${reviewCopy.agentsFixingTitle}"
         reviewMode == OwnerReviewMode.COORDINATOR -> "◐ ${reviewCopy.coordinatorSorting}"
@@ -1144,7 +1145,8 @@ internal fun CandidatePolicyAgentBox(
         plan?.rationale
     }
     val amended = if (isTurn2) emptyList() else candidate.amendedSteps
-    if (note.isNullOrBlank() && plan?.staticDiffFindings.isNullOrEmpty() && amended.isEmpty()) return
+    val planning = candidate.planningSessionId != null
+    if (!planning && note.isNullOrBlank() && plan?.staticDiffFindings.isNullOrEmpty() && amended.isEmpty()) return
     val shape = RoundedCornerShape(10.dp)
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(
@@ -1167,7 +1169,7 @@ internal fun CandidatePolicyAgentBox(
             )
             candidate.policySessionId?.takeIf { it.isNotBlank() }?.let { sessionId ->
                 Text(
-                    "${candidateCopy.transcript} ›",
+                    "${if (planning) candidateCopy.watch else candidateCopy.transcript} ›",
                     Modifier.clickable(role = Role.Button) { onOpenSession(sessionId) }.testTag("$tag:transcript"),
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.primary,

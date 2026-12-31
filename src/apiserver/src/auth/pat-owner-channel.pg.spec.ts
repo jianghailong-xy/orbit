@@ -362,6 +362,8 @@ test('the owner channel refuses a personal access token door by door and field b
       route: 'POST /help/ask/:id/feedback/:feedbackId', path: `/help/ask/${nobody()}/feedback/${nobody()}`,
       body: { feedback: 'bug', title: 'x', report: 'x', includePage: false }, login: 404,
     },
+    // The sender's own unread mark; help-ask-feedback.pg.spec.ts reads updates for real.
+    { route: 'POST /help/ask/:id/feedback/:feedbackId/updates/:updateId/read', path: `/help/ask/${nobody()}/feedback/${nobody()}/updates/${nobody()}/read`, login: 404 },
     { route: 'GET /account-secrets', path: '/account-secrets', login: 200 },
     { route: 'GET /account-secrets/grants', path: '/account-secrets/grants?removed=30d', login: 200 },
     {
@@ -397,6 +399,8 @@ test('the owner channel refuses a personal access token door by door and field b
       body: { behavior: 'allow' },
       login: 404,
     },
+    { route: 'GET /account/approvals', path: '/account/approvals', login: 200 },
+    { route: 'POST /account/approvals/:approvalId/decision', path: `/account/approvals/${nobody()}/decision`, body: { behavior: 'allow' }, login: 404 },
     // Session guests (docs/session-guests-design.md §3): the People list, inviting by email, removing.
     // Run now: this session's runner never beat, so the door itself refuses the login, 409 RUN_NOW_REFUSED (a free slot
     // would not start it); queued-run-now.pg.spec.ts presses it for real.

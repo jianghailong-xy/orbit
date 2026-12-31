@@ -25,6 +25,11 @@ import {
 import { MentionDeliveryNotes } from './MentionDeliveryNotes';
 import { GaugeIcon } from './ScheduleCards';
 import { WaitingOnYouTaskBadge } from './OwnerRequestCard';
+import { AnsweredBy, answersToMe, useConfirmationWaitsOn, useDeciderOf, type WorkRef } from './accounts/WorkInCharge';
+import { TaskAccess, type MovableTask } from './accounts/MoveTask';
+import type { WorkAccess } from '../lib/teamAccount';
+import { useMayWork } from '../lib/accounts';
+import { taskJudgedBy } from '../lib/taskStartCard';
 import { TaskInputs } from './TaskInputs';
 import { LandTaskStatus, landingBadge, landingIsLive } from './LandTaskStatus';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
@@ -128,6 +133,8 @@ import { LazyBoundary } from './ErrorBoundary';
 import { refreshOwnerConfirmationViews, sendOwnerDecision } from './OwnerConfirmationCard';
 import { useMachineName } from '../lib/managedRunner';
 import { taskDocumentReach, taskGraphReach, type SessionReachDeclaration } from '../lib/sessionReach';
+import { appUrl } from '../lib/accounts';
+import { useDecidedBy } from '../lib/teamAccount';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
@@ -297,7 +304,7 @@ export function planSentence({
 }
 
 /** The signed-in address of a task — what Copy link hands its owner, never the public one. */
-export const taskAppUrl = (taskId: string): string => `${window.location.origin}/tasks/${encodeId(taskId)}`;
+export const taskAppUrl = (taskId: string): string => appUrl(`/tasks/${encodeId(taskId)}`);
 
 /** How many runs the Markdown lists one by one before it only counts the rest. */
 const MARKDOWN_RUNS = 10;
@@ -309,8 +316,7 @@ const MARKDOWN_RUNS = 10;
  * owner's own read, for the owner's own use: nothing is made public by copying it.
  */
 export function taskMarkdown(task: any, link: string, t: TranslateFn = englishT, locales: string[] = []): string {
-  const judgedKey = COMPLETION_CRITERION_CHIP[task.completionCriterion ?? ''];
-  const judged = judgedKey && t(judgedKey);
+  const judged = taskJudgedBy(task.completionCriterion, t);
   const status = [taskOutcomeChip(task, t).label, judged?.replace(' · ', ' ')].filter(Boolean).join(' · ');
   const supersession = supersessionNote(task, t);
   const out = [`# ${task.title}`, '', t('projects.taskMdStatus', { status })];
@@ -463,8 +469,8 @@ export const COMPLETION_CRITERION_CHIP: Record<string, PlainMessageKey> = {
 /** The chip under a row's title, or null on a row that declares no judgment method. */
 export function judgmentChip(task: FilterableTask, t: TranslateFn = englishT): { icon: 'gate' | 'judged'; text: string } | null {
   if (taskStartOwnedByCompletionDeclaration(task)) return { icon: 'gate', text: t('projects.taskGateChip') };
-  const key = COMPLETION_CRITERION_CHIP[task.completionCriterion ?? ''];
-  return key ? { icon: 'judged', text: t(key) } : null;
+  const text = taskJudgedBy(task.completionCriterion, t);
+  return text ? { icon: 'judged', text } : null;
 }
 
 /** The check that settles a row, as the detail read returns it (the same current check the lanes use). */
@@ -839,6 +845,7 @@ export function TaskDetailPanel({
   backTo?: { label: string; onBack: () => void } | null;
 }) {
   const { t, segments, resolved } = useLocale();
+  const decidedBy = useDecidedBy();
   const locales = dateLocales(resolved);
   const when = (d?: string | null): string => fmt(d, locales);
   const qc = useQueryClient();
@@ -1854,6 +1861,7 @@ export function TaskDetailPanel({
       ),
     });
     if (row.decision) {
+      const name = row.decision.decidedByType === 'USER' ? decidedBy(row.decision.decidedById) : null;
       activity.push({
         key: `decision-${row.revision}`,
         at: at(row.decision.decidedAt),
@@ -1862,12 +1870,17 @@ export function TaskDetailPanel({
             <span className="tdp-activity-time">{when(row.decision.decidedAt)}</span>
             <span>
               {renderSegments(
-                segments(
-                  row.decision.decision === 'CONFIRM'
-                    ? (row.decision.decidedByType === 'USER' ? 'projects.taskActivityAcceptedYou' : 'projects.taskActivityAcceptedAgent')
-                    : (row.decision.decidedByType === 'USER' ? 'projects.taskActivitySentBackYou' : 'projects.taskActivitySentBackAgent'),
-                  { revision: row.revision },
-                ),
+                name
+                  ? segments(
+                    row.decision.decision === 'CONFIRM' ? 'projects.taskActivityAcceptedMember' : 'projects.taskActivitySentBackMember',
+                    { revision: row.revision, name },
+                  )
+                  : segments(
+                    row.decision.decision === 'CONFIRM'
+                      ? (row.decision.decidedByType === 'USER' ? 'projects.taskActivityAcceptedYou' : 'projects.taskActivityAcceptedAgent')
+                      : (row.decision.decidedByType === 'USER' ? 'projects.taskActivitySentBackYou' : 'projects.taskActivitySentBackAgent'),
+                    { revision: row.revision },
+                  ),
                 { 0: (children) => <strong>{children}</strong> },
               )}
             </span>
@@ -2450,6 +2463,19 @@ export function TaskDetailPanel({
     ENGINE_CLI_NAMES[runEngine],
   ].filter(Boolean).join(' · ');
 
+  // In a team, a task in a project goes by the project, and any other by itself.
+  const work = useMemo<WorkRef | null>(() => {
+    const own = q.data;
+    if (!own) return null;
+    const { visibility, requestedById, responsibleId, handedOverToOwners } = own as WorkAccess;
+    const access = { visibility, requestedById, responsibleId, handedOverToOwners };
+    return own.project
+      ? { ...access, kind: 'project', id: own.project.id, title: own.project.title }
+      : { ...access, kind: 'task', id: own.id, title: own.title };
+  }, [q.data]);
+  const decider = useDeciderOf(work);
+  const waitsOn = useConfirmationWaitsOn(work);
+  const mayWork = useMayWork();
   const compactHead = (
     <div className="tdp-compact-head">
       <div className="tdp-compact-bar">
@@ -2503,14 +2529,14 @@ export function TaskDetailPanel({
       <div className="tdp-state is-running" data-block="state">{nowSection}</div>
     ) : compactState === 'NEEDS_YOU' ? (
       <section className="tdp-state is-needs-you" data-block="state" aria-label={t('projects.taskReviewEvidence')}>
-        <div className="tdp-state-title">{t('projects.taskReviewEvidence')}</div>
+        <div className="tdp-state-title">{waitsOn ?? t('projects.taskReviewEvidence')}</div>
         {latestEvidence ? (
           <TaskEvidenceBody key={`${taskId}#${latestEvidence.revision}`} taskId={taskId} row={latestEvidence} when={when} />
         ) : null}
-        <div className="tdp-state-actions">
+        {!waitsOn && <div className="tdp-state-actions">
           <Button variant="primary" loading={acceptHere.isPending || confirmDone.isPending} onClick={accept}>{t('sessions.approvalAccept')}</Button>
           <Button onClick={openConfirmationCard}>{t('projects.evidenceDecisionSendBack')}</Button>
-        </div>
+        </div>}
       </section>
     ) : compactState === 'DONE' ? (
       <section className="tdp-state is-done" data-block="state" aria-label={t('projects.taskDelivered')}>
@@ -2706,6 +2732,7 @@ export function TaskDetailPanel({
   );
 
   return (
+    <AnsweredBy decider={decider} work={work}>
     <SidePanel
       ref={attachPanel}
       mode={mode}
@@ -2745,10 +2772,10 @@ export function TaskDetailPanel({
                 to={`/sessions/${encodeId(ownerWaiting.sessionId)}`}
                 state={{ revealOwnerConfirmation: true }}
               >
-                {ownerWaiting.review?.state === 'UNDER_REVIEW' ? t('projects.taskUnderReview') : t('projects.taskWaitingConfirmation')}
+                {ownerWaiting.review?.state === 'UNDER_REVIEW' ? t('projects.taskUnderReview') : waitsOn ?? t('projects.taskWaitingConfirmation')}
               </Link>
             ) : confirmHere ? (
-              <Button loading={confirmDone.isPending} onClick={() => confirmDone.mutate()}>
+              <Button loading={confirmDone.isPending} disabled={!answersToMe({ decider })} onClick={() => confirmDone.mutate()}>
                 {t('sessions.cardsBusinessConfirmDone')}
               </Button>
             ) : null}
@@ -2763,7 +2790,7 @@ export function TaskDetailPanel({
                   </Button>
                 </Link>
               </Tooltip>
-            ) : stopped ? null : (
+            ) : stopped || !mayWork ? null : (
               <Tooltip content={executeHint}>
                 <span style={{ display: 'inline-flex' }}>
                   <Button
@@ -2807,6 +2834,7 @@ export function TaskDetailPanel({
             )}
             {task?.id && <WaitingOnYouTaskBadge taskId={task.id} />}
             {supersession && <span className="tdp-meta-item muted">· {supersession}</span>}
+            {work && <TaskAccess work={work} task={q.data as MovableTask} includes={work.kind === 'project' ? `This task and its project, “${work.title}”` : undefined} />}
             {task?.assignee && (
               <span className="tdp-meta-item">
                 <Avatar size={18} style={{ background: 'var(--brand-tint-hover)', color: 'var(--brand)', fontSize: 10 }}>
@@ -2882,7 +2910,7 @@ export function TaskDetailPanel({
               <div className={`tdp-evidence tone-${evidenceOutcome(latestEvidence, t).tone}`}>
                 <div className="tdp-evidence-head">
                   <strong>{latestEvidence.decision?.decision === 'CONFIRM' ? '✓ ' : ''}{evidenceOutcome(latestEvidence, t).label}</strong>
-                  {' '}{evidenceDecidedLine(latestEvidence, when, t)}
+                  {' '}{evidenceDecidedLine(latestEvidence, when, t, decidedBy)}
                 </div>
                 {latestEvidence.decision?.decision === 'SEND_BACK' && latestEvidence.decision.note ? (
                   <div className="tdp-evidence-sent-back">
@@ -3240,6 +3268,7 @@ export function TaskDetailPanel({
         returnFocus={moreButton}
       />
     </SidePanel>
+    </AnsweredBy>
   );
 }
 

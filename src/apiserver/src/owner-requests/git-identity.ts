@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
+import { runnersIn } from '../runners/added-runner';
 import {
   GIT_IDENTITY_KIND,
   GIT_IDENTITY_MISSING_CODE,
@@ -83,7 +84,7 @@ export async function pauseForGitIdentity(
   now: Date = new Date(),
 ): Promise<PausedForGitIdentity | null> {
   const runner = await tx.runner.findFirst({
-    where: { id: input.runnerId, ownerId: input.ownerId },
+    where: { id: input.runnerId, ...runnersIn(input.ownerId) },
     select: { name: true, displayName: true },
   });
   if (!runner) return null;

@@ -58,6 +58,7 @@ import { useLocale } from '../lib/locale';
 import { projectOpenItemsQuery } from '../lib/queries';
 import { dateLocales } from '../lib/timeWords';
 import { AppLink } from './AppLink';
+import { CardAnswer, useAnswersToAnother } from './accounts/WorkInCharge';
 import { LandingStepOutput } from './LandingStepOutput';
 import { LandingStepTerminal } from './LandingStepTerminal';
 import { Alert } from './ui/Alert';
@@ -69,6 +70,7 @@ import { Dialog } from './ui/Dialog';
 import { ImagePreview } from './ui/ImagePreview';
 import { Textarea } from './ui/Textarea';
 import './LandingPolicy.css';
+import { useDecidedBy } from '../lib/teamAccount';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
@@ -235,7 +237,8 @@ export function EvidenceThumbnailStrip({
           onCurrentChange={setPreviewIndex}
           group={pictures.length > 1}
           items={pictures.map(({ image, caption }) => ({ src: image.url, alt: image.name || caption || screenshot }))}
-          caption={pictures[previewIndex]?.caption || pictures[previewIndex]?.image.name || undefined}
+          caption={pictures[previewIndex]?.image.name || screenshot}
+          report={pictures[previewIndex]?.caption || undefined}
         />
       ) : null}
     </>
@@ -619,6 +622,7 @@ export function CandidateReceiptCard({
   projectId,
   variant,
   onOpenSession,
+  onWatchSession,
   onSettled,
   now = Date.now(),
   defaultExpanded,
@@ -630,6 +634,7 @@ export function CandidateReceiptCard({
   projectId: string;
   variant: 'inline' | 'window';
   onOpenSession?: (sessionId: string) => void;
+  onWatchSession?: (sessionId: string) => void;
   onSettled?: () => void;
   now?: number;
   defaultExpanded?: boolean;
@@ -700,6 +705,8 @@ export function CandidateReceiptCard({
   const isPriorityQueued = isQueuedToLand && (candidate.catchUpAttempt > 0 || Boolean(candidate.catchUpFromId));
   const approvalQueued = isAwaiting && candidate.approvalQueued === true;
   const isDeclined = candidate.state === 'DECLINED';
+  const decliner = useDecidedBy()(candidate.decidedById);
+  const declinedWords = decliner ? t('projects.landingReviewMemberDeclined', { name: decliner }) : REVIEW.YOU_DECLINED;
   const movedOn = staleCard || isLandingMovedOn(candidate);
   const coordinatorHeld = isAwaiting && candidate.reviewHolder === 'COORDINATOR';
 
@@ -996,7 +1003,7 @@ export function CandidateReceiptCard({
       <SessionLinkAction
         sessionId={step.verifierSessionId}
         label={`${step.status === 'RUNNING' ? COPY.WATCH : stepFailed ? COPY.SCREENSHOT : COPY.REPORT} ›`}
-        onOpenSession={onOpenSession}
+        onOpenSession={step.status === 'RUNNING' && onWatchSession ? onWatchSession : onOpenSession}
       />
     ) : null;
     if (details) {
@@ -1249,8 +1256,24 @@ export function CandidateReceiptCard({
       ))}
     </ul>
   ) : null;
+  // Until the plan is written its box has nothing to say, but the agent writing it can be watched.
+  const planningWatch = candidate.state === 'PLANNING' && !candidate.plan && candidate.policySessionId ? (
+    <SessionLinkAction
+      sessionId={candidate.policySessionId}
+      label={`${COPY.WATCH} ›`}
+      onOpenSession={onWatchSession ?? onOpenSession}
+    />
+  ) : null;
   const fullPolicyBoxes = (
     <>
+      {planningWatch ? (
+        <div className="candidate-policy-box" data-policy-planning="true">
+          <div className="candidate-policy-box-head">
+            <span>{`✦ ${COPY.POLICY_AGENT_TURN1}`}</span>
+            {planningWatch}
+          </div>
+        </div>
+      ) : null}
       {candidate.plan ? (
         <div className="candidate-policy-box" data-policy-turn="1">
           <div className="candidate-policy-box-head">
@@ -1330,9 +1353,9 @@ export function CandidateReceiptCard({
       <div className="candidate-section-head">
         <strong>{t('projects.landingDetailsReviewer')}</strong>
         <span>{reviewFacts}</span>
-        {candidate.policySessionId ? (
+        {planningWatch ?? (candidate.policySessionId ? (
           <SessionLinkAction sessionId={candidate.policySessionId} label={`${COPY.TRANSCRIPT} ›`} onOpenSession={onOpenSession} />
-        ) : null}
+        ) : null)}
       </div>
       {signOff ? <p className={reviewOpen ? undefined : 'is-clamped'} data-policy-turn="2">{signOff}</p> : null}
       {rationale && (reviewOpen || !signOff) ? <p className={reviewOpen ? undefined : 'is-clamped'} data-policy-turn="1">{rationale}</p> : null}
@@ -1357,7 +1380,7 @@ export function CandidateReceiptCard({
     </div>
   );
   const hasReviewer = Boolean(candidate.plan || candidate.gateVerdict || candidate.gateSummary);
-  const policyBoxes = details ? (hasReviewer ? detailsReview : null) : fullPolicyBoxes;
+  const policyBoxes = details ? (hasReviewer || planningWatch ? detailsReview : null) : fullPolicyBoxes;
   const reviewerFold = details ? policyBoxes : hasReviewer ? (
     <>
       <div className="candidate-reviewer-fold" data-reviewer-fold="true">
@@ -1421,41 +1444,44 @@ export function CandidateReceiptCard({
   );
 
   // Only the buttons the server's ownerActions allows (design §2.4): a drawn button is never refused.
-  const ownerBusy = approve.isPending || decline.isPending || clearInjection.isPending;
+  const theirs = useAnswersToAnother();
+  const ownerBusy = approve.isPending || decline.isPending || clearInjection.isPending || theirs;
   const ownerButtons = ownerActions ? (
-    <span className="candidate-actions">
-      {ownerActions.decline ? (
-        <Button size="small" disabled={ownerBusy} onClick={() => setDeclineOpen(true)}>
-          {REVIEW.DECLINE_ELLIPSIS}
-        </Button>
-      ) : null}
-      {ownerActions.clearInjection ? (
-        <Button
-          variant="primary"
-          size="small"
-          data-clear-injection="true"
-          disabled={ownerBusy}
-          loading={clearInjection.isPending}
-          onClick={() => clearInjection.mutate()}
-        >
-          {REVIEW.LET_AGENTS_CONTINUE}
-        </Button>
-      ) : null}
-      {candidate.approvalQueued ? (
-        <span className="candidate-tree-seal" data-approval-queued="true">{`✓ ${REVIEW.APPROVED_WAITS_FOR_LINE}`}</span>
-      ) : null}
-      {ownerActions.merge ? (
-        <Button
-          variant="primary"
-          size="small"
-          disabled={!candidate.candidateTreeSha || ownerBusy}
-          loading={approve.isPending}
-          onClick={() => approve.mutate()}
-        >
-          {COPY.MERGE_INTO(branch)}
-        </Button>
-      ) : null}
-    </span>
+    <CardAnswer>
+      <span className="candidate-actions">
+        {ownerActions.decline ? (
+          <Button size="small" disabled={ownerBusy} onClick={() => setDeclineOpen(true)}>
+            {REVIEW.DECLINE_ELLIPSIS}
+          </Button>
+        ) : null}
+        {ownerActions.clearInjection ? (
+          <Button
+            variant="primary"
+            size="small"
+            data-clear-injection="true"
+            disabled={ownerBusy}
+            loading={clearInjection.isPending}
+            onClick={() => clearInjection.mutate()}
+          >
+            {REVIEW.LET_AGENTS_CONTINUE}
+          </Button>
+        ) : null}
+        {candidate.approvalQueued ? (
+          <span className="candidate-tree-seal" data-approval-queued="true">{`✓ ${REVIEW.APPROVED_WAITS_FOR_LINE}`}</span>
+        ) : null}
+        {ownerActions.merge ? (
+          <Button
+            variant="primary"
+            size="small"
+            disabled={!candidate.candidateTreeSha || ownerBusy}
+            loading={approve.isPending}
+            onClick={() => approve.mutate()}
+          >
+            {COPY.MERGE_INTO(branch)}
+          </Button>
+        ) : null}
+      </span>
+    </CardAnswer>
   ) : null;
 
   const candidateTree = treeSha7 ? t('projects.landingCardCandidateTree', { sha: treeSha7 }) : null;
@@ -1591,7 +1617,7 @@ export function CandidateReceiptCard({
     const pills = isDeclined || isLanded ? null : mode !== null ? ownerReviewStagePills(candidate, mode, t) : candidateStagePills(candidate, t);
     const declinedAt = isDeclined && candidate.settledAt ? decisionReceiptTime(candidate.settledAt, new Date(now), dateLocales(resolved)) : null;
     const title = isDeclined
-      ? (declinedAt ? `${REVIEW.YOU_DECLINED} · ${declinedAt}` : REVIEW.YOU_DECLINED)
+      ? (declinedAt ? `${declinedWords} · ${declinedAt}` : declinedWords)
       : agentsFixing ? REVIEW.AGENTS_FIXING_TITLE
       : mode !== null ? reviewTitle : isLanded ? COPY.LANDED_INTO(branch, taskCount, landedSha7) : headingTitle;
     const glyph = isDeclined ? (
@@ -1768,7 +1794,7 @@ export function CandidateReceiptCard({
         <div className="candidate-receipt-head">
           <div className="candidate-receipt-title">
             <span className="candidate-declined-mark" aria-hidden="true">✕</span>
-            <span>{at ? `${REVIEW.YOU_DECLINED} · ${at}` : REVIEW.YOU_DECLINED}</span>
+            <span>{at ? `${declinedWords} · ${at}` : declinedWords}</span>
           </div>
           <span className="candidate-status-pill is-declined">{REVIEW.DECLINED}</span>
         </div>

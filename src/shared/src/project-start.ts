@@ -53,6 +53,9 @@ export interface ProjectStartSettings {
   landingCheckTimeoutSeconds?: number | null;
   /** Optional project-specific landing policy proposed at Start (docs/design/agent-first-landing.md §10.3). */
   landingPolicy?: ProjectLandingPolicyInput;
+  /** Recorded by a start whose project's folder is not a git repository: Orbit merges nothing there,
+   *  so a receipt says only how many tasks run at once. Never read from a request. */
+  folderNotGit?: true;
 }
 
 /**

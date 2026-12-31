@@ -1,5 +1,6 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.teams.TeamAccounts
 import kotlinx.serialization.json.*
 import java.time.Instant
 
@@ -72,9 +73,10 @@ object OrbitTurnCards {
 
     fun isEvidenceSendBack(card: JsonObject) = listOf("taskId", "title", "revision", "by").none { card.text(it).isNullOrBlank() }
 
-    /** Who sent it back, after "Revision N · by ": you, the session by its title, or "a session" when it cannot be named. */
-    fun sentBackBy(card: JsonObject): String = when {
-        card.text("by") == "OWNER" -> "you"
+    /** Who sent it back, after "Revision N · by ": you or the team's member who did, the session by its title, or "a session" when it
+     * cannot be named. */
+    fun sentBackBy(card: JsonObject, reader: TeamAccounts.Reader? = null): String = when {
+        card.text("by") == "OWNER" -> reader?.decidedBy(card.text("decidedById")) ?: "you"
         else -> card.text("byTitle")?.takeIf { it.isNotBlank() } ?: "a session"
     }
 
@@ -110,9 +112,9 @@ object OrbitTurnCards {
         }
     }
 
-    fun runQuestionState(card: JsonObject, now: Instant = Instant.now()): StateLine = when (card.text("answeredBy")) {
+    fun runQuestionState(card: JsonObject, now: Instant = Instant.now(), reader: TeamAccounts.Reader? = null): StateLine = when (card.text("answeredBy")) {
         "SESSION" -> StateLine("Answered by this session.", Tone.SUCCESS)
-        "OWNER" -> StateLine("Answered by you.", Tone.SUCCESS)
+        "OWNER" -> StateLine("Answered by ${reader?.decidedBy(card.text("decidedById")) ?: "you"}.", Tone.SUCCESS)
         else -> {
             val replyBy = instant(card.text("replyBy"))
             when {

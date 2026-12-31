@@ -26,17 +26,18 @@ var settingsToolNames = map[string]bool{"settings_get": true, "settings_propose"
 // this list to the shared table.
 var settingsTierThreeKeys = []string{"enableOrchestration", "defaultPermissionMode", "subagentBlockedProviders", "cardFreeTaskCreates", "sandboxesEnabled", "previewsEnabled", "servicesEnabled"}
 
-const settingsGetDescription = "Read the account owner's own Settings that this conversation can propose a change to: " +
-	"every key with its value in force, its tier, and the title, page (path) and orbit-settings: link of its Settings " +
+const settingsGetDescription = "Read the Settings that this conversation can propose a change to: " +
+	"every key with its value in force, scope (person or account), tier, and the title, page (path) and orbit-settings: link of its Settings " +
 	"row (link is null for keys without a Settings row; do not invent a link when null). Tier 1 is personal (theme, " +
 	"translation, notifications and the like); tier 2 is defaults for new work, which apply to new sessions only; " +
-	"tier 3 is agent reach, of which only the direction that gives agents less reach can be proposed. Reads only. " +
+	"tier 3 is agent reach, of which only the direction that gives agents less reach can be proposed. In a team, Visibility of new work is the member’s own default for new sessions, tasks, projects and schedules. " +
+	"For an account with a DingTalk bot, dingtalkSessionModel is what the sessions the bot starts run on (null: the same as the workspace). Reads only. " +
 	"Call it before settings_propose, to see what is already set and what the key is called."
 
 func settingsProposeDescription() string {
 	return "When a person's problem is one of their own Settings, propose the change here instead of describing where " +
-		"the row is. Orbit files a card in front of the account owner with each setting's current and new value, and " +
-		"writes nothing until the owner presses Save changes on it: no session can apply its own card. This call " +
+		"the row is. Orbit files a card with each setting's current and new value. In a team, propose person and account settings separately: the member alone confirms person settings, and an ADMIN or OWNER confirms account settings. " +
+		"Nothing is written until the person confirms the card: no session can apply its own card. This call " +
 		"does NOT block: it returns at once with the request (ok: true, outcome: written, its id and status PENDING), " +
 		"as request_owner_action does, and the owner's answer arrives later as a turn in this conversation. A new " +
 		"proposal from this session withdraws its card still waiting. Tiers (settings_get lists every key with its " +
@@ -65,7 +66,9 @@ func settingsToolDescriptors(obj func(map[string]interface{}, ...string) map[str
 					"type": "object",
 					"description": "The settings to change: each key as settings_get names it, with the value it " +
 						"should become, typed as settings_get shows it (true, \"zh-Hans\", 3, [\"codex\"]). A key " +
-						"settings_get does not list cannot be proposed.",
+						"settings_get does not list cannot be proposed. dingtalkSessionModel is proposed alone and takes null, or " +
+						"{\"provider\": slug, \"engine\": engine, \"model\": model}: an API key or account pool from provider_list; " +
+						"engine and model may be left out for its own defaults.",
 				},
 				"why": map[string]interface{}{
 					"type":        "string",
@@ -86,7 +89,7 @@ func (s *mcpServer) callSettingsTool(name string, args map[string]interface{}) (
 		return toolResult(err.Error(), true), true
 	}
 	if name == "settings_propose" {
-		return toolResult("The proposal is with the account owner. Their answer will arrive as a turn in this "+
+		return toolResult("The proposal is waiting for confirmation. The answer will arrive as a turn in this "+
 			"conversation; nothing is waiting on this call.\n"+prettyJSON(raw), false), true
 	}
 	return toolResult(prettyJSON(raw), false), true
@@ -177,7 +180,7 @@ var settingsActionHelp = map[string]string{
 Usage:
   orbit settings get [--json]
 
-Lists every key with its value in force, its tier, and the title, page and orbit-settings:
+Lists every key with its value in force, scope (person or account), tier, and the title, page and orbit-settings:
 link of its Settings row (null when the key has no Settings row; do not invent a link when null).
 Tier 1 is personal; tier 2 is defaults for new work, which apply to new sessions only; tier 3 is
 agent reach, of which only the direction that gives agents less reach can be proposed. Reads only.
@@ -194,8 +197,14 @@ Options:
   --why TEXT        What the person asked for. Required; the card shows it as your words
   --json
 
-Files a card in front of the account owner and returns at once with the request, status
-PENDING; their answer arrives later as a turn in this session. A new proposal from this
+The model a DingTalk bot starts sessions on is one setting, proposed alone. The provider is an
+API key's or account pool's slug from 'orbit provider list'; engine and model may be left out
+for its own defaults, and null follows the workspace again:
+  --set 'dingtalkSessionModel={"provider":"my-key","engine":"claude","model":"glm-5.3"}'
+
+Files a card and returns at once with the request, status PENDING. In a team, propose person
+and account settings separately. The member confirms their person settings, and an ADMIN or
+OWNER confirms account settings. The answer arrives later as a turn in this session. A new proposal from this
 session withdraws its card still waiting. Each refusal files nothing:
   SETTING_OWNER_ONLY        a change gives agents more reach (tier 3); only the owner makes
                             it, so when link is non-null put [title](orbit-settings:key) on its

@@ -15,7 +15,7 @@ import org.junit.Test
 class EventTransportTest {
     private fun request(server: MockWebServer) = HttpRequest(
         ServerAddress.parse(server.url("/").toString(), allowLoopbackHttp = true),
-        ApiRequest(listOf("sessions", "s1", "events"), query = listOf("sinceSeq" to "9")), "test", "fixture-token")
+        ApiRequest(listOf("sessions", "s1", "events"), query = listOf("sinceSeq" to "9")), "test", "fixture-token", "team-1")
 
     @Test fun actualHttpCarriesHeadersAndParsesFragmentedUtf8() = runBlocking {
         MockWebServer().use { server ->
@@ -30,6 +30,7 @@ class EventTransportTest {
             assertEquals("Bearer fixture-token", wire.getHeader("Authorization"))
             assertEquals("android/test", wire.getHeader("X-Orbit-Client"))
             assertEquals("text/event-stream", wire.getHeader("Accept"))
+            assertEquals("team-1", wire.getHeader(RequestAccount.HEADER))
         }
     }
 

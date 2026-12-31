@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, HttpException, HttpStatus, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
-import { CreatorType, type HelpAskFeedback } from '@prisma/client';
 import {
   GUIDE_FEEDBACK_KINDS,
   GUIDE_FEEDBACK_REPORT_CHARS,
@@ -12,30 +11,29 @@ import {
   type HelpAskMessage,
   type HelpAskPage,
   type UiLanguage,
+  type UserFeedbackStatus,
 } from '@orbit/shared';
 import { humanErrorBody, withErrorKey } from '../common/human-error';
 import { redactSecrets } from '../common/secret-redaction';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { uiTranslator } from '../common/ui-language';
 import { PrismaService } from '../prisma/prisma.service';
-import type { CreateTaskDto } from '../tasks/dto';
-import { TasksService } from '../tasks/tasks.service';
+import { OLDEST_FIRST, UPDATE_SELECT, updateOf } from './feedback-updates';
+import { readImageIds } from './help-ask-images';
 import { helpAskTitle, readPageOrNull } from './help-ask-marker';
 
 /**
  * The guide's Send feedback card (docs/guide-in-ask-design.md §4.9, board docs/mocks/guide-in-ask 08; migration 2483).
  *
  * The guide collects a bug report or a feature request in the conversation and names its details one by one; `offer`
- * writes the card from them. The person edits it, and only their own press sends it (`send`): it becomes an ordinary
- * task in an admin's list, held until they start it. The conversation itself is not sent.
- *
- * The row is committed before the task is made from it. A retry therefore makes the same task from the same words,
- * whatever was edited since, and never a second one.
+ * writes the card from them. The person edits it, and only their own press sends it (`send`), with the images they
+ * leave on it: every admin then reads it in Admin → User feedback (user-feedback.ts, board 09), and what one tells them
+ * shows on the card (feedback-updates.ts). The conversation itself is not sent.
  */
 
-/** How many reports one person may send, and one admin may receive, in a rolling day. */
+/** How many reports one person may send, and this Orbit takes from everybody, in a rolling day. */
 export const FEEDBACK_PER_SENDER = 20;
-export const FEEDBACK_PER_ADMIN = 100;
+export const FEEDBACK_PER_DAY = 100;
 const DAY_MS = 86_400_000;
 
 /** The longest one detail the guide names may be. */
@@ -98,7 +96,7 @@ export function fenced(text: string): string {
 const inlineCode = (text: string) => `\`${oneLine(text.replace(/`/gu, ' '))}\``;
 
 /**
- * The admin's task. Its first lines are the server's, because an agent the admin starts on it reads the description as
+ * The task an admin makes from a report. Its first lines are the server's, because an agent the admin starts on it reads the description as
  * its brief; everything a person or a client wrote is in code, and said to be a report.
  */
 export function feedbackTaskDescription(input: {
@@ -116,7 +114,7 @@ export function feedbackTaskDescription(input: {
   ].join('\n');
 }
 
-function readBody(value: unknown): GuideFeedbackSendBody {
+function readBody(value: unknown): Omit<GuideFeedbackSendBody, 'attachmentIds'> {
   const { feedback, title, report, includePage } = (value ?? {}) as Partial<Record<keyof GuideFeedbackSendBody, unknown>>;
   if (!isKind(feedback) || typeof includePage !== 'boolean'
     || typeof title !== 'string' || title.trim() === '' || title.length > GUIDE_FEEDBACK_TITLE_CHARS
@@ -135,11 +133,14 @@ function cardsOf(messages: readonly HelpAskMessage[]): FeedbackCard[] {
   return messages.flatMap((m) => (m.card?.kind === 'send-feedback' ? [m.card] : []));
 }
 
+/** The images the person put in an Ask, each once: what a report may carry. */
+const imagesOf = (messages: readonly HelpAskMessage[]): string[] => [...new Set(messages.flatMap((m) => m.attachmentIds ?? []))];
+
 @Injectable()
 export class HelpAskFeedbacks {
   private readonly logger = new Logger(HelpAskFeedbacks.name);
 
-  constructor(private readonly prisma: PrismaService, private readonly tasks: TasksService) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   /** The card a proposal becomes, or null when it names no kind or nothing to say, or nobody can receive it. */
   async offer(ownerId: string, fields: Readonly<Record<string, unknown>>, language: UiLanguage): Promise<GuideCard | null> {
@@ -156,63 +157,54 @@ export class HelpAskFeedbacks {
     if (cards.length === 0) return [];
     const [admin, rows] = await Promise.all([
       helpAdminFor(this.prisma, ownerId),
-      this.prisma.helpAskFeedback.findMany({ where: { askId, ownerId }, include: { admin: { select: { name: true } } } }),
+      this.prisma.helpAskFeedback.findMany({ where: { askId, ownerId }, include: { updates: { orderBy: OLDEST_FIRST, select: UPDATE_SELECT } } }),
     ]);
+    const receivable = admin !== null;
     return cards.map((card): GuideFeedbackCard => {
       const row = rows.find((r) => r.id === card.feedbackId);
       if (!row) {
         return {
           id: card.feedbackId, state: 'offered', feedback: card.feedback, title: card.title, report: card.report,
-          to: admin && { name: admin.name, self: admin.self }, sentAt: null, taskId: null,
+          attachmentIds: imagesOf(messages), receivable, sentAt: null, status: null, updates: [],
         };
       }
-      const self = row.adminId === ownerId;
       return {
-        id: row.id, state: row.sentAt ? 'sent' : 'saved', feedback: row.kind as GuideFeedbackKind, title: row.title, report: row.report,
-        to: { name: row.admin.name, self }, sentAt: row.sentAt?.toISOString() ?? null, taskId: self ? row.taskId : null,
+        id: row.id, state: 'sent', feedback: row.kind as GuideFeedbackKind, title: row.title, report: row.report,
+        attachmentIds: row.attachmentIds, receivable, sentAt: (row.sentAt ?? row.createdAt).toISOString(),
+        status: row.status as UserFeedbackStatus, updates: row.updates.map(updateOf),
       };
     });
   }
 
-  /** POST /api/help/ask/:id/feedback/:feedbackId: the person's Send. A card already sent, or saved, keeps its words. */
+  /**
+   * POST /api/help/ask/:id/feedback/:feedbackId: the person's Send. The card's row, written once: two presses, or a
+   * retry, keep the first one's words. Held under one lock, so that both daily limits count every report before this one.
+   */
   async send(ownerId: string, askId: string, feedbackId: string, body: unknown, clientHeader: unknown): Promise<void> {
     const ask = await this.prisma.helpAskConversation.findFirst({ where: { id: askId, ownerId }, select: { messages: true, page: true } });
-    const card = ask && cardsOf(Array.isArray(ask.messages) ? (ask.messages as unknown as HelpAskMessage[]) : []).find((c) => c.feedbackId === feedbackId);
-    if (!ask || !card) throw new NotFoundException(humanErrorBody('no such feedback card', 'server.errFeedbackNotFound'));
+    const messages = ask && Array.isArray(ask.messages) ? (ask.messages as unknown as HelpAskMessage[]) : [];
+    if (!ask || !cardsOf(messages).some((c) => c.feedbackId === feedbackId)) {
+      throw new NotFoundException(humanErrorBody('no such feedback card', 'server.errFeedbackNotFound'));
+    }
     const input = readBody(body);
-    const row = await this.claim(ownerId, askId, feedbackId, input, input.includePage ? readPageOrNull(ask.page) : null, clientOf(clientHeader));
-    if (row.sentAt) return;
-    const task = (await this.tasks.create(row.adminId, {
-      title: `${row.kind === 'bug' ? 'Bug' : 'Feature request'}: ${row.title}`,
-      description: row.description,
-      completionCriterion: 'OWNER_CONFIRMED',
-      acceptanceCriteria: 'The report has been triaged: fixed, planned or declined, with a reason.',
-      autoRunWhenReady: false,
-      labels: ['feedback'],
-      idempotencyKey: `help-feedback:${row.id}`,
-    } as CreateTaskDto, { type: CreatorType.USER, id: ownerId })) as { id: string };
-    await this.prisma.helpAskFeedback.updateMany({ where: { id: row.id, sentAt: null }, data: { taskId: task.id, sentAt: new Date() } });
-  }
-
-  /**
-   * The card's row, written once: two presses, or a retry, get the first one's. Held under the receiving admin's lock,
-   * so that both daily limits count every report admitted before this one.
-   */
-  private async claim(
-    ownerId: string, askId: string, id: string, input: GuideFeedbackSendBody, page: HelpAskPage | null, client: string | null,
-  ): Promise<HelpAskFeedback> {
+    const chosen = new Set(readImageIds((body as GuideFeedbackSendBody).attachmentIds));
     const [admin, sender] = await Promise.all([
       helpAdminFor(this.prisma, ownerId),
       this.prisma.user.findUniqueOrThrow({ where: { id: ownerId }, select: { name: true, email: true } }),
     ]);
     const title = helpAskTitle(redactSecrets(input.title).text);
-    // Redaction can lengthen a report; one kept past the limit would be refused when it is sent again.
+    // Redaction can lengthen a report.
     const report = redactSecrets(input.report).text.slice(0, GUIDE_FEEDBACK_REPORT_CHARS);
-    const description = feedbackTaskDescription({ sender, report, page, client });
-    return withTransactionRetry(this.prisma, async (tx) => {
-      if (admin) await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`help-feedback:${admin.id}`}, 0))::text`;
-      const written = await tx.helpAskFeedback.findUnique({ where: { id } });
-      if (written) return written;
+    const page = input.includePage ? readPageOrNull(ask.page) : null;
+    const client = clientOf(clientHeader);
+    const data = {
+      id: feedbackId, askId, ownerId, kind: input.feedback, title, report,
+      description: feedbackTaskDescription({ sender, report, page, client }),
+      page: page?.label ?? null, client, attachmentIds: imagesOf(messages).filter((id) => chosen.has(id)), sentAt: new Date(),
+    };
+    await withTransactionRetry(this.prisma, async (tx) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended('help-feedback', 0))::text`;
+      if (await tx.helpAskFeedback.findUnique({ where: { id: feedbackId }, select: { id: true } })) return;
       if (!admin) {
         throw new ServiceUnavailableException(withErrorKey({ code: 'FEEDBACK_NO_ADMIN', message: 'There is no admin on this Orbit to send it to.' }, 'server.errFeedbackNoAdmin'));
       }
@@ -222,13 +214,13 @@ export class HelpAskFeedbacks {
           code: 'FEEDBACK_SENDER_LIMIT', message: `You can send ${FEEDBACK_PER_SENDER} reports a day. Try again tomorrow.`,
         }, 'server.errFeedbackSenderLimit', { count: String(FEEDBACK_PER_SENDER) }), HttpStatus.TOO_MANY_REQUESTS);
       }
-      if ((await tx.helpAskFeedback.count({ where: { adminId: admin.id, createdAt } })) >= FEEDBACK_PER_ADMIN) {
+      if ((await tx.helpAskFeedback.count({ where: { createdAt } })) >= FEEDBACK_PER_DAY) {
         throw new HttpException(withErrorKey({
-          code: 'FEEDBACK_ADMIN_LIMIT', message: `${admin.name} has received too many reports today. Try again tomorrow.`,
-        }, 'server.errFeedbackAdminLimit', { name: admin.name }), HttpStatus.TOO_MANY_REQUESTS);
+          code: 'FEEDBACK_DAY_LIMIT', message: 'This Orbit has received too many reports today. Try again tomorrow.',
+        }, 'server.errFeedbackDayLimit'), HttpStatus.TOO_MANY_REQUESTS);
       }
-      return tx.helpAskFeedback.create({ data: { id, askId, ownerId, adminId: admin.id, kind: input.feedback, title, report, description } });
-    }, loggedRetry(this.logger, 'helpAskFeedback.claim'));
+      await tx.helpAskFeedback.create({ data });
+    }, loggedRetry(this.logger, 'helpAskFeedback.send'));
   }
 }
 

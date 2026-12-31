@@ -5,6 +5,7 @@ import {
   SCHEDULE_WAITING_KINDS,
   t as englishT,
   type createTranslator,
+  type Decider,
   type OwnerCardTranslation,
   type OwnerRequestChangeSpec,
 } from '@orbit/shared';
@@ -12,6 +13,7 @@ import { CONDITION_COPY } from './conditions';
 import { useEffect, useSyncExternalStore } from 'react';
 import { sameResourceId } from './watches';
 import { routeId } from './idCodec';
+import { DECIDED_BY_READER, type DecidedBy } from './teamAccount';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
@@ -101,6 +103,9 @@ export interface AccountSecret {
 
 export interface OwnerRequest {
   id: string;
+  /** In a team, whose answer it waits for, and the member whose conversation asks. */
+  decider?: Decider;
+  requestedById?: string | null;
   kind: OwnerRequestKind;
   state: OwnerRequestState;
   title: string;
@@ -485,4 +490,12 @@ export function useSnoozes(): Readonly<Record<string, number>> {
     return () => clearTimeout(timer);
   }, [current]);
   return current;
+}
+
+/** Who ended it, as the last words of its line. */
+export function endedBy(request: Pick<OwnerRequest, 'state' | 'resolvedByUserId'>, t: TranslateFn, decidedBy: DecidedBy = DECIDED_BY_READER): string | null {
+  if (request.state === 'EXPIRED') return null;
+  if (!request.resolvedByUserId) return t('sessions.ownerRequestBySession');
+  const name = decidedBy(request.resolvedByUserId);
+  return name ? t('sessions.ownerRequestByMember', { name }) : t('sessions.ownerRequestByYou');
 }

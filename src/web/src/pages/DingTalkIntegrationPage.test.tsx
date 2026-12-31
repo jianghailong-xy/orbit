@@ -33,12 +33,14 @@ const {
 const SECRET = 'dingtalk-secret-never-shown-again';
 const saved = (over: Partial<DingTalkAppSettings> = {}): DingTalkAppSettings => ({
   clientId: 'ding-x', hasSecret: true, secretUnreadable: false, enabled: true, ownerStaffId: null, ownerName: null, connection: 'CONNECTED',
-  defaultWorkspaceId: null, groupTemplateId: null, alertsInDingTalk: false, approvalsInDingTalk: false, undelivered: [], nextAttemptAt: null, lastConnectedAt: '2026-12-23T08:00:00.000Z', lastMessageAt: null, lastError: null, quotaExceededAt: null,
+  defaultWorkspaceId: null, newSessionModel: null, groupTemplateId: null, alertsInDingTalk: false, approvalsInDingTalk: false, showOrbit: true, undelivered: [], nextAttemptAt: null, lastConnectedAt: '2026-12-23T08:00:00.000Z', lastMessageAt: null, lastError: null, quotaExceededAt: null,
   createdAt: '2026-12-23T07:00:00.000Z', updatedAt: '2026-12-23T07:00:00.000Z', ...over,
 });
 
 let server: DingTalkIntegration;
 let groups: DingTalkChatRoute[];
+let keys: unknown[];
+let ownKeys: unknown[];
 let refuse: ApiError | null;
 let requests: Array<{ method: string; path: string; body?: unknown }>;
 let container: HTMLDivElement | null = null;
@@ -94,6 +96,8 @@ beforeEach(() => {
   copied.length = 0;
   server = { allowed: true, pausedUntil: null, app: null };
   groups = [];
+  keys = [];
+  ownKeys = [];
   refuse = null;
   requests = [];
   vi.mocked(api).mockReset();
@@ -104,6 +108,9 @@ beforeEach(() => {
     if (path === '/integrations/dingtalk/test' && method === 'POST') return { sent: true };
     if (path === '/integrations/dingtalk/connect-codes' && method === 'POST') return { code: 'ABCD2345', expiresAt: '2099-01-01T00:00:00.000Z' };
     if (path === '/workspaces') return [{ id: 'ws-1', name: 'orbit' }, { id: 'ws-2', name: 'docs' }];
+    if (path === '/providers') return structuredClone(keys);
+    if (path === '/providers/mine') return structuredClone(ownKeys);
+    if (path === '/providers/pools' || path === '/providers/shared-pools' || path === '/runners') return [];
     if (path === '/integrations/dingtalk/chats') return { routes: structuredClone(groups), pending: null };
     const group = groups.find((g) => path === `/integrations/dingtalk/chats/${g.id}`);
     if (group && method === 'PATCH') return Object.assign(group, options.body, { disabledReason: (options.body as { enabled: boolean }).enabled ? null : 'OWNER' });
@@ -229,6 +236,78 @@ describe('Settings → Integrations → DingTalk', () => {
     expect(writes().at(-1)?.body).toEqual({ defaultWorkspaceId: null });
   });
 
+  describe('the model for new sessions', () => {
+    const key = (slug: string, label: string, engines: string[]) => ({
+      slug, label, engines, runtime: 'claude', presetSlug: null, defaultModel: 'glm-5.3', planUsage: null,
+      models: [{ value: 'glm-5.3', label: 'GLM 5.3' }, { value: 'glm-5.3-air', label: 'GLM 5.3 Air' }],
+    });
+    const picker = (label: string) => {
+      const id = [...card('Your app')!.querySelectorAll('[id]')].find((e) => e.textContent?.trim() === label)?.id;
+      return id ? card('Your app')!.querySelector<HTMLElement>(`[role="combobox"][aria-labelledby="${id}"]`) : null;
+    };
+    const options = () => [...document.body.querySelectorAll<HTMLElement>('[role="option"]')];
+    async function pick(label: string, option: string): Promise<void> {
+      await click(picker(label), label);
+      const target = options().find((o) => o.textContent === option);
+      expect(target, `${option} is offered`).toBeTruthy();
+      await act(async () => {
+        const init = { bubbles: true, cancelable: true, button: 0, buttons: 1, detail: 1 };
+        target!.dispatchEvent(new PointerEvent('pointerdown', { ...init, pointerType: 'mouse' }));
+        target!.dispatchEvent(new MouseEvent('mousedown', init));
+        target!.dispatchEvent(new PointerEvent('pointerup', { ...init, buttons: 0, pointerType: 'mouse' }));
+        target!.dispatchEvent(new MouseEvent('mouseup', { ...init, buttons: 0 }));
+        target!.dispatchEvent(new MouseEvent('click', { ...init, buttons: 0 }));
+      });
+      await settle();
+    }
+
+    it('follows the workspace until a key is chosen, then asks for its model, and no engine where there is one', async () => {
+      keys = [key('gateway', 'Company gateway', ['claude'])];
+      server.app = saved();
+      await open();
+      expect(picker('Model for new sessions')!.textContent).toContain('Same as the workspace');
+      expect(picker('Model')).toBeNull();
+      await pick('Model for new sessions', 'Company gateway');
+      expect(writes().at(-1)?.body).toEqual({ newSessionModel: { engine: 'claude', provider: 'gateway', model: null } });
+      expect(picker('Engine')).toBeNull();
+      expect(picker('Model')!.textContent).toContain('Default model');
+      await pick('Model', 'GLM 5.3 Air');
+      expect(writes().at(-1)?.body).toEqual({ newSessionModel: { engine: 'claude', provider: 'gateway', model: 'glm-5.3-air' } });
+      await pick('Model', 'Default model');
+      expect(writes().at(-1)?.body).toEqual({ newSessionModel: { engine: 'claude', provider: 'gateway', model: null } });
+      await pick('Model for new sessions', 'Same as the workspace');
+      expect(writes().at(-1)?.body).toEqual({ newSessionModel: null });
+      expect(picker('Model')).toBeNull();
+    });
+
+    it('offers the engines of a key that runs on several, and starts the model over with another one', async () => {
+      keys = [key('gateway', 'Company gateway', ['claude', 'opencode'])];
+      server.app = saved({ newSessionModel: { engine: 'claude', provider: 'gateway', model: 'glm-5.3-air' } });
+      await open();
+      expect(picker('Engine')!.textContent).toContain('Claude Code');
+      expect(picker('Model')!.textContent).toContain('GLM 5.3 Air');
+      await pick('Engine', 'OpenCode');
+      expect(writes().at(-1)?.body).toEqual({ newSessionModel: { engine: 'opencode', provider: 'gateway', model: null } });
+    });
+
+    it('says when the key chosen was turned off or removed, by its name while it has one', async () => {
+      ownKeys = [{ ...key('gateway', 'Company gateway', ['claude']), id: 'key-1', enabled: false }];
+      server.app = saved({ newSessionModel: { engine: 'claude', provider: 'gateway', model: null } });
+      await open();
+      expect(alerts()).toEqual([
+        "Company gateway is turned off, so this bot can't start new sessions. Turn it on again in Machines & models, or choose another here.",
+      ]);
+      expect(picker('Model for new sessions')!.textContent).toContain('Company gateway');
+      expect(picker('Model')).toBeNull();
+      await act(async () => root!.unmount());
+      root = null;
+      container!.remove();
+      ownKeys = [];
+      await open();
+      expect(alerts()).toEqual(["gateway was removed, so this bot can't start new sessions. Choose another here."]);
+    });
+  });
+
   it('lists the messages that may not have arrived, each with its session, and nothing when there are none', async () => {
     server.app = saved();
     await open();
@@ -267,6 +346,18 @@ describe('Settings → Integrations → DingTalk', () => {
     expect(toggle('Answer approvals in DingTalk')?.getAttribute('aria-checked')).toBe('false');
     await click(toggle('Answer approvals in DingTalk'), 'Answer approvals in DingTalk');
     expect(writes().map((r) => r.body)).toEqual([{ alertsInDingTalk: true }, { approvalsInDingTalk: true }]);
+  });
+
+  it('shows Orbit in DingTalk until it is switched off, with or without alerts', async () => {
+    server.app = saved();
+    await open();
+    const row = () => [...container!.querySelectorAll('.admin-signin-row')].find((r) => r.querySelector('.admin-signin-label')?.textContent === 'Show Orbit in DingTalk');
+    const toggle = () => row()?.querySelector('[role="switch"]');
+    expect(toggle()?.getAttribute('aria-checked')).toBe('true');
+    expect(row()?.textContent).toContain('no Open in Orbit link');
+    await click(toggle(), 'Show Orbit in DingTalk');
+    expect(toggle()?.getAttribute('aria-checked')).toBe('false');
+    expect(writes().map((r) => r.body)).toEqual([{ showOrbit: false }]);
   });
 
   it('switches the app off, replaces its credentials, and removes it after a question', async () => {

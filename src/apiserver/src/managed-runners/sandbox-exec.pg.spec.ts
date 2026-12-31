@@ -906,6 +906,10 @@ test('sandbox exec relay: version, auth, exit codes, a shell, the cap, unattache
   });
 
   await t.test('10. a handover: A stops mid-command, the client reattaches through B to the exit code', async () => {
+    // The command's id reaches its row late, after the client is back: B waits for it.
+    await sql.query(`CREATE FUNCTION name_late() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(1); RETURN NEW; END $$`);
+    await sql.query(`CREATE TRIGGER name_late BEFORE UPDATE ON managed_sandbox_exec FOR EACH ROW
+      WHEN (OLD.command_id IS NULL AND NEW.command_id IS NOT NULL) EXECUTE FUNCTION name_late()`);
     const c = opened(await openExec(A, sbx.spelled, run(['fake-sleep', '6000', '7']), asRunner(r1, s1)));
     await c.waitFor(() => c.out === 'first\n', 'the first line');
     const id = String(c.controls[0].id);
@@ -920,6 +924,7 @@ test('sandbox exec relay: version, auth, exit codes, a shell, the cap, unattache
     await stopping;
     assert.equal((await rowOf(sbx.id, id, (r) => r.state === 'EXITED')).exit_code, 7);
     assert.match(A.output(), /stopping/i);
+    await sql.query(`DROP FUNCTION name_late CASCADE`);
   });
 
   await t.test('11. a handover with copies in flight: one finishes inside the drain, one past it is told to retry', async () => {

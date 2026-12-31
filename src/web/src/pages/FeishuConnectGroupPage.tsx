@@ -82,7 +82,7 @@ export const runnerName = (w: WorkspaceRow | undefined, managedRunnerId: string 
  * Orbit's confirm page for connecting a Feishu group (docs/feishu-bot-design.md §8.1, §8.3), opened from the bot's
  * `Connect this group to Orbit` card with its one-time ticket. The owner chooses the workspace the group's sessions open
  * in, the permission mode they run with — and the page says what that means — who in the group may start them, and the
- * two limits. Confirming is an owner-channel action: only a login reaches it.
+ * two limits. A group that follows one session (§8.5) keeps it, and only who may instruct it is chosen. Confirming is an owner-channel action: only a login reaches it.
  */
 export function FeishuConnectGroupPage() {
   const { t } = useLocale();
@@ -129,7 +129,9 @@ function ConnectForm({
   // Auto by default (the owner, 2026-11-18). A model that cannot run Auto still opens the session:
   // dispatch narrows it to Default (normalizeBuiltinPermissionMode), as for any Auto session.
   const [mode, setMode] = useState<PermissionMode>(PermissionMode.AUTO);
-  const [who, setWho] = useState<'everyone' | 'listed'>('everyone');
+  const { follows } = pending;
+  // A session already under way is instructed by its owner alone unless they say otherwise.
+  const [who, setWho] = useState<'everyone' | 'listed'>(follows ? 'listed' : 'everyone');
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [maxConcurrent, setMaxConcurrent] = useState<number | null>(FEISHU_CHAT_DEFAULT_MAX_CONCURRENT);
   const [perDay, setPerDay] = useState<number | null>(FEISHU_CHAT_DEFAULT_SESSIONS_PER_DAY);
@@ -144,7 +146,8 @@ function ConnectForm({
       return next;
     });
 
-  const workspace = workspaces.find((w) => w.id === workspaceId);
+  const workspace = workspaces.find((w) => w.id === (follows ? follows.workspaceId : workspaceId));
+  const runsIn = follows ? follows.permissionMode : mode;
   // In the group's order, and only people still offered.
   const openIds = (members ?? []).map((m) => m.openId).filter((id) => chosen.has(id));
   const confirm = useMutation({
@@ -152,20 +155,30 @@ function ConnectForm({
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['integrations', 'feishu', 'chats'] });
       message.success(
-        t('settings.feishuGroupConnectedToast'),
-        t('settings.feishuGroupConnectedDetail', {
-          group: pending.chatName ?? t('settings.feishuTheGroup'),
-          workspace: workspace?.name ?? t('settings.feishuTheWorkspace'),
-        }),
+        t(follows ? 'settings.feishuFollowGroupSavedToast' : 'settings.feishuGroupConnectedToast'),
+        follows
+          ? t('settings.dingtalkGroupFollowsDetail', {
+            group: pending.chatName ?? t('settings.feishuTheGroup'),
+            session: follows.session.title ?? t('settings.dingtalkSessionGone'),
+          })
+          : t('settings.feishuGroupConnectedDetail', {
+            group: pending.chatName ?? t('settings.feishuTheGroup'),
+            workspace: workspace?.name ?? t('settings.feishuTheWorkspace'),
+          }),
       );
       navigate('/settings/integrations/feishu');
     },
   });
-  const ready = workspaceId !== null && maxConcurrent !== null && perDay !== null
-    && (who === 'everyone' || openIds.length > 0);
+  // An empty list is everyone, so nobody but the owner is a list of the owner.
+  const ready = follows !== null
+    || (workspaceId !== null && maxConcurrent !== null && perDay !== null && (who === 'everyone' || openIds.length > 0));
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!ready || confirm.isPending) return;
+    if (follows) {
+      confirm.mutate({ ticket, allowedOpenIds: who === 'everyone' ? [] : [pending.askedBy, ...openIds] });
+      return;
+    }
     confirm.mutate({
       ticket,
       workspaceId: workspaceId!,
@@ -179,20 +192,23 @@ function ConnectForm({
   return (
     <div className="settings-page feishu-page">
       <SettingsHeader
-        title={t('settings.feishuConnectGroupTitle')}
+        title={t(follows ? 'settings.feishuFollowGroupTitle' : 'settings.feishuConnectGroupTitle')}
         description={
           <>
             {renderSegments(
-              segments('settings.feishuConnectGroupDesc', { group: pending.chatName ?? t('settings.feishuThisGroup') }),
+              segments(follows ? 'settings.feishuFollowGroupDesc' : 'settings.feishuConnectGroupDesc', { group: pending.chatName ?? t('settings.feishuThisGroup') }),
               [(children) => <strong>{children}</strong>],
             )}
-            {pending.connected && t('settings.feishuConnectGroupAlreadyConnected')}
+            {pending.connected && !follows && t('settings.feishuConnectGroupAlreadyConnected')}
           </>
         }
       />
-      <form className="orbit-card feishu-card" onSubmit={submit} aria-label={t('settings.feishuConnectThisGroupAria')}>
+      <form className="orbit-card feishu-card" onSubmit={submit} aria-label={t(follows ? 'settings.feishuFollowGroupTitle' : 'settings.feishuConnectThisGroupAria')}>
         <div className="orbit-card-body feishu-fields">
-          <div className="admin-signin-field">
+          {follows ? <div className="admin-signin-field">
+            <div className="admin-signin-label">{t('settings.dingtalkFollowSession')}</div>
+            <div className="admin-signin-hint">{follows.session.title ?? t('settings.dingtalkSessionGone')}</div>
+          </div> : <div className="admin-signin-field">
             <label className="admin-signin-label" id={ids.workspace}>
               {t('settings.feishuWorkspaceLabel')}
             </label>
@@ -206,10 +222,10 @@ function ConnectForm({
             <div className="admin-signin-hint">
               {t('settings.feishuConnectGroupWorkspaceHint')}
             </div>
-          </div>
+          </div>}
 
           <div className="admin-signin-field">
-            <div className="admin-signin-label" id={ids.mode}>
+            {!follows && <><div className="admin-signin-label" id={ids.mode}>
               {t('settings.feishuPermissionModeLabel')}
             </div>
             <RadioGroup<PermissionMode> aria-labelledby={ids.mode} className="feishu-modes" value={mode} onValueChange={setMode}>
@@ -219,10 +235,12 @@ function ConnectForm({
                   <span className="admin-signin-hint">{m.hint}</span>
                 </Radio>
               ))}
-            </RadioGroup>
+            </RadioGroup></>}
             <Alert
-              type={mode === PermissionMode.BYPASS || mode === PermissionMode.AUTO ? 'warning' : 'info'}
-              title={groupConsequence(runnerName(workspace, managedRunnerId, t), mode, t)}
+              type={runsIn === PermissionMode.BYPASS || runsIn === PermissionMode.AUTO ? 'warning' : 'info'}
+              title={follows && who === 'listed' && openIds.length === 0
+                ? t('settings.dingtalkOnlyYouConsequence', { runner: runnerName(workspace, managedRunnerId, t), mode: modeLabel(runsIn, t) })
+                : groupConsequence(runnerName(workspace, managedRunnerId, t), runsIn, t)}
               description={t('settings.feishuConnectGroupConsequenceDesc')}
               className="feishu-consequence"
             />
@@ -230,7 +248,7 @@ function ConnectForm({
 
           <div className="admin-signin-field">
             <div className="admin-signin-label" id={ids.who}>
-              {t('settings.feishuWhoCanStartSessions')}
+              {t(follows ? 'settings.dingtalkWhoCanInstruct' : 'settings.feishuWhoCanStartSessions')}
             </div>
             <RadioGroup<'everyone' | 'listed'> aria-labelledby={ids.who} value={who} onValueChange={setWho}>
               <Radio value="everyone">
@@ -257,10 +275,10 @@ function ConnectForm({
                 {t('settings.feishuMembersUnreadableWarning')}
               </div>
             )}
-            <div className="admin-signin-hint">{t('settings.feishuAlwaysStartYourself')}</div>
+            <div className="admin-signin-hint">{t(follows ? 'settings.dingtalkAlwaysInstructYourself' : 'settings.feishuAlwaysStartYourself')}</div>
           </div>
 
-          <div className="feishu-limits">
+          {!follows && <div className="feishu-limits">
             <div className="admin-signin-field">
               <label className="admin-signin-label" htmlFor={ids.concurrent}>
                 {t('settings.feishuSessionsAtSameTime')}
@@ -273,15 +291,15 @@ function ConnectForm({
               </label>
               <NumberInput id={ids.perDay} value={perDay} min={1} max={FEISHU_CHAT_SESSIONS_PER_DAY_LIMIT} step={1} precision={0} onValueChange={setPerDay} />
             </div>
-          </div>
+          </div>}
 
-          {confirm.isError && <Alert type="error" title={t('settings.feishuConnectGroupFailed')} description={confirm.error.message} />}
+          {confirm.isError && <Alert type="error" title={t(follows ? 'settings.feishuFollowGroupFailed' : 'settings.feishuConnectGroupFailed')} description={confirm.error.message} />}
           <div className="feishu-actions">
             <Button onClick={() => navigate('/settings/integrations/feishu')} disabled={confirm.isPending}>
               {t('common.cancel')}
             </Button>
             <Button variant="primary" type="submit" disabled={!ready} loading={confirm.isPending}>
-              {t('settings.feishuConnectGroupAction')}
+              {t(follows ? 'common.save' : 'settings.feishuConnectGroupAction')}
             </Button>
           </div>
         </div>

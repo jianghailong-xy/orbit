@@ -317,6 +317,38 @@ describe('How it runs — what the block says', () => {
   });
 });
 
+describe('How it runs — a folder that is not a git repository', () => {
+  const plainFolder = (): ProjectIntegrationView => ({
+    ...undecided(), repository: null, folderNotGit: true, deliveryMode: 'PLATFORM', deliveryModeChosenAt: null,
+  });
+
+  it('draws nothing about landing: only why, the coordinator, At most and Pause', async () => {
+    server.view = plainFolder();
+    const node = await mount();
+    expect(labels(node)).toEqual(['Coordinator', 'At most']);
+    expect(node.querySelector('[data-landing-settings]')).toBeNull();
+    expect(node.querySelectorAll('[role="radio"], input[type="radio"]').length).toBe(0);
+    expect(summary(node).headline).toBe('Not a git repository');
+    expect(summary(node).line).toContain('Name the branch in the project’s instructions.');
+    expect(node.textContent).toContain('Stops new tasks and wake-ups. Running tasks finish.');
+    expect(node.textContent).not.toMatch(/pushes it|Landing policy|into main/iu);
+  });
+
+  it('still saves At most, and nothing else', async () => {
+    server.view = plainFolder();
+    const node = await mount();
+    await type(settingRow(node, 'At most').querySelector('input')!, '5');
+    await save(node, 1);
+    expect(writes).toHaveLength(1);
+    expect(writes[0]!.body).toMatchObject({ maxConcurrentTasks: 5 });
+  });
+
+  it('keeps the settings where the folder is a repository whose origin is not known yet', async () => {
+    server.view = { ...plainFolder(), folderNotGit: false };
+    expect(labels(await mount())).toContain('Tasks land on');
+  });
+});
+
 describe('How it runs — the line', () => {
   it('is read-only once the project has started integrating, and says why', async () => {
     const node = await mount();

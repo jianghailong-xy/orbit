@@ -46,6 +46,17 @@ export const RUNNER_ENGINES = enT('settings.runnerEngines');
 export const RUNNER_WORKSPACES = enT('settings.runnerWorkspaces');
 export const RUNNER_ABOUT = enT('settings.runnerAbout');
 
+// MARK: Teams. What a row and the card say comes with GET /runners/:id/teams (docs/mocks/team-accounts, board 8).
+
+export const RUNNER_TEAMS = 'Teams';
+/** The card's title while the runner is not added; after that it is the team's name. */
+export function runnerTeamAddTitle(team: string): string {
+  return `Add to ${team}`;
+}
+export const RUNNER_TEAM_ADD = 'Add';
+export const RUNNER_TEAM_SAVE = 'Save';
+export const RUNNER_TEAM_TAKE_BACK = 'Take back';
+
 // MARK: Resources
 
 export const RUNNER_RESOURCES = enT('settings.runnerResources');

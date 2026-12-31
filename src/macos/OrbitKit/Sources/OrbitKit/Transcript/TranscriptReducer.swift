@@ -15,6 +15,10 @@ public struct TranscriptState: Equatable, Sendable, Codable {
     public var items: [TranscriptItem] = []
     public var pendingApprovals: [PendingApproval] = []
     public var background: [BackgroundProc] = []
+    /// What the Background processes list, its folded row and the pill draw: `background` without the
+    /// SubAgent runs, which the Agents row lists. Those rows stay in `background` because a run's end
+    /// there is what re-reads the runs (`SubagentRuns.signature`).
+    public var backgroundProcesses: [BackgroundProc] { background.filter { $0.kind != "subagent" } }
     /// Messages sent while a turn was already in flight. Held OUT of `items` — which is still
     /// growing with the running turn's output — and rendered after the transcript, so a mid-turn
     /// send isn't sandwiched into the middle of the streaming reply. Moved into `items` (as a real
@@ -2453,6 +2457,10 @@ public struct TranscriptReducer: Sendable, Codable {
                 if state.pendingApprovals[i].translation == nil, let t = appr.translation {
                     state.pendingApprovals[i].translation = t
                 }
+                // The live card named nobody, and whoever is in charge may have changed since.
+                if state.pendingApprovals[i].decider != appr.decider {
+                    state.pendingApprovals[i].decider = appr.decider
+                }
             } else {
                 state.pendingApprovals.append(appr)
             }
@@ -2532,7 +2540,9 @@ public struct TranscriptReducer: Sendable, Codable {
         // A runner-hosted bg_run's own record states its kind (an engine's shell, agent or workflow
         // states none, and a SubAgent's report is not about a launch listed here): a `service` is
         // not listed, a `job` or `watch` is a `job` (shared `deriveBackgroundShells`).
-        let runnerKind = ev.payload["subagentRunId"] == nil ? nonEmpty(str(ev, "kind")) : nil
+        let runKind = nonEmpty(str(ev, "subagentRunId")) != nil ? "subagent"
+            : nonEmpty(str(ev, "workflowRunId")) != nil ? "workflow" : nil
+        let runnerKind = runKind == nil ? nonEmpty(str(ev, "kind")) : nil
         if runnerKind == "service" {
             if let i = index { state.background.remove(at: i) }
             return
@@ -2560,7 +2570,7 @@ public struct TranscriptReducer: Sendable, Codable {
             state.background.append(BackgroundProc(id: id, command: command,
                                                    description: launch?.description ?? named?.title,
                                                    status: status, outputTail: "", startedAt: ev.ts,
-                                                   kind: runnerKind != nil ? "job" : named?.kind, taskId: taskID,
+                                                   kind: runnerKind != nil ? "job" : runKind ?? named?.kind, taskId: taskID,
                                                    endedAt: ended ? ev.ts : nil, reason: reason, exitCode: exitCode))
         }
     }

@@ -592,3 +592,69 @@ describe('what a caller adds to the viewer', () => {
     }
   });
 });
+
+describe('ImagePreview report', () => {
+  const REPORT = 'Checked the Mac and iOS clients. '.repeat(20).trim();
+  function Reported({ report = REPORT }: { report?: string }) {
+    const [current, setCurrent] = useState(0);
+    return <ImagePreview open group items={ITEMS} current={current} onCurrentChange={setCurrent} onClose={() => {}} caption={ITEMS[current]!.alt} report={report} />;
+  }
+  /** jsdom lays nothing out: the report's text is this wide, in a 440px row. */
+  function layOut(textWidth: number) {
+    vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) {
+      return this.classList.contains('orbit-image-preview-report-line') ? textWidth : 0;
+    });
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) {
+      return this.classList.contains('orbit-image-preview-report') ? 440 : 0;
+    });
+  }
+  afterEach(() => vi.restoreAllMocks());
+  const more = () => dialog()!.querySelector<HTMLButtonElement>('.orbit-image-preview-more');
+  const panel = () => dialog()!.querySelector<HTMLElement>('.orbit-image-preview-panel');
+  const wheelOn = (target: Element, init: WheelEventInit = {}) => {
+    const event = new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true, ...init });
+    act(() => void target.dispatchEvent(event));
+    return event.defaultPrevented;
+  };
+  const dragOn = (target: Element) => {
+    const event = Object.assign(new Event('touchmove', { bubbles: true, cancelable: true }), { touches: [] });
+    act(() => void target.dispatchEvent(event));
+    return event.defaultPrevented;
+  };
+
+  it('opens a cut report in a panel that the wheel and a finger scroll, and closes it again', async () => {
+    layOut(2000);
+    await render(<Reported />);
+    expect(dialog()!.querySelector('.orbit-image-preview-name')?.textContent).toBe('First screen');
+    expect(panel()).toBeNull();
+    expect(more()?.textContent).toBe('Show more');
+    await click(more()!);
+    expect(more()?.textContent).toBe('Show less');
+    expect(more()?.getAttribute('aria-expanded')).toBe('true');
+    expect(panel()?.textContent).toBe(REPORT);
+    expect(wheelOn(panel()!)).toBe(false);
+    expect(dragOn(panel()!)).toBe(false);
+    expect(wheelOn(panel()!, { ctrlKey: true }), 'the browser does not zoom').toBe(true);
+    expect(wheelOn(picture())).toBe(true);
+    expect(dragOn(picture())).toBe(true);
+    await click(more()!);
+    expect(panel()).toBeNull();
+  });
+
+  it('starts the panel from its top for the next picture', async () => {
+    layOut(2000);
+    await render(<Reported />);
+    await click(more()!);
+    panel()!.scrollTop = 120;
+    await click(button('Next image')!);
+    expect(dialog()!.querySelector('.orbit-image-preview-name')?.textContent).toBe('Second screen');
+    expect(panel()!.scrollTop).toBe(0);
+  });
+
+  it('offers no Show more for a report that fits its line', async () => {
+    layOut(200);
+    await render(<Reported report="Looked fine." />);
+    expect(dialog()!.querySelector('.orbit-image-preview-report-line')?.textContent).toBe('Looked fine.');
+    expect(more()).toBeNull();
+  });
+});

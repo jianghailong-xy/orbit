@@ -32,7 +32,7 @@ test('one runner selects VM, reserves its KVM slot and returns to runc on the sa
   await w.runtime.worker.stop();
   const controller = new ManagedRunnerSizeAdminController(w.prisma, w.runtime, new ManagedRunnerService(w.prisma, { enabled: true, problem: null }, w.runtime));
   const adminId = await w.makeUser('vm-admin');
-  const admin = { userId: adminId, email: 'admin@example.invalid' };
+  const admin = { ownerId: adminId, actorId: adminId, email: 'admin@example.invalid' };
   const pilot = await w.makeUser('vm-pilot');
   await w.service.ensure(pilot, 'ensure-pilot');
   await controller.setVmShape(admin, pilot, { enabled: true });
@@ -133,7 +133,7 @@ test("each VM generation's Pod reads its own credentials though the first one's 
   await w.runtime.worker.stop();
   const owner = await w.makeUser('vm-lingering');
   await w.service.ensure(owner, 'ensure');
-  await db.managedRunner.update({ where: { ownerId: owner }, data: { vmShape: true } });
+  await db.managedRunner.update({ where: { ownerId_seat: { ownerId: owner, seat: 1 } }, data: { vmShape: true } });
 
   // The node's kubelet: an immutable Secret is read once, and served from that copy while any Pod on the node still
   // refers to its name. Here no Pod ever stops doing so.

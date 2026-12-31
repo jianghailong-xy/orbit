@@ -13,6 +13,7 @@ struct SessionSandboxesBand: View {
     let paused: Bool
     var reveal: SandboxReveal? = nil
     var onRows: (([SessionSandbox]) -> Void)? = nil
+    @Environment(AppModel.self) private var app
     @Environment(\.l10n) private var l10n
     @State private var rows: [SessionSandbox] = []
     @State private var now = Date()
@@ -27,7 +28,7 @@ struct SessionSandboxesBand: View {
                     try await api.stopSandbox(row.id)
                     refresh += 1
                 } catch { errorMessage = error.localizedDescription }
-            }, reveal: reveal)
+            }, mayStop: app.accounts.mayWork, reveal: reveal)
         }
         .task(id: refresh) {
             while !Task.isCancelled && !disabled {
@@ -56,6 +57,8 @@ struct SandboxListCard: View {
     let now: Date
     let paused: Bool
     var stop: (SessionSandbox) async -> Void
+    /// A team's viewer stops nothing.
+    var mayStop = true
     @Environment(\.l10n) private var l10n
     @State var open = false
     @State private var turn = 0
@@ -128,8 +131,8 @@ struct SandboxListCard: View {
                         } else {
                             Text(l10n.sandboxState(row, now: now)).foregroundStyle(Color.secondary).layoutPriority(1)
                         }
-                        if row.state == "RUNNING" { stopButton(row).layoutPriority(1) }
-                        if row.state == "QUEUED" { stopWaitingButton(row).layoutPriority(1) }
+                        if mayStop, row.state == "RUNNING" { stopButton(row).layoutPriority(1) }
+                        if mayStop, row.state == "QUEUED" { stopWaitingButton(row).layoutPriority(1) }
                     }
                     facts(row, below: below).foregroundStyle(.secondary)
                 }
@@ -140,9 +143,10 @@ struct SandboxListCard: View {
         }
     }
 
-    /// Its system and image (a row with no purpose is headed by them), its disk, and the time left or how long it is kept.
+    /// Its system and image (a row with no purpose is headed by them), its CPU and memory, its disk, and the time left or how long it is kept.
     private func facts(_ row: SessionSandbox, below: Bool) -> Text {
-        let said = [l10n.sandboxDisk(row), l10n.sandboxTime(row, now: now), row.failureLine, below ? l10n.sandboxState(row, now: now) : nil]
+        let said = [row.computeLine(l10n: l10n), l10n.sandboxDisk(row), l10n.sandboxTime(row, now: now), row.failureLine,
+                    below ? l10n.sandboxState(row, now: now) : nil]
             .compactMap { $0 }.joined(separator: " · ")
         guard row.purposeLine != nil else { return Text(said) }
         return sandboxMachineLead(kind: row.kind, detail: row.machineDetail, strong: row.deleted ? .secondary : .primary,

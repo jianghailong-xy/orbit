@@ -34,9 +34,12 @@ import { RunnerBrowserPage } from './pages/RunnerBrowserPage';
 import { GeneralSettingsPage } from './pages/settings/GeneralPage';
 import { NotificationsSettingsPage } from './pages/settings/NotificationsPage';
 import { SandboxesSettingsPage } from './pages/settings/SandboxesPage';
+import { TeamAuditLogPage } from './pages/settings/TeamAuditLogPage';
 import { ServicesSettingsPage } from './pages/settings/ServicesPage';
 import { AppearanceSettingsPage } from './pages/settings/AppearancePage';
 import { StorageSettingsPage } from './pages/drive/StoragePage';
+import { TeamUsagePage } from './pages/settings/TeamUsagePage';
+import { TeamMembersPage, TeamPushPage, TeamVisibilityPage } from './pages/settings/TeamPages';
 import { ModelRoutingPage } from './pages/settings/ModelRoutingPage';
 import { StorageFilesPage } from './pages/drive/StorageFilesPage';
 import { AdminUsersPage } from './pages/AdminUsersPage';
@@ -46,14 +49,24 @@ import { AdminDingTalkPage } from './pages/AdminDingTalkPage';
 import { AdminGithubPage } from './pages/AdminGithubPage';
 import { AdminIntegrationsPage } from './pages/AdminIntegrationsPage';
 import { AdminHelpFeedbackPage } from './pages/AdminHelpFeedbackPage';
+import { AdminUserFeedbackPage } from './pages/AdminUserFeedbackPage';
 import { AdminModelTiersPage } from './pages/AdminModelTiersPage';
 import { AdminSandboxesPage } from './pages/AdminSandboxesPage';
 import { AdminServicesPage } from './pages/AdminServicesPage';
 import { ProviderConnectPage, ProviderPickPage } from './pages/ProviderConnectPage';
 import { ProviderPoolPage } from './pages/ProviderPoolPage';
+import { TeamMachineSetup } from './components/accounts/TeamAdminOnly';
+import { AccountWaitingPage } from './pages/AccountWaitingPage';
 import { CliLoginPage } from './pages/CliLoginPage';
 import { GuidePanel } from './components/GuidePanel';
 import { HelpDrawer } from './components/HelpDrawer';
+import { TeamInvitePage } from './pages/TeamInvitePage';
+import { CreateTeamPage } from './pages/team/CreateTeamPage';
+import { GetStartedPage } from './pages/team/GetStartedPage';
+import { InvitePage } from './pages/team/InvitePage';
+import { WelcomePage } from './pages/team/WelcomePage';
+import { roleAtLeast, useTeam } from './lib/accounts';
+import { GET_STARTED_PATH, WELCOME_PATH } from './lib/teamSetup';
 import { EnrollPage } from './pages/EnrollPage';
 import { HomePage } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
@@ -277,6 +290,7 @@ function DefaultLanding({ guidePage = false }: { guidePage?: boolean }) {
   const runnerList = runners.data ?? [];
   const managed = useManagedRunner(listed && !first);
   const cloud = managed.managed;
+  const team = useTeam();
   const guideLanding = guideAvailable && !!cloud && cloud.display.kind !== 'notOffered'
     && workspaces.isSuccess && workspaces.data.length === 0 && !location.state?.skipSetup;
   if (first) return <Navigate to={`/workspaces/${encodeId(first.id)}`} replace />;
@@ -289,11 +303,15 @@ function DefaultLanding({ guidePage = false }: { guidePage?: boolean }) {
       </main>
     );
   }
+  // A team with no workspace opens on what it needs, or on what it shares for those who cannot make one. Its Set up
+  // comes back here, for the step that is next.
+  if (team && !roleAtLeast(team.role, 'ADMIN')) return <Navigate to={WELCOME_PATH} replace />;
+  if (team && !guidePage && !location.state?.setUp) return <Navigate to={GET_STARTED_PATH} replace />;
   if (guideLanding && cloud) {
     if (!guidePage) return <Navigate to="/guide" replace />;
     return <BareView><FirstRunGuide managed={cloud} runners={runnerList} /></BareView>;
   }
-  if (guidePage) return <Navigate to="/" replace />;
+  if (guidePage) return <Navigate to="/" state={location.state} replace />;
   if (runnerList.length === 0) {
     return managed.managed ? (
       <ManagedRunnerLanding managed={managed.managed} />
@@ -386,6 +404,9 @@ export function App() {
           )
         }
       />
+      {/* The link in a team invitation, whose token is after the `#`: the page says itself when to sign in, and keeps the
+          token through it. */}
+      <Route path="/team-invite" element={<TeamInvitePage />} />
       {/* The browser half of `orbit login`, signed in like /enroll: approving issues the terminal a
           personal access token for this account. */}
       <Route
@@ -424,6 +445,7 @@ export function App() {
             <Route path="sandboxes" element={<SandboxesGate notFound={notFound}><AdminSandboxesPage /></SandboxesGate>} />
             <Route path="apps" element={<ServicesGate notFound={notFound}><AdminServicesPage /></ServicesGate>} />
             <Route path="integrations" element={<AdminIntegrationsPage />} />
+            <Route path="user-feedback/:id?" element={<AdminUserFeedbackPage />} />
             <Route path="help-feedback" element={<AdminHelpFeedbackPage />} />
             <Route path="integrations/github" element={<AdminGithubPage />} />
             <Route path="integrations/dingtalk" element={<AdminDingTalkPage />} />
@@ -452,6 +474,8 @@ export function App() {
             <Route path="access-tokens" element={<AccessTokensPage />} />
             {/* Every copy of a secret on a machine, and the saved secrets (project "Secrets management page"). */}
             <Route path="secrets" element={<SecretsPage />} />
+            {/* A team's audit log (docs/team-design.md §8), for its owners and admins. */}
+            <Route path="team/audit-log" element={<TeamAuditLogPage />} />
             {/* The Routing report's old address: it is on Providers → Model routing now, its view and filters kept. */}
             <Route path="routing-report" element={<KeepQueryRedirect to="/settings/providers/routing" />} />
             {/* The account's own Feishu or Lark app (docs/feishu-bot-design.md §4.1, §4.2). */}
@@ -461,6 +485,12 @@ export function App() {
             {/* The account's own DingTalk app (docs/design/dingtalk-bot.md). */}
             <Route path="integrations/dingtalk" element={<DingTalkIntegrationPage />} />
             <Route path="integrations/dingtalk/connect-group" element={<DingTalkConnectGroupPage />} />
+            {/* The team's own part: a personal account has none, and these lead to General there. */}
+            <Route path="team" element={<Navigate to="/settings/team/members" replace />} />
+            <Route path="team/members" element={<TeamMembersPage />} />
+            <Route path="team/visibility" element={<TeamVisibilityPage />} />
+            <Route path="team/github" element={<TeamPushPage />} />
+            <Route path="team/usage" element={<TeamUsagePage />} />
             {/* The account's GitHub connection (docs/github-workspace-design.md §8). */}
             <Route path="integrations/github" element={<GithubIntegrationPage />} />
             {/* Adding a machine from Settings stays in Settings; a new account's first sign-in still lands on the welcome card at /runners/register. */}
@@ -487,6 +517,12 @@ export function App() {
           <Route element={<AppShell />}>
             <Route index element={<DefaultLanding />} />
             <Route path="guide" element={<DefaultLanding guidePage />} />
+            {/* A team's beginnings (docs/team-onboarding-design.md): making one, what it still needs, inviting, and a
+                new member's first page. */}
+            <Route path="teams/new" element={<DocView><CreateTeamPage /></DocView>} />
+            <Route path="get-started" element={<DocView><GetStartedPage /></DocView>} />
+            <Route path="invite" element={<DocView><InvitePage /></DocView>} />
+            <Route path="welcome" element={<DocView><WelcomePage /></DocView>} />
             {/* One element for all three, so the list is one instance across them (TaskRoute). */}
             <Route path="tasks" element={<TaskRoute />} />
             <Route path="tasks/:id" element={<TaskRoute />} />
@@ -547,6 +583,15 @@ export function App() {
             <Route path="files/*" element={<FilesRedirect />} />
             {/* The Waiting on you inbox is gone; its old address opens the session that filed the request. */}
             <Route path="waiting" element={<OwnerRequestRedirect />} />
+            {/* What waits on a person in several accounts, from the account menu (docs/mocks/team-accounts ⑦). */}
+            <Route
+              path="account/waiting"
+              element={
+                <DocView>
+                  <AccountWaitingPage />
+                </DocView>
+              }
+            />
             {/* The Following page is gone; its old address opens home. */}
             <Route path="following" element={<Navigate to="/" replace />} />
             <Route
@@ -697,7 +742,7 @@ export function App() {
               path="runners/register"
               element={
                 <FlushView>
-                  <RunnerRegisterGuide />
+                  <TeamMachineSetup><RunnerRegisterGuide /></TeamMachineSetup>
                 </FlushView>
               }
             />

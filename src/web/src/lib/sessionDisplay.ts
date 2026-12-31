@@ -10,6 +10,7 @@ import {
   type SessionPhase,
 } from '@orbit/shared';
 import type { SessionStateSource } from './sessionState';
+import { waitsOnAnother, type WorkAccess } from './teamAccount';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
@@ -111,6 +112,7 @@ const MARKS = {
   LIMIT_REACHED: { key: SESSION_FAILURE_MARK_KEYS.LIMIT_REACHED, tone: SESSION_FAILURE_MARKS.LIMIT_REACHED.tone },
   PROVIDER_UNAVAILABLE: { key: SESSION_FAILURE_MARK_KEYS.PROVIDER_UNAVAILABLE, tone: SESSION_FAILURE_MARKS.PROVIDER_UNAVAILABLE.tone },
   SIGN_IN_NEEDED: { key: SESSION_FAILURE_MARK_KEYS.SIGN_IN_NEEDED, tone: SESSION_FAILURE_MARKS.SIGN_IN_NEEDED.tone },
+  ACCOUNT_NEEDS_ACTION: { key: SESSION_FAILURE_MARK_KEYS.ACCOUNT_NEEDS_ACTION, tone: SESSION_FAILURE_MARKS.ACCOUNT_NEEDS_ACTION.tone },
   SETUP_NEEDED: { key: SESSION_FAILURE_MARK_KEYS.SETUP_NEEDED, tone: SESSION_FAILURE_MARKS.SETUP_NEEDED.tone },
   MESSAGE_REFUSED: { key: SESSION_FAILURE_MARK_KEYS.MESSAGE_REFUSED, tone: SESSION_FAILURE_MARKS.MESSAGE_REFUSED.tone },
   CHECK_FAILED: { key: SESSION_FAILURE_MARK_KEYS.CHECK_FAILED, tone: SESSION_FAILURE_MARKS.CHECK_FAILED.tone },
@@ -126,7 +128,7 @@ export const SESSION_MARKS = Object.fromEntries(
 
 /** The fields beside the six facts that a mark reads: the approvals count, and the background work the server counts
  *  (read by sessionRowIcons). */
-export type SessionMarkSource = SessionStateSource & {
+export type SessionMarkSource = SessionStateSource & WorkAccess & {
   pendingApprovals?: number | null;
   runningBgCount?: number | null;
   /** Something executes for the session and its runner is offline by presence: the list row's server-built fact. A
@@ -155,7 +157,7 @@ export function sessionMarks(session: SessionMarkSource): SessionMark[] | null {
   const waitingOn = session.waitingOn;
   const failure = sessionReleasedByFailure(session);
   const out: SessionMark[] = [];
-  if (waitingOn === 'PERSON' || (session.pendingApprovals ?? 0) > 0) out.push('NEEDS_YOU');
+  if ((waitingOn === 'PERSON' || (session.pendingApprovals ?? 0) > 0) && !waitsOnAnother(session)) out.push('NEEDS_YOU');
   if (failure) out.push(waitingOn === 'WAKE' ? 'RETRYING' : (sessionFailureMark(session.failureReason) ?? 'FAILED'));
   if (waitingOn === 'HOLD') out.push(session.holdReason === 'ACCOUNT_PAUSED' ? 'ACCOUNT_PAUSED' : 'ON_HOLD');
   // A runner that stopped cleanly is said by the state word instead ("Runner stopped").

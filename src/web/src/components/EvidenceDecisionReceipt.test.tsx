@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, it } from 'vitest';
-import { pendingDecisionsQuery } from '../lib/queries';
+import { pendingDecisionsQuery, taskEvidenceQuery } from '../lib/queries';
 import type { PendingDecisionQueue, PendingDecisionRow, RecordedDecisionRow } from './DecisionRail';
 import {
   DECISION_ASK_HEADING,
@@ -162,6 +162,24 @@ describe('the receipt a decision leaves', () => {
     host.remove();
 
     expect(receipt(decided())).not.toContain('the reason it was sent back');
+  });
+
+  it('says, opened, which clause was accepted knowing it was not proven', async () => {
+    const qc = newClient();
+    qc.setQueryData(taskEvidenceQuery(TASK_ID).queryKey, [{
+      revision: '2',
+      evidence: { claim: 'Done.', gaps: ['A key was printed.'], gapClauses: [{ gap: 0, criterionClause: 'no secret in the output' }] },
+    }] as never);
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () => root.render(
+      <QueryClientProvider client={qc}><EvidenceDecisionReceipt decided={decided()} /></QueryClientProvider>,
+    ));
+    await act(async () => host.querySelector<HTMLButtonElement>('.decision-ask-toggle')!.click());
+    expect(host.textContent).toContain('Accepted knowing this was not proven: no secret in the output');
+    await act(async () => root.unmount());
+    host.remove();
   });
 
   it("labels a confirm's note as a note, not as a reason it was sent back", async () => {

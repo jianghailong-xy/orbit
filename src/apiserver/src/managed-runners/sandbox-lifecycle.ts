@@ -29,6 +29,7 @@ import {
   lockSandboxAccount,
   releaseSandboxCompute,
   releaseSandboxDisk,
+  sandboxAllowanceHold,
   SANDBOX_KEPT_CAP,
   SANDBOX_UNKEPT_WHERE,
   wakeSandbox,
@@ -49,8 +50,9 @@ import {
   WINDOWS_INIT,
 } from './managed-sandbox-pods';
 import { WINDOWS_DEFAULT_PROFILE, windowsCoresOf, windowsDefaultCores, windowsProfiles, type WindowsCores } from './windows-sandbox-profile';
-import { closeSandboxRun, openSandboxRun, recordSandboxEvent } from './sandbox-history';
+import { closeSandboxRun, openSandboxRun, recordSandboxEvent, wokenByOwner } from './sandbox-history';
 import { supervisorMounts, type SupervisorMount } from './sandbox-mount-records';
+import { previewMountWake, type PreviewMountPlace } from './preview-mounts';
 import { SandboxPreviews } from './sandbox-preview';
 import { deadlineOf, sandboxDeadlines, seedingDeadlineAfterProgress, spokenDuration, type SandboxDeadlines } from './sandbox-deadlines';
 import {
@@ -240,6 +242,8 @@ export interface SandboxCreateRequest {
   kind?: 'LINUX' | 'ANDROID' | 'WINDOWS' | 'MACOS';
   profile?: string;
   accountId: string;
+  /** Who started the run, copied onto ManagedSandboxRun.actorId (2433). */
+  runActorId?: string | null;
   createdBySessionId: string | null;
   /** Null: the owner's own terminal (S17). */
   runsForSessionId: string | null;
@@ -265,6 +269,8 @@ export interface SandboxCreateRequest {
 export interface SandboxWakeRequest {
   accountId: string;
   sandboxId: string;
+  /** Who woke the sandbox for this run, copied onto ManagedSandboxRun.actorId (2433). */
+  runActorId?: string | null;
   runsForSessionId: string | null;
   cpuMillis?: number;
   memoryMiB?: number;
@@ -302,7 +308,7 @@ export interface SandboxQueuePass {
 }
 
 /** The columns a sandbox has only while it is QUEUED, cleared when it leaves the queue. */
-const NOT_QUEUED = { queuedFrom: null, queuedAt: null, queueEmptyRefusedAt: null, queueCause: null } as const;
+const NOT_QUEUED = { queuedFrom: null, queuedAt: null, queueEmptyRefusedAt: null, queueCause: null, allowanceHold: null } as const;
 
 /** What the supervisor's `ctl status` says (T4, serve.go): its state, and every probe target a re-probe reached. */
 export interface SupervisorStatus {
@@ -362,6 +368,15 @@ export class SandboxLifecycle {
   onChange: (sandboxId: string) => void = () => undefined;
   /** Told when a sandbox became RUNNING or FAILED, ran out of memory, or stopped unasked: the sweep tells its session (§6). */
   onEvent: (row: ManagedSandbox, event: SandboxEvent) => void = () => undefined;
+  /** Told a runner whose list of previews' mounts changed, to be asked for a beat now (preview-mounts.ts). The module sets it. */
+  onPreviewMounts: (runnerId: string) => void = () => undefined;
+  /** Told a runner that a listed preview is in the first three minutes of waiting for its files, to wake it if asleep. */
+  onPreviewMountDemand: (runnerId: string) => void = () => undefined;
+  /**
+   * The events whose session could not be told, by sandbox, the newest only: the sweep tries each again (§6). In memory:
+   * an apiserver that ends takes them with it.
+   */
+  readonly untold = new Map<string, { event: SandboxEvent; since: Date }>();
   /** Off: the switch is off (§3), and no create or wake is accepted; stops and purges go on. */
   readonly enabled: boolean;
   /** The sandboxes' preview routes: exposed again on each run, and deleted with their sandbox. */
@@ -407,7 +422,9 @@ export class SandboxLifecycle {
     this.macs = options.macs ?? new MacHosts(profile.sandbox.macos);
     this.macs.onAnswer = (sandboxId) => this.onChange(sandboxId);
     this.keptLimit = options.keptLimit ?? SANDBOX_KEPT_CAP;
-    this.previews = new SandboxPreviews(prisma, kube, this.deploymentId, this.sandbox, options.previewsEnabled ?? false, this.log);
+    this.previews = new SandboxPreviews(prisma, kube, this.deploymentId, this.sandbox, options.previewsEnabled ?? false, this.log, () => this.now());
+    this.previews.sandboxesEnabled = this.enabled;
+    this.previews.onExposed = (sandboxId) => void this.previewMountChanged(sandboxId);
   }
 
   // ---- the calls -------------------------------------------------------------------------------------------------
@@ -464,6 +481,7 @@ export class SandboxLifecycle {
     const { created: row, recycled } = await createSandbox(this.prisma, {
       id,
       accountId: request.accountId,
+      runActorId: request.runActorId,
       createdBySessionId: request.createdBySessionId,
       runsForSessionId: request.runsForSessionId,
       createdByRunnerId: request.createdByRunnerId,
@@ -555,6 +573,7 @@ export class SandboxLifecycle {
     const row = await wakeSandbox(this.prisma, {
       accountId: request.accountId,
       sandboxId: request.sandboxId,
+      runActorId: request.runActorId,
       runsForSessionId: request.runsForSessionId,
       stateDeadlineAt: deadlineOf(this.deadlines, 'WAKING', now),
       cpuMillis: request.cpuMillis,
@@ -564,7 +583,41 @@ export class SandboxLifecycle {
       queue: { noRoom },
     }, sandboxSizes(this.sandbox));
     this.onChange(row.id);
+    void this.previewMountChanged(row.id);
     return row;
+  }
+
+  /** Where the previews that want their session's files are listed (preview-mounts.ts). */
+  get previewMounts(): PreviewMountPlace {
+    return { deploymentId: this.deploymentId, on: this.enabled && this.previews.on };
+  }
+
+  /**
+   * This sandbox's preview may be listed anew, or wait anew: its runner is asked for a beat now rather than at its next
+   * one, and woken if asleep while a wait is in its first three minutes. Nothing depends on it, so a failure is logged
+   * and the next beat or demand sweep brings it.
+   */
+  async previewMountChanged(sandboxId: string): Promise<void> {
+    try {
+      const wake = await previewMountWake(this.prisma, this.previewMounts, sandboxId, this.now());
+      if (wake) {
+        if (wake.wakeRunner) this.onPreviewMountDemand(wake.runnerId);
+        this.onPreviewMounts(wake.runnerId);
+      }
+    } catch (error) {
+      this.log.warn(`sandbox ${sandboxId}: its runner was not asked for a beat about its preview's files: ${(error as Error).message}`);
+    }
+  }
+
+  /**
+   * A standing mount reported in for this sandbox: tell its runner its wait is over, and start or restart a preview
+   * route that the report's transaction set to Starting. If this process dies first, the next sweep starts it.
+   */
+  async previewMountReported(sandboxId: string): Promise<void> {
+    await Promise.all([
+      this.previewMountChanged(sandboxId),
+      this.previews.startReady(sandboxId),
+    ]);
   }
 
   /**
@@ -1120,7 +1173,7 @@ export class SandboxLifecycle {
         stateDeadlineAt: seeding ? deadlineOf(this.deadlines, 'SEEDING', now) : null,
       });
       // The run its core-hours are metered from, at the size this run asked for: nothing is counted for a wait (§16.1).
-      if (started) await openSandboxRun(tx, row.id, row.cpu, now);
+      if (started) await openSandboxRun(tx, row.id, row.cpu, now, row.runActorId);
       // A request that waited for room has run: its waiting is over, and this is how long it was in all.
       if (started && row.queuedMs > 0) await recordSandboxEvent(tx, { sandboxId: row.id, kind: 'QUEUE_ENDED', queueOutcome: 'STARTED', waitedMs: row.queuedMs, at: now });
       return started;
@@ -1695,6 +1748,7 @@ export class SandboxLifecycle {
       stateDeadlineAt: deadlineOf(this.deadlines, from as DeadlineState, now, { imageBytes: row.imageSizeBytes }),
     });
     if (moved) this.onChange(row.id);
+    if (moved && from === 'WAKING') void this.previewMountChanged(row.id);
     return moved;
   }
 
@@ -1807,6 +1861,15 @@ export class SandboxLifecycle {
         where: { deploymentId: this.deploymentId, state: 'QUEUED' },
         orderBy: [{ requestedAt: 'asc' }, { id: 'asc' }],
       });
+      const accountIds = [...new Set(queued.map((row) => row.accountId))];
+      const teamAccounts = new Set(
+        accountIds.length === 0
+          ? []
+          : (await this.prisma.account.findMany({
+              where: { id: { in: accountIds }, kind: 'TEAM' },
+              select: { id: true },
+            })).map(({ id }) => id),
+      );
       // The skip (§16.2): what was not given room in this pass, by the kind of room it waits for.
       const waiting: Record<SandboxRoom | 'kvm', SandboxAsk[]> = { compute: [], volume: [], kvm: [] };
       let macsFull = false;
@@ -1816,6 +1879,13 @@ export class SandboxLifecycle {
         return macsConsoleLocked;
       };
       for (const row of [...queued.filter(({ kind }) => kind !== 'MACOS'), ...queued.filter(({ kind }) => kind === 'MACOS')]) {
+        if (row.allowanceHold !== null || teamAccounts.has(row.accountId)) {
+          if (!(await this.renewPassLease())) break;
+          if (await this.heldByAllowanceInQueue(row)) {
+            pass.tried.push(row.id);
+            continue;
+          }
+        }
         if (row.kind === 'MACOS') {
           if (await allMacsConsoleLocked()) {
             if (!(await this.renewPassLease())) break;
@@ -1882,6 +1952,35 @@ export class SandboxLifecycle {
       await this.clearPassLease(retryNow);
       void this.readiness?.afterQueuePass?.(gating);
     }
+  }
+
+  /**
+   * Re-checks a queued team sandbox against its team's and member's allowances under the account's lock (§8.1). While
+   * held, it stays QUEUED without blocking other accounts' sandboxes in `waiting`; once free, `allowanceHold` is cleared
+   * so its active slot is counted before the next queued sandbox of the same team is checked.
+   */
+  private async heldByAllowanceInQueue(row: ManagedSandbox): Promise<boolean> {
+    const now = this.now();
+    return inSandboxAccount(this.prisma, row.accountId, async (tx) => {
+      const fresh = await tx.managedSandbox.findFirst({ where: { id: row.id, state: 'QUEUED' } });
+      if (!fresh) return false;
+      const hold = await sandboxAllowanceHold(tx, {
+        accountId: fresh.accountId,
+        excludeSandboxId: fresh.id,
+        runActorId: fresh.runActorId,
+        at: now,
+      });
+      if (hold !== null) {
+        if (fresh.allowanceHold !== hold || fresh.queueCause !== 'QUOTA') {
+          await this.move(tx, fresh, { allowanceHold: hold, queueCause: 'QUOTA', queueEmptyRefusedAt: null });
+        }
+        return true;
+      }
+      if (fresh.allowanceHold !== null) {
+        await this.move(tx, fresh, { allowanceHold: null });
+      }
+      return false;
+    });
   }
 
   /**
@@ -2053,9 +2152,10 @@ export class SandboxLifecycle {
   private async tell(sandboxId: string, event: SandboxEvent): Promise<void> {
     try {
       const row = await this.prisma.managedSandbox.findUnique({ where: { id: sandboxId } });
-      if (row) this.onEvent(row, event);
+      if (row && !(await wokenByOwner(this.prisma, row))) this.onEvent(row, event);
     } catch (error) {
-      this.log.error(`sandbox ${sandboxId}: its ${event} notice was not sent: ${(error as Error).message}`);
+      this.untold.set(sandboxId, { event, since: this.now() });
+      this.log.error(`sandbox ${sandboxId}: its ${event} notice was not sent, tried again next minute: ${(error as Error).message}`);
     }
   }
 

@@ -29,6 +29,8 @@ import { windowName } from '../lib/modelPickerCopy';
 import {
   allOutOfBudget,
   canAddAccount,
+  canPauseAccount,
+  canPauseKey,
   canRemoveKey,
   canReplaceKey,
   canSignInAgain,
@@ -41,6 +43,7 @@ import {
   type SharedPool,
   type SharedPoolKey,
 } from '../lib/sharedPools';
+import { useManagesAccount, useTeam } from '../lib/accounts';
 import { useIsMobile } from '../lib/useMediaQuery';
 import { useToast } from '../lib/toast';
 import { CodexSignInModal } from './CodexSignIn';
@@ -73,8 +76,8 @@ function readFold(): Record<string, boolean> {
 
 const resolveT = (t?: Translator['t']): Translator['t'] => (typeof t === 'function' ? t : englishTranslator.t);
 
-/** Whether `pool` is drawn for one of the people its owner added rather than for its owner. */
-const readByMember = (pool: ProviderPool): boolean => !!pool.shared && !ownsPool(pool.shared);
+/** Whether `pool` is drawn for one of the people its owner added rather than for its owner. A team's is every member's. */
+const readByMember = (pool: ProviderPool): boolean => !!pool.shared && !pool.shared.team && !ownsPool(pool.shared);
 
 /** What a pool's members are to whoever reads it: to its owner, accounts — each ChatGPT account and API
  *  key of a Codex pool, each subscription of a Claude one — and to the people they added, what they can
@@ -190,11 +193,11 @@ const poolPauseEndpoint = (poolId: string, memberId: string) =>
 
 const quotaWindows = (member: PoolMember): PlanUsageDisplayRow[] => (member.planUsage ? currentPlanUsageRows(member.planUsage) : []);
 
-/** What pausing `member` takes, or null where this reader may not pause it. */
-function pauseOf(pool: ProviderPool, member: PoolMember): PauseTarget | null {
-  const permitted = !pool.shared || (member.login
-    ? canSignOutAccount(pool.shared, member.login)
-    : member.key && canRemoveKey(pool.shared, member.key));
+/** What pausing `member` takes, or null where this reader may not pause it. `manages`: the account's own pools are theirs to change. */
+function pauseOf(pool: ProviderPool, member: PoolMember, manages = true): PauseTarget | null {
+  const permitted = !pool.shared ? manages : (member.login
+    ? canPauseAccount(pool.shared, member.login)
+    : member.key && canPauseKey(pool.shared, member.key));
   if (!permitted) return null;
   return { shared: !!pool.shared && hasPeople(pool.shared), until: member.pausedUntil, endpoint: poolPauseEndpoint(pool.id, member.id),
     windows: quotaWindows(member) };
@@ -281,6 +284,7 @@ function MemberRow({
 }) {
   const { t, resolved } = useLocale();
   const navigate = useNavigate();
+  const manages = useManagesAccount();
   const now = usePauseClock(member.pausedUntil);
   const status = memberStatus({ ...member, pausedUntil: null }, now, refusal, t, resolved);
   const quota = memberQuota(member);
@@ -316,11 +320,11 @@ function MemberRow({
       </div>
       <PoolRowActions
         name={member.label}
-        pause={pauseOf(pool, member)}
+        pause={pauseOf(pool, member, manages)}
         recovery={
           // A refused key is final for the key, not for the account: a new one is the way back, and
           // it is pasted on the provider's own page.
-          member.state === 'REFUSED' && (
+          manages && member.state === 'REFUSED' && (
             <Button size="small" onClick={() => navigate(`/settings/providers/keys/${encodeId(member.id)}`)}>
               {t('settings.poolReaddKey')}
             </Button>
@@ -430,7 +434,7 @@ function KeyRow({
       </div>
       <PoolRowActions
         name={key.label}
-        pause={canRemoveKey(pool, key) ? { shared: hasPeople(pool), until: member.pausedUntil, endpoint: poolPauseEndpoint(pool.id, member.id), windows: quotaWindows(member) } : null}
+        pause={canPauseKey(pool, key) ? { shared: hasPeople(pool), until: member.pausedUntil, endpoint: poolPauseEndpoint(pool.id, member.id), windows: quotaWindows(member) } : null}
         recovery={
           replace && (
             <Button size="small" variant="primary" onClick={() => replace(key)}>
@@ -626,6 +630,7 @@ export function PoolMembers({
   const { t, segments } = useLocale();
   const [only] = pool.members;
   const { shared } = pool;
+  const team = useTeam();
   const login = isLoginPool(pool);
   const tagged = !!shared && ownsPool(shared) && hasPeople(shared);
   // Whose account a row is and what this reader may do to it: the pool's people carry both (their `you`
@@ -650,7 +655,9 @@ export function PoolMembers({
       {pool.members.length === 0 &&
         (login ? (
           <div className="pool-note">
-            {!shared || canAddAccount(shared) ? t('settings.poolNoAccountYetYou') : t('settings.poolNoAccountYetOwner')}
+            {shared?.team
+              ? `Nothing in it yet. No session can start on this pool until somebody in ${team?.name ?? 'the team'} adds an API key or signs in with ChatGPT.`
+              : !shared || canAddAccount(shared) ? t('settings.poolNoAccountYetYou') : t('settings.poolNoAccountYetOwner')}
           </div>
         ) : (
           <div className="pool-note">
@@ -710,7 +717,7 @@ function PoolCard({
   usePauseClock(pool.members.flatMap((member) => accountIsPaused(member.pausedUntil) ? [member.pausedUntil!] : []).sort()[0]);
   const { shared } = pool;
   const member = readByMember(pool);
-  const people = !!shared && hasPeople(shared);
+  const people = !!shared && (hasPeople(shared) || !!shared.team);
   return (
     <div className={`re-card pool-card${collapsed ? ' collapsed' : ''}`} data-pool={pool.id}>
       {/* As a runner card's head: a press anywhere on it — the space after the name, the gauge —
@@ -969,8 +976,11 @@ export function NewPoolModal({ rows, onClose }: { rows: ProviderRow[]; onClose: 
   const message = useToast();
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const team = useTeam();
   const [engine, setEngine] = useState<'claude' | 'codex'>('codex');
-  const [who, setWho] = useState<'me' | 'people'>('me');
+  // A team's pool is its members', all of them: there is nobody to choose.
+  const [chosen, setWho] = useState<'me' | 'people'>('me');
+  const who = team ? 'team' : chosen;
   // Untouched, the name follows the engine and who it is for.
   const [label, setLabel] = useState<string | null>(null);
   const name = label ?? (engine === 'claude' ? t('settings.poolDefaultClaudeName') : who === 'me' ? t('settings.poolDefaultCodexMeName') : t('settings.poolDefaultCodexSharedName'));
@@ -1074,17 +1084,24 @@ export function NewPoolModal({ rows, onClose }: { rows: ProviderRow[]; onClose: 
           ]}
         />
         <div className="np-field-h">
-          {t('settings.poolEngineHint')}
+          {team
+            ? 'A Codex pool runs on the ChatGPT accounts and OpenAI API keys its members add. A Claude pool is made of the team’s Anthropic API keys.'
+            : t('settings.poolEngineHint')}
         </div>
       </div>
       <label className="np-field">
         <span className="np-field-l">{t('settings.name')}</span>
         <Input value={name} onChange={(e) => setLabel(e.target.value)} maxLength={60} />
       </label>
-      {engine === 'codex' ? (
+      {engine === 'codex' && team ? (
         <div className="np-field">
           <span className="np-field-l">{t('settings.poolWhoCanUseIt')}</span>
-          <RadioGroup<'me' | 'people'> name="new-pool-who" aria-label={t('settings.poolWhoCanUseIt')} value={who} onValueChange={setWho}>
+          <div className="np-field-h">Everyone in {team.name}. Each member can add an API key or a ChatGPT account of their own once the pool exists.</div>
+        </div>
+      ) : engine === 'codex' ? (
+        <div className="np-field">
+          <span className="np-field-l">{t('settings.poolWhoCanUseIt')}</span>
+          <RadioGroup<'me' | 'people'> name="new-pool-who" aria-label={t('settings.poolWhoCanUseIt')} value={chosen} onValueChange={setWho}>
             <Radio value="me">{t('settings.poolJustMe')}</Radio>
             <Radio value="people">{t('settings.poolMeAndPeople')}</Radio>
           </RadioGroup>

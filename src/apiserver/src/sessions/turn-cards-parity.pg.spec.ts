@@ -511,14 +511,14 @@ test('a waiting turn is listed with the cards its echo is stored with, in both v
     } as never);
     await finish(filed.reviewer, handed.turnId);
     const ahead = await ownerSays(filed.reviewer, 'the owner goes first');
-    const decided = await ownerConfirmationDoor.decide({ userId: ownerId } as never, filed.taskId, undefined, {
+    const decided = await ownerConfirmationDoor.decide({ ownerId: ownerId, actorId: ownerId } as never, filed.taskId, undefined, {
       decision: 'CONFIRM', requestId, reviewRecordId: recorded.recordId, answers: [{ key: 'n1', option: 0 }],
     } as never);
     const told = await turnKeyed(filed.reviewer, OWNER_CONFIRMATION_ANSWERS_TURN_KEY_PREFIX);
     const queued = (await sessions.listQueuedTurns(ownerId, filed.reviewer)).find((row) => row.turnId === told.id);
     assert.deepEqual(queued?.confirmationAnswers, {
       decisionId: decided.id, taskId: filed.taskId, title: 'the parity task the owner answers for',
-      decidedAt: queued?.confirmationAnswers?.decidedAt,
+      decidedAt: queued?.confirmationAnswers?.decidedAt, decidedById: ownerId,
       answers: [{ key: 'n1', question: 'Ship it behind the flag?', choice: 'Behind the flag', text: null, notShown: false }],
     });
     await assertSameCards('confirmationAnswers', filed.reviewer, told.id, { ahead, listedWhileHanded: true });
@@ -586,7 +586,7 @@ test('a waiting turn is listed with the cards its echo is stored with, in both v
     const queued = (await sessions.listQueuedTurns(ownerId, work.run)).find((row) => row.turnId === told.turnId);
     assert.deepEqual(queued?.evidenceSendBack, {
       decisionId: decision.id, taskId: work.taskId, title: 'the parity evidence sent back', revision: '1',
-      note: 'show the count before and after', by: 'SESSION', bySessionId: work.dispatcher,
+      note: 'show the count before and after', by: 'SESSION', decidedById: null, bySessionId: work.dispatcher,
       byTitle: 'files: the parity evidence sent back',
     });
     await assertSameCards('evidenceSendBack', work.run, told.turnId, { ahead, listedWhileHanded: true });

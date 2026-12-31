@@ -14,6 +14,7 @@ function harness(overrides: Record<string, unknown> = {}, capabilities = [SESSIO
   const session = {
     id: SESSION_ID,
     ownerId: OWNER_ID,
+    requestedById: OWNER_ID,
     status: RunStatus.AWAITING_INPUT,
     cancelRequestedAt: null,
     isolationStatus: 'worktree',

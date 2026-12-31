@@ -9,6 +9,7 @@
     "start": "node dist/main.js",
     "start:dev": "npm run build && { tsc -p tsconfig.json --watch --preserveWatchOutput & TSC=$!; trap \"kill $TSC 2>/dev/null\" EXIT INT TERM; node --watch dist/main.js; }",
     "start:wiki-worker": "node dist/wiki-worker/main.js",
+    "postinstall": "node -e \"if (require('fs').existsSync('prisma/schema.prisma')) require('child_process').execSync('prisma generate', { stdio: 'inherit' })\"",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
@@ -19,6 +20,7 @@
     "ops:wiki-platform-knowledge": "node dist/wiki/wiki-platform-knowledge.cli.js",
     "ops:wiki-restructure": "node dist/wiki/wiki-restructure.cli.js",
     "ops:wiki-isolation-cleanup": "node dist/wiki/wiki-isolation-cleanup.cli.js",
+    "pretest": "rm -rf build",
     "test": "bash ../../scripts/apiserver-test-compile.sh tsc -p tsconfig.test.json && SPECS=$(ls build/*/*.spec.js | grep -v '\\.pg\\.spec\\.js$') && node --test --test-timeout=300000 $SPECS",
     "test:gateway-cli": "tsc -p tsconfig.test.json && node --test --test-concurrency=1 --test-reporter=spec build/providers/anthropic-gateway-cli.e2e.js"
   },

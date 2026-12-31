@@ -43,7 +43,7 @@ function heartbeatWorld(options: { maxConcurrent: number; concurrencyCap?: numbe
   const prisma = {
     runner: {
       update: async () => ({ ...row }),
-      findUnique: async () => ({ ...row, owner: { disabledAt: null } }),
+      findUnique: async () => ({ ...row, owner: { user: { disabledAt: null } } }),
     },
     runnerPresence: { upsert: async () => ({}) },
     session: { findMany: async () => [], updateMany: async () => ({ count: 0 }) },

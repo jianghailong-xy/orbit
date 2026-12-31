@@ -8,7 +8,7 @@ import type { WakeAuthorization, WakeAuthorizer } from './coordinator-wake.servi
 import type { MechanicalAction } from './mechanical-disposition';
 import { criterionKeyOf } from './project-acceptance';
 import {
-  LANDING_SERVING_WORK_SELECT, criterionLanding, landingBranchesFor, readLandingJobsByTask,
+  LANDING_SERVING_WORK_SELECT, LIVE_BINDING_WHERE, criterionLanding, landingBranchesFor, readLandingJobsByTask,
 } from './project-criterion-landing';
 
 /** The project disappeared between the committed criterion read and the wake's authorization. */
@@ -146,7 +146,7 @@ export class CriterionUnlandedProducer {
       // Which branches each project's receipts count on: its own binding, and the legacy pair for
       // a project that has none. One statement for all of them.
       this.prisma.projectCodebase.findMany({
-        where: { projectId: { in: ids }, slot: 'primary' },
+        where: { projectId: { in: ids }, ...LIVE_BINDING_WHERE },
         select: { projectId: true, upstreamRef: true, integrationRef: true },
       }),
     ]);
