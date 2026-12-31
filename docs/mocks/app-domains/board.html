@@ -63,7 +63,7 @@ h1{font-size:25px;line-height:33px;margin:0 0 4px}.lead{color:#5b6270;margin:0 0
 <div><span class="tag">5 Live, and the app still has the old address</span><div class="panel"><div class="sec">ADDRESS &amp; ACCESS</div>
 <div class="r"><span class="g u">https://app.example.com ↗</span><span class="bg ok">Live</span><span class="b">Copy</span></div>
 <div class="r"><span class="g u">p-3000-99bb…f594.orbitd.app ↗</span><span class="m">Still works</span></div>
-<div class="r"><span>Only you can open it</span><span class="b">Make it public</span></div>
+<div class="r"><span>Public until you turn it off</span><span class="sw on"></span></div>
 <div class="box w"><b>AUTH_URL still uses the old address</b><div class="m">web · https://p-3000-99bb…f594.orbitd.app<br>→ https://app.example.com</div>
 <div>Sign-in may fail at app.example.com until this changes. The app restarts and is offline for about a minute.</div>
 <div class="m">If people sign in with Google or GitHub, add the new address there first. Orbit cannot see inside secrets or addresses built into the app’s files.</div><div><span class="b p">Update and restart</span></div></div></div>
@@ -72,18 +72,21 @@ h1{font-size:25px;line-height:33px;margin:0 0 4px}.lead{color:#5b6270;margin:0 0
 <div><span class="tag">6 Later: the record broke</span><div class="panel"><div class="sec">ADDRESS &amp; ACCESS</div>
 <div class="r"><span class="g u">https://p-3000-99bb…f594.orbitd.app ↗</span><span class="b">Copy</span></div>
 <div class="r"><span>Public until you turn it off</span><span class="sw on"></span></div>
-<div class="box w"><div class="r"><b>app.example.com</b><span class="bg w">DNS changed</span></div><div>It stopped pointing to this app on 4 Jan. It no longer opens the app.</div><div><span class="b">Use it again</span> <span class="b d">Remove</span></div></div></div>
-<p class="cap">The owner is told once. The name does not come back by itself: the next owner of an expired domain must not get the app.</p></div>
+<div class="box w"><div class="r"><b>app.example.com</b><span class="bg w">DNS changed</span></div><div>It stopped pointing to this app on 4 Jan. No record was found.</div><div><span class="b">Show record</span> <span class="b">Check now</span> <span class="b d">Remove</span></div></div></div>
+<p class="cap">The owner is told once, and the Orbit address still opens the app. If the record comes back, so does the domain.</p></div>
 </div></section>
 
 <section class="board" id="b3">
 <h1>What an agent asks, and what a visitor sees</h1>
 <p class="lead">Most owners will say “put this app on app.example.com”.</p>
 <div class="grid">
-<div><span class="tag">The card in a conversation</span><div class="panel"><div class="t" style="font-size:15px">Add app.example.com to wikids?</div><div>The app also opens at this name once its DNS points here. Who can open the app does not change: only you.</div><div class="r" style="justify-content:flex-end"><span class="b">Decline</span><span class="b p">Add domain</span></div></div>
+<div><span class="tag">The card in a conversation</span><div class="panel"><div class="t" style="font-size:15px">Add app.example.com to wikids?</div><div>The app also opens at this name once its DNS points here. The app is private now, and the name opens it only once you make it public.</div><div class="r" style="justify-content:flex-end"><span class="b">Decline</span><span class="b p">Add domain</span></div></div>
 <p class="cap">The agent gets the record back, and adds it itself if it can edit the owner’s DNS.</p></div>
-<div><span class="tag">Visitor: the app is stopped</span><div class="br"><div class="bar">https://app.example.com</div><div class="pg"><b>This site is not available right now</b><span class="m">Please try again later.</span></div></div><p class="cap">No Orbit words or links on somebody else’s domain.</p></div>
-<div><span class="tag">The app is private</span><div class="br"><div class="bar">https://orbitd.io</div><div class="pg"><b>Sign in to Orbit</b><span class="m">app.example.com is private.</span></div></div>
-<div class="br" style="margin-top:14px"><div class="bar">https://orbitd.io</div><div class="pg"><b>Open app.example.com?</b><span class="m">Orbit signs you in to your app at this address.</span><span><span class="b p">Open</span></span></div></div><p class="cap">A visitor sees the first. The signed-in owner sees the second, once in 8 hours, on a custom name only.</p></div>
+<div><span class="tag">Visitor: the app is stopped or private</span><div class="br"><div class="bar">https://app.example.com</div><div class="pg"><b>This site is not available right now</b><span class="m">Please try again later.</span></div></div><p class="cap">No Orbit words or links on somebody else’s domain.</p></div>
+<div><span class="tag">Owner: the app is private</span><div class="panel"><div class="sec">ADDRESS &amp; ACCESS</div>
+<div class="r"><span class="g u">https://p-3000-99bb…f594.orbitd.app ↗</span><span class="b">Copy</span></div>
+<div class="r"><span>Only you, signed in to Orbit</span><span class="sw"></span></div>
+<div class="box"><div class="r"><b>app.example.com</b><span class="bg i">Ready</span></div><div>The app is private, so app.example.com shows that it is not available. Open it at the Orbit address.</div><div><span class="b p">Make it public</span></div></div></div>
+<p class="cap">Orbit’s sign-in never runs on a custom name: whoever controls its DNS could take the sign-in.</p></div>
 </div></section>
 </body></html>
