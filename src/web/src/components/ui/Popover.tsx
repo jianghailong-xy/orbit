@@ -4,7 +4,9 @@ import { OverlayScope } from './Overlay';
 import { calloutArrowStyle, useFloating, useWholePixelOffsets, type FloatingProps } from './Floating';
 import './Floating.css';
 
-export interface PopoverProps extends FloatingProps {
+export interface PopoverProps extends Omit<FloatingProps, 'returnFocus'> {
+  /** Where focus goes when it closes, in place of the rule below; a function is told what closed it ('' is code). */
+  returnFocus?: FloatingProps['returnFocus'] | ((closeType: string) => boolean);
   trigger: ReactElement;
   title: ReactNode;
   children: ReactNode;

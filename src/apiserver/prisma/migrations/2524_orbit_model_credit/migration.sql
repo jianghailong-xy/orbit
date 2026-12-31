@@ -1,4 +1,4 @@
--- 2522 — Orbit models: the free credit, and what pays for each request (docs/orbit-models-design.md §6.1, §6.4).
+-- 2524 — Orbit models: the free credit, and what pays for each request (docs/orbit-models-design.md §6.1, §6.4).
 --
 -- WHAT IT ADDS
 -- ============

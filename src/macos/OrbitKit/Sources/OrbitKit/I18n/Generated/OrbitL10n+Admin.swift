@@ -42,10 +42,7 @@ extension OrbitL10n {
         public static let helpFeedbackRemoved = "admin.helpFeedbackRemoved"
         public static let navUserFeedback = "admin.navUserFeedback"
         public static let navGroupSupport = "admin.navGroupSupport"
-        public static let userFeedbackDesc = "admin.userFeedbackDesc"
         public static let userFeedbackLoadError = "admin.userFeedbackLoadError"
-        public static let userFeedbackAll = "admin.userFeedbackAll"
-        public static let userFeedbackStatusAria = "admin.userFeedbackStatusAria"
         public static let userFeedbackEmpty = "admin.userFeedbackEmpty"
         public static let userFeedbackImages = "admin.userFeedbackImages"
         public static let userFeedbackTaskLine = "admin.userFeedbackTaskLine"
@@ -580,21 +577,25 @@ extension OrbitL10n {
         public static let usersNoDingTalkApp = "admin.usersNoDingTalkApp"
         public static let usersRemoveDingTalkTitle = "admin.usersRemoveDingTalkTitle"
         public static let usersRemoveDingTalkDesc = "admin.usersRemoveDingTalkDesc"
-        public static let userFeedbackUpdates = "admin.userFeedbackUpdates"
         public static let userFeedbackUpdatesNone = "admin.userFeedbackUpdatesNone"
         public static let userFeedbackUpdateStatusAria = "admin.userFeedbackUpdateStatusAria"
         public static let userFeedbackUpdateAria = "admin.userFeedbackUpdateAria"
         public static let userFeedbackUpdatePlaceholder = "admin.userFeedbackUpdatePlaceholder"
         public static let userFeedbackUpdateHint = "admin.userFeedbackUpdateHint"
+        public static let userFeedbackStatusError = "admin.userFeedbackStatusError"
         public static let userFeedbackSendUpdate = "admin.userFeedbackSendUpdate"
         public static let userFeedbackUpdateSent = "admin.userFeedbackUpdateSent"
         public static let userFeedbackUpdateError = "admin.userFeedbackUpdateError"
         public static let userFeedbackYourAgent = "admin.userFeedbackYourAgent"
-        public static let userFeedbackRead = "admin.userFeedbackRead"
-        public static let userFeedbackUnread = "admin.userFeedbackUnread"
         public static let userFeedbackDeleteUpdate = "admin.userFeedbackDeleteUpdate"
         public static let userFeedbackDeleteUpdateBody = "admin.userFeedbackDeleteUpdateBody"
         public static let userFeedbackDeleteUpdateError = "admin.userFeedbackDeleteUpdateError"
+        public static let userFeedbackDiscussion = "admin.userFeedbackDiscussion"
+        public static let userFeedbackSender = "admin.userFeedbackSender"
+        public static let userFeedbackFrom = "admin.userFeedbackFrom"
+        public static let userFeedbackNewReply = "admin.userFeedbackNewReply"
+        public static let userFeedbackSeen = "admin.userFeedbackSeen"
+        public static let userFeedbackNotSeen = "admin.userFeedbackNotSeen"
         public static let orbitModelsDesc = "admin.orbitModelsDesc"
         public static let orbitModelsLoadError = "admin.orbitModelsLoadError"
         public static let orbitModelsEmpty = "admin.orbitModelsEmpty"
@@ -607,7 +608,7 @@ extension OrbitL10n {
     }
 
     static let adminEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 603)
+        var m = [String: [Node]](minimumCapacity: 604)
         fillAdminEn0(&m)
         fillAdminEn1(&m)
         fillAdminEn2(&m)
@@ -660,10 +661,7 @@ extension OrbitL10n {
         m["admin.helpFeedbackRemoved"] = [.arg("slug"), .text(" (removed)")]
         m["admin.navUserFeedback"] = [.text("User feedback")]
         m["admin.navGroupSupport"] = [.text("Support")]
-        m["admin.userFeedbackDesc"] = [.text("Bug reports and feature requests people sent from the assistant.")]
         m["admin.userFeedbackLoadError"] = [.text("Couldn’t load the feedback: "), .arg("error")]
-        m["admin.userFeedbackAll"] = [.text("All")]
-        m["admin.userFeedbackStatusAria"] = [.text("Filter by status")]
         m["admin.userFeedbackEmpty"] = [.text("Nothing here.")]
         m["admin.userFeedbackImages"] = [.plural("count", ["one": [.arg("count"), .text(" screenshot")], "other": [.arg("count"), .text(" screenshots")]])]
         m["admin.userFeedbackTaskLine"] = [.text("Task: "), .arg("title")]
@@ -719,12 +717,12 @@ extension OrbitL10n {
         m["admin.signInRedirectCopied"] = [.text("Redirect URI copied")]
         m["admin.signInRedirectCopyError"] = [.text("Couldn't copy the redirect URI")]
         m["admin.signInCopyManualHint"] = [.text("Select it and copy it by hand.")]
-    }
-
-    private static func fillAdminEn1(_ m: inout [String: [Node]]) {
         m["admin.signInGoogleTitle"] = [.text("Google sign-in")]
         m["admin.signInAllowGoogle"] = [.text("Allow signing in with Google")]
         m["admin.signInAllowGoogleDesc"] = [.text("The login page offers Continue with Google, on the web and in the apps.")]
+    }
+
+    private static func fillAdminEn1(_ m: inout [String: [Node]]) {
         m["admin.signInClientId"] = [.text("Client ID")]
         m["admin.signInClientIdDesc"] = [.text("From the OAuth client in the Google Cloud console.")]
         m["admin.signInClientSecret"] = [.text("Client secret")]
@@ -822,12 +820,12 @@ extension OrbitL10n {
         m["admin.modelTiersAdaptiveOffNotice"] = [.text("Adaptive tiers is off. Orbit isn’t judging runs; routing uses the table as it stands.")]
         m["admin.modelTiersSwitchEnabledTitle"] = [.text("Adaptive tiers")]
         m["admin.modelTiersSwitchEnabledDesc"] = [.text("Judges each model by how its first runs go and changes this table. Off: nothing is judged or drawn, and routing uses the table as it stands.")]
-    }
-
-    private static func fillAdminEn2(_ m: inout [String: [Node]]) {
         m["admin.modelTiersSwitchEnabledOn"] = [.text("Orbit judges runs again at its next daily check.")]
         m["admin.modelTiersSwitchEnabledOff"] = [.text("Routing uses the table as it stands.")]
         m["admin.modelTiersSwitchTrialsTitle"] = [.text("Tier trials")]
+    }
+
+    private static func fillAdminEn2(_ m: inout [String: [Node]]) {
         m["admin.modelTiersSwitchTrialsDesc"] = [.text("Tries a model one tier above its top on 1 in 10 eligible tasks of that tier.")]
         m["admin.modelTiersSwitchTrialsOn"] = [.text("Orbit may try a model one tier above its top again.")]
         m["admin.modelTiersSwitchTrialsOff"] = [.text("No new trial runs. What the evidence already supports is still applied.")]
@@ -925,12 +923,12 @@ extension OrbitL10n {
         m["admin.modelTiersRunsStillOpen"] = [.plural("count", ["one": [.text("1 run still open")], "other": [.arg("count"), .text(" runs still open")]])]
         m["admin.modelTiersQueuePos"] = [.arg("pos"), .text(" in tier "), .arg("size"), .text("’s queue")]
         m["admin.modelTiersQueuePosOf"] = [.arg("pos"), .text(" of "), .arg("total"), .text(" in tier "), .arg("size"), .text("’s queue")]
-    }
-
-    private static func fillAdminEn3(_ m: inout [String: [Node]]) {
         m["admin.modelTiersAgainst"] = [.text("against "), .arg("pct"), .text(" for the other tier "), .arg("size"), .text(" models ("), .arg("passes"), .text(" of "), .arg("samples"), .text(")")]
         m["admin.modelTiersOfCount"] = [.arg("a"), .text(" of "), .arg("b")]
         m["admin.modelTiersStandingWorseSay"] = [.text("Below the other tier "), .arg("size"), .text(" models: "), .arg("passes"), .text(" of "), .arg("samples"), .text(" first runs passed")]
+    }
+
+    private static func fillAdminEn3(_ m: inout [String: [Node]]) {
         m["admin.modelTiersNotInQueue"] = [.text("not in the queue")]
         m["admin.modelTiersStandingShareSay"] = [.text("Holds its own: "), .arg("passes"), .text(" of "), .arg("samples"), .text(" first runs passed")]
         m["admin.modelTiersInShareSince"] = [.text("in the share "), .arg("since")]
@@ -1028,12 +1026,12 @@ extension OrbitL10n {
         m["admin.modelTiersSrcEscalate"] = [.text("escalation")]
         m["admin.modelTiersSrcUnknown"] = [.text("tier source not recorded")]
         m["admin.modelTiersNumThisModelTrial"] = [.text("This model, trial runs")]
-    }
-
-    private static func fillAdminEn4(_ m: inout [String: [Node]]) {
         m["admin.modelTiersNumThisModel"] = [.text("This model")]
         m["admin.modelTiersNumControlArm"] = [.text("Control arm")]
         m["admin.modelTiersNumOtherModels"] = [.text("Other tier "), .arg("tier"), .text(" models")]
+    }
+
+    private static func fillAdminEn4(_ m: inout [String: [Node]]) {
         m["admin.modelTiersNumDifference"] = [.text("Difference")]
         m["admin.modelTiersNumPoints"] = [.arg("points"), .text(" points")]
         m["admin.modelTiersNumBounds"] = [.text(" · one-sided "), .arg("level"), .text(" % bounds "), .arg("lower"), .text(" to "), .arg("upper")]
@@ -1131,12 +1129,12 @@ extension OrbitL10n {
         m["admin.usersColSandboxMonth"] = [.text("Sandbox ("), .arg("month"), .text(")")]
         m["admin.usersSandboxTooltip"] = [.arg("hours"), .text(" in "), .arg("month")]
         m["admin.usersSandboxAriaFor"] = [.text("Sandbox usage… for "), .arg("email")]
-    }
-
-    private static func fillAdminEn5(_ m: inout [String: [Node]]) {
         m["admin.usersSandboxCoreH"] = [.arg("hours"), .text(" core-h")]
         m["admin.usersColLastActive"] = [.text("Last active")]
         m["admin.usersColCreated"] = [.text("Created")]
+    }
+
+    private static func fillAdminEn5(_ m: inout [String: [Node]]) {
         m["admin.usersCreateButton"] = [.text("Create")]
         m["admin.usersFieldEmail"] = [.text("Email")]
         m["admin.usersFieldName"] = [.text("Name")]
@@ -1213,37 +1211,41 @@ extension OrbitL10n {
         m["admin.usersNoDingTalkApp"] = [.text("This account has no DingTalk app.")]
         m["admin.usersRemoveDingTalkTitle"] = [.text("Remove the DingTalk app of "), .arg("email"), .text("?")]
         m["admin.usersRemoveDingTalkDesc"] = [.text("Orbit disconnects the DingTalk app this account connected and forgets its Client ID, Client Secret and owner. The app itself stays in DingTalk's developer console, and they can connect it again.")]
-        m["admin.userFeedbackUpdates"] = [.text("Updates to "), .arg("name")]
         m["admin.userFeedbackUpdatesNone"] = [.text("None yet.")]
         m["admin.userFeedbackUpdateStatusAria"] = [.text("Status")]
-        m["admin.userFeedbackUpdateAria"] = [.text("Update to the sender")]
-        m["admin.userFeedbackUpdatePlaceholder"] = [.text("Write an update…")]
-        m["admin.userFeedbackUpdateHint"] = [.arg("name"), .text(" sees the status and every update.")]
-        m["admin.userFeedbackSendUpdate"] = [.text("Send update")]
-        m["admin.userFeedbackUpdateSent"] = [.text("Update sent")]
+        m["admin.userFeedbackUpdateAria"] = [.text("Reply to the sender")]
+        m["admin.userFeedbackUpdatePlaceholder"] = [.text("Reply to "), .arg("name"), .text("…")]
+        m["admin.userFeedbackUpdateHint"] = [.arg("name"), .text(" sees it and can reply.")]
+        m["admin.userFeedbackStatusError"] = [.text("Couldn’t change the status")]
+        m["admin.userFeedbackSendUpdate"] = [.text("Reply")]
+        m["admin.userFeedbackUpdateSent"] = [.text("Reply sent")]
         m["admin.userFeedbackUpdateError"] = [.text("Couldn’t send it")]
         m["admin.userFeedbackYourAgent"] = [.text("Your agent")]
-        m["admin.userFeedbackRead"] = [.text("Read")]
-        m["admin.userFeedbackUnread"] = [.text("Not read yet")]
-        m["admin.userFeedbackDeleteUpdate"] = [.text("Delete this update")]
+        m["admin.userFeedbackDeleteUpdate"] = [.text("Delete this message")]
         m["admin.userFeedbackDeleteUpdateBody"] = [.arg("name"), .text(" no longer sees it. The status stays as it is.")]
         m["admin.userFeedbackDeleteUpdateError"] = [.text("Couldn’t delete it")]
+        m["admin.userFeedbackDiscussion"] = [.text("Discussion")]
+        m["admin.userFeedbackSender"] = [.text("Sender")]
+        m["admin.userFeedbackFrom"] = [.text("from")]
+        m["admin.userFeedbackNewReply"] = [.text("New reply")]
+        m["admin.userFeedbackSeen"] = [.arg("name"), .text(" has read up to here")]
+        m["admin.userFeedbackNotSeen"] = [.arg("name"), .text(" hasn’t read it yet")]
         m["admin.orbitModelsDesc"] = [.text("Daily recorded charges and DeepSeek costs for Orbit models, grouped by UTC day.")]
         m["admin.orbitModelsLoadError"] = [.text("Couldn’t load Orbit models usage: "), .arg("error")]
         m["admin.orbitModelsEmpty"] = [.text("No settled Orbit models requests yet.")]
         m["admin.orbitModelsColDay"] = [.text("Day (UTC)")]
         m["admin.orbitModelsColRequests"] = [.text("Requests")]
-        m["admin.orbitModelsColCharged"] = [.text("Charged")]
     }
 
     private static func fillAdminEn6(_ m: inout [String: [Node]]) {
+        m["admin.orbitModelsColCharged"] = [.text("Charged")]
         m["admin.orbitModelsColDeepSeekCost"] = [.text("DeepSeek cost (USD)")]
         m["admin.orbitModelsPeakCount"] = [.arg("count"), .text(" ("), .arg("peak"), .text(" peak)")]
         m["admin.orbitModelsFootNote"] = [.text("People pay DeepSeek's off-peak rate at all hours; peak hours cost Orbit twice as much. DeepSeek's API reports only current remaining balance (GET /user/balance), not daily spend, so no automated 2% comparison job runs.")]
     }
 
     static let adminZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 603)
+        var m = [String: [Node]](minimumCapacity: 604)
         fillAdminZhHans0(&m)
         fillAdminZhHans1(&m)
         fillAdminZhHans2(&m)
@@ -1296,10 +1298,7 @@ extension OrbitL10n {
         m["admin.helpFeedbackRemoved"] = [.arg("slug"), .text("（已移除）")]
         m["admin.navUserFeedback"] = [.text("用户反馈")]
         m["admin.navGroupSupport"] = [.text("支持")]
-        m["admin.userFeedbackDesc"] = [.text("用户通过助手发送的问题报告和功能建议。")]
         m["admin.userFeedbackLoadError"] = [.text("无法加载反馈："), .arg("error")]
-        m["admin.userFeedbackAll"] = [.text("全部")]
-        m["admin.userFeedbackStatusAria"] = [.text("按状态筛选")]
         m["admin.userFeedbackEmpty"] = [.text("这里没有反馈。")]
         m["admin.userFeedbackImages"] = [.plural("count", ["one": [.arg("count"), .text(" 张截图")], "other": [.arg("count"), .text(" 张截图")]])]
         m["admin.userFeedbackTaskLine"] = [.text("任务："), .arg("title")]
@@ -1355,12 +1354,12 @@ extension OrbitL10n {
         m["admin.signInRedirectCopied"] = [.text("已复制回调地址")]
         m["admin.signInRedirectCopyError"] = [.text("无法复制回调地址")]
         m["admin.signInCopyManualHint"] = [.text("请选中并手动复制。")]
-    }
-
-    private static func fillAdminZhHans1(_ m: inout [String: [Node]]) {
         m["admin.signInGoogleTitle"] = [.text("Google 登录")]
         m["admin.signInAllowGoogle"] = [.text("允许使用 Google 登录")]
         m["admin.signInAllowGoogleDesc"] = [.text("网页端和应用客户端的登录页将显示“使用 Google 继续”。")]
+    }
+
+    private static func fillAdminZhHans1(_ m: inout [String: [Node]]) {
         m["admin.signInClientId"] = [.text("客户端 ID")]
         m["admin.signInClientIdDesc"] = [.text("来自 Google Cloud 控制台中的 OAuth 客户端。")]
         m["admin.signInClientSecret"] = [.text("客户端密钥")]
@@ -1458,12 +1457,12 @@ extension OrbitL10n {
         m["admin.modelTiersAdaptiveOffNotice"] = [.text("自适应分级已关闭。Orbit 不会评估运行结果，路由将直接按当前分级表执行。")]
         m["admin.modelTiersSwitchEnabledTitle"] = [.text("自适应分级")]
         m["admin.modelTiersSwitchEnabledDesc"] = [.text("根据各模型的首次运行表现进行评估并调整此表。关闭后不进行评估与标注，路由直接沿用当前表格。")]
-    }
-
-    private static func fillAdminZhHans2(_ m: inout [String: [Node]]) {
         m["admin.modelTiersSwitchEnabledOn"] = [.text("Orbit 将在下次每日检查时恢复评估。")]
         m["admin.modelTiersSwitchEnabledOff"] = [.text("路由将直接按当前分级表执行。")]
         m["admin.modelTiersSwitchTrialsTitle"] = [.text("升档试用")]
+    }
+
+    private static func fillAdminZhHans2(_ m: inout [String: [Node]]) {
         m["admin.modelTiersSwitchTrialsDesc"] = [.text("对符合条件的任务按十分之一比例，尝试让模型承担高一档的任务。")]
         m["admin.modelTiersSwitchTrialsOn"] = [.text("Orbit 将恢复高一档的升档试用。")]
         m["admin.modelTiersSwitchTrialsOff"] = [.text("不再发起新的试用运行；已有充分证据支持的调整仍会生效。")]
@@ -1561,12 +1560,12 @@ extension OrbitL10n {
         m["admin.modelTiersRunsStillOpen"] = [.plural("count", ["one": [.text("1 次运行仍在进行")], "other": [.arg("count"), .text(" 次运行仍在进行")]])]
         m["admin.modelTiersQueuePos"] = [.arg("size"), .text(" 档队列第 "), .arg("pos"), .text(" 位")]
         m["admin.modelTiersQueuePosOf"] = [.arg("size"), .text(" 档队列第 "), .arg("pos"), .text(" / "), .arg("total"), .text(" 位")]
-    }
-
-    private static func fillAdminZhHans3(_ m: inout [String: [Node]]) {
         m["admin.modelTiersAgainst"] = [.text("对比同档其他 "), .arg("size"), .text(" 模型的 "), .arg("pct"), .text("（"), .arg("passes"), .text(" / "), .arg("samples"), .text("）")]
         m["admin.modelTiersOfCount"] = [.arg("a"), .text(" / "), .arg("b")]
         m["admin.modelTiersStandingWorseSay"] = [.text("弱于其他 "), .arg("size"), .text(" 档模型："), .arg("passes"), .text(" / "), .arg("samples"), .text(" 次首次运行通过")]
+    }
+
+    private static func fillAdminZhHans3(_ m: inout [String: [Node]]) {
         m["admin.modelTiersNotInQueue"] = [.text("不在探索队列中")]
         m["admin.modelTiersStandingShareSay"] = [.text("表现达标："), .arg("passes"), .text(" / "), .arg("samples"), .text(" 次首次运行通过")]
         m["admin.modelTiersInShareSince"] = [.text("自 "), .arg("since"), .text(" 保持达标")]
@@ -1664,12 +1663,12 @@ extension OrbitL10n {
         m["admin.modelTiersSrcEscalate"] = [.text("失败升级")]
         m["admin.modelTiersSrcUnknown"] = [.text("未记录分级来源")]
         m["admin.modelTiersNumThisModelTrial"] = [.text("此模型（试用运行）")]
-    }
-
-    private static func fillAdminZhHans4(_ m: inout [String: [Node]]) {
         m["admin.modelTiersNumThisModel"] = [.text("此模型")]
         m["admin.modelTiersNumControlArm"] = [.text("对照组")]
         m["admin.modelTiersNumOtherModels"] = [.text("其他 "), .arg("tier"), .text(" 档模型")]
+    }
+
+    private static func fillAdminZhHans4(_ m: inout [String: [Node]]) {
         m["admin.modelTiersNumDifference"] = [.text("差值")]
         m["admin.modelTiersNumPoints"] = [.arg("points"), .text(" 个百分点")]
         m["admin.modelTiersNumBounds"] = [.text(" · 单侧 "), .arg("level"), .text("% 置信区间 "), .arg("lower"), .text(" 至 "), .arg("upper")]
@@ -1767,12 +1766,12 @@ extension OrbitL10n {
         m["admin.usersColSandboxMonth"] = [.text("沙箱（"), .arg("month"), .text("）")]
         m["admin.usersSandboxTooltip"] = [.arg("month"), .text(" 共 "), .arg("hours")]
         m["admin.usersSandboxAriaFor"] = [.arg("email"), .text(" 的沙箱用量…")]
-    }
-
-    private static func fillAdminZhHans5(_ m: inout [String: [Node]]) {
         m["admin.usersSandboxCoreH"] = [.arg("hours"), .text(" 核时")]
         m["admin.usersColLastActive"] = [.text("最近活跃")]
         m["admin.usersColCreated"] = [.text("创建时间")]
+    }
+
+    private static func fillAdminZhHans5(_ m: inout [String: [Node]]) {
         m["admin.usersCreateButton"] = [.text("创建")]
         m["admin.usersFieldEmail"] = [.text("邮箱")]
         m["admin.usersFieldName"] = [.text("姓名")]
@@ -1849,30 +1848,34 @@ extension OrbitL10n {
         m["admin.usersNoDingTalkApp"] = [.text("此账号未连接钉钉应用。")]
         m["admin.usersRemoveDingTalkTitle"] = [.text("要移除 "), .arg("email"), .text(" 的钉钉应用吗？")]
         m["admin.usersRemoveDingTalkDesc"] = [.text("Orbit 将断开此账号连接的钉钉应用，并清除其 Client ID、Client Secret 及所有者信息。该应用本身仍保留在钉钉开发者后台，之后仍可重新连接。")]
-        m["admin.userFeedbackUpdates"] = [.text("发给 "), .arg("name"), .text(" 的进展")]
         m["admin.userFeedbackUpdatesNone"] = [.text("还没有。")]
         m["admin.userFeedbackUpdateStatusAria"] = [.text("状态")]
-        m["admin.userFeedbackUpdateAria"] = [.text("发给提交人的进展")]
-        m["admin.userFeedbackUpdatePlaceholder"] = [.text("写一条进展…")]
-        m["admin.userFeedbackUpdateHint"] = [.arg("name"), .text(" 会看到状态和每条进展。")]
-        m["admin.userFeedbackSendUpdate"] = [.text("发送进展")]
-        m["admin.userFeedbackUpdateSent"] = [.text("进展已发送")]
+        m["admin.userFeedbackUpdateAria"] = [.text("回复提交人")]
+        m["admin.userFeedbackUpdatePlaceholder"] = [.text("回复 "), .arg("name"), .text("…")]
+        m["admin.userFeedbackUpdateHint"] = [.arg("name"), .text(" 会看到，也可以回复。")]
+        m["admin.userFeedbackStatusError"] = [.text("状态修改失败")]
+        m["admin.userFeedbackSendUpdate"] = [.text("回复")]
+        m["admin.userFeedbackUpdateSent"] = [.text("回复已发送")]
         m["admin.userFeedbackUpdateError"] = [.text("发送失败")]
         m["admin.userFeedbackYourAgent"] = [.text("你的智能体")]
-        m["admin.userFeedbackRead"] = [.text("已读")]
-        m["admin.userFeedbackUnread"] = [.text("未读")]
-        m["admin.userFeedbackDeleteUpdate"] = [.text("删除这条进展")]
+        m["admin.userFeedbackDeleteUpdate"] = [.text("删除这条消息")]
         m["admin.userFeedbackDeleteUpdateBody"] = [.arg("name"), .text(" 将不再看到它。状态保持不变。")]
         m["admin.userFeedbackDeleteUpdateError"] = [.text("删除失败")]
+        m["admin.userFeedbackDiscussion"] = [.text("讨论")]
+        m["admin.userFeedbackSender"] = [.text("提交人")]
+        m["admin.userFeedbackFrom"] = [.text("来自")]
+        m["admin.userFeedbackNewReply"] = [.text("新回复")]
+        m["admin.userFeedbackSeen"] = [.arg("name"), .text(" 看到这里")]
+        m["admin.userFeedbackNotSeen"] = [.arg("name"), .text(" 还没看")]
         m["admin.orbitModelsDesc"] = [.text("Orbit 模型按 UTC 日期统计的已记录收费与 DeepSeek 成本。")]
         m["admin.orbitModelsLoadError"] = [.text("无法加载 Orbit 模型用量："), .arg("error")]
         m["admin.orbitModelsEmpty"] = [.text("暂无已结算的 Orbit 模型请求。")]
         m["admin.orbitModelsColDay"] = [.text("日期（UTC）")]
         m["admin.orbitModelsColRequests"] = [.text("请求数")]
-        m["admin.orbitModelsColCharged"] = [.text("收费")]
     }
 
     private static func fillAdminZhHans6(_ m: inout [String: [Node]]) {
+        m["admin.orbitModelsColCharged"] = [.text("收费")]
         m["admin.orbitModelsColDeepSeekCost"] = [.text("DeepSeek 成本（USD）")]
         m["admin.orbitModelsPeakCount"] = [.arg("count"), .text("（"), .arg("peak"), .text(" 高峰）")]
         m["admin.orbitModelsFootNote"] = [.text("用户全天按 DeepSeek 错峰价计费，高峰时段 Orbit 承担两倍成本。DeepSeek API 仅向 API 密钥返回当前剩余余额（GET /user/balance），不提供每日支出，因此不运行自动 2% 对账任务。")]

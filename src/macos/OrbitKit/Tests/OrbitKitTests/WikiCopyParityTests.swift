@@ -652,7 +652,7 @@ final class WikiCopyParityTests: XCTestCase {
                    in: Self.lib)
         assertSays(web, "return spaces.data !== undefined ? spaces.data !== null : spaces.isError;", in: Self.lib)
         let sidebar = try source(Self.sidebar)
-        assertSays(sidebar, "const topItems = TOP.filter((t) => (t.key !== 'wiki' || wikiShown(wikiSpaces)) && (t.key !== 'drive' || drive.enabled));",
+        assertSays(sidebar, "...TOP.filter((t) => (t.key !== 'wiki' || wikiShown(wikiSpaces)) && (t.key !== 'drive' || drive.enabled)),",
                    in: Self.sidebar)
         let page = try source(Self.page)
         assertSays(page, "<WikiEmpty>{currentTranslator().t('wiki.disabledNote')}</WikiEmpty>", in: Self.page)

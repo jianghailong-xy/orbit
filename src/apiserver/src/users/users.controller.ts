@@ -37,6 +37,7 @@ import { changedByOf, mergePreferences, recordDefaultPermissionModeChange, withC
 import { translationAvailable, translationUnavailableUntil } from '../sessions/translation';
 import { promptOptimizerAvailable } from '../sessions/prompt-optimizer';
 import { SandboxControl } from '../managed-runners/sandbox-control';
+import { billingEnabled } from '../accounts/billing-switch';
 import { Reads } from '../auth/owner-actor-reads.decorator';
 import { TeamRole } from '../auth/team-role';
 import { MANAGED_RUNNER_PREVIEW_GATE, type ManagedRunnerPreviewGate } from '../managed-runners/managed-runner-preview-gate';
@@ -131,6 +132,7 @@ export class UsersController {
       else if (mark.helpAskId) changedByGuide[key] = { askId: mark.helpAskId, at: mark.at, from: mark.from };
     }
     // Whether this server has sandboxes at all: Settings › Sandboxes is a page only where it does.
+    // Whether it bills: Settings › Billing is a page only where it does (docs/account-balance-design.md §6.6).
     // Whether it serves preview routes: the previews list is drawn only while it does.
     // `orbitModelsAvailable` is omitted while ORBIT_MODELS_ENABLED is off so /users/me keeps its exact shape.
     return {
@@ -138,6 +140,7 @@ export class UsersController {
       sandboxesAvailable: this.sandboxes?.available === true,
       previewsAvailable: this.previews?.enabled === true,
       servicesAvailable: this.servicesGate?.enabled === true,
+      ...(billingEnabled() && { billingAvailable: true }),
       ...(orbitModelsEnabled() ? { orbitModelsAvailable: true } : {}),
       changedBy,
       changedByGuide,

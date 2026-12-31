@@ -129,6 +129,18 @@ final class SandboxesSettingsTests: XCTestCase {
         XCTAssertEqual(AccountSandboxes.accountDiskLine(cancelled), "10 GB disk")
         XCTAssertEqual(AccountSandboxes.failureLine(failed), "Failed: the unpack Pod ended (exit 1, Error). The sandbox's disk is 10 GiB")
         XCTAssertEqual(AccountSandboxes.stateLine(stopped), "Stopped: its time ran out")
+        let planStopped = AccountSandbox(id: "pl", state: "STOPPED", imageRef: stopped.imageRef, createdAt: stopped.createdAt, stopReason: "PLAN_LIMIT")
+        let unstartedStopped = AccountSandbox(id: "pns", kind: "WINDOWS", state: "PURGED", imageRef: stopped.imageRef, createdAt: stopped.createdAt, stopReason: "PLAN_NOT_STARTED")
+        let androidPlanStopped = AccountSandbox(id: "apa", kind: "ANDROID", state: "PURGED", imageRef: stopped.imageRef, createdAt: stopped.createdAt, stopReason: "PLAN_LIMIT")
+        let unknownStopped = AccountSandbox(id: "unk", state: "STOPPED", imageRef: stopped.imageRef, createdAt: stopped.createdAt, stopReason: "SOMETHING_NEW")
+        XCTAssertEqual(AccountSandboxes.stateLine(planStopped), "Stopped: no core-hours left")
+        XCTAssertEqual(AccountSandboxes.stateLine(unstartedStopped), "Stopped: the plan has not started · Files deleted")
+        XCTAssertEqual(AccountSandboxes.stateLine(androidPlanStopped), "Stopped: no core-hours left · Device discarded")
+        XCTAssertEqual(AccountSandboxes.stateLine(unknownStopped), "Stopped: SOMETHING_NEW")
+        XCTAssertEqual(AccountSandboxes.historyLine(SandboxEvent(id: "e-pl", kind: "STOPPED", at: "2026-12-04T00:00:00Z", stopReason: "PLAN_LIMIT")),
+                       "Stopped: no core-hours left")
+        XCTAssertEqual(AccountSandboxes.historyLine(SandboxEvent(id: "e-pns", kind: "STOPPED", at: "2026-12-04T00:00:00Z", stopReason: "PLAN_NOT_STARTED")),
+                       "Stopped: the plan has not started")
         XCTAssertEqual(AccountSandboxes.accountDiskLine(purged), "10 GB disk")
         XCTAssertEqual(AccountSandboxes.deletedLine(purged, timeZone: TimeZone(secondsFromGMT: 0)!),
                        "Deleted on Nov 14, 2026: 30 days after its last stop")

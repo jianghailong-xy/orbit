@@ -127,6 +127,7 @@ const FEISHU_EVENT_KIND_KEYS: Readonly<Record<string, MessageKey>> = {
   'project-orphan': 'server.feishuEventProjectOrphan',
   'held-message': 'server.feishuEventHeldMessage',
   'landing-awaiting-owner': 'server.feishuEventLandingAwaitingOwner',
+  'landing-hold': 'server.feishuEventLandingHold',
   schedule: 'server.feishuEventSchedule',
   condition: 'server.feishuEventCondition',
 };
@@ -177,6 +178,24 @@ export function renderFeishuTerminalCard(alert: FeishuAlert, ctx: FeishuCardCont
   return fitted(alert, ctx, outcome);
 }
 
+/**
+ * An approval card in place of the one sent for a session its reader no longer sees (docs/team-design.md §7.1): laid out
+ * as a settled card, with `line` where the outcome goes and nothing of the session, nor why. `ctx.openUrl` is the app's.
+ */
+export function renderFeishuWithheldCard(ctx: FeishuCardContext, line: string): FeishuCard {
+  const { t } = uiTranslator(ctx.locale ?? 'en');
+  const title = t('server.feishuWithheldCardTitle');
+  return {
+    schema: '2.0',
+    config: { update_multi: true, summary: { content: `${title} · ${line}` } },
+    header: { title: plain(title), subtitle: plain(''), template: 'grey' },
+    body: {
+      direction: 'vertical',
+      elements: [text(line), ...(ctx.showOrbit ? [{ tag: 'markdown', content: `[${t('server.feishuOpenInOrbit')}](${ctx.openUrl})` }] : [])],
+    },
+  };
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -218,9 +237,10 @@ export const CONNECT_GROUP_BODY =
   'Choose the workspace, the permission mode, who in this group can start sessions, and the limits. '
   + 'Nothing runs from this group until you confirm.';
 
-/** `Connect <group name>`, or `Connect this group` when Feishu gave no name. */
-export function connectGroupTitle(chatName: string | null, locale: UiLanguage = 'en'): string {
+/** `Connect <group name>`, or `Connect this group` when Feishu gave no name. A group that follows a session is connected already. */
+export function connectGroupTitle(chatName: string | null, locale: UiLanguage = 'en', follows = false): string {
   const { t } = uiTranslator(locale);
+  if (follows) return chatName ? t('server.feishuFollowGroupNamedTitle', { chatName }) : t('server.feishuFollowGroupTitle');
   return chatName ? t('server.feishuConnectGroupNamedTitle', { chatName }) : t('server.feishuConnectGroupTitle');
 }
 
@@ -229,9 +249,11 @@ export function renderConnectGroupCard(
   confirmUrl: string,
   ttlMinutes: number,
   locale: UiLanguage = 'en',
+  /** The group follows one session (§8.5): only who may instruct it is chosen. */
+  follows = false,
 ): FeishuCard {
   const { t } = uiTranslator(locale);
-  const title = connectGroupTitle(chatName, locale);
+  const title = connectGroupTitle(chatName, locale, follows);
   return {
     schema: '2.0',
     config: { update_multi: true, summary: { content: title } },
@@ -239,7 +261,7 @@ export function renderConnectGroupCard(
     body: {
       direction: 'vertical',
       elements: [
-        text(t('server.feishuConnectGroupBody')),
+        text(t(follows ? 'server.feishuFollowGroupBody' : 'server.feishuConnectGroupBody')),
         note(t('server.feishuConnectGroupExpiry', { minutes: ttlMinutes })),
         row([{ tag: 'button', text: plain(t('server.feishuConnectGroupButton')), type: 'primary', behaviors: [{ type: 'open_url', default_url: confirmUrl }] }]),
       ],

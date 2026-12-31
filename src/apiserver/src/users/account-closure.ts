@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { APPLE, AppleSignInClient } from '../auth/apple-sign-in';
+import { endBilling } from '../accounts/billing-ledger';
 import { refuseLastTeamOwner } from '../accounts/last-team-owner';
 import { PushService } from '../push/push.service';
 import { handoverMemberWork } from '../auth/work-people';
@@ -105,6 +106,7 @@ export class AccountClosure {
         });
       }
       await refuseLastTeamOwner(tx, userId);
+      await endBilling(tx, userId, new Date());
       const sealed = await tx.userIdentity.findMany({
         where: { userId, provider: APPLE, refreshTokenEnc: { not: null } },
         select: { refreshTokenEnc: true },
@@ -152,6 +154,7 @@ export class AccountClosure {
       await tx.orbitModelToken.deleteMany({ where: { userId } });
       // Their address, on the invitations they accepted and the ones still waiting for them.
       await tx.accountInvite.deleteMany({ where: { OR: [{ acceptedById: userId }, { email: held[0].email.toLowerCase() }] } });
+      await tx.accountJoinRequest.deleteMany({ where: { userId } });
       await tx.activity.create({
         data: { actorId: userId, type: ACCOUNT_CLOSED_ACTIVITY, payload: { purgeDays: ACCOUNT_PURGE_DAYS }, credentialKind: 'LOGIN' },
       });

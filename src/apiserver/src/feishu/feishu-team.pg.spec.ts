@@ -14,6 +14,7 @@
  *   (4) the default workspace chosen in Feishu is the member's own, and the app's stays the admins';
  *   (5) a session a member starts is asked for by them and answers to them, and their reply is theirs; another member's
  *       private session is not there for them, in a reply, a click or `status`, and is once it is shared;
+ *  (5a) a session made private takes its content off the card another member was sent for it, without a click;
  *  (5b) the message held while a member chooses a default workspace starts as theirs, with its file, and only on their own
  *       click; a file they reply with and a thread they start on the bot's own message are turns of theirs; a thread does
  *       not go on with a session they no longer see;
@@ -305,7 +306,10 @@ test('Feishu in a team: an open_id acts as the member it maps to, and as nobody 
     for (const [uiLanguage, content] of [['zh-Hans', '已在 Orbit 中处理。'], ['en', 'Already answered in Orbit.']]) {
       await db.user.update({ where: { id: mina.id }, data: { preferences: { uiLanguage } } });
       const hidden = await click(mina.openId, theirs.messageId, theirs.allow);
-      assert.deepEqual(hidden, { toast: { type: 'info', content } }, `a hidden session, ${uiLanguage}`);
+      assert.deepEqual(hidden.toast, { type: 'info', content }, `a hidden session, ${uiLanguage}`);
+      // Its card is drawn again with nothing of the session on it (push/feishu-card-hidden.pg.spec.ts says what it does hold).
+      assert.equal(hidden.card?.type, 'raw');
+      assert.doesNotMatch(JSON.stringify(hidden.card), /Deploy the docs|Rotate the keys|Bash|"ls"|"button"|approval\.allow|\/sessions\//);
       assert.deepEqual((await click(mina.openId, answered.messageId, answered.allow)).toast, hidden.toast, `an answered one, ${uiLanguage}`);
     }
     await db.user.update({ where: { id: mina.id }, data: { preferences: {} } });
@@ -317,6 +321,25 @@ test('Feishu in a team: an open_id acts as the member it maps to, and as nobody 
     assert.match(JSON.stringify((await say(max.openId, 'status')).replies), /Rotate the keys/);
     assert.deepEqual(await reply(theirs.messageId), []);
     assert.deepEqual((await messagesIn(theirs.sessionId)).at(-1), ['And the import one', mina.id]);
+  });
+
+  await t.test('(5a) making a session private draws the card another member was sent for it bare, without a click', async () => {
+    // Mina's turn is running in Max's shared session, so its permission prompt waits on Mina.
+    const asked = await asking(max);
+    const turn = await db.conversationTurn.create({
+      data: { sessionId: asked.sessionId, seq: 1, clientTurnId: randomUUID(), content: 'go on', sentById: mina.id, status: 'IN_FLIGHT', deliveredAt: new Date(), leaseDeadlineAt: new Date(Date.now() + 3_600_000) },
+    });
+    await db.approval.update({ where: { id: asked.approvalId }, data: { turnId: turn.id } });
+    await db.session.update({ where: { id: asked.sessionId }, data: { visibility: 'TEAM' } });
+    await db.feishuMessage.updateMany({ where: { messageId: asked.messageId }, data: { receiveId: mina.openId, chatId: p2p(mina.openId) } });
+    const drawn = () => fake.messages.filter((m) => m.method === 'PATCH' && m.path === `/open-apis/im/v1/messages/${asked.messageId}`)
+      .map((m) => (m.body as { content: string }).content);
+    assert.deepEqual(drawn(), []);
+    const made = await api(max, 'PATCH', `/account/work/session/${asked.sessionId}/visibility`, { visibility: 'PRIVATE' });
+    assert.equal(made.status, 200, made.text);
+    await until('the card drawn again', () => drawn().length > 0);
+    assert.doesNotMatch(drawn()[0]!, /Deploy the docs|Bash|"ls"|"button"|approval\.allow|\/sessions\//);
+    assert.deepEqual(await decisionOf(asked.approvalId), PENDING);
   });
 
   /** The files of a session, each with the account it is kept under and who sent the turn it goes with. */
@@ -401,6 +424,23 @@ test('Feishu in a team: an open_id acts as the member it maps to, and as nobody 
     await db.session.update({ where: { id: theirs.id }, data: { requestedById: mina.id, responsibleId: mina.id, visibility: 'PRIVATE' } });
     assert.match(textOf(await say(max.openId, 'Still there?', { group: true, root: asks.messageId }))[0], /^此话题未关联到任何会话/);
     assert.deepEqual(await lastTurnOf(theirs.id), ['And this', max.id]);
+  });
+
+  await t.test('(6b) /switch reaches only a session its sender sees, and in a group is an ADMIN\'s', async () => {
+    const { sessionId } = await asking(mina);
+    const words = `/switch https://orbit.example/sessions/${sessionId}`;
+    const route = () => db.feishuChatRoute.findFirstOrThrow({ where: { appId: X.appId } });
+    const before = await route();
+    assert.equal((await db.session.findUniqueOrThrow({ where: { id: sessionId } })).visibility, 'PRIVATE');
+    assert.deepEqual(textOf(await say(max.openId, words)), ['没有切换：找不到此链接对应的会话。']);
+    assert.match(textOf(await say(mina.openId, words))[0], /^Deploy the docs\n\n/);
+    assert.match(textOf(await say(mina.openId, words, { group: true }))[0], /^没有切换：只有机器人的所有者/);
+    assert.deepEqual(textOf(await say(adam.openId, words, { group: true })), ['没有切换：找不到此链接对应的会话。']);
+    assert.deepEqual(await route(), before);
+    await db.session.update({ where: { id: sessionId }, data: { visibility: 'TEAM' } });
+    await tell(adam.openId, words, { group: true });
+    const after = await route();
+    assert.deepEqual([after.sessionId, after.allowedOpenIds], [sessionId, [adam.openId]]);
   });
 
   await t.test('(7) someone who left the team or became a VIEWER is nobody from their next message on', async () => {

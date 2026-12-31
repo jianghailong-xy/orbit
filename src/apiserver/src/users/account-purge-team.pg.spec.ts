@@ -84,7 +84,7 @@ const THEIRS = ['account_member', 'device_enrollment', 'dingtalk_setup_session',
 
 /** The columns of the team's rows that name the person through a foreign key, and are NULL afterwards. */
 const CLEARED = [
-  'account_invite.invited_by_id', 'account_member.added_by_id', 'conversation_turn.sent_by_id', 'project.requested_by_id',
+  'account_invite.invited_by_id', 'account_join_link.created_by_id', 'account_member.added_by_id', 'conversation_turn.sent_by_id', 'project.requested_by_id',
   'schedule.requested_by_id', 'session.creator_id', 'session.requested_by_id', 'task.requested_by_id',
 ];
 

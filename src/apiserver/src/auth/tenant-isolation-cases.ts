@@ -150,6 +150,7 @@ export interface Tenant {
   teamMemberId: string;
   /** An invitation to the account that nobody has answered. */
   teamInviteId: string;
+  joinRequestId: string;
   /** A team the person is a member of, which is not the account: one they can add a runner of their own to. */
   joinedTeamId: string;
   sharedPoolKeyId: string;
@@ -194,6 +195,7 @@ export interface Tenant {
   userFeedbackId: string;
   userFeedbackImageId: string;
   userFeedbackUpdateId: string;
+  userFeedbackReplyId: string;
   adminProviderId: string;
   /**
    * The account's drive (docs/drive-technical-design.md §4.1): a folder, a file in it with a replaced
@@ -366,6 +368,14 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'PATCH /admin/users/:id/drive-quota': { request: (of) => ({ params: { id: of.adminSubjectId }, body: { mode: 'DEFAULT' } }) },
   'PATCH /admin/teams/:id/seats': { request: (of) => ({ params: { id: of.joinedTeamId }, body: { seats: null } }) },
   'PATCH /admin/teams/:id/drive-quota': { request: (of) => ({ params: { id: of.joinedTeamId }, body: { mode: 'DEFAULT' } }) },
+  // An account's plan (docs/account-balance-design.md §3): the administrator starts one for the team the caller joined, sets
+  // its cap and then ends it.
+  'POST /admin/accounts/:id/plan': { request: (of) => ({ params: { id: of.joinedTeamId }, body: { plan: 'TEAM', seats: 1, currency: 'USD' } }) },
+  'DELETE /admin/accounts/:id/plan': { request: (of) => ({ params: { id: of.joinedTeamId } }) },
+  'PUT /admin/accounts/:id/spend-cap': { request: (of) => ({ params: { id: of.joinedTeamId }, body: { spendCap: 0 } }) },
+  // And an amount given to it is taken back.
+  'POST /admin/accounts/:id/grants': { request: (of) => ({ params: { id: of.joinedTeamId }, body: { amount: 5, currency: 'USD', reason: 'the census' } }) },
+  'POST /admin/accounts/:id/adjustments': { request: (of) => ({ params: { id: of.joinedTeamId }, body: { amount: -5, currency: 'USD', reason: 'the census' } }) },
   // The subject is enabled, and an administrator besides it is too: the administrator disables it.
   'PATCH /admin/users/:id/disabled': { request: (of) => ({ params: { id: of.adminSubjectId }, body: { disabled: true } }) },
   // The subject has no Google account linked: the administrator is answered its sign-in methods as they are.
@@ -403,6 +413,7 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
     request: (of) => ({ params: { id: of.userFeedbackId, attachmentId: of.userFeedbackImageId } }),
   },
   'POST /admin/user-feedback/:id/updates': { request: (of) => ({ params: { id: of.userFeedbackId }, body: { status: 'planned', note: 'the census' } }) },
+  'POST /admin/user-feedback/:id/updates/:updateId/read': { request: (of) => ({ params: { id: of.userFeedbackId, updateId: of.userFeedbackReplyId } }) },
   'DELETE /admin/user-feedback/:id/updates/:updateId': { request: (of) => ({ params: { id: of.userFeedbackId, updateId: of.userFeedbackUpdateId } }) },
   'PUT /admin/user-feedback/:id/sessions/:sessionId': { request: (of) => ({ params: { id: of.userFeedbackId, sessionId: of.sessionId } }) },
   'PATCH /admin/providers/:id': { request: (of) => ({ params: { id: of.adminProviderId }, body: { label: 'renamed by the census' } }) },
@@ -738,6 +749,8 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   },
 
   // ── a team's members and invitations ─────────────────────────────────────────────────────────
+  'POST /account/join-requests/:id/approve': { request: (of) => ({ params: { id: of.joinRequestId }, body: { role: 'VIEWER' } }) },
+  'POST /account/join-requests/:id/decline': { request: (of) => ({ params: { id: of.joinRequestId } }) },
   'DELETE /account/invites/:id': { request: (of) => ({ params: { id: of.teamInviteId } }) },
   'PATCH /account/members/:userId': { request: (of) => ({ params: { userId: of.teamMemberId }, body: { role: 'VIEWER' } }) },
   'PUT /account/members/:userId/cap': { request: (of) => ({ params: { userId: of.teamMemberId }, body: { sandboxCoreHoursCap: null } }) },
@@ -897,6 +910,8 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'POST /sessions/:id/interrupt': { request: (of) => ({ params: { id: of.sessionId }, body: {} }) },
   'POST /sessions/:id/end': { request: (of) => ({ params: { id: of.sessionId } }) },
   'POST /sessions/:id/merge': { request: (of) => ({ params: { id: of.sessionId }, body: {} }) },
+  'POST /sessions/:id/queued-merge/cancel': { request: (of) => ({ params: { id: of.sessionId } }) },
+  'POST /sessions/:id/queued-merge/include-newer': { request: (of) => ({ params: { id: of.sessionId } }) },
   'POST /sessions/:id/merge-repair': { request: (of) => ({ params: { id: of.sessionId }, body: {} }) },
   'GET /sessions/:id/merge-receipts': { request: (of) => ({ params: { id: of.sessionId } }) },
   'POST /sessions/:id/merge-receipts': {
@@ -1157,15 +1172,18 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
 export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
   'POST /owner-requests/:id/apply-account-settings': 'Checks the id under the current account and account-settings scope before applying, then checks the admin role (owner-requests/owner-requests.service.ts:1312).',
 
-  'POST /account/work/task/:id/move-in': 'The source must be the person’s personal account and the destination must be a team they belong to. (accounts/accounts.service.ts:339)',
+  'POST /account/work/task/:id/move-in': 'The source must be the person’s personal account and the destination must be a team they belong to. (accounts/accounts.service.ts:515)',
   'GET /account/pools/:id/move-in': "The pool must be the person's own and the account a team they are an admin of; anything else is 404 or 409 (accounts/pool-move.ts:30); team-pools.pg.spec.ts sends them.",
   'POST /account/pools/:id/move-in': "The pool is locked as the GET reads it, by (id, the person), under the lock of a team they are an admin of (accounts/pool-move.ts:30); team-pools.pg.spec.ts sends another person's.",
-  'POST /account/work/task/:id/move-out': 'Only the responsible member can request a move of a task in this team. (accounts/accounts.service.ts:367)',
-  'POST /account/move-requests/:id/approve': 'An admin of the account approves a pending request scoped to that account. (accounts/accounts.service.ts:389)',
-  'POST /account/move-requests/:id/decline': 'An admin of the account declines a pending request scoped to that account. (accounts/accounts.service.ts:389)',
+  'POST /account/work/task/:id/move-out': 'Only the responsible member can request a move of a task in this team. (accounts/accounts.service.ts:595)',
+  'POST /account/move-requests/:id/approve': 'An admin of the account approves a pending request scoped to that account. (accounts/accounts.service.ts:567)',
+  'POST /account/move-requests/:id/decline': 'An admin of the account declines a pending request scoped to that account. (accounts/accounts.service.ts:567)',
 
-  'PATCH /account/members/:userId/visibility-default': 'Only the signed-in member may change their own default, under the current account membership lock. (accounts/accounts.service.ts:265)',
-  'PATCH /account/work/:kind/:id/visibility': 'The work lookup is scoped to the account and the responsible person alone may change it. (accounts/accounts.service.ts:311)',
+  'POST /accounts/invites/:id/accept': "Only the account with the invited address takes it up; anybody else's id is the 404 of none (accounts/accounts.service.ts:361); team-accounts.pg.spec.ts sends another person's.",
+  'DELETE /accounts/join/:id': "The request is found by (id, the person who asked) (accounts/team-join.service.ts:154); team-accounts.pg.spec.ts sends another person's.",
+
+  'PATCH /account/members/:userId/visibility-default': 'Only the signed-in member may change their own default, under the current account membership lock. (accounts/accounts.service.ts:438)',
+  'PATCH /account/work/:kind/:id/visibility': 'The work lookup is scoped to the account and the responsible person alone may change it. (accounts/accounts.service.ts:491)',
 
   'GET /runners/:id/worktree-reclaim':
     'the runner is read by (id, ownerId), so another account\'s machine is the 404 of one that names nothing before any operation is read (runners/runners.service.ts:1564); worktree-reclaim.spec.ts also checks foreign-owner reads',
@@ -1272,6 +1290,12 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     'the counter update matches both the Ask id and the person asking, so another person\'s Ask matches no row and answers 404 with nothing counted (help/help-ask.ts:527, :530); help-ask-stage0.spec.ts sends it as another account',
   'POST /help/ask/:id/admin':
     'the Ask is read by (id, the person asking) before the admin is looked up or the task made, so another person\'s Ask answers 404 and no task is made or Ask marked sent (help/help-ask.ts:554, :510); help-ask.pg.spec.ts "another account" sends it and counts both',
+  'GET /help/ask/:id/share':
+    'the Ask is read by (id, the person asking) before its link or counts, so another person\'s Ask answers 404 (share-links/share-links.service.ts:253, :727); share-links-ask.pg.spec.ts sends it as another account',
+  'PUT /help/ask/:id/share':
+    'the Ask is read by (id, the person asking) before anything is written, so another person\'s Ask answers 404 with no link made (share-links/share-links.service.ts:285, :727); share-links-ask.pg.spec.ts sends it as another account',
+  'DELETE /help/ask/:id/share':
+    'the Ask is read by (id, the person asking) before anything is written, so another person\'s Ask answers 404 and its link stays open (share-links/share-links.service.ts:373, :727); share-links-ask.pg.spec.ts sends it as another account',
   // ── The guide's machine checks (docs/guide-in-ask-design.md §4.4): an Ask and a collection, which the fixture has none of ──
   'POST /help/ask/:id/checks':
     'the Ask is read by (id, the person asking) and the machine by (id, the caller\'s account) before anything is written or asked of a machine, so another person\'s Ask or another account\'s machine answers 404 (help/help-ask-probes.ts:268, :215); help-ask-probes.pg.spec.ts section 2 sends it as another account, on its own machine and on the owner\'s, and counts no collection',
@@ -1285,9 +1309,13 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
   'POST /help/ask/:id/actions/:actionId/dismiss':
     'the card is read by (id, the person asking, the Ask) and declined by one UPDATE keyed the same, so another person\'s answers 404 and stays as it was (help/help-ask-actions.ts:291, :367); help-ask-actions.pg.spec.ts section 2 presses it as another account',
   'POST /help/ask/:id/feedback/:feedbackId':
-    'the Ask is read by (id, the person asking) before anything else and the card is looked for only in that Ask, so another person\'s Ask or card answers 404 with no row written (help/help-ask-feedback.ts:189); help-ask-feedback.pg.spec.ts section 2 sends it as another account',
+    'the Ask is read by (id, the person asking) before anything else and the card is looked for only in that Ask, so another person\'s Ask or card answers 404 with no row written (help/help-ask-feedback.ts:300); help-ask-feedback.pg.spec.ts section 2 sends it as another account',
   'POST /help/ask/:id/feedback/:feedbackId/updates/:updateId/read':
-    'the update is read by (id, the report, the Ask, the person who sent it) before anything is written, so another person\'s answers 404 and stays unread (help/feedback-updates.ts:125); help-ask-feedback.pg.spec.ts section 6 sends it as another account',
+    'the update is read by (id, the report, the Ask, the person who sent it) before anything is written, so another person\'s answers 404 and stays unread (help/feedback-updates.ts:178); help-ask-feedback.pg.spec.ts section 6 sends it as another account',
+  'POST /help/ask/:id/feedback/:feedbackId/replies':
+    'the Ask is read by (id, the person asking) before anything else and the report has to be one of its cards, and is then taken by (id, the person who sent it), so another person\'s answers 404 with no reply written (help/feedback-updates.ts:120); help-ask-feedback.pg.spec.ts section 6c sends it as another account',
+  'POST /help/ask/:id/replies/:replyId':
+    'the Ask is read by (id, the person asking) and the draft is looked for only in that Ask, and the report it goes to is taken by (id, the person who sent it), so another person\'s answers 404 with no reply written (help/help-ask-feedback.ts:231, help/feedback-updates.ts:120); help-ask-feedback.pg.spec.ts section 6d sends it as another account',
   'GET /integrations/github/repos/:id/branches':
     '`:id` is GitHub\'s repository id, not an Orbit object: the repository is looked up only in the caller\'s own listing, '
     + 'read from GitHub with the caller\'s own user-to-server token (github/github-connection.service.ts:241), and '
@@ -1320,9 +1348,9 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
   'DELETE /schedules/:id':
     "the schedule is read FOR UPDATE by (id, the caller) and nothing else, so another account's id answers 404 SCHEDULE_NOT_FOUND before anything is written (schedules/schedules.service.ts:889)",
   'POST /schedules/:id/run':
-    'the schedule is locked only when its owner is the caller, else 404 SCHEDULE_NOT_FOUND before anything is written (schedules/schedule-runs.service.ts:888)',
+    'the schedule is locked only when its owner is the caller, else 404 SCHEDULE_NOT_FOUND before anything is written (schedules/schedule-runs.service.ts:1141, :1684)',
   'POST /schedule-runs/:id/stop':
-    "the run's schedule is locked only when its owner is the caller, else 404 SCHEDULE_RUN_NOT_FOUND before anything is written (schedules/schedule-runs.service.ts:717, :888)",
+    "the run's schedule is locked only when its owner is the caller, else 404 SCHEDULE_RUN_NOT_FOUND before anything is written (schedules/schedule-runs.service.ts:1193, :1684)",
   'GET /schedule-requests/:id':
     "read by (id, the caller) and nothing else, 404 for another account's id (schedules/schedule-reads.service.ts:163)",
   'POST /schedule-requests/:id/allow':
@@ -1336,17 +1364,17 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     'the week is a date, not an object: every row the list reads is filtered by the caller\'s owner_id, in the scope, in what is counted as holding it and in its totals, so another account\'s files never reach it (files/files.service.ts:963, :965, :1011); it writes nothing',
   // ── main checkout (0534) ──
   'GET /workspaces/:id/main-checkout':
-    'the workspace is read by (id, the caller, not deleted) before anything else, so another account\'s id answers 404 and nothing is queued (workspaces/main-checkout.service.ts:535); main-checkout.pg.spec.ts "actions are the owner\'s" sends it',
+    'the workspace is read by (id, the caller, not deleted) before anything else, so another account\'s id answers 404 and nothing is queued (workspaces/main-checkout.service.ts:662); main-checkout.pg.spec.ts "actions are the owner\'s" sends it',
   'POST /workspaces/:id/main-checkout/actions':
-    'a repeated requestId is looked up by (the caller, requestId) only; otherwise the workspace is read by (id, the caller, not deleted), 404 for another account\'s, before any row is written (workspaces/main-checkout.service.ts:170, :535); main-checkout.pg.spec.ts "actions are the owner\'s" sends it and counts no row written',
+    'a repeated requestId is looked up by (the caller, requestId) only; otherwise the workspace is read by (id, the caller, not deleted), 404 for another account\'s, before any row is written (workspaces/main-checkout.service.ts:195, :662); main-checkout.pg.spec.ts "actions are the owner\'s" sends it and counts no row written',
   'POST /workspaces/:id/main-checkout/actions/:requestId/cancel':
-    'the request is read by (the caller, requestId) and must be of this workspace, 404 otherwise; the write is a compare-and-set on that row (workspaces/main-checkout.service.ts:276-280)',
+    'the request is read by (the caller, requestId) and must be of this workspace, 404 otherwise; the write is a compare-and-set on that row (workspaces/main-checkout.service.ts:343-354)',
   'GET /agents/:id/main-checkout':
-    'the workspace is read by (id, the caller, not deleted) before anything else, so another account\'s id answers 404 and nothing is queued (workspaces/main-checkout.service.ts:535); main-checkout.pg.spec.ts "actions are the owner\'s" sends it',
+    'the workspace is read by (id, the caller, not deleted) before anything else, so another account\'s id answers 404 and nothing is queued (workspaces/main-checkout.service.ts:662); main-checkout.pg.spec.ts "actions are the owner\'s" sends it',
   'POST /agents/:id/main-checkout/actions':
-    'a repeated requestId is looked up by (the caller, requestId) only; otherwise the workspace is read by (id, the caller, not deleted), 404 for another account\'s, before any row is written (workspaces/main-checkout.service.ts:170, :535); main-checkout.pg.spec.ts "actions are the owner\'s" sends it and counts no row written',
+    'a repeated requestId is looked up by (the caller, requestId) only; otherwise the workspace is read by (id, the caller, not deleted), 404 for another account\'s, before any row is written (workspaces/main-checkout.service.ts:195, :662); main-checkout.pg.spec.ts "actions are the owner\'s" sends it and counts no row written',
   'POST /agents/:id/main-checkout/actions/:requestId/cancel':
-    'the request is read by (the caller, requestId) and must be of this workspace, 404 otherwise; the write is a compare-and-set on that row (workspaces/main-checkout.service.ts:276-280)',
+    'the request is read by (the caller, requestId) and must be of this workspace, 404 otherwise; the write is a compare-and-set on that row (workspaces/main-checkout.service.ts:343-354)',
   // Session guests (docs/session-guests-design.md §7).
   'GET /guest-sessions/:id':
     "every guest route reads the caller's live session_guest row on that session first (session-guests/session-guests.service.ts:236) and answers the one 404 without it, so a session B was never invited to — A's included — is refused before anything is read or written; A, its owner, is no guest of it either, so neither account's request can be stood up from the census fixture. session-guests.pg.spec.ts (1) sends the invited guest's and a stranger's",
@@ -1420,6 +1448,22 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     'refuses any acting session first, then locks project_landing_candidate strictly by (candidateId, projectId, caller) FOR UPDATE (projects/landing-candidate.service.ts:137); another account\'s project or candidate answers 404 with nothing written; landing-candidate-routing.pg.spec.ts exercises the X-Orbit-Session-Id refusal and the door\'s condition',
   'POST /projects/:id/landings/:candidateId/cancel':
     'refuses any acting session first, then locks project_landing_candidate strictly by (candidateId, projectId, caller) FOR UPDATE (projects/landing-candidate.service.ts:1134); another account\'s project or candidate answers 404 with nothing written; landing-candidate-lifecycle.pg.spec.ts exercises cross-tenant and X-Orbit-Session-Id refusals',
+  'POST /projects/:id/landings/:candidateId/hold/request':
+    'refuses any acting session and, in a team, everybody but the one in charge of the project; the candidate is then read strictly by (candidateId, projectId, caller) (projects/landing-hold.ts:364), 404 for another account\'s before anything is written; projects/landing-hold-access.pg.spec.ts sends another account\'s',
+  'POST /projects/:id/landings/:candidateId/hold':
+    'refuses any acting session first; the candidate is read strictly by (candidateId, projectId, caller) (projects/landing-hold.ts:364), 404 for another account\'s before anything is written; projects/landing-hold-access.pg.spec.ts sends another account\'s',
+  'GET /landing-holds/:id':
+    'the hold is read strictly by (id, caller) (projects/landing-hold.service.ts:206), 404 for another account\'s, and its line by that hold\'s own account; projects/landing-hold-access.pg.spec.ts sends another account\'s',
+  'POST /landing-holds/:id/approve':
+    'refuses any acting session first; the hold is read strictly by (id, caller) (projects/landing-hold.ts:551), 404 for another account\'s before anything is written; projects/landing-hold-access.pg.spec.ts sends another account\'s',
+  'POST /landing-holds/:id/decline':
+    'refuses any acting session first; one compare-and-set on (id, caller, REQUESTED) (projects/landing-hold.ts:582), then read by (id, caller), 404 for another account\'s; projects/landing-hold-access.pg.spec.ts sends another account\'s',
+  'POST /landing-holds/:id/extend':
+    'refuses any acting session first; one compare-and-set on (id, caller, HELD) (projects/landing-hold.ts:629), then read by (id, caller), 404 for another account\'s; projects/landing-hold-access.pg.spec.ts sends another account\'s',
+  'POST /landing-holds/:id/merge-first':
+    'refuses any acting session first; the hold is read strictly by (id, caller) (projects/landing-hold.service.ts:206), 404 for another account\'s before anything is written; projects/landing-hold-access.pg.spec.ts sends another account\'s',
+  'POST /landing-holds/:id/release':
+    'refuses any acting session first; read by (id, caller), 404 for another account\'s, before one compare-and-set on (id, caller, TAKING or HELD) (projects/landing-hold.ts:602); projects/landing-hold-access.pg.spec.ts sends another account\'s',
   'POST /owner-requests/:id/decline':
     'read by (id, the caller) first, 404 for another account\'s id (owner-requests/owner-requests.service.ts:193), and the write is a compare-and-set on (id, the caller, PENDING) (owner-requests/owner-requests.service.ts:270)',
   'POST /admin/managed-runners/:id/volume-switch':
@@ -2036,28 +2080,33 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
 
 /** Ids a request carries that name nothing of an account's to reach, each with why and where that is so. */
 export const TENANT_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> = {
+  'POST /accounts body key':
+    "names one press of Create team and no object: the team's id is derived from it and the caller's own id, so somebody "
+    + "else's key makes another team (accounts/accounts.service.ts:127); team-accounts.pg.spec.ts sends one",
   'PUT /runners/:id/assignee body userId':
     "looked for only among the members of the caller's own team, under its lock, before anything is written; anybody else "
     + 'is the 404 of an id that names nobody (managed-runners/team-machines.ts:138); team-machines.pg.spec.ts sends a '
     + "stranger's and a former member's",
+  'GET /account/billing/entries query before':
+    'only a place in the order of ids: the rows are read by the account first, and the one it names is not looked up (accounts/billing-view.ts:80)',
   'GET /account/audit-log query before':
-    'only a place in the order of ids: the rows are read by the account first, and the one it names is not looked up (accounts/team-audit.ts:204)',
+    'only a place in the order of ids: the rows are read by the account first, and the one it names is not looked up (accounts/team-audit.ts:271)',
   'POST /wiki/changesets/:id/revert body opId':
     'looked for only among the ops of the changeset the path names, which is read by id and owner first; any other id is the 404 with nothing written (wiki/wiki.service.ts:2651)',
   'POST /projects body approvalId':
     'ignored by ProjectsController.create: both create paths use ProjectsService.create without spin-off provenance or an approval lookup (projects/projects.service.ts:2380)',
   'GET /workspaces/:id/main-checkout query machineId':
-    'the active machine is looked up only within the already owner-scoped workspace (workspaces/main-checkout.service.ts:594)',
+    'the active machine is looked up only within the already owner-scoped workspace (workspaces/main-checkout.service.ts:667)',
   'POST /workspaces/:id/main-checkout/actions query machineId':
-    'the active machine is looked up only within the already owner-scoped workspace before a new request is queued (workspaces/main-checkout.service.ts:594)',
+    'the active machine is looked up only within the already owner-scoped workspace before a new request is queued (workspaces/main-checkout.service.ts:667)',
   'POST /workspaces/:id/main-checkout/actions/:requestId/cancel query machineId':
-    'the owner-scoped request must belong to the workspace and match the runner of its active machine (workspaces/main-checkout.service.ts:594)',
+    'the owner-scoped request must belong to the workspace and match the runner of its active machine (workspaces/main-checkout.service.ts:349-350)',
   'GET /agents/:id/main-checkout query machineId':
-    'the active machine is looked up only within the already owner-scoped workspace (workspaces/main-checkout.service.ts:594)',
+    'the active machine is looked up only within the already owner-scoped workspace (workspaces/main-checkout.service.ts:667)',
   'POST /agents/:id/main-checkout/actions query machineId':
-    'the active machine is looked up only within the already owner-scoped workspace before a new request is queued (workspaces/main-checkout.service.ts:594)',
+    'the active machine is looked up only within the already owner-scoped workspace before a new request is queued (workspaces/main-checkout.service.ts:667)',
   'POST /agents/:id/main-checkout/actions/:requestId/cancel query machineId':
-    'the owner-scoped request must belong to the workspace and match the runner of its active machine (workspaces/main-checkout.service.ts:594)',
+    'the owner-scoped request must belong to the workspace and match the runner of its active machine (workspaces/main-checkout.service.ts:349-350)',
   'PUT /admin/model-tiers/order body ids[]':
     "rows of the server's one model tier table, which no account owns: admins only (AdminRoleGuard), and the list must name each row exactly once (providers/admin-model-tiers.service.ts:74); admin-model-tiers.pg.spec.ts sends it as a member and as a token",
   'GET /admin/user-feedback query after':
@@ -2069,17 +2118,17 @@ export const TENANT_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
   'GET /sandboxes query runsForSessionId':
     "a filter on the caller's own sandboxes (accountId, then runsForSessionId), so another account's session id answers the empty list an id that names nothing does (managed-runners/sandbox-control.ts:275 (list)); sandbox-control.pg.spec.ts sends another account's session at the owner's web login",
   'POST /schedules/drafts body workspaceId':
-    "handed to SessionsService.create, which reads the workspace by (id, the caller) and refuses one that is not the caller's before anything is written (sessions/sessions.service.ts:1244), as POST /sessions body workspaceId",
+    "handed to SessionsService.create, which reads the workspace by (id, the caller) and refuses one that is not the caller's before anything is written (sessions/sessions.service.ts:1781), as POST /sessions body workspaceId",
   'POST /schedules/chat body workspaceId':
     "the open page chat is looked up by (ownerId, workspaceId), so another account's workspace finds none; the create is then SessionsService.create, which refuses a workspace that is not the caller's before anything is written (schedules/schedule-page-chat.ts:58), as POST /schedules/drafts body workspaceId; schedule-page-chat.pg.spec.ts sends another account's",
   'POST /workspaces/:id/main-checkout/actions body targetSessionId':
-    'read by (id, the caller, not deleted) and required to be a session of this workspace before anything is written, so another account\'s is the 404 of one that does not exist (workspaces/main-checkout.service.ts:553); main-checkout.pg.spec.ts "move: the target must be…" sends one that does not exist',
+    'read by (id, the caller, not deleted) and required to be a session of this workspace before anything is written, so another account\'s is the 404 of one that does not exist (workspaces/main-checkout.service.ts:693); main-checkout.pg.spec.ts "move: the target must be…" sends one that does not exist',
   'POST /workspaces/:id/main-checkout/actions body initiatedFromSessionId':
-    'read by (id, the caller, not deleted) and required to be of this workspace before anything is written: another account\'s answers 404 (workspaces/main-checkout.service.ts:553); main-checkout.pg.spec.ts "actions are the owner\'s" sends another account\'s and counts no row written',
+    'read by (id, the caller, not deleted) and required to be of this workspace before anything is written: another account\'s answers 404 (workspaces/main-checkout.service.ts:693); main-checkout.pg.spec.ts "actions are the owner\'s" sends another account\'s and counts no row written',
   'POST /agents/:id/main-checkout/actions body targetSessionId':
-    'read by (id, the caller, not deleted) and required to be a session of this workspace before anything is written, so another account\'s is the 404 of one that does not exist (workspaces/main-checkout.service.ts:553); main-checkout.pg.spec.ts "move: the target must be…" sends one that does not exist',
+    'read by (id, the caller, not deleted) and required to be a session of this workspace before anything is written, so another account\'s is the 404 of one that does not exist (workspaces/main-checkout.service.ts:693); main-checkout.pg.spec.ts "move: the target must be…" sends one that does not exist',
   'POST /agents/:id/main-checkout/actions body initiatedFromSessionId':
-    'read by (id, the caller, not deleted) and required to be of this workspace before anything is written: another account\'s answers 404 (workspaces/main-checkout.service.ts:553); main-checkout.pg.spec.ts "actions are the owner\'s" sends another account\'s and counts no row written',
+    'read by (id, the caller, not deleted) and required to be of this workspace before anything is written: another account\'s answers 404 (workspaces/main-checkout.service.ts:693); main-checkout.pg.spec.ts "actions are the owner\'s" sends another account\'s and counts no row written',
   'POST /guest-sessions/:id/turns body attachmentIds':
     "read only after the caller's live invitation to the session (the guest door's one 404), then each id must be an attachment of that session the caller uploaded through the guest door (session_id, uploaded_by_guest_id = the caller) and a composer image, or the turn is refused 400 by that id before anything is written (session-guests/session-guests.service.ts:393); session-guests-images.pg.spec.ts (3) sends the owner's, another guest's, another session's and a non-image file's",
   'POST /projects/:id/criteria/:criterionId/confirmations body attachmentIds[]':
@@ -2115,6 +2164,10 @@ export const TENANT_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
   'GET /projects/:id/landings query candidateId':
     'filtered strictly under (projectId, ownerId, id = candidateId) after verifying project ownership '
     + '(projects/landing-candidate.service.ts:785); another account\'s candidateId answers 404 exactly as an unknown id',
+  'POST /landing-holds/:id/merge-first body id':
+    'the session, or the landing candidate, is read strictly by (id, caller) after the caller\'s own hold (projects/landing-hold.service.ts:102), 404 for another account\'s as for an unknown id, before anything is written; projects/landing-hold-access.pg.spec.ts sends another account\'s',
+  'GET /landing-holds query projectId':
+    'a filter on a read already held to the caller\'s account (projects/landing-hold.service.ts:134), so another account\'s project lists nothing, as an unknown id does',
   'POST /projects/:id/landings/candidates body taskIds':
     'queried strictly under (id, ownerId, projectId) after verifying project ownership '
     + '(projects/landing-candidate.service.ts:310); another account\'s taskId answers 404 with nothing written',

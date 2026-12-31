@@ -1,15 +1,15 @@
 {
   "name": "orbit.watch",
   "contractVersion": 2,
-  "predicateVersion": 4,
-  "servedPredicateVersions": [1, 2, 3, 4],
+  "predicateVersion": 5,
+  "servedPredicateVersions": [1, 2, 3, 4, 5],
   "doc": "docs/watch-contract.md",
   "baseline": {
     "mainCommit": "88239c791f704faad01bf8c8a6144f85539c973a"
   },
 
-  "resourceKinds": ["SESSION", "TASK", "TASK_LIST", "PROJECT"],
-  "watchableTargetKinds": ["SESSION", "TASK"],
+  "resourceKinds": ["SESSION", "TASK", "LANDING_HOLD", "TASK_LIST", "PROJECT"],
+  "watchableTargetKinds": ["SESSION", "TASK", "LANDING_HOLD"],
   "snapshotSourceKinds": ["TASK_LIST", "PROJECT"],
 
   "leaves": {
@@ -119,6 +119,17 @@
         "SESSION_TURN_SETTLED: that leaf keeps its meaning, no turn queued or in flight, and every watch stored with it is decided as before.",
         "SESSION_RUN_TERMINAL: a quiescent session may be waiting for input; nothing about its run is over."
       ]
+    },
+    "LANDING_HOLD_FREE": {
+      "targetKind": "LANDING_HOLD",
+      "sinceVersion": 5,
+      "definition": "Nobody holds the branch the target hold is on: its account has no landing_hold on that repository and branch in state TAKING, HELD or DRAINING. A hold that has ended is DRAINING while anything that waited for the branch can still go in, so the leaf holds only when that line is empty, and a next hold on the same branch keeps it false.",
+      "sourceColumns": ["landing_hold.repo_key", "landing_hold.branch_ref", "landing_hold.state"],
+      "authority": "docs/design/parallel-landing-queue.md section 3.12; src/apiserver/src/projects/landing-hold-line.service.ts",
+      "decidedBy": "the reconciliation sweep (at most reconcileIntervalMs): a hold that ends its line announces no hint",
+      "isNot": [
+        "The end of the hold itself: the merges that waited for it go in first."
+      ]
     }
   },
 
@@ -136,7 +147,8 @@
       "1": "ALL, ANY, ALL_OF and ANY_OF over the leaves that declare no sinceVersion. No AT_LEAST and no params key.",
       "2": "Version 1 plus AT_LEAST, the params key, and the leaves that declare sinceVersion 2.",
       "3": "Version 2 plus the leaves that declare sinceVersion 3.",
-      "4": "Version 3 plus the leaves that declare sinceVersion 4."
+      "4": "Version 3 plus the leaves that declare sinceVersion 4.",
+      "5": "Version 4 plus the leaves that declare sinceVersion 5, and the target kind LANDING_HOLD they are about."
     },
     "notes": [
       "Closed set. No shell, no SQL, no log regex, no free-text expression.",
@@ -940,6 +952,30 @@
       "given": { "session": { "finishedAt": "set", "lastTurnOutcome": "FAILED", "endReason": null, "retryAt": "in 10 minutes" } },
       "expect": { "SESSION_TURN_SETTLED": true, "SESSION_RUN_TERMINAL": true, "SESSION_QUIESCENT": false },
       "why": "The auto-retry sweep re-sends the failed turn of a released session, so it will run again."
+    },
+    {
+      "id": "held-branch-is-not-free",
+      "given": { "hold": { "state": "HELD" } },
+      "expect": { "LANDING_HOLD_FREE": false },
+      "why": "A landing has the branch to itself while it is checked."
+    },
+    {
+      "id": "branch-with-a-line-is-not-free",
+      "given": { "hold": { "state": "DRAINING" } },
+      "expect": { "LANDING_HOLD_FREE": false },
+      "why": "The hold has ended, but what waited for the branch is still going in, one at a time."
+    },
+    {
+      "id": "branch-with-an-empty-line-is-free",
+      "given": { "hold": { "state": "FREE" } },
+      "expect": { "LANDING_HOLD_FREE": true },
+      "why": "Nothing is left in the line, so a session can test on the branch as it is now."
+    },
+    {
+      "id": "branch-held-again-is-not-free",
+      "given": { "hold": { "state": "FREE", "heldAgain": true } },
+      "expect": { "LANDING_HOLD_FREE": false },
+      "why": "The leaf is about the branch: another landing has it already."
     },
     {
       "id": "ended-session-with-a-stale-watch-is-quiescent",

@@ -32,10 +32,10 @@ open class ProjectReopenWords(val l10n: OrbitL10n) {
     /** "↺ Reopen project …?" once, whether or not the server's title already carries the mark. */
     fun heading(title: String) = if (title.startsWith("↺")) title else "↺ $title"
 
-    /** "DONE since Nov 18" / "Cancelled since Nov 18". */
+    /** "Done since Nov 18" / "Cancelled since Nov 18". */
     fun settledLine(status: String?, settledAt: String?, zone: ZoneId = ZoneId.systemDefault()): String {
         val cancelled = status == "CANCELLED"
-        val at = OwnerRequests.parse(settledAt) ?: return l10n.t(if (cancelled) Common.statusCancelled else Projects.projectStatusTagDone)
+        val at = OwnerRequests.parse(settledAt) ?: return l10n.t(if (cancelled) Common.statusCancelled else Common.statusDone)
         return l10n.t(if (cancelled) Projects.reopenCancelledSince else Projects.reopenDoneSince, mapOf("date" to monthDay(at, zone)))
     }
 

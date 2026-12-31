@@ -9,7 +9,7 @@ import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '.
 import { pickFreeSlug } from './provider-slug';
 
 /**
- * Migration 2523 replayed on the migrated schema with its checks taken away and a key holding `orbit-models`
+ * Migration 2525 replayed on the migrated schema with its checks taken away and a key holding `orbit-models`
  * (docs/orbit-models-design.md §5.1): the holder and every stored reference move aside, the name is refused from then on, and a
  * second run changes nothing. It runs inside a transaction that is rolled back.
  *
@@ -18,17 +18,17 @@ import { pickFreeSlug } from './provider-slug';
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = URL ? false : 'set COORDINATOR_PG_URL to run';
 const MIGRATION = readFileSync(
-  path.resolve(__dirname, '../../prisma/migrations/2523_orbit_models_provider/migration.sql'), 'utf8',
+  path.resolve(__dirname, '../../prisma/migrations/2525_orbit_models_provider/migration.sql'), 'utf8',
 );
-const OWNER = '00000000-0000-7000-8000-0000000a2523';
-const KEY = '00000000-0000-7000-8000-0000000b2523';
-const TAKEN = '00000000-0000-7000-8000-0000000c2523';
+const OWNER = '00000000-0000-7000-8000-0000000a2525';
+const KEY = '00000000-0000-7000-8000-0000000b2525';
+const TAKEN = '00000000-0000-7000-8000-0000000c2525';
 
 test('nothing a person connects is given the slug', () => {
   assert.equal(pickFreeSlug('orbit-models', []), 'orbit-models-2');
 });
 
-test('2523 moves a holder of orbit-models aside with every reference, and runs twice', { skip, timeout: 60_000 }, async () => {
+test('2525 moves a holder of orbit-models aside with every reference, and runs twice', { skip, timeout: 60_000 }, async () => {
   assertCoordinatorPgUrlIsIsolated(URL);
   const client = new Client({ connectionString: URL, connectionTimeoutMillis: 5_000 });
   await client.connect();
@@ -41,7 +41,7 @@ test('2523 moves a holder of orbit-models aside with every reference, and runs t
       await client.query(`ALTER TABLE ${table} DROP CONSTRAINT ${table}_not_orbit_models`);
     }
 
-    await client.query(`INSERT INTO "user" (id, email, name, preferences) VALUES ($1, 'orbit-models-2523@example.invalid', 'x', $2)`,
+    await client.query(`INSERT INTO "user" (id, email, name, preferences) VALUES ($1, 'orbit-models-2525@example.invalid', 'x', $2)`,
       [OWNER, {
         defaultModels: { 'orbit-models': 'm', 'claude:orbit-models': 'n', 'opencode/orbit-models': 'o', opencode: 'orbit-orbit-models/p', codex: 'q' },
         subagentBlockedProviders: ['claude', 'orbit-models'],

@@ -36,6 +36,7 @@ import { NotificationsSettingsPage } from './pages/settings/NotificationsPage';
 import { SandboxesSettingsPage } from './pages/settings/SandboxesPage';
 import { TeamAuditLogPage } from './pages/settings/TeamAuditLogPage';
 import { ServicesSettingsPage } from './pages/settings/ServicesPage';
+import { BillingSettingsPage } from './pages/settings/BillingPage';
 import { AppearanceSettingsPage } from './pages/settings/AppearancePage';
 import { StorageSettingsPage } from './pages/drive/StoragePage';
 import { TeamUsagePage } from './pages/settings/TeamUsagePage';
@@ -49,7 +50,7 @@ import { AdminDingTalkPage } from './pages/AdminDingTalkPage';
 import { AdminGithubPage } from './pages/AdminGithubPage';
 import { AdminIntegrationsPage } from './pages/AdminIntegrationsPage';
 import { AdminHelpFeedbackPage } from './pages/AdminHelpFeedbackPage';
-import { AdminUserFeedbackDetailPage, AdminUserFeedbackPage } from './pages/AdminUserFeedbackPage';
+import { AdminUserFeedbackPage } from './pages/AdminUserFeedbackPage';
 import { AdminModelTiersPage } from './pages/AdminModelTiersPage';
 import { AdminOrbitModelsPage } from './pages/AdminOrbitModelsPage';
 import { AdminSandboxesPage } from './pages/AdminSandboxesPage';
@@ -61,7 +62,14 @@ import { AccountWaitingPage } from './pages/AccountWaitingPage';
 import { CliLoginPage } from './pages/CliLoginPage';
 import { GuidePanel } from './components/GuidePanel';
 import { HelpDrawer } from './components/HelpDrawer';
+import { JoinTeamPage } from './pages/JoinTeamPage';
 import { TeamInvitePage } from './pages/TeamInvitePage';
+import { CreateTeamPage } from './pages/team/CreateTeamPage';
+import { GetStartedPage } from './pages/team/GetStartedPage';
+import { InvitePage } from './pages/team/InvitePage';
+import { WelcomePage } from './pages/team/WelcomePage';
+import { roleAtLeast, useTeam } from './lib/accounts';
+import { GET_STARTED_PATH, WELCOME_PATH } from './lib/teamSetup';
 import { EnrollPage } from './pages/EnrollPage';
 import { HomePage } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
@@ -172,6 +180,18 @@ function OrbitModelsGate({ children, notFound }: { children: ReactNode; notFound
     );
   }
   return me.data?.orbitModelsAvailable === true ? <>{children}</> : <>{notFound}</>;
+}
+
+function BillingGate({ children, notFound }: { children: ReactNode; notFound: ReactNode }) {
+  const me = useQuery(meQuery());
+  if (!me.isFetched) {
+    return (
+      <div className="settings-page" style={{ padding: 48, textAlign: 'center' }}>
+        <Spinner aria-busy="true" />
+      </div>
+    );
+  }
+  return me.data?.billingAvailable === true ? <>{children}</> : <>{notFound}</>;
 }
 
 function DriveGate({ children, notFound }: { children: ReactNode; notFound: ReactNode }) {
@@ -297,6 +317,7 @@ function DefaultLanding({ guidePage = false }: { guidePage?: boolean }) {
   const runnerList = runners.data ?? [];
   const managed = useManagedRunner(listed && !first);
   const cloud = managed.managed;
+  const team = useTeam();
   const guideLanding = guideAvailable && !!cloud && cloud.display.kind !== 'notOffered'
     && workspaces.isSuccess && workspaces.data.length === 0 && !location.state?.skipSetup;
   if (first) return <Navigate to={`/workspaces/${encodeId(first.id)}`} replace />;
@@ -309,11 +330,15 @@ function DefaultLanding({ guidePage = false }: { guidePage?: boolean }) {
       </main>
     );
   }
+  // A team with no workspace opens on what it needs, or on what it shares for those who cannot make one. Its Set up
+  // comes back here, for the step that is next.
+  if (team && !roleAtLeast(team.role, 'ADMIN')) return <Navigate to={WELCOME_PATH} replace />;
+  if (team && !guidePage && !location.state?.setUp) return <Navigate to={GET_STARTED_PATH} replace />;
   if (guideLanding && cloud) {
     if (!guidePage) return <Navigate to="/guide" replace />;
     return <BareView><FirstRunGuide managed={cloud} runners={runnerList} /></BareView>;
   }
-  if (guidePage) return <Navigate to="/" replace />;
+  if (guidePage) return <Navigate to="/" state={location.state} replace />;
   if (runnerList.length === 0) {
     return managed.managed ? (
       <ManagedRunnerLanding managed={managed.managed} />
@@ -409,6 +434,8 @@ export function App() {
       {/* The link in a team invitation, whose token is after the `#`: the page says itself when to sign in, and keeps the
           token through it. */}
       <Route path="/team-invite" element={<TeamInvitePage />} />
+      {/* A team's own link: the same, and it only asks. */}
+      <Route path="/join" element={<JoinTeamPage />} />
       {/* The browser half of `orbit login`, signed in like /enroll: approving issues the terminal a
           personal access token for this account. */}
       <Route
@@ -448,8 +475,7 @@ export function App() {
             <Route path="apps" element={<ServicesGate notFound={notFound}><AdminServicesPage /></ServicesGate>} />
             <Route path="orbit-models" element={<OrbitModelsGate notFound={notFound}><AdminOrbitModelsPage /></OrbitModelsGate>} />
             <Route path="integrations" element={<AdminIntegrationsPage />} />
-            <Route path="user-feedback" element={<AdminUserFeedbackPage />} />
-            <Route path="user-feedback/:id" element={<AdminUserFeedbackDetailPage />} />
+            <Route path="user-feedback/:id?" element={<AdminUserFeedbackPage />} />
             <Route path="help-feedback" element={<AdminHelpFeedbackPage />} />
             <Route path="integrations/github" element={<AdminGithubPage />} />
             <Route path="integrations/dingtalk" element={<AdminDingTalkPage />} />
@@ -468,6 +494,7 @@ export function App() {
             {/* The account's Orbit Cloud sandboxes (docs/sandbox-design.md §9): not found on a server without them. */}
             <Route path="sandboxes" element={<SandboxesGate notFound={notFound}><SandboxesSettingsPage /></SandboxesGate>} />
             <Route path="apps" element={<ServicesGate notFound={notFound}><ServicesSettingsPage /></ServicesGate>} />
+            <Route path="billing" element={<BillingGate notFound={notFound}><BillingSettingsPage /></BillingGate>} />
             <Route path="profile" element={<ProfilePage />} />
             {/* Old account-settings link, now Profile. Keep the redirect so existing
                 bookmarks/deep links don't 404. */}
@@ -521,6 +548,12 @@ export function App() {
           <Route element={<AppShell />}>
             <Route index element={<DefaultLanding />} />
             <Route path="guide" element={<DefaultLanding guidePage />} />
+            {/* A team's beginnings (docs/team-onboarding-design.md): making one, what it still needs, inviting, and a
+                new member's first page. */}
+            <Route path="teams/new" element={<DocView><CreateTeamPage /></DocView>} />
+            <Route path="get-started" element={<DocView><GetStartedPage /></DocView>} />
+            <Route path="invite" element={<DocView><InvitePage /></DocView>} />
+            <Route path="welcome" element={<DocView><WelcomePage /></DocView>} />
             {/* One element for all three, so the list is one instance across them (TaskRoute). */}
             <Route path="tasks" element={<TaskRoute />} />
             <Route path="tasks/:id" element={<TaskRoute />} />

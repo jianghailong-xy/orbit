@@ -110,7 +110,12 @@ export class UpstreamRefused extends Error {
 export async function vetUpstream(baseUrl: string, resolve: HostResolver = resolveHost): Promise<VettedUpstream> {
   const refusal = upstreamUrlRefusal(baseUrl);
   if (refusal) throw new UpstreamRefused(refusal);
-  const host = normalHost(new URL(baseUrl.trim()).hostname.replace(/^\[|\]$/g, ''));
+  return pinPublicHost(new URL(baseUrl.trim()).hostname, resolve);
+}
+
+/** The second half of vetUpstream, for a URL whose host is not on a list: resolve `hostname`, refuse it unless every address is public, and pin one. */
+export async function pinPublicHost(hostname: string, resolve: HostResolver = resolveHost): Promise<VettedUpstream> {
+  const host = normalHost(hostname.replace(/^\[|\]$/g, ''));
   const addresses = isIP(host) ? [{ address: host, family: isIP(host) }] : await resolve(host);
   if (addresses.length === 0) throw new Error(`${host} resolved to no address`);
   const bad = addresses.find((a) => isNonPublicAddress(a.address));

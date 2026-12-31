@@ -11,9 +11,12 @@ import (
 // Agent-First Landing MCP tools and session-role allowlists
 // (docs/design/agent-first-landing.md §6.1, §6.4, §9.2, §10.3).
 //
-// Seven MCP tools are registered in the operation catalogue:
+// Nine MCP tools are registered in the operation catalogue:
 //   - landing_policy_propose_change (Coordinator → dedicated LANDING_POLICY_CHANGE owner request)
 //   - landing_submit_candidate      (Coordinator → submit tasks/commits as a landing candidate)
+//   - landing_hold_request          (Coordinator → ask the owner to hold the target branch for one landing,
+//     docs/landing-hold-design.md §5; nothing holds until they approve)
+//   - landing_hold_release          (Coordinator → give back a hold of its own project early)
 //   - project_landing_get           (Owner / Coordinator / Author → read landing candidates, plans & receipts)
 //   - policy_gate_submit_plan       (System POLICY_GATE session only → Turn 1 InspectionPlan)
 //   - policy_gate_record_verdict    (System POLICY_GATE session only → Turn 2 GateVerdict)
@@ -38,6 +41,8 @@ const (
 
 	landingPolicyProposeChangeTool = "landing_policy_propose_change"
 	landingSubmitCandidateTool     = "landing_submit_candidate"
+	landingHoldRequestTool         = "landing_hold_request"
+	landingHoldReleaseTool         = "landing_hold_release"
 	projectLandingGetTool          = "project_landing_get"
 	policyGateSubmitPlanTool       = "policy_gate_submit_plan"
 	policyGateRecordVerdictTool    = "policy_gate_record_verdict"
@@ -389,9 +394,29 @@ func landingToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 			}, "projectId"),
 		},
 		{
+			"name": landingHoldRequestTool,
+			"description": "Ask the account owner to hold the target branch for one landing, as the project's coordinator " +
+				"session: while a hold is on, Orbit keeps other merges into that branch out, so this landing's checks run once " +
+				"instead of starting over. Orbit suggests it when the same landing has started over twice because the branch moved. " +
+				"The request blocks nobody while it waits, and nothing is held until the owner approves it. Orbit computes the " +
+				"figures on their card, so there is nothing to argue for here. Asking again returns the same request.",
+			"inputSchema": obj(map[string]interface{}{
+				"projectId":   str("The project the landing belongs to."),
+				"candidateId": str("The Landing Candidate to hold the branch for (project_landing_get)."),
+			}, "projectId", "candidateId"),
+		},
+		{
+			"name": landingHoldReleaseTool,
+			"description": "End a hold of your own project early, as the project's coordinator session. Other merges into the branch go through again; the landing itself carries on. " +
+				"A hold ends by itself when its landing lands, fails or runs out of time, so release one only when it is no longer needed.",
+			"inputSchema": obj(map[string]interface{}{
+				"holdId": str("The hold's id: hold.id on its candidate in project_landing_get."),
+			}, "holdId"),
+		},
+		{
 			"name": projectLandingGetTool,
 			"description": "Read a project's Landing Candidates, live Inspection Plans, step liveness, " +
-				"explicitlySkipped checks, evidence links, Policy Agent verdicts, and landing receipts.",
+				"explicitlySkipped checks, evidence links, Policy Agent verdicts, landing receipts, and any hold on the target branch.",
 			"annotations": map[string]interface{}{"readOnlyHint": true},
 			"inputSchema": obj(map[string]interface{}{
 				"projectId":   str("The project whose landings to read."),
@@ -576,7 +601,7 @@ func landingToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 	}
 }
 
-// runLandingTool handles the seven Agent-First Landing MCP tools in mcpServer.runTool.
+// runLandingTool handles the nine Agent-First Landing MCP tools in mcpServer.runTool.
 func (s *mcpServer) runLandingTool(name string, args map[string]interface{}) (map[string]interface{}, bool) {
 	switch name {
 	case landingPolicyProposeChangeTool:
@@ -616,6 +641,35 @@ func (s *mcpServer) runLandingTool(name string, args map[string]interface{}) (ma
 		raw, err := s.t.submitLandingCandidate(s.sessionID, projectID, body)
 		if err != nil {
 			return toolResult("landing_submit_candidate failed: "+err.Error(), true), true
+		}
+		return toolResult(prettyJSON(raw), false), true
+
+	case landingHoldRequestTool:
+		projectID := getString(args, "projectId")
+		candidateID := getString(args, "candidateId")
+		if projectID == "" || candidateID == "" {
+			return toolResult("projectId and candidateId are required", true), true
+		}
+		if s.sessionID == "" {
+			return toolResult("landing_hold_request requires an Orbit session context", true), true
+		}
+		raw, err := s.t.requestLandingHold(s.sessionID, projectID, candidateID)
+		if err != nil {
+			return toolResult("landing_hold_request failed: "+err.Error(), true), true
+		}
+		return toolResult(prettyJSON(raw), false), true
+
+	case landingHoldReleaseTool:
+		holdID := getString(args, "holdId")
+		if holdID == "" {
+			return toolResult("holdId is required", true), true
+		}
+		if s.sessionID == "" {
+			return toolResult("landing_hold_release requires an Orbit session context", true), true
+		}
+		raw, err := s.t.releaseLandingHold(s.sessionID, holdID)
+		if err != nil {
+			return toolResult("landing_hold_release failed: "+err.Error(), true), true
 		}
 		return toolResult(prettyJSON(raw), false), true
 
@@ -738,7 +792,7 @@ func (s *mcpServer) runLandingTool(name string, args map[string]interface{}) (ma
 	}
 }
 
-// Transport doors for the seven Agent-First Landing MCP tools.
+// Transport doors for the nine Agent-First Landing MCP tools.
 
 func (t *Transport) proposeLandingPolicyChange(sessionID, projectID string, body map[string]interface{}) (json.RawMessage, error) {
 	if err := validatePathSegmentID(projectID); err != nil {
@@ -757,6 +811,29 @@ func (t *Transport) submitLandingCandidate(sessionID, projectID string, body map
 	var out json.RawMessage
 	err := t.doHeaders(nil, "POST", "/runner/projects/"+url.PathEscape(projectID)+"/landings/candidates",
 		body, &out, taskOpTimeout, sessionHeader(sessionID))
+	return out, err
+}
+
+func (t *Transport) requestLandingHold(sessionID, projectID, candidateID string) (json.RawMessage, error) {
+	if err := validatePathSegmentID(projectID); err != nil {
+		return nil, err
+	}
+	if err := validatePathSegmentID(candidateID); err != nil {
+		return nil, err
+	}
+	var out json.RawMessage
+	err := t.doHeaders(nil, "POST", "/runner/projects/"+url.PathEscape(projectID)+"/landings/"+url.PathEscape(candidateID)+"/hold/request",
+		map[string]interface{}{}, &out, taskOpTimeout, sessionHeader(sessionID))
+	return out, err
+}
+
+func (t *Transport) releaseLandingHold(sessionID, holdID string) (json.RawMessage, error) {
+	if err := validatePathSegmentID(holdID); err != nil {
+		return nil, err
+	}
+	var out json.RawMessage
+	err := t.doHeaders(nil, "POST", "/runner/landing-holds/"+url.PathEscape(holdID)+"/release",
+		map[string]interface{}{}, &out, taskOpTimeout, sessionHeader(sessionID))
 	return out, err
 }
 

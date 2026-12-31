@@ -58,18 +58,22 @@ export const DINGTALK_INFRASTRUCTURE = [
   'DingTalkClient',
   'DingTalkDirectService',
   'DingTalkGroupService',
+  'DingTalkImages',
   'DingTalkInboxService',
   'DingTalkLimiter',
   'DingTalkLinkService',
   'DingTalkOutboxService',
   'DingTalkOwnerService',
+  'DingTalkProgress',
   'DingTalkRouter',
   // Agent-first setup (§10), reached from the owner's HTTP routes and never from a message.
   'DingTalkSetupSessionsService',
   'DingTalkAgentSetupService',
+  // Where DingTalkImages keeps a message's pictures, as attachments of the app's ownerId.
+  'FilesService',
   // Where the module hands its own alerts in, and nothing it asks on a message's behalf.
   'PushService',
-  // Where the module hears that a session settled (DingTalkFailures): it only listens.
+  // Where the module hears that a session settled (DingTalkFailures) and what a turn writes (DingTalkProgress): it only listens.
   'RealtimeService',
   // What a Stream connection (dingtalk-stream.ts) hands its frames to: the link's own callbacks.
   'StreamHandlers',
@@ -120,12 +124,19 @@ export const DINGTALK_ACTIONS: readonly DingTalkInboundAction[] = [
   },
   {
     key: 'make-group', handler: 'dingtalk-group.service.ts#make', calls: [],
-    scope: 'The quoted message’s session, or the chat’s current one, as for `continue`: read only as a session of the app’s ownerId. The'
+    scope: 'The quoted message’s session, or the chat’s current one, as for `continue`: read only as a session of the app’s ownerId. Also called by'
+      + ' runner-api/session-chat-group.service.ts, for the session whose agent the owner’s message asked for a group. The'
       + ' group is a dingtalk_chat_route row of this app.',
   },
   {
     key: 'switch', handler: 'dingtalk-direct.service.ts#planSwitch', calls: [],
-    scope: 'The session of the link: read only as a session of the app’s ownerId. It becomes a dingtalk_thread row of this app and chat.',
+    scope: 'The session of the link: read only as a session of the app’s ownerId, and in a team only one the whole team sees or the chat has'
+      + ' already. It becomes a dingtalk_thread row of this app and chat.',
+  },
+  {
+    key: 'switch-group', handler: 'dingtalk-group.service.ts#planSwitch', calls: [],
+    scope: 'The session of the link, read as for `switch`, from the bound owner alone. It becomes the session of this app’s'
+      + ' dingtalk_chat_route row for the group.',
   },
   {
     key: 'continue', handler: 'dingtalk-direct.service.ts#continue', calls: ['SessionsService.createTurn', 'SessionsService.resume'],

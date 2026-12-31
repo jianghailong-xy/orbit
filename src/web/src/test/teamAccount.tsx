@@ -22,11 +22,10 @@ export const PEOPLE = [member(ME, 'Hailong', 'MEMBER'), member(MEI, 'Mei', 'ADMI
 
 /** The account menu's switcher under a button that names the account, for a test that needs no sidebar around it. */
 export function SwitcherMenu() {
-  const { items, waitingElsewhere, dialog } = useAccountSwitcher();
+  const { items, waitingElsewhere } = useAccountSwitcher();
   return (
     <>
       <Menu items={items} trigger={<button type="button" data-switcher data-elsewhere={waitingElsewhere || undefined}>{useCurrentAccount()?.name}</button>} />
-      {dialog}
     </>
   );
 }

@@ -238,6 +238,20 @@ class BackgroundTrayTest {
         compose.onNodeWithText("$ ./gradlew :app:test").assertExists()
     }
 
+    @Test fun aLongLineOfOutputStaysWholeAndScrollsSideways() {
+        val job = obj("""{"shellId":"bgj_long","kind":"job","toolUseId":"tu_job","command":"make","description":"Long output",
+            "startedSeq":40,"startedTs":"${ago(300)}","status":"running","latestOutput":"short\n${"x".repeat(400)}"}""")
+        setTray(list = listOf(job))
+        row().performClick()
+        settle()
+        compose.onNodeWithText("Long output").performClick()
+        settle()
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        compose.onNodeWithTag("background-proc:bgj_long:tail", useUnmergedTree = true)
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals("a long line wrapped", 2, layouts.single().lineCount)
+    }
+
     // MARK: a bg_run job's row and its Job card (board 350t1lTONlrPMjilBdXx7 D1, rulings R1 and R3)
 
     private fun job(id: String, status: String, stoppable: Boolean? = null) = obj("""{"shellId":"$id","kind":"job","toolUseId":"$id",

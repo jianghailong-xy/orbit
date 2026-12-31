@@ -13,7 +13,7 @@ const RESERVED = new Set<string>([
   ...Object.values(AgentProvider),
   KIMI_ORPHAN_PROVIDER_TOMBSTONE,
   LANDING_PROVIDER_SLUG,
-  // Orbit's own models (migration 2523): a platform value as well, though a session on it does run an engine.
+  // Orbit's own models (migration 2525): a platform value as well, though a session on it does run an engine.
   ORBIT_MODELS_PROVIDER_SLUG,
 ]);
 // What a name that survives none of the normalisation below falls back to (a label written

@@ -35,7 +35,7 @@ function whoseSettings({ kind, payload }: AskedRequest): DecidedBy | undefined {
   return scope === 'person' ? { personId } : undefined;
 }
 
-type Db = Parameters<typeof cardDeciders>[0] & Pick<Prisma.TransactionClient, 'approval' | 'condition' | 'ownerRequest' | 'scheduleChangeRequest'>;
+type Db = Parameters<typeof cardDeciders>[0] & Pick<Prisma.TransactionClient, 'approval' | 'condition' | 'landingHold' | 'ownerRequest' | 'scheduleChangeRequest'>;
 
 /** Who answers each of these requests, all of them in one team. */
 export async function requestDeciders(db: Db, ownerId: string, requests: readonly AskedRequest[]): Promise<Map<string, DecidedBy>> {
@@ -61,19 +61,21 @@ export async function requestDeciders(db: Db, ownerId: string, requests: readonl
   ]));
 }
 
-/** Who answers each card of the team these ids name: an approval, a schedule's card or an owner request. */
+/** Who answers each card of the team these ids name: an approval, a schedule's card, an owner request or a hold on a branch. */
 export async function decidersOf(db: Db, ownerId: string, ids: readonly string[]): Promise<Map<string, DecidedBy>> {
   if (ids.length === 0) return new Map();
   const id = { in: [...ids] };
-  const [approvals, scheduleCards, requests] = await Promise.all([
+  const [approvals, scheduleCards, requests, holds] = await Promise.all([
     db.approval.findMany({ where: { id, session: { ownerId } }, select: ASKED_CARD }),
     db.scheduleChangeRequest.findMany({ where: { id, ownerId }, select: ASKED_SCHEDULE_CARD }),
     db.ownerRequest.findMany({ where: { id, ownerId }, select: ASKED_REQUEST }),
+    db.landingHold.findMany({ where: { id, ownerId }, select: { id: true } }),
   ]);
   const decided = await Promise.all([
     cardDeciders(db, ownerId, approvals), scheduleCardDeciders(db, ownerId, scheduleCards), requestDeciders(db, ownerId, requests),
   ]);
-  return new Map(decided.flatMap((each) => [...each]));
+  // A hold keeps the whole team out of a branch (docs/landing-hold-design.md §5).
+  return new Map<string, DecidedBy>([...decided.flatMap((each) => [...each]), ...holds.map((hold) => [hold.id, 'ADMINS'] as const)]);
 }
 
 type Reading = Db & Parameters<typeof decidersFor>[0];

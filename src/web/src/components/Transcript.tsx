@@ -6091,7 +6091,7 @@ export function MarkdownLink({ node, href, title, children, ...rest }: any) {
   }
   // A `#`-reference routes to the thing it names; anything else is an ordinary link.
   return (
-    <ReferenceLink {...rest} href={href} title={title}>
+    <ReferenceLink {...rest} node={node} href={href} title={title}>
       {children}
     </ReferenceLink>
   );

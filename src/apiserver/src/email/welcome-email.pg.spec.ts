@@ -154,19 +154,19 @@ test('welcome email on PostgreSQL: 0516/0517, sign-up and admin-created accounts
       'status text NOT NULL', 'attempts int4 NOT NULL', 'generation int4 NOT NULL', 'key_attempt int4 NOT NULL',
       'next_attempt_at timestamptz NOT NULL', 'last_error text NULL', 'last_attempt_at timestamptz NULL',
       'provider_message_id text NULL', 'sent_at timestamptz NULL', 'created_at timestamptz NOT NULL', 'updated_at timestamptz NOT NULL',
-      'session_id uuid NULL', 'locale text NULL', 'invite_id uuid NULL',
+      'session_id uuid NULL', 'locale text NULL', 'invite_id uuid NULL', 'join_request_id uuid NULL',
     ];
     assert.deepEqual(await shape('email_settings'), settings);
     assert.deepEqual(await shape('email_outbox'), outbox);
     assert.deepEqual(await constraints('email_settings'), ['email_settings_one_row_chk', 'email_settings_pkey']);
     assert.deepEqual(await constraints('email_outbox'), [
-      'email_outbox_invite_id_chk', 'email_outbox_invite_id_fkey', 'email_outbox_kind_chk', 'email_outbox_pkey',
+      'email_outbox_invite_id_chk', 'email_outbox_invite_id_fkey', 'email_outbox_join_request_id_chk', 'email_outbox_join_request_id_fkey', 'email_outbox_kind_chk', 'email_outbox_pkey',
       'email_outbox_session_id_chk', 'email_outbox_session_id_fkey', 'email_outbox_status_chk', 'email_outbox_user_id_fkey',
     ]);
-    // 0618 and 2356 replaced 0517's (kind, user_id) with one over the session and the invitation too, NULLS NOT DISTINCT:
+    // 0618, 2356 and 2540 replaced 0517's (kind, user_id) with one over the session, the invitation and the request to join too, NULLS NOT DISTINCT:
     // still one WELCOME per account. Their constraints are no longer 0517's, so only 0516 runs again here.
-    const unique = await rows(`SELECT indexdef FROM pg_indexes WHERE indexname = 'email_outbox_kind_user_session_invite_key'`);
-    assert.match(unique[0].indexdef, /UNIQUE INDEX .* \(kind, user_id, session_id, invite_id\) NULLS NOT DISTINCT/);
+    const unique = await rows(`SELECT indexdef FROM pg_indexes WHERE indexname = 'email_outbox_kind_user_session_invite_join_key'`);
+    assert.match(unique[0].indexdef, /UNIQUE INDEX .* \(kind, user_id, session_id, invite_id, join_request_id\) NULLS NOT DISTINCT/);
     await sql.query(migration('0516_email_settings'));
     assert.deepEqual(await shape('email_settings'), settings, 'a second run changes nothing');
     await assert.rejects(sql.query(`INSERT INTO email_settings (id) VALUES (2)`), { constraint: 'email_settings_one_row_chk' });

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import {
   ControlEvent,
@@ -7,6 +8,7 @@ import {
   SessionEndReason,
   SessionLifecycleState,
 } from '@orbit/shared';
+import { viewerOf } from '../auth/work-visibility';
 import { EventsController } from '../events/events.controller';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
@@ -1056,10 +1058,11 @@ test('drive.sync reaches only its owner\'s streams that declared drive_syncs, ca
 });
 
 /**
- * A device acting in a team streams the team's account, and is told of its person's settings too (docs/team-design.md
- * §8.2). Every type is published under the person's own id and on a session of theirs, so one added later is held to it.
+ * A device acting in a team streams the team's account, and is told of its person's settings and feedback updates too
+ * (docs/team-design.md §8.2). Every type is published under the person's own id and on a session of theirs, so one added
+ * later is held to it.
  */
-test("acting in a team, GET /events carries the person's preferences.changed and nothing else of their own account", async () => {
+test("acting in a team, GET /events carries the person's own two events and nothing else of their own account", async () => {
   const svc = svcWith({ sessA: rowA }, 0);
   const open = (user: { ownerId: string; actorId: string }) => {
     const got: ControlEvent[] = [];
@@ -1084,6 +1087,59 @@ test("acting in a team, GET /events carries the person's preferences.changed and
   const said = ({ got }: typeof own) => got.map((e) => `${e.type} ${(e.data as { id?: string }).id}`).sort();
   assert.ok(new Set(own.got.map((e) => e.type)).size > 10, 'their own account carries every kind');
   assert.equal(said(own).filter((e) => e === 'preferences.changed id-1').length, 1, 'in their own account it is sent once');
-  assert.deepEqual(said(inTeam), ['preferences.changed everybody', 'preferences.changed id-1', 'tag.changed team-tag']);
+  assert.deepEqual(said(inTeam), ['feedback.updates_changed id-1', 'preferences.changed everybody', 'preferences.changed id-1', 'tag.changed team-tag']);
   assert.deepEqual(said(other), ['preferences.changed everybody', 'tag.changed team-tag']);
+});
+
+/**
+ * An update on a feedback report is the person's too, whichever account they act in (docs/team-design.md §8.2). The ids
+ * are uuids, so the viewer filter asks whose work they are, as it does in production.
+ */
+test("acting in a team, GET /events carries the person's feedback.updates_changed, also through the viewer filter", async () => {
+  const [team, me, them, hidden] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+  const db = fakePrisma({ sessA: { ...rowA, ownerId: me } });
+  const { $queryRaw } = db;
+  Object.assign(db, {
+    // Of the team's work, `hidden` is a project the member does not see. A person's id is no work of the team's.
+    $queryRaw: async (query: never) => {
+      const { text, values } = renderRawQuery([query]);
+      if (!text.includes('wv.id = ANY(')) return $queryRaw(query);
+      return values.flat().includes(hidden) ? [{ id: hidden, kind: 'project', visible: false }] : [];
+    },
+  });
+  const svc = new RealtimeService(db, { scheduleBadgeSync: () => undefined } as unknown as PushService);
+  let asked = 0;
+  const visibility = { viewerNow: async (user: never) => { asked += 1; return viewerOf(user); } };
+  const open = (ownerId: string, actorId: string, filtered = false) => {
+    const got: ControlEvent[] = [];
+    const sub = new EventsController(svc, undefined, filtered ? visibility as never : undefined)
+      .events({ ownerId, actorId, role: 'MEMBER' } as never, 'drive_changed,drive_syncs,schedule_cards')
+      .subscribe((m) => got.push(m.data as ControlEvent));
+    return { got, sub };
+  };
+  const own = open(me, me);
+  const inTeam = open(team, me);
+  const limited = open(team, me, true);
+  const other = open(team, them, true);
+
+  svc.publishForUser(me, RunEventType.FEEDBACK_UPDATES_CHANGED, me);
+  svc.publishForUser(them, RunEventType.FEEDBACK_UPDATES_CHANGED, them);
+  for (const type of Object.values(RunEventType)) {
+    if (type !== RunEventType.FEEDBACK_UPDATES_CHANGED && type !== RunEventType.PREFERENCES_CHANGED) {
+      svc.publishForUser(me, type, 'id-1');
+    }
+    svc.publish('sessA', { seq: 1, type, ts: 't', payload: {} });
+  }
+  svc.publishForUser(team, RunEventType.PROJECT_CHANGED, hidden);
+  svc.publishForUser(team, RunEventType.TAG_CHANGED, 'team-tag');
+  await delay(50);
+  for (const { sub } of [own, inTeam, limited, other]) sub.unsubscribe();
+
+  const said = ({ got }: typeof own) => got.map((e) => `${e.type} ${(e.data as { id?: string }).id}`).sort();
+  const [mine, theirs] = [`feedback.updates_changed ${me}`, `feedback.updates_changed ${them}`];
+  assert.equal(said(own).filter((e) => e.startsWith('feedback.')).join(), mine, 'in their own account it is sent once');
+  assert.deepEqual(said(inTeam), [mine, `project.changed ${hidden}`, 'tag.changed team-tag']);
+  assert.ok(asked > 0, 'the viewer filter was asked');
+  assert.deepEqual(said(limited), [mine, 'tag.changed team-tag']);
+  assert.deepEqual(said(other), [theirs, 'tag.changed team-tag']);
 });

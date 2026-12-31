@@ -248,9 +248,7 @@ export async function serviceCardInput(
   const writeSalt = randomBytes(16).toString('hex');
 
   if (toolName === SERVICE_CREATE_APPROVAL_TOOL_NAME) {
-    if (!(await lifecycle.isAccountEligible(caller.ownerId))) {
-      throw new ForbiddenException('Hosted services are unavailable for this account.');
-    }
+    await lifecycle.requireEligible(lifecycle.db, caller.ownerId);
     const target = canonicalServiceCreateTarget(rawInput);
     const cpuMillis = Math.round(target.cpu * 1000);
     const diskGiB = await serviceDiskGiB(lifecycle.db, cpuMillis, target.diskGiB);
@@ -288,9 +286,7 @@ export async function serviceCardInput(
   if (!service) throw new NotFoundException('Hosted service not found.');
 
   if (toolName === SERVICE_DEPLOY_APPROVAL_TOOL_NAME || toolName === SERVICE_ROLLBACK_APPROVAL_TOOL_NAME || toolName === SERVICE_RESTART_APPROVAL_TOOL_NAME || toolName === SERVICE_START_APPROVAL_TOOL_NAME || toolName === SERVICE_GROW_DISK_APPROVAL_TOOL_NAME) {
-    if (!(await lifecycle.isAccountEligible(caller.ownerId))) {
-      throw new ForbiddenException('Hosted services are unavailable for this account.');
-    }
+    await lifecycle.requireEligible(lifecycle.db, caller.ownerId);
   }
 
   const route = service.routes[0];

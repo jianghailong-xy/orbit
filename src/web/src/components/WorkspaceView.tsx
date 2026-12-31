@@ -4673,6 +4673,8 @@ export function WorkspaceView({
       // A merge recovery's repair loop: from the repair session running, through it stopping, until the check the
       // server runs after it has answered. Then it goes quiet.
       if (detail && mergeRepairLoopLive(detail)) return 3000;
+      // Its place in the line, and the hold's end, move without an event of this session's.
+      if (detail?.id === selectedId && (detail.queuedMerge || detail.mergeHold)) return 10_000;
       // A deep-linked/Completed ENDING row may already be absent from the Open list. Keep polling
       // its own current detail until terminal instead of relying solely on selectedFromList. Every
       // `session.*` event about it re-reads it (useControlPlane), so while the stream is live this
@@ -5692,7 +5694,9 @@ export function WorkspaceView({
     if (!composing) setPickedVisibility(null);
   }, [composing]);
   const draftVisibility =
-    composing && !machineDraft && !coordinatorIntentProjectId ? newWorkVisibility && (pickedVisibility ?? newWorkVisibility) : null;
+    composing && !machineDraft && !coordinatorIntentProjectId
+      ? newWorkVisibility && (pickedVisibility ?? (searchParams.get('visibility') === 'team' ? 'TEAM' : newWorkVisibility))
+      : null;
   const outgoingCoordinatorId = coordinatorIntentProjectId ? coordinatorIntentStatus.data?.coordination.sessionId ?? null : null;
   const outgoingCoordinator = useQuery({ ...sessionQuery(outgoingCoordinatorId), enabled: !!outgoingCoordinatorId });
   // What the outgoing one failed on (a quota, a sign-in): the draft does not open on it.
@@ -8291,6 +8295,7 @@ export function WorkspaceView({
     const { about } = chatReveal;
     const card = 'itemId' in about
       ? document.querySelector<HTMLElement>(`[data-open-item="${about.itemId}"]`)
+        ?? document.getElementById(`question-${about.itemId}`)
       : document.getElementById(`promotion-${about.promotionId}`);
     if (!card) {
       const aroundKey = `${selectedId} ${'itemId' in about ? `item:${about.itemId}` : `promotion:${about.promotionId}`}`;
@@ -8314,7 +8319,7 @@ export function WorkspaceView({
     }
     atBottomRef.current = false;
     setAtBottom(false);
-    if ('itemId' in about) revealOpenItemCard(about.itemId, document, 'auto');
+    if (card.dataset.openItem !== undefined) revealOpenItemCard(card.dataset.openItem, document, 'auto');
     else card.scrollIntoView?.({ block: 'center' });
     // Centred, as it was revealed, and held there while the rest of the conversation lands.
     holdLanding(card, (view, box, scroller) => box.top - view.top - (scroller.clientHeight - box.height) / 2);
@@ -10206,7 +10211,12 @@ export function WorkspaceView({
   const mergeMut = useMutation({
     mutationFn: (vars: SessionToastTarget & { target?: string; recoveryAction?: MergeRecoveryAction; previewId?: string }) =>
       mergeSessionToMain(vars.id, vars.target, vars.recoveryAction, vars.previewId),
-    onSuccess: (_d, vars) => {
+    onSuccess: (answer, vars) => {
+      // A landing holds the branch, so nothing runs yet: the session reads its place in the line.
+      if (answer?.outcome === 'QUEUED_BEHIND_HOLD') {
+        void qc.invalidateQueries({ queryKey: ['session', vars.id] });
+        return;
+      }
       qc.setQueryData<any>(['session', vars.id], (old: any) =>
         old
           ? { ...old, mergeStatus: 'pending', mergeTarget: vars.target ?? old.mergeTarget, mergeError: null }
@@ -15742,6 +15752,7 @@ export function WorkspaceView({
                 <CoordinatorQuestions
                   key={`coordinator-question:${selectedId}`}
                   projectId={coordinatedProjectId}
+                  onChat={chatAboutThis}
                 />
               )}
               {/* The same kind of card for the evidence this session may confirm or send back:

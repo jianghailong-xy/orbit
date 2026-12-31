@@ -76,7 +76,7 @@ export function isBuiltinProvider(slug?: string | null, providerBuiltin = true):
   // built-in engine's slug it is never looked up as one. It has no engine (builtinSessionEngine
   // returns null), but "built-in" is what says no configured row answers to it.
   if (slug === LANDING_PROVIDER_SLUG) return true;
-  // Orbit's own models (2523): no configured row answers to them either, and OpenCode runs them.
+  // Orbit's own models (2525): no configured row answers to them either, and OpenCode runs them.
   if (slug === ORBIT_MODELS_PROVIDER_SLUG) return true;
   if (slug === AgentProvider.KIMI || slug === AgentProvider.DSH) return providerBuiltin;
   return false;

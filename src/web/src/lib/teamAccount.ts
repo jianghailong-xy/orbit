@@ -65,6 +65,8 @@ export interface TeamUsage {
   totals: TeamUse & { runningSandboxes: number; cloudMachines: number; driveUsedBytes: number };
   members: TeamMemberUse[];
   unattributed: TeamUse;
+  /** Only from a server with billing on: the core-hours of `allowances` are then a billing period's, not a month's. */
+  billing?: { period: object | null };
 }
 
 export const teamMembersQuery = () => ({
@@ -113,6 +115,41 @@ export const waitingInQuery = (account: Pick<Account, 'id'>) => ({
     return sessions.filter(sessionNeedsOwner);
   },
   refetchInterval: 60_000,
+});
+
+/** The team's link, by which people ask to join; null while there is none. Owners and admins read it. */
+export const joinLinkQuery = () => ({
+  queryKey: ['account', 'join-link'] as const,
+  queryFn: () => api<{ link: string | null }>('/account/join-link'),
+});
+
+/** Somebody who asks to join by that link. */
+export interface JoinRequest {
+  id: string;
+  userId: string;
+  name: string;
+  email: string;
+  createdAt: string;
+}
+export const joinRequestsQuery = () => ({
+  queryKey: ['account', 'join-requests'] as const,
+  queryFn: () => api<JoinRequest[]>('/account/join-requests'),
+  refetchInterval: 20_000,
+});
+
+/** An open invitation to the address this person signs in with, whichever account they are in. */
+export interface MyInvite {
+  id: string;
+  teamName: string;
+  invitedBy: string | null;
+  role: AccountRole;
+  email: string;
+  expiresAt: string;
+}
+export const myInvitesQuery = () => ({
+  queryKey: ['account', 'my-invites'] as const,
+  queryFn: () => api<MyInvite[]>('/accounts/invites'),
+  staleTime: 60_000,
 });
 
 /** What the team used in a month. Only an owner is answered; anybody else gets a 403. */

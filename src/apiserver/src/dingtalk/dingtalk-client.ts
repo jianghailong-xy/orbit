@@ -3,7 +3,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { DingTalkLimiter } from './dingtalk-limiter';
 import {
-  BOT_MESSAGE_TOPIC, CARD_CLICK_TOPIC, CREATE_CARD_PATH, CREATE_GROUP_PATH, CREATE_TEMPLATE_GROUP_PATH, OPEN_CONNECTION_PATH, SEND_TO_GROUP_PATH, SEND_TO_USERS_PATH, TOKEN_PATH, UPDATE_CARD_PATH,
+  BOT_MESSAGE_TOPIC, CARD_CLICK_TOPIC, CREATE_CARD_PATH, CREATE_GROUP_PATH, CREATE_TEMPLATE_GROUP_PATH, DOWNLOAD_FILE_PATH, OPEN_CONNECTION_PATH, SEND_TO_GROUP_PATH, SEND_TO_USERS_PATH, TOKEN_PATH, UPDATE_CARD_PATH,
   dingtalkApiOrigin, dingtalkOldApiOrigin, readAnswer, readCardDelivery, readNewGroup, undeliveredTo,
 } from './dingtalk-protocol';
 
@@ -76,6 +76,13 @@ const REQUEST_TIMEOUT_MS = 15_000;
  * well within `outboxLeaseMs`.
  */
 const THROTTLE_RETRIES = 2;
+/** How a call is made. */
+interface CallOptions {
+  /** Ends the call sooner than its own timeout. */
+  signal?: AbortSignal;
+  /** The call can be left out: it waits for no turn (DingTalkLimiter.admitSpare), and one that is refused is not made again. */
+  spare?: boolean;
+}
 /** A cached access token is replaced this long before it runs out. */
 const TOKEN_MARGIN_MS = 5 * 60_000;
 
@@ -182,12 +189,13 @@ export class DingTalkClient {
   /**
    * One JSON card to one person in their chat with the bot, whose clicks come back over the app's connection. A create
    * sent again delivers a second card (§1, F10), so an `unknown` result must not be. `messages` are the A2UI messages that
-   * draw it; `summary` stands for it in the chat list and in the phone's banner.
+   * draw it; `summary` stands for it in the chat list and in the phone's banner. One that is `quiet` has no banner, and is a
+   * call that can be left out.
    */
   async sendCard(
     app: DingTalkCredentials & { robotCode: string | null },
     staffId: string,
-    card: { outTrackId: string; summary: string; messages: Record<string, unknown>[] },
+    card: { outTrackId: string; summary: string; messages: Record<string, unknown>[]; quiet?: boolean },
   ): Promise<DingTalkSendResult> {
     const answer = await this.withToken(app, CREATE_CARD_PATH, {
       outTrackId: card.outTrackId,
@@ -201,10 +209,10 @@ export class DingTalkClient {
       imRobotOpenSpaceModel: {
         supportForward: false,
         lastMessageI18n: { ZH_CN: card.summary, EN_US: card.summary },
-        notification: { alertContent: card.summary, notificationOff: false },
+        notification: { alertContent: card.summary, notificationOff: card.quiet === true },
       },
       imRobotOpenDeliverModel: { robotCode: app.robotCode ?? app.clientId },
-    });
+    }, 'POST', { spare: card.quiet });
     if (!answer.ok) return answer;
     await this.tookASend(app.clientId);
     const delivery = readCardDelivery(answer.body);
@@ -213,12 +221,27 @@ export class DingTalkClient {
       : { ok: false, kind: 'undelivered', reason: 'CARD', message: delivery.reason };
   }
 
-  /** Draw a card that is in the chat once more. Safe to repeat: DingTalk applies one `outUpdateId` once (§1, F10). */
+  /** Draw a card that is in the chat for the last time. Safe to repeat: DingTalk applies one `outUpdateId` once (§1, F10). */
   async finishCard(app: DingTalkCredentials, outTrackId: string, outUpdateId: string, messages: Record<string, unknown>[]): Promise<{ ok: true } | DingTalkFailure> {
-    const answer = await this.withToken(app, UPDATE_CARD_PATH, {
-      outTrackId, outUpdateId, flowStatus: 'FINISH', a2uiMessages: messages.map((message) => JSON.stringify(message)),
-    }, 'PUT');
+    return this.updateCard(app, { outTrackId, outUpdateId, flowStatus: 'FINISH' }, messages);
+  }
+
+  /** The same for a card that will be drawn again: a call that can be left out. */
+  async redrawCard(app: DingTalkCredentials, outTrackId: string, outUpdateId: string, messages: Record<string, unknown>[]): Promise<{ ok: true } | DingTalkFailure> {
+    return this.updateCard(app, { outTrackId, outUpdateId, flowStatus: 'INPUTTING' }, messages, { spare: true });
+  }
+
+  private async updateCard(app: DingTalkCredentials, update: Record<string, unknown>, messages: Record<string, unknown>[], how?: CallOptions): Promise<{ ok: true } | DingTalkFailure> {
+    const answer = await this.withToken(app, UPDATE_CARD_PATH, { ...update, a2uiMessages: messages.map((message) => JSON.stringify(message)) }, 'PUT', how);
     return answer.ok ? { ok: true } : answer;
+  }
+
+  /** Where a picture of a message may be fetched from, for a while: a link that needs no token, and is itself a credential. */
+  async fileLink(app: DingTalkCredentials & { robotCode: string | null }, downloadCode: string, signal: AbortSignal): Promise<{ ok: true; link: string } | DingTalkFailure> {
+    const answer = await this.withToken(app, DOWNLOAD_FILE_PATH, { downloadCode, robotCode: app.robotCode ?? app.clientId }, 'POST', { signal });
+    if (!answer.ok) return answer;
+    const { downloadUrl } = answer.body;
+    return typeof downloadUrl === 'string' ? { ok: true, link: downloadUrl } : { ok: false, kind: 'unknown', reason: 'an answer without a link' };
   }
 
   /** DingTalk took a send, so the organization is not over its quota. */
@@ -236,10 +259,10 @@ export class DingTalkClient {
     return answer.ok ? { ok: true } : answer;
   }
 
-  private async accessToken(app: DingTalkCredentials): Promise<{ ok: true; token: string } | DingTalkFailure> {
+  private async accessToken(app: DingTalkCredentials, how?: CallOptions): Promise<{ ok: true; token: string } | DingTalkFailure> {
     const cached = this.tokens.get(app.clientId);
     if (cached && cached.secret === app.clientSecret && cached.expiresAt > Date.now()) return { ok: true, token: cached.token };
-    const answer = await this.request(app.clientId, TOKEN_PATH, { appKey: app.clientId, appSecret: app.clientSecret });
+    const answer = await this.request(app.clientId, TOKEN_PATH, { appKey: app.clientId, appSecret: app.clientSecret }, undefined, how);
     if (!answer.ok) return answer;
     const { accessToken: token, expireIn } = answer.body;
     if (typeof token !== 'string' || token === '') return { ok: false, kind: 'unknown', reason: 'an answer without an access token' };
@@ -249,13 +272,13 @@ export class DingTalkClient {
   }
 
   /** A call as the app; a cached token DingTalk no longer takes is replaced, once. */
-  private async withToken(app: DingTalkCredentials, path: string | ((token: string) => string), body: Record<string, unknown>, method: 'POST' | 'PUT' = 'POST'): Promise<Answer> {
+  private async withToken(app: DingTalkCredentials, path: string | ((token: string) => string), body: Record<string, unknown>, method: 'POST' | 'PUT' = 'POST', how?: CallOptions): Promise<Answer> {
     for (let attempt = 0; ; attempt++) {
-      const token = await this.accessToken(app);
+      const token = await this.accessToken(app, how);
       // Without a token the call was never made, whatever became of the token's own.
       if (!token.ok) return notMade(token);
       let stale = false;
-      const answer = await this.request(app.clientId, typeof path === 'string' ? path : path(token.token), body, { method, token: token.token, onStaleToken: () => { stale = true; } });
+      const answer = await this.request(app.clientId, typeof path === 'string' ? path : path(token.token), body, { method, token: token.token, onStaleToken: () => { stale = true; } }, how);
       if (!stale || attempt > 0) return answer;
       this.tokens.delete(app.clientId);
     }
@@ -266,10 +289,11 @@ export class DingTalkClient {
     path: string,
     body: Record<string, unknown>,
     auth?: { method: 'POST' | 'PUT'; token: string; onStaleToken: () => void },
+    how: CallOptions = {},
   ): Promise<Answer> {
     const asked = Date.now();
     for (let attempt = 0; ; attempt++) {
-      const admission = await this.limiter.admit(clientId);
+      const admission = await (how.spare ? this.limiter.admitSpare(clientId) : this.limiter.admit(clientId));
       if (admission.kind === 'banned') return { ok: false, kind: 'banned', until: admission.until };
       if (admission.kind === 'busy') return { ok: false, kind: 'busy' };
       let response: Response;
@@ -284,7 +308,7 @@ export class DingTalkClient {
             ...(auth ? { 'x-acs-dingtalk-access-token': auth.token } : {}),
           },
           body: JSON.stringify(body),
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          signal: AbortSignal.any([AbortSignal.timeout(REQUEST_TIMEOUT_MS), ...(how.signal ? [how.signal] : [])]),
         });
         raw = await response.text();
       } catch (error) {
@@ -302,7 +326,7 @@ export class DingTalkClient {
           await this.prisma.$executeRaw`UPDATE "dingtalk_app" SET "quota_exceeded_at" = now() WHERE "client_id" = ${clientId}`;
           return { ok: false, kind: 'quota', code: verdict.code, message: verdict.message };
         case 'throttled':
-          if (attempt < THROTTLE_RETRIES && Date.now() - asked < REQUEST_TIMEOUT_MS) {
+          if (!how.spare && attempt < THROTTLE_RETRIES && Date.now() - asked < REQUEST_TIMEOUT_MS) {
             await sleep(1_000 + Math.random() * 250);
             continue;
           }

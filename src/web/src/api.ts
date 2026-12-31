@@ -16,9 +16,12 @@ import type {
   MergeRecoveryAction,
   PromptOptimization,
   PromptOptimizationRequest,
+  QueuedBehindHoldAnswer,
+  QueuedMergeDto,
   ReplyTranslationRetryResponse,
   SessionGuestPerson,
   SessionGuestSuggestion,
+  SessionMergeHoldDto,
   SessionPermissionModeChange,
   SessionPermissionModeCorrectionRefusal,
   SessionPermissionModeChangePage,
@@ -298,6 +301,7 @@ export function readSignedOut(pathname: string): boolean {
     pathname === '/login' ||
     pathname === '/privacy' ||
     pathname === '/team-invite' ||
+    pathname === '/join' ||
     pathname.startsWith('/s/') ||
     pathname === '/help' ||
     pathname.startsWith('/help/')
@@ -753,6 +757,8 @@ export interface ServiceView {
   /** Whether a restore is allowed now; matches what the restore endpoint accepts before caller checks. */
   canRestore: boolean;
   stopReason: string | null;
+  /** With `stopReason` PLAN_NOT_STARTED, when the team had a plan before and it had ended. */
+  planEnded?: true;
   failure: string | null;
   createdBySessionId: string | null;
   runStartedAt: string | null;
@@ -1694,9 +1700,10 @@ export const endSession = (sessionId: string) => api(`/sessions/${sessionId}/end
 
 /** Ask the runner that ran this session to merge its worktree branch into `targetBranch`
  *  (omitted → the default: the runner auto-detects main, else master). Async: the outcome
- *  lands on SessionDetail.mergeStatus within a heartbeat (~30s). */
+ *  lands on SessionDetail.mergeStatus within a heartbeat (~30s). While a landing holds the branch
+ *  the answer is `QUEUED_BEHIND_HOLD` and the merge waits in line as SessionDetail.queuedMerge. */
 export const mergeSessionToMain = (sessionId: string, targetBranch?: string, recoveryAction?: MergeRecoveryAction, previewId?: string) =>
-  api(`/sessions/${sessionId}/merge`, {
+  api<QueuedBehindHoldAnswer | Record<string, unknown>>(`/sessions/${sessionId}/merge`, {
     method: 'POST',
     body: { targetBranch, recoveryAction, previewId },
   });
@@ -1885,10 +1892,10 @@ export const armAutoRetry = (sessionId: string, retryAt: Date) =>
 // §4–§5, §10). The public address is `/s/<token>`. The open link's token also rides on
 // SessionDetail.shareToken.
 
-export type ShareRootKind = 'SESSION' | 'TASK' | 'PROJECT' | 'WIKI';
+export type ShareRootKind = 'SESSION' | 'TASK' | 'PROJECT' | 'WIKI' | 'ASK';
 export type ShareLinkKind = ShareRootKind | 'PREVIEW' | 'SERVICE';
 /** Every kind of root this client draws — what it asks Settings → Shared links for by name. */
-export const SHARE_ROOT_KINDS: readonly ShareRootKind[] = ['SESSION', 'TASK', 'PROJECT', 'WIKI'];
+export const SHARE_ROOT_KINDS: readonly ShareRootKind[] = ['SESSION', 'TASK', 'PROJECT', 'WIKI', 'ASK'];
 /** Every kind Settings → Shared links queries, including public sandbox previews and hosted services. */
 export const SHARE_LIST_KINDS: readonly ShareLinkKind[] = [...SHARE_ROOT_KINDS, 'PREVIEW', 'SERVICE'];
 /** The layers a link can turn on or off; which of them a link has depends on its root. Overview is
@@ -1964,6 +1971,7 @@ const SHARE_ROOT_PATH: Record<ShareRootKind, string> = {
   TASK: 'tasks',
   PROJECT: 'projects',
   WIKI: 'wiki/spaces',
+  ASK: 'help/ask',
 };
 
 /** A root's link that has not ended (null when it has none), with its layers' counts. */
@@ -2363,7 +2371,16 @@ export type SharedRoot =
   | { kind: 'TASK'; include: ShareInclude; sharedAt: string; root: SharedTask }
   | { kind: 'PROJECT'; include: ShareInclude; sharedAt: string; root: SharedProject; scope: SharedScope }
   | { kind: 'WIKI'; include: ShareInclude; sharedAt: string; root: SharedWiki }
-  | { kind: 'DRIVE_FILE'; include: ShareInclude; sharedAt: string; root: SharedDriveFile };
+  | { kind: 'DRIVE_FILE'; include: ShareInclude; sharedAt: string; root: SharedDriveFile }
+  | { kind: 'ASK'; include: ShareInclude; sharedAt: string; root: SharedAsk };
+
+/** A conversation with the Orbit Assistant as a link shares it: `failed` marks an answer that never came. */
+export interface SharedAsk {
+  title: string;
+  /** The last question is still being answered. */
+  working: boolean;
+  messages: { role: 'user' | 'assistant'; text: string; at: string; failed?: true; attachmentIds?: string[] }[];
+}
 
 /** A Drive file a link shares, pinned to the version shared: its bytes are at `sharedDriveFileUrl`.
  *  `preview` says the browser can show it as it is (a PDF or a picture); `video`, that it is a video the page plays.
@@ -2393,7 +2410,7 @@ const sharedGet = async <T>(token: string, path: string): Promise<T> => {
   const res = await fetch(`/api/shared/${encodeURIComponent(token)}${path}`);
   if (!res.ok) {
     const msg = (await res.json().catch(() => ({ message: res.statusText }))) as { message?: string };
-    throw new Error(msg.message || res.statusText);
+    throw new ApiError(msg.message || res.statusText, res.status);
   }
   return (await res.json()) as T;
 };
@@ -2882,6 +2899,10 @@ export interface SessionDetail extends WorkAccess {
   mergeError?: string | null;
   /** The pull request this session's Merge waits on or landed through; null for a direct push. */
   mergePullRequest?: LandingPullRequestView | null;
+  /** This session's merge, waiting in line for a held branch. */
+  queuedMerge?: QueuedMergeDto | null;
+  /** A landing holds the branch: a merge pressed now would wait. */
+  mergeHold?: SessionMergeHoldDto | null;
   mergeRecovery?: MergeRecovery | null;
   mergeRepairSession?: MergeRepairSession | null;
   mergeRecoveryAction?: MergeRecoveryAction | null;

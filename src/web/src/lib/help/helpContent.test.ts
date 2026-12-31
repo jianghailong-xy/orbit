@@ -41,6 +41,10 @@ describe('resolveOrbitLink: an orbit:/ link for the reader', () => {
   it('answers null for every app page signed out, but still links another article or /download', () => {
     expect(resolveOrbitLink('orbit:/settings/providers/new', null)).toBeNull();
     expect(resolveOrbitLink('orbit:/help/wiki/review-proposals', null)).toBe('/help/wiki/review-proposals');
+    const signedIn = { admin: false, machines: [], workspaces: [] };
+    for (const path of ['/help/questions', '/help/questions/35Lab']) {
+      expect([resolveOrbitLink(`orbit:${path}`, null), resolveOrbitLink(`orbit:${path}`, signedIn)]).toEqual([null, path]);
+    }
     expect(resolveOrbitLink('orbit:/download', null)).toBe('/download');
   });
 

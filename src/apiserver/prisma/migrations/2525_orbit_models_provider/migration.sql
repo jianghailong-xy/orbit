@@ -1,4 +1,4 @@
--- 2523 — `orbit-models` becomes a platform value, as `orbit` did in 0436 (docs/orbit-models-design.md §5.1).
+-- 2525 — `orbit-models` becomes a platform value, as `orbit` did in 0436 (docs/orbit-models-design.md §5.1).
 --
 -- A session on Orbit's own models records it as its provider, and nothing a person connected may answer to it: a session
 -- on a `model_provider` row is handed that row's decrypted key.
@@ -13,7 +13,7 @@
 -- LOCKS
 -- =====
 -- One view of dispatch identity, as 0436 took it: the three tables that hold slugs, then `session` and `task`, all at once.
--- The three are taken at ACCESS EXCLUSIVE from the start, since the checks need it and a later upgrade can deadlock (2227). All are asked for in short tries, as 2522 asks for its own, so a busy table is never queued behind.
+-- The three are taken at ACCESS EXCLUSIVE from the start, since the checks need it and a later upgrade can deadlock (2227). All are asked for in short tries, as 2524 asks for its own, so a busy table is never queued behind.
 --
 -- RUNS TWICE
 -- ==========

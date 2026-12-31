@@ -2818,6 +2818,7 @@ object Sessions {
     const val composerReplyAboutException = "sessions.composerReplyAboutException"
     const val composerReplyAboutPause = "sessions.composerReplyAboutPause"
     const val composerReplyAboutMerge = "sessions.composerReplyAboutMerge"
+    const val composerReplyAboutQuestion = "sessions.composerReplyAboutQuestion"
     const val composerReplyGraphKept = "sessions.composerReplyGraphKept"
     const val composerReplyLeftOpen = "sessions.composerReplyLeftOpen"
     const val composerReplyChecked = "sessions.composerReplyChecked"
@@ -6170,6 +6171,7 @@ private fun putSessionsEn28(m: MutableMap<String, List<Node>>) {
     m["sessions.composerReplyAboutException"] = listOf(Node.Text("About this exception: "), Node.Arg("title"))
     m["sessions.composerReplyAboutPause"] = listOf(Node.Text("About this pause: "), Node.Arg("title"))
     m["sessions.composerReplyAboutMerge"] = listOf(Node.Text("About this merge: "), Node.Arg("title"))
+    m["sessions.composerReplyAboutQuestion"] = listOf(Node.Text("About this question: "), Node.Arg("title"))
     m["sessions.composerReplyGraphKept"] = listOf(Node.Text("Leaving the graph alone: "), Node.Arg("title"))
     m["sessions.composerReplyLeftOpen"] = listOf(Node.Text("Leaving this open: "), Node.Arg("title"))
     m["sessions.composerReplyChecked"] = listOf(Node.Text("Checking it after all: "), Node.Arg("title"))
@@ -6255,10 +6257,10 @@ private fun putSessionsEn28(m: MutableMap<String, List<Node>>) {
     m["sessions.orbitLinkTaskList"] = listOf(Node.Text("Task list"))
     m["sessions.orbitLinkStalled"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("shown"), Node.Text(" task is ready, but nothing is running.")), "other" to listOf(Node.Arg("shown"), Node.Text(" tasks are ready, but nothing is running.")))))
     m["sessions.orbitLinkRuns"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("shown"), Node.Text(" run")), "other" to listOf(Node.Arg("shown"), Node.Text(" runs")))))
-    m["sessions.orbitLinkTurns"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("shown"), Node.Text(" turn")), "other" to listOf(Node.Arg("shown"), Node.Text(" turns")))))
 }
 
 private fun putSessionsEn29(m: MutableMap<String, List<Node>>) {
+    m["sessions.orbitLinkTurns"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("shown"), Node.Text(" turn")), "other" to listOf(Node.Arg("shown"), Node.Text(" turns")))))
     m["sessions.orbitLinkTasks"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("shown"), Node.Text(" task")), "other" to listOf(Node.Arg("shown"), Node.Text(" tasks")))))
     m["sessions.orbitLinkLastRun"] = listOf(Node.Text("last "), Node.Arg("word"))
     m["sessions.orbitLinkLastRunTurns"] = listOf(Node.Text("last "), Node.Arg("word"), Node.Text(", "), Node.Arg("turns"))
@@ -6358,10 +6360,10 @@ private fun putSessionsEn29(m: MutableMap<String, List<Node>>) {
     m["sessions.freeTrialConnectTitle"] = listOf(Node.Text("Connect a model"))
     m["sessions.freeTrialBack"] = listOf(Node.Text("Back to the free model"))
     m["sessions.freeTrialAddKey"] = listOf(Node.Text("Add an API key"))
-    m["sessions.freeTrialAddKeyMeta"] = listOf(Node.Text("any vendor"))
 }
 
 private fun putSessionsEn30(m: MutableMap<String, List<Node>>) {
+    m["sessions.freeTrialAddKeyMeta"] = listOf(Node.Text("any vendor"))
     m["sessions.freeTrialSignInMeta"] = listOf(Node.Text("subscription"))
     m["sessions.freeTrialNotSentYet"] = listOf(Node.Text("Not sent yet"))
     m["sessions.freeTrialSignIn"] = listOf(Node.Text("Sign in "), Node.Arg("engine"))
@@ -6461,10 +6463,10 @@ private fun putSessionsEn30(m: MutableMap<String, List<Node>>) {
     m["sessions.agentToolsSecInstructionsUnmeasured"] = listOf(Node.Text("what the agent reads"))
     m["sessions.agentToolsInstructionsUnmeasuredBody"] = listOf(Node.Arg("engine"), Node.Text(" reads Orbit's runtime instructions, which begin with the primer, in the place its runner gives them; the order is laid out here for Claude Code and Codex, where it was measured."))
     m["sessions.agentToolsInstructionsAria"] = listOf(Node.Text("Instructions "), Node.Arg("engine"), Node.Text(" reads"))
-    m["sessions.agentToolsEngineAria"] = listOf(Node.Text("Engine"))
 }
 
 private fun putSessionsEn31(m: MutableMap<String, List<Node>>) {
+    m["sessions.agentToolsEngineAria"] = listOf(Node.Text("Engine"))
     m["sessions.agentToolsWorkspaceChars"] = listOf(Node.Text(" "), Node.Arg("count"), Node.Text(" characters."))
     m["sessions.agentToolsSecOrchestration"] = listOf(Node.Text("Session orchestration"))
     m["sessions.agentToolsSecTryAsking"] = listOf(Node.Text("Try asking"))
@@ -6564,10 +6566,10 @@ private fun putSessionsEn31(m: MutableMap<String, List<Node>>) {
     m["sessions.failureAuthAccountTitle"] = listOf(Node.Arg("provider"), Node.Text(" account needs attention"))
     m["sessions.failureAuthAccountSaid"] = listOf(Node.Arg("provider"), Node.Text(" said: \""), Node.Arg("said"), Node.Text("\"."))
     m["sessions.failureAuthAccountFix"] = listOf(Node.Text("Fix it in your "), Node.Arg("provider"), Node.Text(" account, then retry."))
-    m["sessions.failureClaudeHoldTitle"] = listOf(Node.Text("Claude account on hold"))
 }
 
 private fun putSessionsEn32(m: MutableMap<String, List<Node>>) {
+    m["sessions.failureClaudeHoldTitle"] = listOf(Node.Text("Claude account on hold"))
     m["sessions.failureClaudeHoldBody"] = listOf(Node.Text("Anthropic says this account can’t use Claude Code. Trying again won’t help until the hold is lifted."))
     m["sessions.failureClaudeHoldAppeal"] = listOf(Node.Text("View details or appeal"))
     m["sessions.failureAuthSignedInTitle"] = listOf(Node.Text("Signed in to "), Node.Arg("engine"))
@@ -6635,7 +6637,7 @@ private fun putSessionsEn32(m: MutableMap<String, List<Node>>) {
     m["sessions.transcriptEarlierWaiting"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Earlier · still waiting on you")), "other" to listOf(Node.Text("Earlier · "), Node.Arg("count"), Node.Text(" still waiting on you")))))
 }
 
-internal val sessionsEn: Map<String, List<Node>> = buildMap(3265) {
+internal val sessionsEn: Map<String, List<Node>> = buildMap(3266) {
     putSessionsEn0(this)
     putSessionsEn1(this)
     putSessionsEn2(this)
@@ -9570,6 +9572,7 @@ private fun putSessionsZhHans28(m: MutableMap<String, List<Node>>) {
     m["sessions.composerReplyAboutException"] = listOf(Node.Text("关于此异常："), Node.Arg("title"))
     m["sessions.composerReplyAboutPause"] = listOf(Node.Text("关于此次暂停："), Node.Arg("title"))
     m["sessions.composerReplyAboutMerge"] = listOf(Node.Text("关于此次合并："), Node.Arg("title"))
+    m["sessions.composerReplyAboutQuestion"] = listOf(Node.Text("关于此问题："), Node.Arg("title"))
     m["sessions.composerReplyGraphKept"] = listOf(Node.Text("保持任务图不变："), Node.Arg("title"))
     m["sessions.composerReplyLeftOpen"] = listOf(Node.Text("暂不解决："), Node.Arg("title"))
     m["sessions.composerReplyChecked"] = listOf(Node.Text("仍然进行检查："), Node.Arg("title"))
@@ -9655,10 +9658,10 @@ private fun putSessionsZhHans28(m: MutableMap<String, List<Node>>) {
     m["sessions.orbitLinkTaskList"] = listOf(Node.Text("任务列表"))
     m["sessions.orbitLinkStalled"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("shown"), Node.Text(" 个任务已就绪，但没有任何任务在运行。")), "other" to listOf(Node.Arg("shown"), Node.Text(" 个任务已就绪，但没有任何任务在运行。")))))
     m["sessions.orbitLinkRuns"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("shown"), Node.Text(" 次运行")), "other" to listOf(Node.Arg("shown"), Node.Text(" 次运行")))))
-    m["sessions.orbitLinkTurns"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("shown"), Node.Text(" 个轮次")), "other" to listOf(Node.Arg("shown"), Node.Text(" 个轮次")))))
 }
 
 private fun putSessionsZhHans29(m: MutableMap<String, List<Node>>) {
+    m["sessions.orbitLinkTurns"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("shown"), Node.Text(" 个轮次")), "other" to listOf(Node.Arg("shown"), Node.Text(" 个轮次")))))
     m["sessions.orbitLinkTasks"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("shown"), Node.Text(" 个任务")), "other" to listOf(Node.Arg("shown"), Node.Text(" 个任务")))))
     m["sessions.orbitLinkLastRun"] = listOf(Node.Text("上次"), Node.Arg("word"))
     m["sessions.orbitLinkLastRunTurns"] = listOf(Node.Text("上次"), Node.Arg("word"), Node.Text("，"), Node.Arg("turns"))
@@ -9758,10 +9761,10 @@ private fun putSessionsZhHans29(m: MutableMap<String, List<Node>>) {
     m["sessions.freeTrialConnectTitle"] = listOf(Node.Text("连接模型"))
     m["sessions.freeTrialBack"] = listOf(Node.Text("返回免费模型"))
     m["sessions.freeTrialAddKey"] = listOf(Node.Text("添加 API 密钥"))
-    m["sessions.freeTrialAddKeyMeta"] = listOf(Node.Text("任意提供商"))
 }
 
 private fun putSessionsZhHans30(m: MutableMap<String, List<Node>>) {
+    m["sessions.freeTrialAddKeyMeta"] = listOf(Node.Text("任意提供商"))
     m["sessions.freeTrialSignInMeta"] = listOf(Node.Text("订阅账号"))
     m["sessions.freeTrialNotSentYet"] = listOf(Node.Text("尚未发送"))
     m["sessions.freeTrialSignIn"] = listOf(Node.Text("登录 "), Node.Arg("engine"))
@@ -9861,10 +9864,10 @@ private fun putSessionsZhHans30(m: MutableMap<String, List<Node>>) {
     m["sessions.agentToolsSecInstructionsUnmeasured"] = listOf(Node.Text("代理读取的内容"))
     m["sessions.agentToolsInstructionsUnmeasuredBody"] = listOf(Node.Arg("engine"), Node.Text(" 会从其运行器提供的路径读取 Orbit 运行时指令（以 Primer 开头）；仅 Claude Code 和 Codex 测量并列出了具体顺序。"))
     m["sessions.agentToolsInstructionsAria"] = listOf(Node.Arg("engine"), Node.Text(" 读取的指令"))
-    m["sessions.agentToolsEngineAria"] = listOf(Node.Text("引擎"))
 }
 
 private fun putSessionsZhHans31(m: MutableMap<String, List<Node>>) {
+    m["sessions.agentToolsEngineAria"] = listOf(Node.Text("引擎"))
     m["sessions.agentToolsWorkspaceChars"] = listOf(Node.Text(" "), Node.Arg("count"), Node.Text(" 个字符。"))
     m["sessions.agentToolsSecOrchestration"] = listOf(Node.Text("会话编排"))
     m["sessions.agentToolsSecTryAsking"] = listOf(Node.Text("试试这样问"))
@@ -9964,10 +9967,10 @@ private fun putSessionsZhHans31(m: MutableMap<String, List<Node>>) {
     m["sessions.failureAuthAccountTitle"] = listOf(Node.Arg("provider"), Node.Text(" 账号需要处理"))
     m["sessions.failureAuthAccountSaid"] = listOf(Node.Arg("provider"), Node.Text(" 返回：“"), Node.Arg("said"), Node.Text("”。"))
     m["sessions.failureAuthAccountFix"] = listOf(Node.Text("请在你的 "), Node.Arg("provider"), Node.Text(" 账号中处理后重试。"))
-    m["sessions.failureClaudeHoldTitle"] = listOf(Node.Text("Claude 账号已被暂停使用"))
 }
 
 private fun putSessionsZhHans32(m: MutableMap<String, List<Node>>) {
+    m["sessions.failureClaudeHoldTitle"] = listOf(Node.Text("Claude 账号已被暂停使用"))
     m["sessions.failureClaudeHoldBody"] = listOf(Node.Text("Anthropic 表示此账号无法使用 Claude Code。解除暂停之前，重试不会有效。"))
     m["sessions.failureClaudeHoldAppeal"] = listOf(Node.Text("查看详情或申诉"))
     m["sessions.failureAuthSignedInTitle"] = listOf(Node.Text("已登录 "), Node.Arg("engine"))
@@ -10035,7 +10038,7 @@ private fun putSessionsZhHans32(m: MutableMap<String, List<Node>>) {
     m["sessions.transcriptEarlierWaiting"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("较早 · 仍在等你处理")), "other" to listOf(Node.Text("较早 · "), Node.Arg("count"), Node.Text(" 项仍在等你处理")))))
 }
 
-internal val sessionsZhHans: Map<String, List<Node>> = buildMap(3265) {
+internal val sessionsZhHans: Map<String, List<Node>> = buildMap(3266) {
     putSessionsZhHans0(this)
     putSessionsZhHans1(this)
     putSessionsZhHans2(this)

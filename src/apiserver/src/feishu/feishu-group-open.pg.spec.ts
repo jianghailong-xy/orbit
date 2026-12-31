@@ -25,7 +25,8 @@
  *   (7) an implicit route the owner switched off starts nothing, writes nothing, and answers the §14.6 sentence;
  *   (8) back to OWNER_ONLY: a mention in an implicit route's group, and in a group with no route, writes nothing and
  *       gets today's notConnected sentence; a connected group still works;
- *   (9) the bot removed from a group switches its implicit route off (BOT_REMOVED).
+ *   (9) the bot removed from a group switches its implicit route off (BOT_REMOVED);
+ *  (10) `/help` in a group never connected says what can be sent there, which is no `/switch`, and writes nothing.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/feishu/feishu-group-open.pg.spec.ts
  */
@@ -250,6 +251,16 @@ test('Feishu open access: a group nobody connected is served with the app\'s set
   }
 
   let first: { eventId: string; messageId: string; sessionId: string } | undefined;
+
+  await t.test('(10) /help before anything was started: what can be sent, without /switch, and nothing written', async () => {
+    const m = await mention(DESIGN, BOB, '/help');
+    assert.equal(textOf(m.replies[0]!), `What you can send in this group:
+• @${X.botName} and a message starts a session, answered in a topic. Mention the bot in that topic to continue it.
+• @${X.botName} connect lets the bot's owner choose who can give work here.
+• @${X.botName} /help shows this message.`);
+    assert.deepEqual(m.stray, []);
+    assert.equal(await routeOf(DESIGN), null);
+  });
 
   await t.test('(1) a top-level mention in a group with no route opens a session with the app\'s settings and an implicit route', async () => {
     const m = await mention(DESIGN, BOB, 'Draft the release notes');

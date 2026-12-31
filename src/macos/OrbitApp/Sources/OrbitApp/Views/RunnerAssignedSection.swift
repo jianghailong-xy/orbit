@@ -25,8 +25,8 @@ struct RunnerAssignedSection: View {
                 #if os(macOS)
                 Spacer(minLength: 8)
                 if access.manages {
-                    Button(TeamMachines.assignEllipsis) { assigning = true }
-                        .buttonStyle(MacWebButtonStyle(small: true))
+                    presenting(Button(TeamMachines.assignEllipsis) { assigning = true }
+                        .buttonStyle(MacWebButtonStyle(small: true)))
                 }
                 #endif
             }
@@ -34,14 +34,19 @@ struct RunnerAssignedSection: View {
             .accessibilityIdentifier("runner-assigned-to")
             #if os(iOS)
             if access.manages {
-                Button(TeamMachines.assignEllipsis) { assigning = true }
+                presenting(Button(TeamMachines.assignEllipsis) { assigning = true })
             }
             #endif
         } header: {
             RunnerSectionHeader(TeamMachines.assignedTo)
         }
         .modifier(MachineFormColumn(minWidth: machineFormMinWidth))
-        .sheet(isPresented: $assigning) {
+    }
+
+    /// The sheet is the button's alone. A section hands a modifier to each of its rows: of two rows presenting one sheet, the
+    /// second is refused, and what it does about that closes Settings, the sheet with it.
+    private func presenting(_ button: some View) -> some View {
+        button.sheet(isPresented: $assigning) {
             RunnerAssignSheet(machine: RunnerPageFormat.displayName(runner), assignment: runner.assignedTo,
                               members: model.accounts.members?.members ?? []) { userID in
                 if let failure = await runners.assign(runner.id, userID: userID) { return failure }

@@ -29,7 +29,7 @@ export function notInCharge(personId: string | null | undefined, message = ONE_P
 type Members = Pick<Prisma.TransactionClient, 'accountMember'>;
 
 /** The role of a member of this team now; undefined for anybody else. */
-async function roleIn(db: Members, ownerId: string, userId: string): Promise<AccountRole | undefined> {
+export async function roleIn(db: Members, ownerId: string, userId: string): Promise<AccountRole | undefined> {
   const member = await db.accountMember.findFirst({ where: { accountId: ownerId, userId, removedAt: null }, select: { role: true } });
   return member?.role;
 }

@@ -1,7 +1,7 @@
 # DingTalk bot: images, model choice and streamed replies
 
-> **Status:** Draft, revision 3 (2026-12-30), after two rounds of review by Claude Fable 5.2 and Gemini 4 Carbon (§7). Nothing is built. Waiting for
-> the owner's decisions (§6).
+> **Status:** Revision 3 (2026-12-30), after two rounds of review by Claude Fable 5.2 and Gemini 4 Carbon (§7). Part B is live. Part A is live, and was
+> tried on a real organization on 2026-12-31. Part C waits for the owner's decisions (§6).
 > **Builds on:** `docs/design/dingtalk-bot.md` (cited as "Bot §n", facts as F1 to F12).
 
 ## 0. Summary
@@ -18,7 +18,7 @@ while they are written, and pictures sent to the bot. They are built and release
 ## 1. What happens today
 
 - **Images.** `readMessage` (`dingtalk-protocol.ts`) keeps the words of `msgtype: "text"` only. Anything else has `text: null` and is answered
-  with `unsupported`.
+  with `unsupported`. (Until part A was built.)
 - **Model.** `DingTalkDirectService.start` names no engine, provider or model. `sessions.create` then takes the engine and provider of the last
   session a *person* opened in the workspace (`workspace-provider.ts`), and `fromSeed` (`engine-provider.ts`) does not take that session's
   model. So the engine's or key's default model runs. Choosing another model in Orbit does not carry over to the bot.
@@ -47,8 +47,9 @@ against the quota (F1): one call per image. A message with
 more than 9 images is refused whole before anything is downloaded.
 
 The file is then fetched from `downloadUrl` with no token, no redirects, at most `MAX_UPLOAD_BYTES` (25 MB), and never from a private or
-link-local address: the address that was checked is the one connected to, so a name cannot resolve to another in between. DingTalk's own example is an `http://` address, so `http` cannot simply be refused. What a real organization answers is
-looked at first: if it is `https`, or the same address works over `https`, only `https` is allowed.
+link-local address: the address that was checked is the one connected to, so a name cannot resolve to another in between. DingTalk's own example is an `http://` address, so `http` cannot simply be refused. The link is asked
+for over `https` whatever it says, since its signature does not cover the scheme, and nothing is ever fetched over `http`. A real
+organization's links work that way (seen 2026-12-31). One that does not is refused, and the log names its host.
 
 **Keep.** The half of `FeishuAttachments` after the download (temporary file, size limit, type from the first bytes, `createAttachment`) moves to a
 shared helper that both bots use. An attachment's id is derived from the app, `msgId` and the image's place in the message, so a message handled
@@ -68,7 +69,8 @@ say text and images.
 
 **Checks:** specs for both shapes, a picture without words, `/new` with only a picture, a quote with a picture, redelivery, a worker that dies between
 the download and the turn, a file over the limit, an expired code, a redirect, a private address. Then on a real organization: one picture and one
-rich text, direct and in a group. Whether a picture reaches a bot in a group at all is not documented.
+rich text, direct and in a group. That a picture in a rich text reaches a bot in a group is not documented; it does (seen 2026-12-31). There the
+mention is the rich text's first item (`"@Orbitd"`), which `readMessage` takes off so that `/new` and the other commands are recognised.
 
 ## 3. Part B: model for new sessions
 
@@ -112,6 +114,9 @@ refused at save; a removed key is refused in the chat; a group session; a web te
 
 ## 4. Part C: streamed replies
 
+**Built 2026-12-31, off by default** (migration 2541, `dingtalk/dingtalk-progress.ts`). §4.5 is still open: it is answered on the owner's own
+organization with the switch on, and the default stays off until then.
+
 ### 4.1 What the owner sees
 
 With "Show replies as they are written" on, in the direct chat only: when the first words of a reply arrive, the bot posts a card with the
@@ -137,6 +142,8 @@ already turned down.
    `RealtimeService.streamForRun(sessionId)`, without `owner`. So a message handled twice makes one card. The turn it follows is
    `openingTurnId(sessionId)` for a new session, whose turn row is made only when a runner claims it, and the written turn's id otherwise. A message
    that joined a running turn (`kind: 'steer'`) starts no card.
+   A runner sends the words only of a session it knows is watched. A new session has no runner yet, so at the first event of its turn, seconds
+   before the first word, the watcher opens its stream again. In the first real test (2026-12-31) it did not, and one of two replies had no card.
 2. It adds up `text_delta` that name its turn. At an `assistant` event the text so far stays on the card until new words come. When the turn is
    started over, it begins again.
 3. At the first words it writes a `dingtalk_message` row with `posted_at` set, then creates the card, and puts the card's `carrierId` on the row. So quoting the
@@ -145,6 +152,8 @@ already turned down.
 4. It redraws the card as §4.4 allows, one call at a time, so an older text can never overwrite a newer one, and moves `posted_at` along.
 5. It draws the closing line once and unsubscribes when its turn ends (`TURN_END` or `INTERRUPT`), or on a final `STATUS`, which `/finalize` and the reaper
    send without a turn. Some endings only announce that the session changed, so on `sessionUpdatesForRun` it reads whether the turn is still open.
+   When the turn succeeded, the line takes the place of the words, since all of them follow as the message; at any other end the last words stay
+   above it. The closing call waits for its turn to call DingTalk, as a reply does.
    The line is the same for a stopped or failed turn, with "Any reply" for "The reply", since the watcher does not know which it was.
 
 **Limits.** At most 50 watchers per process. One that has seen no text of its turn for 10 minutes stops, so a message that waits longer
@@ -158,8 +167,8 @@ behind another turn gets no card. One ends after an hour in any case. A card tha
 
 **A known blemish.** If the process stops while a card is out, the card keeps its last text and "Writing…" for good. The reply still comes.
 
-**Sub-agents.** The runner marks a sub-agent's `assistant` text with `parentToolUseId`, but not its `text_delta` (`claude.go`). Whether Claude Code sends such deltas has to
-be checked; if it does, the runner marks them and the watcher leaves them out.
+**Sub-agents.** The runner marks a sub-agent's `assistant` text with `parentToolUseId`, but not its `text_delta` (`claude.go`). Claude Code 2.1.358 sends
+none (one real run with a sub-agent, 2026-12-31), so the runner is unchanged. The watcher leaves out any that are marked.
 
 ### 4.4 Pacing and the quota
 
@@ -171,6 +180,9 @@ hours, in one organization (F1, Bot §7.1). So:
 - A redraw that is refused, or that the limiter would make wait, is dropped and not retried: the next one carries all the text. The limiter gets a
   way to ask without waiting, which lets the card's calls through only while less than half of the app's and the deployment's calls of that second are used, so
   replies always have the other half.
+- A create that the limiter would make wait is tried again a second later, until the turn ends: otherwise one busy second would cost the whole
+  reply its card. Any other refusal of the create means no card for that reply.
+- A long reply is shown by its last 4,000 characters.
 - While the organization is over its quota, or DingTalk refuses this server's address, no card is made.
 
 ### 4.5 To find out first (S0-C, on a real organization)

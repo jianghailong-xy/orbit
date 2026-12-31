@@ -49,6 +49,8 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   // The free credit for Orbit models (docs/orbit-models-design.md §6.1): accepting it is the person's own act, and also
   // refuses an acting session, ORBIT_MODELS_OWNER_CHANNEL_ONLY.
   'POST /orbit-models/credit',
+  'POST /help/ask/:id/feedback/:feedbackId/replies',
+  'POST /help/ask/:id/replies/:replyId',
   'GET /account-secrets',
   'POST /account-secrets',
   'GET /account-secrets/grants',
@@ -124,6 +126,14 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   'POST /projects/:id/landings/:candidateId/decline',
   'POST /projects/:id/landings/:candidateId/clear-injection',
   'POST /projects/:id/landings/:candidateId/cancel',
+  // Hold main (docs/landing-hold-design.md §5): nobody but the owner, or in a team an ADMIN or OWNER, starts, approves,
+  // declines or extends a hold, or lets an item go in first during one. Releasing one is also the responsible person's, and no token's.
+  'POST /projects/:id/landings/:candidateId/hold',
+  'POST /landing-holds/:id/approve',
+  'POST /landing-holds/:id/decline',
+  'POST /landing-holds/:id/extend',
+  'POST /landing-holds/:id/merge-first',
+  'POST /landing-holds/:id/release',
   // The two doors that take work off the integration line without retrying it (§2.2 J-T8, J-T10;
   // §4.7). Each refuses an acting session: a coordinator abandons through `integration_abandon`,
   // and a coordinator that wants work stopped reopens the task instead.

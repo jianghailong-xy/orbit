@@ -601,6 +601,52 @@ miss a scrape, so the rules about the cluster read its last value of the past 5 
 their wait, and an endpoint that stays away raises "Ceph metrics unreachable". Both are written for one
 cluster: with several, the dashboard and the rules combine them.
 
+##### Ceph-CSI
+
+For k3s nodes that mount Ceph volumes with `mounter: rbd-nbd`. One `rbd-nbd` process in the plugin's container carries each
+volume's I/O. When it dies, the kernel holds the volume's I/O for 300 seconds (`--reattach-timeout`) and then fails it,
+while Kubernetes still shows the container ready and Ceph reports nothing.
+[`ceph-csi-metrics`](../deploy/monitoring/ceph-csi/ceph-csi-metrics) runs on each such node and writes these every 15
+seconds for node-exporter's textfile collector, each with the label `node`:
+
+| Metric | Meaning |
+| --- | --- |
+| `orbit_rbd_nbd_devices_connected` | `/dev/nbd` devices that are connected |
+| `orbit_rbd_nbd_devices_lost` | Those of them that no `rbd-nbd` process serves. The kernel keeps the first process's pid in `/sys/block/nbdN/pid` even after another one attached, so the volume's cookie is looked up as well |
+| `orbit_ceph_csi_plugin_up` | 1 while the plugin answers the `liveness-prometheus` container's probe, one a minute (`csi_liveness`); 0 when it does not, or when that container does not answer |
+| `orbit_ceph_csi_slow_call_seconds` | How long the longest CSI call that outlived its caller's deadline has been running; 0 with none |
+| `orbit_ceph_csi_check_timestamp_seconds` | When these were written |
+
+`csi_liveness` is read on the node because port 8080 listens on the node's LAN address alone, not on the WireGuard address
+Prometheus uses. The slow call comes from the plugin's log, where `Slow GRPC call` is repeated every 30 seconds: no metric
+has it, because the kubelet's own counts a call only once it has ended. The line starts after the caller's deadline, 2
+minutes for the kubelet, so a call whose caller set none is not seen.
+
+To install it on a node, as root, from this repository (Python 3.11 or newer):
+
+```bash
+install -m 755 deploy/monitoring/ceph-csi/ceph-csi-metrics /usr/local/sbin/
+install -m 644 deploy/monitoring/ceph-csi/ceph-csi-metrics.service /etc/systemd/system/
+printf 'NODE=%s\nLIVENESS_URL=%s\n' <Kubernetes node name> http://<node IP>:8080/metrics > /etc/default/ceph-csi-metrics
+systemctl daemon-reload && systemctl enable --now ceph-csi-metrics
+cat /var/lib/ceph-csi-metrics/ceph-csi.prom
+```
+
+Then add `--collector.textfile.directory=/var/lib/ceph-csi-metrics` to the node's node-exporter, beside any it has (the flag
+can be repeated), and restart it. The node has to be a [`node-extra` target](#extra-targets).
+
+**When "Ceph volume lost its rbd-nbd process" fires,** there are about 3 minutes left. On the node:
+
+1. `ceph-csi-metrics --lost` lists each lost device and its cookie, which is the volume's CSI id.
+2. If the `csi-rbdplugin` container is down, get it running: it attaches its volumes again as it starts. A `resize2fs` or
+   `fsck` waiting on a lost volume can keep the old container from stopping.
+3. If it is running, attach only the lost devices: `rbd-nbd attach --device /dev/nbdN <pool>/<image> --try-netlink
+   --reattach-timeout=300 --io-timeout=0 --cookie=<cookie>`, in a privileged container on the node with the host's `/dev`
+   and network, `/etc/ceph/ceph.conf` and a Ceph key. The dead process's own key file cannot be used, because the plugin
+   deletes it once the volume is mapped. The image is `csi-vol-` and the last 36 characters of the cookie, unless its class
+   sets another prefix; the PersistentVolume's `imageName` says which. Do not restart the plugin or delete its Pod: that
+   disconnects every other volume on the node.
+
 ##### Kubernetes
 
 A Kubernetes cluster that runs this deployment's [managed runners](#managed-runners) and sandboxes is watched through
@@ -886,6 +932,7 @@ editable from its UI; to change a threshold, edit `rules.yml` and restart `grafa
 | Work queued with no runner online | Sessions are queued, no runner is `online`, and the gauges could be read. | 10 min |
 | Disk over 85% | A filesystem on any monitored machine (tmpfs, overlay and the like left out) is over 85% full and has less than 50 GiB free, so a very large disk with room to spare does not alert. Each machine and mount point alerts on its own. | 5 min |
 | Cluster database disk below 200 GiB free | A filesystem mounted at `/mnt/develop`, where the k3s server keeps its datastore ([K3s deployment](managed-runner-k3s-xfs-deployment.md)), has less than 200 GiB free. No machine with that mount means no data, which is OK. | 5 min |
+| Cluster database backup missing or old | The newest checked backup of the k3s datastore ([K3s backup and restore](k3s-backup-restore.md)) is over 30 hours old, or a machine with a filesystem at `/mnt/develop` reports no such backup at all. Critical. No machine with that mount means no data, which is OK. | 15 min |
 | Base backup older than its interval | The newest base backup is older than `ORBIT_BASE_BACKUP_INTERVAL` plus an hour. | 10 min |
 | WAL archiving failing | `pg_stat_archiver`'s last failure is newer than its last success. | 5 min |
 | Off-host backup mirror failing | A poll's off-host copy failed in the last hour. | at once |
@@ -907,6 +954,10 @@ editable from its UI; to change a threshold, edit `rules.yml` and restart `grafa
 | Ceph pool over 80% | A pool is over 80% used. | 15 min |
 | Ceph raw use over 80% | More than 80% of the cluster's raw capacity is used. | 15 min |
 | Ceph metrics unreachable | A configured [ceph target](#ceph) does not answer. | 5 min |
+| Ceph volume lost its rbd-nbd process | A connected `/dev/nbd` device on a [Ceph-CSI node](#ceph-csi) has no `rbd-nbd` process. Evaluated every 30 seconds, so the notification leaves within about 2 minutes of the loss; the volume's I/O fails after 5. Critical. | 30 s |
+| Ceph-CSI plugin not answering | The node plugin fails its liveness probe, or the container that probes it does not answer. Critical. | 2 min |
+| Ceph-CSI call running over 3 minutes | The node's plugin log says that a CSI call has been running for more than 180 seconds. Without `--feature-gates=SlowGRPCRestart=false` the plugin exits at 10 minutes and disconnects the node's volumes. Critical. | at once |
+| Ceph-CSI check stopped | `ceph-csi-metrics` has not written for over 2 minutes, so the three alerts above are blind on that node. | 2 min |
 | Pod restarting repeatedly | In a [Kubernetes](#kubernetes) namespace whose name starts with `orbit-`, a container restarted more than 3 times in 15 minutes, or is crash-looping: waiting in `CrashLoopBackOff`, or ended in error after a restart and not running again. One alert for each Pod. | 5 min |
 | Pod stuck Pending | A Pod has not left `Pending`: it cannot be scheduled, pull its image or attach its volume. | 10 min |
 | Pod failed | A Pod is in the `Failed` phase. It fires until the Pod is deleted. | 5 min |
@@ -930,7 +981,7 @@ The NATS, database proxy and gateway rules treat no data as OK too, so a deploym
 target, since its name no longer resolves: `docker compose ps` shows it, and a stopped `db-proxy` also fails the
 apiserver's own checks.
 
-The standby, Ceph, registry and capacity rules treat no data as OK, so a deployment with no such target never raises them: with no
+The standby, Ceph, Ceph-CSI, registry and capacity rules treat no data as OK, so a deployment with no such target never raises them: with no
 standby, ceph or registry target, managed runners off, or no store quota set, their gauges are not served and the rule stays quiet. No
 rule compares `orbit_sandbox_reserved` with a total, because Orbit does not know it; "ResourceQuota over 90%" reads the
 ResourceQuota `sandbox-budget` from kube-state-metrics instead, and with no such quota it stays quiet. It leaves out that quota's
@@ -1323,6 +1374,79 @@ edit. Rename the lines when it suits you. If a new and an older name are both se
 
 A fresh install writes `ORBIT_DRIVE_ENABLED=false`, and an upgrade never writes the line: a deployment that
 predates the switch has Drive off after its upgrade, with what its drive held kept, until you set it to `true`.
+
+## Billing
+
+A self-hosted server has no billing: any signed-in person can create a team, and its members count as its seats until
+an administrator or one of its owners sets a number. A server that sells plans can require that an administrator starts
+each one. It is **off** until you turn it on:
+
+```sh
+# in .env
+ORBIT_BILLING_ENABLED=true
+```
+
+then `docker compose up -d apiserver`. With it on:
+
+- A team whose plan has not started has no core-hours, running sandboxes, hosted services, Cloud Machines or default
+  Drive space. A Drive quota that an administrator gave it still applies. Creating the team, inviting people and using
+  its own runners work as before.
+- What a team waits for or is refused says that its plan has not started, or that it has ended, and that an administrator
+  must start one.
+- Only an administrator sets a plan, seats or a spend cap. A team owner who tries is answered `403 BILLING_ADMIN_ONLY`.
+- Every account has the limits of its plan, a person without one those of Free. What the limits do is set by
+  `ORBIT_BILLING_LIMITS`, below.
+
+`ORBIT_BILLING_LIMITS=record` is the default. The limits are only recorded: nothing waits, is refused, is warned or is
+stopped for them, a team's 2 sandboxes a seat and its members' monthly caps included. Each request that would have
+waited or been refused, and each running sandbox or hosted service that would have been warned or stopped, leaves a row
+in the table `billing_limit_record`; so does the Cloud Machine of a team without a plan, which would have been put to
+sleep. A team without a started plan is the one exception: nothing new starts for it in either mode. Read the rows for a
+while, then set `ORBIT_BILLING_LIMITS=enforce` and run `docker compose up -d apiserver` again. With `enforce`:
+
+- A sandbox that does not fit waits, and says why. A hosted service, more time for a sandbox, and a size the plan never
+  runs are refused.
+- The account's owners, a team's every owner, are warned when 30 minutes or less are left at the current rate. So is the
+  session a running sandbox works for, unless a person woke that sandbox. Owners of hosted services are also warned when
+  the core-hours are forecast to run out within 3 days.
+- When nothing is left, running sandboxes and hosted services stop, with the reason `PLAN_LIMIT`. Only Linux sandboxes
+  and hosted services keep their files. **Windows, Android and macOS sandboxes are discarded, and their files are
+  lost**; the warning says so. A stopped Linux sandbox is kept for 30 days and can be woken.
+- A team without a started plan has its sandboxes and hosted services stopped, with the reason `PLAN_NOT_STARTED` and
+  the same effect on files, and its Cloud Machines put to sleep with their disks kept. Its own runners are not touched.
+- Hosted services that the limit stopped start again by themselves once at least an hour is left for all of them,
+  together with what else is running. One that a person, an agent or a crash stopped stays stopped.
+
+**Every team that already exists has no started plan**, whatever seats it had, until you start it. **Start the plans of
+your existing teams before you set `enforce`**: otherwise what they have running is stopped, and their Cloud Machines are
+put to sleep, as above. The same happens to a team whose plan you end. With `record`, what such a team already has running
+goes on running.
+
+No page has these controls yet, so an administrator signed in to Orbit sends the requests:
+
+| Request, under `/api` | What it does |
+| --- | --- |
+| `POST /admin/accounts/:id/plan` | Starts a plan now: `{"plan": "TEAM", "seats": 5, "currency": "USD"}`, or `{"plan": "PRO", "currency": "CNY"}` for a person. It renews every month until it is ended. |
+| `PATCH /admin/teams/:id/seats` | Changes a team's seats: `{"seats": 8}`. More apply at once, with core-hours for what is left of the period; fewer apply from the next period. |
+| `PUT /admin/accounts/:id/spend-cap` | Sets the most extra usage may cost in each period, in the plan's currency: `{"spendCap": 50}`. `0` is no extra usage. `null` is no cap: extra usage then stops only where the balance ends. |
+| `POST /admin/accounts/:id/grants` | Gives the account a free amount to pay extra usage with: `{"amount": 20, "currency": "USD", "reason": "Trial"}`. The currency must be the account's own. An account without a plan is billed in it from then on. |
+| `POST /admin/accounts/:id/adjustments` | Corrects the balance, up or down: `{"amount": -1.5, "currency": "USD", "reason": "Granted twice"}`. |
+| `DELETE /admin/accounts/:id/plan` | Ends the plan now. |
+
+Each change to a team is in the team's audit log with the administrator's name. The log says that the balance was changed,
+not by how much: a team's admins read it, and the balance is for its owners.
+
+Core-hours beyond the plan are **extra usage**. Once an account's balance, or its spend cap if it has one, no longer
+covers more, it has nothing left, and the limits above apply: with `enforce`, new sandboxes wait, new hosted services are
+refused, and what runs is warned and then stopped; with `record`, this is only recorded. The server charges extra usage to
+the balance about an hour after each day ends (UTC), and also before a plan changes and when an account is closed. A run
+whose end was recorded late is corrected by the next charge, up to 72 hours after the billing period ended. No payment is
+taken: a balance holds only what an administrator gave. Before you start a plan in another currency, adjust the balance
+to 0.
+
+Turning billing off again brings back the seats and the cap from before it, starts the hosted services that a limit or a
+missing plan stopped, and keeps the billing records. While it is off
+nothing is charged. If you turn it back on, the days in between are charged too, for every plan that was not ended.
 
 ## Wiki System model
 

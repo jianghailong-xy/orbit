@@ -396,8 +396,8 @@ class AntigravityAccountsTest {
     /** A machine's line on the Machines & models page ("N of M signed in") counts Antigravity only where the runner can sign it in with Google. */
     @Test fun machinesAndModelsCountsAntigravityOnlyWhereGoogleSignInIsOffered() {
         val now = System.currentTimeMillis()
-        assertEquals("1 of 4 signed in", MachinesAndModels.summary(fixture("google"), now))
-        assertEquals("0 of 3 signed in", MachinesAndModels.summary(fixture("older-server"), now))
-        assertEquals("0 of 3 signed in", MachinesAndModels.summary(fixture("old"), now))
+        assertEquals("1 of 4 engines signed in", MachinesAndModels.summary(fixture("google"), now))
+        assertEquals("0 of 3 engines signed in", MachinesAndModels.summary(fixture("older-server"), now))
+        assertEquals("0 of 3 engines signed in", MachinesAndModels.summary(fixture("old"), now))
     }
 }

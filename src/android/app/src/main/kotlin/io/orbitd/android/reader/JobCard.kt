@@ -4,7 +4,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -275,8 +277,9 @@ internal fun JobCardView(event: RunEvent, receipt: BgJob.Receipt?, highlighted: 
                 if (shown.isNotEmpty()) Column(Modifier.fillMaxWidth().background(grey.copy(alpha = 0.06f), RoundedCornerShape(6.dp))
                     .padding(horizontal = 9.dp, vertical = 6.dp).testTag("job-output"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     // The normal text colour whatever the end: only the folded card's last lines turn red (web `.chat-job-output`).
-                    SelectionContainer { Text(shown.joinToString("\n"), Modifier.testTag("job-output-text"),
-                        style = mono.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize), color = MaterialTheme.colorScheme.onSurface) }
+                    // A line stays whole, as a terminal prints it: a long one scrolls sideways (web `.job-out-line`).
+                    SelectionContainer(Modifier.horizontalScroll(rememberScrollState())) { Text(shown.joinToString("\n"), Modifier.testTag("job-output-text"),
+                        style = mono.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize), color = MaterialTheme.colorScheme.onSurface, softWrap = false) }
                     if (shown.size < lines.size) Text(BgJob.showAll(lines.size, l10n), Modifier.clickable(role = Role.Button) { allLines = true }
                         .testTag("job-show-all"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 }

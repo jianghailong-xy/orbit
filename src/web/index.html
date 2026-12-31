@@ -61,8 +61,11 @@
         letter-spacing: 0.3px;
         color: #1f2329;
       }
+      /* Only a page that loads the workspace shows the bar: theme-boot.js marks it for the first paint and
+         BootGate once the app runs (lib/bootScope.ts). Every other page's splash is the logo alone.
+         `.bar` keeps it while the splash fades, once the mark is gone. */
       #boot .boot-progress {
-        display: flex;
+        display: none;
         flex-direction: column;
         align-items: center;
         gap: 12px;
@@ -85,9 +88,9 @@
         font-size: 13px;
         color: #8f959e;
       }
-      /* The public pages load no workspace: theme-boot.js marks them, and the splash keeps only the logo. */
-      html[data-boot='public'] #boot .boot-progress {
-        display: none;
+      html[data-boot='app'] #boot .boot-progress,
+      #boot.bar .boot-progress {
+        display: flex;
       }
       /* Boot splash renders before index.css loads, so its dark variant lives
          here, keyed off the data-theme set by the script above. */

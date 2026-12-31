@@ -144,3 +144,18 @@ Snapshot；「People signed in to this Orbit」；agent 通过 MCP 创建公开�
   - web：wiki 页头的 `Share`，位置在 Settings 和 New entry 之间；开着链接时换成 `Shared · Live` 胶囊。
   - iOS / macOS：wiki 首页工具栏加一个地球，位置在 Activity 和 Settings 之间，开着链接时是绿的。
   - 面板和对话框与另外三种根同一个。Shared links 里多一种 `W`，地点行只写 `Wiki`。
+
+## 11. 助手对话链接（2026-12-31）
+
+一个链接打开一段和 Orbit Assistant 的对话，只读、免登录。效果图 `docs/mocks/assistant-history/02-header-share`。
+
+- **根对象与存储**：`share_link.help_ask_id`（迁移 2543），kind 是 `ASK`。外键是复合的 `(help_ask_id, owner_id) → help_ask_conversation (id, owner_id)`，`ON DELETE CASCADE`。一元根 CHECK 扩到六列，另加 `(help_ask_id) WHERE revoked_at IS NULL` 的部分唯一索引。
+- **归属**：对话是个人的，在哪个团队账号里提问都一样，所以链接也属于个人账号，只在个人账号的 Shared links 里列出。
+- **公开的内容**：提问、回答、提问附带的图片。没有可选的层。
+- **不公开**：提问时所在的页面、机器检查、操作卡片、反馈，以及回答失败的原因。
+  - 发送检查结果的那一问带机器名，它的回答讲检查结果，所以这一问一答整段去掉。之后的回答如果又提到检查结果，会照原文显示。
+  - 回答里指向会话、机器、设置等的 `orbit:/` 链接只留文字。帮助文章只写标题，不链接：帮助中心要登录才能看。
+- **接口**：所有者 `GET|PUT|DELETE /help/ask/:id/share`；公开 `GET /shared/:token` 返回 `{kind: 'ASK', include, sharedAt, root: {title, working, messages}}`，图片走 `/shared/:token/attachments/:id`。
+- **跟随**：公开页在回答生成时每 3 秒拉一次，平时每 30 秒一次，都带 `preview=1`，不计访问次数。
+- **列表兼容**：和 §10 一样，`GET /share-links` 只在点名 `ASK` 时才列出。目前只有 web 点名。
+- **入口**：助手面板页头的分享按钮，对话有内容时才出现。

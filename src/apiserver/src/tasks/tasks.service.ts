@@ -100,7 +100,7 @@ import {
   recordTaskFailure,
   sessionHasEnded,
 } from '../projects/project-open-item';
-import { LANDING_SERVING_WORK_SELECT, branchName } from '../projects/project-criterion-landing';
+import { LANDING_SERVING_WORK_SELECT, LIVE_BINDING_WHERE, branchName } from '../projects/project-criterion-landing';
 import { forkSourceLine } from '../projects/session-source';
 import { projectAwaitingStart, projectNotStartedRefusal } from '../projects/project-started';
 import {
@@ -17587,7 +17587,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const workspace = await reads.workspace(workspaceId);
     if (!workspace) throw new NotFoundException('workspace not found');
     const codebase = await this.prisma.projectCodebase.findFirst({
-      where: { ownerId: reads.ownerId, slot: 'primary', project: { tasks: { some: { id: task.id, codeless: false } } } },
+      where: {
+        ownerId: reads.ownerId, ...LIVE_BINDING_WHERE, project: { tasks: { some: { id: task.id, codeless: false } } },
+      },
       select: { canonicalRepoUrl: true, remoteName: true, refAuthority: true },
     });
     return resolveWorkspaceMachineStart(this.prisma, this.sessions.engineProviderDeps(), {

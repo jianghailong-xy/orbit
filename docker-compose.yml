@@ -234,6 +234,10 @@ services:
       # Set it on the host as ORBIT_WIKI_MODE, not ORBIT_WIKI, for the reason ORBIT_WATCHES_MODE gives above.
       ORBIT_WIKI: "${ORBIT_WIKI_MODE:-on}"
       ORBIT_WIKI_CANARY_OWNERS: "${ORBIT_WIKI_CANARY_OWNERS:-}"
+      # Optional: the repositories in which one landing may hold its target branch while it is checked
+      # (src/apiserver/src/projects/landing-hold.ts): their addresses, comma-separated. Empty (default) is off. Takes
+      # effect on `docker compose up -d apiserver`; no migration and no runner release.
+      ORBIT_LANDING_HOLD_REPOS: "${ORBIT_LANDING_HOLD_REPOS:-}"
       # Optional: off stops the "Run stopped" wake (TASK_RUN_STOPPED, projects/task-run-stopped.producer.ts), which tells
       # a project's lead session when a task's run parks with nothing to wake it; on (default) keeps it. Takes effect on
       # `docker compose up -d apiserver`. Set it on the host as ORBIT_RUN_STOPPED_WAKE_MODE.
@@ -384,6 +388,10 @@ services:
       # or its older names ORBIT_DOCUMENTS_ENABLED and ORBIT_FILES_ENABLED. A fresh install writes false, and an upgrade
       # never writes it.
       ORBIT_DRIVE_ENABLED: "${ORBIT_DRIVE_ENABLED:-${ORBIT_DOCUMENTS_ENABLED:-${ORBIT_FILES_ENABLED:-false}}}"
+      # Billing, off unless the host's .env says true (docs/account-balance-design.md §9 step 1).
+      ORBIT_BILLING_ENABLED: "${ORBIT_BILLING_ENABLED:-false}"
+      # With billing on, record (what a plan's limits would hold or refuse is only written down) or enforce (§5 there).
+      ORBIT_BILLING_LIMITS: "${ORBIT_BILLING_LIMITS:-record}"
       # Orbit Cloud browser, off unless the host's .env says true (docs/runner-browser-design.md §2).
       ORBIT_MANAGED_RUNNER_BROWSER_ENABLED: "${ORBIT_MANAGED_RUNNER_BROWSER_ENABLED:-false}"
       # Orbit Cloud sandboxes, off unless the host's .env says true (docs/sandbox-design.md §3).

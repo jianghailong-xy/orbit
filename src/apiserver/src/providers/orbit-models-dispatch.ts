@@ -20,7 +20,7 @@ export function orbitModelsGatewayUrl(): string {
 export function orbitModelsRow(): (ModelProvider & { sessionToken: string }) | null {
   if (!orbitModelsEnabled()) return null;
   return {
-    id: '00000000-0000-7000-8000-000000002523',
+    id: '00000000-0000-7000-8000-000000002525',
     slug: ORBIT_MODELS_PROVIDER_SLUG,
     label: 'Orbit models',
     // The gateway speaks Anthropic's Messages protocol, which is what this names (keyDialect).

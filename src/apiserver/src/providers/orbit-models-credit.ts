@@ -38,7 +38,7 @@ export function orbitModelsFreeDailyLimit(): bigint {
 }
 
 /** The transaction advisory lock under which the day's free use is added up, one for the server. */
-const FREE_USE_LOCK = 4002522;
+const FREE_USE_LOCK = 4002524;
 
 export async function lockFreeUse(tx: Prisma.TransactionClient): Promise<void> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(${FREE_USE_LOCK}, 0)`;

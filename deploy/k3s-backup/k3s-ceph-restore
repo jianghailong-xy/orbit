@@ -1,0 +1,60 @@
+#!/bin/bash
+# Fetch, decrypt and check a k3s backup. It never touches k3s: docs/k3s-backup-restore.md says how to put the files back.
+#   k3s-ceph-restore list                              names in the bucket, oldest first
+#   k3s-ceph-restore get  NAME|latest KEYFILE OUTDIR   download from the bucket, decrypt, check
+#   k3s-ceph-restore open FILE KEYFILE OUTDIR          the same from a local .age file, such as one from the spool
+# OUTDIR must not exist yet and will hold plain secrets: use one under /run and remove it afterwards.
+set -euo pipefail
+shopt -s inherit_errexit
+umask 077
+CONF=${K3SBK_CONF:-/etc/k3s-backup}
+AGE=${K3SBK_AGE:-/usr/local/lib/age-1.4.0} # not Debian's age, which cannot open these backups
+
+s3() { curl -sS --fail-with-body --connect-timeout 10 --max-time 300 -K "$CONF/s3.curlrc" "$@"; }
+
+list() {
+  s3 "$ENDPOINT/$BUCKET?list-type=2&prefix=daily/" | python3 -c '
+import re, sys, xml.etree.ElementTree as E
+root = E.fromstring(sys.stdin.read())
+ns = root.tag.split("}")[0] + "}"
+for key in sorted(c.find(ns + "Key").text for c in root.findall(ns + "Contents")):
+    if re.fullmatch(r"daily/\d{8}T\d{6}Z\.tar\.gz\.age", key):
+        print(key[6:])'
+}
+
+open_backup() {
+  mkdir "$3"
+  "$AGE/age" -d -i "$2" "$1" | tar -xzpf - -C "$3"
+  (cd "$3" && sha256sum -c --quiet SHA256SUMS)
+  python3 - "$3/files/var/lib/rancher/k3s/server/db/state.db" <<'P'
+import sqlite3, sys
+db = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
+one = lambda q: db.execute(q).fetchone()[0]
+state = one("PRAGMA integrity_check")
+print("integrity", state, "rows", one("SELECT count(*) FROM kine"), "revision", one("SELECT max(id) FROM kine"))
+sys.exit(state != "ok")
+P
+  cat "$3/about.txt"
+}
+
+case "${1:-} $#" in
+  'list 1')
+    . "$CONF/env"
+    list
+    ;;
+  'get 4')
+    . "$CONF/env"
+    name=$2
+    [ "$name" != latest ] || name=$(list | tail -1)
+    [ -n "$name" ] || { echo "the bucket holds no backup" >&2; exit 1; }
+    s3 -o "$4.age" "$ENDPOINT/$BUCKET/daily/$name"
+    echo "backup $name"
+    open_backup "$4.age" "$3" "$4"
+    rm -f "$4.age"
+    ;;
+  'open 4') open_backup "$2" "$3" "$4" ;;
+  *)
+    sed -n 2,6p "$0"
+    exit 2
+    ;;
+esac

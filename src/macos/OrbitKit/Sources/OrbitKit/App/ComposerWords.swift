@@ -67,7 +67,7 @@ public struct ComposerWords: Sendable {
     private static let replies = [
         Key.composerReplyAboutRequest, Key.composerReplyReplyingTo, Key.composerReplySendingBack,
         Key.composerReplyAboutPlan, Key.composerReplyAboutException, Key.composerReplyAboutPause,
-        Key.composerReplyAboutMerge, Key.composerReplyGraphKept, Key.composerReplyLeftOpen, Key.composerReplyChecked,
+        Key.composerReplyAboutMerge, Key.composerReplyAboutQuestion, Key.composerReplyGraphKept, Key.composerReplyLeftOpen, Key.composerReplyChecked,
         Key.composerReplyCheckKept, Key.composerReplyKept, Key.composerReplyLoginsKept, Key.composerReplyAsItIs,
         Key.composerReplyNotCreated,
     ]
