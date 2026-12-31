@@ -381,6 +381,12 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
       expiresAt: new Date(Date.now() + 86_400_000),
     } });
 
+    const asker = await account(`${name}-asker`, 'MEMBER');
+    const { id: joinLinkId } = await db.accountJoinLink.create({ data: {
+      accountId: ownerId, createdById: personId, tokenHash: createHash('sha256').update(`${name}-${RUN}-link`).digest('hex'), tokenEnc: encryptSecret(`${name}-${RUN}-link`),
+    } });
+    const { id: joinRequestId } = await db.accountJoinRequest.create({ data: { accountId: ownerId, linkId: joinLinkId, userId: asker.userId } });
+
     const sessionId = await session(ownerId, workspaceId, runnerId, `${work} session`, personId);
     const approvalId = randomUUID();
     await db.approval.create({ data: { id: approvalId, sessionId, toolName: 'Bash', input: { command: 'true' } } });
@@ -1072,6 +1078,7 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
       inviteeEmail: invitee.email,
       teamMemberId,
       teamInviteId,
+      joinRequestId,
       joinedTeamId,
       sharedPoolKeyId,
       sharedPoolPersonId,
