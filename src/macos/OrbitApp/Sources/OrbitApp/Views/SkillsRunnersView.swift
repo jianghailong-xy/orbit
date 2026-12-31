@@ -987,7 +987,7 @@ struct RunnerDetailContent: View {
             .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
             #else
             HStack(spacing: 14) {
-                RunnerMachineTile(presence: RunnerPageFormat.presence(runner, now: now))
+                RunnerMachineTile(presence: RunnerPageFormat.presence(runner, now: now), cloud: isCloudMachine)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(RunnerPageFormat.displayName(runner, managedRunnerID: managedRow?.runnerID, l10n: l10n))
                         .font(.title3.weight(.bold))

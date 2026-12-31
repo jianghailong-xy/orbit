@@ -397,7 +397,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
     func testTheHeadSaysWhereTheMachineStands() throws {
         let head = try slice(try detail(), from: "private func head(now: Date) -> some View {",
                              to: "private func attentionSection(")
-        for piece in ["RunnerMachineTile(presence: RunnerPageFormat.presence(runner, now: now))",
+        for piece in ["RunnerMachineTile(presence: RunnerPageFormat.presence(runner, now: now), cloud: isCloudMachine)",
                       "Text(statusLine(now: now))", "RunnerPageFormat.hostLine(runner, managed: isCloudMachine, l10n: l10n)",
                       ".listRowBackground(Color.clear)"] {
             XCTAssertTrue(head.contains(piece), "the head lost \(piece)")
