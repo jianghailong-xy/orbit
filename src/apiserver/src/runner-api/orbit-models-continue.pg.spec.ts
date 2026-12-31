@@ -345,6 +345,7 @@ test('going on on Orbit models, and tasks that wait for money', { skip: !PG_URL,
       const f = await fixture(currency, { continues: false });
       const limited = await stopped(f, 'ORBIT_MODELS_MONTHLY_LIMIT');
       await db.billingAccount.update({ where: { accountId: f.ownerId }, data: { modelsRaisedAt: new Date(Date.now() - DAY_MS) } });
+      await billing.grant(f.ownerId, adminId, 20, currency, 'more than the limit');
       await uses(f, currency, 4_999_999);
       const full = await holdOf(f, limited);
       assert.equal(full?.code, 'ORBIT_MODELS_MONTHLY_LIMIT');

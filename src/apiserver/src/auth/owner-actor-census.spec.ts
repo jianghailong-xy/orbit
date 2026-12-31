@@ -10,6 +10,7 @@ import { isRunnerLinkCall } from '../common/runner-link-call';
 import { refuseActingSession } from '../dingtalk/dingtalk-setup-sessions.controller';
 import { refuseSetupActingSession } from '../feishu/feishu-setup-sessions.controller';
 import { writeHashedTempFile } from '../files/file-store';
+import { orbitModelsOwnerOnly } from '../providers/orbit-models-credit.controller';
 import { readBody } from '../providers/pool-gateway.service';
 import { linkTokenArrival } from '../runner-api/runner-link-token.controller';
 import { refusePageChatFromSession, scheduleActorOf } from '../schedules/schedules.controller';
@@ -185,6 +186,7 @@ const FOLLOWED: Readonly<Record<string, Function>> = {
   isRunnerLinkCall,
   linkTokenArrival,
   nearestHop,
+  orbitModelsOwnerOnly,
   readBody,
   refusePageChatFromSession,
   refuseActingSession,
