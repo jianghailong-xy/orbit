@@ -234,6 +234,9 @@ app.example.com ─CNAME→ p-3000-….orbitd.app ─→ Cloudflare (custom host
 - **`X-Forwarded-Proto`.** For the same reason apps behind the tunnel are told `http` today. An app that builds its own
   links or insists on HTTPS then goes wrong. The listener must pass on what the trusted tunnel says. This is worth fixing
   now, without domains.
+- **Cloudflare's cache.** The rule that turns it off matches `*.orbitd.app`, so files on a custom name are cached without
+  Orbit being asked (measured, §8.1). An app made private would go on giving out its files there. The rule has to cover
+  every name of the zone before the first domain is added.
 - **Request limits.** The gateway counts by Host, the apiserver by route. After authorization the gateway must count by
   route too, or a second name doubles the budget; its first ceiling runs before the route is
   known and stays by Host. Its log must name the Host, and an abuse report must keep the reported one.
@@ -260,11 +263,12 @@ app.example.com?" does not help, because the owner knows the name.
 So `authorize` never starts a sign-in on a custom name, and `grant` and `redeem` refuse one. A stranger who takes the
 domain can then reach only what was public already.
 
-For a bare domain Orbit never sees the CNAME. "DNS changed" is then the TXT record gone, or Cloudflare no longer
-reporting the name active.
+**Orbit looks at DNS itself.** Cloudflare still reported a name active 2 hours and 17 minutes after its record was
+deleted, so its state says when a name starts to work and not when it stops. For a bare domain Orbit never sees the CNAME:
+"DNS changed" is then the TXT record gone, or addresses that are not Cloudflare's.
 
 This leaves the owner's Cloudflare proxy harmless as well. If it is turned on after the domain is live, Orbit can no
-longer see the CNAME, and the domain stays Live while Cloudflare reports the name active.
+longer see the CNAME, and the domain stays Live while the name still answers with Cloudflare's addresses.
 
 ### 6.4 Data
 
@@ -315,12 +319,13 @@ dashboard, with payment details, by the owner of the Cloudflare account.
 | --- | --- |
 | 1 | Passed. With one CNAME to a name under the wildcard, the name was active within seconds and its certificate in about a minute |
 | 2 | Passed. The origin receives the custom Host; a named route of the same tunnel still answers by its own rule, and an existing app answered as before |
-| 3 | At Cloudflare: active with the flattened CNAME alone. **Elsewhere it is not enough**: a name that shows only addresses stays pending, "custom hostname does not CNAME to this zone". Cloudflare's own TXT record should settle that; it refuses to be tested on a zone that Cloudflare serves, so this waits for two records at Alibaba Cloud, on `orbitd.work` |
+| 3 | At Cloudflare: active with the flattened CNAME alone. **Elsewhere it is not enough**: a name that shows only addresses stays pending, "custom hostname does not CNAME to this zone". Cloudflare's own TXT record should settle that; it refuses to be tested on a zone that Cloudflare serves, so this waits for records at Alibaba Cloud, on `orbitd.work` |
 | 4 | Not redirected by itself. The tunnel does tell the origin `X-Forwarded-Proto: http` or `https` correctly, so the gateway can redirect once it believes the tunnel (§6.1). No setting of the whole zone is needed |
 | 5 | Passed: a WebSocket, and five events one second apart |
 | 6 | The site stays up, and the CNAME disappears from DNS, as §6.3 expects |
-| 7 | A second registration of a name is refused ("Duplicate custom hostname"). The rest is being measured |
+| 7 | A second registration of a name is refused ("Duplicate custom hostname"). A deleted record goes unnoticed: still active and still served after 2 h 17 min. Moving to another app is still to be tested |
 | 8 | Name not active: HTTP 530, "error code: 1016". Removed with the record left: whatever the Cloudflare zone of the owner answers, here a 404 |
+| | Not asked, found: a `.js` file without cache headers was served from Cloudflare's cache on the custom name (MISS, then HIT) and never on an `orbitd.app` name |
 
 If 1 fails, the target becomes `<the app's id>.<a target zone name>`, still different for every app. If 3 needs a third
 record, Orbit asks Cloudflare for the name only after its own TXT record is found, and shows Cloudflare's as a second step.
