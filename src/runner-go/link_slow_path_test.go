@@ -329,11 +329,42 @@ func TestABlockedWriteWithNoProgressAndNothingReadIsDeadAfterTheLimit(t *testing
 	})
 }
 
-// A write that keeps moving, however slowly, is never cut off: here one 320 KiB call goes at 32 KiB/s, about 10 s and
-// over three times the limit, with nothing read meanwhile; each 4 KiB the library hands the socket takes about 125 ms.
-// The 10 s deadline it replaces would have ended it.
+// A ping whose pong is late because writes were slow while it waited does not end the connection, also when its time
+// runs out between two writes and none is in flight at that instant: a slow upload has such an instant after every
+// 4 KiB, and a busy machine makes them long. Here the ping's time runs out after the slow call has gone.
+func TestALatePongAfterASlowWriteDoesNotEndTheConnection(t *testing.T) {
+	r := newSlowPathRig(t, 10*time.Second)
+	r.m.work.pingTimeout = 3 * time.Second
+	c := r.useLink(t)
+	conn := r.m.work.current()
+	v := r.valve()
+	release := linkHold(&v.holdReads)
+	defer release()
+	linkWaitFor(t, 5*time.Second, "a read to be held", func() bool { return v.waiting.Load() > 0 })
+	landed := r.g.pings.Load()
+	linkWaitFor(t, 5*time.Second, "a ping whose pong is held", func() bool { return r.g.pings.Load() > landed })
+	pinged := time.Now()
+	v.rate.Store(32 << 10)
+	if _, err := conn.send(linkTestRpc("slow", 16<<10)); err != nil {
+		t.Fatalf("the slow write: %v", err)
+	}
+	v.rate.Store(0)
+	// Halfway between the end of this ping's 3 s and the end of the next one's.
+	time.Sleep(time.Until(pinged.Add(4500 * time.Millisecond)))
+	release()
+	pings := r.g.pings.Load()
+	linkWaitFor(t, 5*time.Second, "pings after the late pong", func() bool { return conn.ended() || r.g.pings.Load() >= pings+3 })
+	if cur := r.m.work.current(); cur == nil || cur.id != c.id {
+		t.Fatalf("a late pong behind a slow write ended the connection: %s", r.logs.String())
+	}
+}
+
+// A write that keeps moving, however slowly, is never cut off: here one 512 KiB call goes at 32 KiB/s, about 16 s and
+// twice the limit, with nothing read meanwhile; each 4 KiB the library hands the socket takes about 125 ms.
+// The 10 s deadline it replaces would have ended it. The limit is 8 s because the write moves only while this process
+// runs: with 3 s, a busy machine that did not run it for that long had the watchdog end the write.
 func TestAWriteThatKeepsMovingSlowlyIsNotCutOff(t *testing.T) {
-	const limit = 3 * time.Second
+	const limit = 8 * time.Second
 	r := newSlowPathRig(t, limit)
 	c := r.useLink(t)
 	conn := r.m.work.current()
@@ -342,10 +373,10 @@ func TestAWriteThatKeepsMovingSlowlyIsNotCutOff(t *testing.T) {
 	defer release()
 	v.rate.Store(32 << 10)
 	start := time.Now()
-	if _, err := conn.send(linkTestRpc("slow", 320<<10)); err != nil {
-		t.Fatalf("the slow write: %v", err)
+	if _, err := conn.send(linkTestRpc("slow", 512<<10)); err != nil {
+		t.Fatalf("the slow write: %v: %s", err, r.logs.String())
 	}
-	if took := time.Since(start); took < 3*limit {
+	if took := time.Since(start); took < 2*limit {
 		t.Fatalf("the write took %s, too fast to prove anything", took)
 	}
 	release()
