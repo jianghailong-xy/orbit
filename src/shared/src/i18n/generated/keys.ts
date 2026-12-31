@@ -14682,6 +14682,10 @@ export interface MessageParams {
   "server.feishuGroupSwitchedOff": undefined;
   "server.feishuGroupNotAllowed": undefined;
   "server.feishuGroupEmpty": { bot: string };
+  "server.feishuGroupHelpNew": { bot: string };
+  "server.feishuGroupHelpFollowing": { bot: string };
+  "server.feishuGroupHelpSwitch": { bot: string };
+  "server.feishuGroupHelpEnd": { bot: string };
   "server.feishuGroupNotLinked": { bot: string; example: string };
   "server.feishuGroupRequestWord": undefined;
   "server.feishuGroupBusy": { limit: number };

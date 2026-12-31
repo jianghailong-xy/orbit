@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import { type NormalizedRunEvent, RunEventType } from '@orbit/shared';
+import type { Subscription } from 'rxjs';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { DingTalkAppService, readableSecret } from './dingtalk-app.service';
@@ -75,9 +76,18 @@ export class DingTalkProgress implements OnModuleDestroy {
     /** The words so far are a whole message: the next ones begin another. */
     let whole = true;
     let shown = false;
+    /** The turn was heard of. */
+    let begun = false;
     const hear = (event: NormalizedRunEvent) => {
       const payload = event.payload as { text?: unknown; parentToolUseId?: unknown; subtype?: unknown; final?: unknown };
       const own = event.turnId === turnId;
+      if (own && !begun) {
+        begun = true;
+        // A runner sends the words only of a session it knows is watched, and one that had no runner when this began could tell
+        // nobody. Now it has one, so it is told again, by a stream that opens anew. Not once the words are arriving: that stream would
+        // begin with those already heard.
+        if (event.type !== RunEventType.TEXT_DELTA) listen();
+      }
       switch (event.type) {
         case RunEventType.TEXT_DELTA:
           if (!own || payload.parentToolUseId || typeof payload.text !== 'string' || payload.text === '') return;
@@ -108,20 +118,28 @@ export class DingTalkProgress implements OnModuleDestroy {
           if (payload.final && (own || !event.turnId)) reply.finish('stopped');
       }
     };
-    const heard = this.realtime.streamForRun(sessionId).subscribe(hear);
+    let heard: Subscription | undefined;
+    const listen = () => {
+      const before = heard;
+      // Before the other closes, so that the session is watched all along.
+      heard = this.realtime.streamForRun(sessionId).subscribe(hear);
+      before?.unsubscribe();
+    };
     // Some ends announce no more than that the session changed.
-    heard.add(this.realtime.sessionUpdatesForRun(sessionId).subscribe(() => {
+    const updates = this.realtime.sessionUpdatesForRun(sessionId).subscribe(() => {
       void this.prisma.conversationTurn.findUnique({ where: { id: turnId }, select: { status: true, outcome: true } })
         .then((turn) => { if (turn?.status === 'ANSWERED') reply.finish(turn.outcome === 'ANSWERED' ? 'finished' : 'stopped'); })
         .catch(() => undefined);
-    }));
+    });
     const release = () => {
-      heard.unsubscribe();
+      heard?.unsubscribe();
+      updates.unsubscribe();
       clearTimeout(idle);
       clearTimeout(longest);
       this.followed.delete(release);
     };
     this.followed.add(release);
+    listen();
   }
 
   /** The card, from the first words to the end. One call at a time, so an older text never replaces a newer one. */
