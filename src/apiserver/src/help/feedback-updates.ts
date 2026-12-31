@@ -188,7 +188,8 @@ export class FeedbackUpdates {
   }
 }
 
-const stopped = (message: string) => new ForbiddenException({ code: 'FEEDBACK_LINK_STOPPED', message });
+const stopped = (errorKey: `server.${string}`) => (message: string) =>
+  new ForbiddenException(withErrorKey({ code: 'FEEDBACK_LINK_STOPPED', message }, errorKey));
 
 /**
  * POST /api/feedback-updates: an update from an agent, with the token that came with the report (feedback-update-links.ts)
@@ -203,14 +204,17 @@ export class FeedbackUpdatesController {
   async add(@Headers('authorization') authorization: string | undefined, @Body() body: UserFeedbackUpdateBody): Promise<{ sent: true }> {
     const link = this.links.open(/^Bearer (\S+)$/u.exec(authorization ?? '')?.[1] ?? '');
     if (!link) {
-      throw new UnauthorizedException({ code: 'FEEDBACK_LINK_INVALID', message: 'This token is not valid or has expired. Ask the administrator to attach the report again.' });
+      throw new UnauthorizedException(withErrorKey({
+        code: 'FEEDBACK_LINK_INVALID',
+        message: 'This token is not valid or has expired. Ask the administrator to attach the report again.',
+      }, 'server.errFeedbackLinkInvalid'));
     }
     const [admin, session] = await Promise.all([
       this.prisma.user.findFirst({ where: { id: link.adminId, role: 'ADMIN', disabledAt: null }, select: { id: true } }),
       this.prisma.session.findFirst({ where: { id: link.sessionId, deletedAt: null, completedAt: null }, select: { taskId: true, task: { select: { projectId: true } } } }),
     ]);
-    if (!admin) throw stopped('Whoever gave you this report is no longer an administrator.');
-    if (!session) throw stopped('The session this report was given to is completed or deleted.');
+    if (!admin) throw stopped('server.errFeedbackLinkStoppedAdmin')('Whoever gave you this report is no longer an administrator.');
+    if (!session) throw stopped('server.errFeedbackLinkStoppedSession')('The session this report was given to is completed or deleted.');
     // Others can read a shared session, the token in it included, and a guest can tell its agent what to do.
     const roots = [{ sessionId: link.sessionId }, ...(session.taskId ? [{ taskId: session.taskId }] : []), ...(session.task?.projectId ? [{ projectId: session.task.projectId }] : [])];
     const [shared, guest] = await Promise.all([
@@ -219,7 +223,8 @@ export class FeedbackUpdatesController {
       }),
       this.prisma.sessionGuest.findFirst({ where: { sessionId: link.sessionId, removedAt: null }, select: { id: true } }),
     ]);
-    if (shared || guest) throw stopped('This session is shared or has guests, so it cannot write to the report. The administrator can write the update on the report\'s page.');
+    if (shared || guest) throw stopped('server.errFeedbackLinkStoppedShared')(
+      'This session is shared or has guests, so it cannot write to the report. The administrator can write the update on the report\'s page.');
     await this.updates.add(link.adminId, link.feedbackId, link.sessionId, body);
     return { sent: true };
   }

@@ -4,6 +4,7 @@ import io.orbitd.android.core.cards.objects
 import io.orbitd.android.core.cards.text
 import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.realtime.sameId
@@ -353,23 +354,23 @@ object TeamAccounts {
 
     /** The invitation as the app shows it (board 7, ㉓ and ㉔). */
     object InviteCopy {
-        const val TITLE = "Join a team on Orbit"
-        fun body(email: String?): String = email?.let { "You are signed in as $it. " }.orEmpty() +
-            "Joining adds the team beside your own account. Your own work stays yours, and nobody in the team can see it."
-        const val JOIN = "Join the team"
-        const val NOT_NOW = "Not now"
-        const val SIGN_IN = "Sign in to join the team"
-        const val USE_ANOTHER_ACCOUNT = "Use another account"
-        fun joined(team: String): String = "Joined $team"
+        fun title(l10n: OrbitL10n) = l10n.t(Settings.teamInviteSheetTitle)
+
+        fun body(email: String?, l10n: OrbitL10n): String =
+            (email?.let { l10n.t(Settings.teamInviteSheetSignedIn, mapOf("email" to it)) + " " } ?: "") +
+                l10n.t(Settings.teamInviteSheetBody)
+
+        fun join(l10n: OrbitL10n) = l10n.t(Settings.teamInviteSheetJoin)
+        fun notNow(l10n: OrbitL10n) = l10n.t(Settings.teamJoinNotNow)
+        fun signIn(l10n: OrbitL10n) = l10n.t(Settings.teamInviteSheetSignIn)
+        fun useAnotherAccount(l10n: OrbitL10n) = l10n.t(Settings.teamJoinOtherAccount)
+        fun joined(team: String, l10n: OrbitL10n) = l10n.t(Settings.teamInviteSheetJoined, mapOf("team" to team))
 
         /** Why it cannot be accepted, as a title and a body, or null for a failure worth trying again. */
-        fun refusal(error: Throwable): Pair<String, String>? = when ((error as? ApiError)?.code) {
-            "TEAM_INVITE_OTHER_EMAIL" -> "This invitation is for another address" to
-                "It was sent to a different email than the one you are signed in with. Sign in with that address, or ask for a new invitation."
-            "TEAM_INVITE_EXPIRED" -> "This invitation has expired" to
-                "Invitations last 7 days. Ask an owner or admin of the team for a new one."
-            "TEAM_INVITE_NOT_FOUND" -> "This invitation is no longer valid" to
-                "It was used or withdrawn. Ask an owner or admin of the team for a new one."
+        fun refusal(error: Throwable, l10n: OrbitL10n): Pair<String, String>? = when ((error as? ApiError)?.code) {
+            "TEAM_INVITE_OTHER_EMAIL" -> l10n.t(Settings.teamJoinRefuseOtherTitle) to l10n.t(Settings.teamJoinRefuseOtherText)
+            "TEAM_INVITE_EXPIRED" -> l10n.t(Settings.teamJoinRefuseExpiredTitle) to l10n.t(Settings.teamJoinRefuseExpiredText)
+            "TEAM_INVITE_NOT_FOUND" -> l10n.t(Settings.teamJoinRefuseNotFoundTitle) to l10n.t(Settings.teamJoinRefuseNotFoundText)
             else -> null
         }
     }
