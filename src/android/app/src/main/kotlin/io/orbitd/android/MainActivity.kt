@@ -406,8 +406,9 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Inc
         val managedOfferedForLanding = rememberManagedOffered(management, data.ready)
         val managedLandingReady = managedOfferedForLanding == false || managedForLanding.loaded
         val machinesToSetUp = MachineSetup.machinesToSetUp(data.effectiveRunnerRows, data.effectiveWorkspaceRows, managedStatus = managedStatus,
-            manages = accounts.manages)
-        val firstOnline = MachineSetup.firstOnlineRunnerId(data.effectiveRunnerRows, managedStatus = managedStatus)
+            readerId = signedIn.handle.account.userId, manages = accounts.manages)
+        val firstOnline = MachineSetup.firstOnlineRunnerId(data.effectiveRunnerRows, managedStatus = managedStatus,
+            readerId = signedIn.handle.account.userId)
         // The drawer's Workspaces + (docs/mocks/new-workspace-form/02-apple-entry, owner A): every machine, with what it holds. None until
         // the workspace list has answered, when every machine would read as bare.
         val newWorkspaceMachines = if (data.ready && accounts.manages) MachineSetup.newWorkspaceMachines(data.effectiveRunnerRows, data.effectiveWorkspaceRows,

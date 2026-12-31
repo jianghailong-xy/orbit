@@ -576,6 +576,7 @@ object MachineSetup {
         nowMs: Long = System.currentTimeMillis(),
         managedStatus: ManagedRunner.Status? = null,
         manages: Boolean = true,
+        readerId: String? = null,
     ): List<MachineToSetUp> {
         if (runners == null || !manages) return emptyList()
         val managedId = managedStatus?.runnerId ?: ManagedRunnerIdentity.runnerId
@@ -584,17 +585,19 @@ object MachineSetup {
             if (RunnerPage.isOffline(runner, nowMs) && ManagedRunner.managedSetupState(id, managedStatus) == null) return@mapNotNull null
             if (workspaces.any { holds(it, id) }) return@mapNotNull null
             // Another member's Cloud Machine is theirs to set up.
-            if (TeamMachines.isAnothers(runner, managedId)) return@mapNotNull null
+            if (TeamMachines.isAnothers(runner, readerId)) return@mapNotNull null
             MachineToSetUp(id = id, name = RunnerPage.displayName(runner, managedId), managed = RunnerPage.isManaged(runner, managedId))
         }
     }
 
     /**
      * Rule 11: the first online machine in the runner list's order, for landing or New session when the account has no workspaces.
+     * [readerId] tells a team's member their own Cloud Machine, before its status has been read.
      */
-    fun firstOnlineRunnerId(runners: List<JsonObject>, nowMs: Long = System.currentTimeMillis(), managedStatus: ManagedRunner.Status? = null): String? =
-        // Never on another member's Cloud Machine.
-        runners.filterNot { TeamMachines.isAnothers(it, managedStatus?.runnerId ?: ManagedRunnerIdentity.runnerId) }.firstOrNull { !RunnerPage.isOffline(it, nowMs) || ManagedRunner.managedSetupState(it.text("id"), managedStatus) != null }?.text("id")
+    fun firstOnlineRunnerId(runners: List<JsonObject>, nowMs: Long = System.currentTimeMillis(), managedStatus: ManagedRunner.Status? = null,
+                            readerId: String? = null): String? =
+        // Never on another member's Cloud Machine, and on one that is nobody's only where there is no other.
+        runners.filterNot { TeamMachines.isAnothers(it, readerId) }.sortedBy { TeamMachines.notTheReaders(it, readerId) }.firstOrNull { !RunnerPage.isOffline(it, nowMs) || ManagedRunner.managedSetupState(it.text("id"), managedStatus) != null }?.text("id")
 
     /**
      * What a machine's first draft stands on (`Agent.machineDraft` in OrbitKit). The composer's engine, model and account pickers
