@@ -188,7 +188,12 @@ export class FeedbackUpdates {
   }
 }
 
-const stopped = (errorKey: `server.${string}`) => (message: string) =>
+type FeedbackLinkStoppedKey =
+  | 'server.errFeedbackLinkStoppedAdmin'
+  | 'server.errFeedbackLinkStoppedSession'
+  | 'server.errFeedbackLinkStoppedShared';
+
+const stopped = (errorKey: FeedbackLinkStoppedKey, message: string) =>
   new ForbiddenException(withErrorKey({ code: 'FEEDBACK_LINK_STOPPED', message }, errorKey));
 
 /**
@@ -213,8 +218,8 @@ export class FeedbackUpdatesController {
       this.prisma.user.findFirst({ where: { id: link.adminId, role: 'ADMIN', disabledAt: null }, select: { id: true } }),
       this.prisma.session.findFirst({ where: { id: link.sessionId, deletedAt: null, completedAt: null }, select: { taskId: true, task: { select: { projectId: true } } } }),
     ]);
-    if (!admin) throw stopped('server.errFeedbackLinkStoppedAdmin')('Whoever gave you this report is no longer an administrator.');
-    if (!session) throw stopped('server.errFeedbackLinkStoppedSession')('The session this report was given to is completed or deleted.');
+    if (!admin) throw stopped('server.errFeedbackLinkStoppedAdmin', 'Whoever gave you this report is no longer an administrator.');
+    if (!session) throw stopped('server.errFeedbackLinkStoppedSession', 'The session this report was given to is completed or deleted.');
     // Others can read a shared session, the token in it included, and a guest can tell its agent what to do.
     const roots = [{ sessionId: link.sessionId }, ...(session.taskId ? [{ taskId: session.taskId }] : []), ...(session.task?.projectId ? [{ projectId: session.task.projectId }] : [])];
     const [shared, guest] = await Promise.all([
@@ -223,7 +228,7 @@ export class FeedbackUpdatesController {
       }),
       this.prisma.sessionGuest.findFirst({ where: { sessionId: link.sessionId, removedAt: null }, select: { id: true } }),
     ]);
-    if (shared || guest) throw stopped('server.errFeedbackLinkStoppedShared')(
+    if (shared || guest) throw stopped('server.errFeedbackLinkStoppedShared',
       'This session is shared or has guests, so it cannot write to the report. The administrator can write the update on the report\'s page.');
     await this.updates.add(link.adminId, link.feedbackId, link.sessionId, body);
     return { sent: true };
