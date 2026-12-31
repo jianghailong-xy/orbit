@@ -2476,6 +2476,7 @@ extension OrbitL10n {
         public static let dingtalkGroupReadsTitle = "settings.dingtalkGroupReadsTitle"
         public static let dingtalkGroupReadsDesc = "settings.dingtalkGroupReadsDesc"
         public static let dingtalkGroupsHint = "settings.dingtalkGroupsHint"
+        public static let dingtalkOffReasonBotRemoved = "settings.dingtalkOffReasonBotRemoved"
         public static let dingtalkOffReasonBotPending = "settings.dingtalkOffReasonBotPending"
         public static let dingtalkGroupToday = "settings.dingtalkGroupToday"
         public static let dingtalkOnlyYou = "settings.dingtalkOnlyYou"
@@ -2673,7 +2674,7 @@ extension OrbitL10n {
     }
 
     static let settingsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2669)
+        var m = [String: [Node]](minimumCapacity: 2670)
         fillSettingsEn0(&m)
         fillSettingsEn1(&m)
         fillSettingsEn2(&m)
@@ -5251,7 +5252,8 @@ extension OrbitL10n {
         m["settings.dingtalkPeopleHint"] = [.text("DingTalk doesn't say who is in a group, so this lists people from your organization who mentioned the bot here in the last 7 days. With nobody chosen, only you can start sessions.")]
         m["settings.dingtalkGroupReadsTitle"] = [.text("The group reads every answer")]
         m["settings.dingtalkGroupReadsDesc"] = [.text("Answers are posted in the group for everyone in it to read, people from other organizations included, though those people can't start or continue sessions. If the group spoke last in a session, the answer to what you write in Orbit is posted there too. Quoting one of the bot's messages continues its session.")]
-        m["settings.dingtalkGroupsHint"] = [.text("Send /group in your direct chat with the bot to have it make a group for one session. To connect a group you already have, add the bot to it and send \"@bot connect\" there. The bot sends you a private link to choose whether the group starts sessions or follows one, and who can use it.")]
+        m["settings.dingtalkGroupsHint"] = [.text("Send /group in your direct chat with the bot to have it make a group for one session. To use the bot in a group you already have, add it there and mention it: everyone in the group from your organization can then start sessions in Plan mode, and the bot tells you so. To choose the mode, who can use it, or one session to follow, send \"@bot connect\" there.")]
+        m["settings.dingtalkOffReasonBotRemoved"] = [.text("The bot was removed from the group. Add it back and mention it there to switch the group on again.")]
         m["settings.dingtalkOffReasonBotPending"] = [.text("Waiting for the bot: add it to this group in DingTalk, then mention it there.")]
         m["settings.dingtalkGroupToday"] = [.plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]]), .text(" started today (UTC).")]
         m["settings.dingtalkOnlyYou"] = [.text("only you")]
@@ -5276,10 +5278,10 @@ extension OrbitL10n {
         m["settings.dingtalkAppApprovedToast"] = [.text("DingTalk app approved")]
         m["settings.dingtalkAppApprovedDetail"] = [.text("Orbit saved your app and is connecting to DingTalk.")]
         m["settings.dingtalkSetupDecidedTitle"] = [.text("This setup request was already approved or declined")]
-        m["settings.dingtalkReplaceAppWarningTitle"] = [.text("This will replace your current DingTalk app")]
     }
 
     private static func fillSettingsEn25(_ m: inout [String: [Node]]) {
+        m["settings.dingtalkReplaceAppWarningTitle"] = [.text("This will replace your current DingTalk app")]
         m["settings.dingtalkReplaceAppWarning"] = [.plural("count", ["=0": [.text("Replacing "), .arg("clientId"), .text(" removes its link to your DingTalk account and to the sessions started from its chats.")], "one": [.text("Replacing "), .arg("clientId"), .text(" removes its connected group, and its links to your DingTalk account and to the sessions started from its chats.")], "other": [.text("Replacing "), .arg("clientId"), .text(" removes its "), .arg("count"), .text(" connected groups, and its links to your DingTalk account and to the sessions started from its chats.")]]), .text(" You will need to connect your DingTalk account again.")]
         m["settings.dingtalkReplaceConfirmCheck"] = [.text("I understand this replaces my current DingTalk app and removes its connected groups.")]
         m["settings.dingtalkApproveSecretPlaceholder"] = [.text("Paste the Client Secret from the DingTalk console")]
@@ -5379,10 +5381,10 @@ extension OrbitL10n {
         m["settings.teamWelcomeNoWorkspace"] = [.arg("team"), .text(" has no workspace yet, so no session can start.")]
         m["settings.teamWelcomeManagers"] = [.text("Owners and admins set one up: "), .arg("names"), .text(".")]
         m["settings.teamWelcomeShared"] = [.text("Shared with the team")]
-        m["settings.teamWelcomeProject"] = [.text("Project")]
     }
 
     private static func fillSettingsEn26(_ m: inout [String: [Node]]) {
+        m["settings.teamWelcomeProject"] = [.text("Project")]
         m["settings.teamWelcomeSession"] = [.text("Session")]
         m["settings.teamWelcomeTask"] = [.text("Task")]
         m["settings.teamWelcomeUntitled"] = [.text("Untitled")]
@@ -5455,7 +5457,7 @@ extension OrbitL10n {
     }
 
     static let settingsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2669)
+        var m = [String: [Node]](minimumCapacity: 2670)
         fillSettingsZhHans0(&m)
         fillSettingsZhHans1(&m)
         fillSettingsZhHans2(&m)
@@ -8033,7 +8035,8 @@ extension OrbitL10n {
         m["settings.dingtalkPeopleHint"] = [.text("钉钉不提供群成员名单，因此这里列出最近 7 天内在此群 @过机器人的本组织成员。如果不选择任何人，则只有你可以启动会话。")]
         m["settings.dingtalkGroupReadsTitle"] = [.text("群内可看到每条回答")]
         m["settings.dingtalkGroupReadsDesc"] = [.text("回答会发到群里，群内所有人（包括其他组织的成员）都能看到，但其他组织的成员无法启动或继续会话。如果某个会话最后由群内成员发言，你在 Orbit 中发送的消息的回答也会发到群里。引用机器人的消息即可继续对应会话。")]
-        m["settings.dingtalkGroupsHint"] = [.text("在与机器人的私聊中发送 /group，可让它为一个会话创建群。要连接已有的群聊，请将机器人添加到群中并发送“@bot connect”。机器人会私聊发给你一个链接，供你选择该群聊是启动新会话还是跟进一个会话，以及谁可以使用。")]
+        m["settings.dingtalkGroupsHint"] = [.text("在与机器人的私聊中发送 /group，可让它为一个会话创建群。要在已有的群聊中使用机器人，将它添加到群中并 @它即可：群内本组织的所有人都可以用“计划”模式启动会话，机器人会私聊通知你。如需选择权限模式、使用者或要跟进的会话，请在群里发送“@bot connect”。")]
+        m["settings.dingtalkOffReasonBotRemoved"] = [.text("机器人已被移出该群聊。请将其重新拉入群并 @它，即可重新开启。")]
         m["settings.dingtalkOffReasonBotPending"] = [.text("等待机器人入群：请在钉钉中将其添加到此群，然后在群里 @它。")]
         m["settings.dingtalkGroupToday"] = [.plural("count", ["one": [.text("今天（UTC）已启动 "), .arg("count"), .text(" 个会话。")], "other": [.text("今天（UTC）已启动 "), .arg("count"), .text(" 个会话。")]])]
         m["settings.dingtalkOnlyYou"] = [.text("仅你自己")]
@@ -8058,10 +8061,10 @@ extension OrbitL10n {
         m["settings.dingtalkAppApprovedToast"] = [.text("已批准钉钉应用")]
         m["settings.dingtalkAppApprovedDetail"] = [.text("Orbit 已保存你的应用，正在连接钉钉。")]
         m["settings.dingtalkSetupDecidedTitle"] = [.text("此配置请求已被批准或拒绝")]
-        m["settings.dingtalkReplaceAppWarningTitle"] = [.text("这将替换你当前的钉钉应用")]
     }
 
     private static func fillSettingsZhHans25(_ m: inout [String: [Node]]) {
+        m["settings.dingtalkReplaceAppWarningTitle"] = [.text("这将替换你当前的钉钉应用")]
         m["settings.dingtalkReplaceAppWarning"] = [.plural("count", ["=0": [.text("替换 "), .arg("clientId"), .text(" 将移除它与你的钉钉账号以及从其聊天中发起的会话之间的关联。")], "one": [.text("替换 "), .arg("clientId"), .text(" 将移除其已连接的群聊，以及它与你的钉钉账号和从其聊天中发起的会话之间的关联。")], "other": [.text("替换 "), .arg("clientId"), .text(" 将移除其 "), .arg("count"), .text(" 个已连接的群聊，以及它与你的钉钉账号和从其聊天中发起的会话之间的关联。")]]), .text("你需要重新连接钉钉账号。")]
         m["settings.dingtalkReplaceConfirmCheck"] = [.text("我了解这将替换我当前的钉钉应用并移除其已连接的群聊。")]
         m["settings.dingtalkApproveSecretPlaceholder"] = [.text("从钉钉开发者后台粘贴 Client Secret")]
@@ -8161,10 +8164,10 @@ extension OrbitL10n {
         m["settings.teamWelcomeNoWorkspace"] = [.arg("team"), .text(" 还没有工作区，所以暂时无法开始会话。")]
         m["settings.teamWelcomeManagers"] = [.text("可以由所有者和管理员来设置："), .arg("names"), .text("。")]
         m["settings.teamWelcomeShared"] = [.text("已分享给团队")]
-        m["settings.teamWelcomeProject"] = [.text("项目")]
     }
 
     private static func fillSettingsZhHans26(_ m: inout [String: [Node]]) {
+        m["settings.teamWelcomeProject"] = [.text("项目")]
         m["settings.teamWelcomeSession"] = [.text("会话")]
         m["settings.teamWelcomeTask"] = [.text("任务")]
         m["settings.teamWelcomeUntitled"] = [.text("无标题")]
