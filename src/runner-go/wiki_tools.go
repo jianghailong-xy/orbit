@@ -1161,7 +1161,7 @@ func wikiDisabledByServer(err error) bool {
 
 // wikiOffMessage is what a wiki tool or command answers in a session spawned with the wiki off.
 func wikiOffMessage(what string) string {
-	return what + ": the wiki is off for this session (ORBIT_WIKI=off), so there is nothing to read or propose. " +
+	return what + ": the Orbit wiki is switched off for this session (ORBIT_WIKI=off), so there is nothing to read or propose. " +
 		"Work from the code and what the user tells you, or look again in a later session."
 }
 
