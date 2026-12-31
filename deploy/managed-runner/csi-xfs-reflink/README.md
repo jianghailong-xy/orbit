@@ -228,6 +228,33 @@ Deploying it upgrades the nodeplugin DaemonSet. That restarts the `csi-rbdplugin
 with it the `rbd-nbd` processes of every mapped volume on the node. Plan that upgrade as you would
 any nodeplugin restart on `.3`.
 
+## Chart patch: the plugin must not exit on a slow call
+
+Ceph-CSI v3.18.2 exits when any unary CSI call runs for 10 minutes (feature gate `SlowGRPCRestart`, on by default).
+With `rbd-nbd` that exit disconnects every volume on the node, because their `rbd-nbd` processes run in the plugin
+container. On 2026-12-31 an online ext4 grow of the GitLab volume passed 10 minutes on .3 and took all 13 volumes down.
+The stuck `resize2fs` kept the container from stopping, so the volume healer could not run within the 300 s that
+`rbd-nbd` keeps a device waiting (`--reattach-timeout`). A mount can reach the limit too: `NodeStageVolume` runs
+`fsck` and the filesystem resize in the same call.
+
+The chart has no value for the plugin's feature gates. `chart-feature-gates.patch` adds `nodeplugin.featureGates`:
+
+```sh
+git clone --depth 1 --branch v3.18.2 https://github.com/ceph/ceph-csi.git && cd ceph-csi
+git apply /path/to/deploy/managed-runner/csi-xfs-reflink/chart-feature-gates.patch
+helm package charts/ceph-csi-rbd --version 3.18.2 --app-version 3.18.2
+helm -n ceph-csi-rbd upgrade ceph-csi-rbd ceph-csi-rbd-3.18.2.tgz --reuse-values \
+  --set nodeplugin.featureGates=SlowGRPCRestart=false
+```
+
+- Add `--dry-run=server` first and compare with `helm get manifest`: the only change is one `--feature-gates` line.
+- The DaemonSet is `OnDelete`, so the upgrade restarts nothing. **A node is protected only once its plugin Pod has been
+  recreated**, which disconnects its volumes: take every `rbd-nbd` volume off the node first.
+- Every later upgrade needs this patch as well. An unpatched chart ignores the value without an error.
+- With the gate off, a call that is really stuck stays stuck and holds its own volume's lock until someone clears it.
+- The gate removes this one trigger. A crash, an out-of-memory kill or an upgrade of the plugin still disconnects the
+  node's volumes.
+
 ## Maintenance
 
 - Re-apply the patch whenever Ceph-CSI is upgraded; check

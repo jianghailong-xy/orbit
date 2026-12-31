@@ -1,0 +1,14 @@
+diff --git a/charts/ceph-csi-rbd/templates/nodeplugin-daemonset.yaml b/charts/ceph-csi-rbd/templates/nodeplugin-daemonset.yaml
+index 08c7b1e..6196083 100644
+--- a/charts/ceph-csi-rbd/templates/nodeplugin-daemonset.yaml
++++ b/charts/ceph-csi-rbd/templates/nodeplugin-daemonset.yaml
+@@ -83,6 +83,9 @@ spec:
+             - "--enable-fencing={{ .Values.nodeplugin.fencing }}"
+ {{- end }}
+             - "--logslowopinterval={{ .Values.logSlowOperationInterval }}"
++{{- if .Values.nodeplugin.featureGates }}
++            - "--feature-gates={{ .Values.nodeplugin.featureGates }}"
++{{- end }}
+           env:
+             - name: POD_IP
+               valueFrom:
