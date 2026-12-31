@@ -43,6 +43,7 @@ import {
 } from './landing-candidate';
 import { failAsVerificationIncompleteInTx, unfinishedStepNames } from './landing-owner-reach';
 import { openCandidateFailureItemInTx } from './landing-fix-handoff';
+import { followCandidateInTx } from './landing-hold';
 import { settleCandidateLanding } from './landing-session';
 import {
   LandingVerifierService,
@@ -1388,6 +1389,7 @@ export class PolicyGateService {
           data: { state: 'FAILED', failureCode, settledAt: now },
           select: { id: true },
         });
+        await followCandidateInTx(tx, candidate.id, now);
         const openItemId = await this.openCandidateExceptionItemInTx(tx, {
           ownerId: candidate.ownerId,
           projectId: candidate.projectId,
@@ -1850,6 +1852,7 @@ export class PolicyGateService {
           },
           select: { id: true },
         });
+        await followCandidateInTx(tx, candidate.id, now);
         const firstFailedShellJobId = steps.find((s) => s.status === 'FAILED' && s.integrationJobId)?.integrationJobId ?? null;
         const opened = await openCandidateFailureItemInTx(tx, {
           ownerId: candidate.ownerId,
@@ -2008,6 +2011,7 @@ export class PolicyGateService {
           },
           select: { id: true },
         });
+        await followCandidateInTx(tx, candidate.id, now);
         const opened = coordinatorFirst
           ? await openCandidateNeedsOwnerItemInTx(tx, {
               ownerId: candidate.ownerId,
@@ -2081,6 +2085,7 @@ export class PolicyGateService {
           },
           select: { id: true },
         });
+        await followCandidateInTx(tx, candidate.id, now);
         return {
           candidateId: candidate.id,
           landingId: candidate.landingId,
@@ -2327,6 +2332,7 @@ export class PolicyGateService {
         },
         select: { id: true },
       });
+      await followCandidateInTx(tx, candidate.id, now);
       const openItemId = await this.openCandidateExceptionItemInTx(tx, {
         ownerId: candidate.ownerId,
         projectId: candidate.projectId,
@@ -2437,6 +2443,7 @@ export class PolicyGateService {
         data: { state: 'FAILED', failureCode: 'GATE_SESSION_FAILED', settledAt: now },
         select: { id: true },
       });
+      await followCandidateInTx(tx, candidate.id, now);
       const openItemId = await this.openCandidateExceptionItemInTx(tx, {
         ownerId: candidate.ownerId,
         projectId: candidate.projectId,

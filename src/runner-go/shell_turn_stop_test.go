@@ -264,10 +264,9 @@ func runShellStopSession(t *testing.T, engine shellStopEngine, s *shellStopSessi
 }
 
 // longShellCommand is a `!` command that would run for 30 seconds: a shell with a child of its own, whose two pids it
-// writes to pidFile once both exist. It prints first: a test may stop it the moment pidFile is there, and what it had
-// printed by then is part of what the test checks.
+// writes to pidFile once both exist and it has printed `started`: a test stops it as soon as it can read them.
 func longShellCommand(pidFile string) string {
-	return fmt.Sprintf(`sleep 30 & echo "$$ $!" > %[1]s.tmp; echo started; mv %[1]s.tmp %[1]s; wait; echo finished-on-its-own`, pidFile)
+	return fmt.Sprintf(`sleep 30 & echo started; echo "$$ $!" > %[1]s.tmp; mv %[1]s.tmp %[1]s; wait; echo finished-on-its-own`, pidFile)
 }
 
 // awaitShellPIDs waits for the command to have started, and returns the pids it wrote.
@@ -469,7 +468,7 @@ func TestDshStopKillsARunningShellCommand(t *testing.T) {
 }
 
 // The same on Cursor, against the replayed CLI of its driver tests. The Stop is handed over once the command's first
-// output has gone out and its pids are written, and the turn must settle within about a second of it.
+// output has gone out and its pid file exists, and the turn must settle within about a second of it.
 func TestCursorStopKillsARunningShellCommand(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "pids")
 	var mu sync.Mutex
@@ -484,7 +483,7 @@ func TestCursorStopKillsARunningShellCommand(t *testing.T) {
 				return nil
 			}
 			if _, err := os.Stat(pidFile); err != nil {
-				return nil // its pids are written just after: stopped on the replay of this output instead
+				return nil // `started` is printed first: the runner sends unchanged output again (foregroundShellReplay)
 			}
 			stopped = time.Now()
 			return []RunInboxResponse{{TurnID: "stop-1", Kind: "interrupt"}}

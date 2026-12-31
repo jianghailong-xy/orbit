@@ -17,7 +17,5 @@ func (f *resumableFixture) trackProcTablePID(t *testing.T, pid int) {
 func (f *resumableFixture) useWholeHostProcessTable(t *testing.T) {
 	if f.procTable != nil {
 		f.procTable.useWholeHost(t)
-		return
 	}
-	standOnWholeHostProcessTable(t)
 }

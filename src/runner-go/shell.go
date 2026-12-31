@@ -306,8 +306,12 @@ func runShellTurn(ctx context.Context, execDir, command string, emit emitFn, tur
 	return out, exit, reason
 }
 
-// Exit 127 alone can be a suite's own result. Require a shell or env diagnostic naming a missing program.
-var missingShellCommand = regexp.MustCompile(`(?m)^(?:(?:[^\n]*: )?[^:\n]+: command not found|(?:[^\n]*/)?(?:bash|sh|env): (?:line [0-9]+: |[0-9]+: )?[^:\n]+: (?:not found|No such file or directory))\r?$`)
+// Exit 127 alone can be a suite's own result. Require a shell, env or known launcher diagnostic naming a missing
+// program: any other program's "No such file or directory" may be about a data file.
+var missingShellCommand = regexp.MustCompile(`(?m)^(?:(?:[^\n]*: )?[^:\n]+: command not found` +
+	`|(?:[^\n]*/)?(?:bash|dash|ash|sh|env): (?:exec: )?(?:line [0-9]+: |[0-9]+: )?(?:exec: )?[^:\n]+: (?:not found|No such file or directory)` +
+	`|(?:[^\n]*/)?(?:setpriv|timeout|nice|ionice|nohup|stdbuf|setsid): (?:failed to execute |failed to run command |can't execute |['‘])[^:\n]+: No such file or directory` +
+	`|(?:[^\n]*/)?xargs: [^:\s]+: No such file or directory)\r?$`)
 
 // splitBackground detects a user `!`-shell asking to run in the background — a single trailing
 // `&` (not `&&`) — and returns the command without it. Mirrors shell convention.

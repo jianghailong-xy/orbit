@@ -17,18 +17,10 @@ type focusedProcessTable struct {
 	mu      sync.Mutex
 }
 
-// standOnWholeHostProcessTable has the test read the machine's own process table, not the suite's (isolateProcessTable).
-func standOnWholeHostProcessTable(t *testing.T) {
-	t.Helper()
-	previous := procDir
-	procDir = "/proc"
-	t.Cleanup(func() { procDir = previous })
-}
-
 // standOnFocusedProcessTable installs a focused process table for the rest of the test.
 func standOnFocusedProcessTable(t *testing.T) *focusedProcessTable {
 	t.Helper()
-	if procDir != "/proc" {
+	if procDir != "/proc" && procDir != suiteProcDir {
 		return nil
 	}
 	f := &focusedProcessTable{dir: t.TempDir()}

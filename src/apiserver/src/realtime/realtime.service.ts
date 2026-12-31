@@ -4,6 +4,10 @@ import { questionsWithCoordinator } from '../sessions/run-question';
 import { sessionQueuedReason } from '../sessions/queued-reason-sql';
 import { KEEP_BACKGROUND_WORK_END_CONTENT } from '../sessions/running-work';
 import { readMergeRecovery, type MergeRecoveryAction, type SessionPhaseFields } from '@orbit/shared';
+import { pinnedMergeCommand } from '../sessions/pinned-merge';
+import { moveMergeToLine } from '../sessions/queued-merge';
+import { landingHoldsInUse } from '../projects/landing-hold-check';
+import { derivedUuid } from '../projects/project-dispatch-identity';
 import { readOneSessionPhaseFields } from '../sessions/session-phase';
 import { readCreatedTasksActive, readOneSessionBackgroundFields } from '../sessions/task-work-carrier';
 import { sandboxQueuedSessions } from '../managed-runners/sandbox-queue';
@@ -393,6 +397,12 @@ export function approvalRequestEvent(
     ts,
   };
 }
+
+/**
+ * Owns a merge this runner process has claimed until the hold on its branch was looked at (drainMergeRequests). One left so,
+ * by a server that stopped or by a heartbeat still looking, was never handed out: it is looked at again, not redelivered.
+ */
+const unlookedClaimOf = (leaseOwner: string): string => derivedUuid(`merge-claim-unlooked:${leaseOwner}`);
 
 /**
  * Realtime fan-out. Within a process it uses an in-memory RxJS hub (events) and an
@@ -1561,14 +1571,16 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
       scheduleCards?: boolean;
       /** Who the stream is for, asked for each event, when they do not see all of the account's work. */
       viewer?: () => Promise<WorkViewer>;
-      /** The person the stream is for, when `userId` is a team they act in: their own `preferences.changed` is sent
-       *  too, and nothing else of their personal account's (docs/team-design.md §8.2). */
+      /** The person the stream is for, when `userId` is a team they act in: their own `preferences.changed` and
+       *  `feedback.updates_changed` are sent too, and nothing else of their personal account's (docs/team-design.md §8.2). */
       personId?: string;
     } = {},
   ): Observable<ControlEvent> {
     const { viewer, personId } = options;
     const ofPerson = (m: HubMessage) =>
-      personId !== undefined && m.event.type === RunEventType.PREFERENCES_CHANGED && m.runId === `${RealtimeService.USER_SCOPE}${personId}`;
+      personId !== undefined
+      && (m.event.type === RunEventType.PREFERENCES_CHANGED || m.event.type === RunEventType.FEEDBACK_UPDATES_CHANGED)
+      && m.runId === `${RealtimeService.USER_SCOPE}${personId}`;
     const events$ = this.hub.asObservable().pipe(
       filter((m) => controlTypeFor(m.event.type) !== null),
       // `drive.changed` only for a stream that declared it (`?hints=drive_changed`), for the same reason.
@@ -2146,7 +2158,7 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
         assignedRunnerId: runnerId,
         mergeStatus: 'pending',
         mergeOperationOwner: { not: null },
-        NOT: { mergeOperationOwner: leaseOwner },
+        NOT: { mergeOperationOwner: { in: [leaseOwner, unlookedClaimOf(leaseOwner)] } },
         mergeRequestedAt: { lt: staleBefore },
       },
       data: { mergeStatus: 'error', mergeError: abandoned },
@@ -2187,8 +2199,10 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
    * user asked to merge into main (mergeStatus='pending'). At-least-once — redelivered each
    * heartbeat until the runner reports an outcome that flips mergeStatus off 'pending'. The
    * workDir comes from the session's workspace; the runner resolves the repo root from it.
+   * `mergesPinned`: this process declared `merge-pinned-commit/v1` (sessions/pinned-merge.ts).
    */
-  async drainMergeRequests(runnerId: string, leaseOwner: string): Promise<MergeCommand[]> {
+  async drainMergeRequests(runnerId: string, leaseOwner: string, mergesPinned = false): Promise<MergeCommand[]> {
+    const unlooked = unlookedClaimOf(leaseOwner);
     const sessions = await this.prisma.session.findMany({
       where: {
         assignedRunnerId: runnerId,
@@ -2199,7 +2213,7 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
         branch: { not: null },
         AND: [
           {
-            OR: [{ mergeOperationOwner: null }, { mergeOperationOwner: leaseOwner }],
+            OR: [{ mergeOperationOwner: null }, { mergeOperationOwner: { in: [leaseOwner, unlooked] } }],
           },
           {
             // Open sessions remain tied to their current supervisor process.
@@ -2219,10 +2233,12 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
         mergeTarget: true,
         mergeTargets: true,
         mergeRequestedBy: true,
+        mergeRequestedAt: true,
         mergeRecovery: true,
         mergeRecoveryAction: true,
         mergeOperationId: true,
         mergeOperationOwner: true,
+        mergePinnedSha: true,
         finishedAt: true,
         taskId: true,
         ownerId: true,
@@ -2238,21 +2254,34 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
             ? (await sessionMachineCheckout(this.prisma, s.id))?.workDir
             : s.workspace?.workDir;
           if (!workDir) return null;
-          const claim = await this.prisma.session.updateMany({
+          const claim = (owner: string, from: Array<string | null>) => this.prisma.session.updateMany({
             where: {
               id: s.id,
               assignedRunnerId: runnerId,
               mergeStatus: 'pending',
               mergeOperationId: s.mergeOperationId,
-              OR: [{ mergeOperationOwner: null }, { mergeOperationOwner: leaseOwner }],
+              OR: from.map((mergeOperationOwner) => ({ mergeOperationOwner })),
               ...(isHeld(s) ? { ...heldFilter(), inboxLeaseOwner: leaseOwner } : releasedFilter()),
             },
             // Redelivery restamps requestedAt each heartbeat, so the staleness clock in
             // pendingWorktreeOperationMayBeExecuting measures time since the owning process
             // last showed up rather than time since the user clicked.
-            data: { mergeOperationOwner: leaseOwner, mergeRequestedAt: new Date() },
+            data: { mergeOperationOwner: owner, mergeRequestedAt: new Date() },
           });
-          if (claim.count === 0) return null;
+          const looks = landingHoldsInUse() && s.mergeOperationOwner !== leaseOwner;
+          const { count } = await (looks ? claim(unlooked, [null, unlooked]) : claim(leaseOwner, [null, leaseOwner, unlooked]));
+          if (count === 0) return null;
+          // Marked and committed, then looked: whoever takes a hold commits it and then looks for this mark, so one of the
+          // two sees the other (docs/design/parallel-landing-queue.md §3.12.2). Nothing was sent to the runner yet.
+          if (looks) {
+            if (await moveMergeToLine(this.prisma, {
+              sessionId: s.id, operationId: s.mergeOperationId!, claim: { leaseOwner: unlooked, requestedAt: s.mergeRequestedAt },
+            })) {
+              this.publishSessionUpdated(s.id);
+              return null;
+            }
+            if ((await claim(leaseOwner, [unlooked])).count === 0) return null;
+          }
           const recovery = readMergeRecovery(s.mergeRecovery);
           const recoveryFields = s.mergeRecoveryAction ? {
             recoveryAction: s.mergeRecoveryAction as MergeRecoveryAction,
@@ -2281,7 +2310,12 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
             // tip that is anything else — that comparison needs a repository, so it is made where
             // one exists rather than guessed here. Absent when the work is not under convergence
             // management, which leaves the merge behaving exactly as it always did.
-            ...(await this.requiredSourceSha(s.ownerId, s.taskId)),
+            //
+            // A pinned merge is held to the commit it was queued with instead: queueMerge let it name only
+            // the verified one, and a checkpoint accepted since then is about later work.
+            ...(s.mergePinnedSha
+              ? pinnedMergeCommand(s.mergePinnedSha, mergesPinned)
+              : await this.requiredSourceSha(s.ownerId, s.taskId)),
           };
         }),
     );

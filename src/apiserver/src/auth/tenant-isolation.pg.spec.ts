@@ -113,6 +113,8 @@ test('tenant isolation: every route that names something by path refuses another
   const jwt = new JwtService({ secret: jwtSecret });
   server = await startApiserver(url, jwtSecret, {
     ORBIT_WIKI: 'on',
+    // It closes a request to hold a branch whose repository is not switched on, which would be read as somebody's write.
+    ORBIT_DISABLE_LANDING_REAPER: '1',
     PROVIDER_SECRET_KEY,
     // No reaching models.dev from a spec: the catalogue keeps the lists this build shipped.
     MODEL_CATALOG_URL: 'http://127.0.0.1:9/',
@@ -416,11 +418,17 @@ test('tenant isolation: every route that names something by path refuses another
   }
   // What M's answer to one writes, and that nobody else's is taken: decisions.pg.spec.ts.
   await t.test("M is shown a card that waits on the team's admins, and nothing of O's private session it was asked in; N and V are not", async () => {
-    for (const id of cardsForAdmins(h)) {
+    for (const id of cardsForAdmins(h).filter((card) => card !== h.rows.holdId)) {
       const reply = await send(mInTeam, 'GET /owner-requests/:id', { params: { id } });
       assert.deepEqual([reply.status, reply.json?.requestedById, tells(reply)], [200, uuidToBase62(userO.userId), false], reply.text);
       for (const who of [nInTeam, vInTeam]) assert.equal((await send(who, 'GET /owner-requests/:id', { params: { id } })).status, 404);
     }
+    // A request to hold a branch has a list of its own.
+    const asked = async (who: Account) => {
+      const reply = await send(who, 'GET /landing-holds', { params: {} });
+      return [(reply.json.holds as Array<{ id: string }>).some((hold) => hold.id === uuidToBase62(h.rows.holdId)), tells(reply)];
+    };
+    assert.deepEqual([await asked(mInTeam), await asked(nInTeam), await asked(vInTeam)], [[true, false], [false, false], [false, false]]);
   });
 
   await t.test("no route that reads tells M, N or V a word of O's private work, and Team lists say more to M once O shares it while Mine badges stay the same", async (st) => {

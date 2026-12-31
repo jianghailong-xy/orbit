@@ -191,18 +191,16 @@ class TeamAccountsDeviceTest : IncrementDeviceTest() {
     }
     private fun drawerPage(name: String) { drawer(); compose.onNode(hasText(name) and hasClickAction()).performClick(); settle() }
 
-    /** Board 3 ⑪ ⑫: the account at the head of the drawer under its colour, and the sheet of the others. */
+    /** Board 3 ⑪ ⑫: the account beside the drawer's title and the sheet of the others. */
     @Test fun theDrawerAndTheSwitchSheet() = journey {
         joined = true
         signIn()
         await("the accounts") { app.accounts.state.value.all.size == 3 }
         drawer()
-        verify("a person's own account has no colour", !exists(hasTestTag("team-color-line"), unmerged = true))
         capture("11a-drawer-personal")
         back()
         enterAcme()
         drawer()
-        verify("the team's colour is over the drawer", exists(hasTestTag("team-color-line"), unmerged = true))
         capture("11-drawer-team")
         compose.onNodeWithTag("account-row").performClick()
         awaitTag("account-acme")

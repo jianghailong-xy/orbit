@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""What Prometheus knows of Ceph-CSI's node plugin on this k3s node (docs/self-hosting.md, "Ceph-CSI"), written every
+15 seconds as a textfile for node-exporter.
+
+  ceph-csi-metrics NODE LIVENESS_URL OUT   NODE is the Kubernetes node name, OUT the .prom file
+  ceph-csi-metrics --lost                  list the connected nbd devices with no rbd-nbd process, and their volumes
+
+It only reads: /sys/block, /proc, the plugin's log files and its liveness endpoint. It never opens a device, which would
+hang on a lost one. Needs root for the log files.
+"""
+import glob
+import os
+import re
+import sys
+import time
+import urllib.request
+from datetime import datetime
+
+ROOT = os.environ.get("CEPH_CSI_METRICS_ROOT", "")  # only for tests on generated data
+EVERY = 15
+# The plugin repeats a slow call's line every 30 seconds (--logslowopinterval) until the call ends.
+SLOW_WINDOW = 75
+LOG_TAIL = 1 << 20
+SLOW = re.compile(r"^(\S+) .*Slow GRPC call (\S+) \(((?:\d+h)?(?:\d+m)?\d+s)\)", re.M)
+
+
+def read(path):
+    try:
+        with open(path, "rb") as f:
+            return f.read().decode(errors="replace")
+    except OSError:  # a device or a process that went away between the listing and the read
+        return ""
+
+
+def rbd_nbd_processes():
+    """Every live rbd-nbd's pid and the cookies on their command lines. A zombie has the name but no command line."""
+    pids, cookies = set(), set()
+    for comm in glob.glob(f"{ROOT}/proc/[0-9]*/comm"):
+        if read(comm).strip() != "rbd-nbd":
+            continue
+        args = read(os.path.join(os.path.dirname(comm), "cmdline")).split("\0")
+        if args[0]:
+            pids.add(comm.split("/")[-2])
+            cookies.update(a[len("--cookie="):] for a in args if a.startswith("--cookie="))
+    return pids, cookies
+
+
+def devices():
+    """The connected devices, and those of them that no rbd-nbd serves, as (device, cookie).
+
+    pid is there only while a device is connected. The kernel writes it when the device is first connected and not when
+    a new rbd-nbd attaches to it, so a volume that was healed keeps its dead pid: its cookie, the volume's id, finds the
+    new process.
+    """
+    found = []
+    for path in sorted(glob.glob(f"{ROOT}/sys/block/nbd*/pid")):
+        pid = read(path).strip()
+        if pid and pid != "0":
+            found.append((path.split("/")[-2], pid, read(os.path.join(os.path.dirname(path), "backend")).strip()))
+    pids, cookies = rbd_nbd_processes()  # after the devices: a volume mapped in between has its process already
+    return found, [(dev, cookie) for dev, pid, cookie in found if pid not in pids and cookie not in cookies]
+
+
+def plugin_up(url):
+    """Whether the plugin answered its liveness container's last probe, one a minute (csi_liveness)."""
+    try:
+        with urllib.request.urlopen(url, timeout=5) as answer:
+            return int(re.search(rb"^csi_liveness 1$", answer.read(), re.M) is not None)
+    except OSError:
+        return 0
+
+
+def slow_call_seconds(now):
+    """How long the longest CSI call that has outlived its caller's deadline has been running; 0 with none."""
+    longest = 0
+    for path in glob.glob(f"{ROOT}/var/log/pods/*/csi-rbdplugin/*.log"):
+        try:
+            with open(path, "rb") as f:
+                f.seek(max(0, os.fstat(f.fileno()).st_size - LOG_TAIL))
+                tail = f.read().decode(errors="replace")
+        except OSError:
+            continue
+        for at, _, length in SLOW.findall(tail):
+            try:
+                age = now - datetime.fromisoformat(at).timestamp()
+            except ValueError:  # the tail's first line, cut
+                continue
+            if age <= SLOW_WINDOW:
+                longest = max(longest, sum(int(n) * {"h": 3600, "m": 60, "s": 1}[u] for n, u in re.findall(r"(\d+)([hms])", length)))
+    return longest
+
+
+def main():
+    if sys.argv[1:] == ["--lost"]:
+        for dev, cookie in devices()[1]:
+            print(f"/dev/{dev} {cookie}")
+        return
+    node, url, out = sys.argv[1:]
+    once = os.environ.get("CEPH_CSI_METRICS_ONCE")  # only for tests
+    before = []
+    while True:
+        started = time.time()
+        connected, lost = devices()
+        if lost != before:
+            print("lost their rbd-nbd process:", lost or "none any more", flush=True)
+            before = lost
+        with open(f"{out}.tmp", "w") as f:
+            for name, value in [
+                ("orbit_rbd_nbd_devices_connected", len(connected)),
+                ("orbit_rbd_nbd_devices_lost", len(lost)),
+                ("orbit_ceph_csi_plugin_up", plugin_up(url)),
+                ("orbit_ceph_csi_slow_call_seconds", slow_call_seconds(started)),
+                ("orbit_ceph_csi_check_timestamp_seconds", int(started)),
+            ]:
+                f.write(f'{name}{{node="{node}"}} {value}\n')
+        os.chmod(f"{out}.tmp", 0o644)
+        os.replace(f"{out}.tmp", out)
+        if once:
+            return
+        time.sleep(max(1, EVERY - (time.time() - started)))
+
+
+if __name__ == "__main__":
+    main()

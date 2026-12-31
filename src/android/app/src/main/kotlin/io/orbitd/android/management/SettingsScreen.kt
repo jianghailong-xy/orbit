@@ -60,6 +60,7 @@ import io.orbitd.android.core.teams.AccountRole
 import io.orbitd.android.core.teams.TeamAccounts
 import io.orbitd.android.navigation.*
 import io.orbitd.android.teams.LocalAccounts
+import io.orbitd.android.teams.LocalAccountsStore
 import io.orbitd.android.teams.TEAM_MEMBERS
 import io.orbitd.android.teams.TEAM_PUSHING
 import io.orbitd.android.teams.TEAM_VISIBILITY
@@ -362,6 +363,7 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
     val preferences = user?.get("preferences") as? JsonObject ?: JsonObject(emptyMap())
     val photo = rememberAccountPhoto(api, user)
     val accounts = LocalAccounts.current
+    val accountsStore = LocalAccountsStore.current
     val team = accounts.team
     val manages = accounts.manages
     // The Machines header's value and the Providers row's are what their pages' Needs you holds: the machines, and the pools — a Codex one
@@ -460,6 +462,8 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
             SettingsLink(l10n.t(Settings.groupProfile), R.drawable.ic_person) { page("account") }
             SettingsLink(l10n.t(Settings.pageSharedLinks), R.drawable.ic_link, sharedLinks) { page("sharing") }
             SettingsLink(l10n.t(Settings.pageAccessTokens), R.drawable.ic_key, accessTokens) { page("access-tokens") }
+            // In a team the drawer's account switcher has it.
+            if (accounts.all.size == 1) SettingsLink(l10n.t(Settings.teamCreateTitle), R.drawable.ic_people) { accountsStore?.switching = true }
         }
         if (team != null) SettingsGroup(team.name) {
             SettingsLink("Members", R.drawable.ic_people) { page(TEAM_MEMBERS) }

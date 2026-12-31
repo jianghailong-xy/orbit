@@ -33,7 +33,7 @@ const {
 const SECRET = 'dingtalk-secret-never-shown-again';
 const saved = (over: Partial<DingTalkAppSettings> = {}): DingTalkAppSettings => ({
   clientId: 'ding-x', hasSecret: true, secretUnreadable: false, enabled: true, ownerStaffId: null, ownerName: null, connection: 'CONNECTED',
-  defaultWorkspaceId: null, newSessionModel: null, groupTemplateId: null, alertsInDingTalk: false, approvalsInDingTalk: false, showOrbit: true, undelivered: [], nextAttemptAt: null, lastConnectedAt: '2026-12-23T08:00:00.000Z', lastMessageAt: null, lastError: null, quotaExceededAt: null,
+  defaultWorkspaceId: null, newSessionModel: null, groupTemplateId: null, alertsInDingTalk: false, approvalsInDingTalk: false, showOrbit: true, liveReplies: false, undelivered: [], nextAttemptAt: null, lastConnectedAt: '2026-12-23T08:00:00.000Z', lastMessageAt: null, lastError: null, quotaExceededAt: null,
   createdAt: '2026-12-23T07:00:00.000Z', updatedAt: '2026-12-23T07:00:00.000Z', ...over,
 });
 
@@ -360,6 +360,17 @@ describe('Settings → Integrations → DingTalk', () => {
     expect(writes().map((r) => r.body)).toEqual([{ showOrbit: false }]);
   });
 
+  it('shows replies while they are written once that is switched on', async () => {
+    server.app = saved();
+    await open();
+    const row = () => Array.from(container!.querySelectorAll('.admin-signin-row')).find((r) => r.textContent?.includes('Show replies as they are written'));
+    const toggle = () => row()?.querySelector('[role="switch"]') ?? null;
+    expect(toggle()?.getAttribute('aria-checked')).toBe('false');
+    await click(toggle(), 'Show replies as they are written');
+    expect(toggle()?.getAttribute('aria-checked')).toBe('true');
+    expect(writes().map((r) => r.body)).toEqual([{ liveReplies: true }]);
+  });
+
   it('switches the app off, replaces its credentials, and removes it after a question', async () => {
     server.app = saved();
     await open();
@@ -441,11 +452,12 @@ describe('the connected groups', () => {
   });
   const row = (name: string) => card('Groups')?.querySelector<HTMLElement>(`li[aria-label="${name}"]`);
 
-  it('says how to connect one, and nothing about groups before there is an app', async () => {
+  it('says how to use one, and nothing about groups before there is an app', async () => {
     await open();
     expect(card('Groups')).toBeUndefined();
     server.app = saved();
     await open();
+    expect(card('Groups')!.textContent).toContain('add it there and mention it');
     expect(card('Groups')!.textContent).toContain('send "@bot connect" there');
     expect(card('Groups')!.textContent).toContain('No groups are connected.');
   });
@@ -468,7 +480,7 @@ describe('the connected groups', () => {
     expect(row('Made')!.textContent).toContain('Waiting for the bot');
     expect(row('Made')!.querySelector('[role="switch"]')!.getAttribute('aria-disabled')).toBe('true');
     expect(row('Gone')!.textContent).toContain('1 person and you');
-    expect(row('Gone')!.textContent).toContain('The bot was removed from the group.');
+    expect(row('Gone')!.textContent).toContain('The bot was removed from the group. Add it back and mention it there');
     const gone = row('Gone')!.querySelector('[role="switch"]')!;
     expect(gone.hasAttribute('data-disabled') || gone.getAttribute('aria-disabled') === 'true').toBe(true);
     await click(row('Release team')!.querySelector('[role="switch"]'), 'the switch');

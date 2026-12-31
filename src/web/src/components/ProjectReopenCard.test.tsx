@@ -130,11 +130,11 @@ afterEach(async () => {
 });
 
 describe('PROJECT_REOPEN card', () => {
-  it('draws title, DONE since with a project link, the reason, the planned work and both buttons — in the asking transcript', async () => {
+  it('draws title, Done since with a project link, the reason, the planned work and both buttons — in the asking transcript', async () => {
     await mount(<OwnerRequestCard request={reopenRequest()} now={NOW} viewedFromSessionId={ASKER} />);
     const text = words(host);
     expect(text).toContain('↺ Reopen project “Share to Orbit”?');
-    expect(text).toContain('DONE since Nov 18');
+    expect(text).toContain('Done since Nov 18');
     expect(text).toContain('The agent says: the release checklist found');
     expect(text).toContain('Planned work');
     expect(text).toContain('Add a criterion for the Android share target');

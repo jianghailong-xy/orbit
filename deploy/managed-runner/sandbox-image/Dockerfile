@@ -34,6 +34,8 @@ RUN apt-get update \
 COPY --from=git-build /out/usr/local /usr/local
 RUN ln -sf /usr/local/bin/git /usr/bin/git
 COPY --from=go /usr/local/go /usr/local/go
+# A login shell (`bash -lc`) takes Debian's PATH from /etc/profile, not this image's ENV.
+RUN ln -s ../go/bin/go ../go/bin/gofmt /usr/local/bin/
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \

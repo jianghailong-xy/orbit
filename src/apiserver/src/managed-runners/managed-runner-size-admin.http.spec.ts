@@ -119,12 +119,8 @@ function store() {
       findUnique: async ({ where }: { where: { id: string } }) => users.find((user) => user.id === where.id) ?? null,
     },
     managedRunner: {
-      findUnique: async ({ where }: { where: { ownerId: string } }) => {
-        const row = mappings.find((mapping) => mapping.ownerId === where.ownerId);
-        return row ? { id: row.id } : null;
-      },
-      findFirst: async ({ where, select }: { where: { ownerId: string; deletedAt: null }; select: Record<string, boolean> }) => {
-        const row = mappings.find((mapping) => mapping.ownerId === where.ownerId && mapping.deletedAt === null);
+      findFirst: async ({ where, select }: { where: { ownerId: string; deletedAt?: null }; select: Record<string, boolean> }) => {
+        const row = mappings.find((mapping) => mapping.ownerId === where.ownerId && (where.deletedAt === undefined || mapping.deletedAt === null));
         return row ? pick(row, select) : null;
       },
       updateMany: async ({ where, data }: { where: { id: string; deletedAt: null }; data: Record<string, unknown> }) => {

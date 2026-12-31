@@ -134,7 +134,7 @@ export function AppShell() {
       {/* Help, docked at the right: a column that narrows the page (lib/helpDrawer). */}
       <HelpDrawer />
       {/* The guide's own panel, in the same slot (lib/guide). */}
-      <GuidePanel />
+      <GuidePanel besideNav />
       {overPage && (
         <LazyBoundary fallback={null}>
           <LazyTaskOverPagePanel taskId={overPage} />

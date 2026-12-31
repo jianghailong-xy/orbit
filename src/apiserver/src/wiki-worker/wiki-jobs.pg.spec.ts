@@ -319,6 +319,14 @@ async function pass(executor: WikiJobExecutor, queue: WikiModelRequestQueue, rou
   }
 }
 
+/** Run an executor and its queue until these jobs have succeeded: how many passes that takes is the host's load to say. */
+async function passUntilSucceeded(h: Harness, executor: WikiJobExecutor, queue: WikiModelRequestQueue, ids: string[]): Promise<void> {
+  await waitFor(`${ids.length} job(s) to succeed`, async () => {
+    await pass(executor, queue, 1);
+    return (await h.prisma.wikiJob.count({ where: { id: { in: ids }, state: 'succeeded' } })) === ids.length;
+  }, 30);
+}
+
 test('the claim takes the highest priority first, and one space never runs two jobs at once', { skip, timeout: 60_000 }, async () => {
   const h = await boot();
   await reset(h);
@@ -338,6 +346,8 @@ test('the claim takes the highest priority first, and one space never runs two j
   });
   // Another pass claims nothing: the space whose job runs is busy, and its other job is not older than the rest.
   assert.equal(await executor.runOnce(), 0);
+  // A job runs before it has asked the model, and the one queue pass below answers only what was asked by then.
+  await waitFor('both jobs\' requests', async () => (await h.prisma.wikiModelRequest.count({ where: { jobId: { in: [urgent, otherSpace] } } })) === 2);
   h.model.release();
   await queue.runOnce();
   await queue.whenIdle();
@@ -348,7 +358,7 @@ test('the claim takes the highest priority first, and one space never runs two j
     `SELECT "id" FROM "wiki_job" WHERE "owner_id" = $1 AND "state" = 'queued' ORDER BY "created_at", "id"`, [h.owner.id]);
   assert.equal(left.rows.length, 2, 'the space runs one job at a time');
   // The space's other two succeed one after the other.
-  await pass(executor, queue, 4);
+  await passUntilSucceeded(h, executor, queue, [plain, alsoPlain]);
   await executor.whenIdle();
   assert.equal((await jobRow(h, plain)).state, 'succeeded');
   assert.equal((await jobRow(h, alsoPlain)).state, 'succeeded');
@@ -478,7 +488,7 @@ test('a job whose call runs out of its budget is tried again as infra, never con
   // The model has room again: the retried job asks the same question anew, and finishes.
   h.model.behaviour.answer = () => ({ kind: 'stream', chunks: ['pong'] });
   await h.sql.query(`UPDATE "wiki_job" SET "next_attempt_at" = now() WHERE "id" = $1`, [id]);
-  await pass(executor, queue, 4);
+  await passUntilSucceeded(h, executor, queue, [id]);
   await executor.whenIdle();
   assert.equal((await jobRow(h, id)).state, 'succeeded');
   const asked = await h.prisma.wikiModelRequest.findMany({ where: { jobId: id }, orderBy: { attempt: 'asc' }, select: { attempt: true, state: true } });

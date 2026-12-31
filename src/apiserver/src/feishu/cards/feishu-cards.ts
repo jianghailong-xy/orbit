@@ -127,6 +127,7 @@ const FEISHU_EVENT_KIND_KEYS: Readonly<Record<string, MessageKey>> = {
   'project-orphan': 'server.feishuEventProjectOrphan',
   'held-message': 'server.feishuEventHeldMessage',
   'landing-awaiting-owner': 'server.feishuEventLandingAwaitingOwner',
+  'landing-hold': 'server.feishuEventLandingHold',
   schedule: 'server.feishuEventSchedule',
   condition: 'server.feishuEventCondition',
 };
@@ -175,6 +176,24 @@ export function renderFeishuCard(alert: FeishuAlert, ctx: FeishuCardContext): Fe
  */
 export function renderFeishuTerminalCard(alert: FeishuAlert, ctx: FeishuCardContext, outcome: string): FeishuCard {
   return fitted(alert, ctx, outcome);
+}
+
+/**
+ * An approval card in place of the one sent for a session its reader no longer sees (docs/team-design.md §7.1): laid out
+ * as a settled card, with `line` where the outcome goes and nothing of the session, nor why. `ctx.openUrl` is the app's.
+ */
+export function renderFeishuWithheldCard(ctx: FeishuCardContext, line: string): FeishuCard {
+  const { t } = uiTranslator(ctx.locale ?? 'en');
+  const title = t('server.feishuWithheldCardTitle');
+  return {
+    schema: '2.0',
+    config: { update_multi: true, summary: { content: `${title} · ${line}` } },
+    header: { title: plain(title), subtitle: plain(''), template: 'grey' },
+    body: {
+      direction: 'vertical',
+      elements: [text(line), ...(ctx.showOrbit ? [{ tag: 'markdown', content: `[${t('server.feishuOpenInOrbit')}](${ctx.openUrl})` }] : [])],
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------------------------------------------

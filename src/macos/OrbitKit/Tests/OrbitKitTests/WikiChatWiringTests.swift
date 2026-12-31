@@ -56,7 +56,8 @@ final class WikiChatWiringTests: XCTestCase, WiringTestCase {
         // comes back on the turn back to landscape — macOS keeps its source list.
         // The height counts the keyboard back in, and only a change the shell did not make is the reader's (`IPadSidebar`).
         assertOrder(shell, ["return IPadSidebar.isPortrait(", "verticalInsets: insets.top + insets.bottom)",
-                            "portrait = now\n            refold()\n        }\n        #endif",
+                            "FullScreenCoverHold.shared.holdBriefly()\n            portrait = now\n            refold()\n        }",
+                            ".onChange(of: splitShape) { _, _ in FullScreenCoverHold.shared.holdBriefly() }",
                             ".onChange(of: columnVisibility) { _, now in",
                             "guard (now == .all) != sidebarShows else { return }",
                             "if FullScreenCoverHold.shared.holding {",

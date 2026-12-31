@@ -103,6 +103,8 @@ test('POLICY_GATE blocks mutations, compute execution, orchestration, cross-sess
     'merge_receipt',
     'landing_submit_candidate',
     'landing_policy_propose_change',
+    'landing_hold_request',
+    'landing_hold_release',
     'verifier_report_step_result',
     'session_create',
     'session_list',

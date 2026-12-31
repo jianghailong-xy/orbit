@@ -59,7 +59,7 @@ export class EventsController {
         scheduleCards: declaresScheduleCards(hints),
         // In a team, what is about work the caller does not see is not sent (§7.1).
         viewer: this.visibility && !seesAll(viewerOf(user)) ? () => this.visibility!.viewerNow(user) : undefined,
-        // Their own settings are theirs in every account they act in (§8.2).
+        // Their own settings and feedback updates are theirs in every account they act in (§8.2).
         personId: user.actorId,
       }).pipe(map((e) => ({ data: e }) as MessageEvent)),
       interval(KEEPALIVE_MS).pipe(map(() => ({ data: { type: 'ping' } }) as MessageEvent)),

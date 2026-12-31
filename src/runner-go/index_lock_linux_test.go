@@ -12,7 +12,7 @@ import (
 // TestIndexLockHolderFindsAProcessOnTheWholeHostProcessTable is the index-lock path's one case
 // against the real host process table. Other tests may narrow procDir with standOnFocusedProcessTable.
 func TestIndexLockHolderFindsAProcessOnTheWholeHostProcessTable(t *testing.T) {
-	standOnWholeHostProcessTable(t)
+	standOnFocusedProcessTable(t).useWholeHost(t)
 	dir := t.TempDir()
 	lock := filepath.Join(dir, "index.lock")
 	held, err := os.Create(lock)
@@ -37,7 +37,7 @@ func TestMeasureProcHolderScanOnWholeHostProcessTable(t *testing.T) {
 	if os.Getenv("ORBIT_MEASURE_PROC_HOLDER") == "" {
 		t.Skip("ORBIT_MEASURE_PROC_HOLDER not set")
 	}
-	standOnWholeHostProcessTable(t)
+	standOnFocusedProcessTable(t).useWholeHost(t)
 	lock := filepath.Join(t.TempDir(), "index.lock")
 	if err := os.WriteFile(lock, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)

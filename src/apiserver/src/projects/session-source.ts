@@ -32,7 +32,7 @@ import { returnQueuedTurns } from './project-open-item';
 // onto the session is RECORDED on the task by the door's caller, in the same transaction, through
 // `recordDispatchRefusal` — and that module reads `hasResolvedSource` from this one.
 import type { RefusedRunSource } from '../tasks/task-dispatch-refusal';
-import { branchName, LANDED_RESULTS, receiptTargetBranches } from './project-criterion-landing';
+import { branchName, LANDED_RESULTS, LIVE_BINDING_WHERE, receiptTargetBranches } from './project-criterion-landing';
 import {
   candidateCommitSelector,
   forkReason,
@@ -224,9 +224,10 @@ export async function decideSessionSource(
   if (!task) return LEGACY_DECISION;
   // `slot = 'primary'` is v1's one-codebase-per-task MVP (§14 trade-off 1). The column exists so a
   // second binding is expressible in the data model; only this filter keeps v1 to one.
+  // A binding whose project's folder is not a git repository is none: its tasks start in the folder (SR5).
   const codebase = task.projectId
     ? await prisma.projectCodebase.findFirst({
-        where: { projectId: task.projectId, slot: 'primary' },
+        where: { projectId: task.projectId, ...LIVE_BINDING_WHERE },
         select: {
           id: true,
           canonicalRepoUrl: true,

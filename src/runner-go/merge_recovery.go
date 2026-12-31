@@ -93,12 +93,7 @@ func recoverMerge(req MergeCommand) mergeOutcome {
 		target = req.Recovery.TargetBranch
 	}
 	if target == "" {
-		for _, name := range []string{"main", "master"} {
-			if branchExists(root, name) {
-				target = name
-				break
-			}
-		}
+		target = defaultMergeTarget(root)
 	}
 	r := &MergeRecovery{TargetBranch: target, RepoRoot: root}
 	if err != nil || root == "" || target == "" {

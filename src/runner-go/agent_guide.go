@@ -226,6 +226,7 @@ var guideTopics = []guideTopic{
 				Example: map[string]interface{}{"landingPolicy": map[string]interface{}{"policyText": "<what must be verified before work lands>", "authority": "ASK_OWNER"}}},
 			{Op: "landing_policy_propose_change", Optional: true, Why: "After Start the policy is the owner's: propose a change with a reason, and nothing changes until they confirm it."},
 			{Op: "landing_submit_candidate", Optional: true, Why: "Submit DONE tasks (or explicit commits) as one Landing Candidate. Orbit prepares the tree (PREPARE_CANDIDATE), the Policy Gate plans and runs the checks (LANDING_STEP_SHELL and agent checks), judges them, and lands it (LAND_CANDIDATE) or asks the owner first."},
+			{Op: "landing_hold_request", Optional: true, Why: "When Orbit says the same landing started over twice because the branch moved: ask the owner to hold the branch for it. Nothing is held until they approve; end it early with landing_hold_release."},
 			{Op: "project_landing_get", Optional: true, Why: "Follow a candidate: its state, Inspection Plan, each step's status and liveness, skipped checks, gate verdict and landed SHA, beside the landingPolicy."},
 		},
 		Rules: []string{

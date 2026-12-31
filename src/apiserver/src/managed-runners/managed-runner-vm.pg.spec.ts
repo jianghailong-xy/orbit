@@ -133,7 +133,7 @@ test("each VM generation's Pod reads its own credentials though the first one's 
   await w.runtime.worker.stop();
   const owner = await w.makeUser('vm-lingering');
   await w.service.ensure(owner, 'ensure');
-  await db.managedRunner.update({ where: { ownerId_seat: { ownerId: owner, seat: 1 } }, data: { vmShape: true } });
+  await db.managedRunner.updateMany({ where: { ownerId: owner }, data: { vmShape: true } });
 
   // The node's kubelet: an immutable Secret is read once, and served from that copy while any Pod on the node still
   // refers to its name. Here no Pod ever stops doing so.
