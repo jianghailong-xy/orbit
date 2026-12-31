@@ -1,8 +1,9 @@
 # Orbit models: design
 
 Status: draft, revision 2 (2026-12-30), for the owner's review. The gateway (§5.1, §5.2), per-request hold/settlement and
-`orbit_model_usage` (§5.3, §6.4), and the free credit with the server's daily limit (§6.1), are built; paying from the
-balance (§6.2) is not. §10 lists what is decided and what is open.
+`orbit_model_usage` (§5.3, §6.4), the free credit with the server's daily limit (§6.1), and paying from the balance within a
+monthly limit (§6.2, §6.3, §7) are built. Adding money needs payments; until then an administrator's grant is how money gets
+there. §10 lists what is decided and what is open.
 Boards: `docs/mocks/orbit-models/` (01 the first message, 02 Settings → Billing).
 
 Orbit offers models of its own, on a key Orbit holds, so a person with no AI subscription and no key can work. A new
@@ -112,8 +113,13 @@ that new accounts may set, $100 or ¥700 to begin with.
 Flash costs the person $0.12 at any hour. It costs Orbit $0.12 off-peak and $0.24 at peak. The free $0.50 is about 4 such
 sessions.
 
-- **A price list per currency**, as for compute (balance design §3.1). The yuan list is set separately
-  and is not proposed yet.
+- **A price list per currency**, as for compute (balance design §3.1). In yuan it is DeepSeek's own off-peak yuan price, read
+  on 2026-12-31, not the dollar price converted: the same price at all hours, and no fee. Per million tokens:
+
+  | | Input from cache | Other input | Output |
+  | --- | --- | --- | --- |
+  | Flash | ¥0.02 | ¥1 | ¥4 |
+
 - **Every usage row stores the price it was charged at.** A price is never worked out again later.
 - **Price changes.** When DeepSeek changes its off-peak price, Orbit's follows, with whatever notice DeepSeek gives; the page
   says so.
@@ -235,8 +241,8 @@ answers 429 in the same way; running out of money never does (§11.4).
   many accounts.
 
 **As built.** `POST /api/orbit-models/credit` accepts it: a person signed in, in their own account. An access token, a session
-acting for them and a team are refused, and a second acceptance answers the first credit. It is in US dollars until an
-account has a currency. What is left is the credit minus the use paid from it (`orbit_model_usage.paid_from`), so use paid
+acting for them and a team are refused, and a second acceptance answers the first credit. It is in the currency of the
+person's billing account, and in US dollars until they have one. What is left is the credit minus the use paid from it (`orbit_model_usage.paid_from`), so use paid
 from the balance never counts against it. Every refusal is a 402 `billing_error`, which ends the turn at once, with a code of
 its own in `error.code`:
 
@@ -264,11 +270,39 @@ Free credit is used first, then the balance if an owner turned that on.
 - **Refunds.** Model usage counts as use of a top-up, in order, like any charge.
 - **The monthly limit is separate from the compute cap.** It follows the billing period, or the calendar month on Free.
 
+**As built.** `GET` and `PUT /api/account/orbit-models` read and set three things on the account's `billing_account`: `paying`
+(off), `monthlyLimit` (required while paying, at most $100 or ¥700) and `continueOnQuota` (off, §7). Only an owner, signed in,
+may: a team's administrators, members and viewers, an administrator of the server, every access token and a session acting for
+the owner are refused. Each change is in the account's audit log.
+
+- **Two switches.** Paying needs `ORBIT_MODELS_ENABLED` and `ORBIT_BILLING_ENABLED`. With only the first, the free credit works as
+  in §6.1 and the balance is never read. With only the second, compute is charged as before and nothing here shows.
+- **Available.** `availableForModels` (`accounts/billing-ledger.ts`) takes `availableBalance`, which already subtracts compute not
+  charged yet, model use not charged yet and open holds, then the price of the next period when the plan renews, and
+  answers the smaller of that and what is left of the monthly limit. An account without a plan keeps nothing for a renewal.
+  The money kept for a renewal is kept from models only: extra compute could spend it before and still can.
+- **One at a time.** A hold paid from the balance is written under the account's lock, the one compute is admitted and charged
+  under. So neither a second request nor a sandbox reads the same money as free. Only an input estimate that was too low
+  (§5.3) can pass the limit or the balance, by the difference.
+- **Which one pays.** One request is paid whole from one of the two: the credit if what is left of it covers the request with
+  4,000 tokens of output, else the balance. `orbit_model_usage.paid_from` says which.
+- **The daily entry** sums the settled rows paid from the balance up to a moment and stores that moment, so a missed day is
+  charged by the next run, and a run beside another writes nothing twice. A request that settles later counts towards the next
+  entry. The rows outlive their session, so the entries and the rows always add up to the same amount.
+
+| Code | When |
+| --- | --- |
+| `ORBIT_MODELS_BALANCE_EMPTY` | paying is on, and the balance does not cover the request with 4,000 tokens of output |
+| `ORBIT_MODELS_MONTHLY_LIMIT` | paying is on, and what is left of the monthly limit does not |
+
 ### 6.3 Free accounts can add money
 
 The balance design let only Pro and Team add money, because Free has no extra compute. The people who need Orbit models
 most are on Free, so **Free can add money too, and it pays for models only**. Extra compute still needs Pro. The page says
 this before payment.
+
+**As built.** Without a plan the balance pays for models, and the allowance of compute stays as it is: no grant adds a
+core-hour.
 
 ### 6.4 Records
 
@@ -304,7 +338,24 @@ open with an `accountHold` of kind `ORBIT_MODELS_STOPPED`, which carries the cod
 lifts when the person connects a model of their own, on the next UTC day after the daily limit, or five minutes after a run
 was stopped because the rest was held. A task that has never run carries the same hold when its first run would be refused,
 the rest being held for other requests included, so its page says why before anybody starts it. The router reads Orbit models
-only for work that already runs on them; "continue on Orbit models" comes with paying.
+only for work that already runs on them, or that may continue on them.
+
+**As built, with paying on.** A hold for the free credit (used up, ended, held or never accepted) lifts as soon as the balance
+can pay. One that the balance or the monthly limit caused lifts when money is added, when an owner raises the limit or turns
+paying on, and, for the limit, when a new period starts.
+
+**As built, "continue on Orbit models".** It counts only while the balance pays, and only after a quota or capacity error:
+
+- **A SubAgent that fails** on a usage limit or on a model at capacity goes on to Orbit models when no other candidate is left. A
+  sign-in to fix, any other error, a SubAgent whose model was named by the call or its definition, and a resumed one never do.
+- **A SubAgent that cannot start** because the account's quota is spent starts there. The router stops offering an account at
+  90%, so that is where this begins.
+- **A task's new run** starts there when every account of the provider it would use is at 100%, or was last refused for its
+  quota or capacity. A task that pins its engine, provider or model does not. The run after it goes back to the person's own
+  account once that has room.
+- **A conversation does not move**, because it cannot change its engine; it waits for the reset, as before.
+- The gateway serves a session that is not on Orbit models only while such a SubAgent of it runs. Turning "continue" off refuses
+  its next request.
 
 ## 8. Before opening it
 
@@ -366,7 +417,10 @@ They do not decide whether paying is built. After step 4, watch the share of use
 - Cloud time and models have a limit each (board 02, A1).
 - The largest monthly limit an account may set is $100 or ¥700.
 
-**Open:** the yuan prices, to be set before step 3.
+**Decided by the owner, 2026-12-31:** the yuan prices are DeepSeek's own off-peak yuan prices, one price at all hours and no fee
+(§4). What DeepSeek charged is stored at its own price, twice as much at peak hours.
+
+**Open:** nothing about prices. V4 Pro has no yuan price here yet, and is not offered yet.
 
 ## 11. What the probe measured
 
