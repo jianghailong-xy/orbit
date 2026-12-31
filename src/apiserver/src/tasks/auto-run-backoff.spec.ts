@@ -716,7 +716,9 @@ test('multi-machine runnable and clone gates read active AUTO attachments', asyn
   for (const { text } of scans) {
     const sql = text.replace(/--[^\n]*/g, '');
     assert.match(sql, /NOT EXISTS \(SELECT 1 FROM workspace_machine wm[\s\S]*?wm\.deleted_at IS NULL AND wm\.scheduling_mode = 'AUTO' AND \(wm\."person_id" IS NULL OR wm\."person_id" = COALESCE\((t|c)\."responsible_id", \1\."requested_by_id"\) OR EXISTS \(\s+SELECT 1 FROM "added_runner" added\s+WHERE added\."runner_id" = wm\."runner_id" AND added\."account_id" = wm\."owner_id" AND added\."opened"\)\)\s+AND \(wm\.clone_state IS NULL OR wm\.clone_state = 'READY'\)\) AS "cloneHeld"/);
-    for (const [, alias] of sql.matchAll(/(?:FROM|JOIN) "?workspace"?\s+(\w+)/gi)) {
+    // Not the project's coordination folder: whether its binding is in force is read there (LIVE_BINDING_WHERE), and it
+    // is not where the task runs.
+    for (const [, alias] of sql.matchAll(/(?:FROM|JOIN) "?workspace"?\s+(\w+)\b(?! ON \1\.id = \w+\.coordinator_workspace_id)/gi)) {
       assert.doesNotMatch(sql, new RegExp(`\\b${alias}\\."?(runner_id|clone_state|work_dir\\w*)\\b`, 'i'));
     }
   }
