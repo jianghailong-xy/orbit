@@ -1,6 +1,6 @@
 {
   "name": "orbit",
-  "version": "0.2.5-beta.12",
+  "version": "0.2.5-beta.13",
   "private": true,
   "description": "Orbit — AI Agent task scheduling platform (control plane + distributed coding-agent runners)",
   "license": "MIT",
@@ -11,7 +11,7 @@
   ],
   "overrides": {
     "@nestjs/cli": {
-      "minimatch": "^11.0.10"
+      "minimatch": "^11.0.25"
     },
     "@prisma/config": {
       "effect": "3.22.1"
