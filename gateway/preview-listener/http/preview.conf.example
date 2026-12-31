@@ -23,6 +23,70 @@ map $orbit_preview_indexable $orbit_preview_robots {
     1       $upstream_http_x_robots_tag;
 }
 
+# Who may keep a copy of an answer (../README.md, "Caching"). Only this file sees every answer on a preview host: the
+# app's, the edge's, the apiserver's under /.orbit/ and nginx's own. The apiserver says when an app is public; one from
+# before that header says nothing, and the app is then treated as its owner's alone.
+#
+# An answer nginx made itself has no upstream status.
+map $upstream_status $orbit_preview_own_no_store {
+    default "";
+    ""      "no-store";
+}
+map $upstream_status $orbit_preview_cache_control {
+    default $orbit_preview_app_cache_control;
+    ""      "no-store";
+}
+# A public app's own headers pass as they are, as before.
+map $orbit_preview_public $orbit_preview_app_cache_control {
+    default $orbit_preview_owner_cache_control;
+    1       $upstream_http_cache_control;
+}
+# An owner-only app's answer is for that one browser. The header is built again from what the app told the browser, so
+# public, s-maxage and anything else meant for a shared cache is left out.
+map $upstream_http_cache_control $orbit_preview_owner_cache_control {
+    default "private$orbit_preview_lifetime$orbit_preview_must_revalidate$orbit_preview_immutable$orbit_preview_stale$orbit_preview_no_transform";
+    '~*(?:^|[\s,])no-store\b' "no-store";
+}
+map $upstream_http_cache_control $orbit_preview_lifetime {
+    default $orbit_preview_no_lifetime;
+    '~*(?:^|[\s,])no-cache\b' ", no-cache";
+    '~*(?:^|[\s,])max-age\s*=\s*"?(\d+)' ", max-age=$1";
+}
+# With neither, and no Expires, a browser would guess a lifetime from Last-Modified and show an old file.
+map $upstream_http_expires $orbit_preview_no_lifetime {
+    default "";
+    ""      ", no-cache";
+}
+map $upstream_http_cache_control $orbit_preview_must_revalidate {
+    default "";
+    '~*(?:^|[\s,])must-revalidate\b' ", must-revalidate";
+}
+map $upstream_http_cache_control $orbit_preview_immutable {
+    default "";
+    '~*(?:^|[\s,])immutable\b' ", immutable";
+}
+map $upstream_http_cache_control $orbit_preview_stale {
+    default "";
+    '~*(?:^|[\s,])stale-while-revalidate\s*=\s*"?(\d+)' ", stale-while-revalidate=$1";
+}
+map $upstream_http_cache_control $orbit_preview_no_transform {
+    default "";
+    '~*(?:^|[\s,])no-transform\b' ", no-transform";
+}
+# With any of these three, Cloudflare decides by them and not by Cache-Control, private included.
+map $orbit_preview_public $orbit_preview_cdn_cache_control {
+    default "";
+    1       $upstream_http_cdn_cache_control;
+}
+map $orbit_preview_public $orbit_preview_cloudflare_cache_control {
+    default "";
+    1       $upstream_http_cloudflare_cdn_cache_control;
+}
+map $orbit_preview_public $orbit_preview_surrogate_control {
+    default "";
+    1       $upstream_http_surrogate_control;
+}
+
 # Authorization decides which budgets apply. An empty limit key skips that zone; an apiserver from before
 # X-Orbit-Preview-Permanent therefore keeps every existing limit.
 map $http_x_orbit_preview_permanent $orbit_preview_host_key {
@@ -66,6 +130,9 @@ server {
     client_max_body_size 100m;
     resolver 127.0.0.11 valid=10s ipv6=off;
 
+    # Every answer made in this server without headers of its own, the refusals in @orbit_preview_denied included.
+    add_header Cache-Control "no-store" always;
+
     if ($http_x_orbit_gateway) {
         return 502 "orbit gateway: upstream resolved to the gateway itself\n";
     }
@@ -88,6 +155,8 @@ server {
         proxy_set_header X-Orbit-Original-URI $request_uri;
         proxy_hide_header X-Robots-Tag;
         add_header X-Robots-Tag "noindex, nofollow, noarchive" always;
+        proxy_hide_header Cache-Control;
+        add_header Cache-Control "no-store" always;
     }
 
     # Internal auth_request subrequest to apiserver /api/preview/authorize.
@@ -161,6 +230,7 @@ server {
         auth_request_set $orbit_preview_cookie $upstream_http_cookie;
         auth_request_set $orbit_preview_retry_after $upstream_http_retry_after;
         auth_request_set $orbit_preview_indexable $upstream_http_x_orbit_preview_indexable;
+        auth_request_set $orbit_preview_public $upstream_http_x_orbit_preview_public;
         auth_request_set $orbit_preview_permanent $upstream_http_x_orbit_preview_permanent;
         auth_request_set $orbit_preview_action $upstream_http_x_orbit_preview_action;
         auth_request_set $orbit_preview_location $upstream_http_x_orbit_preview_location;
@@ -190,6 +260,14 @@ server {
 
         proxy_hide_header X-Robots-Tag;
         add_header X-Robots-Tag $orbit_preview_robots always;
+        proxy_hide_header Cache-Control;
+        proxy_hide_header CDN-Cache-Control;
+        proxy_hide_header Cloudflare-CDN-Cache-Control;
+        proxy_hide_header Surrogate-Control;
+        add_header Cache-Control $orbit_preview_cache_control always;
+        add_header CDN-Cache-Control $orbit_preview_cdn_cache_control always;
+        add_header Cloudflare-CDN-Cache-Control $orbit_preview_cloudflare_cache_control always;
+        add_header Surrogate-Control $orbit_preview_surrogate_control always;
         proxy_cookie_domain __PREVIEW_DOMAIN__ $host;
         proxy_cookie_domain .__PREVIEW_DOMAIN__ $host;
     }
@@ -213,6 +291,9 @@ server {
         limit_req zone=orbit_permanent_per_addr burst=200 nodelay;
         limit_req zone=orbit_permanent_per_host burst=400 nodelay;
         limit_conn orbit_preview_open_streams 64;
+
+        # A refusal of this listener's own, such as 429. The app's headers pass to the listener above, which decides.
+        add_header Cache-Control $orbit_preview_own_no_store always;
 
         set $preview_edge __PREVIEW_EDGE_UPSTREAM__;
         proxy_pass http://$preview_edge$request_uri;

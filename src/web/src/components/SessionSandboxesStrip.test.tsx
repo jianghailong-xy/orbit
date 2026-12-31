@@ -11,7 +11,7 @@ import queuePayloads from '../test/sandboxQueuePayloads.json';
 import macosPayloads from '../test/sandboxMacosPayloads.json';
 import windowsPayloads from '../test/sandboxWindowsPayloads.json';
 import { routeId } from '../lib/idCodec';
-import { historyTime, imageName, machineLabel, purposeLine, SANDBOX_REVEAL_EVENT, stateLine, timeLine } from '../lib/sandboxRows';
+import { historyTime, imageName, machineLabel, purposeLine, SANDBOX_REVEAL_EVENT, sandboxPreviewsNeedFastRefresh, stateLine, timeLine } from '../lib/sandboxRows';
 import { enterAccount, setAccounts } from '../lib/accounts';
 import { acme, OWN } from '../test/teamAccount';
 import { SessionSandboxesStrip } from './SessionSandboxesStrip';
@@ -748,6 +748,18 @@ describe('Start again on a stopped preview', () => {
     await show(scene('STOPPED', 'STOPPED', {}, { sessionEnded: true, stopReason: 'SESSION_ENDED' }));
     expect(button('Start again')).toBeUndefined();
     expect(previewRow().textContent).toContain('This session was ended, which stops its sandboxes. Send it a message to reopen it, then start the preview again.');
+  });
+
+  it('in a session just ended, says its sandbox is stopping and offers no start, before the sandbox has stopped', async () => {
+    await show(scene('RUNNING', 'STOPPED', {}, { sessionEnded: true }));
+    expect(container.querySelector('.sandbox-state')?.textContent?.trim()).toBe('Stopping');
+    expect(container.querySelector('.chat-job-stop-btn:not(.sandbox-preview-row *)')).toBeNull();
+    expect(button('Start again')).toBeUndefined();
+    expect(button('Try again')).toBeUndefined();
+    expect(button('Open')!.disabled).toBe(true);
+    expect(previewRow().textContent).toContain('This session was ended, which stops its sandboxes. Send it a message to reopen it, then start the preview again.');
+    expect(sandboxPreviewsNeedFastRefresh([scene('RUNNING', 'STOPPED', {}, { sessionEnded: true })])).toBe(true);
+    expect(sandboxPreviewsNeedFastRefresh([scene('STOPPED', 'STOPPED', {}, { sessionEnded: true })])).toBe(false);
   });
 
   it.each([

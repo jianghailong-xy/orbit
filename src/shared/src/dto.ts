@@ -6241,7 +6241,7 @@ export const SANDBOX_PREVIEW_FILES_STEPS = [
 ] as const;
 export type SandboxPreviewFilesStep = (typeof SANDBOX_PREVIEW_FILES_STEPS)[number];
 
-/** Why a running sandbox's preview does not have its session's files connected, shown before `failure` and accompanied
+/** Why a running sandbox's preview does not have its session's files connected, shown alone (`failure` is null then) and accompanied
  *  by Try again (also when `state === 'LIVE'`):
  *  - `RUNNER_NO_ANSWER`: three minutes passed in `WAITING` and the runner is not `WAITING_CAPACITY`
  *  - `RUNNER_NO_CAPACITY`: three minutes passed in `WAITING` while the runner is `WAITING_CAPACITY`
@@ -6276,14 +6276,15 @@ export interface SandboxPreviewView {
   command: string | null;
   /** The working directory in the sandbox for `command`; null uses `/work`. */
   cwd: string | null;
-  /** Why `command` failed to start on the sandbox's present run; null otherwise. */
+  /** Why `command` failed to start on the sandbox's present run; null otherwise, and while its files are not connected
+   *  (`filesStep`, `filesReason`), which is then all there is to say. */
   failure: string | null;
   /** Present on a stopped, wakeable preview that will reconnect its files and whose managed runner is asleep:
    *  Start again wakes that runner (`"Your managed runner is asleep. Start again wakes it."`). */
   runnerSleeping?: true;
   /** Present while the sandbox runs and the preview is in the first three minutes of waiting for its files. */
   filesStep?: SandboxPreviewFilesStep;
-  /** Present while the sandbox runs and the preview's files are not connected; shown before `failure`. */
+  /** Present while the sandbox runs and the preview's files are not connected; `failure` is null then. */
   filesReason?: SandboxPreviewFilesReason;
 }
 

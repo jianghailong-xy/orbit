@@ -187,8 +187,8 @@ cores.
 those stopped by the limit start again by themselves, once there is an hour left for all of them together. One that a
 person, an agent or a crash stopped stays stopped.
 
-The homepage used to say only that at the limit "new cloud runs wait for you". It now also says that running sandboxes
-and hosted services stop after a warning, and which keep their files (§8).
+The homepage still says only that at the limit "new cloud runs wait for you". The text that running sandboxes and
+hosted services stop after a warning, and which keep their files, goes back in when limits are enforced (§9, step 2).
 
 ## 6. The prepaid balance
 
@@ -407,7 +407,9 @@ before teams open on the hosted server.
 2. **Counting and limits** (§3, §5), for sandboxes and services. First only record what would have been held or stopped,
    for one billing period. Then change the homepage (§8), then enforce.
    *Built:* counting, the limits on starting, and warning and stopping what already runs (§5), all of which only record
-   unless `ORBIT_BILLING_LIMITS=enforce`. The homepage text is changed.
+   unless `ORBIT_BILLING_LIMITS=enforce`. The homepage's pricing text does not follow the switch: it keeps its earlier
+   wording, so it does not yet say what §5 and §8 describe. Put back the text of commit 318ce32f8a
+   (`src/shared/locales/*/home.json`) when limits are enforced on the hosted server.
    *Checks,* with a few core-minutes left: starting many at once lets through only what fits; what is running is warned
    once and stops at zero; a service counts; a 4-core request on Free is refused, not held; more time is refused; the
    agent is told the real reason; a run across a period's end is split between the two.
