@@ -35,6 +35,7 @@ import {
   isEngine,
   keyDialect,
   PermissionMode,
+  ORBIT_MODELS_STOP_CODES,
   planUsageBlockedUntil,
   PROJECT_REOPEN_TOOL,
   planUsageReported,
@@ -361,8 +362,7 @@ import {
 } from './task-route-decision';
 import { claimTrialByKey } from '../providers/account-health.service';
 import { orbitModelsEnabled } from '../providers/orbit-models';
-import { hasOrbitModelsCredit } from '../providers/orbit-models-credit';
-import { ORBIT_MODELS_STOP_CODES } from '../runner-api/orbit-models-stop';
+import { hasOrbitModels } from '../providers/orbit-models-credit';
 import { newestStop } from './orbit-models-hold';
 import { MODEL_ROUTING_LEVELS, startingTier, type ModelRoutingHold } from './model-routing';
 import {
@@ -17437,7 +17437,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const [unhealthy] = await this.prisma.$queryRaw<Array<{ one: number }>>`
       SELECT 1 AS "one" FROM "account_health" WHERE "owner_id" = ${ownerId}::uuid AND "cleared_at" IS NULL AND "state" = 'BLOCKED' LIMIT 1`;
     // Nor does a stop of Orbit models depend on the tier asked (orbit-models-hold.ts).
-    const orbitModels = orbitModelsEnabled() && await hasOrbitModelsCredit(this.prisma, ownerId);
+    const orbitModels = orbitModelsEnabled() && await hasOrbitModels(this.prisma, ownerId);
     const blocked = unhealthy ?? orbitModels;
     // The account's own switch, read once. A team has none: each of its tasks goes by its responsible person's.
     const account = await reads.owner(null);
@@ -17448,7 +17448,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         ownerId, id: { in: ids }, status: TaskStatus.OPEN, assigneeId: { not: null },
         // One started by hand is asked when Orbit models stopped it (mayHoldRun).
         ...(orbitModels
-          ? { OR: [{ autoRunWhenReady: true }, { sessions: { some: { failureCode: { in: ORBIT_MODELS_STOP_CODES } } } }] }
+          ? { OR: [{ autoRunWhenReady: true }, { sessions: { some: { failureCode: { in: [...ORBIT_MODELS_STOP_CODES] } } } }] }
           : { autoRunWhenReady: true }),
         ...(blocked ? {} : { model: null }),
       },
