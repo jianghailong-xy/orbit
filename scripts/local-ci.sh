@@ -22,11 +22,17 @@
 #                   between them every test runs once. The package takes over 30 min in one process, mostly
 #                   waiting, and its tests set the process's environment, so they cannot share one in parallel.
 #                   GO_TEST_TIMEOUT (each process's; default 45m; digits then s, m or h, else refused) and
-#                   GO_TEST_SKIP (a go test -skip pattern, default none) are read from the caller's environment;
+#                   GO_TEST_SKIP (a go test -skip pattern, default none) are read from the caller's environment,
+#                   as is GO_TEST_TMPDIR (the tests' TMPDIR, default none; an Orbit sandbox needs one on its tmpfs,
+#                   docs/sandbox-operations.md "The Go runner job in a sandbox");
 #                   run with -json through scripts/ci/go-test-progress.go, which prints a line per
 #                   finished test (a package can take ~30 min here, and a step with no output is
 #                   killed as stalled) and the full output of each failing one; those lines go to
 #                   this script's stdout as well as to the job's log
+#   go-runner-sandbox, go-runner-kernel   (only when named) go-runner in two steps, for a CI whose machines are Orbit
+#                   sandboxes: the first is go-runner without the tests in $kernel_tests, which gVisor cannot
+#                   pass; the second runs exactly those, as root on a machine with its own Linux kernel, and
+#                   fails unless every one of them passed, a skip included. Run both: neither is go-runner alone
 #   swift         swift test in src/macos/OrbitKit, in swift:6.1  (Swift core)
 #   pg            24 pg specs (or all, --pg-all) against a throwaway PostgreSQL
 #   images        docker build of both images, then scripts/image-boot-check.sh
@@ -58,6 +64,15 @@ cd "$root"
 
 all_jobs=(audit client-audits gateway agent-eval swift javascript go-runner pg)
 fast_skip="javascript-tests go-runner pg images"
+# What a gVisor sandbox lacks, test by test: docs/sandbox-operations.md "The Go runner job in a sandbox".
+kernel_tests=(
+  TestManagedToolKernelOOMNotice TestReportKernelOOMReturnsTheWatchdogNotice  # a zombie's exit status in /proc
+  TestClaudeShellLauncherReportsOnlyAKernelKill
+  TestAPongGoesAtOnceWhileTheUploadFillsTheSendBuffer                         # SIOCOUTQ on a TCP socket
+  TestMountSweep                                                              # mtime of a write through mmap on tmpfs
+  TestMountW3LinkCut TestLandingStepMountSlowTree TestLandingStepMountSlowTreeReattach  # mount(2) of FUSE, as root
+  TestLandingStepMountStoppedDaemonIsLost TestLandingStepMountLostSaysWhy
+)
 logs=${LOCAL_CI_LOGS:-$HOME/.cache/orbit-local-ci/logs}
 swift_scratch=${LOCAL_CI_SWIFT_SCRATCH:-$HOME/.cache/orbit-local-ci/swift}
 
@@ -67,8 +82,8 @@ while [ $# -gt 0 ]; do
     --fast) fast=1 ;;
     --pg-all) pg_all=1 ;;
     --images) with_images=1 ;;
-    --list) printf '%s\n' "${all_jobs[@]}" images; exit 0 ;;
-    -h|--help) sed -n '2,48p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --list) printf '%s\n' "${all_jobs[@]}" images go-runner-sandbox go-runner-kernel; exit 0 ;;
+    -h|--help) sed -n '2,54p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "unknown option: $1" >&2; exit 2 ;;
     *) jobs+=("$1") ;;
   esac
@@ -181,7 +196,20 @@ for job in "${jobs[@]}"; do
     javascript)    need javascript node && run javascript js ;;
     gateway)       need gateway go && run gateway bash -c 'cd src/link-gateway && go test -race ./...' ;;
     agent-eval)    need agent-eval go && run agent-eval scripts/agent-eval.sh deterministic ;;
-    go-runner)
+    go-runner|go-runner-sandbox|go-runner-kernel)
+                   go_skip=${GO_TEST_SKIP:-} go_only=
+                   kernel_pattern="^($(IFS='|'; echo "${kernel_tests[*]}"))\$"
+                   case "$job" in
+                     go-runner-sandbox)
+                       go_skip=$kernel_pattern${go_skip:+|$go_skip}
+                       echo "go-runner-sandbox leaves ${#kernel_tests[@]} tests to go-runner-kernel: ${kernel_tests[*]}" ;;
+                     go-runner-kernel)
+                       if [ "$(id -u)" != 0 ] || [ ! -c /dev/fuse ] || [[ $(uname -r) == *gvisor* ]]; then
+                         echo "    cannot run $job: it needs root, /dev/fuse and a Linux kernel of the machine's own" >&2
+                         status[$job]=blocked; duration[$job]=0; failed=1; continue
+                       fi
+                       go_skip= go_only=$kernel_pattern ;;
+                   esac
                    go_timeout=${GO_TEST_TIMEOUT:-45m}
                    [[ $go_timeout =~ ^[0-9]+(s|m|h)$ ]] || {
                      echo "GO_TEST_TIMEOUT=$go_timeout is not a Go duration (digits then s, m or h); refused" >&2
@@ -192,15 +220,24 @@ for job in "${jobs[@]}"; do
                    # Written through fd 3 itself, not tee /dev/fd/3: reopening a file there starts at
                    # offset 0 and overwrites the lines this script has already written.
                    # --own-progress: run prints no progress lines of its own here, so none shows twice.
-                   need go-runner go && run --own-progress go-runner env -i PATH="$PATH" HOME="$HOME" \
+                   need "$job" go && run --own-progress "$job" env -i PATH="$PATH" HOME="$HOME" \
                      GOPATH="$(go env GOPATH)" GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" \
-                     GO_TEST_TIMEOUT="$go_timeout" GO_TEST_SKIP="${GO_TEST_SKIP:-}" \
+                     GO_TEST_TIMEOUT="$go_timeout" GO_TEST_SKIP="$go_skip" \
+                     GO_TEST_ONLY="$go_only" KERNEL_TESTS="${kernel_tests[*]}" \
+                     ${GO_TEST_TMPDIR:+TMPDIR="$GO_TEST_TMPDIR"} \
                      bash -c 'set -o pipefail
                        half() {
                          (cd src/runner-go && go test -json -timeout "$GO_TEST_TIMEOUT" "$@" ./... 3>&-) 2>&1 |
                            go run scripts/ci/go-test-progress.go 3>&- |
                            while IFS= read -r l || [ -n "$l" ]; do printf "%s\n" "$l"; printf "%s\n" "$l" >&3; done
                        }
+                       if [ -n "$GO_TEST_ONLY" ]; then
+                         out=$(half -count=1 -run "$GO_TEST_ONLY"); rc=$?; printf "%s\n" "$out"
+                         for t in $KERNEL_TESTS; do
+                           grep -qE "^--- PASS [^ ]+ $t \(" <<<"$out" || { echo "$t did not pass here"; rc=1; }
+                         done
+                         exit "$rc"
+                       fi
                        first="^Test[A-K]" # about half of the time
                        half -run "$first" ${GO_TEST_SKIP:+-skip "$GO_TEST_SKIP"} & one=$!
                        half -skip "$first${GO_TEST_SKIP:+|$GO_TEST_SKIP}"; two=$?
@@ -216,7 +253,7 @@ done
 
 echo; echo "== summary"
 for job in "${jobs[@]}"; do
-  printf '  %-14s %-8s %ss\n' "$job" "${status[$job]:-skipped}" "${duration[$job]:-0}"
+  printf '  %-17s %-8s %ss\n' "$job" "${status[$job]:-skipped}" "${duration[$job]:-0}"
 done
 [ "$fast" = 1 ] && echo "  (--fast skipped: $fast_skip)"
 exit "$failed"

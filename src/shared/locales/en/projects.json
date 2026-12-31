@@ -4164,7 +4164,7 @@
   "promoteStateBlocked": "blocked",
   "promoteStateMerged": "merged",
   "reopenHeading": "↺ Reopen project “{title}”?",
-  "reopenDoneSince": "DONE since {date}",
+  "reopenDoneSince": "Done since {date}",
   "reopenCancelledSince": "Cancelled since {date}",
   "reopenPlannedWork": "Planned work",
   "reopenFoot": "Reopening keeps what was accepted. The project closes again when its criteria are met.",

@@ -391,16 +391,18 @@ export class HelpAsk {
         .articles.map((meta) => this.library.article(meta.slug, admin, language))
         .filter((a): a is NonNullable<typeof a> => a !== null);
       const ask = { ownerId: viewerFrom(account).ownerId, requestedById: ownerId };
-      const [machines, sessions, tasks, quota, checks] = await Promise.all([
+      // The question being answered says whether its answer may carry a card (Q3: never for an access token).
+      const asked = messagesOf(row.messages).filter((m) => m.role === 'user').pop();
+      const cards = !asked?.noCards;
+      const [machines, sessions, tasks, quota, checks, feedback] = await Promise.all([
         readMachines(this.prisma, ask),
         readSessions(this.prisma, account),
         readTasks(this.prisma, account),
         readQuota(this.prisma, ask),
         this.probes?.sent(id) ?? [],
+        // Not for an access token or a session: one that may only ask may not read these cards.
+        cards ? this.feedback?.reported(ownerId) : undefined,
       ]);
-      // The question being answered says whether its answer may carry a card (Q3: never for an access token).
-      const asked = messagesOf(row.messages).filter((m) => m.role === 'user').pop();
-      const cards = !asked?.noCards;
       // The settings are the person's own account's: asked in a team, there is none a card could change.
       const settings = ask.ownerId === ownerId
         ? settingsView((user?.preferences ?? {}) as Record<string, unknown>).map(({ key, title, value }) => ({ key, title, value }))
@@ -415,6 +417,7 @@ export class HelpAsk {
           page: readPageOrNull(row.page),
           now: new Date(),
           checks,
+          feedback,
           ...(cards ? { proposals: proposalRules(settings, {
             feedback: offered.map(({ feedback, title, state }) => ({ feedback, title, sent: state === 'sent' })),
             receiver,

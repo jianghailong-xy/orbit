@@ -670,6 +670,13 @@ struct RunnerInstallCommandBox: View {
     @Environment(\.l10n) private var l10n
     let platform: RunnerPageFormat.Platform
     @State private var copied = false
+    #if os(iOS)
+    /// A sheet's own dark page is as dark as the card: there the card is lighter, to stand out from it.
+    @Environment(\.colorScheme) private var colorScheme
+    private var cardFill: Color { Color(white: colorScheme == .dark ? 0.23 : 0.11) }
+    #else
+    private let cardFill = Color(white: 0.11)
+    #endif
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -706,7 +713,7 @@ struct RunnerInstallCommandBox: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
-        .background(Color(white: 0.11), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(cardFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private var command: String {
@@ -761,8 +768,15 @@ struct AgentSetupPromptBox: View {
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 Button(action: copyPrompt) {
-                    Label(copied ? l10n.t(OrbitL10n.Settings.shareCopied) : WelcomeCopy.Words(l10n).copyPrompt,
-                          systemImage: copied ? "checkmark" : "doc.on.doc")
+                    Label {
+                        Text(copied ? l10n.t(OrbitL10n.Settings.shareCopied) : WelcomeCopy.Words(l10n).copyPrompt)
+                    } icon: {
+                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                            #if os(iOS)
+                            // A form's row tints a label's icon, which on this blue button hides it.
+                            .foregroundStyle(Color.white)
+                            #endif
+                    }
                 }
                 .buttonStyle(.borderedProminent)
                 SwiftUI.ShareLink(item: prompt) {

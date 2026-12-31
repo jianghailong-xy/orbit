@@ -2026,7 +2026,7 @@ export const messages: Messages = {
   "settings.machinesEnginesNotReported": [["text","未上报引擎"]],
   "settings.machinesEnginesNotUpdating": [["plural","count",{"one":[["text","1 个引擎未更新"]],"other":[["arg","count"],["text"," 个引擎未更新"]]}]],
   "settings.machinesAllSignedIn": [["text","全部已登录"]],
-  "settings.machinesSignedInOf": [["arg","ready"],["text"," / "],["arg","total"],["text"," 已登录"]],
+  "settings.machinesSignedInOf": [["arg","ready"],["text"," / "],["arg","total"],["text"," 个引擎已登录"]],
   "settings.machinesInstallEngine": [["text","安装 "],["arg","engine"]],
   "settings.machinesLoadFailed": [["text","无法加载机器列表"]],
   "settings.keyFixReady": [["text","已准备好用于修复“"],["arg","label"],["text","”的消息。"]],

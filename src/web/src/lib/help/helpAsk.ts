@@ -192,7 +192,7 @@ export interface ParsedAnswer {
 
 const SOURCES_HEADING = /^\s*(?:#+\s*)?\**(?:sources|参考来源|来源)[:：]?\**\s*$/iu;
 const SOURCE_LINE = /^\s*(?:[-*]\s*)?\[(\d{1,2})\]:?\s*\[([^\]]+)\]\((orbit:\/help\/[^)\s]+)\)/u;
-const APP_LINK = /\[([^\]]+)\]\((orbit:\/(?!help\/)[^)\s]*)\)/gu;
+const APP_LINK = /\[([^\]]+)\]\((orbit:\/(?!help\/(?!questions(?:\/|\))))[^)\s]*)\)/gu;
 
 /**
  * An Ask's answer as the drawer draws it: the source list after "Sources:" read into rows, `[n]` in the text made

@@ -738,7 +738,8 @@ test('the owner channel refuses a personal access token door by door and field b
       route: 'DELETE /integrations/dingtalk/chats/:id',
       path: `/integrations/dingtalk/chats/${dingtalkToRemove}`,
       login: 200,
-      observe: async () => (await dingtalkRow(dingtalkToRemove)) !== null,
+      // Removing a group keeps its row, no longer confirmed, so that the next mention does not open it again.
+      observe: async () => (await dingtalkRow(dingtalkToRemove))?.confirmedAt ?? null,
     },
     // Opening the Feishu bot to everyone the app is available to (§14.1): the token writes no column of the app.
     {

@@ -33,6 +33,7 @@ export const UPDATE_SELECT = {
 } satisfies Prisma.HelpAskFeedbackUpdateSelect;
 export type UpdateRow = Prisma.HelpAskFeedbackUpdateGetPayload<{ select: typeof UPDATE_SELECT }>;
 export const OLDEST_FIRST = [{ createdAt: 'asc' }, { id: 'asc' }] satisfies Prisma.HelpAskFeedbackUpdateOrderByWithRelationInput[];
+export const NEWEST_FIRST = [{ createdAt: 'desc' }, { id: 'desc' }] satisfies Prisma.HelpAskFeedbackUpdateOrderByWithRelationInput[];
 
 export const updateOf = (row: UpdateRow): FeedbackUpdate => ({
   id: row.id, note: row.note, status: row.status as UserFeedbackStatus | null, by: row.author?.name ?? null,
