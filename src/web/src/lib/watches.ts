@@ -81,7 +81,7 @@ export const linkId = (id: string): string => routeId(id) ?? id;
 
 /** A watch target's own page. */
 export const targetHref = (kind: string, id: string): string =>
-  kind === 'SESSION' ? `/sessions/${linkId(id)}` : `/tasks/${linkId(id)}`;
+  kind === 'SESSION' ? `/sessions/${linkId(id)}` : kind === 'LANDING_HOLD' ? '/projects' : `/tasks/${linkId(id)}`;
 
 /** The watches that name this session or task among their targets. */
 export function watchesFollowedBy(
@@ -191,12 +191,21 @@ export const LEAF_COPY = {
     hint: 'projects.watchLeafSessionQuiescentHint',
     met: 'projects.watchLeafSessionQuiescentMet',
   },
+  // Version 5: "main is free", which an agent asks for; not offered by the editor.
+  LANDING_HOLD_FREE: {
+    one: 'projects.watchLeafLandingHoldFreeOne',
+    many: 'projects.watchLeafLandingHoldFreeMany',
+    option: 'projects.watchLeafLandingHoldFreeOption',
+    hint: 'projects.watchLeafLandingHoldFreeHint',
+    met: 'projects.watchLeafLandingHoldFreeMet',
+  },
 } as const satisfies Record<WatchLeaf, LeafCopy>;
 
 /** What a set of targets counts in: "task", "tasks"; "targets" across kinds. */
 const NOUN = {
   SESSION: 'projects.watchNounSession',
   TASK: 'projects.watchNounTask',
+  LANDING_HOLD: 'projects.watchNounLandingHold',
   TARGET: 'projects.watchNounTarget',
 } as const;
 
@@ -644,7 +653,8 @@ export function taskStaleLines(waitingOn: readonly WatchView[], now: number, t: 
 /** The noun a set of targets counts in: the one kind every target shares, and "targets" across kinds. */
 export const targetNoun = (watches: readonly WatchView[], count: number, t: TranslateFn = englishT): string => {
   const kinds = new Set(watches.flatMap((w) => w.targets.map((t) => t.targetKind)));
-  return t(kinds.size !== 1 ? NOUN.TARGET : kinds.has('TASK') ? NOUN.TASK : NOUN.SESSION, { count });
+  const [kind] = kinds;
+  return t(kinds.size !== 1 ? NOUN.TARGET : NOUN[kind!] ?? NOUN.TARGET, { count });
 };
 
 /**
@@ -941,6 +951,7 @@ export const leavesFor = (kind: WatchTargetKind): WatchLeaf[] =>
 export const DEFAULT_LEAF: Record<WatchTargetKind, WatchLeaf> = {
   SESSION: 'SESSION_TURN_SETTLED',
   TASK: 'TASK_TERMINAL',
+  LANDING_HOLD: 'LANDING_HOLD_FREE',
 };
 
 export function predicateFor(choice: ConditionChoice): WatchPredicate {

@@ -1,0 +1,348 @@
+{
+  "proYuan": {
+    "view": {
+      "plan": "PRO",
+      "seats": null,
+      "nextSeats": null,
+      "renews": true,
+      "period": {
+        "startsAt": "2027-01-14T09:20:00.000Z",
+        "endsAt": "2027-02-14T09:20:00.000Z",
+        "includedCoreHours": 100
+      },
+      "usedCoreHours": 130,
+      "extraCoreHours": 30,
+      "limit": null,
+      "held": [],
+      "runningKinds": [],
+      "money": {
+        "currency": "CNY",
+        "planPrice": 99,
+        "coreHourPrice": 0.2,
+        "extraCost": 6,
+        "available": 75,
+        "spendCap": null
+      }
+    },
+    "entries": [
+      {
+        "id": "e1",
+        "kind": "CHARGE",
+        "at": "2027-01-26T23:59:59.999Z",
+        "currency": "CNY",
+        "amount": -3.6,
+        "coreHours": 18,
+        "reason": null
+      },
+      {
+        "id": "e2",
+        "kind": "CHARGE",
+        "at": "2027-01-25T23:59:59.999Z",
+        "currency": "CNY",
+        "amount": -2.4,
+        "coreHours": 12,
+        "reason": null
+      },
+      {
+        "id": "e3",
+        "kind": "GRANT",
+        "at": "2027-01-20T23:59:59.999Z",
+        "currency": "CNY",
+        "amount": 81,
+        "coreHours": null,
+        "reason": "Welcome amount"
+      }
+    ]
+  },
+  "proDollarsCap": {
+    "view": {
+      "plan": "PRO",
+      "seats": null,
+      "nextSeats": null,
+      "renews": true,
+      "period": {
+        "startsAt": "2027-01-14T09:20:00.000Z",
+        "endsAt": "2027-02-14T09:20:00.000Z",
+        "includedCoreHours": 100
+      },
+      "usedCoreHours": 130,
+      "extraCoreHours": 30,
+      "limit": null,
+      "held": [],
+      "runningKinds": [],
+      "money": {
+        "currency": "USD",
+        "planPrice": 15,
+        "coreHourPrice": 0.04,
+        "extraCost": 1.2,
+        "available": 8.8,
+        "spendCap": 5
+      }
+    },
+    "entries": [
+      {
+        "id": "e4",
+        "kind": "CHARGE",
+        "at": "2027-01-26T23:59:59.999Z",
+        "currency": "USD",
+        "amount": -1.2,
+        "coreHours": 30,
+        "reason": null
+      },
+      {
+        "id": "e5",
+        "kind": "GRANT",
+        "at": "2027-01-20T23:59:59.999Z",
+        "currency": "USD",
+        "amount": 10,
+        "coreHours": null,
+        "reason": "Welcome amount"
+      }
+    ]
+  },
+  "free": {
+    "view": {
+      "plan": "FREE",
+      "seats": null,
+      "nextSeats": null,
+      "renews": true,
+      "period": {
+        "startsAt": "2027-01-01T00:00:00.000Z",
+        "endsAt": "2027-02-01T00:00:00.000Z",
+        "includedCoreHours": 10
+      },
+      "usedCoreHours": 7.4,
+      "extraCoreHours": 0,
+      "limit": null,
+      "held": [],
+      "runningKinds": [],
+      "money": null
+    },
+    "entries": []
+  },
+  "teamOwner": {
+    "view": {
+      "plan": "TEAM",
+      "seats": 3,
+      "nextSeats": null,
+      "renews": true,
+      "period": {
+        "startsAt": "2027-01-14T09:20:00.000Z",
+        "endsAt": "2027-02-14T09:20:00.000Z",
+        "includedCoreHours": 600
+      },
+      "usedCoreHours": 810,
+      "extraCoreHours": 210,
+      "limit": null,
+      "held": [],
+      "runningKinds": [],
+      "money": {
+        "currency": "USD",
+        "planPrice": 20,
+        "coreHourPrice": 0.04,
+        "extraCost": 8.4,
+        "available": 41.6,
+        "spendCap": null
+      }
+    },
+    "entries": [
+      {
+        "id": "e6",
+        "kind": "CHARGE",
+        "at": "2027-01-26T23:59:59.999Z",
+        "currency": "USD",
+        "amount": -8.4,
+        "coreHours": 210,
+        "reason": null
+      },
+      {
+        "id": "e7",
+        "kind": "GRANT",
+        "at": "2027-01-20T23:59:59.999Z",
+        "currency": "USD",
+        "amount": 50,
+        "coreHours": null,
+        "reason": "Pilot with Acme"
+      }
+    ]
+  },
+  "teamMember": {
+    "view": {
+      "plan": "TEAM",
+      "seats": 3,
+      "nextSeats": null,
+      "renews": true,
+      "period": {
+        "startsAt": "2027-01-14T09:20:00.000Z",
+        "endsAt": "2027-02-14T09:20:00.000Z",
+        "includedCoreHours": 600
+      },
+      "usedCoreHours": 810,
+      "extraCoreHours": 210,
+      "limit": null,
+      "held": [],
+      "runningKinds": []
+    },
+    "entries": []
+  },
+  "teamNotStarted": {
+    "view": {
+      "plan": null,
+      "seats": null,
+      "nextSeats": null,
+      "renews": false,
+      "period": null,
+      "usedCoreHours": 0,
+      "extraCoreHours": 0,
+      "limit": {
+        "state": "PLAN_NOT_STARTED",
+        "minutes": null,
+        "reason": "PLAN_NOT_STARTED",
+        "remedy": "PLAN"
+      },
+      "held": [
+        {
+          "reason": "PLAN_NOT_STARTED",
+          "sandboxes": 2
+        }
+      ],
+      "runningKinds": [],
+      "money": null
+    },
+    "entries": []
+  },
+  "teamEnded": {
+    "view": {
+      "plan": null,
+      "seats": null,
+      "nextSeats": null,
+      "renews": false,
+      "period": null,
+      "usedCoreHours": 0,
+      "extraCoreHours": 0,
+      "limit": {
+        "state": "PLAN_NOT_STARTED",
+        "minutes": null,
+        "reason": "PLAN_NOT_STARTED",
+        "remedy": "PLAN",
+        "planEnded": true
+      },
+      "held": [
+        {
+          "reason": "PLAN_NOT_STARTED",
+          "sandboxes": 2
+        }
+      ],
+      "runningKinds": [],
+      "money": {
+        "currency": "USD",
+        "planPrice": null,
+        "coreHourPrice": null,
+        "extraCost": 0,
+        "available": 0,
+        "spendCap": null
+      }
+    },
+    "entries": []
+  },
+  "empty": {
+    "view": {
+      "plan": "PRO",
+      "seats": null,
+      "nextSeats": null,
+      "renews": true,
+      "period": {
+        "startsAt": "2027-01-14T09:20:00.000Z",
+        "endsAt": "2027-02-14T09:20:00.000Z",
+        "includedCoreHours": 100
+      },
+      "usedCoreHours": 505,
+      "extraCoreHours": 405,
+      "limit": {
+        "state": "EMPTY",
+        "minutes": null,
+        "reason": "BALANCE_EMPTY",
+        "remedy": "BALANCE"
+      },
+      "held": [
+        {
+          "reason": "BALANCE_EMPTY",
+          "sandboxes": 2
+        }
+      ],
+      "runningKinds": [],
+      "money": {
+        "currency": "CNY",
+        "planPrice": 99,
+        "coreHourPrice": 0.2,
+        "extraCost": 81,
+        "available": 0,
+        "spendCap": null
+      }
+    },
+    "entries": [
+      {
+        "id": "e8",
+        "kind": "CHARGE",
+        "at": "2027-01-27T23:59:59.999Z",
+        "currency": "CNY",
+        "amount": -58,
+        "coreHours": 290,
+        "reason": null
+      },
+      {
+        "id": "e9",
+        "kind": "CHARGE",
+        "at": "2027-01-26T23:59:59.999Z",
+        "currency": "CNY",
+        "amount": -23,
+        "coreHours": 115,
+        "reason": null
+      },
+      {
+        "id": "e10",
+        "kind": "GRANT",
+        "at": "2027-01-20T23:59:59.999Z",
+        "currency": "CNY",
+        "amount": 81,
+        "coreHours": null,
+        "reason": "Welcome amount"
+      }
+    ]
+  },
+  "low": {
+    "view": {
+      "plan": "PRO",
+      "seats": null,
+      "nextSeats": null,
+      "renews": true,
+      "period": {
+        "startsAt": "2027-01-14T09:20:00.000Z",
+        "endsAt": "2027-02-14T09:20:00.000Z",
+        "includedCoreHours": 100
+      },
+      "usedCoreHours": 503,
+      "extraCoreHours": 403,
+      "limit": {
+        "state": "LOW",
+        "minutes": 30,
+        "reason": "BALANCE_EMPTY",
+        "remedy": "BALANCE"
+      },
+      "held": [],
+      "runningKinds": [
+        "LINUX",
+        "MACOS"
+      ],
+      "money": {
+        "currency": "CNY",
+        "planPrice": 99,
+        "coreHourPrice": 0.2,
+        "extraCost": 80.6,
+        "available": 0.4,
+        "spendCap": null
+      }
+    },
+    "entries": []
+  }
+}

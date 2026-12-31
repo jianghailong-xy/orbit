@@ -447,15 +447,16 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   const avatar = useQuery(avatarQuery(me.data?.avatarUpdatedAt));
   const { mode, setMode } = useThemeMode();
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
-  // The reports nobody has answered yet, as Admin's own User feedback row counts them: the avatar's blue dot, and the
-  // number on the menu's Admin row. No control-plane event announces a report, so it is polled, and read as the menu opens.
+  // The reports nobody has answered yet and those with a new reply, as Admin's own User feedback row counts them: the
+  // avatar's blue dot, and the number on the menu's Admin row. An event announces a reply but not a new report, so it is
+  // polled, and read as the menu opens.
   const isAdmin = me.data?.role === 'ADMIN';
   const feedbackReports = useInfiniteQuery({
     ...userFeedbackListQuery('new'),
     enabled: isAdmin,
     refetchInterval: 5 * 60_000,
   });
-  const unansweredFeedback = feedbackReports.data?.pages[0].counts.new;
+  const unansweredFeedback = feedbackReports.data?.pages[0].waiting;
   // The Wiki's amber count: what waits on the owner across every space — the proposals in Review and
   // what each plan waits for (design §12.3.3) — the number the Wiki head's Activity badge shows, from the
   // same function. Its own key root, so the control plane's `wiki.changed` refresh reaches it and nothing
@@ -475,6 +476,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
     drive: drive.enabled,
     sandboxes: me.data?.sandboxesAvailable === true,
     services: me.data?.servicesAvailable === true,
+    billing: me.data?.billingAvailable === true,
   });
 
   // The open workspace comes from /workspaces/<id>; behind a /sessions/<id> link, resolve

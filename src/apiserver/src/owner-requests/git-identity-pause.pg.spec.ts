@@ -370,7 +370,7 @@ test('an unattended git write that hits a missing identity pauses, asks the owne
     // (1b) A Merge of another session on the same repository and runner joins that request.
     const merging = await finishedSession(s.db, w, 'merging');
     await s.db.session.update({ where: { id: merging }, data: { worktreeDirty: false } });
-    await s.sessions.mergeToMain(w.ownerId, merging, 'main', undefined, { requestedBy: 'USER' });
+    await s.sessions.mergeToMain(w.ownerId, merging, 'main', undefined, { requestedBy: 'USER', pinnedSourceSha: SOURCE });
     await mergeRefused(s, w, merging, root);
     const afterMerge = await s.db.session.findUniqueOrThrow({ where: { id: merging } });
     assert.equal(afterMerge.mergeStatus, 'error');
@@ -432,6 +432,7 @@ test('an unattended git write that hits a missing identity pauses, asks the owne
     const [merge] = await s.drain.drainMergeRequests(w.runnerId, LEASE);
     assert.equal(merge?.sessionId, merging);
     assert.equal(merge?.targetBranch, 'main', 'the merge is asked for into the branch it was paused on');
+    assert.equal(merge?.requiredSourceSha, SOURCE, 'and with the commit it was first queued with');
     await s.api.mergeResult({ id: w.runnerId, ownerId: w.ownerId } as never, merging, {
       operationId: merge!.operationId, leaseOwner: LEASE, status: 'merged', sourceSha: SOURCE, mergedSha: MERGED,
       targetBranch: 'main', targetShaBefore: TARGET_BEFORE,

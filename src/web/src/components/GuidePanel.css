@@ -28,9 +28,26 @@
 .guide-unread-words { flex: 1; min-width: 0; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .guide-unread-words b { display: block; font-weight: 600; }
 .guide-unread-words span { display: -webkit-box; overflow: hidden; color: var(--text-2); font-size: 12.5px; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
-.guide-history-list {
-  margin-top: 0;
-}
+/* ◷'s card (board docs/mocks/assistant-history 02 ①): the conversation stays under it, and its button keeps a round grey
+   ground while it is open. */
+.guide-back { margin-left: -8px; }
+.guide-history-button { border-radius: 50%; }
+.guide-history-button[data-popup-open] { background: var(--bg-hover); }
+.guide-history { box-sizing: border-box; width: 320px; padding: 8px; border-radius: 16px; }
+.guide-history-head { display: flex; align-items: center; height: 32px; padding: 0 4px 0 10px; color: var(--text-2); font-size: 14px; }
+.guide-history-head > span { flex: 1; }
+.guide-history-head button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--text-3); font-size: 16px; cursor: pointer; }
+.guide-history-head button:hover { background: var(--orbit-control-hover-bg); color: var(--text-1); }
+.guide-history-head button:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+/* Eight rows, then it scrolls. */
+.guide-history-list { max-height: min(288px, 50vh); overflow-y: auto; }
+.guide-history-row { display: flex; align-items: center; gap: 10px; width: 100%; height: 36px; padding: 0 10px; border: 0; border-radius: 9px; background: none; color: var(--text-1); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.guide-history-row:hover, .guide-history-row[aria-current] { background: var(--orbit-control-hover-bg); }
+.guide-history-row > svg { flex: none; color: var(--text-2); font-size: 16px; }
+.guide-history-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.guide-history-row .guide-unread-dot { width: 7px; height: 7px; }
+.guide-history-when { flex: none; color: var(--text-3); font-size: 12px; }
+.guide-history-empty { margin: 0; padding: 4px 10px 8px; color: var(--text-3); font-size: 13px; }
 
 /* An article's last line: Still not sure what to do? and the guide's pill (board 04 ④ ④). */
 .guide-handoff {

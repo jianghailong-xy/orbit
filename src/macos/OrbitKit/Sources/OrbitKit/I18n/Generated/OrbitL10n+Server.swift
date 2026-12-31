@@ -14,6 +14,28 @@ extension OrbitL10n {
         public static let pushProjectDoneBody = "server.pushProjectDoneBody"
         public static let pushLandingGateFlagged = "server.pushLandingGateFlagged"
         public static let pushLandingReadyToApprove = "server.pushLandingReadyToApprove"
+        public static let pushLandingHoldRequestTitle = "server.pushLandingHoldRequestTitle"
+        public static let pushLandingHoldRequestPrivateTitle = "server.pushLandingHoldRequestPrivateTitle"
+        public static let pushLandingHoldRequestMoved = "server.pushLandingHoldRequestMoved"
+        public static let pushLandingHoldRequestCheck = "server.pushLandingHoldRequestCheck"
+        public static let pushLandingHoldRequestMoves = "server.pushLandingHoldRequestMoves"
+        public static let pushLandingHoldRequestLimit = "server.pushLandingHoldRequestLimit"
+        public static let pushLandingHoldWhat = "server.pushLandingHoldWhat"
+        public static let pushLandingHoldWhatPrivate = "server.pushLandingHoldWhatPrivate"
+        public static let pushLandingHoldReminderTitle = "server.pushLandingHoldReminderTitle"
+        public static let pushLandingHoldReminderBody = "server.pushLandingHoldReminderBody"
+        public static let pushLandingHoldLanded = "server.pushLandingHoldLanded"
+        public static let pushLandingHoldFailed = "server.pushLandingHoldFailed"
+        public static let pushLandingHoldConflict = "server.pushLandingHoldConflict"
+        public static let pushLandingHoldExpired = "server.pushLandingHoldExpired"
+        public static let pushLandingHoldNoAnswer = "server.pushLandingHoldNoAnswer"
+        public static let pushLandingHoldCancelled = "server.pushLandingHoldCancelled"
+        public static let pushLandingHoldPullRequest = "server.pushLandingHoldPullRequest"
+        public static let pushLandingHoldReleased = "server.pushLandingHoldReleased"
+        public static let pushLandingHoldSwitchedOff = "server.pushLandingHoldSwitchedOff"
+        public static let pushLandingHoldNext = "server.pushLandingHoldNext"
+        public static let pushLandingHoldFree = "server.pushLandingHoldFree"
+        public static let pushLandingHoldFreeGoesOn = "server.pushLandingHoldFreeGoesOn"
         public static let pushConfirmationRaisedWithCount = "server.pushConfirmationRaisedWithCount"
         public static let pushConfirmationRaised = "server.pushConfirmationRaised"
         public static let pushConfirmationProblems = "server.pushConfirmationProblems"
@@ -54,6 +76,7 @@ extension OrbitL10n {
         public static let pushFeishuEventProjectOrphan = "server.pushFeishuEventProjectOrphan"
         public static let pushFeishuEventHeldMessage = "server.pushFeishuEventHeldMessage"
         public static let pushFeishuEventLandingAwaitingOwner = "server.pushFeishuEventLandingAwaitingOwner"
+        public static let pushFeishuEventLandingHold = "server.pushFeishuEventLandingHold"
         public static let pushFeishuEventSchedule = "server.pushFeishuEventSchedule"
         public static let pushFeishuEventCondition = "server.pushFeishuEventCondition"
         public static let pushFeishuEventDefault = "server.pushFeishuEventDefault"
@@ -467,6 +490,7 @@ extension OrbitL10n {
         public static let feishuEventProjectOrphan = "server.feishuEventProjectOrphan"
         public static let feishuEventHeldMessage = "server.feishuEventHeldMessage"
         public static let feishuEventLandingAwaitingOwner = "server.feishuEventLandingAwaitingOwner"
+        public static let feishuEventLandingHold = "server.feishuEventLandingHold"
         public static let feishuEventSchedule = "server.feishuEventSchedule"
         public static let feishuEventCondition = "server.feishuEventCondition"
         public static let feishuEventOrbitAlert = "server.feishuEventOrbitAlert"
@@ -501,15 +525,18 @@ extension OrbitL10n {
         public static let errUserFeedbackStatus = "server.errUserFeedbackStatus"
         public static let errUserFeedbackUpdate = "server.errUserFeedbackUpdate"
         public static let errFeedbackUpdateLimit = "server.errFeedbackUpdateLimit"
+        public static let helpAskReplyDraftFailed = "server.helpAskReplyDraftFailed"
+        public static let errFeedbackReplyLimit = "server.errFeedbackReplyLimit"
     }
 
     static let serverEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 500)
+        var m = [String: [Node]](minimumCapacity: 526)
         fillServerEn0(&m)
         fillServerEn1(&m)
         fillServerEn2(&m)
         fillServerEn3(&m)
         fillServerEn4(&m)
+        fillServerEn5(&m)
         return m
     }()
 
@@ -527,6 +554,28 @@ extension OrbitL10n {
         m["server.pushProjectDoneBody"] = [.text("Orbit recorded it: all "), .arg("count"), .text(" criteria met and on main.")]
         m["server.pushLandingGateFlagged"] = [.text("Policy Gate flagged a landing into "), .arg("branch"), .text(" for your review")]
         m["server.pushLandingReadyToApprove"] = [.text("Ready to approve landing into "), .arg("branch"), .text(" ("), .plural("count", ["one": [.arg("count"), .text(" task")], "other": [.arg("count"), .text(" tasks")]]), .text(")")]
+        m["server.pushLandingHoldRequestTitle"] = [.text("Hold "), .arg("branch"), .text(" for “"), .arg("title"), .text("”?")]
+        m["server.pushLandingHoldRequestPrivateTitle"] = [.text("Hold "), .arg("branch"), .text(" for another member’s work?")]
+        m["server.pushLandingHoldRequestMoved"] = [.arg("branch"), .text(" moved during "), .plural("count", ["one": [.arg("count"), .text(" check, so it")], "other": [.arg("count"), .text(" checks, so they")]]), .text(" had to start over.")]
+        m["server.pushLandingHoldRequestCheck"] = [.text("One check takes about "), .arg("minutes"), .text(" min.")]
+        m["server.pushLandingHoldRequestMoves"] = [.arg("branch"), .text(" moved "), .plural("count", ["one": [.arg("count"), .text(" time")], "other": [.arg("count"), .text(" times")]]), .text(" in the last 24 hours.")]
+        m["server.pushLandingHoldRequestLimit"] = [.text("Proposed limit: "), .arg("minutes"), .text(" min.")]
+        m["server.pushLandingHoldWhat"] = [.text("“"), .arg("title"), .text("”")]
+        m["server.pushLandingHoldWhatPrivate"] = [.text("Another member’s work")]
+        m["server.pushLandingHoldReminderTitle"] = [.arg("branch"), .text(" is held for "), .plural("count", ["one": [.arg("count"), .text(" more minute")], "other": [.arg("count"), .text(" more minutes")]])]
+        m["server.pushLandingHoldReminderBody"] = [.arg("what"), .text(" has not finished. You can extend the hold by 30 minutes.")]
+        m["server.pushLandingHoldLanded"] = [.arg("what"), .text(" landed")]
+        m["server.pushLandingHoldFailed"] = [.arg("what"), .text(" didn’t pass its checks")]
+        m["server.pushLandingHoldConflict"] = [.arg("what"), .text(" conflicts with "), .arg("branch")]
+        m["server.pushLandingHoldExpired"] = [.arg("what"), .text(" reached the end of its hold")]
+        m["server.pushLandingHoldNoAnswer"] = [.arg("what"), .text(" waited 15 minutes for approval")]
+        m["server.pushLandingHoldCancelled"] = [.arg("what"), .text(" was stopped")]
+        m["server.pushLandingHoldPullRequest"] = [.arg("what"), .text(" went on as a pull request")]
+        m["server.pushLandingHoldReleased"] = [.arg("what"), .text(" gave "), .arg("branch"), .text(" back early")]
+        m["server.pushLandingHoldSwitchedOff"] = [.text("Holds were switched off for this repository")]
+        m["server.pushLandingHoldNext"] = [.plural("count", ["one": [.arg("count"), .text(" queued merge is")], "other": [.arg("count"), .text(" queued merges are")]]), .text(" next.")]
+        m["server.pushLandingHoldFree"] = [.arg("branch"), .text(" is no longer held.")]
+        m["server.pushLandingHoldFreeGoesOn"] = [.arg("branch"), .text(" is no longer held. The landing goes on without it.")]
         m["server.pushConfirmationRaisedWithCount"] = [.text("Coordinator raised this for your decision · "), .arg("count"), .text(" to decide")]
         m["server.pushConfirmationRaised"] = [.text("Coordinator raised this for your confirmation")]
         m["server.pushConfirmationProblems"] = [.plural("count", ["one": [.arg("count"), .text(" problem found after this was confirmed")], "other": [.arg("count"), .text(" problems found after this was confirmed")]])]
@@ -567,6 +616,7 @@ extension OrbitL10n {
         m["server.pushFeishuEventProjectOrphan"] = [.text("Nobody has this")]
         m["server.pushFeishuEventHeldMessage"] = [.text("Message not sent")]
         m["server.pushFeishuEventLandingAwaitingOwner"] = [.text("Merge approval needed")]
+        m["server.pushFeishuEventLandingHold"] = [.text("Branch hold")]
         m["server.pushFeishuEventSchedule"] = [.text("Scheduled task")]
         m["server.pushFeishuEventCondition"] = [.text("Condition")]
         m["server.pushFeishuEventDefault"] = [.text("Orbit alert")]
@@ -591,6 +641,9 @@ extension OrbitL10n {
         m["server.pushSpanHours"] = [.arg("count"), .text("h")]
         m["server.pushSpanHoursMinutes"] = [.arg("hours"), .text("h "), .arg("minutes"), .text("m")]
         m["server.pushSpanDays"] = [.arg("count"), .text("d")]
+    }
+
+    private static func fillServerEn1(_ m: inout [String: [Node]]) {
         m["server.pushSpanDaysHours"] = [.arg("days"), .text("d "), .arg("hours"), .text("h")]
         m["server.pushCoordinatorHealthNoCoordinator"] = [.text("Now yours — this project has no coordinator")]
         m["server.pushCoordinatorHealthSessionDeleted"] = [.text("Now yours — coordinator session was deleted")]
@@ -614,9 +667,6 @@ extension OrbitL10n {
         m["server.pushOwnerCardRecordAsDoneUnlanded"] = [.text("This project looks finished, but work is not on main · Recording it done does not merge it.")]
         m["server.pushOwnerCardScheduleDefaultTitle"] = [.text("Scheduled task")]
         m["server.pushOwnerCardScheduleCreate"] = [.text("Create scheduled task?")]
-    }
-
-    private static func fillServerEn1(_ m: inout [String: [Node]]) {
         m["server.pushOwnerCardScheduleUpdate"] = [.text("A change to this scheduled task is waiting for you")]
         m["server.pushOwnerRequestDecision"] = [.text("Decision needed")]
         m["server.pushOwnerRequestSecret"] = [.text("Secret needed")]
@@ -694,6 +744,9 @@ extension OrbitL10n {
         m["server.pushScheduleWidenTitleAccessLevel"] = [.text("Let "), .arg("title"), .text(" open PRs?")]
         m["server.pushScheduleWidenTitleRunsPerWeek"] = [.text("Let "), .arg("title"), .text(" run more often?")]
         m["server.pushScheduleWidenTitleWorkspace"] = [.text("Let "), .arg("title"), .text(" run in "), .arg("workspace"), .text("?")]
+    }
+
+    private static func fillServerEn2(_ m: inout [String: [Node]]) {
         m["server.pushScheduleWidenTitleProbeCommand"] = [.text("Let "), .arg("title"), .text(" check with a new command?")]
         m["server.pushScheduleWidenTitleDiagnosticCommands"] = [.text("Let "), .arg("title"), .text(" run new diagnostic commands?")]
         m["server.pushScheduleWidenBody"] = [.arg("reason"), .text(" Now: "), .arg("now"), .text(". Asked: "), .arg("asked")]
@@ -717,9 +770,6 @@ extension OrbitL10n {
         m["server.pushConditionAgeDays"] = [.plural("count", ["one": [.arg("count"), .text(" day")], "other": [.arg("count"), .text(" days")]])]
         m["server.pushConditionReasonTimeout"] = [.text("The check timed out "), .arg("count"), .text(" times in a row.")]
         m["server.pushConditionReasonError"] = [.text("The check failed "), .arg("count"), .text(" times in a row.")]
-    }
-
-    private static func fillServerEn2(_ m: inout [String: [Node]]) {
         m["server.pushConditionReasonRunnerOffline"] = [.text("No reading has arrived for "), .arg("age"), .text(": its runner may be offline.")]
         m["server.pushConditionReasonRunnerAsleep"] = [.text("Its runner is asleep, so nothing is checking it.")]
         m["server.pushConditionLastReading"] = [.text("The last reading was "), .arg("reading"), .text(", "), .arg("age"), .text(" ago.")]
@@ -797,6 +847,9 @@ extension OrbitL10n {
         m["server.errFeishuUnreachable"] = [.text("Orbit could not check these credentials with "), .arg("host"), .text(" ("), .arg("reason"), .text("). Nothing was saved; try again.")]
         m["server.errFeishuChatTicketInvalid"] = [.text("This link to connect a group has expired or was already used. Send \"@bot connect\" in the group again for a new one.")]
         m["server.errFeishuChatBotRemoved"] = [.text("The bot was removed from this group. Add it back and send \"@bot connect\" in the group to connect it again.")]
+    }
+
+    private static func fillServerEn3(_ m: inout [String: [Node]]) {
         m["server.errFeishuChatUsesAppSettings"] = [.text("This group uses the settings of \"Who can use the bot\". To give it its own, send \"@bot connect\" in the group.")]
         m["server.errFeishuChatNotFound"] = [.text("No such connected group.")]
         m["server.errFeishuChatPlaceRequired"] = [.text("Choose the workspace, the permission mode and the limits for this group.")]
@@ -820,9 +873,6 @@ extension OrbitL10n {
         m["server.feishuStartedByGroup"] = [.text("Started by "), .arg("who"), .text(" in "), .arg("group")]
         m["server.feishuApprovalsNeedReply"] = [.plural("count", ["one": [.arg("count"), .text(" approval needs your reply")], "other": [.arg("count"), .text(" approvals need your reply")]])]
         m["server.feishuApprovalsCount"] = [.plural("count", ["one": [.arg("count"), .text(" approval")], "other": [.arg("count"), .text(" approvals")]])]
-    }
-
-    private static func fillServerEn3(_ m: inout [String: [Node]]) {
         m["server.feishuStatusFinished"] = [.text("Finished")]
         m["server.feishuStatusFailed"] = [.text("Failed")]
         m["server.feishuAgentSentMessage"] = [.text("The agent sent you a message")]
@@ -900,6 +950,9 @@ extension OrbitL10n {
         m["server.feishuCardIncomplete"] = [.text("Answer every question, then submit.")]
         m["server.feishuCardQuestionHidden"] = [.text("This question is answered in Orbit. Open it in Orbit to answer.")]
         m["server.feishuCardStale"] = [.text("Already answered in Orbit.")]
+    }
+
+    private static func fillServerEn4(_ m: inout [String: [Node]]) {
         m["server.feishuCardOff"] = [.text("Answering approvals in Feishu is turned off. Open it in Orbit to answer.")]
         m["server.feishuCardRemember"] = [.text("\"Always allow\" is not available in Feishu. Open it in Orbit to choose it.")]
         m["server.feishuCardOpenInOrbit"] = [.text("Answer this in Orbit.")]
@@ -923,9 +976,6 @@ extension OrbitL10n {
         m["server.failureRetryHours"] = [.text("in about "), .arg("hours"), .text(" hr")]
         m["server.feishuDirectNotStarted"] = [.text("Orbit didn't start a session: "), .arg("reason"), .text(".")]
         m["server.feishuDirectNotSent"] = [.text("Orbit didn't send this to the session: "), .arg("reason"), .text(".")]
-    }
-
-    private static func fillServerEn4(_ m: inout [String: [Node]]) {
         m["server.feishuDirectWorkspaceGone"] = [.text("That workspace is no longer in Orbit. Send a new message to choose another.")]
         m["server.feishuDirectWorkspaceChosen"] = [.text("Default workspace: "), .arg("name")]
         m["server.feishuOpenDirectStarted"] = [.text("Started · "), .arg("title")]
@@ -992,6 +1042,7 @@ extension OrbitL10n {
         m["server.feishuEventProjectOrphan"] = [.text("Nobody has this")]
         m["server.feishuEventHeldMessage"] = [.text("Message not sent")]
         m["server.feishuEventLandingAwaitingOwner"] = [.text("Merge approval needed")]
+        m["server.feishuEventLandingHold"] = [.text("Branch hold")]
         m["server.feishuEventSchedule"] = [.text("Scheduled task")]
         m["server.feishuEventCondition"] = [.text("Condition")]
         m["server.feishuEventOrbitAlert"] = [.text("Orbit alert")]
@@ -1002,6 +1053,9 @@ extension OrbitL10n {
         m["server.errGuideOwnerChannel"] = [.text("Only the account owner, signed in, can do this; a request on a session's behalf cannot.")]
         m["server.errHelpAskStuckChoice"] = [.text("Choose retry.")]
         m["server.helpAskFailureQuestion"] = [.text("Why did this "), .arg("kind"), .text(" fail?")]
+    }
+
+    private static func fillServerEn5(_ m: inout [String: [Node]]) {
         m["server.helpAskChecksQuestion"] = [.text("Here are the checks "), .arg("machine"), .text(" collected. What do they show?")]
         m["server.helpAskFailureUnknown"] = [.text("Orbit could not classify this failure. You can ask a follow-up or choose Still stuck.")]
         m["server.helpAskFailureRetry"] = [.text("Orbit scheduled a retry for "), .arg("when"), .text(".")]
@@ -1026,15 +1080,18 @@ extension OrbitL10n {
         m["server.errUserFeedbackStatus"] = [.text("status must be new, planned, resolved or declined")]
         m["server.errUserFeedbackUpdate"] = [.text("An update needs a note of at most "), .arg("max"), .text(" characters, a changed status, or both.")]
         m["server.errFeedbackUpdateLimit"] = [.text("Agents can add "), .arg("count"), .text(" updates a day to one report. Try again tomorrow.")]
+        m["server.helpAskReplyDraftFailed"] = [.text("The reply could not be drafted. Ask again to retry.")]
+        m["server.errFeedbackReplyLimit"] = [.text("You can add "), .arg("count"), .text(" replies a day to one report. Try again tomorrow.")]
     }
 
     static let serverZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 500)
+        var m = [String: [Node]](minimumCapacity: 526)
         fillServerZhHans0(&m)
         fillServerZhHans1(&m)
         fillServerZhHans2(&m)
         fillServerZhHans3(&m)
         fillServerZhHans4(&m)
+        fillServerZhHans5(&m)
         return m
     }()
 
@@ -1052,6 +1109,28 @@ extension OrbitL10n {
         m["server.pushProjectDoneBody"] = [.text("Orbit 已记录完成：全部 "), .arg("count"), .text(" 项验收标准已满足并合入主分支。")]
         m["server.pushLandingGateFlagged"] = [.text("策略门控已标记合入 "), .arg("branch"), .text(" 的变更为待你审核")]
         m["server.pushLandingReadyToApprove"] = [.text("待审批合入 "), .arg("branch"), .text("（"), .plural("count", ["one": [.arg("count"), .text(" 个任务")], "other": [.arg("count"), .text(" 个任务")]]), .text("）")]
+        m["server.pushLandingHoldRequestTitle"] = [.text("为“"), .arg("title"), .text("”占住 "), .arg("branch"), .text("？")]
+        m["server.pushLandingHoldRequestPrivateTitle"] = [.text("为其他成员的工作占住 "), .arg("branch"), .text("？")]
+        m["server.pushLandingHoldRequestMoved"] = [.arg("branch"), .text(" 在 "), .plural("count", ["one": [.arg("count"), .text(" 次检查")], "other": [.arg("count"), .text(" 次检查")]]), .text("期间有更新，检查只能重新开始。")]
+        m["server.pushLandingHoldRequestCheck"] = [.text("一次检查约需 "), .arg("minutes"), .text(" 分钟。")]
+        m["server.pushLandingHoldRequestMoves"] = [.text("过去 24 小时 "), .arg("branch"), .text(" 更新了 "), .plural("count", ["one": [.arg("count"), .text(" 次")], "other": [.arg("count"), .text(" 次")]]), .text("。")]
+        m["server.pushLandingHoldRequestLimit"] = [.text("建议时限："), .arg("minutes"), .text(" 分钟。")]
+        m["server.pushLandingHoldWhat"] = [.text("“"), .arg("title"), .text("”")]
+        m["server.pushLandingHoldWhatPrivate"] = [.text("其他成员的工作")]
+        m["server.pushLandingHoldReminderTitle"] = [.arg("branch"), .text(" 还将被占住 "), .plural("count", ["one": [.arg("count"), .text(" 分钟")], "other": [.arg("count"), .text(" 分钟")]])]
+        m["server.pushLandingHoldReminderBody"] = [.arg("what"), .text("尚未完成。你可以将占用延长 30 分钟。")]
+        m["server.pushLandingHoldLanded"] = [.arg("what"), .text("已合入")]
+        m["server.pushLandingHoldFailed"] = [.arg("what"), .text("未通过检查")]
+        m["server.pushLandingHoldConflict"] = [.arg("what"), .text("与 "), .arg("branch"), .text(" 有冲突")]
+        m["server.pushLandingHoldExpired"] = [.arg("what"), .text("的占用已到时限")]
+        m["server.pushLandingHoldNoAnswer"] = [.arg("what"), .text("等待批准已满 15 分钟")]
+        m["server.pushLandingHoldCancelled"] = [.arg("what"), .text("已停止")]
+        m["server.pushLandingHoldPullRequest"] = [.arg("what"), .text("已转为拉取请求")]
+        m["server.pushLandingHoldReleased"] = [.arg("what"), .text("已提前放开 "), .arg("branch")]
+        m["server.pushLandingHoldSwitchedOff"] = [.text("此仓库的占用功能已关闭")]
+        m["server.pushLandingHoldNext"] = [.text("接下来是 "), .plural("count", ["one": [.arg("count"), .text(" 个排队的合并")], "other": [.arg("count"), .text(" 个排队的合并")]]), .text("。")]
+        m["server.pushLandingHoldFree"] = [.arg("branch"), .text(" 不再被占住。")]
+        m["server.pushLandingHoldFreeGoesOn"] = [.arg("branch"), .text(" 不再被占住，合入会继续进行。")]
         m["server.pushConfirmationRaisedWithCount"] = [.text("协调者已提交此项待你决定 · "), .arg("count"), .text(" 项待决")]
         m["server.pushConfirmationRaised"] = [.text("协调者已提交此项待你确认")]
         m["server.pushConfirmationProblems"] = [.text("确认后发现了 "), .plural("count", ["one": [.arg("count"), .text(" 个问题")], "other": [.arg("count"), .text(" 个问题")]])]
@@ -1092,6 +1171,7 @@ extension OrbitL10n {
         m["server.pushFeishuEventProjectOrphan"] = [.text("无人接手此项")]
         m["server.pushFeishuEventHeldMessage"] = [.text("消息未发送")]
         m["server.pushFeishuEventLandingAwaitingOwner"] = [.text("需要合并审批")]
+        m["server.pushFeishuEventLandingHold"] = [.text("占住分支")]
         m["server.pushFeishuEventSchedule"] = [.text("定时任务")]
         m["server.pushFeishuEventCondition"] = [.text("条件触发")]
         m["server.pushFeishuEventDefault"] = [.text("Orbit 提醒")]
@@ -1116,6 +1196,9 @@ extension OrbitL10n {
         m["server.pushSpanHours"] = [.arg("count"), .text(" 小时")]
         m["server.pushSpanHoursMinutes"] = [.arg("hours"), .text(" 小时 "), .arg("minutes"), .text(" 分钟")]
         m["server.pushSpanDays"] = [.arg("count"), .text(" 天")]
+    }
+
+    private static func fillServerZhHans1(_ m: inout [String: [Node]]) {
         m["server.pushSpanDaysHours"] = [.arg("days"), .text(" 天 "), .arg("hours"), .text(" 小时")]
         m["server.pushCoordinatorHealthNoCoordinator"] = [.text("已转交给你——此项目没有协调者")]
         m["server.pushCoordinatorHealthSessionDeleted"] = [.text("已转交给你——协调者会话已被删除")]
@@ -1139,9 +1222,6 @@ extension OrbitL10n {
         m["server.pushOwnerCardRecordAsDoneUnlanded"] = [.text("此项目看起来已完成，但工作尚未合入主分支 · 标记为已完成不会将其合并。")]
         m["server.pushOwnerCardScheduleDefaultTitle"] = [.text("定时任务")]
         m["server.pushOwnerCardScheduleCreate"] = [.text("创建定时任务？")]
-    }
-
-    private static func fillServerZhHans1(_ m: inout [String: [Node]]) {
         m["server.pushOwnerCardScheduleUpdate"] = [.text("此定时任务有一项变更等待你确认")]
         m["server.pushOwnerRequestDecision"] = [.text("需要决定")]
         m["server.pushOwnerRequestSecret"] = [.text("需要密钥")]
@@ -1219,6 +1299,9 @@ extension OrbitL10n {
         m["server.pushScheduleWidenTitleAccessLevel"] = [.text("允许 "), .arg("title"), .text(" 创建 PR？")]
         m["server.pushScheduleWidenTitleRunsPerWeek"] = [.text("允许 "), .arg("title"), .text(" 更频繁地运行？")]
         m["server.pushScheduleWidenTitleWorkspace"] = [.text("允许 "), .arg("title"), .text(" 在 "), .arg("workspace"), .text(" 中运行？")]
+    }
+
+    private static func fillServerZhHans2(_ m: inout [String: [Node]]) {
         m["server.pushScheduleWidenTitleProbeCommand"] = [.text("允许 "), .arg("title"), .text(" 使用新命令进行检查？")]
         m["server.pushScheduleWidenTitleDiagnosticCommands"] = [.text("允许 "), .arg("title"), .text(" 运行新的诊断命令？")]
         m["server.pushScheduleWidenBody"] = [.arg("reason"), .text(" 当前："), .arg("now"), .text("。请求："), .arg("asked")]
@@ -1242,9 +1325,6 @@ extension OrbitL10n {
         m["server.pushConditionAgeDays"] = [.plural("count", ["one": [.arg("count"), .text(" 天")], "other": [.arg("count"), .text(" 天")]])]
         m["server.pushConditionReasonTimeout"] = [.text("检查已连续超时 "), .arg("count"), .text(" 次。")]
         m["server.pushConditionReasonError"] = [.text("检查已连续失败 "), .arg("count"), .text(" 次。")]
-    }
-
-    private static func fillServerZhHans2(_ m: inout [String: [Node]]) {
         m["server.pushConditionReasonRunnerOffline"] = [.text("已 "), .arg("age"), .text(" 未收到读数：其运行器可能已离线。")]
         m["server.pushConditionReasonRunnerAsleep"] = [.text("其运行器正在休眠，当前未执行检查。")]
         m["server.pushConditionLastReading"] = [.text("上次读数为 "), .arg("reading"), .text("（"), .arg("age"), .text("前）。")]
@@ -1322,6 +1402,9 @@ extension OrbitL10n {
         m["server.errFeishuUnreachable"] = [.text("Orbit 无法向 "), .arg("host"), .text(" 验证这些凭据（"), .arg("reason"), .text("）。未保存任何更改，请重试。")]
         m["server.errFeishuChatTicketInvalid"] = [.text("此群聊连接链接已过期或已使用。请在群聊中重新发送“@bot connect”获取新链接。")]
         m["server.errFeishuChatBotRemoved"] = [.text("机器人已被移出此群聊。请将其重新拉入群聊并发送“@bot connect”以重新连接。")]
+    }
+
+    private static func fillServerZhHans3(_ m: inout [String: [Node]]) {
         m["server.errFeishuChatUsesAppSettings"] = [.text("此群聊当前使用“谁可以使用机器人”中的全局设置。如需单独配置，请在群聊中发送“@bot connect”。")]
         m["server.errFeishuChatNotFound"] = [.text("未找到该已连接的群聊。")]
         m["server.errFeishuChatPlaceRequired"] = [.text("请为此群聊选择工作区、权限模式和用量上限。")]
@@ -1345,9 +1428,6 @@ extension OrbitL10n {
         m["server.feishuStartedByGroup"] = [.text("由 "), .arg("who"), .text(" 在群聊 "), .arg("group"), .text(" 中发起")]
         m["server.feishuApprovalsNeedReply"] = [.plural("count", ["one": [.arg("count"), .text(" 项审批等待你的回复")], "other": [.arg("count"), .text(" 项审批等待你的回复")]])]
         m["server.feishuApprovalsCount"] = [.plural("count", ["one": [.arg("count"), .text(" 项审批")], "other": [.arg("count"), .text(" 项审批")]])]
-    }
-
-    private static func fillServerZhHans3(_ m: inout [String: [Node]]) {
         m["server.feishuStatusFinished"] = [.text("已完成")]
         m["server.feishuStatusFailed"] = [.text("已失败")]
         m["server.feishuAgentSentMessage"] = [.text("智能体给你发来一条消息")]
@@ -1425,6 +1505,9 @@ extension OrbitL10n {
         m["server.feishuCardIncomplete"] = [.text("请回答所有问题后再提交。")]
         m["server.feishuCardQuestionHidden"] = [.text("此问题需要在 Orbit 中回答，请在 Orbit 中打开处理。")]
         m["server.feishuCardStale"] = [.text("已在 Orbit 中处理。")]
+    }
+
+    private static func fillServerZhHans4(_ m: inout [String: [Node]]) {
         m["server.feishuCardOff"] = [.text("已在设置中关闭飞书内审批，请在 Orbit 中打开处理。")]
         m["server.feishuCardRemember"] = [.text("飞书中不支持“始终允许”，请在 Orbit 中打开选择。")]
         m["server.feishuCardOpenInOrbit"] = [.text("请在 Orbit 中处理。")]
@@ -1448,9 +1531,6 @@ extension OrbitL10n {
         m["server.failureRetryHours"] = [.text("约 "), .arg("hours"), .text(" 小时后")]
         m["server.feishuDirectNotStarted"] = [.text("Orbit 未能启动会话："), .arg("reason"), .text("。")]
         m["server.feishuDirectNotSent"] = [.text("Orbit 未能将此消息发送到会话："), .arg("reason"), .text("。")]
-    }
-
-    private static func fillServerZhHans4(_ m: inout [String: [Node]]) {
         m["server.feishuDirectWorkspaceGone"] = [.text("该工作区在 Orbit 中已不存在，请发送新消息以选择其他工作区。")]
         m["server.feishuDirectWorkspaceChosen"] = [.text("默认工作区："), .arg("name")]
         m["server.feishuOpenDirectStarted"] = [.text("已启动 · "), .arg("title")]
@@ -1517,6 +1597,7 @@ extension OrbitL10n {
         m["server.feishuEventProjectOrphan"] = [.text("当前无人负责")]
         m["server.feishuEventHeldMessage"] = [.text("消息未发送")]
         m["server.feishuEventLandingAwaitingOwner"] = [.text("需要批准合入")]
+        m["server.feishuEventLandingHold"] = [.text("占住分支")]
         m["server.feishuEventSchedule"] = [.text("定时任务")]
         m["server.feishuEventCondition"] = [.text("条件触发")]
         m["server.feishuEventOrbitAlert"] = [.text("Orbit 提醒")]
@@ -1527,6 +1608,9 @@ extension OrbitL10n {
         m["server.errGuideOwnerChannel"] = [.text("只有已登录的账号所有者可以执行此操作，会话代表发出的请求无法执行。")]
         m["server.errHelpAskStuckChoice"] = [.text("请选择重试。")]
         m["server.helpAskFailureQuestion"] = [.text("为什么这个 "), .arg("kind"), .text(" 失败了？")]
+    }
+
+    private static func fillServerZhHans5(_ m: inout [String: [Node]]) {
         m["server.helpAskChecksQuestion"] = [.text("这是 "), .arg("machine"), .text(" 收集的检查结果。它们说明了什么？")]
         m["server.helpAskFailureUnknown"] = [.text("Orbit 无法识别这次失败的原因。你可以追问或选择“仍然无法解决”。")]
         m["server.helpAskFailureRetry"] = [.text("Orbit 已安排在 "), .arg("when"), .text(" 重试。")]
@@ -1551,5 +1635,7 @@ extension OrbitL10n {
         m["server.errUserFeedbackStatus"] = [.text("status 必须是 new、planned、resolved 或 declined")]
         m["server.errUserFeedbackUpdate"] = [.text("一条进展需要不超过 "), .arg("max"), .text(" 个字的说明、状态变更，或两者都有。")]
         m["server.errFeedbackUpdateLimit"] = [.text("智能体每天最多可以给一条反馈添加 "), .arg("count"), .text(" 条进展。请明天再试。")]
+        m["server.helpAskReplyDraftFailed"] = [.text("无法起草回复。请再试一次。")]
+        m["server.errFeedbackReplyLimit"] = [.text("你每天最多可以在一条反馈里回复 "), .arg("count"), .text(" 次。请明天再试。")]
     }
 }

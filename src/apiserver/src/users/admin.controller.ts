@@ -25,8 +25,13 @@ import {
   computeAccountAllowances,
   effectiveTeamSeats,
   SEATED_MEMBER_WHERE,
+  seatsInUse,
+  teamTerms,
 } from '../accounts/allowances';
-import { TEAM_SEATS_IN_USE } from '../accounts/accounts.service';
+import { BILLED, billingView } from '../accounts/billing';
+import { endBilling, eraseBilling, extraAllowed } from '../accounts/billing-ledger';
+import { BillingService } from '../accounts/billing.service';
+import { billingEnabled } from '../accounts/billing-switch';
 import { refuseLastTeamOwner } from '../accounts/last-team-owner';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden } from '../auth/pat-scope.decorator';
@@ -101,6 +106,8 @@ export class AdminController {
     // ManagedRunnerModule provides it, null where this server has no sandbox runtime.
     @Optional() @Inject(SANDBOX_RUNTIME) private readonly sandboxes?: SandboxRuntime | null,
     @Optional() @Inject(SERVICE_LIFECYCLE) private readonly services?: ServiceLifecycle | null,
+    // AccountsModule provides it. Asked only while billing is on.
+    @Optional() private readonly billing?: BillingService,
   ) {}
 
   /**
@@ -224,6 +231,12 @@ export class AdminController {
     }
     try {
       await withTransactionRetry(this.prisma, async (tx) => {
+        // The runs go with the sandboxes and services, so what they cost is charged first, under the account's lock.
+        await tx.$queryRaw`SELECT "id" FROM "user" WHERE "id" = ${id}::uuid FOR UPDATE`;
+        await tx.$queryRaw`SELECT "id" FROM "account" WHERE "id" = ${id}::uuid FOR UPDATE`;
+        const at = new Date();
+        await endBilling(tx, id, at);
+        await eraseBilling(tx, id, at);
         await deleteAccountServiceRows(tx, id);
         await deleteAccountSandboxRows(tx, id);
         await tx.user.delete({ where: { id } });
@@ -409,14 +422,19 @@ export class AdminController {
 
   /**
    * Every team account on a self-hosted server (docs/team-design.md §8.1), oldest first, with its seats, seated and
-   * total live members, spend cap, computed pooled allowances and Drive quota/usage.
+   * total live members, spend cap, computed pooled allowances and Drive quota/usage. With billing on the plan, seats and cap
+   * are those of its billing records, which `billing` says in full.
    */
   @Get('teams')
   @ReadsNeither()
-  async listTeams() {
+  listTeams() {
+    return this.teams();
+  }
+
+  private async teams(id?: string) {
     const [teams, driveUsage] = await Promise.all([
       this.prisma.account.findMany({
-        where: { kind: 'TEAM' },
+        where: { id, kind: 'TEAM' },
         select: {
           id: true,
           name: true,
@@ -424,6 +442,7 @@ export class AdminController {
           plan: true,
           seats: true,
           spendCapCents: true,
+          ...BILLED,
           driveQuotaBytes: true,
           driveQuotaUnlimited: true,
           createdAt: true,
@@ -431,28 +450,32 @@ export class AdminController {
         },
         orderBy: { createdAt: 'asc' },
       }),
-      this.driveQuota?.usageByOwner(),
+      this.driveQuota?.usageByOwner(id),
     ]);
     const defaultPersonalDriveBytes = this.driveQuota?.defaultBytes ?? null;
-    return teams.map(({ members, spendCapCents, driveQuotaBytes, driveQuotaUnlimited, ...team }) => {
+    return Promise.all(teams.map(async ({ members, spendCapCents, driveQuotaBytes, driveQuotaUnlimited, billing: billed, ...team }) => {
       const seatedMembers = members.filter((m) => m.role !== 'VIEWER').length;
-      const effectiveSeats = effectiveTeamSeats(team.seats, seatedMembers);
+      const effectiveSeats = teamTerms({ seats: team.seats, billing: billed }, seatedMembers).seats;
+      const billing = billingEnabled() ? billingView('TEAM', billed) : null;
       const allowances = computeAccountAllowances({
         kind: 'TEAM',
         plan: team.plan,
         seats: team.seats,
         seatedMembers,
         spendCapCents,
+        billing: billed,
+        extraAllowed: await extraAllowed(this.prisma, team.id),
         driveQuotaBytes,
         driveQuotaUnlimited,
         defaultPersonalDriveBytes,
       });
       return {
         ...team,
+        ...(billing ? { seats: billing.seats, billing } : {}),
         effectiveSeats,
         seatsUsed: seatedMembers,
         memberCount: members.length,
-        spendCapUsd: spendCapCents === null ? null : spendCapCents / 100,
+        spendCapUsd: billing ? (billing.currency === 'USD' ? billing.spendCap : null) : spendCapCents === null ? null : spendCapCents / 100,
         allowances,
         ...(this.driveQuota && driveUsage
           ? {
@@ -460,6 +483,7 @@ export class AdminController {
               driveQuota: this.driveQuota.quotaOf({
                 kind: 'TEAM',
                 seats: team.seats,
+                billing: billed,
                 seatedMembers,
                 driveQuotaBytes,
                 driveQuotaUnlimited,
@@ -467,16 +491,25 @@ export class AdminController {
             }
           : {}),
       };
-    });
+    }));
   }
 
   /**
    * Set or clear a team's seats on a self-hosted server (docs/team-design.md §8.1). Refused 409 TEAM_SEATS_IN_USE when
-   * lowering seats below the team's current seated members.
+   * lowering seats below the team's current seated members. With billing on this is the one way to change the seats of the
+   * team's paid period (BillingService.setSeats): more at once, fewer from the next one, and never cleared.
    */
   @Patch('teams/:id/seats')
   @Reads('actorId')
   async setTeamSeats(@CurrentUser() admin: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: SetAdminTeamSeatsDto) {
+    if (billingEnabled()) {
+      if (dto.seats === null) throw new BadRequestException('With billing on a team has the seats of its plan. End the plan to take them away.');
+      await this.billing!.setSeats(id, admin.actorId, dto.seats);
+      const [team] = await this.teams(id);
+      if (!team) throw new NotFoundException('team not found');
+      const { seats, effectiveSeats, seatsUsed, allowances, billing, driveQuota, driveUsedBytes } = team;
+      return { id, seats, effectiveSeats, seatsUsed, allowances, billing, driveQuota, driveUsedBytes };
+    }
     const defaultPersonalDriveBytes = this.driveQuota?.defaultBytes ?? null;
     const outcome = await withTransactionRetry(this.prisma, async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "account" WHERE "id" = ${id}::uuid FOR NO KEY UPDATE`;
@@ -487,6 +520,7 @@ export class AdminController {
           plan: true,
           seats: true,
           spendCapCents: true,
+          ...BILLED,
           driveQuotaBytes: true,
           driveQuotaUnlimited: true,
           _count: { select: { members: { where: SEATED_MEMBER_WHERE } } },
@@ -494,13 +528,7 @@ export class AdminController {
       });
       if (!before || before.kind !== 'TEAM') throw new NotFoundException('team not found');
       const seatedMembers = before._count.members;
-      if (dto.seats !== null && dto.seats < seatedMembers) {
-        throw new ConflictException({
-          code: TEAM_SEATS_IN_USE,
-          seatsUsed: seatedMembers,
-          message: `This team has ${seatedMembers} member${seatedMembers === 1 ? '' : 's'} taking seats; remove or change members to viewer before setting seats to ${dto.seats}.`,
-        });
-      }
+      if (dto.seats !== null && dto.seats < seatedMembers) throw seatsInUse(seatedMembers, dto.seats);
       const beforeEffective = effectiveTeamSeats(before.seats, seatedMembers);
       const nextEffective = effectiveTeamSeats(dto.seats, seatedMembers);
       if (before.seats !== dto.seats) {
@@ -520,6 +548,7 @@ export class AdminController {
         seats: dto.seats,
         seatedMembers,
         spendCapCents: before.spendCapCents,
+        billing: before.billing,
         driveQuotaBytes: before.driveQuotaBytes,
         driveQuotaUnlimited: before.driveQuotaUnlimited,
         defaultPersonalDriveBytes,
@@ -547,6 +576,7 @@ export class AdminController {
             driveQuota: this.driveQuota.quotaOf({
               kind: 'TEAM',
               seats: dto.seats,
+              billing: null,
               seatedMembers: outcome.seatedMembers,
               driveQuotaBytes: outcome.driveQuotaBytes,
               driveQuotaUnlimited: outcome.driveQuotaUnlimited,
@@ -582,6 +612,7 @@ export class AdminController {
           plan: true,
           seats: true,
           spendCapCents: true,
+          ...BILLED,
           driveQuotaBytes: true,
           driveQuotaUnlimited: true,
           _count: { select: { members: { where: SEATED_MEMBER_WHERE } } },
@@ -603,7 +634,7 @@ export class AdminController {
               accountId: id,
               teamName: before.name,
               before: quota.quotaOf({ ...before, seatedMembers }),
-              after: quota.quotaOf({ kind: 'TEAM', seats: before.seats, seatedMembers, ...after }),
+              after: quota.quotaOf({ kind: 'TEAM', seats: before.seats, billing: before.billing, seatedMembers, ...after }),
             } as unknown as Prisma.InputJsonValue,
             credentialKind: 'LOGIN',
           },
@@ -615,11 +646,14 @@ export class AdminController {
         seats: before.seats,
         seatedMembers,
         spendCapCents: before.spendCapCents,
+        billing: before.billing,
+        extraAllowed: await extraAllowed(tx, id),
         ...next,
         defaultPersonalDriveBytes: quota.defaultBytes,
       });
       return {
         seats: before.seats,
+        billing: before.billing,
         seatedMembers,
         allowances,
         ...next,
@@ -632,6 +666,7 @@ export class AdminController {
       driveQuota: quota.quotaOf({
         kind: 'TEAM',
         seats: outcome.seats,
+        billing: outcome.billing,
         seatedMembers: outcome.seatedMembers,
         driveQuotaBytes: outcome.driveQuotaBytes,
         driveQuotaUnlimited: outcome.driveQuotaUnlimited,

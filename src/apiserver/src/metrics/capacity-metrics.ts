@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { ManagedSandboxState, Prisma, type PrismaClient } from '@prisma/client';
 
+import { billingEnabled } from '../accounts/billing-switch';
 import type { FilesConfig } from '../files/file-store';
 import type { ManagedRunnerRuntime } from '../managed-runners/managed-runner-runtime';
 import type { ManagedRunnerSandboxGate } from '../managed-runners/managed-runner-sandbox-gate';
@@ -370,6 +371,20 @@ async function readSandboxQueueNow(db: GaugeReader): Promise<SandboxQueueNow> {
   };
 }
 
+/** The seats of team `ac` as allowances.ts#teamTerms reads them: set on it, while billing is off. */
+const SET_SEATS = Prisma.sql`GREATEST(COALESCE(ac.seats, (
+  SELECT count(*)::int FROM account_member am
+   WHERE am.account_id = ac.id AND am.removed_at IS NULL AND am.role <> 'VIEWER'
+)), 1)`;
+
+/** The same with billing on: its paid period's, the next one's once that is due, and 0 without one. */
+const PAID_SEATS = Prisma.sql`COALESCE((
+  SELECT CASE WHEN p.ends_at <= now() THEN COALESCE(p.next_seats, p.seats) ELSE p.seats END
+    FROM billing_account b JOIN billing_period p ON p.billing_account_id = b.id
+   WHERE b.account_id = ac.id AND (p.renews OR p.ends_at > now())
+   ORDER BY p.starts_at DESC LIMIT 1
+), 0)`;
+
 /** Open accounts against the quota that applies to each (DriveQuotaService.quotaOf), from the stored Drive figure. */
 async function readDriveAccounts(db: GaugeReader, defaultQuotaBytes: number | undefined): Promise<CapacityGauges['drive']> {
   const [row] = await db.$queryRaw<Array<{ at_80: number; at_100: number; max_ratio: number }>>(Prisma.sql`
@@ -384,10 +399,7 @@ async function readDriveAccounts(db: GaugeReader, defaultQuotaBytes: number | un
          CROSS JOIN LATERAL (
            SELECT CASE WHEN ac.drive_quota_unlimited THEN NULL
                        WHEN ac.drive_quota_bytes IS NOT NULL THEN ac.drive_quota_bytes
-                       WHEN ac.kind = 'TEAM' THEN GREATEST(COALESCE(ac.seats, (
-                         SELECT count(*)::int FROM account_member am
-                          WHERE am.account_id = ac.id AND am.removed_at IS NULL AND am.role <> 'VIEWER'
-                       )), 1)::bigint * (1024::bigint * 1024 * 1024 * 1024)
+                       WHEN ac.kind = 'TEAM' THEN ${billingEnabled() ? PAID_SEATS : SET_SEATS}::bigint * (1024::bigint * 1024 * 1024 * 1024)
                        ELSE ${defaultQuotaBytes ?? null}::bigint END AS quota) q
          WHERE u.closed_at IS NULL AND ac.closed_at IS NULL AND q.quota > 0
       ) a`);

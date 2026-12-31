@@ -201,7 +201,7 @@ struct WatchingCardStack: View {
         switch target.targetKind {
         case .session: return .session(target.targetResourceId)
         case .task: return .task(target.targetResourceId)
-        case .unknown: return nil
+        case .landingHold, .unknown: return nil
         }
     }
 
@@ -221,7 +221,7 @@ private func targetName(_ target: WatchTarget, model: AppModel) -> String? {
     switch target.targetKind {
     case .session: return model.session(id: target.targetResourceId)?.title
     case .task: return model.tasks?.item(target.targetResourceId)?.title
-    case .unknown: return nil
+    case .landingHold, .unknown: return nil
     }
 }
 

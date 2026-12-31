@@ -23,7 +23,7 @@ public enum WatchEditing {
                 .all(.sessionRunTerminal),
                 .all(.sessionLifecycleTerminal),
             ]
-        case .unknown:
+        case .landingHold, .unknown:
             return []
         }
     }

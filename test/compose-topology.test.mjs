@@ -551,6 +551,14 @@ const APPROVED_APISERVER_BLOCKS = [
   [
     '    stop_grace_period: 30s',
   ],
+  // Hold main's switch (project 35L8Xr0aXIy8WbGPNyL0M, "Give the front project a clear run into main"): the repositories in
+  // which one landing may hold its target branch, empty unless the host's .env sets it, which is off. The account owner
+  // approved the project, whose goal says that the feature ships behind a switch that is off (rules approved 2026-12-30).
+  // Turning it on needs a separate approval. No service, mount or port is added. It comes right after the Wiki's canary
+  // owners in the file, before the Run stopped wake's.
+  [
+    '      ORBIT_LANDING_HOLD_REPOS: "${ORBIT_LANDING_HOLD_REPOS:-}"',
+  ],
   // The Run stopped wake's switch (2026-11-20, ce80000db8, the top of this file): on unless the host's .env sets
   // ORBIT_RUN_STOPPED_WAKE_MODE to off. It comes right after the Wiki's canary owners in the file, before PORT.
   [
@@ -697,6 +705,12 @@ const APPROVED_APISERVER_BLOCKS = [
     // The owner approved the line in both forms at that time; fix task 353ADwf90oOHuEm2Jp52K pinned the Drive form
     // and this is the Drive form: ORBIT_DRIVE_ENABLED, falling back to ORBIT_DOCUMENTS_ENABLED and then ORBIT_FILES_ENABLED.
     '      ORBIT_DRIVE_ENABLED: "${ORBIT_DRIVE_ENABLED:-${ORBIT_DOCUMENTS_ENABLED:-${ORBIT_FILES_ENABLED:-false}}}"',
+    // Approved by the coordinator of project 35LzkFFwDjFJKGNU8Ek6j on 2026-12-30 for task 35LzmA2qouYm4opQIdYMM: billing's switch,
+    // off unless the host's .env says true. It does not approve turning billing on in production.
+    '      ORBIT_BILLING_ENABLED: "${ORBIT_BILLING_ENABLED:-false}"',
+    // Added by task 35LzmA6SQER3gcqA1oGGS, whose description asks for the setting: what a plan's limits do while billing is on,
+    // recorded only unless the host's .env says enforce. It does not approve enforcing them in production.
+    '      ORBIT_BILLING_LIMITS: "${ORBIT_BILLING_LIMITS:-record}"',
     '      ORBIT_MANAGED_RUNNER_BROWSER_ENABLED: "${ORBIT_MANAGED_RUNNER_BROWSER_ENABLED:-false}"',
     '      ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED: "${ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED:-false}"',
     // Approved by owner rulings 35K5uxsRL4hVhEKZLRzcP (P7c preview rollout) and 35KKCstJHYJAMtNNGrUcq (O3 hosted services), 2026-12-24.

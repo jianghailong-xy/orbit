@@ -18,12 +18,13 @@ import {
 } from './landing-candidate';
 import { LandingCandidateService } from './landing-candidate.service';
 
-test('a candidate reaches LANDING only through the queue, and only what may land enters the queue', () => {
+test('a candidate reaches LANDING only through the queue, and only what may land enters the queue or goes back to it', () => {
   const into = (state: string) => Object.entries(CANDIDATE_TRANSITIONS)
     .filter(([, next]) => (next as readonly string[]).includes(state))
     .map(([from]) => from);
   assert.deepEqual(into('LANDING'), ['QUEUED_TO_LAND']);
-  assert.deepEqual(into('QUEUED_TO_LAND'), ['JUDGING', 'AWAITING_OWNER']);
+  // LANDING: a landing no runner took up in its turn goes back to its place (docs/design/parallel-landing-queue.md §3.12.2).
+  assert.deepEqual(into('QUEUED_TO_LAND'), ['JUDGING', 'AWAITING_OWNER', 'LANDING']);
 });
 
 test('nextNonCleanCatchUpCount counts catch-ups in a row that went wrong, and a clean one starts over', () => {

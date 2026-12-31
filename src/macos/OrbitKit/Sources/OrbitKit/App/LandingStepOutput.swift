@@ -12,10 +12,16 @@ public struct LandingStepOutput: Equatable, Sendable {
     public let lines: [String]
     /// Older lines exist that are not among `lines`.
     public let earlier: Bool
+    /// The line that takes the most columns as drawn: what the output is as wide as, whichever lines are on screen.
+    public let widestLine: String
 
     public init(lines: [String] = [], earlier: Bool = false) {
         self.lines = lines
         self.earlier = earlier
+        widestLine = Self.stripAnsi(lines.joined(separator: "\n")).replacingPattern(Self.worktree, with: "…")
+            .components(separatedBy: "\n")
+            .map { (line: $0, columns: $0.unicodeScalars.reduce(0) { $0 + ($1.value >= 0x1100 ? 2 : 1) }) }
+            .max { $0.columns < $1.columns }?.line ?? ""
     }
 
     /// The newest run's lines, from the last gap on: the server drops the middle of a long output.
@@ -39,6 +45,9 @@ public struct LandingStepOutput: Equatable, Sendable {
     /// What the copy button copies.
     public var plainText: String { Self.stripAnsi(lines.joined(separator: "\n")) }
     public var failureCount: Int { lines.filter(Self.isFailureLine).count }
+
+    /// The folder a landing's checks run in (`integrateScratchPrefix` in src/runner-go/integrate.go).
+    private static let worktree = #"(?:/[^\s/'"=:()]+)*/_integrate-[0-9A-Za-z-]+"#
 
     static func stripAnsi(_ text: String) -> String {
         text.replacingPattern(#"\x1B\[[0-9;?]*[ -/]*[@-~]"#, with: "")
@@ -129,9 +138,7 @@ public struct LandingStepOutput: Equatable, Sendable {
             var span = style
             span.background = inverse ? style.foreground ?? 7 : style.background
             if span.background != nil { span.foreground = nil }
-            // The folder a landing's checks run in (`integrateScratchPrefix` in src/runner-go/integrate.go).
-            span.text = line.substring(with: range)
-                .replacingPattern(#"(?:/[^\s/'"=:()]+)*/_integrate-[0-9A-Za-z-]+"#, with: "…")
+            span.text = line.substring(with: range).replacingPattern(worktree, with: "…")
             out.append(span)
         }
         var from = 0

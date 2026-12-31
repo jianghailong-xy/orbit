@@ -119,7 +119,7 @@ export function WatchTargetLink({
   const { name, chip } = useTargetName(needsRow ? kind : null, needsRow ? id : null);
   const { t } = useLocale();
   const words = TARGET_KIND[kind as keyof typeof TARGET_KIND];
-  const noun = words ? t(words.noun) : kind;
+  const noun = kind === 'LANDING_HOLD' ? t('projects.watchNounLandingHold', { count: 1 }) : words ? t(words.noun) : kind;
   const stateWord = TARGET_STATE_WORD[state as keyof typeof TARGET_STATE_WORD];
   const shown = linkId(id);
   const status = showsStatus ? chip : null;

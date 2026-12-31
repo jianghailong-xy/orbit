@@ -84,7 +84,7 @@ class CursorEngineTest {
         // An engine this build doesn't know yet is still drawn, after the rest.
         assertEquals(listOf("claude", "antigravity", "next-cli"), rows(older(claude, """{"engine":"next-cli","installed":true}""")))
         assertEquals(emptyList<MachinesAndModels.Attention>(), MachinesAndModels.attention(listOf(without), emptyList(), emptyList(), emptyList(), now))
-        assertEquals("1 of 3 signed in", MachinesAndModels.summary(without, now))
+        assertEquals("1 of 3 engines signed in", MachinesAndModels.summary(without, now))
     }
 
     /** Once one does, every list offers it: last among the engines, on a machine that predates it too — whose row says it needs an

@@ -52,9 +52,9 @@ export interface HelpLinkAccount {
 
 export const ORBIT_LINK_PREFIX = 'orbit:/';
 
-/** An `orbit:/help/<category>/<slug>` link: another article, readable signed out. */
+/** An `orbit:/help/<category>/<slug>` link: another article, readable signed out. The person's own questions are none. */
 export function helpArticleLink(href: string | undefined): string | null {
-  if (!href?.startsWith(`${ORBIT_LINK_PREFIX}help/`)) return null;
+  if (!href?.startsWith(`${ORBIT_LINK_PREFIX}help/`) || /^orbit:\/help\/questions(?:\/|$)/u.test(href)) return null;
   return href.slice(ORBIT_LINK_PREFIX.length - 1);
 }
 

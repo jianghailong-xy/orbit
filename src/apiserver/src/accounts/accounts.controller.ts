@@ -1,14 +1,18 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import type { Runner } from '@prisma/client';
 import { Reads, ReadsNeither } from '../auth/owner-actor-reads.decorator';
 import { PatForbidden } from '../auth/pat-scope.decorator';
 import { TeamRole } from '../auth/team-role';
 import { type AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import type { WorkKind } from '../auth/work-visibility';
+import { CurrentRunner } from '../runner-api/current-runner.decorator';
+import { RunnerAuthGuard } from '../runner-api/runner-auth.guard';
 import { SharedRateLimiter, visitorAddress } from '../shared/public-surface.guard';
 import { AccountsService } from './accounts.service';
+import { BillingEnabledGuard } from './billing-switch';
 import { TeamJoinService } from './team-join.service';
 import { AcceptInviteDto, ChangeRoleDto, ConfirmPoolMoveDto, CreateTeamDto, DeleteTeamDto, HandOverDto, InviteMemberDto, LetInDto, MakeJoinLinkDto, PushAsMeAnswerDto, SetMemberCapDto, SetSpendCapDto, SetTeamSeatsDto, TeamNameDto, WorkVisibilityDto } from './dto';
 
@@ -156,6 +160,23 @@ export class AccountController {
     return this.accounts.usage(user.ownerId, user.actorId, month);
   }
 
+  /** The plan, the period's core-hours and what stops them, for every member; the balance and every amount for an OWNER alone. */
+  @Get('billing')
+  @UseGuards(BillingEnabledGuard)
+  @Reads('actorId', 'ownerId')
+  billing(@CurrentUser() user: AuthUser) {
+    return this.accounts.billing(user.ownerId, user.actorId);
+  }
+
+  /** What changed the balance, newest first, a page at a time. */
+  @Get('billing/entries')
+  @UseGuards(BillingEnabledGuard)
+  @TeamRole('OWNER')
+  @Reads('actorId', 'ownerId')
+  billingEntries(@CurrentUser() user: AuthUser, @Query('before', PublicIdPipe) before?: string) {
+    return this.accounts.billingEntries(user.ownerId, user.actorId, before);
+  }
+
   /** Set the team's paid seats (OWNER only, docs/team-design.md §8.1). */
   @Put('seats')
   @TeamRole('OWNER')
@@ -185,7 +206,7 @@ export class AccountController {
   @TeamRole('ADMIN')
   @Reads('ownerId')
   auditLog(@CurrentUser() user: AuthUser, @Query('before', PublicIdPipe) before?: string) {
-    return this.accounts.auditLog(user.ownerId, before);
+    return this.accounts.auditLog(user.ownerId, user.role, before);
   }
 
   @Post('invites')
@@ -350,5 +371,18 @@ export class AccountController {
   @Reads('actorId', 'ownerId')
   leave(@CurrentUser() user: AuthUser) {
     return this.accounts.leave(user.ownerId, user.actorId);
+  }
+}
+
+/** The same for an agent, by its runner's credential, in the account of the session it runs in: core-hours and no amount. */
+@UseGuards(BillingEnabledGuard, RunnerAuthGuard)
+@Controller('runner/billing')
+@ReadsNeither()
+export class RunnerBillingController {
+  constructor(private readonly accounts: AccountsService) {}
+
+  @Get()
+  read(@CurrentRunner() runner: Runner) {
+    return this.accounts.billingForAgent(runner.ownerId);
   }
 }

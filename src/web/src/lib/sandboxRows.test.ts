@@ -84,6 +84,26 @@ describe('a sandbox of the account, in words', () => {
     for (const row of stopped) expect(stateLine(row)).toBe('Stopped: turned off in Settings');
   });
 
+  it('says the billing limit and unstarted plan stop reasons on kept and ephemeral sandboxes', () => {
+    const kept = captured.sandboxes.find((row) => row.state === 'STOPPED')!;
+    const stop = every.find((event) => event.kind === 'STOPPED')!;
+    expect(stateLine({ ...kept, stopReason: 'PLAN_LIMIT' })).toBe('Stopped: no core-hours left');
+    expect(stateLine({ ...kept, stopReason: 'PLAN_NOT_STARTED' })).toBe('Stopped: the plan has not started');
+    expect(stateLine({ ...kept, kind: 'WINDOWS', state: 'PURGED', stopReason: 'PLAN_LIMIT' })).toBe(
+      'Stopped: no core-hours left · Files deleted',
+    );
+    expect(stateLine({ ...kept, kind: 'MACOS', state: 'PURGED', stopReason: 'PLAN_NOT_STARTED' })).toBe(
+      'Stopped: the plan has not started · Files deleted',
+    );
+    expect(stateLine({ ...kept, kind: 'ANDROID', state: 'PURGED', stopReason: 'PLAN_LIMIT' })).toBe(
+      'Stopped: no core-hours left · Device discarded',
+    );
+    expect(historyLine({ ...stop, stopReason: 'PLAN_LIMIT' })).toBe('Stopped: no core-hours left');
+    expect(historyLine({ ...stop, stopReason: 'PLAN_NOT_STARTED' })).toBe('Stopped: the plan has not started');
+    expect(stateLine({ ...kept, stopReason: 'PLAN_NOT_STARTED', planEnded: true })).toBe('Stopped: the plan has ended');
+    expect(historyLine({ ...stop, stopReason: 'PLAN_NOT_STARTED', planEnded: true })).toBe('Stopped: the plan has ended');
+  });
+
   it('says when and why a deleted one went, and its disk by its size alone', () => {
     const purged = captured.sandboxes.find((row) => row.state === 'PURGED')!;
     expect(deletedLine(purged)).toMatch(/^Deleted on [A-Z][a-z]{2} \d{1,2}, \d{4}: 30 days after its last stop$/);
@@ -323,6 +343,21 @@ describe('a queued sandbox since S35 (docs/sandbox-design.md §16.8): since when
   const queuedAt = '2026-12-05T14:02:00.000Z';
   const hhmm = new Date(queuedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   const row = { state: 'QUEUED', queuePosition: 2, queuedAt } as unknown as AccountSandboxView;
+
+  it('says what holds one that waits for no room, in the server’s words', () => {
+    const message = 'Sandbox sbx-1 is held, and waits for no room: its plan includes too few core-hours.';
+    const held = { ...row, queuePosition: null, hold: 'CORE_HOURS', message } as AccountSandboxView;
+    expect([timeLine(held, Date.parse(queuedAt)), queuedLine(held)]).toEqual([message, message]);
+  });
+
+  it('says why its account’s plan holds one on the bill, and counts it apart from those waiting for room', () => {
+    const held = (hold: AccountSandboxView['hold']) => queuedPlaceLine({ ...row, queuePosition: null, hold } as AccountSandboxView);
+    expect(held('PLAN_NOT_STARTED')).toBe('Held: the plan has not started');
+    expect(held('BALANCE_EMPTY')).toBe('Held: the balance is too low for extra usage');
+    expect(held('RUNNING')).toBe('Held: the plan runs no more at once');
+    expect(runningNowLine(0, 0, 0, undefined, 'en', 2)).toBe('Nothing running now · 2 held');
+    expect(runningNowLine(1, 1, 1, undefined, 'en', 1)).toBe('1 running now · 1 core · adds 1 core-hour an hour · 1 waiting for room · 1 held');
+  });
 
   it('says since when it waits in the panel and in All sandboxes, and no time it stops waiting', () => {
     expect(timeLine(row, Date.parse(queuedAt))).toBe(`Waiting for room · position 2 · since ${hhmm}`);

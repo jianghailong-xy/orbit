@@ -579,7 +579,6 @@ object Admin {
     const val usersNoDingTalkApp = "admin.usersNoDingTalkApp"
     const val usersRemoveDingTalkTitle = "admin.usersRemoveDingTalkTitle"
     const val usersRemoveDingTalkDesc = "admin.usersRemoveDingTalkDesc"
-    const val userFeedbackUpdates = "admin.userFeedbackUpdates"
     const val userFeedbackUpdatesNone = "admin.userFeedbackUpdatesNone"
     const val userFeedbackUpdateStatusAria = "admin.userFeedbackUpdateStatusAria"
     const val userFeedbackUpdateAria = "admin.userFeedbackUpdateAria"
@@ -590,11 +589,15 @@ object Admin {
     const val userFeedbackUpdateSent = "admin.userFeedbackUpdateSent"
     const val userFeedbackUpdateError = "admin.userFeedbackUpdateError"
     const val userFeedbackYourAgent = "admin.userFeedbackYourAgent"
-    const val userFeedbackRead = "admin.userFeedbackRead"
-    const val userFeedbackUnread = "admin.userFeedbackUnread"
     const val userFeedbackDeleteUpdate = "admin.userFeedbackDeleteUpdate"
     const val userFeedbackDeleteUpdateBody = "admin.userFeedbackDeleteUpdateBody"
     const val userFeedbackDeleteUpdateError = "admin.userFeedbackDeleteUpdateError"
+    const val userFeedbackDiscussion = "admin.userFeedbackDiscussion"
+    const val userFeedbackSender = "admin.userFeedbackSender"
+    const val userFeedbackFrom = "admin.userFeedbackFrom"
+    const val userFeedbackNewReply = "admin.userFeedbackNewReply"
+    const val userFeedbackSeen = "admin.userFeedbackSeen"
+    const val userFeedbackNotSeen = "admin.userFeedbackNotSeen"
 }
 
 private fun putAdminEn0(m: MutableMap<String, List<Node>>) {
@@ -1188,25 +1191,28 @@ private fun putAdminEn5(m: MutableMap<String, List<Node>>) {
     m["admin.usersNoDingTalkApp"] = listOf(Node.Text("This account has no DingTalk app."))
     m["admin.usersRemoveDingTalkTitle"] = listOf(Node.Text("Remove the DingTalk app of "), Node.Arg("email"), Node.Text("?"))
     m["admin.usersRemoveDingTalkDesc"] = listOf(Node.Text("Orbit disconnects the DingTalk app this account connected and forgets its Client ID, Client Secret and owner. The app itself stays in DingTalk's developer console, and they can connect it again."))
-    m["admin.userFeedbackUpdates"] = listOf(Node.Text("Updates to "), Node.Arg("name"))
     m["admin.userFeedbackUpdatesNone"] = listOf(Node.Text("None yet."))
     m["admin.userFeedbackUpdateStatusAria"] = listOf(Node.Text("Status"))
-    m["admin.userFeedbackUpdateAria"] = listOf(Node.Text("Update to the sender"))
-    m["admin.userFeedbackUpdatePlaceholder"] = listOf(Node.Text("Write an update…"))
-    m["admin.userFeedbackUpdateHint"] = listOf(Node.Arg("name"), Node.Text(" sees every update."))
+    m["admin.userFeedbackUpdateAria"] = listOf(Node.Text("Reply to the sender"))
+    m["admin.userFeedbackUpdatePlaceholder"] = listOf(Node.Text("Reply to "), Node.Arg("name"), Node.Text("…"))
+    m["admin.userFeedbackUpdateHint"] = listOf(Node.Arg("name"), Node.Text(" sees it and can reply."))
     m["admin.userFeedbackStatusError"] = listOf(Node.Text("Couldn’t change the status"))
-    m["admin.userFeedbackSendUpdate"] = listOf(Node.Text("Send update"))
-    m["admin.userFeedbackUpdateSent"] = listOf(Node.Text("Update sent"))
+    m["admin.userFeedbackSendUpdate"] = listOf(Node.Text("Reply"))
+    m["admin.userFeedbackUpdateSent"] = listOf(Node.Text("Reply sent"))
     m["admin.userFeedbackUpdateError"] = listOf(Node.Text("Couldn’t send it"))
     m["admin.userFeedbackYourAgent"] = listOf(Node.Text("Your agent"))
-    m["admin.userFeedbackRead"] = listOf(Node.Text("Read"))
-    m["admin.userFeedbackUnread"] = listOf(Node.Text("Not read yet"))
-    m["admin.userFeedbackDeleteUpdate"] = listOf(Node.Text("Delete this update"))
+    m["admin.userFeedbackDeleteUpdate"] = listOf(Node.Text("Delete this message"))
     m["admin.userFeedbackDeleteUpdateBody"] = listOf(Node.Arg("name"), Node.Text(" no longer sees it. The status stays as it is."))
     m["admin.userFeedbackDeleteUpdateError"] = listOf(Node.Text("Couldn’t delete it"))
+    m["admin.userFeedbackDiscussion"] = listOf(Node.Text("Discussion"))
+    m["admin.userFeedbackSender"] = listOf(Node.Text("Sender"))
+    m["admin.userFeedbackFrom"] = listOf(Node.Text("from"))
+    m["admin.userFeedbackNewReply"] = listOf(Node.Text("New reply"))
+    m["admin.userFeedbackSeen"] = listOf(Node.Arg("name"), Node.Text(" has read up to here"))
+    m["admin.userFeedbackNotSeen"] = listOf(Node.Arg("name"), Node.Text(" hasn’t read it yet"))
 }
 
-internal val adminEn: Map<String, List<Node>> = buildMap(591) {
+internal val adminEn: Map<String, List<Node>> = buildMap(594) {
     putAdminEn0(this)
     putAdminEn1(this)
     putAdminEn2(this)
@@ -1806,25 +1812,28 @@ private fun putAdminZhHans5(m: MutableMap<String, List<Node>>) {
     m["admin.usersNoDingTalkApp"] = listOf(Node.Text("此账号未连接钉钉应用。"))
     m["admin.usersRemoveDingTalkTitle"] = listOf(Node.Text("要移除 "), Node.Arg("email"), Node.Text(" 的钉钉应用吗？"))
     m["admin.usersRemoveDingTalkDesc"] = listOf(Node.Text("Orbit 将断开此账号连接的钉钉应用，并清除其 Client ID、Client Secret 及所有者信息。该应用本身仍保留在钉钉开发者后台，之后仍可重新连接。"))
-    m["admin.userFeedbackUpdates"] = listOf(Node.Text("发给 "), Node.Arg("name"), Node.Text(" 的进展"))
     m["admin.userFeedbackUpdatesNone"] = listOf(Node.Text("还没有。"))
     m["admin.userFeedbackUpdateStatusAria"] = listOf(Node.Text("状态"))
-    m["admin.userFeedbackUpdateAria"] = listOf(Node.Text("发给提交人的进展"))
-    m["admin.userFeedbackUpdatePlaceholder"] = listOf(Node.Text("写一条进展…"))
-    m["admin.userFeedbackUpdateHint"] = listOf(Node.Arg("name"), Node.Text(" 会看到每条进展。"))
+    m["admin.userFeedbackUpdateAria"] = listOf(Node.Text("回复提交人"))
+    m["admin.userFeedbackUpdatePlaceholder"] = listOf(Node.Text("回复 "), Node.Arg("name"), Node.Text("…"))
+    m["admin.userFeedbackUpdateHint"] = listOf(Node.Arg("name"), Node.Text(" 会看到，也可以回复。"))
     m["admin.userFeedbackStatusError"] = listOf(Node.Text("状态修改失败"))
-    m["admin.userFeedbackSendUpdate"] = listOf(Node.Text("发送进展"))
-    m["admin.userFeedbackUpdateSent"] = listOf(Node.Text("进展已发送"))
+    m["admin.userFeedbackSendUpdate"] = listOf(Node.Text("回复"))
+    m["admin.userFeedbackUpdateSent"] = listOf(Node.Text("回复已发送"))
     m["admin.userFeedbackUpdateError"] = listOf(Node.Text("发送失败"))
     m["admin.userFeedbackYourAgent"] = listOf(Node.Text("你的智能体"))
-    m["admin.userFeedbackRead"] = listOf(Node.Text("已读"))
-    m["admin.userFeedbackUnread"] = listOf(Node.Text("未读"))
-    m["admin.userFeedbackDeleteUpdate"] = listOf(Node.Text("删除这条进展"))
+    m["admin.userFeedbackDeleteUpdate"] = listOf(Node.Text("删除这条消息"))
     m["admin.userFeedbackDeleteUpdateBody"] = listOf(Node.Arg("name"), Node.Text(" 将不再看到它。状态保持不变。"))
     m["admin.userFeedbackDeleteUpdateError"] = listOf(Node.Text("删除失败"))
+    m["admin.userFeedbackDiscussion"] = listOf(Node.Text("讨论"))
+    m["admin.userFeedbackSender"] = listOf(Node.Text("提交人"))
+    m["admin.userFeedbackFrom"] = listOf(Node.Text("来自"))
+    m["admin.userFeedbackNewReply"] = listOf(Node.Text("新回复"))
+    m["admin.userFeedbackSeen"] = listOf(Node.Arg("name"), Node.Text(" 看到这里"))
+    m["admin.userFeedbackNotSeen"] = listOf(Node.Arg("name"), Node.Text(" 还没看"))
 }
 
-internal val adminZhHans: Map<String, List<Node>> = buildMap(591) {
+internal val adminZhHans: Map<String, List<Node>> = buildMap(594) {
     putAdminZhHans0(this)
     putAdminZhHans1(this)
     putAdminZhHans2(this)

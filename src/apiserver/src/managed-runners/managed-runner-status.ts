@@ -8,7 +8,11 @@ import {
   type ManagedRunnerUpdate,
 } from '@orbit/shared';
 
-import { managedRunnerAccountDisabledReason, managedRunnerNotEligibleReason } from './managed-runner-eligibility';
+import {
+  managedRunnerAccountDisabledReason,
+  managedRunnerNotEligibleReason,
+  managedRunnerPlanNotStartedReason,
+} from './managed-runner-eligibility';
 import { managedRunnerDisabledReason } from './managed-runner-gate';
 import { MANAGED_RUNNER_UNSCHEDULABLE, pendingResize, sizeText, type ManagedRunnerSizeAmounts } from './managed-runner-size';
 import { managedFirstSessionProvider, type ManagedEngine, type ManagedSupplyRunner } from './managed-runner-supply';
@@ -28,6 +32,10 @@ export interface ManagedRunnerStatusInput {
   noMachineReason?: ManagedRunnerReason | null;
   /** An administrator disabled the owner's account (asked only while the switch is on). Absent: no. */
   ownerDisabled?: boolean;
+  /** The owner is a team without a paid period while billing limits are enforced. Absent: no. */
+  ownerPlanNotStarted?: boolean;
+  /** With it, whether the team had a plan before. */
+  ownerPlanEnded?: boolean;
   mapping: ManagedRunner | null;
   /** The runner row: its heartbeat (read with RUNNER_BEATS), and what its last heartbeat reported of its
    *  engines (absent: nothing yet). */
@@ -218,10 +226,16 @@ export function managedRunnerStatus(input: ManagedRunnerStatusInput): ManagedRun
   // A disabled account's managed runner is operated by nobody: no action is offered, and the account
   // is the reason given — before any stored cause, which is about the runner, not its owner.
   const disabled = enabled && input.ownerDisabled === true;
-  const operable = enabled && available && !disabled;
+  const unstarted = enabled && input.ownerPlanNotStarted === true;
+  const held = disabled || unstarted;
+  const operable = enabled && available && !held;
   const actions = { canEnsure: false, canWake: false, canSleep: false, canRetry: false, canDelete: false };
   const switchReason = !enabled ? managedRunnerDisabledReason() : !available ? managedRunnerUnavailableReason() : null;
-  const accountReason = disabled ? managedRunnerAccountDisabledReason() : null;
+  const accountReason = disabled
+    ? managedRunnerAccountDisabledReason()
+    : unstarted
+      ? managedRunnerPlanNotStartedReason(input.ownerPlanEnded)
+      : null;
 
   if (!mapping) {
     const refusal = input.eligible === false ? managedRunnerNotEligibleReason() : input.noMachineReason ?? null;
@@ -249,21 +263,21 @@ export function managedRunnerStatus(input: ManagedRunnerStatusInput): ManagedRun
   const reason = storedReason(mapping.lastError);
   const beat = runnerLastBeatAt(runner);
   const fresh = !!beat && now.getTime() - beat.getTime() <= input.heartbeatFreshMs;
-  const update = disabled ? undefined : managedRunnerUpdate(mapping, runner?.version, input.stopsInstances);
-  const resize = disabled || !input.standardSize ? undefined : managedRunnerResize(mapping, input.standardSize, input.resizeHold);
+  const update = held ? undefined : managedRunnerUpdate(mapping, runner?.version, input.stopsInstances);
+  const resize = held || !input.standardSize ? undefined : managedRunnerResize(mapping, input.standardSize, input.resizeHold);
   return {
     contractVersion: MANAGED_RUNNER_CONTRACT_VERSION,
     enabled,
     revision: mapping.revision,
     // An instance no machine has room for is waiting for capacity, as one the budget refused is.
-    managementState: !disabled && managedRunnerRoomWait(mapping) ? 'WAITING_CAPACITY' : mapping.managementState,
+    managementState: !held && managedRunnerRoomWait(mapping) ? 'WAITING_CAPACITY' : mapping.managementState,
     desiredState: mapping.desiredState,
     runnerId: mapping.runnerId,
     // Always null since 0930: a managed runner has no default workspace. Kept for clients that still read it.
     workspaceId: null,
     heartbeatStatus: runner?.status ?? null,
     lastHeartbeatAt: beat?.toISOString() ?? null,
-    usable: mapping.managementState === 'READY' && fresh && runner?.status !== 'OFFLINE' && !disabled,
+    usable: mapping.managementState === 'READY' && fresh && runner?.status !== 'OFFLINE' && !held,
     // With no environment to act in, a stored cause is not what holds it: nothing is retried or started
     // until an operator fixes the environment (managed-runner-demand.ts queues nothing for it either).
     reason: accountReason ?? switchReason ?? reason,

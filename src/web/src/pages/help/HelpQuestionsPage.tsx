@@ -11,7 +11,7 @@ import { routeId } from '../../lib/idCodec';
 import { englishTranslator, useLocale, type Translator } from '../../lib/locale';
 import { useDocumentTitle } from './useDocumentTitle';
 
-const OUTCOME_KEY: Record<
+export const OUTCOME_KEY: Record<
   HelpAskOutcome,
   'common.helpOutcomeAnswered' | 'common.helpOutcomeWorking' | 'common.helpOutcomeFailed' | 'common.helpOutcomeWithAdmin'
 > = {

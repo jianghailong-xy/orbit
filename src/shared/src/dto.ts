@@ -1834,6 +1834,9 @@ export interface SessionLiveState {
    *  session branches), so the status bar's "Merge to…" dropdown can offer targets besides
    *  main. Absent from older runners (the dropdown then offers only the auto-detected default). */
   mergeTargets?: string[];
+  /** The branch a merge that names no target goes into here: main, else master. Lets the server tell which branch such
+   *  a merge would move before it hands one out. Absent when the repo has neither, and from older runners. */
+  defaultMergeTarget?: string;
   /** Whether the branch tip is already an ancestor of the repo's default merge target (main,
    *  else master) — i.e. the work already landed there. Drives the bar's "✓ In main" chip in
    *  place of a redundant Merge button. Always sent (false when not), so the server can clear a
@@ -3435,6 +3438,10 @@ export interface MergeCommand {
    *  verified one carry no test evidence. Absent for work that is not under convergence
    *  management, which is almost every merge; the tip is then whatever the branch says. */
   requiredSourceSha?: string;
+  /** The commit of `branch` to merge instead of its tip: the one a merge that waited its turn was queued with. Later
+   *  commits stay on the branch, and a commit that is not on it is refused. Sent only to a runner that declared
+   *  `merge-pinned-commit/v1`; any other is sent it as `requiredSourceSha`, and so merges it only while it is the tip. */
+  pinnedSourceSha?: string;
   recoveryAction?: import('./mergeRecovery').MergeRecoveryAction;
   recovery?: import('./mergeRecovery').MergeRecovery;
   check?: { command: string; timeoutSeconds: number };
@@ -5183,6 +5190,8 @@ export interface TurnCompleteRequest {
   branchCommits?: BranchCommit[] | null;
   /** The worktree's actual current HEAD branch (see SessionLiveState.worktreeBranch). */
   worktreeBranch?: string;
+  /** See SessionLiveState.defaultMergeTarget. */
+  defaultMergeTarget?: string;
   /** SESSION_RELEASE_V1, declared in the body: how a runner on the runner link declares it per request, since the link
    *  carries no request header. The same declaration as the capabilities header. */
   releaseProtocol?: string;
@@ -5370,6 +5379,8 @@ export interface RunFinalizeRequest extends SessionMoveReport {
   /** The repo's candidate merge-target branches at completion (see SessionLiveState.mergeTargets),
    *  so the ended session's "Merge to…" dropdown is populated. */
   mergeTargets?: string[];
+  /** See SessionLiveState.defaultMergeTarget. */
+  defaultMergeTarget?: string;
   /** The worktree's actual HEAD branch at completion (see SessionLiveState.worktreeBranch); lets
    *  the server flag / offer "Adopt" for a session that finished on an in-worktree checkout -b branch. */
   worktreeBranch?: string;
@@ -6182,7 +6193,11 @@ export type SandboxStopReason =
   /** A wake the cluster had no room for (SANDBOX_NO_CAPACITY): stopped again, its storage kept. */
   | 'NO_CAPACITY'
   /** The account's owner turned sandboxes off in Settings (the preference `sandboxesEnabled`). */
-  | 'TURNED_OFF_IN_SETTINGS';
+  | 'TURNED_OFF_IN_SETTINGS'
+  /** The account ran out of core-hours (or overage balance / spend cap) while the sandbox was running. */
+  | 'PLAN_LIMIT'
+  /** The team's paid period ended, or billing was turned on before a plan started. */
+  | 'PLAN_NOT_STARTED';
 
 /** Why a sandbox's storage was deleted (§6). */
 export type SandboxPurgeReason =
@@ -6304,7 +6319,12 @@ export interface SandboxView {
   stoppedAt?: string | null;
   /** When it was asked for: the create call, or the latest wake call. Absent on apiservers from before it. */
   requestedAt?: string;
+  /** On a receipt that says QUEUED, and on every read of one with `hold`: why it waits. */
   message?: string;
+  /** While QUEUED and waiting for no room: which of its account's or member's allowances holds it. It has no position then. */
+  hold?: 'RUNNING' | 'CORE_HOURS' | 'BALANCE_EMPTY' | 'SPEND_CAP' | 'MEMBER_CAP' | 'PLAN_NOT_STARTED';
+  /** With `hold` or `stopReason` PLAN_NOT_STARTED, when the team had a plan before and it had ended. */
+  planEnded?: true;
   /** Exposed preview routes on this sandbox, present when previews are enabled on the server. */
   previews?: SandboxPreviewView[];
   /** Its session was deliberately ended, so its owner cannot start its preview again (409 SANDBOX_SESSION_ENDED) until
@@ -6360,6 +6380,8 @@ export interface SandboxEventView {
   detail: string | null;
   queueOutcome?: SandboxQueueOutcome | null;
   waitedMs?: number | null;
+  /** On a `STOPPED` line for PLAN_NOT_STARTED, when the team had a plan before and it had ended. */
+  planEnded?: true;
 }
 
 /** One sandbox's core-hours in a month, or over all its runs. */
@@ -7039,6 +7061,10 @@ export interface ProjectLandingCandidateDto {
   candidatePatchDigest?: string | null;
   /** True when a durable owner approval carried automatically from an ancestor candidate (2377). */
   approvalCarried?: boolean;
+  /** This landing's request or hold on its target branch. Missing when there is none, where holds are off, and from an older server. */
+  hold?: import('./landing-hold').LandingHoldDto;
+  /** True when the reader may hold the target branch for this landing now. Missing otherwise. */
+  canHold?: boolean;
 }
 
 /** Body of `POST /projects/:id/landings/:candidateId/approve` (owner-interactive CAS, §9.3, §10.3). */

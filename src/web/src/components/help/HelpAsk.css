@@ -228,11 +228,26 @@
 .guide-feedback-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .guide-feedback-name { min-width: 0; color: var(--text-1); font-size: 14px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 .guide-feedback-kind { display: block; color: var(--text-3); font-size: 12px; font-weight: 400; }
-.guide-feedback-updates { display: flex; flex-direction: column; gap: 10px; }
-.guide-feedback-update { position: relative; padding-left: 16px; color: var(--text-1); font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
-.guide-feedback-update::before, .guide-feedback-dot { content: ''; position: absolute; top: 6px; left: 0; width: 7px; height: 7px; border-radius: 50%; background: var(--border); }
-.guide-feedback-dot { background: var(--error); }
-.guide-feedback-update:not(:last-child)::after { content: ''; position: absolute; top: 17px; bottom: -13px; left: 3px; width: 1px; background: var(--border-subtle); }
+.guide-feedback-thread { align-items: stretch; gap: 10px; }
+.guide-feedback-thread::before { display: none; }
+.guide-feedback-thread > .guide-card-link { align-self: flex-start; }
+.guide-feedback-thread .feedback-said-head { padding: 3px 10px; font-size: 12px; }
+.guide-feedback-thread .feedback-said-head b { font-size: 12.5px; }
+.guide-feedback-thread .feedback-said-words { padding: 7px 10px; font-size: 13px; line-height: 1.5; }
+.guide-feedback-thread .feedback-event { padding-left: 18px; font-size: 12px; }
+.guide-feedback-thread .feedback-event::before { left: 0; }
+.guide-feedback-reply { display: flex; flex-direction: column; gap: 6px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-base); }
+.guide-feedback-reply[data-open] { padding-bottom: 8px; }
+.guide-feedback-reply:focus-within { border-color: var(--brand); }
+.guide-feedback-reply textarea { display: block; width: 100%; box-sizing: border-box; padding: 0; border: 0; outline: 0; background: none; color: var(--text-1); font: inherit; font-size: 13px; line-height: 1.5; resize: none; }
+.guide-feedback-reply textarea::placeholder { color: var(--text-3); }
+.guide-feedback-reply-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--text-3); font-size: 12px; }
+.guide-reply-note { color: var(--text-1); font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.guide-reply-sent { color: var(--success); }
+.guide-reply-choices { display: flex; flex-direction: column; gap: 8px; color: var(--text-2); font-size: 12px; }
+.guide-reply-choices button { padding: 8px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-base); color: var(--text-1); font: inherit; font-size: 13px; line-height: 1.4; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.guide-reply-choices button:hover { background: var(--bg-hover); }
+.guide-reply-choices small { display: block; color: var(--text-3); font-size: 12px; }
 .guide-feedback-when { display: flex; justify-content: space-between; gap: 8px; margin: 2px -12px 0; padding: 8px 12px 0; border-top: 1px solid var(--border-subtle); color: var(--text-3); font-size: 12px; }
 .guide-feedback-earlier { display: flex; justify-content: space-between; gap: 8px; padding: 8px 12px; border: 1px dashed var(--border); border-radius: 10px; color: var(--text-3); font-size: 12px; }
 .guide-feedback-error { padding: 8px 10px; border-radius: 8px; background: var(--warning-bg); color: var(--warning); font-size: 12px; line-height: 1.4; }

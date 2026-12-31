@@ -640,5 +640,40 @@ test('workspace selection at POST /sessions on PostgreSQL', { skip: !url, timeou
     await db.workspaceMachine.update({ where: { id: m1.id }, data: { gitRemotes: {} } });
     await run(m2.id);
   });
+  // A folder holding several repositories, in a project bound to the one its workspace's old Repository URL named:
+  // that binding is read as none (LIVE_BINDING_WHERE), so its tasks start in the folder.
+  await t.test('a project whose folder is not a git repository starts its tasks there, whatever it was bound to', async () => {
+    const r = await runner('ParentFolder');
+    const ws = await db.workspace.create({ data: { ownerId, runnerId: r.id, name: 'ParentFolder' } });
+    const machine = await attach(ws.id, r.id, 0);
+    const probed = { workDirExists: true, workDirIsGit: false };
+    await db.workspaceMachine.update({ where: { id: machine.id }, data: probed });
+    await db.workspace.update({ where: { id: ws.id }, data: probed });
+    const project = await db.project.create({ data: {
+      ownerId, title: 'Parent Folder Project', status: 'OPEN', coordinatorWorkspaceId: ws.id,
+    } });
+    const codebase = await db.projectCodebase.create({ data: {
+      ownerId, projectId: project.id, canonicalRepoUrl: 'https://github.com/acme/docs',
+      remoteName: 'origin', refAuthority: 'REMOTE', upstreamRef: 'refs/heads/main', integrationRef: 'refs/heads/main',
+    } });
+    const execute = async () => {
+      const task = await db.task.create({ data: {
+        ownerId, creatorType: 'USER', creatorId: ownerId, completionCriterion: 'EVIDENCE_JUDGMENT',
+        projectId: project.id, assigneeId: ws.id, title: 'Parent folder ' + randomUUID(), engine: 'codex',
+      } });
+      const reply = await call(selected, 'POST', '/api/tasks/' + uuidToBase62(task.id) + '/execute', login, {});
+      return { reply, session: await db.session.findFirst({ where: { taskId: task.id } }) };
+    };
+    const started = await execute();
+    assert.ok(started.reply.status === 200 || started.reply.status === 201, started.reply.text);
+    assert.equal(started.session?.workspaceMachineId, machine.id);
+    assert.equal(started.session?.sourceState, 'UNBOUND');
+
+    // A line that started did so from a real checkout: the binding counts, and this folder still cannot supply it.
+    await db.projectCodebase.update({ where: { id: codebase.id }, data: { integrationStartedAt: new Date() } });
+    const refused = await execute();
+    assert.equal(refused.reply.json.code, 'SOURCE_WORK_DIR_NOT_GIT', refused.reply.text);
+    assert.equal(refused.session, null);
+  });
 
 });

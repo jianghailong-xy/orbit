@@ -70,6 +70,14 @@ func TestProjectLandingCLICommandsCallTheRunnerRoutesAsTheSession(t *testing.T) 
 			method: http.MethodPost, path: "/api/runner/projects/proj-1/landings/candidates",
 			body: map[string]interface{}{"commits": []interface{}{map[string]interface{}{"sha": strings.Repeat("a", 40), "taskId": "t1"}}},
 		},
+		{
+			args:   []string{"landing-hold-request", "proj-1", "--candidate-id", "cand-1"},
+			method: http.MethodPost, path: "/api/runner/projects/proj-1/landings/cand-1/hold/request",
+		},
+		{
+			args:   []string{"landing-hold-release", "hold-1"},
+			method: http.MethodPost, path: "/api/runner/landing-holds/hold-1/release",
+		},
 	} {
 		before := len(*seen)
 		var out bytes.Buffer
@@ -116,6 +124,8 @@ func TestProjectLandingCLISessionCommandsRefuseWithoutASession(t *testing.T) {
 		{"landings", "proj-1"},
 		{"landing-propose", "proj-1", "--policy-text", "x", "--reason", "y"},
 		{"landing-submit", "proj-1", "--task-ids", "t1"},
+		{"landing-hold-request", "proj-1", "--candidate-id", "cand-1"},
+		{"landing-hold-release", "hold-1"},
 	} {
 		err := cmdProjectCLI(args, strings.NewReader(""), &bytes.Buffer{})
 		if err == nil || !strings.Contains(err.Error(), "ORBIT_SESSION_ID") {
@@ -128,6 +138,8 @@ func TestProjectLandingCLISessionCommandsRefuseWithoutASession(t *testing.T) {
 		{"landing-propose", "proj-1", "--policy-text", "x", "--reason", "y", "--authority", "SOMETIMES"},
 		{"landing-submit", "proj-1"},
 		{"landing-submit", "proj-1", "--commits", "{"},
+		{"landing-hold-request", "proj-1"},
+		{"landing-hold-release"},
 	} {
 		if err := cmdProjectCLI(args, strings.NewReader(""), &bytes.Buffer{}); err == nil {
 			t.Errorf("%v was accepted", args)

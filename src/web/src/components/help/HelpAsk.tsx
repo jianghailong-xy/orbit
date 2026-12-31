@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { CheckOutlined, CloseOutlined, EditOutlined, FileTextOutlined, RightOutlined } from '@ant-design/icons';
-import { HELP_ASK_IMAGES, guideObjectLabel, type GuideActionCard, type GuideCheck, type GuideFeedbackCard, type HelpAskPage } from '@orbit/shared';
+import { HELP_ASK_IMAGES, guideObjectLabel, type GuideActionCard, type GuideCheck, type GuideFeedbackCard, type GuideReplyCard, type HelpAskPage } from '@orbit/shared';
 import Markdown from '../Markdown';
 import { fetchOwnAttachmentObjectUrl, uploadOwnAttachment } from '../../api';
 import { AttachmentImage, AttachmentResolverContext } from '../Transcript';
@@ -27,6 +27,7 @@ import {
   helpAskQuery,
   parseAnswer,
   parseDraft,
+  replyUnder,
   suggestedQuestions,
   type AskExchange,
   type AskSource,
@@ -45,6 +46,7 @@ import { useToast } from '../../lib/toast';
 import { GuideActionView, GuideCommandCard } from './GuideActions';
 import { GuideCheckOfferCard, GuideCheckView } from './GuideChecks';
 import { GuideFeedbackView } from './GuideFeedback';
+import { GuideReplyView } from './GuideReply';
 import './HelpAsk.css';
 
 type ComposerSelection = { start: number; end: number; direction: 'forward' | 'backward' | 'none' };
@@ -409,6 +411,8 @@ export function AskConversation({
             action={actionUnder(data?.actions ?? [], ex)}
             feedback={feedbackUnder(data?.feedback ?? [], ex)}
             lastFeedbackId={data?.feedback?.at(-1)?.id}
+            reply={replyUnder(data?.replies ?? [], ex)}
+            lastReplyId={data?.replies?.at(-1)?.id}
             pageLabel={data?.page?.label ?? null}
             onOpenArticle={onOpenArticle}
             unknownCause={!!data?.failure && !data.failure.failureKind && i === 0}
@@ -461,6 +465,8 @@ function Exchange({
   action,
   feedback,
   lastFeedbackId,
+  reply,
+  lastReplyId,
   pageLabel,
   unknownCause,
   onOpenArticle,
@@ -480,6 +486,10 @@ function Exchange({
   feedback: GuideFeedbackCard | null;
   /** The conversation's newest Send feedback card. */
   lastFeedbackId: string | undefined;
+  /** The reply to a report this answer drafted. */
+  reply: GuideReplyCard | null;
+  /** The conversation's newest drafted reply. */
+  lastReplyId: string | undefined;
   /** What the page this Ask was opened from is called, for the card to name. */
   pageLabel: string | null;
   unknownCause: boolean;
@@ -491,7 +501,7 @@ function Exchange({
   const { vote: verdict, choose: setVerdict } = useHelpVote('answer', askAnswerId(askId, exchange.index));
   const text = exchange.answer;
   const parsed = useMemo(() => (draft ? parseDraft(draft) : parseAnswer(text)), [draft, text]);
-  const sentReport = feedback?.state === 'sent';
+  const sentReport = feedback?.state === 'sent' || reply?.state === 'sent';
   return (
     <div className="help-ask-exchange">
       <div className="help-ask-question">
@@ -517,6 +527,7 @@ function Exchange({
       {exchange.card?.kind === 'copy-command' && <GuideCommandCard card={exchange.card} />}
       {action && <GuideActionView askId={askId} action={action} />}
       {feedback && <GuideFeedbackView key={feedback.id} askId={askId} card={feedback} pageLabel={pageLabel} superseded={feedback.id !== lastFeedbackId} />}
+      {reply && <GuideReplyView key={reply.id} askId={askId} card={reply} superseded={reply.id !== lastReplyId} />}
       {/* Under a sent report it would read as "is the bug fixed?". */}
       {last && !working && text && !sentReport && (
         <div className="help-ask-verdict">

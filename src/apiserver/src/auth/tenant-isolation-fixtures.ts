@@ -105,6 +105,7 @@ export async function takeSingletonSweeps(sql: Client, db: PrismaClient): Promis
 /**
  * A census server's environment with Orbit Cloud's sandboxes, services and browsers on, which there is no cluster for: the guards
  * that answer 404 while a switch is off let every request through, and what would change a sandbox or service is refused 409.
+ * The guard of an account's plan lets its requests through too; nothing else reads billing as on.
  */
 export function switchedOn(dir: string): { NODE_OPTIONS: string } {
   const preload = path.join(dir, 'switches-on.cjs');
@@ -112,6 +113,7 @@ export function switchedOn(dir: string): { NODE_OPTIONS: string } {
 const built = ${JSON.stringify(path.resolve(__dirname, '..', 'managed-runners'))};
 const { ConflictException } = require(${JSON.stringify(require.resolve('@nestjs/common'))});
 require(built + '/browser-state.js').ManagedRunnerBrowserEnabledGuard.prototype.canActivate = () => true;
+require(${JSON.stringify(path.resolve(__dirname, '..', 'accounts', 'billing-switch.js'))}).BillingEnabledGuard.prototype.canActivate = () => true;
 const { SandboxControl } = require(built + '/sandbox-control.js');
 const { ServiceControl } = require(built + '/service-control.js');
 const refuse = async () => { throw new ConflictException('the census runs no sandbox'); };
@@ -892,6 +894,7 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
     const userFeedbackId = randomUUID();
     const userFeedbackImageId = randomUUID();
     const userFeedbackUpdateId = randomUUID();
+    const userFeedbackReplyId = randomUUID();
     await db.attachment.create({ data: { id: userFeedbackImageId, ownerId: adminSubject.userId, mimeType: 'image/png', sizeBytes: 6, data: Buffer.from('census') } });
     await db.helpAskConversation.create({
       data: {
@@ -899,7 +902,7 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
         feedback: {
           create: {
             id: userFeedbackId, ownerId: adminSubject.userId, kind: 'bug', title: 'census', report: 'census', description: 'census',
-            attachmentIds: [userFeedbackImageId], sentAt: new Date(), updates: { create: { id: userFeedbackUpdateId, note: 'census' } },
+            attachmentIds: [userFeedbackImageId], sentAt: new Date(), updates: { create: [{ id: userFeedbackUpdateId, note: 'census' }, { id: userFeedbackReplyId, note: 'census', fromSender: true }] },
           },
         },
       },
@@ -1108,6 +1111,7 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
       adminSubjectTokenId,
       userFeedbackId,
       userFeedbackUpdateId,
+      userFeedbackReplyId,
       userFeedbackImageId,
       adminProviderId: await adminProvider(`${name}-admin-provider`),
       driveFolderId: driveFolder.id,
@@ -1202,6 +1206,11 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
       candidateId, ownerId, candidateCommitSha: 'a'.repeat(40), candidateTreeSha: 'b'.repeat(40), riskLevel: 'LOW', rationale: `${work} plan`,
     } }));
     const planStepId = await id(db.projectLandingPlanStep.create({ data: { planId, candidateId, ownerId, kind: 'AGENT_CHECK', name: work, why: 'census', spec: {} } }));
+    const holdId = await id(db.landingHold.create({ data: {
+      ownerId, repoKey: 'https://git.invalid/census', branchRef: 'refs/heads/main', projectId: made.projectId, rootCandidateId: candidateId, candidateId,
+      state: 'REQUESTED', requestedAt: now,
+      requestFacts: { checkMinutes: null, movesDuringChecks: 0, movesLast24Hours: 0, defaultLimitMinutes: 180, maxLimitMinutes: 180 },
+    } }));
     // Asked in a session of its own, as the CHANGE above is, and for its reason.
     const askingId = await session(ownerId, made.workspaceId, made.runnerId, `${work} asking session`, who.userId);
     const askRequestId = await id(db.ownerRequest.create({ data: {
@@ -1273,7 +1282,7 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
       stoppingRunnerId: stoppingId,
       doubtedEntryId,
       rows: {
-        conditionId, scheduleRunId, scheduleRequestId, scheduleDraftId, candidateId, planStepId, askRequestId, secretGrantId, secretRequestId,
+        conditionId, scheduleRunId, scheduleRequestId, scheduleDraftId, candidateId, planStepId, holdId, askRequestId, secretGrantId, secretRequestId,
         matchDeliveryId, sandboxId,
       },
     };

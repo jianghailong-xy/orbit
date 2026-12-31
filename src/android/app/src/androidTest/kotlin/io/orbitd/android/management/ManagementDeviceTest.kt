@@ -821,7 +821,7 @@ class ManagementDeviceTest {
                 val row = "4 / 4 running · Fixture workspace checkout stuck in a rebase +1"
                 compose.onNodeWithText(row).performScrollTo()
                 compose.waitForIdle()
-                compose.onAllNodesWithText("4 / 4 running · 1 of 3 signed in").assertCountEquals(0)
+                compose.onAllNodesWithText("4 / 4 running · 1 of 3 engines signed in").assertCountEquals(0)
                 compose.onAllNodesWithText("⚠", substring = true).assertCountEquals(0)
                 capture("machines-list-quiet-attention")
             } finally {
