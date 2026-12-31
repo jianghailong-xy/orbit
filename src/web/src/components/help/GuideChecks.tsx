@@ -4,6 +4,7 @@ import type { GuideCheck, GuideCheckOffer, GuideCheckResult, GuideProbeItem } fr
 import { collectGuideChecks, discardGuideChecks, guideFactLines, helpAskQuery, sendGuideChecks } from '../../lib/help/helpAsk';
 import { useLocale, type Translator } from '../../lib/locale';
 import { useToast } from '../../lib/toast';
+import { clockTime } from './clockTime';
 
 // The guide's machine checks in its panel (docs/mocks/guide-in-ask board 02 ③; docs/guide-in-ask-design.md §4.4, §6):
 // the offer the person ticks and collects from, then what the machine collected, which they read before sending it.
@@ -88,7 +89,7 @@ export function GuideCheckOfferCard({ askId, offer }: { askId: string; offer: Gu
   );
 }
 
-const clock = (iso: string | null, locale: string) => (iso ? new Date(iso).toLocaleTimeString(locale, { hour: locale === 'en' ? 'numeric' : '2-digit', minute: '2-digit' }) : '');
+const clock = (iso: string | null, locale: string) => (iso ? new Date(iso).toLocaleTimeString(locale, clockTime(locale)) : '');
 
 /** One collected check: its name, the line that says most, and the whole of it under View. */
 function CollectedCheck({ result }: { result: GuideCheckResult }) {
