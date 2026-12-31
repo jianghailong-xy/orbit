@@ -80,7 +80,7 @@ export const ROUTE_WORDS: ReadonlySet<string> = new Set([
   'a', 'access-tokens', 'account', 'activity', 'admin', 'agents', 'appearance', 'apps', 'audit-log', 'az', 'browse', 'browser', 'c',
   'change', 'cli-login', 'connect-group', 'd', 'delete-account', 'delete-data', 'dingtalk', 'documents', 'download', 'drive', 'e', 'email', 'enroll',
   'feishu', 'files', 'following', 'g', 'general', 'get-started', 'github', 'guide', 'help', 'help-feedback', 'infrastructure',
-  'integrations', 'invite', 'keys', 'lists', 'login', 'machines', 'managed', 'members', 'model-tiers', 'new', 'notifications', 'open',
+  'integrations', 'invite', 'join', 'keys', 'lists', 'login', 'machines', 'managed', 'members', 'model-tiers', 'new', 'notifications', 'open',
   'plan', 'pools', 'preview', 'privacy', 'profile', 'projects', 'providers', 'questions', 'register', 'review',
   'routing', 'routing-report', 'run', 'runners', 's', 'sandboxes', 'scheduled', 'secrets', 'sessions',
   'settings', 'setup', 'shared-links', 'sign-in', 'storage', 't', 'tasks', 'team', 'team-invite', 'teams', 'tiers', 'trash', 'usage', 'user-feedback', 'visibility', 'waiting',
