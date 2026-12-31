@@ -411,6 +411,9 @@ extension Font {
     /// fixed-container glyph like the jump disc's.
     static let orbitTileGlyph: Font = .system(size: 26)
 
+    /// The count over a landing screenshot thumbnail when more pictures follow.
+    static let orbitLandingScreenshotOverflow: Font = .system(size: 18, weight: .semibold)
+
     /// The arrow in the composer's 32pt send disc (macOS and iOS; web `.composer-send`), a fixed-container glyph like the
     /// jump disc's.
     static let orbitSendGlyph: Font = .system(size: 15, weight: .semibold)

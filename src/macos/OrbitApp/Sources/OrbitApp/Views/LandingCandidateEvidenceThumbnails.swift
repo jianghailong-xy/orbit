@@ -159,7 +159,7 @@ struct LandingEvidenceThumbnailGrid: View {
     private func overflowShade(_ extra: Int) -> some View {
         if extra > 0 {
             Color.black.opacity(0.5)
-                .overlay { Text("+\(extra)").font(.headline.weight(.semibold)).foregroundStyle(.white) }
+                .overlay { Text("+\(extra)").font(.orbitLandingScreenshotOverflow).foregroundStyle(.white) }
                 .allowsHitTesting(false)
         }
     }
@@ -295,15 +295,21 @@ struct LandingEvidenceConclusion: View {
         #else
         let touchHeight: CGFloat = 24
         #endif
-        return Button { expanded.toggle() } label: {
-            Text(label)
-                .font(.orbitLabel.weight(.semibold))
-                .foregroundStyle(placement == .row ? Color.accentColor : .white)
-                .fixedSize()
-                .frame(minHeight: touchHeight, alignment: .topLeading)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(name.map { l10n.t(key, ["check": .text($0)]) } ?? label)
+        let title = Text(label)
+            .font(.orbitLabel.weight(.semibold))
+            .foregroundStyle(placement == .row ? Color.accentColor : .white)
+            .fixedSize()
+        // Center the hit area on the title. The conclusion and the row's padding
+        // give it room on both sides without changing the row or caption height.
+        return title.hidden().accessibilityHidden(true)
+            .overlay {
+                Button { expanded.toggle() } label: {
+                    title
+                        .frame(minHeight: touchHeight)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(name.map { l10n.t(key, ["check": .text($0)]) } ?? label)
+            }
     }
 }
