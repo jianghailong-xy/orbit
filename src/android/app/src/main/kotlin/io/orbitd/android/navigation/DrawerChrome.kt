@@ -285,15 +285,15 @@ fun DrawerPanel(header: @Composable () -> Unit, actions: @Composable () -> Unit,
 
 private val HEADER_HEIGHT = 66.dp
 
-/** iOS `drawerHeader`: the account the app is in, its row the way to the others, and the search disc. The title until the accounts are read. */
+/** iOS `drawerHeader`: the title and the search disc, with the account the app is in between them for somebody in a team ([account] is
+ * null for anybody else). */
 @Composable
 fun DrawerHeader(account: AccountSummary?, onSearch: () -> Unit) {
     val l10n = LocalOrbitL10n.current
-    Row(Modifier.fillMaxWidth().height(HEADER_HEIGHT).padding(start = if (account == null) DrawerMetrics.textLeading else DrawerMetrics.hInset,
-        end = DrawerMetrics.hInset, top = 8.dp, bottom = 4.dp),
+    Row(Modifier.fillMaxWidth().height(HEADER_HEIGHT).padding(start = DrawerMetrics.textLeading, end = DrawerMetrics.hInset, top = 14.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        if (account == null) Text("Orbit", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold))
-        else AccountSwitchRow(account, Modifier.weight(1f).padding(end = 10.dp))
+        Text("Orbit", style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold))
+        Box(Modifier.weight(1f).padding(end = 10.dp)) { account?.let { AccountSwitchRow(it) } }
         DrawerDisc(R.drawable.ic_search, l10n.t(Common.searchSessions), raised = false, onClick = onSearch)
     }
 }

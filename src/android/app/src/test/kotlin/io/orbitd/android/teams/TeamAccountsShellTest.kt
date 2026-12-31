@@ -71,7 +71,14 @@ class TeamAccountsShellTest {
         compose.onAllNodesWithTag("work-scope").assertCountEquals(0)
         openDrawer()
         compose.onAllNodesWithTag("team-color-line").assertCountEquals(0)
-        compose.onNodeWithTag("account-row", useUnmergedTree = true).assertExists()
+        compose.onAllNodesWithTag("account-row", useUnmergedTree = true).assertCountEquals(0)
+        // Create a team is in Settings instead, and Cancel goes back there.
+        compose.onNodeWithTag("drawer:settings").performClick()
+        await { exists(hasText("Create a team") and hasClickAction()) }
+        compose.onNode(hasText("Create a team") and hasClickAction()).performScrollTo().performClick()
+        await { exists(hasTestTag("team-name")) }
+        compose.onNodeWithText("Cancel").performClick()
+        await { !exists(hasTestTag("account-switcher")) }
     }
 
     /** Nor on a task's page: its run still waits for them, in the words it always had. */

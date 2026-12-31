@@ -1,7 +1,7 @@
 import SwiftUI
 import OrbitKit
 
-// The account a person is in, as every page shows it: the row at the top of a phone's or an iPad's drawer with the team's
+// The account a person is in, as every page shows it: the small row by the title of a phone's or an iPad's drawer with the team's
 // colour over it and the accounts it opens (on the Mac both are the sidebar's foot, `AccountFooter`), and the chip a page's
 // header carries (docs/mocks/team-accounts, boards 1 to 3).
 
@@ -133,16 +133,14 @@ struct TeamColorLine: View {
 }
 
 #if os(iOS)
-/// The row at the top of the drawer: whose account this is, and the way to the others. Somebody in
-/// no team sees their name in it, and finds Create a team under it.
+/// Beside the drawer's title: whose account this is, and the way to the others. Nothing for somebody in no team, whose
+/// drawer is as it was before there were teams; they find Create a team in Settings.
 struct AccountSwitchRow: View {
     @Environment(AppModel.self) private var model
-    /// A phone's drawer draws it as a card (board ⑪); an iPad's column as a row of its own.
-    var card = false
 
     var body: some View {
         let accounts = model.accounts
-        if let account = accounts.current {
+        if accounts.several, let account = accounts.current {
             @Bindable var state = accounts
             Button { state.switching = true } label: { label(account, waiting: accounts.waitingElsewhere > 0) }
                 .buttonStyle(.plain)
@@ -150,36 +148,21 @@ struct AccountSwitchRow: View {
                 .accessibilityHint(accounts.waitingElsewhere > 0 ? "Something is waiting on you in another account" : "")
                 .accessibilityIdentifier("account-row")
                 .popover(isPresented: $state.switching, arrowEdge: .top) { AccountSwitcher() }
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
     private func label(_ account: AccountSummary, waiting: Bool) -> some View {
-        HStack(spacing: 10) {
-            AccountMark(account: account, size: 32)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(account.name).font(.orbitControl.weight(.semibold)).foregroundStyle(.primary)
-                if model.accounts.several {
-                    Text(account.isTeam ? TeamAccounts.subtitle(account) : "Personal")
-                        .font(.orbitLabel).foregroundStyle(.secondary)
-                }
-            }
-            .lineLimit(1)
-            Spacer(minLength: 4)
-            if waiting { dot }
+        HStack(spacing: 6) {
+            AccountMark(account: account, size: 20)
+            Text(account.name).font(.orbitSubtext).foregroundStyle(.secondary).lineLimit(1)
             Image(systemName: "chevron.down").font(.orbitMeta.weight(.semibold)).foregroundStyle(.tertiary)
+            if waiting { Circle().fill(.orange).frame(width: 7, height: 7) }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, card ? 9 : 5)
-        .background(card ? Color(uiColor: .secondarySystemGroupedBackground) : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay {
-            if card {
-                RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.secondary.opacity(0.2), lineWidth: 1)
-            }
-        }
+        .padding(.horizontal, 12)
+        .frame(minHeight: 44)
         .contentShape(Rectangle())
     }
-
-    private var dot: some View { Circle().fill(.orange).frame(width: 8, height: 8) }
 }
 
 /// Every account with what waits on the person in each: a sheet from the bottom of a phone, a popover on the row
@@ -207,7 +190,8 @@ struct AccountSwitcher: View {
     @ViewBuilder private var content: some View {
         switch page {
         case .accounts: ScrollView { list }
-        case .create: CreateTeamForm { page = .accounts }
+        // Somebody in no team came from Settings for this alone: there is no list to go back to.
+        case .create: CreateTeamForm { if model.accounts.several { page = .accounts } else { dismiss() } }
         case .waiting: WaitingOnYouView(back: { page = .accounts })
         }
     }

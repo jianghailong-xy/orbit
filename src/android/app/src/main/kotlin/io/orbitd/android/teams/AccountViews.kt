@@ -70,7 +70,7 @@ import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
-// The account a person is in, as every page shows it: the row at the top of the drawer with the team's colour over it, the accounts it
+// The account a person is in, as every page shows it: the small row by the drawer's title with the team's colour over it, the accounts it
 // opens, and the chip a page's header carries (docs/mocks/team-accounts, boards 1 to 3; iOS AccountViews.swift).
 
 private fun rgb(value: Int) = Color(0xFF000000.toInt() or value)
@@ -163,33 +163,24 @@ fun TeamColorLine(modifier: Modifier = Modifier) {
     LocalAccounts.current.team?.let { Box(modifier.fillMaxWidth().height(3.dp).background(teamColor(it.name)).testTag("team-color-line")) }
 }
 
-/** The card at the top of the drawer: whose account this is, and the way to the others. Somebody in no team sees their name in it, and
- * finds Create a team under it. */
+/** Beside the drawer's title, for somebody in a team: whose account this is, and the way to the others. */
 @Composable
 fun AccountSwitchRow(account: AccountSummary, modifier: Modifier = Modifier) {
-    val accounts = LocalAccounts.current
     val store = LocalAccountsStore.current
-    val waiting = accounts.waitingElsewhere > 0
-    val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(10.dp)
-    Row(modifier.clip(shape).background(if (colors.surface.luminance() < 0.5f) colors.surfaceVariant else Color.White)
-        .border(1.dp, colors.onSurface.copy(alpha = 0.12f), shape)
-        .clickable(role = Role.Button) { store?.switching = true }
+    val waiting = LocalAccounts.current.waitingElsewhere > 0
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(modifier.clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { store?.switching = true }
         .semantics(mergeDescendants = true) {
             contentDescription = "Account: ${account.name}, ${if (account.isTeam) "team" else "personal"}"
             if (waiting) stateDescription = "Something is waiting on you in another account"
         }
-        .testTag("account-row").padding(horizontal = 10.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        AccountMark(account, 32.dp)
-        Column(Modifier.weight(1f).clearAndSetSemantics {}) {
-            Text(account.name, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, lineHeight = MaterialTheme.typography.bodyLarge.fontSize * 1.25f),
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (accounts.several) Text(if (account.isTeam) TeamAccounts.subtitle(account) else "Personal",
-                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        if (waiting) Box(Modifier.size(8.dp).background(LocalOrbitColors.current.needsYou, CircleShape).testTag("account-row-waiting"))
-        Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
+        .testTag("account-row").heightIn(min = 44.dp).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        AccountMark(account, 20.dp)
+        Text(account.name, Modifier.weight(1f, fill = false).clearAndSetSemantics {}, style = MaterialTheme.typography.bodyMedium, color = muted,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(14.dp), tint = muted)
+        if (waiting) Box(Modifier.size(7.dp).background(LocalOrbitColors.current.needsYou, CircleShape).testTag("account-row-waiting"))
     }
 }
 
@@ -207,14 +198,16 @@ private enum class SwitcherPage { ACCOUNTS, CREATE, WAITING }
 /** Every account with what waits on the person in each. Create a team and Waiting on you open in the same place. */
 @Composable
 private fun AccountSwitcher(store: AccountsStore) {
-    var page by rememberSaveable { mutableStateOf(SwitcherPage.ACCOUNTS) }
+    // Somebody in no team opens this from Settings, for Create a team alone.
+    val several = LocalAccounts.current.several
+    var page by rememberSaveable { mutableStateOf(if (several) SwitcherPage.ACCOUNTS else SwitcherPage.CREATE) }
     val close = { store.switching = false }
     LaunchedEffect(Unit) { store.load() }
     ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.background, modifier = Modifier.testTag("account-switcher")) {
         when (page) {
             SwitcherPage.ACCOUNTS -> AccountList(store, close, create = { page = SwitcherPage.CREATE }) { page = SwitcherPage.WAITING }
-            SwitcherPage.CREATE -> CreateTeamForm(store) { page = SwitcherPage.ACCOUNTS }
+            SwitcherPage.CREATE -> CreateTeamForm(store) { if (several) page = SwitcherPage.ACCOUNTS else close() }
             SwitcherPage.WAITING -> WaitingOnYou(store, back = { page = SwitcherPage.ACCOUNTS }, close = close)
         }
     }
