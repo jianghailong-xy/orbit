@@ -540,7 +540,8 @@ struct ImagePagerView: View {
                     .frame(maxWidth: 640)
                     .frame(maxWidth: .infinity)
                     .background(LandingEvidenceCaptionName.fill.opacity(0.92))
-                    .alignmentGuide(.top) { $0[.bottom] }
+                    // Stand on the footer's top edge: an alignment guide is lost inside this `if`.
+                    .frame(height: 0, alignment: .bottom)
             }
         }
         .environment(\.colorScheme, .dark)
@@ -1004,7 +1005,9 @@ struct MacImagePreviewSheet: View {
                             .frame(maxWidth: min(520, max(0, area.width - 128)))
                             .background(LandingEvidenceCaptionName.fill, in: RoundedRectangle(cornerRadius: 14))
                             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.12), lineWidth: 1))
-                            .alignmentGuide(.top) { $0[.bottom] + 8 }
+                            .padding(.bottom, 8)
+                            // Stand on the footer's top edge: an alignment guide is lost inside this `if`.
+                            .frame(height: 0, alignment: .bottom)
                     }
                 }
                 .padding(.bottom, Self.footerInset)
