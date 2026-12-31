@@ -5,6 +5,8 @@ import Foundation
 /// The rail's List draws one row per case through one ForEach — no `if` and no second ForEach in
 /// that ForEach.
 public enum DrawerWorkRow: Equatable, Sendable, Identifiable {
+    /// What a team still needs, for who can give it that, until all of it is there.
+    case getStarted
     case projects
     case wiki
     /// Scheduled, with the number of schedules that need the owner (failing or held), right under Tasks.
@@ -17,6 +19,7 @@ public enum DrawerWorkRow: Equatable, Sendable, Identifiable {
 
     public var id: String {
         switch self {
+        case .getStarted: "get-started"
         case .projects: "projects"
         case .wiki: "wiki"
         case .scheduled: "scheduled"
@@ -40,7 +43,7 @@ public enum DrawerWorkLogic {
     ///
     /// Documents (`documents`) goes right under the Wiki, with no count (docs/mocks/drive, 01-ios ①): the Wiki is
     /// what the work learned, Documents what it produced. It stays in that place when the Wiki is off.
-    public static func rows(_ sections: [AppSection], wiki: Bool, scheduled: Bool = false,
+    public static func rows(_ sections: [AppSection], getStarted: Bool = false, wiki: Bool, scheduled: Bool = false,
                             drive: Bool = false) -> [DrawerWorkRow] {
         let work: [DrawerWorkRow] = sections.flatMap { section -> [DrawerWorkRow] in
             switch section {
@@ -50,7 +53,7 @@ public enum DrawerWorkLogic {
             default: [.section(section)]
             }
         }
-        return work
+        return (getStarted ? [.getStarted] : []) + work
             + [.workspacesHeader, .agents, .openProjects, .sharedWithMe]
     }
 }
