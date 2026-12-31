@@ -59,7 +59,7 @@ Branch 表达意图，commit SHA 表达运行事实，**两者必须同时留痕
 **SR5（非代码 Project 不被强迫使用 Git）**：一个 Project 可以没有 `ProjectCodebase`。没有绑定代码库的 Project，其任务的 SOURCE 状态恒为 `UNBOUND`（§6），走 Legacy 路径（§9），**不产生任何 Git 要求、不产生任何拒绝**。"这个 Project 需要代码"是一个**被显式记录的事实**，不是从任务文字里猜出来的。
 
 v1.5 起有两处延伸，判据都是平台已经记录的事实，未知一律不算：
-- **绑定要在生效中才算绑定**：Project 的文件夹已知不是 git 仓库（GitHub 来源的除外，它的文件夹就是它的 clone）、且从没有东西经这条绑定落地过，则这条绑定读作没有（`src/apiserver/src/projects/project-criterion-landing.ts` 的 `LIVE_BINDING_WHERE`，与落地、提示词读的是同一个条件）。
+- **绑定要在生效中才算绑定**：Project 的文件夹已知不是 git 仓库（GitHub 来源的除外，它的文件夹就是它的 clone）、且从没有东西经这条绑定落地过，则这条绑定读作没有（条件定义在 `src/apiserver/src/projects/project-criterion-landing.ts`，与落地、提示词读的是同一个）。
 - **绑定了代码库的 Project，也可以有不在这个代码库上跑的任务**：它的 workspace 已知指向另一个仓库，或它的每一台机器都已知没有 git 检出。这样的运行同样是 `UNBOUND`，就在那个文件夹里跑，不钉任何提交；显式写了 `pinnedRevision` 的任务除外，它点名要这个代码库的一个提交（§4.1 P0'）。
 
 ---
