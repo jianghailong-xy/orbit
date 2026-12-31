@@ -33,6 +33,12 @@ export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, re
     'PUT /account-secrets/:id',
     'POST /account-secrets/grants/:id/revoke',
     'POST /account/invites',
+    'GET /account/join-link',
+    'POST /account/join-link',
+    'DELETE /account/join-link',
+    'GET /account/join-requests',
+    'POST /account/join-requests/:id/approve',
+    'POST /account/join-requests/:id/decline',
     'DELETE /account/invites/:id',
     'DELETE /account/members/:userId',
     'PATCH /account/members/:userId',
@@ -490,10 +496,14 @@ export const VIEWER_WRITES: ReadonlyArray<{ why: string; routes: readonly string
     ],
   },
   {
-    why: "a team of the person's own making, and an invitation to their own address: neither is in the team they act in",
+    why: "a team of the person's own making, an invitation to their own address, and a team they ask to join: none is the team they act in",
     routes: [
       'POST /accounts',
       'POST /accounts/invites/accept',
+      'POST /accounts/invites/:id/accept',
+      'POST /accounts/join',
+      'POST /accounts/join/mine',
+      'DELETE /accounts/join/:id',
     ],
   },
   {

@@ -1,8 +1,7 @@
 import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { toUuid, type TranslationLanguage } from '@orbit/shared';
+import type { TranslationLanguage } from '@orbit/shared';
 import type { AuthCredential } from '../common/current-user.decorator';
-import { runsOnLabel } from '../common/runs-on-label';
 import { isReleased } from '../common/session-release';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { feishuDerivedUuid as derivedUuid } from '../feishu/feishu-derived-uuid';
@@ -15,30 +14,28 @@ import { isSlashCommand, translationLanguages } from '../sessions/turn-translati
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 import { DingTalkClient, describeFailure, mayHaveArrived } from './dingtalk-client';
 import { DingTalkGroupService, NEW_GROUP, NEW_SESSION } from './dingtalk-group.service';
+import { DingTalkImages } from './dingtalk-images';
+import { SWITCH_SESSION, linkedSession } from '../sessions/switch-command';
 import { DINGTALK_OWNER_REPLIES, DingTalkOwnerService } from './dingtalk-owner.service';
 import type { InboundMessage } from './dingtalk-protocol';
 import { newSessionModelOf } from './dingtalk-session-model';
 
-/** `/switch`, alone or with the link of the session to switch to. */
-const SWITCH_SESSION = /^\/switch(?:\s+([\s\S]+))?$/i;
-
-/** The session a link of Orbit's opens; null when the words have none. */
-function linkedSession(words: string): string | null {
-  const id = /\/sessions\/([0-9A-Za-z-]+)/.exec(words)?.[1];
-  if (!id) return null;
-  try {
-    return toUuid(id);
-  } catch {
-    return null;
-  }
-}
-
 /** What the bot answers in the chat. English, as every word the bot sends (CLAUDE.md §5). */
 export const DINGTALK_DIRECT_REPLIES = {
-  unsupported: 'Orbit reads text messages only for now, so this one was not sent to any session.',
+  unsupported: 'Orbit reads text and images only for now, so this one was not sent to any session.',
   newUsage: 'Write your message after /new, for example: /new Check why the build is slow.',
+  /** Said by webhook, as plain text: the angle brackets and the line breaks arrive as written. */
+  help: [
+    'What you can send here (text and pictures only for now):',
+    '- A message continues the current session, or starts a new one when there is none or it is unclear which one you mean.',
+    "- Quote one of this bot's replies to continue that session.",
+    '- /new <message> starts a new session.',
+    '- /switch <session link> makes that session the current one. Your next message continues it.',
+    '- /group [name] makes a DingTalk group for the current session, or for the one you quote.',
+    '- /help shows this message.',
+  ].join('\n'),
   switchUsage: 'Write the link of an Orbit session after /switch, for example: /switch https://orbit.example/sessions/… Copy it from the session in Orbit.',
-  switchUnknown: "I can't find that session among yours, or it is in Trash, so nothing was switched.",
+  switchUnknown: "I can't find that session among yours, or it is in Trash or private to someone in your team, so nothing was switched.",
   switchFollowed: 'A DingTalk group follows that session, so nothing was switched. Mention the bot in that group to continue it.',
   /** Sent as `started` is, so a quote of it continues the session too. */
   switched: 'Switched to this session. Your next message here continues it. If another session posts here first, quote this message instead.',
@@ -48,14 +45,14 @@ export const DINGTALK_DIRECT_REPLIES = {
   noWorkspace: 'You have no workspace in Orbit yet. Create one in Orbit, then send your message again.',
   chooseWorkspace:
     'Choose the default workspace for new sessions in Orbit (Settings → Integrations → DingTalk), then send your message again.',
-  /** Sent through the outbox, not said by webhook: a quote of it continues its session. A group is not told what it runs on. */
-  started: (runsOn: string | null) => `Started a new session${runsOn ? ` on ${runsOn}` : ''}. I'll reply here when it's done.`,
+  /** Sent through the outbox, not said by webhook: a quote of it continues its session. */
+  started: "Started a new session. I'll reply here when it's done.",
   notStarted: (why: string) => `The session was not started: ${why}.`,
   notSent: (why: string) => `Your message was not sent: ${why}.`,
 } as const;
 
 /** What `start` reads of the session it made. */
-const STARTED = { workspaceId: true, engine: true, provider: true, model: true } as const;
+const STARTED = { workspaceId: true } as const;
 
 /** A post this shortly before a message was sent may not have been seen by whoever was writing it (§5, rule 4). */
 const JUST_POSTED_MS = 5_000;
@@ -145,6 +142,7 @@ export class DingTalkDirectService {
     private readonly sessions: SessionsService,
     private readonly client: DingTalkClient,
     private readonly groups: DingTalkGroupService,
+    private readonly images: DingTalkImages,
   ) {}
 
   async handle(app: DingTalkDirectApp, message: DingTalkDirectMessage, chat: Chat): Promise<void> {
@@ -190,11 +188,15 @@ export class DingTalkDirectService {
     if (conversationId === null) return { decision: 'NONE', sessionId: null, answer: null };
     // For an owner bound before alerts were (migration 2453), or a chat DingTalk names differently since.
     if (conversationId !== app.ownerConversationId) await tx.dingTalkApp.updateMany({ where: { id: app.id }, data: { ownerConversationId: conversationId } });
-    if (!text) return answerWith(DINGTALK_DIRECT_REPLIES.unsupported);
+    if (text === null || (text === '' && message.images.length === 0)) return answerWith(DINGTALK_DIRECT_REPLIES.unsupported);
+
+    // The whole message only. Under a quote or with a picture the bare word may be meant for the session; with its slash it is not.
+    const word = text.toLowerCase();
+    if (word === '/help' || (word === 'help' && !message.quote && message.images.length === 0)) return answerWith(DINGTALK_DIRECT_REPLIES.help);
 
     // Rule 3, before the quote's: /new says what it wants whatever it is written under.
     const fresh = NEW_SESSION.exec(text);
-    if (fresh) return fresh[1]?.trim() ? this.planStart(tx, app, message, conversationId, staffId) : answerWith(DINGTALK_DIRECT_REPLIES.newUsage);
+    if (fresh) return fresh[1]?.trim() || message.images.length > 0 ? this.planStart(tx, app, message, conversationId, staffId) : answerWith(DINGTALK_DIRECT_REPLIES.newUsage);
 
     const target = SWITCH_SESSION.exec(text);
     if (target) return this.planSwitch(tx, app, message, target[1] ?? '');
@@ -232,8 +234,7 @@ export class DingTalkDirectService {
   private async planSwitch(tx: Prisma.TransactionClient, app: DingTalkDirectApp, message: DingTalkDirectMessage, words: string): Promise<Plan> {
     const sessionId = linkedSession(words);
     if (sessionId === null) return answerWith(DINGTALK_DIRECT_REPLIES.switchUsage);
-    const found = await tx.session.count({ where: { id: sessionId, ownerId: app.ownerId, deletedAt: null, workspace: { is: VISIBLE_WORKSPACE } } });
-    if (found === 0) return answerWith(DINGTALK_DIRECT_REPLIES.switchUnknown);
+    if (!(await this.groups.switchable(tx, app, message, sessionId))) return answerWith(DINGTALK_DIRECT_REPLIES.switchUnknown);
     if (await this.followed(tx, app, sessionId)) return answerWith(DINGTALK_DIRECT_REPLIES.switchFollowed);
     await this.spokeTo(tx, app, message, sessionId, 'DIRECT');
     await this.announce(tx, app, message, sessionId, DINGTALK_DIRECT_REPLIES.switched);
@@ -280,7 +281,7 @@ export class DingTalkDirectService {
   private async carryOut(app: DingTalkDirectApp, message: DingTalkDirectMessage, plan: Plan, chat: Chat): Promise<string | null> {
     if (plan.decision === 'CONNECT') return this.groups.sendLink(app, message);
     if (plan.sessionId === null) return null;
-    if (plan.decision === 'GROUP') return this.groups.make(app, message, plan.sessionId);
+    if (plan.decision === 'GROUP') return this.groups.make(app, message, plan.sessionId, NEW_GROUP.exec(message.text!)?.[1]);
     return plan.decision === 'START'
       ? this.start(app, message, plan.sessionId, chat)
       : this.continue(app, message, plan.sessionId, plan.decision === 'QUOTED' || chat === 'GROUP', chat);
@@ -297,20 +298,23 @@ export class DingTalkDirectService {
       const workspace = chat === 'GROUP' ? await this.groups.placeOf(app, message) : await this.workspaceFor(app);
       if ('refusal' in workspace) return refuse(workspace.refusal);
       const text = message.text!;
-      const prompt = NEW_SESSION.exec(text)?.[1]?.trim() ?? text;
+      const fresh = NEW_SESSION.exec(text);
+      const prompt = fresh ? (fresh[1]?.trim() ?? '') : text;
       const runsOn = newSessionModelOf(app);
       try {
+        const said = await this.asSaid(app, message, prompt, chat);
+        const attachmentIds = await this.images.keep(app, message, null);
         // No permissionMode in a direct chat: the account's default applies, as it does to a Feishu direct message.
         await this.sessions.create(
           app.ownerId,
           {
-            workspaceId: workspace.id, prompt,
+            workspaceId: workspace.id, prompt, attachmentIds,
             ...(workspace.permissionMode === undefined ? {} : { permissionMode: workspace.permissionMode }),
             ...(runsOn ? { engine: runsOn.engine, provider: runsOn.provider, model: runsOn.model ?? undefined } : {}),
           },
           {
             id: sessionId, credential: message.credential, openedBy: 'DINGTALK', openingSenderClient: { client: 'dingtalk' },
-            ...(await this.asSaid(app, message, prompt, chat)),
+            ...said,
           },
         );
         session = await find();
@@ -320,16 +324,16 @@ export class DingTalkDirectService {
         if (error instanceof HttpException || (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) session = await find();
         if (!session) {
           if (!(error instanceof HttpException)) throw error;
+          await this.images.discard(app, message, null);
           this.logger.log(`dingtalk app ${app.clientId}: a session was not started (${error.getStatus()})`);
           return refuse(DINGTALK_DIRECT_REPLIES.notStarted(whyNot(error, chat)));
         }
       }
     }
     const { workspaceId } = session;
-    const words = DINGTALK_DIRECT_REPLIES.started(chat === 'GROUP' ? null : await runsOnLabel(this.prisma, { ...session, ownerId: app.ownerId }));
     await withTransactionRetry(this.prisma, async (tx) => {
       await this.spokeTo(tx, app, message, sessionId, chat);
-      await this.announce(tx, app, message, sessionId, words);
+      await this.announce(tx, app, message, sessionId, DINGTALK_DIRECT_REPLIES.started);
       await this.recordActivity(tx, app, message, 'dingtalk.session.created', { sessionId, workspaceId });
     }, loggedRetry(this.logger, 'dingtalkDirect.start'));
     this.logger.log(`dingtalk app ${app.clientId}: session ${sessionId} started from a ${chat === 'GROUP' ? 'group' : 'direct'} message`);
@@ -370,9 +374,10 @@ export class DingTalkDirectService {
     // Written by an earlier handling, with everything onTurnWritten adds. Looked for before the words are translated again.
     if ((await this.prisma.conversationTurn.count({ where: { sessionId, clientTurnId } })) > 0) return null;
     try {
-      const turn = { clientTurnId, content };
+      const said = await this.asSaid(app, message, content, chat);
+      const turn = { clientTurnId, content, attachmentIds: await this.images.keep(app, message, sessionId) };
       const opts: NonNullable<Parameters<SessionsService['resume']>[3]> = {
-        ...(await this.asSaid(app, message, content, chat)),
+        ...said,
         senderClient: { client: 'dingtalk' },
         // A person's message, as at the owner's own doors: the row moves to the top of the list.
         listed: true,
@@ -391,6 +396,7 @@ export class DingTalkDirectService {
       }
     } catch (error) {
       if (!(error instanceof HttpException)) throw error;
+      await this.images.discard(app, message, sessionId);
       this.logger.log(`dingtalk app ${app.clientId}: a message was not sent to session ${sessionId} (${error.getStatus()})`);
       return DINGTALK_DIRECT_REPLIES.notSent(whyNot(error, chat));
     }

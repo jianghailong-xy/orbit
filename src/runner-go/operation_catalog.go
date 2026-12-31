@@ -361,6 +361,7 @@ var catalogPlanRunsWrites = map[string]string{
 	"subagent_rate":          "records what this session made of a SubAgent's result; it changes no work",
 	"schedule_wakeup":        "schedules this session's own next turn; it changes no work",
 	"notify":                 "puts a line in front of the owner; a message is not work",
+	"chat_group_create":      "makes the chat group the owner asked for in this turn; a chat is not work",
 	"ask_owner":              "puts a question to the owner; a question is not work",
 	"project_ruling_record":  "records what the owner already said; a record of a ruling is not work",
 	"request_owner_action":   "asks the owner for an action that is theirs to take; a question is not work",
@@ -3319,6 +3320,8 @@ func buildOperationCatalog() []*operation {
 	// The owner's own Settings (settings_tools.go): listed whether or not Session orchestration is on, since they fix
 	// ordinary settings and turning orchestration off is itself a proposal (docs/settings-from-conversation-design.md §7).
 	add(gateAlways, settingsToolDescriptors(obj)...)
+	// A chat group for this session, on its owner's word (chat_group_tools.go).
+	add(gateAlways, chatGroupToolDescriptors(obj)...)
 	// The Orbit Cloud browser (browser_tools.go): any session of the account may read it, and the tools are left out
 	// entirely while the server's browser switch is off.
 	add(gateAlways, browserToolDescriptors(obj)...)
@@ -4815,6 +4818,7 @@ func finishOperationCatalog(ops []*operation) []*operation {
 		{"drive", driveCLICapabilities},
 		{"subagent", subagentCLICapabilities},
 		{"settings", settingsCLICapabilities},
+		{"chat-group", chatGroupCLICapabilities},
 		{"browser", browserCLICapabilities},
 		{"sandbox", sandboxCLICapabilities},
 		{"service", serviceCLICapabilities},
@@ -5387,6 +5391,13 @@ var catalogMetadata = map[string]operationMeta{
 	"notify": {
 		Object: objectOwner,
 		Intent: "Alert the person this run works for on their devices.",
+	},
+	"chat_group_create": {
+		Object:          objectOwner,
+		Intent:          "Make a Feishu, Lark or DingTalk group that follows this session, when its owner asks for one in the bot's direct chat.",
+		SuccessEvidence: "ok: true with the group's name and state.",
+		NextStep:        "Tell the owner what message says.",
+		Example:         map[string]interface{}{"name": "Release watch"},
 	},
 
 	// ── sessions ──

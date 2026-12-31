@@ -103,6 +103,10 @@ jobs:
       # paths, in seconds; it fails, rather than skips, where rsync is not installed.
       - name: Test what the backup sidecar does to its off-host target
         run: npm run test:pg-backup-offhost
+      # The k3s server's daily backup: when it refuses to run, and what it may count as a good backup. age and Ceph are
+      # stand-ins, in seconds.
+      - name: Test what the k3s backup counts as good
+        run: npm run test:k3s-backup
       # The registry's hourly prune deletes manifests on the path every deploy and rollback pulls from. A real registry
       # and buildx pushes, in under a minute; it fails, rather than skips, without Docker.
       - name: Test what the registry's prune deletes and keeps

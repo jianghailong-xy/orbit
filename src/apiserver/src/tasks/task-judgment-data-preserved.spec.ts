@@ -4370,6 +4370,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2492 adds five nullable columns with no default to managed_sandbox, and their enum: what a sandbox remembers of its
       // preview's files. No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
       '2492_sandbox_kept_mount',
+      // 2493 adds a default-true flag to dingtalk_app: whether what the bot sends links to Orbit. Catalog only: no row is
+      // written, and no task, preserved relation, trigger, function or DONE fence is named.
+      '2493_dingtalk_show_orbit',
       // 2522 creates `landing_hold`, one landing holding its target branch, with a foreign key to `project` and its
       // indexes. No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
       '2522_landing_hold',
@@ -4391,7 +4394,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2534_watch_landing_hold',
       // 2535 adds nullable columns without a default to `github_pull_request` (three) and `project_integration_job` (one). No
       // row is written, and no task, preserved relation, trigger, function or DONE fence is named.
-      '2535_landing_hold_other_writers'],
+      '2535_landing_hold_other_writers',
+      // 2540 creates `account_join_link` and `account_join_request` and gives `email_outbox` a request and a fourth kind. No
+      // task, preserved relation, trigger, function or DONE fence is named.
+      '2540_account_join_link'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

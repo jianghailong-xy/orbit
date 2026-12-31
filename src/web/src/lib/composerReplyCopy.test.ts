@@ -6,7 +6,7 @@ import { decliningPrefix } from '../components/ApprovalPanel';
 import { DECISION_SEND_BACK_LABEL, DECISION_SENDING_BACK_PREFIX } from '../components/EvidenceDecisionCard';
 import { OWNER_SEND_BACK_LABEL, OWNER_SENDING_BACK_PREFIX } from '../components/OwnerConfirmationCard';
 import { replyBanner, replyPlaceholder } from './composerReplyCopy';
-import { COORDINATOR_CHAT_PLACEHOLDER, EXCEPTION_CHAT_PREFIX, MERGE_CHAT_PREFIX, PAUSE_CHAT_PREFIX } from './coordinatorChat';
+import { COORDINATOR_CHAT_PLACEHOLDER, EXCEPTION_CHAT_PREFIX, MERGE_CHAT_PREFIX, PAUSE_CHAT_PREFIX, QUESTION_CHAT_PREFIX } from './coordinatorChat';
 import { MAIN_CHECKOUT_ASK_PLACEHOLDER } from './mainCheckout';
 import { OWNER_REQUEST_CHAT_PLACEHOLDER, OWNER_REQUEST_CHAT_PREFIX } from './ownerRequests';
 
@@ -52,6 +52,7 @@ describe('composerReplyCopy', () => {
       EXCEPTION_CHAT_PREFIX,
       PAUSE_CHAT_PREFIX,
       MERGE_CHAT_PREFIX,
+      QUESTION_CHAT_PREFIX,
     ];
     expect(new Set(phrases).size).toBe(phrases.length);
     for (const phrase of phrases) {

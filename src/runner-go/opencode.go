@@ -43,6 +43,9 @@ type openCodeTurnResult struct {
 	CostUSD       float64
 	// Produced is whether the turn put out a reply or a tool call, for a failed turn's admission (§5.2).
 	Produced bool
+	// RetryAt is when the error event said to try again (OpenCode 2's retryAfterMs, the provider's Retry-After); zero
+	// when it named no time.
+	RetryAt time.Time
 }
 
 // openCodeTurnError is what a failed turn failed with, for /turn-complete's `error`: an error event, a broken output
@@ -60,6 +63,8 @@ func openCodeTurnError(result openCodeTurnResult) string {
 var openCodeFailureRules = []failureRule{
 	// The key works, but its account has no money left (DeepSeek's 402): a person has to top it up.
 	{Prefix: "Insufficient Balance", Kind: failureAccountAction},
+	// OpenCode's free models have one allowance between them, and it is spent.
+	{Prefix: "Free usage limit reached", Kind: failureUsageLimit},
 }
 
 // openCodeTurnFailureOf is a failed turn's error as OpenCode's table classifies it; unclassified for any other turn.
@@ -67,7 +72,11 @@ func openCodeTurnFailureOf(result openCodeTurnResult) engineFailure {
 	if result.Status != stFailed {
 		return engineFailure{}
 	}
-	return matchFailure(engineFailureRules[providerOpenCode], result.Error, "")
+	failure := matchFailure(engineFailureRules[providerOpenCode], result.Error, "")
+	if failure.Kind == failureUsageLimit {
+		failure.Until = result.RetryAt
+	}
+	return failure
 }
 
 type openCodePreparedTurn struct {
@@ -1305,6 +1314,9 @@ func handleOpenCodeEvent(event map[string]interface{}, emit emitFn, result *open
 			message = "OpenCode reported an error without a message."
 		}
 		result.Status, result.Subtype, result.Error = stFailed, "error", message
+		if ms := toFloat(mapValue(event["error"])["retryAfterMs"]); ms > 0 {
+			result.RetryAt = time.Now().Add(time.Duration(ms) * time.Millisecond)
+		}
 		payload := map[string]interface{}{"message": message}
 		if isOpenCodeFreeModelFailure(result.Model, message) {
 			payload["code"], payload["model"] = freeModelUnavailableCode, result.Model

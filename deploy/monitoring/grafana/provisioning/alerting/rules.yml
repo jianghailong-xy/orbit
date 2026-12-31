@@ -176,6 +176,33 @@ groups:
             datasourceUid: __expr__
             model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: lt, params: [200]}}]}
   - orgId: 1
+    name: orbit-k3s-backup-old
+    folder: Orbit
+    interval: 5m
+    rules:
+      - uid: orbit-k3s-backup-old
+        title: 'Cluster database backup missing or old'
+        condition: C
+        for: 15m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'No checked backup of the Kubernetes database for over 30 hours (on {{ .Labels.instance }})'
+          description: 'k3s-ceph-backup runs once a day, and a backup counts only after it was read back from Ceph and opened. A machine with the k3s datastore that reports no backup at all counts as never backed up. On that machine read journalctl -u k3s-ceph-backup -u k3s-ceph-backup-upload, then docs/k3s-backup-restore.md, "When the alert fires".'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max by (instance) (time() - orbit_k3s_backup_last_verified_timestamp_seconds) or on (instance) max by (instance) (node_filesystem_size_bytes{mountpoint="/mnt/develop"} * 0 + 1e9)', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [108000]}}]}
+  - orgId: 1
     name: orbit-base-backup-old
     folder: Orbit
     interval: 5m

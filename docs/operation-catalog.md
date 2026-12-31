@@ -1,7 +1,7 @@
 # Orbit operation catalogue v1.15.0
 
 > Generated from `src/runner-go/operation_catalog.go` — do not edit by hand.
-> Content hash: `f218347022651c72449b4f7b8e9cbbc79c0f73ffb9131d01c448bebe4404fc71`.
+> Content hash: `d30dedcdb6ec8257f210e75ac1a515ae6f01c1663a432765c49f15cf1397f612`.
 
 Every operation an Orbit agent can call is declared once in the operation catalogue. This table is that catalogue rendered for a person: `orbit capabilities --json` and the MCP `tools/list` payload are its two machine surfaces, and the leaf `--help` texts are held to it by tests. `MCP` and `CLI` say how each surface reaches the operation — `always`, an `orchestration` grant, an engine `permission_prompt` bridge, `session`-only, `headless`-only, or a `watch_switch`/`wiki_switch` — and `absent` when that surface deliberately has no door. Gates that must hold together are joined with `+` (for example `orchestration+watch_switch`). `Idempotency` is `read` (safe to repeat), `caller_key` (retry with the same key), `server_key` (a redelivered turn deduplicates) or `none` (re-read before retrying). `Plan` is what a session in Plan mode gets: the call `runs`, is `refused` with what to do instead, or its `own_gate` decides; the per-engine matrix is docs/permission-matrix.md.
 
@@ -50,6 +50,7 @@ Every operation an Orbit agent can call is declared once in the operation catalo
 | `browser_open` | browser | low | no | none | no | read | runs | browser_switch | session+browser_switch — `orbit browser open` | Start the account's Orbit Cloud browser and get its tab's address, optionally opening a page in it. |
 | `browser_request_sign_in` | browser | low | no | none | no | read | runs | browser_switch | session+browser_switch — `orbit browser request-sign-in` | Ask the account owner to sign in to a site in the Orbit Cloud runner's browser, and wait for their answer. |
 | `browser_status` | browser | low | no | none | no | read | runs | browser_switch | session+browser_switch — `orbit browser status` | Read the state of the account's Orbit Cloud browser. |
+| `chat_group_create` | owner | medium | yes | none | no | none | runs | always | session — `orbit chat-group create` | Make a Feishu, Lark or DingTalk group that follows this session, when its owner asks for one in the bot's direct chat. |
 | `condition_get` | schedule | low | no | none | no | read | runs | always | absent | Read a task's or a schedule's condition: its state, newest samples and events. |
 | `criterion_check_report` | project | high | yes | none | no | none | refused | always | absent | Report the Agent check this session is running. |
 | `criterion_check_start` | project | high | yes | none | no | none | refused | always | absent | Start a criterion check as the project's coordinator. |
@@ -221,6 +222,7 @@ Plan reads, waits and asks the owner, and refuses every other write. These are t
 | --- | --- | --- |
 | `ask_owner` | runs | puts a question to the owner; a question is not work |
 | `bg_run` | own_gate | the background-job gate (background_gate.go) decides in every mode: Plan refuses the job, with what to do instead |
+| `chat_group_create` | runs | makes the chat group the owner asked for in this turn; a chat is not work |
 | `notify` | runs | puts a line in front of the owner; a message is not work |
 | `project_ruling_record` | runs | records what the owner already said; a record of a ruling is not work |
 | `request_owner_action` | runs | asks the owner for an action that is theirs to take; a question is not work |

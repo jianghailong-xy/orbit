@@ -150,6 +150,7 @@ export interface Tenant {
   teamMemberId: string;
   /** An invitation to the account that nobody has answered. */
   teamInviteId: string;
+  joinRequestId: string;
   /** A team the person is a member of, which is not the account: one they can add a runner of their own to. */
   joinedTeamId: string;
   sharedPoolKeyId: string;
@@ -738,6 +739,8 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   },
 
   // ── a team's members and invitations ─────────────────────────────────────────────────────────
+  'POST /account/join-requests/:id/approve': { request: (of) => ({ params: { id: of.joinRequestId }, body: { role: 'VIEWER' } }) },
+  'POST /account/join-requests/:id/decline': { request: (of) => ({ params: { id: of.joinRequestId } }) },
   'DELETE /account/invites/:id': { request: (of) => ({ params: { id: of.teamInviteId } }) },
   'PATCH /account/members/:userId': { request: (of) => ({ params: { userId: of.teamMemberId }, body: { role: 'VIEWER' } }) },
   'PUT /account/members/:userId/cap': { request: (of) => ({ params: { userId: of.teamMemberId }, body: { sandboxCoreHoursCap: null } }) },
@@ -1159,15 +1162,18 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
 export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
   'POST /owner-requests/:id/apply-account-settings': 'Checks the id under the current account and account-settings scope before applying, then checks the admin role (owner-requests/owner-requests.service.ts:1312).',
 
-  'POST /account/work/task/:id/move-in': 'The source must be the person’s personal account and the destination must be a team they belong to. (accounts/accounts.service.ts:339)',
+  'POST /account/work/task/:id/move-in': 'The source must be the person’s personal account and the destination must be a team they belong to. (accounts/accounts.service.ts:513)',
   'GET /account/pools/:id/move-in': "The pool must be the person's own and the account a team they are an admin of; anything else is 404 or 409 (accounts/pool-move.ts:30); team-pools.pg.spec.ts sends them.",
   'POST /account/pools/:id/move-in': "The pool is locked as the GET reads it, by (id, the person), under the lock of a team they are an admin of (accounts/pool-move.ts:30); team-pools.pg.spec.ts sends another person's.",
-  'POST /account/work/task/:id/move-out': 'Only the responsible member can request a move of a task in this team. (accounts/accounts.service.ts:367)',
-  'POST /account/move-requests/:id/approve': 'An admin of the account approves a pending request scoped to that account. (accounts/accounts.service.ts:389)',
-  'POST /account/move-requests/:id/decline': 'An admin of the account declines a pending request scoped to that account. (accounts/accounts.service.ts:389)',
+  'POST /account/work/task/:id/move-out': 'Only the responsible member can request a move of a task in this team. (accounts/accounts.service.ts:593)',
+  'POST /account/move-requests/:id/approve': 'An admin of the account approves a pending request scoped to that account. (accounts/accounts.service.ts:565)',
+  'POST /account/move-requests/:id/decline': 'An admin of the account declines a pending request scoped to that account. (accounts/accounts.service.ts:565)',
 
-  'PATCH /account/members/:userId/visibility-default': 'Only the signed-in member may change their own default, under the current account membership lock. (accounts/accounts.service.ts:265)',
-  'PATCH /account/work/:kind/:id/visibility': 'The work lookup is scoped to the account and the responsible person alone may change it. (accounts/accounts.service.ts:311)',
+  'POST /accounts/invites/:id/accept': "Only the account with the invited address takes it up; anybody else's id is the 404 of none (accounts/accounts.service.ts:361); team-accounts.pg.spec.ts sends another person's.",
+  'DELETE /accounts/join/:id': "The request is found by (id, the person who asked) (accounts/team-join.service.ts:154); team-accounts.pg.spec.ts sends another person's.",
+
+  'PATCH /account/members/:userId/visibility-default': 'Only the signed-in member may change their own default, under the current account membership lock. (accounts/accounts.service.ts:438)',
+  'PATCH /account/work/:kind/:id/visibility': 'The work lookup is scoped to the account and the responsible person alone may change it. (accounts/accounts.service.ts:491)',
 
   'GET /runners/:id/worktree-reclaim':
     'the runner is read by (id, ownerId), so another account\'s machine is the 404 of one that names nothing before any operation is read (runners/runners.service.ts:1564); worktree-reclaim.spec.ts also checks foreign-owner reads',
@@ -2054,12 +2060,15 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
 
 /** Ids a request carries that name nothing of an account's to reach, each with why and where that is so. */
 export const TENANT_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> = {
+  'POST /accounts body key':
+    "names one press of Create team and no object: the team's id is derived from it and the caller's own id, so somebody "
+    + "else's key makes another team (accounts/accounts.service.ts:127); team-accounts.pg.spec.ts sends one",
   'PUT /runners/:id/assignee body userId':
     "looked for only among the members of the caller's own team, under its lock, before anything is written; anybody else "
     + 'is the 404 of an id that names nobody (managed-runners/team-machines.ts:138); team-machines.pg.spec.ts sends a '
     + "stranger's and a former member's",
   'GET /account/audit-log query before':
-    'only a place in the order of ids: the rows are read by the account first, and the one it names is not looked up (accounts/team-audit.ts:204)',
+    'only a place in the order of ids: the rows are read by the account first, and the one it names is not looked up (accounts/team-audit.ts:271)',
   'POST /wiki/changesets/:id/revert body opId':
     'looked for only among the ops of the changeset the path names, which is read by id and owner first; any other id is the 404 with nothing written (wiki/wiki.service.ts:2651)',
   'POST /projects body approvalId':

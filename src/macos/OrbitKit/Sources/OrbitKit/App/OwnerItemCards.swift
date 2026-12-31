@@ -231,6 +231,24 @@ public enum CoordinatorQuestions {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// What the composer's bar says once Chat about this armed it for a question.
+    public static func chatBanner(_ question: CoordinatorQuestion, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.composerReplyAboutQuestion, ["title": .text(lead(question, l10n: l10n))])
+    }
+
+    /// What Chat about this carries ahead of the owner's message, as the browser's
+    /// `openItemChatContext`: the question, that it is still open, and its ids. It answers nothing.
+    public static func chatContext(projectTitle: String?, row: ProjectOpenItemRow, question: CoordinatorQuestion,
+                                   now: Date = Date()) -> String {
+        let inProject = projectTitle.map { " in “\($0)”" } ?? ""
+        var lines = ["About your question to the owner\(inProject). It is still open: this message is not an answer to it.",
+                     "", question.question]
+        if !row.detailLine.isEmpty { lines.append(row.detailLine) }
+        lines += ["Where it stands: waiting on the owner for \(ExceptionCards.waited(row, now: now))", "",
+                  "(open item \(row.itemId), waiting since \(row.waitingSince))"]
+        return lines.joined(separator: "\n")
+    }
+
     /// A file the question links rather than draws: `[name](orbit-attachment:<id> "title")`.
     private static let attachmentLink = try! NSRegularExpression(
         pattern: #"\[([^\]]*)\]\(\s*<?orbit-attachment:([0-9a-zA-Z-]+)>?(?:\s+(?:"([^"]*)"|'([^']*)'))?\s*\)"#)

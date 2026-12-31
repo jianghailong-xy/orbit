@@ -10,9 +10,9 @@ const db = {
   modelProvider: { findUnique: async () => key, findFirst: async () => key },
   user: { findUnique: async () => ({ role: 'MEMBER' }) },
 } as never;
-const words = (over: Record<string, unknown>) => dingtalkFailureWords(
+const words = (over: Record<string, unknown>, showOrbit = true) => dingtalkFailureWords(
   db, '01a2c50d-87b6-74f9-82a9-4333dcb2c89a',
-  { ownerId: 'owner', retryAt: null, provider: 'company-gateway', engine: 'claude', failureCode: 'UNCLASSIFIED', ...over }, NOW,
+  { ownerId: 'owner', retryAt: null, provider: 'company-gateway', engine: 'claude', failureCode: 'UNCLASSIFIED', ...over }, showOrbit, NOW,
 );
 
 test('plainReason: the message of a JSON error, also one cut short; any other text as it is', () => {
@@ -36,5 +36,6 @@ test('a retry on its way says when, and a failure nothing explains still says so
   const limited = await words({ failureKind: 'USAGE_LIMIT', error: "You've hit your 5-hour limit", retryAt: new Date('2026-12-30T12:10:00Z') });
   assert.equal(limited.direct, 'Failed · 5-hour limit reached\n\nThe limit on Company gateway is used up. Trying again in about 3 hr.');
   assert.match(limited.group, /^This run hit a problem\. It will be tried again in about 3 hr\.\n/);
+  assert.equal((await words({ error: null }, false)).group, 'This run failed.', 'no link while Orbit is hidden');
   assert.equal((await words({ error: null })).direct, 'This run failed\n\nNo reason was recorded.');
 });

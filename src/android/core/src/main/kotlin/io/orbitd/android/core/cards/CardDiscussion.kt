@@ -19,6 +19,12 @@ object CardDiscussion {
             card.source.text("detailLine")?.takeIf { it.isNotBlank() }?.let { append("\n$it") }
             append("\n\n(open item ${card.objectId}, waiting since ${card.source.text("waitingSince")})\n\n")
         }
+        CardFamily.OWNER_QUESTION -> card.source.obj("question")?.text("question")?.let { question -> buildString {
+            append("About your question to the owner in project ${card.projectId}. It is still open: this message is not an answer to it.\n\n")
+            append(question)
+            card.source.text("detailLine")?.takeIf { it.isNotBlank() }?.let { append("\n$it") }
+            append("\n\n(open item ${card.objectId}, waiting since ${card.source.text("waitingSince")})\n\n")
+        } }
         else -> null
     }
 }

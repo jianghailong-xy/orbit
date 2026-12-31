@@ -201,6 +201,8 @@ const CHAT_EVENT_KIND_KEYS = {
 const TEAM_CHAT_EVENT_KINDS: Readonly<Record<string, string>> = {
   approval: 'Approval for you',
   'work-passed-on': 'Work passed to you',
+  'join-asked': 'Request to join',
+  'join-answered': 'Answer to your request to join',
 };
 
 /** The alerts about Orbit's own upkeep, which no device is told of (ChatAlert's `housekeeping`). */
@@ -1356,6 +1358,46 @@ export class PushService {
     } catch (err) {
       this.log.warn(`work passed on notify failed: ${(err as Error).message}`);
     }
+  }
+
+  /** Somebody asked to join a team by its link: news to each of its owners and admins, by the address, since anybody can choose their name. */
+  async notifyJoinAsked(input: { accountId: string; userId: string }): Promise<void> {
+    if (!this.enabled) return;
+    try {
+      const [team, person, managers] = await Promise.all([
+        this.prisma.account.findUniqueOrThrow({ where: { id: input.accountId }, select: { name: true } }),
+        this.prisma.user.findUniqueOrThrow({ where: { id: input.userId }, select: { email: true } }),
+        this.prisma.accountMember.findMany({
+          where: { accountId: input.accountId, removedAt: null, role: { in: ['OWNER', 'ADMIN'] } }, select: { userId: true },
+        }),
+      ]);
+      const alert = { title: `${person.email} asks to join ${team.name}`, body: 'Let them in or decline in Waiting on you.' };
+      for (const { userId } of managers) await this.tellPerson(input.accountId, userId, input.accountId, 'join-asked', alert);
+    } catch (err) {
+      this.log.warn(`join request notify failed: ${(err as Error).message}`);
+    }
+  }
+
+  /** The answer to that, to the person who asked, on their own account's channels: declined, they are in no other. */
+  async notifyJoinAnswered(input: { accountId: string; userId: string; joined: boolean }): Promise<void> {
+    if (!this.enabled) return;
+    try {
+      const { name } = await this.prisma.account.findUniqueOrThrow({ where: { id: input.accountId }, select: { name: true } });
+      const alert = input.joined
+        ? { title: `You are in ${name}`, body: 'Your request to join was accepted.' }
+        : { title: `${name} declined your request to join`, body: 'Ask the person who sent you the link if you think this is a mistake.' };
+      await this.tellPerson(input.userId, input.userId, input.accountId, 'join-answered', alert);
+    } catch (err) {
+      this.log.warn(`join answer notify failed: ${(err as Error).message}`);
+    }
+  }
+
+  /** One alert that leads nowhere, as an agent's without a session is: the Android app drops a kind it does not know. */
+  private async tellPerson(ownerId: string, person: string, teamId: string, kind: string, alert: { title: string; body: string }): Promise<void> {
+    const { tokens, chats, preferences } = await this.channels(ownerId, person);
+    if (chats.length > 0) this.background(this.chatOther(chats, { kind, ...alert }, await this.accountLocale(person, preferences)));
+    if (tokens.length === 0) return;
+    await this.deliver(tokens, JSON.stringify({ aps: { alert, sound: 'default', 'thread-id': `account-${teamId}` }, kind: 'agent-message' }), 'alert', '10');
   }
 
   /** The projection's successful OPEN → DONE edge, after its compare-and-set commits. */

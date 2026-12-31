@@ -27,6 +27,15 @@ export async function until<T>(what: string, probe: () => Promise<T> | T, ms = 3
   }
 }
 
+/** A PNG of one pixel. */
+export const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+
+/** What `over` makes a message of: a picture alone, or a rich text of words and the download codes of pictures. */
+export const picture = (downloadCode: string) => ({ msgtype: 'picture', text: undefined, content: { downloadCode } });
+export const richText = (...items: Array<{ text: string } | { image: string }>) => ({
+  msgtype: 'richText', text: undefined, content: { richText: items.map((i) => ('image' in i ? { type: 'picture', downloadCode: i.image } : i)) },
+});
+
 const STARTED = 'Started a new session';
 
 /** What a spec says of a message beyond its text. */
@@ -217,8 +226,8 @@ export async function directChat(t: TestContext, url: string, scale: number) {
   const complete = (sessionId: string, turnId: string, as = firstRunner, over: Record<string, unknown> = {}) => runnerRoute(as, sessionId, 'turn-complete', {
     turnId, leaseOwner: leases.get(sessionId)!.owner, status: 'SUCCEEDED', result: 'done', numTurns: 1, costUsd: 0, ...over,
   });
-  /** A runner's half of a turn: the session and the turn handed to it, its text (null for none), then turn-complete's answer; `over` for one that failed. */
-  async function runTurn(sessionId: string, turnId: string, text: string | null, as = firstRunner, over: Record<string, unknown> = {}) {
+  /** A runner's half of a turn: the session and the turn handed to it, its text (null for none), then turn-complete's answer; `over` for one that failed, `during` while it runs. */
+  async function runTurn(sessionId: string, turnId: string, text: string | null, as = firstRunner, over: Record<string, unknown> = {}, during?: () => Promise<void>) {
     let lease = leases.get(sessionId);
     if (!lease) {
       lease = { owner: randomUUID(), generation: randomUUID() };
@@ -243,6 +252,7 @@ export async function directChat(t: TestContext, url: string, scale: number) {
       `UPDATE "conversation_turn" SET "status" = 'IN_FLIGHT', "delivered_at" = now(), "lease_deadline_at" = now() + interval '5 minutes',
               "lease_generation" = $2::uuid WHERE "id" = $1::uuid`,
       [turnId, lease.generation]);
+    await during?.();
     if (text !== null) {
       const posted = await runnerRoute(as, sessionId, 'events', {
         leaseOwner: lease.owner,

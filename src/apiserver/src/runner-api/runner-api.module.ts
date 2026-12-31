@@ -26,6 +26,10 @@ import { RunnerWorktreeReclaimController } from './runner-worktree-reclaim.contr
 import { RunnerDeleteController } from './runner-delete.controller';
 import { RunnerProvidersController } from './runner-providers.controller';
 import { RunnerNotifyController } from './runner-notify.controller';
+import { RunnerChatGroupController } from './runner-chat-group.controller';
+import { SessionChatGroupService } from './session-chat-group.service';
+import { DingTalkModule } from '../dingtalk/dingtalk.module';
+import { FeishuModule } from '../feishu/feishu.module';
 import { RunnerModelTiersController } from './runner-model-tiers.controller';
 import { RunnerServiceTokensController } from './runner-service-tokens.controller';
 import { RunnerWatchesController } from './runner-watches.controller';
@@ -123,6 +127,9 @@ import { AdminRoleGuard } from '../users/admin-role.guard';
     ConditionsModule,
     // The heartbeat hands out the guide's machine checks and stores their answers through the one HelpAskProbes.
     HelpAskModule,
+    // RunnerChatGroupController makes a group with the bots' own services.
+    FeishuModule,
+    DingTalkModule,
   ],
   // RunnerSessionsController is listed last so its GET sessions/:id can't shadow
   // RunnerApiController's static sessions/claim | sessions/reclaim routes.
@@ -153,6 +160,8 @@ import { AdminRoleGuard } from '../users/admin-role.guard';
     RunnerDeleteController,
     RunnerProvidersController,
     RunnerNotifyController,
+    // A session's chat_group_create (runner-chat-group.controller.ts).
+    RunnerChatGroupController,
     // A session's model_tier_add (runner-model-tiers.controller.ts).
     RunnerModelTiersController,
     // What `file_list`, `file_fetch` and a folder's `file_upload` call (runner-files.controller.ts).
@@ -212,6 +221,7 @@ import { AdminRoleGuard } from '../users/admin-role.guard';
     MainCheckoutService,
     // The project_create / session_create receipts (create-request-receipts.ts).
     CreateRequestReceipts,
+    SessionChatGroupService,
     // Agent-First Landing §9.2: server-side MCP allowlist for POLICY_GATE and LANDING_VERIFIER sessions.
     LandingMcpAllowlistGuard,
     { provide: APP_INTERCEPTOR, useClass: LandingMcpAllowlistInterceptor },

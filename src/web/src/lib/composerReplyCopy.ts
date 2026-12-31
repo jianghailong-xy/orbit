@@ -28,6 +28,7 @@ const ABOUTS = (
     'sessions.composerReplyAboutException',
     'sessions.composerReplyAboutPause',
     'sessions.composerReplyAboutMerge',
+    'sessions.composerReplyAboutQuestion',
     'sessions.composerReplyGraphKept',
     'sessions.composerReplyLeftOpen',
     'sessions.composerReplyChecked',

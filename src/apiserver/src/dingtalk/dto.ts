@@ -82,6 +82,11 @@ export class ChangeDingTalkAppDto implements DingTalkAppChange {
   @IsOptional()
   @IsBoolean()
   approvalsInDingTalk?: boolean;
+
+  /** "Show Orbit in DingTalk". */
+  @IsOptional()
+  @IsBoolean()
+  showOrbit?: boolean;
 }
 
 /** `PUT /admin/integrations/dingtalk`: "Allow accounts to connect DingTalk bots". */

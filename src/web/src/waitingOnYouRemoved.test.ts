@@ -92,7 +92,7 @@ describe('no Waiting on you navigation, page, route or sheet on any client', () 
 
   it('web: the page for several accounts opens from the account menu only, and turns a person in one away', () => {
     expect(read('src/web/src/components/TasksSidePanel.tsx')).not.toContain('account/waiting');
-    expect(read('src/web/src/components/accounts/AccountSwitcher.tsx')).toMatch(/accounts\.length > 1 \? \[\{ key: 'waiting'/);
+    expect(read('src/web/src/components/accounts/AccountSwitcher.tsx')).toMatch(/accounts\.length > 1 \? \[\{\s*key: 'waiting'/);
     expect(read('src/web/src/pages/AccountWaitingPage.tsx')).toMatch(/accounts\.length < 2 .*<Navigate to="\/" replace \/>/);
   });
 

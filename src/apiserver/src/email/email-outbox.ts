@@ -4,6 +4,7 @@ import { MANAGED_RUNNER_GATE, MANAGED_RUNNERS_OFF, type ManagedRunnerGate } from
 import { PrismaService } from '../prisma/prisma.service';
 import { decryptSecret } from '../providers/provider-crypto';
 import { renderAccountInviteEmail } from './account-invite-email.template';
+import { renderJoinAnswerEmail } from './join-answer-email.template';
 import { uuidToBase62, type UiLanguage } from '@orbit/shared';
 import { parseUiLanguage, resolveSessionInviteLocale, serverTranslator } from '../common/server-locale';
 import { EmailSettingsService, inviteQueued, publicOrigin, readEmailSettings, welcomeQueued, type EmailChannel } from './email-settings.service';
@@ -27,11 +28,15 @@ import { firstNameOf, renderWelcomeEmail, type RenderedEmail, type WelcomeSignIn
  *
  * An ACCOUNT_INVITE row (migration 2356) is written with an invitation to a team (`enqueueAccountInvite`), one per
  * invitation. It names the invitation in place of a user, since the person invited may have no account yet.
+ *
+ * A JOIN_ANSWER row (migration 2540) is written with the answer to somebody who asked to join a team (`enqueueJoinAnswer`),
+ * one per request.
  */
 
 export const WELCOME = 'WELCOME';
 export const SESSION_INVITE = 'SESSION_INVITE';
 export const ACCOUNT_INVITE = 'ACCOUNT_INVITE';
+export const JOIN_ANSWER = 'JOIN_ANSWER';
 /** What an invitation's row SKIPPED at send time says: the invitation ended, or its session went to the Trash, first. */
 export const INVITE_NO_LONGER_LIVE = 'The invitation ended before the email was sent.';
 export const EMAIL_SENT_ACTIVITY = 'EMAIL_SENT';
@@ -46,6 +51,7 @@ const CLAIM_TX_TIMEOUT_MS = 60_000;
 /** The Idempotency-Key of one attempt (resend.client.ts says why `keyAttempt` is in it). */
 export function idempotencyKey(row: { id: string; kind: string; userId: string | null; generation: number; keyAttempt: number }): string {
   if (row.kind === ACCOUNT_INVITE) return `account-invite/${row.id}/${row.generation}/${row.keyAttempt}`;
+  if (row.kind === JOIN_ANSWER) return `join-answer/${row.id}/${row.generation}/${row.keyAttempt}`;
   if (row.kind === SESSION_INVITE) return `session-invite/${row.id}/${row.generation}/${row.keyAttempt}`;
   return `welcome/${row.userId}/${row.generation}/${row.keyAttempt}`;
 }
@@ -110,6 +116,17 @@ export async function enqueueAccountInvite(
   return status;
 }
 
+/** Writes the row of an answer to a request to join, inside the transaction that answers it. */
+export async function enqueueJoinAnswer(
+  tx: Prisma.TransactionClient,
+  answer: { requestId: string; userId: string; email: string; decidedById: string },
+): Promise<void> {
+  const status = inviteQueued(await readEmailSettings(tx)) ? 'PENDING' : 'SKIPPED';
+  await tx.emailOutbox.create({
+    data: { kind: JOIN_ANSWER, userId: answer.userId, joinRequestId: answer.requestId, toAddress: answer.email, createdById: answer.decidedById, status },
+  });
+}
+
 /** The row a claim locks. */
 interface ClaimedRow {
   id: string;
@@ -118,6 +135,7 @@ interface ClaimedRow {
   userId: string | null;
   sessionId: string | null;
   inviteId: string | null;
+  joinRequestId: string | null;
   toAddress: string;
   createdById: string | null;
   locale: string | null;
@@ -202,7 +220,7 @@ export class EmailOutboxWorker implements OnModuleInit, OnModuleDestroy {
     return this.prisma.$transaction(
       async (tx) => {
         const [row] = await tx.$queryRaw<ClaimedRow[]>`
-          SELECT "id", "kind", "user_id" AS "userId", "session_id" AS "sessionId", "invite_id" AS "inviteId", "to_address" AS "toAddress", "created_by_id" AS "createdById",
+          SELECT "id", "kind", "user_id" AS "userId", "session_id" AS "sessionId", "invite_id" AS "inviteId", "join_request_id" AS "joinRequestId", "to_address" AS "toAddress", "created_by_id" AS "createdById",
                  "locale", "attempts", "generation", "key_attempt" AS "keyAttempt"
           FROM "email_outbox"
           WHERE "status" = 'PENDING' AND "next_attempt_at" <= ${now}
@@ -213,9 +231,10 @@ export class EmailOutboxWorker implements OnModuleInit, OnModuleDestroy {
 
         const mail = row.kind === SESSION_INVITE ? await this.renderInvite(tx, row)
           : row.kind === ACCOUNT_INVITE ? await this.renderAccountInvite(tx, row, now)
-            : await this.renderWelcome(tx, row);
+            : row.kind === JOIN_ANSWER ? await this.renderJoinAnswer(tx, row)
+              : await this.renderWelcome(tx, row);
         if (!mail) {
-          // The invitation ended (Remove, Leave) or the session went to the Trash before the email went out.
+          // The invitation ended (Remove, Leave), the session went to the Trash or the team was left before the email went out.
           await tx.emailOutbox.update({
             where: { id: row.id },
             data: { status: 'SKIPPED', lastError: INVITE_NO_LONGER_LIVE, lastAttemptAt: now },
@@ -243,7 +262,7 @@ export class EmailOutboxWorker implements OnModuleInit, OnModuleDestroy {
         const attempts = row.attempts + 1;
         const final = result.outcome === 'FAILED' || attempts >= MAX_ATTEMPTS;
         if (result.outcome === 'RETRY' && (result.status === 401 || result.status === 403)) {
-          const what = row.kind === SESSION_INVITE ? 'session invitation email' : row.kind === ACCOUNT_INVITE ? 'team invitation email' : 'welcome email';
+          const what = row.kind === SESSION_INVITE ? 'session invitation email' : row.kind === ACCOUNT_INVITE ? 'team invitation email' : row.kind === JOIN_ANSWER ? 'answer to a request to join' : 'welcome email';
           this.log.error(`Resend refused the ${what} ${row.inviteId ? `of invitation ${row.inviteId}` : `to user ${row.userId}`}: ${result.error} — check the API key and the From domain on Admin → Email`);
         }
         await tx.emailOutbox.update({
@@ -339,6 +358,21 @@ export class EmailOutboxWorker implements OnModuleInit, OnModuleDestroy {
       origin: publicOrigin(),
       token: decryptSecret(invite.tokenEnc),
     });
+  }
+
+  /** What came of a request to join; null once the team is deleted, or the person let in is out of it again. */
+  private async renderJoinAnswer(tx: Prisma.TransactionClient, row: ClaimedRow): Promise<RenderedEmail | null> {
+    const request = await tx.accountJoinRequest.findUnique({
+      where: { id: row.joinRequestId! },
+      select: {
+        state: true,
+        account: { select: { name: true, slug: true, closedAt: true, members: { where: { userId: row.userId!, removedAt: null }, select: { role: true } } } },
+      },
+    });
+    if (!request || request.account.closedAt) return null;
+    const { name, slug, members } = request.account;
+    if (request.state === 'APPROVED' && members.length === 0) return null;
+    return renderJoinAnswerEmail({ teamName: name, slug, joined: request.state === 'APPROVED', email: row.toAddress, origin: publicOrigin() });
   }
 }
 

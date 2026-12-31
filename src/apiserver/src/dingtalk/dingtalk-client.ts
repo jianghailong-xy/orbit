@@ -3,7 +3,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { DingTalkLimiter } from './dingtalk-limiter';
 import {
-  BOT_MESSAGE_TOPIC, CARD_CLICK_TOPIC, CREATE_CARD_PATH, CREATE_GROUP_PATH, CREATE_TEMPLATE_GROUP_PATH, OPEN_CONNECTION_PATH, SEND_TO_GROUP_PATH, SEND_TO_USERS_PATH, TOKEN_PATH, UPDATE_CARD_PATH,
+  BOT_MESSAGE_TOPIC, CARD_CLICK_TOPIC, CREATE_CARD_PATH, CREATE_GROUP_PATH, CREATE_TEMPLATE_GROUP_PATH, DOWNLOAD_FILE_PATH, OPEN_CONNECTION_PATH, SEND_TO_GROUP_PATH, SEND_TO_USERS_PATH, TOKEN_PATH, UPDATE_CARD_PATH,
   dingtalkApiOrigin, dingtalkOldApiOrigin, readAnswer, readCardDelivery, readNewGroup, undeliveredTo,
 } from './dingtalk-protocol';
 
@@ -221,6 +221,14 @@ export class DingTalkClient {
     return answer.ok ? { ok: true } : answer;
   }
 
+  /** Where a picture of a message may be fetched from, for a while: a link that needs no token, and is itself a credential. */
+  async fileLink(app: DingTalkCredentials & { robotCode: string | null }, downloadCode: string, signal: AbortSignal): Promise<{ ok: true; link: string } | DingTalkFailure> {
+    const answer = await this.withToken(app, DOWNLOAD_FILE_PATH, { downloadCode, robotCode: app.robotCode ?? app.clientId }, 'POST', signal);
+    if (!answer.ok) return answer;
+    const { downloadUrl } = answer.body;
+    return typeof downloadUrl === 'string' ? { ok: true, link: downloadUrl } : { ok: false, kind: 'unknown', reason: 'an answer without a link' };
+  }
+
   /** DingTalk took a send, so the organization is not over its quota. */
   private async tookASend(clientId: string): Promise<void> {
     await this.prisma.$executeRaw`
@@ -236,10 +244,10 @@ export class DingTalkClient {
     return answer.ok ? { ok: true } : answer;
   }
 
-  private async accessToken(app: DingTalkCredentials): Promise<{ ok: true; token: string } | DingTalkFailure> {
+  private async accessToken(app: DingTalkCredentials, signal?: AbortSignal): Promise<{ ok: true; token: string } | DingTalkFailure> {
     const cached = this.tokens.get(app.clientId);
     if (cached && cached.secret === app.clientSecret && cached.expiresAt > Date.now()) return { ok: true, token: cached.token };
-    const answer = await this.request(app.clientId, TOKEN_PATH, { appKey: app.clientId, appSecret: app.clientSecret });
+    const answer = await this.request(app.clientId, TOKEN_PATH, { appKey: app.clientId, appSecret: app.clientSecret }, undefined, signal);
     if (!answer.ok) return answer;
     const { accessToken: token, expireIn } = answer.body;
     if (typeof token !== 'string' || token === '') return { ok: false, kind: 'unknown', reason: 'an answer without an access token' };
@@ -249,13 +257,13 @@ export class DingTalkClient {
   }
 
   /** A call as the app; a cached token DingTalk no longer takes is replaced, once. */
-  private async withToken(app: DingTalkCredentials, path: string | ((token: string) => string), body: Record<string, unknown>, method: 'POST' | 'PUT' = 'POST'): Promise<Answer> {
+  private async withToken(app: DingTalkCredentials, path: string | ((token: string) => string), body: Record<string, unknown>, method: 'POST' | 'PUT' = 'POST', signal?: AbortSignal): Promise<Answer> {
     for (let attempt = 0; ; attempt++) {
-      const token = await this.accessToken(app);
+      const token = await this.accessToken(app, signal);
       // Without a token the call was never made, whatever became of the token's own.
       if (!token.ok) return notMade(token);
       let stale = false;
-      const answer = await this.request(app.clientId, typeof path === 'string' ? path : path(token.token), body, { method, token: token.token, onStaleToken: () => { stale = true; } });
+      const answer = await this.request(app.clientId, typeof path === 'string' ? path : path(token.token), body, { method, token: token.token, onStaleToken: () => { stale = true; } }, signal);
       if (!stale || attempt > 0) return answer;
       this.tokens.delete(app.clientId);
     }
@@ -266,6 +274,8 @@ export class DingTalkClient {
     path: string,
     body: Record<string, unknown>,
     auth?: { method: 'POST' | 'PUT'; token: string; onStaleToken: () => void },
+    /** Ends the call sooner than its own timeout. */
+    until?: AbortSignal,
   ): Promise<Answer> {
     const asked = Date.now();
     for (let attempt = 0; ; attempt++) {
@@ -284,7 +294,7 @@ export class DingTalkClient {
             ...(auth ? { 'x-acs-dingtalk-access-token': auth.token } : {}),
           },
           body: JSON.stringify(body),
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          signal: AbortSignal.any([AbortSignal.timeout(REQUEST_TIMEOUT_MS), ...(until ? [until] : [])]),
         });
         raw = await response.text();
       } catch (error) {

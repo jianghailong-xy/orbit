@@ -19,24 +19,18 @@
   } catch (e) {}
 })();
 
-// The pages that load no workspace, so the splash in index.html shows only the logo there, not its
-// "Loading your workspace…" bar: the routes BootGate lets straight through (components/BootGate.tsx
-// BYPASS, /s/<token>, the help center), and the public homepage (lib/publicHome,
-// pages/HomePage.tsx) for a signed-out visitor: a deployment with it on, the root, no token saved.
-// When a signed-in visitor lands on that root, mark data-boot="app" so the prerendered home.html
-// hides its marketing markup behind the normal loading splash until the workspace mounts.
+// The splash in index.html is only the logo until this marks the page data-boot="app", for a signed-in visitor on a
+// page that loads the workspace: then it says "Loading your workspace…" from the first paint. The same mark hides the
+// prerendered home.html's marketing markup behind the splash on the root. The list is lib/bootScope.ts's, copied because
+// this runs before the bundle (bootScope.test.ts compares the two); BootGate decides again once the app runs, so a copy
+// of this file cached from before a change costs only the first moment's caption.
 (function () {
   try {
-    var p = location.pathname;
-    var bypass = ['/login', '/enroll', '/setup', '/team-invite', '/privacy', '/delete-account', '/delete-data', '/download', '/preview/open'].indexOf(p) >= 0 ||
-      p.indexOf('/s/') === 0 || p === '/help' || p.indexOf('/help/') === 0;
-    var isHomepage = document.documentElement.getAttribute('data-homepage') === 'on' && p === '/';
-    var signedIn = !!localStorage.getItem('orbit_token');
-    if (bypass || (isHomepage && !signedIn)) {
-      document.documentElement.setAttribute('data-boot', 'public');
-    } else if (isHomepage && signedIn) {
-      document.documentElement.setAttribute('data-boot', 'app');
-    }
+    var p = location.pathname.replace(/^\/a\/[^/]+(?=\/|$)/, '') || '/';
+    var workspace = ['', 'account', 'agents', 'documents', 'drive', 'files', 'following', 'get-started', 'guide', 'infrastructure', 'invite', 'lists', 'projects',
+      'providers', 'runners', 'scheduled', 'sessions', 'tasks', 'teams', 'waiting', 'welcome', 'wiki', 'workspaces'].indexOf(p.split('/')[1]) >= 0 &&
+      !/^\/runners\/[^/]+\/browser\/?$/.test(p);
+    if (workspace && localStorage.getItem('orbit_token')) document.documentElement.setAttribute('data-boot', 'app');
   } catch (e) {}
 })();
 
