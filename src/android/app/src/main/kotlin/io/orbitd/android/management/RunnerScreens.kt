@@ -492,12 +492,12 @@ private fun RunnerRow(runner: JsonObject, workspaces: List<JsonObject>, latest: 
 @Composable
 fun RunnerScreen(api: ManagementApi, runnerId: String?, record: String?, revision: Long, open: (OrbitRoute) -> Unit,
                  back: () -> Unit, openWorkspace: (String) -> Unit) {
-    when {
-        runnerId == null -> MachinesAndModelsPage(api, revision, open, record = record)
+    if (runnerId == null) MachinesAndModelsPage(api, revision, open, record = record)
+    else CompositionLocalProvider(LocalFormInk provides MaterialTheme.colorScheme.onSurface) { when {
         record == "name" -> TeamAdminOnly { RunnerNamePage(api, runnerId, revision, back) }
         record?.startsWith("engine:") == true -> TeamMemberPage { RunnerEnginePage(api, runnerId, record.removePrefix("engine:"), revision, open) }
         else -> TeamMemberPage { RunnerDetail(api, runnerId, record, revision, open, back, openWorkspace) }
-    }
+    } }
 }
 
 @Composable
@@ -593,7 +593,8 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
                     // It may have become the reader's own, or stopped being it.
                     .also { if (it == null) managedReader.read() }
             }
-            managed?.let { ManagedRunnerNotice(managedReader, it) { open(OrbitRoute(Destination.RUNNER, null)) } }
+            // Ready is said by the head alone, as on iOS.
+            managed?.takeIf { it.display.kind != "available" }?.let { ManagedRunnerNotice(managedReader, it) { open(OrbitRoute(Destination.RUNNER, null)) } }
             if (model.failed) model.error?.let { Text("⚠ $it", Modifier.padding(top = 8.dp), color = Ink.amber, style = MaterialTheme.typography.labelMedium) }
             if (managed != null) ManagedRunnerUpdateSection(managedReader, notice::show, open = open)
             // Held back from a newer beta by the account's Beta updates: that line, in the Update card's place, with no Update Now.
@@ -693,7 +694,7 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
                 }
                 if (!offline && manages) {
                     HorizontalDivider()
-                    TextButton(onClick = { updateEngines() }, enabled = !RunnerPage.engineUpdateInFlight(runner.obj("install"))) { Text(l10n.t(Settings.runnerUpdateEnginesNow)) }
+                    TextButton(onClick = { updateEngines() }, enabled = !RunnerPage.engineUpdateInFlight(runner.obj("install")), contentPadding = ROW_BUTTON) { Text(l10n.t(Settings.runnerUpdateEnginesNow)) }
                     RunnerPage.updateRelayLines(runner.obj("install"), l10n = l10n).forEach { Text(it.text, style = MaterialTheme.typography.labelMedium, color = if (it.failed) Ink.red else Ink.muted) }
                     // A failed line: an agent can be sent to fix it, under the report (docs/mocks/engine-update-fix-with-agent/03-mobile.png).
                     RunnerPage.agentFixOnUpdate(runner, l10n = l10n)?.let { view ->
@@ -706,7 +707,7 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
                     }
                     TextButton(onClick = { scope.launch {
                         notice.show(model.press { api.post("runners/$id/refresh-models") } ?: l10n.t(Projects.machineModelsRefreshing))
-                    } }) { Text(l10n.t(Settings.runnerRefreshModelLists)) }
+                    } }, contentPadding = ROW_BUTTON) { Text(l10n.t(Settings.runnerRefreshModelLists)) }
                 }
             }
             MemberSignInsSection(runner)
@@ -748,7 +749,7 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
                 // A managed runner never installs a release into itself: Orbit replaces its image.
                 AboutRow(l10n.t(Settings.runnerAboutVersion), version?.first,
                     if (aboutManaged) null else RunnerPage.lastUpdate(runner, l10n = l10n), version?.second)
-                if (manages && RunnerPage.canUpdateNow(runner, now)) { HorizontalDivider(); TextButton(onClick = { updateRunner() }) { Text(l10n.t(Settings.runnerUpdateRunnerNow)) } }
+                if (manages && RunnerPage.canUpdateNow(runner, now)) { HorizontalDivider(); TextButton(onClick = { updateRunner() }, contentPadding = ROW_BUTTON) { Text(l10n.t(Settings.runnerUpdateRunnerNow)) } }
                 AboutRow(l10n.t(Settings.runnerAboutRunsAs), RunnerPage.runsAsValue(runner, l10n = l10n),
                     if (runner.bool("runsAsRoot") == true) l10n.t(Settings.runnerRootNoBypassHere) else null)
                 AboutRow(l10n.t(Settings.runnerAboutReposFolder), runner.str("reposRoot")?.let(RunnerPage::tildePath))
@@ -759,13 +760,13 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
             // Orbit Cloud is part of the account: the server refuses both for it, so neither is offered.
             if (manages && managedRow == null && !RunnerPage.isManaged(runner)) {
                 FormSection(footer = l10n.t(Settings.runnerRotateTokenFooter)) {
-                    TextButton(onClick = { confirmingRotate = true }) { Text(l10n.t(Settings.runnerRotateToken)) }
+                    TextButton(onClick = { confirmingRotate = true }, contentPadding = ROW_BUTTON) { Text(l10n.t(Settings.runnerRotateToken)) }
                     rotatedToken?.let { token ->
                         SelectionContainer { Text(token, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
                         TextButton(onClick = { copy(token) }) { Text(l10n.t(Settings.runnerCopy)) }
                     }
                 }
-                FormSection(l10n.t(Settings.dangerZone), headerColor = Ink.red, footer = l10n.t(Settings.runnerRemoveFooter)) {
+                FormSection(l10n.t(Settings.dangerZone), headerColor = Ink.red, footer = l10n.t(Settings.runnerRemoveFooterApple)) {
                     TextButton(onClick = { confirmingRemove = true }, Modifier.fillMaxWidth()) { Text(l10n.t(Settings.runnerRemove), color = Ink.red) }
                 }
             }
@@ -790,7 +791,7 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
         confirmButton = { TextButton(onClick = { confirmingUpdateNow = false; updateRunner() }) { Text(RunnerUpdateLater.updateNowConfirm(l10n)) } },
         dismissButton = { TextButton(onClick = { confirmingUpdateNow = false }) { Text(l10n.t(Common.cancel)) } })
     if (confirmingRemove) AlertDialog(onDismissRequest = { confirmingRemove = false }, title = { Text(l10n.t(Projects.runnerRemoveTitle, mapOf("name" to name))) },
-        text = { Text(l10n.t(Settings.runnerRemoveFooter)) }, confirmButton = {
+        text = { Text(l10n.t(Settings.runnerRemoveFooterApple)) }, confirmButton = {
             TextButton(onClick = { confirmingRemove = false; scope.launch {
                 model.press { api.delete("runners/$id") }?.let(notice::show) ?: back()
             } }) { Text(l10n.t(Settings.runnerRemove), color = Ink.red) }
@@ -803,7 +804,8 @@ private fun RunnerHead(runner: JsonObject, now: Long, managed: ManagedRunner.Row
     val presence = RunnerPage.presence(runner, now)
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Box(Modifier.size(56.dp).clip(RoundedCornerShape(15.dp)).background(Color(0xFF6E7076)), Alignment.BottomEnd) {
-            Text("▣", Modifier.align(Alignment.Center).clearAndSetSemantics { }, color = Color.White, style = MaterialTheme.typography.titleLarge)
+            Icon(painterResource(if (RunnerPage.isManaged(runner) || TeamMachines.isCloudMachine(runner)) R.drawable.ic_cloud else osMark(runner)), null,
+                Modifier.align(Alignment.Center).size(26.dp).testTag("runner-head-icon"), tint = Color.White)
             Box(Modifier.padding(3.dp)) { if (managed != null) ManagedRunnerMark(managed.tone, 14) else StatusDot(presence, 14) }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

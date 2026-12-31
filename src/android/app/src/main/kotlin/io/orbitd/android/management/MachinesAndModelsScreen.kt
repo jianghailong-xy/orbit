@@ -235,7 +235,7 @@ internal fun MachinesAndModelsPage(api: ManagementApi, revision: Long, open: (Or
     }
     removing?.let { runner ->
         AlertDialog(onDismissRequest = { removing = null }, title = { Text(l10n.t(Projects.runnerRemoveTitle, mapOf("name" to RunnerPage.displayName(runner, l10n = l10n)))) },
-            text = { Text(l10n.t(Settings.runnerRemoveFooter)) }, confirmButton = {
+            text = { Text(l10n.t(Settings.runnerRemoveFooterApple)) }, confirmButton = {
                 TextButton(onClick = { removing = null; scope.launch {
                     machines.press { api.delete("runners/${runner.text("id")}") }?.let { machines.error = it; notice.show(it) }
                 } }) { Text(l10n.t(Settings.runnerRemove), color = Ink.red) }
