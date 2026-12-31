@@ -84,10 +84,24 @@ export const PREVIEW_START_FAILED = 'PREVIEW_START_FAILED';
 /** How long `ctl expose`, `ctl unexpose` and `ctl configure-service` may take. */
 const CTL_TIMEOUT_MS = 15_000;
 /**
- * Startup health budget after `ctl configure-service` returns `starting`: 45 s gives >6x headroom over measured cold
- * `npx vite` dev (7.3 s) and `vite preview` (5.5 s) starts under 0.5–1.0 CPU gVisor + Ceph RBD XFS (docs/sandbox-operations.md).
+ * How long an app that is running may take to listen, after `ctl configure-service` returns `starting`. One that exits
+ * fails at once, so only an app that is up and silent waits this long. A small live-edit Vite app took 0.5 s warm, 18 s
+ * on its first start after a wake and 78 s with a twentieth of a core: 180 s is about twice the last two together
+ * (docs/sandbox-operations.md).
  */
-export const DEFAULT_START_TIMEOUT_MS = 45_000;
+export const DEFAULT_START_TIMEOUT_MS = 180_000;
+/**
+ * How long an expose call, and the wake that restores a preview, wait for a start before they answer STARTING and leave
+ * it to go on: below the runner's 90 s limit on the call (`sandboxExposeTimeout`, src/runner-go/sandbox_tools.go), which
+ * released runners have, and the 100 to 120 s of the proxies in front of this server.
+ */
+export const EXPOSE_ANSWER_MS = 60_000;
+/**
+ * A start's claim, renewed while its holder polls: long enough for the slowest step between two renewals (three `ctl`
+ * calls), and all that another apiserver waits for when the holder died.
+ */
+const START_LEASE_MS = 75_000;
+const START_RENEW_MS = 15_000;
 const DEFAULT_START_POLL_MS = 250;
 
 /** Runs `$1` under `bash -lc` (keeping the image's PATH ahead of `/etc/profile`), falling back to `sh -c`. */
@@ -95,6 +109,35 @@ const PREVIEW_SHELL_SCRIPT =
   'if command -v bash >/dev/null 2>&1; then export ORBIT_IMAGE_PATH="$PATH"; '
   + 'exec bash -lc \'PATH="${ORBIT_IMAGE_PATH:+$ORBIT_IMAGE_PATH:}$PATH"; unset ORBIT_IMAGE_PATH; eval "set --; $1"\' bash "$1"; '
   + 'fi; exec sh -c "$1"';
+
+/** How much of the supervisor's log is read for a failed start's own lines. */
+const START_LOG_BYTES = 256 * 1024;
+
+/** The line a start writes before anything else, on both of its streams: where its part of the log begins. */
+const startMark = (claimId: string) => `orbit-preview-start ${claimId}`;
+
+/**
+ * What the supervisor runs for a start. The directory is entered here rather than by the supervisor, so that the error
+ * of a missing one is written after the mark.
+ */
+export function previewStartArgv(claimId: string, command: string, cwd: string | null): string[] {
+  const mark = `echo '${startMark(claimId)}'; echo '${startMark(claimId)}' >&2; `;
+  return cwd === null
+    ? ['/bin/sh', '-c', `${mark}mkdir -p /work && cd /work || exit; ${PREVIEW_SHELL_SCRIPT}`, 'orbit-preview', command]
+    : ['/bin/sh', '-c', `${mark}cd "$1" || exit 126; shift; ${PREVIEW_SHELL_SCRIPT}`, 'orbit-preview', cwd, command];
+}
+
+/** What `work` came to, or null when it is not over by `at`; it goes on then. */
+async function endedBy<T>(work: Promise<T>, at: number): Promise<T | null> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([work, new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), Math.max(0, at - Date.now()));
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 class PreviewStartFailedError extends Error {}
 class PreviewStartSupersededError extends Error {
@@ -377,7 +420,8 @@ export function previewView(
     pendingPublicApproval: route.pendingPublicApproval,
     command: route.startCommand ?? null,
     cwd: route.startCwd ?? null,
-    failure: appFailed ? (route.startFailure ?? null) : null,
+    // Without its files the app's own error is only their absence: the row says that, and nothing else.
+    failure: appFailed && !files.filesReason && !files.filesStep ? (route.startFailure ?? null) : null,
     ...(files.runnerSleeping ? { runnerSleeping: true } : {}),
     ...(files.filesStep ? { filesStep: files.filesStep } : {}),
     ...(files.filesReason ? { filesReason: files.filesReason } : {}),
@@ -482,6 +526,9 @@ export class SandboxPreviews {
   /** Startup health budget after `ctl configure-service` returns `starting`; specs shorten it. */
   startTimeoutMs = DEFAULT_START_TIMEOUT_MS;
   startPollMs = DEFAULT_START_POLL_MS;
+  /** How long a caller waits for a start before it is answered STARTING, and how often a start renews its claim; specs shorten them. */
+  exposeAnswerMs = EXPOSE_ANSWER_MS;
+  startRenewMs = START_RENEW_MS;
   private readonly backgroundStarts = new Set<Promise<void>>();
   private lastClaimGeneration = 0;
 
@@ -497,7 +544,7 @@ export class SandboxPreviews {
   ) {}
 
   private claimLeaseUntil(now: Date): Date {
-    return new Date(now.getTime() + this.startTimeoutMs + 2 * CTL_TIMEOUT_MS);
+    return new Date(now.getTime() + START_LEASE_MS);
   }
 
   private nextClaimId(
@@ -524,8 +571,12 @@ export class SandboxPreviews {
 
   // ---- the calls -------------------------------------------------------------------------------------------------
 
-  /** Exposes a port: the route's row, and, while the sandbox runs, the path to it. */
+  /**
+   * Exposes a port: the route's row, and, while the sandbox runs, the path to it. An app still starting after
+   * `exposeAnswerMs` is answered STARTING, and its start goes on: the preview's row then says LIVE, or FAILED and why.
+   */
   async expose(request: ExposeRequest): Promise<SandboxPreviewView> {
+    const answerBy = Date.now() + this.exposeAnswerMs;
     const preview = this.sandbox.preview;
     if (!this.on || !preview) throw new NotFoundException({ code: SANDBOX_PREVIEWS_OFF, message: 'This Orbit server has no sandbox previews.' });
     const found = await this.owned(request);
@@ -665,12 +716,15 @@ export class SandboxPreviews {
     const signupSite = await previewSignupSite(this.prisma, found.account, request.actorId, request.sessionId);
     const viewOpts = { sandboxesOn: this.sandboxesEnabled };
     if (row.state !== 'RUNNING' || heldBack) return previewView(route, row, this.now(), signupSite, viewOpts);
-    if (joinClaimId) return this.awaitJoinedStart(row, route, joinClaimId, signupSite);
+    if (joinClaimId) return this.awaitJoinedStart(row, route, joinClaimId, signupSite, answerBy);
     if (!created && !restartCommand && route.startCommand !== null && previewIsLive(route, row)) {
       return previewView(route, row, this.now(), signupSite, viewOpts);
     }
+    const opening = this.open(row, route, claimId ?? undefined);
     try {
-      return previewView(await this.open(row, route, claimId ?? undefined), row, this.now(), signupSite, viewOpts);
+      const opened = await endedBy(opening, answerBy);
+      if (!opened) this.trackBackgroundStart(this.logged(row.id, route.port, opening));
+      return previewView(opened ?? route, row, this.now(), signupSite, viewOpts);
     } catch (error) {
       // A failed start keeps the route in FAILED state so the caller and owner both see why it is not live;
       // a superseded start belongs to the newer caller; infrastructure refusals on a brand-new route leave nothing behind.
@@ -764,7 +818,8 @@ export class SandboxPreviews {
    * are read here, after `open` was: a port an expose has just opened already has its row.
    *
    * When called by `SandboxSweep` (`awaitStarts` false), a supervised command start claims its lease synchronously in
-   * PostgreSQL and polls health in the background so one slow app never holds up the sweep of other sandboxes.
+   * PostgreSQL and polls health in the background so one slow app never holds up the sweep of other sandboxes. A wake
+   * (`awaitStarts`) waits for it up to `exposeAnswerMs`, and leaves a slower one to the background too.
    */
   async reconcile(sandboxId: string, open: readonly number[], options: { awaitStarts?: boolean; commandsOnly?: boolean } = {}): Promise<void> {
     if (!this.sandbox.preview) return;
@@ -786,9 +841,9 @@ export class SandboxPreviews {
           if (this.holdsStart(row, route, now)) continue;
           const claimId = await this.claimStart(row, route);
           if (!claimId) continue;
-          const task = this.runClaimedStart(row, { ...route, startClaimId: claimId }, claimId);
-          if (options.awaitStarts) await task;
-          else this.trackBackgroundStart(task);
+          const task = this.logged(row.id, route.port, this.open(row, { ...route, startClaimId: claimId }, claimId));
+          this.trackBackgroundStart(task);
+          if (options.awaitStarts) await endedBy(task, Date.now() + this.exposeAnswerMs);
           continue;
         }
         if (options.commandsOnly) continue;
@@ -804,12 +859,13 @@ export class SandboxPreviews {
     }
   }
 
-  private async runClaimedStart(row: ManagedSandbox, route: ManagedSandboxRoute, claimId: string): Promise<void> {
+  /** A start nobody waits for the end of: what it fails with goes to the log, and its row says the rest. */
+  private async logged(sandboxId: string, port: number, opening: Promise<unknown>): Promise<void> {
     try {
-      await this.open(row, route, claimId);
+      await opening;
     } catch (error) {
       if (isSupersededException(error)) return;
-      this.logOpenWarning(row.id, route.port, error);
+      this.logOpenWarning(sandboxId, port, error);
     }
   }
 
@@ -917,6 +973,26 @@ export class SandboxPreviews {
     return current !== null;
   }
 
+  /** Moves the claim's end on while its start goes on. False when the start is no longer this caller's (`stillOwnsStart`). */
+  private async renewStart(row: ManagedSandbox, routeId: string, claimId: string): Promise<boolean> {
+    const { count } = await this.prisma.managedSandboxRoute.updateMany({
+      where: {
+        id: routeId,
+        revokedAt: null,
+        startClaimId: claimId,
+        startClaimUntil: { not: null },
+        sandbox: { state: 'RUNNING', runStartedAt: row.runStartedAt },
+      },
+      data: { startClaimUntil: this.claimLeaseUntil(this.now()) },
+    });
+    return count === 1;
+  }
+
+  /** Whether `route`'s app needs the files at `/mnt/worktree` while no worktree mount is up in the sandbox. */
+  private async filesMissing(sandboxId: string, route: ManagedSandboxRoute): Promise<boolean> {
+    return routeNamesWorktree(route) && (await this.withRoutes(sandboxId))?.execs.length === 0;
+  }
+
   /** Used only when falling back to bare `ctl unexpose` on a pre-`preview-app-v1` base image without `--release`. */
   private async stillNoNewerStart(routeId: string, claimId: string): Promise<boolean> {
     const current = await this.prisma.managedSandboxRoute.findUnique({
@@ -938,8 +1014,7 @@ export class SandboxPreviews {
     return current !== null;
   }
 
-  private async awaitJoinedStart(row: ManagedSandbox, route: ManagedSandboxRoute, joinClaimId: string, signupSite: string | null): Promise<SandboxPreviewView> {
-    const deadline = Date.now() + this.startTimeoutMs + CTL_TIMEOUT_MS;
+  private async awaitJoinedStart(row: ManagedSandbox, route: ManagedSandboxRoute, joinClaimId: string, signupSite: string | null, answerBy: number): Promise<SandboxPreviewView> {
     for (;;) {
       const current = await this.withRoutes(row.id);
       if (!current) throw new NotFoundException('sandbox not found');
@@ -966,12 +1041,7 @@ export class SandboxPreviews {
           message: `Port ${route.port} could not be exposed now: its start was interrupted. Try again.`,
         });
       }
-      if (Date.now() >= deadline) {
-        throw new ServiceUnavailableException({
-          code: PREVIEW_EXPOSE_FAILED,
-          message: `Port ${route.port} is still starting. Check sandbox_list shortly.`,
-        });
-      }
+      if (Date.now() >= answerBy) return previewView(found, current, this.now(), signupSite, { sandboxesOn: this.sandboxesEnabled });
       await new Promise((resolve) => setTimeout(resolve, this.startPollMs));
     }
   }
@@ -994,7 +1064,10 @@ export class SandboxPreviews {
         throw supersededConflict(route.port);
       }
       if (error instanceof PreviewStartFailedError) {
-        const won = activeClaim ? await this.recordStartFailure(row, route.id, activeClaim, error.message) : false;
+        const failure = (await this.filesMissing(row.id, route))
+          ? `The preview app on port ${route.port} did not start: its files at /mnt/worktree are not connected to this sandbox.`
+          : error.message;
+        const won = activeClaim ? await this.recordStartFailure(row, route.id, activeClaim, failure) : false;
         if (!won) {
           if (await this.routeStillActiveOnRun(row, route.id)) throw supersededConflict(route.port);
           throw new ConflictException({
@@ -1004,7 +1077,7 @@ export class SandboxPreviews {
         }
         await this.ctlUnexpose(pod, route.port, activeClaim, () => this.stillNoNewerStart(route.id, activeClaim!));
         await this.syncPolicy(row.id).catch(() => undefined);
-        throw new ConflictException({ code: PREVIEW_START_FAILED, message: error.message });
+        throw new ConflictException({ code: PREVIEW_START_FAILED, message: failure });
       }
       if (activeClaim) {
         const released = await this.releaseStartClaim(route.id, activeClaim);
@@ -1163,7 +1236,6 @@ export class SandboxPreviews {
   private async ctlStartPreview(pod: string, row: ManagedSandbox, route: ManagedSandboxRoute, claimId: string): Promise<string> {
     const command = route.startCommand!;
     const env = Array.isArray(row.imageEnv) ? (row.imageEnv as unknown[]).filter((e): e is string => typeof e === 'string') : [];
-    const script = (route.startCwd === null ? 'mkdir -p /work && cd /work || exit; ' : '') + PREVIEW_SHELL_SCRIPT;
     const generation = row.runStartedAt ? claimGenerationOf(claimId, row.runStartedAt) : 0;
     const sendConfigure = async (): Promise<{ state?: unknown; key: string }> => {
       if (!(await this.stillOwnsStart(row, route.id, claimId))) {
@@ -1176,8 +1248,8 @@ export class SandboxPreviews {
         public: 'web',
         components: [{
           name: 'web',
-          command: ['/bin/sh', '-c', script, 'orbit-preview', command],
-          cwd: route.startCwd ?? '/',
+          command: previewStartArgv(claimId, command, route.startCwd),
+          cwd: '/',
           port: route.port,
           env,
         }],
@@ -1214,9 +1286,12 @@ export class SandboxPreviews {
     if (state === 'healthy') return key;
 
     const deadline = Date.now() + this.startTimeoutMs;
+    let renewAt = Date.now() + this.startRenewMs;
     let reconfigures = 0;
     for (;;) {
-      if (!(await this.stillOwnsStart(row, route.id, claimId))) {
+      const renew = Date.now() >= renewAt;
+      if (renew) renewAt = Date.now() + this.startRenewMs;
+      if (!(await (renew ? this.renewStart(row, route.id, claimId) : this.stillOwnsStart(row, route.id, claimId)))) {
         throw new PreviewStartSupersededError(route.port);
       }
       const st = await this.ctlServiceStatus(pod);
@@ -1234,12 +1309,12 @@ export class SandboxPreviews {
       if (st.kind === 'configured' && (st.release === undefined || st.release === claimId)) {
         if (st.health === 'healthy') return key;
         if (st.consecutiveFailures > 0 || st.lastExit !== undefined || st.state === 'backoff' || st.state === 'stopped') {
-          const detail = await this.ctlServiceFailureDetail(pod, command);
+          const detail = await this.ctlServiceFailureDetail(pod, command, claimId);
           throw new PreviewStartFailedError(formatPreviewExitFailure(route.port, st.lastExit, detail));
         }
       }
       if (Date.now() >= deadline) {
-        const detail = await this.ctlServiceFailureDetail(pod, command);
+        const detail = await this.ctlServiceFailureDetail(pod, command, claimId);
         throw new PreviewStartFailedError(
           `The preview app did not listen on port ${route.port} within ${Math.max(1, Math.round(this.startTimeoutMs / 1000))}s`
           + (detail ? `: ${detail}` : '.'),
@@ -1282,13 +1357,15 @@ export class SandboxPreviews {
     }
   }
 
-  private async ctlServiceFailureDetail(pod: string, command: string): Promise<string> {
+  /** The last two lines this start wrote. The supervisor's log goes on across starts and stops: what is before this start's mark is not quoted. */
+  private async ctlServiceFailureDetail(pod: string, command: string, claimId: string): Promise<string> {
     try {
-      const { exitCode, out } = await this.ctl(pod, ['service-logs', '--tail-bytes', '512']);
+      const { exitCode, out } = await this.ctl(pod, ['service-logs', '--tail-bytes', String(START_LOG_BYTES)]);
       if (exitCode !== 0) return '';
       const data = (JSON.parse(out) as { data?: unknown }).data;
-      if (typeof data !== 'string' || data.trim() === '') return '';
-      const lines = scrubCommand(data, command)
+      const mark = startMark(claimId);
+      if (typeof data !== 'string' || !data.includes(mark)) return '';
+      const lines = scrubCommand(data.slice(data.indexOf(mark)).split(mark).join(''), command)
         .split(/\r?\n/)
         .map((line) => line.trim())
         .filter((line) => line !== '');
