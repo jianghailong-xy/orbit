@@ -331,7 +331,10 @@ func (d *cliDiscovery) summary() capabilitySummaryDocument {
 	for _, op := range d.cliOperations() {
 		capability, offered := d.offered[op.Tool]
 		if !offered {
-			withheld.add(cliWithheldReason(op, d.facts), op.Tool)
+			// A switched-off reason opens with the command it is about, which would put every command in a group
+			// of its own; the group's ids already name them.
+			command := "orbit " + strings.Join(op.CLI.Argv[1:], " ")
+			withheld.add(strings.TrimPrefix(cliWithheldReason(op, d.facts), command+": "), op.Tool)
 			continue
 		}
 		if !capability.Available {
