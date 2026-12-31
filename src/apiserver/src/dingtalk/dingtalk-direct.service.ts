@@ -8,6 +8,7 @@ import { feishuDerivedUuid as derivedUuid } from '../feishu/feishu-derived-uuid'
 import { refusalWords } from '../feishu/feishu-direct.service';
 import { groupReason } from '../feishu/feishu-group.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { openingTurnId } from '../sessions/orbit-authored-turn';
 import { ownerWordsForAgent } from '../sessions/reply-translation';
 import { SessionNotSendable, SessionsService } from '../sessions/sessions.service';
 import { isSlashCommand, translationLanguages } from '../sessions/turn-translation';
@@ -17,6 +18,7 @@ import { DingTalkGroupService, NEW_GROUP, NEW_SESSION } from './dingtalk-group.s
 import { DingTalkImages } from './dingtalk-images';
 import { SWITCH_SESSION, linkedSession } from '../sessions/switch-command';
 import { DINGTALK_OWNER_REPLIES, DingTalkOwnerService } from './dingtalk-owner.service';
+import { DingTalkProgress } from './dingtalk-progress';
 import type { InboundMessage } from './dingtalk-protocol';
 import { newSessionModelOf } from './dingtalk-session-model';
 
@@ -71,6 +73,8 @@ export interface DingTalkDirectApp {
   defaultEngine: string | null;
   defaultProvider: string | null;
   defaultModel: string | null;
+  /** "Show replies as they are written" (DingTalkProgress). */
+  liveReplies: boolean;
 }
 
 /** A message of the inbox, read. */
@@ -143,6 +147,7 @@ export class DingTalkDirectService {
     private readonly client: DingTalkClient,
     private readonly groups: DingTalkGroupService,
     private readonly images: DingTalkImages,
+    private readonly progress: DingTalkProgress,
   ) {}
 
   async handle(app: DingTalkDirectApp, message: DingTalkDirectMessage, chat: Chat): Promise<void> {
@@ -317,6 +322,8 @@ export class DingTalkDirectService {
             ...said,
           },
         );
+        // Here alone, so a message handled twice is followed once.
+        if (chat === 'DIRECT') this.progress.follow(app, message, sessionId, openingTurnId(sessionId));
         session = await find();
         if (!session) return null;
       } catch (error) {
@@ -373,6 +380,7 @@ export class DingTalkDirectService {
     const clientTurnId = dingtalkTurnKey(app.id, message.msgId);
     // Written by an earlier handling, with everything onTurnWritten adds. Looked for before the words are translated again.
     if ((await this.prisma.conversationTurn.count({ where: { sessionId, clientTurnId } })) > 0) return null;
+    let turnId: string | null = null;
     try {
       const said = await this.asSaid(app, message, content, chat);
       const turn = { clientTurnId, content, attachmentIds: await this.images.keep(app, message, sessionId) };
@@ -386,6 +394,8 @@ export class DingTalkDirectService {
           await this.spokeTo(tx, app, message, sessionId, chat);
           await this.keepTurn(tx, message, written.id);
           await this.recordActivity(tx, app, message, 'dingtalk.session.turn', { sessionId, turnId: written.id });
+          // One that joins a running turn has no reply of its own.
+          turnId = written.kind === 'steer' ? null : written.id;
         },
       };
       try {
@@ -394,6 +404,7 @@ export class DingTalkDirectService {
         if (!revive || !(error instanceof SessionNotSendable)) throw error;
         await this.sessions.resume(app.ownerId, sessionId, turn, opts);
       }
+      if (chat === 'DIRECT' && turnId !== null) this.progress.follow(app, message, sessionId, turnId);
     } catch (error) {
       if (!(error instanceof HttpException)) throw error;
       await this.images.discard(app, message, sessionId);

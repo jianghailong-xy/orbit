@@ -56,6 +56,8 @@ for (const [name, actual, expected] of sentences) {
 test('§15.1 every other sentence a group reads names no Orbit either', () => {
   const others = [
     FEISHU_GROUP_WORK_REPLIES.empty(BOT),
+    FEISHU_GROUP_WORK_REPLIES.help(BOT, {}),
+    FEISHU_GROUP_WORK_REPLIES.help(BOT, { followsSession: 'a session' }),
     FEISHU_GROUP_WORK_REPLIES.started('Fix the build'),
     FEISHU_OWNER_REPLIES.group,
     FEISHU_OWNER_REPLIES.stranger,
@@ -127,6 +129,8 @@ test('§15.1 zh-Hans group, open-access, and non-owner replies never name Orbit 
     work.started('修复构建'),
     work.notAllowed,
     work.empty(BOT),
+    work.help(BOT, {}),
+    work.help(BOT, { followsSession: 'a session' }),
     work.notLinked(BOT),
     work.busy(2),
     work.dailyLimit(1),

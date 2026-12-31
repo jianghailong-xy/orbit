@@ -63,6 +63,8 @@ export interface DingTalkAppSettings {
   approvalsInDingTalk: boolean;
   /** "Show Orbit in DingTalk": off, nothing the bot sends links to Orbit but the link that connects a group. */
   showOrbit: boolean;
+  /** "Show replies as they are written": in the owner's direct chat, a card shows the reply while the agent writes it. */
+  liveReplies: boolean;
   connection: DingTalkConnectionState;
   /** When Orbit tries again, while `connection` is RETRYING. */
   nextAttemptAt: string | null;
@@ -129,6 +131,7 @@ export interface DingTalkAppChange {
   alertsInDingTalk?: boolean;
   approvalsInDingTalk?: boolean;
   showOrbit?: boolean;
+  liveReplies?: boolean;
 }
 
 /** How long a connect code works (§4). It works once, and making another drops it. */

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { approvalCard, approvalOutcome } from './dingtalk-cards';
+import { approvalCard, approvalOutcome, progressWords } from './dingtalk-cards';
 
 // What an approval's card says and offers (docs/design/dingtalk-bot.md §4). dingtalk-alerts.pg.spec.ts holds the sending,
 // the clicks and the settling.
@@ -43,6 +43,17 @@ test('with Orbit hidden a card has no link, and is answered as before', () => {
     assert.equal(drawn.includes('"allow"'), buttons, tool);
     assert.equal(drawn.includes('Answer this in Orbit.'), !buttons, tool);
   }
+});
+
+test('a long reply in progress is shown by its end, from the start of a line, and code stays code', () => {
+  assert.equal(progressWords('short\n```\ncode'), 'short\n```\ncode');
+  const lines = Array.from({ length: 500 }, (_, i) => `line ${i} of it`).join('\n');
+  const plain = progressWords(lines);
+  assert.ok(plain.length <= 4_010 && plain.endsWith('line 499 of it'));
+  assert.match(plain, /^…\n\nline \d+ of it\n/);
+  assert.match(progressWords(`Run this:\n\`\`\`sh\n${lines}`), /^…\n\n```\nline \d+ of it\n/);
+  assert.match(progressWords(`\`\`\`\nls\n\`\`\`\n${lines}`), /^…\n\nline \d+ of it\n/);
+  assert.equal(progressWords('x'.repeat(5_000)), `…\n\n${'x'.repeat(4_000)}`, 'one line that is too long is cut');
 });
 
 test('an outcome says what became of the approval, and where', () => {

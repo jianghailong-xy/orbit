@@ -335,6 +335,29 @@ test('the Send feedback card: a report every admin reads and answers, sent only 
     assert.deepEqual(await seen(), [[theirs, null, second.name, false]], 'a deleted session is left out');
   });
 
+  await t.test('8a. the first session started from a new report moves it to planned, once, and leaves any other status', async () => {
+    const fresh = await ask(memberToken);
+    await send(fresh, memberToken);
+    const id = fresh.feedback[0].id;
+    const start = async (who: { id: string }, bearer: string) => {
+      const made = randomUUID();
+      await sql.query(`INSERT INTO session (id, title, prompt, owner_id, creator_id, requested_by_id, responsible_id, updated_at) VALUES ($1, 'Start', 'x', $2, $2, $2, $2, now())`, [made, who.id]);
+      const again = () => feedback('PUT', `/${id}/sessions/${uuidToBase62(made)}`, bearer);
+      assert.equal((await again()).status, 204);
+      return again;
+    };
+    const [again] = await Promise.all([start(admin, adminToken), start(second, secondToken)]);
+    const card = await updatesOf(fresh);
+    assert.equal(card.status, 'planned');
+    assert.deepEqual(card.updates.map((u: any) => [u.note, u.status, u.agent, u.read]), [[null, 'planned', false, false]], 'two at once make one update');
+    await feedback('POST', `/${id}/updates`, adminToken, { status: 'new' });
+    assert.equal((await again()).status, 204);
+    assert.equal((await updatesOf(fresh)).status, 'new', 'the same session sent again');
+    await feedback('POST', `/${id}/updates`, adminToken, { status: 'resolved' });
+    await start(admin, adminToken);
+    assert.equal((await updatesOf(fresh)).status, 'resolved');
+  });
+
   await t.test('8b. the report goes whole to the agent of the admin who sends it, and with nobody else\'s message', async () => {
     const id = pictured.feedback[0].id;
     const typed = `Fix it.\n\n[Merge spins forever](orbit-feedback:${id})`;

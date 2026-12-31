@@ -4376,6 +4376,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2540 creates `account_join_link` and `account_join_request` and gives `email_outbox` a request and a fourth kind. No
       // task, preserved relation, trigger, function or DONE fence is named.
       '2540_account_join_link',
+      // 2541 adds a default-false flag to dingtalk_app: whether a reply is shown while it is written. Catalog only: no row
+      // is written, and no task, preserved relation, trigger, function or DONE fence is named.
+      '2541_dingtalk_live_replies',
       // 2542 adds a nullable text column to session: why a task's run starts where it does. No row is written, and no task,
       // preserved relation, trigger, function or DONE fence is named.
       '2542_session_source_reason'],

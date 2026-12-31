@@ -2457,6 +2457,8 @@
   "dingtalkApprovalsHint": "Off by default. On, a tool approval's card has Allow once and Deny, answered by you only. \"Always allow\", questions, and Orbit's own confirmation cards are answered in Orbit. Off, cards have no buttons and every approval is answered in Orbit.",
   "dingtalkShowOrbit": "Show Orbit in DingTalk",
   "dingtalkShowOrbitHint": "Off, messages and cards have no Open in Orbit link, and groups get no link to a session that failed. Only the link you ask for with \"@bot connect\" is still sent, to you alone. Approval cards with buttons can still be answered in DingTalk; open Orbit yourself for anything else.",
+  "dingtalkLiveReplies": "Show replies as they are written",
+  "dingtalkLiveRepliesHint": "Off by default. On, in your chat with the bot, a card shows the reply while the agent writes it, and the finished reply is then sent as a message, as now. Groups are not affected. One reply can take about 20 more API calls, which may count toward your organization's monthly quota.",
   "dingtalkSetupStep4Title": "Enter its Client ID and Client Secret in Orbit",
   "dingtalkSetupStep4Body": "Copy them from the app's credentials page into the form on this page, and wait until Orbit shows the app as connected.",
   "dingtalkSetupStep5Title": "Publish the app",
