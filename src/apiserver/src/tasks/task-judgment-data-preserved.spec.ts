@@ -4404,6 +4404,12 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // check on each table that holds slugs refuses it. No task is judged, reopened or deleted, and no task trigger, function or DONE fence is
       // named.
       '2525_orbit_models_provider',
+      // 2526 adds MODEL to the kinds of `billing_entry`, whose cause check and one partial unique index it restates, and four
+      // columns to `billing_account`, nullable or with a constant default. No row is written, and no task, preserved relation,
+      // trigger, function or DONE fence is named.
+      '2526_orbit_models_balance',
+      // 2527 adds one partial index on `orbit_model_usage`. No row is written; no task, trigger, function or DONE fence is named.
+      '2527_orbit_model_usage_balance_idx',
       // 2530 adds two nullable session columns without a default: the commit a queued merge puts in, and the branch a merge
       // with no target goes into. No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
       '2530_session_merge_pinned_commit',

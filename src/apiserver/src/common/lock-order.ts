@@ -87,7 +87,7 @@ export const LOCK_ORDER = [
       + 'deleted with it. The one other writer, an administrator\'s Drive quota (AdminController.setDriveQuota), locks one '
       + 'account row and then only appends an `activity` row, which waits on nothing. `billing_account` and `billing_period` '
       + '(2500) are written only under this lock (accounts/billing.service.ts), and by the purge, whose delete of the account '
-      + 'clears the first; `billing_entry` (2501) is appended under it too (accounts/billing-ledger.ts), and is a leaf: only the '
+      + 'clears the first; `billing_entry` (2501) is appended under it too, for compute and for Orbit models (accounts/billing-ledger.ts), and is a leaf: only the '
       + 'purge, and the delete of an administrator who acted (ON DELETE SET NULL), write one again. Before everything an account owns, so '
       + 'the purge takes the row here and not when its user delete reaches it. A sign-in on a team\'s runner '
       + '(runners/team-logins.ts#reportTeamSignIn) takes its member\'s row FOR SHARE first, then the runner, then writes the '

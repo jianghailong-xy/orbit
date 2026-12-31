@@ -455,6 +455,7 @@ export const SHOWS_NO_WORK: ReadonlyArray<{ why: string; routes: readonly string
       'GET /account/usage',
       'GET /account/billing',
       'GET /account/billing/entries',
+      'GET /account/orbit-models',
     ],
   },
   {

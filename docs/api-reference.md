@@ -197,6 +197,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/account/move-requests` | — | `AccountController.moveRequests` |
 | `POST` | `/api/account/move-requests/:id/approve` | path `id` | `AccountController.approveMove` |
 | `POST` | `/api/account/move-requests/:id/decline` | path `id` | `AccountController.declineMove` |
+| `GET` | `/api/account/orbit-models` | — | `AccountController.orbitModels` |
+| `PUT` | `/api/account/orbit-models` | body `SetOrbitModelsDto` | `AccountController.setOrbitModels` |
 | `GET` | `/api/account/pools/:id/move-in` | path `id` | `AccountController.poolMoveCard` |
 | `POST` | `/api/account/pools/:id/move-in` | body `ConfirmPoolMoveDto`; path `id` | `AccountController.movePoolIn` |
 | `GET` | `/api/account/push-as-me` | — | `AccountController.pushAsMe` |

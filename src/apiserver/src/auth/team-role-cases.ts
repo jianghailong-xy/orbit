@@ -16,6 +16,8 @@ export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, re
     'GET /account/billing/entries',
     'PUT /account/seats',
     'PUT /account/spend-cap',
+    'GET /account/orbit-models',
+    'PUT /account/orbit-models',
     'PUT /account/members/:userId/cap',
   ],
   /** Runners, providers, pools, agents, secrets, integrations and members. */
