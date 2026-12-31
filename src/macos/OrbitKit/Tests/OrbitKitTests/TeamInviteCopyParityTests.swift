@@ -52,7 +52,7 @@ final class TeamInviteCopyParityTests: XCTestCase {
         XCTAssertTrue(swift.contains("OrbitL10n.Settings.teamInviteSheetTitle"))
         XCTAssertTrue(swift.contains("OrbitL10n.Settings.teamJoinRefuseExpiredTitle"))
         XCTAssertEqual(en.t(OrbitL10n.Settings.teamInviteSheetJoin), TeamAccounts.InviteCopy.join(en))
-        let expired = APIError.http(410, #"{"code":"TEAM_INVITE_EXPIRED","message":"x"}"#)
+        let expired = APIError.http(status: 410, body: #"{"code":"TEAM_INVITE_EXPIRED","message":"x"}"#)
         XCTAssertEqual(en.t(OrbitL10n.Settings.teamJoinRefuseExpiredTitle),
                        TeamAccounts.InviteCopy.refusal(expired, en)?.title)
         XCTAssertNotEqual(zh.t(OrbitL10n.Settings.teamInviteSheetTitle), en.t(OrbitL10n.Settings.teamInviteSheetTitle))

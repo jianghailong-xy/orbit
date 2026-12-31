@@ -29,7 +29,7 @@ const PATH = '/team-invite';
 const dropToken = () => sessionStorage.removeItem(TOKEN_KEY);
 
 /** Why it cannot be accepted (board ㉔). Any other refusal is said as it came, and can be tried again. */
-const REFUSED: Record<string, { title: string; text: string }> = {
+const REFUSED = {
   TEAM_INVITE_OTHER_EMAIL: {
     title: 'settings.teamJoinRefuseOtherTitle',
     text: 'settings.teamJoinRefuseOtherText',
@@ -42,7 +42,7 @@ const REFUSED: Record<string, { title: string; text: string }> = {
     title: 'settings.teamJoinRefuseNotFoundTitle',
     text: 'settings.teamJoinRefuseNotFoundText',
   },
-};
+} as const;
 
 /** Joining a team from the link in an invitation, or from the account menu, which names it by its id (docs/team-onboarding-design.md §5, docs/mocks/team-accounts ㉔). */
 export function TeamInvitePage() {
@@ -100,7 +100,7 @@ export function TeamInvitePage() {
       </InviteCard>
     );
   }
-  const refused = code ? REFUSED[code] : undefined;
+  const refused = code && code in REFUSED ? REFUSED[code as keyof typeof REFUSED] : undefined;
   if (refused) {
     return (
       <InviteCard
