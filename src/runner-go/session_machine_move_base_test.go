@@ -248,7 +248,8 @@ func restartOf(t *testing.T, a *ClaimedSession, repo string) *Worktree {
 // The old machine's workspace can be the one on such a branch. Its base has then moved up to the session's own first
 // commit, which main lacks and the new machine, on main, would never list.
 func TestMachineMoveFromABranchHoldingPartOfTheWork(t *testing.T) {
-	for _, landed := range []string{"as committed", "rebased first", "committed on a side branch"} {
+	for _, landed := range []string{"as committed", "rebased first", "committed on a side branch",
+		"fast-forwarded from another checkout", "merged in from another checkout", "with its reflog expired", "after its branch was put back"} {
 		t.Run(landed, func(t *testing.T) {
 			p := newMovePair(t)
 			mustGit(t, p.repoB, "pull", "--ff-only", "origin", "main")
@@ -258,8 +259,19 @@ func TestMachineMoveFromABranchHoldingPartOfTheWork(t *testing.T) {
 			if landed == "committed on a side branch" {
 				mustGit(t, a.WT.Path, "checkout", "-b", "side")
 			}
-			commitFile(t, a.WT.Path, "one.txt", "1", "first commit")
+			another := strings.HasSuffix(landed, "another checkout")
+			if another {
+				helper := filepath.Join(t.TempDir(), "helper")
+				mustGit(t, p.repoA, "worktree", "add", "-b", "helper", helper, "develop")
+				commitFile(t, helper, "one.txt", "1", "first commit")
+			} else {
+				commitFile(t, a.WT.Path, "one.txt", "1", "first commit")
+			}
 			switch landed {
+			case "fast-forwarded from another checkout":
+				mustGit(t, a.WT.Path, "merge", "--ff-only", "helper")
+			case "merged in from another checkout":
+				mustGit(t, a.WT.Path, "merge", "--no-ff", "--no-edit", "helper")
 			case "rebased first":
 				commitFile(t, p.repoA, "theirs.txt", "x", "someone else's commit on develop")
 				want = mustGit(t, p.repoA, "rev-parse", "develop")
@@ -271,6 +283,18 @@ func TestMachineMoveFromABranchHoldingPartOfTheWork(t *testing.T) {
 			mustGit(t, p.repoA, "merge", "--ff-only", a.Branch)
 			commitFile(t, a.WT.Path, "two.txt", "2", "second commit")
 			freshenBaseSha(a.WT)
+			switch landed {
+			case "after its branch was put back":
+				mustGit(t, p.repoA, "update-ref", absentRefName(a.SessionID), "refs/heads/"+a.Branch)
+				mustGit(t, a.WT.Path, "checkout", "--detach")
+				mustGit(t, p.repoA, "branch", "-D", a.Branch)
+				restoreBranchOfAbsentCheckout(p.repoA, a.SessionID, a.Branch)
+				mustGit(t, a.WT.Path, "checkout", a.Branch)
+				mustGit(t, a.WT.Path, "reflog", "expire", "--expire=now", "HEAD")
+			case "with its reflog expired":
+				mustGit(t, p.repoA, "reflog", "expire", "--expire=now", "--all")
+				mustGit(t, a.WT.Path, "reflog", "expire", "--expire=now", "HEAD")
+			}
 			t.Logf("on A: base %s, develop %s", shortSha(a.WT.baseSha()), shortSha(mustGit(t, p.repoA, "rev-parse", "develop")))
 			report := pushed(t, releaseForMachineMove(t, a, "out", true).MoveSyncReport)
 
@@ -326,11 +350,28 @@ func TestMachineMoveBetweenWorkspacesOnDevelop(t *testing.T) {
 				wantChanged(t, "after a restart of B", wt, files)
 				wantBase(t, "after a restart of B", p.repoB, wt, theirs)
 				commitFile(t, wt.Path, "more-"+name, "m", "more work on B")
-				files = "more-" + name + " " + files
+				files = strings.Replace(files, "one.txt", "more-"+name+" one.txt", 1)
 				if name == "theirs-1.txt" {
 					wantChanged(t, "after more work", wt, files)
 					wantBase(t, "after more work", p.repoB, wt, theirs)
 				}
+			}
+			if how == "rebase" {
+				return // A still has the branch as it was, and refuses the rebased one
+			}
+			mustGit(t, p.repoB, "push", "origin", "develop")
+			back := runSessionMove(context.Background(), newSessionPool(1), SessionMoveCommand{Action: "push", MoveSyncID: "back", SessionID: a.SessionID, WorkDir: p.repoB, Branch: a.Branch})
+			pushed(t, back.MoveSyncReport)
+			t.Setenv("ORBIT_HOME", p.homeA)
+			wt = arriveOn(t, a, back, p.repoA, nil).WT
+			wantChanged(t, "back on A", wt, files)
+			mustGit(t, p.repoA, "pull", "--ff-only", "origin", "develop")
+			commitFile(t, p.repoA, "theirs-3.txt", "3", "someone else's theirs-3.txt")
+			mustGit(t, wt.Path, "merge", "--no-edit", "develop")
+			for _, when := range []string{"back on A, after a merge", "after a restart of A"} {
+				wantChanged(t, when, wt, files)
+				wantBase(t, when, p.repoA, wt, mustGit(t, p.repoA, "rev-parse", "develop"))
+				wt = restartOf(t, a, p.repoA)
 			}
 		})
 	}

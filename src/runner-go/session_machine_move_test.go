@@ -360,58 +360,76 @@ func TestSessionMachineMoveStaleCleanup(t *testing.T) {
 	}
 }
 
-// What the reflogs say a session made, and what it only took in.
-func TestOwnCommitsAreTheOnesTheSessionMade(t *testing.T) {
+// What the reflogs say is the session's, and what it only took from a shared branch.
+func TestOwnCommitsAreAllButTheSharedBranches(t *testing.T) {
 	p := newMovePair(t)
+	mustGit(t, p.repoA, "checkout", "-b", "develop")
 	a := p.session(t, nil, false)
-	wt, theirs := a.WT.Path, t.TempDir()
+	wt, theirs, helper := a.WT.Path, t.TempDir(), filepath.Join(t.TempDir(), "helper")
 	mustGit(t, theirs, "clone", p.origin, ".")
 	mustGit(t, theirs, "config", "user.name", "C")
 	mustGit(t, theirs, "config", "user.email", "c@local")
 	mustGit(t, theirs, "checkout", "-b", "develop")
-	other := func(name string) string {
+	other := func(name string) {
 		t.Helper()
 		commitFile(t, theirs, name, name, "theirs: "+name)
 		mustGit(t, theirs, "push", "origin", "develop")
-		mustGit(t, wt, "fetch", "origin", "develop")
-		return mustGit(t, theirs, "rev-parse", "develop")
+		mustGit(t, wt, "fetch", "origin", "develop:refs/remotes/origin/develop")
+	}
+	helps := func(name string) {
+		t.Helper()
+		mustGit(t, p.repoA, "worktree", "add", "-B", "helper", helper, a.Branch)
+		commitFile(t, helper, name, name, "own: "+name)
+		mustGit(t, p.repoA, "worktree", "remove", helper)
 	}
 	other("fast-forward")
 	mustGit(t, wt, "merge", "--ff-only", "origin/develop")
-	mustGit(t, wt, "cherry-pick", "--ff", other("cherry-pick --ff"))
-	commitFile(t, wt, "a", "a", "own: commit")
-	mustGit(t, wt, "commit", "--amend", "-m", "own: amend")
+	commitFile(t, wt, "a", "a", "own: a commit that names main")
+	mustGit(t, wt, "commit", "--amend", "-m", "own: an amend that names develop")
 	other("merge")
 	mustGit(t, wt, "merge", "-m", "own: merge", "origin/develop")
-	mustGit(t, wt, "cherry-pick", "HEAD^2~0", "--keep-redundant-commits", "--allow-empty")
-	mustGit(t, wt, "commit", "--amend", "--allow-empty", "-m", "own: cherry-pick")
+	other("conflicted merge")
+	mustGit(t, wt, "merge", "--no-commit", "--no-ff", "origin/develop")
+	mustGit(t, wt, "commit", "--no-edit")
+	helps("helper fast-forward")
+	mustGit(t, wt, "merge", "--ff-only", "helper")
+	helps("helper merge")
+	mustGit(t, wt, "merge", "--no-ff", "-m", "own: merge of a helper", "helper")
+	helps("helper conflicted merge")
+	mustGit(t, wt, "merge", "--no-commit", "--no-ff", "helper")
+	mustGit(t, wt, "commit", "--no-edit")
 	mustGit(t, wt, "checkout", "-b", "side")
 	commitFile(t, wt, "b", "b", "own: side branch")
 	mustGit(t, wt, "checkout", a.Branch)
 	mustGit(t, wt, "merge", "--ff-only", "side")
 	other("pull --rebase")
 	mustGit(t, wt, "pull", "--rebase", "origin", "develop")
-	mustGit(t, wt, "reset", "--hard", other("reset"))
-	commitFile(t, wt, "c", "c", "own: after the reset")
+	other("reset")
+	mustGit(t, wt, "reset", "--hard", "origin/develop")
+	commitFile(t, wt, "c", "c", "own: for main")
 	other("rebase")
 	mustGit(t, wt, "rebase", "origin/develop")
+	rebased := mustGit(t, wt, "rev-parse", "HEAD")
+	other("new branch")
+	mustGit(t, wt, "checkout", "-b", "next", "origin/develop")
 
-	own := unboundedWorktreeGitOps.ownCommits(p.repoA, a.SessionID, a.Branch)
+	own := unboundedWorktreeGitOps.ownCommits(p.repoA, a.SessionID, a.Branch, "refs/heads/main")
 	made := map[string]bool{}
 	for sha := range own {
 		subject := mustGit(t, p.repoA, "show", "-s", "--format=%s", sha)
 		made[subject] = true
-		if strings.HasPrefix(subject, "theirs: ") && mustGit(t, p.repoA, "branch", "-r", "--contains", sha) != "" {
+		if strings.HasPrefix(subject, "theirs: ") {
 			t.Errorf("%q counts as the session's", subject)
 		}
 	}
-	for _, want := range []string{"commit", "amend", "merge", "cherry-pick", "side branch", "after the reset"} {
+	for _, want := range []string{"a commit that names main", "an amend that names develop", "merge", "helper fast-forward", "helper merge",
+		"merge of a helper", "helper conflicted merge", "side branch", "for main"} {
 		if !made["own: "+want] {
 			t.Errorf("the session's %q is missing", want)
 		}
 	}
 	// The copies a rebase makes are the session's too.
-	if tip := mustGit(t, wt, "rev-parse", "HEAD"); !own[tip] {
-		t.Errorf("the rebased tip %s is missing", tip)
+	if !own[rebased] {
+		t.Errorf("the rebased tip %s is missing", rebased)
 	}
 }

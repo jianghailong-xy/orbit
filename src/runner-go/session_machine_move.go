@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -12,6 +13,9 @@ import (
 )
 
 const sessionMachineMoveCapabilityV1 = "session-machine-move/v1"
+
+// moveReflogAction marks a return trip's fast-forward in the branch's reflog (ownCommits).
+const moveReflogAction = "orbit-machine-move"
 
 // The server asks for a push on the final lease confirmation. Both the inbox and
 // heartbeat ends pass through it. MOVED alone also covers moving to another
@@ -163,7 +167,7 @@ func (ops worktreeGitOps) belowOwnCommits(repo, id, branch, base string) string 
 	if err != nil {
 		return from
 	}
-	holds := ops.ownCommits(repo, id, branch) // grows to every commit that contains one
+	holds := ops.ownCommits(repo, id, branch, main) // grows to every commit that contains one
 	last, after := from, map[string]bool{from: true}
 	for _, line := range strings.Split(out, "\n") {
 		commit, parents, _ := strings.Cut(line, " ")
@@ -178,10 +182,11 @@ func (ops worktreeGitOps) belowOwnCommits(repo, id, branch, base string) string 
 	return last
 }
 
-// ownCommits are the commits the session made, as opposed to those it took in with a merge or a
-// rebase: what it arrived with after a switch, and what the reflogs of its branch and its checkout
-// say was made here. An entry of an unknown kind counts, which can only list too much.
-func (ops worktreeGitOps) ownCommits(repo, id, branch string) map[string]bool {
+// ownCommits are the commits the session answers for: what it arrived with after a switch, and what
+// the reflogs of its branch and its checkout say it made or took in here. Only what it took from a
+// shared branch is other people's: main, the workspace's branch or the merge target. A helper's branch
+// is not one, nor is anything the reflog does not name. That can list too much, but loses no work.
+func (ops worktreeGitOps) ownCommits(repo, id, branch, main string) map[string]bool {
 	own := map[string]bool{}
 	add := func(from, to string) {
 		out, _ := ops.run(repo, "rev-list", from+".."+to)
@@ -192,26 +197,53 @@ func (ops worktreeGitOps) ownCommits(repo, id, branch string) map[string]bool {
 	if ops.arrivedByMove(repo, id) {
 		add(movedBaseRef(id), receivedMoveRef(id))
 	}
+	workspace, _ := ops.run(repo, "symbolic-ref", "--quiet", "--short", "HEAD")
+	shared := func(name string) bool {
+		name = strings.TrimPrefix(strings.TrimPrefix(name, "refs/remotes/"), "refs/heads/")
+		name = strings.TrimPrefix(name, "origin/")
+		return name != "" && name != branch && slices.Contains([]string{"main", "master", workspace, mergeTargetFor(id)}, name)
+	}
 	for _, log := range [][2]string{{repo, "refs/heads/" + branch}, {filepath.Join(worktreesDir(), id), "HEAD"}} {
 		out, _ := ops.run(log[0], "reflog", "show", "--format=%H %gs", log[1], "--")
-		for _, line := range strings.Split(out, "\n") {
-			sha, message, _ := strings.Cut(line, " ")
+		entries := strings.Split(out, "\n")
+		slices.Reverse(entries)
+		before, been := "", map[string]bool{}
+		for _, entry := range entries {
+			sha, message, _ := strings.Cut(entry, " ")
+			from := before
+			before = sha
+			if from == "" && log[1] != "HEAD" && !strings.HasPrefix(message, "branch: Created from ") {
+				add(main, "refs/heads/"+branch) // the start is not on record: all of it may be the session's
+			}
+			if from == "" || been[sha] {
+				been[sha] = true
+				continue // where it began, or back at a commit it was on
+			}
+			been[sha] = true
 			action, detail, _ := strings.Cut(message, ": ")
 			verb, _, _ := strings.Cut(action, " ")
-			step := action[strings.LastIndex(action, " ")+1:]
+			last := detail[strings.LastIndex(detail, " ")+1:]
+			names := strings.Fields(action) // "merge develop", "pull --rebase origin develop (start)"
 			switch {
-			case verb == "commit":
-				own[sha] = true
-			case step == "(finish)": // of a rebase: "<branch> onto <sha>", or the way back to the branch
-				if _, onto, ok := strings.Cut(detail, " onto "); ok {
+			case action == "commit (merge)": // "Merge branch 'develop'"
+				names = strings.Split(detail, "'")
+			case verb == "checkout": // "moving from a to b", and b can be new: "branch: Created from develop"
+				made, _ := ops.run(repo, "reflog", "show", "--format=%gs", "refs/heads/"+last, "--")
+				names = append(names, last, made[strings.LastIndex(made, " ")+1:])
+			case verb == "reset", strings.HasSuffix(action, "(start)"): // "moving to develop", "checkout develop"
+				names = append(names, last)
+			}
+			_, onto, finished := strings.Cut(detail, " onto ")
+			switch {
+			case strings.HasSuffix(action, "(finish)"):
+				if finished {
 					add(onto, sha)
 				}
-			case strings.EqualFold(detail, "fast-forward"),
-				slices.Contains([]string{"", "branch", "checkout", "clone", "fetch", "reset"}, verb),
-				slices.Contains([]string{"(start)", "(abort)", "(skip)", "(reset)"}, step):
-				// Moved to a commit that was there already.
-			default:
-				own[sha] = true
+			case verb == moveReflogAction: // counted above
+			case !slices.ContainsFunc(names, shared):
+				add(from, sha)
+			case strings.HasPrefix(detail, "Merge") || verb == "commit":
+				own[sha] = true // the merge itself
 			}
 		}
 	}
@@ -363,7 +395,7 @@ func checkoutMoveTip(wt *Worktree, sha string, received bool) (string, error) {
 		return "", errors.New("The target checkout has unsaved work.")
 	}
 	if old != "" && old != sha {
-		if _, err := git(path, "merge", "--ff-only", "--no-overwrite-ignore", sha); err != nil {
+		if _, err := gitEnv(path, append(os.Environ(), "GIT_REFLOG_ACTION="+moveReflogAction), "merge", "--ff-only", "--no-overwrite-ignore", sha); err != nil {
 			return "", errors.New("Could not fast-forward the target session branch.")
 		}
 	}
