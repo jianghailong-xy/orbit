@@ -2207,6 +2207,10 @@ export interface MessageParams {
   "settings.feishuNewSessionsPerDay": undefined;
   "settings.feishuConnectGroupFailed": undefined;
   "settings.feishuConnectGroupAction": undefined;
+  "settings.feishuFollowGroupTitle": undefined;
+  "settings.feishuFollowGroupDesc": { group: string };
+  "settings.feishuFollowGroupSavedToast": undefined;
+  "settings.feishuFollowGroupFailed": undefined;
   "settings.feishuApproveAppAria": undefined;
   "settings.feishuApproveAppTitle": undefined;
   "settings.feishuAppApprovedToast": undefined;
@@ -14474,6 +14478,9 @@ export interface MessageParams {
   "server.feishuConnectGroupButton": undefined;
   "server.feishuConnectGroupBody": undefined;
   "server.feishuConnectGroupExpiry": { minutes: number };
+  "server.feishuFollowGroupTitle": undefined;
+  "server.feishuFollowGroupNamedTitle": { chatName: string };
+  "server.feishuFollowGroupBody": undefined;
   "server.feishuPickerTitle": undefined;
   "server.feishuPickerBody": undefined;
   "server.feishuPickerChosenTitle": undefined;

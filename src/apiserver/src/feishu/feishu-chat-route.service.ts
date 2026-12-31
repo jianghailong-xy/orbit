@@ -305,9 +305,12 @@ export class FeishuChatRouteService {
         "ticket_expires_at" = EXCLUDED."ticket_expires_at",
         "updated_at" = now()
       WHERE "feishu_chat_route"."ticket_event_id" IS DISTINCT FROM EXCLUDED."ticket_event_id"`;
+    const route = await this.prisma.feishuChatRoute.findUnique({
+      where: { appId_chatId: { appId: app.appId, chatId: message.chatId } }, select: { sessionId: true },
+    });
     // The card goes to the owner's direct chat with the bot, never into the group (§15.1): only the owner can use its
     // link, and the group reads one sentence saying so.
-    const card = renderConnectGroupCard(chat.name, confirmUrl(ticket), FEISHU_CHAT_TICKET_TTL_MINUTES, locale);
+    const card = renderConnectGroupCard(chat.name, confirmUrl(ticket), FEISHU_CHAT_TICKET_TTL_MINUTES, locale, Boolean(route?.sessionId));
     const sent = await this.outbound.send(credentials, { receiveIdType: 'open_id', receiveId: message.openId }, { msgType: 'interactive', content: card }, {
       uuid: feishuDedupeUuid('connect-card', app.appId, message.messageId),
     });

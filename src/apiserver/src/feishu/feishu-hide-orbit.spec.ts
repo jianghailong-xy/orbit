@@ -96,6 +96,14 @@ test('§15.1 the connect card the owner gets in a direct chat: Connect <group>, 
   const button = card.body.elements[2].columns[0].elements[0];
   assert.deepEqual(button, { tag: 'button', text: { tag: 'plain_text', content: 'Choose settings' }, type: 'primary', behaviors: [{ type: 'open_url', default_url: url }] });
   assert.equal(renderConnectGroupCard(null, url, 30).header.title.content, 'Connect this group');
+
+  // A group that follows a session is asked only who may instruct it.
+  const follows = renderConnectGroupCard('Platform team', url, 30, 'en', true);
+  assert.equal(follows.header.title.content, 'Settings for Platform team');
+  assert.equal(follows.body.elements[0].text.content,
+    'Choose who in this group can give work to the session it follows. The workspace and the permission mode stay as they are.');
+  assert.deepEqual(follows.body.elements[2], card.body.elements[2]);
+  assert.equal(renderConnectGroupCard(null, url, 30, 'en', true).header.title.content, 'Settings for this group');
 });
 
 test('§15.1 zh-Hans group, open-access, and non-owner replies never name Orbit (except bot name)', () => {
