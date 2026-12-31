@@ -53,6 +53,7 @@ class WatchWakeCardTest {
         assertEquals("Session 12345678", WatchWakeCard.lineName(lone))
         // Kinds counted in the strip's nouns, several of them generically; nothing moved is no name.
         assertEquals("2 sessions", WatchWakeCard.lineName(wake(targets = listOf(target("SESSION", "x"), target("SESSION", "y")))))
+        assertEquals("branch h1", WatchWakeCard.lineName(wake(targets = listOf(target("LANDING_HOLD", "h1")))))
         assertEquals("2 targets", WatchWakeCard.lineName(wake(targets = listOf(target("SESSION", "x"), target("TASK", "y")))))
         assertNull(WatchWakeCard.lineName(wake())); assertNull(WatchWakeCard.lineStatus(wake()))
         val many = wake(targets = (1..7).map { target("TASK", "t-0000000$it", if (it % 2 == 0) "FAILED" else "DONE") })

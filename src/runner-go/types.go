@@ -396,6 +396,9 @@ type SessionLiveState struct {
 	// MergeTargets is the repo's candidate merge-target branches (local heads minus orbit/*),
 	// for the status bar's "Merge to…" dropdown. Omitted when none / not isolated.
 	MergeTargets []string `json:"mergeTargets,omitempty"`
+	// DefaultMergeTarget is the branch a merge that names no target would go into here (defaultMergeTarget), so the
+	// control plane knows it before it hands one out. Omitted when the repository has neither main nor master.
+	DefaultMergeTarget string `json:"defaultMergeTarget,omitempty"`
 	// BranchMerged: the branch's work already landed in the default merge target (main, else
 	// master) — either as an ancestor (fast-forward) or as patch-equivalent commits (a squash/rebase
 	// merge under new SHAs). Drives the bar's "✓ In main" chip over a redundant Merge button. No
@@ -1494,10 +1497,14 @@ type MergeCommand struct {
 	// carry no test evidence, and merging them is what `[K6]`'s gate exists to stop. Empty on an
 	// older control plane, or for work that is not under convergence management — then the tip is
 	// whatever the branch says, exactly as before.
-	RequiredSourceSha string                  `json:"requiredSourceSha,omitempty"`
-	RecoveryAction    string                  `json:"recoveryAction,omitempty"`
-	Recovery          *MergeRecovery          `json:"recovery,omitempty"`
-	Check             *MergeRecoveryCheckSpec `json:"check,omitempty"`
+	RequiredSourceSha string `json:"requiredSourceSha,omitempty"`
+	// PinnedSourceSha is the commit of Branch to merge instead of its tip: the one a merge that waited its turn was
+	// queued with (merge_pinned.go). Later commits stay on the branch. Sent only to a runner that declared
+	// mergePinnedCommitCapabilityV1; empty merges the tip, exactly as before.
+	PinnedSourceSha string                  `json:"pinnedSourceSha,omitempty"`
+	RecoveryAction  string                  `json:"recoveryAction,omitempty"`
+	Recovery        *MergeRecovery          `json:"recovery,omitempty"`
+	Check           *MergeRecoveryCheckSpec `json:"check,omitempty"`
 	// How this merge reaches its target (docs/design/protected-branch-landing.md §3, §4.6), and the landing branch
 	// the replayed tip goes to when GitHub refuses the target because of its rules — refs/heads/orbit/land/<session
 	// id> — with what Orbit last pushed there. Sent only to a runner that declared sessionMergePullRequestCapabilityV1.
@@ -2343,6 +2350,8 @@ type TurnCompleteRequest struct {
 	BranchMerged bool `json:"branchMerged"`
 	// WorktreeBranch: the worktree's actual current HEAD branch (see SessionLiveState.WorktreeBranch).
 	WorktreeBranch string `json:"worktreeBranch,omitempty"`
+	// DefaultMergeTarget: see SessionLiveState. Set for every engine by completeTurn (session.go).
+	DefaultMergeTarget string `json:"defaultMergeTarget,omitempty"`
 	// ReleaseProtocol declares the session-release protocol on this report (session_release.go): set only on a failed
 	// turn's report, by turnCompleteReporting, while the server offers it. The body says it because the runner link
 	// carries no request header of its own.
@@ -2437,6 +2446,8 @@ type RunFinalizeRequest struct {
 	// MergeTargets is the repo's candidate merge-target branches at completion (see
 	// SessionLiveState.MergeTargets), populating the ended session's "Merge to…" dropdown.
 	MergeTargets []string `json:"mergeTargets,omitempty"`
+	// DefaultMergeTarget: see SessionLiveState.
+	DefaultMergeTarget string `json:"defaultMergeTarget,omitempty"`
 	// WorktreeBranch: the worktree's actual HEAD branch at completion (see SessionLiveState); lets
 	// the server flag / offer "Adopt" for a session that finished on an in-worktree checkout -b branch.
 	WorktreeBranch string `json:"worktreeBranch,omitempty"`

@@ -4,6 +4,9 @@ export const SESSION_MERGE_RECOVERY_V1 = 'session-merge-recovery-v1';
  *  the commit the branch is at when it starts and never touches the checkout. Without it, a merge waits for the
  *  turn and a turn waits for the merge, as they always have. */
 export const SESSION_MERGE_BESIDE_TURN_V1 = 'session-merge-beside-turn-v1';
+/** The runner merges a given commit of a session's branch (MergeCommand.pinnedSourceSha) rather than its tip
+ *  (docs/design/parallel-landing-queue.md §3.12.3). */
+export const MERGE_PINNED_COMMIT_CAPABILITY = 'merge-pinned-commit/v1';
 /** `confirm-landed` is the owner's Done on an ALREADY_LANDED check (see mergeRecoveryConfirmable). The server
  *  records the session merged by itself and no runner is sent anything; clients that predate it never offer it. */
 export type MergeRecoveryAction = 'preview' | 'apply' | 'sync-local' | 'confirm-landed';

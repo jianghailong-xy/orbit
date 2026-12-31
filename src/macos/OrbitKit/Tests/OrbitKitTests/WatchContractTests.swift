@@ -96,7 +96,7 @@ final class WatchContractTests: XCTestCase {
         // A leaf some later grammar adds is still one this build reads as a leaf it does not know.
         XCTAssertEqual(try JSONDecoder().decode([WatchLeaf].self, from: Data("[\"TASK_REOPENED\"]".utf8)), [.unknown])
         XCTAssertEqual(Set(try strings(contract()["watchableTargetKinds"], "watchableTargetKinds")),
-                       [WatchTargetKind.session.rawValue, WatchTargetKind.task.rawValue])
+                       [WatchTargetKind.session.rawValue, WatchTargetKind.task.rawValue, WatchTargetKind.landingHold.rawValue])
     }
 
     func testKindsSelectorsAndActionsMatchTheContract() throws {

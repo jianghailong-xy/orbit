@@ -219,10 +219,17 @@ test('heartbeat drains manual worktree operations only with capability and proce
     // The abandoned-operation sweep shares the drains' fencing: it may only run for
     // a runner that advertised its process owner.
     assert.deepEqual(h.abandonedSweeps, [[RUNNER_ID, OWNER]]);
-    assert.deepEqual(h.mergeDrainCalls, [[RUNNER_ID, OWNER]]);
+    assert.deepEqual(h.mergeDrainCalls, [[RUNNER_ID, OWNER, false]]);
     assert.deepEqual(h.commitDrainCalls, [[RUNNER_ID, OWNER]]);
     assert.deepEqual(response.mergeRequests, [merge]);
     assert.deepEqual(response.commitRequests, [commit]);
+
+    await h.controller.heartbeat(
+      { id: RUNNER_ID, version: null },
+      { status: RunnerStatus.ONLINE, idleCapacity: 1, leaseOwner: OWNER },
+      'merge-pinned-commit/v1',
+    );
+    assert.deepEqual(h.mergeDrainCalls[1], [RUNNER_ID, OWNER, true], 'the process that beats says whether it merges a pinned commit');
   });
 
   for (const tc of [

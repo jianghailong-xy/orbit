@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -95,6 +96,9 @@ func pushMainCheckout(ctx context.Context, cmd MainCheckoutActionCommand) (MainC
 		return res, errors.New("push: the upstream remote's name starts with '-'")
 	}
 	res.Upstream = remote + "/" + strings.TrimPrefix(merge, "refs/heads/")
+	if slices.Contains(cmd.HeldBranches, strings.TrimPrefix(merge, "refs/heads/")) {
+		return refuse(mainCheckoutBranchHeld)
+	}
 	secrets := remoteURLSecrets(ctx, root, remote)
 
 	failed := func(stderr string) (MainCheckoutActionResult, error) {

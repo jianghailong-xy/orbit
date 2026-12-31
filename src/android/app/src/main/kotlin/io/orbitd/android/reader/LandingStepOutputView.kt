@@ -3,10 +3,12 @@ package io.orbitd.android.reader
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
@@ -20,6 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
@@ -28,6 +31,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -194,29 +198,39 @@ private fun Output(readLog: LandingLogReader, sessionId: String, jobId: String, 
             Text(l10n.t(empty), Modifier.padding(horizontal = 10.dp, vertical = 8.dp).testTag("$tag:empty"),
                 style = MaterialTheme.typography.labelSmall, color = muted)
         } else {
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 300.dp).testTag(tag), state = list,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
-                itemsIndexed(lines) { index, line ->
-                    if (index == 0 && shown.earlier) {
-                        Text(l10n.t(Sessions.jobOutputEarlier), style = MaterialTheme.typography.labelSmall, color = muted)
+            // The lines are drawn as they come into view: the widest holds the width they scroll across, up to a bound.
+            val measurer = rememberTextMeasurer()
+            val style = mono()
+            val density = LocalDensity.current
+            val width = remember(shown, style, density) {
+                with(density) { measurer.measure(shown.widestLine.take(2_000), style, softWrap = false).size.width.toDp() } + 20.dp
+            }
+            Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), propagateMinConstraints = true) {
+                LazyColumn(Modifier.widthIn(min = width).heightIn(max = 300.dp).testTag(tag), state = list,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
+                    itemsIndexed(lines) { index, line ->
+                        if (index == 0 && shown.earlier) {
+                            Text(l10n.t(Sessions.jobOutputEarlier), style = MaterialTheme.typography.labelSmall, color = muted)
+                        }
+                        // A line stays whole, as a terminal prints it: a long one scrolls sideways (web `.job-out-line`).
+                        Text(ansiText(line.text), Modifier.testTag("$tag:line"), softWrap = false, style = style, color = when {
+                            failed && LandingStepOutput.isFailureLine(line.text) -> danger
+                            index == lines.lastIndex -> MaterialTheme.colorScheme.onSurface
+                            else -> muted
+                        })
+                        if (line.hidden > 0 || line.foldable) {
+                            Text(
+                                if (line.hidden > 0) l10n.t(Sessions.jobOutputAlike, mapOf("count" to line.hidden.toString())) else l10n.t(Sessions.jobOutputFold),
+                                Modifier.clickable(role = Role.Button) {
+                                    opened = if (line.shape in opened) opened - line.shape else opened + line.shape
+                                }.testTag("$tag:fold"),
+                                style = MaterialTheme.typography.labelSmall, color = muted,
+                            )
+                        }
                     }
-                    Text(ansiText(line.text), style = mono(), color = when {
-                        failed && LandingStepOutput.isFailureLine(line.text) -> danger
-                        index == lines.lastIndex -> MaterialTheme.colorScheme.onSurface
-                        else -> muted
-                    })
-                    if (line.hidden > 0 || line.foldable) {
-                        Text(
-                            if (line.hidden > 0) l10n.t(Sessions.jobOutputAlike, mapOf("count" to line.hidden.toString())) else l10n.t(Sessions.jobOutputFold),
-                            Modifier.clickable(role = Role.Button) {
-                                opened = if (line.shape in opened) opened - line.shape else opened + line.shape
-                            }.testTag("$tag:fold"),
-                            style = MaterialTheme.typography.labelSmall, color = muted,
-                        )
-                    }
+                    // What following scrolls to: the end of the last line.
+                    item { Spacer(Modifier.height(1.dp)) }
                 }
-                // What following scrolls to: the end of the last line, however tall it wraps.
-                item { Spacer(Modifier.height(1.dp)) }
             }
             if (!following) {
                 Text(l10n.t(Sessions.jobOutputNewest),
