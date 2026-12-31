@@ -601,6 +601,52 @@ miss a scrape, so the rules about the cluster read its last value of the past 5 
 their wait, and an endpoint that stays away raises "Ceph metrics unreachable". Both are written for one
 cluster: with several, the dashboard and the rules combine them.
 
+##### Ceph-CSI
+
+For k3s nodes that mount Ceph volumes with `mounter: rbd-nbd`. One `rbd-nbd` process in the plugin's container carries each
+volume's I/O. When it dies, the kernel holds the volume's I/O for 300 seconds (`--reattach-timeout`) and then fails it,
+while Kubernetes still shows the container ready and Ceph reports nothing.
+[`ceph-csi-metrics`](../deploy/monitoring/ceph-csi/ceph-csi-metrics) runs on each such node and writes these every 15
+seconds for node-exporter's textfile collector, each with the label `node`:
+
+| Metric | Meaning |
+| --- | --- |
+| `orbit_rbd_nbd_devices_connected` | `/dev/nbd` devices that are connected |
+| `orbit_rbd_nbd_devices_lost` | Those of them that no `rbd-nbd` process serves. The kernel keeps the first process's pid in `/sys/block/nbdN/pid` even after another one attached, so the volume's cookie is looked up as well |
+| `orbit_ceph_csi_plugin_up` | 1 while the plugin answers the `liveness-prometheus` container's probe, one a minute (`csi_liveness`); 0 when it does not, or when that container does not answer |
+| `orbit_ceph_csi_slow_call_seconds` | How long the longest CSI call that outlived its caller's deadline has been running; 0 with none |
+| `orbit_ceph_csi_check_timestamp_seconds` | When these were written |
+
+`csi_liveness` is read on the node because port 8080 listens on the node's LAN address alone, not on the WireGuard address
+Prometheus uses. The slow call comes from the plugin's log, where `Slow GRPC call` is repeated every 30 seconds: no metric
+has it, because the kubelet's own counts a call only once it has ended. The line starts after the caller's deadline, 2
+minutes for the kubelet, so a call whose caller set none is not seen.
+
+To install it on a node, as root, from this repository (Python 3.11 or newer):
+
+```bash
+install -m 755 deploy/monitoring/ceph-csi/ceph-csi-metrics /usr/local/sbin/
+install -m 644 deploy/monitoring/ceph-csi/ceph-csi-metrics.service /etc/systemd/system/
+printf 'NODE=%s\nLIVENESS_URL=%s\n' <Kubernetes node name> http://<node IP>:8080/metrics > /etc/default/ceph-csi-metrics
+systemctl daemon-reload && systemctl enable --now ceph-csi-metrics
+cat /var/lib/ceph-csi-metrics/ceph-csi.prom
+```
+
+Then add `--collector.textfile.directory=/var/lib/ceph-csi-metrics` to the node's node-exporter, beside any it has (the flag
+can be repeated), and restart it. The node has to be a [`node-extra` target](#extra-targets).
+
+**When "Ceph volume lost its rbd-nbd process" fires,** there are about 3 minutes left. On the node:
+
+1. `ceph-csi-metrics --lost` lists each lost device and its cookie, which is the volume's CSI id.
+2. If the `csi-rbdplugin` container is down, get it running: it attaches its volumes again as it starts. A `resize2fs` or
+   `fsck` waiting on a lost volume can keep the old container from stopping.
+3. If it is running, attach only the lost devices: `rbd-nbd attach --device /dev/nbdN <pool>/<image> --try-netlink
+   --reattach-timeout=300 --io-timeout=0 --cookie=<cookie>`, in a privileged container on the node with the host's `/dev`
+   and network, `/etc/ceph/ceph.conf` and a Ceph key. The dead process's own key file cannot be used, because the plugin
+   deletes it once the volume is mapped. The image is `csi-vol-` and the last 36 characters of the cookie, unless its class
+   sets another prefix; the PersistentVolume's `imageName` says which. Do not restart the plugin or delete its Pod: that
+   disconnects every other volume on the node.
+
 ##### Kubernetes
 
 A Kubernetes cluster that runs this deployment's [managed runners](#managed-runners) and sandboxes is watched through
@@ -886,6 +932,7 @@ editable from its UI; to change a threshold, edit `rules.yml` and restart `grafa
 | Work queued with no runner online | Sessions are queued, no runner is `online`, and the gauges could be read. | 10 min |
 | Disk over 85% | A filesystem on any monitored machine (tmpfs, overlay and the like left out) is over 85% full and has less than 50 GiB free, so a very large disk with room to spare does not alert. Each machine and mount point alerts on its own. | 5 min |
 | Cluster database disk below 200 GiB free | A filesystem mounted at `/mnt/develop`, where the k3s server keeps its datastore ([K3s deployment](managed-runner-k3s-xfs-deployment.md)), has less than 200 GiB free. No machine with that mount means no data, which is OK. | 5 min |
+| Cluster database backup missing or old | The newest checked backup of the k3s datastore ([K3s backup and restore](k3s-backup-restore.md)) is over 30 hours old, or a machine with a filesystem at `/mnt/develop` reports no such backup at all. Critical. No machine with that mount means no data, which is OK. | 15 min |
 | Base backup older than its interval | The newest base backup is older than `ORBIT_BASE_BACKUP_INTERVAL` plus an hour. | 10 min |
 | WAL archiving failing | `pg_stat_archiver`'s last failure is newer than its last success. | 5 min |
 | Off-host backup mirror failing | A poll's off-host copy failed in the last hour. | at once |
@@ -907,6 +954,10 @@ editable from its UI; to change a threshold, edit `rules.yml` and restart `grafa
 | Ceph pool over 80% | A pool is over 80% used. | 15 min |
 | Ceph raw use over 80% | More than 80% of the cluster's raw capacity is used. | 15 min |
 | Ceph metrics unreachable | A configured [ceph target](#ceph) does not answer. | 5 min |
+| Ceph volume lost its rbd-nbd process | A connected `/dev/nbd` device on a [Ceph-CSI node](#ceph-csi) has no `rbd-nbd` process. Evaluated every 30 seconds, so the notification leaves within about 2 minutes of the loss; the volume's I/O fails after 5. Critical. | 30 s |
+| Ceph-CSI plugin not answering | The node plugin fails its liveness probe, or the container that probes it does not answer. Critical. | 2 min |
+| Ceph-CSI call running over 3 minutes | The node's plugin log says that a CSI call has been running for more than 180 seconds. Without `--feature-gates=SlowGRPCRestart=false` the plugin exits at 10 minutes and disconnects the node's volumes. Critical. | at once |
+| Ceph-CSI check stopped | `ceph-csi-metrics` has not written for over 2 minutes, so the three alerts above are blind on that node. | 2 min |
 | Pod restarting repeatedly | In a [Kubernetes](#kubernetes) namespace whose name starts with `orbit-`, a container restarted more than 3 times in 15 minutes, or is crash-looping: waiting in `CrashLoopBackOff`, or ended in error after a restart and not running again. One alert for each Pod. | 5 min |
 | Pod stuck Pending | A Pod has not left `Pending`: it cannot be scheduled, pull its image or attach its volume. | 10 min |
 | Pod failed | A Pod is in the `Failed` phase. It fires until the Pod is deleted. | 5 min |
@@ -930,7 +981,7 @@ The NATS, database proxy and gateway rules treat no data as OK too, so a deploym
 target, since its name no longer resolves: `docker compose ps` shows it, and a stopped `db-proxy` also fails the
 apiserver's own checks.
 
-The standby, Ceph, registry and capacity rules treat no data as OK, so a deployment with no such target never raises them: with no
+The standby, Ceph, Ceph-CSI, registry and capacity rules treat no data as OK, so a deployment with no such target never raises them: with no
 standby, ceph or registry target, managed runners off, or no store quota set, their gauges are not served and the rule stays quiet. No
 rule compares `orbit_sandbox_reserved` with a total, because Orbit does not know it; "ResourceQuota over 90%" reads the
 ResourceQuota `sandbox-budget` from kube-state-metrics instead, and with no such quota it stays quiet. It leaves out that quota's

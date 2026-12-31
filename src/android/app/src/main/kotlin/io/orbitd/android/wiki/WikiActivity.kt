@@ -28,6 +28,7 @@ import io.orbitd.android.directory.LoadingMessage
 import io.orbitd.android.directory.StatusMessage
 import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.OrbitRoute
+import io.orbitd.android.teams.LocalAccounts
 import kotlinx.coroutines.launch
 import java.time.Instant
 
@@ -212,7 +213,7 @@ internal fun WikiBannerRow(text: String, amber: Boolean, tag: String, onClick: (
 internal fun WikiChangeRow(item: WikiTimelineItem, now: Instant, new: Boolean?, onClick: () -> Unit) {
     val l10n = LocalOrbitL10n.current
     val ended = item.status == "retired" || item.status == "superseded" || item.status == "rejected"
-    val line = listOf(WikiLogic.changeVerb(item, l10n = l10n), WikiCopy.kindLabel(item.kind, l10n = l10n)).filter { it.isNotEmpty() }.joinToString(" · ")
+    val line = listOf(WikiLogic.changeVerb(item, l10n = l10n, reader = LocalAccounts.current.reader), WikiCopy.kindLabel(item.kind, l10n = l10n)).filter { it.isNotEmpty() }.joinToString(" · ")
     val marked = item.appliedByMode != null && !ended && (item.trust == "auto" || item.trust == "unreviewed")
     WikiRowButton("wiki-change:${item.opId}", enabled = item.entryId != null, onClick = onClick) {
         WikiRowLabel(item.title ?: "—", WikiDate.relative(item.at, now, l10n = l10n), line, WikiLogic.changeNote(item, l10n = l10n), ended, if (marked) item.trust else null,

@@ -24,6 +24,7 @@ import {
   chatRefusalLabel,
   EXCEPTION_CHAT_PREFIX,
   PAUSE_CHAT_PREFIX,
+  QUESTION_CHAT_PREFIX,
   coordinatorChatPath,
   itemChat,
   type CoordinatorChatSubject,
@@ -61,9 +62,10 @@ import { Textarea } from './ui/Textarea';
 import { useProjectIntegration } from '../lib/pollOwner';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 import { useLocale } from '../lib/locale';
+import { markdownToPlainText } from '../lib/markdownText';
 import { cardAgo } from '../lib/cardAgo';
 import { spanWords } from '../lib/timeWords';
-import { t as englishT, type createTranslator, type PlainMessageKey } from '@orbit/shared';
+import { signInHoldText, t as englishT, type createTranslator, type PlainMessageKey } from '@orbit/shared';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
@@ -1722,6 +1724,7 @@ export function itemStandingLine(row: ProjectOpenItemRow, now: number, main: str
 
 /** What the composer's bar says once "Chat about this" armed it for this item. */
 export function openItemChatBanner(row: ProjectOpenItemRow): string {
+  if (row.question) return QUESTION_CHAT_PREFIX + markdownToPlainText(row.question.question);
   return (row.kind === 'FUSE_PAUSED' ? PAUSE_CHAT_PREFIX : EXCEPTION_CHAT_PREFIX) + row.title;
 }
 
@@ -1757,10 +1760,14 @@ export function openItemChatContext({
     ...(row.promotionId ? [`promotion ${row.promotionId}`] : []),
     `waiting since ${row.waitingSince}`,
   ];
+  const inProject = projectTitle ? ` in “${projectTitle}”` : '';
   return [
-    `About the ${what}${projectTitle ? ` in “${projectTitle}”` : ''}:`,
+    // A question stays open under the chat, and the coordinator must not read the message as its answer.
+    row.question
+      ? `About your question to the owner${inProject}. It is still open: this message is not an answer to it.`
+      : `About the ${what}${inProject}:`,
     '',
-    row.title,
+    row.question?.question ?? row.title,
     ...(row.detailLine ? [row.detailLine] : []),
     ...itemFactLines(row),
     `Where it stands: ${itemStandingLine(row, now, main)}`,
@@ -2419,15 +2426,17 @@ function OwnStartRowView({ onStart }: { onStart: () => void }): JSX.Element {
  */
 export function SignInWaitRowView({ wait }: { wait: ProjectSignInWait }): JSX.Element {
   const { t } = useLocale();
+  const title = t('projects.taskSignInWaits', { count: wait.taskIds.length });
+  const line = signInHoldText(wait, t);
   return (
     <li className="project-open-item-row is-owner" data-kind="SIGN_IN_WAIT">
       <span className="project-open-item-dot" aria-hidden="true" />
       <div className="project-open-item-main">
-        <Tooltip content={wait.title} truncatedOnly>
-          <div className="project-open-item-title">{wait.title}</div>
+        <Tooltip content={title} truncatedOnly>
+          <div className="project-open-item-title">{title}</div>
         </Tooltip>
-        <Tooltip content={wait.detailLine} truncatedOnly>
-          <div className="project-open-item-line">{wait.detailLine}</div>
+        <Tooltip content={line} truncatedOnly>
+          <div className="project-open-item-line">{line}</div>
         </Tooltip>
       </div>
       <div className="project-open-item-who">

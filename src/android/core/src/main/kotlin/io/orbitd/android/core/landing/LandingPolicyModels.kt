@@ -7,6 +7,7 @@ import io.orbitd.android.core.i18n.generated.Common
 import io.orbitd.android.core.i18n.generated.Projects
 import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.protocol.Wire
+import io.orbitd.android.core.teams.TeamAccounts
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -384,6 +385,8 @@ data class ProjectLandingCandidate(
     val quietSeconds: Int? = null,
     val createdAt: String = "",
     val settledAt: String? = null,
+    /** The person who declined it; null while it is not DECLINED, and from an older server. */
+    val decidedById: String? = null,
     val plan: ProjectLandingPlan? = null,
     /** The owner's actions on an `AWAITING_OWNER` candidate; null in other states and from an older server. */
     val ownerActions: LandingCandidateOwnerActions? = null,
@@ -776,6 +779,9 @@ open class LandingOwnerReviewWords(val l10n: OrbitL10n) {
     val declineNote get() = t(Projects.landingReviewDeclineNote)
     val decline get() = t(Projects.landingReviewDecline)
     val youDeclined get() = t(Projects.landingReviewYouDeclined)
+    /** [youDeclined], naming the team's member who declined [candidate] where that is not the reader. */
+    fun declinedBy(candidate: ProjectLandingCandidate, reader: TeamAccounts.Reader?): String =
+        reader?.decidedBy(candidate.decidedById, l10n)?.let { t(Projects.landingReviewMemberDeclined, mapOf("name" to it)) } ?: youDeclined
     val declined get() = t(Projects.landingReviewDeclined)
     val coordinatorStopped get() = t(Projects.landingReviewCoordinatorStopped)
     val coordinatorStoppedTail get() = t(Projects.landingReviewCoordinatorStoppedTail)

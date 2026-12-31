@@ -2069,6 +2069,8 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     'must be a session of the runner\'s owner that this runner hosts, else 403 before the project is read or anything is written (owner-requests/owner-requests.service.ts:722); the project is then read under that owner only, 404 for another account\'s (owner-requests/owner-requests.service.ts:849), and verified against coordinator_session_id before any card is filed',
   'GET /runner/projects/:id/landings query candidateId':
     'filtered strictly under (projectId, runner.ownerId, id = candidateId) after verifying project ownership and X-Orbit-Session-Id project membership (projects/landing-candidate.service.ts:958); another account\'s candidateId answers 404 exactly as an unknown id',
+  'POST /runner/chat-group header x-orbit-session-id':
+    'must be a session of the runner\'s owner that this runner hosts, else 403 before anything is read or written (runner-api/runner-chat-group.controller.ts:49); the bot, the message and the group are then looked up under that owner only, and feishu-group.pg.spec.ts (16) sends another account\'s session',
   'POST /runner/settings-proposals header x-orbit-session-id':
     'must be a session of the runner\'s owner that this runner hosts, else 403 before anything is read or written (runner-api/runner-owner-requests.controller.ts:100); the proposal acts on that owner\'s own preferences only, and settings-proposals.pg.spec.ts (t) sends another account\'s session',
   'GET /runner/settings header x-orbit-session-id':
@@ -2661,6 +2663,12 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
   'GET /auth/methods':
     'which sign-in methods the deployment offers; reads the one sign-in setting, nobody\'s object — '
     + 'sign-in-providers.service.ts:80',
+  'POST /accounts/invites/view':
+    'the 256-bit token of an invitation\'s link is the credential, found by its hash; it reads that one invitation\'s '
+    + 'team name, inviter\'s name, role and end, with the invited address mostly hidden — accounts.service.ts:303',
+  'POST /accounts/join/view':
+    'the 256-bit token of a team\'s link is the credential, found by its hash; it reads that one team\'s name and the '
+    + 'name of who made the link — accounts/team-join.service.ts:93',
   'GET /auth/setup-status':
     'whether any user exists yet (a count) — auth.service.ts:52',
   'POST /auth/bootstrap':

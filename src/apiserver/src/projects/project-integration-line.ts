@@ -887,6 +887,7 @@ function inFlightJobOf(row: InFlightJobRow, typicalMs: Map<string, number>): Pro
     heartbeatAt: row.heartbeatAt,
     runnerName: running ? row.runnerName : null,
     retriedBy: row.retryRequestedByUserId ? 'OWNER' : row.retryRequestedBySessionId ? 'COORDINATOR' : null,
+    retryRequestedByUserId: row.retryRequestedByUserId,
     timedOut,
     limitSeconds,
     progressProtocol: row.progressProtocol,

@@ -2581,14 +2581,16 @@ final class ConsoleModel {
     // cadence alone kept the CPU pegged for a whole watched turn — a top battery/heat hotspot.
     // 200ms still reads as live typing.)
     private var publishScheduled = false
-    private func scheduleStatePublish(deltaOnly: Bool = false) {
+    /// What of a reply that arrives in bursts is on screen (`StreamReveal`).
+    @ObservationIgnored private var streamReveal = StreamReveal()
+    private func scheduleStatePublish(deltaOnly: Bool = false, after delay: UInt64 = 200_000_000) {
         if !deltaOnly { pendingDeltaOnlyPublish = false }
         guard !holdsPublishes else { heldPublish = true; return }
         guard !publishScheduled else { return }
         publishScheduled = true
         pendingDeltaOnlyPublish = deltaOnly
         Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 200_000_000)
+            try? await Task.sleep(nanoseconds: delay)
             guard let self else { return }
             guard !self.holdsPublishes else { self.publishScheduled = false; self.heldPublish = true; return }
             let isDeltaOnly = self.pendingDeltaOnlyPublish
@@ -2620,7 +2622,17 @@ final class ConsoleModel {
             structuralStateRevision &+= 1
         }
         stateRevision &+= 1
-        state = reducer.state
+        var shown = reducer.state
+        // Away from the tail nothing on screen moves with the reply, so there is nothing to spread.
+        if readingHistory {
+            streamReveal = StreamReveal()
+        } else if streamReveal.present(&shown, onScreen: state) {
+            // The step that shows a finished reply whole changes more than its text: a full publish.
+            var finished = false
+            if case .assistant(let reply)? = reducer.state.items.last { finished = reply.isFinalized }
+            scheduleStatePublish(deltaOnly: !finished, after: StreamReveal.stepNanoseconds)
+        }
+        state = shown
         if structural {
             if state.imageSizes != imageSizes { imageSizes = state.imageSizes }
             keepQuestionTranslations()
@@ -6620,6 +6632,15 @@ final class ConsoleModel {
             placeholder: cardWords.chatPlaceholder)
     }
 
+    /// Talk about the coordinator's question instead of answering it: an ordinary turn with the
+    /// question in front of it. The card stays open, and Send answer stays the way to answer.
+    func startCoordinatorQuestionReply(_ row: ProjectOpenItemRow, question: CoordinatorQuestion) {
+        replyContext = QuestionReply(
+            target: .ownerItem(context: CoordinatorQuestions.chatContext(projectTitle: projectTitle, row: row, question: question)),
+            banner: CoordinatorQuestions.chatBanner(question, l10n: l10n),
+            placeholder: ExceptionCards.Words(l10n).chatPlaceholder)
+    }
+
     /// Talk about a merge into main that cannot happen yet: an ordinary turn to the coordinator, with
     /// the merge and what holds it carried in front of it.
     func startPromotionReply(_ view: ProjectPromotionView, item: ProjectOpenItemRow?) {
@@ -9014,7 +9035,7 @@ final class ConsoleModel {
     /// with the server's copy of the same record, so nothing stands empty between the press and
     /// the read. A refusal leaves the card standing and says which refusal it met.
     func answerQuestion(_ row: ProjectOpenItemRow, chosen: CoordinatorQuestionChoice?,
-                        text: String, sendAsWritten: Bool = false) async -> OwnerAnswerReceipt? {
+                        text: String, sendAsWritten: Bool = false, readerID: String? = nil) async -> OwnerAnswerReceipt? {
         guard let projectID, let question = row.question,
               let drafted = CoordinatorQuestions.request(question: question, chosen: chosen, text: text)
         else { return nil }
@@ -9025,7 +9046,8 @@ final class ConsoleModel {
             answersRefusedUntranslated[row.itemId] = nil
             questionsAnsweredHere.insert(row.itemId)
             adoptQuestionRecord(CoordinatorQuestions.answeredHere(row: row, question: question,
-                                                                  request: request, receipt: receipt))
+                                                                  request: request, receipt: receipt,
+                                                                  readerID: readerID))
             await refreshRulerQuestions(force: true)
             return receipt
         } catch {

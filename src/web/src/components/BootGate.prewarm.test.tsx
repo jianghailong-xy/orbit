@@ -125,7 +125,7 @@ describe('BootGate warms the first screen and then lets go', () => {
     client.clear();
   });
 
-  it('opens the preview handoff at once and reads nothing of the workspace', async () => {
+  it.each(['/preview/open?host=p-3000-id.preview.invalid&state=signed', '/settings/general', '/added-tomorrow'])('reads nothing of the workspace for %s', async (path) => {
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
@@ -133,7 +133,7 @@ describe('BootGate warms the first screen and then lets go', () => {
     await act(async () => {
       root!.render(
         <QueryClientProvider client={client}>
-          <MemoryRouter initialEntries={['/preview/open?host=p-3000-id.preview.invalid&state=signed']}>
+          <MemoryRouter initialEntries={[path]}>
             <BootGate><div data-testid="app">app</div></BootGate>
           </MemoryRouter>
         </QueryClientProvider>,
@@ -141,6 +141,7 @@ describe('BootGate warms the first screen and then lets go', () => {
     });
     expect(container.querySelector('[data-testid="app"]')).not.toBeNull();
     expect(h.calls).toEqual([]);
+    expect(document.documentElement.getAttribute('data-boot')).toBeNull();
   });
 
   it('reads the scoped Open list once, for the splash, and not again when the lists are refreshed', async () => {

@@ -96,6 +96,16 @@ public enum TeamAccounts {
             isYou(id) ? "you" : members?.member(id)?.shownName
         }
 
+        /// Who decided what a record keeps, for a sentence that names them ("by Mei"); nil where the reader did, which
+        /// the record's "you" sentence says. The one rule every such record goes by: the team lists a shared row for
+        /// everybody, so "you" is said only to the one who decided it. A record that kept nobody says "a member".
+        public func decidedBy(_ id: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+            guard let id else { return l10n.t(OrbitL10n.Sessions.deciderMember) }
+            if isYou(id) { return nil }
+            guard let members else { return l10n.t(OrbitL10n.Sessions.deciderAnotherMember) }
+            return members.member(id)?.shownName ?? l10n.t(OrbitL10n.Sessions.deciderFormerMember)
+        }
+
         /// The same in a sentence, where somebody who left is still said. Nil until the members are read.
         fileprivate func person(_ id: String) -> String? {
             name(id) ?? (members == nil ? nil : "a former member")
@@ -414,6 +424,7 @@ public enum TeamAccounts {
         public static let join = "Join the team"
         public static let notNow = "Not now"
         public static let signIn = "Sign in to join the team"
+        public static let useAnotherAccount = "Use another account"
 
         /// Why it cannot be accepted, or nil for a failure worth trying again.
         public static func refusal(_ error: Error) -> (title: String, body: String)? {
@@ -458,4 +469,13 @@ public enum WorkScope: String, Codable, Sendable, CaseIterable {
     case team
 
     public var label: String { self == .mine ? "Mine" : "Team" }
+}
+
+extension OrbitL10n {
+    /// A record's sentence: `you` where `name` is nil, which is the reader's own decision and everything in a personal
+    /// account, else `member`, which names who decided it (`TeamAccounts.Reader.decidedBy`).
+    func decided(_ you: String, _ member: String, by name: String?, _ params: [String: Argument] = [:]) -> String {
+        guard let name else { return t(you, params) }
+        return t(member, params.merging(["name": .text(name)]) { own, _ in own })
+    }
 }

@@ -594,6 +594,10 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 	if result, handled := s.callSettingsTool(name, args); handled {
 		return result
 	}
+	// `orbit chat-group` runs the same createChatGroup (chat_group_tools.go).
+	if result, handled := s.callChatGroupTool(name, args); handled {
+		return result
+	}
 	// And the scheduled tasks' tools, which act as this session (schedule_tools.go).
 	if result, handled := s.callScheduleTool(name, args); handled {
 		return result

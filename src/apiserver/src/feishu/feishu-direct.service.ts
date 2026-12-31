@@ -3,7 +3,6 @@ import { Prisma } from '@prisma/client';
 import { hiddenWork } from '../auth/work-visibility';
 import { localizeErrorPayload } from '../common/human-error';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
-import { runsOnLabel } from '../common/runs-on-label';
 import { uiTranslator } from '../common/ui-language';
 import { PrismaService } from '../prisma/prisma.service';
 import { ownerRequestDisplayTitle, taskMovesRowWord, type TranslationLanguage, type UiLanguage } from '@orbit/shared';
@@ -13,6 +12,7 @@ import { PushService } from '../push/push.service';
 import { ownerWordsForAgent } from '../sessions/reply-translation';
 import type { ExternalTurnSender } from '../sessions/session-message';
 import { SessionNotSendable, SessionsService } from '../sessions/sessions.service';
+import { SWITCH_SESSION, linkedSession } from '../sessions/switch-command';
 import { isSlashCommand, translationLanguages } from '../sessions/turn-translation';
 import {
   DEFAULT_WORKSPACE_ACTION,
@@ -30,7 +30,7 @@ import { resolveFeishuLocale } from './feishu-locale';
 import { alertWords, quoteOf } from './feishu-quoted-message';
 import { messageContentOf, type FeishuMessageFile } from './feishu-message-content';
 import { openSlotStarted, releaseOpenSlot, reserveOpenSlot, type FeishuOpenRequest } from './feishu-open-limits';
-import { FeishuChatRouteService, feishuMakeGroupReplies } from './feishu-chat-route.service';
+import { FeishuChatRouteService, feishuMakeGroupReplies, feishuSwitchReplies } from './feishu-chat-route.service';
 import { FeishuOutbound, feishuDedupeUuid } from './feishu-outbound';
 import { feishuViewerOf } from './feishu-member';
 import { credentialsOf, FeishuOwnerService, type FeishuOwnerApp } from './feishu-owner.service';
@@ -48,9 +48,7 @@ export function feishuDirectReplies(locale: UiLanguage = 'en') {
     help: t('server.feishuDirectHelp'),
     notLinked: t('server.feishuDirectNotLinked'),
     noWorkspace: t('server.feishuDirectNoWorkspace'),
-    /** `runsOn` is the key and model, `Company gateway · glm-5.3`: only the owner's own chat is told. */
-    started: (title: string, runsOn: string | null = null) =>
-      runsOn ? t('server.feishuDirectStartedOn', { title, runsOn }) : t('server.feishuDirectStarted', { title }),
+    started: (title: string) => t('server.feishuDirectStarted', { title }),
     notStarted: (reason: string) => t('server.feishuDirectNotStarted', { reason }),
     notSent: (reason: string) => t('server.feishuDirectNotSent', { reason }),
     workspaceGone: t('server.feishuDirectWorkspaceGone'),
@@ -91,7 +89,7 @@ export interface FeishuOpenDirectApp extends FeishuDirectApp {
 }
 
 /** What `start` reads of the session it made. */
-const STARTED = { id: true, title: true, engine: true, provider: true, model: true } as const;
+const STARTED = { id: true, title: true } as const;
 
 type Json = Record<string, unknown>;
 const obj = (v: unknown): Json => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Json) : {});
@@ -119,9 +117,9 @@ export function directMessageOf(payload: unknown): DirectMessage | null {
   return { messageId, chatId, rootId: str(message.root_id), parentId: str(message.parent_id), text: content?.text ?? null, files: content?.files ?? [] };
 }
 
-/** `help` or `status`, matched as the whole message (§7.3); null for anything else. Exported for its spec. */
+/** `help` or `status`, with or without a slash, matched as the whole message (§7.3); null for anything else. Exported for its spec. */
 export function directCommandOf(text: string): 'help' | 'status' | null {
-  const word = text.trim().toLowerCase();
+  const word = text.trim().toLowerCase().replace(/^\//, '');
   return word === 'help' || word === 'status' ? word : null;
 }
 
@@ -169,8 +167,9 @@ export function refusalWords(error: HttpException, locale: UiLanguage = 'en'): s
  *     before the session is written (no runner, a disabled workspace, a signed-out engine) is answered and nothing is
  *     made.
  *   - `/group [name]`, sent as such a reply, makes a group that follows S (§8.5, FeishuChatRouteService.makeGroup).
- *   - `help` and `status` answer; a kind of message the bot cannot read (a sticker, a card)
- *     is answered `FEISHU_DIRECT_REPLIES.unsupported`.
+ *   - `/switch <link>`, as a new message, makes its chain the session's the link opens: a reply to it is a turn of that one.
+ *   - `help` and `status` answer, with or without a slash; as a reply only `/help` does. A kind of message the bot
+ *     cannot read (a sticker, a card) is answered `FEISHU_DIRECT_REPLIES.unsupported`.
  *   - The images, files, audio and video of a message go with its words as attachments (FeishuAttachments). One that
  *     cannot be downloaded refuses the message, and the bot answers why.
  *
@@ -208,13 +207,20 @@ export class FeishuDirectService {
       await this.group(app, actor, message, group[1], resolvedLocale);
       return;
     }
-    if (message.rootId || message.parentId) {
-      await this.reply(app, actor, eventId, message, message.text, resolvedLocale);
+    const target = SWITCH_SESSION.exec(message.text.trim());
+    if (target) {
+      await this.switchTo(app, actor, message, target[1] ?? '', resolvedLocale);
       return;
     }
     const command = directCommandOf(message.text);
-    if (command === 'help') {
+    const isReply = !!(message.rootId || message.parentId);
+    // In a reply the bare word may be meant for the session; with its slash it is not.
+    if (command === 'help' && (!isReply || message.text.trim().startsWith('/'))) {
       await this.owner.replyTo(app, message.messageId, replies.help);
+      return;
+    }
+    if (isReply) {
+      await this.reply(app, actor, eventId, message, message.text, resolvedLocale);
       return;
     }
     if (command === 'status') {
@@ -447,6 +453,30 @@ export class FeishuDirectService {
     if (answer) await this.owner.replyTo(app, message.messageId, answer);
   }
 
+  /**
+   * `/switch <link>`: the message's chain is made the session's, as if it had started it, so a reply to it or to the
+   * answer is a turn of that session and what the session says next comes here. As a reply it is refused: that chain is
+   * another session's, and a chain is one session's.
+   */
+  private async switchTo(app: FeishuDirectApp, actor: FeishuActor, message: DirectMessage, words: string, locale: UiLanguage): Promise<void> {
+    const replies = feishuSwitchReplies(locale);
+    const answer = async (text: string) => {
+      await this.owner.replyTo(app, message.messageId, text);
+    };
+    if (message.rootId || message.parentId) return answer(replies.asReply);
+    const sessionId = linkedSession(words);
+    if (!sessionId) return answer(replies.usage);
+    const session = await this.chats.switchTarget(actor, sessionId);
+    if (!session) return answer(replies.unknown);
+    await withTransactionRetry(this.prisma, async (tx) => {
+      if (await this.registerChain(tx, app, message.chatId, message.messageId, sessionId)) {
+        await this.recordActivity(tx, actor, 'feishu.session.switched', { sessionId });
+      }
+    }, loggedRetry(this.logger, 'feishuDirect.switchTo'));
+    this.logger.log(`feishu app ${app.appId}: a direct message switched to session ${sessionId}`);
+    await this.receipt(app, message, replies.direct(session.title));
+  }
+
   /** A reply: a turn of the session its chain belongs to (§7.3, 1). */
   private async reply(
     app: FeishuDirectApp,
@@ -585,7 +615,7 @@ export class FeishuDirectService {
     }, loggedRetry(this.logger, 'feishuDirect.start'));
     this.logger.log(`feishu app ${app.appId}: session ${opened.id} started from a direct message`);
     // Keyed on the message alone, not the words: the title may have been renamed before a second handling.
-    await this.receipt(app, message, replies.started(opened.title, await runsOnLabel(this.prisma, { ...opened, ownerId: app.ownerId })));
+    await this.receipt(app, message, replies.started(opened.title));
   }
 
   /** No default workspace: a card to choose one, or how to make one. */
@@ -675,7 +705,7 @@ export class FeishuDirectService {
     });
   }
 
-  /** The receipt of a session started from `message`: a thread started on it is the session's too. */
+  /** The receipt of a session started from, or switched to by, `message`: a thread started on it is the session's too. */
   private async receipt(app: FeishuDirectApp, message: DirectMessage, words: string): Promise<void> {
     const receiptId = await this.replyText(app, message.messageId, 'started', words);
     if (receiptId) await registerBotMessage(this.prisma, { appId: app.appId, chatId: message.chatId, rootMessageId: message.messageId }, receiptId);

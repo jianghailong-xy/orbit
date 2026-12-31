@@ -401,14 +401,14 @@ function machineCause(input: NeverStartedInput, error: string, t: TranslateFn, l
   // own, and the machine's name in its sentence could hold any of the words the tests below look for.
   if (isClaudeRegionError(error)) return regionUnsupported(input, error, machine, t, locale);
   // A team's session that waits for a sign-in of the one who asked for it: the server's words, and for them alone the way there.
-  const noLogin = noLoginHold(error);
+  const noLogin = noLoginHold(error, t);
   if (noLogin) {
     return {
       cause: 'NO_LOGIN_HERE',
       subject: null,
       detail: null,
-      why: 'Waiting for a sign-in',
-      body: error,
+      why: t('sessions.noLoginHereTitle'),
+      body: noLogin.text,
       next: null,
       actions: noLogin.signInHelps && isMe(session.requestedById) ? ['open-runner'] : [],
       foot: machineCopy(t).waitingFoot,

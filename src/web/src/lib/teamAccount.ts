@@ -1,7 +1,9 @@
-import { useQuery } from '@tanstack/react-query';
+import { QueryClient, QueryClientContext, useQuery } from '@tanstack/react-query';
+import { useContext } from 'react';
 import { api, ApiError, tokenUserId, type ApprovalInfo, type SessionListItem } from '../api';
 import { ACCOUNT_HEADER, useTeam, type Account, type AccountRole } from './accounts';
 import { routeId } from './idCodec';
+import { useLocale } from './locale';
 import type { OpenListAnswer } from './openListDelta';
 import { sessionNeedsOwner } from './sessionGrouping';
 
@@ -38,6 +40,31 @@ export interface PushAsMe {
   answeredAt: string | null;
   /** Whether to ask now: unanswered, and an answer would change something. */
   ask: boolean;
+}
+
+/** What one member, or the whole team, used in a month (GET /account/usage). */
+export interface TeamUse {
+  sandboxCoreHours: number;
+  driveWrittenBytes: number;
+  llm: { inputTokens: number; outputTokens: number; cacheCreationInputTokens: number; cacheReadInputTokens: number; costUsd: number };
+}
+export interface TeamMemberUse extends TeamUse {
+  userId: string;
+  name: string | null;
+  email: string | null;
+  /** Null for somebody who left. */
+  role: AccountRole | null;
+  sandboxCoreHoursCap: number | null;
+}
+export interface TeamUsage {
+  /** `YYYY-MM`, a calendar month in UTC. */
+  month: string;
+  /** What the team shares today, whatever the month. */
+  allowances: { sandboxCoreHours: number | null; driveBytes: number | null; cloudMachines: number; runningSandboxes: number | null };
+  /** The month's use, beside what runs and is stored now. */
+  totals: TeamUse & { runningSandboxes: number; cloudMachines: number; driveUsedBytes: number };
+  members: TeamMemberUse[];
+  unattributed: TeamUse;
 }
 
 export const teamMembersQuery = () => ({
@@ -88,6 +115,47 @@ export const waitingInQuery = (account: Pick<Account, 'id'>) => ({
   refetchInterval: 60_000,
 });
 
+/** The team's link, by which people ask to join; null while there is none. Owners and admins read it. */
+export const joinLinkQuery = () => ({
+  queryKey: ['account', 'join-link'] as const,
+  queryFn: () => api<{ link: string | null }>('/account/join-link'),
+});
+
+/** Somebody who asks to join by that link. */
+export interface JoinRequest {
+  id: string;
+  userId: string;
+  name: string;
+  email: string;
+  createdAt: string;
+}
+export const joinRequestsQuery = () => ({
+  queryKey: ['account', 'join-requests'] as const,
+  queryFn: () => api<JoinRequest[]>('/account/join-requests'),
+  refetchInterval: 20_000,
+});
+
+/** An open invitation to the address this person signs in with, whichever account they are in. */
+export interface MyInvite {
+  id: string;
+  teamName: string;
+  invitedBy: string | null;
+  role: AccountRole;
+  email: string;
+  expiresAt: string;
+}
+export const myInvitesQuery = () => ({
+  queryKey: ['account', 'my-invites'] as const,
+  queryFn: () => api<MyInvite[]>('/accounts/invites'),
+  staleTime: 60_000,
+});
+
+/** What the team used in a month. Only an owner is answered; anybody else gets a 403. */
+export const teamUsageQuery = (teamId: string, month: string) => ({
+  queryKey: ['account', 'usage', teamId, month] as const,
+  queryFn: () => api<TeamUsage>(`/account/usage?month=${month}`),
+});
+
 /** The signed-in person's id, in the spelling every id here is compared in. */
 export const myId = (): string | null => routeId(tokenUserId());
 export const isMe = (userId: string | null | undefined): boolean => !!userId && routeId(userId) === myId();
@@ -99,16 +167,40 @@ export const isMe = (userId: string | null | undefined): boolean => !!userId && 
 export const waitsOnAnother = (work: WorkAccess): boolean =>
   !!work.visibility && !!work.responsibleId && !work.handedOverToOwners && !isMe(work.responsibleId);
 
+/** For a receipt drawn on its own, outside the app that reads the server: it knows no members. */
+const NO_CLIENT = new QueryClient();
+
 /** The people of the team on screen, to put a name to an id. Empty in a personal account, which has one. */
 export function useTeamPeople(): { members: TeamMember[]; nameOf: (userId: string | null | undefined) => string | null } {
   const team = useTeam();
-  const members = useQuery({ ...teamMembersQuery(), enabled: !!team }).data?.members ?? [];
+  const client = useContext(QueryClientContext) ?? NO_CLIENT;
+  const members = useQuery({ ...teamMembersQuery(), enabled: !!team }, client).data?.members ?? [];
   return {
     members,
     nameOf: (userId) => {
       const member = userId ? members.find((each) => routeId(each.userId) === routeId(userId)) : undefined;
       return member ? member.name || member.email : null;
     },
+  };
+}
+
+/**
+ * Whom a record of a decision names: null when it was the reader, or in a personal account, where the sentence says
+ * "you"; else the words for the member who decided, for the sentence's `ByMember` twin.
+ */
+export type DecidedBy = (userId: string | null | undefined) => string | null;
+/** Everything was decided by the reader: a personal account, and the sentences' own default. */
+export const DECIDED_BY_READER: DecidedBy = () => null;
+
+export function useDecidedBy(): DecidedBy {
+  const { t } = useLocale();
+  const team = useTeam();
+  const { members, nameOf } = useTeamPeople();
+  if (!team) return DECIDED_BY_READER;
+  return (userId) => {
+    if (isMe(userId)) return null;
+    if (!userId) return t('sessions.deciderMember');
+    return nameOf(userId) ?? t(members.length > 0 ? 'sessions.deciderFormerMember' : 'sessions.deciderAnotherMember');
   };
 }
 

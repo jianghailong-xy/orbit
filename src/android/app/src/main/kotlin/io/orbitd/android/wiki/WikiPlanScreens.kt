@@ -23,6 +23,7 @@ import io.orbitd.android.directory.StatusMessage
 import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.navigation.OrbitRoute
+import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.toast.OrbitToasts
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
@@ -179,7 +180,7 @@ internal fun WikiPlanScreen(store: WikiStore, route: OrbitRoute, data: Directory
                     val inForce = shown?.status == WikiPlanLogic.ShownStatus.CONFIRMED && plan.confirmed?.version == shown.version
                     val card = WikiPlanLogic.jobCard(plan.job, now, runnerOnline,
                         WikiPlanLogic.failedJob(plan)?.let { it to plan }, inForce, state.docsDirectory, l10n = l10n)
-                    val rows = WikiPlanLogic.versionRows(state.planVersions)
+                    val rows = WikiPlanLogic.versionRows(state.planVersions, reader = LocalAccounts.current.reader)
                     WikiPlanPage(route, plan, shown, shown?.let { WikiPlanLogic.base(it, plan) }, rows, card, planWritten(state),
                         now, state.busy, refused, actions)
                 }

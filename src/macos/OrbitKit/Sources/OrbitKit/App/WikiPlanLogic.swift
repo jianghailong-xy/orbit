@@ -414,6 +414,8 @@ public enum WikiPlanLogic {
         public let model: String?
         public let createdAt: String?
         public let confirmedAt: String?
+        /// Who confirmed it; nil where maintenance did.
+        public var confirmedByUserId: String? = nil
     }
 
     private struct DocRow {
@@ -485,7 +487,8 @@ public enum WikiPlanLogic {
         return Shown(version: version.version, status: shownStatus(version.status), origin: version.origin ?? .maintenance,
                      baseVersion: version.baseVersion, proposalId: version.proposalId, categories: shownCategories, docs: docs,
                      target: version.target ?? WikiPlanRange(min: 20, max: 35), gate: version.gate, repoCheck: version.repoCheck,
-                     model: version.model, createdAt: version.createdAt, confirmedAt: version.confirmedAt)
+                     model: version.model, createdAt: version.createdAt, confirmedAt: version.confirmedAt,
+                     confirmedByUserId: version.confirmedByUserId)
     }
 
     /// The newest version the space has stored, draft or confirmed (`wikiPlanNewest`).
@@ -555,7 +558,8 @@ public enum WikiPlanLogic {
 
     /// The line under the head (`wikiPlanMeta`): where the version came from, the model and when, what it
     /// holds — and on the version in force, how far its documents are written.
-    public static func meta(_ shown: Shown, job: WikiPlanJob?, docs: (written: Int, total: Int)?, timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> [String] {
+    public static func meta(_ shown: Shown, job: WikiPlanJob?, docs: (written: Int, total: Int)?, timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en),
+                            reader: TeamAccounts.Reader? = nil) -> [String] {
         switch shown.status {
         case .confirmed:
             let day = shown.confirmedAt.flatMap { WikiModeLogic.monthDay($0, timeZone: timeZone, l10n: l10n) }
@@ -565,8 +569,9 @@ public enum WikiPlanLogic {
                 lead = day.map { l10n.t(OrbitL10n.Wiki.planConfirmedOnByMaintenance, ["day": .text($0)]) }
                     ?? l10n.t(OrbitL10n.Wiki.planConfirmedByMaintenance)
             } else {
-                lead = day.map { l10n.t(OrbitL10n.Wiki.planConfirmedOnByYou, ["day": .text($0)]) }
-                    ?? l10n.t(OrbitL10n.Wiki.planConfirmedByYou)
+                let name = reader?.decidedBy(shown.confirmedByUserId, l10n: l10n)
+                lead = day.map { l10n.decided(OrbitL10n.Wiki.planConfirmedOnByYou, OrbitL10n.Wiki.planConfirmedOnByMember, by: name, ["day": .text($0)]) }
+                    ?? l10n.decided(OrbitL10n.Wiki.planConfirmedByYou, OrbitL10n.Wiki.planConfirmedByMember, by: name)
             }
             var parts = [lead, counts(shown, l10n: l10n)]
             if let docs, docs.written < docs.total {
@@ -586,7 +591,8 @@ public enum WikiPlanLogic {
             let asked = job?.trigger == .owner
             if shown.origin == .owner {
                 parts.append(shown.proposalId != nil
-                    ? l10n.t(OrbitL10n.Wiki.planOriginAccepted, ["base": .text("\(shown.baseVersion ?? 0)")])
+                    // Who accepted the change is not kept, so a team is not told it was the reader.
+                    ? l10n.t(reader == nil ? OrbitL10n.Wiki.planOriginAccepted : OrbitL10n.Wiki.planOriginAcceptedByMember, ["base": .text("\(shown.baseVersion ?? 0)")])
                     : l10n.t(OrbitL10n.Wiki.planOriginEdit, ["base": .text("\(shown.baseVersion ?? 0)")]))
             } else if let base = shown.baseVersion {
                 parts.append(asked
@@ -613,7 +619,8 @@ public enum WikiPlanLogic {
     }
 
     /// Every stored version, newest first (`wikiPlanVersionRows`).
-    public static func versionRows(_ versions: [WikiPlanVersionSummary], timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> [VersionRow] {
+    public static func versionRows(_ versions: [WikiPlanVersionSummary], timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en),
+                                   reader: TeamAccounts.Reader? = nil) -> [VersionRow] {
         let rows = versions.map { row -> VersionRow in
             let at = WikiDocCopy.monthDayTime(row.confirmedAt ?? row.createdAt, timeZone: timeZone, l10n: l10n) ?? ""
             // A version an Automatic space's maintenance made from a proposal and confirmed itself (`wikiPlanByMaintenance`).
@@ -627,7 +634,8 @@ public enum WikiPlanLogic {
             let note = status == .confirmed
                 ? (byMaintenance
                     ? l10n.t(OrbitL10n.Wiki.planVerConfirmedByMaintenance, ["at": .text(at)])
-                    : l10n.t(OrbitL10n.Wiki.planVerConfirmed, ["at": .text(at)]))
+                    : l10n.decided(OrbitL10n.Wiki.planVerConfirmed, OrbitL10n.Wiki.planVerConfirmedByMember,
+                                   by: reader?.decidedBy(row.confirmedByUserId, l10n: l10n), ["at": .text(at)]))
                 : status == .draft
                     ? l10n.t(OrbitL10n.Wiki.planVerWaiting, ["made": .text(made), "at": .text(at)])
                     : "\(made) · \(at)"

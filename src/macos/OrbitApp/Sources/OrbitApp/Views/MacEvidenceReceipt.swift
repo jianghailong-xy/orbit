@@ -54,7 +54,7 @@ struct MacEvidenceReceipt: View {
                 .accessibilityHidden(true)
             Text(confirmed ? words.receiptConfirmed : words.receiptSentBack)
                 .font(.orbitProseAside.weight(.semibold)).foregroundStyle(Palette.text1).fixedSize()
-            Text(EvidenceDecisions.receiptMeta(decided, l10n: l10n))
+            Text(EvidenceDecisions.receiptMeta(decided, l10n: l10n, reader: app?.teamReader))
                 .font(.orbitLabel).foregroundStyle(Palette.text3).lineLimit(1)
             Spacer(minLength: 0)
             Text(EvidenceDecisions.receiptTime(decided.decidedAt, l10n: l10n))

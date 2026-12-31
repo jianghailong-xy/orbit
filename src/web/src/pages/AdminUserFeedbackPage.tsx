@@ -1,27 +1,28 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DeleteOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   USER_FEEDBACK_NOTE_CHARS, USER_FEEDBACK_STATUSES, type GuideFeedbackKind, type UserFeedbackDetail, type UserFeedbackSession,
   type UserFeedbackStatus, type UserFeedbackUpdate,
 } from '@orbit/shared';
 import { copyUserFeedbackImage, fetchUserFeedbackImageUrl } from '../api';
 import { SameOriginLink } from '../components/SameOriginLink';
-import { FEEDBACK_STATUS_KEY, FeedbackReport, FeedbackStatus } from '../components/help/FeedbackParts';
-import { SettingsCard, SettingsHeader } from '../components/settings';
+import { FEEDBACK_STATUS_KEY, FeedbackReport } from '../components/help/FeedbackParts';
+import { SettingsHeader } from '../components/settings';
 import { AttachmentImage, AttachmentResolverContext } from '../components/Transcript';
 import { Button } from '../components/ui/Button';
 import { Popconfirm } from '../components/ui/Popconfirm';
-import { Radio, RadioGroup } from '../components/ui/Radio';
-import { Segmented } from '../components/ui/Segmented';
+import { Select } from '../components/ui/Select';
 import { Spinner } from '../components/ui/Spinner';
 import { Textarea } from '../components/ui/Textarea';
 import { taskStatusLabel } from '../components/TaskStatusPill';
 import { addUserFeedbackUpdate, deleteUserFeedbackUpdate, USER_FEEDBACK_KEY, userFeedbackListQuery, userFeedbackQuery } from '../lib/help/userFeedback';
+import { isTypingTarget } from '../lib/helpDrawer';
 import { keyFixTarget, setKeyFixHandoff } from '../lib/keyFixPrompt';
 import { useLocale } from '../lib/locale';
 import { timeAgo } from '../lib/modelTierAdaptive';
+import { useSideFit } from '../lib/panelLayout';
 import { workspacesQuery } from '../lib/queries';
 import { SESSION_MARKS, sessionDisplayState, sessionMarks, sessionMarkWord } from '../lib/sessionDisplay';
 import { settingsReturnPath } from '../lib/settingsReturn';
@@ -36,42 +37,95 @@ function Kind({ kind }: { kind: GuideFeedbackKind }) {
   return <span className="user-feedback-kind" data-kind={kind}>{t(kind === 'bug' ? 'common.feedbackBug' : 'common.feedbackRequest')}</span>;
 }
 
+/** Where the list and a report stop fitting side by side, beside the nav (docs/mocks/user-feedback-columns). */
+const COLUMNS = { width: 400, keepMain: 460, dockAt: 1140 } as const;
+
 /**
- * Admin → User feedback (docs/mocks/guide-in-ask board 09 part 1): the bug reports and feature requests people sent from
- * the assistant, for every administrator, by status. It opens on New.
+ * Admin → User feedback (docs/mocks/user-feedback-columns): the bug reports and feature requests people sent from the
+ * assistant, for every administrator, grouped by status, and the one that is open beside them. It opens on the first
+ * report. In a narrow window it shows the list or the report, one at a time.
  */
 export function AdminUserFeedbackPage() {
   const { t } = useLocale();
-  const [params, setParams] = useSearchParams();
-  const asked = params.get('status') ?? 'new';
-  const status = (USER_FEEDBACK_STATUSES as readonly string[]).includes(asked) ? (asked as UserFeedbackStatus) : null;
-  const list = useInfiniteQuery(userFeedbackListQuery(status));
-  const counts = list.data?.pages[0].counts;
-  const now = Date.now();
-  const label = (words: string, count: number | undefined) => <>{words}{count !== undefined && <span className="user-feedback-count">{count}</span>}</>;
+  const { id } = useParams();
+  const page = useRef<HTMLDivElement>(null);
+  const both = useSideFit(page, COLUMNS) === 'docked';
+  // What was typed for each report and not sent, so that looking at another one keeps it.
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
   return (
-    <div className="settings-page">
-      <SettingsHeader title={t('admin.navUserFeedback')} description={t('admin.userFeedbackDesc')} />
-      <Segmented
-        className="user-feedback-filter"
-        aria-label={t('admin.userFeedbackStatusAria')}
-        value={status ?? 'all'}
-        onValueChange={(next) => setParams(next === 'new' ? {} : { status: next }, { replace: true })}
-        options={[
-          ...USER_FEEDBACK_STATUSES.map((value) => ({ value: value as string, label: label(t(FEEDBACK_STATUS_KEY[value]), counts?.[value]) })),
-          { value: 'all', label: label(t('admin.userFeedbackAll'), counts && Object.values(counts).reduce((sum, n) => sum + n, 0)) },
-        ]}
-      />
-      {list.isPending ? (
-        <Spinner />
-      ) : list.isError && !list.data ? (
-        <p className="admin-signin-error" role="alert">{t('admin.userFeedbackLoadError', { error: list.error.message })}</p>
-      ) : (
-        <SettingsCard>
-          {list.data.pages[0].rows.length === 0 && <p className="user-feedback-empty">{t('admin.userFeedbackEmpty')}</p>}
-          {list.data.pages.flatMap((page) => page.rows).map((row) => (
-            <Link key={row.id} className="user-feedback-row" data-row-focus to={`${HOME}/${row.id}`}>
-              <span className="user-feedback-row-text">
+    <div ref={page} className="user-feedback-page" data-open={id ? '' : undefined}>
+      {(both || !id) && <Reports openId={id} openFirst={both} />}
+      {id ? (
+        <Detail
+          key={id}
+          id={id}
+          back={both ? null : <Link className="user-feedback-back" to={HOME}><LeftOutlined /> {t('admin.navUserFeedback')}</Link>}
+          draft={drafts[id] ?? ''}
+          onDraft={(draft) => setDrafts((all) => ({ ...all, [id]: draft }))}
+        />
+      ) : both && <div className="user-feedback-detail" />}
+    </div>
+  );
+}
+
+/** The reports, grouped by status as the session list groups its rows. Each status is read by itself, a page at a time. */
+function Reports({ openId, openFirst }: { openId: string | undefined; openFirst: boolean }) {
+  const { t } = useLocale();
+  const navigate = useNavigate();
+  const lists = {
+    new: useInfiniteQuery(userFeedbackListQuery('new')),
+    planned: useInfiniteQuery(userFeedbackListQuery('planned')),
+    resolved: useInfiniteQuery(userFeedbackListQuery('resolved')),
+    declined: useInfiniteQuery(userFeedbackListQuery('declined')),
+  };
+  const groups = USER_FEEDBACK_STATUSES.map((status) => ({ status, list: lists[status], rows: lists[status].data?.pages.flatMap((page) => page.rows) ?? [] }));
+  const pending = groups.some(({ list }) => list.isPending);
+  const failed = groups.find(({ list }) => list.isError && !list.data)?.list.error;
+  // Not before the groups above it are read.
+  const top = groups.find(({ list, rows }) => list.isPending || rows.length > 0)?.rows[0]?.id;
+  // In the address, so that it stays open when its status changes.
+  useEffect(() => {
+    if (openFirst && !openId && top) navigate(`${HOME}/${top}`, { replace: true });
+  }, [openFirst, openId, top, navigate]);
+  // Up/Down open the report above or below, as in the session list, and stop at the ends. Read at the key press and moved
+  // on by it, so that a key pressed again before the page has drawn takes the next step.
+  const ids = groups.flatMap(({ rows }) => rows.map((row) => row.id));
+  const cursor = useRef({ ids, openId });
+  useLayoutEffect(() => { cursor.current = { ids, openId }; });
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!openFirst) return undefined;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      if (e.defaultPrevented || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || isTypingTarget(e.target)) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) return;
+      // The closed status menu opens on them.
+      if (e.target instanceof Element && e.target.closest('[role="combobox"]')) return;
+      const { ids, openId } = cursor.current;
+      const down = e.key === 'ArrowDown';
+      const at = ids.indexOf(openId ?? '');
+      const next = ids[at === -1 ? (down ? 0 : ids.length - 1) : at + (down ? 1 : -1)];
+      if (!next) return;
+      e.preventDefault();
+      cursor.current = { ids, openId: next };
+      navigate(`${HOME}/${next}`);
+      const row = list.current?.querySelector<HTMLElement>(`[data-report="${CSS.escape(next)}"]`);
+      row?.focus({ preventScroll: true });
+      row?.scrollIntoView({ block: 'nearest' });
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [openFirst, navigate]);
+  const now = Date.now();
+  return (
+    <section className="user-feedback-list" aria-label={t('admin.navUserFeedback')}>
+      <h1>{t('admin.navUserFeedback')}</h1>
+      <div ref={list} className="user-feedback-rows autohide-scrollbar">
+        {groups.map(({ status, list, rows }) => rows.length > 0 && (
+          <Fragment key={status}>
+            <h2 className="session-section-head">{t(FEEDBACK_STATUS_KEY[status])}</h2>
+            {rows.map((row) => (
+              <Link key={row.id} className="user-feedback-row" data-row-focus data-report={row.id} aria-current={row.id === openId || undefined} to={`${HOME}/${row.id}`}>
                 <span className="user-feedback-row-title"><Kind kind={row.feedback} />{row.title}</span>
                 <span className="user-feedback-row-meta">
                   {[
@@ -83,65 +137,78 @@ export function AdminUserFeedbackPage() {
                     row.task ? t('admin.userFeedbackTaskLine', { title: row.task.title }) : null,
                   ].filter(Boolean).join(' · ')}
                 </span>
-              </span>
-              <FeedbackStatus status={row.status} />
-              <RightOutlined className="user-feedback-chevron" />
-            </Link>
-          ))}
-        </SettingsCard>
-      )}
-      {list.hasNextPage && (
-        <Button className="user-feedback-more" loading={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>{t('admin.userFeedbackMore')}</Button>
-      )}
-    </div>
+              </Link>
+            ))}
+            {list.hasNextPage && (
+              <Button className="user-feedback-more" loading={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>{t('admin.userFeedbackMore')}</Button>
+            )}
+          </Fragment>
+        ))}
+        {pending && <Spinner />}
+        {failed && <p className="admin-signin-error" role="alert">{t('admin.userFeedbackLoadError', { error: failed.message })}</p>}
+        {!pending && !failed && groups.every(({ rows }) => rows.length === 0) && <p className="user-feedback-empty">{t('admin.userFeedbackEmpty')}</p>}
+      </div>
+    </section>
   );
 }
 
-/** One report (board 10): what was sent, the sessions started from it, and what its sender was told since (board 11). */
-export function AdminUserFeedbackDetailPage() {
+interface Draft { draft: string; onDraft: (draft: string) => void }
+
+/** One report: what was sent, the sessions started from it, what its sender was told since, and where the next update is written. */
+function Detail({ id, back, ...draft }: { id: string; back: ReactNode } & Draft) {
   const { t } = useLocale();
-  const { id = '' } = useParams();
   const one = useQuery(userFeedbackQuery(id));
+  if (one.data) return <Report report={one.data} back={back} {...draft} />;
   return (
-    <div className="settings-page user-feedback-detail">
-      <Link className="user-feedback-back" to={HOME}><LeftOutlined /> {t('admin.navUserFeedback')}</Link>
-      {one.isPending ? (
-        <Spinner />
-      ) : one.isError && !one.data ? (
-        <p className="admin-signin-error" role="alert">{t('admin.userFeedbackLoadError', { error: one.error.message })}</p>
-      ) : (
-        <Report key={one.data.id} report={one.data} />
-      )}
+    <div className="user-feedback-detail">
+      <div className="user-feedback-scroll">
+        <div className="user-feedback-measure">
+          {back}
+          {one.isError ? <p className="admin-signin-error" role="alert">{t('admin.userFeedbackLoadError', { error: one.error.message })}</p> : <Spinner />}
+        </div>
+      </div>
     </div>
   );
 }
 
-function Report({ report }: { report: UserFeedbackDetail }) {
+function Report({ report, back, draft, onDraft }: { report: UserFeedbackDetail; back: ReactNode } & Draft) {
   const { t, resolved } = useLocale();
   const time = (at: string) => new Date(at).toLocaleString(resolved, { dateStyle: 'medium', timeStyle: 'short' });
   const resolveImage = useMemo(() => (id: string) => fetchUserFeedbackImageUrl(report.id, id), [report.id]);
+  const scroll = useRef<HTMLDivElement>(null);
+  // The update just sent goes last, which may be out of sight.
+  const [sent, setSent] = useState(0);
+  useEffect(() => {
+    if (sent && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
+  }, [sent]);
   return (
-    <>
-      <SettingsHeader
-        title={<><Kind kind={report.feedback} />{report.title}</>}
-        description={[report.sender.name, report.sender.email, time(report.sentAt), report.page, report.client].filter(Boolean).join(' · ')}
-        action={<NewSession report={report} />}
-      />
-      <div className="user-feedback-columns">
-        <div className="user-feedback-column">
-          <section className="user-feedback-card user-feedback-report">
-            <FeedbackReport report={report.report} />
-            {report.attachmentIds.length > 0 && (
-              <AttachmentResolverContext.Provider value={resolveImage}>
-                <div className="user-feedback-images">{report.attachmentIds.map((id) => <AttachmentImage key={id} id={id} />)}</div>
-              </AttachmentResolverContext.Provider>
-            )}
-          </section>
+    <div className="user-feedback-detail">
+      <div ref={scroll} className="user-feedback-scroll">
+        <div className="user-feedback-measure">
+          {back}
+          <SettingsHeader
+            title={<><Kind kind={report.feedback} />{report.title}</>}
+            description={[report.sender.name, report.sender.email, time(report.sentAt), report.page, report.client].filter(Boolean).join(' · ')}
+            action={<><Status report={report} /><NewSession report={report} /></>}
+          />
+          <FeedbackReport report={report.report} />
+          {report.attachmentIds.length > 0 && (
+            <AttachmentResolverContext.Provider value={resolveImage}>
+              <div className="user-feedback-images">{report.attachmentIds.map((id) => <AttachmentImage key={id} id={id} />)}</div>
+            </AttachmentResolverContext.Provider>
+          )}
           <Sessions report={report} time={time} />
+          <section className="user-feedback-section">
+            <h2>{t('admin.userFeedbackUpdates', { name: report.sender.name })}</h2>
+            {report.updates.length === 0 && <p>{t('admin.userFeedbackUpdatesNone')}</p>}
+            {report.updates.map((update) => <Update key={update.id} report={report} update={update} time={time(update.at)} />)}
+          </section>
         </div>
-        <Updates report={report} time={time} />
       </div>
-    </>
+      <div className="user-feedback-measure">
+        <Composer report={report} draft={draft} onDraft={onDraft} onSent={() => setSent((n) => n + 1)} />
+      </div>
+    </div>
   );
 }
 
@@ -154,43 +221,60 @@ function useKeepReport() {
   };
 }
 
-/** What the admins and their agents told the sender, and where the next one is written (board 11 part 2). */
-function Updates({ report, time }: { report: UserFeedbackDetail; time: (at: string) => string }) {
+/** The report's status, changed by itself: the sender sees the change as an update with no note. */
+function Status({ report }: { report: UserFeedbackDetail }) {
   const { t } = useLocale();
   const toast = useToast();
   const keep = useKeepReport();
-  const { name } = report.sender;
-  // Null until the administrator picks one, so that an agent's change shows here.
-  const [picked, setPicked] = useState<UserFeedbackStatus | null>(null);
-  const status = picked ?? report.status;
-  const [note, setNote] = useState('');
+  const change = useMutation({
+    mutationFn: (status: UserFeedbackStatus) => addUserFeedbackUpdate(report.id, { status }),
+    onSuccess: keep,
+    onError: (error: Error) => toast.error(t('admin.userFeedbackStatusError'), error.message),
+  });
+  const drawn = (status: UserFeedbackStatus) => <span className="user-feedback-status" data-status={status}>{t(FEEDBACK_STATUS_KEY[status])}</span>;
+  return (
+    <Select
+      aria-label={t('admin.userFeedbackUpdateStatusAria')}
+      value={change.isPending ? change.variables : report.status}
+      loading={change.isPending}
+      disabled={change.isPending}
+      matchTriggerWidth={false}
+      align="end"
+      onValueChange={(next) => { if (next) change.mutate(next); }}
+      options={USER_FEEDBACK_STATUSES.map((value) => ({ value, label: t(FEEDBACK_STATUS_KEY[value]) }))}
+      renderOption={(option) => drawn(option.value)}
+      renderValue={drawn}
+    />
+  );
+}
+
+/** Where the next update to the sender is written. */
+function Composer({ report, draft, onDraft, onSent }: { report: UserFeedbackDetail; onSent: () => void } & Draft) {
+  const { t } = useLocale();
+  const toast = useToast();
+  const keep = useKeepReport();
   const send = useMutation({
-    mutationFn: () => addUserFeedbackUpdate(report.id, { note, ...(status !== report.status ? { status } : {}) }),
-    onSuccess: (next) => { keep(next); setPicked(null); setNote(''); toast.success(t('admin.userFeedbackUpdateSent')); },
+    mutationFn: () => addUserFeedbackUpdate(report.id, { note: draft }),
+    onSuccess: (next) => { keep(next); onDraft(''); onSent(); toast.success(t('admin.userFeedbackUpdateSent')); },
     onError: (error: Error) => toast.error(t('admin.userFeedbackUpdateError'), error.message),
   });
   return (
-    <section className="user-feedback-card">
-      <h2>{t('admin.userFeedbackUpdates', { name })}</h2>
-      {report.updates.length === 0 && <p>{t('admin.userFeedbackUpdatesNone')}</p>}
-      {report.updates.map((update) => <Update key={update.id} report={report} update={update} time={time(update.at)} />)}
-      <RadioGroup className="user-feedback-statuses" aria-label={t('admin.userFeedbackUpdateStatusAria')} value={status} disabled={send.isPending} onValueChange={setPicked}>
-        {USER_FEEDBACK_STATUSES.map((value) => <Radio key={value} value={value}>{t(FEEDBACK_STATUS_KEY[value])}</Radio>)}
-      </RadioGroup>
+    <div className="user-feedback-composer">
       <Textarea
+        variant="borderless"
         aria-label={t('admin.userFeedbackUpdateAria')}
         placeholder={t('admin.userFeedbackUpdatePlaceholder')}
-        autoSize={{ minRows: 2, maxRows: 10 }}
+        autoSize={{ minRows: 2, maxRows: 6 }}
         maxLength={USER_FEEDBACK_NOTE_CHARS}
-        value={note}
+        value={draft}
         readOnly={send.isPending}
-        onChange={(e) => setNote(e.target.value)}
+        onChange={(e) => onDraft(e.target.value)}
       />
-      <p>{t('admin.userFeedbackUpdateHint', { name })}</p>
-      <div className="user-feedback-save">
-        <Button variant="primary" disabled={status === report.status && !note.trim()} loading={send.isPending} onClick={() => send.mutate()}>{t('admin.userFeedbackSendUpdate')}</Button>
+      <div className="user-feedback-send">
+        <p>{t('admin.userFeedbackUpdateHint', { name: report.sender.name })}</p>
+        <Button variant="primary" disabled={!draft.trim()} loading={send.isPending} onClick={() => send.mutate()}>{t('admin.userFeedbackSendUpdate')}</Button>
       </div>
-    </section>
+    </div>
   );
 }
 
@@ -273,7 +357,7 @@ function Sessions({ report, time }: { report: UserFeedbackDetail; time: (at: str
   const { t } = useLocale();
   const { task, sessions } = report;
   return (
-    <section className="user-feedback-card">
+    <section className="user-feedback-section">
       <h2>{t('admin.userFeedbackSessionsTitle')}</h2>
       {!task && sessions.length === 0 && <p>{t('admin.userFeedbackSessionsNone')}</p>}
       {task && (
@@ -303,7 +387,7 @@ function Work({ href, title, about, standing }: { href: string | null; title: st
   const row = (
     <>
       <span className="user-feedback-dot" data-tone={standing?.tone} />
-      <span className="user-feedback-row-text">
+      <span className="user-feedback-work-text">
         <span className="user-feedback-work-title">{title}</span>
         {about && <span className="user-feedback-row-meta">{about}</span>}
       </span>

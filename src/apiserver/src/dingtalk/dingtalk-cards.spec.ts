@@ -35,6 +35,16 @@ test('every card leads to the approval in Orbit, whether or not it can be answer
   }
 });
 
+test('with Orbit hidden a card has no link, and is answered as before', () => {
+  for (const [tool, buttons] of [['Bash', true], ['AskUserQuestion', false]] as const) {
+    const { messages } = approvalCard({ sessionTitle: 'Deploy the site', toolName: tool, input: { command: 'ls' } }, true, null);
+    const drawn = JSON.stringify(messages);
+    assert.doesNotMatch(drawn, /"open"|Open in Orbit|null/, tool);
+    assert.equal(drawn.includes('"allow"'), buttons, tool);
+    assert.equal(drawn.includes('Answer this in Orbit.'), !buttons, tool);
+  }
+});
+
 test('an outcome says what became of the approval, and where', () => {
   const decidedAt = new Date('2026-12-26T08:05:00Z');
   const of = (toolName: string, status: string, decidedCredentialKind: string | null) => approvalOutcome({ toolName, status, decidedCredentialKind, decidedAt });

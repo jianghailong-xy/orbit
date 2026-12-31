@@ -109,8 +109,10 @@ there by the owner on 2026-12-21:
 - Signing in opens the account last used on that device. There is no picker.
 - On the web and the Mac, the bottom-left corner names the account: the person in their own account, the team while in
   one. Its menu holds the switcher and Create a team, and the Orbit name stays at the top (decided 2026-12-30, after
-  the built app was seen). iPhone, iPad and Android name the account at the top of the drawer, whose foot has no
-  account menu.
+  the built app was seen). iPhone, iPad and Android keep the Orbit title at the top of the drawer, whose foot has
+  no account menu. Somebody in a team has a small account switcher beside it (under it on an iPad); somebody in none
+  sees no account there, and finds Create a team in Settings. Only the web and the Mac draw the team's colour as a line
+  over the sidebar (decided 2026-12-31).
 - A team's colour is derived from its name, so it needs no column, no setting and no role to pick it.
 - "Waiting on you" lists the current account's items and points to the other accounts with their counts. There is
   no list merged across accounts, which keeps every list inside one account's filter.
@@ -179,7 +181,7 @@ It is what closing a personal account is, by the same code: closed at once, and 
 
 - Every member is out: their next request in the team is a 404 and their open streams end. So is every guest of a
   session, and whoever had a share link open.
-- Open invitations are revoked. The team's access tokens, service and enrollment tokens, provider keys, secrets, GitHub
+- Open invitations and the team's link are revoked, and requests to join are dropped. The team's access tokens, service and enrollment tokens, provider keys, secrets, GitHub
   connection, Drive mount credentials and share links are deleted, and its previews are switched off.
 - Its schedules end, its projects are paused, its open tasks are held from starting by themselves, its watches are
   cancelled and its sessions are stopped.
@@ -610,6 +612,9 @@ Account.seats  Int                    TEAM only: the seats paid for
   decision, 2026-12-28). It is not pooled and does not grow with seats.
 - **Usage is still recorded per member** (`actorId` on each sandbox run, Drive write and LLM usage row), so an OWNER
   can see who used what, and can set an optional cap per member, like `ProviderPoolPerson` caps today.
+  On the web that is the page Usage in the team's part of Settings (board 13 of `docs/mocks/team-accounts`), read from
+  `GET /account/usage?month=YYYY-MM` (a month in UTC). It shows the shared allowances and each member's amounts, and no
+  title of any work. Core-hours of an earlier month are shown against today's allowance, since none is stored.
 - **Past the limit** is the same rule as a personal account: new cloud runs wait, files stay readable. The spend
   cap that turns overage on is the account's, and only an OWNER sets it.
 - **A self-hosted server has no billing.** Its administrator sets a team's seats and quotas, as they set a
@@ -628,8 +633,8 @@ A member is one person in several accounts. These surfaces are per person and ha
   counted, shared or not.
 - **Realtime.** The control stream is opened per owner (`realtime/open-list-hints.ts`). A client opens the stream
   of the account it is showing, and the server checks membership at subscribe and closes the stream when the
-  membership ends. A stream of a team also carries the `preferences.changed` of the person it is for, published under
-  their own id, and nothing else of their personal account's.
+  membership ends. A stream of a team also carries the `preferences.changed` and `feedback.updates_changed` of the
+  person it is for, published under their own id, and nothing else of their personal account's.
 - **Settings.** Appearance, notification choices and sign-in belong to the person. Default model, landing rules,
   providers and secrets belong to the account. `settings_get` and `settings_propose` need the same split, and an
   account setting can be proposed by a MEMBER but confirmed only by an ADMIN.

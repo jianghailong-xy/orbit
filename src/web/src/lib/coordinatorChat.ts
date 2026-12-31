@@ -13,7 +13,8 @@ type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * "Chat about this" on the cards that say what a project owes somebody — an exception item, the
- * pause, and a merge into main that cannot happen yet (contract §4.8, §7.5).
+ * pause, a merge into main that cannot happen yet (contract §4.8, §7.5), and a question the
+ * coordinator asked the owner.
  *
  * WHAT IT IS. A message to the project's coordinator conversation, with the card's facts — the
  * project, the item, what failed, and where its handling stands — carried in front of what the
@@ -37,6 +38,8 @@ export const CHAT_ABOUT_THIS = 'Chat about this';
 export const EXCEPTION_CHAT_PREFIX = 'About this exception: ';
 export const PAUSE_CHAT_PREFIX = 'About this pause: ';
 export const MERGE_CHAT_PREFIX = 'About this merge: ';
+/** The coordinator's question's (`CoordinatorQuestions.chatBanner` in OrbitKit). */
+export const QUESTION_CHAT_PREFIX = 'About this question: ';
 /** What the armed composer asks for. A message, not an answer: no door is waiting on it. */
 export const COORDINATOR_CHAT_PLACEHOLDER = 'Say what the coordinator should do…';
 

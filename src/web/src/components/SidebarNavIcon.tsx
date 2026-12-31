@@ -40,6 +40,10 @@ const glyphs = {
   files: (
     <path d="M2.5 6.5a2 2 0 0 1 2-2h4.6l2.2 2.4h8.2a2 2 0 0 1 2 2v9.6a2 2 0 0 1-2 2H4.5a2 2 0 0 1-2-2V6.5ZM2.5 9.5h19" />
   ),
+  // flag — what a new team still needs.
+  getStarted: (
+    <path d="M5 21.5v-18M5 4h12.5l-2.4 4.3 2.4 4.2H5" />
+  ),
   // wifi.slash — a Workspace's runner is offline: the folder's corner badge. Drawn at badge size, so heavier.
   offline: (
     <g strokeWidth="2.6">

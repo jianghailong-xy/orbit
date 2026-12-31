@@ -70,8 +70,14 @@ class TeamAccountsShellTest {
         compose.onAllNodesWithTag("account-chip").assertCountEquals(0)
         compose.onAllNodesWithTag("work-scope").assertCountEquals(0)
         openDrawer()
-        compose.onAllNodesWithTag("team-color-line").assertCountEquals(0)
-        compose.onNodeWithTag("account-row", useUnmergedTree = true).assertExists()
+        compose.onAllNodesWithTag("account-row", useUnmergedTree = true).assertCountEquals(0)
+        // Create a team is in Settings instead, and Cancel goes back there.
+        compose.onNodeWithTag("drawer:settings").performClick()
+        await { exists(hasText("Create a team") and hasClickAction()) }
+        compose.onNode(hasText("Create a team") and hasClickAction()).performScrollTo().performClick()
+        await { exists(hasTestTag("team-name")) }
+        compose.onNodeWithText("Cancel").performClick()
+        await { !exists(hasTestTag("account-switcher")) }
     }
 
     /** Nor on a task's page: its run still waits for them, in the words it always had. */
@@ -95,7 +101,6 @@ class TeamAccountsShellTest {
         signIn()
         await { exists(hasTestTag("account-chip"), true) }
         openDrawer()
-        compose.onAllNodesWithTag("team-color-line").assertCountEquals(0)
         compose.onNodeWithTag("account-row-waiting", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("account-row").performClick()
         await { exists(hasTestTag("account-acme")) }
@@ -115,7 +120,7 @@ class TeamAccountsShellTest {
         compose.onNodeWithText("Waiting on Mei", useUnmergedTree = true).assertExists()
         compose.onNodeWithContentDescription("In charge: Mei", useUnmergedTree = true).assertExists()
         openDrawer()
-        compose.onNodeWithTag("team-color-line", useUnmergedTree = true).assertExists()
+        compose.onNodeWithContentDescription("Account: Acme, team").assertExists()
     }
 
     /** ㉑: a card on another member's work says whose answer it is, with its buttons off, and an Admin may put somebody else in charge. */
@@ -218,6 +223,25 @@ class TeamAccountsShellTest {
         await { app().accounts.state.value.team?.name == "Lab" && exists(hasContentDescription("Session actions")) }
         assertTrue("$asked", "GET sessions/$inLab $lab" in asked)
         assertTrue("never asked of the account it was opened from: $asked", asked.none { it.startsWith("GET sessions/$inLab -") })
+    }
+
+    /** ㉔: an invitation for another address leads to the sign-in, and is kept for whoever signs in next. */
+    @Test fun anInvitationForAnotherAddressLeadsToTheSignIn() {
+        NavShell.inAccount = { _, api -> when (api.path.joinToString("/")) {
+            "accounts" -> ok("[${own()}]")
+            "accounts/invites/accept" -> ApiResponse(409, """{"code":"TEAM_INVITE_OTHER_EMAIL","message":"Refused"}""".encodeToByteArray())
+            else -> null
+        } }
+        signIn()
+        compose.runOnIdle { app().accounts.invite = "tok" }
+        await { exists(hasText("Join the team")) }
+        compose.onAllNodesWithText("Use another account").assertCountEquals(0)
+        compose.onNodeWithText("Join the team").performScrollTo().performClick()
+        await { exists(hasText("This invitation is for another address")) }
+        compose.onNodeWithText("Not now").assertExists()
+        compose.onNodeWithText("Use another account").performScrollTo().performClick()
+        await { app().session.state.value is AuthState.SignedOut && exists(hasText("Sign in to join the team")) }
+        assertEquals("tok", app().accounts.invite)
     }
 
     // The server.

@@ -26,6 +26,7 @@ import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.*
 import io.orbitd.android.core.i18n.generated.Common
 import io.orbitd.android.navigation.OrbitRoute
+import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.text.LocalReaderResources
 import io.orbitd.android.text.ReaderResources
 import io.orbitd.android.i18n.LocalOrbitL10n
@@ -120,7 +121,7 @@ internal fun TaskEvidenceDetails(app: OrbitApplication, handle: SessionHandle, t
             HorizontalDivider()
             LazyColumn(Modifier.fillMaxWidth().fillMaxHeight().testTag("task-evidence-page"), contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                item { Text(TaskDetailLogic.evidenceMeta(row, { iso -> iso?.let { TaskTime.relative(it, l10n = l10n) }.orEmpty() }, l10n),
+                item { Text(TaskDetailLogic.evidenceMeta(row, { iso -> iso?.let { TaskTime.relative(it, l10n = l10n) }.orEmpty() }, l10n, LocalAccounts.current.reader),
                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 fun part(title: String, content: @Composable () -> Unit) = item(key = title) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

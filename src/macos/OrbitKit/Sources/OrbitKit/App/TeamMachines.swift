@@ -158,20 +158,6 @@ public enum TeamMachines {
         return APIClient.failureReason(error)
     }
 
-    // MARK: a session waiting for its requester's sign-in
-
-    public static let waitingTitle = "Waiting for a sign-in"
-    public static let openTheRunner = "Open the runner"
-
-    /// Whether a queued session's error says it waits for a sign-in of the member who asked for it.
-    public static func waitsForSignIn(_ error: String) -> Bool {
-        error.hasPrefix("Not signed in to ")
-            && error.contains(" on this runner. A session runs only on a login of the member who asked for it,")
-    }
-
-    /// Whether signing in is what starts it: not where nobody asked for it, nor on another member's own runner.
-    static func signInStartsIt(_ error: String) -> Bool { error.contains("once they sign in on the runner's page") }
-
     private static func same(_ a: String, _ b: String) -> Bool { PublicID.storageKey(a) == PublicID.storageKey(b) }
 }
 

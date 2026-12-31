@@ -1359,7 +1359,8 @@ extension ScheduleDetailPanel {
             .buttonStyle(.plain)
             .disabled(run.sessionId == nil)
         case .record(let record):
-            let who = ScheduleDisplay.historyWho(changedBy: record.changedBy, before: record.before, after: record.after, l10n: l10n)
+            let who = ScheduleDisplay.historyWho(changedBy: record.changedBy, before: record.before, after: record.after, l10n: l10n,
+                                                 allowedByUserId: record.allowedByUserId, reader: model.teamReader)
             HStack(alignment: .center, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(ScheduleDisplay.renamedText(record, l10n: l10n) ?? ScheduleDisplay.recordText(record, l10n: l10n)).font(.orbitSubtext)

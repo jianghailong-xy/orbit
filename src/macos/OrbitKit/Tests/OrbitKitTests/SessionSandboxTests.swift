@@ -138,7 +138,7 @@ final class SessionSandboxTests: XCTestCase {
         var root = URL(fileURLWithPath: #filePath)
         for _ in 0..<4 { root.deleteLastPathComponent() }
         let band = try String(contentsOf: root.appendingPathComponent("OrbitApp/Sources/OrbitApp/Views/Console/SessionSandboxesBand.swift"), encoding: .utf8)
-        XCTAssertTrue(band.contains("row.state == \"QUEUED\" { stopWaitingButton(row).layoutPriority(1) }"))
+        XCTAssertTrue(band.contains("if mayStop, row.state == \"QUEUED\" { stopWaitingButton(row).layoutPriority(1) }"))
         XCTAssertTrue(band.contains("Button(l10n.t(OrbitL10n.Settings.sandboxesStopWaiting)) { Task { await stop(row) } }"))
     }
     func testFoldCountsQueuedApartFromRunning() throws {
@@ -160,13 +160,27 @@ final class SessionSandboxTests: XCTestCase {
         XCTAssertEqual(item.mark, .running)
         XCTAssertEqual(try fold(queue.listQueued).countLine, "2 queued")
     }
+    /// Stopping and deleting a sandbox need a MEMBER of the team (apiserver auth/team-role-cases.ts): a viewer reads the rows alone.
+    func testAViewerIsOfferedNothingThatChangesASandbox() throws {
+        var root = URL(fileURLWithPath: #filePath)
+        for _ in 0..<4 { root.deleteLastPathComponent() }
+        func source(_ path: String) throws -> String {
+            try String(contentsOf: root.appendingPathComponent("OrbitApp/Sources/OrbitApp/\(path)"), encoding: .utf8)
+        }
+        XCTAssertTrue(try source("AccountsModel.swift").contains("var mayWork: Bool { role >= .member }"))
+        XCTAssertTrue(try source("Views/Console/SessionSandboxesBand.swift").contains("mayStop: app.accounts.mayWork"))
+        let settings = try source("Views/SandboxesSettingsView.swift")
+        XCTAssertTrue(settings.contains("if live, model.accounts.mayWork {"))
+        XCTAssertEqual(settings.components(separatedBy: "if !row.deleted, model.accounts.mayWork {").count - 1, 2, "the ⋯ menu and the swipe")
+        XCTAssertFalse(settings.contains("if !row.deleted {"))
+    }
     func testNoRowOffersDelete() throws {
         var root = URL(fileURLWithPath: #filePath)
         for _ in 0..<4 { root.deleteLastPathComponent() }
         let band = try String(contentsOf: root.appendingPathComponent("OrbitApp/Sources/OrbitApp/Views/Console/SessionSandboxesBand.swift"), encoding: .utf8)
         XCTAssertFalse(band.contains("Delete"))
         XCTAssertFalse(band.contains("deleteSandbox"))
-        XCTAssertTrue(band.contains("row.state == \"RUNNING\" { stopButton(row).layoutPriority(1) }"))
+        XCTAssertTrue(band.contains("if mayStop, row.state == \"RUNNING\" { stopButton(row).layoutPriority(1) }"))
         XCTAssertTrue(band.contains("row.deleted ? Color.secondary : Color.primary"))
     }
     /// Windows sandboxes as a real apiserver answered them (windows-sandbox-wire.pg.spec.ts → sandboxWindowsPayloads.json),
