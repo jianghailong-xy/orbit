@@ -51,7 +51,8 @@ import { FeishuSetupSessionsService } from './feishu-setup-sessions.service';
     FeishuGroupService,
     FeishuOutboxService,
   ],
-  // FeishuRouter for the card actions (feishu-actions.module.ts), which register with it.
-  exports: [FeishuAppService, FeishuOutbound, FeishuRouter],
+  // FeishuRouter for the card actions (feishu-actions.module.ts), which register with it; FeishuChatRouteService for a
+  // session's agent asked for a group (runner-api/session-chat-group.service.ts).
+  exports: [FeishuAppService, FeishuOutbound, FeishuRouter, FeishuChatRouteService],
 })
 export class FeishuModule {}

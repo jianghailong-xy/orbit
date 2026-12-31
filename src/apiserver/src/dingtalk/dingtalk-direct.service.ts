@@ -282,7 +282,7 @@ export class DingTalkDirectService {
   private async carryOut(app: DingTalkDirectApp, message: DingTalkDirectMessage, plan: Plan, chat: Chat): Promise<string | null> {
     if (plan.decision === 'CONNECT') return this.groups.sendLink(app, message);
     if (plan.sessionId === null) return null;
-    if (plan.decision === 'GROUP') return this.groups.make(app, message, plan.sessionId);
+    if (plan.decision === 'GROUP') return this.groups.make(app, message, plan.sessionId, NEW_GROUP.exec(message.text!)?.[1]);
     return plan.decision === 'START'
       ? this.start(app, message, plan.sessionId, chat)
       : this.continue(app, message, plan.sessionId, plan.decision === 'QUOTED' || chat === 'GROUP', chat);

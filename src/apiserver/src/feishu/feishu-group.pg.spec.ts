@@ -228,11 +228,11 @@ test('Feishu: a connected group sends work, one topic per request', {
   }
 
   // The runner's half of one turn, as feishu-outbox.pg.spec.ts plays it.
-  const runner = (method: string, route: string, body?: unknown) => call(server!, method, route, RUNNER_TOKEN, body);
+  const runner = (method: string, route: string, body?: unknown, headers: Record<string, string> = {}) => call(server!, method, route, RUNNER_TOKEN, body, headers);
   const runnerRoute = (sessionId: string, rest: string) => `/api/runner/sessions/${uuidToBase62(sessionId)}/${rest}`;
   const leases = new Map<string, { owner: string; generation: string }>();
   let eventSeq = 0;
-  async function runTurn(sessionId: string, turnId: string, text: string) {
+  async function runTurn(sessionId: string, turnId: string, text: string, during?: () => Promise<void>) {
     let lease = leases.get(sessionId);
     if (!lease) {
       lease = { owner: randomUUID(), generation: randomUUID() };
@@ -258,6 +258,7 @@ test('Feishu: a connected group sends work, one topic per request', {
               "lease_generation" = $2::uuid
         WHERE "id" = $1::uuid`,
       [turnId, lease.generation]);
+    await during?.();
     const posted = await runner('POST', runnerRoute(sessionId, 'events'), {
       leaseOwner: lease.owner,
       events: [{ seq: ++eventSeq, type: 'assistant', turnId, ts: new Date().toISOString(), payload: { text } }],
@@ -669,7 +670,81 @@ test('Feishu: a connected group sends work, one topic per request', {
     assert.equal(await sessionCount(), sessions);
   });
 
-  await t.test('(16) a refusal of Feishu\'s is told in its words; no answer is asked for again, then said to be unknown', async () => {
+  await t.test('(16) the owner asks the session\'s agent for a group: made once, and nobody else\'s words make one', async () => {
+    const ask = (sessionId: string, name?: string) => runner('POST', '/api/runner/chat-group', { name }, { 'x-orbit-session-id': uuidToBase62(sessionId) });
+    const refusedIn = async (sessionId: string) => {
+      const answer = await ask(sessionId);
+      assert.deepEqual([answer.status, answer.json.code], [403, 'CHAT_GROUP_NOT_ASKED'], answer.text);
+    };
+    const groups = fake.chatsMade.length;
+    const openingOf = async (sessionId: string) => (await db.conversationTurn.findFirst({ where: { sessionId, clientTurnId: `initial-${sessionId}` } }))
+      ?? db.conversationTurn.create({ data: { sessionId, seq: 1, clientTurnId: `initial-${sessionId}`, kind: 'message', status: 'PENDING', content: 'opening' } });
+    const platformTurn = async (sessionId: string) => {
+      const last = await db.conversationTurn.findFirstOrThrow({ where: { sessionId }, orderBy: { seq: 'desc' } });
+      return db.conversationTurn.create({ data: { sessionId, seq: last.seq + 1, clientTurnId: randomUUID(), kind: 'message', status: 'PENDING', content: 'From Orbit' } });
+    };
+
+    // A session opened by the owner's direct message, whose opening asks for the group.
+    const start = await dm('Watch the release, and make a group for it');
+    const sessionId = feishuDerivedUuid('feishu-session', X.appId, start.messageId);
+    const opening = await openingOf(sessionId);
+    const words = 'I made the group “Release watch” for this session. Mention the bot there to continue. Only you can give it work; to let others, send "@bot connect" in the group.';
+    await runTurn(sessionId, opening.id, 'The group is there.', async () => {
+      for (const name of ['Release watch', 'Another name']) {
+        const answer = await ask(sessionId, name);
+        assert.deepEqual([answer.status, answer.json], [200, { ok: true, platform: 'FEISHU', group: { name: 'Release watch', state: 'READY' }, message: words }], answer.text);
+      }
+    });
+    assert.equal(fake.chatsMade.length, groups + 1);
+    const { chatId, ownerId: by } = fake.chatsMade.at(-1)!;
+    assert.equal(by, ALICE);
+    const route = await db.feishuChatRoute.findUniqueOrThrow({ where: { appId_chatId: { appId: X.appId, chatId } } });
+    assert.deepEqual([route.sessionId, route.allowedOpenIds], [sessionId, [ALICE]]);
+    assert.equal(sentTo(chatId).length, 1, 'the group is told once what it follows, and nothing of the turn that made it');
+    assert.equal((await sentOutbox(opening.id)).rootMessageId, start.messageId, 'the answer goes where the group was asked for');
+
+    // What Orbit wrote goes to the group, and asks for none; nor does a session with no turn running.
+    const later = await platformTurn(sessionId);
+    await runTurn(sessionId, later.id, 'Released.', () => refusedIn(sessionId));
+    assert.equal((await sentOutbox(later.id)).chatId, chatId);
+    await refusedIn(sessionId);
+    const other = await db.user.create({ data: { email: `other-${RUN}@feishu-group.invalid`, name: 'other', passwordHash: 'x', role: 'MEMBER' } });
+    const theirs = await db.session.create({ data: { ownerId: other.id, creatorId: other.id, title: 'theirs', prompt: 'theirs', provider: 'claude' } });
+    assert.equal((await ask(theirs.id)).status, 403);
+
+    // A later message of the owner's: the session has its group.
+    const again = await dm('Make a group for this', start.messageId);
+    const turn = await db.conversationTurn.findFirstOrThrow({ where: { sessionId, clientTurnId: feishuTurnKey(X.appId, again.eventId) } });
+    await runTurn(sessionId, turn.id, 'You have one.', async () => {
+      const { json } = await ask(sessionId);
+      assert.deepEqual(json.group, { name: 'Release watch', state: 'READY' });
+      assert.match(json.message, /^This session already has the group “Release watch”\./);
+    });
+
+    // In a connected group, neither a member's words nor the owner's own ask for one, nor the owner's once somebody else's joined in.
+    for (const openId of [BOB, ALICE]) {
+      const m = await mention(TEAM, openId, 'Make a group for this');
+      const work = feishuDerivedUuid('feishu-group-session', X.appId, m.messageId);
+      await runTurn(work, (await openingOf(work)).id, 'No.', () => refusedIn(work));
+    }
+    const mixed = await dm('Look into it');
+    const mixedId = feishuDerivedUuid('feishu-session', X.appId, mixed.messageId);
+    const first = await openingOf(mixedId);
+    await runTurn(mixedId, first.id, 'No.', async () => {
+      const steer = await db.conversationTurn.create({
+        data: { sessionId: mixedId, seq: first.seq + 1, clientTurnId: `feishu:${randomUUID()}`, kind: 'steer', status: 'ANSWERED', content: 'Make a group', externalSenderSource: 'FEISHU', externalSenderId: BOB },
+      });
+      await refusedIn(mixedId);
+      await db.conversationTurn.delete({ where: { id: steer.id } });
+      // Nor the words of an owner the bot has no more.
+      await db.feishuApp.update({ where: { appId: X.appId }, data: { ownerOpenId: BOB } });
+      await refusedIn(mixedId);
+      await db.feishuApp.update({ where: { appId: X.appId }, data: { ownerOpenId: ALICE } });
+    });
+    assert.equal(fake.chatsMade.length, groups + 1);
+  });
+
+  await t.test('(17) a refusal of Feishu\'s is told in its words; no answer is asked for again, then said to be unknown', async () => {
     const { root } = made!;
     const groups = fake.chatsMade.length;
     const asks = () => fake.requests.filter((r) => r.method === 'POST' && r.path === '/open-apis/im/v1/chats');
@@ -687,7 +762,7 @@ test('Feishu: a connected group sends work, one topic per request', {
   });
 
   // ── a group switched to a session (docs/feishu-bot-design.md §8.6) ────────────────────────────────────────────────
-  await t.test('(17) @bot /switch <link> has a connected group follow that session, once, and only the owner may instruct it', async () => {
+  await t.test('(18) @bot /switch <link> has a connected group follow that session, once, and only the owner may instruct it', async () => {
     const chatId = `oc_switch_${RUN}`;
     const other = `oc_switch_other_${RUN}`;
     for (const chat of [chatId, other]) {
