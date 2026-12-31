@@ -281,6 +281,57 @@ final class RunnerTeamsShotsTests: XCTestCase {
         }
     }
 
+    #if os(macOS)
+    /// On a phone `TeamPhoneLayoutTests` presses it, over Settings.
+    func testTheMacsAssignButtonOpensTheSheetAndItStays() throws {
+        CloudServer.role = "ADMIN"
+        CloudServer.assignedTo = CloudServer.bob
+        let runners = RunnersModel(baseURL: server, tokenStore: InMemoryTokenStore(), session: cloud)
+        let app = AppModel()
+        app.accounts.enter(APIClient(baseURL: server, tokenStore: InMemoryTokenStore(), account: "T1", session: cloud))
+        Task {
+            await runners.load()
+            await app.accounts.load()
+        }
+        wait("the machine and the team are read") { runners.runner("R1") != nil && app.accounts.members != nil }
+        _ = NSApplication.shared.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"),
+                                         with: kCFBooleanTrue, with: "AXEnhancedUserInterface")
+        let host = NSHostingView(rootView: NavigationStack {
+            RunnerDetailContent(runners: runners, runner: runners.runner("R1")!)
+        }.teamMachinePage().environment(app).frame(width: 900, height: 1600))
+        host.frame.size = NSSize(width: 900, height: 1600)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFrontRegardless()
+        defer {
+            window.attachedSheet.map(window.endSheet)
+            window.orderOut(nil)
+        }
+        wait("Assign… is there") { self.button(TeamMachines.assignEllipsis, in: host) != nil }
+        _ = button(TeamMachines.assignEllipsis, in: host)?.accessibilityPerformPress?()
+        wait("the sheet is up") { window.attachedSheet != nil }
+        RunLoop.main.run(until: Date().addingTimeInterval(3))
+        XCTAssertNotNil(window.attachedSheet, "and stays up")
+    }
+
+    /// SwiftUI's elements answer these selectors without conforming to `NSAccessibilityProtocol`, so they are asked by name.
+    private func button(_ text: String, in root: NSObject) -> AnyObject? {
+        var queue = [root], seen = Set<ObjectIdentifier>()
+        while !queue.isEmpty {
+            let next = queue.removeFirst()
+            guard seen.insert(ObjectIdentifier(next)).inserted else { continue }
+            let element: AnyObject = next
+            let texts: [String?] = [element.accessibilityLabel?(), element.accessibilityTitle?()]
+            let role: NSAccessibility.Role? = element.accessibilityRole?()
+            if role == .button, texts.contains(text) { return element }
+            let children: [Any]? = element.accessibilityChildren?()
+            queue += (children ?? []).compactMap { $0 as? NSObject }
+        }
+        return nil
+    }
+    #endif
+
     // MARK: rendering
 
     private func wait(_ what: String, until done: () -> Bool) {

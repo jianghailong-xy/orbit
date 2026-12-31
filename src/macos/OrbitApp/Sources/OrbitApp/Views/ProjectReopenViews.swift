@@ -199,7 +199,7 @@ struct ProjectReopenCardView: View {
             #if os(macOS)
             Text((request.state == .done ? ProjectReopenCopy.reopenedLine(request, l10n: l10n) : ProjectReopenCopy.outcomeLine(request, l10n: l10n)) + by)
             #else
-            Label { Text(ProjectReopenCopy.outcomeLine(request, l10n: l10n) + by) } icon: { Image(systemName: symbol).foregroundStyle(tint) }
+            Label { Text(ProjectReopenCopy.phoneLine(request, l10n: l10n) + by) } icon: { Image(systemName: symbol).foregroundStyle(tint) }
             #endif
             OwnerRequestDetails(open: $open) { asked }
         }

@@ -304,6 +304,15 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     answer: 'Typed 503 after retry exhaustion, with nothing written.',
   },
   {
+    at: 'help/feedback-updates.ts#reply', shape: 'TX_RETRIED',
+    locks: 'The report\'s help_ask_feedback row by (id, the sender) FOR UPDATE, then the INSERT, whose foreign keys take that row and the sender FOR KEY SHARE.',
+    identity: 'The report, its sender and the words given, and for a drafted reply the id minted when it was offered, all fixed before the transaction.',
+    isolation: '', attempts: 4,
+    replay: 'Rollback writes no reply. Each retry takes the row, stops when the drafted reply is there or the newest entry is this one, and otherwise counts the daily limit again and inserts.',
+    effects: 'The sender\'s and every administrator\'s streams are told after commit.',
+    answer: 'Typed 503 after retry exhaustion, with nothing written.',
+  },
+  {
     at: 'users/users.controller.ts#updatePreferences', shape: 'TX_RETRIED',
     locks: 'The authenticated user row FOR NO KEY UPDATE, then its preference UPDATE. A changed default permission mode appends one activity row, which has no foreign key or trigger.',
     identity: 'The user id and validated preference patch. An unchanged default permission mode needs no audit row.',
@@ -7035,6 +7044,7 @@ export const STATEMENT_UNITS: readonly StatementUnit[] = [
   { at: 'help/help-ask-probes.ts#store', class: 'ONE_ROW_CAS', statements: 1, note: "A runner's answer to a collection (2329): one UPDATE of the help_ask_probe row by (id, runner), only while COLLECTING, writing the re-read outputs and COLLECTED. An answer from another runner, a second answer, or one that arrives after the person discarded the collection matches nothing and is dropped." },
   { at: 'help/feedback-updates.ts#remove', class: 'ONE_ROW_BY_KEY', statements: 1, note: "An administrator takes an update back (2490): one DELETE of its help_ask_feedback_update row by (id, the report). A second press finds no row and answers 404; the report's status is left alone." },
   { at: 'help/feedback-updates.ts#read', class: 'MANY_ROWS', statements: 1, note: "The sender opened their report (2490): one UPDATE of its unread help_ask_feedback_update rows up to the one they saw, setting read_at. The update was read by (id, the report, the Ask, the sender) first. A second device matches nothing." },
+  { at: 'help/feedback-updates.ts#readReplies', class: 'MANY_ROWS', statements: 1, note: "An administrator opened a report its sender replied on (2545): one UPDATE of the sender's unread help_ask_feedback_update rows up to the one they saw, setting read_at. The reply was read by (id, the report) first. A second administrator matches nothing." },
   { at: 'help/user-feedback.ts#addSession', class: 'ONE_ROW_CAS', statements: 1, note: "A session started from a report (2487): one UPDATE of its help_ask_feedback row by id, only while started_session_ids does not hold the session, appending it in SQL, so two administrators' sessions both stay and a repeat matches nothing. The session was read by (id, the administrator who started it) first." },
   { at: 'help/help-ask.ts#recordStuck', class: 'ONE_ROW_CAS', statements: 1, note: "One atomic increment on a single Ask by id and owner_id. Concurrent presses each count once and leave the answer clock unchanged." },
   { at: 'help/help-ask.ts#askAdmin', class: 'ONE_ROW_CAS', statements: 1, note: "Still stuck → Ask your admin (1668): one UPDATE of the caller's own help_ask_conversation row by (id, owner_id), only while sent_to_admin_at is null, writing the admin, the admin's task and the time, after the admin's task was made by tasks/tasks.service.ts#create (its own unit, under the caller key `help-ask-admin:<Ask>`, so a retry finds the same task). A second press that raced the first matches nothing; the row it then reads is the first one's. A crash between the two leaves the admin's task and an unsent Ask, and the next press finds that task by its key and writes the row." },

@@ -58,6 +58,7 @@ const KIND_WORD_KEY: Record<
   | 'settings.sharedLinksKindTask'
   | 'settings.sharedLinksKindProject'
   | 'settings.sharedLinksKindWiki'
+  | 'settings.sharedLinksKindAsk'
   | 'settings.sharedLinksKindPreview'
   | 'settings.sharedLinksKindService'
 > = {
@@ -65,6 +66,7 @@ const KIND_WORD_KEY: Record<
   TASK: 'settings.sharedLinksKindTask',
   PROJECT: 'settings.sharedLinksKindProject',
   WIKI: 'settings.sharedLinksKindWiki',
+  ASK: 'settings.sharedLinksKindAsk',
   PREVIEW: 'settings.sharedLinksKindPreview',
   SERVICE: 'settings.sharedLinksKindService',
 };
@@ -73,6 +75,7 @@ const KIND_LETTER: Record<ShareLink['kind'], string> = {
   TASK: 'T',
   PROJECT: 'P',
   WIKI: 'W',
+  ASK: 'A',
   PREVIEW: 'V',
   SERVICE: 'H',
 };
@@ -84,13 +87,13 @@ const PROJECT_WORD_KEY: Record<string, 'common.statusOpen' | 'common.statusCompl
 };
 
 /** Where the root stands, after what it is: "Session · Completed Sep 22", "Task · Done". A wiki has
- *  no status: "Wiki". */
+ *  no status: "Wiki"; nor has a conversation with the assistant. */
 function rootWhere(link: ShareLink, t: Translator['t'], locale: UiLanguage): string {
   const kind = t(KIND_WORD_KEY[link.kind]);
   if (link.kind === 'PREVIEW' || link.kind === 'SERVICE') {
     return link.root.port ? `${kind} · ${t('settings.shareLayerPreviewPort', { port: String(link.root.port) })}` : kind;
   }
-  if (link.kind === 'WIKI') return kind;
+  if (link.kind === 'WIKI' || link.kind === 'ASK') return kind;
   const status = link.root.status ?? '';
   if (link.kind === 'TASK') return `${kind} · ${taskStatusLabel(status)}`;
   if (link.kind === 'PROJECT') {

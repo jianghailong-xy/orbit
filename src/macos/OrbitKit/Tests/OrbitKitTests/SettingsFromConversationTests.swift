@@ -111,6 +111,14 @@ final class SettingsFromConversationTests: XCTestCase {
         XCTAssertEqual(OwnerRequests.primaryLabel(.settingsChange), "Save changes")
     }
 
+    /// A phone's saved card reads as its reopened project's does: what was done and when, the tick being the icon's.
+    func testAPhonesSavedCardSaysWhen() throws {
+        let json = #"{"id":"r1","kind":"SETTINGS_CHANGE","state":"DONE","title":"t","askedBySessionId":"s","createdAt":"2026-11-23T14:00:00Z","resolvedAt":"2026-11-23T14:02:00Z","payload":{"changes":[{"key":"translationEnabled","from":false,"to":true,"tier":1}]}}"#
+        let saved = try JSONDecoder().decode(OwnerRequest.self, from: Data(json.utf8))
+        XCTAssertTrue(SettingsChangeCopy.phoneLine(saved).hasPrefix("Changed 1 setting · Nov "), SettingsChangeCopy.phoneLine(saved))
+        XCTAssertTrue(SettingsChangeCopy.phoneLine(saved, l10n: OrbitL10n(.zhHans)).hasPrefix("已更改 1 项设置 · "))
+    }
+
     func testChangedByDecodesLeniently() throws {
         let json = """
         {"id":"u1","email":"a@b.c","changedBy":{"translationEnabled":{"sessionId":"s1","requestId":"\(requestID)",

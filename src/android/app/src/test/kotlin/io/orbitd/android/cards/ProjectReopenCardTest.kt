@@ -74,7 +74,7 @@ class ProjectReopenCardTest {
     @Test fun theCardInTheTranscriptNamesTheProjectTheReasonAndThePlannedWork() {
         show()
         node("title").assertTextEquals("↺ Reopen project “Share to Orbit”?")
-        node("settled").assertTextEquals("DONE since Nov 18")
+        node("settled").assertTextEquals("Done since Nov 18")
         node("why").assertTextEquals("The agent says: The share sheet needs a dark-mode fix that changes its acceptance criteria.")
         node("planned").assertTextEquals("Restyle the share sheet for dark mode and add a screenshot check.")
         node("askers").assertTextEquals("Also asked by Audit dark mode")

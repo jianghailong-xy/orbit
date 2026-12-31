@@ -522,5 +522,7 @@
   "errUserFeedbackImageGone": "这张图片已被发送人删除",
   "errUserFeedbackStatus": "status 必须是 new、planned、resolved 或 declined",
   "errUserFeedbackUpdate": "一条进展需要不超过 {max} 个字的说明、状态变更，或两者都有。",
-  "errFeedbackUpdateLimit": "智能体每天最多可以给一条反馈添加 {count} 条进展。请明天再试。"
+  "errFeedbackUpdateLimit": "智能体每天最多可以给一条反馈添加 {count} 条进展。请明天再试。",
+  "helpAskReplyDraftFailed": "无法起草回复。请再试一次。",
+  "errFeedbackReplyLimit": "你每天最多可以在一条反馈里回复 {count} 次。请明天再试。"
 }

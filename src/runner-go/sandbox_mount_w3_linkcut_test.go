@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"golang.org/x/sys/unix"
 	"orbit/mountfs"
 )
 
@@ -543,11 +544,15 @@ type w3Harness struct {
 
 func startW3Harness(t *testing.T, daemonBin string, standing bool) *w3Harness {
 	t.Helper()
-	// The runner's worktree on /dev/shm stays clear of the file server's free-space floor.
+	// The runner's worktree on /dev/shm stays clear of the file server's free-space floor (4 GiB at least). A
+	// container's own /dev/shm is 64 MiB, which these trees do not fit.
 	base := t.TempDir()
-	if d, err := os.MkdirTemp("/dev/shm", "w3lc-*"); err == nil {
-		base = d
-		t.Cleanup(func() { _ = os.RemoveAll(d) })
+	var shm unix.Statfs_t
+	if err := unix.Statfs("/dev/shm", &shm); err == nil && shm.Bavail*uint64(shm.Bsize) > 5<<30 {
+		if d, err := os.MkdirTemp("/dev/shm", "w3lc-*"); err == nil {
+			base = d
+			t.Cleanup(func() { _ = os.RemoveAll(d) })
+		}
 	}
 	h := &w3Harness{
 		t:            t,
