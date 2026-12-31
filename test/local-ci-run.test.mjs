@@ -132,7 +132,7 @@ function goRunner(name, { runExits = 0, skipExits = 0, env = {} } = {}) {
 case "$1" in
   env) echo "${dir}" ;;
   run) cat ;;
-  test) printf '%s\\n' "$(printf '%s\\t' "$@")" >>"${dir}/calls"
+  test) printf '%s\\n' "$(printf '%s\\t' "$@")" >>"${dir}/calls"; echo "$TMPDIR" >>"${dir}/tmpdirs"
     case " $* " in *" -run "*) echo "ran the first half"; exit ${runExits} ;; *) echo "ran the rest"; exit ${skipExits} ;; esac ;;
 esac
 `);
@@ -166,6 +166,14 @@ test('(f) GO_TEST_SKIP reaches both halves', () => {
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.equal(r.flag(r.first, '-skip'), 'TestSlow');
   assert.equal(r.flag(r.rest, '-skip'), `${r.flag(r.first, '-run')}|TestSlow`);
+});
+
+test('(f) GO_TEST_TMPDIR is the tests\' TMPDIR, and the caller\'s own TMPDIR is not', () => {
+  const tmpdirs = (name) => readFileSync(path.join(scratch, name, 'tmpdirs'), 'utf8').split('\n').slice(0, 2);
+  assert.equal(goRunner('tmpdir', { env: { GO_TEST_TMPDIR: '/run/x', TMPDIR: scratch } }).status, 0);
+  assert.deepEqual(tmpdirs('tmpdir'), ['/run/x', '/run/x']);
+  assert.equal(goRunner('no-tmpdir', { env: { TMPDIR: scratch } }).status, 0);
+  assert.deepEqual(tmpdirs('no-tmpdir'), ['', '']);
 });
 
 for (const [half, exits] of [['first', { runExits: 1 }], ['second', { skipExits: 1 }]]) {

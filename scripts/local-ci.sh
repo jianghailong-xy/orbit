@@ -22,7 +22,9 @@
 #                   between them every test runs once. The package takes over 30 min in one process, mostly
 #                   waiting, and its tests set the process's environment, so they cannot share one in parallel.
 #                   GO_TEST_TIMEOUT (each process's; default 45m; digits then s, m or h, else refused) and
-#                   GO_TEST_SKIP (a go test -skip pattern, default none) are read from the caller's environment;
+#                   GO_TEST_SKIP (a go test -skip pattern, default none) are read from the caller's environment,
+#                   as is GO_TEST_TMPDIR (the tests' TMPDIR, default none; an Orbit sandbox needs one on its tmpfs,
+#                   docs/sandbox-operations.md "The Go runner job in a sandbox");
 #                   run with -json through scripts/ci/go-test-progress.go, which prints a line per
 #                   finished test (a package can take ~30 min here, and a step with no output is
 #                   killed as stalled) and the full output of each failing one; those lines go to
@@ -195,6 +197,7 @@ for job in "${jobs[@]}"; do
                    need go-runner go && run --own-progress go-runner env -i PATH="$PATH" HOME="$HOME" \
                      GOPATH="$(go env GOPATH)" GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" \
                      GO_TEST_TIMEOUT="$go_timeout" GO_TEST_SKIP="${GO_TEST_SKIP:-}" \
+                     ${GO_TEST_TMPDIR:+TMPDIR="$GO_TEST_TMPDIR" GOTMPDIR=/tmp} \
                      bash -c 'set -o pipefail
                        half() {
                          (cd src/runner-go && go test -json -timeout "$GO_TEST_TIMEOUT" "$@" ./... 3>&-) 2>&1 |
