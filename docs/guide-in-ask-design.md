@@ -558,7 +558,7 @@ removes the only scrubbing Ask has. The sent card shows the text as it was sent.
 **What the admins do with it** (`help/user-feedback.ts`, `/api/admin/user-feedback`).
 
 - The page groups reports by status, **New**, **Planned**, **Resolved**, **Declined**, as the session list groups its rows;
-  a status with none has no group. The Admin nav shows how many are new. Reports sent before the page existed are listed as New, with the task already made of them.
+  a status with none has no group. The Admin nav shows how many are new or have a new reply. Reports sent before the page existed are listed as New, with the task already made of them.
 - The list and the open report stand side by side (owner, 2026-12-31; `docs/mocks/user-feedback-columns`): the first report
   opens by itself, the updates and the reply box are under the report, and the status is a menu beside the title that is
   changed by itself, not with each reply. A narrow window shows one of the two at a time.
@@ -593,8 +593,7 @@ how far it is and change the status, and the sender hears of it in their assista
   clears on every device (`POST /help/ask/:id/feedback/:feedbackId/updates/:updateId/read`). The stream's
   `feedback.updates_changed` makes the dot live, on a stream opened in a team account too (docs/team-design.md §8.2);
   `GET /help/ask/updates` is what it reads, and it is read again every five minutes in case an event was missed.
-- **The sender's card** (board 12): the report's title, its status, and the updates with the newest first and a red dot on
-  each unread one. Once all are read only the newest shows, the others behind "N earlier updates". It names nobody: who
+- **The sender's card** (board 12): the report's title, its status, and the discussion below. It names nobody: who
   wrote an update is on the admins' page. "Did this answer it?" is not asked under a sent report.
 - **An earlier draft** that was not sent folds to one line once the conversation has a later card, so that one problem is
   not sent twice. Show opens it again: it may be about something else.
@@ -627,8 +626,28 @@ how far it is and change the status, and the sender hears of it in their assista
     and may not read these cards.
   - *The link* is a button under the answer. The web took every `orbit:/help/…` link for an article; `/help/questions` is not one.
   - *A deleted update* leaves the block, but an earlier answer that quoted it stays in its conversation. Accepted.
-- **Not in this version:** the sender answering an update, phone notifications and email, and the native apps, which have
-  no assistant.
+- **Not in this version:** phone notifications and email, and the native apps, which have no assistant.
+
+**The discussion** (owner, 2026-12-31; `docs/mocks/user-feedback-replies`, migration 2545). The sender answers, and both
+sides read one list, oldest first: a box for each message, the sender's in blue, and a line for each change of status.
+
+- **On the card:** a reply box under the discussion, also on a resolved or declined report
+  (`POST /help/ask/:id/feedback/:feedbackId/replies`). The card shows from the first unread message, or else the newest,
+  with the other side's words just before it; the rest is behind "Show N earlier messages". The sender sees "Admins" and no name.
+- **In the conversation:** one more kind in `GUIDE_ACTION_KINDS`, `{"kind":"reply-feedback","reportId":"…","note":"…"}`. The
+  model is told of the person's ten newest reports, whichever conversation they came from, with what was said on each last.
+  The card names the report and shows the words; the person edits, discards or confirms them
+  (`POST /help/ask/:id/replies/:replyId`). The model leaves the report out when it is not clear which one is meant, and the
+  card then lists the newest five to pick from. The draft's id becomes the reply's, so it is sent once.
+- **A reply** is text of at most 1,000 characters, with keys taken out, 50 a day to a report. It changes no status, and an
+  admin cannot delete it. Both routes are the person's own press, as Send is.
+- **The admins** see a red dot and "New reply" on the report in the list, whatever its status, and the nav's number counts
+  new reports and those with a new reply. The first page of a status also has the older reports with one. It is new until one admin opens
+  the report (`POST /admin/user-feedback/:id/updates/:updateId/read`), and then to none of them.
+- **How far the sender has read** is said once, under the last message they read since they last wrote.
+- **An agent** given the report is given the last 20 entries of the discussion with it, in a code block. A session that already runs is
+  not told of a new reply.
+- **Not in this version:** images in a reply.
 
 **Report on GitHub is removed** from Still stuck: its review pane, styles and strings, the report half of
 `stillStuck.ts`, `HelpAskStuck.report`, `releaseRepository`, `privateNamesOf` and the workspace read behind it, the
