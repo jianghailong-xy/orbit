@@ -618,8 +618,8 @@ how far it is and change the status, and the sender hears of it in their assista
   - *What it is not given:* who wrote an update, whether an agent did, and the sessions or task made from the report.
   - *How it answers,* said in the block itself, next to the reports: from the status and
     the updates, with when they were written and a link to the conversation the report was sent from, whose card has
-    them all. With no update it says that nobody has answered yet. It guesses no cause or date, and "planned" is not
-    "being worked on". When it cannot tell which report is meant, it asks.
+    them all. With no update it says that nobody has answered yet. It guesses no cause or date, and for "planned" it
+    says neither that work has begun nor that it has not. When it cannot tell which report is meant, it asks.
   - *The same problem again* (`proposalRules`): it says where the report stands and asks whether to send what is
     new. A second card comes only when the person says so, or at once when a resolved problem is back.
   - *Reading:* an answer does not mark an update as read; only the card on screen does.
