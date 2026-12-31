@@ -342,8 +342,12 @@ struct ImagePagerView: View {
         GeometryReader { geo in
             let w = geo.size.width
             let stride = w + Self.gap
-            let caption = currentItem?.caption
-            let stageSize = CGSize(width: w, height: max(1, geo.size.height - (caption == nil ? 0 : captionHeight)))
+            let caption = currentItem?.caption.flatMap { caption in
+                images.count > 1 || caption.name != nil || caption.conclusion != nil ? caption : nil
+            }
+            let captionLimit = geo.size.height * 0.45
+            let reservedHeight = caption == nil ? 0 : min(captionHeight, captionLimit)
+            let stageSize = CGSize(width: w, height: geo.size.height - reservedHeight)
             let shortSide = min(w, geo.size.height)
             let longerThan = caption != nil && shortSide > 0 ? Double(max(w, geo.size.height) / shortSide) : nil
             let fit = geometry(currentImage, in: stageSize, longerThan: longerThan)
@@ -470,12 +474,15 @@ struct ImagePagerView: View {
                 if swallowTap { swallowTap = false } else { dismiss() }
             }
             .frame(maxHeight: .infinity, alignment: .top)
+            .background(alignment: .bottom) {
+                if caption != nil {
+                    Color.black.opacity(1 - dismissProgress).frame(height: reservedHeight)
+                }
+            }
             .overlay(alignment: .bottom) {
-                if let caption, let id = currentItem?.id,
-                   images.count > 1 || caption.name != nil || caption.conclusion != nil {
-                    evidenceFooter(caption, height: geo.size.height)
+                if let caption, let id = currentItem?.id {
+                    evidenceFooter(caption, limit: captionLimit, viewerHeight: geo.size.height)
                         .id(id)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { captionHeight = $0 }
                         .opacity(zoomed ? 0 : 1 - dismissProgress)
                         .allowsHitTesting(!zoomed && dismissDY == 0)
                 }
@@ -497,8 +504,9 @@ struct ImagePagerView: View {
         .onChange(of: currentItem?.id) { _, _ in captionExpanded = false }
     }
 
-    private func evidenceFooter(_ caption: LandingEvidenceGallery.Caption, height: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+    private func evidenceFooter(_ caption: LandingEvidenceGallery.Caption, limit: CGFloat,
+                                viewerHeight: CGFloat) -> some View {
+        let content = VStack(alignment: .leading, spacing: 4) {
             LandingEvidencePosition(index: index, total: images.count)
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 12).padding(.vertical, 4)
@@ -516,10 +524,19 @@ struct ImagePagerView: View {
         .padding(.top, 12)
         .padding(.bottom, 30)
         .frame(maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { captionHeight = $0 }
+
+        return Group {
+            if captionHeight > limit {
+                ScrollView { content }.frame(height: limit)
+            } else {
+                content
+            }
+        }
         .background(LandingEvidenceCaptionName.fill.opacity(0.92))
         .overlay(alignment: .top) {
             if captionExpanded, let text = caption.conclusion {
-                LandingEvidenceExpandedCaption(text: text, height: height * 0.4)
+                LandingEvidenceExpandedCaption(text: text, height: viewerHeight * 0.4)
                     .frame(maxWidth: 640)
                     .frame(maxWidth: .infinity)
                     .background(LandingEvidenceCaptionName.fill.opacity(0.92))
