@@ -2534,6 +2534,8 @@ object Settings {
     const val dingtalkApprovalsHint = "settings.dingtalkApprovalsHint"
     const val dingtalkShowOrbit = "settings.dingtalkShowOrbit"
     const val dingtalkShowOrbitHint = "settings.dingtalkShowOrbitHint"
+    const val dingtalkLiveReplies = "settings.dingtalkLiveReplies"
+    const val dingtalkLiveRepliesHint = "settings.dingtalkLiveRepliesHint"
     const val dingtalkSetupStep4Title = "settings.dingtalkSetupStep4Title"
     const val dingtalkSetupStep4Body = "settings.dingtalkSetupStep4Body"
     const val dingtalkSetupStep5Title = "settings.dingtalkSetupStep5Title"
@@ -4422,7 +4424,7 @@ private fun putSettingsEn16(m: MutableMap<String, List<Node>>) {
     m["settings.feishuScopeAppSelfManage"] = listOf(Node.Text("Check that a person is in the app's availability before the bot answers them"))
     m["settings.feishuAlertsHint"] = listOf(Node.Text("Off by default. On, approvals, finished and failed sessions, owner items and other alerts are sent to you as cards in Feishu. Off, Orbit sends no alert cards there; you can still chat with the bot."))
     m["settings.feishuMessageDetailHint"] = listOf(Node.Text("On by default: alerts carry tool inputs, recaps, failure reasons, the agent's messages and questions, and owner item text, and all of it is stored on Feishu's servers. Off, they carry only the session or project title, the kind of event and a tool's name."))
-    m["settings.feishuApprovalsHint"] = listOf(Node.Text("On, a tool approval's card has Allow once and Deny, answered by you only. \"Always allow\", questions, and Orbit's own confirmation cards are answered in Orbit. Off, cards only open Orbit."))
+    m["settings.feishuApprovalsHint"] = listOf(Node.Text("On, a tool approval's card has Allow once and Deny, answered by you only. \"Always allow\", questions, and Orbit's own confirmation cards are answered in Orbit. Off, cards have no buttons and every approval is answered in Orbit."))
     m["settings.feishuShowOrbitHint"] = listOf(Node.Text("Off, cards have no Open in Orbit button and the bot sends nobody a link to Orbit. Alert cards, when sent, can still be answered there; open Orbit yourself for anything else."))
     m["settings.feishuDefaultWorkspaceHint"] = listOf(Node.Text("A new direct message to the bot starts a session here. With none chosen, the bot asks you to choose one in Feishu."))
     m["settings.feishuCopyNameAria"] = listOf(Node.Text("Copy "), Node.Arg("name"))
@@ -5348,9 +5350,11 @@ private fun putSettingsEn25(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkSendAlerts"] = listOf(Node.Text("Send alerts to DingTalk"))
     m["settings.dingtalkAlertsHint"] = listOf(Node.Text("Off by default. On, approvals, finished and failed sessions, owner items and other alerts are sent to you in your chat with the bot, tool inputs and the agent's words included, and all of it is stored on DingTalk's servers. Each alert may count toward your organization's monthly quota of API calls."))
     m["settings.dingtalkAnswerApprovals"] = listOf(Node.Text("Answer approvals in DingTalk"))
-    m["settings.dingtalkApprovalsHint"] = listOf(Node.Text("Off by default. On, a tool approval's card has Allow once and Deny, answered by you only. \"Always allow\", questions, and Orbit's own confirmation cards are answered in Orbit. Off, cards only open Orbit."))
+    m["settings.dingtalkApprovalsHint"] = listOf(Node.Text("Off by default. On, a tool approval's card has Allow once and Deny, answered by you only. \"Always allow\", questions, and Orbit's own confirmation cards are answered in Orbit. Off, cards have no buttons and every approval is answered in Orbit."))
     m["settings.dingtalkShowOrbit"] = listOf(Node.Text("Show Orbit in DingTalk"))
     m["settings.dingtalkShowOrbitHint"] = listOf(Node.Text("Off, messages and cards have no Open in Orbit link, and groups get no link to a session that failed. Only the link you ask for with \"@bot connect\" is still sent, to you alone. Approval cards with buttons can still be answered in DingTalk; open Orbit yourself for anything else."))
+    m["settings.dingtalkLiveReplies"] = listOf(Node.Text("Show replies as they are written"))
+    m["settings.dingtalkLiveRepliesHint"] = listOf(Node.Text("Off by default. On, in your chat with the bot, a card shows the reply while the agent writes it, and the finished reply is then sent as a message, as now. Groups are not affected. One reply can take about 20 more API calls, which may count toward your organization's monthly quota."))
     m["settings.dingtalkSetupStep4Title"] = listOf(Node.Text("Enter its Client ID and Client Secret in Orbit"))
     m["settings.dingtalkSetupStep4Body"] = listOf(Node.Text("Copy them from the app's credentials page into the form on this page, and wait until Orbit shows the app as connected."))
     m["settings.dingtalkSetupStep5Title"] = listOf(Node.Text("Publish the app"))
@@ -5419,11 +5423,11 @@ private fun putSettingsEn25(m: MutableMap<String, List<Node>>) {
     m["settings.teamUsageAgainstToday"] = listOf(Node.Arg("month"), Node.Text(", against what the team shares today"))
     m["settings.teamUsageRunningSandboxes"] = listOf(Node.Text("Sandboxes running"))
     m["settings.teamUsageCloudMachines"] = listOf(Node.Text("Cloud Machines"))
-    m["settings.teamUsageDrive"] = listOf(Node.Text("Orbit Drive"))
-    m["settings.teamUsageNow"] = listOf(Node.Text("Now"))
 }
 
 private fun putSettingsEn26(m: MutableMap<String, List<Node>>) {
+    m["settings.teamUsageDrive"] = listOf(Node.Text("Orbit Drive"))
+    m["settings.teamUsageNow"] = listOf(Node.Text("Now"))
     m["settings.teamUsageStoredNow"] = listOf(Node.Text("Stored now"))
     m["settings.teamUsageStoredNoLimit"] = listOf(Node.Text("Stored now, no limit"))
     m["settings.teamUsageOf"] = listOf(Node.Arg("used"), Node.Text(" of "), Node.Arg("total"))
@@ -5522,11 +5526,11 @@ private fun putSettingsEn26(m: MutableMap<String, List<Node>>) {
     m["settings.teamJoinNotNow"] = listOf(Node.Text("Not now"))
     m["settings.teamJoinFailed"] = listOf(Node.Text("Couldn't join the team"))
     m["settings.teamJoinLoadFailed"] = listOf(Node.Text("Couldn't open the invitation"))
-    m["settings.teamLink"] = listOf(Node.Text("The team's link"))
-    m["settings.teamLinkText"] = listOf(Node.Text("Send this link to your group. Whoever opens it can ask to join, and you let each person in."))
 }
 
 private fun putSettingsEn27(m: MutableMap<String, List<Node>>) {
+    m["settings.teamLink"] = listOf(Node.Text("The team's link"))
+    m["settings.teamLinkText"] = listOf(Node.Text("Send this link to your group. Whoever opens it can ask to join, and you let each person in."))
     m["settings.teamLinkFailed"] = listOf(Node.Text("Couldn't change the link"))
     m["settings.teamLinkReplace"] = listOf(Node.Text("Replace…"))
     m["settings.teamLinkEnd"] = listOf(Node.Text("Turn off…"))
@@ -5568,7 +5572,7 @@ private fun putSettingsEn27(m: MutableMap<String, List<Node>>) {
     m["settings.teamAskLoadFailed"] = listOf(Node.Text("Couldn't open the link"))
 }
 
-internal val settingsEn: Map<String, List<Node>> = buildMap(2739) {
+internal val settingsEn: Map<String, List<Node>> = buildMap(2741) {
     putSettingsEn0(this)
     putSettingsEn1(this)
     putSettingsEn2(this)
@@ -7276,7 +7280,7 @@ private fun putSettingsZhHans16(m: MutableMap<String, List<Node>>) {
     m["settings.feishuScopeAppSelfManage"] = listOf(Node.Text("在机器人回复前检查用户是否在应用可用范围内"))
     m["settings.feishuAlertsHint"] = listOf(Node.Text("默认关闭。开启后，审批、已完成和失败的会话、待办事项及其他通知将以卡片形式发送到飞书。关闭后，Orbit 不再向飞书发送通知卡片，但你仍可与机器人对话。"))
     m["settings.feishuMessageDetailHint"] = listOf(Node.Text("默认开启：通知包含工具输入、摘要、失败原因、代理的消息与提问以及待办文本，且均会存储在飞书服务器。关闭后，仅包含会话或项目标题、事件类型和工具名称。"))
-    m["settings.feishuApprovalsHint"] = listOf(Node.Text("开启后，工具审批卡片会提供“允许一次”和“拒绝”按钮，仅限你本人操作。“始终允许”、提问和 Orbit 确认卡片仍在 Orbit 中处理。关闭后，卡片仅提供打开 Orbit 的链接。"))
+    m["settings.feishuApprovalsHint"] = listOf(Node.Text("开启后，工具审批卡片会提供“允许一次”和“拒绝”按钮，仅限你本人操作。“始终允许”、提问和 Orbit 确认卡片仍在 Orbit 中处理。关闭后，卡片不带按钮，所有审批都在 Orbit 中处理。"))
     m["settings.feishuShowOrbitHint"] = listOf(Node.Text("关闭后，卡片不显示“在 Orbit 中打开”按钮，机器人也不会发送任何 Orbit 链接。已发送的通知卡片仍可在飞书内回复；其他操作请自行打开 Orbit。"))
     m["settings.feishuDefaultWorkspaceHint"] = listOf(Node.Text("向机器人发送新私聊时将在此工作区启动会话。未选择时，机器人会在飞书中请你选择。"))
     m["settings.feishuCopyNameAria"] = listOf(Node.Text("复制 "), Node.Arg("name"))
@@ -8202,9 +8206,11 @@ private fun putSettingsZhHans25(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkSendAlerts"] = listOf(Node.Text("向钉钉发送通知"))
     m["settings.dingtalkAlertsHint"] = listOf(Node.Text("默认关闭。开启后，审批、已完成和失败的会话、待办事项及其他通知将发送到你与机器人的私聊，其中包含工具输入和代理的原话，这些内容都会保存在钉钉的服务器上。每条通知都可能计入组织每月的 API 调用额度。"))
     m["settings.dingtalkAnswerApprovals"] = listOf(Node.Text("在钉钉中处理审批"))
-    m["settings.dingtalkApprovalsHint"] = listOf(Node.Text("默认关闭。开启后，工具审批卡片会提供“允许一次”和“拒绝”按钮，仅限你本人操作。“始终允许”、提问和 Orbit 确认卡片仍在 Orbit 中处理。关闭后，卡片仅提供打开 Orbit 的链接。"))
+    m["settings.dingtalkApprovalsHint"] = listOf(Node.Text("默认关闭。开启后，工具审批卡片会提供“允许一次”和“拒绝”按钮，仅限你本人操作。“始终允许”、提问和 Orbit 确认卡片仍在 Orbit 中处理。关闭后，卡片不带按钮，所有审批都在 Orbit 中处理。"))
     m["settings.dingtalkShowOrbit"] = listOf(Node.Text("在钉钉中显示 Orbit 入口"))
     m["settings.dingtalkShowOrbitHint"] = listOf(Node.Text("关闭后，消息和卡片不再附带“在 Orbit 中打开”链接，群里也不会收到失败会话的链接。只有你用“@机器人 connect”索取的链接仍会发送，且仅发给你本人。带按钮的审批卡片仍可在钉钉内处理；其他操作请自行打开 Orbit。"))
+    m["settings.dingtalkLiveReplies"] = listOf(Node.Text("实时显示正在生成的回复"))
+    m["settings.dingtalkLiveRepliesHint"] = listOf(Node.Text("默认关闭。开启后，在你与机器人的私聊中，代理撰写回复时会用一张卡片实时显示内容，写完后仍像现在一样以消息发送完整回复。群聊不受影响。每条回复最多可能多用约 20 次 API 调用，这些调用可能计入组织每月的额度。"))
     m["settings.dingtalkSetupStep4Title"] = listOf(Node.Text("在 Orbit 中填写 Client ID 和 Client Secret"))
     m["settings.dingtalkSetupStep4Body"] = listOf(Node.Text("从应用凭证页面复制并填入本页表单，等待 Orbit 显示应用已连接。"))
     m["settings.dingtalkSetupStep5Title"] = listOf(Node.Text("发布应用"))
@@ -8273,11 +8279,11 @@ private fun putSettingsZhHans25(m: MutableMap<String, List<Node>>) {
     m["settings.teamUsageAgainstToday"] = listOf(Node.Arg("month"), Node.Text("，对照团队当前的共享额度"))
     m["settings.teamUsageRunningSandboxes"] = listOf(Node.Text("运行中的沙箱"))
     m["settings.teamUsageCloudMachines"] = listOf(Node.Text("Cloud Machine"))
-    m["settings.teamUsageDrive"] = listOf(Node.Text("Orbit Drive"))
-    m["settings.teamUsageNow"] = listOf(Node.Text("当前"))
 }
 
 private fun putSettingsZhHans26(m: MutableMap<String, List<Node>>) {
+    m["settings.teamUsageDrive"] = listOf(Node.Text("Orbit Drive"))
+    m["settings.teamUsageNow"] = listOf(Node.Text("当前"))
     m["settings.teamUsageStoredNow"] = listOf(Node.Text("当前已存储"))
     m["settings.teamUsageStoredNoLimit"] = listOf(Node.Text("当前已存储，无上限"))
     m["settings.teamUsageOf"] = listOf(Node.Arg("used"), Node.Text(" / "), Node.Arg("total"))
@@ -8376,11 +8382,11 @@ private fun putSettingsZhHans26(m: MutableMap<String, List<Node>>) {
     m["settings.teamJoinNotNow"] = listOf(Node.Text("暂不加入"))
     m["settings.teamJoinFailed"] = listOf(Node.Text("无法加入团队"))
     m["settings.teamJoinLoadFailed"] = listOf(Node.Text("无法打开邀请"))
-    m["settings.teamLink"] = listOf(Node.Text("团队链接"))
-    m["settings.teamLinkText"] = listOf(Node.Text("把这个链接发到群里。打开它的人可以申请加入，由你逐个批准。"))
 }
 
 private fun putSettingsZhHans27(m: MutableMap<String, List<Node>>) {
+    m["settings.teamLink"] = listOf(Node.Text("团队链接"))
+    m["settings.teamLinkText"] = listOf(Node.Text("把这个链接发到群里。打开它的人可以申请加入，由你逐个批准。"))
     m["settings.teamLinkFailed"] = listOf(Node.Text("无法更改链接"))
     m["settings.teamLinkReplace"] = listOf(Node.Text("更换…"))
     m["settings.teamLinkEnd"] = listOf(Node.Text("关闭…"))
@@ -8422,7 +8428,7 @@ private fun putSettingsZhHans27(m: MutableMap<String, List<Node>>) {
     m["settings.teamAskLoadFailed"] = listOf(Node.Text("无法打开链接"))
 }
 
-internal val settingsZhHans: Map<String, List<Node>> = buildMap(2739) {
+internal val settingsZhHans: Map<String, List<Node>> = buildMap(2741) {
     putSettingsZhHans0(this)
     putSettingsZhHans1(this)
     putSettingsZhHans2(this)

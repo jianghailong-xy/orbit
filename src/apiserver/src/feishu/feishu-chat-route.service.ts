@@ -349,8 +349,8 @@ export class FeishuChatRouteService {
   }
 
   /**
-   * `/group [name]` in the owner's direct chat (§8.5): make a private group for session `sessionId`, which the caller found
-   * the sender sees, and have it follow that session. Answers what the owner is told; null when the app has no readable secret.
+   * `/group [name]` in the owner's direct chat, or its agent asked for one there (§8.5): make a private group for session
+   * `sessionId`, which the caller found the sender sees, and have it follow that session. Answers what the owner is told; null when the app has no readable secret.
    *
    * Keyed on the message: the group is asked for with a `uuid` derived from it and its route has an id derived from it, so
    * the event handled again finds both and says the same. The group follows from the moment its route is written; the bot

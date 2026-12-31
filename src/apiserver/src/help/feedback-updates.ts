@@ -61,13 +61,17 @@ export class FeedbackUpdates {
 
   constructor(private readonly prisma: PrismaService, private readonly realtime: RealtimeService) {}
 
-  /** Writes one update as `authorId`, by hand or from an agent's session. The same one sent twice running is kept once. */
-  async add(authorId: string, feedbackId: string, sessionId: string | null, body: unknown): Promise<void> {
+  /**
+   * Writes one update as `authorId`, by hand or from an agent's session. The same one sent twice running is kept once.
+   * With `from`, only while the report stands in that status.
+   */
+  async add(authorId: string, feedbackId: string, sessionId: string | null, body: unknown, from?: UserFeedbackStatus): Promise<void> {
     const { status, note } = readBody(body);
     const ownerId = await withTransactionRetry(this.prisma, async (tx) => {
       const [report] = await tx.$queryRaw<{ status: string; owner_id: string }[]>`
         SELECT status, owner_id FROM help_ask_feedback WHERE id = ${feedbackId}::uuid FOR UPDATE`;
       if (!report) throw noFeedback();
+      if (from !== undefined && report.status !== from) return null;
       const moves = status !== undefined && status !== report.status;
       const last = await tx.helpAskFeedbackUpdate.findFirst({
         where: { feedbackId }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { authorId: true, sessionId: true, note: true },

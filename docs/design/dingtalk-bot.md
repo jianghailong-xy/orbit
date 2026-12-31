@@ -102,6 +102,8 @@ First release: `dingtalk_app` (with `robot_code`), `dingtalk_link`, `dingtalk_in
 - A third, "Show Orbit in DingTalk", is on by default, as in Feishu (added 2026-12-31 at the owner's request). Off, no message or card
   links to Orbit, a failed turn in a group included; the words may still name Orbit. Only the link of `@bot connect` is still sent: it
   goes to the owner alone, who asked for it, and there is no other way to connect a group.
+- A fourth, "Show replies as they are written", is off by default (added 2026-12-31): in the direct chat a card shows a reply while the
+  agent writes it, and the reply then arrives as without it ([design](dingtalk-images-model-streaming.md), §4).
 - One card per approval, not one per stretch as in Feishu, so a click can mean no other approval. Every card has Open in Orbit while Orbit is shown,
   as a Markdown link, because DingTalk refuses the Link that opens a URL (§7.1).
 - A call too long to show whole (4,000 characters) has no buttons: nobody should allow what they cannot see. The call is plain text,
@@ -148,7 +150,7 @@ Details the rules leave open, as built in S2:
   can be switched to. In a group it is §5.2's.
 - `/help` answers with what can be sent, also under a quote (added 2026-12-31 at the owner's request). So does `help`, but under a quote
   or with a picture it goes to the session. Whole message only, in any case. It starts nothing and leaves the current session as it is. Only the
-  owner, only in the direct chat.
+  owner in the direct chat; in a group, §5.1's.
 - A quote revives a session that has ended, as a message from the App does. One in Trash is refused.
 - A new session starts in the default workspace chosen in Settings, or the account's only workspace. With several and none chosen, the bot
   asks for a choice and starts nothing.
@@ -160,8 +162,8 @@ Details the rules leave open, as built in S2:
   nothing is created or sent and the bot says so in the chat. It is not held as the App's opening is: the hold and its Retry are
   only visible in Orbit, and the owner is in DingTalk.
 - The answer of rule 2 says to quote one of the bot's replies, not a message of one's own.
-- A session that starts is said at once, with the key or pool and the model it runs on (changed 2026-12-30 at the owner's request: a run
-  that took minutes to fail looked like a bot that was broken). It goes through the send API, so a quote of it continues the session.
+- A session that starts is said at once (changed 2026-12-30 at the owner's request: a run that took minutes to fail looked like a bot
+  that was broken), without what it runs on (changed 2026-12-31 at the owner's request). It goes through the send API, so a quote of it continues the session.
   A message that continues a session is not confirmed; the finished turn's reply is the answer (§6).
 
 So "yes, go ahead" never reaches a session other than the one the owner was looking at; at worst it starts a new one. Feishu starts
@@ -181,6 +183,10 @@ its text. A group has no current session: an unquoted mention always starts one.
   mentioned the bot there in the last 7 days.
 - **Limits.** Sessions at a time (2 unless changed) and a day, from midnight UTC (20). The slot is taken in the transaction that decides
   what the message comes to, with the group's row locked, so two requests at once cannot both have the last one. A quote takes no slot.
+- **`@bot /help`** (added 2026-12-31 at the owner's request) answers whoever may send with what can be sent there, in the words for the kind
+  of group: one that starts sessions, or one that follows a session (§5.2). So does `help`, but under a quote or with a picture it goes to
+  the session. Whole message only, in any case. It starts nothing. Anyone else, and a group not connected or switched off, reads the line
+  they read for any other message.
 - **What the group reads.** That a session started, each finished turn's last words under the session's title, with no link, at most
   15,000 bytes, and one line when something is refused. Of a failed turn, only that it failed and a link to the session, which opens for
   those who may see it: not the reason, the key or the bill. None of the bot's own words names Orbit. Approvals and questions go to the owner alone, when their alerts
@@ -234,6 +240,10 @@ asks for a quote. The name is the session's title unless given, cut to what Ding
 - **Whether the bot is in it** is tried, not assumed: it posts what the group follows. Refused, the group is off as `BOT_PENDING`, the session
   stays in the direct chat, and the first message in the group from someone allowed switches it on.
 - A session with a group that is on or waiting gets no second one.
+- **In the owner's own words** (2026-12-31): asked for a group in the direct chat, the session's agent calls `chat_group_create`
+  (`POST /runner/chat-group`), which makes it the same way. The message is found from the running turn (`dingtalk_inbound_event.turn_id`, or the
+  session it started) and must be the owner's, in the direct chat; any other turn is refused `CHAT_GROUP_NOT_ASKED`
+  (docs/feishu-bot-design.md §8.5). The outcome is claimed on that same row, so one message makes one group however often the tool is called.
 
 Not tried on a real organization yet: whether this app's bot can be in a template.
 

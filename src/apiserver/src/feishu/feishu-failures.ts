@@ -24,7 +24,7 @@ export async function registerFeishuFailure(prisma: PrismaClient, logger: Pick<L
     if (!failure) return;
     const { session, turnId } = failure;
     const { ownerId } = session;
-    const chain = await feishuAnsweredChain(prisma, ownerId, sessionId);
+    const chain = await feishuAnsweredChain(prisma, ownerId, sessionId, turnId);
     if (!chain) return;
     const { appId, chatId, rootMessageId, platform, own } = chain;
     const locale = await resolveFeishuLocale(prisma, ownerId, platform);

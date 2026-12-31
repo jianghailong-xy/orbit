@@ -89,10 +89,10 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `public` | 54 |
 | `user` | 732 |
 | `admin` | 76 |
-| `runner` | 311 |
+| `runner` | 312 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1177** |
+| **Total** | **1178** |
 
 ## Public routes
 
@@ -985,6 +985,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/browser/open` | body `Object` | `RunnerBrowserController.open` |
 | `POST` | `/api/runner/browser/sign-in-requests` | body `BrowserSignInRequestDto` | `RunnerBrowserController.requestSignIn` |
 | `POST` | `/api/runner/browser/sign-in-result` | body `CloudBrowserSignInResultDto` | `RunnerBrowserController.signInResult` |
+| `POST` | `/api/runner/chat-group` | body `MakeChatGroupDto` | `RunnerChatGroupController.make` |
 | `POST` | `/api/runner/claude-account-swap-result` | body `Object` | `RunnerApiController.claudeAccountSwapResult` |
 | `POST` | `/api/runner/claude-history-result` | body `Object` | `RunnerApiController.claudeHistoryResult` |
 | `POST` | `/api/runner/codex-account-remove-result` | body `Object` | `RunnerApiController.codexAccountRemoveResult` |

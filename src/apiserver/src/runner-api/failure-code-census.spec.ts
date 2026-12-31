@@ -69,7 +69,7 @@ const SITES: Record<string, Record<string, Site>> = {
     },
     checkNotComparable: {
       write: 'outcome: turnEnd.outcome,',
-      code: "? (dto.status === RunStatus.FAILED ? 'CHECK_INTERRUPTED' : UNCLASSIFIED_FAILURE)",
+      code: "? (dto.status === RunStatus.SUCCEEDED ? 'RUNNER_TOO_OLD' : 'CHECK_INTERRUPTED')",
       within: 30,
     },
     noAnswer: {

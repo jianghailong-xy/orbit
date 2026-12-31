@@ -918,7 +918,6 @@ struct NavigationDrawer: View {
                     .ignoresSafeArea()
             }
         }
-        .overlay(alignment: .top) { TeamColorLine().ignoresSafeArea(edges: .top) }
         .toolbar {
             if inSidebarColumn { columnBar }
         }
@@ -926,16 +925,14 @@ struct NavigationDrawer: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    /// The phone drawer's header: title and search, standing on a soft edge of the drawer's own
+    /// The phone drawer's header: title, the account for somebody in a team, and search, standing on a soft edge of the drawer's own
     /// colour that runs up behind the status bar and fades out just past the header, over the rows
     /// scrolled under it. The iPad column has none: its title rides the column's bar (`columnBar`).
     private var drawerHeader: some View {
         HStack(spacing: 10) {
-            if model.accounts.current == nil {
-                drawerTitle.padding(.leading, DrawerMetrics.padH)
-                Spacer()
-            } else {
-                AccountSwitchRow(card: true)
+            HStack(spacing: 0) {
+                drawerTitle.fixedSize().padding(.leading, DrawerMetrics.padH)
+                if model.accounts.several { AccountSwitchRow() } else { Spacer() }
             }
             searchButton {
                 DrawerCircleGlyph(systemName: "magnifyingglass")

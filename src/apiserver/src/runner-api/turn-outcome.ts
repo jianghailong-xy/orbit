@@ -28,6 +28,11 @@ export interface TurnOutcomeInput {
    * rather than by exiting: it is retried or blocks the task, so it is answered whatever status was reported.
    */
   environmentEnd?: boolean;
+  /**
+   * A reserved acceptance turn whose task's declaration was edited while it ran: its result is discarded, so it is
+   * answered whatever status was reported.
+   */
+  checkDiscarded?: boolean;
   /** The runner's reported error and result. */
   error: string | undefined;
   result: string | undefined;
@@ -50,7 +55,8 @@ export interface TurnOutcomeInput {
  */
 export function turnOutcomeOf(input: TurnOutcomeInput): { outcome: TurnOutcome; error: string | null } | null {
   if (input.acceptanceFailure) return { outcome: 'FAILED', error: input.acceptanceFailure };
-  const failed = input.status === RunStatus.FAILED && !input.environmentEnd;
+  const noVerdict = input.environmentEnd || input.checkDiscarded;
+  const failed = input.status === RunStatus.FAILED && !noVerdict;
   if (input.kind !== 'message' && input.kind !== 'shell') {
     return failed && !input.regionStopped
       ? { outcome: 'FAILED', error: input.failureError }
@@ -64,7 +70,7 @@ export function turnOutcomeOf(input: TurnOutcomeInput): { outcome: TurnOutcome; 
         ? 'INTERRUPTED'
         : input.status === RunStatus.CANCELLED
           ? 'CANCELLED'
-          : (input.status === RunStatus.SUCCEEDED || input.environmentEnd) && !input.unanswered
+          : (input.status === RunStatus.SUCCEEDED || noVerdict) && !input.unanswered
             ? 'ANSWERED'
             : null;
   if (!outcome) return null;

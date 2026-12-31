@@ -43,6 +43,37 @@ final class TeamPhoneLayoutTests: XCTestCase {
         }
     }
 
+    func testTheDrawerNamesTheAccountOnlyForSomebodyInATeam() async throws {
+        let long = Self.acme.replacingOccurrences(of: #""name":"Acme""#, with: #""name":"Acme Research and Development""#)
+        for (name, accounts, team) in [("no-team", [Self.own], nil), ("own-with-team", [Self.own, Self.acme], nil),
+                                       ("in-team", [Self.own, Self.acme], "Acme"),
+                                       ("in-long-team", [Self.own, long], "Acme Research and Development")] as [(String, [String], String?)] {
+            let app = try await app(accounts: accounts)
+            if let team { app.switchAccount(to: try XCTUnwrap(app.accounts.all.first { $0.name == team })) }
+            try await show(NavigationDrawer(close: {}, live: true).frame(width: 300).frame(maxWidth: .infinity, alignment: .leading), in: app)
+            try await pump(1.5)
+            XCTAssertTrue(labels().contains { $0.text == "Orbit" && $0.frame.minY < 130 }, "\(name): \(labels().map(\.text))")
+            let rows = labels().filter { $0.text.hasPrefix("Account: ") }
+            XCTAssertEqual(rows.map(\.text), accounts.count == 1 ? [] : ["Account: \(team ?? "Hailong"), \(team == nil ? "personal" : "team")"], name)
+            for row in rows { XCTAssertLessThanOrEqual(row.frame.maxX, 300 - 54, "\(name) runs under the search button") }
+            try picture("drawer-\(name)")
+        }
+    }
+
+    func testSomebodyInNoTeamCreatesOneFromSettings() async throws {
+        let app = try await app(accounts: [Self.own])
+        try await show(NavigationStack { SettingsHomeView() }, in: app)
+        try await pump(1)
+        try picture("settings-create-team-row")
+        try press("Create a team")
+        try await pump(1.5)
+        XCTAssertTrue(labels().contains { $0.text == "Create team" }, "\(labels().map(\.text))")
+        try picture("settings-create-team-form")
+        try press("Cancel")
+        try await pump(1.5)
+        XCTAssertFalse(labels().contains { $0.text == "Create team" })
+    }
+
     func testWhyATaskCannotRunIsReadWhole() async throws {
         let app = try await app(accounts: [Self.own])
         app.selectedTaskID = "t1"   // the page loads only the task that is open

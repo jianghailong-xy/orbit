@@ -97,6 +97,7 @@ function AppSummary({
   const alertsId = useId();
   const approvalsId = useId();
   const showOrbitId = useId();
+  const liveRepliesId = useId();
   const workspaces = useQuery(workspacesQuery());
   const change = useMutation({
     mutationFn: (body: DingTalkAppChange) => api<DingTalkIntegration>('/integrations/dingtalk', { method: 'PATCH', body }),
@@ -244,6 +245,21 @@ function AppSummary({
             disabled={!canManage}
             loading={change.isPending && change.variables?.showOrbit !== undefined}
             onCheckedChange={(showOrbit) => change.mutate({ showOrbit })}
+          />
+        </div>
+        <div className="admin-signin-row">
+          <div>
+            <div className="admin-signin-label" id={liveRepliesId}>
+              {t('settings.dingtalkLiveReplies')}
+            </div>
+            <div className="admin-signin-hint">{t('settings.dingtalkLiveRepliesHint')}</div>
+          </div>
+          <Switch
+            aria-labelledby={liveRepliesId}
+            checked={app.liveReplies}
+            disabled={!canManage}
+            loading={change.isPending && change.variables?.liveReplies !== undefined}
+            onCheckedChange={(liveReplies) => change.mutate({ liveReplies })}
           />
         </div>
         <div className="admin-signin-row">

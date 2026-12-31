@@ -28,7 +28,7 @@ function RouterProbe() {
   return null;
 }
 
-function serve(role: 'ADMIN' | 'MEMBER') {
+function serve(role: 'ADMIN' | 'MEMBER', unanswered = 0) {
   vi.mocked(api).mockImplementation((async (path: string) => {
     if (path === '/projects/sidebar') return [];
     if (path === '/runners') return [];
@@ -36,6 +36,9 @@ function serve(role: 'ADMIN' | 'MEMBER') {
     if (path === '/sessions/counts') return [];
     if (path === '/users/me') return { id: 'me', name: 'Me', email: 'me@example.com', role, avatarUpdatedAt: null };
     if (path === '/wiki/spaces') return [];
+    if (path === '/admin/user-feedback?status=new') {
+      return { rows: [], next: null, counts: { new: unanswered, planned: 0, resolved: 0, declined: 0 } };
+    }
     if (path === '/auth/capabilities') return { managedRunners: { enabled: false }, documents: { enabled: true } };
     throw new Error(`unstubbed ${path}`);
   }) as never);
@@ -123,6 +126,31 @@ describe('Admin, for an admin', () => {
     expect(menuRows()).toEqual(['MachinesNone', 'Download apps', 'Help center', 'Settings', 'Admin', 'Log out']);
   });
 
+  it('counts the user feedback nobody has answered yet', async () => {
+    serve('ADMIN', 2);
+    await visit('/projects');
+    await openAccountMenu();
+    const count = document.querySelector('.tp-account-menu .settings-nav-count');
+    expect(count?.textContent).toBe('2');
+    expect(count?.closest('[role="menuitem"]')?.textContent).toBe('Admin2');
+  });
+
+  it('marks the avatar while user feedback waits, before the menu is opened', async () => {
+    serve('ADMIN', 2);
+    await visit('/projects');
+    expect(container!.querySelector('.tp-user-trigger .tp-user-feedback-dot')).not.toBeNull();
+    expect(container!.querySelector('.tp-user-trigger')?.getAttribute('aria-label')).toContain('User feedback: 2');
+  });
+
+  it('leaves the avatar unmarked when none waits, and reads again as the menu opens', async () => {
+    serve('ADMIN');
+    await visit('/projects');
+    expect(container!.querySelector('.tp-user-feedback-dot')).toBeNull();
+    serve('ADMIN', 1);
+    await openAccountMenu();
+    expect(container!.querySelector('.tp-user-feedback-dot')).not.toBeNull();
+  });
+
   it('opens the Users page', async () => {
     serve('ADMIN');
     await visit('/projects');
@@ -152,5 +180,6 @@ describe('Admin, for a member', () => {
 
     await openAccountMenu();
     expect(menuRows()).toEqual(['MachinesNone', 'Download apps', 'Help center', 'Settings', 'Log out']);
+    expect(vi.mocked(api).mock.calls.some(([path]) => String(path).startsWith('/admin/'))).toBe(false);
   });
 });

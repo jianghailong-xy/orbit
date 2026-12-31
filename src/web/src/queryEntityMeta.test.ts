@@ -80,7 +80,7 @@ const EXEMPT: Record<string, string> = {
   'src/components/SessionSettingsDrawer.tsx#4': "share-link tokens are written from this tab; no control-plane event announces them",
   'src/components/ShareModal.tsx#1': "share-link tokens are written from this tab; no control-plane event announces them",
   'src/components/TaskDetailPanel.tsx#1': "share-link tokens are written from this tab; no control-plane event announces them",
-  'src/components/TasksSidePanel.tsx#5': "runner state is polled; no control-plane event announces a runner change",
+  'src/components/TasksSidePanel.tsx#6': "runner state is polled; no control-plane event announces a runner change",
   'src/components/WikiShareButton.tsx#1': "share-link tokens are written from this tab; no control-plane event announces them",
   'src/components/WorkspaceConsole.tsx#2': "runner state is polled; no control-plane event announces a runner change",
   'src/components/settings/AdminLayout.tsx#1': "the admin user list; no control-plane event announces account creation",

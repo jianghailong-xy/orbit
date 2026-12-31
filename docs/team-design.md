@@ -109,8 +109,10 @@ there by the owner on 2026-12-21:
 - Signing in opens the account last used on that device. There is no picker.
 - On the web and the Mac, the bottom-left corner names the account: the person in their own account, the team while in
   one. Its menu holds the switcher and Create a team, and the Orbit name stays at the top (decided 2026-12-30, after
-  the built app was seen). iPhone, iPad and Android name the account at the top of the drawer, whose foot has no
-  account menu.
+  the built app was seen). iPhone, iPad and Android keep the Orbit title at the top of the drawer, whose foot has
+  no account menu. Somebody in a team has a small account switcher beside it (under it on an iPad); somebody in none
+  sees no account there, and finds Create a team in Settings. Only the web and the Mac draw the team's colour as a line
+  over the sidebar (decided 2026-12-31).
 - A team's colour is derived from its name, so it needs no column, no setting and no role to pick it.
 - "Waiting on you" lists the current account's items and points to the other accounts with their counts. There is
   no list merged across accounts, which keeps every list inside one account's filter.
@@ -639,8 +641,8 @@ A member is one person in several accounts. These surfaces are per person and ha
   counted, shared or not.
 - **Realtime.** The control stream is opened per owner (`realtime/open-list-hints.ts`). A client opens the stream
   of the account it is showing, and the server checks membership at subscribe and closes the stream when the
-  membership ends. A stream of a team also carries the `preferences.changed` of the person it is for, published under
-  their own id, and nothing else of their personal account's.
+  membership ends. A stream of a team also carries the `preferences.changed` and `feedback.updates_changed` of the
+  person it is for, published under their own id, and nothing else of their personal account's.
 - **Settings.** Appearance, notification choices and sign-in belong to the person. Default model, landing rules,
   providers and secrets belong to the account. `settings_get` and `settings_propose` need the same split, and an
   account setting can be proposed by a MEMBER but confirmed only by an ADMIN.

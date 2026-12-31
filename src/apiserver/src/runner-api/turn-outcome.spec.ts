@@ -29,6 +29,10 @@ test('a shell turn is a turn of work too', () => {
   assert.deepEqual(turnOutcomeOf({ ...base, kind: 'shell', status: 'FAILED' }), { outcome: 'FAILED', error: 'the failure' });
   // An acceptance check that could not run is retried or blocks its task: answered, whatever status it reports.
   assert.deepEqual(turnOutcomeOf({ ...base, kind: 'shell', status: 'FAILED', environmentEnd: true }), { outcome: 'ANSWERED', error: null });
+  // So is one whose declaration was edited while it ran: its result is discarded.
+  for (const status of ['SUCCEEDED', 'FAILED']) {
+    assert.deepEqual(turnOutcomeOf({ ...base, kind: 'shell', status, checkDiscarded: true }), { outcome: 'ANSWERED', error: null });
+  }
 });
 
 test('a region stop is an interrupt, whatever the runner word, with the stopped sentence', () => {
