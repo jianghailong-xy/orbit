@@ -14,7 +14,7 @@ import { SessionNotSendable, SessionsService } from '../sessions/sessions.servic
 import { isSlashCommand, translationLanguages } from '../sessions/turn-translation';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 import { DingTalkClient, describeFailure, mayHaveArrived } from './dingtalk-client';
-import { DingTalkGroupService, NEW_GROUP, NEW_SESSION } from './dingtalk-group.service';
+import { DingTalkGroupService, NEW_GROUP, NEW_SESSION, newSessionWorkspace } from './dingtalk-group.service';
 import { DingTalkImages } from './dingtalk-images';
 import { SWITCH_SESSION, linkedSession } from '../sessions/switch-command';
 import { DINGTALK_OWNER_REPLIES, DingTalkOwnerService } from './dingtalk-owner.service';
@@ -365,13 +365,9 @@ export class DingTalkDirectService {
 
   /** Where a new session starts: the workspace chosen in Settings, or the account's only one. */
   private async workspaceFor(app: DingTalkDirectApp): Promise<{ id: string; permissionMode?: undefined } | { refusal: string }> {
-    const chosen = app.defaultWorkspaceId === null
-      ? null
-      : await this.prisma.workspace.findFirst({ where: { id: app.defaultWorkspaceId, ownerId: app.ownerId, ...VISIBLE_WORKSPACE }, select: { id: true } });
-    if (chosen) return chosen;
-    const all = await this.prisma.workspace.findMany({ where: { ownerId: app.ownerId, enabled: true, ...VISIBLE_WORKSPACE }, take: 2, select: { id: true } });
-    if (all.length === 1) return all[0];
-    return { refusal: all.length === 0 ? DINGTALK_DIRECT_REPLIES.noWorkspace : DINGTALK_DIRECT_REPLIES.chooseWorkspace };
+    const workspace = await newSessionWorkspace(this.prisma, app);
+    if (!('none' in workspace)) return { id: workspace.id };
+    return { refusal: workspace.none === 'NO_WORKSPACE' ? DINGTALK_DIRECT_REPLIES.noWorkspace : DINGTALK_DIRECT_REPLIES.chooseWorkspace };
   }
 
   /** A turn of the session. A quote, or a group that follows it, revives one that has ended, as a message from the App does (`revive`); one in Trash is refused. */

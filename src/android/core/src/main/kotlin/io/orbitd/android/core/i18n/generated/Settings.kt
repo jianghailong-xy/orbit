@@ -2551,6 +2551,7 @@ object Settings {
     const val dingtalkGroupReadsTitle = "settings.dingtalkGroupReadsTitle"
     const val dingtalkGroupReadsDesc = "settings.dingtalkGroupReadsDesc"
     const val dingtalkGroupsHint = "settings.dingtalkGroupsHint"
+    const val dingtalkOffReasonBotRemoved = "settings.dingtalkOffReasonBotRemoved"
     const val dingtalkOffReasonBotPending = "settings.dingtalkOffReasonBotPending"
     const val dingtalkGroupToday = "settings.dingtalkGroupToday"
     const val dingtalkOnlyYou = "settings.dingtalkOnlyYou"
@@ -5369,7 +5370,8 @@ private fun putSettingsEn25(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkPeopleHint"] = listOf(Node.Text("DingTalk doesn't say who is in a group, so this lists people from your organization who mentioned the bot here in the last 7 days. With nobody chosen, only you can start sessions."))
     m["settings.dingtalkGroupReadsTitle"] = listOf(Node.Text("The group reads every answer"))
     m["settings.dingtalkGroupReadsDesc"] = listOf(Node.Text("Answers are posted in the group for everyone in it to read, people from other organizations included, though those people can't start or continue sessions. If the group spoke last in a session, the answer to what you write in Orbit is posted there too. Quoting one of the bot's messages continues its session."))
-    m["settings.dingtalkGroupsHint"] = listOf(Node.Text("Send /group in your direct chat with the bot to have it make a group for one session. To connect a group you already have, add the bot to it and send \"@bot connect\" there. The bot sends you a private link to choose whether the group starts sessions or follows one, and who can use it."))
+    m["settings.dingtalkGroupsHint"] = listOf(Node.Text("Send /group in your direct chat with the bot to have it make a group for one session. To use the bot in a group you already have, add it there and mention it: everyone in the group from your organization can then start sessions in Plan mode, and the bot tells you so. To choose the mode, who can use it, or one session to follow, send \"@bot connect\" there."))
+    m["settings.dingtalkOffReasonBotRemoved"] = listOf(Node.Text("The bot was removed from the group. Add it back and mention it there to switch the group on again."))
     m["settings.dingtalkOffReasonBotPending"] = listOf(Node.Text("Waiting for the bot: add it to this group in DingTalk, then mention it there."))
     m["settings.dingtalkGroupToday"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" session")), "other" to listOf(Node.Arg("count"), Node.Text(" sessions")))), Node.Text(" started today (UTC)."))
     m["settings.dingtalkOnlyYou"] = listOf(Node.Text("only you"))
@@ -5422,10 +5424,10 @@ private fun putSettingsEn25(m: MutableMap<String, List<Node>>) {
     m["settings.teamUsageCoreHours"] = listOf(Node.Text("Sandbox core-hours"))
     m["settings.teamUsageAgainstToday"] = listOf(Node.Arg("month"), Node.Text(", against what the team shares today"))
     m["settings.teamUsageRunningSandboxes"] = listOf(Node.Text("Sandboxes running"))
-    m["settings.teamUsageCloudMachines"] = listOf(Node.Text("Cloud Machines"))
 }
 
 private fun putSettingsEn26(m: MutableMap<String, List<Node>>) {
+    m["settings.teamUsageCloudMachines"] = listOf(Node.Text("Cloud Machines"))
     m["settings.teamUsageDrive"] = listOf(Node.Text("Orbit Drive"))
     m["settings.teamUsageNow"] = listOf(Node.Text("Now"))
     m["settings.teamUsageStoredNow"] = listOf(Node.Text("Stored now"))
@@ -5525,10 +5527,10 @@ private fun putSettingsEn26(m: MutableMap<String, List<Node>>) {
     m["settings.teamJoinOtherAccount"] = listOf(Node.Text("Use another account"))
     m["settings.teamJoinNotNow"] = listOf(Node.Text("Not now"))
     m["settings.teamJoinFailed"] = listOf(Node.Text("Couldn't join the team"))
-    m["settings.teamJoinLoadFailed"] = listOf(Node.Text("Couldn't open the invitation"))
 }
 
 private fun putSettingsEn27(m: MutableMap<String, List<Node>>) {
+    m["settings.teamJoinLoadFailed"] = listOf(Node.Text("Couldn't open the invitation"))
     m["settings.teamLink"] = listOf(Node.Text("The team's link"))
     m["settings.teamLinkText"] = listOf(Node.Text("Send this link to your group. Whoever opens it can ask to join, and you let each person in."))
     m["settings.teamLinkFailed"] = listOf(Node.Text("Couldn't change the link"))
@@ -5572,7 +5574,7 @@ private fun putSettingsEn27(m: MutableMap<String, List<Node>>) {
     m["settings.teamAskLoadFailed"] = listOf(Node.Text("Couldn't open the link"))
 }
 
-internal val settingsEn: Map<String, List<Node>> = buildMap(2741) {
+internal val settingsEn: Map<String, List<Node>> = buildMap(2742) {
     putSettingsEn0(this)
     putSettingsEn1(this)
     putSettingsEn2(this)
@@ -8225,7 +8227,8 @@ private fun putSettingsZhHans25(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkPeopleHint"] = listOf(Node.Text("钉钉不提供群成员名单，因此这里列出最近 7 天内在此群 @过机器人的本组织成员。如果不选择任何人，则只有你可以启动会话。"))
     m["settings.dingtalkGroupReadsTitle"] = listOf(Node.Text("群内可看到每条回答"))
     m["settings.dingtalkGroupReadsDesc"] = listOf(Node.Text("回答会发到群里，群内所有人（包括其他组织的成员）都能看到，但其他组织的成员无法启动或继续会话。如果某个会话最后由群内成员发言，你在 Orbit 中发送的消息的回答也会发到群里。引用机器人的消息即可继续对应会话。"))
-    m["settings.dingtalkGroupsHint"] = listOf(Node.Text("在与机器人的私聊中发送 /group，可让它为一个会话创建群。要连接已有的群聊，请将机器人添加到群中并发送“@bot connect”。机器人会私聊发给你一个链接，供你选择该群聊是启动新会话还是跟进一个会话，以及谁可以使用。"))
+    m["settings.dingtalkGroupsHint"] = listOf(Node.Text("在与机器人的私聊中发送 /group，可让它为一个会话创建群。要在已有的群聊中使用机器人，将它添加到群中并 @它即可：群内本组织的所有人都可以用“计划”模式启动会话，机器人会私聊通知你。如需选择权限模式、使用者或要跟进的会话，请在群里发送“@bot connect”。"))
+    m["settings.dingtalkOffReasonBotRemoved"] = listOf(Node.Text("机器人已被移出该群聊。请将其重新拉入群并 @它，即可重新开启。"))
     m["settings.dingtalkOffReasonBotPending"] = listOf(Node.Text("等待机器人入群：请在钉钉中将其添加到此群，然后在群里 @它。"))
     m["settings.dingtalkGroupToday"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("今天（UTC）已启动 "), Node.Arg("count"), Node.Text(" 个会话。")), "other" to listOf(Node.Text("今天（UTC）已启动 "), Node.Arg("count"), Node.Text(" 个会话。")))))
     m["settings.dingtalkOnlyYou"] = listOf(Node.Text("仅你自己"))
@@ -8278,10 +8281,10 @@ private fun putSettingsZhHans25(m: MutableMap<String, List<Node>>) {
     m["settings.teamUsageCoreHours"] = listOf(Node.Text("沙箱核时"))
     m["settings.teamUsageAgainstToday"] = listOf(Node.Arg("month"), Node.Text("，对照团队当前的共享额度"))
     m["settings.teamUsageRunningSandboxes"] = listOf(Node.Text("运行中的沙箱"))
-    m["settings.teamUsageCloudMachines"] = listOf(Node.Text("Cloud Machine"))
 }
 
 private fun putSettingsZhHans26(m: MutableMap<String, List<Node>>) {
+    m["settings.teamUsageCloudMachines"] = listOf(Node.Text("Cloud Machine"))
     m["settings.teamUsageDrive"] = listOf(Node.Text("Orbit Drive"))
     m["settings.teamUsageNow"] = listOf(Node.Text("当前"))
     m["settings.teamUsageStoredNow"] = listOf(Node.Text("当前已存储"))
@@ -8381,10 +8384,10 @@ private fun putSettingsZhHans26(m: MutableMap<String, List<Node>>) {
     m["settings.teamJoinOtherAccount"] = listOf(Node.Text("使用其他账号"))
     m["settings.teamJoinNotNow"] = listOf(Node.Text("暂不加入"))
     m["settings.teamJoinFailed"] = listOf(Node.Text("无法加入团队"))
-    m["settings.teamJoinLoadFailed"] = listOf(Node.Text("无法打开邀请"))
 }
 
 private fun putSettingsZhHans27(m: MutableMap<String, List<Node>>) {
+    m["settings.teamJoinLoadFailed"] = listOf(Node.Text("无法打开邀请"))
     m["settings.teamLink"] = listOf(Node.Text("团队链接"))
     m["settings.teamLinkText"] = listOf(Node.Text("把这个链接发到群里。打开它的人可以申请加入，由你逐个批准。"))
     m["settings.teamLinkFailed"] = listOf(Node.Text("无法更改链接"))
@@ -8428,7 +8431,7 @@ private fun putSettingsZhHans27(m: MutableMap<String, List<Node>>) {
     m["settings.teamAskLoadFailed"] = listOf(Node.Text("无法打开链接"))
 }
 
-internal val settingsZhHans: Map<String, List<Node>> = buildMap(2741) {
+internal val settingsZhHans: Map<String, List<Node>> = buildMap(2742) {
     putSettingsZhHans0(this)
     putSettingsZhHans1(this)
     putSettingsZhHans2(this)

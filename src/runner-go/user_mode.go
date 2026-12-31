@@ -88,6 +88,10 @@ var userModeActions = map[string]string{
 		"account owner edits the landing policy themselves in the project's settings in the Orbit app",
 	"project landing-submit": "it submits as the project's coordinating session (ORBIT_SESSION_ID); submit as " +
 		"yourself with `orbit api -X POST /api/projects/PROJECT_ID/landings/candidates`",
+	"project landing-hold-request": "it asks as the project's coordinating session (ORBIT_SESSION_ID); ask as " +
+		"yourself with `orbit api -X POST /api/projects/PROJECT_ID/landings/CANDIDATE_ID/hold/request`",
+	"project landing-hold-release": "it releases as the project's coordinating session (ORBIT_SESSION_ID), and " +
+		"a person releases a hold in the Orbit app",
 
 	"session list":           "",
 	"session search":         "",
@@ -95,6 +99,7 @@ var userModeActions = map[string]string{
 	"session send":           "",
 	"session interrupt":      "",
 	"session merge":          "",
+	"session merge-cancel":   "",
 	"session merge-receipt":  "",
 	"session merge-receipts": "",
 	"session end":            "",
@@ -543,6 +548,7 @@ type sessionTransport interface {
 	sendSessionMessage(callerSessionID, orchestrationToken, id string, body interface{}) (json.RawMessage, error)
 	interruptSession(callerSessionID, orchestrationToken, id string, body interface{}) (json.RawMessage, error)
 	mergeSession(callerSessionID, orchestrationToken, id string, body interface{}, timeout time.Duration) (json.RawMessage, error)
+	queuedMerge(callerSessionID, orchestrationToken, id, action string) (json.RawMessage, error)
 	recordMergeReceipt(id string, body interface{}) (json.RawMessage, error)
 	listMergeReceipts(id string, limit int) (json.RawMessage, error)
 	endSession(callerSessionID, orchestrationToken, id string) (json.RawMessage, error)
@@ -637,6 +643,10 @@ func (u *userTransport) mergeSession(_, _ string, id string, body interface{}, t
 		return nil, err
 	}
 	return u.doWithin(http.MethodPost, "/sessions/"+url.PathEscape(id)+"/merge", body, timeout)
+}
+
+func (u *userTransport) queuedMerge(_, _, id, action string) (json.RawMessage, error) {
+	return u.at(http.MethodPost, "/sessions", id, "/queued-merge/"+action, nil)
 }
 
 func (u *userTransport) recordMergeReceipt(id string, body interface{}) (json.RawMessage, error) {

@@ -102,6 +102,15 @@ func TestOrchestrationTransportMethodsSendSessionCredential(t *testing.T) {
 			},
 		},
 		{
+			name:   "session merge cancel",
+			method: http.MethodPost,
+			path:   "/api/runner/sessions/child-session/queued-merge/cancel",
+			call: func(transport *Transport) error {
+				_, err := transport.queuedMerge("caller-session", "session-token", "child-session", "cancel")
+				return err
+			},
+		},
+		{
 			name:   "session end",
 			method: http.MethodPost,
 			path:   "/api/runner/sessions/child-session/end",

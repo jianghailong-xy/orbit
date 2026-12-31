@@ -26,7 +26,8 @@ const WHY = {
 } as const satisfies Record<Exclude<WatchWake['kind'], 'MATCHED'>, string>;
 
 const KIND = { SESSION: 'sessions.listSession', TASK: 'sessions.ownerRequestTask' } as const;
-const kindWord = (kind: string, t: TranslateFn): string => t(kind === 'SESSION' ? KIND.SESSION : KIND.TASK);
+const kindWord = (kind: string, t: TranslateFn): string =>
+  kind === 'LANDING_HOLD' ? t('projects.watchNounLandingHold', { count: 1 }) : t(kind === 'SESSION' ? KIND.SESSION : KIND.TASK);
 
 /** A target's status as the wake spells it, in the reader's language; one this build does not know, as it came. */
 const STATUS = {
@@ -84,7 +85,7 @@ function lineName(wake: WatchWake, name: string | undefined, t: TranslateFn): st
   if (changed.length === 0) return null;
   const kinds = new Set(changed.map((target) => target.kind));
   const noun = t(
-    kinds.size !== 1 ? 'projects.watchNounTarget' : kinds.has('TASK') ? 'projects.watchNounTask' : 'projects.watchNounSession',
+    kinds.size !== 1 ? 'projects.watchNounTarget' : kinds.has('LANDING_HOLD') ? 'projects.watchNounLandingHold' : kinds.has('TASK') ? 'projects.watchNounTask' : 'projects.watchNounSession',
     { count: changed.length },
   );
   return t('projects.watchTargetCount', { count: String(changed.length), noun });

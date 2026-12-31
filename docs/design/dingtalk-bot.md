@@ -174,10 +174,16 @@ a new session for every unquoted message; its topics and quotes make that workab
 `@bot <text>` starts a session and `@bot` quoting its message continues that session. Only the ids of a quoted message are used, never
 its text. A group has no current session: an unquoted mention always starts one. The safety rules are Feishu §8.3's. As built in S5:
 
-- **Connecting.** The owner sends `@bot connect`. The bot sends them a link in their direct chat, and the group reads one line that says
+- **Open from the first mention** (changed 2026-12-31 at the owner's request: a group used to start nothing before `@bot connect`). DingTalk
+  has no event for a bot being added, so the first mention by someone of the owner's organization opens the group: everyone there from
+  that organization may send, in the bot's default workspace (or the account's only one), in Plan mode, within the default limits. The
+  owner is told once in their direct chat, with alerts off too, since anybody who can add the bot to a group can open one. With several
+  workspaces and none chosen, nothing starts and the group is told that the owner has to choose. A group the owner switched off or
+  removed stays closed: a removed one keeps an unconfirmed row, off as `OWNER`, until the owner sends `@bot connect`.
+- **Connecting**, for other choices than those, or to follow one session (§5.2). The owner sends `@bot connect`. The bot sends them a link in their direct chat, and the group reads one line that says
   so. The link works once, for 30 minutes, while whoever asked for it is still the owner. It opens a page of Orbit where they choose the
   workspace, the permission mode, who may send work and the limits; those routes take the owner's own sign-in and refuse a personal access
-  token. Only the ticket's hash is stored, so the link does not go through the outbox. Nothing starts before the page is confirmed.
+  token. Only the ticket's hash is stored, so the link does not go through the outbox.
 - **Who may send.** The owner, and the people they allowed or everyone. A sender without a `senderStaffId`, or whose `senderCorpId` is not
   the owner's, may not, even when everyone may (F11). DingTalk does not tell an app who is in a group, so the page offers the people who
   mentioned the bot there in the last 7 days.
@@ -198,7 +204,7 @@ its text. A group has no current session: an unquoted mention always starts one.
   draw "From DingTalk · <name>", and the runner tells the agent that the message is not the owner's.
 - **The bot is gone.** DingTalk has no event for that. When a send answers `resource.not.found` (what a removed bot really gets, §7.1),
   `group.disbanded`, `bot.stopped`, `resource.unavailable` or `invalid.openConversationId`, the group is switched off and Settings says
-  why. Only another `@bot connect` brings it back.
+  why. The next mention there shows that the bot is back, and switches it on as it was set up.
 
 ### 5.2 A group that follows one session
 

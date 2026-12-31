@@ -551,6 +551,14 @@ const APPROVED_APISERVER_BLOCKS = [
   [
     '    stop_grace_period: 30s',
   ],
+  // Hold main's switch (project 35L8Xr0aXIy8WbGPNyL0M, "Give the front project a clear run into main"): the repositories in
+  // which one landing may hold its target branch, empty unless the host's .env sets it, which is off. The account owner
+  // approved the project, whose goal says that the feature ships behind a switch that is off (rules approved 2026-12-30).
+  // Turning it on needs a separate approval. No service, mount or port is added. It comes right after the Wiki's canary
+  // owners in the file, before the Run stopped wake's.
+  [
+    '      ORBIT_LANDING_HOLD_REPOS: "${ORBIT_LANDING_HOLD_REPOS:-}"',
+  ],
   // The Run stopped wake's switch (2026-11-20, ce80000db8, the top of this file): on unless the host's .env sets
   // ORBIT_RUN_STOPPED_WAKE_MODE to off. It comes right after the Wiki's canary owners in the file, before PORT.
   [

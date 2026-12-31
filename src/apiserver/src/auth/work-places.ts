@@ -26,6 +26,7 @@ const ofSandbox = (sandbox: string): string => `COALESCE(${sandbox}.runs_for_ses
 export const UNDER_WORK: Readonly<Record<string, string>> = {
   // A project's.
   coordinator_handoff: 'c.project_id',
+  landing_hold: 'c.project_id',
   project_acceptance_criterion_definition: 'c.project_id',
   project_blocker: 'c.project_id',
   project_codebase: 'c.project_id',

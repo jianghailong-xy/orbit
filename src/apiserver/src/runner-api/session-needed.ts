@@ -22,6 +22,7 @@ import { sessionTurnStateSql } from '../sessions/session-turn-state';
  *   an approval card being read        a PENDING approval, which a takeover collects (reapApprovalsOfReplacedSupervisor)
  *   an end to honour                   cancel_requested_at
  *   a Merge or Commit to run           merge_status or commit_status 'pending'
+ *   a Merge waiting for a held branch  merge_held_at: it still goes in from this checkout's branch
  *   an import not finished             import_source_cwd
  *
  * Every column a takeover clears is one of these, so a session it would clean up after is never left out: the census in
@@ -57,6 +58,7 @@ export function sessionNeededSql(alias: string, options: { queuedTurnIsNoReason?
     OR cardinality(${s}."running_subagents") > 0
     OR ${s}."cancel_requested_at" IS NOT NULL
     OR ${s}."merge_status" = 'pending'
+    OR ${s}."merge_held_at" IS NOT NULL
     OR ${s}."commit_status" = 'pending'
     OR ${s}."import_source_cwd" IS NOT NULL
     OR EXISTS (

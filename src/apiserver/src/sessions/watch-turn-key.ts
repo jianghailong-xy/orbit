@@ -1,6 +1,7 @@
 import { RUN_QUESTION_PREFIX } from './run-question';
 import { LANDING_FIX_TURN_KEY_PREFIX } from './landing-fix-turn-key';
 import { PULL_REQUEST_FIX_TURN_KEY_PREFIX } from './pull-request-fix-turn';
+import { MERGE_QUEUE_TURN_KEY_PREFIX } from './merge-queue-turn';
 import { REPLY_FILE_WAKE_TURN_PREFIX } from '../runner-api/reply-file-wake';
 import { BadRequestException } from '@nestjs/common';
 import { TASK_ACCEPTANCE_CLIENT_TURN_PREFIX } from '../tasks/executable-acceptance-round';
@@ -133,6 +134,8 @@ const RESERVED_TURN_KEY_PREFIXES = [
   LANDING_FIX_TURN_KEY_PREFIX,
   // Its turn's end merges the session again (docs/design/protected-branch-landing.md §4.6, D5); only the server queues one.
   PULL_REQUEST_FIX_TURN_KEY_PREFIX,
+  // Keyed by the merge whose result it tells, once (projects/landing-hold-line.service.ts).
+  MERGE_QUEUE_TURN_KEY_PREFIX,
   // Its turn is drawn as Orbit's, and a reply is corrected once by its key (runner-api/reply-file-wake.ts).
   REPLY_FILE_WAKE_TURN_PREFIX,
 ] as const;

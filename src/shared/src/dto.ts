@@ -1834,6 +1834,9 @@ export interface SessionLiveState {
    *  session branches), so the status bar's "Merge to…" dropdown can offer targets besides
    *  main. Absent from older runners (the dropdown then offers only the auto-detected default). */
   mergeTargets?: string[];
+  /** The branch a merge that names no target goes into here: main, else master. Lets the server tell which branch such
+   *  a merge would move before it hands one out. Absent when the repo has neither, and from older runners. */
+  defaultMergeTarget?: string;
   /** Whether the branch tip is already an ancestor of the repo's default merge target (main,
    *  else master) — i.e. the work already landed there. Drives the bar's "✓ In main" chip in
    *  place of a redundant Merge button. Always sent (false when not), so the server can clear a
@@ -3435,6 +3438,10 @@ export interface MergeCommand {
    *  verified one carry no test evidence. Absent for work that is not under convergence
    *  management, which is almost every merge; the tip is then whatever the branch says. */
   requiredSourceSha?: string;
+  /** The commit of `branch` to merge instead of its tip: the one a merge that waited its turn was queued with. Later
+   *  commits stay on the branch, and a commit that is not on it is refused. Sent only to a runner that declared
+   *  `merge-pinned-commit/v1`; any other is sent it as `requiredSourceSha`, and so merges it only while it is the tip. */
+  pinnedSourceSha?: string;
   recoveryAction?: import('./mergeRecovery').MergeRecoveryAction;
   recovery?: import('./mergeRecovery').MergeRecovery;
   check?: { command: string; timeoutSeconds: number };
@@ -5183,6 +5190,8 @@ export interface TurnCompleteRequest {
   branchCommits?: BranchCommit[] | null;
   /** The worktree's actual current HEAD branch (see SessionLiveState.worktreeBranch). */
   worktreeBranch?: string;
+  /** See SessionLiveState.defaultMergeTarget. */
+  defaultMergeTarget?: string;
   /** SESSION_RELEASE_V1, declared in the body: how a runner on the runner link declares it per request, since the link
    *  carries no request header. The same declaration as the capabilities header. */
   releaseProtocol?: string;
@@ -5370,6 +5379,8 @@ export interface RunFinalizeRequest extends SessionMoveReport {
   /** The repo's candidate merge-target branches at completion (see SessionLiveState.mergeTargets),
    *  so the ended session's "Merge to…" dropdown is populated. */
   mergeTargets?: string[];
+  /** See SessionLiveState.defaultMergeTarget. */
+  defaultMergeTarget?: string;
   /** The worktree's actual HEAD branch at completion (see SessionLiveState.worktreeBranch); lets
    *  the server flag / offer "Adopt" for a session that finished on an in-worktree checkout -b branch. */
   worktreeBranch?: string;
@@ -7050,6 +7061,10 @@ export interface ProjectLandingCandidateDto {
   candidatePatchDigest?: string | null;
   /** True when a durable owner approval carried automatically from an ancestor candidate (2377). */
   approvalCarried?: boolean;
+  /** This landing's request or hold on its target branch. Missing when there is none, where holds are off, and from an older server. */
+  hold?: import('./landing-hold').LandingHoldDto;
+  /** True when the reader may hold the target branch for this landing now. Missing otherwise. */
+  canHold?: boolean;
 }
 
 /** Body of `POST /projects/:id/landings/:candidateId/approve` (owner-interactive CAS, §9.3, §10.3). */

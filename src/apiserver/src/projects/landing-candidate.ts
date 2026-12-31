@@ -206,7 +206,8 @@ export const CANDIDATE_TRANSITIONS: Readonly<
   // docs/design/parallel-landing-queue.md §3.3). QUEUED_TO_LAND -> AWAITING_OWNER: what queued it no longer lets
   // it land. QUEUED_TO_LAND -> DECLINED: the owner takes back an approval that is still waiting for the line.
   QUEUED_TO_LAND: ['LANDING', 'AWAITING_OWNER', 'DECLINED', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
-  LANDING: ['PULL_REQUEST', 'LANDED', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
+  // LANDING -> QUEUED_TO_LAND: its turn in the line of a held branch, which no runner took up (§3.12.2).
+  LANDING: ['QUEUED_TO_LAND', 'PULL_REQUEST', 'LANDED', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
   PULL_REQUEST: ['LANDED', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
   LANDED: [],
   CONFLICT: [],

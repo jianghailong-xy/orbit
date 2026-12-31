@@ -14,6 +14,9 @@ import { backoffMs, dingtalkTiming, type DingTalkTiming } from './dingtalk-timin
 /** Sends of one message that DingTalk refuses before it is given up on, and tries to draw a card as settled. */
 export const DINGTALK_OUTBOX_MAX_ATTEMPTS = 12;
 
+/** The alert_key of the notice that a group began to use the bot, before the group's id. It is sent with alerts off too: the owner was not asked. */
+export const GROUP_OPENED_KEY = 'group-opened-';
+
 /** Messages this process sends at once. */
 const AT_ONCE = 20;
 
@@ -22,7 +25,7 @@ const MAX_REPLY_BYTES = 15_000;
 
 /** A claimed row's columns. */
 const CLAIMED = Prisma.sql`o."id", o."app_id" AS "appId", o."session_id" AS "sessionId", o."conversation_id" AS "conversationId",
-  o."staff_id" AS "staffId", o."title", o."url", o."approval_id" AS "approvalId", o."text", o."attempts",
+  o."staff_id" AS "staffId", o."title", o."url", o."alert_key" AS "alertKey", o."approval_id" AS "approvalId", o."text", o."attempts",
   EXISTS (
     SELECT 1 FROM "dingtalk_thread" AS g
     WHERE g."app_id" = o."app_id" AND g."conversation_id" = o."conversation_id" AND g."session_id" = o."session_id" AND g."is_group"
@@ -41,6 +44,7 @@ interface ClaimedRow {
   /** An alert's own; null for a reply and a card. */
   title: string | null;
   url: string | null;
+  alertKey: string | null;
   /** A card's. */
   approvalId: string | null;
   text: string;
@@ -224,7 +228,7 @@ export class DingTalkOutboxService implements OnApplicationBootstrap, OnModuleDe
         where: { id: row.approvalId, status: 'PENDING', session: { ownerId: app.ownerId } }, select: { toolName: true, input: true },
       });
       // Answered, or alerts turned off, before it went out: there is nothing left to say.
-      if ((row.approvalId !== null && !approval) || ((approval || row.title !== null) && !app.alertsInDingTalk)) {
+      if ((row.approvalId !== null && !approval) || ((approval || row.title !== null) && !app.alertsInDingTalk && !row.alertKey?.startsWith(GROUP_OPENED_KEY))) {
         await this.prisma.dingTalkOutbox.deleteMany({ where: { id: row.id } });
         return;
       }
@@ -269,7 +273,7 @@ export class DingTalkOutboxService implements OnApplicationBootstrap, OnModuleDe
     }
   }
 
-  /** DingTalk says the bot or the group is gone: the group starts nothing more until its owner connects it again. */
+  /** DingTalk says the bot or the group is gone: the group starts nothing more until the bot is mentioned there again, or its owner connects it. */
   private async groupGone(appId: string, conversationId: string, clientId: string, code: string): Promise<void> {
     const { count } = await this.prisma.dingTalkChatRoute.updateMany({
       where: { appId, conversationId, enabled: true }, data: { enabled: false, disabledReason: 'BOT_REMOVED' },

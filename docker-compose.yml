@@ -234,6 +234,10 @@ services:
       # Set it on the host as ORBIT_WIKI_MODE, not ORBIT_WIKI, for the reason ORBIT_WATCHES_MODE gives above.
       ORBIT_WIKI: "${ORBIT_WIKI_MODE:-on}"
       ORBIT_WIKI_CANARY_OWNERS: "${ORBIT_WIKI_CANARY_OWNERS:-}"
+      # Optional: the repositories in which one landing may hold its target branch while it is checked
+      # (src/apiserver/src/projects/landing-hold.ts): their addresses, comma-separated. Empty (default) is off. Takes
+      # effect on `docker compose up -d apiserver`; no migration and no runner release.
+      ORBIT_LANDING_HOLD_REPOS: "${ORBIT_LANDING_HOLD_REPOS:-}"
       # Optional: off stops the "Run stopped" wake (TASK_RUN_STOPPED, projects/task-run-stopped.producer.ts), which tells
       # a project's lead session when a task's run parks with nothing to wake it; on (default) keeps it. Takes effect on
       # `docker compose up -d apiserver`. Set it on the host as ORBIT_RUN_STOPPED_WAKE_MODE.

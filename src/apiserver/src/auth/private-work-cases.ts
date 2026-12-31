@@ -32,6 +32,7 @@ export interface PrivateRows {
   scheduleDraftId: string;
   candidateId: string;
   planStepId: string;
+  holdId: string;
   askRequestId: string;
   secretGrantId: string;
   secretRequestId: string;
@@ -55,7 +56,7 @@ export const WORK_OBJECTS: ReadonlySet<string> = new Set([
   'wikiChatId', 'wikiChatDraftId', 'wikiPlanCardId', 'wikiChangesetId', 'wikiChangesetOpId', 'wikiEntryId',
   'driveChatId', 'driveChatGroupId', 'driveChatHeldGroupId', 'driveChatQuestionId',
   ...['sessionId', 'purgedSessionId', 'taskId', 'projectId', 'attachmentId', 'storedFileId', 'shareLinkId'].map((key) => `spare.${key}`),
-  ...['conditionId', 'scheduleRunId', 'scheduleRequestId', 'scheduleDraftId', 'candidateId', 'planStepId', 'askRequestId', 'secretGrantId',
+  ...['conditionId', 'scheduleRunId', 'scheduleRequestId', 'scheduleDraftId', 'candidateId', 'planStepId', 'holdId', 'askRequestId', 'secretGrantId',
     'secretRequestId', 'matchDeliveryId', 'sandboxId'].map((key) => `rows.${key}`),
   ...['callingSessionId', 'coordinatorSessionId', 'newCoordinatorSessionId', 'machineSessionId', 'orphanSessionId', 'landingSessionId',
     'takeoverSessionId', 'activateSessionId', 'inboxSessionId', 'turnSessionId', 'shellTurnId', 'finalizeSessionId', 'sessionAttachmentId',
@@ -72,7 +73,7 @@ export const WORK_OBJECTS: ReadonlySet<string> = new Set([
  * Of those, the cards about what the whole team shares. Its admins answer them whatever work they were asked in, so the
  * door lets an admin through to them: they are shown what is asked and by whom, and nothing of the session behind it (§7.3).
  */
-export const cardsForAdmins = (of: PrivateSet): string[] => [of.changeRequestId, of.rows.secretRequestId];
+export const cardsForAdmins = (of: PrivateSet): string[] => [of.changeRequestId, of.rows.secretRequestId, of.rows.holdId];
 
 /** A set whose every object is spelled by its own name, `<spare.taskId>`, to read which of them a request names. */
 const spelled = (path: string): never => new Proxy({}, {
@@ -125,6 +126,14 @@ export const PRIVATE_ROW_CASES: Readonly<Record<string, (of: PrivateSet) => Tena
   'POST /projects/:id/landings/:candidateId/decline': (of) => candidateOf(of, { reason: 'the census' }),
   'POST /projects/:id/landings/:candidateId/clear-injection': (of) => candidateOf(of),
   'POST /projects/:id/landings/:candidateId/cancel': (of) => candidateOf(of),
+  'POST /projects/:id/landings/:candidateId/hold': (of) => candidateOf(of),
+  'POST /projects/:id/landings/:candidateId/hold/request': (of) => candidateOf(of),
+  'GET /landing-holds/:id': (of) => on(of.rows.holdId),
+  'POST /landing-holds/:id/approve': (of) => on(of.rows.holdId, {}),
+  'POST /landing-holds/:id/decline': (of) => on(of.rows.holdId),
+  'POST /landing-holds/:id/extend': (of) => on(of.rows.holdId, {}),
+  'POST /landing-holds/:id/merge-first': (of) => on(of.rows.holdId, { kind: 'PROJECT_LANDING', id: of.rows.candidateId }),
+  'POST /landing-holds/:id/release': (of) => on(of.rows.holdId),
 
   // ── what a session asked its person for, and the copy of a secret one was given ──
   'GET /owner-requests/:id': (of) => on(of.rows.askRequestId),
@@ -187,6 +196,8 @@ export const PRIVATE_ROW_CASES: Readonly<Record<string, (of: PrivateSet) => Tena
   'POST /runner/projects/:id/landings/:candidateId/policy-gate/amend': (of) => candidateOf(of),
   'POST /runner/projects/:id/landings/:candidateId/steps/:stepId/verifier-result': (of) =>
     ({ params: { id: of.projectId, candidateId: of.rows.candidateId, stepId: of.rows.planStepId }, body: {} }),
+  'POST /runner/projects/:id/landings/:candidateId/hold/request': (of) => candidateOf(of),
+  'POST /runner/landing-holds/:id/release': (of) => on(of.rows.holdId),
   'GET /runner/landings/:id': (of) => on(of.landingSessionId),
   'POST /runner/tasks/:taskId/owner-confirmation': (of) => ({ params: { taskId: of.taskId }, body: { decision: 'CONFIRM' } }),
   'POST /runner/sandboxes/:id/wake': (of) => on(of.rows.sandboxId, {}),
@@ -259,6 +270,7 @@ export const PRIVATE_ROW_LISTS: Readonly<Record<string, Ask | null>> = {
   'GET /projects': AS_IT_IS,
   'GET /projects/sidebar': AS_IT_IS,
   'GET /projects/:id/handoffs': AS_IT_IS,
+  'GET /landing-holds': AS_IT_IS,
   'GET /schedules': AS_IT_IS,
   'GET /schedules/runs': AS_IT_IS,
   'GET /schedules/chat': AS_IT_IS,

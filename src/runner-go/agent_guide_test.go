@@ -345,7 +345,7 @@ func TestGuideLandingTopicCoversAgentFirstLanding(t *testing.T) {
 	for _, step := range topic.Steps {
 		ops = append(ops, step.Op)
 	}
-	want := []string{"project_get", "project_request_start", "landing_policy_propose_change", "landing_submit_candidate", "project_landing_get"}
+	want := []string{"project_get", "project_request_start", "landing_policy_propose_change", "landing_submit_candidate", "landing_hold_request", "project_landing_get"}
 	if !reflect.DeepEqual(ops, want) {
 		t.Errorf("landing topic steps = %v, want %v", ops, want)
 	}
