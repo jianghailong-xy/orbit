@@ -103,6 +103,20 @@ func moveBase(wt *Worktree, target, tip string) string {
 	return base
 }
 
+// fitsMoveBase reports whether a sent base suits the branch this machine works the base out from (resolveBaseSha). Main
+// and the merge target can be behind it here, but origin's have it (moveBase). Any other branch has to contain it: the
+// base could not follow that branch otherwise, and its commits would be listed and merged as the session's.
+func fitsMoveBase(repo, id, base string) bool {
+	if target := mergeTargetFor(id); target != "" && unboundedWorktreeGitOps.branchExists(repo, target) {
+		return true
+	}
+	switch on, _ := git(repo, "symbolic-ref", "--quiet", "--short", "HEAD"); on {
+	case "main", "master":
+		return true
+	}
+	return gitIsAncestor(repo, base, "HEAD")
+}
+
 func usableMoveBase(repo, base, tip string) bool {
 	return fullSha.MatchString(base) && gitIsAncestor(repo, base, tip)
 }
@@ -206,12 +220,11 @@ func setupMovedCheckout(ctx context.Context, job *ClaimedSession, dir string, pr
 	if needsSourcePin(job) {
 		base = job.Source.BaseSha
 	}
-	if sent := job.MoveSyncBaseSha; usableMoveBase(repo, sent, sha) && !(usableMoveBase(repo, base, sha) && gitIsAncestor(repo, sent, base)) {
-		// As on the old machine: this one's own refs can be behind the session's start.
-		wt.BaseSha = sent
-	} else {
-		wt.BaseSha = resolveBaseSha(repo, id, branch, base)
+	if sent := job.MoveSyncBaseSha; usableMoveBase(repo, sent, sha) && fitsMoveBase(repo, id, sent) &&
+		(!usableMoveBase(repo, base, sha) || gitIsAncestor(repo, base, sent)) {
+		base = sent
 	}
+	wt.BaseSha = resolveBaseSha(repo, id, branch, base)
 	if wt.BaseSha != "" {
 		_, _ = git(repo, "update-ref", baseRefName(id), wt.BaseSha)
 	}

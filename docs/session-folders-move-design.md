@@ -237,8 +237,9 @@ The changed files, line counts, commit list and merge state all start from one c
 
 - **It is sent only if origin has it** (`moveBase`): it must be an ancestor of `main` (or `master`) and of the session's merge target, both as the old machine's `refs/remotes/origin/` has them. Everything below such a base is in those branches already, so using it can't leave out a commit of the session or make one read as merged. A base worked out from another branch, such as a checked-out `develop`, can be above the session's own commits. `main` is required even with a merge target, because the new machine judges by `main` when it lacks that branch.
 - **It is used only if it is an ancestor of the moved commit.** Anything else is ignored and does not stop the switch.
-- **Without one** the new machine works the base out from its own refs (`resolveBaseSha`), as it did before the field existed, or takes the pinned source's commit. This is so with an older runner or server on either side too. The list can then hold files the session did not change.
-- **A later base of its own wins.** On a return trip, or when a claim is delivered again, the machine can hold a base that is after the one sent. It keeps that one.
+- **A workspace on another branch has to contain it** (`fitsMoveBase`). That is a branch other than `main`, `master` and the session's merge target. The base follows such a branch when the session takes its commits in. A base the branch lacks could not, and other people's commits would then be listed and merged as the session's.
+- **A base this machine already has gives way only to a later one.** It has one on a return trip, when a claim is delivered again and for a pinned source.
+- **Without a usable one** the new machine works the base out from its own refs (`resolveBaseSha`), as it did before the field existed, or takes the pinned source's commit. This is so with an older runner or server on either side too. The list can then hold files the session did not change.
 - **Afterwards it is healed as on any machine** (`freshenBaseSha`).
 
 #### The conversation

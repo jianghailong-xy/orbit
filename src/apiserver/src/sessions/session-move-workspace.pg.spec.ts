@@ -1128,7 +1128,10 @@ test('moving a session to another workspace: the panel, the move, its refusals a
       },
     });
     const lineTask = await db.task.create({
-      data: { ownerId, title: `target ${RUN}`, creatorType: 'USER', creatorId: ownerId, projectId: project.id },
+      data: {
+        ownerId, title: `target ${RUN}`, creatorType: 'USER', creatorId: ownerId, projectId: project.id,
+        completionCriterion: 'EVIDENCE_JUDGMENT',
+      },
     });
     await db.workspace.update({ where: { id: ws.home }, data: { defaultMergeTarget: 'develop' } });
     for (const [overrides, mergeTarget] of [

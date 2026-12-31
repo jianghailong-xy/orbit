@@ -463,6 +463,49 @@ func TestMachineMoveIsNoWorseThanWithoutABase(t *testing.T) {
 			"arrived: one two | theirs | not merged",
 			"restarted: one two | theirs | not merged",
 		}},
+		{"B is on a develop without the session's start, taken in on A", func(m *switched) {
+			m.git(m.repoB, "checkout", "-b", "develop")
+			m.commit(m.repoB, "theirs")
+			m.git(m.repoB, "push", "origin", "develop")
+			m.git(m.repoA, "fetch", "origin")
+			m.begin("")
+			m.commit(m.wt.Path, "one")
+			m.git(m.wt.Path, "merge", "--no-edit", "origin/develop")
+			m.arrive(m.release(), m.homeB, m.repoB)
+			m.seeAll("", "")
+		}, []string{
+			"arrived: one other-1 other-2 other-3 | theirs | not merged",
+			"restarted: one other-1 other-2 other-3 | theirs | not merged",
+		}},
+		{"B is on a develop without the session's start, taken in on B", func(m *switched) {
+			m.git(m.repoB, "checkout", "-b", "develop")
+			m.begin("")
+			m.commit(m.wt.Path, "one")
+			m.arrive(m.release(), m.homeB, m.repoB)
+			m.see("arrived")
+			m.commit(m.repoB, "theirs")
+			m.git(m.wt.Path, "merge", "--no-edit", "develop")
+			m.see("took it in")
+			m.restart()
+		}, []string{
+			"arrived: one other-1 other-2 other-3 | base | not merged",
+			"took it in: one other-1 other-2 other-3 | theirs | not merged",
+			"restarted: one other-1 other-2 other-3 | theirs | not merged",
+		}},
+		{"back on A, whose develop start was not sent, main taken in on B", func(m *switched) {
+			m.git(m.repoA, "checkout", "-b", "develop", m.old)
+			m.commit(m.repoA, "theirs")
+			m.begin("")
+			m.commit(m.wt.Path, "one")
+			m.arrive(m.release(), m.homeB, m.repoB)
+			catchUp(m)
+			m.git(m.wt.Path, "merge", "--no-edit", "main")
+			m.arrive(m.pushOn(), m.homeA, m.repoA)
+			m.seeAll("", "")
+		}, []string{
+			"arrived: one other-1 other-2 other-3 | theirs | not merged",
+			"restarted: one other-1 other-2 other-3 | theirs | not merged",
+		}},
 		{"claimed again after its base moved on", func(m *switched) {
 			m.begin("")
 			m.commit(m.wt.Path, "one")
