@@ -600,6 +600,9 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'inviteId',
   'invitedById',
   'acceptedById',
+  // A request to join a team, and the link it came by (`email_outbox`, `account_join_request`, migration 2540).
+  'joinRequestId',
+  'linkId',
   // Who set a Cloud Runner's own size (`managed_runner.size_set_by`, migration 2282): an administrator today, a user like
   // `addedById` names one.
   'sizeSetBy',
