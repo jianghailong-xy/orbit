@@ -205,6 +205,20 @@ test('a session\'s runner is read once and remembered for 30 s, and forgotten wh
   await hints.onModuleDestroy();
 });
 
+test('that a session has no runner yet is not remembered, so the one it gets is told at once', async () => {
+  const bus = fakeBus();
+  const table = sessionsTable();
+  const { hints } = hintsOver(bus, table.prisma);
+  hints.inbox(SESSION_WITHOUT_RUNNER);
+  await settle();
+  assert.equal(bus.sent.length, 0);
+  table.assigned.set(SESSION_WITHOUT_RUNNER, RUNNER_A);
+  hints.inbox(SESSION_WITHOUT_RUNNER);
+  await settle();
+  assert.deepEqual(bus.sent.map(([subject]) => subject), [`rnr.${RUNNER_A}`]);
+  await hints.onModuleDestroy();
+});
+
 test('while NATS is down a hint is dropped and counted, nothing is looked up, and the count is logged once per report', async () => {
   const bus = fakeBus(false);
   const table = sessionsTable();
