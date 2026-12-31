@@ -197,7 +197,7 @@ for job in "${jobs[@]}"; do
                    need go-runner go && run --own-progress go-runner env -i PATH="$PATH" HOME="$HOME" \
                      GOPATH="$(go env GOPATH)" GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" \
                      GO_TEST_TIMEOUT="$go_timeout" GO_TEST_SKIP="${GO_TEST_SKIP:-}" \
-                     ${GO_TEST_TMPDIR:+TMPDIR="$GO_TEST_TMPDIR" GOTMPDIR=/tmp} \
+                     ${GO_TEST_TMPDIR:+TMPDIR="$GO_TEST_TMPDIR"} \
                      bash -c 'set -o pipefail
                        half() {
                          (cd src/runner-go && go test -json -timeout "$GO_TEST_TIMEOUT" "$@" ./... 3>&-) 2>&1 |
