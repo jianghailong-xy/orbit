@@ -6,6 +6,8 @@ import OrbitKit
 struct LandingStepOpener<Row: View>: View {
     let step: ProjectLandingPlanStep
     let landingSessionId: String?
+    /// Behind the whole row, its chevron included.
+    var fill = Color.clear
     /// Set, with `initialOutput`, only by the tests that draw an opened row without a server.
     @State var open = false
     var initialOutput = LandingStepOutput()
@@ -27,6 +29,7 @@ struct LandingStepOpener<Row: View>: View {
                             .padding(.trailing, 10)
                             .accessibilityHidden(true)
                     }
+                    .background(fill)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -49,11 +52,12 @@ struct LandingStepOpener<Row: View>: View {
                         }
                     }
                     .padding(.horizontal, 10)
+                    .padding(.top, 6)
                     .padding(.bottom, 10)
                 }
             }
         } else {
-            row
+            row.background(fill)
         }
     }
 }

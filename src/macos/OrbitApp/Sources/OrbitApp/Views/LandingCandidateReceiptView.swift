@@ -719,7 +719,11 @@ struct LandingCandidateReceiptView: View {
         let baseline = OwnerReviewLanding.baselineLine(for: step, l10n: l10n)
         let ownLine = step.status.isRed || step.fromHardGuardrail || step.quiet || baseline != nil
         let subtitle = waitLine ?? baseline ?? InlineLandingCompact.compactStepSubtitle(step, l10n: l10n)
-        return LandingStepOpener(step: step, landingSessionId: candidate.landingSessionId) {
+        return LandingStepOpener(
+            step: step, landingSessionId: candidate.landingSessionId,
+            fill: isActiveHighlight ? Color.accentColor.opacity(0.04)
+                : needsDecision && folded ? Color.orange.opacity(0.06) : Color.clear
+        ) {
             HStack(alignment: .top, spacing: 8) {
                 stepStatusGlyph(step, noResult: noResult, l10n: l10n)
                     .frame(width: 16, alignment: .center)
@@ -794,8 +798,6 @@ struct LandingCandidateReceiptView: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .background(isActiveHighlight ? Color.accentColor.opacity(0.04)
-                        : needsDecision && folded ? Color.orange.opacity(0.06) : Color.clear)
         }
     }
 
@@ -1263,7 +1265,10 @@ struct LandingCandidateReceiptView: View {
         let waits = waitLine != nil
         let noResult = InlineLandingCopy.noResultLine(for: step, candidate: candidate, hasCoordinator: hasCoordinator, l10n: l10n)
         let needsDecision = InlineLandingCopy.stepLeftWithoutResult(step) && noResult == nil
-        return LandingStepOpener(step: step, landingSessionId: candidate.landingSessionId) {
+        return LandingStepOpener(
+            step: step, landingSessionId: candidate.landingSessionId,
+            fill: needsDecision && folded ? Color.orange.opacity(0.06) : Color.clear
+        ) {
             HStack(alignment: .top, spacing: 8) {
                 stepStatusGlyph(step, noResult: noResult, l10n: l10n)
                     .frame(width: 16, alignment: .center)
@@ -1325,7 +1330,6 @@ struct LandingCandidateReceiptView: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .background(needsDecision && folded ? Color.orange.opacity(0.06) : Color.clear)
         }
     }
 
@@ -1815,7 +1819,10 @@ struct LandingCandidateAuditSheet: View {
     private func sheetStepRow(_ step: ProjectLandingPlanStep) -> some View {
         let noResult = InlineLandingCopy.noResultLine(for: step, candidate: candidate, hasCoordinator: hasCoordinator, l10n: l10n)
         let needsDecision = InlineLandingCopy.stepLeftWithoutResult(step) && noResult == nil
-        return LandingStepOpener(step: step, landingSessionId: candidate.landingSessionId) {
+        return LandingStepOpener(
+            step: step, landingSessionId: candidate.landingSessionId,
+            fill: step.status == .running ? Color.accentColor.opacity(0.04) : Color.clear
+        ) {
             HStack(alignment: .top, spacing: 8) {
                 stepStatusGlyph(step, noResult: noResult, l10n: l10n)
                     .frame(width: 16, alignment: .center)
@@ -1903,7 +1910,6 @@ struct LandingCandidateAuditSheet: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
-            .background(step.status == .running ? Color.accentColor.opacity(0.04) : Color.clear)
         }
     }
 
