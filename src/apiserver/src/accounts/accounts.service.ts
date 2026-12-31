@@ -23,6 +23,7 @@ import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { accountInviteLink } from '../email/account-invite-email.template';
 import { enqueueAccountInvite } from '../email/email-outbox';
 import { publicOrigin } from '../email/email-settings.service';
+import { feishuDerivedUuid as derivedUuid } from '../feishu/feishu-derived-uuid';
 import { DriveQuotaService } from '../drive/drive-quota.service';
 import { githubConnected, PUSH_AS_ME_UNANSWERED } from '../github/landing-person';
 import { wakeAllowanceHeldSandboxes } from '../managed-runners/managed-sandbox-capacity';
@@ -60,10 +61,13 @@ type Tx = Prisma.TransactionClient;
 export const INVITE_TTL_DAYS = 7;
 /** Invitations one person can send in a day, over all their teams: anyone can make a team, and each one is an email. */
 export const INVITES_PER_DAY = 50;
+/** How long an expired invitation is still listed beside the open ones. */
+export const EXPIRED_INVITE_SHOWN_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The refusals, each with its code. */
 export const ACCOUNT_IS_PERSONAL = 'ACCOUNT_IS_PERSONAL';
+export const TEAM_ALREADY_MADE = 'TEAM_ALREADY_MADE';
 export const TEAM_MEMBER_NOT_FOUND = 'TEAM_MEMBER_NOT_FOUND';
 export const TEAM_ALREADY_MEMBER = 'TEAM_ALREADY_MEMBER';
 export const TEAM_INVITE_NOT_FOUND = 'TEAM_INVITE_NOT_FOUND';
@@ -123,10 +127,11 @@ export class AccountsService {
     return views.sort((a, b) => Number(b.kind === 'PERSONAL') - Number(a.kind === 'PERSONAL') || a.name.localeCompare(b.name));
   }
 
-  async create(userId: string, name: string) {
+  /** `key` names one press of Create team: sent again after an answer that was lost, it gives the team that press made. */
+  async create(userId: string, name: string, key?: string) {
     const base = slugOf(name);
+    const id = key ? derivedUuid('team', userId, key) : randomUUID();
     for (let slug = base; ; slug = `${base}-${randomBytes(3).toString('hex')}`) {
-      const id = randomUUID();
       try {
         const account = await withTransactionRetry(this.prisma, async (tx) => {
           const made = await tx.account.create({
@@ -139,8 +144,17 @@ export class AccountsService {
         this.memberships.changed(userId);
         return viewOf(account, 'OWNER');
       } catch (error) {
-        // The slug is another account's: the same name with a few characters after it.
         if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) throw error;
+        const made = key ? await this.prisma.account.findUnique({
+          where: { id },
+          select: { ...ACCOUNT_VIEW, members: { where: { userId, ...LIVE }, select: { role: true } } },
+        }) : null;
+        if (made) {
+          const { members: [mine], ...account } = made;
+          if (!mine) throw new ConflictException({ code: TEAM_ALREADY_MADE, message: 'This team was made already, and you are not in it any more' });
+          return viewOf(account, mine.role);
+        }
+        // The slug is another account's: the same name with a few characters after it.
       }
     }
   }
@@ -208,7 +222,10 @@ export class AccountsService {
     return readTeamAudit(this.prisma, accountId, reader, before);
   }
 
-  /** The members, owners first and then by when they joined, and the invitations still open. */
+  /**
+   * The members, owners first and then by when they joined, and the invitations nobody accepted: one that expired stays
+   * for `EXPIRED_INVITE_SHOWN_DAYS`, so that it can be sent again.
+   */
   async members(accountId: string) {
     const [members, invites] = await Promise.all([
       this.prisma.accountMember.findMany({
@@ -217,7 +234,7 @@ export class AccountsService {
         orderBy: [{ role: 'asc' }, { addedAt: 'asc' }],
       }),
       this.prisma.accountInvite.findMany({
-        where: { accountId, ...OPEN_INVITE, expiresAt: { gt: new Date() } },
+        where: { accountId, ...OPEN_INVITE, expiresAt: { gt: new Date(Date.now() - EXPIRED_INVITE_SHOWN_DAYS * DAY_MS) } },
         select: INVITE_VIEW,
         orderBy: { createdAt: 'asc' },
       }),
@@ -280,6 +297,36 @@ export class AccountsService {
   }
 
   /**
+   * What the page of an invitation says before anybody signs in, to whoever holds its link: the team, who invited, the
+   * role, and the invited address with most of its name hidden, since a link can be forwarded. An invitation that
+   * `accept` would refuse to everybody is refused here with the same code.
+   */
+  async inviteView(token: string) {
+    const invite = await this.prisma.accountInvite.findUnique({
+      where: { tokenHash: sha256(token) },
+      select: {
+        accountId: true, email: true, role: true, expiresAt: true, acceptedAt: true, revokedAt: true,
+        account: { select: { name: true, closedAt: true } },
+        invitedBy: { select: { name: true, accountMemberships: { where: LIVE, select: { accountId: true, role: true } } } },
+      },
+    });
+    const sender = invite?.invitedBy?.accountMemberships.find((member) => member.accountId === invite.accountId)?.role;
+    if (!invite || invite.account.closedAt || invite.revokedAt) throw inviteNotFound();
+    // Accepted, it still opens the team for the person who did (`accept`), so the page goes on to ask who that is.
+    if (!invite.acceptedAt) {
+      if (!sender || !manages(sender, invite.role)) throw inviteNotFound();
+      if (invite.expiresAt <= new Date()) throw inviteExpired();
+    }
+    return {
+      teamName: invite.account.name,
+      invitedBy: invite.invitedBy?.name.trim() || null,
+      role: invite.role,
+      email: hiddenEmail(invite.email),
+      expiresAt: invite.expiresAt,
+    };
+  }
+
+  /**
    * Takes up an invitation. It is for the address it was sent to, so a forwarded link lets nobody else in; and it is
    * worth what its sender's role is worth now, so one sent by somebody since removed or demoted ends with that. A
    * second accept by the same person answers as the first did.
@@ -305,9 +352,7 @@ export class AccountsService {
         const sender = invite.invitedById && members.get(invite.invitedById);
         if (invite.acceptedAt || invite.revokedAt || !sender || !manages(sender, invite.role)) throw inviteNotFound();
         const now = new Date();
-        if (invite.expiresAt <= now) {
-          throw new GoneException({ code: TEAM_INVITE_EXPIRED, message: 'This invitation has expired; ask for a new one' });
-        }
+        if (invite.expiresAt <= now) throw inviteExpired();
         if (!held && roleTakesSeat(invite.role)) {
           await assertSeatAvailable(tx, invite.accountId, members);
         }
@@ -1130,6 +1175,15 @@ const memberNotFound = () =>
 
 const inviteNotFound = () =>
   new NotFoundException({ code: TEAM_INVITE_NOT_FOUND, message: 'This invitation is no longer valid; ask for a new one' });
+
+const inviteExpired = () =>
+  new GoneException({ code: TEAM_INVITE_EXPIRED, message: 'This invitation has expired; ask for a new one' });
+
+/** `mei@acme.com` as `m•••@acme.com`: enough for its owner to know it by. */
+export function hiddenEmail(email: string): string {
+  const at = email.lastIndexOf('@');
+  return `${[...email.slice(0, at)][0] ?? ''}•••${email.slice(at)}`;
+}
 
 function record(tx: Tx, actorId: string, type: string, payload: Prisma.InputJsonObject) {
   return tx.activity.create({ data: { actorId, type, payload, credentialKind: 'LOGIN' } });

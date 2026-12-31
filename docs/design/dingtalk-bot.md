@@ -133,11 +133,16 @@ Details the rules leave open, as built in S2:
 - **The owner spoke** means a message of theirs reached a session. One that was only answered (rule 2) does not count. Times are the message's `createAt`; "a few seconds" is 5.
 - A session's post counts from before its send, and also when DingTalk gave no answer to it.
 - `/new` starts a session even when it is written as a quote.
+- A message may be text, a picture, or both in a rich text, with at most 9 pictures of 25 MB. `/new` with only a picture starts a session with it.
+  A picture that cannot be fetched refuses the whole message, and the bot says why (`dingtalk-images-model-streaming.md` §2). Files, audio and
+  video are not read.
 - `/switch <session link>` makes one of the owner's sessions the current one, wherever it was started (added 2026-12-30 at the owner's
   request). The session gets no turn; the bot confirms through the send API, so a quote of that continues it. It counts as the owner
   having spoken to the session, so rule 4 holds from there: another session's post still makes the next unquoted message start a new one.
   From then on the session's finished turns are answered in the chat, as for one started there. One that has ended is revived by the
-  next message. One in Trash, one that is not the owner's and one that a group follows are refused. Only in the direct chat.
+  next message. One in Trash, one that is not the owner's and one that a group follows are refused.
+  The bot does not know which member of a team its owner is, so in a team only a session the whole team sees, or one the chat has already,
+  can be switched to. In a group it is §5.2's.
 - A quote revives a session that has ended, as a message from the App does. One in Trash is refused.
 - A new session starts in the default workspace chosen in Settings, or the account's only workspace. With several and none chosen, the bot
   asks for a choice and starts nothing.
@@ -196,6 +201,11 @@ sends `@bot connect`, and on the page chooses "Follow one session" and one of th
 - A turn that no chat's message wrote (written in Orbit, or the session's own) is answered in the group. What the owner asks in the direct
   chat, by quoting, is answered there. The group reads no other session's answers, also after it was connected to another one.
 - In the owner's direct chat the session is not the current one while the group is on: an unquoted message there starts another (§5, rule 5).
+- `@bot /switch <session link>` from the owner has a connected group follow that session, whether it followed another or started sessions
+  (added 2026-12-30 at the owner's request). The sessions allowed are those of the direct chat's `/switch` (§5), and none that another group
+  follows. Whoever was allowed before was allowed for other work, so only the owner may instruct the new one until they send `@bot connect`
+  or change it in Settings. As after connecting again, answers of earlier sessions no longer arrive in the group, and a group that is to
+  start sessions again is connected again.
 - Trash or a deleted session: the group is told that nothing was sent. It never turns into a group that starts sessions.
 - The mention is still needed: DingTalk delivers no other message of a group to a bot.
 

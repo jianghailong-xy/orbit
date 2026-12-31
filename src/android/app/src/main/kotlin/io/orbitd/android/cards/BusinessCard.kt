@@ -129,7 +129,8 @@ fun BusinessCard(card: InteractionCard, fresh: Boolean, result: CardActionState 
             TeamAccounts.goesIntoProject(card.source.text("toolName"), card.source.obj("input")))
         if (recorded == null && (owned != null || OrbitCardTranslation.translated(card))) CardTranslationFoot(showOriginal, { showOriginal = !showOriginal })
         if (card.family == CardFamily.QUESTION && recorded != null) QuestionAnswered(card, recorded)
-        if (recorded == null) CardDiscussion.context(card)?.let { context ->
+        // A coordinator's question has its own beside Send answer, under the box (`doors`).
+        if (recorded == null && card.family != CardFamily.OWNER_QUESTION) CardDiscussion.context(card)?.let { context ->
             if (discuss == null) Text(l10n.t(Sessions.cardsBusinessNotConnected), style = MaterialTheme.typography.bodySmall)
             else TextButton(onClick = { discuss(context) }, enabled = fresh && !result.busy) { Text(l10n.t(Sessions.ownerRequestChat)) }
         }
@@ -247,6 +248,10 @@ fun BusinessCard(card: InteractionCard, fresh: Boolean, result: CardActionState 
                         }
                     },
                 )
+            }
+            if (card.family == CardFamily.OWNER_QUESTION && discuss != null) CardDiscussion.context(card)?.let { context ->
+                ApprovalActionButton(AnnotatedString(l10n.t(Sessions.ownerRequestChat)), ActionWeight.SECONDARY,
+                    enabled = fresh && !result.busy, tag = "${card.key}:chat") { discuss(context) }
             }
         }
     }

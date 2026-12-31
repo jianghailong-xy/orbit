@@ -124,18 +124,21 @@ describe('the confirm page', () => {
     expect(container!.textContent).toContain('Only you can make the agent act on Build box from this group, in Auto mode.');
     expect(radio('Accept Edits')).toBeUndefined();
     expect(container!.textContent).not.toContain('New sessions per day');
+    expect(container!.textContent).toContain('Feishu group settings');
+    expect(container!.textContent).toContain('Release team follows one session.');
+    expect(container!.textContent).not.toMatch(/Connect|already connected/);
     await click(member('Bob'), 'Bob');
     expect(container!.textContent).toContain('People in this group can make agents act on Build box in Auto mode.');
-    await click(button('Connect group'), 'Connect group');
+    await click(button('Save'), 'Save');
     expect(posted).toEqual([{ ticket: 't-123', allowedOpenIds: ['ou_alice', 'ou_bob'] }]);
-    expect(toast.success).toHaveBeenCalledWith('Group connected', 'Release team now follows Fix login.');
+    expect(toast.success).toHaveBeenCalledWith('Group settings saved', 'Release team now follows Fix login.');
   });
 
   it('sends the owner alone when nobody else may instruct a group that follows a session', async () => {
     pending = { ...pending!, follows: { session: { id: 's-1', title: null }, workspaceId: 'ws-1', permissionMode: 'default' } };
     await open();
     expect(container!.textContent).toContain('a session that no longer exists');
-    await click(button('Connect group'), 'Connect group');
+    await click(button('Save'), 'Save');
     expect(posted).toEqual([{ ticket: 't-123', allowedOpenIds: ['ou_alice'] }]);
   });
 

@@ -51,7 +51,6 @@ vi.mock('../../pages/AdminEmailPage', async (original) => ({
 }));
 vi.mock('../../pages/AdminUserFeedbackPage', () => ({
   AdminUserFeedbackPage: () => <p data-page="user-feedback">user feedback</p>,
-  AdminUserFeedbackDetailPage: () => <p data-page="user-feedback-detail">one report</p>,
 }));
 vi.mock('../../pages/AdminHelpFeedbackPage', () => ({ AdminHelpFeedbackPage: () => <p data-page="help-feedback">help feedback</p> }));
 vi.mock('../../pages/AdminModelTiersPage', async (original) => ({

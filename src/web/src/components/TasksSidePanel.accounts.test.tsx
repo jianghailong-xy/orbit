@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useLocation } from 'react-router-dom';
 import type { Account } from '../lib/accounts';
 import { acme, clear, drawIn, ME, OWN, press } from '../test/teamAccount';
 
@@ -14,9 +15,10 @@ vi.mock('../lib/theme', () => ({ useThemeMode: () => ({ mode: 'system', setMode:
 const { api } = await import('../api');
 const { TasksSidePanel } = await import('./TasksSidePanel');
 
+const Address = () => <p data-address>{useLocation().pathname}</p>;
 const switchTo = vi.fn();
 const onNavigate = vi.fn();
-const draw = (account: Account, accounts: Account[]) => drawIn(account, accounts, <TasksSidePanel onNavigate={onNavigate} />, switchTo);
+const draw = (account: Account, accounts: Account[]) => drawIn(account, accounts, <><TasksSidePanel onNavigate={onNavigate} /><Address /></>, switchTo);
 const top = () => document.querySelector('.tp-brand')!;
 const foot = () => document.querySelector<HTMLButtonElement>('.tp-user-trigger')!;
 const rows = () => [...document.querySelectorAll<HTMLElement>('.tp-account-menu [role="menuitem"]')];
@@ -62,11 +64,12 @@ describe('in the own account, with no team', () => {
     expect(separators()).toBe(2);
   });
 
-  it('opens the dialog from Create a team', async () => {
+  it('opens the page of a new team from Create a team', async () => {
     await draw(OWN, [OWN]);
     await press(foot());
     await press(row('Create a team'));
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Team name');
+    expect(onNavigate).toHaveBeenCalled();
+    expect(document.querySelector('[data-address]')?.textContent).toBe('/teams/new');
   });
 
   it('adds nothing to the menu on a server that keeps no accounts', async () => {
@@ -126,5 +129,33 @@ describe('in a team', () => {
     await press(foot());
     expect(words()).not.toContain('Manage Acme…');
     expect(words()).toContain('Create a team');
+  });
+});
+
+describe('Get started', () => {
+  const nav = () => [...document.querySelectorAll('.tp-section .tp-item')].map((each) => each.querySelector('.tp-label')!.textContent);
+
+  it('is above the rest for an owner or admin, until everything is done', async () => {
+    await draw(acme('ADMIN'), [OWN, acme('ADMIN')]);
+    expect(nav()[0]).toBe('Get started');
+    await clear();
+    const reads = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation((async (path: string) => {
+      if (path === '/workspaces') return [{ id: 'w1', name: 'web', runnerId: 'r1', createdAt: '2026-12-01' }];
+      return path.includes('scope=team') ? [{ id: 's1' }] : reads(path);
+    }) as never);
+    await draw(acme('ADMIN'), [OWN, acme('ADMIN')]);
+    expect(nav()[0]).toBe('Projects');
+    await clear();
+    await draw({ ...acme('ADMIN'), memberCount: 1 }, [OWN, { ...acme('ADMIN'), memberCount: 1 }]);
+    expect(nav()[0]).toBe('Get started');
+  });
+
+  it('is not there for a member, or in a person\'s own account', async () => {
+    await draw(acme('MEMBER'), [OWN, acme('MEMBER')]);
+    expect(nav()).not.toContain('Get started');
+    await clear();
+    await draw(OWN, [OWN]);
+    expect(nav()).not.toContain('Get started');
   });
 });

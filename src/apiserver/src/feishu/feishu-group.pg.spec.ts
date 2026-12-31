@@ -618,8 +618,10 @@ test('Feishu: a connected group sends work, one topic per request', {
     const { chatId, sessionId } = made!;
     const row = () => db.feishuChatRoute.findUniqueOrThrow({ where: { appId_chatId: { appId: X.appId, chatId } } });
     const before = await row();
-    await mention(chatId, ALICE, 'connect');
+    const asked = await mention(chatId, ALICE, 'connect');
+    assert.deepEqual(textsTo(asked.messageId), ["I've sent you a link in our direct chat to choose who can give work in this group."]);
     const card = JSON.stringify(sentTo(ALICE).at(-1)!.body);
+    assert.ok(card.includes('Settings for Work for days') && !card.includes('Choose the workspace'), 'the card asks only who may instruct it');
     const ticket = decodeURIComponent(/ticket=([\w%-]+)/.exec(card)![1]!);
     const { pending, routes } = await settings(`?ticket=${ticket}`);
     assert.equal(pending.follows.session.title, 'Work  for days');
@@ -682,5 +684,80 @@ test('Feishu: a connected group sends work, one topic per request', {
     assert.equal(new Set(tried.map((r) => r.query.get('uuid'))).size, 1, 'under one uuid');
     assert.equal(fake.chatsMade.length, groups);
     assert.equal(await db.feishuChatRoute.count({ where: { appId: X.appId, sessionId: made!.sessionId } }), 0);
+  });
+
+  // ── a group switched to a session (docs/feishu-bot-design.md §8.6) ────────────────────────────────────────────────
+  await t.test('(17) @bot /switch <link> has a connected group follow that session, once, and only the owner may instruct it', async () => {
+    const chatId = `oc_switch_${RUN}`;
+    const other = `oc_switch_other_${RUN}`;
+    for (const chat of [chatId, other]) {
+      await db.feishuChatRoute.create({
+        data: { ownerId, appId: X.appId, chatId: chat, chatName: chat, workspaceId: team.id, permissionMode: ROUTE_MODE, allowedOpenIds: [], maxConcurrentSessions: 5, sessionsPerDay: 50, enabled: true, confirmedAt: new Date() },
+      });
+    }
+    const row = () => db.feishuChatRoute.findUniqueOrThrow({ where: { appId_chatId: { appId: X.appId, chatId } } });
+    const link = (id: string) => `https://orbit.example/sessions/${uuidToBase62(id)}`;
+    const target = feishuDerivedUuid('feishu-session', X.appId, (await dm('Switch to me')).messageId);
+    await db.session.update({ where: { id: target }, data: { title: 'Long work' } });
+    const sessions = await sessionCount();
+    const before = await row();
+
+    for (const [by, words, answer] of [
+      [BOB, `/switch ${link(target)}`, "Nothing was switched: only the bot's owner, or an admin of its team, can switch what this group follows."],
+      [ALICE, '/switch', "Nothing was switched. Write the session's link after /switch. You can copy it from the session's page."],
+      [ALICE, `/switch ${link(randomUUID())}`, "Nothing was switched: I can't find the session this link is for."],
+    ] as const) {
+      const m = await mention(chatId, by, words);
+      assert.deepEqual(textsTo(m.messageId), [answer]);
+      assert.doesNotMatch(answer, /orbit|https?:/i, 'a group is told nothing of Orbit');
+    }
+    await db.session.update({ where: { id: target }, data: { deletedAt: new Date() } });
+    assert.match(textsTo((await mention(chatId, ALICE, `/switch ${link(target)}`)).messageId)[0]!, /^Nothing was switched: I can't find/);
+    await db.session.update({ where: { id: target }, data: { deletedAt: null } });
+    assert.deepEqual(await row(), before);
+
+    const asked = await mention(chatId, ALICE, `/switch ${link(target)}`);
+    const after = await row();
+    assert.deepEqual([after.id, after.sessionId, after.workspaceId, after.allowedOpenIds, after.enabled], [before.id, target, personal.id, [ALICE], true]);
+    const [announcement, ...more] = sentTo(chatId);
+    assert.equal(more.length, 0);
+    assert.equal(JSON.parse(bodyOf(announcement!).content).text,
+      'Long work\n\nThis group now follows this work. Mention the bot to continue it. Only the person who switched it can give it work; to let others, they send "@bot connect" here.');
+    const activity = (await feishuActivity()).at(-1)!;
+    assert.deepEqual([activity.type, activity.payload], ['feishu.group.switched', { sessionId: target, chatId, appId: X.appId, openId: ALICE, messageId: asked.messageId }]);
+    const recorded = (await feishuActivity()).length;
+    await again(asked.eventId);
+    assert.deepEqual([sentTo(chatId).length, textsTo(asked.messageId).length, (await feishuActivity()).length], [1, 0, recorded], 'handled twice, one switch');
+    assert.deepEqual(textsTo((await mention(chatId, ALICE, `/switch ${link(target)}`)).messageId), ['This group now follows this work. Mention the bot to continue it.']);
+    assert.deepEqual(textsTo((await mention(other, ALICE, `/switch ${link(target)}`)).messageId), ['Nothing was switched: another group already follows that session.']);
+
+    // What the session says next goes to the group, and a mention there is a turn of it; others are refused.
+    const { prompt } = await db.session.findUniqueOrThrow({ where: { id: target } });
+    const opening = await db.conversationTurn.findFirst({ where: { sessionId: target, clientTurnId: `initial-${target}` } })
+      ?? await db.conversationTurn.create({ data: { sessionId: target, seq: 1, clientTurnId: `initial-${target}`, kind: 'message', status: 'PENDING', content: prompt } });
+    await runTurn(target, opening.id, 'First answer.');
+    const sent = await sentOutbox(opening.id);
+    assert.deepEqual([sent.chatId, sent.rootMessageId], [chatId, announcement!.answeredWith]);
+    const m = await mention(chatId, ALICE, 'Go on');
+    const turn = await db.conversationTurn.findFirstOrThrow({ where: { sessionId: target, clientTurnId: feishuTurnKey(X.appId, m.eventId) } });
+    assert.equal(turn.content, 'Go on');
+    await runTurn(target, turn.id, 'Went on.');
+    await sentOutbox(turn.id);
+    assert.deepEqual(textsTo((await mention(chatId, BOB, 'Me too')).messageId), [NOT_ALLOWED]);
+    assert.equal(await sessionCount(), sessions, 'nothing starts there');
+    assert.equal(await db.conversationTurn.count({ where: { content: { startsWith: '/switch' } } }), 0);
+
+    // Switched on to another: the first one's later answers stay out of the group.
+    const next = feishuDerivedUuid('feishu-session', X.appId, (await dm('And to me')).messageId);
+    await mention(chatId, ALICE, `/switch ${link(next)}`);
+    assert.equal((await row()).sessionId, next);
+    const seqs = await db.conversationTurn.findFirstOrThrow({ where: { sessionId: target }, orderBy: { seq: 'desc' } });
+    const late = await db.conversationTurn.create({ data: { sessionId: target, seq: seqs.seq + 1, clientTurnId: randomUUID(), kind: 'message', status: 'PENDING', content: 'From Orbit' } });
+    await runTurn(target, late.id, 'Not for this group.');
+    const given = await until('the reply given up', async () => {
+      const found = await db.feishuOutbox.findUnique({ where: { turnId: late.id } });
+      return found?.status === 'GAVE_UP' ? found : null;
+    });
+    assert.equal(given.lastError, 'The group no longer follows this session');
   });
 });

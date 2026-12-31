@@ -86,13 +86,13 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 
 | Caller | Routes |
 | --- | --- |
-| `public` | 52 |
+| `public` | 53 |
 | `user` | 721 |
 | `admin` | 76 |
 | `runner` | 311 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1164** |
+| **Total** | **1165** |
 
 ## Public routes
 
@@ -100,6 +100,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | --- | --- | --- | --- |
 | `POST` | `/api/access-tokens/device/poll` | body `PollPatDeviceLoginDto` | `PatDeviceLoginController.poll` |
 | `POST` | `/api/access-tokens/device/start` | body `StartPatDeviceLoginDto` | `PatDeviceLoginController.start` |
+| `POST` | `/api/accounts/invites/view` | body `AcceptInviteDto` | `AccountInviteViewController.view` |
 | `POST` | `/api/auth/apple` | body `AppleSignInDto` | `AppleAuthController.signIn` |
 | `POST` | `/api/auth/apple/callback` | — | `AppleAuthController.callback` |
 | `POST` | `/api/auth/apple/exchange` | body `AppleExchangeDto` | `AppleAuthController.exchange` |
@@ -200,7 +201,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/account/work/task/:id/move-in` | path `id` | `AccountController.moveTaskIn` |
 | `POST` | `/api/account/work/task/:id/move-out` | path `id` | `AccountController.requestTaskMoveOut` |
 | `GET` | `/api/accounts` | — | `AccountsController.list` |
-| `POST` | `/api/accounts` | body `TeamNameDto` | `AccountsController.create` |
+| `POST` | `/api/accounts` | body `CreateTeamDto` | `AccountsController.create` |
 | `POST` | `/api/accounts/invites/accept` | body `AcceptInviteDto` | `AccountsController.accept` |
 | `GET` | `/api/agents` | — | `WorkspacesController.list` |
 | `POST` | `/api/agents` | body `CreateWorkspaceDto` | `WorkspacesController.create` |

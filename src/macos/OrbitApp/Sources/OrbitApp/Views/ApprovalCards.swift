@@ -5585,6 +5585,7 @@ struct RunSettingsSummaryText: View {
 /// and once it has ended, the card is the record it became (`CoordinatorQuestionRecordView`).
 private struct CoordinatorQuestionCardView: View {
     @Environment(\.l10n) private var l10n
+    @Environment(\.dismissApprovalReview) private var dismissReview
     let console: ConsoleModel
     let itemID: String
     /// The row this window picked: one of the coordinator's options, or this card's own Other row.
@@ -5652,6 +5653,20 @@ private struct CoordinatorQuestionCardView: View {
                     .disabled(sending
                               || !CoordinatorQuestions.sendable(question: question,
                                                                 chosen: draft.chosen, text: draft.text))
+                    let refusal = ExceptionCards.chatRefusal(row, l10n: l10n)
+                    Button {
+                        PlatformHaptics.tap()
+                        console.startCoordinatorQuestionReply(row, question: question)
+                        dismissReview()
+                    } label: {
+                        Text(l10n.t(OrbitL10n.Sessions.ownerRequestChat)).approvalActionLabel()
+                    }
+                    .cardAction(.secondary)
+                    .disabled(sending || refusal != nil)
+                    if let refusal {
+                        Text(refusal).font(.orbitLabel).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     #if os(macOS)
                     // At the row's far end, as web has it.
                     Spacer(minLength: 8)

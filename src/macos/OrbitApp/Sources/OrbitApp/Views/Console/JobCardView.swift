@@ -310,14 +310,17 @@ struct JobCardView: View {
             }
             if !shown.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(shown.joined(separator: "\n"))
-                        .font(.orbitMono)
-                        // Output's own colour whatever the end: only the folded card's last lines turn red (web
-                        // `.chat-job-output .chat-pre`).
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    // A line stays whole, as a terminal prints it: a long one scrolls sideways (web `.job-out-line`).
+                    HorizontalScrollView(showsIndicators: false) {
+                        Text(shown.joined(separator: "\n"))
+                            .font(.orbitMono)
+                            // Output's own colour whatever the end: only the folded card's last lines turn red (web
+                            // `.chat-job-output .chat-pre`).
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                            .fixedSize()
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     if shown.count < look.lines.count {
                         Button(BgJobCard.showAll(look.lines.count, l10n: l10n)) { allLines = true }
                             .buttonStyle(.plain).font(.orbitMeta).foregroundStyle(.tint)

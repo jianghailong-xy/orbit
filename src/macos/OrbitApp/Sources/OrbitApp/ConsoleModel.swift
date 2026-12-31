@@ -6620,6 +6620,15 @@ final class ConsoleModel {
             placeholder: cardWords.chatPlaceholder)
     }
 
+    /// Talk about the coordinator's question instead of answering it: an ordinary turn with the
+    /// question in front of it. The card stays open, and Send answer stays the way to answer.
+    func startCoordinatorQuestionReply(_ row: ProjectOpenItemRow, question: CoordinatorQuestion) {
+        replyContext = QuestionReply(
+            target: .ownerItem(context: CoordinatorQuestions.chatContext(projectTitle: projectTitle, row: row, question: question)),
+            banner: CoordinatorQuestions.chatBanner(question, l10n: l10n),
+            placeholder: ExceptionCards.Words(l10n).chatPlaceholder)
+    }
+
     /// Talk about a merge into main that cannot happen yet: an ordinary turn to the coordinator, with
     /// the merge and what holds it carried in front of it.
     func startPromotionReply(_ view: ProjectPromotionView, item: ProjectOpenItemRow?) {

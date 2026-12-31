@@ -123,6 +123,7 @@ import { feedbackUnreadCount, feedbackUnreadQuery } from '../lib/help/helpAsk';
 import { availableResourcePages } from '../pages/settings/settingsIndex';
 import { RESOURCE_ICONS } from './settings/resourceIcons';
 import { useManagesAccount, useTeam } from '../lib/accounts';
+import { useTeamSetup } from '../lib/teamSetup';
 import { AccountMark, teamVars } from './accounts/AccountMark';
 import { useAccountSwitcher } from './accounts/AccountSwitcher';
 
@@ -177,7 +178,7 @@ export function handleProjectsShortcut(
 interface TopNavItem {
   key: string;
   icon: ReactNode;
-  labelKey: 'common.navProjects' | 'common.navTasks' | 'common.navScheduled' | 'common.navWiki' | 'common.navDrive';
+  labelKey: 'common.navProjects' | 'common.navTasks' | 'common.navScheduled' | 'common.navWiki' | 'common.navDrive' | 'settings.teamStartNav';
   shortcut?: string;
 }
 
@@ -205,6 +206,9 @@ const TOP: TopNavItem[] = [
   // shortcut: nothing in Files waits on the owner. Its Trash and earlier versions are reached from inside it.
   { key: 'drive', icon: <SidebarNavIcon name="files" />, labelKey: 'common.navDrive' },
 ];
+
+/** Above the rest for a team's owners and admins, until the team is set up (lib/teamSetup). */
+const GET_STARTED: TopNavItem = { key: 'get-started', icon: <SidebarNavIcon name="getStarted" />, labelKey: 'settings.teamStartNav' };
 
 // Whether the user collapsed the panel to its icon rail; persisted like the width.
 const SIDEBAR_COLLAPSED_KEY = 'orbit:sidebar-collapsed';
@@ -452,7 +456,11 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   // an entry that led to a refusal would be worse than none.
   // Nor a Files row on a server without Drive (ORBIT_DRIVE_ENABLED), nor while that is still being read.
   const drive = useDriveEnabled();
-  const topItems = TOP.filter((t) => (t.key !== 'wiki' || wikiShown(wikiSpaces)) && (t.key !== 'drive' || drive.enabled));
+  const teamUnfinished = useTeamSetup()?.unfinished === true;
+  const topItems = [
+    ...(teamUnfinished ? [GET_STARTED] : []),
+    ...TOP.filter((t) => (t.key !== 'wiki' || wikiShown(wikiSpaces)) && (t.key !== 'drive' || drive.enabled)),
+  ];
   const resourcePages = availableResourcePages({
     drive: drive.enabled,
     sandboxes: me.data?.sandboxesAvailable === true,
@@ -1493,9 +1501,8 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
             </button>
           }
         />
-        {switcher.dialog}
         {/* The guide's entrance (board docs/mocks/guide-in-ask/04 B): its ✦ mark beside the avatar, opening and
-            closing the guide's own panel. On the collapsed rail it stacks under the avatar. Not drawn on a server
+            closing the guide's own panel. On the collapsed rail it stacks above the avatar. Not drawn on a server
             with no guide (no DeepSeek key, lib/guideSwitch). */}
         {guideAvailable && <Tooltip content={guideLabel}>
           <button

@@ -25,6 +25,8 @@ export const TOKEN_PATH = '/v1.0/oauth2/accessToken';
 export const OPEN_CONNECTION_PATH = '/v1.0/gateway/connections/open';
 export const SEND_TO_USERS_PATH = '/v1.0/robot/oToMessages/batchSend';
 export const SEND_TO_GROUP_PATH = '/v1.0/robot/groupMessages/send';
+/** Trade a picture's `downloadCode` for a temporary link (`development/download-the-file-content-of-the-robot-receiving-message`). */
+export const DOWNLOAD_FILE_PATH = '/v1.0/robot/messageFiles/download';
 export const CREATE_CARD_PATH = '/v1.0/card/ai/instances/createAndDeliver';
 export const UPDATE_CARD_PATH = '/v1.0/card/ai/instances/update';
 /** Make a group from a template (`development/create-a-scene-group`), and without one: the old API's, which takes the token in the URL. */
@@ -171,8 +173,10 @@ export interface InboundMessage {
   nick: string | null;
   /** When it was sent, by DingTalk's clock. */
   createAt: Date | null;
-  /** The words of a text message, trimmed; null for a message of any other type. */
+  /** The words of a text or rich text message, trimmed; empty for a picture alone, null for a message of any other type. */
   text: string | null;
+  /** The download codes of its pictures, in order. */
+  images: string[];
   quote: InboundQuote | null;
   /** Where one answer may be posted without a message id coming back, while it is still good. */
   webhook: string | null;
@@ -185,7 +189,8 @@ export interface InboundMessage {
  */
 export function readMessage(data: unknown, now: Date = new Date()): InboundMessage {
   const d = objectOf(data) ?? {};
-  const body = objectOf(d.text) ?? {};
+  // A text message's fields are under `text`, a picture's and a rich text's under `content`.
+  const body = objectOf(d.text) ?? objectOf(d.content) ?? {};
   const field = (v: unknown, max = 512): string | null => {
     const value = text(v).trim();
     return value !== '' && value.length <= max ? value : null;
@@ -202,10 +207,20 @@ export function readMessage(data: unknown, now: Date = new Date()): InboundMessa
     corpId: field(d.senderCorpId, 200),
     nick: field(d.senderNick, 200),
     createAt: Number.isFinite(createAt) && createAt > 0 && createAt < 8.64e15 ? new Date(createAt) : null,
-    text: text(d.msgtype) === 'text' ? text(body.content).trim() : null,
+    ...readContent(text(d.msgtype), body),
     quote: quoted ? { key } : null,
     webhook: usable ? webhookUrl(d.sessionWebhook) : null,
   };
+}
+
+/** The words and the pictures of a message. A rich text is a list of items, each with words or a picture. */
+function readContent(msgtype: string, body: Json): Pick<InboundMessage, 'text' | 'images'> {
+  if (msgtype === 'text') return { text: text(body.content).trim(), images: [] };
+  if (msgtype === 'picture') return { text: '', images: [text(body.downloadCode)] };
+  const items = msgtype === 'richText' && Array.isArray(body.richText) ? body.richText.map((item) => objectOf(item) ?? {}) : [];
+  const words = items.map((item) => text(item.text).trim()).filter((word) => word !== '').join(' ');
+  const images = items.filter((item) => item.type === 'picture').map((item) => text(item.downloadCode));
+  return { text: words === '' && images.length === 0 ? null : words, images };
 }
 
 /** A sessionWebhook as DingTalk gives it: https at one of its own hosts, or the fake's address in a spec. */
