@@ -706,7 +706,8 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
             AdminsPart { FormSection(l10n.t(Settings.runnerWorkspaces), workspaces.size.takeIf { it > 0 }?.toString(),
                 footer = if (workspaces.isEmpty() || !manages) null else MachineSetupCopy.runnerWorkspacesTap(l10n = l10n)) {
                 if (workspaces.isEmpty()) Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(MachineSetupCopy.machineEmptyHere(RunnerPage.displayName(runner, l10n = l10n), l10n = l10n), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+                    // Starting one here is an admin's, so a member is not told to.
+                    Text(if (manages) MachineSetupCopy.machineEmptyHere(RunnerPage.displayName(runner, l10n = l10n), l10n = l10n) else MachineSetupCopy.noWorkspacesYet(l10n), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
                     if (manages) Button(onClick = { open(OrbitRoute(Destination.DRAFT, id = id)) }) { Text(MachineSetupCopy.startASession(l10n = l10n)) }
                 }
                 workspaces.forEachIndexed { index, workspace ->
@@ -935,7 +936,7 @@ private fun RunnerCapacity(runner: JsonObject, now: Long, model: RunnersModel, n
         // (online only), amber once all are. Edit opens the dialog that changes the limit.
         val slots = capacity?.let { it.active to it.max }
         Column(Modifier.padding(bottom = if (slots != null) 8.dp else 0.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(l10n.t(Settings.runnerMaxConcurrent), Modifier.weight(1f))
                 val reading = capacity?.let { c ->
                     buildAnnotatedString {
@@ -947,8 +948,8 @@ private fun RunnerCapacity(runner: JsonObject, now: Long, model: RunnersModel, n
                     }
                 }
                 Text(reading ?: AnnotatedString("$serverMax"), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
-                // No padding after Edit, so it ends where the bar under it does.
-                TextButton({ draft = minOf(serverMax, ceiling); editing = true },
+                // The limit is an admin's to change. No padding after Edit, so it ends where the bar under it does.
+                if (LocalAccounts.current.manages) TextButton({ draft = minOf(serverMax, ceiling); editing = true },
                     Modifier.semantics { contentDescription = "${l10n.t(Settings.runnerEdit)} ${l10n.t(Settings.runnerMaxConcurrent)}" },
                     contentPadding = PaddingValues(start = 12.dp)) { Text(l10n.t(Settings.runnerEdit)) }
             }
