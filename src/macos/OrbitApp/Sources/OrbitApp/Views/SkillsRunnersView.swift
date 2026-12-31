@@ -617,7 +617,7 @@ struct RunnerRow: View {
                         Text(MachinesAndModels.machineLine(runner, now: now, l10n: l10n))
                             .font(.orbitListSubtitle)
                             .foregroundStyle(Color.secondary)
-                            .lineLimit(1)
+                            .lineLimit(2)
                     }
                 }
             }

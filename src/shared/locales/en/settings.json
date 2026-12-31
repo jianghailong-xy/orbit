@@ -1485,7 +1485,7 @@
   "machinesEnginesNotReported": "Engines not reported",
   "machinesEnginesNotUpdating": "{count, plural, one {1 engine not updating} other {# engines not updating}}",
   "machinesAllSignedIn": "All signed in",
-  "machinesSignedInOf": "{ready} of {total} signed in",
+  "machinesSignedInOf": "{ready} of {total} engines signed in",
   "machinesInstallEngine": "Install {engine}",
   "machinesLoadFailed": "Machines couldn't be loaded",
   "keyFixReady": "A message to fix “{label}” is ready.",

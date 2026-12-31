@@ -1485,7 +1485,7 @@
   "machinesEnginesNotReported": "未上报引擎",
   "machinesEnginesNotUpdating": "{count, plural, one {1 个引擎未更新} other {# 个引擎未更新}}",
   "machinesAllSignedIn": "全部已登录",
-  "machinesSignedInOf": "{ready} / {total} 已登录",
+  "machinesSignedInOf": "{ready} / {total} 个引擎已登录",
   "machinesInstallEngine": "安装 {engine}",
   "machinesLoadFailed": "无法加载机器列表",
   "keyFixReady": "已准备好用于修复“{label}”的消息。",

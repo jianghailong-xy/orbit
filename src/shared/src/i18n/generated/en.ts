@@ -10742,7 +10742,7 @@ export const messages: Messages = {
   "projects.promoteStateBlocked": [["text","blocked"]],
   "projects.promoteStateMerged": [["text","merged"]],
   "projects.reopenHeading": [["text","↺ Reopen project “"],["arg","title"],["text","”?"]],
-  "projects.reopenDoneSince": [["text","DONE since "],["arg","date"]],
+  "projects.reopenDoneSince": [["text","Done since "],["arg","date"]],
   "projects.reopenCancelledSince": [["text","Cancelled since "],["arg","date"]],
   "projects.reopenPlannedWork": [["text","Planned work"]],
   "projects.reopenFoot": [["text","Reopening keeps what was accepted. The project closes again when its criteria are met."]],

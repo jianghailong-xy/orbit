@@ -233,13 +233,13 @@ final class MachinesAndModelsTests: XCTestCase {
 
     // MARK: - A machine's row (03-ios.png)
 
-    /// "2 / 4 running · 1 of 3 signed in" — Mac Studio's Codex is signed out, and the line says where its
+    /// "2 / 4 running · 1 of 3 engines signed in" — Mac Studio's Codex is signed out, and the line says where its
     /// engines stand rather than counting that, as the web's card does; "5 / 8 running · All signed in";
-    /// offline, where its engines stood: "1 of 3 signed in".
+    /// offline, where its engines stood: "1 of 3 engines signed in".
     func testAMachinesLineSaysItsSlotsAndWhereItsEnginesStand() throws {
-        XCTAssertEqual(MachinesAndModels.machineLine(try macStudio(), now: Self.now), "2 / 4 running · 1 of 3 signed in")
+        XCTAssertEqual(MachinesAndModels.machineLine(try macStudio(), now: Self.now), "2 / 4 running · 1 of 3 engines signed in")
         XCTAssertEqual(MachinesAndModels.machineLine(try hpc(), now: Self.now), "5 / 8 running · All signed in")
-        XCTAssertEqual(MachinesAndModels.machineLine(try thinkPad(), now: Self.now), "1 of 3 signed in")
+        XCTAssertEqual(MachinesAndModels.machineLine(try thinkPad(), now: Self.now), "1 of 3 engines signed in")
         XCTAssertEqual(MachinesAndModels.machinesCount(try fleet()), "3 machines · 7 / 12 slots busy")
         XCTAssertEqual(MachinesAndModels.machinesCount([try hpc()]), "1 machine · 5 / 8 slots busy")
         XCTAssertNil(MachinesAndModels.machinesCount([]))
@@ -267,7 +267,7 @@ final class MachinesAndModelsTests: XCTestCase {
           {"engine":"claude","installed":true,"auth":"yes","accounts":[{"id":"default","auth":"yes"},{"id":"slot-2","auth":"no"}]},
           {"engine":"codex","installed":true,"auth":"yes"},{"engine":"kimi","installed":true,"auth":"yes"}]}
         """#)
-        XCTAssertEqual(MachinesAndModels.summary(half, now: Self.now), "2 of 3 signed in")
+        XCTAssertEqual(MachinesAndModels.summary(half, now: Self.now), "2 of 3 engines signed in")
     }
 
     // MARK: - What an engine's page installs
