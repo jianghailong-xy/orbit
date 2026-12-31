@@ -144,12 +144,12 @@ class MachinesAndModelsTest {
 
     // A machine's row (03-ios.png)
 
-    /** "2 / 4 running · 1 of 3 signed in" — Mac Studio's Codex is signed out, and the line says where its engines stand rather than counting
-     * that, as the web's card does; "5 / 8 running · All signed in"; offline, where its engines stood: "1 of 3 signed in". */
+    /** "2 / 4 running · 1 of 3 engines signed in" — Mac Studio's Codex is signed out, and the line says where its engines stand rather than counting
+     * that, as the web's card does; "5 / 8 running · All signed in"; offline, where its engines stood: "1 of 3 engines signed in". */
     @Test fun aMachinesLineSaysItsSlotsAndWhereItsEnginesStand() {
-        assertEquals("2 / 4 running · 1 of 3 signed in", MachinesAndModels.machineLine(macStudio, now))
+        assertEquals("2 / 4 running · 1 of 3 engines signed in", MachinesAndModels.machineLine(macStudio, now))
         assertEquals("5 / 8 running · All signed in", MachinesAndModels.machineLine(hpc, now))
-        assertEquals("1 of 3 signed in", MachinesAndModels.machineLine(thinkPad, now))
+        assertEquals("1 of 3 engines signed in", MachinesAndModels.machineLine(thinkPad, now))
         assertEquals("3 machines · 7 / 12 slots busy", MachinesAndModels.machinesCount(fleet))
         assertEquals("1 machine · 5 / 8 slots busy", MachinesAndModels.machinesCount(listOf(hpc)))
         assertNull(MachinesAndModels.machinesCount(emptyList()))
@@ -190,7 +190,7 @@ class MachinesAndModelsTest {
         val half = obj("""{"id":"r","name":"r","online":true,"engines":[
           {"engine":"claude","installed":true,"auth":"yes","accounts":[{"id":"default","auth":"yes"},{"id":"slot-2","auth":"no"}]},
           {"engine":"codex","installed":true,"auth":"yes"},{"engine":"kimi","installed":true,"auth":"yes"}]}""")
-        assertEquals("2 of 3 signed in", MachinesAndModels.summary(half, now))
+        assertEquals("2 of 3 engines signed in", MachinesAndModels.summary(half, now))
     }
 
     // What an engine's page installs

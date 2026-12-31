@@ -257,7 +257,8 @@ handle to the root, opened at mount, and records its device, file id, mount id (
 builds an absolute path and hands it to the OS. Before any system call, a request passes the lexical checks of §3.3
 and §3.4; then:
 
-- **Linux** (kernel 5.6 or later; an older kernel refuses the mount with that reason). One call resolves the parent:
+- **Linux** (`openat2`, which is Linux 5.6 or later, or statx mount IDs; a kernel with neither refuses the mount with
+  that reason, and the kernel's version number is not asked: §6.7.3). One call resolves the parent:
   `openat2(rootfd, parent, O_PATH|O_DIRECTORY|O_CLOEXEC, RESOLVE_BENEATH|RESOLVE_NO_SYMLINKS|RESOLVE_NO_MAGICLINKS|
   RESOLVE_NO_XDEV)`. The kernel walks it component by component and answers `ELOOP` at any symlink, `EXDEV` at any
   mount crossing (bind mounts of the same file system included, which `st_dev` alone would miss) and `EXDEV` at any
@@ -1817,10 +1818,10 @@ sends MODE (§6.3.8), so that the daemon can refuse an open for writing at the o
 
 Before it answers `mount`, the runner checks that the worktree is the session's own checkout (the seed's check, design
 §7.1) and that the call did not come by the owner's path (S17); that the root's file system is one §5.1 allows (on
-Linux, without case folding on the root); the OS version (Linux 5.6, macOS 11); on Windows, once allowed, that the root
-is not a volume's root. Then it opens the root's handle and records its device, file id, mount id and final path
-(§3.1), reads git's configuration (§6.7.7), probes `openat2` (§6.7.3), and starts the watcher (§6.7.9) before the
-daemon's TREE is walked.
+Linux, without case folding on the root); the OS version (macOS 11; Linux is asked for `openat2` or statx mount IDs
+instead, below); on Windows, once allowed, that the root is not a volume's root. Then it opens the root's handle and
+records its device, file id, mount id and final path (§3.1), reads git's
+configuration (§6.7.7), probes `openat2` (§6.7.3), and starts the watcher (§6.7.9) before the daemon's TREE is walked.
 
 #### 6.7.7 Watching git's configuration
 

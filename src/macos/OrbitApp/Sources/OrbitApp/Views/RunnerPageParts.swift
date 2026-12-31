@@ -169,6 +169,8 @@ struct RunnerChevron: View {
 /// own colour (the Codex pool page's head, with a machine for a mark).
 struct RunnerMachineTile: View {
     let presence: RunnerPageFormat.Presence
+    /// A Cloud Machine wears the cloud its row in the list does.
+    var cloud = false
 
     var body: some View {
         RoundedRectangle(cornerRadius: 15, style: .continuous)
@@ -177,7 +179,7 @@ struct RunnerMachineTile: View {
                                  startPoint: .topLeading, endPoint: .bottomTrailing))
             .frame(width: 56, height: 56)
             .overlay {
-                Image(systemName: "desktopcomputer")
+                Image(systemName: cloud ? "cloud" : "desktopcomputer")
                     .font(.title2)
                     .foregroundStyle(Color.white)
             }

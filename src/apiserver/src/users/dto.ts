@@ -1,5 +1,5 @@
 import {
-  ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsEnum, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength,
+  ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsEnum, IsIn, IsInt, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength,
   ValidateBy, ValidateIf,
 } from 'class-validator';
 import {
@@ -12,6 +12,8 @@ import {
   type UiLanguagePreference,
 } from '@orbit/shared';
 
+import type { BillingCurrency } from '@prisma/client';
+import type { PaidPlan } from '../accounts/billing';
 import { MAX_CARD_FREE_TASK_CREATES } from '../runner-api/session-create-allowance';
 
 export class CreateUserDto {
@@ -334,4 +336,69 @@ export class SetAdminTeamSeatsDto {
   @Min(1)
   @Max(10_000)
   seats!: number | null;
+}
+
+/** Start an account's plan while billing is on (admin area, docs/account-balance-design.md §3). */
+export class StartPlanDto {
+  @IsIn(['PRO', 'TEAM'])
+  plan!: PaidPlan;
+
+  /** TEAM only. */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(10_000)
+  seats?: number;
+
+  @IsIn(['USD', 'CNY'])
+  currency!: BillingCurrency;
+}
+
+/** Set or clear an account's spend cap while billing is on, in the account's currency (admin area). */
+export class SetAdminSpendCapDto {
+  @ValidateIf((_, value) => value !== null)
+  @IsNumber({ allowNaN: false, allowInfinity: false, maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(1_000_000)
+  spendCap!: number | null;
+}
+
+/** Give an account a free amount while billing is on (admin area, docs/account-balance-design.md §6.1). */
+export class GrantAmountDto {
+  @IsNumber({ allowNaN: false, allowInfinity: false, maxDecimalPlaces: 2 })
+  @Min(0.01)
+  @Max(1_000_000)
+  amount!: number;
+
+  /** The account's own, said again so that an amount meant in the other is refused. */
+  @IsIn(['USD', 'CNY'])
+  currency!: BillingCurrency;
+
+  @IsString()
+  @Matches(/\S/, { message: 'reason must say why' })
+  @MaxLength(500)
+  reason!: string;
+}
+
+/** Correct an account's balance, up or down and to a millionth, while billing is on (admin area). */
+export class AdjustBalanceDto {
+  @IsNumber({ allowNaN: false, allowInfinity: false })
+  @Min(-1_000_000)
+  @Max(1_000_000)
+  @ValidateBy({
+    name: 'wholeMillionths',
+    validator: {
+      validate: (value) => typeof value === 'number' && value !== 0 && Math.round(value * 1e6) / 1e6 === value,
+      defaultMessage: () => 'amount must not be 0 and has at most six decimals',
+    },
+  })
+  amount!: number;
+
+  @IsIn(['USD', 'CNY'])
+  currency!: BillingCurrency;
+
+  @IsString()
+  @Matches(/\S/, { message: 'reason must say why' })
+  @MaxLength(500)
+  reason!: string;
 }

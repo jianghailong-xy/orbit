@@ -190,6 +190,8 @@ import {
   isCandidateJobKind,
 } from '../projects/landing-candidate';
 import { fastCarryOffer } from '../projects/landing-fast-carry';
+import { followCandidateInTx } from '../projects/landing-hold';
+import { landingHoldsInUse, mustWaitFor } from '../projects/landing-hold-check';
 import { recordRetiredCandidateRefsDeletedInTx, retiredCandidateRefsFor } from '../projects/landing-candidate-ref-cleanup';
 import { resolveCandidateReceiptSubjects, writeCandidateLandedReceiptsInTx } from '../projects/landing-candidate-receipts';
 import type { CandidateJobSettledEvent } from '../projects/landing-candidate.service';
@@ -507,9 +509,10 @@ export async function dispatchIntegrationJobs(
   const runsSandboxSteps = heartbeat.capabilities?.includes(LANDING_STEP_SANDBOX_CAPABILITY) === true;
   const mountsSandboxSteps = heartbeat.capabilities?.includes(LANDING_STEP_SANDBOX_MOUNT_CAPABILITY) === true;
   const runsSandboxKinds = heartbeat.capabilities?.includes(LANDING_STEP_SANDBOX_KINDS_CAPABILITY) === true;
+  const waiting = await promotionsWaitingForHold(prisma);
   const tryClaimWork = (lane: ClaimLane) =>
     claimOne(prisma, heartbeat.runnerId, leaseOwner, taken, landsAutomatically,
-      progressProtocol, runsSandboxSteps, mountsSandboxSteps, lane, runsSandboxKinds)
+      progressProtocol, runsSandboxSteps, mountsSandboxSteps, lane, runsSandboxKinds, waiting)
       .catch((error) => {
         // A lost race against another runner's claim surfaces as the partial unique index. It is
         // the index doing its job, not an incident: the next beat looks again.
@@ -582,6 +585,32 @@ export async function dispatchIntegrationJobs(
 }
 
 /**
+ * The LAND_PROMOTION jobs that wait for a held branch (docs/design/parallel-landing-queue.md §3.12.2): every queued one,
+ * or the claimed one asked about. A hold that cannot be read holds nothing back.
+ */
+async function promotionsWaitingForHold(prisma: PrismaService, claimedJobId?: string): Promise<string[]> {
+  if (!landingHoldsInUse()) return [];
+  try {
+    const jobs = await prisma.$queryRaw<Array<{ id: string; ownerId: string; targetRef: string; repoUrl: string }>>(Prisma.sql`
+      SELECT j."id", j."owner_id" AS "ownerId", j."target_ref" AS "targetRef", cb."canonical_repo_url" AS "repoUrl"
+        FROM "project_integration_job" j
+        JOIN "project_codebase" cb ON cb."id" = j."codebase_id"
+       WHERE j."kind" = 'LAND_PROMOTION' AND j."cancel_requested_at" IS NULL
+         AND ${claimedJobId ? Prisma.sql`j."id" = ${claimedJobId}::uuid` : Prisma.sql`j."state" = 'QUEUED'`}
+         AND EXISTS (SELECT 1 FROM "landing_hold" hold
+                      WHERE hold."owner_id" = j."owner_id" AND hold."state" IN ('TAKING', 'HELD', 'DRAINING'))`);
+    const waiting: string[] = [];
+    for (const { id, ownerId, repoUrl, targetRef } of jobs) {
+      if (await mustWaitFor(prisma, { ownerId, repoUrl, branch: targetRef, kind: 'LAND_PROMOTION', id })) waiting.push(id);
+    }
+    return waiting;
+  } catch (error) {
+    logger.warn(`landing holds not read, so no LAND_PROMOTION waits: ${(error as Error)?.message ?? error}`);
+    return [];
+  }
+}
+
+/**
  * What a claim this process holds is handed out as, or null when it was ended here instead: right
  * after the claim statement committed (J-T2, J-T3), or again, for a claim the process has gone
  * silent on (J-T3a). The steps are the same either way, because handing a claim out again is its
@@ -599,6 +628,14 @@ async function handOut(
   openItems?: Pick<ProjectOpenItemService, 'deliverForItems'>,
   landing?: LandingHandOut & { again: boolean },
 ): Promise<IntegrationJobCommand | null> {
+  // Asked once more now that the claim is committed: a hold being taken looks for claims, so one of the two sees the other.
+  if (row.kind === 'LAND_PROMOTION' && landing && (await promotionsWaitingForHold(prisma, row.id)).length > 0) {
+    await releaseIntegrationJob(prisma, {
+      jobId: row.id, runnerId: landing.runnerId, body: { leaseOwner, claimGeneration: row.claimGeneration.toString() },
+    });
+    log.log(`integration job ${row.id} given back: its target branch is held`);
+    return null;
+  }
   // §2.9 LS1's compensation point: the claim is committed, so the subject's session row is owed
   // — at the latest before this command is handed out. Only a claimed subject can reach here; a
   // candidate superseded while QUEUED never does. A failure does not cost the runner its command
@@ -1034,6 +1071,8 @@ async function claimOne(
   lane: ClaimLane = 'ALL',
   /** The process declared LANDING_STEP_SANDBOX_KINDS_CAPABILITY: it may be handed a macOS or Windows one. */
   runsSandboxKinds = false,
+  /** The queued jobs that wait for a held branch (`promotionsWaitingForHold`). */
+  waiting: string[] = [],
 ): Promise<ClaimedRow | null> {
   const staleBefore = new Date(Date.now() - INTEGRATION_CLAIM_STALE_MS);
   const fastLaneKinds: string[] = [...FAST_LANE_INTEGRATION_JOB_KINDS];
@@ -1052,6 +1091,7 @@ async function claimOne(
          -- A member's own runner lands their work for the team, and other members' once it is open (added-runner.ts).
          AND ${runnerId}::uuid IN ${jobRunnersSql('c', 's')}
          AND NOT (c."serial_key" = ANY(${alreadyTaken}::text[]))
+         AND NOT (c."id" = ANY(${waiting}::uuid[]))
          -- J-T1a / §2.6 / §3.4: a job whose subject is work is not judged while that work can still
          -- move. The runner commits a worktree when it FINISHES the session (SR13), so a branch
          -- handed to the line during that session is a branch that carries nothing yet: a landing
@@ -2835,10 +2875,12 @@ export async function applyIntegrationJobResult(
       // Agent-First Landing §7.5: atomically transition LANDING -> PULL_REQUEST (releasing the J1
       // partial unique index while GitHub CI/reviews wait).
       if (job.kind === 'LAND_CANDIDATE' && job.landingId) {
-        await tx.projectLandingCandidate.updateMany({
+        const moved = await tx.projectLandingCandidate.updateManyAndReturn({
           where: { landingId: job.landingId, ownerId: job.ownerId, state: 'LANDING' },
           data: { state: 'PULL_REQUEST', pullRequestId },
+          select: { id: true },
         });
+        for (const candidate of moved) await followCandidateInTx(tx, candidate.id);
       }
       await appendCheckResultEvents(tx, { job, checks: checks.filter(isRunnerCheck), finishedAt: new Date() });
       // The claim is over (§4.6 X-E5): no runner holds the job now, so an item about its silence is answered.
@@ -3031,6 +3073,7 @@ export async function applyIntegrationJobResult(
             },
             select: { id: true },
           });
+          await followCandidateInTx(tx, candidate.id, now);
           mergedCandidateId = candidate.id;
         }
       }

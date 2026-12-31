@@ -605,7 +605,7 @@ test('Agent-First Landing P1d: all 16 project and landing readers reflect Projec
   assert.deepEqual(filtered.candidates, []);
   assert.deepEqual(filtered.landingPolicy, expectedPolicy);
   // The runner door (`GET /runner/projects/:id/landings`) answers the same for a session of the project.
-  const agent = await landings.listLandingsForAgent({ ownerId, projectId, sessionId: coordinatorSessionId });
+  const agent = await landings.listLandingsForAgent({ ownerId, projectId, sessionId: coordinatorSessionId, viewer: { ownerId, people: [ownerId] } });
   assert.deepEqual(agent.landingPolicy, expectedPolicy);
   assert.ok(agent.candidates.some((c) => c.id === candidateId));
 

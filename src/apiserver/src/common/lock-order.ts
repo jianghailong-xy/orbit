@@ -79,13 +79,16 @@ export const LOCK_ORDER = [
   {
     rank: 12,
     relation: 'account, account_member',
-    modes: 'FOR UPDATE (owner graph mutex, account closure, account purge) · FOR KEY SHARE (every owner FK: task, session) · FOR NO KEY UPDATE (a Drive quota; a user\'s name carried to their PERSONAL account) · FOR SHARE (one member\'s row, as a report of their sign-in on a team\'s runner is applied) · INSERT/DELETE (with the user)',
+    modes: 'FOR UPDATE (owner graph mutex, account closure, account purge) · FOR KEY SHARE (every owner FK: task, session) · FOR NO KEY UPDATE (a Drive quota; a change to its plan or the plan\'s renewal; a user\'s name carried to their PERSONAL account) · FOR SHARE (one member\'s row, as a report of their sign-in on a team\'s runner is applied) · INSERT/DELETE (with the user)',
     why:
       'The row every `owner_id` key checks (2344 to 2353; the user row before), so this is where an insert of an owned '
       + 'row waits for the graph mutex. Right after `user`, because the triggers 2342 put on `user` write a person\'s '
       + 'PERSONAL account from the statement that has just written the user row (10): made with the user, renamed with it, '
       + 'deleted with it. The one other writer, an administrator\'s Drive quota (AdminController.setDriveQuota), locks one '
-      + 'account row and then only appends an `activity` row, which waits on nothing. Before everything an account owns, so '
+      + 'account row and then only appends an `activity` row, which waits on nothing. `billing_account` and `billing_period` '
+      + '(2500) are written only under this lock (accounts/billing.service.ts), and by the purge, whose delete of the account '
+      + 'clears the first; `billing_entry` (2501) is appended under it too (accounts/billing-ledger.ts), and is a leaf: only the '
+      + 'purge, and the delete of an administrator who acted (ON DELETE SET NULL), write one again. Before everything an account owns, so '
       + 'the purge takes the row here and not when its user delete reaches it. A sign-in on a team\'s runner '
       + '(runners/team-logins.ts#reportTeamSignIn) takes its member\'s row FOR SHARE first, then the runner, then writes the '
       + '`runner_login` row, and a member who leaves writes that row after their own (#signOutLeaver), so one waits for the '
@@ -222,7 +225,7 @@ export const LOCK_ORDER = [
   },
   {
     rank: 60,
-    relation: 'task_dependency, task_comment, task_progress, task_completion_evidence, task_completion_evidence_idempotency, task_evidence_decision, task_acceptance_round, conversation_turn, background_job_wake, session_wakeup_loop, session_scheduled_wakeup, session_request, session_message_charge, run_event, attachment, project_event, project_handoff_approval, project_coordinator_wake, project_blocker, project_convergence_decision, project_standard_set_confirmation, project_open_item, project_open_item_delivery, project_integration_job, project_integration_job_log, project_integration_job_event, project_landing, project_landing_policy, project_landing_candidate, project_landing_candidate_ref_cleanup, project_landing_plan, project_landing_plan_step, project_promotion, project_promotion_request, project_task_status_count, project_rollup_candidate, project_fuse_episode, project_fuse_held_action, github_pull_request',
+    relation: 'task_dependency, task_comment, task_progress, task_completion_evidence, task_completion_evidence_idempotency, task_evidence_decision, task_acceptance_round, conversation_turn, background_job_wake, session_wakeup_loop, session_scheduled_wakeup, session_request, session_message_charge, run_event, attachment, project_event, project_handoff_approval, project_coordinator_wake, project_blocker, project_convergence_decision, project_standard_set_confirmation, project_open_item, project_open_item_delivery, project_integration_job, project_integration_job_log, project_integration_job_event, project_landing, project_landing_policy, project_landing_candidate, project_landing_candidate_ref_cleanup, project_landing_plan, project_landing_plan_step, project_promotion, project_promotion_request, project_task_status_count, project_rollup_candidate, project_fuse_episode, project_fuse_held_action, github_pull_request, landing_hold',
     modes: 'INSERT/UPDATE/DELETE · on `project_integration_job` also FOR UPDATE SKIP LOCKED (the claim, one job), FOR NO KEY UPDATE (the progress, release, output and fast-carry gates) and FOR SHARE SKIP LOCKED (the X-E5 insert) · on `project_landing_candidate` also FOR UPDATE (one candidate) and FOR UPDATE SKIP LOCKED (the landing queue, its head) · on `project_promotion` also FOR KEY SHARE SKIP LOCKED (the X-E5 tick\'s hold)',
     why:
       'Child rows whose FK parents are already held by this point, so they add no wait edge of their '
@@ -267,6 +270,11 @@ export const LOCK_ORDER = [
       + 'projects cannot take the same pair in opposite orders. No other taker exists: the detail '
       + 'read only SELECTs it, and the UPDATE branch nets inserted against deleted, so a statement '
       + 'that moves no task between projects reaches this table not at all. '
+      + '`landing_hold` (2522) is locked FOR UPDATE after its landing candidate and that candidate\'s jobs '
+      + 'and pull request (docs/design/parallel-landing-queue.md §3.12.2), or alone; whoever holds one '
+      + 'never locks a session (30): a merge that queues behind one, or is sent on its turn, has its session '
+      + 'row first, a pull request that waits its own row, and a push the owner insists on its request row. Starting one, and letting a landing into the branch, takes a transaction advisory lock per '
+      + 'account, repository and branch before any row. '
       + '`project_rollup_candidate` (0441) is reached from that same Task write (50), and from an edge '
       + 'DELETE or UPDATE (60), by four statement triggers that only ever INSERT new rows into it. It has '
       + 'no unique key and no foreign key, so an append takes no lock another transaction can hold and '

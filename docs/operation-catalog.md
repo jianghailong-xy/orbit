@@ -1,7 +1,7 @@
 # Orbit operation catalogue v1.15.0
 
 > Generated from `src/runner-go/operation_catalog.go` — do not edit by hand.
-> Content hash: `2c6e0eb6c129c81369618745dd302b1f9f8a196840ccdaeb1cd61a0858f1f3a4`.
+> Content hash: `6d5712d18800ac4d3e92137e906c1c266b02e2b026a820c6de3edd2b09fbcce0`.
 
 Every operation an Orbit agent can call is declared once in the operation catalogue. This table is that catalogue rendered for a person: `orbit capabilities --json` and the MCP `tools/list` payload are its two machine surfaces, and the leaf `--help` texts are held to it by tests. `MCP` and `CLI` say how each surface reaches the operation — `always`, an `orchestration` grant, an engine `permission_prompt` bridge, `session`-only, `headless`-only, or a `watch_switch`/`wiki_switch` — and `absent` when that surface deliberately has no door. Gates that must hold together are joined with `+` (for example `orchestration+watch_switch`). `Idempotency` is `read` (safe to repeat), `caller_key` (retry with the same key), `server_key` (a redelivered turn deduplicates) or `none` (re-read before retrying). `Plan` is what a session in Plan mode gets: the call `runs`, is `refused` with what to do instead, or its `own_gate` decides; the per-engine matrix is docs/permission-matrix.md.
 
@@ -14,7 +14,7 @@ Every operation an Orbit agent can call is declared once in the operation catalo
 | `task-create` | R1.1 | `task_list`? → `task_create` → `task_get`? | Record one piece of work the user wants kept, followed up or done later. |
 | `task-batch` | R1.2 | `task_create_batch`? → `task_create_batch` → `task_list`? | Keep a plan that is already worked out: several tasks with their order and parts, in one call. |
 | `project-create` | R1.3 | `project_create` → `task_create_batch`? | Record a whole body of work with its own goal and acceptance, coordinated from this conversation. |
-| `landing` | — | `project_get` → `project_request_start`? → `landing_policy_propose_change`? → `landing_submit_candidate`? → `project_landing_get`? | Verify and land a project's finished work by its landing policy (Agent-First Landing). |
+| `landing` | — | `project_get` → `project_request_start`? → `landing_policy_propose_change`? → `landing_submit_candidate`? → `landing_hold_request`? → `project_landing_get`? | Verify and land a project's finished work by its landing policy (Agent-First Landing). |
 | `task-start` | R1.4, R1.5 | `task_start` → `task_create`? → `task_await`? | Run work now: recorded work on its assignee, or new work created and started on one card. |
 | `task-schedule` | R1.6 | `task_create` → `task_update`? | Have the server start work once, at a set time. |
 | `delegate` | R1.7 | `session_create` → `session_await`? | Hand work that should run now to another agent as its own conversation. |
@@ -72,6 +72,8 @@ Every operation an Orbit agent can call is declared once in the operation catalo
 | `integration_request_promotion` | project | medium | yes | none | no | none | refused | always | session — `orbit project request-promotion` | Request promotion of an unsealed project's integration branch without creating an owner approval card. |
 | `integration_retry` | project | medium | yes | none | no | none | refused | always | absent | Retry a failed landing as the project's coordinator. |
 | `integration_skip_merge_check` | project | high | yes | card (`orbit_integration_skip_merge_check`) | no | none | refused | always | always — `orbit project skip-merge-check` | Skip a merge check for one landing. |
+| `landing_hold_release` | project | medium | yes | none | no | none | refused | always | session — `orbit project landing-hold-release` | End a hold of your own project early, so other merges go through again. |
+| `landing_hold_request` | project | high | yes | owner | no | none | refused | always | session — `orbit project landing-hold-request` | Ask the owner to hold the target branch while one landing is checked and lands. |
 | `landing_policy_propose_change` | project | high | yes | owner | no | none | refused | always | session — `orbit project landing-propose` | Propose a change to a project's sealed landing policy for owner confirmation. |
 | `landing_submit_candidate` | project | medium | yes | none | no | none | refused | always | session — `orbit project landing-submit` | Submit completed tasks or commits as a landing candidate for policy-gated verification. |
 | `login` | account | medium | yes | none | no | none | refused | absent | headless — `orbit login` | Sign this machine in to an Orbit account. |
@@ -93,7 +95,7 @@ Every operation an Orbit agent can call is declared once in the operation catalo
 | `project_ensure_coordinator` | project | high | yes | none | no | none | refused | orchestration | orchestration — `orbit project ensure-coordinator` | Open a project's coordinator conversation when the standing one cannot be reached. |
 | `project_get` | project | low | no | none | no | read | runs | always | always — `orbit project get` | Read a project's goal, acceptance criteria, status and integration. |
 | `project_integration_get` | project | low | no | none | no | read | runs | always | always — `orbit project integration` | Read a project's landing and merge-check integration settings. |
-| `project_landing_get` | project | low | no | none | no | read | runs | always | always — `orbit project landings` | Read a project's landing candidates, inspection plans, step liveness, and receipts. |
+| `project_landing_get` | project | low | no | none | no | read | runs | always | always — `orbit project landings` | Read a project's landing candidates, inspection plans, step liveness, holds, and receipts. |
 | `project_landing_policy_get` | project | low | no | none | no | read | runs | absent | always — `orbit project landing-policy` | Read the landing policy a project's work is verified and landed by. |
 | `project_merge_evidence` | merge_receipt | medium | yes | none | no | none | refused | always | always — `orbit project merge-evidence` | Record what a target branch was observed to contain, as a project's merge evidence. |
 | `project_request_done` | project | high | yes | owner | no | none | refused | always | session — `orbit project request-done` | Ask the account owner to settle a project as done. |
@@ -157,6 +159,7 @@ Every operation an Orbit agent can call is declared once in the operation catalo
 | `session_interrupt` | session | medium | yes | none | no | caller_key | refused | orchestration | orchestration — `orbit session interrupt` | Interrupt a session's turn. |
 | `session_list` | session | low | no | none | no | read | runs | orchestration | orchestration — `orbit session list` | See the sessions this agent may read. |
 | `session_merge` | session | high | yes | none | no | none | refused | orchestration | orchestration — `orbit session merge` | Merge a session's branch into its target. |
+| `session_merge_cancel` | session | medium | yes | none | no | none | refused | orchestration | orchestration — `orbit session merge-cancel` | Take a merge that waits behind a hold out of the line. |
 | `session_move` | session | medium | yes | none | no | none | refused | orchestration | orchestration — `orbit session move` | File a session in a folder, or move it to another workspace. |
 | `session_reply` | session | medium | yes | none | no | caller_key | refused | orchestration | orchestration — `orbit session reply` | Answer a request this session was sent. |
 | `session_search` | session | low | no | none | no | read | runs | orchestration | orchestration — `orbit session search` | Search sessions by their text. |

@@ -665,6 +665,11 @@ func sandboxQueuedLine(action string, data interface{}) string {
 		return ""
 	}
 	id, _ := view["id"].(string)
+	// Held for a reason that is not room: the server's sentence says it.
+	if hold, _ := view["hold"].(string); hold != "" {
+		message, _ := view["message"].(string)
+		return fmt.Sprintf("%s `orbit sandbox stop %s` stops waiting.", message, id)
+	}
 	return fmt.Sprintf("Sandbox %s is queued (position %d): Orbit Cloud has no room for it right now. It starts when room frees; "+
 		"`orbit sandbox list` shows when it is RUNNING, and `orbit sandbox stop %s` stops waiting.", id, position, id)
 }

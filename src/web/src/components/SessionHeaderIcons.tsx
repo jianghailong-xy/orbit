@@ -72,6 +72,26 @@ export function HeaderHistoryIcon() {
   );
 }
 
+/** A conversation, before its title in the assistant's list of past ones (docs/mocks/assistant-history 02). */
+export function ConversationIcon() {
+  return (
+    <svg
+      width="1em"
+      height="1em"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.25"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M4.4 2.4h7.2A2.4 2.4 0 0 1 14 4.8v4.4a2.4 2.4 0 0 1-2.4 2.4h-4L4.6 14v-2.4h-.2A2.4 2.4 0 0 1 2 9.2V4.8a2.4 2.4 0 0 1 2.4-2.4Z" />
+    </svg>
+  );
+}
+
 export function HeaderCloseIcon() {
   return (
     <svg

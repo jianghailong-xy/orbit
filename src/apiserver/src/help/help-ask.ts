@@ -93,12 +93,12 @@ const CONVERSATION_SELECT = {
 
 type ConversationRow = Prisma.HelpAskConversationGetPayload<{ select: typeof CONVERSATION_SELECT }>;
 
-function messagesOf(value: Prisma.JsonValue): HelpAskMessage[] {
+export function messagesOf(value: Prisma.JsonValue): HelpAskMessage[] {
   return Array.isArray(value) ? (value as unknown as HelpAskMessage[]) : [];
 }
 
 /** Where an Ask stands, with a working one the process stopped waiting on read as failed. */
-function statusOf(row: Pick<ConversationRow, 'status' | 'updatedAt'>, now: number): HelpAskStatus {
+export function statusOf(row: Pick<ConversationRow, 'status' | 'updatedAt'>, now: number): HelpAskStatus {
   if (row.status === 'working' && now - row.updatedAt.getTime() > HELP_ASK_STALE_MS) return 'failed';
   return row.status as HelpAskStatus;
 }
@@ -332,6 +332,7 @@ export class HelpAsk {
       checks: (await this.probes?.list(row.id)) ?? [],
       actions: (await this.actions?.list(row.id)) ?? [],
       feedback: (await this.feedback?.list(ownerId, row.id, messages)) ?? [],
+      replies: (await this.feedback?.listReplies(ownerId, messages)) ?? [],
     };
   }
 
@@ -391,22 +392,25 @@ export class HelpAsk {
         .articles.map((meta) => this.library.article(meta.slug, admin, language))
         .filter((a): a is NonNullable<typeof a> => a !== null);
       const ask = { ownerId: viewerFrom(account).ownerId, requestedById: ownerId };
-      const [machines, sessions, tasks, quota, checks] = await Promise.all([
+      // The question being answered says whether its answer may carry a card (Q3: never for an access token).
+      const asked = messagesOf(row.messages).filter((m) => m.role === 'user').pop();
+      const cards = !asked?.noCards;
+      const [machines, sessions, tasks, quota, checks, feedback] = await Promise.all([
         readMachines(this.prisma, ask),
         readSessions(this.prisma, account),
         readTasks(this.prisma, account),
         readQuota(this.prisma, ask),
         this.probes?.sent(id) ?? [],
+        // Not for an access token or a session: one that may only ask may not read these cards.
+        cards ? this.feedback?.reported(ownerId) : undefined,
       ]);
-      // The question being answered says whether its answer may carry a card (Q3: never for an access token).
-      const asked = messagesOf(row.messages).filter((m) => m.role === 'user').pop();
-      const cards = !asked?.noCards;
       // The settings are the person's own account's: asked in a team, there is none a card could change.
       const settings = ask.ownerId === ownerId
         ? settingsView((user?.preferences ?? {}) as Record<string, unknown>).map(({ key, title, value }) => ({ key, title, value }))
         : [];
       const earlier = messagesOf(row.messages);
       const offered = cards ? (await this.feedback?.list(ownerId, id, earlier)) ?? [] : [];
+      const replies = cards ? (await this.feedback?.listReplies(ownerId, earlier)) ?? [] : [];
       const receiver = cards && !!this.feedback && (await helpAdminFor(this.prisma, ownerId)) !== null;
       const answered = await askDeepSeek({
         library: helpAskLibraryPrompt(articles, language),
@@ -415,8 +419,10 @@ export class HelpAsk {
           page: readPageOrNull(row.page),
           now: new Date(),
           checks,
+          feedback,
           ...(cards ? { proposals: proposalRules(settings, {
             feedback: offered.map(({ feedback, title, state }) => ({ feedback, title, sent: state === 'sent' })),
+            replies: replies.map(({ note, state }) => ({ note, sent: state === 'sent' })),
             receiver,
             // After this answer, a question is taken while appendQuestion finds room for it and its own answer.
             questionsLeft: Math.max(0, Math.floor((HELP_ASK_MAX_MESSAGES - 1 - earlier.length) / 2)),
@@ -427,13 +433,16 @@ export class HelpAsk {
         language,
       }, process.env, draft.write);
       // A proposal line is taken out of every answer; it becomes a card only where cards are allowed.
-      const { text: said, proposal, brokenFeedback } = splitProposal(answered);
+      const { text: said, proposal, brokenFeedback, brokenReply } = splitProposal(answered);
       // A card offered beside the question it still needs answered waits for the answer.
       const early = !!proposal && feedbackTooEarly(proposal, said, earlier.filter((m) => m.role === 'assistant').map((m) => m.text));
       const card = cards && proposal && !early ? await this.cardFor(ownerId, id, proposal, language, account) : null;
       // The person answered questions for a report: one that could not be drafted says so.
       const lost = cards && !card && !early && (brokenFeedback || proposal?.kind === 'send-feedback');
-      const text = lost ? `${said}\n\n${uiTranslator(language).t('server.helpAskFeedbackDraftFailed')}`.trim() : said;
+      const lostReply = cards && !card && (brokenReply || proposal?.kind === 'reply-feedback');
+      const text = lost || lostReply
+        ? `${said}\n\n${uiTranslator(language).t(lostReply ? 'server.helpAskReplyDraftFailed' : 'server.helpAskFeedbackDraftFailed')}`.trim()
+        : said;
       reply = { role: 'assistant', text, classifiedContext: true, at: new Date().toISOString(), ...(card ? { card } : {}) };
     } catch (error) {
       if (!(error instanceof HelpAskAnswerFailed)) this.logger.error(`Ask ${id}: ${(error as Error).message}`);
@@ -505,6 +514,7 @@ export class HelpAsk {
         return offer ? { kind: 'check-machine', offer } : null;
       }
       if (proposal.kind === 'send-feedback') return (await this.feedback?.offer(ownerId, proposal.fields, language)) ?? null;
+      if (proposal.kind === 'reply-feedback') return (await this.feedback?.offerReply(ownerId, proposal.fields)) ?? null;
       return (await this.actions?.propose(ownerId, askId, proposal, account)) ?? null;
     } catch (error) {
       this.logger.warn(`a ${proposal.kind} proposal made no card: ${(error as Error).message}`);

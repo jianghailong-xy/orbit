@@ -13,13 +13,15 @@ import type {
   PrismaClient,
 } from '@prisma/client';
 
+import { limitOf, limitRefusal, PLAN_LIMIT } from '../accounts/billing-limits';
+import { billingEnabled, billingLimitsEnforced } from '../accounts/billing-switch';
 import { KubeApiError, sandboxPodState, type KubeEvent, type KubeExec, type KubeObjectMeta, type PersistentVolumeClaim, type Pod, type SandboxKubeClient } from './kube-client';
 import { MacChannelError, MacChannelUnreachable, macMachineName } from './mac-channel-client';
 import { MAC_CONTAINER, MAC_RESET_ANNOTATION, macHasNoRoom, MacHosts } from './mac-sandbox-hosts';
 import { MACOS_DISABLED, MACOS_LOCKED, type MacReadiness } from './mac-sandbox-readiness';
 import { MACOS_DEFAULT_PROFILE, macosProfiles, macosSandboxSize, type MacosImage } from './macos-sandbox-profile';
 import type { ManagedRunnerProfile, ManagedRunnerSandboxProfile } from './managed-runner-profile';
-import { sandboxSizes } from './sandbox-sizes';
+import { coresText, sandboxSizes } from './sandbox-sizes';
 import {
   createSandbox,
   inSandboxAccount,
@@ -27,6 +29,7 @@ import {
   isEphemeralSandbox,
   isSandboxUnkept,
   lockSandboxAccount,
+  recycleAtKeptLimit,
   releaseSandboxCompute,
   releaseSandboxDisk,
   sandboxAllowanceHold,
@@ -54,6 +57,7 @@ import { closeSandboxRun, openSandboxRun, recordSandboxEvent, wokenByOwner } fro
 import { supervisorMounts, type SupervisorMount } from './sandbox-mount-records';
 import { previewMountWake, type PreviewMountPlace } from './preview-mounts';
 import { SandboxPreviews } from './sandbox-preview';
+import { LIVE_ROUTE, SESSION_END_SELECT, sessionStopsSandbox } from './sandbox-session-end';
 import { deadlineOf, sandboxDeadlines, seedingDeadlineAfterProgress, spokenDuration, type SandboxDeadlines } from './sandbox-deadlines';
 import {
   parseImageReference,
@@ -204,6 +208,8 @@ const DELIBERATE_STOP_REASONS: ReadonlySet<ManagedSandboxStopReason> = new Set([
   'ACCOUNT_DISABLED',
   'SWITCHED_OFF',
   'TURNED_OFF_IN_SETTINGS',
+  'PLAN_LIMIT',
+  'PLAN_NOT_STARTED',
 ]);
 /** With a run Pod a stop ends. */
 const WITH_RUN_POD: readonly ManagedSandboxState[] = ['RUNNING', 'SEEDING', 'WAKING'];
@@ -292,7 +298,9 @@ export type SandboxEvent = 'RUNNING' | 'FAILED' | 'OUT_OF_MEMORY' | 'NO_CAPACITY
  * ahead; SESSION_ENDED and ACCOUNT_DISABLED leave no one to tell): each is told to the session as a STOPPED event.
  * OUT_OF_MEMORY has its own event and words.
  */
-export const UNREQUESTED_STOPS: readonly ManagedSandboxStopReason[] = ['LOST', 'NETWORK_UNCONFINED', 'SWITCHED_OFF'];
+export const UNREQUESTED_STOPS: readonly ManagedSandboxStopReason[] = [
+  'LOST', 'NETWORK_UNCONFINED', 'SWITCHED_OFF', 'PLAN_LIMIT', 'PLAN_NOT_STARTED',
+];
 
 /** What one queue pass did (§16.3): for the log, and what the specs read. */
 export interface SandboxQueuePass {
@@ -719,6 +727,10 @@ export class SandboxLifecycle {
           latest: latest.toISOString(),
         });
       }
+      const limit = billingEnabled() ? await limitOf(tx, {
+        accountId, asked: 'MORE_TIME', cpu: found.cpu, sandboxId: found.id, runActorId: found.runActorId, at: this.now(),
+      }) : null;
+      if (limit) throw limitRefusal(limit, 'This sandbox got no more time', `It still stops at ${found.stopsAt.toISOString()}.`);
       await this.move(tx, found, { stopsAt, ttlMinutes: found.ttlMinutes + minutes });
       return tx.managedSandbox.findFirstOrThrow({ where: { id: found.id } });
     });
@@ -1503,6 +1515,7 @@ export class SandboxLifecycle {
         deploymentId: this.deploymentId,
         state: 'QUEUED',
         queuedFrom: 'PROVISIONING',
+        ...(billingEnabled() ? { allowanceHold: null } : {}),
         OR: [{ requestedAt: { lt: asking.requestedAt } }, { requestedAt: asking.requestedAt, id: { lt: asking.id } }],
       },
       select: { diskGiB: true },
@@ -1753,14 +1766,13 @@ export class SandboxLifecycle {
   }
 
   /**
-   * A queued request that cannot fit ends without running (§16.4); since S35 nothing else ends one for its wait. As
-   * before the queue, a create is FAILED with SANDBOX_NO_CAPACITY, its reservation released and its volume deleted
-   * next; a wake is STOPPED with NO_CAPACITY, its volume kept and a purge date 30 days on.
+   * A queued request that cannot fit, in the cluster or in its account's plan, ends without running (§16.4); since S35
+   * nothing else ends one for its wait. As before the queue, a create is FAILED with SANDBOX_NO_CAPACITY, its reservation
+   * released and its volume deleted next; a wake is STOPPED with NO_CAPACITY, its volume kept and a purge date 30 days on.
    */
-  private async endQueued(row: ManagedSandbox): Promise<void> {
+  private async endQueued(row: ManagedSandbox, failure = SANDBOX_CANNOT_FIT_FAILURE): Promise<void> {
     const now = this.now();
     const outcome = 'CANNOT_FIT';
-    const failure = SANDBOX_CANNOT_FIT_FAILURE;
     if (row.queuedFrom !== 'WAKING') {
       const failed = await inSandboxAccount(this.prisma, row.accountId, (tx) => this.failIn(tx, row, failure, now, outcome));
       if (!failed) return;
@@ -1870,6 +1882,7 @@ export class SandboxLifecycle {
               select: { id: true },
             })).map(({ id }) => id),
       );
+      const billed = billingEnabled();
       // The skip (§16.2): what was not given room in this pass, by the kind of room it waits for.
       const waiting: Record<SandboxRoom | 'kvm', SandboxAsk[]> = { compute: [], volume: [], kvm: [] };
       let macsFull = false;
@@ -1879,9 +1892,15 @@ export class SandboxLifecycle {
         return macsConsoleLocked;
       };
       for (const row of [...queued.filter(({ kind }) => kind !== 'MACOS'), ...queued.filter(({ kind }) => kind === 'MACOS')]) {
-        if (row.allowanceHold !== null || teamAccounts.has(row.accountId)) {
+        if (row.allowanceHold !== null || teamAccounts.has(row.accountId) || (billed && billingLimitsEnforced())) {
           if (!(await this.renewPassLease())) break;
-          if (await this.heldByAllowanceInQueue(row)) {
+          const held = billed
+            ? await this.heldByPlanInQueue(row).catch((error: Error) => {
+              this.log.error(`sandbox ${row.id}: its account's allowance could not be read and is on the next pass: ${error.message}`);
+              return true;
+            })
+            : await this.heldByAllowanceInQueue(row);
+          if (held) {
             pass.tried.push(row.id);
             continue;
           }
@@ -1981,6 +2000,41 @@ export class SandboxLifecycle {
       }
       return false;
     });
+  }
+
+  /**
+   * The same with billing on, against its account's plan and its member's cap (billing-limits.ts). A create that took no volume
+   * yet recycles for it once it is let go, as it would have at the call. One held for a session that has ended is stopped, never
+   * let go, and one whose hold is new or another is told to its session.
+   */
+  private async heldByPlanInQueue(row: ManagedSandbox): Promise<boolean> {
+    const at = this.now();
+    const checked = await inSandboxAccount(this.prisma, row.accountId, async (tx) => {
+      const fresh = await tx.managedSandbox.findFirst({
+        where: { id: row.id, state: 'QUEUED' }, include: { routes: LIVE_ROUTE, runsForSession: { select: SESSION_END_SELECT } },
+      });
+      if (!fresh) return { held: false };
+      const { accountId, runActorId, allowanceHold: before } = fresh;
+      if (before !== null && sessionStopsSandbox(fresh)) return { held: true, sessionEnded: true };
+      // While limits are only recorded, this request's record was written when it was asked for, unless it was held then.
+      const limit = await limitOf(tx, { accountId, asked: fresh.kind, cpu: fresh.cpu, sandboxId: fresh.id, runActorId, at }, before === null);
+      if (limit?.reason === 'OVER_PLAN') return { held: true, tooLarge: limit };
+      if (limit) {
+        if (before !== limit.reason || fresh.queueCause !== 'QUOTA') {
+          await this.move(tx, fresh, { allowanceHold: limit.reason, queueCause: 'QUOTA', queueEmptyRefusedAt: null });
+        }
+        return { held: true, tell: before !== limit.reason };
+      }
+      if (before === null) return { held: false };
+      const recycled = fresh.queuedFrom === 'RESOLVING' ? await recycleAtKeptLimit(tx, fresh, this.keptLimit, at) : null;
+      await this.move(tx, fresh, { allowanceHold: null });
+      return { held: false, recycled };
+    });
+    if (checked.sessionEnded) await this.stop(row.accountId, row.id, 'SESSION_ENDED');
+    if (checked.tooLarge) await this.endQueued(row, limitRefusal(checked.tooLarge, `${PLAN_LIMIT}: a sandbox of ${coresText(row.cpu)} cannot start here`).message);
+    if (checked.tell) await this.tell(row.id, 'QUEUED');
+    if (checked.recycled) await this.dropRecycled(checked.recycled);
+    return checked.held;
   }
 
   /**

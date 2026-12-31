@@ -32,7 +32,7 @@ import io.orbitd.android.core.cards.*
 
 /**
  * The record an answered revision of a task's evidence leaves where the decision was made (iOS `EvidenceDecisionReceiptCard`):
- * blue like the evidence card it replaces, compact (three lines when folded, its note hidden until asked), and offering the
+ * blue like the evidence card it replaces, compact (its note hidden until asked), and offering the
  * version's files only when it cites any.
  */
 @Composable
@@ -58,8 +58,10 @@ internal fun EvidenceReceiptCard(card: InteractionCard) {
                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        // Whole, as on web and iOS: tasks filed in a row can differ only in their last words, and cut to one line their
+        // records read as one card drawn again.
         Text(decided.text("title").orEmpty(), Modifier.fillMaxWidth().testTag("${card.key}:title"),
-            style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            style = MaterialTheme.typography.bodySmall)
         Text(words.receiptLine(decided), Modifier.fillMaxWidth().testTag("${card.key}:line"),
             style = MaterialTheme.typography.bodySmall, color = secondary)
         if (note != null) {

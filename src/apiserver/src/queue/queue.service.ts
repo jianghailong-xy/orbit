@@ -134,6 +134,8 @@ import { branchName } from '../projects/project-criterion-landing';
 import { codelessClaimFields } from '../sessions/codeless-checkout';
 import { sessionHandoffSeedOf } from '../sessions/session-move';
 import { managedRunnerInstanceClaimable, type ManagedRunnerInstance } from '../managed-runners/managed-runner-instance';
+import { billingEnabled, billingLimitsEnforced } from '../accounts/billing-switch';
+import { ownerPlanNotStarted } from '../managed-runners/managed-runner-eligibility';
 import { MANAGED_RUNNER_GATE, type ManagedRunnerGate } from '../managed-runners/managed-runner-gate';
 import { browserClaimFields, MANAGED_RUNNER_BROWSER_GATE, type ManagedRunnerBrowserGate } from '../managed-runners/managed-runner-browser-gate';
 import { WHOSE_MACHINE } from '../managed-runners/team-machines';
@@ -458,14 +460,17 @@ export class QueueService {
   private async managedInstanceClaimable(tx: Prisma.TransactionClient, instance: ManagedRunnerInstance): Promise<boolean> {
     const [mapping] = await tx.$queryRaw<Array<{
       id: string;
+      ownerId: string;
       generation: number;
       podUid: string | null;
       managementState: ManagedRunnerManagementState;
-    }>>`SELECT id::text AS id, generation, pod_uid AS "podUid", management_state::text AS "managementState"
+    }>>`SELECT id::text AS id, owner_id::text AS "ownerId", generation, pod_uid AS "podUid", management_state::text AS "managementState"
         FROM managed_runner WHERE id = ${instance.mappingId}::uuid FOR SHARE`;
     // The switch decides only whether a drain holds claims back; a service built without the gate
     // (specs that construct it by hand) holds them back, as before management could be off.
-    return managedRunnerInstanceClaimable(mapping ?? null, instance, this.managedGate?.enabled ?? true);
+    if (!managedRunnerInstanceClaimable(mapping ?? null, instance, this.managedGate?.enabled ?? true)) return false;
+    if (mapping && billingEnabled() && billingLimitsEnforced() && await ownerPlanNotStarted(tx, mapping.ownerId)) return false;
+    return true;
   }
 
   private async trySessionClaim(

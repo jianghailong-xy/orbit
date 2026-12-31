@@ -11,6 +11,7 @@ import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { hiddenFromAll } from '../auth/work-visibility';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
+import { readHeldBranches } from '../projects/landing-hold-line';
 import { legacySessionStatusSql } from '../sessions/session-legacy-words';
 import { sessionTurnStateSql } from '../sessions/session-turn-state';
 import {
@@ -690,7 +691,7 @@ async function readTargets(tx: Prisma.TransactionClient, watchId: string): Promi
  * and `running_bg_job_activity`, which the runner's job reports keep; nothing a job printed is read.
  * SESSION_QUIESCENT also reads the work running outside a turn (`engine_turn_active`, `running_subagents`)
  * and what is armed to wake the session (`retry_at`, its RESUME_SESSION watches, its pending wake-ups), in
- * the SQL forms of common/session-working.ts.
+ * the SQL forms of common/session-working.ts. A hold is read with whether anything holds its branch.
  */
 async function readFacts(tx: Prisma.TransactionClient, targets: readonly TargetRow[]): Promise<Map<string, OwnedFact>> {
   const ids = (kind: WatchTargetKind) =>
@@ -752,6 +753,9 @@ async function readFacts(tx: Prisma.TransactionClient, targets: readonly TargetR
     for (const { id, runningBgJobs, runningBgJobActivity, ...session } of sessions) {
       facts.set(`SESSION:${id}`, { ...session, kind: 'SESSION', jobs: sessionJobsOf(runningBgJobs, runningBgJobActivity) });
     }
+  }
+  for (const hold of await readHeldBranches(tx, ids('LANDING_HOLD'))) {
+    facts.set(`LANDING_HOLD:${hold.id}`, { kind: 'LANDING_HOLD', ownerId: hold.ownerId, status: hold.state, branchHeld: hold.branchHeld });
   }
   return facts;
 }

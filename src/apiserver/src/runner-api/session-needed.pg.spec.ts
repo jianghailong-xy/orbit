@@ -142,6 +142,7 @@ test('the reclaim reads by need and by id', { skip, concurrency: 1, timeout: 600
   needed.set('an approval card whose reader is in the process', pendingCard);
   needed.set('an end or cancel to honour', await session(mine, 'end requested', { cancelRequestedAt: new Date() }));
   needed.set('a Merge on an open session', await session(mine, 'merge pending', { mergeStatus: 'pending' }));
+  needed.set('a Merge waiting for a held branch', await session(mine, 'merge waiting', { mergeHeldAt: new Date() }));
   needed.set('a Commit on an open session', await session(mine, 'commit pending', { commitStatus: 'pending' }));
   needed.set('an import not finished', await session(mine, 'import', { importSourceCwd: '/tmp/imported', turnState: 'IN_FLIGHT' }));
   const importParked = await session(mine, 'import parked', { importSourceCwd: '/tmp/imported' });

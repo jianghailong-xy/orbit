@@ -322,14 +322,14 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 	view := map[string]interface{}{
 		"id":            str,
 		"purpose":       map[string]interface{}{"type": []string{"string", "null"}, "description": "What the sandbox is for, as whoever created it said; null on one made before create asked."},
-		"state":         map[string]interface{}{"type": "string", "description": "RESOLVING, PROVISIONING, UNPACKING, STARTING, SEEDING, RUNNING, STOPPING, STOPPED, WAKING, QUEUED, CANCELLED, FAILED or PURGED. QUEUED: Orbit Cloud has no room for it yet. CANCELLED: stopped on purpose before its first run; nothing is kept and it cannot be woken."},
+		"state":         map[string]interface{}{"type": "string", "description": "RESOLVING, PROVISIONING, UNPACKING, STARTING, SEEDING, RUNNING, STOPPING, STOPPED, WAKING, QUEUED, CANCELLED, FAILED or PURGED. QUEUED: Orbit Cloud has no room for it yet, or `message` says what else holds it. CANCELLED: stopped on purpose before its first run; nothing is kept and it cannot be woken."},
 		"stopsAt":       map[string]interface{}{"type": []string{"string", "null"}, "description": "When this run stops by its TTL."},
 		"purgeAt":       map[string]interface{}{"type": []string{"string", "null"}, "description": "When a stopped sandbox's storage is deleted."},
 		"failure":       map[string]interface{}{"type": []string{"string", "null"}},
 		"seedFailure":   map[string]interface{}{"type": []string{"string", "null"}, "description": "Why seeding the checkout failed; the sandbox still runs and you can copy files in."},
 		"queuePosition": map[string]interface{}{"type": []string{"integer", "null"}, "description": "A queued sandbox's place in the order of asking; a smaller request behind it may still start first."},
 		"queuedAt":      map[string]interface{}{"type": []string{"string", "null"}, "description": "When a queued sandbox joined the queue. It waits until room frees unless it is stopped."},
-		"message":       map[string]interface{}{"type": "string", "description": "On a create or a wake queued at the call, that it is queued and its position; on a stop of one that had not run yet, that it was cancelled with nothing kept."},
+		"message":       map[string]interface{}{"type": "string", "description": "On a create or a wake queued at the call, that it is queued and its position; while a team's plan has not started, that this is what holds it; on a stop of one that had not run yet, that it was cancelled with nothing kept."},
 	}
 	previewObj := obj(map[string]interface{}{
 		"id":                    str,

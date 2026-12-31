@@ -243,7 +243,8 @@ final class WatchWakeCopyParityTests: XCTestCase {
         let closing = try capture(web, "function lineStatus\\((.*?)\\n\\}", "lineStatus", Self.webWakeCard)
 
         // Several: counted in the noun the Watching strip counts in.
-        XCTAssertTrue(name.contains("kinds.size !== 1 ? 'projects.watchNounTarget' : kinds.has('TASK') ? "
+        XCTAssertTrue(name.contains("kinds.size !== 1 ? 'projects.watchNounTarget' : kinds.has('LANDING_HOLD') ? "
+                                        + "'projects.watchNounLandingHold' : kinds.has('TASK') ? "
                                         + "'projects.watchNounTask' : 'projects.watchNounSession'"),
                       "the noun several targets are counted in drifted from \(Self.webWakeCard)")
         XCTAssertTrue(name.contains("t('projects.watchTargetCount', { count: String(changed.length), noun })"),
@@ -252,6 +253,8 @@ final class WatchWakeCopyParityTests: XCTestCase {
         XCTAssertEqual(WatchWakeCard.lineName(three), "3 tasks")
         XCTAssertEqual(WatchWakeCard.lineName(wake([target("T1"), target("S1", kind: .session)])), "2 targets")
         XCTAssertEqual(WatchWakeCard.lineName(three, l10n: OrbitL10n(.zhHans)), "3 个任务")
+        XCTAssertEqual(WatchWakeCard.lineName(wake([target("H1", kind: .landingHold), target("H2", kind: .landingHold)])), "2 branches")
+        XCTAssertEqual(WatchWakeCard.lineName(wake([target("H1", kind: .landingHold)])), "branch H1")
         // One: by its title, else its kind and the END of its id — the start of a UUIDv7 is the minute
         // it was made in, which every target made that minute shares.
         XCTAssertTrue(name.contains("linkId(changed[0].id).slice(-8)"),

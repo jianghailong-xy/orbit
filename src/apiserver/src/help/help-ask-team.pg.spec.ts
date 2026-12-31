@@ -330,6 +330,13 @@ test("an Ask, its machine checks and its cards are the person's who asked, about
     assert.equal(sent.json.feedback[0].state, 'sent');
     assert.deepEqual((await reports()).map((row) => [row.ownerId, row.taskId, row.attachmentIds]), [[ownO.userId, null, [own]]]);
     assert.equal(await db.task.count({ where: { title: { contains: `Merge spins ${RUN}` } } }), 0, 'it is no task');
+    // Asked in the team, the answer knows O's own reports; a member's knows none of them.
+    for (const [who, knows] of [[o, true], [a, false], [n, false], [ownO, true]] as const) {
+      await ask(who);
+      const prompt = promptOf(deepSeek.calls.at(-1)!);
+      assert.equal(prompt.includes(`"title":"Merge spins ${RUN}"`), knows, who.userId);
+      assert.ok(prompt.includes('<orbit_feedback_reports>'));
+    }
     const inAdmin = `/admin/user-feedback/${offered.id}`;
     const read = await api(admin, 'GET', inAdmin);
     assert.deepEqual([read.status, read.json.sender?.email], [200, (await db.user.findUniqueOrThrow({ where: { id: ownO.userId } })).email], read.text);

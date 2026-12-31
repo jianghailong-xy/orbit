@@ -313,6 +313,7 @@ model User {
   personalAccount  Account?   @relation("PersonalAccountUser")
   accountMemberships      AccountMember[] @relation("AccountMemberUser") // the accounts this user is in, their own included (2342)
   accountMembershipsAdded AccountMember[] @relation("AccountMemberAddedBy") // the members this user added
+  billingEntries        BillingEntry[] // the amounts this administrator granted and adjusted (2501)
   feishuMembers           FeishuMember[] // this user's Feishu identity in each team's app (2370)
   accountInvitesSent      AccountInvite[] @relation("AccountInviteInvitedBy") // the team invitations this user sent (2356)
   accountInvitesAccepted  AccountInvite[] @relation("AccountInviteAcceptedBy") // and those they accepted
@@ -615,6 +616,23 @@ enum AccountPlan {
   @@map("account_plan")
 }
 
+/// The currencies Orbit has a price list for (docs/account-balance-design.md §3.1, migration 2500).
+enum BillingCurrency {
+  USD
+  CNY
+
+  @@map("billing_currency")
+}
+
+/// Why an account's balance changed (docs/account-balance-design.md §6.1, migration 2501).
+enum BillingEntryKind {
+  GRANT
+  CHARGE
+  ADJUSTMENT
+
+  @@map("billing_entry_kind")
+}
+
 enum AccountRole {
   OWNER
   ADMIN
@@ -669,6 +687,9 @@ model Account {
 
   members         AccountMember[]
   invites         AccountInvite[]
+  billing         BillingAccount? // what it pays in and up to how much, and its paid periods (2500)
+  billingLimitRecords BillingLimitRecord[] // what its limits would have held, refused, warned or stopped (2502, 2503)
+  billingLimitState   BillingLimitState? // which running-limit crossings have already fired (2503)
   joinLinks       AccountJoinLink[]
   joinRequests    AccountJoinRequest[]
   workMoveRequests WorkMoveRequest[]
@@ -790,6 +811,137 @@ model Account {
   conditions            Condition[]
 
   @@map("account")
+}
+
+/// How an account is billed (docs/account-balance-design.md §6.1, migration 2500), made when an administrator starts its
+/// first plan or first changes its balance, and read only while ORBIT_BILLING_ENABLED is on. Amounts are whole millionths of the currency. Erasing the
+/// account clears `accountId` and leaves the row and its periods, which then name nobody.
+model BillingAccount {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  accountId      String?         @unique @map("account_id") @db.Uuid
+  currency       BillingCurrency
+  // The most extra usage may cost in each period. Null: no cap was set. 0: no extra usage.
+  spendCapMicros BigInt?         @map("spend_cap_micros")
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  account Account?        @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  periods BillingPeriod[]
+  entries BillingEntry[]
+
+  @@map("billing_account")
+}
+
+/// One period of a paid plan with the terms it was sold on (docs/account-balance-design.md §3), which limits and charges
+/// read and never the current price list. `billing_period_terms_chk` lives only in the migration.
+model BillingPeriod {
+  id                  String          @id @default(uuid(7)) @db.Uuid
+  billingAccountId    String          @map("billing_account_id") @db.Uuid
+  startsAt            DateTime        @map("starts_at") @db.Timestamptz(3)
+  // Moved to the moment an administrator ends the plan.
+  endsAt              DateTime        @map("ends_at") @db.Timestamptz(3)
+  // The day of the month the plan was started on, so that Jan 31, Feb 28 is followed by Mar 31.
+  anchorDay           Int             @map("anchor_day")
+  plan                AccountPlan
+  // TEAM only. More seats change it at once.
+  seats               Int?
+  // Fewer seats, from the next period on; null when it starts with as many.
+  nextSeats           Int?            @map("next_seats")
+  // The plan's core-hours in whole millicore-milliseconds, with those of seats added since the start.
+  includedMillicoreMs BigInt          @map("included_millicore_ms")
+  currency            BillingCurrency
+  // The price of a month of the plan (of one seat of it, for TEAM), and of an extra core-hour.
+  priceMicros         BigInt          @map("price_micros")
+  coreHourPriceMicros BigInt          @map("core_hour_price_micros")
+  // An administrator's period, which the renewal job follows with the next. False once it has, or once the plan was ended.
+  renews              Boolean
+  // When its last charge was written, 72 hours after it ended (2501). Nothing is charged for it after that.
+  closedAt            DateTime?       @map("closed_at") @db.Timestamptz(3)
+  createdAt           DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  billingAccount BillingAccount @relation(fields: [billingAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([billingAccountId, startsAt])
+  @@map("billing_period")
+}
+
+/// One change to an account's balance, which is the sum of these and is stored nowhere (docs/account-balance-design.md §6.1,
+/// migration 2501). Append-only: the trigger `billing_entry_append_only` refuses a delete and any update but the one that
+/// erases the account, which clears who acted and what they wrote. `billing_entry_cause_chk` lives only in the migration.
+model BillingEntry {
+  id               String           @id @default(uuid(7)) @db.Uuid
+  billingAccountId String           @map("billing_account_id") @db.Uuid
+  kind             BillingEntryKind
+  // Whole millionths of `currency`, signed as they change the balance: a CHARGE is negative, and positive when it gives back.
+  amountMicros     BigInt           @map("amount_micros")
+  currency         BillingCurrency
+  // A CHARGE's cause: the period (history, no foreign key) and the moment its extra usage is charged through.
+  periodId         String?          @map("period_id") @db.Uuid
+  through          DateTime?        @db.Timestamptz(3)
+  // A GRANT's or an ADJUSTMENT's cause: why, and the administrator who made it.
+  reason           String?
+  actorId          String?          @map("actor_id") @db.Uuid
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  billingAccount BillingAccount @relation(fields: [billingAccountId], references: [id], onDelete: Restrict)
+  actor          User?          @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@unique([billingAccountId, periodId, through])
+  @@index([actorId])
+  @@map("billing_entry")
+}
+
+/// What a limit would have held, refused, warned or stopped while limits are only recorded (docs/account-balance-design.md
+/// §5, migrations 2502, 2503): one row for each decision. None is written while limits are enforced.
+model BillingLimitRecord {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  accountId         String   @map("account_id") @db.Uuid
+  // 'SANDBOX' | 'MORE_TIME' | 'SERVICE' | 'CLOUD_MACHINE'.
+  asked             String
+  // The sandbox, hosted service or Cloud Machine runner (history, no foreign key).
+  sandboxId         String?  @map("sandbox_id") @db.Uuid
+  serviceId         String?  @map("service_id") @db.Uuid
+  runnerId          String?  @map("runner_id") @db.Uuid
+  // 'HELD' | 'REFUSED' | 'WARNED' | 'WARNED_3D' | 'STOPPED', and why: a managed_sandbox.allowance_hold, or 'OVER_PLAN'.
+  outcome           String
+  reason            String
+  cpu               Int
+  // What starting it needed and what was left, where that decided it.
+  neededMillicoreMs BigInt?  @map("needed_millicore_ms")
+  leftMillicoreMs   BigInt?  @map("left_millicore_ms")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, createdAt])
+  @@map("billing_limit_record")
+}
+
+/// Which running-compute warning and stop crossings have fired for an account (docs/account-balance-design.md §5,
+/// migration 2503), keeping record-only crossings distinct from enforced notices so turning enforcement on still warns and
+/// notifies owners once before or upon stopping. Cleared once what is left rises above the threshold again.
+model BillingLimitState {
+  accountId                  String    @id @map("account_id") @db.Uuid
+  sandboxWarnedAt            DateTime? @map("sandbox_warned_at") @db.Timestamptz(3)
+  sandboxWarnedCpu           Int?      @map("sandbox_warned_cpu")
+  sandboxStoppedAt           DateTime? @map("sandbox_stopped_at") @db.Timestamptz(3)
+  sandboxRecordedWarnedAt    DateTime? @map("sandbox_recorded_warned_at") @db.Timestamptz(3)
+  sandboxRecordedWarnedCpu   Int?      @map("sandbox_recorded_warned_cpu")
+  sandboxRecordedStoppedAt   DateTime? @map("sandbox_recorded_stopped_at") @db.Timestamptz(3)
+  serviceWarned3dAt          DateTime? @map("service_warned_3d_at") @db.Timestamptz(3)
+  serviceWarned3dCpu         Int?      @map("service_warned_3d_cpu")
+  serviceWarned30mAt         DateTime? @map("service_warned_30m_at") @db.Timestamptz(3)
+  serviceWarned30mCpu        Int?      @map("service_warned_30m_cpu")
+  serviceStoppedAt           DateTime? @map("service_stopped_at") @db.Timestamptz(3)
+  serviceRecordedWarned3dAt  DateTime? @map("service_recorded_warned_3d_at") @db.Timestamptz(3)
+  serviceRecordedWarned3dCpu Int?      @map("service_recorded_warned_3d_cpu")
+  serviceRecordedWarned30mAt DateTime? @map("service_recorded_warned_30m_at") @db.Timestamptz(3)
+  serviceRecordedWarned30mCpu Int?     @map("service_recorded_warned_30m_cpu")
+  serviceRecordedStoppedAt   DateTime? @map("service_recorded_stopped_at") @db.Timestamptz(3)
+  machineStoppedAt           DateTime? @map("machine_stopped_at") @db.Timestamptz(3)
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@map("billing_limit_state")
 }
 
 /// A person in an account, and their role there (docs/team-design.md §4, migration 2342). A PERSONAL account has one:
@@ -1110,6 +1262,12 @@ model GithubPullRequest {
   /// When Orbit deleted `headRef` from GitHub once this merged or closed, or found it gone (2392). NULL on such a row
   /// is a branch still to delete: `github_pull_request_branch_left_idx`, a partial index Prisma cannot spell.
   headBranchDeletedAt DateTime? @map("head_branch_deleted_at") @db.Timestamptz(3)
+  /// Its place in the line of a held branch (migration 2535): when Orbit could first have merged it and the branch was held.
+  mergeHeldAt    DateTime? @map("merge_held_at") @db.Timestamptz(3)
+  /// Its turn in that line came and GitHub did not merge it in 90 seconds. It keeps its place.
+  mergeSkippedAt DateTime? @map("merge_skipped_at") @db.Timestamptz(3)
+  /// Orbit is asking GitHub to merge it: committed before the call, cleared with the answer.
+  mergingAt      DateTime? @map("merging_at") @db.Timestamptz(3)
 
   @@unique([githubRepoId, number], map: "github_pull_request_repo_number_key")
   @@index([ownerId, createdAt], map: "github_pull_request_owner_idx")
@@ -3204,6 +3362,42 @@ model Session {
   // means the default — the runner auto-detects main, else master. Relayed to the runner in
   // the MergeCommand and shown on the merged ✓ chip.
   mergeTarget          String?   @map("merge_target")
+  /// The commit the queued merge puts in, when it was queued with one (migration 2530): the runner merges it and leaves
+  /// later commits on the branch (sessions/pinned-merge.ts). NULL merges the branch's tip. Written by every merge that
+  /// queues, so it always speaks of the operation in `mergeOperationId`.
+  mergePinnedSha       String?   @map("merge_pinned_sha")
+  /// The branch a merge with no `mergeTarget` goes into, as the runner resolves it in this session's repo: main, else
+  /// master (migration 2530). NULL until a runner that declares merge-pinned-commit/v1 has reported it.
+  mergeDefaultTarget   String?   @map("merge_default_target")
+  /// A merge into a held branch, waiting for its turn (migration 2532, projects/landing-hold.ts, sessions/queued-merge.ts):
+  /// when it joined the line, which is its place and never changes. Not NULL is what "queued" means; `mergeStatus` is not
+  /// 'pending' meanwhile, so the session goes on working.
+  mergeHeldAt               DateTime? @map("merge_held_at") @db.Timestamptz(3)
+  /// The hold it found the branch under. History, without a relation.
+  mergeHeldHoldId           String?   @map("merge_held_hold_id") @db.Uuid
+  /// The branch asked for; NULL when none was named, and then it is `mergeDefaultTarget` once that is known.
+  mergeHeldTarget           String?   @map("merge_held_target")
+  /// The commit it goes in with.
+  mergeHeldSha              String?   @map("merge_held_sha")
+  /// Set until a later report of the runner has confirmed `mergeHeldSha`: the moment whose tip was meant.
+  mergeHeldShaAskedAt       DateTime? @map("merge_held_sha_asked_at") @db.Timestamptz(3)
+  /// Who asked, as `mergeRequestedBy` and `mergeRequestedById`, and the session that asked when an agent did.
+  mergeHeldBy               String?   @map("merge_held_by")
+  mergeHeldById             String?   @map("merge_held_by_id") @db.Uuid
+  mergeHeldBySessionId      String?   @map("merge_held_by_session_id") @db.Uuid
+  /// The runner the session was on when it queued.
+  mergeHeldRunnerId         String?   @map("merge_held_runner_id") @db.Uuid
+  /// The checked candidate a recovery Apply puts in; NULL for an ordinary merge.
+  mergeHeldPreviewId        String?   @map("merge_held_preview_id")
+  /// Its turn came and it could not go: RUNNER_OFFLINE | NOT_CLAIMED | TURN_RUNNING | BUSY. It keeps its place.
+  mergeHeldSkippedAt        DateTime? @map("merge_held_skipped_at") @db.Timestamptz(3)
+  mergeHeldSkippedReason    String?   @map("merge_held_skipped_reason")
+  /// The session that asked for the operation in `mergeOperationId`, when an agent did (migration 2532).
+  mergeRequestedBySessionId String?   @map("merge_requested_by_session_id") @db.Uuid
+  /// The hold that operation waited for, until whoever asked has been told how it ended (migration 2532).
+  mergeWaitedHoldId         String?   @map("merge_waited_hold_id") @db.Uuid
+  /// Its `mergeHeldAt`: the place it goes back to when no runner takes the operation.
+  mergeWaitedSince          DateTime? @map("merge_waited_since") @db.Timestamptz(3)
   // Candidate merge targets the runner reported for this session's repo (local branches
   // minus Orbit's own orbit/* session branches), populating the dropdown. Refreshed each
   // heartbeat while live and at completion; empty for older runners (dropdown hidden).
@@ -3459,6 +3653,10 @@ model ShareLink {
   driveEntry     DriveEntry?   @relation("ShareLinkDriveEntry", fields: [driveEntryId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "share_link_drive_entry_fkey")
   driveVersionId String?       @map("drive_version_id") @db.Uuid
   driveVersion   DriveVersion? @relation("ShareLinkDriveVersion", fields: [driveVersionId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "share_link_drive_version_fkey")
+
+  /// One conversation with the Orbit Assistant (2543), reached through its (id, owner_id) key.
+  helpAskId String?              @map("help_ask_id") @db.Uuid
+  helpAsk   HelpAskConversation? @relation(fields: [helpAskId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "share_link_help_ask_fkey")
 
   /// The ticked layers: `taskPages`, `commentsAndFiles`, `conversations`, `toolOutput`, `footnotes`. A
   /// key that is absent reads as its default (contract §1), so this records choices, not the defaults.
@@ -5434,6 +5632,8 @@ model ProjectIntegrationJob {
   /// Backoff instant for a QUEUED automatic retry (e.g. ERROR / CHECK_KILLED, migration 2272).
   /// NULL claims immediately; non-null is skipped by claimOne until `not_before_at <= now()`.
   notBeforeAt DateTime? @map("not_before_at") @db.Timestamptz(3)
+  /// The turn of a QUEUED LAND_PROMOTION in the line of a held branch came and no runner took it in 90 seconds (2535).
+  landSkippedAt DateTime? @map("land_skipped_at") @db.Timestamptz(3)
   startedAt  DateTime? @map("started_at") @db.Timestamptz(3)
   finishedAt DateTime? @map("finished_at") @db.Timestamptz(3)
   updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -5686,6 +5886,8 @@ model ProjectLandingCandidate {
   /// Its place in the serial line's queue (2355): when this work was first ready to land. Written once, and
   /// carried to its Smart Catch-Up child, so a candidate that has to catch up keeps its place.
   queuedToLandAt     DateTime? @map("queued_to_land_at") @db.Timestamptz(3)
+  /// Its turn in the line of a held branch came and no runner took it in 90 seconds (migration 2532). It keeps its place.
+  landSkippedAt             DateTime? @map("land_skipped_at") @db.Timestamptz(3)
   /// What lets it land without asking again (2355): OWNER | AUTOMATIC | INHERITED_OWNER_APPROVAL.
   queuedBy           String?   @map("queued_by")
   /// Retired by 2355 (`queuedToLandAt`, `queuedBy`); never read or written. Kept while an older apiserver may select them.
@@ -5732,6 +5934,62 @@ model ProjectLandingCandidateRefCleanup {
   cleanedAt    DateTime @default(now()) @map("cleaned_at") @db.Timestamptz(3)
 
   @@map("project_landing_candidate_ref_cleanup")
+}
+
+/// One landing holding its target branch while it is checked, from the request to its end (docs/landing-hold-design.md,
+/// docs/design/parallel-landing-queue.md §3.12, migration 2522). `projects/landing-hold.ts` alone writes it.
+///
+/// `landing_hold_active_key` (partial unique, 2522) keeps one TAKING, HELD or DRAINING hold per (ownerId, repoKey,
+/// branchRef), and `landing_hold_chain_key` one request or running hold per rootCandidateId. The project is its one
+/// foreign key, raw-SQL as project_landing_candidate's is; candidates, sessions and people are history here.
+model LandingHold {
+  id                   String    @id @default(uuid(7)) @db.Uuid
+  ownerId              String    @map("owner_id") @db.Uuid
+  /// `landingRepositoryIdentity`: one GitHub repository over SSH and HTTPS is one key.
+  repoKey              String    @map("repo_key")
+  /// `refs/heads/<name>`.
+  branchRef            String    @map("branch_ref")
+  projectId            String    @map("project_id") @db.Uuid
+  /// The first candidate of the chain, and the one that is live now (moved to a catch-up as it is created).
+  rootCandidateId      String    @map("root_candidate_id") @db.Uuid
+  candidateId          String    @map("candidate_id") @db.Uuid
+  /// REQUESTED | TAKING | HELD | DRAINING | FREE | CLOSED
+  state                String
+  /// How it ended: LANDED | FAILED | CANCELLED | EXPIRED | RELEASED | PULL_REQUEST
+  outcome              String?
+  /// CONFLICT | OWNER_NO_ANSWER | SWITCHED_OFF of an outcome; DECLINED | OUTDATED of CLOSED
+  reason               String?
+  requestedAt          DateTime  @map("requested_at") @db.Timestamptz(3)
+  requestedBySessionId String?   @map("requested_by_session_id") @db.Uuid
+  requestedById        String?   @map("requested_by_id") @db.Uuid
+  /// The figures the server computed for the request card (`LandingHoldRequestFacts`).
+  requestFacts         Json      @default("{}") @map("request_facts")
+  approvedAt           DateTime? @map("approved_at") @db.Timestamptz(3)
+  approvedById         String?   @map("approved_by_id") @db.Uuid
+  limitMinutes         Int?      @map("limit_minutes")
+  takingAt             DateTime? @map("taking_at") @db.Timestamptz(3)
+  heldAt               DateTime? @map("held_at") @db.Timestamptz(3)
+  /// heldAt + limitMinutes, and what extensions added.
+  expiresAt            DateTime? @map("expires_at") @db.Timestamptz(3)
+  extensionCount       Int       @default(0) @map("extension_count")
+  extendedMinutes      Int       @default(0) @map("extended_minutes")
+  /// When the coming end was announced; an extension clears it.
+  remindedAt           DateTime? @map("reminded_at") @db.Timestamptz(3)
+  /// Since when the holder waits for the owner's approval; null while it does not.
+  awaitingOwnerSince   DateTime? @map("awaiting_owner_since") @db.Timestamptz(3)
+  endedAt              DateTime? @map("ended_at") @db.Timestamptz(3)
+  freedAt              DateTime? @map("freed_at") @db.Timestamptz(3)
+  /// When whoever approved it was told how it ended (2531).
+  resultNotifiedAt     DateTime? @map("result_notified_at") @db.Timestamptz(3)
+  /// The one waiting write let through now.
+  turnKind             String?   @map("turn_kind")
+  turnId               String?   @map("turn_id") @db.Uuid
+  turnAt               DateTime? @map("turn_at") @db.Timestamptz(3)
+  figures              Json      @default("{}")
+  delayed              Json      @default("[]")
+
+  @@index([projectId, requestedAt], map: "landing_hold_project_idx")
+  @@map("landing_hold")
 }
 
 /// Immutable InspectionPlan emitted by Policy Agent Turn 1 for one ProjectLandingCandidate
@@ -9983,7 +10241,7 @@ model WatchTarget {
   watchId String @map("watch_id") @db.Uuid
   watch   Watch  @relation(fields: [watchId], references: [id], onDelete: Cascade)
 
-  /// `SESSION` | `TASK` — the only watchable kinds.
+  /// `SESSION` | `TASK` | `LANDING_HOLD` (migration 2534) — the only watchable kinds.
   targetKind String @map("target_kind")
   /// Deliberately carries NO foreign key. A deleted target becomes GONE and leaves the set; a
   /// cascade would erase the evidence for the UNRESOLVABLE conclusion on the way to reaching it.
@@ -12651,7 +12909,10 @@ model HelpAskConversation {
   actions       OwnerRequest[]
   /// The Send feedback cards sent from this Ask (migration 2483).
   feedback      HelpAskFeedback[]
+  /// Its public links (migration 2543).
+  shareLinks    ShareLink[]
 
+  @@unique([id, ownerId])
   @@index([ownerId, createdAt(sort: Desc)])
   @@map("help_ask_conversation")
 }
@@ -12706,6 +12967,7 @@ model HelpAskFeedback {
 /// What an admin, or an agent they gave the report to, told its sender (migration 2490, help/feedback-updates.ts): a
 /// `note`, the `status` it moved the report to, or both. `sessionId` is the agent's session, null when the admin wrote
 /// it by hand; not a foreign key, because the update outlives it. `readAt` is null while the sender has not read it.
+/// With `fromSender` it is the sender's own reply (migration 2545): a `note`, and `readAt` is when an admin first read it.
 model HelpAskFeedbackUpdate {
   id         String          @id @default(uuid(7)) @db.Uuid
   feedbackId String          @map("feedback_id") @db.Uuid
@@ -12715,6 +12977,7 @@ model HelpAskFeedbackUpdate {
   sessionId  String?         @map("session_id") @db.Uuid
   status     String?
   note       String?
+  fromSender Boolean         @default(false) @map("from_sender")
   readAt     DateTime?       @map("read_at")
   createdAt  DateTime        @default(now()) @map("created_at")
 
@@ -13031,6 +13294,11 @@ enum ManagedSandboxStopReason {
   /// §3): every sandbox of the account still running or on its way stops, its volume kept for the usual 30 days
   /// (migration 2200).
   TURNED_OFF_IN_SETTINGS
+  /// Nothing is left of the account's core-hours (or of its extra-usage balance or spend cap) while billing limits
+  /// are enforced (docs/account-balance-design.md §5; migration 2503).
+  PLAN_LIMIT
+  /// The team has no paid period while billing limits are enforced (migration 2503).
+  PLAN_NOT_STARTED
 
   @@map("managed_sandbox_stop_reason")
 }
@@ -13202,7 +13470,7 @@ model ManagedSandbox {
   queuedMs              Int                        @default(0) @map("queued_ms")
   /// Why it is queued now (§16.11): set at each entry and by each refused try of a pass; null unless QUEUED (2223).
   queueCause            ManagedSandboxQueueCause?  @map("queue_cause")
-  /// Why it is held by its account's or member's allowance ('RUNNING' | 'CORE_HOURS' | 'MEMBER_CAP'); null unless QUEUED (2433).
+  /// Why it is held by its account's or member's allowance (accounts/allowances.ts#SandboxAllowanceHold); null unless QUEUED (2433).
   allowanceHold         String?                    @map("allowance_hold")
   /// The first refusal of a Pod while the namespace held no other Pod of the deployment (§16.4's cannot-fit rule);
   /// cleared by any other outcome.
@@ -13500,6 +13768,8 @@ enum ManagedServiceStopReason {
   ACCOUNT_DELETED
   TURNED_OFF_IN_SETTINGS
   SWITCHED_OFF
+  PLAN_LIMIT
+  PLAN_NOT_STARTED
 
   @@map("managed_service_stop_reason")
 }

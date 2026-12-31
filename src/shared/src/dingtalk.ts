@@ -300,7 +300,7 @@ export const DINGTALK_CHAT_TICKET_INVALID_MESSAGE =
 /** The 409 switching a group on answers after DingTalk said that the bot or the group is gone. */
 export const DINGTALK_CHAT_BOT_REMOVED = 'DINGTALK_CHAT_BOT_REMOVED';
 export const DINGTALK_CHAT_BOT_REMOVED_MESSAGE =
-  'The bot is no longer in this group. Add it back and send "@bot connect" in the group to connect it again.';
+  'The bot is no longer in this group. Add it back and mention it there to switch the group on again.';
 export const DINGTALK_CHAT_NOT_FOUND_MESSAGE = 'No such connected group.';
 
 /**

@@ -186,7 +186,8 @@ internal fun MainCheckoutResultRow(result: MainCheckout.Result, retry: MainCheck
     val targets = model?.state?.collectAsState()?.value?.targets.orEmpty()
     val isolated = detail.isolated()
     val l10n = LocalOrbitL10n.current
-    val line = MainCheckout.resultLine(result, model?.sessionId, targets.firstOrNull { it.id == result.targetSessionId }?.title, isolated, l10n)
+    val line = MainCheckout.resultLine(result, model?.sessionId, targets.firstOrNull { it.id == result.targetSessionId }?.title, isolated, l10n,
+        java.time.ZoneId.systemDefault())
     val semantic = LocalOrbitColors.current
     val tint = if (line.tone == MainCheckout.Tone.OK) semantic.success else semantic.needsYou
     val primary = MaterialTheme.colorScheme.primary

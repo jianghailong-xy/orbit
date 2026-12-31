@@ -486,7 +486,11 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
     error: (message: string) => void logs.push({ level: 'error', message }),
   };
   const told: Array<{ accountId: string; sessionId: string; key: string; text: string }> = [];
-  const notifier: SandboxNotifier = { tell: async (accountId, sessionId, key, text) => void told.push({ accountId, sessionId, key, text }) };
+  const ownerNotices: Array<{ accountId: string; userId: string; title: string; message: string }> = [];
+  const notifier: SandboxNotifier = {
+    tell: async (accountId, sessionId, key, text) => void told.push({ accountId, sessionId, key, text }),
+    tellOwner: async (accountId, userId, { title, message }) => void ownerNotices.push({ accountId, userId, title, message }),
+  };
   const now = () => clock.now;
   const macs = new MacHosts(sandbox.macos, { now, log });
   const readiness = enabled ? new SandboxReadiness(db, kube, sandbox, profile.environmentId, { now, log, sleep: () => new Promise((resolve) => setTimeout(resolve, 5)), windowsCanaryPod: buildWindowsCanaryPod, macs }) : null;
@@ -530,7 +534,7 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
     return report;
   };
   return {
-    db, profile, sandbox, cluster, kube, clock, supervisors, unmounts, canary, endCanary, logs, told, readiness, lifecycle, sweep,
+    db, profile, sandbox, cluster, kube, clock, supervisors, unmounts, canary, endCanary, logs, told, ownerNotices, readiness, lifecycle, sweep,
     account, session, row, drive, running, later, runPodOf, sweepNow, forwarderOf,
   };
 }

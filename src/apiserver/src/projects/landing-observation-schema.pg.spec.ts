@@ -832,6 +832,12 @@ test('0453 §10.4 §10.9 on the schema before it, over rows of every table it al
         const jobStatement = /^ALTER TABLE "project_integration_job"$[^;]*;/m.exec(migration2355);
         assert.ok(jobStatement, 'migration 2355 no longer alters project_integration_job');
         await sql.query(jobStatement[0]);
+        // 2535 gives the job `land_skipped_at`. It alters `github_pull_request`, newer than 0453, in the same block, so again
+        // only its `project_integration_job` statement is replayed.
+        const migration2535 = readFileSync(path.join(MIGRATIONS, '2535_landing_hold_other_writers', 'migration.sql'), 'utf8');
+        const skippedStatement = /^ *ALTER TABLE "project_integration_job"$[^;]*;/m.exec(migration2535);
+        assert.ok(skippedStatement, 'migration 2535 no longer alters project_integration_job');
+        await sql.query(skippedStatement[0]);
         // 1060 adds `task.start_when_condition_id` with its unique index, its foreign key to `condition` and
         // `task_run_at_or_start_when_chk`. The key needs 1030's `condition` table, which needs `schedule` and more,
         // so 1060 cannot be replayed here alone: its four objects, by name, are left out of the empty side instead.

@@ -44,10 +44,14 @@ const ROW_SELECT = {
 
 const isStatus = (value: unknown): value is UserFeedbackStatus => (USER_FEEDBACK_STATUSES as readonly unknown[]).includes(value);
 
+/** A reply of the sender's that no administrator has read. */
+const NEW_REPLY = { fromSender: true, readAt: null } satisfies Prisma.HelpAskFeedbackUpdateWhereInput;
+const LIST_SELECT = { ...ROW_SELECT, updates: { where: NEW_REPLY, select: { id: true }, take: 1 } } satisfies Prisma.HelpAskFeedbackSelect;
+
 type Row = Prisma.HelpAskFeedbackGetPayload<{ select: typeof ROW_SELECT }>;
 
 /** A task is in its administrator's own account: the others are told who has it, under the report's own title. */
-function rowOf(row: Row, adminId: string, sessions: Map<string, UserFeedbackSession>): UserFeedbackRow {
+function rowOf(row: Row, adminId: string, sessions: Map<string, UserFeedbackSession>, newReply: boolean): UserFeedbackRow {
   return {
     id: row.id,
     feedback: row.kind as GuideFeedbackKind,
@@ -57,6 +61,7 @@ function rowOf(row: Row, adminId: string, sessions: Map<string, UserFeedbackSess
     page: row.page,
     images: row.attachmentIds.length,
     sentAt: (row.sentAt ?? row.createdAt).toISOString(),
+    newReply,
     task: row.task && { id: row.task.id, title: row.task.ownerId === adminId ? row.task.title : row.title, status: row.task.status, ownerName: row.task.owner.name, mine: row.task.ownerId === adminId },
     sessions: row.startedSessionIds.flatMap((id) => sessions.get(id) ?? []),
   };
@@ -71,22 +76,29 @@ export class UserFeedbacks {
     if (status !== undefined && !isStatus(status)) {
       throw new BadRequestException(humanErrorBody('status must be new, planned, resolved or declined', 'server.errUserFeedbackStatus'));
     }
-    const [groups, found] = await Promise.all([
+    const [groups, found, waiting] = await Promise.all([
       this.prisma.helpAskFeedback.groupBy({ by: ['status'], _count: { _all: true } }),
       this.prisma.helpAskFeedback.findMany({
         where: status ? { status } : {},
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         ...(after ? { cursor: { id: after }, skip: 1 } : {}),
         take: PAGE + 1,
-        select: ROW_SELECT,
+        select: LIST_SELECT,
       }),
+      this.prisma.helpAskFeedback.count({ where: { OR: [{ status: 'new' }, { updates: { some: NEW_REPLY } }] } }),
     ]);
     const counts = { new: 0, planned: 0, resolved: 0, declined: 0 };
     for (const group of groups) counts[group.status as UserFeedbackStatus] = group._count._all;
     const page = found.slice(0, PAGE);
-    const sessions = await this.sessionsOf(page, adminId);
-    const rows = page.map((row) => rowOf(row, adminId, sessions));
-    return { counts, rows, next: found.length > PAGE ? rows[PAGE - 1].id : null };
+    const more = found.length > PAGE;
+    // One with a new reply is on the first page however old it is: nobody would find it behind Show more.
+    const older = !more || after ? [] : await this.prisma.helpAskFeedback.findMany({
+      where: { ...(status ? { status } : {}), id: { notIn: page.map((row) => row.id) }, updates: { some: NEW_REPLY } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: LIST_SELECT,
+    });
+    const shown = [...page, ...older];
+    const sessions = await this.sessionsOf(shown, adminId);
+    return { waiting, counts, rows: shown.map((row) => rowOf(row, adminId, sessions, row.updates.length > 0)), next: more ? page[PAGE - 1].id : null };
   }
 
   async get(adminId: string, id: string): Promise<UserFeedbackDetail> {
@@ -95,7 +107,7 @@ export class UserFeedbacks {
       select: { ...ROW_SELECT, report: true, description: true, client: true, updates: { orderBy: OLDEST_FIRST, select: UPDATE_SELECT } },
     });
     if (!row) throw noFeedback();
-    return { ...rowOf(row, adminId, await this.sessionsOf([row], adminId)), report: row.report, description: row.description, attachmentIds: row.attachmentIds, client: row.client, updates: await this.updatesOf(row.updates, adminId) };
+    return { ...rowOf(row, adminId, await this.sessionsOf([row], adminId), row.updates.some((update) => update.fromSender && !update.readAt)), report: row.report, description: row.description, attachmentIds: row.attachmentIds, client: row.client, updates: await this.updatesOf(row.updates, adminId) };
   }
 
   /** The updates as this administrator reads them: the session one was written from is named to whose it is. */
@@ -218,6 +230,19 @@ export class UserFeedbackController {
     refuseActingSession(request.headers);
     await this.updates.add(user.actorId, id, null, body);
     return this.feedback.get(user.actorId, id);
+  }
+
+  /** An administrator has the report open: the sender's replies up to this one are new to nobody. */
+  @Post(':id/updates/:updateId/read')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ReadsNeither()
+  readReplies(
+    @Param('id', PublicIdPipe) id: string,
+    @Param('updateId', PublicIdPipe) updateId: string,
+    @Req() request: { headers: Record<string, string | string[] | undefined> },
+  ): Promise<void> {
+    refuseActingSession(request.headers);
+    return this.updates.readReplies(id, updateId);
   }
 
   @Delete(':id/updates/:updateId')

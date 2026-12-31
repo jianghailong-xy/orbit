@@ -4,6 +4,7 @@ import {
   Delete,
   ForbiddenException,
   Get,
+  Headers,
   HttpCode,
   Param,
   Patch,
@@ -14,7 +15,7 @@ import {
 import type { MainCheckoutActionPost } from '@orbit/shared';
 import { PublicIdPipe } from '../common/public-id';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { PatScope, workspaceConfinement } from '../auth/pat-scope.decorator';
+import { PatScope, refuseOwnerFieldsToToken, workspaceConfinement } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { WorkspacesService } from './workspaces.service';
 import { MainCheckoutService } from './main-checkout.service';
@@ -22,6 +23,7 @@ import { CreateWorkspaceDto, ReorderWorkspacesDto, UpdateWorkspaceDto } from './
 import { Reads } from '../auth/owner-actor-reads.decorator';
 import { TeamRole } from '../auth/team-role';
 import { viewerOf } from '../auth/work-visibility';
+import { LANDING_HOLD_OWNER_CHANNEL_ONLY } from '../projects/landing-hold.service';
 
 @UseGuards(JwtAuthGuard)
 // Both paths are live on purpose: `workspaces` is the name, `agents` is what every already-
@@ -114,7 +116,8 @@ export class WorkspacesController {
   }
 
   /** Move, commit, push or rescue the main checkout (§5). Queued for the runner; the outcome is a line in
-   *  `initiatedFromSessionId` and the answer to a repeat of the same `requestId`. */
+   *  `initiatedFromSessionId` and the answer to a repeat of the same `requestId`. `overrideHold` pushes into a branch a
+   *  landing holds (parallel-landing-queue.md §3.12.6): the owner's or an ADMIN's, signed in, as starting a hold is. */
   @PatScope('workspaces:write', {
     workspaceConfinable: { params: { id: 'workspace' }, body: { targetSessionId: 'session', initiatedFromSessionId: 'session' } },
   })
@@ -126,7 +129,15 @@ export class WorkspacesController {
     @Param('id', PublicIdPipe) id: string,
     @Body(PublicIdPipe.forFields('targetSessionId', 'initiatedFromSessionId')) body: MainCheckoutActionPost,
     @Query('machineId', PublicIdPipe) machineId?: string,
+    @Headers('x-orbit-session-id') actingSessionId?: string,
   ) {
+    refuseOwnerFieldsToToken(user.credential, { overrideHold: body?.overrideHold });
+    if (body?.overrideHold !== undefined && actingSessionId?.trim()) {
+      throw new ForbiddenException({
+        code: LANDING_HOLD_OWNER_CHANNEL_ONLY,
+        message: 'Only a person signed in to Orbit can push to a branch that is held.',
+      });
+    }
     return this.mainCheckout.act(user.ownerId, id, body, machineId, user.actorId);
   }
 

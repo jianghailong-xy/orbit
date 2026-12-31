@@ -5,13 +5,15 @@ import { Prisma, type ManagedSandbox, type ManagedSandboxKind, type ManagedSandb
 import { PERSONAL_SETTINGS, SANDBOX_LARGEST_CPU_DEFAULT, settingLink } from '@orbit/shared';
 
 import {
-  effectiveTeamSeats,
   MILLICORE_MS_PER_CORE_HOUR,
-  MILLICORE_MS_PER_OVERAGE_CENT,
+  type SandboxAllowanceHold,
   SEATED_MEMBER_WHERE,
   TEAM_RUNNING_SANDBOXES_PER_SEAT,
-  TEAM_SANDBOX_CORE_HOURS_PER_SEAT,
+  teamTerms,
 } from '../accounts/allowances';
+import { BILLED } from '../accounts/billing';
+import { limitOf, limitRefusal } from '../accounts/billing-limits';
+import { billingEnabled } from '../accounts/billing-switch';
 import { askerInSession } from '../auth/work-people';
 import { loggedRetry, withTransactionRetry, type TransactionRunner } from '../common/transaction-retry';
 import { keptMountWait } from './kept-mount';
@@ -304,16 +306,20 @@ export interface QueueAtCall {
  * Only a stopped one (STOPPED, or FAILED after it had run) of the creating deployment is taken, whose volume that
  * deployment can delete. One holding compute never is: with none stopped the create is refused SANDBOX_KEPT_LIMIT.
  */
-async function recycleAtKeptLimit(
+export async function recycleAtKeptLimit(
   tx: Prisma.TransactionClient,
   account: { accountId: string; deploymentId: string },
   keptLimit: number,
   now: Date,
 ): Promise<ManagedSandbox | null> {
   // One that was cancelled or failed before it first ran is never kept (§6), even while its volume is still being
-  // deleted; nor is a purged one whose volume is.
+  // deleted; nor is a purged one whose volume is. With billing on, nor is a create that its account's allowance holds: it has no
+  // volume yet, and nothing was recycled for it.
   const kept = await tx.managedSandbox.count({
-    where: { accountId: account.accountId, reservedDiskGiB: { gt: 0 }, NOT: SANDBOX_UNKEPT_WHERE },
+    where: {
+      accountId: account.accountId, reservedDiskGiB: { gt: 0 },
+      NOT: billingEnabled() ? { OR: [SANDBOX_UNKEPT_WHERE, { allowanceHold: { not: null }, queuedFrom: 'RESOLVING' }] } : SANDBOX_UNKEPT_WHERE,
+    },
   });
   if (kept < keptLimit) return null;
   const oldest = await tx.managedSandbox.findFirst({
@@ -348,14 +354,25 @@ export interface CreatedSandbox {
   recycled: ManagedSandbox | null;
 }
 
-/** Why a team's sandbox waits on its account's or member's allowance rather than cluster room (§8.1, migration 2433). */
-export type SandboxAllowanceHold = 'RUNNING' | 'CORE_HOURS' | 'MEMBER_CAP';
+/**
+ * What holds a sandbox about to start back, or null. With billing on that is the account's plan (billing-limits.ts), which
+ * refuses a size the plan never runs, here and now. With it off it is a team's allowances alone.
+ */
+async function holdOnStart(
+  tx: Prisma.TransactionClient,
+  ask: { accountId: string; sandboxId?: string; kind: ManagedSandboxKind; cpu: number; runActorId: string | null; at: Date },
+): Promise<SandboxAllowanceHold | null> {
+  if (!billingEnabled()) return sandboxAllowanceHold(tx, { ...ask, excludeSandboxId: ask.sandboxId });
+  const limit = await limitOf(tx, { ...ask, asked: ask.kind });
+  if (limit?.reason === 'OVER_PLAN') throw limitRefusal(limit, `A sandbox of ${coresText(ask.cpu)} cannot start here`);
+  return limit?.reason ?? null;
+}
 
 /**
- * Whether `accountId` (or `runActorId` within it) is currently at its team sandbox limit as of `at` (§8.1):
+ * Whether, while billing is off, `accountId` (or `runActorId` within it) is currently at its team sandbox limit as of `at` (§8.1):
  *   - MEMBER_CAP: the acting member has an optional monthly sandbox core-hours cap and has reached it this UTC month;
  *   - CORE_HOURS: the team's pooled UTC-month sandbox core-hours across all members has reached 200 × seats plus any
- *     overage unlocked by the account's spend cap ($0.04 / 4 cents per extra core-hour);
+ *     overage unlocked by the account's spend cap;
  *   - RUNNING: the team already has 2 × seats sandboxes holding compute (excluding `excludeSandboxId` and sandboxes
  *     waiting on an allowance hold).
  * Personal FREE and PRO accounts return null: their sandbox limits are unchanged.
@@ -370,12 +387,13 @@ export async function sandboxAllowanceHold(
       kind: true,
       seats: true,
       spendCapCents: true,
+      ...BILLED,
       _count: { select: { members: { where: SEATED_MEMBER_WHERE } } },
     },
   });
   if (!account || account.kind !== 'TEAM') return null;
 
-  const effectiveSeats = effectiveTeamSeats(account.seats, account._count.members);
+  const terms = teamTerms(account, account._count.members, input.at);
   const monthStart = new Date(Date.UTC(input.at.getUTCFullYear(), input.at.getUTCMonth(), 1));
   const runs = await tx.managedSandboxRun.findMany({
     where: {
@@ -409,10 +427,7 @@ export async function sandboxAllowanceHold(
     }
   }
 
-  const budgetMillicoreMs =
-    TEAM_SANDBOX_CORE_HOURS_PER_SEAT * effectiveSeats * MILLICORE_MS_PER_CORE_HOUR
-    + Math.max(0, account.spendCapCents ?? 0) * MILLICORE_MS_PER_OVERAGE_CENT;
-  if (accountMillicoreMs >= budgetMillicoreMs) {
+  if (accountMillicoreMs >= terms.includedMillicoreMs + terms.extraMillicoreMs) {
     return 'CORE_HOURS';
   }
 
@@ -424,7 +439,7 @@ export async function sandboxAllowanceHold(
       ...(input.excludeSandboxId ? { id: { not: input.excludeSandboxId } } : {}),
     },
   });
-  if (activeSandboxes >= TEAM_RUNNING_SANDBOXES_PER_SEAT * effectiveSeats) {
+  if (activeSandboxes >= TEAM_RUNNING_SANDBOXES_PER_SEAT * terms.seats) {
     return 'RUNNING';
   }
   return null;
@@ -498,12 +513,15 @@ export async function createSandbox(
     const compute = fixed ?? computeOfCpu(cpuMillis ?? sizes.defaults.cpuMillis, memoryMiB, sizes);
     const size: SandboxSize = { ...compute, diskGiB: fixed ? 0 : diskOfCpu(compute.cpuMillis, diskGiB, sizes) };
     await refuseOverLargest(tx, size.cpuMillis);
-    const recycled = fixed ? null : await recycleAtKeptLimit(tx, row, keptLimit, at ?? new Date());
     const held = computeOfSize(size, fixed ? fixed.ephemeralMiB : sizes.ephemeralMiB);
     if (fixed) held.reservedAttachments = 0;
     const state = fixed ? 'STARTING' : 'RESOLVING';
     const now = at ?? new Date();
-    const hold = await sandboxAllowanceHold(tx, { accountId: row.accountId, runActorId, at: now });
+    const hold = await holdOnStart(tx, {
+      accountId: row.accountId, sandboxId: row.id, kind: row.kind ?? 'LINUX', cpu: size.cpuMillis, runActorId, at: now,
+    });
+    // With billing on, nothing is recycled for one that is held until it is let go (sandbox-lifecycle.ts, `heldByPlanInQueue`).
+    const recycled = fixed || (hold && billingEnabled()) ? null : await recycleAtKeptLimit(tx, row, keptLimit, now);
     // The compute gate, at the call (§16.2): behind an earlier queued request that is no larger, or while the canary
     // waits for room, or when the team's/member's allowance holds it back, it is written QUEUED and asks Kubernetes for nothing.
     const clusterQueued = !hold && queue !== undefined
@@ -601,11 +619,8 @@ export async function wakeSandbox(
     const runActorId = wake.runActorId !== undefined
       ? wake.runActorId
       : await resolveDefaultRunActor(tx, wake.accountId, wake.runsForSessionId, found.runActorId);
-    const hold = await sandboxAllowanceHold(tx, {
-      accountId: wake.accountId,
-      excludeSandboxId: found.id,
-      runActorId,
-      at,
+    const hold = await holdOnStart(tx, {
+      accountId: wake.accountId, sandboxId: found.id, kind: found.kind, cpu: size.cpuMillis, runActorId, at,
     });
     // The compute gate, at the call (§16.2), as a create's.
     const clusterQueued = !hold && wake.queue !== undefined
