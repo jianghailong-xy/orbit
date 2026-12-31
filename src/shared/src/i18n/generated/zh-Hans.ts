@@ -13666,8 +13666,6 @@ export const messages: Messages = {
   "admin.navUserFeedback": [["text","用户反馈"]],
   "admin.navGroupSupport": [["text","支持"]],
   "admin.userFeedbackLoadError": [["text","无法加载反馈："],["arg","error"]],
-  "admin.userFeedbackAll": [["text","全部"]],
-  "admin.userFeedbackStatusAria": [["text","按状态筛选"]],
   "admin.userFeedbackEmpty": [["text","这里没有反馈。"]],
   "admin.userFeedbackImages": [["plural","count",{"one":[["arg","count"],["text"," 张截图"]],"other":[["arg","count"],["text"," 张截图"]]}]],
   "admin.userFeedbackTaskLine": [["text","任务："],["arg","title"]],

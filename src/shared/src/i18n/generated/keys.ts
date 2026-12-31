@@ -13667,8 +13667,6 @@ export interface MessageParams {
   "admin.navUserFeedback": undefined;
   "admin.navGroupSupport": undefined;
   "admin.userFeedbackLoadError": { error: string };
-  "admin.userFeedbackAll": undefined;
-  "admin.userFeedbackStatusAria": undefined;
   "admin.userFeedbackEmpty": undefined;
   "admin.userFeedbackImages": { count: number };
   "admin.userFeedbackTaskLine": { title: string };

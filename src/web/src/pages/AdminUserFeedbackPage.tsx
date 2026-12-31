@@ -1,19 +1,18 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DeleteOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   USER_FEEDBACK_NOTE_CHARS, USER_FEEDBACK_STATUSES, type GuideFeedbackKind, type UserFeedbackDetail, type UserFeedbackSession,
   type UserFeedbackStatus, type UserFeedbackUpdate,
 } from '@orbit/shared';
 import { copyUserFeedbackImage, fetchUserFeedbackImageUrl } from '../api';
 import { SameOriginLink } from '../components/SameOriginLink';
-import { FEEDBACK_STATUS_KEY, FeedbackReport, FeedbackStatus } from '../components/help/FeedbackParts';
+import { FEEDBACK_STATUS_KEY, FeedbackReport } from '../components/help/FeedbackParts';
 import { SettingsHeader } from '../components/settings';
 import { AttachmentImage, AttachmentResolverContext } from '../components/Transcript';
 import { Button } from '../components/ui/Button';
 import { Popconfirm } from '../components/ui/Popconfirm';
-import { Segmented } from '../components/ui/Segmented';
 import { Select } from '../components/ui/Select';
 import { Spinner } from '../components/ui/Spinner';
 import { Textarea } from '../components/ui/Textarea';
@@ -42,13 +41,12 @@ const COLUMNS = { width: 400, keepMain: 460, dockAt: 1140 } as const;
 
 /**
  * Admin → User feedback (docs/mocks/user-feedback-columns): the bug reports and feature requests people sent from the
- * assistant, for every administrator, by status, and the one that is open beside them. It opens on New and its first
+ * assistant, for every administrator, grouped by status, and the one that is open beside them. It opens on the first
  * report. In a narrow window it shows the list or the report, one at a time.
  */
 export function AdminUserFeedbackPage() {
   const { t } = useLocale();
   const { id } = useParams();
-  const { search } = useLocation();
   const page = useRef<HTMLDivElement>(null);
   const both = useSideFit(page, COLUMNS) === 'docked';
   // What was typed for each report and not sent, so that looking at another one keeps it.
@@ -60,7 +58,7 @@ export function AdminUserFeedbackPage() {
         <Detail
           key={id}
           id={id}
-          back={both ? null : <Link className="user-feedback-back" to={`${HOME}${search}`}><LeftOutlined /> {t('admin.navUserFeedback')}</Link>}
+          back={both ? null : <Link className="user-feedback-back" to={HOME}><LeftOutlined /> {t('admin.navUserFeedback')}</Link>}
           draft={drafts[id] ?? ''}
           onDraft={(draft) => setDrafts((all) => ({ ...all, [id]: draft }))}
         />
@@ -69,68 +67,56 @@ export function AdminUserFeedbackPage() {
   );
 }
 
+/** The reports, grouped by status as the session list groups its rows. Each status is read by itself, a page at a time. */
 function Reports({ openId, openFirst }: { openId: string | undefined; openFirst: boolean }) {
   const { t } = useLocale();
   const navigate = useNavigate();
-  const { search } = useLocation();
-  const [params] = useSearchParams();
-  const asked = params.get('status') ?? 'new';
-  const status = (USER_FEEDBACK_STATUSES as readonly string[]).includes(asked) ? (asked as UserFeedbackStatus) : null;
-  const list = useInfiniteQuery(userFeedbackListQuery(status));
-  const counts = list.data?.pages[0].counts;
-  const first = list.data?.pages[0].rows[0]?.id;
-  // In the address, so that it stays open when a new status takes it off this list.
+  const lists = {
+    new: useInfiniteQuery(userFeedbackListQuery('new')),
+    planned: useInfiniteQuery(userFeedbackListQuery('planned')),
+    resolved: useInfiniteQuery(userFeedbackListQuery('resolved')),
+    declined: useInfiniteQuery(userFeedbackListQuery('declined')),
+  };
+  const groups = USER_FEEDBACK_STATUSES.map((status) => ({ status, list: lists[status], rows: lists[status].data?.pages.flatMap((page) => page.rows) ?? [] }));
+  const pending = groups.some(({ list }) => list.isPending);
+  const failed = groups.find(({ list }) => list.isError && !list.data)?.list.error;
+  // Not before the groups above it are read.
+  const top = groups.find(({ list, rows }) => list.isPending || rows.length > 0)?.rows[0]?.id;
+  // In the address, so that it stays open when its status changes.
   useEffect(() => {
-    if (openFirst && !openId && first) navigate(`${HOME}/${first}${search}`, { replace: true });
-  }, [openFirst, openId, first, search, navigate]);
+    if (openFirst && !openId && top) navigate(`${HOME}/${top}`, { replace: true });
+  }, [openFirst, openId, top, navigate]);
   const now = Date.now();
-  const label = (words: string, count: number | undefined) => <>{words}{count !== undefined && <span className="user-feedback-count">{count}</span>}</>;
   return (
     <section className="user-feedback-list" aria-label={t('admin.navUserFeedback')}>
-      <div className="user-feedback-list-head">
-        <h1>{t('admin.navUserFeedback')}</h1>
-        <Segmented
-          className="user-feedback-filter"
-          aria-label={t('admin.userFeedbackStatusAria')}
-          value={status ?? 'all'}
-          onValueChange={(next) => navigate(next === 'new' ? HOME : `${HOME}?status=${next}`, { replace: true })}
-          options={[
-            ...USER_FEEDBACK_STATUSES.map((value) => ({ value: value as string, label: label(t(FEEDBACK_STATUS_KEY[value]), counts?.[value]) })),
-            { value: 'all', label: label(t('admin.userFeedbackAll'), counts && Object.values(counts).reduce((sum, n) => sum + n, 0)) },
-          ]}
-        />
-      </div>
+      <h1>{t('admin.navUserFeedback')}</h1>
       <div className="user-feedback-rows autohide-scrollbar">
-        {list.isPending ? (
-          <Spinner />
-        ) : list.isError && !list.data ? (
-          <p className="admin-signin-error" role="alert">{t('admin.userFeedbackLoadError', { error: list.error.message })}</p>
-        ) : (
-          <>
-            {list.data.pages[0].rows.length === 0 && <p className="user-feedback-empty">{t('admin.userFeedbackEmpty')}</p>}
-            {list.data.pages.flatMap((page) => page.rows).map((row) => (
-              <Link key={row.id} className="user-feedback-row" data-row-focus aria-current={row.id === openId || undefined} to={`${HOME}/${row.id}${search}`}>
+        {groups.map(({ status, list, rows }) => rows.length > 0 && (
+          <Fragment key={status}>
+            <h2 className="session-section-head">{t(FEEDBACK_STATUS_KEY[status])}</h2>
+            {rows.map((row) => (
+              <Link key={row.id} className="user-feedback-row" data-row-focus aria-current={row.id === openId || undefined} to={`${HOME}/${row.id}`}>
                 <span className="user-feedback-row-title"><Kind kind={row.feedback} />{row.title}</span>
-                <span className="user-feedback-row-foot">
-                  <span className="user-feedback-row-meta">
-                    {[
-                      row.sender.name,
-                      timeAgo(row.sentAt, now, t),
-                      row.page,
-                      row.images > 0 ? t('admin.userFeedbackImages', { count: row.images }) : null,
-                      row.sessions.length > 0 ? t('admin.userFeedbackSessions', { count: row.sessions.length }) : null,
-                      row.task ? t('admin.userFeedbackTaskLine', { title: row.task.title }) : null,
-                    ].filter(Boolean).join(' · ')}
-                  </span>
-                  {status === null && <FeedbackStatus status={row.status} />}
+                <span className="user-feedback-row-meta">
+                  {[
+                    row.sender.name,
+                    timeAgo(row.sentAt, now, t),
+                    row.page,
+                    row.images > 0 ? t('admin.userFeedbackImages', { count: row.images }) : null,
+                    row.sessions.length > 0 ? t('admin.userFeedbackSessions', { count: row.sessions.length }) : null,
+                    row.task ? t('admin.userFeedbackTaskLine', { title: row.task.title }) : null,
+                  ].filter(Boolean).join(' · ')}
                 </span>
               </Link>
             ))}
-          </>
-        )}
-        {list.hasNextPage && (
-          <Button className="user-feedback-more" loading={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>{t('admin.userFeedbackMore')}</Button>
-        )}
+            {list.hasNextPage && (
+              <Button className="user-feedback-more" loading={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>{t('admin.userFeedbackMore')}</Button>
+            )}
+          </Fragment>
+        ))}
+        {pending && <Spinner />}
+        {failed && <p className="admin-signin-error" role="alert">{t('admin.userFeedbackLoadError', { error: failed.message })}</p>}
+        {!pending && !failed && groups.every(({ rows }) => rows.length === 0) && <p className="user-feedback-empty">{t('admin.userFeedbackEmpty')}</p>}
       </div>
     </section>
   );

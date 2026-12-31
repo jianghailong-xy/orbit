@@ -26,6 +26,7 @@ const ROW: UserFeedbackRow = {
   page: 'Sessions', images: 2, sentAt: '2026-12-28T10:00:00.000Z', task: null, sessions: [],
 };
 let detail: UserFeedbackDetail;
+let listed: UserFeedbackRow[];
 let calls: Array<{ path: string; method?: string; body?: unknown }>;
 let container: HTMLDivElement;
 let root: Root;
@@ -37,6 +38,7 @@ beforeEach(() => {
   window.innerWidth = NARROW;
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   calls = [];
+  listed = [ROW, { ...ROW, id: 'f3', title: 'Dark mode for charts', feedback: 'request', status: 'resolved' }];
   detail = {
     ...ROW, report: '**What happened**\nNothing was pasted.', description: '`Mia Chen` sent this report.', attachmentIds: ['i1', 'i2'], client: 'web/0.2.5',
     updates: [{ id: 'u1', note: 'Found the cause.', status: null, by: 'Alex Li', agent: true, mine: true, session: { id: 's9', title: 'Image fix' }, at: '2026-12-29T09:00:00.000Z', read: true }],
@@ -46,6 +48,7 @@ beforeEach(() => {
     if (path === '/admin/user-feedback/f1') {
       return detail;
     }
+    if (path === '/admin/user-feedback/f3') return { ...detail, ...listed[1], updates: [] };
     if (path === '/admin/user-feedback/f1/updates') {
       const { status = null, note = null } = opts!.body as { status?: 'planned'; note?: string };
       detail = { ...detail, status: status ?? detail.status, updates: [...detail.updates, { id: 'u2', note, status, by: 'Alex Li', agent: false, mine: true, session: null, at: '2026-12-29T10:00:00.000Z', read: false }] };
@@ -57,8 +60,9 @@ beforeEach(() => {
     }
     if (path === '/workspaces') return [];
     const query = new URLSearchParams(path.split('?')[1]);
-    const rows = query.get('after') ? [{ ...ROW, id: 'f2', title: 'An older one' }] : query.get('status') === 'declined' ? [] : [ROW];
-    return { rows, counts: { new: 2, planned: 1, resolved: 0, declined: 0 }, next: query.get('status') === 'new' && !query.get('after') ? 'f1' : null };
+    const status = query.get('status') as UserFeedbackRow['status'];
+    const rows = query.get('after') ? [{ ...ROW, id: 'f2', title: 'An older one' }] : listed.filter((row) => row.status === status);
+    return { rows, counts: { new: 2, planned: 1, resolved: 0, declined: 0 }, next: status === 'new' && !query.get('after') ? 'f1' : null };
   }) as typeof api);
 });
 
@@ -106,25 +110,27 @@ async function type(words: string) {
 const button = (name: string) => [...container.querySelectorAll('button')].find((b) => b.textContent === name);
 
 describe('Admin → User feedback', () => {
-  it('opens on New, counts each status, and says who sent what from where', async () => {
+  const shown = () => [...container.querySelectorAll('.user-feedback-rows > *')].map((el) => (el.matches('.user-feedback-row') ? el.getAttribute('href') : el.textContent));
+
+  it('groups the reports by status, leaves out a status with none, and says who sent what from where', async () => {
     await open('/admin/user-feedback');
-    expect(calls[0].path).toBe('/admin/user-feedback?status=new');
-    expect(container.querySelector('.user-feedback-filter')?.textContent).toBe('New2Planned1Resolved0Declined0All3');
+    expect(shown()).toEqual(['New', '/admin/user-feedback/f1', 'Show more', 'Resolved', '/admin/user-feedback/f3']);
     const row = container.querySelector('.user-feedback-row')!;
-    expect(row.getAttribute('href')).toBe('/admin/user-feedback/f1');
     for (const words of ['Bug', 'Pasting an image does nothing', 'Mia Chen', 'Sessions', '2 screenshots']) expect(row.textContent).toContain(words);
   });
 
-  it('reads on past the first page, and says when a status has none', async () => {
+  it('reads a status past its first page, and says when there are no reports', async () => {
     await open('/admin/user-feedback');
     await press(container.querySelector('.user-feedback-more'));
-    expect([...container.querySelectorAll('.user-feedback-row')]).toHaveLength(2);
-    expect(container.querySelector('.user-feedback-more')).toBeNull();
+    expect(shown()).toEqual(['New', '/admin/user-feedback/f1', '/admin/user-feedback/f2', 'Resolved', '/admin/user-feedback/f3']);
     await act(async () => root.unmount());
     container.remove();
-    await open('/admin/user-feedback?status=declined');
-    expect(container.querySelector('.user-feedback-row')).toBeNull();
-    expect(container.querySelector('.user-feedback-empty')).not.toBeNull();
+    listed = [];
+    window.innerWidth = WIDE;
+    await open('/admin/user-feedback');
+    expect(shown()).toEqual(['Nothing here.']);
+    expect(where()).toBe('/admin/user-feedback');
+    expect(container.querySelector('textarea')).toBeNull();
   });
 
   it('shows the report with its screenshots and who sent it', async () => {
@@ -156,33 +162,28 @@ describe('Admin → User feedback', () => {
     expect(container.querySelector('textarea')!.value).toBe('Half a sentence');
   });
 
-  it('opens the first report beside the list, and keeps it open and its draft when another one is looked at', async () => {
+  it('opens the first report beside the list, and keeps a draft while another one is looked at', async () => {
     window.innerWidth = WIDE;
-    await open('/admin/user-feedback?status=planned');
-    expect(where()).toBe('/admin/user-feedback/f1?status=planned');
-    expect(container.querySelector('.user-feedback-row')?.getAttribute('aria-current')).toBe('true');
-    expect(container.querySelector('.user-feedback-back')).toBeNull();
-    expect(container.textContent).toContain('Nothing was pasted.');
-    await type('Half a sentence');
-    await press([...container.querySelectorAll('.user-feedback-filter [role="radio"]')][0]);
+    await open('/admin/user-feedback');
     expect(where()).toBe('/admin/user-feedback/f1');
+    const current = () => container.querySelector('.user-feedback-row[aria-current]')?.getAttribute('href');
+    expect(current()).toBe('/admin/user-feedback/f1');
+    expect(container.querySelector('.user-feedback-back')).toBeNull();
+    await type('Half a sentence');
+    await press(container.querySelector('a[href="/admin/user-feedback/f3"]'));
+    expect(current()).toBe('/admin/user-feedback/f3');
+    expect(container.querySelector('textarea')!.value).toBe('');
+    await press(container.querySelector('a[href="/admin/user-feedback/f1"]'));
     expect(container.querySelector('textarea')!.value).toBe('Half a sentence');
   });
 
-  it('opens nothing beside a status with no reports', async () => {
-    window.innerWidth = WIDE;
-    await open('/admin/user-feedback?status=declined');
-    expect(where()).toBe('/admin/user-feedback?status=declined');
-    expect(container.querySelector('textarea')).toBeNull();
-  });
-
-  it('shows one of the two at a time in a narrow window, and goes back to the same status', async () => {
-    await open('/admin/user-feedback?status=planned');
-    expect(where()).toBe('/admin/user-feedback?status=planned');
+  it('shows one of the two at a time in a narrow window', async () => {
+    await open('/admin/user-feedback');
+    expect(where()).toBe('/admin/user-feedback');
     await press(container.querySelector('.user-feedback-row'));
     expect(container.querySelector('.user-feedback-list')).toBeNull();
     await press(container.querySelector('.user-feedback-back'));
-    expect(where()).toBe('/admin/user-feedback?status=planned');
+    expect(where()).toBe('/admin/user-feedback');
     expect(container.querySelector('.user-feedback-list')).not.toBeNull();
   });
 

@@ -40,8 +40,6 @@
   "navUserFeedback": "User feedback",
   "navGroupSupport": "Support",
   "userFeedbackLoadError": "Couldn’t load the feedback: {error}",
-  "userFeedbackAll": "All",
-  "userFeedbackStatusAria": "Filter by status",
   "userFeedbackEmpty": "Nothing here.",
   "userFeedbackImages": "{count, plural, one {# screenshot} other {# screenshots}}",
   "userFeedbackTaskLine": "Task: {title}",

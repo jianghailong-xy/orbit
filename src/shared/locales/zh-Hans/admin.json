@@ -40,8 +40,6 @@
   "navUserFeedback": "用户反馈",
   "navGroupSupport": "支持",
   "userFeedbackLoadError": "无法加载反馈：{error}",
-  "userFeedbackAll": "全部",
-  "userFeedbackStatusAria": "按状态筛选",
   "userFeedbackEmpty": "这里没有反馈。",
   "userFeedbackImages": "{count, plural, one {# 张截图} other {# 张截图}}",
   "userFeedbackTaskLine": "任务：{title}",

@@ -13666,8 +13666,6 @@ export const messages: Messages = {
   "admin.navUserFeedback": [["text","User feedback"]],
   "admin.navGroupSupport": [["text","Support"]],
   "admin.userFeedbackLoadError": [["text","Couldn’t load the feedback: "],["arg","error"]],
-  "admin.userFeedbackAll": [["text","All"]],
-  "admin.userFeedbackStatusAria": [["text","Filter by status"]],
   "admin.userFeedbackEmpty": [["text","Nothing here."]],
   "admin.userFeedbackImages": [["plural","count",{"one":[["arg","count"],["text"," screenshot"]],"other":[["arg","count"],["text"," screenshots"]]}]],
   "admin.userFeedbackTaskLine": [["text","Task: "],["arg","title"]],

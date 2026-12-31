@@ -4,9 +4,9 @@ const nav = [['账号',['用户|42','登录|on']],['支持',['用户反馈|n3','
 const navHtml = `<nav><div class="bk">‹&ensp;返回 Orbit</div><h1>Admin</h1>${nav.map(([g, rows]) => `<h6>${g}</h6>${rows.map((r) => { const [l, m] = r.split('|'); return `<div class="nr${l === '用户反馈' ? ' on' : ''}"><i></i><span>${l}</span>${m === 'on' ? '<u></u>' : m[0] === 'n' ? `<b>${m.slice(1)}</b>` : `<small>${m}</small>`}</div>`; }).join('')}`).join('')}</nav>`;
 const kind = (k) => `<span class="k ${k}">${k === 'bug' ? '问题' : '功能需求'}</span>`;
 const ST = { new: '新反馈', planned: '已计划', resolved: '已解决', declined: '不处理' };
-const seg = (on, n) => `<div class="seg">${[...Object.entries(ST), ['all', '全部']].map(([k, l], i) => `<span class="${k === on ? 'on' : ''}">${l}<em>${n[i]}</em></span>`).join('')}</div>`;
-const row = (sel, k, title, meta, st) => `<div class="row${sel ? ' sel' : ''}"><div class="rt">${kind(k)}${title}</div><div class="rm"><span>${meta}</span>${st ? `<span class="st ${st}">${ST[st]}</span>` : ''}</div></div>`;
-const list = (on, n, rows, mk = '') => `<section class="list">${mk}<div class="lh"><h2>用户反馈</h2>${seg(on, n)}</div><div class="rows">${rows}</div></section>`;
+const group = (st, rows) => `<h6>${ST[st]}</h6>${rows.join('')}`;
+const row = (sel, k, title, meta) => `<div class="row${sel ? ' sel' : ''}"><div class="rt">${kind(k)}${title}</div><div class="rm">${meta}</div></div>`;
+const list = (groups, mk = '') => `<section class="list">${mk}<h2>用户反馈</h2>${groups}</section>`;
 const newRows = [
   ['request', '钉钉助手支持换模型、流式回复和接收图片', 'Mia Chen · 2 小时前 · 1 个会话'],
   ['bug', '会话列表滚动到底部后不再加载更早的会话', 'Leo Wang · 5 小时前 · 2 张截图'],
@@ -25,11 +25,10 @@ const body1 = '<b>目前的困难</b>钉钉助手只能用默认模型，想换�
 const m = (n, s) => `<span class="mk" style="${s}">${n}</span>`;
 const d1 = { k: 'request', title: newRows[0][1], meta: 'Mia Chen · mia@example.com · 2026年12月30日 11:41 · Sessions · web/0.2.5-beta.7', body: body1, name: 'Mia Chen', cur: 'new',
   sess: ses('钉钉助手模型与图片支持', '你 · orbit-ws01 · 2026年12月30日 11:45', '运行中', 'run'), ups: '<p class="none">还没有。</p>' };
-const f1 = `<div class="win" style="width:1680px;height:900px">${navHtml}${list('new', [3, 2, 18, 1, 24], newRows.map((r, i) => row(i === 0, ...r)).join(''), m(1, 'left:96px;top:25px'))}${detail({ ...d1, mk: { head: m(2, 'left:-34px;top:2px'), ups: m(3, 'left:-34px;top:16px'), cmp: m(4, 'left:-34px;top:12px') } })}</div>`;
-const f2 = `<div class="win" style="width:1160px;height:830px">${list('all', [3, 2, 18, 1, 24], [
-  row(false, ...newRows[0], 'new'), row(false, ...newRows[1], 'new'), row(false, ...newRows[2], 'new'),
-  row(true, 'bug', '助手读不到我贴的图片', 'Mia Chen · 昨天 · 1 个会话', 'planned'), row(false, 'request', '云盘文件支持批量下载', 'Omar Diaz · 2 天前', 'planned'),
-  row(false, 'bug', '深色模式下代码块看不清', 'Leo Wang · 3 天前 · 1 张截图 · 1 个会话', 'resolved'), row(false, 'request', '支持导出会话为 PDF', 'Nora Lin · 4 天前', 'declined')].join(''))}${detail({
+const older = (sel) => group('planned', [row(sel, 'bug', '助手读不到我贴的图片', 'Mia Chen · 昨天 · 1 个会话'), row(false, 'request', '云盘文件支持批量下载', 'Omar Diaz · 2 天前')])
+  + group('resolved', [row(false, 'bug', '深色模式下代码块看不清', 'Leo Wang · 3 天前 · 1 张截图 · 1 个会话')]) + group('declined', [row(false, 'request', '支持导出会话为 PDF', 'Nora Lin · 4 天前')]);
+const f1 = `<div class="win" style="width:1680px;height:900px">${navHtml}${list(group('new', newRows.map((r, i) => row(i === 0, ...r))) + older(false), m(1, 'left:96px;top:25px'))}${detail({ ...d1, mk: { head: m(2, 'left:-34px;top:2px'), ups: m(3, 'left:-34px;top:16px'), cmp: m(4, 'left:-34px;top:12px') } })}</div>`;
+const f2 = `<div class="win" style="width:1160px;height:830px">${list(group('new', newRows.map((r) => row(false, ...r))) + older(true))}${detail({
   k: 'bug', title: '助手读不到我贴的图片', meta: 'Mia Chen · mia@example.com · 2026年12月29日 14:20 · Sessions · web/0.2.5-beta.6', body: '<b>发生了什么</b>在助手里贴了一张报错截图，它说看不到图片。<b>期望的结果</b>能读到图片，并根据图片回答。', name: 'Mia Chen', cur: 'planned', menu: true, note: '修复今天会发布，发布后告诉你。',
   sess: ses('Assistant image reading', '你 · orbit-ws01 · 2026年12月29日 14:32', '已合并', 'ok'),
   ups: up('收到，已经复现，安排在这周修。', '你 · 2026年12月29日 14:35 · 已读') + up('', '你 · 2026年12月29日 14:36 · 标记为已计划 · 已读') + up('找到原因了，修复正在测试。', '你的智能体 · <a>Assistant image reading</a> · 2026年12月29日 16:09 · 未读') })}</div>`;
@@ -42,11 +41,9 @@ writeFileSync(new URL('board.html', import.meta.url), `<!doctype html><html lang
 .two{display:flex;gap:40px}.win{display:flex;background:#fff;border-radius:10px;overflow:hidden;box-shadow:0 2px 14px #0002}
 nav{flex:0 0 250px;padding:18px 12px;border-right:1px solid var(--bs)}.bk{color:var(--t2);font-size:13px;padding:4px 8px}nav h1{margin:10px 8px 8px;font-size:15px}nav h6{margin:12px 8px 4px;font-size:13px;color:var(--t2)}
 .nr{display:flex;align-items:center;gap:10px;height:36px;padding:0 8px;border-radius:6px}.nr i{width:14px;height:14px;border:1.5px solid var(--t3);border-radius:4px}.nr span{flex:1}.nr small{color:var(--t3);font-size:12px}.nr u{width:7px;height:7px;margin-right:4px;border-radius:50%;background:#2ea121}.nr b{min-width:18px;border-radius:9px;background:var(--br);color:#fff;font-size:11px;line-height:18px;text-align:center}.nr.on{background:var(--bt);color:var(--br)}.nr.on i{border-color:var(--br)}
-.list{position:relative;flex:0 0 400px;display:flex;flex-direction:column;border-right:1px solid var(--bs)}.lh{padding:22px 16px 14px;border-bottom:1px solid var(--bs)}.lh h2{margin:0 0 12px;font-size:18px}
-.seg{display:inline-flex;padding:2px;border-radius:8px;background:#f1f1f4;color:var(--t2);font-size:13px}.seg span{padding:3px 8px;border-radius:6px;white-space:nowrap}.seg em{margin-left:4px;color:var(--t3);font-style:normal}.seg .on{background:#fff;color:var(--t1);box-shadow:0 1px 3px #0002}
-.row{padding:12px 16px;border-bottom:1px solid var(--bs)}.row.sel{background:var(--bt)}.rt{font-weight:600;line-height:1.5}.rm{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:4px;color:var(--t3);font-size:12.5px;min-height:22px}
+.list{position:relative;flex:0 0 400px;padding:22px 12px;border-right:1px solid var(--bs)}.list h2{margin:0 8px 12px;font-size:18px}.list h6{margin:0;padding:12px 8px 4px;color:var(--t4);font-size:12px}
+.row{padding:9px 8px;border-bottom:1px solid #f5f6f7;border-radius:6px}.row.sel{background:var(--bt)}.rm{margin-top:3px;color:var(--t3);font-size:12.5px}
 .k{display:inline-block;margin-right:7px;padding:1px 7px;border-radius:5px;font-size:11.5px;font-weight:400;line-height:1.5;vertical-align:1px;background:#fdeceb;color:#cf3b35}.k.request{background:var(--bt);color:var(--br)}.row.sel .k.request{background:#fff}
-.st{padding:1px 9px;border-radius:10px;background:var(--bt);color:var(--br);font-size:12px;white-space:nowrap}.st.planned{background:#fff4e6;color:#c2710c}.st.resolved{background:#e8f6ec;color:#1a7f37}.st.declined{background:#f5f6f7;color:var(--t2)}
 .det{flex:1;min-width:0;display:flex;flex-direction:column}.ds{flex:1;overflow:hidden}.dc{width:100%;max-width:840px;margin:0 auto;padding:0 40px}.ds .dc{padding-top:24px}
 .dh{position:relative;display:flex;justify-content:space-between;align-items:flex-start;gap:20px}.dh h2{margin:0;font-size:20px;line-height:1.4}.dh h2 .k{vertical-align:3px}.dh p{margin:5px 0 0;color:var(--t2);font-size:12.5px}
 .btn{flex:none;padding:5px 14px;border-radius:8px;background:var(--br);color:#fff;white-space:nowrap}.btn.off{background:#f5f6f7;color:var(--t4);box-shadow:inset 0 0 0 1px var(--b)}
@@ -62,6 +59,6 @@ nav{flex:0 0 250px;padding:18px 12px;border-right:1px solid var(--bs)}.bk{color:
 .notes{display:grid;grid-template-columns:repeat(4,1fr);gap:24px;margin-top:18px}.it{display:flex;gap:10px;color:var(--t2);font-size:13.5px}.it b{display:block;color:var(--t1)}
 </style></head><body><div class="board"><h1>用户反馈：左边列表，右边详情</h1><p class="lede">Admin → 用户反馈。Web，浅色主题。人名和邮箱是虚构的。</p>
 <div class="cap">1 · 打开页面<small>默认选中第一条</small></div>${f1}
-<div class="notes">${note(1, '问题列表', '按状态筛选，点一条就在右边打开，不离开页面。列表和详情各自滚动。')}${note(2, '问题详情', '标题、原文、截图和会话依次往下排，不再套卡片。状态在标题右边，点开就能改，选了立即生效。')}${note(3, '评论区在下面', '发给提交人的进展接在会话后面，按时间从旧到新。')}${note(4, '输入框固定在底部', '只写进展，不带状态。反馈再长也不用滚到底才能回复。')}</div>
-<div class="two"><div><div class="cap">2 · 已有进展，正在改状态<small>筛选“全部”时，列表显示每条的状态；此处省略左侧导航</small></div>${f2}</div><div><div class="cap">3 · 窄窗口<small>一次只显示一列</small></div>${f3}</div></div>
+<div class="notes">${note(1, '问题列表', '按状态分组，和会话列表一样；点一条就在右边打开，不离开页面。列表和详情各自滚动。')}${note(2, '问题详情', '标题、原文、截图和会话依次往下排，不再套卡片。状态在标题右边，点开就能改，选了立即生效。')}${note(3, '评论区在下面', '发给提交人的进展接在会话后面，按时间从旧到新。')}${note(4, '输入框固定在底部', '只写进展，不带状态。反馈再长也不用滚到底才能回复。')}</div>
+<div class="two"><div><div class="cap">2 · 已有进展，正在改状态<small>此处省略左侧导航</small></div>${f2}</div><div><div class="cap">3 · 窄窗口<small>一次只显示一列</small></div>${f3}</div></div>
 </div></body></html>`);
