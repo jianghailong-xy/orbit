@@ -443,7 +443,7 @@ test('DingTalk: a connected group starts and continues sessions, within what its
       await refused(SAYS.help, () => mention(alice, text, o));
     }
     assert.equal(inGroup(), SAYS.help);
-    await refused(SAYS.notAllowed, () => mention(alice, '/help', CAROL));
+    await refused(SAYS.notAllowed, () => mention(alice, '/help', { ...BOB, over: { senderCorpId: 'corp-2' } }));
     assert.deepEqual((await mention(alice, 'help', { ...BOB, quote: key })).sessionId, s, 'under a quote the bare word is the session’s');
     fake.files.set('asked', { status: 200, contentType: 'image/png', body: PNG });
     for (const row of [
