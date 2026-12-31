@@ -214,7 +214,6 @@ export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, re
     'POST /help/ask/:id/actions/:actionId/approve',
     'POST /help/ask/:id/actions/:actionId/dismiss',
     'POST /help/ask/:id/feedback/:feedbackId',
-    'POST /help/ask/:id/feedback/:feedbackId/updates/:updateId/read',
     'POST /help/ask/:id/feedback/:feedbackId/replies',
     'POST /help/ask/:id/replies/:replyId',
     'POST /integrations/feishu/connect-codes',
@@ -552,6 +551,12 @@ export const VIEWER_WRITES: ReadonlyArray<{ why: string; routes: readonly string
     why: "the person's own vote on a help article",
     routes: [
       'POST /help/feedback',
+    ],
+  },
+  {
+    why: 'the updates on a report the person sent, read by them',
+    routes: [
+      'POST /help/ask/:id/feedback/:feedbackId/updates/:updateId/read',
     ],
   },
   {
