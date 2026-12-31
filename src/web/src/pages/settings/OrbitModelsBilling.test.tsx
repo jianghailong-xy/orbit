@@ -22,16 +22,21 @@ let billingView: AccountBillingView;
 let entries: BillingEntryView[];
 let orbitView: OrbitModelsBillingView;
 let putBodies: unknown[];
+let putError: Error | null;
 const asked = () => vi.mocked(api).mock.calls.map(([path]) => path);
 
 beforeEach(() => {
   orbitModelsAvailable = true;
   billingAvailable = true;
+  putError = null;
   billingView = {
     ...STATES.proYuan.view,
     money: { ...STATES.proYuan.view.money!, available: 155.4 },
   };
-  entries = STATES.proYuan.entries;
+  entries = [
+    { id: 'm1', kind: 'MODEL', at: '2027-01-26T23:59:59.999Z', currency: 'CNY', amount: -7.8, coreHours: null, sessions: 5, reason: null },
+    ...STATES.proYuan.entries,
+  ];
   orbitView = {
     currency: 'CNY',
     paying: true,
@@ -53,7 +58,8 @@ beforeEach(() => {
     if (path === '/account/billing') return billingView;
     if (path.startsWith('/account/billing/entries')) return { entries, nextBefore: null };
     if (path === '/account/orbit-models' && init?.method === 'PUT') {
-      const body = JSON.parse(String(init.body));
+      if (putError) throw putError;
+      const body = typeof init.body === 'string' ? JSON.parse(init.body) : init.body;
       putBodies.push(body);
       orbitView = { ...orbitView, ...body };
       return orbitView;
@@ -83,18 +89,27 @@ describe('Settings → Billing: Orbit models section', () => {
     orbitModelsAvailable = false;
     await drawBilling();
     expect(text()).toContain('Your plan, cloud core-hours and balance. AI models are never billed here.');
-    expect(text()).not.toContain('Keep money for the next renewal');
+    expect(text()).not.toContain('Kept for the next renewal');
     expect(sections()).toEqual(['Balance', 'Core-hours', 'History']);
     expect(asked()).not.toContain('/account/orbit-models');
+    // Every section is a direct child of .settings-page (no wrapper div breaking section spacing).
+    const page = document.querySelector('.settings-page')!;
+    const directSections = [...page.children].filter((el) => el.classList.contains('settings-section'));
+    expect(directSections).toHaveLength(3);
+    expect(document.getElementById('billing-history')).toBeNull();
   });
 
-  it('Pro in yuan, paying on, with renewal kept and model usage', async () => {
+  it('Pro in yuan, paying on, with truthful renewal info row (no switch) and preserved core-hours legend', async () => {
     await drawBilling();
     expect(text()).toContain('Your plan, cloud core-hours and balance. Your own AI sign-ins and keys are never billed.');
-    expect(section('Balance')).toContain('¥99.00 kept for Pro on Feb 14');
-    expect(section('Balance')).toContain('¥56.40 for extra usage and Orbit models');
-    expect(section('Balance')).toContain('Keep money for the next renewal');
-    expect(section('Balance')).toContain("Extra usage and Orbit models can't spend it. Turn this off to let agents use the whole balance.");
+    const bal = section('Balance');
+    expect(bal).toContain('about 777 core-hours');
+    expect(bal).toContain("¥99.00 kept for Pro on Feb 14 (Orbit models can't spend it)");
+    expect(bal).toContain('¥56.40 left for Orbit models');
+    expect(bal).toContain('Kept for the next renewal');
+    expect(bal).toContain("Orbit models can't spend this part of your balance. Extra cloud core-hours still can.");
+    expect(bal).not.toContain('Turn this off to let agents use the whole balance');
+    expect(document.querySelector('[aria-label="Kept for the next renewal"]')).toBeNull();
     const models = section('Orbit models');
     expect(models).toContain('Jan 14 to Feb 14 (UTC)');
     expect(models).toContain('¥18.60 of ¥100.00 used');
@@ -109,11 +124,12 @@ describe('Settings → Billing: Orbit models section', () => {
     expect(models).toContain('See usage');
   });
 
-  it('Free account on free use (paying off)', async () => {
+  it('Free account on free use (paying off) uses board wording and hides See usage without MODEL History entries', async () => {
     billingView = {
       ...STATES.free.view,
       money: { currency: 'USD', planPrice: null, coreHourPrice: null, extraCost: 0, available: 0, spendCap: null },
     };
+    entries = [];
     orbitView = {
       currency: null,
       paying: false,
@@ -122,16 +138,80 @@ describe('Settings → Billing: Orbit models section', () => {
       used: 0,
       periodEndsAt: null,
       sessions: 2,
-      freeCredit: { currency: 'USD', amount: 0.5, used: 0.18, endsAt: '2027-02-24T00:00:00.000Z' },
+      freeCredit: { currency: 'USD', amount: 0.5, used: 0.18, endsAt: '2028-02-24T00:00:00.000Z' },
     };
     await drawBilling();
     const models = section('Orbit models');
     expect(models).toContain('Free use ends on Feb 24');
     expect(models).toContain('$0.18 of $0.50 free use');
-    expect(models).toContain('Off. Adding money waits for real payments.');
+    expect(models).toContain('Off. When the free use is finished, agents stop and nothing is charged.');
+    expect(models).not.toContain('real payments');
     expect(models).not.toContain('Monthly limit');
+    expect(models).not.toContain('See usage');
     expect(models).toContain('$0.15 input, $0.003 cached input, $0.60 output per million tokens, at all hours.');
     expect(models).toContain('2 sessions');
+  });
+
+  it('neither free credit nor balance says paying needs a balance added by an administrator', async () => {
+    billingView = STATES.free.view;
+    entries = [];
+    orbitView = { currency: null, paying: false, monthlyLimit: null, continueOnQuota: false, used: 0, periodEndsAt: null, sessions: 0, freeCredit: null };
+    await drawBilling();
+    expect(section('Orbit models')).toContain('Off. Paying needs a balance, which an administrator of this Orbit server adds.');
+    expect(section('Orbit models')).not.toContain('real payments');
+  });
+
+  it('free credit ended and used-up states do not say Free use ends on a past date', async () => {
+    billingView = STATES.free.view;
+    entries = [];
+    orbitView = {
+      currency: null, paying: false, monthlyLimit: null, continueOnQuota: false, used: 0, periodEndsAt: null, sessions: 1,
+      freeCredit: { currency: 'USD', amount: 0.5, used: 0.2, endsAt: '2025-01-10T00:00:00.000Z' },
+    };
+    await drawBilling();
+    expect(section('Orbit models')).toContain('Free use ended on Jan 10');
+    await clear();
+    orbitView = {
+      ...orbitView,
+      freeCredit: { currency: 'USD', amount: 0.5, used: 0.5, endsAt: '2028-02-24T00:00:00.000Z' },
+    };
+    await drawBilling();
+    expect(section('Orbit models')).toContain('Free use finished');
+  });
+
+  it('paying off with prior paid use in this period shows that use instead of Not used', async () => {
+    billingView = STATES.proDollarsCap.view;
+    orbitView = {
+      currency: 'USD', paying: false, monthlyLimit: 20, continueOnQuota: true, used: 2.5,
+      periodStartsAt: '2027-01-14T09:20:00.000Z', periodEndsAt: '2027-02-14T09:20:00.000Z',
+      keptForRenewal: 0, spendable: 8.8, sessions: 3, freeCredit: null,
+    };
+    await drawBilling();
+    const models = section('Orbit models');
+    expect(models).toContain('$2.50 used this period');
+    expect(models).not.toContain('Not used.');
+    expect(models).toContain('On, but paying is off and no free credit is left. Turn on paying from the balance for work to move to Orbit models.');
+  });
+
+  it('Continue on while paying is off with active free credit explains free credit use', async () => {
+    billingView = STATES.proDollarsCap.view;
+    orbitView = {
+      currency: 'USD', paying: false, monthlyLimit: null, continueOnQuota: true, used: 0,
+      periodStartsAt: '2027-01-14T09:20:00.000Z', periodEndsAt: '2027-02-14T09:20:00.000Z',
+      keptForRenewal: 0, spendable: 8.8, sessions: 0,
+      freeCredit: { currency: 'USD', amount: 0.5, used: 0.1, endsAt: '2028-02-24T00:00:00.000Z' },
+    };
+    await drawBilling();
+    expect(section('Orbit models')).toContain('On. When your own quota runs out, work uses your remaining free credit and stops when it runs out.');
+  });
+
+  it('shows inline error and keeps switch at server state when toggling fails', async () => {
+    putError = new Error('Server refused the change');
+    await drawBilling();
+    const paySwitch = document.querySelector('[aria-label="Pay from the balance"]') as HTMLElement;
+    await press(paySwitch);
+    expect(section('Orbit models')).toContain('Server refused the change');
+    expect(paySwitch.getAttribute('aria-checked')).toBe('true');
   });
 
   it('Free account paying with daily Orbit models lines in History', async () => {
@@ -179,13 +259,13 @@ describe('Settings → Billing: Orbit models section', () => {
     expect(putBodies).toEqual([{ paying: true, monthlyLimit: 50, continueOnQuota: false }]);
   });
 
-  it('turn on paying dialog names spendable amount and money kept for renewal', async () => {
+  it('turn on paying dialog names spendable amount and truthful renewal sentence', async () => {
     orbitView = { ...orbitView, paying: false, monthlyLimit: 100, used: 0, keptForRenewal: 99, spendable: 75, renewalPlan: 'PRO', renewalEndsAt: '2027-02-14T09:20:00.000Z' };
     await drawBilling();
     const paySwitch = document.querySelector('[aria-label="Pay from the balance"]') as HTMLElement;
     await press(paySwitch);
     expect(document.body.textContent).toContain('Pay for Orbit models from your balance');
-    expect(document.body.textContent).toContain('You have ¥75.00 to spend. The ¥99.00 for Pro on Feb 14 is not touched.');
+    expect(document.body.textContent).toContain("You have ¥75.00 for Orbit models. Orbit models won't spend the ¥99.00 kept for Pro on Feb 14; extra cloud core-hours still can.");
     expect(document.body.textContent).toContain('Agents can then use Orbit models without asking, up to the limit. Turn it off at any time.');
     await press(button('Turn on'));
     expect(putBodies).toEqual([{ paying: true, monthlyLimit: 100, continueOnQuota: false }]);
@@ -193,6 +273,7 @@ describe('Settings → Billing: Orbit models section', () => {
 
   it('someone with their own models sees the section switched off with price', async () => {
     billingView = STATES.proDollarsCap.view;
+    entries = [];
     orbitView = {
       currency: 'USD',
       paying: false,

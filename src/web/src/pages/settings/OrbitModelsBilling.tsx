@@ -42,7 +42,7 @@ export function useSetOrbitModels() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: OrbitModelsSettingsInput) =>
-      api<OrbitModelsBillingView>('/account/orbit-models', { method: 'PUT', body: JSON.stringify(body) }),
+      api<OrbitModelsBillingView>('/account/orbit-models', { method: 'PUT', body }),
     onSuccess: (updated) => {
       queryClient.setQueryData(ORBIT_MODELS_KEY, updated);
       void queryClient.invalidateQueries({ queryKey: ['account', 'billing'] });
@@ -119,7 +119,7 @@ export function OrbitModelsBalanceLegend({ orbit, currency }: { orbit: OrbitMode
   );
 }
 
-/** Renewal switch row on the Balance card when renewal money is kept. Copy matches board 02. */
+/** Renewal info row on the Balance card when renewal money is kept. No switch, because turning it off isn't supported yet. */
 export function OrbitModelsRenewalRow({ orbit }: { orbit: OrbitModelsBillingView }) {
   const { t } = useLocale();
   if ((orbit.keptForRenewal ?? 0) <= 0) return null;
@@ -127,7 +127,6 @@ export function OrbitModelsRenewalRow({ orbit }: { orbit: OrbitModelsBillingView
     <SettingsRow
       title={t('settings.billingRenewalSwitch')}
       description={t('settings.billingRenewalSwitchDesc')}
-      control={<Switch checked disabled aria-label={t('settings.billingRenewalSwitch')} />}
     />
   );
 }
@@ -136,26 +135,37 @@ export function OrbitModelsRenewalRow({ orbit }: { orbit: OrbitModelsBillingView
 export function OrbitModelsSection({
   orbit,
   onOpenDialog,
+  hasModelHistory = false,
   historyAnchor = '#billing-history',
 }: {
   orbit: OrbitModelsBillingView;
   onOpenDialog: (mode: 'turn-on' | 'change-limit') => void;
+  hasModelHistory?: boolean;
   historyAnchor?: string;
 }) {
   const { t, segments, resolved: locale } = useLocale();
   const save = useSetOrbitModels();
+  const [saveError, setSaveError] = useState<string | null>(null);
   const hasBalance = orbit.currency !== null;
   const currency = orbit.currency ?? orbit.freeCredit?.currency ?? 'USD';
   const freeCredit = orbit.freeCredit ?? null;
+  const freeCreditEnded = Boolean(freeCredit && new Date(freeCredit.endsAt).getTime() <= Date.now());
+  const freeCreditUsedUp = Boolean(freeCredit && freeCredit.used >= freeCredit.amount);
+  const freeCreditActive = Boolean(freeCredit && !freeCreditEnded && !freeCreditUsedUp);
   const payingWithLimit = orbit.paying && orbit.monthlyLimit !== null && orbit.currency !== null;
   const showFreeUse = !orbit.paying && freeCredit !== null;
+  const showPriorPaidUse = !payingWithLimit && !showFreeUse && orbit.used > 0 && orbit.currency !== null;
   const limitReached = isMonthlyLimitReached(orbit);
   const model = ORBIT_MODELS[0];
   const price = ORBIT_MODEL_PRICES[currency]?.[model.value];
   const sessions = orbit.sessions ?? 0;
 
   const periodAction = showFreeUse
-    ? t('settings.billingOrbitModelsFreeEnds', { date: billingDay(freeCredit.endsAt, locale) })
+    ? freeCreditEnded
+      ? t('settings.billingOrbitModelsFreeEnded', { date: billingDay(freeCredit.endsAt, locale) })
+      : freeCreditUsedUp
+        ? t('settings.billingOrbitModelsFreeFinished')
+        : t('settings.billingOrbitModelsFreeEnds', { date: billingDay(freeCredit.endsAt, locale) })
     : orbit.periodStartsAt && orbit.periodEndsAt
       ? t('settings.billingPeriod', {
           from: billingDay(orbit.periodStartsAt, locale),
@@ -166,27 +176,43 @@ export function OrbitModelsSection({
   const strong = { 0: (children: ReactNode) => <b>{children}</b> };
   const pct = (used: number, max: number) => (max > 0 ? Math.min(100, Math.max(0, (used / max) * 100)) : 0);
 
+  const runSave = (input: OrbitModelsSettingsInput) => {
+    setSaveError(null);
+    save.mutate(input, {
+      onError: (err) => setSaveError(err instanceof Error ? err.message : String(err)),
+    });
+  };
+
   const handlePayToggle = (next: boolean) => {
     if (!hasBalance) return;
     if (next) {
+      setSaveError(null);
       onOpenDialog('turn-on');
       return;
     }
-    save.mutate({ paying: false, monthlyLimit: orbit.monthlyLimit, continueOnQuota: orbit.continueOnQuota });
+    runSave({ paying: false, monthlyLimit: orbit.monthlyLimit, continueOnQuota: orbit.continueOnQuota });
   };
 
   const handleContinueToggle = (next: boolean) => {
     if (!hasBalance) return;
-    save.mutate({ paying: orbit.paying, monthlyLimit: orbit.monthlyLimit, continueOnQuota: next });
+    runSave({ paying: orbit.paying, monthlyLimit: orbit.monthlyLimit, continueOnQuota: next });
   };
 
-  const payDesc = !hasBalance
-    ? t('settings.billingOrbitModelsPayNoBalance')
-    : orbit.paying
-      ? t('settings.billingOrbitModelsPayOn')
-      : freeCredit
-        ? t('settings.billingOrbitModelsPayOffFree')
+  const payDesc = orbit.paying
+    ? t('settings.billingOrbitModelsPayOn')
+    : freeCredit
+      ? t('settings.billingOrbitModelsPayOffFree')
+      : !hasBalance
+        ? t('settings.billingOrbitModelsPayNoBalance')
         : t('settings.billingOrbitModelsPayOff');
+
+  const continueDesc = !orbit.continueOnQuota
+    ? t('settings.billingOrbitModelsContinueOff')
+    : orbit.paying
+      ? t('settings.billingOrbitModelsContinueOn')
+      : freeCreditActive
+        ? t('settings.billingOrbitModelsContinueOnFree')
+        : t('settings.billingOrbitModelsContinueOnInactive');
 
   return (
     <SettingsSection
@@ -228,13 +254,27 @@ export function OrbitModelsSection({
               <div className="billing-bar" aria-hidden>
                 <span
                   className="orbit-models-bar-fill"
-                  data-full={freeCredit.used >= freeCredit.amount || undefined}
+                  data-full={freeCreditUsedUp || freeCreditEnded || undefined}
                   style={{ width: `${pct(freeCredit.used, freeCredit.amount)}%` }}
                 />
               </div>
             </>
+          ) : showPriorPaidUse ? (
+            <div className="billing-used">
+              {renderSegments(
+                segments('settings.billingOrbitModelsUsedOff', {
+                  used: moneyText(orbit.used, orbit.currency!, locale),
+                }),
+                strong,
+              )}
+            </div>
           ) : (
             <div className="billing-used">{t('settings.billingOrbitModelsNotUsed')}</div>
+          )}
+          {saveError && (
+            <p className="orbit-models-dialog-error" role="alert" style={{ marginTop: 10 }}>
+              {saveError}
+            </p>
           )}
         </div>
 
@@ -268,7 +308,7 @@ export function OrbitModelsSection({
 
         <SettingsRow
           title={t('settings.billingOrbitModelsContinue')}
-          description={t(orbit.continueOnQuota ? 'settings.billingOrbitModelsContinueOn' : 'settings.billingOrbitModelsContinueOff')}
+          description={continueDesc}
           control={
             <Switch
               checked={orbit.continueOnQuota}
@@ -290,7 +330,7 @@ export function OrbitModelsSection({
             sessions > 0 && t('settings.billingEntrySessions', { count: sessions }),
           ].filter(Boolean).join(' · ') || undefined}
           control={
-            sessions > 0 ? (
+            hasModelHistory ? (
               <a href={historyAnchor}>{t('settings.billingSeeUsage')}</a>
             ) : undefined
           }

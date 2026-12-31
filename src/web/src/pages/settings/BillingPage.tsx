@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import type { AccountBillingView, BillingEntryPage, BillingEntryView, BillingMoneyView, OrbitModelsBillingView } from '@orbit/shared';
 import { api } from '../../api';
@@ -38,6 +38,7 @@ export function BillingSettingsPage() {
   const orbitQuery = useOrbitModelsBilling(orbitEnabled);
   const orbit = orbitEnabled ? orbitQuery.data : undefined;
   const [orbitDialog, setOrbitDialog] = useState<'turn-on' | 'change-limit' | null>(null);
+  const [hasModelHistory, setHasModelHistory] = useState(false);
   return (
     <div className="settings-page billing-page">
       <SettingsHeader
@@ -50,9 +51,9 @@ export function BillingSettingsPage() {
           <BillingNotice billing={view} />
           <Plan view={view} />
           {view.money && <Balance view={view} money={view.money} orbit={orbit} />}
-          {orbit && <OrbitModelsSection orbit={orbit} onOpenDialog={setOrbitDialog} />}
+          {orbit && <OrbitModelsSection orbit={orbit} onOpenDialog={setOrbitDialog} hasModelHistory={hasModelHistory} />}
           <CoreHours view={view} />
-          {view.money && <div id="billing-history"><History /></div>}
+          {view.money && <History id={orbitEnabled ? 'billing-history' : undefined} onModelEntries={orbitEnabled ? setHasModelHistory : undefined} />}
           {orbit && orbitDialog && (
             <OrbitModelsLimitDialog
               key={`${orbitDialog}-${orbit.monthlyLimit ?? 'none'}`}
@@ -124,11 +125,8 @@ function Balance({ view, money, orbit }: { view: AccountBillingView; money: Bill
       <SettingsCard>
         <div className="billing-block">
           <div className="billing-figure">{amount(available)}</div>
-          {hasRenewalKept && orbit ? (
-            <OrbitModelsBalanceLegend orbit={orbit} currency={currency} />
-          ) : (
-            <div className="billing-legend">{use}</div>
-          )}
+          <div className="billing-legend">{use}</div>
+          {hasRenewalKept && orbit && <OrbitModelsBalanceLegend orbit={orbit} currency={currency} />}
           {/* The notice above says it when it is what the account waits for. */}
           {coreHourPrice !== null && view.limit?.state !== 'EMPTY' && <p className="billing-note">{t('settings.billingRemedyBalance')}</p>}
         </div>
@@ -212,7 +210,7 @@ function OwnersSee() {
   );
 }
 
-function History() {
+function History({ id, onModelEntries }: { id?: string; onModelEntries?: (has: boolean) => void }) {
   const { t } = useLocale();
   const pages = useInfiniteQuery({
     queryKey: ['account', 'billing', 'entries'] as const,
@@ -221,8 +219,12 @@ function History() {
     getNextPageParam: (page) => page.nextBefore,
   });
   const entries = pages.data?.pages.flatMap((page) => page.entries) ?? [];
+  const hasModels = entries.some((entry) => entry.kind === 'MODEL');
+  useEffect(() => {
+    onModelEntries?.(hasModels);
+  }, [hasModels, onModelEntries]);
   return (
-    <SettingsSection title={t('settings.billingHistory')}>
+    <SettingsSection id={id} title={t('settings.billingHistory')}>
       <SettingsCard>
         {pages.isError && entries.length === 0 ? (
           <SettingsRow

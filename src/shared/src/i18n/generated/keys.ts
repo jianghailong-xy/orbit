@@ -1219,7 +1219,10 @@ export interface MessageParams {
   "settings.billingEntrySessions": { count: number };
   "settings.billingOrbitModels": undefined;
   "settings.billingOrbitModelsFreeEnds": { date: string };
+  "settings.billingOrbitModelsFreeEnded": { date: string };
+  "settings.billingOrbitModelsFreeFinished": undefined;
   "settings.billingOrbitModelsUsed": { used: string; limit: string };
+  "settings.billingOrbitModelsUsedOff": { used: string };
   "settings.billingOrbitModelsFreeUsed": { used: string; limit: string };
   "settings.billingOrbitModelsNotUsed": undefined;
   "settings.billingOrbitModelsPay": undefined;
@@ -1234,6 +1237,8 @@ export interface MessageParams {
   "settings.billingOrbitModelsContinue": undefined;
   "settings.billingOrbitModelsContinueOff": undefined;
   "settings.billingOrbitModelsContinueOn": undefined;
+  "settings.billingOrbitModelsContinueOnFree": undefined;
+  "settings.billingOrbitModelsContinueOnInactive": undefined;
   "settings.billingOrbitModelsPrice": { input: string; cached: string; output: string };
   "settings.billingOrbitModelsLimitReached": { limit: string };
   "settings.billingOrbitModelsLimitReachedBody": { date: string };

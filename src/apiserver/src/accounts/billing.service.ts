@@ -444,19 +444,25 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
 /** An account that is not closed: a team says it on its own row, a person on theirs. */
 const OPEN = { closedAt: null, OR: [{ kind: 'TEAM' }, { user: { closedAt: null } }] } as const satisfies Prisma.AccountWhereInput;
 
-const modelsView = (models: AvailableForModels | null): OrbitModelsBillingView => ({
-  currency: models?.currency ?? null,
-  paying: models?.paying ?? false,
-  monthlyLimit: models && models.limitMicros !== null ? Number(models.limitMicros) / MICROS : null,
-  continueOnQuota: models?.continues ?? false,
-  used: Number(models?.usedMicros ?? 0n) / MICROS,
-  periodStartsAt: models?.periodStartsAt.toISOString() ?? null,
-  periodEndsAt: models?.periodEndsAt.toISOString() ?? null,
-  keptForRenewal: models ? Number(models.keptMicros) / MICROS : 0,
-  spendable: models ? Number(models.spendableMicros) / MICROS : 0,
-  renewalPlan: models?.renewalPlan ?? null,
-  renewalEndsAt: models?.renewalEndsAt?.toISOString() ?? null,
-});
+const modelsView = (models: AvailableForModels | null): OrbitModelsBillingView => {
+  const rawBalance = models ? models.spendableMicros + models.keptMicros : 0n;
+  const balanceFloor = rawBalance > 0n ? rawBalance : 0n;
+  const shownKept = models ? (models.keptMicros < balanceFloor ? models.keptMicros : balanceFloor) : 0n;
+  const shownSpendable = balanceFloor - shownKept;
+  return {
+    currency: models?.currency ?? null,
+    paying: models?.paying ?? false,
+    monthlyLimit: models && models.limitMicros !== null ? Number(models.limitMicros) / MICROS : null,
+    continueOnQuota: models?.continues ?? false,
+    used: Number(models?.usedMicros ?? 0n) / MICROS,
+    periodStartsAt: models?.periodStartsAt.toISOString() ?? null,
+    periodEndsAt: models?.periodEndsAt.toISOString() ?? null,
+    keptForRenewal: Number(shownKept) / MICROS,
+    spendable: Number(shownSpendable) / MICROS,
+    renewalPlan: models?.renewalPlan ?? null,
+    renewalEndsAt: models?.renewalEndsAt?.toISOString() ?? null,
+  };
+};
 
 const notFound = () => new NotFoundException('account not found');
 

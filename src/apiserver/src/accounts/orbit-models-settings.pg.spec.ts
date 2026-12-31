@@ -166,5 +166,123 @@ test('only an owner sets how Orbit models are paid for', { skip: !URL_, concurre
       }
       assert.deepEqual(await written(), before);
     });
+
+    await t.test(`(4) renewal clamping, held requests, freeCredit, and MODEL entry sessions, in ${currency}`, async () => {
+      const renewalPrice = currency === 'CNY' ? 99 : 15;
+      const person = await account(name('pstat'), 'MEMBER');
+      const teamForStats = idOf(await api(person, 'POST', '/api/accounts', { name: `Stats ${currency} ${RUN}` }), 'a stats team');
+      const teamOwner = inTeam(person, teamForStats);
+
+      // Start Pro plan for person with balance BELOW renewal price (10 < 15 / 99).
+      ok(await api(admin, 'POST', `/api/admin/accounts/${person.userId}/plan`, { plan: 'PRO', currency }), 'start Pro');
+      ok(await api(admin, 'POST', `/api/admin/accounts/${person.userId}/grants`, { amount: 10, currency, reason: 'small' }), 'small grant');
+      const below = await read(person);
+      assert.equal(below.keptForRenewal, 10, 'keptForRenewal clamped to balance when balance < renewal price');
+      assert.equal(below.spendable, 0, 'spendable is 0 when balance < renewal price');
+      assert.equal(below.freeCredit, null);
+
+      // Raise balance ABOVE renewal price (+200 => total 210).
+      ok(await api(admin, 'POST', `/api/admin/accounts/${person.userId}/grants`, { amount: 200, currency, reason: 'top up' }), 'top up');
+      const above = await read(person);
+      assert.equal(above.keptForRenewal, renewalPrice, 'keptForRenewal equals renewal price when balance >= renewal price');
+      assert.equal(above.spendable, 210 - renewalPrice, 'spendable equals balance - keptForRenewal');
+
+      // Insert a held BALANCE request of 2 units + settled BALANCE & CREDIT usage rows + MODEL billing entries.
+      const runnerId = await runner(person.userId, name('rstat'));
+      const wsId = idOf(await api(person, 'POST', '/api/workspaces', { name: `ws-${currency}-${RUN}`, runnerId }), 'a workspace');
+      const makeSession = async () => {
+        const s = await db.session.create({
+          data: {
+            workspaceId: wsId,
+            ownerId: person.userId,
+            title: `s-${randomUUID()}`,
+            prompt: 'test',
+            engine: 'opencode',
+            provider: 'orbit-models',
+            model: 'deepseek-flash',
+          },
+          select: { id: true },
+        });
+        return s.id;
+      };
+      const [s1, s2, s3] = [await makeSession(), await makeSession(), await makeSession()];
+      const day1 = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+      day1.setUTCHours(10, 0, 0, 0);
+      const day2 = new Date(Date.now() - 1 * 24 * 60 * 60 * 1000);
+      day2.setUTCHours(10, 0, 0, 0);
+      const day1End = new Date(Date.UTC(day1.getUTCFullYear(), day1.getUTCMonth(), day1.getUTCDate() + 1));
+      const day2End = new Date(Date.UTC(day2.getUTCFullYear(), day2.getUTCMonth(), day2.getUTCDate() + 1));
+      const future = new Date(Date.now() + 60 * 60 * 1000);
+
+      const insertUsage = (sessionId: string, paidFrom: string, state: string, sentAt: Date, charged: bigint, held: bigint, expires: Date | null) =>
+        sql.query(
+          `INSERT INTO orbit_model_usage (
+             id, account_id, user_id, session_id, model, state, currency,
+             cached_input_price, input_price, output_price, estimated_input_tokens, held_max_tokens,
+             charged_amount, held_amount, paid_from, sent_at, hold_expires_at
+           ) VALUES ($1,$2,$3,$4,'deepseek-flash',$5,$6,0,0,0,0,1,$7,$8,$9,$10,$11)`,
+          [randomUUID(), person.userId, person.userId, sessionId, state, currency, charged.toString(), held.toString(), paidFrom, sentAt, expires ?? future],
+        );
+
+      // Day 1: 2 distinct BALANCE sessions + 1 CREDIT session (must NOT count in MODEL entry sessions!).
+      await insertUsage(s1, 'BALANCE', 'SETTLED', day1, 500_000n, 0n, null);
+      await insertUsage(s2, 'BALANCE', 'SETTLED', day1, 400_000n, 0n, null);
+      await insertUsage(s3, 'CREDIT', 'SETTLED', day1, 100_000n, 0n, null);
+      // Day 2: 1 BALANCE session.
+      await insertUsage(s1, 'BALANCE', 'SETTLED', day2, 300_000n, 0n, null);
+      // Held BALANCE request of 2 units.
+      await insertUsage(s2, 'BALANCE', 'HELD', new Date(), 0n, 2_000_000n, future);
+      // Turn paying on so sessions counts BALANCE/HELD sessions in the period.
+      ok(await api(person, 'PUT', ROUTE, { paying: true, monthlyLimit: 50, continueOnQuota: false }), 'turn paying on');
+
+      const withHeld = await read(person);
+      // Total balance 210 - settled (0.5 + 0.4 + 0.3 = 1.2) - held (2.0) = 206.8.
+      assert.equal(withHeld.keptForRenewal, renewalPrice);
+      assert.equal(withHeld.spendable, 210 - renewalPrice - 1.2 - 2);
+      // Only the held s2 row was sent inside the Pro period that just started (day1/day2 are before periodStartsAt).
+      assert.equal(withHeld.sessions, 1, 'one distinct BALANCE/HELD session in period');
+
+      // Create MODEL entries for day1 and day2 so /api/account/billing/entries returns sessions counts.
+      const ba = await db.billingAccount.findUniqueOrThrow({ where: { accountId: person.userId }, select: { id: true } });
+      await db.billingEntry.createMany({
+        data: [
+          { billingAccountId: ba.id, kind: 'MODEL', amountMicros: -900_000n, currency, through: day1End },
+          { billingAccountId: ba.id, kind: 'MODEL', amountMicros: -300_000n, currency, through: day2End },
+        ],
+      });
+      const entryPage = ok(await api(person, 'GET', '/api/account/billing/entries'), 'entries').json;
+      const modelsByDay = new Map(
+        entryPage.entries
+          .filter((e: { kind: string }) => e.kind === 'MODEL')
+          .map((e: { at: string; sessions: number }) => [e.at.slice(0, 10), e.sessions]),
+      );
+      assert.equal(modelsByDay.get(day1.toISOString().slice(0, 10)), 2, 'day 1 counts 2 BALANCE sessions, excluding CREDIT s3');
+      assert.equal(modelsByDay.get(day2.toISOString().slice(0, 10)), 1, 'day 2 counts 1 BALANCE session');
+
+      // freeCredit: active, used up, ended (personal), and null (team).
+      ok(await api(person, 'POST', '/api/orbit-models/credit'), 'accept credit');
+      const activeCredit = (await read(person)).freeCredit;
+      assert.ok(activeCredit);
+      assert.equal(activeCredit.currency, currency);
+      assert.equal(activeCredit.used, 0.1);
+      assert.ok(new Date(activeCredit.endsAt).getTime() > Date.now());
+
+      // Used up: charge remaining credit amount.
+      const remaining = BigInt(Math.round(activeCredit.amount * 1_000_000)) - 100_000n;
+      await insertUsage(s3, 'CREDIT', 'SETTLED', new Date(), remaining, 0n, null);
+      const usedUpCredit = (await read(person)).freeCredit;
+      assert.ok(usedUpCredit);
+      assert.equal(usedUpCredit.used, usedUpCredit.amount);
+
+      // Ended: move ends_at into the past.
+      await sql.query(`UPDATE orbit_model_credit SET ends_at = now() - interval '1 day' WHERE user_id = $1`, [person.userId]);
+      const endedCredit = (await read(person)).freeCredit;
+      assert.ok(endedCredit);
+      assert.ok(new Date(endedCredit.endsAt).getTime() < Date.now());
+
+      // Team account has freeCredit: null.
+      ok(await api(admin, 'POST', `/api/admin/accounts/${teamForStats}/grants`, { amount: 20, currency, reason: 'team grant' }), 'team grant');
+      assert.equal((await read(teamOwner)).freeCredit, null, 'teams never have freeCredit');
+    });
   }
 });

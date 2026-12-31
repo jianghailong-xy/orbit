@@ -736,7 +736,10 @@ extension OrbitL10n {
         public static let billingEntrySessions = "settings.billingEntrySessions"
         public static let billingOrbitModels = "settings.billingOrbitModels"
         public static let billingOrbitModelsFreeEnds = "settings.billingOrbitModelsFreeEnds"
+        public static let billingOrbitModelsFreeEnded = "settings.billingOrbitModelsFreeEnded"
+        public static let billingOrbitModelsFreeFinished = "settings.billingOrbitModelsFreeFinished"
         public static let billingOrbitModelsUsed = "settings.billingOrbitModelsUsed"
+        public static let billingOrbitModelsUsedOff = "settings.billingOrbitModelsUsedOff"
         public static let billingOrbitModelsFreeUsed = "settings.billingOrbitModelsFreeUsed"
         public static let billingOrbitModelsNotUsed = "settings.billingOrbitModelsNotUsed"
         public static let billingOrbitModelsPay = "settings.billingOrbitModelsPay"
@@ -751,6 +754,8 @@ extension OrbitL10n {
         public static let billingOrbitModelsContinue = "settings.billingOrbitModelsContinue"
         public static let billingOrbitModelsContinueOff = "settings.billingOrbitModelsContinueOff"
         public static let billingOrbitModelsContinueOn = "settings.billingOrbitModelsContinueOn"
+        public static let billingOrbitModelsContinueOnFree = "settings.billingOrbitModelsContinueOnFree"
+        public static let billingOrbitModelsContinueOnInactive = "settings.billingOrbitModelsContinueOnInactive"
         public static let billingOrbitModelsPrice = "settings.billingOrbitModelsPrice"
         public static let billingOrbitModelsLimitReached = "settings.billingOrbitModelsLimitReached"
         public static let billingOrbitModelsLimitReachedBody = "settings.billingOrbitModelsLimitReachedBody"
@@ -2786,7 +2791,7 @@ extension OrbitL10n {
     }
 
     static let settingsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2782)
+        var m = [String: [Node]](minimumCapacity: 2787)
         fillSettingsEn0(&m)
         fillSettingsEn1(&m)
         fillSettingsEn2(&m)
@@ -3568,35 +3573,40 @@ extension OrbitL10n {
         m["settings.billingHoursBack"] = [.text("Included core-hours come back on "), .arg("date"), .text(".")]
         m["settings.billingUsageMonth"] = [.arg("month"), .text(". Billing shows the team's core-hours by billing period.")]
         m["settings.billingDescriptionOrbitModels"] = [.text("Your plan, cloud core-hours and balance. Your own AI sign-ins and keys are never billed.")]
-        m["settings.billingKeptForRenewal"] = [.arg("amount"), .text(" kept for "), .arg("plan"), .text(" on "), .arg("date")]
-        m["settings.billingForExtraAndModels"] = [.arg("amount"), .text(" for extra usage and Orbit models")]
-        m["settings.billingRenewalSwitch"] = [.text("Keep money for the next renewal")]
-        m["settings.billingRenewalSwitchDesc"] = [.text("Extra usage and Orbit models can't spend it. Turn this off to let agents use the whole balance.")]
+        m["settings.billingKeptForRenewal"] = [.arg("amount"), .text(" kept for "), .arg("plan"), .text(" on "), .arg("date"), .text(" (Orbit models can't spend it)")]
+        m["settings.billingForExtraAndModels"] = [.arg("amount"), .text(" left for Orbit models")]
+        m["settings.billingRenewalSwitch"] = [.text("Kept for the next renewal")]
+        m["settings.billingRenewalSwitchDesc"] = [.text("Orbit models can't spend this part of your balance. Extra cloud core-hours still can.")]
         m["settings.billingEntrySessions"] = [.plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]])]
         m["settings.billingOrbitModels"] = [.text("Orbit models")]
         m["settings.billingOrbitModelsFreeEnds"] = [.text("Free use ends on "), .arg("date")]
+        m["settings.billingOrbitModelsFreeEnded"] = [.text("Free use ended on "), .arg("date")]
+        m["settings.billingOrbitModelsFreeFinished"] = [.text("Free use finished")]
         m["settings.billingOrbitModelsUsed"] = [.tag(0, [.arg("used")]), .text(" of "), .arg("limit"), .text(" used")]
+        m["settings.billingOrbitModelsUsedOff"] = [.tag(0, [.arg("used")]), .text(" used this period")]
         m["settings.billingOrbitModelsFreeUsed"] = [.tag(0, [.arg("used")]), .text(" of "), .arg("limit"), .text(" free use")]
         m["settings.billingOrbitModelsNotUsed"] = [.text("Not used. Your agents run on your own sign-ins and keys, which Orbit never charges for.")]
         m["settings.billingOrbitModelsPay"] = [.text("Pay from the balance")]
         m["settings.billingOrbitModelsPayOn"] = [.text("Agents can spend it on Orbit models, up to the monthly limit.")]
         m["settings.billingOrbitModelsPayOffFree"] = [.text("Off. When the free use is finished, agents stop and nothing is charged.")]
         m["settings.billingOrbitModelsPayOff"] = [.text("Off. Agents never use Orbit models unless you turn this on.")]
-        m["settings.billingOrbitModelsPayNoBalance"] = [.text("Off. Adding money waits for real payments.")]
+        m["settings.billingOrbitModelsPayNoBalance"] = [.text("Off. Paying needs a balance, which an administrator of this Orbit server adds.")]
         m["settings.billingOrbitModelsLimit"] = [.text("Monthly limit")]
         m["settings.billingOrbitModelsLimitDesc"] = [.arg("limit"), .text(". Agents stop there, even with money left.")]
         m["settings.billingOrbitModelsChange"] = [.text("Change")]
         m["settings.billingOrbitModelsChangeLimit"] = [.text("Change limit")]
         m["settings.billingOrbitModelsContinue"] = [.text("Continue when my own quota runs out")]
         m["settings.billingOrbitModelsContinueOff"] = [.text("Off. Work on your own subscription waits for its quota instead of moving to Orbit models.")]
-        m["settings.billingOrbitModelsContinueOn"] = [.text("On. When your own quota runs out, work moves to Orbit models.")]
+        m["settings.billingOrbitModelsContinueOn"] = [.text("On. When your own quota runs out, work moves to Orbit models, paid from the balance up to the monthly limit.")]
+        m["settings.billingOrbitModelsContinueOnFree"] = [.text("On. When your own quota runs out, work uses your remaining free credit and stops when it runs out.")]
+        m["settings.billingOrbitModelsContinueOnInactive"] = [.text("On, but paying is off and no free credit is left. Turn on paying from the balance for work to move to Orbit models.")]
         m["settings.billingOrbitModelsPrice"] = [.arg("input"), .text(" input, "), .arg("cached"), .text(" cached input, "), .arg("output"), .text(" output per million tokens, at all hours.")]
         m["settings.billingOrbitModelsLimitReached"] = [.text("Orbit models reached the limit of "), .arg("limit"), .text(".")]
         m["settings.billingOrbitModelsLimitReachedBody"] = [.text("They go on when you raise the limit, or on "), .arg("date"), .text(".")]
         m["settings.billingOrbitModelsDialogTurnOnTitle"] = [.text("Pay for Orbit models from your balance")]
         m["settings.billingOrbitModelsDialogLimitTitle"] = [.text("Change monthly limit")]
-        m["settings.billingOrbitModelsDialogSpendableKept"] = [.text("You have "), .arg("spendable"), .text(" to spend. The "), .arg("kept"), .text(" for "), .arg("plan"), .text(" on "), .arg("date"), .text(" is not touched.")]
-        m["settings.billingOrbitModelsDialogSpendable"] = [.text("You have "), .arg("spendable"), .text(" to spend.")]
+        m["settings.billingOrbitModelsDialogSpendableKept"] = [.text("You have "), .arg("spendable"), .text(" for Orbit models. Orbit models won't spend the "), .arg("kept"), .text(" kept for "), .arg("plan"), .text(" on "), .arg("date"), .text("; extra cloud core-hours still can.")]
+        m["settings.billingOrbitModelsDialogSpendable"] = [.text("You have "), .arg("spendable"), .text(" for Orbit models.")]
         m["settings.billingOrbitModelsDialogConsent"] = [.text("Agents can then use Orbit models without asking, up to the limit. Turn it off at any time.")]
         m["settings.billingOrbitModelsDialogTurnOn"] = [.text("Turn on")]
         m["settings.billingOrbitModelsDialogSave"] = [.text("Save")]
@@ -3635,14 +3645,14 @@ extension OrbitL10n {
         m["settings.storageEverythingElseNotLimited"] = [.text("Conversation pictures, attachments, evidence files and earlier file uploads · not limited")]
         m["settings.storageFilesCount"] = [.plural("count", ["one": [.arg("count"), .text(" file")], "other": [.arg("formatted"), .text(" files")]])]
         m["settings.storageInThisAccount"] = [.text("in this account")]
+    }
+
+    private static func fillSettingsEn8(_ m: inout [String: [Node]]) {
         m["settings.storageOtherStorage"] = [.text("Other storage")]
         m["settings.storageStoredFiles"] = [.text("Stored files")]
         m["settings.storageAddedEachWeek"] = [.text("Added each week")]
         m["settings.storageFoot"] = [.text("Files agents upload expire after 14 days unless evidence keeps them or they are pinned.")]
         m["settings.storageUpdating"] = [.text("Updating…")]
-    }
-
-    private static func fillSettingsEn8(_ m: inout [String: [Node]]) {
         m["settings.storageAsOf"] = [.text("as of "), .arg("when")]
         m["settings.storageCouldNotRead"] = [.text("Couldn't read this: "), .arg("reason")]
         m["settings.secretsOnMachinesNow"] = [.text("On machines now")]
@@ -3738,14 +3748,14 @@ extension OrbitL10n {
         m["settings.secretsLiveCopiesCount"] = [.plural("count", ["one": [.text("1 live copy")], "other": [.arg("count"), .text(" live copies")]])]
         m["settings.secretsSpanSec"] = [.arg("count"), .text(" s")]
         m["settings.secretsSpanMin"] = [.arg("count"), .text(" min")]
+    }
+
+    private static func fillSettingsEn9(_ m: inout [String: [Node]]) {
         m["settings.secretsSpanHour"] = [.arg("count"), .text(" h")]
         m["settings.secretsSpanDay"] = [.arg("count"), .text(" d")]
         m["settings.secretsSpanAgo"] = [.arg("span"), .text(" ago")]
         m["settings.modelRoutingDescription"] = [.text("Which tier each model takes SubAgent work at, and how that work went.")]
         m["settings.modelRoutingSectionRouting"] = [.text("Routing")]
-    }
-
-    private static func fillSettingsEn9(_ m: inout [String: [Node]]) {
         m["settings.modelRoutingSectionModels"] = [.text("Models")]
         m["settings.optimizeForFull"] = [.text("SubAgents pick a model, then the account that runs it. Cost: whichever quota expires first, on any model of the tier, subscriptions before metered keys. Balance: your preferred model, on its account whose quota expires first; another model of the tier takes over when every account of it is near its limit, or when another's weekly quota is about to reset unused. Intelligence: the strongest model, kept while any of its accounts can run. Task runs still rank every account by quota.")]
         m["settings.modelRoutingPeriod"] = [.text("Period")]
@@ -3841,14 +3851,14 @@ extension OrbitL10n {
         m["settings.subagentsNotEnoughRatings"] = [.text("Not enough ratings")]
         m["settings.subagentsNotEnoughTasks"] = [.text("Not enough tasks")]
         m["settings.subagentsNoRunsYet"] = [.text("No runs yet")]
+    }
+
+    private static func fillSettingsEn10(_ m: inout [String: [Node]]) {
         m["settings.subagentsNotEnoughData"] = [.text("Not enough data")]
         m["settings.subagentsQualitySubagentsLine"] = [.arg("rating"), .text(" · "), .arg("rated"), .text(" rated of "), .arg("runs")]
         m["settings.subagentsQualityRatedBy"] = [.text("Rated by "), .arg("raters")]
         m["settings.subagentsQualityTasksLine"] = [.arg("percent"), .text("% first pass · "), .arg("count"), .text(" tasks")]
         m["settings.subagentsQualityRatedShort"] = [.text("Rated "), .arg("rating"), .text(" ("), .arg("count"), .text(")")]
-    }
-
-    private static func fillSettingsEn10(_ m: inout [String: [Node]]) {
         m["settings.subagentsQualityDetailSubagents"] = [.text("SubAgents: "), .arg("text")]
         m["settings.subagentsQualityDetailTasks"] = [.text("Tasks: "), .arg("text")]
         m["settings.subagentsQualityFoot"] = [.text("Quality is shown, not used for routing. SubAgents: the parent session's 1–5 rating of each result, last 90 days, recent ratings weighed more. Tasks: share of done tasks that passed on their first run; runs that hit a usage limit or a model at capacity are left out.")]
@@ -3944,14 +3954,14 @@ extension OrbitL10n {
         m["settings.providersWorksWithFooter"] = [.text("Pick it for a session on any of these in the composer's model menu → Provider.")]
         m["settings.providersWorksWithCursorNote"] = [.text("— "), .arg("engine"), .text(" only; sessions on this key are billed to its Cursor plan")]
         m["settings.providersWorksWithCursorHow"] = [.text("Cursor’s own agent · models from Cursor on each machine")]
+    }
+
+    private static func fillSettingsEn11(_ m: inout [String: [Node]]) {
         m["settings.providersWorksWithDshHow"] = [.text("DeepSeek's own agent")]
         m["settings.providersWorksWithOpenCodeHow"] = [.text("as an OpenCode provider")]
         m["settings.providersWorksWithPiHow"] = [.text("as a Pi provider")]
         m["settings.providersWorksWithAnthropicHow"] = [.text("DeepSeek's Anthropic-compatible API")]
         m["settings.providersWorksWithDshModels"] = [.text("models from its catalogue on each machine")]
-    }
-
-    private static func fillSettingsEn11(_ m: inout [String: [Node]]) {
         m["settings.providersAdvanced"] = [.text("Advanced")]
         m["settings.providersFromPreset"] = [.text("From preset")]
         m["settings.providersAutoFilled"] = [.text("Auto-filled")]
@@ -4047,14 +4057,14 @@ extension OrbitL10n {
         m["settings.deepseekUnavailable"] = [.text("Unavailable")]
         m["settings.deepseekUnavailableReason"] = [.text("Balance unavailable: "), .arg("reason")]
         m["settings.deepseekRefreshFailed"] = [.text("Couldn't refresh the balance")]
+    }
+
+    private static func fillSettingsEn12(_ m: inout [String: [Node]]) {
         m["settings.deepseekRefreshAria"] = [.text("Refresh the balance")]
         m["settings.deepseekFailedTitle"] = [.text("Couldn't get the balance")]
         m["settings.deepseekKeyRejectedNext"] = [.text("Paste a valid key above and save, then retry.")]
         m["settings.deepseekEditKeyThenRetry"] = [.text("Edit the key, then retry.")]
         m["settings.deepseekLowLine"] = [.text("Balance "), .tag(0, [.arg("amounts")]), .text(" — too low, DeepSeek calls will fail")]
-    }
-
-    private static func fillSettingsEn12(_ m: inout [String: [Node]]) {
         m["settings.deepseekLowTitle"] = [.text("Balance too low — DeepSeek calls will fail")]
         m["settings.deepseekLowDetailWeb"] = [.text("DeepSeek reports this account can't pay for more requests. Every session using a key on this account will fail at its next request. Orbit can't top up for you.")]
         m["settings.deepseekLowDetail"] = [.text("Every session using a key on this account will fail at its next request. Orbit can't top up for you.")]
@@ -4150,14 +4160,14 @@ extension OrbitL10n {
         m["settings.poolKeyRejectedAdmins"] = [.text("Rejected by OpenAI — only "), .arg("name"), .text(" or the pool’s admins can replace it.")]
         m["settings.poolSignInAgain"] = [.text("Sign in again")]
         m["settings.poolSignOut"] = [.text("Sign out")]
+    }
+
+    private static func fillSettingsEn13(_ m: inout [String: [Node]]) {
         m["settings.poolSignOutTitle"] = [.text("Sign out "), .arg("label"), .text("?")]
         m["settings.poolSignOutLabel"] = [.text("Sign out "), .arg("label")]
         m["settings.poolSignOutNoteAlone"] = [.text("Its sign-in is deleted from the Orbit server, and no session runs on this pool until you sign in again.")]
         m["settings.poolSignOutNoteOthers"] = [.text("Its sign-in is deleted from the Orbit server, and no session runs on it until you sign in again — "), .arg("pool"), .text(" keeps running on its other "), .plural("count", ["one": [.text("account")], "other": [.text("accounts")]]), .text(".")]
         m["settings.poolSignedOutReason"] = [.text("OpenAI signed this account out — sign in again to put it back in the pool.")]
-    }
-
-    private static func fillSettingsEn13(_ m: inout [String: [Node]]) {
         m["settings.poolSignedOutReasonNotYours"] = [.text("OpenAI signed this account out — only "), .arg("name"), .text(" can sign it in again.")]
         m["settings.poolSignedOutReasonNoRule"] = [.text("OpenAI signed this account out — the pool doesn’t let members sign accounts in; one of its admins can turn that on.")]
         m["settings.poolPersonWhoSignedIn"] = [.text("the person who signed it in")]
@@ -4253,14 +4263,14 @@ extension OrbitL10n {
         m["settings.poolAddAccountModalTitle"] = [.text("Add an account to "), .arg("label")]
         m["settings.poolWhatToAddAria"] = [.text("What to add")]
         m["settings.poolContinue"] = [.text("Continue")]
+    }
+
+    private static func fillSettingsEn14(_ m: inout [String: [Node]]) {
         m["settings.poolKindChatGptFirst"] = [.text("A ChatGPT account of yours.")]
         m["settings.poolKindChatGptAnother"] = [.text("Another ChatGPT account of yours.")]
         m["settings.poolKindChatGptBold"] = [.text("Everyone in the pool runs on it")]
         m["settings.poolKindChatGptMineRest"] = [.text(" once you share the pool — until then, your sessions alone.")]
         m["settings.poolKindChatGptMemberRest"] = [.text(", you included.")]
-    }
-
-    private static func fillSettingsEn14(_ m: inout [String: [Node]]) {
         m["settings.poolKindKeyTitle"] = [.text("Paste an OpenAI API key")]
         m["settings.poolKindKeyLead"] = [.text("An organization or project key.")]
         m["settings.poolKindKeyBold"] = [.text("Everyone who can use this pool runs on it")]
@@ -4356,14 +4366,14 @@ extension OrbitL10n {
         m["settings.poolStatusOutOfBudgetResets"] = [.text("Out of budget · resets "), .arg("when")]
         m["settings.poolStatusAtCap"] = [.text("At cap")]
         m["settings.poolStatusAtCapResets"] = [.text("At cap · resets "), .arg("when")]
+    }
+
+    private static func fillSettingsEn15(_ m: inout [String: [Node]]) {
         m["settings.poolStatusSpent"] = [.text("Spent")]
         m["settings.poolStatusSpentResets"] = [.text("Spent · resets "), .arg("when")]
         m["settings.poolStatusInvalid"] = [.text("Invalid")]
         m["settings.poolStatusSignedOut"] = [.text("Signed out")]
         m["settings.poolStatusKeyRefused"] = [.text("Unavailable · key refused")]
-    }
-
-    private static func fillSettingsEn15(_ m: inout [String: [Node]]) {
         m["settings.poolStatusUsageUnreadable"] = [.text("Unavailable · usage unreadable")]
         m["settings.poolStatusPausedUntil"] = [.text("Paused until "), .arg("when")]
         m["settings.poolStatusPausedCount"] = [.arg("count"), .text(" paused")]
@@ -4459,14 +4469,14 @@ extension OrbitL10n {
         m["settings.machinesInstallFailed"] = [.text("Install failed")]
         m["settings.machinesUpdatingEllipsis"] = [.text("Updating…")]
         m["settings.machinesInstallingEllipsis"] = [.text("Installing…")]
+    }
+
+    private static func fillSettingsEn16(_ m: inout [String: [Node]]) {
         m["settings.machinesEnginesNotReported"] = [.text("Engines not reported")]
         m["settings.machinesEnginesNotUpdating"] = [.plural("count", ["one": [.text("1 engine not updating")], "other": [.arg("count"), .text(" engines not updating")]])]
         m["settings.machinesAllSignedIn"] = [.text("All signed in")]
         m["settings.machinesSignedInOf"] = [.arg("ready"), .text(" of "), .arg("total"), .text(" engines signed in")]
         m["settings.machinesInstallEngine"] = [.text("Install "), .arg("engine")]
-    }
-
-    private static func fillSettingsEn16(_ m: inout [String: [Node]]) {
         m["settings.machinesLoadFailed"] = [.text("Machines couldn't be loaded")]
         m["settings.keyFixReady"] = [.text("A message to fix “"), .arg("label"), .text("” is ready.")]
         m["settings.keyFixUseIt"] = [.text("Use it")]
@@ -4562,14 +4572,14 @@ extension OrbitL10n {
         m["settings.feishuSendAlerts"] = [.text("Send alerts to Feishu")]
         m["settings.feishuIncludeDetails"] = [.text("Include details in alerts")]
         m["settings.feishuAnswerApprovals"] = [.text("Answer approvals in Feishu")]
+    }
+
+    private static func fillSettingsEn17(_ m: inout [String: [Node]]) {
         m["settings.feishuShowOrbit"] = [.text("Show Orbit in Feishu")]
         m["settings.feishuDefaultWorkspace"] = [.text("Default workspace")]
         m["settings.feishuNoDefaultWorkspace"] = [.text("No default workspace")]
         m["settings.feishuReplaceCredentials"] = [.text("Replace credentials")]
         m["settings.feishuRemoveAppTitle"] = [.text("Remove this Feishu app from Orbit?")]
-    }
-
-    private static func fillSettingsEn17(_ m: inout [String: [Node]]) {
         m["settings.feishuRemoveAppDescription"] = [.text("Orbit forgets its App ID and App Secret. The app itself stays in your Feishu developer console.")]
         m["settings.feishuRemoveApp"] = [.text("Remove app")]
         m["settings.feishuConnectAccount"] = [.text("Connect your Feishu account")]
@@ -4665,14 +4675,14 @@ extension OrbitL10n {
         m["settings.feishuSecretReenterPlaceholder"] = [.text("Enter the App Secret again")]
         m["settings.feishuSecretPastePlaceholder"] = [.text("Paste the App Secret")]
         m["settings.feishuSecretVerifyHint"] = [.text("Orbit asks Feishu whether these credentials work before saving them, keeps the secret encrypted, and never shows it again.")]
+    }
+
+    private static func fillSettingsEn18(_ m: inout [String: [Node]]) {
         m["settings.feishuSaveAppFailed"] = [.text("Couldn't save the app")]
         m["settings.feishuCopiedName"] = [.text("Copied "), .arg("name")]
         m["settings.feishuCopyNameFailed"] = [.text("Couldn't copy "), .arg("name")]
         m["settings.feishuSetupStepsTitle"] = [.text("Set up the app in Feishu")]
         m["settings.feishuStep1Title"] = [.text("Create a custom app")]
-    }
-
-    private static func fillSettingsEn18(_ m: inout [String: [Node]]) {
         m["settings.feishuStep1Body"] = [.text("In the developer console of "), .tag(0, [.text("Feishu")]), .text(" or "), .tag(1, [.text("Lark")]), .text(", create a custom app for your organization and add the Bot feature to it. In a company workspace, publishing an app usually needs an administrator's approval.")]
         m["settings.feishuStep2Title"] = [.text("Grant it these permissions")]
         m["settings.feishuStep2Note"] = [.text("Don't grant reading every message in a group: only messages that @mention the bot reach Orbit.")]
@@ -4768,14 +4778,14 @@ extension OrbitL10n {
         m["settings.feishuSetupCodeAria"] = [.text("Feishu setup code")]
         m["settings.feishuCheckCode"] = [.text("Check code")]
         m["settings.feishuGenerateOwnerCodeFailed"] = [.text("Couldn't generate owner code")]
+    }
+
+    private static func fillSettingsEn19(_ m: inout [String: [Node]]) {
         m["settings.feishuCopiedCode"] = [.text("Copied code")]
         m["settings.feishuCopyCodeShortFailed"] = [.text("Couldn't copy code")]
         m["settings.feishuSetupProgressAria"] = [.text("Feishu setup progress")]
         m["settings.feishuTrackerStep1Title"] = [.text("Create & configure app")]
         m["settings.feishuTrackerStep1Saved"] = [.arg("platform"), .text(" app "), .arg("appId"), .text(" is saved.")]
-    }
-
-    private static func fillSettingsEn19(_ m: inout [String: [Node]]) {
         m["settings.feishuTrackerStep1Staged"] = [.text("Your agent staged a Feishu app and is waiting for your approval.")]
         m["settings.feishuTrackerStep1Default"] = [.text("Your agent creates the app in Feishu or Lark, adds Bot, grants the 6 scopes, and stages its App ID.")]
         m["settings.feishuTrackerStep2Title"] = [.text("Approve in Orbit")]
@@ -4871,14 +4881,14 @@ extension OrbitL10n {
         m["settings.runnerUpdatingWaitingHoursMinutes"] = [.text("Waiting "), .arg("hours"), .text(" h "), .arg("minutes"), .text(" min")]
         m["settings.machineSetupTitle"] = [.text("Set up "), .arg("machine")]
         m["settings.machineSetupNeedsUpdate"] = [.arg("machine"), .text(" can’t check folders on this version, and it can’t update itself.")]
+    }
+
+    private static func fillSettingsEn20(_ m: inout [String: [Node]]) {
         m["settings.machineSetupOpenMachine"] = [.text("Open machine")]
         m["settings.machineSetupFolder"] = [.text("Folder")]
         m["settings.machineSetupNewFolderName"] = [.text("name")]
         m["settings.machineSetupFolderHint"] = [.text("Uses this folder if it exists, otherwise creates it.")]
         m["settings.machineSetupNewFolderMeta"] = [.text("New folder · created as the session starts.")]
-    }
-
-    private static func fillSettingsEn20(_ m: inout [String: [Node]]) {
         m["settings.machineSetupNewFolderDone"] = [.text("new folder · created as the session starts")]
         m["settings.machineSetupNewFolderInvalid"] = [.text("Use letters, digits, dots, dashes and underscores, up to 64 characters.")]
         m["settings.machineSetupNewFolderIsFile"] = [.text("There’s already a file with this name on "), .arg("machine"), .text(". Pick another name.")]
@@ -4974,14 +4984,14 @@ extension OrbitL10n {
         m["settings.machineSetupUseApiKey"] = [.text("Use an API Key")]
         m["settings.machineSetupPageTitle"] = [.text("New session")]
         m["settings.machineSetupMachineEmptyHere"] = [.text("No workspaces on "), .arg("machine"), .text(" yet. Start a session and pick the folder it works in as you go.")]
+    }
+
+    private static func fillSettingsEn21(_ m: inout [String: [Node]]) {
         m["settings.machineSetupRunnerWorkspacesTap"] = [.text("Tap a workspace to open its sessions.")]
         m["settings.machineSetupNoWorkspacesYet"] = [.text("No workspaces yet")]
         m["settings.machineSetupNoWorkspacesDetail"] = [.text("A session makes its workspace as it starts.")]
         m["settings.runnerOnline"] = [.text("Online")]
         m["settings.runnerOffline"] = [.text("Offline")]
-    }
-
-    private static func fillSettingsEn21(_ m: inout [String: [Node]]) {
         m["settings.runnerLineSeparator"] = [.text(" · ")]
         m["settings.runnerOfflineLastSeen"] = [.text("Offline · last seen "), .arg("when")]
         m["settings.runnerLocation"] = [.text("📍 "), .arg("place")]
@@ -5077,14 +5087,14 @@ extension OrbitL10n {
         m["settings.runnerEngineCouldntCheckAccounts"] = [.text("couldn’t check "), .arg("count"), .text(" accounts")]
         m["settings.runnerEngineQuotaTried"] = [.text("Tried "), .arg("when")]
         m["settings.runnerEngineAccountsUnchecked"] = [.arg("count"), .text(" couldn’t be checked")]
+    }
+
+    private static func fillSettingsEn22(_ m: inout [String: [Node]]) {
         m["settings.runnerEngineCouldntCheckNote"] = [.text("The runner didn’t answer the sign-in check this time. It tries again every 5 minutes; sessions can still start.")]
         m["settings.runnerEngineKeychainUnreadableNote"] = [.text("The runner couldn’t open this Mac’s login Keychain, where Claude Code keeps this sign-in. Log in at the Mac’s screen to unlock it. The runner checks again every 5 minutes.")]
         m["settings.runnerEngineNext"] = [.text("Next: "), .arg("account")]
         m["settings.runnerEngineUpdateFailed"] = [.text("Update to "), .arg("version"), .text(" failed "), .arg("when")]
         m["settings.runnerEngineUpdateWarningDismissed"] = [.text(" · warning dismissed")]
-    }
-
-    private static func fillSettingsEn22(_ m: inout [String: [Node]]) {
         m["settings.runnerEngineUpdateDismissFailed"] = [.text("Couldn’t dismiss the warning")]
         m["settings.runnerWorkspaceWorktrees"] = [.text("Worktrees")]
         m["settings.runnerWorkspaceRunning"] = [.arg("count"), .text(" running")]
@@ -5180,14 +5190,14 @@ extension OrbitL10n {
         m["settings.attentionNeverCheckedIn"] = [.text("Never checked in")]
         m["settings.attentionOfflineOneSessionWaits"] = [.text("Its 1 session waits until it checks in again.")]
         m["settings.attentionOfflineWake"] = [.text("Start the runner on that machine — it reconnects within 30 seconds.")]
+    }
+
+    private static func fillSettingsEn23(_ m: inout [String: [Node]]) {
         m["settings.attentionOfflineFor"] = [.text("Offline for "), .arg("count"), .text(" "), .arg("unit")]
         m["settings.attentionOfflineSessionsWait"] = [.text("Its "), .arg("count"), .text(" sessions wait until it checks in again.")]
         m["settings.attentionNoCliSignedInShort"] = [.text("No coding CLI signed in")]
         m["settings.attentionNoCliSignedIn"] = [.text("No coding CLI is signed in")]
         m["settings.attentionNoCliSignedInDetail"] = [.text("Nothing can run on this machine until one is. "), .arg("cli"), .text(" is installed here.")]
-    }
-
-    private static func fillSettingsEn23(_ m: inout [String: [Node]]) {
         m["settings.attentionNoCliSignedInDetailMany"] = [.text("Nothing can run on this machine until one is. "), .arg("clis"), .text(" are installed here.")]
         m["settings.attentionSignedOutShort"] = [.arg("engine"), .text(" signed out")]
         m["settings.attentionSignedOutTitle"] = [.arg("engine"), .text(" is signed out")]
@@ -5283,14 +5293,14 @@ extension OrbitL10n {
         m["settings.runnerUpdateNowJobsNote"] = [.text("Background jobs in those sessions keep running; services they started are stopped. Waiting work starts once it is back.")]
         m["settings.runnerUpdateNowConfirmOne"] = [.text("Interrupt 1 Turn and Update")]
         m["settings.runnerUpdateNowConfirmMany"] = [.text("Interrupt "), .arg("turns"), .text(" Turns and Update")]
+    }
+
+    private static func fillSettingsEn24(_ m: inout [String: [Node]]) {
         m["settings.runnerUpdateNowFailed"] = [.text("Couldn’t update the runner")]
         m["settings.runnerUpdateNowToast"] = [.text("Restarting into "), .arg("version"), .text("…")]
         m["settings.runnerUpdateInterruptedTo"] = [.text("⊘ interrupted — the runner updated to "), .arg("version")]
         m["settings.runnerUpdateInterrupted"] = [.text("⊘ interrupted — the runner updated")]
         m["settings.runnerUpdatePostponedTitle"] = [.arg("version"), .text(" postponed until "), .arg("until")]
-    }
-
-    private static func fillSettingsEn24(_ m: inout [String: [Node]]) {
         m["settings.runnerUpdateLater"] = [.text("Later")]
         m["settings.runnerUpdateChange"] = [.text("Change")]
         m["settings.runnerUpdateLaterHour"] = [.text("Postpone 1 hour")]
@@ -5386,14 +5396,14 @@ extension OrbitL10n {
         m["settings.runnerResourcesIoPressureBoth"] = [.text("I/O pressure "), .arg("full"), .text("% full · "), .arg("some"), .text("% some")]
         m["settings.runnerResourcesIoPressureFull"] = [.text("I/O pressure "), .arg("full"), .text("% full")]
         m["settings.runnerResourcesIoPressureSome"] = [.text("I/O pressure "), .arg("some"), .text("% some")]
+    }
+
+    private static func fillSettingsEn25(_ m: inout [String: [Node]]) {
         m["settings.runnerResourcesDiskIoHeavy"] = [.text("Disk I/O is heavily loaded — starts may be slow.")]
         m["settings.pageDingTalk"] = [.text("DingTalk")]
         m["settings.dingtalkPageDescription"] = [.text("Connect a DingTalk app of your own to Orbit as its bot. Orbit reaches DingTalk over a connection it opens itself, so this server needs no public address.")]
         m["settings.dingtalkLoadFailed"] = [.text("Couldn't load your DingTalk settings")]
         m["settings.dingtalkNotAllowedNotice"] = [.text("DingTalk bots are not turned on for this Orbit server")]
-    }
-
-    private static func fillSettingsEn25(_ m: inout [String: [Node]]) {
         m["settings.dingtalkNotAllowedNoApp"] = [.text("You can connect an app once an administrator turns them on.")]
         m["settings.dingtalkSecretUnreadableNotice"] = [.text("The saved Client Secret can no longer be decrypted, usually because PROVIDER_SECRET_KEY changed on this server. Orbit cannot reach DingTalk as this app until you enter the Client Secret again.")]
         m["settings.dingtalkQuotaNotice"] = [.text("Your organization is over DingTalk's monthly quota of API calls. Until the quota resets or your organization buys more, messages reach Orbit without their text and Orbit cannot reply.")]
@@ -5489,14 +5499,14 @@ extension OrbitL10n {
         m["settings.dingtalkGroupStarts"] = [.text("Start new sessions")]
         m["settings.dingtalkGroupStartsHint"] = [.text("Each message to the bot starts a session of its own.")]
         m["settings.dingtalkGroupFollows"] = [.text("Follow one session")]
+    }
+
+    private static func fillSettingsEn26(_ m: inout [String: [Node]]) {
         m["settings.dingtalkGroupFollowsHint"] = [.text("Every message to the bot continues the session you choose. Best for work that runs for days.")]
         m["settings.dingtalkFollowSession"] = [.text("Session")]
         m["settings.dingtalkChooseSession"] = [.text("Choose a session")]
         m["settings.dingtalkFollowSessionHint"] = [.text("The sessions you wrote to most recently. In your direct chat with the bot, only quoting one of this session's messages continues it.")]
         m["settings.dingtalkWhoCanInstruct"] = [.text("Who can give instructions")]
-    }
-
-    private static func fillSettingsEn26(_ m: inout [String: [Node]]) {
         m["settings.dingtalkFollowPeopleHint"] = [.text("DingTalk doesn't say who is in a group, so this lists people from your organization who mentioned the bot here in the last 7 days. With nobody chosen, only you can give instructions.")]
         m["settings.dingtalkAlwaysInstructYourself"] = [.text("You can always give instructions yourself.")]
         m["settings.dingtalkFollowReadsDesc"] = [.text("From now on the session's answers are posted in the group for everyone in it to read, people from other organizations included. What you ask in your direct chat with the bot is still answered there.")]
@@ -5592,14 +5602,14 @@ extension OrbitL10n {
         m["settings.teamInviteViewerText"] = [.text("Reads what is shared, and comments.")]
         m["settings.teamInviteSend"] = [.plural("count", ["one": [.text("Send invitation")], "other": [.text("Send "), .arg("count"), .text(" invitations")]])]
         m["settings.teamInviteSent"] = [.plural("count", ["one": [.arg("count"), .text(" invitation sent.")], "other": [.arg("count"), .text(" invitations sent.")]])]
+    }
+
+    private static func fillSettingsEn27(_ m: inout [String: [Node]]) {
         m["settings.teamInviteLinks"] = [.text("Links to send yourself")]
         m["settings.teamInviteLinksText"] = [.text("Orbit couldn't email these people, so nobody has their links yet. Send each person their own. A link is shown only once and works only for that address.")]
         m["settings.teamInviteCopy"] = [.text("Copy link")]
         m["settings.teamInviteCopyFor"] = [.text("Copy the link for "), .arg("email")]
         m["settings.teamInviteCopyAll"] = [.text("Copy all")]
-    }
-
-    private static func fillSettingsEn27(_ m: inout [String: [Node]]) {
         m["settings.teamInviteCopied"] = [.text("Copied")]
         m["settings.teamInviteCopyFailed"] = [.text("Couldn't copy")]
         m["settings.teamInviteAgain"] = [.text("Send again")]
@@ -5685,7 +5695,7 @@ extension OrbitL10n {
     }
 
     static let settingsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2782)
+        var m = [String: [Node]](minimumCapacity: 2787)
         fillSettingsZhHans0(&m)
         fillSettingsZhHans1(&m)
         fillSettingsZhHans2(&m)
@@ -6467,35 +6477,40 @@ extension OrbitL10n {
         m["settings.billingHoursBack"] = [.text("包含的核时将于 "), .arg("date"), .text(" 恢复。")]
         m["settings.billingUsageMonth"] = [.arg("month"), .text("。团队按账单周期计算的核时见“账单”页面。")]
         m["settings.billingDescriptionOrbitModels"] = [.text("你的套餐、云端核时和余额。你自己的 AI 登录和密钥永远不会被计费。")]
-        m["settings.billingKeptForRenewal"] = [.text("为 "), .arg("date"), .text(" 的 "), .arg("plan"), .text(" 续费保留 "), .arg("amount")]
-        m["settings.billingForExtraAndModels"] = [.arg("amount"), .text(" 可用于额外用量和 Orbit 模型")]
+        m["settings.billingKeptForRenewal"] = [.text("为 "), .arg("date"), .text(" 的 "), .arg("plan"), .text(" 续费保留 "), .arg("amount"), .text("（Orbit 模型不会使用）")]
+        m["settings.billingForExtraAndModels"] = [.arg("amount"), .text(" 可用于 Orbit 模型")]
         m["settings.billingRenewalSwitch"] = [.text("为下次续费保留余额")]
-        m["settings.billingRenewalSwitchDesc"] = [.text("额外用量和 Orbit 模型不能使用这部分余额。关闭后，智能体可以使用全部余额。")]
+        m["settings.billingRenewalSwitchDesc"] = [.text("Orbit 模型不能使用这部分余额。额外的云端核时仍可使用。")]
         m["settings.billingEntrySessions"] = [.plural("count", ["one": [.arg("count"), .text(" 个会话")], "other": [.arg("count"), .text(" 个会话")]])]
         m["settings.billingOrbitModels"] = [.text("Orbit 模型")]
         m["settings.billingOrbitModelsFreeEnds"] = [.text("免费用量将于 "), .arg("date"), .text(" 到期")]
+        m["settings.billingOrbitModelsFreeEnded"] = [.text("免费用量已于 "), .arg("date"), .text(" 到期")]
+        m["settings.billingOrbitModelsFreeFinished"] = [.text("免费用量已用完")]
         m["settings.billingOrbitModelsUsed"] = [.text("已用 "), .tag(0, [.arg("used")]), .text(" / "), .arg("limit")]
+        m["settings.billingOrbitModelsUsedOff"] = [.text("本周期已用 "), .tag(0, [.arg("used")])]
         m["settings.billingOrbitModelsFreeUsed"] = [.text("免费用量已用 "), .tag(0, [.arg("used")]), .text(" / "), .arg("limit")]
         m["settings.billingOrbitModelsNotUsed"] = [.text("未使用。你的智能体运行在你自己的登录和密钥上，Orbit 从不为此收费。")]
         m["settings.billingOrbitModelsPay"] = [.text("从余额支付")]
         m["settings.billingOrbitModelsPayOn"] = [.text("智能体可从余额支付 Orbit 模型费用，不超过每月上限。")]
         m["settings.billingOrbitModelsPayOffFree"] = [.text("已关闭。免费用量用完后，智能体会停止且不会产生费用。")]
         m["settings.billingOrbitModelsPayOff"] = [.text("已关闭。除非你开启此开关，否则智能体不会使用 Orbit 模型。")]
-        m["settings.billingOrbitModelsPayNoBalance"] = [.text("已关闭。充值功能需等待真实支付接入。")]
+        m["settings.billingOrbitModelsPayNoBalance"] = [.text("已关闭。支付需要余额，可由此 Orbit 服务器的管理员添加。")]
         m["settings.billingOrbitModelsLimit"] = [.text("每月上限")]
         m["settings.billingOrbitModelsLimitDesc"] = [.arg("limit"), .text("。即使还有余额，智能体也会在此处停止。")]
         m["settings.billingOrbitModelsChange"] = [.text("更改")]
         m["settings.billingOrbitModelsChangeLimit"] = [.text("更改上限")]
         m["settings.billingOrbitModelsContinue"] = [.text("自有额度用完时继续")]
         m["settings.billingOrbitModelsContinueOff"] = [.text("已关闭。使用自有订阅的工作会等待额度恢复，而不是切换到 Orbit 模型。")]
-        m["settings.billingOrbitModelsContinueOn"] = [.text("已开启。自有额度用完时，工作会自动切换到 Orbit 模型。")]
+        m["settings.billingOrbitModelsContinueOn"] = [.text("已开启。自有额度用完时，工作会自动切换到 Orbit 模型，并在每月上限内从余额支付。")]
+        m["settings.billingOrbitModelsContinueOnFree"] = [.text("已开启。自有额度用完时，工作会使用剩余免费额度，用完后停止。")]
+        m["settings.billingOrbitModelsContinueOnInactive"] = [.text("已开启，但支付已关闭且没有剩余免费额度。开启从余额支付后，工作才会切换到 Orbit 模型。")]
         m["settings.billingOrbitModelsPrice"] = [.text("全天统一价：每百万 token 输入 "), .arg("input"), .text("，缓存输入 "), .arg("cached"), .text("，输出 "), .arg("output"), .text("。")]
         m["settings.billingOrbitModelsLimitReached"] = [.text("Orbit 模型已达到每月上限 "), .arg("limit"), .text("。")]
         m["settings.billingOrbitModelsLimitReachedBody"] = [.text("提高上限后，或到了 "), .arg("date"), .text(" 即可继续使用。")]
         m["settings.billingOrbitModelsDialogTurnOnTitle"] = [.text("使用余额支付 Orbit 模型")]
         m["settings.billingOrbitModelsDialogLimitTitle"] = [.text("更改每月上限")]
-        m["settings.billingOrbitModelsDialogSpendableKept"] = [.text("你有 "), .arg("spendable"), .text(" 可用余额。为 "), .arg("date"), .text(" 的 "), .arg("plan"), .text(" 续费保留的 "), .arg("kept"), .text(" 不会被使用。")]
-        m["settings.billingOrbitModelsDialogSpendable"] = [.text("你有 "), .arg("spendable"), .text(" 可用余额。")]
+        m["settings.billingOrbitModelsDialogSpendableKept"] = [.text("你有 "), .arg("spendable"), .text(" 可用于 Orbit 模型。Orbit 模型不会使用为 "), .arg("date"), .text(" 的 "), .arg("plan"), .text(" 续费保留的 "), .arg("kept"), .text("；额外的云端核时仍可使用。")]
+        m["settings.billingOrbitModelsDialogSpendable"] = [.text("你有 "), .arg("spendable"), .text(" 可用于 Orbit 模型。")]
         m["settings.billingOrbitModelsDialogConsent"] = [.text("开启后，智能体可在上限内直接使用 Orbit 模型而无需询问。你可随时关闭。")]
         m["settings.billingOrbitModelsDialogTurnOn"] = [.text("开启")]
         m["settings.billingOrbitModelsDialogSave"] = [.text("保存")]
@@ -6534,14 +6549,14 @@ extension OrbitL10n {
         m["settings.storageEverythingElseNotLimited"] = [.text("会话图片、附件、证据文件及早期上传文件 · 不受配额限制")]
         m["settings.storageFilesCount"] = [.plural("count", ["one": [.arg("count"), .text(" 个文件")], "other": [.arg("formatted"), .text(" 个文件")]])]
         m["settings.storageInThisAccount"] = [.text("在此账号中")]
+    }
+
+    private static func fillSettingsZhHans8(_ m: inout [String: [Node]]) {
         m["settings.storageOtherStorage"] = [.text("其他存储")]
         m["settings.storageStoredFiles"] = [.text("已存文件")]
         m["settings.storageAddedEachWeek"] = [.text("每周新增")]
         m["settings.storageFoot"] = [.text("Agent 上传的文件将在 14 天后过期，除非被证据引用或已固定。")]
         m["settings.storageUpdating"] = [.text("更新中…")]
-    }
-
-    private static func fillSettingsZhHans8(_ m: inout [String: [Node]]) {
         m["settings.storageAsOf"] = [.text("截至 "), .arg("when")]
         m["settings.storageCouldNotRead"] = [.text("无法读取："), .arg("reason")]
         m["settings.secretsOnMachinesNow"] = [.text("当前位于机器上")]
@@ -6637,14 +6652,14 @@ extension OrbitL10n {
         m["settings.secretsLiveCopiesCount"] = [.plural("count", ["one": [.text("1 份生效副本")], "other": [.arg("count"), .text(" 份生效副本")]])]
         m["settings.secretsSpanSec"] = [.arg("count"), .text(" 秒")]
         m["settings.secretsSpanMin"] = [.arg("count"), .text(" 分钟")]
+    }
+
+    private static func fillSettingsZhHans9(_ m: inout [String: [Node]]) {
         m["settings.secretsSpanHour"] = [.arg("count"), .text(" 小时")]
         m["settings.secretsSpanDay"] = [.arg("count"), .text(" 天")]
         m["settings.secretsSpanAgo"] = [.arg("span"), .text("前")]
         m["settings.modelRoutingDescription"] = [.text("各模型承担 SubAgent 工作的层级，以及这些工作的运行情况。")]
         m["settings.modelRoutingSectionRouting"] = [.text("路由")]
-    }
-
-    private static func fillSettingsZhHans9(_ m: inout [String: [Node]]) {
         m["settings.modelRoutingSectionModels"] = [.text("模型")]
         m["settings.optimizeForFull"] = [.text("SubAgent 先选择模型，再选择运行该模型的账号。成本优先：在该层级任意模型中选择配额最先过期的账号，订阅优先于按量计费密钥。均衡：优先使用您偏好的模型及其配额最先过期的账号；当该模型所有账号接近上限，或另一账号的周配额即将未使用完而重置时，由同层级的其他模型接管。智能优先：始终优先使用最强模型，只要其任一账号可运行。任务运行仍按配额对所有账号排序。")]
         m["settings.modelRoutingPeriod"] = [.text("时间范围")]
@@ -6740,14 +6755,14 @@ extension OrbitL10n {
         m["settings.subagentsNotEnoughRatings"] = [.text("评分不足")]
         m["settings.subagentsNotEnoughTasks"] = [.text("任务不足")]
         m["settings.subagentsNoRunsYet"] = [.text("暂无运行")]
+    }
+
+    private static func fillSettingsZhHans10(_ m: inout [String: [Node]]) {
         m["settings.subagentsNotEnoughData"] = [.text("数据不足")]
         m["settings.subagentsQualitySubagentsLine"] = [.arg("rating"), .text(" · 已评 "), .arg("rated"), .text(" / "), .arg("runs"), .text(" 次")]
         m["settings.subagentsQualityRatedBy"] = [.text("评分来源："), .arg("raters")]
         m["settings.subagentsQualityTasksLine"] = [.text("首次通过率 "), .arg("percent"), .text("% · "), .arg("count"), .text(" 个任务")]
         m["settings.subagentsQualityRatedShort"] = [.text("评分 "), .arg("rating"), .text(" ("), .arg("count"), .text(")")]
-    }
-
-    private static func fillSettingsZhHans10(_ m: inout [String: [Node]]) {
         m["settings.subagentsQualityDetailSubagents"] = [.text("SubAgents："), .arg("text")]
         m["settings.subagentsQualityDetailTasks"] = [.text("任务："), .arg("text")]
         m["settings.subagentsQualityFoot"] = [.text("质量仅作展示，不参与路由决策。SubAgents：过去 90 天父会话对每次结果的 1–5 评分（近期权重更高）。任务：已完成任务中首次运行即通过的比例；触发用量上限或模型满载的运行不计入。")]
@@ -6843,14 +6858,14 @@ extension OrbitL10n {
         m["settings.providersWorksWithFooter"] = [.text("在输入框的模型菜单 → 提供商中选择此密钥即可用于这些引擎的会话。")]
         m["settings.providersWorksWithCursorNote"] = [.text("— 仅限 "), .arg("engine"), .text("；使用此密钥的会话将计入其 Cursor 套餐")]
         m["settings.providersWorksWithCursorHow"] = [.text("Cursor 自带 Agent · 使用各机器上 Cursor 提供的模型")]
+    }
+
+    private static func fillSettingsZhHans11(_ m: inout [String: [Node]]) {
         m["settings.providersWorksWithDshHow"] = [.text("DeepSeek 官方 Agent")]
         m["settings.providersWorksWithOpenCodeHow"] = [.text("作为 OpenCode 提供商")]
         m["settings.providersWorksWithPiHow"] = [.text("作为 Pi 提供商")]
         m["settings.providersWorksWithAnthropicHow"] = [.text("DeepSeek 的 Anthropic 兼容 API")]
         m["settings.providersWorksWithDshModels"] = [.text("使用各机器上目录中的模型")]
-    }
-
-    private static func fillSettingsZhHans11(_ m: inout [String: [Node]]) {
         m["settings.providersAdvanced"] = [.text("高级设置")]
         m["settings.providersFromPreset"] = [.text("来自预设")]
         m["settings.providersAutoFilled"] = [.text("自动填充")]
@@ -6946,14 +6961,14 @@ extension OrbitL10n {
         m["settings.deepseekUnavailable"] = [.text("不可用")]
         m["settings.deepseekUnavailableReason"] = [.text("余额不可用："), .arg("reason")]
         m["settings.deepseekRefreshFailed"] = [.text("无法刷新余额")]
+    }
+
+    private static func fillSettingsZhHans12(_ m: inout [String: [Node]]) {
         m["settings.deepseekRefreshAria"] = [.text("刷新余额")]
         m["settings.deepseekFailedTitle"] = [.text("无法获取余额")]
         m["settings.deepseekKeyRejectedNext"] = [.text("请在上方粘贴有效密钥并保存，然后重试。")]
         m["settings.deepseekEditKeyThenRetry"] = [.text("请编辑密钥后重试。")]
         m["settings.deepseekLowLine"] = [.text("余额 "), .tag(0, [.arg("amounts")]), .text("——余额过低，DeepSeek 调用将会失败")]
-    }
-
-    private static func fillSettingsZhHans12(_ m: inout [String: [Node]]) {
         m["settings.deepseekLowTitle"] = [.text("余额过低——DeepSeek 调用将会失败")]
         m["settings.deepseekLowDetailWeb"] = [.text("DeepSeek 返回该账号余额不足，无法支付更多请求。所有使用该账号密钥的会话在下次请求时都将失败。Orbit 无法代您充值。")]
         m["settings.deepseekLowDetail"] = [.text("所有使用该账号密钥的会话在下次请求时都将失败。Orbit 无法代您充值。")]
@@ -7049,14 +7064,14 @@ extension OrbitL10n {
         m["settings.poolKeyRejectedAdmins"] = [.text("被 OpenAI 拒绝——仅 "), .arg("name"), .text(" 或池管理员可以替换它。")]
         m["settings.poolSignInAgain"] = [.text("重新登录")]
         m["settings.poolSignOut"] = [.text("退出登录")]
+    }
+
+    private static func fillSettingsZhHans13(_ m: inout [String: [Node]]) {
         m["settings.poolSignOutTitle"] = [.text("退出 "), .arg("label"), .text("？")]
         m["settings.poolSignOutLabel"] = [.text("退出 "), .arg("label")]
         m["settings.poolSignOutNoteAlone"] = [.text("其登录状态将从 Orbit 服务器删除，在您重新登录前此池无法运行任何会话。")]
         m["settings.poolSignOutNoteOthers"] = [.text("其登录状态将从 Orbit 服务器删除，在您重新登录前无法运行会话——"), .arg("pool"), .text(" 将继续使用其他 "), .plural("count", ["one": [.text("个账号")], "other": [.text("个账号")]]), .text("运行。")]
         m["settings.poolSignedOutReason"] = [.text("OpenAI 已退出此账号登录——请重新登录以放回池中。")]
-    }
-
-    private static func fillSettingsZhHans13(_ m: inout [String: [Node]]) {
         m["settings.poolSignedOutReasonNotYours"] = [.text("OpenAI 已退出此账号登录——仅 "), .arg("name"), .text(" 可重新登录。")]
         m["settings.poolSignedOutReasonNoRule"] = [.text("OpenAI 已退出此账号登录——此池不允许成员添加账号；管理员可以开启该权限。")]
         m["settings.poolPersonWhoSignedIn"] = [.text("登录该账号的人")]
@@ -7152,14 +7167,14 @@ extension OrbitL10n {
         m["settings.poolAddAccountModalTitle"] = [.text("向 "), .arg("label"), .text(" 添加账号")]
         m["settings.poolWhatToAddAria"] = [.text("添加类型")]
         m["settings.poolContinue"] = [.text("继续")]
+    }
+
+    private static func fillSettingsZhHans14(_ m: inout [String: [Node]]) {
         m["settings.poolKindChatGptFirst"] = [.text("您自己的 ChatGPT 账号。")]
         m["settings.poolKindChatGptAnother"] = [.text("您的另一个 ChatGPT 账号。")]
         m["settings.poolKindChatGptBold"] = [.text("池中所有人都会使用它")]
         m["settings.poolKindChatGptMineRest"] = [.text("（共享后生效；在此之前仅运行您的会话）。")]
         m["settings.poolKindChatGptMemberRest"] = [.text("（包括您自己）。")]
-    }
-
-    private static func fillSettingsZhHans14(_ m: inout [String: [Node]]) {
         m["settings.poolKindKeyTitle"] = [.text("粘贴 OpenAI API 密钥")]
         m["settings.poolKindKeyLead"] = [.text("组织或项目密钥。")]
         m["settings.poolKindKeyBold"] = [.text("所有有权使用此池的人都会使用它")]
@@ -7255,14 +7270,14 @@ extension OrbitL10n {
         m["settings.poolStatusOutOfBudgetResets"] = [.text("超出预算 · "), .arg("when"), .text(" 重置")]
         m["settings.poolStatusAtCap"] = [.text("已达上限")]
         m["settings.poolStatusAtCapResets"] = [.text("已达上限 · "), .arg("when"), .text(" 重置")]
+    }
+
+    private static func fillSettingsZhHans15(_ m: inout [String: [Node]]) {
         m["settings.poolStatusSpent"] = [.text("已用尽")]
         m["settings.poolStatusSpentResets"] = [.text("已用尽 · "), .arg("when"), .text(" 重置")]
         m["settings.poolStatusInvalid"] = [.text("无效")]
         m["settings.poolStatusSignedOut"] = [.text("已退出登录")]
         m["settings.poolStatusKeyRefused"] = [.text("不可用 · 密钥被拒绝")]
-    }
-
-    private static func fillSettingsZhHans15(_ m: inout [String: [Node]]) {
         m["settings.poolStatusUsageUnreadable"] = [.text("不可用 · 无法读取用量")]
         m["settings.poolStatusPausedUntil"] = [.text("已暂停至 "), .arg("when")]
         m["settings.poolStatusPausedCount"] = [.arg("count"), .text(" 个已暂停")]
@@ -7358,14 +7373,14 @@ extension OrbitL10n {
         m["settings.machinesInstallFailed"] = [.text("安装失败")]
         m["settings.machinesUpdatingEllipsis"] = [.text("正在更新…")]
         m["settings.machinesInstallingEllipsis"] = [.text("正在安装…")]
+    }
+
+    private static func fillSettingsZhHans16(_ m: inout [String: [Node]]) {
         m["settings.machinesEnginesNotReported"] = [.text("未上报引擎")]
         m["settings.machinesEnginesNotUpdating"] = [.plural("count", ["one": [.text("1 个引擎未更新")], "other": [.arg("count"), .text(" 个引擎未更新")]])]
         m["settings.machinesAllSignedIn"] = [.text("全部已登录")]
         m["settings.machinesSignedInOf"] = [.arg("ready"), .text(" / "), .arg("total"), .text(" 个引擎已登录")]
         m["settings.machinesInstallEngine"] = [.text("安装 "), .arg("engine")]
-    }
-
-    private static func fillSettingsZhHans16(_ m: inout [String: [Node]]) {
         m["settings.machinesLoadFailed"] = [.text("无法加载机器列表")]
         m["settings.keyFixReady"] = [.text("已准备好用于修复“"), .arg("label"), .text("”的消息。")]
         m["settings.keyFixUseIt"] = [.text("使用此消息")]
@@ -7461,14 +7476,14 @@ extension OrbitL10n {
         m["settings.feishuSendAlerts"] = [.text("向飞书发送通知")]
         m["settings.feishuIncludeDetails"] = [.text("在通知中包含详细内容")]
         m["settings.feishuAnswerApprovals"] = [.text("在飞书中处理审批")]
+    }
+
+    private static func fillSettingsZhHans17(_ m: inout [String: [Node]]) {
         m["settings.feishuShowOrbit"] = [.text("在飞书中显示 Orbit 入口")]
         m["settings.feishuDefaultWorkspace"] = [.text("默认工作区")]
         m["settings.feishuNoDefaultWorkspace"] = [.text("无默认工作区")]
         m["settings.feishuReplaceCredentials"] = [.text("更换凭据")]
         m["settings.feishuRemoveAppTitle"] = [.text("从 Orbit 移除此飞书应用？")]
-    }
-
-    private static func fillSettingsZhHans17(_ m: inout [String: [Node]]) {
         m["settings.feishuRemoveAppDescription"] = [.text("Orbit 将删除其 App ID 和 App Secret。应用本身仍保留在飞书开发者后台。")]
         m["settings.feishuRemoveApp"] = [.text("移除应用")]
         m["settings.feishuConnectAccount"] = [.text("绑定你的飞书账号")]
@@ -7564,14 +7579,14 @@ extension OrbitL10n {
         m["settings.feishuSecretReenterPlaceholder"] = [.text("再次输入 App Secret")]
         m["settings.feishuSecretPastePlaceholder"] = [.text("粘贴 App Secret")]
         m["settings.feishuSecretVerifyHint"] = [.text("保存前 Orbit 会向飞书验证凭据是否有效，密钥会加密保存且永不再展示。")]
+    }
+
+    private static func fillSettingsZhHans18(_ m: inout [String: [Node]]) {
         m["settings.feishuSaveAppFailed"] = [.text("无法保存应用")]
         m["settings.feishuCopiedName"] = [.text("已复制 "), .arg("name")]
         m["settings.feishuCopyNameFailed"] = [.text("无法复制 "), .arg("name")]
         m["settings.feishuSetupStepsTitle"] = [.text("在飞书中配置应用")]
         m["settings.feishuStep1Title"] = [.text("创建企业自建应用")]
-    }
-
-    private static func fillSettingsZhHans18(_ m: inout [String: [Node]]) {
         m["settings.feishuStep1Body"] = [.text("在"), .tag(0, [.text("飞书")]), .text("或"), .tag(1, [.text("Lark")]), .text("开发者后台创建企业自建应用并添加机器人能力。在企业工作区中，发布应用通常需要管理员审批。")]
         m["settings.feishuStep2Title"] = [.text("授予以下权限")]
         m["settings.feishuStep2Note"] = [.text("请勿授予读取群内全部消息的权限：只有 @机器人的消息才会发送给 Orbit。")]
@@ -7667,14 +7682,14 @@ extension OrbitL10n {
         m["settings.feishuSetupCodeAria"] = [.text("飞书配置码")]
         m["settings.feishuCheckCode"] = [.text("验证配置码")]
         m["settings.feishuGenerateOwnerCodeFailed"] = [.text("无法生成绑定码")]
+    }
+
+    private static func fillSettingsZhHans19(_ m: inout [String: [Node]]) {
         m["settings.feishuCopiedCode"] = [.text("已复制验证码")]
         m["settings.feishuCopyCodeShortFailed"] = [.text("无法复制验证码")]
         m["settings.feishuSetupProgressAria"] = [.text("飞书配置进度")]
         m["settings.feishuTrackerStep1Title"] = [.text("创建并配置应用")]
         m["settings.feishuTrackerStep1Saved"] = [.arg("platform"), .text(" 应用 "), .arg("appId"), .text(" 已保存。")]
-    }
-
-    private static func fillSettingsZhHans19(_ m: inout [String: [Node]]) {
         m["settings.feishuTrackerStep1Staged"] = [.text("代理已暂存一个飞书应用，正在等待你的批准。")]
         m["settings.feishuTrackerStep1Default"] = [.text("代理将在飞书或 Lark 中创建应用、添加机器人能力、授予 6 项权限并暂存 App ID。")]
         m["settings.feishuTrackerStep2Title"] = [.text("在 Orbit 中批准")]
@@ -7770,14 +7785,14 @@ extension OrbitL10n {
         m["settings.runnerUpdatingWaitingHoursMinutes"] = [.text("已等待 "), .arg("hours"), .text(" 小时 "), .arg("minutes"), .text(" 分钟")]
         m["settings.machineSetupTitle"] = [.text("配置 "), .arg("machine")]
         m["settings.machineSetupNeedsUpdate"] = [.arg("machine"), .text(" 当前版本无法检查文件夹，且无法自动更新。")]
+    }
+
+    private static func fillSettingsZhHans20(_ m: inout [String: [Node]]) {
         m["settings.machineSetupOpenMachine"] = [.text("打开机器")]
         m["settings.machineSetupFolder"] = [.text("文件夹")]
         m["settings.machineSetupNewFolderName"] = [.text("名称")]
         m["settings.machineSetupFolderHint"] = [.text("如果该文件夹已存在则直接使用，否则自动创建。")]
         m["settings.machineSetupNewFolderMeta"] = [.text("新建文件夹 · 会话启动时创建。")]
-    }
-
-    private static func fillSettingsZhHans20(_ m: inout [String: [Node]]) {
         m["settings.machineSetupNewFolderDone"] = [.text("新建文件夹 · 会话启动时创建")]
         m["settings.machineSetupNewFolderInvalid"] = [.text("仅限字母、数字、点、短横线和下划线，最多 64 个字符。")]
         m["settings.machineSetupNewFolderIsFile"] = [.arg("machine"), .text(" 上已存在同名文件，请换一个名称。")]
@@ -7873,14 +7888,14 @@ extension OrbitL10n {
         m["settings.machineSetupUseApiKey"] = [.text("使用 API 密钥")]
         m["settings.machineSetupPageTitle"] = [.text("新建会话")]
         m["settings.machineSetupMachineEmptyHere"] = [.arg("machine"), .text(" 上还没有工作区。发起会话时可随时选择工作文件夹。")]
+    }
+
+    private static func fillSettingsZhHans21(_ m: inout [String: [Node]]) {
         m["settings.machineSetupRunnerWorkspacesTap"] = [.text("点按工作区即可打开其会话。")]
         m["settings.machineSetupNoWorkspacesYet"] = [.text("还没有工作区")]
         m["settings.machineSetupNoWorkspacesDetail"] = [.text("会话启动时会自动创建对应的工作区。")]
         m["settings.runnerOnline"] = [.text("在线")]
         m["settings.runnerOffline"] = [.text("离线")]
-    }
-
-    private static func fillSettingsZhHans21(_ m: inout [String: [Node]]) {
         m["settings.runnerLineSeparator"] = [.text(" · ")]
         m["settings.runnerOfflineLastSeen"] = [.text("离线 · 上次在线 "), .arg("when")]
         m["settings.runnerLocation"] = [.text("📍 "), .arg("place")]
@@ -7976,14 +7991,14 @@ extension OrbitL10n {
         m["settings.runnerEngineCouldntCheckAccounts"] = [.text("无法检查 "), .arg("count"), .text(" 个账号")]
         m["settings.runnerEngineQuotaTried"] = [.text("上次尝试 "), .arg("when")]
         m["settings.runnerEngineAccountsUnchecked"] = [.arg("count"), .text(" 个无法检查")]
+    }
+
+    private static func fillSettingsZhHans22(_ m: inout [String: [Node]]) {
         m["settings.runnerEngineCouldntCheckNote"] = [.text("运行器此次未响应登录状态检查。它会每 5 分钟重试一次，会话仍可正常启动。")]
         m["settings.runnerEngineKeychainUnreadableNote"] = [.text("运行器无法打开此 Mac 的登录钥匙串（Claude Code 将登录凭据存放在此处）。请在 Mac 屏幕登录以解锁钥匙串。运行器会每 5 分钟重新检查一次。")]
         m["settings.runnerEngineNext"] = [.text("下一个："), .arg("account")]
         m["settings.runnerEngineUpdateFailed"] = [.text("更新至 "), .arg("version"), .text(" 失败（"), .arg("when"), .text("）")]
         m["settings.runnerEngineUpdateWarningDismissed"] = [.text(" · 已忽略警告")]
-    }
-
-    private static func fillSettingsZhHans22(_ m: inout [String: [Node]]) {
         m["settings.runnerEngineUpdateDismissFailed"] = [.text("无法忽略该警告")]
         m["settings.runnerWorkspaceWorktrees"] = [.text("工作树")]
         m["settings.runnerWorkspaceRunning"] = [.arg("count"), .text(" 个运行中")]
@@ -8079,14 +8094,14 @@ extension OrbitL10n {
         m["settings.attentionNeverCheckedIn"] = [.text("从未上线")]
         m["settings.attentionOfflineOneSessionWaits"] = [.text("其 1 个会话将等待它重新上线。")]
         m["settings.attentionOfflineWake"] = [.text("在该机器上启动运行器 — 它会在 30 秒内重新连接。")]
+    }
+
+    private static func fillSettingsZhHans23(_ m: inout [String: [Node]]) {
         m["settings.attentionOfflineFor"] = [.text("已离线 "), .arg("count"), .text(" "), .arg("unit")]
         m["settings.attentionOfflineSessionsWait"] = [.text("其 "), .arg("count"), .text(" 个会话将等待它重新上线。")]
         m["settings.attentionNoCliSignedInShort"] = [.text("未登录任何编程 CLI")]
         m["settings.attentionNoCliSignedIn"] = [.text("未登录任何编程 CLI")]
         m["settings.attentionNoCliSignedInDetail"] = [.text("在至少登录一个之前，此机器无法运行任务。这里已安装 "), .arg("cli"), .text("。")]
-    }
-
-    private static func fillSettingsZhHans23(_ m: inout [String: [Node]]) {
         m["settings.attentionNoCliSignedInDetailMany"] = [.text("在至少登录一个之前，此机器无法运行任务。这里已安装 "), .arg("clis"), .text("。")]
         m["settings.attentionSignedOutShort"] = [.arg("engine"), .text(" 未登录")]
         m["settings.attentionSignedOutTitle"] = [.arg("engine"), .text(" 已退出登录")]
@@ -8182,14 +8197,14 @@ extension OrbitL10n {
         m["settings.runnerUpdateNowJobsNote"] = [.text("这些会话中的后台任务会继续运行；它们启动的服务会被停止。等待中的任务将在恢复后启动。")]
         m["settings.runnerUpdateNowConfirmOne"] = [.text("中断 1 个轮次并更新")]
         m["settings.runnerUpdateNowConfirmMany"] = [.text("中断 "), .arg("turns"), .text(" 个轮次并更新")]
+    }
+
+    private static func fillSettingsZhHans24(_ m: inout [String: [Node]]) {
         m["settings.runnerUpdateNowFailed"] = [.text("无法更新运行器")]
         m["settings.runnerUpdateNowToast"] = [.text("正在重启至 "), .arg("version"), .text("…")]
         m["settings.runnerUpdateInterruptedTo"] = [.text("⊘ 已中断 — 运行器已更新至 "), .arg("version")]
         m["settings.runnerUpdateInterrupted"] = [.text("⊘ 已中断 — 运行器已更新")]
         m["settings.runnerUpdatePostponedTitle"] = [.arg("version"), .text(" 已推迟至 "), .arg("until")]
-    }
-
-    private static func fillSettingsZhHans24(_ m: inout [String: [Node]]) {
         m["settings.runnerUpdateLater"] = [.text("稍后")]
         m["settings.runnerUpdateChange"] = [.text("更改")]
         m["settings.runnerUpdateLaterHour"] = [.text("推迟 1 小时")]
@@ -8285,14 +8300,14 @@ extension OrbitL10n {
         m["settings.runnerResourcesIoPressureBoth"] = [.text("I/O 压力 "), .arg("full"), .text("% 满载 · "), .arg("some"), .text("% 部分")]
         m["settings.runnerResourcesIoPressureFull"] = [.text("I/O 压力 "), .arg("full"), .text("% 满载")]
         m["settings.runnerResourcesIoPressureSome"] = [.text("I/O 压力 "), .arg("some"), .text("% 部分")]
+    }
+
+    private static func fillSettingsZhHans25(_ m: inout [String: [Node]]) {
         m["settings.runnerResourcesDiskIoHeavy"] = [.text("磁盘 I/O 负载过高——启动可能会变慢。")]
         m["settings.pageDingTalk"] = [.text("钉钉")]
         m["settings.dingtalkPageDescription"] = [.text("将你自己的钉钉应用作为机器人连接到 Orbit。Orbit 会主动向钉钉发起连接，因此此服务器无需公网地址。")]
         m["settings.dingtalkLoadFailed"] = [.text("无法加载你的钉钉设置")]
         m["settings.dingtalkNotAllowedNotice"] = [.text("此 Orbit 服务器未开启钉钉机器人")]
-    }
-
-    private static func fillSettingsZhHans25(_ m: inout [String: [Node]]) {
         m["settings.dingtalkNotAllowedNoApp"] = [.text("管理员开启此功能后，即可连接应用。")]
         m["settings.dingtalkSecretUnreadableNotice"] = [.text("已保存的 Client Secret 无法解密，通常是因为此服务器上的 PROVIDER_SECRET_KEY 已变更。重新输入 Client Secret 前，Orbit 无法以此应用身份连接钉钉。")]
         m["settings.dingtalkQuotaNotice"] = [.text("你的组织已超出钉钉每月 API 调用额度。在额度重置或扩容前，消息到达 Orbit 时将不含正文且 Orbit 无法回复。")]
@@ -8388,14 +8403,14 @@ extension OrbitL10n {
         m["settings.dingtalkGroupStarts"] = [.text("启动新会话")]
         m["settings.dingtalkGroupStartsHint"] = [.text("每条发给机器人的消息都会启动一个新会话。")]
         m["settings.dingtalkGroupFollows"] = [.text("跟进一个会话")]
+    }
+
+    private static func fillSettingsZhHans26(_ m: inout [String: [Node]]) {
         m["settings.dingtalkGroupFollowsHint"] = [.text("每条发给机器人的消息都会继续你选择的会话。适合持续多天的工作。")]
         m["settings.dingtalkFollowSession"] = [.text("会话")]
         m["settings.dingtalkChooseSession"] = [.text("选择会话")]
         m["settings.dingtalkFollowSessionHint"] = [.text("这里列出你最近发过消息的会话。在你与机器人的私聊中，只有引用此会话的消息才能继续它。")]
         m["settings.dingtalkWhoCanInstruct"] = [.text("谁可以下达指令")]
-    }
-
-    private static func fillSettingsZhHans26(_ m: inout [String: [Node]]) {
         m["settings.dingtalkFollowPeopleHint"] = [.text("钉钉不提供群成员名单，因此这里列出最近 7 天内在此群 @过机器人的本组织成员。如果不选择任何人，则只有你可以下达指令。")]
         m["settings.dingtalkAlwaysInstructYourself"] = [.text("你本人始终可以下达指令。")]
         m["settings.dingtalkFollowReadsDesc"] = [.text("此后该会话的回答会发到群里，群内所有人（包括其他组织的成员）都能看到。你在与机器人的私聊中提出的问题，仍在私聊中回答。")]
@@ -8491,14 +8506,14 @@ extension OrbitL10n {
         m["settings.teamInviteViewerText"] = [.text("可以阅读已分享的内容并发表评论。")]
         m["settings.teamInviteSend"] = [.plural("count", ["one": [.text("发送邀请")], "other": [.text("发送 "), .arg("count"), .text(" 份邀请")]])]
         m["settings.teamInviteSent"] = [.plural("count", ["one": [.text("已发送 "), .arg("count"), .text(" 份邀请。")], "other": [.text("已发送 "), .arg("count"), .text(" 份邀请。")]])]
+    }
+
+    private static func fillSettingsZhHans27(_ m: inout [String: [Node]]) {
         m["settings.teamInviteLinks"] = [.text("需要你自己发送的链接")]
         m["settings.teamInviteLinksText"] = [.text("Orbit 无法给这些人发邮件，所以他们还没有收到链接。请把各自的链接发给每个人。链接只显示这一次，并且只对该地址有效。")]
         m["settings.teamInviteCopy"] = [.text("复制链接")]
         m["settings.teamInviteCopyFor"] = [.text("复制 "), .arg("email"), .text(" 的链接")]
         m["settings.teamInviteCopyAll"] = [.text("全部复制")]
-    }
-
-    private static func fillSettingsZhHans27(_ m: inout [String: [Node]]) {
         m["settings.teamInviteCopied"] = [.text("已复制")]
         m["settings.teamInviteCopyFailed"] = [.text("无法复制")]
         m["settings.teamInviteAgain"] = [.text("重新发送")]

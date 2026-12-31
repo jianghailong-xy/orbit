@@ -32,6 +32,7 @@ export function SettingsHeader({
 export const DANGER_ZONE = 'Danger Zone';
 
 export function SettingsSection({
+  id,
   title,
   description,
   action,
@@ -39,6 +40,7 @@ export function SettingsSection({
   className,
   children,
 }: {
+  id?: string;
   title: ReactNode;
   description?: ReactNode;
   action?: ReactNode;
@@ -51,7 +53,7 @@ export function SettingsSection({
   const titleId = useId();
   const classes = ['settings-section', danger && 'settings-section--danger', className].filter(Boolean).join(' ');
   return (
-    <section className={classes} aria-labelledby={titleId}>
+    <section id={id} className={classes} aria-labelledby={titleId}>
       <div className="settings-section-head">
         <h2 className="settings-section-title" id={titleId}>
           {title}
