@@ -26,6 +26,8 @@
  *  (11) a member's mention in the topic of an ended session revives it with that turn; one in Trash is refused.
  *  (12) to (16) `/group` in the owner's direct chat (§8.5): the bot makes a group that follows one session, once; mentions there
  *       are turns of it, answered in place; connected again it keeps the session; removed, it is sent nothing.
+ *  (18) `/help`, also inside a topic, and `help` are answered with what can be sent in that kind of group and write nothing;
+ *       a bare `help` inside a session's topic is a turn of it.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/feishu/feishu-group.pg.spec.ts
  */
@@ -78,6 +80,15 @@ const ACCOUNT_MODE = 'plan';
 const ROUTE_MODE = 'acceptEdits';
 
 /** The sentences the bot answers with, spelled out here so the spec pins the words themselves. */
+const HELP_END = `• @${X.botName} /switch and a session's link has this group follow that session. Only the bot's owner, or an admin of its team, can do this.
+• @${X.botName} connect lets the bot's owner choose who can give work here.
+• @${X.botName} /help shows this message.`;
+const HELP = `What you can send in this group:
+• @${X.botName} and a message starts a session, answered in a topic. Mention the bot in that topic to continue it.
+${HELP_END}`;
+const HELP_FOLLOWING = `What you can send in this group:
+• @${X.botName} and a message continues the work this group follows.
+${HELP_END}`;
 const NOT_ALLOWED = "This group's connection doesn't take requests from you, so nothing was started. Ask the bot's owner to add you.";
 const NOT_LINKED = `This topic isn't linked to a session. To start one, send "@${X.botName} <request>" in the group, not in a topic.`;
 
@@ -370,6 +381,28 @@ test('Feishu: a connected group sends work, one topic per request', {
     }
   });
 
+  await t.test('(18) /help says what can be sent in the group and writes nothing; a bare help in a topic is a turn', async () => {
+    const topic = { root: started!.messageId };
+    for (const [text, where] of [['/help', undefined], ['/Help', topic], ['help', undefined]] as const) {
+      const [app, links, since] = [await appRow(), await linkRows(), await mark()];
+      const m = await mention(TEAM, BOB, text, where);
+      await until('the answer', () => repliesTo(m.messageId).length > 0);
+      await sleep(300);
+      assert.deepEqual(textsTo(m.messageId), [HELP]);
+      assert.equal(bodyOf(repliesTo(m.messageId)[0]!).reply_in_thread, where !== undefined, 'answered where it was said');
+      assert.deepEqual(await strayWrites(since, m.eventId, app, links), [], 'nothing written');
+    }
+    assert.deepEqual(textsTo((await mention(TEAM, MALLORY, '/help')).messageId), [NOT_ALLOWED]);
+    const m = await mention(TEAM, BOB, 'help', topic);
+    const turn = await until('the turn', () => db.conversationTurn.findFirst({
+      where: { sessionId: started!.sessionId, clientTurnId: feishuTurnKey(X.appId, m.eventId) },
+    }));
+    assert.equal(turn.content, 'help');
+    assert.deepEqual(textsTo(m.messageId), []);
+    await runTurn(started!.sessionId, turn.id, 'With what?');
+    await sentOutbox(turn.id);
+  });
+
   await t.test('(6) the owner is always allowed', async () => {
     const m = await mention(TEAM, ALICE, 'Bump the version');
     await until('the receipt', () => repliesTo(m.messageId).length > 0);
@@ -610,6 +643,8 @@ test('Feishu: a connected group sends work, one topic per request', {
       assert.equal(bodyOf(answer!).reply_in_thread, false, 'a plain reply to the mention');
       assert.equal(JSON.stringify(answer!.body).includes('/sessions/'), false, 'with no link to Orbit');
     }
+    // (18)
+    assert.deepEqual(textsTo((await mention(chatId, ALICE, '/help')).messageId), [HELP_FOLLOWING]);
     const refused = await mention(chatId, BOB, 'Me too');
     assert.deepEqual(textsTo(refused.messageId), [NOT_ALLOWED]);
     assert.equal(await sessionCount(), sessions, 'nothing starts there');

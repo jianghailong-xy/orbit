@@ -47,6 +47,15 @@ export class DingTalkLimiter {
     }
   }
 
+  /**
+   * A turn for a call that can be left out, given at once or not at all: only while less than half of what the app and the
+   * deployment may call in this second is used, so that whatever has to be said keeps the other half.
+   */
+  async admitSpare(clientId: string): Promise<Admission> {
+    const free = (await this.take(clientId, APP_CALLS_PER_SECOND / 2)) && (await this.take(DEPLOYMENT, DEPLOYMENT_CALLS_PER_SECOND / 2));
+    return { kind: free ? 'go' : 'busy' };
+  }
+
   /** Count one call against a scope's current second; false when it is full, or the scope is blocked. */
   private async take(scope: string, limit: number): Promise<boolean> {
     const counted = await this.prisma.$executeRaw`

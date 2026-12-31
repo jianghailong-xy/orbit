@@ -116,7 +116,7 @@ export class SessionChatGroupService {
     const app = await this.prisma.dingTalkApp.findUnique({
       where: { ownerId },
       select: {
-        id: true, ownerId: true, clientId: true, enabled: true, ownerStaffId: true, ownerCorpId: true, ownerConversationId: true, defaultWorkspaceId: true,
+        id: true, ownerId: true, clientId: true, enabled: true, ownerStaffId: true, ownerCorpId: true, ownerConversationId: true, defaultWorkspaceId: true, liveReplies: true,
         ...SESSION_MODEL_COLUMNS,
       },
     });

@@ -24,7 +24,7 @@
  *       refused in the chat; each handled twice does it once; with Translation off it goes as written.
  *   (15) with a model chosen for new sessions, they run on it; one that could not start is refused when it is saved, and one
  *       that no longer can is refused in the chat, with nothing else run in its place;
- *   (16) a session that starts is said at once, once, with what it runs on; a quote of that continues it, which says nothing more;
+ *   (16) a session that starts is said at once, once; a quote of that continues it, which says nothing more;
  *   (17) a turn that fails is answered in plain words, with or without a text of its own, never with its raw error; one the
  *       server sends again is said to be, and its last failure follows;
  *   (18) /switch makes the linked session the current one, also one that ended or was never in the chat, and gives it no turn;
@@ -533,18 +533,16 @@ test('DingTalk: the owner starts and continues sessions by direct message, and a
     assert.notEqual((await started('Unset again')).provider, key.slug);
   });
 
-  await t.test('(16) a session that starts is said at once, once, with what it runs on; a quote of that continues it', async () => {
+  await t.test('(16) a session that starts is said at once, once; a quote of that continues it', async () => {
     const n = await chat.account('nina');
-    const key = await chat.providerKey(n, 'nina');
-    const first = await dm(n, 'On the engine');
     const line = async (sessionId: string) => (await db.dingTalkOutbox.findMany({ where: { sessionId } })).map((r) => r.text);
-    assert.match((await line(first.sessionId!))[0], /^Started a new session on \S.*\. I'll reply here when it's done\.$/);
-
-    assert.equal((await chat.settings(n, 'PATCH', { newSessionModel: { engine: 'claude', provider: key.slug, model: 'glm-5.3' } })).status, 200);
-    const second = await dm(n, '/new On the key');
-    const words = SAYS.started('Key nina · glm-5.3');
+    const words = SAYS.started;
+    const first = await dm(n, 'The first one');
+    assert.deepEqual(await line(first.sessionId!), [words]);
+    const second = await dm(n, '/new The second one');
     assert.deepEqual(await line(second.sessionId!), [words]);
-    assert.equal(chat.started().filter((x) => x.includes(words) && x.includes('[Open in Orbit](')).length, 1);
+    const { title } = await db.session.findUniqueOrThrow({ where: { id: second.sessionId! } });
+    assert.equal(chat.started().filter((x) => x.includes(`**${title}**`) && x.includes(words) && x.includes('[Open in Orbit](')).length, 1);
     await again(n, second.msgId);
     assert.deepEqual(await line(second.sessionId!), [words], 'handled twice, it is said once');
 

@@ -671,6 +671,119 @@ groups:
           - refId: C
             datasourceUid: __expr__
             model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: lt, params: [1]}}]}
+  # Ceph-CSI's node plugin (docs/self-hosting.md, "Ceph-CSI"), from the textfile deploy/monitoring/ceph-csi/ceph-csi-metrics
+  # writes on each k3s node. With no such node every one of these has no data, which is OK. The first has to reach
+  # somebody within the 300 seconds the kernel holds a lost volume's I/O: 15 s to write, 15 s to scrape, 30 s to the
+  # next evaluation, 30 s of wait and policies.yml's 30 s, 2 minutes at worst. So it carries no `address` label, whose
+  # group waits 3m30s, and the summaries, all a phone shows, hold the first step.
+  - orgId: 1
+    name: orbit-ceph-nbd-lost
+    folder: Orbit
+    interval: 30s
+    rules:
+      - uid: orbit-ceph-nbd-lost
+        title: 'Ceph volume lost its rbd-nbd process'
+        condition: C
+        for: 30s
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Node {{ .Labels.node }}: {{ .Values.B }} Ceph volume(s) lost their rbd-nbd process. I/O fails 5 minutes after the loss. First: run ceph-csi-metrics --lost on {{ .Labels.node }}; do not delete the plugin Pod'
+          description: 'Connected /dev/nbd devices with no rbd-nbd process, on the node named above ({{ .Labels.instance }}). The kernel holds their I/O for 300 seconds and then fails it. First run ceph-csi-metrics --lost on that node: it lists each device and its volume. If the csi-rbdplugin container is down, get it running, since it attaches its volumes again as it starts; a stuck resize2fs or fsck can keep it from stopping. If it is running, attach only the lost devices with rbd-nbd attach: restarting it, or deleting its Pod, disconnects every other volume on the node. See docs/self-hosting.md, "Ceph-CSI".'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max by (instance, node) (last_over_time(orbit_rbd_nbd_devices_lost[1m]))', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0]}}]}
+  - orgId: 1
+    name: orbit-ceph-csi-plugin-down
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-ceph-csi-plugin-down
+        title: 'Ceph-CSI plugin not answering'
+        condition: C
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Node {{ .Labels.node }}: the Ceph-CSI plugin does not answer. First: run ceph-csi-metrics --lost on {{ .Labels.node }} to see whether volumes are cut off; do not delete the plugin Pod'
+          description: 'The plugin has failed its liveness probe, or the liveness-prometheus container has not answered, for 2 minutes on the node named above ({{ .Labels.instance }}). Volumes there cannot be mounted or unmounted, and if the plugin exited, all of them are cut off. First run ceph-csi-metrics --lost on that node, then read kubectl -n ceph-csi-rbd logs of its nodeplugin Pod, container csi-rbdplugin. Kubernetes can show the container ready meanwhile. See docs/self-hosting.md, "Ceph-CSI".'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'min by (instance, node) (last_over_time(orbit_ceph_csi_plugin_up[2m]))', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: lt, params: [1]}}]}
+  - orgId: 1
+    name: orbit-ceph-csi-slow-call
+    folder: Orbit
+    interval: 30s
+    rules:
+      - uid: orbit-ceph-csi-slow-call
+        title: 'Ceph-CSI call running over 3 minutes'
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Node {{ .Labels.node }}: a Ceph-CSI call has run for {{ .Values.B }} s. At 600 s the plugin may exit and cut off every volume there. First: find the call with grep "Slow GRPC call" in the plugin log on {{ .Labels.node }}'
+          description: 'The plugin logs a call that outlived its callers deadline every 30 seconds until it ends, and one has run for over 3 minutes on the node named above ({{ .Labels.instance }}). A plugin without --feature-gates=SlowGRPCRestart=false exits at 10 minutes, which disconnects every volume on the node. First, on that node, run grep "Slow GRPC call" /var/log/pods/*/csi-rbdplugin/*.log: it names the call and, on the next line, the volume. Then look for its resize2fs, fsck or mount in ps. See docs/self-hosting.md, "Ceph-CSI".'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max by (instance, node) (max_over_time(orbit_ceph_csi_slow_call_seconds[2m]))', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [180]}}]}
+  - orgId: 1
+    name: orbit-ceph-csi-check-stopped
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-ceph-csi-check-stopped
+        title: 'Ceph-CSI check stopped'
+        condition: C
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Node {{ .Labels.node }}: nothing checks its Ceph volumes. First: run systemctl status ceph-csi-metrics on {{ .Labels.node }}'
+          description: 'ceph-csi-metrics has not written its metrics for over 2 minutes on the node named above ({{ .Labels.instance }}), so the three alerts about Ceph-CSI see only its last values. First run systemctl status ceph-csi-metrics on that node, then journalctl -u ceph-csi-metrics.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'time() - max by (instance, node) (last_over_time(orbit_ceph_csi_check_timestamp_seconds[5m]))', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [120]}}]}
   # A hot standby of this database (docs/self-hosting.md, "A standby"), scraped as job postgres-standby. With no standby
   # target every one of these has no data, which is OK.
   - orgId: 1

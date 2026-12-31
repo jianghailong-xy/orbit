@@ -3,7 +3,6 @@ import { Prisma } from '@prisma/client';
 import { hiddenWork } from '../auth/work-visibility';
 import { localizeErrorPayload } from '../common/human-error';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
-import { runsOnLabel } from '../common/runs-on-label';
 import { uiTranslator } from '../common/ui-language';
 import { PrismaService } from '../prisma/prisma.service';
 import { ownerRequestDisplayTitle, taskMovesRowWord, type TranslationLanguage, type UiLanguage } from '@orbit/shared';
@@ -49,9 +48,7 @@ export function feishuDirectReplies(locale: UiLanguage = 'en') {
     help: t('server.feishuDirectHelp'),
     notLinked: t('server.feishuDirectNotLinked'),
     noWorkspace: t('server.feishuDirectNoWorkspace'),
-    /** `runsOn` is the key and model, `Company gateway · glm-5.3`: only the owner's own chat is told. */
-    started: (title: string, runsOn: string | null = null) =>
-      runsOn ? t('server.feishuDirectStartedOn', { title, runsOn }) : t('server.feishuDirectStarted', { title }),
+    started: (title: string) => t('server.feishuDirectStarted', { title }),
     notStarted: (reason: string) => t('server.feishuDirectNotStarted', { reason }),
     notSent: (reason: string) => t('server.feishuDirectNotSent', { reason }),
     workspaceGone: t('server.feishuDirectWorkspaceGone'),
@@ -92,7 +89,7 @@ export interface FeishuOpenDirectApp extends FeishuDirectApp {
 }
 
 /** What `start` reads of the session it made. */
-const STARTED = { id: true, title: true, engine: true, provider: true, model: true } as const;
+const STARTED = { id: true, title: true } as const;
 
 type Json = Record<string, unknown>;
 const obj = (v: unknown): Json => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Json) : {});
@@ -618,7 +615,7 @@ export class FeishuDirectService {
     }, loggedRetry(this.logger, 'feishuDirect.start'));
     this.logger.log(`feishu app ${app.appId}: session ${opened.id} started from a direct message`);
     // Keyed on the message alone, not the words: the title may have been renamed before a second handling.
-    await this.receipt(app, message, replies.started(opened.title, await runsOnLabel(this.prisma, { ...opened, ownerId: app.ownerId })));
+    await this.receipt(app, message, replies.started(opened.title));
   }
 
   /** No default workspace: a card to choose one, or how to make one. */

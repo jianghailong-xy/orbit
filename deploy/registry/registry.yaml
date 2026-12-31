@@ -35,6 +35,7 @@ spec:
   storageClassName: ceph-rbd
   resources:
     requests:
+      # Before raising storage: a large online grow can disconnect every volume on the node; see docs/ceph-volume-operations.md.
       storage: 200Gi
 ---
 apiVersion: v1

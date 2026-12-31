@@ -2927,6 +2927,8 @@ export interface MessageParams {
   "settings.dingtalkApprovalsHint": undefined;
   "settings.dingtalkShowOrbit": undefined;
   "settings.dingtalkShowOrbitHint": undefined;
+  "settings.dingtalkLiveReplies": undefined;
+  "settings.dingtalkLiveRepliesHint": undefined;
   "settings.dingtalkSetupStep4Title": undefined;
   "settings.dingtalkSetupStep4Body": undefined;
   "settings.dingtalkSetupStep5Title": undefined;
@@ -14552,6 +14554,7 @@ export interface MessageParams {
   "server.feishuReplyHint": undefined;
   "server.feishuAnswerInOrbit": undefined;
   "server.feishuUntitledSession": undefined;
+  "server.feishuWithheldCardTitle": undefined;
   "server.feishuStartedBySomeone": undefined;
   "server.feishuStartedBySomeGroup": undefined;
   "server.feishuStartedByDirect": { who: string };
@@ -14652,7 +14655,6 @@ export interface MessageParams {
   "server.feishuDirectNotLinked": undefined;
   "server.feishuDirectNoWorkspace": undefined;
   "server.feishuDirectStarted": { title: string };
-  "server.feishuDirectStartedOn": { title: string; runsOn: string };
   "server.feishuOthersFailed": undefined;
   "server.feishuOthersRetrying": { retrying: string };
   "server.failureRetryMinutes": { minutes: string };
@@ -14680,6 +14682,10 @@ export interface MessageParams {
   "server.feishuGroupSwitchedOff": undefined;
   "server.feishuGroupNotAllowed": undefined;
   "server.feishuGroupEmpty": { bot: string };
+  "server.feishuGroupHelpNew": { bot: string };
+  "server.feishuGroupHelpFollowing": { bot: string };
+  "server.feishuGroupHelpSwitch": { bot: string };
+  "server.feishuGroupHelpEnd": { bot: string };
   "server.feishuGroupNotLinked": { bot: string; example: string };
   "server.feishuGroupRequestWord": undefined;
   "server.feishuGroupBusy": { limit: number };

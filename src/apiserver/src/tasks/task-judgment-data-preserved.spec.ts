@@ -4376,9 +4376,12 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2540 creates `account_join_link` and `account_join_request` and gives `email_outbox` a request and a fourth kind. No
       // task, preserved relation, trigger, function or DONE fence is named.
       '2540_account_join_link',
-      // 2541 adds one nullable column with no default to session_machine_move: the diff base of a session switching machines.
+      // 2541 adds a default-false flag to dingtalk_app: whether a reply is shown while it is written. Catalog only: no row
+      // is written, and no task, preserved relation, trigger, function or DONE fence is named.
+      '2541_dingtalk_live_replies',
+      // 2570 adds one nullable column with no default to session_machine_move: the diff base of a session switching machines.
       // No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
-      '2541_machine_move_base'],
+      '2570_machine_move_base'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

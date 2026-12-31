@@ -1,4 +1,5 @@
 import { visibleQuestions } from '../sessions/run-question';
+import { hiddenWork } from '../auth/work-visibility';
 import { answeredBy } from '../owner-requests/request-deciders';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -9,6 +10,7 @@ import {
   approvalClass,
   renderFeishuCard,
   renderFeishuTerminalCard,
+  renderFeishuWithheldCard,
   startedByLine,
   type FeishuAlert,
   type FeishuApprovalItem,
@@ -192,6 +194,11 @@ export function orbitUrl(to: { sessionId?: string | null; projectId?: string | n
 /** The app's settings a card is drawn with, and where its Open in Orbit goes when it has one. */
 function cardContext(target: FeishuTarget, openUrl: string): FeishuCardContext {
   return { detail: target.detail, approvalsInFeishu: target.approvalsInFeishu, showOrbit: target.showOrbit, openUrl, locale: target.locale ?? 'en' };
+}
+
+/** The card drawn in place of one whose session its reader no longer sees: what a card that no longer waits says, and nothing else. */
+function withheldCard(target: FeishuTarget): FeishuCard {
+  return renderFeishuWithheldCard(cardContext(target, orbitUrl()), approvalOutcome([], new Date(), target.locale ?? 'en'));
 }
 
 /** Worth trying again: Feishu was not reached, or failed on its side. A refusal (a 4xx, a Feishu code) is the answer. */
@@ -398,7 +405,8 @@ export class FeishuTransport {
    * older message, so those are left as they are. `needsYou` is the reconcile's own set (PushService.needsYouSessions):
    * an approval card holds while its session is in it and an approval it lists is still pending. One that holds with
    * fewer pending than it lists is drawn again (the same pump as an announcement), so an answered approval loses its
-   * buttons while the rest keep theirs.
+   * buttons while the rest keep theirs. In a team, a card whose session its member no longer sees is closed with nothing
+   * of the session on it (`withheldFrom`).
    *
    * A card is closed under its lease, and only when every announcement was drawn (`rendered_revision = revision`): an
    * approval that joined the stretch is the pump's to draw first. Answers `busy` when a card that may need closing was
@@ -431,12 +439,15 @@ export class FeishuTransport {
       ]);
       const approvalById = new Map(approvals.map((a) => [a.id, a]));
       const itemById = new Map(items.map((i) => [i.id, i]));
+      const withheld = await this.withheldFrom(target, cards);
       const now = new Date();
 
       for (const card of cards) {
-        let outcome: string;
+        let outcome: string | null;
         let openUrl = orbitUrl({ sessionId: card.session_id });
-        if (card.kind === 'approval') {
+        if (withheld.has(card.id)) {
+          outcome = null;
+        } else if (card.kind === 'approval') {
           const rows = listed(card).map((a) => ({
             toolName: a.toolName,
             status: approvalById.get(a.id)?.status ?? null,
@@ -527,6 +538,39 @@ export class FeishuTransport {
     }
   }
 
+  /**
+   * Of these cards, the approval cards whose session this member no longer sees. One that lists only Orbit's own cards
+   * they answer is theirs to read whatever conversation asked (docs/team-design.md §7.3).
+   */
+  private async withheldFrom(target: FeishuTarget, cards: OpenCard[]): Promise<Set<string>> {
+    if (!target.personId) return new Set();
+    const approvalCards = cards.filter((card) => card.kind === 'approval');
+    const hidden = await hiddenWork(this.prisma, { ownerId: target.ownerId, people: [target.personId] }, approvalCards.flatMap((card) => card.session_id ?? []));
+    const lost = approvalCards.filter((card) => card.session_id && hidden.has(card.session_id));
+    if (lost.length === 0) return new Set();
+    const listed = (card: OpenCard) => (card.alert?.kind === 'approval' ? card.alert.approvals : []);
+    const theirs = new Set((await answeredHere(this.prisma, target, lost.flatMap(listed).filter((a) => approvalClass(a.toolName) === 'orbit'))).map((a) => a.id));
+    return new Set(lost.filter((card) => listed(card).length === 0 || listed(card).some((a) => !theirs.has(a.id))).map((card) => card.id));
+  }
+
+  /**
+   * The card a click answers with when its session is no longer the clicker's to see: nothing of the session on it, and
+   * CLOSED. Whatever the row's state, since what is drawn depends on nothing in it: a holder of its lease that draws over
+   * this one leaves the row SENT, and the reconcile draws it so again. Null when it is not a card of this app. Never throws.
+   */
+  async withholdCard(target: FeishuTarget, messageId: string): Promise<FeishuCard | null> {
+    try {
+      const { count } = await this.prisma.feishuMessage.updateMany({
+        where: { appId: target.appId, ownerId: target.ownerId, messageId, kind: 'approval' },
+        data: { status: 'CLOSED' },
+      });
+      return count > 0 ? withheldCard(target) : null;
+    } catch (err) {
+      this.log.warn(`feishu approval card could not be withheld for a click: ${(err as Error).message}`);
+      return null;
+    }
+  }
+
   /** An approval card that still holds, drawn again with what is pending now. */
   private async redraw(card: OpenCard, target: FeishuTarget): Promise<void> {
     await this.prisma.$executeRaw`
@@ -537,10 +581,10 @@ export class FeishuTransport {
 
   /**
    * One card to its outcome, under its lease: drawn from the alert it last showed, with the outcome on top and no
-   * buttons, then CLOSED. Feishu not reached, or failing on its side, after FEISHU_ALERT_ATTEMPTS leaves it SENT for
+   * buttons, or with nothing of its session when `outcome` is null, then CLOSED. Feishu not reached, or failing on its side, after FEISHU_ALERT_ATTEMPTS leaves it SENT for
    * the next reconcile; a refusal closes it all the same, with Feishu's reason, since asking again would be refused too.
    */
-  private async close(id: string, target: FeishuTarget, outcome: string, openUrl: string): Promise<'closed' | 'busy' | 'skipped'> {
+  private async close(id: string, target: FeishuTarget, outcome: string | null, openUrl: string): Promise<'closed' | 'busy' | 'skipped'> {
     const token = randomUUID();
     const leaseUntil = new Date(Date.now() + this.timing.alertLeaseMs);
     const [held] = await this.prisma.$queryRaw<{ message_id: string; alert: FeishuAlert | null; kind: string; session_id: string | null }[]>`
@@ -556,7 +600,7 @@ export class FeishuTransport {
     let result: FeishuSendResult = { ok: true, messageId: held.message_id };
     let attempts = 0;
     if (held.alert) {
-      const card = renderFeishuTerminalCard(held.alert, cardContext(target, openUrl), outcome);
+      const card = outcome === null ? withheldCard(target) : renderFeishuTerminalCard(held.alert, cardContext(target, openUrl), outcome);
       ({ result, attempts } = await this.attempt(() => this.outbound.updateCard(target.credentials, held.message_id, card)));
     }
     const lastError = result.ok ? null : failure(result);
