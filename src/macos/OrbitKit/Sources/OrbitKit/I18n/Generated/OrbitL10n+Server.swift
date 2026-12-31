@@ -294,6 +294,7 @@ extension OrbitL10n {
         public static let feishuReplyHint = "server.feishuReplyHint"
         public static let feishuAnswerInOrbit = "server.feishuAnswerInOrbit"
         public static let feishuUntitledSession = "server.feishuUntitledSession"
+        public static let feishuWithheldCardTitle = "server.feishuWithheldCardTitle"
         public static let feishuStartedBySomeone = "server.feishuStartedBySomeone"
         public static let feishuStartedBySomeGroup = "server.feishuStartedBySomeGroup"
         public static let feishuStartedByDirect = "server.feishuStartedByDirect"
@@ -499,7 +500,7 @@ extension OrbitL10n {
     }
 
     static let serverEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 495)
+        var m = [String: [Node]](minimumCapacity: 496)
         fillServerEn0(&m)
         fillServerEn1(&m)
         fillServerEn2(&m)
@@ -808,16 +809,17 @@ extension OrbitL10n {
         m["server.feishuReplyHint"] = [.text("Reply to this message to reply to the session.")]
         m["server.feishuAnswerInOrbit"] = [.text("Answer this in Orbit.")]
         m["server.feishuUntitledSession"] = [.text("Untitled session")]
+        m["server.feishuWithheldCardTitle"] = [.text("Approval")]
         m["server.feishuStartedBySomeone"] = [.text("a Feishu user")]
         m["server.feishuStartedBySomeGroup"] = [.text("a group")]
         m["server.feishuStartedByDirect"] = [.text("Started by "), .arg("who"), .text(" in a direct message")]
         m["server.feishuStartedByGroup"] = [.text("Started by "), .arg("who"), .text(" in "), .arg("group")]
         m["server.feishuApprovalsNeedReply"] = [.plural("count", ["one": [.arg("count"), .text(" approval needs your reply")], "other": [.arg("count"), .text(" approvals need your reply")]])]
         m["server.feishuApprovalsCount"] = [.plural("count", ["one": [.arg("count"), .text(" approval")], "other": [.arg("count"), .text(" approvals")]])]
-        m["server.feishuStatusFinished"] = [.text("Finished")]
     }
 
     private static func fillServerEn3(_ m: inout [String: [Node]]) {
+        m["server.feishuStatusFinished"] = [.text("Finished")]
         m["server.feishuStatusFailed"] = [.text("Failed")]
         m["server.feishuAgentSentMessage"] = [.text("The agent sent you a message")]
         m["server.feishuNeedsYourReplyTool"] = [.text("Needs your reply · "), .arg("tool")]
@@ -917,10 +919,10 @@ extension OrbitL10n {
         m["server.failureRetryHours"] = [.text("in about "), .arg("hours"), .text(" hr")]
         m["server.feishuDirectNotStarted"] = [.text("Orbit didn't start a session: "), .arg("reason"), .text(".")]
         m["server.feishuDirectNotSent"] = [.text("Orbit didn't send this to the session: "), .arg("reason"), .text(".")]
-        m["server.feishuDirectWorkspaceGone"] = [.text("That workspace is no longer in Orbit. Send a new message to choose another.")]
     }
 
     private static func fillServerEn4(_ m: inout [String: [Node]]) {
+        m["server.feishuDirectWorkspaceGone"] = [.text("That workspace is no longer in Orbit. Send a new message to choose another.")]
         m["server.feishuDirectWorkspaceChosen"] = [.text("Default workspace: "), .arg("name")]
         m["server.feishuOpenDirectStarted"] = [.text("Started · "), .arg("title")]
         m["server.feishuOpenDirectNotLinked"] = [.text("This message isn't linked to a session. To start a new session, send a new message rather than a reply.")]
@@ -1019,7 +1021,7 @@ extension OrbitL10n {
     }
 
     static let serverZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 495)
+        var m = [String: [Node]](minimumCapacity: 496)
         fillServerZhHans0(&m)
         fillServerZhHans1(&m)
         fillServerZhHans2(&m)
@@ -1328,16 +1330,17 @@ extension OrbitL10n {
         m["server.feishuReplyHint"] = [.text("直接回复此消息即可向会话发送回复。")]
         m["server.feishuAnswerInOrbit"] = [.text("请在 Orbit 中处理。")]
         m["server.feishuUntitledSession"] = [.text("未命名会话")]
+        m["server.feishuWithheldCardTitle"] = [.text("审批")]
         m["server.feishuStartedBySomeone"] = [.text("一位飞书用户")]
         m["server.feishuStartedBySomeGroup"] = [.text("某个群聊")]
         m["server.feishuStartedByDirect"] = [.text("由 "), .arg("who"), .text(" 在私聊中发起")]
         m["server.feishuStartedByGroup"] = [.text("由 "), .arg("who"), .text(" 在群聊 "), .arg("group"), .text(" 中发起")]
         m["server.feishuApprovalsNeedReply"] = [.plural("count", ["one": [.arg("count"), .text(" 项审批等待你的回复")], "other": [.arg("count"), .text(" 项审批等待你的回复")]])]
         m["server.feishuApprovalsCount"] = [.plural("count", ["one": [.arg("count"), .text(" 项审批")], "other": [.arg("count"), .text(" 项审批")]])]
-        m["server.feishuStatusFinished"] = [.text("已完成")]
     }
 
     private static func fillServerZhHans3(_ m: inout [String: [Node]]) {
+        m["server.feishuStatusFinished"] = [.text("已完成")]
         m["server.feishuStatusFailed"] = [.text("已失败")]
         m["server.feishuAgentSentMessage"] = [.text("智能体给你发来一条消息")]
         m["server.feishuNeedsYourReplyTool"] = [.text("等待你的回复 · "), .arg("tool")]
@@ -1437,10 +1440,10 @@ extension OrbitL10n {
         m["server.failureRetryHours"] = [.text("约 "), .arg("hours"), .text(" 小时后")]
         m["server.feishuDirectNotStarted"] = [.text("Orbit 未能启动会话："), .arg("reason"), .text("。")]
         m["server.feishuDirectNotSent"] = [.text("Orbit 未能将此消息发送到会话："), .arg("reason"), .text("。")]
-        m["server.feishuDirectWorkspaceGone"] = [.text("该工作区在 Orbit 中已不存在，请发送新消息以选择其他工作区。")]
     }
 
     private static func fillServerZhHans4(_ m: inout [String: [Node]]) {
+        m["server.feishuDirectWorkspaceGone"] = [.text("该工作区在 Orbit 中已不存在，请发送新消息以选择其他工作区。")]
         m["server.feishuDirectWorkspaceChosen"] = [.text("默认工作区："), .arg("name")]
         m["server.feishuOpenDirectStarted"] = [.text("已启动 · "), .arg("title")]
         m["server.feishuOpenDirectNotLinked"] = [.text("此消息未关联到任何会话。如需开启新会话，请直接发送新消息而不是回复。")]

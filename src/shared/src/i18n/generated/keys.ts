@@ -14552,6 +14552,7 @@ export interface MessageParams {
   "server.feishuReplyHint": undefined;
   "server.feishuAnswerInOrbit": undefined;
   "server.feishuUntitledSession": undefined;
+  "server.feishuWithheldCardTitle": undefined;
   "server.feishuStartedBySomeone": undefined;
   "server.feishuStartedBySomeGroup": undefined;
   "server.feishuStartedByDirect": { who: string };

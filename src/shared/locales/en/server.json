@@ -292,6 +292,7 @@
   "feishuReplyHint": "Reply to this message to reply to the session.",
   "feishuAnswerInOrbit": "Answer this in Orbit.",
   "feishuUntitledSession": "Untitled session",
+  "feishuWithheldCardTitle": "Approval",
   "feishuStartedBySomeone": "a Feishu user",
   "feishuStartedBySomeGroup": "a group",
   "feishuStartedByDirect": "Started by {who} in a direct message",

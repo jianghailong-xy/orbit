@@ -14551,6 +14551,7 @@ export const messages: Messages = {
   "server.feishuReplyHint": [["text","直接回复此消息即可向会话发送回复。"]],
   "server.feishuAnswerInOrbit": [["text","请在 Orbit 中处理。"]],
   "server.feishuUntitledSession": [["text","未命名会话"]],
+  "server.feishuWithheldCardTitle": [["text","审批"]],
   "server.feishuStartedBySomeone": [["text","一位飞书用户"]],
   "server.feishuStartedBySomeGroup": [["text","某个群聊"]],
   "server.feishuStartedByDirect": [["text","由 "],["arg","who"],["text"," 在私聊中发起"]],

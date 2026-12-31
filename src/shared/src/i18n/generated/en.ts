@@ -14551,6 +14551,7 @@ export const messages: Messages = {
   "server.feishuReplyHint": [["text","Reply to this message to reply to the session."]],
   "server.feishuAnswerInOrbit": [["text","Answer this in Orbit."]],
   "server.feishuUntitledSession": [["text","Untitled session"]],
+  "server.feishuWithheldCardTitle": [["text","Approval"]],
   "server.feishuStartedBySomeone": [["text","a Feishu user"]],
   "server.feishuStartedBySomeGroup": [["text","a group"]],
   "server.feishuStartedByDirect": [["text","Started by "],["arg","who"],["text"," in a direct message"]],
