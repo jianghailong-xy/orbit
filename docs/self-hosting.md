@@ -640,9 +640,12 @@ can be repeated), and restart it. The node has to be a [`node-extra` target](#ex
 1. `ceph-csi-metrics --lost` lists each lost device and its cookie, which is the volume's CSI id.
 2. If the `csi-rbdplugin` container is down, get it running: it attaches its volumes again as it starts. A `resize2fs` or
    `fsck` waiting on a lost volume can keep the old container from stopping.
-3. If it is running, attach only the lost devices, with the options in the command line of any other `rbd-nbd` process
-   on the node: `rbd-nbd attach --device /dev/nbdN <pool>/<image> --try-netlink --reattach-timeout=300 --io-timeout=0
-   --cookie=<cookie>`. Do not restart it or delete its Pod: that disconnects every other volume on the node.
+3. If it is running, attach only the lost devices: `rbd-nbd attach --device /dev/nbdN <pool>/<image> --try-netlink
+   --reattach-timeout=300 --io-timeout=0 --cookie=<cookie>`, in a privileged container on the node with the host's `/dev`
+   and network, `/etc/ceph/ceph.conf` and a Ceph key. The dead process's own key file cannot be used, because the plugin
+   deletes it once the volume is mapped. The image is `csi-vol-` and the last 36 characters of the cookie, unless its class
+   sets another prefix; the PersistentVolume's `imageName` says which. Do not restart the plugin or delete its Pod: that
+   disconnects every other volume on the node.
 
 ##### Kubernetes
 
