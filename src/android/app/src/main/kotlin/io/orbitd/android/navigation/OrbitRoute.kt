@@ -219,7 +219,7 @@ const val ENROLL_RECORD = "enroll:"
 
 object OrbitLinks {
     private val references = mapOf("session" to Destination.SESSION, "task" to Destination.TASK,
-        "project" to Destination.PROJECT, "wiki" to Destination.WIKI_ENTRY, 
+        "project" to Destination.PROJECT, "wiki" to Destination.WIKI_ENTRY,
         // Task lists are gone: a link to one, still in older conversations, opens the tasks.
         "list" to Destination.TASKS,
         // What the composer's `@` names besides a session (docs/mocks/at-workspace-machine): the workspace's page, the machine's.
