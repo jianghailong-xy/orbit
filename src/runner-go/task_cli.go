@@ -3627,6 +3627,8 @@ func buildCLICapabilities(executable string) cliCapabilitiesDocument {
 	specs = append(specs, subagentCLICapabilities...)
 	// Ungated too, and SessionOnly: a proposal is a card in the session's conversation (settings_tools.go).
 	specs = append(specs, settingsCLICapabilities...)
+	// And a group follows the session that asks for it (chat_group_tools.go).
+	specs = append(specs, chatGroupCLICapabilities...)
 	// The browser commands only while the server's browser switch is on, as the engine was spawned with it: off, the
 	// `orbit browser` family is absent (browser_tools.go).
 	if browserToolsEnabledFromEnv() {

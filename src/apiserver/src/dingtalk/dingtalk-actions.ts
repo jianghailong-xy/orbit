@@ -123,7 +123,8 @@ export const DINGTALK_ACTIONS: readonly DingTalkInboundAction[] = [
   },
   {
     key: 'make-group', handler: 'dingtalk-group.service.ts#make', calls: [],
-    scope: 'The quoted message’s session, or the chat’s current one, as for `continue`: read only as a session of the app’s ownerId. The'
+    scope: 'The quoted message’s session, or the chat’s current one, as for `continue`: read only as a session of the app’s ownerId. Also called by'
+      + ' runner-api/session-chat-group.service.ts, for the session whose agent the owner’s message asked for a group. The'
       + ' group is a dingtalk_chat_route row of this app.',
   },
   {

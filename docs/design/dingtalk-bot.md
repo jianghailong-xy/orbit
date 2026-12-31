@@ -234,6 +234,10 @@ asks for a quote. The name is the session's title unless given, cut to what Ding
 - **Whether the bot is in it** is tried, not assumed: it posts what the group follows. Refused, the group is off as `BOT_PENDING`, the session
   stays in the direct chat, and the first message in the group from someone allowed switches it on.
 - A session with a group that is on or waiting gets no second one.
+- **In the owner's own words** (2026-12-31): asked for a group in the direct chat, the session's agent calls `chat_group_create`
+  (`POST /runner/chat-group`), which makes it the same way. The message is found from the running turn (`dingtalk_inbound_event.turn_id`, or the
+  session it started) and must be the owner's, in the direct chat; any other turn is refused `CHAT_GROUP_NOT_ASKED`
+  (docs/feishu-bot-design.md §8.5). The outcome is claimed on that same row, so one message makes one group however often the tool is called.
 
 Not tried on a real organization yet: whether this app's bot can be in a template.
 

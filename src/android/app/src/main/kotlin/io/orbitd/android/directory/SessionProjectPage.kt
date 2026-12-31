@@ -771,6 +771,7 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
                             now = now,
                             hasCoordinator = project?.text("coordinatorSessionId") != null,
                             loadEvidence = projects::evidencePicture,
+                            readLog = projects::landingLog,
                             compact = true,
                             callLabel = false,
                             review = landingReviewContext(projects, projectId, project, state.openItems, l10n) {

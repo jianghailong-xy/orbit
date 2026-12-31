@@ -813,6 +813,7 @@ let agentToolsGuideJSON = #"""
       "label": "Questions for you",
       "tools": [
         "ask_owner",
+        "chat_group_create",
         "notify",
         "request_owner_action",
         "settings_get",

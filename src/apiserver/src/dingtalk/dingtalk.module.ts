@@ -48,5 +48,7 @@ import { DingTalkSetupSessionsService } from './dingtalk-setup-sessions.service'
     DingTalkOwnerService, DingTalkImages, DingTalkDirectService, DingTalkGroupService, DingTalkChatRouteService, DingTalkOutboxService,
     DingTalkAlerts, DingTalkFailures, DingTalkCardActions, DingTalkSetupSessionsService, DingTalkAgentSetupService,
   ],
+  // For a session's agent asked for a group (runner-api/session-chat-group.service.ts).
+  exports: [DingTalkGroupService],
 })
 export class DingTalkModule {}

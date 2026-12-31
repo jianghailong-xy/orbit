@@ -226,8 +226,8 @@ export async function directChat(t: TestContext, url: string, scale: number) {
   const complete = (sessionId: string, turnId: string, as = firstRunner, over: Record<string, unknown> = {}) => runnerRoute(as, sessionId, 'turn-complete', {
     turnId, leaseOwner: leases.get(sessionId)!.owner, status: 'SUCCEEDED', result: 'done', numTurns: 1, costUsd: 0, ...over,
   });
-  /** A runner's half of a turn: the session and the turn handed to it, its text (null for none), then turn-complete's answer; `over` for one that failed. */
-  async function runTurn(sessionId: string, turnId: string, text: string | null, as = firstRunner, over: Record<string, unknown> = {}) {
+  /** A runner's half of a turn: the session and the turn handed to it, its text (null for none), then turn-complete's answer; `over` for one that failed, `during` while it runs. */
+  async function runTurn(sessionId: string, turnId: string, text: string | null, as = firstRunner, over: Record<string, unknown> = {}, during?: () => Promise<void>) {
     let lease = leases.get(sessionId);
     if (!lease) {
       lease = { owner: randomUUID(), generation: randomUUID() };
@@ -252,6 +252,7 @@ export async function directChat(t: TestContext, url: string, scale: number) {
       `UPDATE "conversation_turn" SET "status" = 'IN_FLIGHT', "delivered_at" = now(), "lease_deadline_at" = now() + interval '5 minutes',
               "lease_generation" = $2::uuid WHERE "id" = $1::uuid`,
       [turnId, lease.generation]);
+    await during?.();
     if (text !== null) {
       const posted = await runnerRoute(as, sessionId, 'events', {
         leaseOwner: lease.owner,

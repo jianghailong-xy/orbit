@@ -84,6 +84,10 @@ spec:
       labels:
         app: registry
     spec:
+      # Everything pulls from 10.66.0.3, and the Service answers only on the node its Pod runs on
+      # (externalTrafficPolicy: Local), so the Pod has to be on that node.
+      nodeSelector:
+        kubernetes.io/hostname: workstation
       containers:
         - name: registry
           image: docker.io/library/registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373 # 2.8.3
