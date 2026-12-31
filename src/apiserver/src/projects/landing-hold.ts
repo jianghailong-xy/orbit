@@ -265,6 +265,31 @@ async function waitsForOwner(
 }
 
 /**
+ * What `read` says of holds inside a transaction, or `without` when they cannot be read: the savepoint keeps a failed read
+ * from ending the caller's transaction with it, so the write goes through as if no hold existed. A conflict with another
+ * transaction is thrown on, since the caller tries that again as a whole.
+ */
+export async function orWithoutHolds<T>(tx: Prisma.TransactionClient, without: T, read: () => Promise<T>): Promise<T> {
+  await tx.$executeRaw`SAVEPOINT landing_hold_check`;
+  try {
+    const found = await read();
+    await tx.$executeRaw`RELEASE SAVEPOINT landing_hold_check`;
+    return found;
+  } catch (error) {
+    holdUnreadable(error);
+    await tx.$executeRaw`ROLLBACK TO SAVEPOINT landing_hold_check`;
+    return without;
+  }
+}
+
+/** A conflict with another transaction is tried again as a whole; anything else means the hold cannot be read. */
+export function holdUnreadable(error: unknown): null {
+  if (classifyTransactionFault(error).retryable) throw error;
+  logger.warn(`a landing hold could not be read, so the write goes through: ${(error as Error)?.message ?? error}`);
+  return null;
+}
+
+/**
  * Bring a candidate's hold in line with the candidate, in the transaction that wrote it: every write that ends a
  * candidate, replaces it, or moves it into or out of AWAITING_OWNER calls this last. A candidate a catch-up replaced
  * hands its hold on, with the same limit; one that ended ends it. The caller holds the candidate's row.

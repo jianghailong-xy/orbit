@@ -235,7 +235,7 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
       targetBranch = target.branch;
     }
 
-    if (request.kind === 'push') targetBranch = pushedBranch(health);
+    if (request.kind === 'push' && landingHoldsInUse()) targetBranch = pushedBranch(health);
 
     const root = health?.root ?? request.root;
     await this.expire({ runnerId: runner.id });
@@ -537,7 +537,8 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
     announceSystemLine(this.realtime, published);
     // The turn of a push the owner insisted on is over. The line's own pass clears one this did not get to.
     if (won && result.kind === 'push' && landingHoldsInUse()) {
-      await this.prisma.landingHold.updateMany({ where: { turnKind: 'PUSH', turnId: id }, data: { turnKind: null, turnId: null, turnAt: null } });
+      await this.prisma.landingHold.updateMany({ where: { turnKind: 'PUSH', turnId: id }, data: { turnKind: null, turnId: null, turnAt: null } })
+        .catch((error: unknown) => this.logger.warn(`the turn of push ${id} was not cleared: ${(error as Error)?.message ?? error}`));
     }
     return won;
   }

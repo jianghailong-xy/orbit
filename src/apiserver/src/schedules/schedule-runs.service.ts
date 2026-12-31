@@ -821,8 +821,10 @@ export class ScheduleRunsService {
       await this.settleLanding(run.id, 'NO_COMMITS');
       return;
     }
-    // Waiting for a held branch, or for GitHub to merge its pull request, it is still on its way in.
-    if (session.mergeStatus === 'pending' || session.mergeStatus === 'pull_request' || session.mergeHeldAt) {
+    // Waiting for a held branch, or for GitHub to merge its pull request, it is still on its way in. The second only where
+    // holds are in use, or for a merge that waited for one.
+    const inPullRequest = session.mergeStatus === 'pull_request' && (landingHoldsInUse() || session.mergePinnedSha !== null);
+    if (session.mergeStatus === 'pending' || inPullRequest || session.mergeHeldAt) {
       await this.settleLanding(run.id, 'MERGING');
       return;
     }

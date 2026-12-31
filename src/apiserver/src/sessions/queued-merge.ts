@@ -39,9 +39,11 @@ export const QUEUED_MERGE_CLEARED = {
   mergeHeldSkippedReason: null,
 } as const satisfies Prisma.SessionUncheckedUpdateInput;
 
+const OTHER_INTERNAL_COLUMNS = ['mergeWaitedHoldId', 'mergeWaitedSince', 'mergeRequestedBySessionId', 'mergePinnedSha', 'mergeDefaultTarget'] as const;
+
 /** A session row as clients read it: `queuedMerge` says what these columns hold. */
-export function withoutQueuedMergeColumns<T extends object>(row: T): Omit<T, keyof typeof QUEUED_MERGE_CLEARED | 'mergeWaitedHoldId' | 'mergeWaitedSince' | 'mergeRequestedBySessionId'> {
-  const internal = new Set([...Object.keys(QUEUED_MERGE_CLEARED), 'mergeWaitedHoldId', 'mergeWaitedSince', 'mergeRequestedBySessionId']);
+export function withoutQueuedMergeColumns<T extends object>(row: T): Omit<T, keyof typeof QUEUED_MERGE_CLEARED | typeof OTHER_INTERNAL_COLUMNS[number]> {
+  const internal = new Set<string>([...Object.keys(QUEUED_MERGE_CLEARED), ...OTHER_INTERNAL_COLUMNS]);
   return Object.fromEntries(Object.entries(row).filter(([key]) => !internal.has(key))) as never;
 }
 
