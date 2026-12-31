@@ -21,7 +21,8 @@ func TestHostToolsAreWhatTheLoginShellFinds(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bin, "swift"), []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	profile := "PATH=" + bin + ":/usr/bin:/bin\nexport ANDROID_HOME=" + home + "\necho a greeting\n"
+	// Only bin: whether this machine has redis-server is not the test's to say.
+	profile := "PATH=" + bin + "\nexport ANDROID_HOME=" + home + "\necho a greeting\n"
 	if err := os.WriteFile(filepath.Join(home, ".bash_profile"), []byte(profile), 0o644); err != nil {
 		t.Fatal(err)
 	}
