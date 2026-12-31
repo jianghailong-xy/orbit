@@ -1,6 +1,6 @@
 # 移除 Task List：任务只由项目管理
 
-状态：待 owner 确认效果图（`docs/mocks/task-list-removal/board.png`）。服务端第 1 步不改界面，可以先做；第 2 步起等确认。
+状态：owner 2026-12-31 确认效果图（`docs/mocks/task-list-removal/board.png`），并决定 Batches 一起去掉。第 1 步已完成，正在做第 2 步。
 来源：owner 2026-08-25 的决定（[wiki](orbit-wiki:34xtYO1Q6gMM4ud5qm3rr)）；2026-12-31 定下 FineWeb 的并发和先出效果图。取代已取消的同名项目，那 23 个任务不再沿用。
 
 ## 1. 结论
@@ -58,11 +58,12 @@
 
 其他账号的数据本次没有读到，以预演报告为准。
 
-## 5. 界面（效果图确认后再做）
+## 5. 界面
 
 - Tasks 页：标题菜单去掉，标题就是 Tasks；`/lists/*` 转到 `/tasks`；Steering session 按钮去掉。
+- Batches 视图去掉：Tasks 页只剩项目外的任务，不再有成批的标签要一屏对比；Labels 筛选会让进度条和状态数量跟着变。`?view=batches` 打开 Tasks。标签、多选批量操作和 `task_labels` 工具保留。
 - 任务详情：去掉 List 一行；副标题里的 “List: … / No list” 去掉。
-- 项目 Ready to run：去掉 “List paused” 状态和 Resume list。
+- 项目 Ready to run：去掉 “List paused” 状态和 Resume list；服务端同时不再返回这类行，列表仍暂停的任务在迁移前不出现在这里。
 - 开工卡：“List instructions” 换成 “Project instructions”。
 - macOS、iPhone、iPad、Android 同样处理；手机上的列表目录页去掉。
 - 帮助文章 `task-lists` 改写为 “Tasks outside projects”，中英文各一份。

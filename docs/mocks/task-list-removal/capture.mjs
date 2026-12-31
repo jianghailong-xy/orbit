@@ -30,8 +30,15 @@ async function open(path, { phone = false, pilot = false } = {}) {
   return page;
 }
 const shot = (target, name) => target.screenshot({ path: `${out}${name}.png` });
-/** The title as the page would draw it with no menu behind it. */
-const plainTitle = (page) => page.locator('h1.page-title').evaluate((h1) => { h1.textContent = 'Tasks'; });
+/** The title with no menu behind it, and no Tasks / Batches switch under it. */
+const plainTitle = async (page) => {
+  await page.locator('h1.page-title').evaluate((h1) => { h1.textContent = 'Tasks'; });
+  await page.locator('.orbit-segmented').filter({ hasText: 'Batches' }).evaluate((el) => {
+    let node = el;
+    while (node.parentElement.children.length === 1) node = node.parentElement;
+    node.remove();
+  });
+};
 
 if (!only || only === 'tasks') for (const phone of [false, true]) {
   const size = phone ? 'phone' : 'web';

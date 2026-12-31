@@ -16,10 +16,10 @@ table{border-collapse:collapse;width:100%;background:#fff;border-radius:10px;fon
 .and{border-radius:22px;height:844px}.and .bar{display:flex;align-items:center;height:84px;padding:32px 20px 0;font-size:18px;font-weight:500}.and .bar u{margin-left:auto;text-decoration:none}
 .and .srch{background:#fff;border:1px solid #b9bcc4;border-radius:4px;padding:14px}.dim{position:absolute;inset:0;background:rgba(0,0,0,.32)}.dlg{position:absolute;left:28px;right:28px;top:210px;background:#f0f1f8;border-radius:26px;padding:22px 24px}.dlg h4{font-size:22px;font-weight:400;margin-bottom:10px}.dlg p{display:flex;justify-content:space-between;padding:11px 0}.dlg h5{color:#3a5ba9;font-size:13px;padding-top:12px}.dlg s{display:block;text-align:right;text-decoration:none;color:#3a5ba9;margin-top:12px}
 </style></head><body><div class="board">
-<h1>去掉 Task List：前后对比</h1><p class="lede">只删控件，不加新页面。Web 是真实界面截图（测试数据），“之后”是在同一页上去掉控件；iPhone 和 Android 是按现有界面画的示意图。</p>
-<h2>1 · Tasks 页<small>标题不再是菜单，仍然只列不属于项目的任务</small></h2>
+<h1>去掉 Task List 和 Batches：前后对比</h1><p class="lede">只删控件，不加新页面。Web 是真实界面截图（测试数据），“之后”是在同一页上去掉控件；iPhone 和 Android 是按现有界面画的示意图。</p>
+<h2>1 · Tasks 页<small>标题不再是菜单，去掉 Tasks / Batches 切换，仍然只列不属于项目的任务</small></h2>
 <div class="row"><div><div class="cap b">现在</div><img src="shots/tasks-web-before.png"></div><div><div class="cap a">之后</div><img src="shots/tasks-web-after.png"></div></div>
-<p class="note">原来的列表名会变成任务上的标签，用右侧已有的 Labels 筛选找回同一组任务。列表页（/lists/…）的链接转到 Tasks；列表页上的 Steering session 按钮随页面一起去掉。</p>
+<p class="note">原来的列表名会变成任务上的标签，用右侧已有的 Labels 筛选找回同一组任务。列表页（/lists/…）的链接转到 Tasks；列表页上的 Steering session 按钮随页面一起去掉。选中一个标签后，进度条和各状态数量跟着变，代替 Batches；旧的 ?view=batches 链接直接打开 Tasks。</p>
 <h2>2 · 任务详情的 Runs with<small>上：收起；下：点 Edit 展开</small></h2>
 <div class="row"><div class="stack"><div class="cap b">现在</div><img src="shots/detail-rest-before.png"><img src="shots/detail-before.png"></div><div class="stack"><div class="cap a">之后</div><img src="shots/detail-rest-after.png"><img src="shots/detail-after.png"></div></div>
 <p class="note">收起时的说明里不再有 “List: …”，展开后没有 List 一行。</p>
@@ -36,7 +36,8 @@ table{border-collapse:collapse;width:100%;background:#fff;border-radius:10px;fon
 </div>
 <h2>5 · 其他位置</h2><table><tr><th>位置</th><th>现在</th><th>之后</th></tr>
 <tr><td>Android 任务设置</td><td>有 List 一行</td><td>没有，与 iPhone 相同</td></tr>
-<tr><td>macOS、iPad Tasks</td><td>范围菜单里有 No list 和各个列表</td><td>没有这个菜单</td></tr>
+<tr><td>macOS、iPad Tasks</td><td>范围菜单里有 No list 和各个列表；有 Tasks / Batches 切换</td><td>都没有</td></tr>
+<tr><td>iPhone、Android 的 ••• / ⋮ 菜单</td><td>有 Tasks / Batches</td><td>没有，其余选项不变</td></tr>
 <tr><td>开工卡（会话里的 Start task）</td><td>List instructions</td><td>Project instructions</td></tr>
 <tr><td>帮助文章</td><td>Task lists</td><td>Tasks outside projects</td></tr></table>
 </div></body></html>
