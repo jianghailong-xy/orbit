@@ -11422,6 +11422,8 @@ model DingTalkApp {
   approvalsInDingTalk Boolean @default(false) @map("approvals_in_dingtalk")
   /// "Show Orbit in DingTalk" (migration 2493): off, nothing the bot sends links to Orbit but the link that connects a group.
   showOrbit           Boolean @default(true) @map("show_orbit")
+  /// "Show replies as they are written" (migration 2541): a card in the owner's direct chat while the agent writes.
+  liveReplies         Boolean @default(false) @map("live_replies")
   /// Where a direct message starts a session; null is the account's only workspace, when it has one.
   defaultWorkspaceId String?    @map("default_workspace_id") @db.Uuid
   defaultWorkspace   Workspace? @relation(fields: [defaultWorkspaceId], references: [id], onDelete: SetNull, map: "dingtalk_app_default_workspace_id_fkey")
@@ -11528,7 +11530,8 @@ model DingTalkThread {
 /// A session's message in a chat (docs/design/dingtalk-bot.md §5, migration 2440), written by dingtalk/dingtalk-outbox.ts
 /// before the send. Kept as long as the app: a quoted reply names one by `messageKey`.
 model DingTalkMessage {
-  /// The dingtalk_outbox row it was sent from.
+  /// The dingtalk_outbox row it was sent from; for a card that shows a reply while it is written
+  /// (dingtalk/dingtalk-progress.ts), the card's outTrackId, with `posted_at` set from the start.
   id             String      @id(map: "dingtalk_message_pkey") @db.Uuid
   appId          String      @map("app_id") @db.Uuid
   app            DingTalkApp @relation(fields: [appId], references: [id], onDelete: Cascade, map: "dingtalk_message_app_id_fkey")

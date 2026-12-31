@@ -482,7 +482,7 @@ export class AccountsService {
 
   async setWorkVisibility(accountId: string, actorId: string, kind: WorkKind, id: string, visibility: WorkVisibility) {
     if (!WORK_KINDS.includes(kind)) throw new BadRequestException('Unknown kind of work');
-    return withTransactionRetry(this.prisma, async (tx) => {
+    const changed = await withTransactionRetry(this.prisma, async (tx) => {
       const team = await this.lockTeam(tx, accountId, actorId, 'MEMBER');
       const [work] = await tx.$queryRaw<Array<{ responsibleId: string | null; handedOver: boolean; follows: boolean }>>(Prisma.sql`
         SELECT responsible_id AS "responsibleId", handed_over_to_owners AS "handedOver", ${followsWorkSql(kind, 'w')} AS follows
@@ -505,6 +505,8 @@ export class AccountsService {
       await record(tx, actorId, 'team.work_visibility_changed', { accountId, kind, id, visibility });
       return { id, visibility };
     }, loggedRetry(this.log, 'accounts.setWorkVisibility'));
+    this.push.scheduleBadgeSync(accountId);
+    return changed;
   }
 
   /** A personal task can be moved into a team by its person. Moving out needs a separate admin decision. */

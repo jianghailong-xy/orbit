@@ -244,6 +244,11 @@ migration 2370); `feishu_app.owner_open_id` belongs to personal accounts only.
   a member who has left the team, is disabled or has been lowered to VIEWER is looked up every time and treated as unmapped.
 - **Act as that person**: starting a session, replying, answering an approval and writing activity are all recorded under that member, not under the team or anyone else. Each member chooses their own default workspace.
 - **The card goes to the person being waited on**: only the person who received a card can press its buttons.
+- **A card outlives its reader's sight of the session**: once the member it went to no longer sees the session (docs/team-design.md §7.1), a click on its approval card answers what a click on an answered one does,
+  and draws the card closed with nothing of the session on it (`renderFeishuWithheldCard`): the title "Approval", the line `No longer waiting in Orbit · hh:mm UTC`, and Open in Orbit to the app itself. It does not say why.
+  The reconcile of §6.2 (`closeSettled`) draws the same card without a click, and a change of visibility or of the person in charge schedules one. It reaches the cards it closes anyway:
+  approval cards still `SENT`, at most 14 days old, of somebody still in the team. A card closed with its outcome before the session was hidden, and the `finished`, `failed`, `agent-message`, `owner-item` and `other` cards, keep what they said.
+  A card that lists only Orbit's own cards this member answers keeps its content (docs/team-design.md §7.3).
 - **Connecting a group** takes ADMIN; who can assign work in a group is still whoever the route allows, and they must be a connected member.
 - A team does not offer the `AVAILABILITY_SCOPE` of §14 (400 `FEISHU_TEAM_MEMBERS_ONLY`): that lets people who are not members act on the team's things.
 - Binding, unbinding and test messages are each member's own (MEMBER and above); the settings of the app itself take ADMIN.
@@ -507,6 +512,9 @@ migration 2370); `feishu_app.owner_open_id` belongs to personal accounts only.
   此后 §7.5 的发件箱把每轮正文回到这个话题。建会话前的拒绝把原因回到话题（`Nothing was started: <原因>.`，§15.1）；上限与预检的细化归 F3-4。
 - 话题里 @（事件带 `root_id`）：根在 `feishu_thread` 里属于会话 S，就以 `createTurn` 进 S（S 已结束时用 `resume` 恢复），不带 intent，按常规 steer / 排队；
   clientTurnId 由 appId 与 event_id 派生。根不属于任何会话时回一句说明，不开会话。
+- `/help`（2026-12-31，所有者要求，与钉钉一致）：整句匹配、不分大小写，`help` 相同；回一段在这个群里能发什么，零写入。能派活的人才有，其余的人与未接入、
+  已关闭的群照旧各回原来那句。说明分三种：每单一个话题的群、只跟进一个会话的群（§8.5），以及使用应用设置的开放群（§14.2，不列 `/switch`）。
+  话题里或带文件时，不带斜杠的 `help` 归会话；群里没有 `status`。
 - 每个新会话 / 新 turn 写一行 activity（`feishu.group.session.created` / `feishu.group.session.turn`，credential_kind FEISHU）。
 
 落地（F3-4，`feishu/feishu-group.service.ts`，无迁移）：上限与预检。
@@ -890,6 +898,7 @@ open_id；主人的消息链和接入过的群的话题这一列为空，不计�
 | 超出上限等没开成 | `Orbit didn't start a session:` 一律换成 `Nothing was started:`；gone 换成 `Nothing was started: this group is no longer connected.` |
 | notSent | `This wasn't sent to the session: <reason>.` |
 | 话题没关联会话 | `This topic isn't linked to a session. To start one, send "@<bot> <request>" in the group, not in a topic.` |
+| `/help` | `What you can send in this group:` 加逐条说明（§8.2） |
 | 外部群 | `This bot works only in groups inside your organization. This group has members from other organizations.` |
 | 非主人发 connect | `Only the owner of this bot can connect this group.` |
 | 读不到群信息 | `The bot couldn't read this group's information from Feishu. Ask its owner to check the app's im:chat:readonly permission.` |
