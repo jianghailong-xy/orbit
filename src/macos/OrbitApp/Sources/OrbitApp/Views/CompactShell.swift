@@ -267,7 +267,7 @@ private struct CompactSections: View {
     var body: some View {
         @Bindable var model = model
         switch model.selectedSection {
-        // TASKS — task list → detail, or the directory of every named list
+        // TASKS — task list → detail
         //
         // Same shape as Agents below, for the same reason: the path here IS the section's stack, so
         // the row that draws as selected and the page that is showing are one value. The collapsed

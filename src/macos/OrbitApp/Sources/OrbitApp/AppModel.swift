@@ -2165,8 +2165,7 @@ final class AppModel {
         } else {
             scheduleLibraryRefresh(.agents)
         }
-        // The drawer's task lists, and the Tasks page only while it is the one on screen
-        // (`TasksModel.refresh`).
+        // The Tasks page, only while it is the one on screen (`TasksModel.refresh`).
         scheduleLibraryRefresh(.tasks)
         // `wiki.changed` has no replay either: re-read what the Wiki shows while it is on screen, and
         // otherwise only its spaces — the drawer's number, which is on screen beside every section.
