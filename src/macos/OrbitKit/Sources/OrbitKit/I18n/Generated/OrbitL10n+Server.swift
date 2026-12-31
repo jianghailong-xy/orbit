@@ -394,7 +394,6 @@ extension OrbitL10n {
         public static let feishuDirectNotLinked = "server.feishuDirectNotLinked"
         public static let feishuDirectNoWorkspace = "server.feishuDirectNoWorkspace"
         public static let feishuDirectStarted = "server.feishuDirectStarted"
-        public static let feishuDirectStartedOn = "server.feishuDirectStartedOn"
         public static let feishuOthersFailed = "server.feishuOthersFailed"
         public static let feishuOthersRetrying = "server.feishuOthersRetrying"
         public static let failureRetryMinutes = "server.failureRetryMinutes"
@@ -500,7 +499,7 @@ extension OrbitL10n {
     }
 
     static let serverEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 496)
+        var m = [String: [Node]](minimumCapacity: 495)
         fillServerEn0(&m)
         fillServerEn1(&m)
         fillServerEn2(&m)
@@ -912,17 +911,16 @@ extension OrbitL10n {
         m["server.feishuDirectNotLinked"] = [.text("This message isn't linked to an Orbit session. To start a new session, send a new message rather than a reply.")]
         m["server.feishuDirectNoWorkspace"] = [.text("You have no workspace in Orbit yet. Create one in Orbit, then send your message again.")]
         m["server.feishuDirectStarted"] = [.text("Started · "), .arg("title")]
-        m["server.feishuDirectStartedOn"] = [.text("Started · "), .arg("title"), .text("\nRunning on "), .arg("runsOn")]
         m["server.feishuOthersFailed"] = [.text("This run failed.")]
         m["server.feishuOthersRetrying"] = [.text("This run hit a problem. It will be tried again "), .arg("retrying"), .text(".")]
         m["server.failureRetryMinutes"] = [.text("in about "), .arg("minutes"), .text(" min")]
         m["server.failureRetryHours"] = [.text("in about "), .arg("hours"), .text(" hr")]
         m["server.feishuDirectNotStarted"] = [.text("Orbit didn't start a session: "), .arg("reason"), .text(".")]
         m["server.feishuDirectNotSent"] = [.text("Orbit didn't send this to the session: "), .arg("reason"), .text(".")]
+        m["server.feishuDirectWorkspaceGone"] = [.text("That workspace is no longer in Orbit. Send a new message to choose another.")]
     }
 
     private static func fillServerEn4(_ m: inout [String: [Node]]) {
-        m["server.feishuDirectWorkspaceGone"] = [.text("That workspace is no longer in Orbit. Send a new message to choose another.")]
         m["server.feishuDirectWorkspaceChosen"] = [.text("Default workspace: "), .arg("name")]
         m["server.feishuOpenDirectStarted"] = [.text("Started · "), .arg("title")]
         m["server.feishuOpenDirectNotLinked"] = [.text("This message isn't linked to a session. To start a new session, send a new message rather than a reply.")]
@@ -1021,7 +1019,7 @@ extension OrbitL10n {
     }
 
     static let serverZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 496)
+        var m = [String: [Node]](minimumCapacity: 495)
         fillServerZhHans0(&m)
         fillServerZhHans1(&m)
         fillServerZhHans2(&m)
@@ -1433,17 +1431,16 @@ extension OrbitL10n {
         m["server.feishuDirectNotLinked"] = [.text("此消息未关联到任何 Orbit 会话。如需开启新会话，请直接发送新消息而不是回复。")]
         m["server.feishuDirectNoWorkspace"] = [.text("你在 Orbit 中还没有工作区。请先在 Orbit 中创建一个，然后重新发送消息。")]
         m["server.feishuDirectStarted"] = [.text("已启动 · "), .arg("title")]
-        m["server.feishuDirectStartedOn"] = [.text("已启动 · "), .arg("title"), .text("\n使用 "), .arg("runsOn")]
         m["server.feishuOthersFailed"] = [.text("本次运行失败。")]
         m["server.feishuOthersRetrying"] = [.text("本次运行遇到问题，将于"), .arg("retrying"), .text("自动重试。")]
         m["server.failureRetryMinutes"] = [.text("约 "), .arg("minutes"), .text(" 分钟后")]
         m["server.failureRetryHours"] = [.text("约 "), .arg("hours"), .text(" 小时后")]
         m["server.feishuDirectNotStarted"] = [.text("Orbit 未能启动会话："), .arg("reason"), .text("。")]
         m["server.feishuDirectNotSent"] = [.text("Orbit 未能将此消息发送到会话："), .arg("reason"), .text("。")]
+        m["server.feishuDirectWorkspaceGone"] = [.text("该工作区在 Orbit 中已不存在，请发送新消息以选择其他工作区。")]
     }
 
     private static func fillServerZhHans4(_ m: inout [String: [Node]]) {
-        m["server.feishuDirectWorkspaceGone"] = [.text("该工作区在 Orbit 中已不存在，请发送新消息以选择其他工作区。")]
         m["server.feishuDirectWorkspaceChosen"] = [.text("默认工作区："), .arg("name")]
         m["server.feishuOpenDirectStarted"] = [.text("已启动 · "), .arg("title")]
         m["server.feishuOpenDirectNotLinked"] = [.text("此消息未关联到任何会话。如需开启新会话，请直接发送新消息而不是回复。")]

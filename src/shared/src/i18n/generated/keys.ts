@@ -14652,7 +14652,6 @@ export interface MessageParams {
   "server.feishuDirectNotLinked": undefined;
   "server.feishuDirectNoWorkspace": undefined;
   "server.feishuDirectStarted": { title: string };
-  "server.feishuDirectStartedOn": { title: string; runsOn: string };
   "server.feishuOthersFailed": undefined;
   "server.feishuOthersRetrying": { retrying: string };
   "server.failureRetryMinutes": { minutes: string };

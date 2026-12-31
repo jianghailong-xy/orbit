@@ -50,7 +50,6 @@ import { Client } from 'pg';
 
 import { call, startApiserver, type Apiserver } from '../auth/pat-test-apiserver';
 import { hashPassword, sha256 } from '../common/crypto.util';
-import { runsOnLabel } from '../common/runs-on-label';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { encryptSecret } from '../providers/provider-crypto';
@@ -228,9 +227,8 @@ test('Feishu: the owner replies to a session and starts one from their direct me
 
   let started: { messageId: string; eventId: string; sessionId: string } | undefined;
 
-  /** The receipt of a session, naming what it runs on. */
-  const receiptOf = async (session: { ownerId: string; title: string | null; engine: string | null; provider: string; model: string | null }) =>
-    `Started · ${session.title}\nRunning on ${await runsOnLabel(db, session)}`;
+  /** The receipt of a session: its title, and nothing about what it runs on. */
+  const receiptOf = (session: { title: string | null }) => `Started · ${session.title}`;
 
   await t.test('(1) no default workspace: a card to choose one; the click writes it and starts the message, another account\'s workspace writes nothing', async () => {
     const hello = await dm({ text: 'Fix the export bug' });
@@ -256,7 +254,7 @@ test('Feishu: the owner replies to a session and starts one from their direct me
     assert.equal(more.length, 0);
     assert.equal(session!.id, feishuDerivedUuid('feishu-session', X.appId, hello.messageId));
     assert.equal(session!.prompt, 'Fix the export bug');
-    assert.equal(receipt, await receiptOf(session!));
+    assert.equal(receipt, receiptOf(session!));
     await processed(hello.eventId);
     await click(buttons.find((b) => b.text.content === main.name)!.behaviors[0].value);
     await processed(hello.eventId);
@@ -277,7 +275,7 @@ test('Feishu: the owner replies to a session and starts one from their direct me
     assert.equal(session.permissionMode, ACCOUNT_MODE, "the account's default mode: the bot names none");
     const receipts = repliesTo(m.messageId);
     assert.equal(receipts.length, 1, 'the receipt is a reply to that message');
-    assert.equal(contentOf(receipts[0]!).text, await receiptOf(session));
+    assert.equal(contentOf(receipts[0]!).text, receiptOf(session));
     const thread = await db.feishuThread.findMany({ where: { appId: X.appId, rootMessageId: m.messageId } });
     assert.deepEqual(thread.map((r) => [r.chatId, r.sessionId, r.ownerId]), [[CHAT, session.id, ownerId]]);
     const recorded = (await feishuActivity()).slice(before.length);
@@ -453,7 +451,7 @@ test('Feishu: the owner replies to a session and starts one from their direct me
     fake.resources.set('img_shot', { type: 'image', bytes: PNG, contentType: 'application/octet-stream' });
     const m = await dm({ type: 'image', content: { image_key: 'img_shot' } });
     const sessionId = feishuDerivedUuid('feishu-session', X.appId, m.messageId);
-    assert.deepEqual(textsTo(m.messageId), [await receiptOf(await db.session.findUniqueOrThrow({ where: { id: sessionId, title: 'image.png' } }))]);
+    assert.deepEqual(textsTo(m.messageId), [receiptOf(await db.session.findUniqueOrThrow({ where: { id: sessionId, title: 'image.png' } }))]);
     const [file, ...more] = await attachmentsOf({ sessionId });
     assert.equal(more.length, 0);
     assert.deepEqual([file!.mimeType, file!.fileName, file!.sizeBytes, file!.width], ['image/png', 'image.png', PNG.length, 1]);
@@ -563,7 +561,7 @@ test('Feishu: the owner replies to a session and starts one from their direct me
       const sessionId = feishuDerivedUuid('feishu-session', X.appId, m.messageId);
       const session = await db.session.findUniqueOrThrow({ where: { id: sessionId } });
       assert.equal(session.prompt, words, "the owner's own words");
-      assert.deepEqual(textsTo(m.messageId), [await receiptOf(session)]);
+      assert.deepEqual(textsTo(m.messageId), [receiptOf(session)]);
       assert.deepEqual(await opening(sessionId), [[`initial-${sessionId}`, translations.get(words), words, 'DONE', 'zh-Hans']]);
       const turn = await db.conversationTurn.findFirstOrThrow({ where: { sessionId }, include: { attachments: true } });
       assert.equal(turn.attachments.length, files, 'the image goes with the opening message');

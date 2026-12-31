@@ -14651,7 +14651,6 @@ export const messages: Messages = {
   "server.feishuDirectNotLinked": [["text","This message isn't linked to an Orbit session. To start a new session, send a new message rather than a reply."]],
   "server.feishuDirectNoWorkspace": [["text","You have no workspace in Orbit yet. Create one in Orbit, then send your message again."]],
   "server.feishuDirectStarted": [["text","Started · "],["arg","title"]],
-  "server.feishuDirectStartedOn": [["text","Started · "],["arg","title"],["text","\nRunning on "],["arg","runsOn"]],
   "server.feishuOthersFailed": [["text","This run failed."]],
   "server.feishuOthersRetrying": [["text","This run hit a problem. It will be tried again "],["arg","retrying"],["text","."]],
   "server.failureRetryMinutes": [["text","in about "],["arg","minutes"],["text"," min"]],

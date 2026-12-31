@@ -14651,7 +14651,6 @@ export const messages: Messages = {
   "server.feishuDirectNotLinked": [["text","此消息未关联到任何 Orbit 会话。如需开启新会话，请直接发送新消息而不是回复。"]],
   "server.feishuDirectNoWorkspace": [["text","你在 Orbit 中还没有工作区。请先在 Orbit 中创建一个，然后重新发送消息。"]],
   "server.feishuDirectStarted": [["text","已启动 · "],["arg","title"]],
-  "server.feishuDirectStartedOn": [["text","已启动 · "],["arg","title"],["text","\n使用 "],["arg","runsOn"]],
   "server.feishuOthersFailed": [["text","本次运行失败。"]],
   "server.feishuOthersRetrying": [["text","本次运行遇到问题，将于"],["arg","retrying"],["text","自动重试。"]],
   "server.failureRetryMinutes": [["text","约 "],["arg","minutes"],["text"," 分钟后"]],
