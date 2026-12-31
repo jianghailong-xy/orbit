@@ -140,7 +140,7 @@ struct LandingEvidenceThumbnailGrid: View {
     }
 
     private func tile<Content: View>(height: CGFloat, alignment: Alignment = .center,
-                                     @ViewBuilder content: () -> Content) -> some View {
+                                     @ViewBuilder content: @escaping () -> Content) -> some View {
         Color.secondary.opacity(0.08)
             .frame(height: height)
             .overlay(alignment: .top) {
@@ -233,7 +233,7 @@ struct LandingEvidenceStatusMark: View {
         case .needsDecision: mark = ("diamond.fill", .orange, OrbitL10n.Projects.landingReviewNeedsADecision)
         case .passed: mark = ("checkmark.circle.fill", .green, OrbitL10n.Projects.landingCardStepPassed)
         }
-        Image(systemName: mark.symbol)
+        return Image(systemName: mark.symbol)
             .font(.orbitLabel)
             .foregroundStyle(mark.tint)
             .frame(width: 14)
