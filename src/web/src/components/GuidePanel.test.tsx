@@ -221,7 +221,7 @@ describe('unread updates on feedback (board 11)', () => {
       messages: [said('user', 'Merge is broken'), { ...said('assistant', 'Here.'), card: { kind: 'send-feedback', feedbackId: 'f-1', feedback: 'bug', title: 'Merge spins', report: 'It spins' } }],
       feedback: [{
         id: 'f-1', state: 'sent', feedback: 'bug', title: 'Merge spins', report: 'It spins', attachmentIds: [], receivable: true, sentAt: AT, status: 'resolved',
-        updates: [{ id: 'u-1', note: 'Fixed. Try again.', status: 'resolved', by: 'Alex Li', agent: true, at: AT, read: false }],
+        updates: [{ id: 'u-1', note: 'Fixed. Try again.', status: 'resolved', sender: false, by: 'Alex Li', agent: true, at: AT, read: false }],
       }],
     };
     await mount();

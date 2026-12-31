@@ -11,7 +11,7 @@ import { resetSettingsReturn } from '../../lib/settingsReturn';
 /**
  * Admin drawn as Settings is (owner's choice A, docs/mocks/admin-settings-style): it takes over the window, no
  * app sidebar, a nav of its pages in four groups — Accounts (Users with its count, Sign-in), Support (User feedback
- * with a badge of the reports nobody answered, Help feedback), Server (Email, Model tiers with its row count),
+ * with a badge of the reports that wait for an answer, Help feedback), Server (Email, Model tiers with its row count),
  * Integrations (Feishu bots, DingTalk bots, GitHub App) — each setting's On / Off as a dot, and Back to Orbit and Esc return to the page Admin
  * was opened from, across pages inside it. The addresses stay /admin, /admin/sign-in, /admin/email and
  * /admin/integrations, with the GitHub App at /admin/integrations/github; Help feedback is /admin/help-feedback and
@@ -100,7 +100,7 @@ beforeEach(() => {
     if (path === '/admin/integrations/github') {
       return { enabled: false, appId: '1', slug: 'x', clientId: 'Iv1', secretSaved: true, keySaved: true, secretUnreadable: false, callbackUrl: 'x', connectedUsers: 0, clonedWorkspaces: 0 };
     }
-    if (path === '/admin/user-feedback?status=new') return { rows: [], next: null, counts: { new: 2, planned: 0, resolved: 1, declined: 0 } };
+    if (path === '/admin/user-feedback?status=new') return { waiting: 2, rows: [], next: null, counts: { new: 1, planned: 0, resolved: 1, declined: 0 } };
     return [];
   }) as typeof api);
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, json: async () => ({}) })));

@@ -7,7 +7,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { managedRunnerDisplay, type GuideActionCard, type GuideCheck, type GuideCheckOffer, type GuideFeedbackCard, type HelpAskConversation, type HelpAskList, type HelpAskMessage, type HelpAskStuck, type HelpArticleMeta, type HelpIndex, type ManagedRunnerStatus } from '@orbit/shared';
+import { managedRunnerDisplay, type GuideActionCard, type GuideCheck, type GuideCheckOffer, type GuideFeedbackCard, type GuideReplyCard, type HelpAskConversation, type HelpAskList, type HelpAskMessage, type HelpAskStuck, type HelpArticleMeta, type HelpIndex, type ManagedRunnerStatus } from '@orbit/shared';
 import { HelpDrawerProvider, useHelpDrawer } from '../../lib/helpDrawer';
 import { GuideProvider, useGuide, type GuideAt } from '../../lib/guide';
 import { rightSlot, useSlotOccupant } from '../../lib/rightSlot';
@@ -58,11 +58,11 @@ const INDEX: HelpIndex = {
 const AT = '2026-11-26T10:00:00.000Z';
 const said = (role: HelpAskMessage['role'], text: string, error?: string): HelpAskMessage => ({ role, text, at: AT, ...(error ? { error } : {}) });
 /** The Ask GET /api/help/ask/s-ask answers with. */
-let conversation: HelpAskConversation = { id: 's-ask', title: '', page: null, status: 'answered', messages: [], createdAt: AT, checks: [], actions: [], feedback: [] };
-const otherConversation: HelpAskConversation = { id: 'other-ask', title: 'Other question', page: null, status: 'answered', messages: [said('user', 'Other question'), said('assistant', 'Other answer.')], createdAt: AT, checks: [], actions: [], feedback: [] };
+let conversation: HelpAskConversation = { id: 's-ask', title: '', page: null, status: 'answered', messages: [], createdAt: AT, checks: [], actions: [], feedback: [], replies: [] };
+const otherConversation: HelpAskConversation = { id: 'other-ask', title: 'Other question', page: null, status: 'answered', messages: [said('user', 'Other question'), said('assistant', 'Other answer.')], createdAt: AT, checks: [], actions: [], feedback: [], replies: [] };
 let historyList: HelpAskList = { questions: [] };
 const ask = (messages: HelpAskMessage[], status: HelpAskConversation['status'] = 'answered', checks: GuideCheck[] = []) => {
-  conversation = { id: 's-ask', title: messages[0]?.text ?? '', page: null, status, messages, createdAt: AT, checks, actions: [], feedback: [] };
+  conversation = { id: 's-ask', title: messages[0]?.text ?? '', page: null, status, messages, createdAt: AT, checks, actions: [], feedback: [], replies: [] };
 };
 /** What a case's own doors answer, before the stand-in server's: a status and a body, or null to pass. */
 let doors: (url: string, init?: RequestInit) => [number, unknown] | null = () => null;
@@ -593,11 +593,13 @@ describe('the Send feedback card (guide-in-ask boards 08 and 09)', () => {
     expect((posts[0].body as { attachmentIds: string[] }).attachmentIds).toEqual(['img-2']);
   });
 
-  it('shows the unread updates newest first with a dot each, folds the read ones, and says once that they were read', async () => {
+  const thread = () => [...feedback()!.querySelectorAll('.feedback-said, .feedback-event')].map((row) => (row.querySelector('.feedback-said-words') ?? row.querySelector('.feedback-status'))!.textContent);
+
+  it('shows the unread updates oldest first, marked new, folds the read ones, and says once that they were read', async () => {
     offered({ ...DRAFT, state: 'sent', sentAt: AT, status: 'resolved', updates: [
-      { id: 'u-1', note: 'In the next update.', status: 'planned', by: 'Alex Li', agent: false, at: AT, read: true },
-      { id: 'u-2', note: 'Found the cause.', status: null, by: 'Alex Li', agent: true, at: AT, read: false },
-      { id: 'u-3', note: null, status: 'resolved', by: 'Alex Li', agent: true, at: AT, read: false },
+      { id: 'u-1', note: 'In the next update.', status: 'planned', sender: false, by: 'Alex Li', agent: false, at: AT, read: true },
+      { id: 'u-2', note: 'Found the cause.', status: null, sender: false, by: 'Alex Li', agent: true, at: AT, read: false },
+      { id: 'u-3', note: null, status: 'resolved', sender: false, by: 'Alex Li', agent: true, at: AT, read: false },
     ] });
     doors = (url) => {
       if (!url.endsWith('/read')) return null;
@@ -605,26 +607,90 @@ describe('the Send feedback card (guide-in-ask boards 08 and 09)', () => {
       return [200, {}];
     };
     await mount('/', { askSession: 's-ask' });
-    const said = () => [...feedback()!.querySelectorAll('.guide-feedback-update')].map((row) => row.firstChild!.nodeName === 'SPAN' ? row.childNodes[1].textContent : row.firstChild!.textContent);
     expect(feedback()!.textContent).toContain('Your bug report' + 'Merge spins' + 'Resolved');
-    expect(said()).toEqual(['marked Resolved', 'Found the cause.']);
+    expect(thread()).toEqual(['Found the cause.', 'Resolved']);
     expect(feedback()!.textContent).not.toContain('Alex Li');
     expect(pane().textContent).not.toContain('Did this answer it?');
     expect(posts.map((post) => post.url)).toEqual([`${SEND}/updates/u-3/read`]);
-    // Read, the dots stay while the person is reading.
-    await press('1 earlier update');
-    expect(said()).toEqual(['marked Resolved', 'Found the cause.', 'In the next update.']);
-    expect(feedback()!.querySelectorAll('[aria-label="New"]')).toHaveLength(2);
+    // Read, the marks stay while the person is reading.
+    await press('Show 1 earlier message');
+    expect(thread()).toEqual(['In the next update.', 'Planned', 'Found the cause.', 'Resolved']);
+    expect(feedback()!.querySelectorAll('.feedback-new')).toHaveLength(2);
   });
 
-  it('shows only the newest update once all are read', async () => {
-    const read = { status: null, by: 'Alex Li', agent: true, at: AT, read: true };
-    offered({ ...DRAFT, state: 'sent', sentAt: AT, status: 'planned', updates: [{ ...read, id: 'u-1', note: 'First.' }, { ...read, id: 'u-2', note: 'Second.' }, { ...read, id: 'u-3', note: 'Third.' }] });
+  it('shows only the newest once all are read, with the reply it answers', async () => {
+    const read = { status: null, sender: false, by: 'Alex Li', agent: true, at: AT, read: true };
+    offered({ ...DRAFT, state: 'sent', sentAt: AT, status: 'planned', updates: [
+      { ...read, id: 'u-1', note: 'First.' }, { ...read, id: 'u-2', note: 'Mine.', sender: true, read: false }, { ...read, id: 'u-3', note: 'Third.' },
+    ] });
     await mount('/', { askSession: 's-ask' });
-    expect([...feedback()!.querySelectorAll('.guide-feedback-update')].map((row) => row.firstChild!.textContent)).toEqual(['Third.']);
-    expect(feedback()!.querySelectorAll('[aria-label="New"]')).toHaveLength(0);
-    expect([...feedback()!.querySelectorAll('button')].map((b) => b.textContent)).toContain('2 earlier updates');
+    expect(thread()).toEqual(['Mine.', 'Third.']);
+    expect(feedback()!.querySelectorAll('.feedback-new')).toHaveLength(0);
+    expect([...feedback()!.querySelectorAll('button')].map((b) => b.textContent)).toContain('Show 1 earlier message');
     expect(posts).toEqual([]);
+  });
+
+  it('takes a reply on the card, and keeps the words when it was not sent', async () => {
+    const sent: GuideFeedbackCard = { ...DRAFT, state: 'sent', sentAt: AT, status: 'resolved', updates: [{ id: 'u-1', note: 'Fixed.', status: null, sender: false, by: 'Alex Li', agent: true, at: AT, read: true }] };
+    offered(sent);
+    let refuse = true;
+    doors = (url) => {
+      if (!url.endsWith('/replies')) return null;
+      if (refuse) return [429, { message: 'Try again tomorrow.' }];
+      conversation = { ...conversation, feedback: [{ ...sent, updates: [...sent.updates, { id: 'r-1', note: 'Still fails.', status: null, sender: true, by: 'Mia', agent: false, at: AT, read: false }] }] };
+      return [200, conversation];
+    };
+    await mount('/', { askSession: 's-ask' });
+    expect([...feedback()!.querySelectorAll('button')].some((b) => b.textContent === 'Reply')).toBe(false);
+    await type(field('Reply to the admins'), 'Still fails.');
+    await press('Reply');
+    expect(feedback()!.querySelector('[role="alert"]')!.textContent).toBe('Try again tomorrow.');
+    expect(field('Reply to the admins').value).toBe('Still fails.');
+    refuse = false;
+    await press('Reply');
+    expect(posts.at(-1)).toEqual({ url: `${SEND}/replies`, body: { note: 'Still fails.' } });
+    expect(thread()).toEqual(['Fixed.', 'Still fails.']);
+    expect(field('Reply to the admins').value).toBe('');
+  });
+
+  describe('a reply the assistant drafted', () => {
+    const REPORT = { askId: 's-ask', feedbackId: 'f-r', title: 'Merge spins', status: 'planned' as const };
+    const reply = () => pane().querySelector<HTMLElement>('[data-guide-reply]');
+    const pressReply = (name: string) => click([...reply()!.querySelectorAll('button')].find((b) => b.textContent!.startsWith(name))!);
+    const drafted = (id: string, over: Partial<GuideReplyCard> = {}) => {
+      ask([said('user', 'Tell them it works'), { ...said('assistant', 'I drafted a reply.'), card: { kind: 'reply-feedback', replyId: id, feedbackId: null, note: 'It works.' } }]);
+      conversation = { ...conversation, replies: [{ id, state: 'offered', note: 'It works.', report: REPORT, choices: [], sentAt: null, ...over }] };
+      doors = (url) => {
+        if (!url.includes('/replies/')) return null;
+        const { body } = posts.at(-1) as { body: { note: string } };
+        conversation = { ...conversation, replies: [{ ...conversation.replies[0], state: 'sent', note: body.note, report: REPORT, sentAt: AT }] };
+        return [200, conversation];
+      };
+    };
+
+    it('names its report, sends nothing by itself, and sends the words as edited', async () => {
+      drafted('p-1');
+      await mount('/', { askSession: 's-ask' });
+      for (const words of ['Reply to the admins', 'About: Merge spins', 'It works.']) expect(reply()!.textContent).toContain(words);
+      expect(posts).toEqual([]);
+      await pressReply('Edit');
+      await type(reply()!.querySelector('textarea')!, 'It works now.');
+      await pressReply('Confirm and send');
+      expect(posts).toEqual([{ url: '/api/help/ask/s-ask/replies/p-1', body: { note: 'It works now.', feedbackId: 'f-r' } }]);
+      expect(reply()!.dataset.guideReply).toBe('sent');
+      expect(reply()!.textContent).toContain('It works now.');
+    });
+
+    it('asks which report where that is not clear, and goes when it is not to be sent', async () => {
+      drafted('p-2', { report: null, choices: [{ ...REPORT, feedbackId: 'f-other', title: 'Paste' }, REPORT] });
+      await mount('/', { askSession: 's-ask' });
+      expect(reply()!.textContent).toBe('Which report is it about?' + 'PastePlanned' + 'Merge spinsPlanned');
+      await pressReply('Merge spins');
+      expect(reply()!.textContent).toContain('About: Merge spins');
+      await pressReply('Don');
+      expect(reply()).toBeNull();
+      expect(posts).toEqual([]);
+    });
   });
 
   it('folds an earlier draft once the conversation has a later card, and opens it again on Show', async () => {

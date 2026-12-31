@@ -16,3 +16,19 @@
 .feedback-card-remove { flex: none; padding: 6px; border: 0; background: none; color: var(--text-3); font-size: 11px; cursor: pointer; }
 .feedback-card-remove:hover { color: var(--text-1); }
 .feedback-start .feedback-status { margin-left: auto; }
+/* A report's discussion (docs/mocks/user-feedback-replies): a box for each message, a line for each change of status. */
+.feedback-thread { position: relative; display: flex; flex-direction: column; gap: 14px; }
+.feedback-thread::before { content: ''; position: absolute; top: 0; bottom: 0; left: 20px; width: 2px; background: var(--border-subtle); }
+.feedback-said { position: relative; overflow: hidden; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-base); }
+.feedback-said-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 7px 12px; border-bottom: 1px solid var(--border-subtle); background: var(--bg-subtle); color: var(--text-3); font-size: 12.5px; line-height: 22px; }
+.feedback-said-head b, .feedback-event b { color: var(--text-1); font-size: 13.5px; font-weight: 600; overflow-wrap: anywhere; }
+.feedback-said[data-sender] { border-color: color-mix(in srgb, var(--brand) 35%, var(--bg-base)); }
+.feedback-said[data-sender] .feedback-said-head { border-bottom-color: color-mix(in srgb, var(--brand) 20%, var(--bg-base)); background: var(--brand-tint); color: var(--text-2); }
+.feedback-said-tag { padding: 0 7px; border-radius: 5px; background: var(--bg-base); color: var(--text-2); font-size: 11.5px; line-height: 18px; }
+.feedback-said-words { padding: 11px 14px; color: var(--text-1); font-size: 14px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.feedback-new { padding: 0 6px; border-radius: 5px; background: var(--error); color: var(--bg-base); font-size: 11px; line-height: 17px; }
+.feedback-event { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; padding-left: 40px; color: var(--text-3); font-size: 12.5px; }
+.feedback-event::before { content: ''; position: absolute; top: 50%; left: 15px; box-sizing: border-box; width: 12px; height: 12px; margin-top: -6px; border: 2px solid var(--bg-base); border-radius: 50%; background: var(--brand); }
+.feedback-event[data-status='planned']::before { background: var(--warning-solid); }
+.feedback-event[data-status='resolved']::before { background: var(--success-solid); }
+.feedback-event[data-status='declined']::before { background: var(--text-4); }
