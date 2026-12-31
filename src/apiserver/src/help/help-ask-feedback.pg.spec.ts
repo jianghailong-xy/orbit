@@ -296,7 +296,7 @@ test('the Send feedback card: a report every admin reads and answers, sent only 
   const told = (): { block: string; reports: any[]; system: string } => {
     const system = (deepSeek.calls.at(-1)!.body.messages ?? []).filter((m) => m.role === 'system').map((m) => m.content).join('\n');
     const block = /<orbit_feedback_reports>\n[\s\S]*?<\/orbit_feedback_reports>/u.exec(system)?.[0] ?? '';
-    const listed = block.split('\n').at(-2)!;
+    const listed = block.split('\n').at(-2) ?? '';
     return { block, reports: listed.startsWith('[') ? JSON.parse(listed) : [], system };
   };
   await t.test('6c. the sender asks how it is going in another conversation, and the model has the status and the updates', async () => {
@@ -321,8 +321,7 @@ test('the Send feedback card: a report every admin reads and answers, sent only 
     assert.ok(!told().system.includes('Merge spins forever'), 'nobody else\'s report');
 
     await ask(pat, 'It is planned.');
-    assert.equal(told().reports.length, 2, 'an access token reads the same cards by GET');
-    assert.ok(!told().system.includes('<orbit_actions>'));
+    assert.ok(!told().system.includes('Merge spins forever'), 'not for an access token, which may be allowed to ask and not to read');
     const { updates } = await updatesOf(pictured);
     assert.equal((await feedback('DELETE', `/${id}/updates/${updates.at(-1).id}`, adminToken)).status, 200);
   });

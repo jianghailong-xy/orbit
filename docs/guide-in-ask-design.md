@@ -616,14 +616,16 @@ how far it is and change the status, and the sender hears of it in their assista
     and three newest updates (note, status, time): the newest is often only a follow-up to the one before. The reports
     are chosen by who sent them and not by the account they ask in. With none, the block says so.
   - *What it is not given:* who wrote an update, whether an agent did, and the sessions or task made from the report.
-  - *How it answers,* said in the block itself, so that a question without `<orbit_actions>` has it too: from the status and
+  - *How it answers,* said in the block itself, next to the reports: from the status and
     the updates, with when they were written and a link to the conversation the report was sent from, whose card has
     them all. With no update it says that nobody has answered yet. It guesses no cause or date, and "planned" is not
     "being worked on". When it cannot tell which report is meant, it asks.
   - *The same problem again* (`proposalRules`): it says where the report stands and offers no second card, unless there is
     something new, a resolved problem is back, or the person still wants to send one.
   - *Reading:* an answer does not mark an update as read; only the card on screen does.
-  - *A token or an acting session* that asks gets the block too: both already read these cards by `GET /help/ask/:id`.
+  - *A token or an acting session* that asks gets no block, as it gets no card: a token with `sessions:write` alone may ask
+    and may not read these cards.
+  - *The link* is a button under the answer. The web took every `orbit:/help/…` link for an article; `/help/questions` is not one.
   - *A deleted update* leaves the block, but an earlier answer that quoted it stays in its conversation. Accepted.
 - **Not in this version:** the sender answering an update, phone notifications and email, and the native apps, which have
   no assistant.
@@ -683,7 +685,7 @@ comes after stage 0 (§8 Q5).
 |---|---|
 | A wrong diagnosis (§1) | The test set and its pass mark (§4.1) before stage 1 ships; a fixed cause where one is classified (§4.2); citations; Still stuck one click away. |
 | Prompt injection | Session titles, raw errors, task titles and page text already enter the prompt. Today the worst result is a bad link; with stage 2 it would be a convincing card. The model only picks an action kind and an object id, and the server writes the card (§4.3). |
-| Data leaving the deployment | Ask already sends machine, workspace and session names, raw upstream error text and the images a person attaches to DeepSeek, and every follow-up replays the whole conversation. Stage 1 swaps raw errors for classified causes. Stage 3 output is redacted on the runner and shown to the person before it is sent. The admin hand-off is scrubbed the way the GitHub report is. The "what it sees" copy in the Ask pane is updated at each stage. |
+| Data leaving the deployment | Ask already sends machine, workspace and session names, raw upstream error text, the images a person attaches, and their own feedback reports with the admins' updates (§4.9) to DeepSeek, and every follow-up replays the whole conversation. Stage 1 swaps raw errors for classified causes. Stage 3 output is redacted on the runner and shown to the person before it is sent. The admin hand-off is scrubbed the way the GitHub report is. The "what it sees" copy in the Ask pane is updated at each stage. |
 | The model asks for the wrong thing, or never stops (stage 4) | Arguments are validated on the server and a bad one returns a plain error to the model; 8 lookups and one time limit per answer; one pending card per Ask; the lookup test set. |
 | Text in a lookup's result carries instructions (stage 4) | Results are marked as data. The worst a planted instruction can do is read more of the person's own data into their own answer, or file a card the server words and the person can dismiss. |
 | Cost on the server's key | The rate limit (stage 0); fixed answers for classified causes need no model call (stage 1). |
