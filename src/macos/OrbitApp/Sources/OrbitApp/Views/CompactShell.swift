@@ -280,13 +280,10 @@ private struct CompactSections: View {
                     .refreshable {
                         await model.tasks?.refresh()
                     }
-                    // One destination per frame type. The list directory is the second page this
-                    // section pushes, and it used to be a boolean destination (`isPresented`) raised
-                    // over the list — a navigation mechanism of its own on the same private stack.
+                    // One destination per frame type.
                     .navigationDestination(for: NavNode.self) { node in
                         switch node {
                         case .taskDetail(let taskID): TaskDetailPage(taskID: taskID)
-                        case .taskListsDirectory:     TaskListsDirectoryPage()
                         // The other sections' pages ride their own stacks, not this one.
                         default:                      EmptyView()
                         }
@@ -836,9 +833,6 @@ struct NavigationDrawer: View {
             // Agents are always shown now, so load the list when the drawer mounts (mirrors the macOS
             // sidebar), then land on the first agent. It's light; the heavy session list loads separately.
             .task { await model.loadAgentsThenLand() }
-            // Task-list summaries and the No-list count are navigation data, so fetch them with the
-            // drawer rather than waiting until the user opens one list.
-            .task { await model.tasks?.loadNavigation() }
             // The rail's first row counts the projects waiting on you, and its last rows are the
             // open projects: fetch them with the drawer rather than waiting for the section.
             .task { await model.projects?.load() }
@@ -979,7 +973,7 @@ struct NavigationDrawer: View {
     /// The header, on the iPad column's bar: the title drawn on the bar itself — off the shared glass
     /// (iOS 26), as the session list's workspace title is — and the search button beside the system's
     /// sidebar toggle. `.fixedSize()` because iOS 26 proposes a leading item far less than its width,
-    /// which drew the title as "Or…" (see `WorkspaceTitleSwitcher`).
+    /// which drew the title as "Or…" (see `WorkspaceTitle`).
     @ToolbarContentBuilder
     private var columnBar: some ToolbarContent {
         if #available(iOS 26.0, *) {

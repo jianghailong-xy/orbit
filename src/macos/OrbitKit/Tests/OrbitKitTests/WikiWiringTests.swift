@@ -250,7 +250,7 @@ final class WikiWiringTests: XCTestCase {
         let sheet = try slice(article, from: "struct WikiContentsSheet: View {", to: "struct WikiContentsRows: View {")
         XCTAssertTrue(sheet.contains("WikiContentsRows(groups: groups, at: at, docGroups: docGroups, planPending: planPending, pick: choose)"))
         let app = code(try source("AppModel.swift"))
-        let projection = try slice(app, from: "var selectedWikiEntryID: String? {", to: "var taskListsDirectoryPresented")
+        let projection = try slice(app, from: "var selectedWikiEntryID: String? {", to: "var selectedAgentID: String? {")
         XCTAssertTrue(projection.contains("get { nav.selectedWikiEntryID }"), "a read of the stack, not a copy")
         XCTAssertTrue(app.contains("case .wiki: return nav.sectionAtRoot"))
     }

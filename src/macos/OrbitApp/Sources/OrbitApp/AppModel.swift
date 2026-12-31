@@ -404,22 +404,6 @@ final class AppModel {
         return scheduled?.columnSessionID
         #endif
     }
-    /// iOS only: whether Tasks has pushed the searchable directory of every named task list.
-    /// The drawer shows only a compact preview; the directory is the second page this section
-    /// pushes, and pushing it is what leaves the leading edge to the system back-swipe while it is
-    /// visible (`sectionAtRoot` reads the stack, not this). Kept under its old name because that is
-    /// what its callers write — the drawer row that opens it, and the list pick that closes it.
-    var taskListsDirectoryPresented: Bool {
-        get { nav.taskListsDirectoryOnTop }
-        set {
-            if newValue {
-                nav.push(.taskListsDirectory)
-            } else if case .taskListsDirectory = nav.path.last {
-                nav.pop()
-            }
-            syncTaskDetailStore()
-        }
-    }
     /// Written through to `lastAgentKey` on every non-nil set so the launch default can restore your
     /// last agent (see `loadAgentsThenLand`); a nil (navigation reset) must not erase the memory.
     var selectedAgentID: String? {
@@ -2283,10 +2267,6 @@ final class AppModel {
                 return
             }
             scheduleTaskRefresh(ids)
-        // List create/rename/delete is deliberately coarse and rare. It can invalidate the
-        // selected scope as well as navigation, so reconcile those surfaces together once.
-        case .taskLists:
-            scheduleLibraryRefresh(.tasks)
         // Workspace runner/enabled changes alter the server's Ready predicate for every assigned
         // task. Agent edits are low-frequency and do not carry that affected set, so reconcile the
         // task page once as well as the agent/session surfaces. A provider-default-only nudge from
@@ -4813,7 +4793,7 @@ final class AppModel {
             selectedSection = section
             guard !inColumn else { return }
             nav.popToRoot()
-            if section == .tasks { tasks?.selectScope(.all) }
+            if section == .tasks { tasks?.showAll() }
             syncTaskDetailStore()
         case .workspace(let agentID):
             selectedSection = .agents
@@ -6214,25 +6194,20 @@ final class AppModel {
         // agent's name. The frame takes the lists' spelling here, once, for everything downstream.
         case .session(let id): openSession(PublicID.toPublic(id))
         case .task(let id):
-            // A deep link or dependency jump may target a task outside the currently selected
-            // named list. Aggregate scope guarantees the row and detail can resolve together.
-            // Both of the next two lines are stack edits now: the directory page comes off, and the
-            // task's own page takes the top — so a route lands one page deep, whatever was showing.
-            taskListsDirectoryPresented = false
-            tasks?.selectScope(.all)
+            // A deep link or dependency jump may target a task outside the session whose tasks the
+            // page is narrowed to. The whole page lets the row and detail resolve together.
+            tasks?.showAll()
             tasks?.filter = .all
             tasks?.searchText = ""
             selectedTaskID = id
             // …and a project's task goes on over its project's page once its row says so.
             rehomeProjectTask(id)
-        case .list(let id):
-            // A named list is a scope of the Tasks page, not a page of its own: the scope follows the
-            // link, and any task page that was open comes off so the list is what is showing. The
-            // filter is opened up the way a task route opens it — somebody following a link to a list
-            // wants the list, not just the part of it that happens to be runnable.
-            taskListsDirectoryPresented = false
-            tasks?.selectScope(.list(id))
+        case .tasks:
+            // Where a link to a task list lands. Any task page that was open comes off, and the tab is
+            // opened up the way a task route opens it, so the list is what is showing.
+            tasks?.showAll()
             tasks?.filter = .all
+            tasks?.searchText = ""
             selectedTaskID = nil
         case .runner(let id):  selectedRunnerID = id
         }

@@ -75,12 +75,12 @@ struct TaskStartCardView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
+                if let instructions = card.projectInstructions {
+                    section(words.projectInstructionsHeading) { instructionsView(instructions) }
+                }
+                // A run started before task lists went still says what its list told it.
                 if let instructions = card.listInstructions {
-                    section(words.instructionsHeading) {
-                        MarkdownView(source: instructions, base: .body, ink: .primary)
-                            .font(.orbitProse)
-                            .textSelection(.enabled)
-                    }
+                    section(words.instructionsHeading) { instructionsView(instructions) }
                 }
             }
             if let judged = TaskStartCard.judgedBy(card, inTeam: app?.accounts.team != nil, l10n: l10n) { judgedRow(judged) }
@@ -191,6 +191,12 @@ struct TaskStartCardView: View {
         } else {
             prose
         }
+    }
+
+    private func instructionsView(_ instructions: String) -> some View {
+        MarkdownView(source: instructions, base: .body, ink: .primary)
+            .font(.orbitProse)
+            .textSelection(.enabled)
     }
 
     private func section<Content: View>(_ heading: String,
