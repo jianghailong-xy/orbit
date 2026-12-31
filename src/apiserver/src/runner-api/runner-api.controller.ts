@@ -1,5 +1,5 @@
 import { addEventImageSizes } from '../attachments/event-image-sizes';
-import { recordMovePush, SESSION_MACHINE_MOVE_V1, sessionMoveHeartbeat } from '../sessions/session-machine-move';
+import { claimedMove, recordMovePush, SESSION_MACHINE_MOVE_V1, sessionMoveHeartbeat } from '../sessions/session-machine-move';
 import { appendQuotedMessage } from '../feishu/feishu-quoted-message';
 import { CoordinatorHandoffService } from '../projects/coordinator-handoff.service';
 import { LandingCandidateService } from '../projects/landing-candidate.service';
@@ -5627,7 +5627,7 @@ export class RunnerApiController {
         agent: reclaimExecConfig(workspaceCfg, status, runnerDeclares),
         workDir: machine?.workDir || undefined,
         branch: s.branch ?? undefined,
-        ...(s.moveSyncRef ? { moveSyncRef: s.moveSyncRef, moveSyncSha: s.moveSyncSha! } : {}),
+        ...claimedMove(s),
         // cf. the claim path: the folder below workDir a no-worktree session runs in.
         ...(s.workSubdir ? { workSubdir: s.workSubdir } : {}),
         // cf. the claim path: a codeless run with no branch yet goes back to its detached checkout.

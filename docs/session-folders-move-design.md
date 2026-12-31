@@ -231,6 +231,15 @@ The conversation keeps its session ID, workspace and branch name. Both machines 
 
 In a team, one of the two may be a member's own runner (docs/team-design.md §6.1). Not open to the team, it pushes and fetches only for its own person, in a session of theirs. The picker lists it with that reason, and the move is refused with the same words. A runner closed or taken back after the press is not sent the command or the `moveSyncId`.
 
+#### What the changes are compared with
+
+The changed files, line counts, commit list and merge state all start from one commit, the session's base. The new machine's own refs can't say which it is: its `main` can be behind the session's start, and its checkout can be on another branch. So the base goes with the code. The old machine reports it as `moveSyncBaseSha` beside `moveSyncSha`. The server keeps it on the attempt (`session_machine_move.base_sha`), sends it with `fetch`, writes it to `session.base_sha` in step 3 and sends it with each claim that carries the pair. The new machine takes it as it is, records it as its own base ref and moves none of its branches.
+
+- **A base is used only if it is an ancestor of the moved commit.** Each runner checks that. Anything else is ignored and does not stop the switch.
+- **Without one** (an older runner or server on either side) the new machine works the base out from its own refs, as `resolveBaseSha` does after any restart, or takes the pinned source's commit.
+- **It wins over what a machine remembers.** On a return trip the base left there can be older than a merge of `main` made on the other machine. For a pinned session it wins over the pin, which has the same problem.
+- **Afterwards it is healed as on any machine** (`freshenBaseSha`): it moves forward when the session's branch shares a later commit with its merge target, or with the workspace's checked-out branch when no target is recorded.
+
 #### The conversation
 
 A switch changes the runner, so §5.2's rule applies with `moveIsHandoff(runtime, false)`. Claude is rebuilt from Orbit's record under the same session id, without a seed. Every other engine (Codex, PI, Kimi, Grok, Antigravity, DeepSeek Harness, Cursor CLI, OpenCode) is handed over: step 3's UPDATE also clears `runtime_session_id` and sets `seed_from_record`, and the target must advertise `session-handoff/v1` or the switch is refused with `Update <runner> to move sessions here`. A refused or failed switch changes neither column.
@@ -241,8 +250,8 @@ A session can return to a machine it ran on before. The Claude conversation left
 
 #### Heartbeat fields
 
-- Server to runner, `sessionMoveRequests[]` with `{moveSyncId, leaseOwner, action, sessionId, workDir, branch, moveSyncRef?, moveSyncSha?}`. Use the heartbeat's process owner, the same session ID spelling as the claim and that machine's workspace path. Action `fetch` requires both sync fields. For an already released source, including a retry after failed confirmation, use action `push` without the pair. The runner checks for remaining edits and checkpoints them before pushing.
-- Runner to server, `sessionMoveResults[]` with `{moveSyncId, sessionId, status, moveSyncRef?, moveSyncSha?, moveSyncError?}`. Success is `pushed` or `fetched` with the pair. Failure is `failed` with a reason. Repeat requests until the matching result is accepted, then omit them. Ignore late results for expired attempts.
+- Server to runner, `sessionMoveRequests[]` with `{moveSyncId, leaseOwner, action, sessionId, workDir, branch, moveSyncRef?, moveSyncSha?, moveSyncBaseSha?}`. Use the heartbeat's process owner, the same session ID spelling as the claim and that machine's workspace path. Action `fetch` requires `moveSyncRef` and `moveSyncSha`. For an already released source, including a retry after failed confirmation, use action `push` without the pair. The runner checks for remaining edits and checkpoints them before pushing.
+- Runner to server, `sessionMoveResults[]` with `{moveSyncId, sessionId, status, moveSyncRef?, moveSyncSha?, moveSyncBaseSha?, moveSyncError?}`. Success is `pushed` or `fetched` with the pair, and `pushed` adds the base when the runner knows it. Failure is `failed` with a reason. Repeat requests until the matching result is accepted, then omit them. Ignore late results for expired attempts.
 
 #### Time limits
 

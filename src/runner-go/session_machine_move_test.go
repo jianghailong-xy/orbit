@@ -183,6 +183,9 @@ func TestSessionMachineMoveConfirmBeforeReassignment(t *testing.T) {
 	homeA := os.Getenv("ORBIT_HOME")
 	origin := moveOrigin(t, a.WorkDir)
 	r := releaseForMachineMove(t, a, "out", true)
+	// The confirmation repeats the ref and the commit, not the base.
+	confirmed := r.MoveSyncReport
+	confirmed.MoveSyncBaseSha = ""
 	repo := moveDestination(t, origin)
 	pool := newSessionPool(1)
 	cmd := SessionMoveCommand{Action: "fetch", MoveSyncID: "out", LeaseOwner: "owner", SessionID: a.SessionID, WorkDir: repo, Branch: a.Branch, MoveSyncRef: r.MoveSyncRef, MoveSyncSha: r.MoveSyncSha}
@@ -200,7 +203,7 @@ func TestSessionMachineMoveConfirmBeforeReassignment(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{"sessionMoveRequests": []SessionMoveCommand{cmd}})
 			return
 		}
-		if len(body.Results) != 1 || body.Results[0].Status != "fetched" || body.Results[0].MoveSyncReport != r.MoveSyncReport || body.Results[0].SessionID != a.SessionID {
+		if len(body.Results) != 1 || body.Results[0].Status != "fetched" || body.Results[0].MoveSyncReport != confirmed || body.Results[0].SessionID != a.SessionID {
 			t.Errorf("wrong confirmation %+v", body.Results)
 		}
 		t.Logf("heartbeat declared session-machine-move/v1 and confirmed %+v", body.Results)

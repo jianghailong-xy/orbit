@@ -20,6 +20,8 @@ type MoveSyncReport struct {
 	MoveSyncRef   string `json:"moveSyncRef,omitempty"`
 	MoveSyncSha   string `json:"moveSyncSha,omitempty"`
 	MoveSyncError string `json:"moveSyncError,omitempty"`
+	// The commit this machine compares the session's work with. Empty when it has none to vouch for.
+	MoveSyncBaseSha string `json:"moveSyncBaseSha,omitempty"`
 }
 
 func sessionMoveRef(id string) string {
@@ -68,6 +70,9 @@ func pushReleasedSession(ctx context.Context, id string, job *ClaimedSession, re
 		// commit by ID so the SHA reported is exactly the one we sent.
 		report.MoveSyncRef = sessionMoveRef(job.SessionID)
 		report.MoveSyncSha, report.MoveSyncError = pushMoveTip(ctx, wt, report.MoveSyncRef)
+		if base := wt.baseSha(); report.MoveSyncError == "" && usableMoveBase(wt.RepoDir, base, report.MoveSyncSha) {
+			report.MoveSyncBaseSha = base
+		}
 	}
 	return report
 }
@@ -75,6 +80,10 @@ func pushReleasedSession(ctx context.Context, id string, job *ClaimedSession, re
 func onSessionBranch(wt *Worktree) bool {
 	common := gitCommonDir(wt.Path)
 	return common != "" && common == gitCommonDir(wt.RepoDir) && currentBranch(wt) == wt.Branch
+}
+
+func usableMoveBase(repo, base, tip string) bool {
+	return fullSha.MatchString(base) && gitIsAncestor(repo, base, tip)
 }
 
 func hasMoveOrigin(repo string) bool {
@@ -172,11 +181,20 @@ func setupMovedCheckout(ctx context.Context, job *ClaimedSession, dir string, pr
 	if err != nil {
 		return "", err
 	}
-	base, _ := git(repo, "rev-parse", "--verify", "--quiet", baseRefName(id))
-	if needsSourcePin(job) {
-		base = job.Source.BaseSha
+	if usableMoveBase(repo, job.MoveSyncBaseSha, sha) {
+		// As it was on the old machine. resolveBaseSha would judge it by this repository's HEAD,
+		// which can be behind the session's start or on another branch.
+		wt.BaseSha = job.MoveSyncBaseSha
+	} else {
+		base, _ := git(repo, "rev-parse", "--verify", "--quiet", baseRefName(id))
+		if needsSourcePin(job) {
+			base = job.Source.BaseSha
+		}
+		wt.BaseSha = resolveBaseSha(repo, id, branch, base)
 	}
-	wt.BaseSha = resolveBaseSha(repo, id, branch, base)
+	if wt.BaseSha != "" {
+		_, _ = git(repo, "update-ref", baseRefName(id), wt.BaseSha)
+	}
 	_, _ = git(repo, "update-ref", "-d", absentRefName(id))
 	if err := recordMachineMove(id, preflight, received); err != nil {
 		return "", errors.New("Could not record the session's move to this machine.")

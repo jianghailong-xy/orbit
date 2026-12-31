@@ -1188,14 +1188,15 @@ test('moving a session to another workspace: the panel, the move, its refusals a
     const takeover = await runnerApi.takeoverLeases({ id: runners.wikova }, idle, { leaseOwner });
     assert.equal(takeover.moveSyncId, moveSyncId);
     const tip = { moveSyncRef: `refs/orbit/session-move/${pub(idle)}`, moveSyncSha: 'a'.repeat(40) };
+    const base = { moveSyncBaseSha: '1'.repeat(40) };
     await runnerApi.release({ id: runners.wikova }, idle, {
-      moveSyncId, leaseOwner, ...tip, branchSha: 'b'.repeat(40), releaseProtocol: SESSION_RELEASE_V1,
+      moveSyncId, leaseOwner, ...tip, ...base, branchSha: 'b'.repeat(40), releaseProtocol: SESSION_RELEASE_V1,
     });
     await waitFor(idle, 'fetch');
     const result = { sessionId: idle, moveSyncId, status: 'fetched' as const, ...tip };
     const fetch = await sessionMoveHeartbeat(prisma, runners.macMini, leaseOwner, [], false);
     assert.deepEqual(fetch, [{
-      moveSyncId, leaseOwner, sessionId: idle, workDir: target.workDir, branch: old.branch, action: 'fetch', ...tip,
+      moveSyncId, leaseOwner, sessionId: idle, workDir: target.workDir, branch: old.branch, action: 'fetch', ...tip, ...base,
     }]);
     for (const stale of [{ moveSyncId: pushId }, { sessionId: released }, { moveSyncSha: 'c'.repeat(40) }, { moveSyncRef: 'wrong' }]) {
       assert.deepEqual(await sessionMoveHeartbeat(prisma, runners.macMini, leaseOwner, [{ ...result, ...stale }], false), fetch);
@@ -1214,7 +1215,7 @@ test('moving a session to another workspace: the panel, the move, its refusals a
     assert.equal(after.branch, old.branch);
     assert.equal(after.move_sync_ref, tip.moveSyncRef);
     assert.equal(after.move_sync_sha, tip.moveSyncSha);
-    assert.equal(after.base_sha, null);
+    assert.equal(after.base_sha, base.moveSyncBaseSha);
     assert.equal(after.claude_account, null);
     assert.deepEqual(announced(), [`session_updated ${idle}`]);
     const detail = await owner('GET', `/sessions/${pub(idle)}`);
@@ -1229,17 +1230,20 @@ test('moving a session to another workspace: the panel, the move, its refusals a
       const { assigned_runner_id, runtime_session_id, seed_from_record } = await row(id);
       return { assigned_runner_id, runtime_session_id, seed_from_record };
     };
-    /** One switch of a released session, answered by both runners; `fetched` false fails the target's checkout. */
-    const transferTo = async (id: string, machineId: string, from: string, onto: string, fetched = true) => {
+    /** One switch of a released session, answered by both runners; `fetched` false fails the target's checkout.
+     *  The source names no usable base, as a runner older than the field names none. */
+    const transferTo = async (id: string, machineId: string, from: string, onto: string, fetched = true, base: Json = {}) => {
       const answer = move(id, { workspaceId: pub(ws.home), machineId });
       const report = {
         sessionId: id, moveSyncId: await waitFor(id, 'push'),
-        moveSyncRef: `refs/orbit/session-move/${pub(id)}`, moveSyncSha: 'e'.repeat(40),
+        moveSyncRef: `refs/orbit/session-move/${pub(id)}`, moveSyncSha: 'e'.repeat(40), ...base,
       };
       const untouched = await conversationOf(id);
       await sessionMoveHeartbeat(prisma, from, leaseOwner, [{ ...report, status: 'pushed' }], false);
       await waitFor(id, 'fetch');
       assert.deepEqual(await conversationOf(id), untouched, 'nothing is written before the target confirmed the checkout');
+      const [asked] = await sessionMoveHeartbeat(prisma, onto, leaseOwner, [], false);
+      assert.deepEqual([asked.action, asked.moveSyncSha, 'moveSyncBaseSha' in asked], ['fetch', report.moveSyncSha, false]);
       await sessionMoveHeartbeat(prisma, onto, leaseOwner, [fetched
         ? { ...report, status: 'fetched' }
         : { sessionId: id, moveSyncId: report.moveSyncId, status: 'failed', moveSyncError: 'The local session branch has conflicting commits.' },
@@ -1295,6 +1299,36 @@ test('moving a session to another workspace: the panel, the move, its refusals a
     assert.deepEqual(await conversationOf(claude), {
       assigned_runner_id: runners.macMini, runtime_session_id, seed_from_record: null,
     });
+    const unreadable = await create('Claude switch, unreadable base');
+    const switched = await transferTo(unreadable, body.machineId, runners.wikova, runners.macMini, true, { moveSyncBaseSha: 'main' });
+    assert.equal(switched.status, 201, switched.text);
+
+    // The new machine's first claim, and its reclaim after a restart before the checkout is recorded, carry the base too.
+    // Without one they carry the ref and the commit alone.
+    const quiet = new Proxy({}, {
+      get: (_target, name) => name === 'then' ? undefined : String(name).startsWith('drain') ? async () => [] : () => undefined,
+    }) as unknown as RealtimeService;
+    const claims = new QueueService(prisma, quiet);
+    const api = new RunnerApiController(
+      prisma, claims as never, quiet as never, {} as never, { issue: async () => 'orchestration-credential' } as never, {} as never,
+    );
+    await db.runner.update({ where: { id: runners.macMini }, data: { maxConcurrent: 10 } });
+    for (const [id, sent] of [[idle, base], [claude, {}], [unreadable, {}]] as const) {
+      await db.session.update({
+        where: { id }, data: fixtureFacts({ status: RunStatus.PENDING, finishedAt: null, endReason: null, cancelRequestedAt: null }) as never,
+      });
+      const job = await claims.claimSessionForRunner({
+        id: runners.macMini, supportedProviders: [AgentProvider.CLAUDE], onlySessionIds: [id],
+      });
+      const { move_sync_ref: moveSyncRef, move_sync_sha: moveSyncSha } = await row(id);
+      const again = (await api.reclaim({ id: runners.macMini, ownerId, capabilities: capable }, 'claude'))
+        .sessions.find((s) => s.sessionId === id);
+      for (const claim of [job, again]) {
+        const { moveSyncRef: ref, moveSyncSha: sha, ...rest } = claim!;
+        assert.deepEqual([ref, sha], [moveSyncRef, moveSyncSha]);
+        assert.deepEqual('moveSyncBaseSha' in rest ? { moveSyncBaseSha: rest.moveSyncBaseSha } : {}, sent);
+      }
+    }
     announced();
   });
 

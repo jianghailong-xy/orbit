@@ -6,20 +6,26 @@ import { onlyPersonOf, runnerRefusal } from '../runners/added-runner';
 
 export const SESSION_MACHINE_MOVE_V1 = 'session-machine-move/v1';
 
+const isCommitSha = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value);
+
 /** The lease-fenced release and the heartbeat of an already released source report the same tip.
  * A stale result cannot advance a retry, or a push advance the fetch on the other runner. */
 export async function recordMovePush(
   db: Prisma.TransactionClient, runnerId: string, sessionId: string, phase: 'release' | 'push', report: SessionMoveReport,
 ) {
-  const { moveSyncId, moveSyncRef, moveSyncSha, moveSyncError } = report;
+  const { moveSyncId, moveSyncRef, moveSyncSha, moveSyncBaseSha, moveSyncError } = report;
   if (typeof moveSyncId !== 'string') return;
   const valid = moveSyncRef === 'refs/orbit/session-move/' + uuidToBase62(sessionId)
-    && typeof moveSyncSha === 'string' && /^[a-f0-9]{40}$/.test(moveSyncSha);
+    && isCommitSha(moveSyncSha);
   const error = typeof moveSyncError === 'string' && moveSyncError.trim()
     ? moveSyncError : valid ? null : 'The source machine did not confirm the session branch and commit.';
   await db.sessionMachineMove.updateMany({
     where: { sessionId, runnerId, operationId: moveSyncId, phase, expiresAt: { gt: new Date() } },
-    data: error ? { phase: 'failed', error } : { phase: 'pushed', ref: moveSyncRef, sha: moveSyncSha },
+    data: error ? { phase: 'failed', error } : {
+      phase: 'pushed', ref: moveSyncRef, sha: moveSyncSha,
+      // Not a reason to refuse the switch: without it the new machine works the base out itself.
+      baseSha: isCommitSha(moveSyncBaseSha) ? moveSyncBaseSha : null,
+    },
   });
 }
 
@@ -33,7 +39,7 @@ export async function sessionMoveHeartbeat(
     include: { session: { select: { ownerId: true, ...WORK_PEOPLE } } },
   });
   for (const row of pending) {
-    const { sessionId, operationId, branch, workDir, ref, sha } = row;
+    const { sessionId, operationId, branch, workDir, ref, sha, baseSha } = row;
     const result = Array.isArray(results) ? results.find(r => r?.sessionId === sessionId && r.moveSyncId === operationId) : undefined;
     const where = { sessionId, operationId, runnerId, phase: row.phase, expiresAt: { gt: new Date() } };
     if (result?.status === 'failed') {
@@ -55,10 +61,19 @@ export async function sessionMoveHeartbeat(
       requests.push({
         moveSyncId: operationId, sessionId, leaseOwner, workDir, branch,
         ...(row.phase === 'fetch'
-          ? { action: 'fetch', moveSyncRef: ref!, moveSyncSha: sha! }
+          ? { action: 'fetch', moveSyncRef: ref!, moveSyncSha: sha!, ...(baseSha ? { moveSyncBaseSha: baseSha } : {}) }
           : { action: 'push' }),
       });
     }
   }
   return requests;
+}
+
+/** What a claim carries until the new machine has recorded the checkout. The move wrote baseSha beside the pair. */
+export function claimedMove(session: { moveSyncRef: string | null; moveSyncSha: string | null; baseSha: string | null }) {
+  if (!session.moveSyncRef) return {};
+  return {
+    moveSyncRef: session.moveSyncRef, moveSyncSha: session.moveSyncSha!,
+    ...(session.baseSha ? { moveSyncBaseSha: session.baseSha } : {}),
+  };
 }
