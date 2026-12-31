@@ -3032,6 +3032,8 @@ extension OrbitL10n {
         public static let orbitStopBalanceBody = "sessions.orbitStopBalanceBody"
         public static let orbitStopLimitTitle = "sessions.orbitStopLimitTitle"
         public static let orbitStopLimitBody = "sessions.orbitStopLimitBody"
+        public static let orbitStopChangeLimit = "sessions.orbitStopChangeLimit"
+        public static let orbitStopTurnOnPaying = "sessions.orbitStopTurnOnPaying"
         public static let connectModelTitle = "sessions.connectModelTitle"
         public static let connectModelSignInGroup = "sessions.connectModelSignInGroup"
         public static let connectModelKeyGroup = "sessions.connectModelKeyGroup"
@@ -3274,7 +3276,7 @@ extension OrbitL10n {
     }
 
     static let sessionsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 3270)
+        var m = [String: [Node]](minimumCapacity: 3272)
         fillSessionsEn0(&m)
         fillSessionsEn1(&m)
         fillSessionsEn2(&m)
@@ -6433,6 +6435,8 @@ extension OrbitL10n {
         m["sessions.orbitStopBalanceBody"] = [.text("The agent stopped and its work so far is kept. Send a message once money is added, or connect your own model.")]
         m["sessions.orbitStopLimitTitle"] = [.text("Orbit's models have reached your monthly limit")]
         m["sessions.orbitStopLimitBody"] = [.text("The agent stopped and its work so far is kept. Send a message once an owner raises the limit or a new month starts, or connect your own model.")]
+        m["sessions.orbitStopChangeLimit"] = [.text("Change limit")]
+        m["sessions.orbitStopTurnOnPaying"] = [.text("Pay from the balance")]
         m["sessions.connectModelTitle"] = [.text("Connect a model")]
         m["sessions.connectModelSignInGroup"] = [.text("Sign in on this machine")]
         m["sessions.connectModelKeyGroup"] = [.text("Or use a key")]
@@ -6500,11 +6504,11 @@ extension OrbitL10n {
         m["sessions.agentToolsOrchestrationTurnedOff"] = [.text("Session orchestration was turned off after this engine started: the tools may still be listed, and Orbit refuses every call to them.")]
         m["sessions.agentToolsWaitingReport"] = [.text("Shown once this session's engine reports the tools it has.")]
         m["sessions.agentToolsSecPermission"] = [.text("Permission mode")]
-        m["sessions.agentToolsSecInstructions"] = [.text("Instructions")]
-        m["sessions.agentToolsSecInstructionsMeasured"] = [.text("in the order "), .arg("engine"), .text(" reads them")]
     }
 
     private static func fillSessionsEn31(_ m: inout [String: [Node]]) {
+        m["sessions.agentToolsSecInstructions"] = [.text("Instructions")]
+        m["sessions.agentToolsSecInstructionsMeasured"] = [.text("in the order "), .arg("engine"), .text(" reads them")]
         m["sessions.agentToolsSecInstructionsWorkspace"] = [.text("in the order the engine reads them")]
         m["sessions.agentToolsSecInstructionsUnmeasured"] = [.text("what the agent reads")]
         m["sessions.agentToolsInstructionsUnmeasuredBody"] = [.arg("engine"), .text(" reads Orbit's runtime instructions, which begin with the primer, in the place its runner gives them; the order is laid out here for Claude Code and Codex, where it was measured.")]
@@ -6603,11 +6607,11 @@ extension OrbitL10n {
         m["sessions.failureResetsAt"] = [.text("at "), .arg("time")]
         m["sessions.failureResetsOn"] = [.text("on "), .arg("time")]
         m["sessions.failureUnavailableTitle"] = [.text("Provider unavailable")]
-        m["sessions.failureUnavailableBody"] = [.arg("provider"), .text(" couldn't answer. Your message didn't cause this.")]
-        m["sessions.failureAuthSignInTitle"] = [.text("Sign in to "), .arg("engine")]
     }
 
     private static func fillSessionsEn32(_ m: inout [String: [Node]]) {
+        m["sessions.failureUnavailableBody"] = [.arg("provider"), .text(" couldn't answer. Your message didn't cause this.")]
+        m["sessions.failureAuthSignInTitle"] = [.text("Sign in to "), .arg("engine")]
         m["sessions.failureAuthSignInBody"] = [.arg("machine"), .text("'s "), .arg("engine"), .text(" sign-in was refused. Sign in again, then retry.")]
         m["sessions.failureAuthAccountTitle"] = [.arg("provider"), .text(" account needs attention")]
         m["sessions.failureAuthAccountSaid"] = [.arg("provider"), .text(" said: \""), .arg("said"), .text("\".")]
@@ -6681,7 +6685,7 @@ extension OrbitL10n {
     }
 
     static let sessionsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 3270)
+        var m = [String: [Node]](minimumCapacity: 3272)
         fillSessionsZhHans0(&m)
         fillSessionsZhHans1(&m)
         fillSessionsZhHans2(&m)
@@ -9840,6 +9844,8 @@ extension OrbitL10n {
         m["sessions.orbitStopBalanceBody"] = [.text("智能体已停止，目前的工作已保留。增加余额后再发送消息，或连接自己的模型。")]
         m["sessions.orbitStopLimitTitle"] = [.text("Orbit 的模型已达到你的每月上限")]
         m["sessions.orbitStopLimitBody"] = [.text("智能体已停止，目前的工作已保留。请在所有者提高上限或新的月份开始后再发送消息，或连接自己的模型。")]
+        m["sessions.orbitStopChangeLimit"] = [.text("更改上限")]
+        m["sessions.orbitStopTurnOnPaying"] = [.text("从余额支付")]
         m["sessions.connectModelTitle"] = [.text("连接模型")]
         m["sessions.connectModelSignInGroup"] = [.text("在此机器上登录")]
         m["sessions.connectModelKeyGroup"] = [.text("或使用密钥")]
@@ -9907,11 +9913,11 @@ extension OrbitL10n {
         m["sessions.agentToolsOrchestrationTurnedOff"] = [.text("会话编排是在此引擎启动后关闭的：这些工具可能仍在列表中，但 Orbit 会拒绝所有对其的调用。")]
         m["sessions.agentToolsWaitingReport"] = [.text("待此会话的引擎上报其拥有的工具后显示。")]
         m["sessions.agentToolsSecPermission"] = [.text("权限模式")]
-        m["sessions.agentToolsSecInstructions"] = [.text("指令")]
-        m["sessions.agentToolsSecInstructionsMeasured"] = [.text("按 "), .arg("engine"), .text(" 读取的顺序")]
     }
 
     private static func fillSessionsZhHans31(_ m: inout [String: [Node]]) {
+        m["sessions.agentToolsSecInstructions"] = [.text("指令")]
+        m["sessions.agentToolsSecInstructionsMeasured"] = [.text("按 "), .arg("engine"), .text(" 读取的顺序")]
         m["sessions.agentToolsSecInstructionsWorkspace"] = [.text("按引擎读取的顺序")]
         m["sessions.agentToolsSecInstructionsUnmeasured"] = [.text("代理读取的内容")]
         m["sessions.agentToolsInstructionsUnmeasuredBody"] = [.arg("engine"), .text(" 会从其运行器提供的路径读取 Orbit 运行时指令（以 Primer 开头）；仅 Claude Code 和 Codex 测量并列出了具体顺序。")]
@@ -10010,11 +10016,11 @@ extension OrbitL10n {
         m["sessions.failureResetsAt"] = [.arg("time")]
         m["sessions.failureResetsOn"] = [.arg("time")]
         m["sessions.failureUnavailableTitle"] = [.text("服务商不可用")]
-        m["sessions.failureUnavailableBody"] = [.arg("provider"), .text(" 无法响应。这并非由你的消息引起。")]
-        m["sessions.failureAuthSignInTitle"] = [.text("登录 "), .arg("engine")]
     }
 
     private static func fillSessionsZhHans32(_ m: inout [String: [Node]]) {
+        m["sessions.failureUnavailableBody"] = [.arg("provider"), .text(" 无法响应。这并非由你的消息引起。")]
+        m["sessions.failureAuthSignInTitle"] = [.text("登录 "), .arg("engine")]
         m["sessions.failureAuthSignInBody"] = [.arg("machine"), .text(" 的 "), .arg("engine"), .text(" 登录被拒绝。请重新登录后重试。")]
         m["sessions.failureAuthAccountTitle"] = [.arg("provider"), .text(" 账号需要处理")]
         m["sessions.failureAuthAccountSaid"] = [.arg("provider"), .text(" 返回：“"), .arg("said"), .text("”。")]

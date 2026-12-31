@@ -3030,6 +3030,8 @@
   "orbitStopBalanceBody": "The agent stopped and its work so far is kept. Send a message once money is added, or connect your own model.",
   "orbitStopLimitTitle": "Orbit's models have reached your monthly limit",
   "orbitStopLimitBody": "The agent stopped and its work so far is kept. Send a message once an owner raises the limit or a new month starts, or connect your own model.",
+  "orbitStopChangeLimit": "Change limit",
+  "orbitStopTurnOnPaying": "Pay from the balance",
   "connectModelTitle": "Connect a model",
   "connectModelSignInGroup": "Sign in on this machine",
   "connectModelKeyGroup": "Or use a key",
