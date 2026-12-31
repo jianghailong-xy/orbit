@@ -663,10 +663,10 @@ struct AssistantBubbleView: View {
                 } else if bubble.isFinalized {
                     MarkdownView(source: SessionTranslation.shownReplyText(bubble.displayText, bubble.translation,
                                                                     flipped: flipped),
-                                 tail: english == nil ? tail : nil)
+                                 tail: english == nil ? tail : nil, reply: true)
                         .equatable()
                 } else {
-                    StreamingProse(text: bubble.displayText)
+                    StreamingProse(text: bubble.displayText, reply: true)
                 }
             }
             .font(.orbitProse)
@@ -744,12 +744,14 @@ private struct StreamingProse: View {
     let text: String
     var base: ProseRole = .body
     var ink: ProseInk = .transcript
+    /// As `MarkdownView.reply`, so a block that completes lands where it was streamed.
+    var reply: Bool = false
 
     var body: some View {
         let parts = splitStreamingMarkdown(text)
         let (stable, tail, open) = (parts.stable, parts.tail, parts.open)
         #if os(macOS)
-        let blockSpacing: CGFloat = 12
+        let blockSpacing: CGFloat = reply ? 10 : 12
         #else
         let blockSpacing: CGFloat = 8
         #endif
@@ -760,7 +762,7 @@ private struct StreamingProse: View {
                 // source string lets SwiftUI skip the whole subtree (no re-parse, and crucially no
                 // per-frame TextKit re-measure of the finished prose) until then. This is what keeps
                 // progressive streaming off the iPhone battery/heat path the plain degrade avoided.
-                MarkdownView(source: String(stable), base: base, ink: ink).equatable()
+                MarkdownView(source: String(stable), base: base, ink: ink, reply: reply).equatable()
             }
             if !tail.isEmpty {
                 // The newline before a block ends the paragraph; drawn, it would be an empty line.

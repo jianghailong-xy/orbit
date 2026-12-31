@@ -382,13 +382,45 @@ final class MacMarkdownSelectionTests: XCTestCase {
         XCTAssertEqual(h2Para.lineSpacing, 2, accuracy: 0.1, "headings should use tight 1.3-style line spacing")
         XCTAssertEqual(h3Para.paragraphSpacingBefore, 12, accuracy: 0.1, "consecutive headings should collapse to blockGap instead of stacking headingExtraTop")
 
-        // Table cell bold runs use web's 700 bold weight.
+        // Table cell bold runs use web's 600 weight.
         let cellBuilt = SelectableText.buildAttributedString(
             segments: [ProseSegment(text: "**user_id_mapping**", role: .tableCell, markdown: true)],
             defaultInk: .transcript
         )
         let cellFont = try XCTUnwrap(cellBuilt.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)
         XCTAssertEqual(cellFont, NSFont.orbitTableCellStrong)
+    }
+
+    /// A link drawn as an icon and a name keeps the web's 0.3em from a word it touches, and none beside a mark.
+    func testIconLinksKeepRoomFromTheWordsTheyTouch() throws {
+        func kern(_ text: String, at word: String) throws -> CGFloat {
+            let built = SelectableText.buildAttributedString(segments: [ProseSegment(text: text, markdown: true)], defaultInk: .transcript)
+            let range = (built.string as NSString).range(of: word)
+            XCTAssertNotEqual(range.location, NSNotFound)
+            return (built.attribute(.kern, at: NSMaxRange(range) - 1, effectiveRange: nil) as? CGFloat) ?? 0
+        }
+        let room = NSFont.orbitProse.pointSize * 0.3
+        let task = "orbit-task:34TqaiSUMbQfgTGgyTuNK"
+        XCTAssertEqual(try kern("启动[存储驱动](\(task))和其他", at: "启动"), room, accuracy: 0.01)
+        XCTAssertEqual(try kern("启动[存储驱动](\(task))和其他", at: "存储驱动"), room, accuracy: 0.01)
+        XCTAssertEqual(try kern("启动**[存储驱动](\(task))**和其他", at: "启动"), room, accuracy: 0.01)
+        XCTAssertEqual(try kern("改了[App.tsx](src/web/App.tsx)里的", at: "改了"), room, accuracy: 0.01)
+        XCTAssertEqual(try kern("完成，[存储驱动](\(task))。", at: "，"), 0)
+        XCTAssertEqual(try kern("完成，[存储驱动](\(task))。", at: "存储驱动"), 0)
+    }
+
+    /// A reply's blocks stand as far apart as the web's `.chat-assistant .md`; a card's keep the closer gaps.
+    func testAReplysBlocksStandFurtherApartThanACards() throws {
+        func gaps(reply: Bool) throws -> [CGFloat] {
+            let (_, host) = hostView(MarkdownView(source: "One\n\nTwo\n\n### Three\n\nFour\n\n- Five\n- Six", reply: reply))
+            let storage = try XCTUnwrap(findSelectableViews(in: host).first?.textStorage)
+            return try ["Two", "Three", "Four", "Six"].map { word in
+                let at = (storage.string as NSString).range(of: word).location
+                return try XCTUnwrap(storage.attribute(.paragraphStyle, at: at, effectiveRange: nil) as? NSParagraphStyle).paragraphSpacingBefore
+            }
+        }
+        XCTAssertEqual(try gaps(reply: true), [10, 20, 6, 3])
+        XCTAssertEqual(try gaps(reply: false), [6, 22, 8, 1])
     }
 
     /// An upload and a drive file in a table cell are both a paperclip and a live link over the whole label.

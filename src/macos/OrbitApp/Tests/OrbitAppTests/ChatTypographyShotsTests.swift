@@ -432,4 +432,34 @@ final class ChatTypographyShotsTests: XCTestCase {
         try writeRetina("chat-table-headings-light", view, width: 460, scheme: .light)
         try writeRetina("chat-table-headings-dark", view, width: 460, scheme: .dark)
     }
+
+    /// A reply's paragraphs, list, table, heading and links together: the gaps of the web's `.chat-assistant .md`.
+    func testRenderReplyReading() throws {
+        let data = try JSONSerialization.data(withJSONObject: ["id": "reading", "text": Self.replySample, "streamingText": "", "seq": 1])
+        let bubble = try JSONDecoder().decode(AssistantBubble.self, from: data)
+        let view = AssistantBubbleView(bubble: bubble).padding(20)
+        try write("reply-reading-light", view, width: 760, scheme: .light)
+        try write("reply-reading-dark", view, width: 760, scheme: .dark)
+    }
+
+    static let replySample = """
+    可以启动：这 4 个新任务内容都已写清楚，也不依赖正在跑的任务。但我建议分批，不要现在一起启动，因为 orbit-ws01 已经很忙：24 核的负载约 87，内存只剩约 4 GB 可用。
+
+    | 顺序 | 任务 | 原因 |
+    |---|---|---|
+    | 现在 | [反馈更新的实时提醒](orbit-task:34TqaiSUMbQfgTGgyTuNK) | 原因基本清楚，主要改服务端 |
+    | 正在跑的 4 个完成后 | 先做[邀请页翻译](orbit-task:34TqaiSUMbQfgTGgyTuNK)再说 | 都要跑网页、Mac/iPhone 和 Android 的测试，比较重 |
+    | **最后** | 等机器空下来 | 要查偶发失败的原因，机器太忙会干扰判断 |
+
+    ### 后面两批
+
+    我会按顺序启动，不再另外问你：
+
+    1. **之前启动的 4 个任务都完成后**：启动[只读成员的恢复按钮](orbit-task:34TqaiSUMbQfgTGgyTuNK)和[邀请页翻译](orbit-task:34TqaiSUMbQfgTGgyTuNK)。
+    2. **这些都跑完、机器空下来后**：启动**[测试脚本和 Go 测试](orbit-task:34TqaiSUMbQfgTGgyTuNK)**验证。
+
+    如果有任务失败，我会先查原因并告诉你。
+
+    所有改动在合并进 `main` 之前，我都会先问你。
+    """
 }

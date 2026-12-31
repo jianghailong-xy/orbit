@@ -2343,7 +2343,8 @@ struct TranscriptView: View {
         #if os(macOS)
         // The person's message stands under the turn foot above it with the web's room: the foot keeps 16 under
         // itself, and the bubble's taller box (`UserBubbleView`) takes the rest (board row A8).
-        case .item(.user): return EdgeInsets(top: 0, leading: leading, bottom: 6, trailing: trailing)
+        // Nothing under it: its meta row's own height is the gap to the answer, which stays nearer than the turn before.
+        case .item(.user): return EdgeInsets(top: 0, leading: leading, bottom: 0, trailing: trailing)
         #endif
         default:         return EdgeInsets(top: 6, leading: leading, bottom: 6, trailing: trailing)
         }

@@ -376,12 +376,12 @@ struct InterleavedReplyView: View {
     #if os(macOS)
     /// Web's `paddingLeft: depth * 22px` per nested pair.
     private static let indentStep: CGFloat = 22
-    /// Measured against the web's interleaved reply (`.chat-interleaved-pair + …` 8px,
-    /// `.chat-bilingual-original` 2px, a heading pair 14px): the original's 12.5pt lines already carry
+    /// Measured against the web's interleaved reply (`.chat-interleaved-pair + …` 10px,
+    /// `.chat-bilingual-original` 2px, a heading pair 20px): the original's 12.5pt lines already carry
     /// `ProseLayout.bilingualLineSpacing`, so the web's own values land on its baselines here.
-    private static let pairSpacing: CGFloat = 8
+    private static let pairSpacing: CGFloat = 10
     private static let withinPairSpacing: CGFloat = 3
-    private static let headingExtraTop: CGFloat = 4
+    private static let headingExtraTop: CGFloat = 10
     private static let headingBottomTighten: CGFloat = 0
     #else
     private static let indentStep: CGFloat = 16
