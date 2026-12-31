@@ -2024,7 +2024,7 @@ export const messages: Messages = {
   "settings.feishuScopeAppSelfManage": [["text","Check that a person is in the app's availability before the bot answers them"]],
   "settings.feishuAlertsHint": [["text","Off by default. On, approvals, finished and failed sessions, owner items and other alerts are sent to you as cards in Feishu. Off, Orbit sends no alert cards there; you can still chat with the bot."]],
   "settings.feishuMessageDetailHint": [["text","On by default: alerts carry tool inputs, recaps, failure reasons, the agent's messages and questions, and owner item text, and all of it is stored on Feishu's servers. Off, they carry only the session or project title, the kind of event and a tool's name."]],
-  "settings.feishuApprovalsHint": [["text","On, a tool approval's card has Allow once and Deny, answered by you only. \"Always allow\", questions, and Orbit's own confirmation cards are answered in Orbit. Off, cards only open Orbit."]],
+  "settings.feishuApprovalsHint": [["text","On, a tool approval's card has Allow once and Deny, answered by you only. \"Always allow\", questions, and Orbit's own confirmation cards are answered in Orbit. Off, cards have no buttons and every approval is answered in Orbit."]],
   "settings.feishuShowOrbitHint": [["text","Off, cards have no Open in Orbit button and the bot sends nobody a link to Orbit. Alert cards, when sent, can still be answered there; open Orbit yourself for anything else."]],
   "settings.feishuDefaultWorkspaceHint": [["text","A new direct message to the bot starts a session here. With none chosen, the bot asks you to choose one in Feishu."]],
   "settings.feishuCopyNameAria": [["text","Copy "],["arg","name"]],
