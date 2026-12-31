@@ -43,7 +43,8 @@ SELECT l.owner_id, l.id AS list_id, l.paused, l.hidden, l.max_concurrent,
        label.title_length > 64 AS label_cut, label.label = '' AS label_empty,
        (SELECT count(*) - 1 FROM label o WHERE o.owner_id = l.owner_id AND o.label = label.label) AS lists_sharing_label,
        coalesce(t.label_does_not_fit, 0) AS label_does_not_fit,
-       CASE WHEN t.tasks IS NULL THEN 'delete'
+       CASE WHEN l.hidden THEN 'left: the wiki''s own'
+            WHEN t.tasks IS NULL THEN 'delete'
             WHEN t.unfinished = 0 THEN 'label only'
             WHEN t.unfinished_in_no_project = 0 THEN 'label, project settings'
             WHEN t.projects = 0 THEN 'label, new project'
