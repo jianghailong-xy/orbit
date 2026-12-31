@@ -147,7 +147,13 @@ class SandboxCanary {
     if (!this.network.ok) {
       // A first canary the quota refused has tested nothing: with no room, no sandbox starts either, so requests are
       // queued, not refused (§16.6).
-      if (!this.untested || !this.waiting) {
+      if (this.untested && !this.waiting) {
+        return {
+          code: SANDBOX_NETWORK_UNPROVEN,
+          message: 'Orbit has just restarted and is checking that sandboxes are safely cut off from private networks. No sandbox can start until that check passes, usually within a minute. Try again shortly.',
+        };
+      }
+      if (!this.untested) {
         return { code: SANDBOX_NETWORK_UNPROVEN, message: `Sandboxes cannot start now: their network is not proven confined (${this.network.why}).` };
       }
       if (!this.kvmProbe) return null;

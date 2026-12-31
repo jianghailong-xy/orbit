@@ -6,6 +6,7 @@ import { SettingsCard, SettingsHeader, SettingsRow, SettingsSection } from '../.
 import { Popconfirm } from '../../components/ui/Popconfirm';
 import { Spinner } from '../../components/ui/Spinner';
 import { Switch } from '../../components/ui/Switch';
+import { useLocale } from '../../lib/locale';
 import { rightSlot } from '../../lib/rightSlot';
 import { coreHoursLine, coreHoursNumber, monthLabel, shiftMonth } from '../../lib/sandboxRows';
 import { AppPanel } from './AppPanel';
@@ -26,6 +27,7 @@ const RUNNING_STATES = new Set<ServiceState>(['RUNNING']);
  * - the apps, each with its components, backup age and health, and a side panel for everything else (AppPanel.tsx)
  */
 export function ServicesSettingsPage({ initialSelectedId = null }: { initialSelectedId?: string | null }) {
+  const { t } = useLocale();
   const { prefs, save } = usePreferences();
   const client = useQueryClient();
   const switchRef = useRef<HTMLDivElement>(null);
@@ -223,7 +225,7 @@ export function ServicesSettingsPage({ initialSelectedId = null }: { initialSele
           ) : (
             rows.map((service) => {
               const share = shareOf.get(service.id) ?? 0;
-              const problem = appProblem(service);
+              const problem = appProblem(service, t);
               const note = backupNote(service);
               const visLabel =
                 service.visibility === 'public'

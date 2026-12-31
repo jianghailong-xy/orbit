@@ -1,6 +1,7 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import type { AccountKind } from '@prisma/client';
-import { effectiveTeamSeats, SEATED_MEMBER_WHERE, TEAM_DRIVE_BYTES_PER_SEAT } from '../accounts/allowances';
+import { noPlanReason, planEnded, planNotStarted, SEATED_MEMBER_WHERE, TEAM_DRIVE_BYTES_PER_SEAT, teamTerms } from '../accounts/allowances';
+import { BILLED, type Billed } from '../accounts/billing';
 import { FilesService } from '../files/files.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { DriveUsageStore } from './drive-usage.service';
@@ -63,12 +64,13 @@ export class DriveQuotaService {
     return this.files.config.accountQuotaBytes ?? null;
   }
 
-  /** The quota an account's row says, with the limit that applies; for TEAM, DEFAULT is 1 TiB × seats (§8.1). */
+  /** The quota an account's row says, with the limit that applies; for TEAM, DEFAULT is 1 TiB × seats (§8.1), 0 while its plan has not started. */
   quotaOf(
     account:
       | {
           kind?: AccountKind;
           seats?: number | null;
+          billing?: Billed;
           seatedMembers?: number;
           driveQuotaBytes: bigint | null;
           driveQuotaUnlimited: boolean;
@@ -77,7 +79,7 @@ export class DriveQuotaService {
       | undefined,
   ): DriveQuota {
     const defaultBytes = account?.kind === 'TEAM'
-      ? TEAM_DRIVE_BYTES_PER_SEAT * effectiveTeamSeats(account.seats, account.seatedMembers ?? 1)
+      ? TEAM_DRIVE_BYTES_PER_SEAT * teamTerms({ seats: account.seats, billing: account.billing }, account.seatedMembers ?? 1).seats
       : this.defaultBytes;
     if (account?.driveQuotaUnlimited) return { mode: 'UNLIMITED', customBytes: null, limitBytes: null, defaultBytes };
     if (account && account.driveQuotaBytes !== null) {
@@ -89,17 +91,25 @@ export class DriveQuotaService {
 
   /** The limit that applies to `ownerId`'s Drive, null when there is none. */
   async limitOf(ownerId: string): Promise<number | null> {
+    return (await this.readLimit(ownerId)).limit;
+  }
+
+  /** The limit, and why the team has no plan where that is what makes it what it is. */
+  private async readLimit(ownerId: string): Promise<{ limit: number | null; noPlan: string | null }> {
     const account = await this.prisma.account.findUnique({
       where: { id: ownerId },
       select: {
         kind: true,
         seats: true,
+        ...BILLED,
         driveQuotaBytes: true,
         driveQuotaUnlimited: true,
         _count: { select: { members: { where: SEATED_MEMBER_WHERE } } },
       },
     });
-    return this.quotaOf(account && { ...account, seatedMembers: account._count.members }).limitBytes;
+    const { limitBytes, mode } = this.quotaOf(account && { ...account, seatedMembers: account._count.members });
+    const noPlan = mode === 'DEFAULT' && account !== null && planNotStarted(account);
+    return { limit: limitBytes, noPlan: noPlan ? noPlanReason(planEnded(account)) : null };
   }
 
   /**
@@ -146,7 +156,7 @@ export class DriveQuotaService {
    */
   async assertRoom(ownerId: string, addBytes: number, sha256?: string, openBytes = 0): Promise<void> {
     if (addBytes <= 0) return;
-    const limit = await this.limitOf(ownerId);
+    const { limit, noPlan } = await this.readLimit(ownerId);
     if (limit === null) return;
     if ((await this.usedBytes(ownerId)) + openBytes + addBytes <= limit) return;
     const used = await this.usedBytes(ownerId, true);
@@ -161,8 +171,9 @@ export class DriveQuotaService {
     throw new HttpException(
       {
         code: DRIVE_STORAGE_FULL,
-        message:
-          `Drive is full: ${binarySize(used)} of ${binarySize(limit)} is in use${openBytes > 0 ? `, and ${binarySize(openBytes)} more is being written` : ''}, `
+        message: noPlan
+          ? `This write of ${binarySize(addBytes)} was not kept: the team has no Drive space, because ${noPlan}.`
+          : `Drive is full: ${binarySize(used)} of ${binarySize(limit)} is in use${openBytes > 0 ? `, and ${binarySize(openBytes)} more is being written` : ''}, `
           + `so this write of ${binarySize(addBytes)} was not kept. Empty Trash or delete files to make room, or ask your `
           + 'administrator for a larger quota.',
         usedBytes: used,

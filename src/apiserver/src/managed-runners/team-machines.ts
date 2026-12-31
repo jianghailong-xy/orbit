@@ -2,6 +2,8 @@ import { ConflictException, ForbiddenException, type Logger, NotFoundException }
 import { MANAGED_RUNNER_NOT_ELIGIBLE, MANAGED_RUNNER_SEATS_TAKEN, type ManagedRunnerReason } from '@orbit/shared';
 import { type ManagedRunner, Prisma } from '@prisma/client';
 
+import { noPlanReason, planEnded, teamTerms } from '../accounts/allowances';
+import { BILLED } from '../accounts/billing';
 import { recordForTeam } from '../accounts/team-audit';
 import { roleCovers } from '../auth/team-role';
 import { assertAdmin } from '../auth/work-decisions';
@@ -60,10 +62,10 @@ export async function noMachineReason(
   db: Pick<Tx, 'account'>, accountId: string, personId: string,
 ): Promise<ManagedRunnerReason | null> {
   if (accountId === personId) return null;
-  const { seats, members, _count } = await db.account.findUniqueOrThrow({
+  const { members, _count, ...team } = await db.account.findUniqueOrThrow({
     where: { id: accountId },
     select: {
-      seats: true, members: { where: { ...SEATED, userId: personId }, select: { userId: true } },
+      seats: true, ...BILLED, members: { where: { ...SEATED, userId: personId }, select: { userId: true } },
       _count: { select: { members: { where: SEATED }, managedRunners: true } },
     },
   });
@@ -71,7 +73,12 @@ export async function noMachineReason(
     return { code: MANAGED_RUNNER_NOT_ELIGIBLE, message: 'A viewer has no Cloud Machine in this team.', retryable: false };
   }
   // Where nobody has set a team's seats it has as many as it has members who take one.
-  if (_count.managedRunners < (seats ?? _count.members)) return null;
+  const { started, seats } = teamTerms(team, _count.members);
+  if (_count.managedRunners < seats) return null;
+  // The code every client shows the server's sentence for.
+  if (!started) {
+    return { code: MANAGED_RUNNER_SEATS_TAKEN, message: `This team has no Cloud Machines ${planEnded(team) ? 'now' : 'yet'}: ${noPlanReason(planEnded(team))}.`, retryable: false };
+  }
   return {
     code: MANAGED_RUNNER_SEATS_TAKEN,
     message: 'Every seat of this team has its Cloud Machine already. An admin can assign one of them to you.',

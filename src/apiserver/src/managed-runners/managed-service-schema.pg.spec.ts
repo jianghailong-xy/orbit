@@ -106,6 +106,7 @@ test('the hosted service tables and generalized route target (migration 2445)', 
     assert.deepEqual(labels('managed_service_release_state'), ['PENDING', 'DEPLOYING', 'LIVE', 'SUPERSEDED', 'FAILED']);
     assert.deepEqual(labels('managed_service_stop_reason'), [
       'OWNER', 'AGENT', 'ADMIN', 'CRASH_LOOP', 'ACCOUNT_DISABLED', 'ACCOUNT_DELETED', 'TURNED_OFF_IN_SETTINGS', 'SWITCHED_OFF',
+      'PLAN_LIMIT', 'PLAN_NOT_STARTED',
     ]);
   });
 

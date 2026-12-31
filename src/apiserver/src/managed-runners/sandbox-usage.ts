@@ -5,7 +5,8 @@
  * figure is the same after an apiserver restart. A run with no end is still going and counts up to `now`. A run that
  * crosses a month's end is split there, and each month by day, for the day chart of Settings → Sandboxes
  * (docs/mocks/sandboxes-page-rethink board 03). Days and months are the reader's own: the calendar of the IANA time
- * zone the client sends (`?tz=`), UTC's when it sends none.
+ * zone the client sends (`?tz=`), UTC's when it sends none. These figures are for display only: what an account is billed
+ * for is counted by accounts/billing-usage.ts, over its billing period.
  */
 import { ManagedSandboxKind } from '@prisma/client';
 

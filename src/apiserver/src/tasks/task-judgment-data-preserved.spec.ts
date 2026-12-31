@@ -4373,6 +4373,18 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2493 adds a default-true flag to dingtalk_app: whether what the bot sends links to Orbit. Catalog only: no row is
       // written, and no task, preserved relation, trigger, function or DONE fence is named.
       '2493_dingtalk_show_orbit',
+      // 2500 creates `billing_account` and `billing_period`, both empty, and widens a CHECK on `managed_sandbox` by one hold.
+      // No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
+      '2500_billing_accounts_and_periods',
+      // 2501 creates `billing_entry`, empty, with its append-only trigger, and adds the nullable billing_period.closed_at.
+      // No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
+      '2501_billing_entries',
+      // 2502 creates `billing_limit_record`, empty, and widens the same CHECK on `managed_sandbox` by two holds. No row is
+      // written, and no task, preserved relation, trigger, function or DONE fence is named.
+      '2502_billing_limits',
+      // 2503 creates `billing_limit_state`, empty, adds `billing_limit_record.runner_id` and widens its CHECK and the two
+      // stop-reason enums. No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
+      '2503_billing_running_limits',
       // 2522 creates `landing_hold`, one landing holding its target branch, with a foreign key to `project` and its
       // indexes. No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
       '2522_landing_hold',

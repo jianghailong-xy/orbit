@@ -3,6 +3,17 @@ import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Logger, NotFoundException } from '@nestjs/common';
 import type { ManagedService, ManagedServiceRelease, ManagedServiceState, ManagedServiceStopReason, Prisma, PrismaClient } from '@prisma/client';
 
+import { noPlanReason, planEnded, planEndedFor, planNotStarted, TEAM_PLAN_NOT_STARTED } from '../accounts/allowances';
+import { BILLED } from '../accounts/billing';
+import { type ComputeLimit, limitOf, limitRefusal } from '../accounts/billing-limits';
+import {
+  accountOwnerUserIds,
+  type BillingStopReason,
+  canRestartLimitStoppedServicesInTx,
+  clearServiceBillingMarksInTx,
+  LIMIT_STOPPED_SERVICE_REASONS,
+} from '../accounts/billing-running';
+import { billingEnabled, billingLimitsEnforced } from '../accounts/billing-switch';
 import { accountOff } from '../auth/disabled-accounts';
 import { redactSecrets } from '../common/secret-redaction';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
@@ -16,12 +27,12 @@ import {
   SERVICE_LOGS_COMMAND_PREFIX, SERVICE_RUN_CONTAINER, SERVICE_STATUS_COMMAND, serviceCopyPodName, serviceExposePolicyName,
   serviceBackupPodName, serviceImportCommand, servicePvcName, serviceRunPodName, serviceSnapshotPvcName, serviceUnpackPodName,
 } from './managed-service-pods';
-import { lockSandboxAccount } from './managed-sandbox-capacity';
+import { lockSandboxAccount, wakeAllowanceHeldSandboxes } from './managed-sandbox-capacity';
 import { gibOf } from './sandbox-lifecycle';
 import { checkedPublicPreviewMinutes, PREVIEW_PUBLIC_OFF, previewHost, publicPreviewsEnabled } from './sandbox-preview';
 import { quotaRefused } from './sandbox-queue';
 import { RegistryUnavailable, type ResolvedSandboxImage, type SandboxImageResolver, SandboxImageRefused } from './sandbox-registry';
-import { sandboxSizes } from './sandbox-sizes';
+import { coresText, sandboxSizes } from './sandbox-sizes';
 import {
   type AppPlan, APP_SECRETS_MAX, APP_SECRETS_MAX_BYTES, type ComponentImage, type ComponentInput, componentNamed, componentsJson, componentsOf, databaseFor,
   keepImageFolders, parseComponentChanges, parseComponentName, parseEnvironment, parseNewComponents, planDeploy, planNewApp, planReturn, primaryOf, refuseNameClash, refusePreset,
@@ -104,14 +115,14 @@ type CreateInput = ComponentsInput & {
 type Options = {
   enabled: boolean;
   now?: () => Date;
-  notify?: (accountId: string, notice: ServiceNotice) => Promise<void>;
+  notify?: (accountId: string, notice: ServiceNotice, ownerUserIds?: readonly string[]) => Promise<void>;
   /** Copies are made outside the cluster (service-backups.ts). */
   backups?: boolean;
 };
 /** What the owner is told about one of their apps. */
 export type ServiceNotice = {
   serviceId: string;
-  kind: 'UNHEALTHY' | 'RECOVERED' | 'STOPPED' | 'RETURNED' | 'DISK_LOW'
+  kind: 'UNHEALTHY' | 'RECOVERED' | 'STOPPED' | 'RETURNED' | 'DISK_LOW' | 'USAGE_LOW' | 'USAGE_FORECAST'
     | 'PUBLIC_REVOKED' | 'PUBLIC_ALLOWED' | 'BACKUPS_STOPPED' | 'BACKUPS_BACK' | 'DATABASE_LOG_STOPPED' | 'DATABASE_LOG_BACK' | 'RESTORED' | 'RESTORE_FAILED' | 'RESTORE_TEST_FAILED';
   title: string;
   message: string;
@@ -222,6 +233,7 @@ export class ServiceLifecycle {
               : `This account already has ${cap} hosted service${cap === 1 ? '' : 's'}.`,
           });
         }
+        await this.requireWithinPlan(tx, { id, accountId: caller.accountId, cpu });
         const row = await tx.managedService.create({ data: {
           id, ...codeOf(primary), name, purpose: input.purpose, accountId: caller.accountId, deploymentId: this.deploymentId,
           state: components.some(({ requiredSecrets }) => requiredSecrets.length) ? 'AWAITING_SECRETS' : 'PROVISIONING',
@@ -408,6 +420,7 @@ export class ServiceLifecycle {
       const database = components.find(({ preset }) => preset === 'postgres');
       if (row.currentReleaseId) await this.requireRoomToClone(row);
       return withTransactionRetry(this.db, async (tx) => {
+        if (TERMINAL_STATES.includes(row.state)) await this.requireWithinPlan(tx, row);
         const last = await tx.managedServiceRelease.findFirstOrThrow({ where: { serviceId: id }, orderBy: { sequence: 'desc' } });
         const releaseId = randomUUID();
         const kept = asJson(folders);
@@ -530,6 +543,7 @@ export class ServiceLifecycle {
       }
       const missing = await this.missingRequiredSecrets(row);
       return withTransactionRetry(this.db, async (tx) => {
+        await this.requireWithinPlan(tx, row);
         const target = await targetRelease(tx, row);
         if (target.state === 'FAILED') {
           await tx.managedServiceRelease.update({
@@ -544,6 +558,74 @@ export class ServiceLifecycle {
           },
         });
       }, loggedRetry(logger, 'services.start'));
+    });
+  }
+
+  /**
+   * Stops a running or starting hosted service when its account runs out of core-hours (`PLAN_LIMIT`) or its team has no
+   * paid period (`PLAN_NOT_STARTED`). Its disk is kept, its open run ends, and its owner is told once.
+   */
+  async stopForBilling(id: string, reason: BillingStopReason): Promise<void> {
+    let notices: { accountId: string; notice: ServiceNotice }[] = [];
+    try {
+      await this.serial(id, async () => {
+        try {
+          const row = await this.db.managedService.findFirst({
+            where: { id, deploymentId: this.deploymentId, deletedAt: null },
+          });
+          if (!row || ['STOPPING', 'DELETED', 'AWAITING_SECRETS', ...TERMINAL_STATES].includes(row.state)) return;
+          await this.requestStop(row, reason);
+          const stopping = await this.db.managedService.findUnique({ where: { id } });
+          if (stopping && stopping.state === 'STOPPING') await this.finishStop(stopping);
+        } finally {
+          notices = await this.dueNotices(id);
+        }
+      });
+    } finally {
+      for (const { accountId, notice } of notices) await this.notify(accountId, notice);
+    }
+  }
+
+  /**
+   * Automatically starts a hosted service stopped by `PLAN_LIMIT` or `PLAN_NOT_STARTED` once at least one hour is left for
+   * all of the account's limit-stopped hosted services and active compute together (docs/account-balance-design.md §5).
+   * With billing off there are no hours to wait for: it starts, and the account's marks of that stop go with it.
+   */
+  async restartForBilling(id: string): Promise<boolean> {
+    return this.serial(id, async () => {
+      const row = await this.db.managedService.findFirst({
+        where: {
+          id,
+          deploymentId: this.deploymentId,
+          deletedAt: null,
+          state: 'STOPPED',
+          stopReason: { in: [...LIMIT_STOPPED_SERVICE_REASONS] },
+        },
+        include: { account: { select: ELIGIBLE_ACCOUNT_SELECT } },
+      });
+      if (!row || !this.enabled || !this.sandbox.preview || this.accountDisabled(row.account) || !accountServicesEnabled(row.account) || row.restoreId) {
+        return false;
+      }
+      const missing = await this.missingRequiredSecrets(row);
+      return withTransactionRetry(this.db, async (tx) => {
+        await lockSandboxAccount(tx, row.accountId);
+        if (!billingEnabled()) await clearServiceBillingMarksInTx(tx, row.accountId);
+        else if (!(await canRestartLimitStoppedServicesInTx(tx, row.accountId, this.now()))) return false;
+        const target = await targetRelease(tx, row);
+        if (target.state === 'FAILED') {
+          await tx.managedServiceRelease.update({
+            where: { id: target.id },
+            data: { state: target.filesystemReadyAt ? 'DEPLOYING' : 'PENDING', endedAt: null, failure: null },
+          });
+        }
+        await tx.managedService.update({
+          where: { id, state: 'STOPPED', stopReason: row.stopReason },
+          data: {
+            ...FRESH_START, state: missing ? 'AWAITING_SECRETS' : 'DEPLOYING', stopNoticeAt: missing ? this.now() : null,
+          },
+        });
+        return true;
+      }, loggedRetry(logger, 'services.restartForBilling'));
     });
   }
 
@@ -563,6 +645,7 @@ export class ServiceLifecycle {
     if (['STOPPED', 'FAILED', 'CRASH_LOOP'].includes(row.state)) {
       const missing = await this.missingRequiredSecrets(row);
       return withTransactionRetry(this.db, async (tx) => {
+        await this.requireWithinPlan(tx, row);
         const target = await targetRelease(tx, row);
         if (target.state === 'FAILED') {
           await tx.managedServiceRelease.update({
@@ -749,15 +832,42 @@ export class ServiceLifecycle {
     }
     const waiting = row.nextRetryAt !== null && row.nextRetryAt > this.now();
     if (row.state === 'CRASH_LOOP' && row.nextRetryAt && !waiting) {
+      if (billingEnabled() && billingLimitsEnforced()) {
+        const limit: ComputeLimit | null = planNotStarted(row.account) || planNotStarted(row.account, this.now())
+          ? { reason: 'PLAN_NOT_STARTED', planEnded: planEnded(row.account) }
+          : await this.db.$transaction((tx) => this.overPlan(tx, row));
+        if (limit) {
+          const failure = limitRefusal(
+            limit,
+            'The app kept failing, and Orbit did not try it again',
+            'Start it again once the limit allows.',
+          ).message;
+          await this.db.managedService.update({
+            where: { id, state: row.state, stopReason: row.stopReason },
+            data: { nextRetryAt: null, failure },
+          });
+          return;
+        }
+      }
       await this.db.managedService.update({ where: { id, state: row.state, stopReason: row.stopReason }, data: {
         state: 'DEPLOYING', stopReason: null, stoppedAt: null, stopNoticeAt: null, nextRetryAt: null, stateDeadlineAt: null,
-        podFailureTimes: [], crashCount: 0, crashWindowStartedAt: null,
+        podFailureTimes: [], crashCount: 0, crashWindowStartedAt: null, failure: null,
         health: 'UNHEALTHY', healthDetail: 'The app kept failing. Orbit is starting it again.',
       } });
       return;
     }
     if (TERMINAL_STATES.includes(row.state) || waiting) return;
     if (row.state === 'QUEUED' && row.queuedAt && this.now().getTime() - row.queuedAt.getTime() < QUEUE_RETRY_MS) return;
+    if (row.state === 'AWAITING_SECRETS') {
+      // One that waited for a secret starts only once its team has a plan, and if there is still enough left for it.
+      if (planNotStarted(row.account)) return;
+      const limit = billingEnabled() && !(await this.missingRequiredSecrets(row))
+        ? await this.db.$transaction((tx) => this.overPlan(tx, row)) : null;
+      if (limit) {
+        const failure = limitRefusal(limit, 'Its secrets are set, and it was not started').message;
+        return this.requestStop(await this.db.managedService.update({ where: { id }, data: { failure } }), null);
+      }
+    }
     const release = await targetRelease(this.db, row);
     try {
       await this.start(row, release);
@@ -846,7 +956,14 @@ export class ServiceLifecycle {
   }
 
   async notify(accountId: string, notice: ServiceNotice): Promise<void> {
-    await this.options.notify?.(accountId, notice)
+    if (!this.options.notify) return;
+    if (!billingEnabled()) {
+      await this.options.notify(accountId, notice)
+        .catch(() => logger.warn(`The ${notice.kind} notice of hosted service ${notice.serviceId} was not sent.`));
+      return;
+    }
+    const owners = await accountOwnerUserIds(this.db, accountId).catch(() => [accountId]);
+    await this.options.notify(accountId, notice, owners)
       .catch(() => logger.warn(`The ${notice.kind} notice of hosted service ${notice.serviceId} was not sent.`));
   }
 
@@ -952,7 +1069,7 @@ export class ServiceLifecycle {
       || (row.state === 'AWAITING_SECRETS' && row.currentReleaseId !== null);
     if (stopped) {
       if (row.stopNoticeAt) return [];
-      const message = unrequestedStop(row, now);
+      const message = unrequestedStop(row, now, await planEndedFor(this.db, row.accountId, row.stopReason, row.stoppedAt ?? now));
       await this.db.managedService.update({ where: { id }, data: {
         stopNoticeAt: now,
         // The stop opens the spell its automatic restart ends, so the owner hears that the app is back.
@@ -1409,6 +1526,7 @@ export class ServiceLifecycle {
         ...(purge ? { deletedAt: now, reservedDiskGiB: 0, snapshotPvcName: null, snapshotReadyAt: null, retiredPvcNames: [], ...NO_BACKUP_JOB, backupClaims: [] } : {}),
         restoreId: null,
       } });
+      if (billingEnabled()) await wakeAllowanceHeldSandboxes(tx, row.accountId, now);
       if (row.restoreId) {
         await tx.managedServiceRestore.updateMany({
           where: { id: row.restoreId, state: 'RUNNING' },
@@ -1473,21 +1591,31 @@ export class ServiceLifecycle {
     return row;
   }
 
-  /** Whether this account may create or operate hosted services (any account that is not disabled and has not turned them off in Settings). */
-  async isAccountEligible(accountId: string): Promise<boolean> {
-    const account = await this.db.account.findUnique({ where: { id: accountId }, select: ELIGIBLE_ACCOUNT_SELECT });
-    return Boolean(this.enabled && this.sandbox.preview && account && !this.accountDisabled(account) && accountServicesEnabled(account));
-  }
-
   private accountDisabled(account: EligibleAccount): boolean {
     return accountOff(account) || (account.kind === 'PERSONAL' && !account.user);
   }
 
+  /** Refuses an account that may not create or start hosted services: disabled, turned off in Settings, or a team without a plan. */
   async requireEligible(db: Pick<PrismaClient, 'account'>, accountId: string): Promise<void> {
     const account = await db.account.findUnique({ where: { id: accountId }, select: ELIGIBLE_ACCOUNT_SELECT });
     if (!this.enabled || !this.sandbox.preview || !account || this.accountDisabled(account) || !accountServicesEnabled(account)) {
       throw new ForbiddenException('Hosted services are unavailable for this account.');
     }
+    if (planNotStarted(account)) {
+      throw new ForbiddenException({ code: TEAM_PLAN_NOT_STARTED, message: `Hosted services are unavailable: ${noPlanReason(planEnded(account))}.` });
+    }
+  }
+
+  /** What the account's plan has against running this service too, with the account's sandbox lock taken first. */
+  private async overPlan(tx: Prisma.TransactionClient, row: Pick<ManagedService, 'id' | 'accountId' | 'cpu'>): Promise<ComputeLimit | null> {
+    await lockSandboxAccount(tx, row.accountId);
+    return limitOf(tx, { accountId: row.accountId, asked: 'SERVICE', cpu: row.cpu, serviceId: row.id, at: this.now() });
+  }
+
+  /** Refuses to start a service that is not running, when billing is on and the account's plan does not let it (billing-limits.ts). */
+  async requireWithinPlan(tx: Prisma.TransactionClient, row: Pick<ManagedService, 'id' | 'accountId' | 'cpu'>): Promise<void> {
+    const limit = billingEnabled() ? await this.overPlan(tx, row) : null;
+    if (limit) throw limitRefusal(limit, `A hosted service of ${coresText(row.cpu)} was not started`, 'A hosted service does not wait in a queue: start it again then.');
   }
 
   /**
@@ -1601,7 +1729,7 @@ export class ServiceLifecycle {
 }
 
 /** Why an app stopped when its owner did not ask it to, in words for them. Null for a stop they asked for. */
-function unrequestedStop(row: ManagedService, now: Date): string | null {
+function unrequestedStop(row: ManagedService, now: Date, planEnded: boolean): string | null {
   if (row.state === 'AWAITING_SECRETS') return 'A secret it needs was removed. It starts again once the secret is set.';
   switch (row.stopReason) {
     case 'CRASH_LOOP': {
@@ -1618,6 +1746,11 @@ function unrequestedStop(row: ManagedService, now: Date): string | null {
       return 'Hosted apps were turned off in Settings.';
     case 'SWITCHED_OFF':
       return 'Hosted apps are no longer available to your account on this server.';
+    case 'PLAN_LIMIT':
+      return 'No core-hours are left on this account. Its files are kept, and Orbit starts it again once an hour is available.';
+    case 'PLAN_NOT_STARTED':
+      return planEnded ? "This team's plan has ended. Its files are kept, and Orbit starts it again once a new plan starts."
+        : "This team's plan has not started. Its files are kept, and Orbit starts it again once the plan starts.";
     case null:
       return row.failure ? `The new release failed. ${row.failure}` : null;
     default:
@@ -1772,6 +1905,8 @@ function buildServiceLogsArgs(opts: ServiceLogsOptions): { args: string[]; limit
 
 const ELIGIBLE_ACCOUNT_SELECT = {
   kind: true,
+  seats: true,
+  ...BILLED,
   closedAt: true,
   preferences: true,
   user: { select: { disabledAt: true, preferences: true } },
