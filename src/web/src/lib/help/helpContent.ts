@@ -66,6 +66,8 @@ export function helpArticleLink(href: string | undefined): string | null {
  */
 export function resolveOrbitLink(href: string, account: HelpLinkAccount | null): string | null {
   if (!href.startsWith(ORBIT_LINK_PREFIX)) return null;
+  // `//host`, and `/\host` which browsers read the same way, name another website rather than a page here.
+  if (/^orbit:\/[/\\]/u.test(href)) return null;
   const article = helpArticleLink(href);
   if (article) return article;
   if (href === `${ORBIT_LINK_PREFIX}download`) return '/download';

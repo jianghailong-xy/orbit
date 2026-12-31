@@ -223,6 +223,9 @@ public enum HelpAskLogic {
     /// `resolveOrbitLink` in lib/help/helpContent.ts.
     public static func resolve(_ href: String, account: HelpLinkAccount) -> String? {
         guard href.hasPrefix("orbit:/") else { return nil }
+        // `//host`, and `/\host` which some URL parsers read the same way, name another website rather than a page here.
+        // By scalar: a combining mark after the slash makes one Character of the two, but not one to a URL parser.
+        if let second = href.unicodeScalars.dropFirst("orbit:/".count).first, second == "/" || second == "\\" { return nil }
         if let article = articlePath(href) { return article }
         let parts = href.dropFirst("orbit:".count).components(separatedBy: "#")
         var segments = parts[0].components(separatedBy: "/")
