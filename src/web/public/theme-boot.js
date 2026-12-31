@@ -27,8 +27,8 @@
 (function () {
   try {
     var p = location.pathname.replace(/^\/a\/[^/]+(?=\/|$)/, '') || '/';
-    var workspace = ['', 'account', 'agents', 'documents', 'drive', 'files', 'following', 'guide', 'infrastructure', 'lists', 'projects',
-      'providers', 'runners', 'scheduled', 'sessions', 'tasks', 'waiting', 'wiki', 'workspaces'].indexOf(p.split('/')[1]) >= 0 &&
+    var workspace = ['', 'account', 'agents', 'documents', 'drive', 'files', 'following', 'get-started', 'guide', 'infrastructure', 'invite', 'lists', 'projects',
+      'providers', 'runners', 'scheduled', 'sessions', 'tasks', 'teams', 'waiting', 'welcome', 'wiki', 'workspaces'].indexOf(p.split('/')[1]) >= 0 &&
       !/^\/runners\/[^/]+\/browser\/?$/.test(p);
     if (workspace && localStorage.getItem('orbit_token')) document.documentElement.setAttribute('data-boot', 'app');
   } catch (e) {}

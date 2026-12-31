@@ -5,5 +5,5 @@
 -- NULL when the old machine's runner does not report it. The new machine then works the commit out itself, as before.
 -- Nullable, no default: catalog only. No row is written.
 -- It can run twice.
--- 2493: main held numbers up to 2492 when this was numbered (2026-12-31).
+-- 2541: main held numbers up to 2540 when this was numbered (2026-12-31).
 ALTER TABLE "session_machine_move" ADD COLUMN IF NOT EXISTS "base_sha" TEXT;

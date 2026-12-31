@@ -45,7 +45,7 @@ export const DINGTALK_TEST_MESSAGE = 'This is a test message from Orbit.';
 /** What a save reads of the app it replaces: all but the ids stay the account's choice. */
 const SAVED = {
   id: true, clientId: true, enabled: true, defaultWorkspaceId: true, ...SESSION_MODEL_COLUMNS,
-  alertsInDingTalk: true, approvalsInDingTalk: true,
+  alertsInDingTalk: true, approvalsInDingTalk: true, showOrbit: true,
 } as const;
 
 /** How many undelivered messages the settings show. */
@@ -75,6 +75,7 @@ function settingsOf(row: DingTalkApp & { link: DingTalkLink | null }, undelivere
     groupTemplateId: row.groupTemplateId,
     alertsInDingTalk: row.alertsInDingTalk,
     approvalsInDingTalk: row.approvalsInDingTalk,
+    showOrbit: row.showOrbit,
     connection: (link?.state as DingTalkConnectionState | undefined) ?? 'DISCONNECTED',
     nextAttemptAt: link?.nextAttemptAt?.toISOString() ?? null,
     lastConnectedAt: row.lastConnectedAt?.toISOString() ?? null,
@@ -213,7 +214,7 @@ export class DingTalkAppService {
   }
 
   /**
-   * `PATCH /integrations/dingtalk`: the app's own switch, the default workspace, the model for new sessions, the group template, and the switches for alerts and approvals. 404 while the account has no app, and
+   * `PATCH /integrations/dingtalk`: the app's own switch, the default workspace, the model for new sessions, the group template, and the switches for alerts, approvals and links to Orbit. 404 while the account has no app, and
    * for a workspace that is not the account's own; 400 for a model its sessions could not start on.
    */
   async change(ownerId: string, change: DingTalkAppChange): Promise<DingTalkIntegration> {
@@ -225,9 +226,9 @@ export class DingTalkAppService {
     }
     const chosen = change.newSessionModel && (await checkedSessionModel(this.sessions, ownerId, change.newSessionModel));
     const model = chosen === undefined ? {} : sessionModelColumns(chosen);
-    const { enabled, defaultWorkspaceId, alertsInDingTalk, approvalsInDingTalk } = change;
+    const { enabled, defaultWorkspaceId, alertsInDingTalk, approvalsInDingTalk, showOrbit } = change;
     const groupTemplateId = change.groupTemplateId === undefined ? undefined : change.groupTemplateId?.trim() || null;
-    const { count } = await this.prisma.dingTalkApp.updateMany({ where: { ownerId }, data: { enabled, defaultWorkspaceId, ...model, groupTemplateId, alertsInDingTalk, approvalsInDingTalk } });
+    const { count } = await this.prisma.dingTalkApp.updateMany({ where: { ownerId }, data: { enabled, defaultWorkspaceId, ...model, groupTemplateId, alertsInDingTalk, approvalsInDingTalk, showOrbit } });
     if (count === 0) throw new NotFoundException(DINGTALK_NO_APP_MESSAGE);
     return this.integration(ownerId);
   }

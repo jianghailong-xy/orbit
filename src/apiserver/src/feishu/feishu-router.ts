@@ -256,7 +256,7 @@ export class FeishuRouter {
       if (route === 'GROUP_MENTION' && messageId && openId && chatId) {
         const content = messageContentOf(event.payload);
         const mention = { eventId: event.eventId, chatId, messageId, openId, text: content?.text ?? '' };
-        const connected = await this.chats.handleGroupMessage(app, mention, locale);
+        const connected = await this.chats.handleGroupMessage(app, actor, mention, locale);
         if (connected) await this.group.handleMention(app, actor, connected, { ...mention, files: content?.files ?? [], rootId: directMessageOf(event.payload)?.rootId }, locale);
       }
     }

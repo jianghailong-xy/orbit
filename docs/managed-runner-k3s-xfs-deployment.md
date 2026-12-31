@@ -59,6 +59,7 @@ that day describe `.3` as the only node and as the server.
   kubelet away, not the API.
 - **HPC's datastore** is on `/mnt/develop` (`/dev/sdb`), bind-mounted at `/var/lib/rancher/k3s/server/db`;
   `k3s.service` refuses to start without that mount (`k3s.service.d/10-orbit-datastore.conf`).
+- **Its backup** goes to Ceph: [K3s backup and restore](k3s-backup-restore.md).
 - **The API server's admission configuration** is on `hpc`: `/etc/rancher/k3s/config.yaml.d/90-orbit-admission.yaml`
   and `/etc/rancher/k3s/orbit-cloud/`.
 

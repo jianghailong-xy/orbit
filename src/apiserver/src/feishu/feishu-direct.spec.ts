@@ -60,7 +60,9 @@ test('rich text is its words, line by line, and its images and videos; a group d
 test('help and status are commands only as the whole message', () => {
   assert.equal(directCommandOf(' Help '), 'help');
   assert.equal(directCommandOf('STATUS'), 'status');
-  for (const words of ['help me fix the build', 'what is the status', 'disconnect', '']) assert.equal(directCommandOf(words), null, words);
+  assert.equal(directCommandOf(' /Help '), 'help');
+  assert.equal(directCommandOf('/status'), 'status');
+  for (const words of ['help me fix the build', '/help me fix the build', '//help', 'what is the status', 'disconnect', '']) assert.equal(directCommandOf(words), null, words);
 });
 
 test('ids derived from an event are UUIDs, the same for the same reasons and different for others', () => {

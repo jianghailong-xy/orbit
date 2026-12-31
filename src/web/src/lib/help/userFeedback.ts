@@ -7,13 +7,13 @@ import { api } from '../../api';
 
 export const USER_FEEDBACK_KEY = ['admin', 'user-feedback'] as const;
 
-/** GET /api/admin/user-feedback: the reports in one status, or all, a page at a time. */
-export const userFeedbackListQuery = (status: UserFeedbackStatus | null) =>
+/** GET /api/admin/user-feedback: the reports in one status, a page at a time. */
+export const userFeedbackListQuery = (status: UserFeedbackStatus) =>
   infiniteQueryOptions({
     queryKey: [...USER_FEEDBACK_KEY, 'list', status] as const,
     queryFn: ({ pageParam }) => {
-      const query = new URLSearchParams({ ...(status ? { status } : {}), ...(pageParam ? { after: pageParam } : {}) }).toString();
-      return api<UserFeedbackList>(`/admin/user-feedback${query ? `?${query}` : ''}`);
+      const query = new URLSearchParams({ status, ...(pageParam ? { after: pageParam } : {}) }).toString();
+      return api<UserFeedbackList>(`/admin/user-feedback?${query}`);
     },
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.next,

@@ -71,6 +71,7 @@ const DRIVE_USAGE_WRITERS: Record<string, Declared> = {
   [`${FILES}#deleteEverywhere`]: { flaggedBy: [`${FILES}#deleteEverywhere`] },
   'attachments/attachments.service.ts#removeTaskInput': { flaggedBy: ['attachments/attachments.service.ts#removeTaskInput'] },
   'feishu/feishu-attachments.ts#discard': { flaggedBy: ['feishu/feishu-attachments.ts#discard'] },
+  'dingtalk/dingtalk-images.ts#discard': { flaggedBy: ['dingtalk/dingtalk-images.ts#discard'] },
   [`${SESSIONS}#assertLinkableAttachments`]: { flaggedBy: [`${SESSIONS}#createTurn`, `${SESSIONS}#interrupt`, `${SESSIONS}#resume`] },
   [`${SESSIONS}#persistLegacyArtifactAttachment`]: { flaggedBy: [`${SESSIONS}#persistLegacyArtifactAttachment`] },
   [`${SESSIONS}#readWorktreeArtifact`]: { flaggedBy: [`${SESSIONS}#readWorktreeArtifact`] },

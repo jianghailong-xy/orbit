@@ -58,6 +58,7 @@ export const DINGTALK_INFRASTRUCTURE = [
   'DingTalkClient',
   'DingTalkDirectService',
   'DingTalkGroupService',
+  'DingTalkImages',
   'DingTalkInboxService',
   'DingTalkLimiter',
   'DingTalkLinkService',
@@ -67,6 +68,8 @@ export const DINGTALK_INFRASTRUCTURE = [
   // Agent-first setup (§10), reached from the owner's HTTP routes and never from a message.
   'DingTalkSetupSessionsService',
   'DingTalkAgentSetupService',
+  // Where DingTalkImages keeps a message's pictures, as attachments of the app's ownerId.
+  'FilesService',
   // Where the module hands its own alerts in, and nothing it asks on a message's behalf.
   'PushService',
   // Where the module hears that a session settled (DingTalkFailures): it only listens.

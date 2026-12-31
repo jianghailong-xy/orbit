@@ -378,6 +378,7 @@ import {
   deliverRunFailureToCreator,
 } from '../tasks/task-failure-to-creator';
 import {
+  ACCEPTANCE_EXIT_CODE_MISSING,
   TASK_ACCEPTANCE_CLIENT_TURN_PREFIX,
   executableAcceptanceFailureReason,
 } from '../tasks/executable-acceptance-round';
@@ -8745,11 +8746,11 @@ export class RunnerApiController {
         completionPolicy: string;
         verifiesTaskId: string | null;
       } | null = null;
-      let acceptanceTaskAwaitingResult = false;
       if (taskAcceptanceTurn && current.taskId) {
         // The first read only tells us which rank-40 project row to take. If the task moves while
-        // we wait, the locked re-read below disagrees and this attempt stays unsettled for L2;
-        // taking the new project after the task would invert the canonical order.
+        // we wait, the locked re-read below disagrees and this attempt is refused whole: the runner
+        // posts the completion again, and that attempt reads the new project first. Taking the new
+        // project after the task would invert the canonical order.
         const taskProject = await tx.task.findUnique({
           where: { id: current.taskId },
           select: { projectId: true },
@@ -8784,15 +8785,43 @@ export class RunnerApiController {
           FROM "task"
           WHERE "id" = ${current.taskId}::uuid
           FOR UPDATE`;
-        acceptanceTaskAwaitingResult = rows[0] != null
-          && awaitsExecutableAcceptance(rows[0].status);
         if (rows[0] && rows[0].ownerId !== current.ownerId) {
           throw new ConflictException('acceptance task and session belong to different tenants');
         }
         if (rows[0]?.projectId === (taskProject?.projectId ?? null)) {
           lockedAcceptanceTask = rows[0] ?? null;
+        } else if (rows[0] && awaitsExecutableAcceptance(rows[0].status)) {
+          throw new ServiceUnavailableException('The task moved to another project while its check was being recorded. Send the result again.');
         }
       }
+      // Both verdicts and retries belong only to the locked declaration that queued this shell.
+      const currentCheck =
+        taskAcceptanceTurn
+        && lockedAcceptanceTask != null
+        && awaitsExecutableAcceptance(lockedAcceptanceTask.status)
+        && lockedAcceptanceTask.completionCriterion === 'EXECUTABLE'
+        && lockedAcceptanceTask.acceptanceCommand != null
+        && lockedAcceptanceTask.acceptanceExpectedExitCode != null
+        && lockedAcceptanceTask.acceptanceExpectedExitCode === queuedAcceptanceExpectedExitCode
+        && completedTurn?.content === lockedAcceptanceTask.acceptanceCommand
+          ? { ...lockedAcceptanceTask, acceptanceCommand: lockedAcceptanceTask.acceptanceCommand,
+              acceptanceExpectedExitCode: lockedAcceptanceTask.acceptanceExpectedExitCode }
+          : null;
+      // The declaration was edited while its check ran, so the result, however the check ended, answers a question the
+      // task no longer asks: it is discarded, decides nothing and fails nobody. Its round is still recorded.
+      const checkDiscarded = lockedAcceptanceTask != null
+        && awaitsExecutableAcceptance(lockedAcceptanceTask.status)
+        && !currentCheck;
+      // The check that is owed instead: the declaration as it is now, queued below as an answered message's is. None
+      // when the edit left no command to run (the command removed, another criterion): the session rests, and the task
+      // is settled by the criterion it has now.
+      const rerunCheck = checkDiscarded
+        && lockedAcceptanceTask?.completionCriterion === 'EXECUTABLE'
+        && lockedAcceptanceTask.acceptanceCommand != null
+        && lockedAcceptanceTask.acceptanceExpectedExitCode != null
+          ? { taskId: lockedAcceptanceTask.id, command: lockedAcceptanceTask.acceptanceCommand,
+              expectedExitCode: lockedAcceptanceTask.acceptanceExpectedExitCode }
+          : null;
       // A `withdraw` turn's completion answers a person waiting on DELETE /sessions/:id/turns/:turnId
       // (TURN_COMPLETE_STEER_WITHDRAW). Like a steer's, it changes nothing about the session: the
       // steer it names goes only if the engine dropped it, and the outcome is written back onto the
@@ -9033,7 +9062,7 @@ export class RunnerApiController {
       // it's what the list must show. The session stays resumable, so retrying is still one
       // message away. A task-bound session additionally reclaims its task as FAILED (it
       // would otherwise sit IN_PROGRESS with nothing watching).
-      let failSession = dto.status === RunStatus.FAILED && !regionStopped && !environmentEnd;
+      let failSession = dto.status === RunStatus.FAILED && !regionStopped && !environmentEnd && !checkDiscarded;
       let settledWork = false;
       // A reserved L0 turn that cannot produce a comparison is unsettled, not a guessed task
       // failure. An ordinary failed model/shell turn retains the existing FAILED behaviour.
@@ -9326,45 +9355,16 @@ export class RunnerApiController {
       const finishedAt = new Date();
       let checkRetryAt: Date | null = null;
       let checkNeedsAction = false;
-      // Both verdicts and retries belong only to the locked declaration that queued this shell.
-      const currentCheck =
-        taskAcceptanceTurn
-        && lockedAcceptanceTask != null
-        && awaitsExecutableAcceptance(lockedAcceptanceTask.status)
-        && lockedAcceptanceTask.completionCriterion === 'EXECUTABLE'
-        && lockedAcceptanceTask.acceptanceCommand != null
-        && lockedAcceptanceTask.acceptanceExpectedExitCode != null
-        && lockedAcceptanceTask.acceptanceExpectedExitCode === queuedAcceptanceExpectedExitCode
-        && completedTurn?.content === lockedAcceptanceTask.acceptanceCommand
-          ? { ...lockedAcceptanceTask, acceptanceCommand: lockedAcceptanceTask.acceptanceCommand,
-              acceptanceExpectedExitCode: lockedAcceptanceTask.acceptanceExpectedExitCode }
-          : null;
-      // An environment end of a declaration edited while it ran is not retried: its command is gone. Nothing else
-      // would queue the current one, so it blocks the task as an exhausted retry does, and "Run check again" runs
-      // the declaration as it is now.
-      const checkTask = currentCheck ?? (
-        taskAcceptanceTurn
-        && environmentEnd
-        && lockedAcceptanceTask != null
-        && awaitsExecutableAcceptance(lockedAcceptanceTask.status)
-        && lockedAcceptanceTask.completionCriterion === 'EXECUTABLE'
-        && lockedAcceptanceTask.acceptanceCommand != null
-        && lockedAcceptanceTask.acceptanceExpectedExitCode != null
-          ? lockedAcceptanceTask
-          : null);
-      if (checkTask) {
-        await clearUnavailableCheck(tx, checkTask.id);
-        if (environmentEnd) {
-          checkRetryAt = currentCheck ? acceptanceRetryAt(endReason, completedTurn!.clientTurnId, finishedAt) : null;
-          if (!checkRetryAt) {
-            checkNeedsAction = true;
-            const why = await openUnavailableCheck(tx, checkTask, sessionId, dto.turnId, endReason);
-            // The command that could not run and the code it was queued to expect.
-            await postExecutableAcceptanceUnavailableComment(
-              tx, checkTask.id, completedTurn?.content ?? checkTask.acceptanceCommand!,
-              queuedAcceptanceExpectedExitCode!, why, true,
-            );
-          }
+      const checkTaskId = currentCheck?.id ?? rerunCheck?.taskId;
+      if (checkTaskId) await clearUnavailableCheck(tx, checkTaskId);
+      if (currentCheck && environmentEnd) {
+        checkRetryAt = acceptanceRetryAt(endReason, completedTurn!.clientTurnId, finishedAt);
+        if (!checkRetryAt) {
+          checkNeedsAction = true;
+          const why = await openUnavailableCheck(tx, currentCheck, sessionId, dto.turnId, endReason);
+          await postExecutableAcceptanceUnavailableComment(
+            tx, currentCheck.id, currentCheck.acceptanceCommand, currentCheck.acceptanceExpectedExitCode, why, true,
+          );
         }
       }
       // A legacy runner supplies only a code. Never infer a reason from its numeric value.
@@ -9417,33 +9417,29 @@ export class RunnerApiController {
           }
         }
       }
-      // A reserved turn whose result cannot be compared is a transport failure, not a criterion
+      // A result of the current declaration that cannot be compared is a transport failure, not a criterion
       // input. End the Session, but leave the Task in its existing pending state: nothing was
-      // compared, so nothing may be concluded. This is an older runner omitting the field, a turn
-      // that never produced one, or a declaration edited while its old command was still running.
+      // compared, so nothing may be concluded. This is an older runner omitting the exit code, or a
+      // turn that never produced one.
       // Persist the human-facing signal in this same first-ACK transaction so the failure can
       // never become a silent OPEN task.
-      if (taskAcceptanceTurn && acceptanceTaskAwaitingResult && !acceptanceTaskChanged && !environmentEnd) {
+      if (currentCheck && !acceptanceTaskChanged && !environmentEnd) {
         failSession = true;
-        acceptanceFailureReason = dto.status === RunStatus.FAILED
-          ? (dto.result || 'acceptance command did not return a comparable result')
-          : 'acceptance command result no longer matches the current declaration';
-        const unavailableCommand = completedTurn?.content ?? lockedAcceptanceTask?.acceptanceCommand ?? '(unknown command)';
-        const unavailableExpected = lockedAcceptanceTask?.acceptanceExpectedExitCode
-          ?? queuedAcceptanceExpectedExitCode
-          ?? 0;
+        acceptanceFailureReason = dto.status === RunStatus.SUCCEEDED
+          ? ACCEPTANCE_EXIT_CODE_MISSING
+          : (dto.result || 'acceptance command did not return a comparable result');
         acceptanceUnavailable = {
           turnId: dto.turnId,
           runSessionId: sessionId,
-          command: unavailableCommand,
-          expectedExitCode: unavailableExpected,
+          command: currentCheck.acceptanceCommand,
+          expectedExitCode: currentCheck.acceptanceExpectedExitCode,
           reason: acceptanceFailureReason,
         };
         await postExecutableAcceptanceUnavailableComment(
           tx,
-          current.taskId!,
-          unavailableCommand,
-          unavailableExpected,
+          currentCheck.id,
+          currentCheck.acceptanceCommand,
+          currentCheck.acceptanceExpectedExitCode,
           acceptanceFailureReason,
         );
       }
@@ -9481,6 +9477,7 @@ export class RunnerApiController {
         kind: completedTurn?.kind,
         status: dto.status,
         environmentEnd,
+        checkDiscarded,
         regionStopped,
         swallowed,
         unanswered,
@@ -9500,7 +9497,7 @@ export class RunnerApiController {
         decided: acceptanceFailed
           ? 'CHECK_MISMATCH'
           : acceptanceUnavailable
-            ? (dto.status === RunStatus.FAILED ? 'CHECK_INTERRUPTED' : UNCLASSIFIED_FAILURE)
+            ? (dto.status === RunStatus.SUCCEEDED ? 'RUNNER_TOO_OLD' : 'CHECK_INTERRUPTED')
             : swallowed ? 'NO_ANSWER' : null,
         otherwise: failureText === NO_FAILURE_REASON ? 'REASON_MISSING' : null,
       };
@@ -9569,7 +9566,7 @@ export class RunnerApiController {
       // The round is queued when that wait ends instead: by the completion of the turn the wait
       // wakes, or, for a job that ends without waking anyone, by the ingest that saw it end
       // (`queueAcceptanceAfterLastWait`). Read last, so a completion of any other task pays nothing.
-      if (
+      const messageCheck =
         completedMessageTurn != null
         && completedTask != null
         && awaitsExecutableAcceptance(completedTask.status)
@@ -9581,11 +9578,24 @@ export class RunnerApiController {
           runningBgJobs: current.runningBgJobs,
           retryAt: retryArmAt ?? current.retryAt,
         }))
-      ) {
-        const clientTurnId = taskAcceptanceClientTurnId(
-          completedMessageTurn.id,
-          completedTask.acceptanceExpectedExitCode,
-        );
+          ? { command: completedTask.acceptanceCommand, expectedExitCode: completedTask.acceptanceExpectedExitCode }
+          : null;
+      // And the check a discarded one owes (`rerunCheck`), keyed by the turn it replaces: one check for each result
+      // discarded, so only another edit can queue another. Not when a message or another check already waits behind it:
+      // the message's own completion queues the current check, and the other check is compared, or discarded, itself.
+      const owedCheck = messageCheck ?? (
+        rerunCheck && completedTurn && (await tx.conversationTurn.findFirst({
+          where: {
+            sessionId,
+            seq: { gt: completedTurn.seq },
+            OR: [{ kind: 'message' }, { clientTurnId: { startsWith: TASK_ACCEPTANCE_CLIENT_TURN_PREFIX } }],
+          },
+          select: { id: true },
+        })) == null
+          ? rerunCheck
+          : null);
+      if (owedCheck) {
+        const clientTurnId = taskAcceptanceClientTurnId(completedTurn!.id, owedCheck.expectedExitCode);
         const queued = await tx.conversationTurn.findUnique({
           where: { sessionId_clientTurnId: { sessionId, clientTurnId } },
           select: { id: true },
@@ -9607,7 +9617,7 @@ export class RunnerApiController {
               seq: Number(last?.seq ?? 0) + 1,
               clientTurnId,
               kind: 'shell',
-              content: completedTask.acceptanceCommand,
+              content: owedCheck.command,
               status: 'PENDING',
             },
           });
@@ -9808,7 +9818,7 @@ export class RunnerApiController {
           ...(regionStopped && !failSession ? { error: dto.error || dto.result || null } : {}),
           // The outcome just written on the turn, copied for list rows (design §4.2), with whether the turn was a check
           // that could not run. A turn with none leaves the last one that had one.
-          ...(turnOutcome ? { checkUnavailable: environmentEnd } : {}),
+          ...(turnOutcome ? { checkUnavailable: environmentEnd && !checkDiscarded } : {}),
           ...(turnOutcome ? { lastTurnOutcome: turnOutcome } : {}),
           // Live worktree state for the composer's status bar, refreshed each turn (the
           // runner reports the worktree's uncommitted diff and the exact healed base used to
@@ -9876,7 +9886,7 @@ export class RunnerApiController {
               ...(acknowledgedCoordinatorContextKey
                 ? { coordinatorContextAckKey: acknowledgedCoordinatorContextKey }
                 : {}),
-              ...(turnOutcome ? { checkUnavailable: environmentEnd } : {}),
+              ...(turnOutcome ? { checkUnavailable: environmentEnd && !checkDiscarded } : {}),
               ...(turnOutcome ? { lastTurnOutcome: turnOutcome } : {}),
               // A failure's code rides with its copy, as on the park (migration 2324).
               ...(turnOutcome === 'FAILED' ? { failureCode: failureCodeOf(failureBody, failureDecision) } : {}),

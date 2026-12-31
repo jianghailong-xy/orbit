@@ -2661,6 +2661,12 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
   'GET /auth/methods':
     'which sign-in methods the deployment offers; reads the one sign-in setting, nobody\'s object — '
     + 'sign-in-providers.service.ts:80',
+  'POST /accounts/invites/view':
+    'the 256-bit token of an invitation\'s link is the credential, found by its hash; it reads that one invitation\'s '
+    + 'team name, inviter\'s name, role and end, with the invited address mostly hidden — accounts.service.ts:303',
+  'POST /accounts/join/view':
+    'the 256-bit token of a team\'s link is the credential, found by its hash; it reads that one team\'s name and the '
+    + 'name of who made the link — accounts/team-join.service.ts:93',
   'GET /auth/setup-status':
     'whether any user exists yet (a count) — auth.service.ts:52',
   'POST /auth/bootstrap':

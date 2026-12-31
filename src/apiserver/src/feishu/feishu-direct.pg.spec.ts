@@ -19,7 +19,8 @@
  *   (7) a refusal before the session is written (the default workspace has no runner) is answered with the reason and
  *       opens no session;
  *   (8) `help`, `status` (the session waiting on an approval, with Open in Orbit), a reply to a message no session
- *       owns, and a sticker each get their answer and write nothing;
+ *       owns, and a sticker each get their answer and write nothing; so do `/help`, also as a reply in a session's chain,
+ *       and `/status`, while a bare `help` in such a reply is a turn;
  *   (9) PATCH /api/integrations/feishu sets and clears the default workspace, and refuses another account's as one
  *       that does not exist;
  *  (10) an image alone opens a session with the image as its first message; the same event handled again keeps one file;
@@ -377,6 +378,10 @@ test('Feishu: the owner replies to a session and starts one from their direct me
     const help = await dm({ text: 'help' });
     assert.match(textsTo(help.messageId)[0]!, /^What you can send here:/);
 
+    assert.deepEqual(textsTo((await dm({ text: '/Help' })).messageId), textsTo(help.messageId));
+    assert.deepEqual(textsTo((await dm({ text: '/help' }, { root: started!.messageId })).messageId), textsTo(help.messageId), 'also as a reply');
+    assert.equal(repliesTo((await dm({ text: '/status' })).messageId).length, 1);
+
     const status = await dm({ text: 'Status' });
     const [answer] = repliesTo(status.messageId);
     const statusCard = contentOf(answer!) as { header: { title: { content: string } }; body: { elements: Array<Record<string, any>> } };
@@ -394,6 +399,35 @@ test('Feishu: the owner replies to a session and starts one from their direct me
     assert.deepEqual(textsTo(sticker.messageId), [UNSUPPORTED]);
 
     assert.deepEqual(await counts(), before, 'nothing was written');
+
+    await dm({ text: 'help' }, { root: started!.messageId }, { answered: false });
+    assert.equal(await db.conversationTurn.count(), before[1]! + 1, 'the bare word in a reply is for the session');
+  });
+
+  await t.test('(8b) /switch <link> makes its message the session\'s: a reply to it or to the answer is a turn there', async () => {
+    const target = await parked(`switch to me ${RUN}`, RunStatus.RUNNING);
+    const sessionsBefore = await db.session.count({ where: { ownerId } });
+    const threadsBefore = await db.feishuThread.count();
+    const link = (id: string) => `https://orbit.example/sessions/${uuidToBase62(id)}`;
+    const usage = await dm({ text: '/switch' });
+    assert.deepEqual(textsTo(usage.messageId), ["Nothing was switched. Write the session's link after /switch. You can copy it from the session's page."]);
+    const unknown = await dm({ text: `/switch ${link(randomUUID())}` });
+    assert.deepEqual(textsTo(unknown.messageId), ["Nothing was switched: I can't find the session this link is for."]);
+    const asReply = await dm({ text: `/switch ${link(target.id)}` }, { root: `om_unknown_${RUN}` });
+    assert.deepEqual(textsTo(asReply.messageId), ['Nothing was switched. Send /switch as a new message, not as a reply.']);
+    assert.equal(await db.feishuThread.count(), threadsBefore, 'no chain');
+
+    const asked = await dm({ text: `/switch ${link(target.id)}` });
+    assert.deepEqual(textsTo(asked.messageId), [`${target.title}\n\nReply to this message to continue this session. A new message that isn't a reply still starts a new one.`]);
+    assert.equal((await feishuActivity()).at(-1)!.type, 'feishu.session.switched');
+    const receipt = repliesTo(asked.messageId)[0]!.answeredWith!;
+    for (const root of [asked.messageId, receipt]) {
+      const reply = await dm({ text: `Go on from ${root}` }, { root }, { answered: false });
+      assert.deepEqual(textsTo(reply.messageId), []);
+      const turn = await db.conversationTurn.findFirstOrThrow({ where: { clientTurnId: feishuTurnKey(X.appId, reply.eventId) } });
+      assert.equal(turn.sessionId, target.id);
+    }
+    assert.equal(await db.session.count({ where: { ownerId } }), sessionsBefore, 'no session was started');
   });
 
   await t.test('(9) the settings page sets and clears the default workspace; another account\'s is refused as not there', async () => {

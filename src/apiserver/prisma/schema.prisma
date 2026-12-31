@@ -316,6 +316,9 @@ model User {
   feishuMembers           FeishuMember[] // this user's Feishu identity in each team's app (2370)
   accountInvitesSent      AccountInvite[] @relation("AccountInviteInvitedBy") // the team invitations this user sent (2356)
   accountInvitesAccepted  AccountInvite[] @relation("AccountInviteAcceptedBy") // and those they accepted
+  joinLinksMade           AccountJoinLink[] @relation("AccountJoinLinkCreatedBy")
+  joinRequests            AccountJoinRequest[] @relation("AccountJoinRequestUser")
+  joinRequestsDecided     AccountJoinRequest[] @relation("AccountJoinRequestDecidedBy")
   createdSessions  Session[]         @relation("SessionCreator")
   // The work this person asked for, and what they answer for (docs/team-design.md §5, migration 2360).
   requestedSessions   Session[]  @relation("SessionRequestedBy")
@@ -533,6 +536,9 @@ model EmailOutbox {
   /// The team invitation an ACCOUNT_INVITE is for (2356).
   inviteId          String?   @map("invite_id") @db.Uuid
   invite            AccountInvite? @relation(fields: [inviteId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  /// The request to join a team whose answer a JOIN_ANSWER brings (2540).
+  joinRequestId     String?             @map("join_request_id") @db.Uuid
+  joinRequest       AccountJoinRequest? @relation(fields: [joinRequestId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   /// The session a SESSION_INVITE is for (0618).
   sessionId         String?   @map("session_id") @db.Uuid
   session           Session?  @relation(fields: [sessionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
@@ -556,6 +562,7 @@ model EmailOutbox {
 
   @@index([sessionId], map: "email_outbox_session_id_idx")
   @@index([inviteId], map: "email_outbox_invite_id_idx")
+  @@index([joinRequestId], map: "email_outbox_join_request_id_idx")
   @@map("email_outbox")
 }
 
@@ -662,6 +669,8 @@ model Account {
 
   members         AccountMember[]
   invites         AccountInvite[]
+  joinLinks       AccountJoinLink[]
+  joinRequests    AccountJoinRequest[]
   workMoveRequests WorkMoveRequest[]
   patDeviceLogins PatDeviceLogin[] // the `orbit login` requests approved in this account (2357)
   // The user a PERSONAL account is; null for a TEAM account. The two ids are the same, so this is no foreign key in the
@@ -861,6 +870,54 @@ model AccountInvite {
   @@index([invitedById, createdAt])
   @@index([acceptedById])
   @@map("account_invite")
+}
+
+/// A team's link for a group chat (docs/team-onboarding-design.md §4, migration 2540). It lets nobody in: whoever holds
+/// it may ask. One not revoked per team (`account_join_link_live_key`, in the migration only), and it works while its
+/// maker is an owner or admin, since its page names them as who invited.
+model AccountJoinLink {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  accountId   String    @map("account_id") @db.Uuid
+  account     Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  // sha256 of the token in the link, and the token itself, encrypted (provider-crypto): the link is shown again.
+  tokenHash   String    @unique @map("token_hash")
+  tokenEnc    String    @map("token_enc")
+  createdById String?   @map("created_by_id") @db.Uuid
+  createdBy   User?     @relation("AccountJoinLinkCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  requests AccountJoinRequest[]
+
+  @@index([accountId])
+  @@index([createdById])
+  @@map("account_join_link")
+}
+
+/// Somebody who opened a team's link and asked to join (migration 2540): in only once an owner or admin says so. One
+/// PENDING per person and team (`account_join_request_pending_key`, in the migration only).
+model AccountJoinRequest {
+  id          String          @id @default(uuid(7)) @db.Uuid
+  accountId   String          @map("account_id") @db.Uuid
+  account     Account         @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  linkId      String          @map("link_id") @db.Uuid
+  link        AccountJoinLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+  userId      String          @map("user_id") @db.Uuid
+  user        User            @relation("AccountJoinRequestUser", fields: [userId], references: [id], onDelete: Cascade)
+  /// PENDING, APPROVED, DECLINED or WITHDRAWN (`account_join_request_state_chk`).
+  state       String          @default("PENDING")
+  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  decidedAt   DateTime?       @map("decided_at") @db.Timestamptz(3)
+  decidedById String?         @map("decided_by_id") @db.Uuid
+  decidedBy   User?           @relation("AccountJoinRequestDecidedBy", fields: [decidedById], references: [id], onDelete: SetNull)
+
+  emails EmailOutbox[]
+
+  @@index([accountId, state])
+  @@index([linkId, createdAt])
+  @@index([userId, createdAt])
+  @@index([decidedById])
+  @@map("account_join_request")
 }
 
 /// The Google account an Orbit account signs in with (docs/google-sign-in-design.md §5.1, migration
@@ -11365,6 +11422,8 @@ model DingTalkApp {
   /// The account's switches (migration 2453): alerts to the owner in DingTalk, and with them Allow once / Deny on a card.
   alertsInDingTalk    Boolean @default(false) @map("alerts_in_dingtalk")
   approvalsInDingTalk Boolean @default(false) @map("approvals_in_dingtalk")
+  /// "Show Orbit in DingTalk" (migration 2493): off, nothing the bot sends links to Orbit but the link that connects a group.
+  showOrbit           Boolean @default(true) @map("show_orbit")
   /// Where a direct message starts a session; null is the account's only workspace, when it has one.
   defaultWorkspaceId String?    @map("default_workspace_id") @db.Uuid
   defaultWorkspace   Workspace? @relation(fields: [defaultWorkspaceId], references: [id], onDelete: SetNull, map: "dingtalk_app_default_workspace_id_fkey")
