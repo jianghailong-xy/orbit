@@ -42,7 +42,7 @@ class TeamInviteCopyParityTest {
 
     private fun repoFile(relative: String): Path {
         var dir = Paths.get("").toAbsolutePath()
-        repeat(12) {
+        for (_i in 0 until 12) {
             val candidate = dir.resolve(relative)
             if (Files.isRegularFile(candidate)) return candidate
             dir = dir.parent ?: break
