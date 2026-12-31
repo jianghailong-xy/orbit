@@ -12,6 +12,7 @@ vi.mock('../../api', async (importOriginal) => ({
 }));
 const { api, ApiError } = await import('../../api');
 const { BillingSettingsPage } = await import('./BillingPage');
+const { noBalanceYet } = await import('./billing');
 
 /** Each state of docs/mocks/account-billing that can be, as the server answers it. The capture draws the same ones. */
 const STATES = states as unknown as Record<keyof typeof states, { view: AccountBillingView; entries: BillingEntryView[] }>;
@@ -82,22 +83,64 @@ describe('Settings → Billing', () => {
     expect(controls()).toEqual(['/settings/sandboxes']);
   });
 
-  it('Free has no balance, and its period is the month', async () => {
+  it('Free without a balance: a zero, what it would pay for, and the history', async () => {
     await draw('free');
-    expect(sections()).toEqual(['Core-hours']);
-    expect(text()).toContain('Free10 core-hours a month for cloud sandboxes and apps, with no extra usage.');
+    expect(sections()).toEqual(['Balance', 'Core-hours', 'History']);
+    expect(text()).toContain('Free10 core-hours a month for cloud sandboxes and apps. The balance pays for more.');
+    expect(section('Balance')).toBe("Balance$0.00It pays for sandboxes and apps once the month's included core-hours are used, at $0.04 a core-hour."
+      + 'An administrator of this Orbit server can add to the balance.');
+    expect(section('History')).toContain('Nothing has changed the balance yet.');
     expect(section('Core-hours')).toContain('Jan 1 to Feb 1 (UTC)');
     expect(section('Core-hours')).toContain('7.4 of 10 core-hours used');
-    expect(asked()).not.toContain('/account/billing/entries');
   });
 
-  it('a balance left after Pro ended stays in sight, with its history', async () => {
-    view = { ...STATES.free.view, money: { currency: 'CNY', planPrice: null, coreHourPrice: null, extraCost: 0, available: 12.5, spendCap: 5 } };
+  it('an account without a currency sees the zero in the one the homepage shows on that domain', async () => {
+    const { default: homePage } = await import('../HomePage.tsx?raw');
+    expect(homePage).toContain("window.location.hostname === 'orbitd.work' ? 'CNY' : 'USD'");
+    expect(noBalanceYet('orbitd.work')).toMatchObject({ currency: 'CNY', coreHourPrice: 0.2, available: 0 });
+    for (const host of ['orbitd.io', 'orbit.example.com', 'localhost']) expect(noBalanceYet(host)).toMatchObject({ currency: 'USD', coreHourPrice: 0.04, available: 0 });
+    expect(noBalanceYet()).toEqual(noBalanceYet(window.location.hostname));
+  });
+
+  it('Free with a balance, before any of it is used', async () => {
+    await draw('freeBalance');
+    expect(section('Balance')).toBe("Balance$5.00All of it is for extra usage, about 125 core-hoursIt pays for sandboxes and apps once the month's included core-hours are used, at $0.04 a core-hour."
+      + 'An administrator of this Orbit server can add to the balance.'
+      + 'Cap on extra usageNone. Extra usage stops when its money runs out. An administrator of this Orbit server sets it.');
+    expect(section('Core-hours')).toContain('7.4 of 10 core-hours used');
+    expect(history()).toEqual([['Jan 12', 'Free amount addedWelcome amount', '+$5.00']]);
+  });
+
+  it('Free with extra usage charged to its balance', async () => {
+    await draw('freeExtra');
+    expect(figure()).toBe('$4.04');
+    expect(section('Core-hours')).toContain('34 core-hours used10 included in Free24 extra at $0.04 each: $0.96');
+    expect(section('Core-hours')).not.toContain('not charged');
+    expect(history().map(([, , amount]) => amount)).toEqual(['−$0.64', '−$0.32', '+$5.00']);
+  });
+
+  it('what was used before there was a balance has no cost and is not owed', async () => {
+    await draw('freeOver');
+    expect(figure()).toBe('$0.00');
+    expect(section('Core-hours')).toContain('41.3 core-hours used10 included in Free31.3 beyond that, not charged');
+    expect(section('Core-hours')).not.toMatch(/[$¥]|extra/);
+    await clear();
+    await draw('freeEarlier');
+    expect(figure()).toBe('¥16.00');
+    expect(section('Core-hours')).toContain('61.3 core-hours used10 included in Free31.3 beyond that, not charged20 extra at ¥0.20 each: ¥4.00');
+  });
+
+  it('Free with nothing left', async () => {
+    await draw('freeEmpty');
+    expect(notice()).toBe('No money left for extra usage. 1 sandbox is waiting.An administrator of this Orbit server can add to the balance. Included core-hours come back on Feb 1.');
+    expect(section('Balance')).toContain('Nothing is left for extra usage');
+  });
+
+  it('a balance of a team without a plan is only kept', async () => {
+    view = { ...STATES.teamEnded.view, money: { ...STATES.teamEnded.view.money!, currency: 'CNY', available: 12.5 } };
     pages = { '': { entries: [], nextBefore: null } };
-    await drawIn(OWN, [OWN], <BillingSettingsPage />);
-    expect(sections()).toEqual(['Balance', 'Core-hours', 'History']);
+    await drawIn(acme('OWNER'), [OWN, acme('OWNER')], <BillingSettingsPage />);
     expect(section('Balance')).toBe('Balance¥12.50Extra usage needs a paid plan. The balance stays.');
-    expect(section('History')).toContain('Nothing has changed the balance yet.');
   });
 
   it('a team, as an owner sees it', async () => {
@@ -196,6 +239,6 @@ describe('Settings → Billing', () => {
     expect(text()).toContain("Couldn't load billingThe server is away");
     refusal = null;
     await press(button('Try again'));
-    expect(sections()).toEqual(['Core-hours']);
+    expect(sections()).toEqual(['Balance', 'Core-hours', 'History']);
   });
 });
