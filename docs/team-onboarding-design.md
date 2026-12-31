@@ -97,7 +97,7 @@ They take over `/join` when they can draw it; until then it opens in the browser
 
 Web first, then iPhone, Android and Mac with the same pages: full screen on phones, the main window on the Mac.
 
-## 8. Questions for the owner
+## 8. The owner's decisions (2026-12-31)
 
-1. **Must every person who comes by the link be let in by hand?** Recommended: yes, with no switch to turn it off.
-2. **May a MEMBER invite?** Recommended: not now. Owners and admins only, as today.
+1. **Everybody who comes by the link is let in by hand.** There is no setting that turns this off.
+2. **A MEMBER cannot invite for now.** Owners and admins only, as today.
