@@ -805,7 +805,7 @@ describe('machine checks (guide-in-ask board 02 ③)', () => {
   });
 
   it('what was collected is read first: each check opens in full, and nothing is sent until Send to the assistant', async () => {
-    ask(PROPOSED, 'answered', [check('collected')]);
+    ask(PROPOSED, 'answered', [check('collected', { collectedAt: new Date(2026, 10, 26, 2, 25).toISOString() })]);
     doors = (url, init) => {
       if (url !== '/api/help/ask/s-ask/checks/c-1/send' || init?.method !== 'POST') return null;
       ask([...PROPOSED, said('user', 'Here are the checks build-box collected. What do they show?')], 'working', [check('sent')]);
@@ -814,7 +814,7 @@ describe('machine checks (guide-in-ask board 02 ③)', () => {
     await mount('/', { askSession: 's-ask' });
     expect(card()).toBeNull();
     const collected = pane().querySelector<HTMLElement>('[data-guide-check-state="collected"]')!;
-    expect(collected.querySelector('.guide-check-heading')!.textContent).toMatch(/^Collected from build-box · /u);
+    expect(collected.querySelector('.guide-check-heading')!.textContent).toBe('Collected from build-box · 2:25 AM');
     const rows = [...collected.querySelectorAll<HTMLElement>('.guide-check-result')];
     expect(rows.map((row) => [row.querySelector('.guide-card-title')!.textContent, row.querySelector('.guide-card-note')!.textContent])).toEqual([
       ['Runner log · 2 lines', 'spawn claude: exit 1 · cannot write [path]/.claude/settings.json: read-only file system'],
@@ -879,7 +879,7 @@ describe('action cards (guide-in-ask board 02 ①)', () => {
         return [200, { id: 'u1', email: 'ada@example.com', name: 'Ada', createdAt: '', role: 'MEMBER', preferences: JSON.parse(String(init.body)) }];
       }
       if (url !== `/api/help/ask/s-ask/actions/${action.id}/${what}` || init?.method !== 'POST') return null;
-      conversation = { ...conversation, actions: [{ ...action, state, decidedAt: '2026-11-26T14:06:00.000Z' }] };
+      conversation = { ...conversation, actions: [{ ...action, state, decidedAt: new Date(2026, 10, 26, 14, 6).toISOString() }] };
       return [200, conversation];
     };
   };
@@ -899,7 +899,7 @@ describe('action cards (guide-in-ask board 02 ①)', () => {
     expect(card()!.dataset.guideActionState).toBe('approved');
     expect(card()!.querySelector('.guide-card-head')!.textContent).toBe('✓ Changed');
     expect(card()!.querySelector('.guide-card-title')!.textContent).toBe('Model routing Off');
-    expect(card()!.textContent).toContain('Approved by you');
+    expect(card()!.textContent).toContain('Approved by you · 2:06 PM');
     expect(card()!.querySelector('a')!.textContent).toBe('Open in Settings');
     expect(button('Approve')).toBeUndefined();
 

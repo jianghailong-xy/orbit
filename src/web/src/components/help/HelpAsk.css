@@ -262,10 +262,13 @@
 .guide-check-item + .guide-check-item, .guide-check-result + .guide-check-result { border-top: 1px solid var(--border-subtle); }
 .guide-check-item input { margin-top: 3px; accent-color: var(--brand); }
 .guide-check { display: flex; flex-direction: column; gap: 8px; }
-.guide-check-heading { color: var(--text-3); font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; }
+.guide-check-heading { color: var(--text-3); font-size: 11px; letter-spacing: 0.04em; }
 .guide-check-results { gap: 0; padding: 2px 12px; }
 .guide-check-result { padding: 6px 0; }
 .guide-check-result-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+/* The words give way to View, never the other way round: a button that shrinks breaks 查看 in two. */
+.guide-check-result-head > span { min-width: 0; overflow-wrap: anywhere; }
+.guide-check-result-head > button { flex-shrink: 0; white-space: nowrap; }
 .guide-check-lines {
   max-height: 260px;
   margin: 6px 0 0;
