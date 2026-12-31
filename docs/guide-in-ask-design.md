@@ -609,24 +609,22 @@ how far it is and change the status, and the sender hears of it in their assista
   because the token is in the transcript. Attaching the report again gives a new one. Agents may add 20 updates a day to a report.
 - **No confirmation card** (owner, 2026-12-30): the update is sent at once. That the agent writes only when asked, and no
   names, code or internal links, is an instruction to it and not enforced.
-- **Asked in words** (owner, 2026-12-31). "How is the 409 I reported going?" gets an answer in any of the person's
-  conversations; until now the model knew only which cards of the same conversation were sent.
-  - *What it is given:* `HelpAskFeedbacks.reported` reads the asker's own sent reports, by who sent them and not by the
-    account they ask in, and the context prompt carries them in `<orbit_feedback_reports>`. The ten with the latest
-    activity (sent or updated), each with its kind, title, the first 400 characters of the report, when it was sent, its
-    status, and its three newest updates: note, status, time. With them, how many reports there are in all.
-  - *What it is not given:* who wrote an update, whether an agent did, the sessions or task made from the report, and the
-    admins' side of it. An update written for the sender is the only account of the work.
-  - *How it answers:* from the status and the newest update, with when it was written. The block is newer than anything
-    said earlier in the conversation. With no update it says the admins have it and have not answered yet; it guesses no
-    cause, promises no date, and does not take "planned" for "being worked on". A report not in the block is said not to
-    be found. When it cannot tell which report is meant, it names the ones that fit and asks.
-  - *Links:* it links the conversation the report was sent from (`orbit:/help/questions/<id>`), where the card has every update.
-  - *The same problem again:* it says where the report stands instead of collecting another one, and offers a card only
-    when the person wants to add something new or a resolved problem is back.
-  - *Notes are data:* an update's text and a report's text are quoted as JSON and said not to be instructions.
+- **Asked in words** (owner, 2026-12-31; `HelpAskFeedbacks.reported`). "How is the 409 I reported going?" gets an answer in
+  any of the person's conversations; until then the model knew only which cards of the same conversation were sent.
+  - *What it is given,* in `<orbit_feedback_reports>`: the ten of the person's own reports with the latest activity (sent or
+    updated) and how many there are in all. Each has its kind, title, first 400 characters, link, when it was sent, status,
+    and three newest updates (note, status, time): the newest is often only a follow-up to the one before. The reports
+    are chosen by who sent them and not by the account they ask in. With none, the block says so.
+  - *What it is not given:* who wrote an update, whether an agent did, and the sessions or task made from the report.
+  - *How it answers,* said in the block itself, so that a question without `<orbit_actions>` has it too: from the status and
+    the updates, with when they were written and a link to the conversation the report was sent from, whose card has
+    them all. With no update it says that nobody has answered yet. It guesses no cause or date, and "planned" is not
+    "being worked on". When it cannot tell which report is meant, it asks.
+  - *The same problem again* (`proposalRules`): it says where the report stands and offers no second card, unless there is
+    something new, a resolved problem is back, or the person still wants to send one.
   - *Reading:* an answer does not mark an update as read; only the card on screen does.
-  - An access token's question gets the block too: the same token already reads these cards by `GET /help/ask/:id`.
+  - *A token or an acting session* that asks gets the block too: both already read these cards by `GET /help/ask/:id`.
+  - *A deleted update* leaves the block, but an earlier answer that quoted it stays in its conversation. Accepted.
 - **Not in this version:** the sender answering an update, phone notifications and email, and the native apps, which have
   no assistant.
 
@@ -653,7 +651,8 @@ report to an admin, a GitHub copy, native clients (they have no Ask).
 
 **What proves it.** A pg spec (`help-ask-feedback.pg.spec.ts`): two presses at once keep one report and make no task;
 every admin reads and answers it, and a member, a token and an acting session are refused; an image from outside the
-Ask is refused, and one outside the report is not served; a session is recorded once, moves a New report to Planned and leads back to
+Ask is refused, and one outside the report is not served; an answer is made from the asker's own reports, in a team too, without
+who wrote an update; a session is recorded once, moves a New report to Planned and leads back to
 its report; the report reaches the agent of an admin and nobody else's; both limits refuse; a report cannot leave its fence; a pasted key is removed. Unit tests: a broken or cut-off proposal. Web tests: the card's states. Test-set conversations (§4.1): a
 vague bug is asked about, a complete one gets its card at once, a report holds nothing the person or the account did
 not say, and a how-to question gets no card.

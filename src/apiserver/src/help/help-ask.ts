@@ -391,12 +391,13 @@ export class HelpAsk {
         .articles.map((meta) => this.library.article(meta.slug, admin, language))
         .filter((a): a is NonNullable<typeof a> => a !== null);
       const ask = { ownerId: viewerFrom(account).ownerId, requestedById: ownerId };
-      const [machines, sessions, tasks, quota, checks] = await Promise.all([
+      const [machines, sessions, tasks, quota, checks, feedback] = await Promise.all([
         readMachines(this.prisma, ask),
         readSessions(this.prisma, account),
         readTasks(this.prisma, account),
         readQuota(this.prisma, ask),
         this.probes?.sent(id) ?? [],
+        this.feedback?.reported(ownerId),
       ]);
       // The question being answered says whether its answer may carry a card (Q3: never for an access token).
       const asked = messagesOf(row.messages).filter((m) => m.role === 'user').pop();
@@ -415,6 +416,7 @@ export class HelpAsk {
           page: readPageOrNull(row.page),
           now: new Date(),
           checks,
+          feedback,
           ...(cards ? { proposals: proposalRules(settings, {
             feedback: offered.map(({ feedback, title, state }) => ({ feedback, title, sent: state === 'sent' })),
             receiver,
