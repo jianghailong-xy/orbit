@@ -204,6 +204,8 @@ export function stateLine(row: SandboxView, tArg: Translator['t'] = englishTrans
   // A reset of an Android, Windows or macOS machine is a stop with no reason, back to RUNNING with its TTL kept
   // (docs/windows-sandbox-design.md §D2).
   if (isEphemeral(row) && row.state === 'STOPPING' && !row.stopReason) return t('settings.sandboxesStateResetting');
+  // Its session was ended, which stops it within a minute.
+  if (row.sessionEnded && row.state === 'RUNNING') return t('settings.sandboxesStateStopping');
   const word = t(STATE_WORD_KEY[row.state]);
   if ((row.state === 'STOPPED' || row.state === 'CANCELLED') && row.stopReason) {
     return `${word}: ${stopReasonWord(row, t)}`;
@@ -414,7 +416,7 @@ export function sandboxPreviewsNeedFastRefresh(rows: SandboxView[] | undefined):
   const unsettled = new Set(['STOPPED', 'CANCELLED', 'FAILED', 'PURGED']);
   return rows.some(
     (row) =>
-      (row.state !== 'RUNNING' && !unsettled.has(row.state))
+      ((row.state !== 'RUNNING' || row.sessionEnded) && !unsettled.has(row.state))
       || row.previews?.some(
         (preview) =>
           preview.state === 'STARTING'

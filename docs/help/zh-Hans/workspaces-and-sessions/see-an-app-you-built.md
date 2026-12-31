@@ -31,7 +31,7 @@ summary: 在任何设备上打开 Agent 在 Orbit Cloud 上做好的网页应用
 - 时间用完：两小时，除非 Agent 要求了更长时间
 - 你在 **Sandboxes** 下它那一行按了 **Stop**，或者你结束、完成或删除了会话
 
-之后链接会显示 **This preview is stopped**。如果你仍然看到应用，那是浏览器保留的副本：重新加载页面。
+之后链接会显示 **This preview is stopped**。重新启动后，仍开着的这个页面会自动打开应用。有些应用会让浏览器把副本保留一段时间。如果你仍然看到应用，请重新加载页面。
 
 ## 重新启动
 
@@ -39,7 +39,7 @@ summary: 在任何设备上打开 Agent 在 Orbit Cloud 上做好的网页应用
 2. 按输入框上方的 **Sandboxes**。
 3. 在应用那一行按 **Start again**。
 
-它通常在一分钟内启动，链接不变，并再运行两小时。如果 Orbit Cloud 已满，那一行会显示 **Waiting for room, then it starts**。如果托管 Runner 当时在休眠，**Start again** 会唤醒它，按钮旁有说明。这不需要 Agent 或模型，所以模型用量用完时也能用，在 Orbit Cloud Runner 上 [边改边看](#边改边看) 的链接也适用。
+它通常在一分钟内启动，链接不变，并再运行两小时。机器很忙时，应用本身最多可能需要三分钟：启动完成前，那一行显示 **Starting**。如果 Orbit Cloud 已满，那一行会显示 **Waiting for room, then it starts**。如果托管 Runner 当时在休眠，**Start again** 会唤醒它，按钮旁有说明。这不需要 Agent 或模型，所以模型用量用完时也能用，在 Orbit Cloud Runner 上 [边改边看](#边改边看) 的链接也适用。
 
 - 如果那一行说没有保存启动命令，**Start again** 会唤醒沙箱，但你需要让 Agent 启动应用。
 - 如果它说会话已结束，先给会话发一条消息重新打开它。
