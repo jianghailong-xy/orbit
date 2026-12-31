@@ -56,6 +56,11 @@ class LinkGapTest {
         assertEquals(true to false, gaps("**合入**[存储驱动]($task)"))
     }
 
+    @Test fun aLinkAloneInBoldReadsTheWordsOutsideIt() {
+        assertEquals(true to true, gaps("合入**[存储驱动]($task)**上线"))
+        assertEquals(false to false, gaps("合入，**[存储驱动]($task)**。"))
+    }
+
     @Test fun theRoomIsDrawnOnBothSides() {
         compose.runOnUiThread {
             compose.activity.setContent {

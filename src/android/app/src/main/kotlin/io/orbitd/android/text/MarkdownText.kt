@@ -220,7 +220,7 @@ private class TableLayoutMetrics {
 
 /**
  * GFM table rendered as a 6dp rounded bordered grid matching iOS `MarkdownTableView`:
- * content-hugging columns (capped at 240dp), full-row height with vertically centered cells,
+ * content-hugging columns (capped at 240dp), full-row height with cells aligned to the top,
  * subtle tinted header fill with SemiBold header text, inner-only 1dp dividers, and chipped inline code.
  */
 @Composable
@@ -292,9 +292,9 @@ private fun MarkdownTable(table: TableBlock, open: (String) -> Unit, textColor: 
                     for (c in 0 until colCount) {
                         val cell = row.getOrNull(c)
                         val alignment = when (cell?.alignment) {
-                            TableCell.Alignment.CENTER -> Alignment.Center
-                            TableCell.Alignment.RIGHT -> Alignment.CenterEnd
-                            else -> Alignment.CenterStart
+                            TableCell.Alignment.CENTER -> Alignment.TopCenter
+                            TableCell.Alignment.RIGHT -> Alignment.TopEnd
+                            else -> Alignment.TopStart
                         }
                         val textAlign = when (cell?.alignment) {
                             TableCell.Alignment.CENTER -> TextAlign.Center
@@ -302,7 +302,7 @@ private fun MarkdownTable(table: TableBlock, open: (String) -> Unit, textColor: 
                             else -> TextAlign.Start
                         }
                         Box(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
                             contentAlignment = alignment,
                         ) {
                             if (cell != null) {
@@ -352,8 +352,7 @@ private fun MarkdownTable(table: TableBlock, open: (String) -> Unit, textColor: 
                     val rowH = rowHeights[r]
                     for (c in 0 until colCount) {
                         val p = placeables[r][c]
-                        val dy = (rowH - p.height) / 2
-                        p.placeRelative(x, y + dy)
+                        p.placeRelative(x, y)
                         x += colWidths[c]
                     }
                     y += rowH
@@ -596,10 +595,14 @@ internal fun ChippedText(
  * Whether a link drawn as an icon and a name (an Orbit reference, an inline file) needs room before and after it: only where it
  * touches a letter, digit or ideograph (web `rehypeReferenceGaps`). Chinese prose has no spaces, so the link runs into the words
  * on either side; beside a space or punctuation the gap is already there, and adding one would double it.
+ * A link alone in bold (`入**[…](…)**上`) touches the words outside the bold.
  */
 internal fun linkGaps(link: Link): Pair<Boolean, Boolean> =
-    (link.previous?.let { ENDS_IN_WORD.containsMatchIn(plain(it)) } == true) to
-        (link.next?.let { STARTS_WITH_WORD.containsMatchIn(plain(it)) } == true)
+    (beside(link) { it.previous }?.let { ENDS_IN_WORD.containsMatchIn(plain(it)) } == true) to
+        (beside(link) { it.next }?.let { STARTS_WITH_WORD.containsMatchIn(plain(it)) } == true)
+
+private fun beside(node: Node, side: (Node) -> Node?): Node? =
+    side(node) ?: node.parent?.takeIf { it is Emphasis || it is StrongEmphasis || it is Strikethrough }?.let { beside(it, side) }
 
 @Composable
 private fun inlineNodes(nodes: List<Node>, open: (String) -> Unit, bilingual: Boolean = false): AnnotatedString {
@@ -725,8 +728,11 @@ internal fun streamingSplit(source: String): Pair<String, String> {
 @Composable
 fun StreamingText(source: String, open: (String) -> Unit, bodyStyle: TextStyle = MaterialTheme.typography.bodyLarge) {
     val split = remember(source) { streamingSplit(source) }
-    Column { if (split.first.isNotEmpty()) MarkdownText(split.first, open = open, bodyStyle = bodyStyle)
-        SelectionContainer { Text(split.second, style = bodyStyle) } }
+    // The gap finished blocks have, so a paragraph does not jump when it ends.
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (split.first.isNotEmpty()) MarkdownText(split.first, open = open, bodyStyle = bodyStyle)
+        if (split.second.isNotEmpty()) SelectionContainer { Text(split.second, style = bodyStyle) }
+    }
 }
 
 @Composable
