@@ -108,6 +108,33 @@ class InlineLandingCardViewTest {
             ),
         )
 
+    @Test fun aShellCheckOpensInDetailsOnItsCommandAndWhatItPrinted() {
+        val base = sampleCandidate(LandingCandidateStates.VERIFYING)
+        val running = sampleSteps()[0].copy(status = LandingPlanStepStatuses.RUNNING, finishedAt = null, integrationJobId = "job-1")
+        val candidate = base.copy(plan = base.plan!!.copy(steps = listOf(running)))
+        val asked = mutableListOf<Triple<String, String, String?>>()
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                OrbitTheme(darkTheme = false) {
+                    InlineLandingCandidateCard(candidate = candidate, now = now, compact = true, readLog = { session, job, cursor ->
+                        asked += Triple(session, job, cursor)
+                        if (cursor == null) LandingLogPage(listOf(LandingLogEntry(seq = 0, text = "==> web\n")), "c1")
+                        else LandingLogPage(listOf(LandingLogEntry(seq = 1, text = "\u001B[32mok\u001B[0m\n")))
+                    })
+                }
+            }
+        }
+        compose.onNodeWithTag("inline-landing:cand-ui-1:details").performClick()
+        compose.onNodeWithTag("inline-landing:cand-ui-1:steps:s1:output", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("inline-landing:cand-ui-1:steps:s1:toggle", useUnmergedTree = true).performScrollTo().performClick()
+        compose.waitUntil(5_000) { asked.size >= 2 }
+        compose.onNodeWithTag("inline-landing:cand-ui-1:steps:s1:output").assertExists()
+        compose.onNodeWithText("==> web").assertExists()
+        compose.onNodeWithText("ok").assertExists()
+        compose.onNodeWithText("Live").assertExists()
+        assertEquals(listOf(Triple("sess-land-1", "job-1", null), Triple("sess-land-1", "job-1", "c1")), asked.take(2))
+    }
+
     @Test fun thePolicyAgentCanBeWatchedWhileItWritesThePlan() {
         val candidate = sampleCandidate(LandingCandidateStates.PLANNING).copy(plan = null)
         var opened: String? = null

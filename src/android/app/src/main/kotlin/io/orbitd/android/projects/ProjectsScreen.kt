@@ -707,6 +707,7 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                 now = now,
                 hasCoordinator = doc.text("coordinatorSessionId") != null,
                 loadEvidence = api::evidencePicture,
+                readLog = api::landingLog,
                 compact = true,
                 callLabel = false,
                 review = landingReviewContext(api, id, doc, state.openItems, l10n) { load(refreshGraph = false) },
