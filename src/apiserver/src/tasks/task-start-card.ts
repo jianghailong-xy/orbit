@@ -59,6 +59,7 @@ export async function readTaskStartCard(
     acceptanceCommand: task.acceptanceCommand ?? null,
     acceptanceExpectedExitCode: task.acceptanceExpectedExitCode ?? null,
     listInstructions: systemRun ? null : task.list?.instructions?.trim() || null,
+    projectInstructions: systemRun ? null : task.project?.instructions?.trim() || null,
     project: task.project ? { id: task.project.id, title: task.project.title } : null,
     // A created Session records which door made it; a resumed one records the door that made it
     // originally, so for a resume the request token says which door delivered THIS brief.
