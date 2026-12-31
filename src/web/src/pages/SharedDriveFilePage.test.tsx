@@ -14,7 +14,7 @@ import { SharedLinkPage } from './SharedLinkPage';
  */
 
 vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
-const TOKEN = 'nxQG33n2BtxyAMh1D11faZmQKoNUEBfG';
+const TOKEN = 'TestTokenNotARealLinkTestTokenNo';
 const CONTENT = `/api/shared/${TOKEN}/content`;
 
 let file: SharedDriveFile;
