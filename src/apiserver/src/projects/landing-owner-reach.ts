@@ -13,6 +13,7 @@ import {
   type LandTreeRefusal,
 } from './landing-candidate';
 import { openCandidateFailureItemInTx } from './landing-fix-handoff';
+import { followCandidateInTx } from './landing-hold';
 import { ownerReviewResolutionFor, settleOwnerReviewItemsInTx } from './landing-owner-review';
 import { openCandidateLanding, settleCandidateLanding } from './landing-session';
 import { runnersToWakeForJob } from './integration-job-runners';
@@ -154,6 +155,7 @@ export async function failAsVerificationIncompleteInTx(
     },
     select: { id: true },
   });
+  await followCandidateInTx(tx, input.candidateId, input.now);
   // A coordinator-held NEEDS_OWNER item is no longer owed: the candidate left AWAITING_OWNER.
   await settleOwnerReviewItemsInTx(tx, {
     projectId: input.projectId,
@@ -253,6 +255,7 @@ export async function regateWaitingCandidatesInTx(
       where: { landingId: old.landingId, state: 'QUEUED' },
       data: { state: 'CANCELLED', finishedAt: input.now, updatedAt: input.now },
     });
+    await followCandidateInTx(tx, old.id, input.now);
     await settleOwnerReviewItemsInTx(tx, {
       projectId: input.projectId,
       candidateId: old.id,

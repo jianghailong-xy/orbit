@@ -47,7 +47,10 @@ class WatchContractTest {
         WatchLeaf.values().filter { it != WatchLeaf.UNKNOWN }.forEach { leaf ->
             assertEquals(leaf.name, leaves.obj(leaf.name)["targetKind"]!!.jsonPrimitive.content, leaf.targetKind?.name)
         }
-        assertEquals(setOf(WatchTargetKind.SESSION.name, WatchTargetKind.TASK.name), contract.strings("watchableTargetKinds").toSet())
+        // A kind only a later leaf is about is one this build reads as unknown.
+        val kinds = served.values.map { (it as JsonObject)["targetKind"]!!.jsonPrimitive.content }.toSet()
+        assertEquals(kinds, known(WatchTargetKind.values()).toSet())
+        contract.strings("watchableTargetKinds").filter { it !in kinds }.forEach { assertEquals(it, WatchTargetKind.UNKNOWN, WatchTargetKind.of(it)) }
     }
 
     @Test fun kindsSelectorsAndActionsMatchTheContract() {

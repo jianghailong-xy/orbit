@@ -135,6 +135,7 @@ func init() {
 		landingStepSandboxKindsCapabilityV1,
 		landingFastCarryCapabilityV1,
 		sessionMergePullRequestCapabilityV1,
+		mergePinnedCommitCapabilityV1,
 		pushAsMeCapabilityV1,
 		codexAccountLoginCapabilityV1,
 		antigravityGoogleLoginCapabilityV1,
@@ -3250,6 +3251,17 @@ func (t *Transport) mergeSession(callerSessionID, orchestrationToken, id string,
 	}
 	var out json.RawMessage
 	err := t.doOrchestrationTimeout("POST", "/runner/sessions/"+url.PathEscape(id)+"/merge", body, &out, callerSessionID, orchestrationToken, timeout)
+	return out, err
+}
+
+// queuedMerge acts on a merge that waits behind a hold: "cancel" takes it out of the line, "include-newer"
+// lets it take in the commits made since it was queued.
+func (t *Transport) queuedMerge(callerSessionID, orchestrationToken, id, action string) (json.RawMessage, error) {
+	if err := validatePathSegmentID(id); err != nil {
+		return nil, err
+	}
+	var out json.RawMessage
+	err := t.doOrchestration("POST", "/runner/sessions/"+url.PathEscape(id)+"/queued-merge/"+action, nil, &out, callerSessionID, orchestrationToken)
 	return out, err
 }
 

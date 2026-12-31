@@ -42,11 +42,11 @@ import { readBgJobActivity } from '../sessions/background-job-activity';
 import { turnStateOf } from '../sessions/session-turn-state';
 
 /** The newest grammar this build evaluates. */
-export const WATCH_PREDICATE_VERSION = 4;
+export const WATCH_PREDICATE_VERSION = 5;
 /** Every grammar this build evaluates. A watch stored under another version is left to a build that serves it. */
-export const WATCH_PREDICATE_VERSIONS: readonly number[] = [1, 2, 3, 4];
+export const WATCH_PREDICATE_VERSIONS: readonly number[] = [1, 2, 3, 4, 5];
 
-export type WatchTargetKind = 'SESSION' | 'TASK';
+export type WatchTargetKind = 'SESSION' | 'TASK' | 'LANDING_HOLD';
 
 /** Every leaf, and the one kind of target it can be asked about (contract `leaves[].targetKind`). */
 export const WATCH_LEAF_TARGET_KIND = {
@@ -61,6 +61,7 @@ export const WATCH_LEAF_TARGET_KIND = {
   TASK_NO_PROGRESS_FOR: 'TASK',
   SESSION_JOB_NO_OUTPUT_FOR: 'SESSION',
   SESSION_QUIESCENT: 'SESSION',
+  LANDING_HOLD_FREE: 'LANDING_HOLD',
 } as const satisfies Record<string, WatchTargetKind>;
 
 export type WatchLeaf = keyof typeof WATCH_LEAF_TARGET_KIND;
@@ -78,6 +79,7 @@ export const WATCH_LEAF_SINCE_VERSION: Readonly<Record<WatchLeaf, number>> = {
   TASK_NO_PROGRESS_FOR: 2,
   SESSION_JOB_NO_OUTPUT_FOR: 3,
   SESSION_QUIESCENT: 4,
+  LANDING_HOLD_FREE: 5,
 };
 
 const PROGRESS_LEAVES: ReadonlySet<WatchLeaf> = new Set(['TASK_PROGRESS_AT_LEAST', 'TASK_NO_PROGRESS_FOR']);
@@ -163,6 +165,13 @@ export type WatchTargetFact =
       hasPendingWakeup: boolean;
       /** A sandbox that runs for this session has not started yet (`SANDBOX_ON_ITS_WAY`). */
       hasSandboxOnItsWay: boolean;
+    }
+  | {
+      kind: 'LANDING_HOLD';
+      /** `landing_hold.state`. */
+      status: string;
+      /** A hold on the same branch, this one or a later one, is TAKING, HELD or DRAINING. */
+      branchHeld: boolean;
     };
 
 type WatchSessionFact = Extract<WatchTargetFact, { kind: 'SESSION' }>;
@@ -359,6 +368,9 @@ export function leafHolds(test: WatchLeafTest, fact: WatchTargetFact, now: numbe
       return fact.kind === 'SESSION' && TERMINAL_LIFECYCLE_STATES.includes(deriveSessionLifecycleState(fact));
     case 'SESSION_NEEDS_ATTENTION':
       return fact.kind === 'SESSION' && fact.pendingApproval;
+    case 'LANDING_HOLD_FREE':
+      // DRAINING lasts until nothing that waited can still go in (projects/landing-hold-line.service.ts).
+      return fact.kind === 'LANDING_HOLD' && !fact.branchHeld;
   }
 }
 
@@ -518,7 +530,7 @@ export function observationOf(fact: WatchTargetFact, tests: readonly WatchLeafTe
       }),
     };
   }
-  if (!tests.some((test) => PROGRESS_LEAVES.has(test.leaf))) return { status: fact.status };
+  if (fact.kind === 'LANDING_HOLD' || !tests.some((test) => PROGRESS_LEAVES.has(test.leaf))) return { status: fact.status };
   return {
     status: fact.status,
     progress: {

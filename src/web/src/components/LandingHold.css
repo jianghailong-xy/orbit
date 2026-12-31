@@ -1,0 +1,111 @@
+/* Hold main (docs/mocks/landing-hold/board.png). The hold's own colour is the guide purple; its dark values, and every
+   other variable's here, are in index.css. */
+.hold-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-raised);
+  color: var(--text-1);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.hold-title { font-weight: 600; }
+.hold-text { font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.hold-quiet { color: var(--text-2); }
+.hold-warn { color: var(--warning); }
+.hold-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
+.hold-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.hold-actions .orbit-button { font-size: 13px; }
+.hold-actions.is-start { justify-content: flex-start; }
+.hold-start { display: flex; }
+
+.hold-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--guide-tint);
+  color: var(--guide-strong);
+  font-size: 13px;
+}
+
+.hold-link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--brand);
+  font: inherit;
+  cursor: pointer;
+}
+.hold-link:hover:not(:disabled) { text-decoration: underline; }
+.hold-link:disabled { opacity: 0.55; cursor: default; }
+
+/* On the worktree bar: the place in the line, and what goes in when its turn comes. */
+/* On a phone the button or the place goes under the branch instead of off the bar. */
+.wt-row.is-held { flex-wrap: wrap; }
+.hold-place { flex: none; display: inline-flex; }
+.hold-pill {
+  padding: 2px 10px;
+  border: none;
+  border-radius: 999px;
+  background: var(--guide-tint);
+  color: var(--guide-strong);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.hold-pill:hover { background: var(--guide-tint-hover); }
+.hold-note {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.hold-note-lead { color: var(--text-1); }
+.hold-note code, .hold-line code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.95em; }
+.hold-note > .hold-actions { align-self: flex-end; }
+
+/* The line. */
+.hold-line.orbit-popover { width: 380px; }
+.hold-line-head { display: flex; align-items: center; gap: 8px; }
+.hold-line-until { margin-left: auto; font-size: 12px; font-weight: 400; }
+.hold-tag {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--guide-tint);
+  color: var(--guide-strong);
+  font-size: 12px;
+  font-weight: 500;
+}
+.hold-tag.is-ended { background: var(--fill-muted); color: var(--text-2); }
+.hold-line-list { margin: 0; padding: 0; list-style: none; max-height: min(420px, 60vh); overflow-y: auto; }
+.hold-line-item { display: flex; gap: 8px; padding: 8px 0; border-top: 1px solid var(--border); font-size: 13px; }
+.hold-line-place { flex: none; width: 18px; color: var(--text-3); }
+.hold-line-what { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.hold-line-what > .hold-quiet { font-size: 12px; }
+.hold-line-title { overflow-wrap: anywhere; }
+.hold-more {
+  flex: none;
+  align-self: flex-start;
+  width: 28px;
+  height: 24px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.hold-more:hover { background: var(--bg-hover); }

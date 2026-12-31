@@ -207,7 +207,7 @@ export function canonicalRepoUrl(raw: string): string | null {
 // identity only when deciding whether a workspace belongs to a project's repository.
 const GITHUB_REPOSITORY = /^(?:https:\/\/github\.com(?::443)?|ssh:\/\/github\.com(?::22)?)\/([a-zA-Z0-9-]+\/[a-zA-Z0-9_.-]+)$/;
 
-function landingRepositoryIdentity(raw: string | null | undefined): string | null {
+export function landingRepositoryIdentity(raw: string | null | undefined): string | null {
   const canonical = raw ? canonicalRepoUrl(raw) : null;
   const github = canonical?.match(GITHUB_REPOSITORY);
   return github ? `https://github.com/${github[1]!.toLowerCase()}` : canonical;
@@ -622,6 +622,17 @@ export function canonicalRepoUrlSql(raw: string): string {
 }
 
 /**
+ * `landingRepositoryIdentity` as one SQL expression over `raw`; the two are kept in step. Other hosts may serve
+ * different repositories at the same path over different transports, so only github.com is folded.
+ */
+export function landingRepositoryIdentitySql(raw: string): string {
+  return `(SELECT COALESCE(
+        'https://github.com/' || lower(substring(repo_identity."url" FROM '${GITHUB_REPOSITORY.source}')),
+        repo_identity."url")
+      FROM (SELECT ${canonicalRepoUrlSql(raw)} AS "url") repo_identity)`;
+}
+
+/**
  * `isCodeTask`'s repository condition (revision 29, §10.5 O-L7) as SQL: no binding of the project
  * names a repository KNOWN to differ from the one `repoUrl` — a work session's workspace `repo_url` —
  * reads as through SR36. A project with no binding has none to differ from: its first integration
@@ -631,12 +642,7 @@ export function canonicalRepoUrlSql(raw: string): string {
  * SR36 too, as `workOnProjectRepository` reads it.
  */
 export function workOnProjectRepositorySql(projectId: string, repoUrl: string): string {
-  // Keep the repository comparison in step with landingRepositoryIdentity. Other hosts may serve
-  // different repositories at the same path over different transports.
-  const identity = (raw: string) => `(SELECT COALESCE(
-        'https://github.com/' || lower(substring(repo_identity."url" FROM '${GITHUB_REPOSITORY.source}')),
-        repo_identity."url")
-      FROM (SELECT ${canonicalRepoUrlSql(raw)} AS "url") repo_identity)`;
+  const identity = landingRepositoryIdentitySql;
   return `NOT EXISTS (
         SELECT 1 FROM "project_codebase" work_line
          WHERE work_line."project_id" = ${projectId}

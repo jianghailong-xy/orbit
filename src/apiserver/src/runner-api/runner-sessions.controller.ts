@@ -6,6 +6,7 @@ import {
   ForbiddenException,
   Get,
   Headers,
+  HttpCode,
   NotFoundException,
   Optional,
   Param,
@@ -646,8 +647,46 @@ export class RunnerSessionsController {
     // on a PLATFORM project's main is put in front of the owner. A session merging itself asks from
     // inside its own turn, so its merge waits that turn out instead of being refused for it.
     return this.sessions.mergeToMain(runner.ownerId, id, dto.targetBranch, dto.waitSeconds, {
-      requestedBy: 'AGENT', selfRequest: caller === id,
+      requestedBy: 'AGENT', selfRequest: caller === id, requestedBySessionId: caller,
     });
+  }
+
+  /** `session_merge_cancel`: take a merge that waits for a held branch out of the line (docs/landing-hold-design.md §5). */
+  @Post('sessions/:id/queued-merge/cancel')
+  @HttpCode(200)
+  async cancelQueuedMerge(
+    @CurrentRunner() runner: Runner,
+    @CurrentServiceGrant() grant: ServiceTokenGrant | undefined,
+    @Headers('x-orbit-session-id') callingSessionId: string | undefined,
+    @Headers('x-orbit-session-token') orchestrationToken: string | undefined,
+    @Param('id', PublicIdPipe) id: string,
+  ) {
+    const caller = await this.queuedMergeCaller(runner, grant, callingSessionId, orchestrationToken, id);
+    return this.sessions.cancelQueuedMerge(runner.ownerId, id, { sessionId: caller });
+  }
+
+  /** Let a merge that waits take in the commits made since it was queued. It keeps its place. */
+  @Post('sessions/:id/queued-merge/include-newer')
+  @HttpCode(200)
+  async includeNewerCommits(
+    @CurrentRunner() runner: Runner,
+    @CurrentServiceGrant() grant: ServiceTokenGrant | undefined,
+    @Headers('x-orbit-session-id') callingSessionId: string | undefined,
+    @Headers('x-orbit-session-token') orchestrationToken: string | undefined,
+    @Param('id', PublicIdPipe) id: string,
+  ) {
+    const caller = await this.queuedMergeCaller(runner, grant, callingSessionId, orchestrationToken, id);
+    return this.sessions.includeNewerCommits(runner.ownerId, id, { sessionId: caller });
+  }
+
+  private async queuedMergeCaller(
+    runner: Runner, grant: ServiceTokenGrant | undefined, callingSessionId: string | undefined, orchestrationToken: string | undefined,
+    id: string,
+  ): Promise<string> {
+    this.assertNoServiceToken(grant);
+    const caller = await this.orchestration.assert(runner, callingSessionId, orchestrationToken);
+    await this.sessions.assertMayReach(runner.ownerId, caller, id, 'merge');
+    return caller;
   }
 
   /**

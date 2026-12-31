@@ -38,6 +38,8 @@ import { seenAmong, visibleUnderSql } from '../auth/work-places';
 import { viewerFrom, type WorkReader } from '../auth/work-visibility';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
+import { readHeldBranches } from '../projects/landing-hold-line';
+import { branchName } from '../projects/project-criterion-landing';
 import { legacySessionStatus, LEGACY_STATUS_SELECT, readLandingSettlements } from '../sessions/session-legacy-words';
 import { readSessionPhaseFields } from '../sessions/session-phase';
 import { turnStateOf } from '../sessions/session-turn-state';
@@ -520,7 +522,7 @@ export class WatchesService {
     }
     const read = new Map<string, {
       title: string | null;
-      status: WatchSessionTargetStatusView;
+      status: WatchSessionTargetStatusView | null;
       task: WatchTargetTaskView | null;
       landing?: WatchTargetLandingView | null;
     }>();
@@ -540,6 +542,11 @@ export class WatchesService {
     }
     for (const task of taskById.values()) {
       read.set(`TASK:${task.id}`, { title: task.title, status: task.status, task: null });
+    }
+    // A hold is named by its branch.
+    for (const hold of await readHeldBranches(this.prisma, idsOf('LANDING_HOLD'))) {
+      if (hold.ownerId !== ownerId) continue;
+      read.set(`LANDING_HOLD:${hold.id}`, { title: branchName(hold.branchRef), status: null, task: null });
     }
     return watches.map((watch) => ({
       ...watch,
@@ -809,7 +816,8 @@ export class WatchesService {
         runningManagedSandboxes: { where: SANDBOX_ON_ITS_WAY.where.runningManagedSandboxes!.some, select: { id: true }, take: 1 },
       },
     });
-    const unreadable = request.targets.length - tasks.length - sessions.length;
+    const holds = (await readHeldBranches(tx, ids('LANDING_HOLD'))).filter((hold) => hold.ownerId === ownerId);
+    const unreadable = request.targets.length - tasks.length - sessions.length - holds.length;
     if (unreadable > 0) {
       throw watchRefusal('PERMISSION_DENIED', `${unreadable} of ${request.targets.length} targets cannot be read by this account`);
     }
@@ -830,6 +838,7 @@ export class WatchesService {
     const awaitingAnswer = new Set(approvals.map((approval) => approval.sessionId));
     const taskById = new Map(tasks.map((task) => [task.id, task]));
     const sessionById = new Map(sessions.map((session) => [session.id, session]));
+    const holdById = new Map(holds.map((hold) => [hold.id, hold]));
     const landings = await readLandingSettlements(tx, sessions);
     return request.targets.map((target): ObservedTarget => {
       if (target.kind === 'TASK') {
@@ -850,6 +859,10 @@ export class WatchesService {
             },
           },
         };
+      }
+      if (target.kind === 'LANDING_HOLD') {
+        const hold = holdById.get(target.id)!;
+        return { ...target, fact: { kind: 'LANDING_HOLD', status: hold.state, branchHeld: hold.branchHeld } };
       }
       const session = sessionById.get(target.id)!;
       return {

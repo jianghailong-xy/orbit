@@ -716,8 +716,9 @@ async function permissionRecheck(db: PrismaService, watch: DeliveredWatch, kind:
          FROM "watch_target" t
          LEFT JOIN "task" k ON t."target_kind" = 'TASK' AND k."id" = t."target_resource_id"
          LEFT JOIN "session" s ON t."target_kind" = 'SESSION' AND s."id" = t."target_resource_id"
+         LEFT JOIN "landing_hold" h ON t."target_kind" = 'LANDING_HOLD' AND h."id" = t."target_resource_id"
         WHERE t."watch_id" = ${watch.id}::uuid AND ${telling}::boolean
-          AND COALESCE(k."owner_id", s."owner_id") <> ${watch.ownerId}::uuid) AS "targets",
+          AND COALESCE(k."owner_id", s."owner_id", h."owner_id") <> ${watch.ownerId}::uuid) AS "targets",
       EXISTS (SELECT 1 FROM "session" o
                WHERE o."id" = ${watch.observerSessionId}::uuid AND o."owner_id" <> ${watch.ownerId}::uuid) AS "observer",
       (SELECT ARRAY[o."requested_by_id", o."responsible_id"] FROM "session" o WHERE o."id" = ${watch.observerSessionId}::uuid) AS "observers",
