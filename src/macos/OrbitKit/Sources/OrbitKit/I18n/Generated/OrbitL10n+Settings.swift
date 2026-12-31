@@ -2747,6 +2747,20 @@ extension OrbitL10n {
         public static let teamJoinNotNow = "settings.teamJoinNotNow"
         public static let teamJoinFailed = "settings.teamJoinFailed"
         public static let teamJoinLoadFailed = "settings.teamJoinLoadFailed"
+        public static let teamJoinAgainTitle = "settings.teamJoinAgainTitle"
+        public static let teamJoinAgainText = "settings.teamJoinAgainText"
+        public static let teamJoinRefuseOtherTitle = "settings.teamJoinRefuseOtherTitle"
+        public static let teamJoinRefuseOtherText = "settings.teamJoinRefuseOtherText"
+        public static let teamJoinRefuseExpiredTitle = "settings.teamJoinRefuseExpiredTitle"
+        public static let teamJoinRefuseExpiredText = "settings.teamJoinRefuseExpiredText"
+        public static let teamJoinRefuseNotFoundTitle = "settings.teamJoinRefuseNotFoundTitle"
+        public static let teamJoinRefuseNotFoundText = "settings.teamJoinRefuseNotFoundText"
+        public static let teamInviteSheetTitle = "settings.teamInviteSheetTitle"
+        public static let teamInviteSheetBody = "settings.teamInviteSheetBody"
+        public static let teamInviteSheetSignedIn = "settings.teamInviteSheetSignedIn"
+        public static let teamInviteSheetJoin = "settings.teamInviteSheetJoin"
+        public static let teamInviteSheetSignIn = "settings.teamInviteSheetSignIn"
+        public static let teamInviteSheetJoined = "settings.teamInviteSheetJoined"
         public static let teamLink = "settings.teamLink"
         public static let teamLinkText = "settings.teamLinkText"
         public static let teamLinkFailed = "settings.teamLinkFailed"
@@ -2791,7 +2805,7 @@ extension OrbitL10n {
     }
 
     static let settingsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2787)
+        var m = [String: [Node]](minimumCapacity: 2801)
         fillSettingsEn0(&m)
         fillSettingsEn1(&m)
         fillSettingsEn2(&m)
@@ -2820,6 +2834,7 @@ extension OrbitL10n {
         fillSettingsEn25(&m)
         fillSettingsEn26(&m)
         fillSettingsEn27(&m)
+        fillSettingsEn28(&m)
         return m
     }()
 
@@ -5651,6 +5666,20 @@ extension OrbitL10n {
         m["settings.teamJoinNotNow"] = [.text("Not now")]
         m["settings.teamJoinFailed"] = [.text("Couldn't join the team")]
         m["settings.teamJoinLoadFailed"] = [.text("Couldn't open the invitation")]
+        m["settings.teamJoinAgainTitle"] = [.text("Open your invitation again")]
+        m["settings.teamJoinAgainText"] = [.text("This page needs the link from your invitation email. Open that link again.")]
+        m["settings.teamJoinRefuseOtherTitle"] = [.text("This invitation is for another address")]
+        m["settings.teamJoinRefuseOtherText"] = [.text("It was sent to a different email than the one you are signed in with. Sign in with that address, or ask for a new invitation.")]
+        m["settings.teamJoinRefuseExpiredTitle"] = [.text("This invitation has expired")]
+        m["settings.teamJoinRefuseExpiredText"] = [.text("Invitations last 7 days. Ask an owner or admin of the team for a new one.")]
+        m["settings.teamJoinRefuseNotFoundTitle"] = [.text("This invitation is no longer valid")]
+        m["settings.teamJoinRefuseNotFoundText"] = [.text("It was used or withdrawn. Ask an owner or admin of the team for a new one.")]
+        m["settings.teamInviteSheetTitle"] = [.text("Join a team on Orbit")]
+        m["settings.teamInviteSheetBody"] = [.text("Joining adds the team beside your own account. Your own work stays yours, and nobody in the team can see it.")]
+        m["settings.teamInviteSheetSignedIn"] = [.text("You are signed in as "), .arg("email"), .text(".")]
+        m["settings.teamInviteSheetJoin"] = [.text("Join the team")]
+        m["settings.teamInviteSheetSignIn"] = [.text("Sign in to join the team")]
+        m["settings.teamInviteSheetJoined"] = [.text("Joined "), .arg("team")]
         m["settings.teamLink"] = [.text("The team's link")]
         m["settings.teamLinkText"] = [.text("Send this link to your group. Whoever opens it can ask to join, and you let each person in.")]
         m["settings.teamLinkFailed"] = [.text("Couldn't change the link")]
@@ -5691,11 +5720,14 @@ extension OrbitL10n {
         m["settings.teamAskAgainText"] = [.text("This page needs the link somebody sent you. Open that link again.")]
         m["settings.teamAskGoneTitle"] = [.text("This link no longer works")]
         m["settings.teamAskGoneText"] = [.text("It was replaced or turned off. Ask an owner or admin of the team for a new one.")]
+    }
+
+    private static func fillSettingsEn28(_ m: inout [String: [Node]]) {
         m["settings.teamAskLoadFailed"] = [.text("Couldn't open the link")]
     }
 
     static let settingsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2787)
+        var m = [String: [Node]](minimumCapacity: 2801)
         fillSettingsZhHans0(&m)
         fillSettingsZhHans1(&m)
         fillSettingsZhHans2(&m)
@@ -5724,6 +5756,7 @@ extension OrbitL10n {
         fillSettingsZhHans25(&m)
         fillSettingsZhHans26(&m)
         fillSettingsZhHans27(&m)
+        fillSettingsZhHans28(&m)
         return m
     }()
 
@@ -8555,6 +8588,20 @@ extension OrbitL10n {
         m["settings.teamJoinNotNow"] = [.text("暂不加入")]
         m["settings.teamJoinFailed"] = [.text("无法加入团队")]
         m["settings.teamJoinLoadFailed"] = [.text("无法打开邀请")]
+        m["settings.teamJoinAgainTitle"] = [.text("请重新打开邀请")]
+        m["settings.teamJoinAgainText"] = [.text("这个页面需要来自邀请邮件的链接。请重新打开那个链接。")]
+        m["settings.teamJoinRefuseOtherTitle"] = [.text("这个邀请发给了别的邮箱")]
+        m["settings.teamJoinRefuseOtherText"] = [.text("它发到的邮箱与你当前登录的地址不同。请用那个地址登录，或索取新的邀请。")]
+        m["settings.teamJoinRefuseExpiredTitle"] = [.text("这个邀请已过期")]
+        m["settings.teamJoinRefuseExpiredText"] = [.text("邀请 7 天内有效。请向团队的所有者或管理员索取新的邀请。")]
+        m["settings.teamJoinRefuseNotFoundTitle"] = [.text("这个邀请已失效")]
+        m["settings.teamJoinRefuseNotFoundText"] = [.text("它已被使用或撤回。请向团队的所有者或管理员索取新的邀请。")]
+        m["settings.teamInviteSheetTitle"] = [.text("在 Orbit 上加入团队")]
+        m["settings.teamInviteSheetBody"] = [.text("加入后，团队会出现在你的账号旁边。你自己的工作仍归你所有，团队里的人都看不到。")]
+        m["settings.teamInviteSheetSignedIn"] = [.text("你当前登录的账号是 "), .arg("email"), .text("。")]
+        m["settings.teamInviteSheetJoin"] = [.text("加入团队")]
+        m["settings.teamInviteSheetSignIn"] = [.text("登录后加入团队")]
+        m["settings.teamInviteSheetJoined"] = [.text("已加入 "), .arg("team")]
         m["settings.teamLink"] = [.text("团队链接")]
         m["settings.teamLinkText"] = [.text("把这个链接发到群里。打开它的人可以申请加入，由你逐个批准。")]
         m["settings.teamLinkFailed"] = [.text("无法更改链接")]
@@ -8595,6 +8642,9 @@ extension OrbitL10n {
         m["settings.teamAskAgainText"] = [.text("这个页面需要别人发给你的链接。请重新打开那个链接。")]
         m["settings.teamAskGoneTitle"] = [.text("这个链接已失效")]
         m["settings.teamAskGoneText"] = [.text("它已被更换或关闭。请向团队的所有者或管理员索取新链接。")]
+    }
+
+    private static func fillSettingsZhHans28(_ m: inout [String: [Node]]) {
         m["settings.teamAskLoadFailed"] = [.text("无法打开链接")]
     }
 }

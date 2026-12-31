@@ -173,6 +173,8 @@ object ManagementFixture {
     @Volatile var runnerVersion: String? = "0.1.200"
     /** GET managed-runner's body; POST managed-runner/ensure runs [onEnsure] and answers [ensured] (or refuses 403 with [ensureRefusal]). */
     @Volatile var managedStatus = "{}"
+    /** How many reads of GET managed-runner fail before one is answered. */
+    @Volatile var managedFailures = 0
     @Volatile var ensured = "{}"
     @Volatile var ensureRefusal: String? = null
     @Volatile var onEnsure: () -> Unit = {}
@@ -200,7 +202,7 @@ object ManagementFixture {
         onKeyCheck = {}; keyTestAnswer = """{"ok":true,"message":"Connected."}"""
         subagentTiers = """{"providers":[]}"""; subagentBlocked = null; workspaceExtra = ""; bodies.clear()
         routingReport = """{"subagents":[],"workflows":[]}"""; routingReportFailure = null
-        capabilities = null; runnerVersion = "0.1.200"; managedStatus = "{}"; ensured = "{}"; ensureRefusal = null; onEnsure = {}; ensureBodies.clear()
+        capabilities = null; runnerVersion = "0.1.200"; managedStatus = "{}"; managedFailures = 0; ensured = "{}"; ensureRefusal = null; onEnsure = {}; ensureBodies.clear()
     }
 
     /** A managed runner status as GET managed-runner answers it (contract 1). */
@@ -327,7 +329,7 @@ object ManagementFixture {
             "workspaces/$WORKSPACE" -> { if (api.method == HttpMethod.PATCH) body()["name"]?.jsonPrimitive?.content?.let { workspaceName = it }; ok(workspace()) }
             "runners" -> ok(runners())
             "auth/capabilities" -> capabilities?.let(::ok) ?: fail(404, "Cannot GET /api/auth/capabilities")
-            "managed-runner" -> ok(managedStatus)
+            "managed-runner" -> if (managedFailures > 0) { managedFailures--; fail(503, "status read failed") } else ok(managedStatus)
             "managed-runner/ensure" -> { ensureBodies += body(); ensureRefusal?.let { fail(403, it) } ?: run { onEnsure(); ok(ensured) } }
             "runners/reorder" -> {
                 val ids = body()["ids"]!!.jsonArray.map { it.jsonPrimitive.content }

@@ -2750,6 +2750,20 @@ object Settings {
     const val teamJoinNotNow = "settings.teamJoinNotNow"
     const val teamJoinFailed = "settings.teamJoinFailed"
     const val teamJoinLoadFailed = "settings.teamJoinLoadFailed"
+    const val teamJoinAgainTitle = "settings.teamJoinAgainTitle"
+    const val teamJoinAgainText = "settings.teamJoinAgainText"
+    const val teamJoinRefuseOtherTitle = "settings.teamJoinRefuseOtherTitle"
+    const val teamJoinRefuseOtherText = "settings.teamJoinRefuseOtherText"
+    const val teamJoinRefuseExpiredTitle = "settings.teamJoinRefuseExpiredTitle"
+    const val teamJoinRefuseExpiredText = "settings.teamJoinRefuseExpiredText"
+    const val teamJoinRefuseNotFoundTitle = "settings.teamJoinRefuseNotFoundTitle"
+    const val teamJoinRefuseNotFoundText = "settings.teamJoinRefuseNotFoundText"
+    const val teamInviteSheetTitle = "settings.teamInviteSheetTitle"
+    const val teamInviteSheetBody = "settings.teamInviteSheetBody"
+    const val teamInviteSheetSignedIn = "settings.teamInviteSheetSignedIn"
+    const val teamInviteSheetJoin = "settings.teamInviteSheetJoin"
+    const val teamInviteSheetSignIn = "settings.teamInviteSheetSignIn"
+    const val teamInviteSheetJoined = "settings.teamInviteSheetJoined"
     const val teamLink = "settings.teamLink"
     const val teamLinkText = "settings.teamLinkText"
     const val teamLinkFailed = "settings.teamLinkFailed"
@@ -5621,6 +5635,20 @@ private fun putSettingsEn27(m: MutableMap<String, List<Node>>) {
     m["settings.teamJoinNotNow"] = listOf(Node.Text("Not now"))
     m["settings.teamJoinFailed"] = listOf(Node.Text("Couldn't join the team"))
     m["settings.teamJoinLoadFailed"] = listOf(Node.Text("Couldn't open the invitation"))
+    m["settings.teamJoinAgainTitle"] = listOf(Node.Text("Open your invitation again"))
+    m["settings.teamJoinAgainText"] = listOf(Node.Text("This page needs the link from your invitation email. Open that link again."))
+    m["settings.teamJoinRefuseOtherTitle"] = listOf(Node.Text("This invitation is for another address"))
+    m["settings.teamJoinRefuseOtherText"] = listOf(Node.Text("It was sent to a different email than the one you are signed in with. Sign in with that address, or ask for a new invitation."))
+    m["settings.teamJoinRefuseExpiredTitle"] = listOf(Node.Text("This invitation has expired"))
+    m["settings.teamJoinRefuseExpiredText"] = listOf(Node.Text("Invitations last 7 days. Ask an owner or admin of the team for a new one."))
+    m["settings.teamJoinRefuseNotFoundTitle"] = listOf(Node.Text("This invitation is no longer valid"))
+    m["settings.teamJoinRefuseNotFoundText"] = listOf(Node.Text("It was used or withdrawn. Ask an owner or admin of the team for a new one."))
+    m["settings.teamInviteSheetTitle"] = listOf(Node.Text("Join a team on Orbit"))
+    m["settings.teamInviteSheetBody"] = listOf(Node.Text("Joining adds the team beside your own account. Your own work stays yours, and nobody in the team can see it."))
+    m["settings.teamInviteSheetSignedIn"] = listOf(Node.Text("You are signed in as "), Node.Arg("email"), Node.Text("."))
+    m["settings.teamInviteSheetJoin"] = listOf(Node.Text("Join the team"))
+    m["settings.teamInviteSheetSignIn"] = listOf(Node.Text("Sign in to join the team"))
+    m["settings.teamInviteSheetJoined"] = listOf(Node.Text("Joined "), Node.Arg("team"))
     m["settings.teamLink"] = listOf(Node.Text("The team's link"))
     m["settings.teamLinkText"] = listOf(Node.Text("Send this link to your group. Whoever opens it can ask to join, and you let each person in."))
     m["settings.teamLinkFailed"] = listOf(Node.Text("Couldn't change the link"))
@@ -5661,10 +5689,13 @@ private fun putSettingsEn27(m: MutableMap<String, List<Node>>) {
     m["settings.teamAskAgainText"] = listOf(Node.Text("This page needs the link somebody sent you. Open that link again."))
     m["settings.teamAskGoneTitle"] = listOf(Node.Text("This link no longer works"))
     m["settings.teamAskGoneText"] = listOf(Node.Text("It was replaced or turned off. Ask an owner or admin of the team for a new one."))
+}
+
+private fun putSettingsEn28(m: MutableMap<String, List<Node>>) {
     m["settings.teamAskLoadFailed"] = listOf(Node.Text("Couldn't open the link"))
 }
 
-internal val settingsEn: Map<String, List<Node>> = buildMap(2787) {
+internal val settingsEn: Map<String, List<Node>> = buildMap(2801) {
     putSettingsEn0(this)
     putSettingsEn1(this)
     putSettingsEn2(this)
@@ -5693,6 +5724,7 @@ internal val settingsEn: Map<String, List<Node>> = buildMap(2787) {
     putSettingsEn25(this)
     putSettingsEn26(this)
     putSettingsEn27(this)
+    putSettingsEn28(this)
 }
 
 private fun putSettingsZhHans0(m: MutableMap<String, List<Node>>) {
@@ -8523,6 +8555,20 @@ private fun putSettingsZhHans27(m: MutableMap<String, List<Node>>) {
     m["settings.teamJoinNotNow"] = listOf(Node.Text("暂不加入"))
     m["settings.teamJoinFailed"] = listOf(Node.Text("无法加入团队"))
     m["settings.teamJoinLoadFailed"] = listOf(Node.Text("无法打开邀请"))
+    m["settings.teamJoinAgainTitle"] = listOf(Node.Text("请重新打开邀请"))
+    m["settings.teamJoinAgainText"] = listOf(Node.Text("这个页面需要来自邀请邮件的链接。请重新打开那个链接。"))
+    m["settings.teamJoinRefuseOtherTitle"] = listOf(Node.Text("这个邀请发给了别的邮箱"))
+    m["settings.teamJoinRefuseOtherText"] = listOf(Node.Text("它发到的邮箱与你当前登录的地址不同。请用那个地址登录，或索取新的邀请。"))
+    m["settings.teamJoinRefuseExpiredTitle"] = listOf(Node.Text("这个邀请已过期"))
+    m["settings.teamJoinRefuseExpiredText"] = listOf(Node.Text("邀请 7 天内有效。请向团队的所有者或管理员索取新的邀请。"))
+    m["settings.teamJoinRefuseNotFoundTitle"] = listOf(Node.Text("这个邀请已失效"))
+    m["settings.teamJoinRefuseNotFoundText"] = listOf(Node.Text("它已被使用或撤回。请向团队的所有者或管理员索取新的邀请。"))
+    m["settings.teamInviteSheetTitle"] = listOf(Node.Text("在 Orbit 上加入团队"))
+    m["settings.teamInviteSheetBody"] = listOf(Node.Text("加入后，团队会出现在你的账号旁边。你自己的工作仍归你所有，团队里的人都看不到。"))
+    m["settings.teamInviteSheetSignedIn"] = listOf(Node.Text("你当前登录的账号是 "), Node.Arg("email"), Node.Text("。"))
+    m["settings.teamInviteSheetJoin"] = listOf(Node.Text("加入团队"))
+    m["settings.teamInviteSheetSignIn"] = listOf(Node.Text("登录后加入团队"))
+    m["settings.teamInviteSheetJoined"] = listOf(Node.Text("已加入 "), Node.Arg("team"))
     m["settings.teamLink"] = listOf(Node.Text("团队链接"))
     m["settings.teamLinkText"] = listOf(Node.Text("把这个链接发到群里。打开它的人可以申请加入，由你逐个批准。"))
     m["settings.teamLinkFailed"] = listOf(Node.Text("无法更改链接"))
@@ -8563,10 +8609,13 @@ private fun putSettingsZhHans27(m: MutableMap<String, List<Node>>) {
     m["settings.teamAskAgainText"] = listOf(Node.Text("这个页面需要别人发给你的链接。请重新打开那个链接。"))
     m["settings.teamAskGoneTitle"] = listOf(Node.Text("这个链接已失效"))
     m["settings.teamAskGoneText"] = listOf(Node.Text("它已被更换或关闭。请向团队的所有者或管理员索取新链接。"))
+}
+
+private fun putSettingsZhHans28(m: MutableMap<String, List<Node>>) {
     m["settings.teamAskLoadFailed"] = listOf(Node.Text("无法打开链接"))
 }
 
-internal val settingsZhHans: Map<String, List<Node>> = buildMap(2787) {
+internal val settingsZhHans: Map<String, List<Node>> = buildMap(2801) {
     putSettingsZhHans0(this)
     putSettingsZhHans1(this)
     putSettingsZhHans2(this)
@@ -8595,4 +8644,5 @@ internal val settingsZhHans: Map<String, List<Node>> = buildMap(2787) {
     putSettingsZhHans25(this)
     putSettingsZhHans26(this)
     putSettingsZhHans27(this)
+    putSettingsZhHans28(this)
 }
