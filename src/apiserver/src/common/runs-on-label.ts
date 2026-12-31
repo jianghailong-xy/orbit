@@ -11,12 +11,3 @@ export async function keyOrPoolLabel(db: Prisma.TransactionClient, ownerId: stri
 }
 
 export const engineName = (engine: string): string => (isEngine(engine) ? ENGINE_CLI_NAMES[engine] : engine);
-
-/** What a started session runs on, as its owner's chat is told: `Company gateway · glm-5.3`. */
-export async function runsOnLabel(
-  db: Prisma.TransactionClient, session: { ownerId: string; engine: string | null; provider: string; model: string | null },
-): Promise<string> {
-  const { ownerId, engine, provider, model } = session;
-  const name = isEngine(provider) ? engineName(engine ?? provider) : (await keyOrPoolLabel(db, ownerId, provider)) ?? provider;
-  return model ? `${name} · ${model}` : name;
-}

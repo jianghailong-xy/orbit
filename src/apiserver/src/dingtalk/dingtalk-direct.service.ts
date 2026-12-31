@@ -2,7 +2,6 @@ import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { TranslationLanguage } from '@orbit/shared';
 import type { AuthCredential } from '../common/current-user.decorator';
-import { runsOnLabel } from '../common/runs-on-label';
 import { isReleased } from '../common/session-release';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { feishuDerivedUuid as derivedUuid } from '../feishu/feishu-derived-uuid';
@@ -46,14 +45,14 @@ export const DINGTALK_DIRECT_REPLIES = {
   noWorkspace: 'You have no workspace in Orbit yet. Create one in Orbit, then send your message again.',
   chooseWorkspace:
     'Choose the default workspace for new sessions in Orbit (Settings → Integrations → DingTalk), then send your message again.',
-  /** Sent through the outbox, not said by webhook: a quote of it continues its session. A group is not told what it runs on. */
-  started: (runsOn: string | null) => `Started a new session${runsOn ? ` on ${runsOn}` : ''}. I'll reply here when it's done.`,
+  /** Sent through the outbox, not said by webhook: a quote of it continues its session. */
+  started: "Started a new session. I'll reply here when it's done.",
   notStarted: (why: string) => `The session was not started: ${why}.`,
   notSent: (why: string) => `Your message was not sent: ${why}.`,
 } as const;
 
 /** What `start` reads of the session it made. */
-const STARTED = { workspaceId: true, engine: true, provider: true, model: true } as const;
+const STARTED = { workspaceId: true } as const;
 
 /** A post this shortly before a message was sent may not have been seen by whoever was writing it (§5, rule 4). */
 const JUST_POSTED_MS = 5_000;
@@ -332,10 +331,9 @@ export class DingTalkDirectService {
       }
     }
     const { workspaceId } = session;
-    const words = DINGTALK_DIRECT_REPLIES.started(chat === 'GROUP' ? null : await runsOnLabel(this.prisma, { ...session, ownerId: app.ownerId }));
     await withTransactionRetry(this.prisma, async (tx) => {
       await this.spokeTo(tx, app, message, sessionId, chat);
-      await this.announce(tx, app, message, sessionId, words);
+      await this.announce(tx, app, message, sessionId, DINGTALK_DIRECT_REPLIES.started);
       await this.recordActivity(tx, app, message, 'dingtalk.session.created', { sessionId, workspaceId });
     }, loggedRetry(this.logger, 'dingtalkDirect.start'));
     this.logger.log(`dingtalk app ${app.clientId}: session ${sessionId} started from a ${chat === 'GROUP' ? 'group' : 'direct'} message`);

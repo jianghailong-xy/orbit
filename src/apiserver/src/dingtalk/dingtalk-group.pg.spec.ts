@@ -239,7 +239,7 @@ test('DingTalk: a connected group starts and continues sessions, within what its
     const request = fake.requestsTo(SEND_TO_GROUP_PATH).at(-1)!.body;
     assert.deepEqual([request.robotCode, request.openConversationId, request.msgKey], [alice.clientId, GROUP, 'sampleMarkdown']);
     assert.equal(chat.sent().length, direct, 'and the owner’s chat reads no reply of it');
-    assert.equal(chat.started(GROUP).at(-1), `**${title}**\n\n${DIRECT.started(null)}`, 'nor is it told what the session runs on');
+    assert.equal(chat.started(GROUP).at(-1), `**${title}**\n\n${DIRECT.started}`);
     await idle(mine);
 
     // A failure: only that, and the way to the session; who pays for what is the owner's.
