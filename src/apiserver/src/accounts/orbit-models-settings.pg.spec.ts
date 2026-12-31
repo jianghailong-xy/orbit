@@ -129,6 +129,12 @@ test('only an owner sets how Orbit models are paid for', { skip: !URL_, concurre
         })),
         ['a runner', 401, async (method, body) => call(server, method, ROUTE, runnerToken, body, { 'x-orbit-account': team })],
       ];
+      await part.test('members and viewers receive no money amounts from /api/account/billing', async () => {
+        for (const who of [max_, vera]) {
+          const reply = ok(await api(inTeam(who, team), 'GET', '/api/account/billing'), 'billing without money');
+          assert.equal('money' in reply.json, false, 'non-owner must not receive money');
+        }
+      });
       // Set, so that turning one off or lowering the limit would show too.
       for (const now of [OFF, { paying: true, monthlyLimit: 5, continueOnQuota: true }]) {
         ok(await api(owner, 'PUT', ROUTE, now), 'the owner');

@@ -66,6 +66,8 @@ export interface BillingEntryView {
   amount: number;
   /** A charge's core-hours, below zero where it gives money back. */
   coreHours: number | null;
+  /** Distinct sessions for a MODEL entry's UTC day, when known. */
+  sessions?: number | null;
   /** What an administrator wrote with it. */
   reason: string | null;
 }

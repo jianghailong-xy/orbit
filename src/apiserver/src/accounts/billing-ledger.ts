@@ -294,6 +294,13 @@ export interface AvailableForModels {
   /** When the limit starts again: with the paid period, or the calendar month for an account without one. */
   periodStartsAt: Date;
   periodEndsAt: Date;
+  /** Money kept aside for the next renewal of the paid plan. */
+  keptMicros: bigint;
+  /** What the balance has for Orbit models after keeping renewal money (before monthly limit). */
+  spendableMicros: bigint;
+  /** The renewing paid plan and when it renews, when keptMicros > 0. */
+  renewalPlan: 'PRO' | 'TEAM' | null;
+  renewalEndsAt: Date | null;
   /** What a request may cost now: nothing unless paying is on. Below zero when more was used than there was. */
   availableMicros: bigint;
   /** The same before what is held for requests still running: what there is once they have cost nothing. */
@@ -327,6 +334,10 @@ export async function availableForModels(db: Reads & Pick<Tx, 'billingPeriod'>, 
   return {
     currency, paying: billing.modelsPaid, limitMicros: modelsLimitMicros, continues: billing.modelsContinue, raisedAt: billing.modelsRaisedAt,
     usedMicros: inPeriod.settled + inPeriod.held, heldMicros, periodStartsAt: startsAt, periodEndsAt: endsAt,
+    keptMicros: kept,
+    spendableMicros: ofBalance - heldMicros,
+    renewalPlan: renewal ? (period!.plan as 'PRO' | 'TEAM') : null,
+    renewalEndsAt: renewal ? period!.endsAt : null,
     availableMicros: least(ofBalance - heldMicros, ofLimit - inPeriod.held),
     unheldMicros: least(ofBalance, ofLimit),
     stopsAt: ofLimit < ofBalance ? 'LIMIT' : 'BALANCE',

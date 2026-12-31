@@ -124,8 +124,26 @@ export interface OrbitModelsBillingView {
   continueOnQuota: boolean;
   /** What the balance has paid for in this period, with what is held for requests still running. */
   used: number;
+  /** Start of the billing period (or UTC calendar month without one). */
+  periodStartsAt?: string | null;
   /** When the limit starts again: at the end of the billing period, or of the calendar month (UTC) without one. */
   periodEndsAt: string | null;
+  /** Money kept aside for the next renewal of the paid plan, untouched by extra usage or Orbit models. */
+  keptForRenewal?: number;
+  /** What is available on the balance for Orbit models after subtracting keptForRenewal (before the monthly limit). */
+  spendable?: number;
+  /** The renewing paid plan name and date when keptForRenewal > 0. */
+  renewalPlan?: 'PRO' | 'TEAM' | null;
+  renewalEndsAt?: string | null;
+  /** Distinct sessions that used Orbit models in the current period (or on the free credit). */
+  sessions?: number;
+  /** Free credit summary for personal accounts that accepted it. */
+  freeCredit?: {
+    currency: OrbitModelsCurrency;
+    amount: number;
+    used: number;
+    endsAt: string;
+  } | null;
 }
 
 /** One UTC day's settled Orbit models use, for administrators (docs/orbit-models-design.md §4, §5.3). */

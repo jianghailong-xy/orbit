@@ -177,15 +177,69 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
 
   /** What an owner reads of Orbit models. */
   async orbitModels(accountId: string, at: Date = new Date()): Promise<OrbitModelsBillingView> {
-    return modelsView(await availableForModels(this.prisma, accountId, at));
+    return this.fullModelsView(this.prisma, accountId, await availableForModels(this.prisma, accountId, at), at);
   }
 
   /** What an owner sets of them: nobody else may (AccountController). */
   setOrbitModels(accountId: string, ownerId: string, settings: OrbitModelsSettings): Promise<OrbitModelsBillingView> {
     return this.change(accountId, async (tx, account) => {
       await this.models(tx, account, ownerId, settings);
-      return { raised: false, view: modelsView(await availableForModels(tx, account.id, account.at)) };
+      return { raised: false, view: await this.fullModelsView(tx, account.id, await availableForModels(tx, account.id, account.at), account.at) };
     });
+  }
+
+  private async fullModelsView(
+    db: Tx | PrismaService,
+    accountId: string,
+    models: AvailableForModels | null,
+    at: Date,
+  ): Promise<OrbitModelsBillingView> {
+    const base = modelsView(models);
+    const credit = await db.orbitModelCredit.findUnique({ where: { userId: accountId } });
+    const [creditUse, sessionRows] = await Promise.all([
+      credit
+        ? db.orbitModelUsage.groupBy({
+            by: ['state'],
+            where: {
+              accountId,
+              paidFrom: 'CREDIT',
+              OR: [{ state: 'SETTLED' }, { state: 'HELD', holdExpiresAt: { gt: at } }],
+            },
+            _sum: { chargedAmount: true, heldAmount: true },
+          })
+        : Promise.resolve([]),
+      db.orbitModelUsage.groupBy({
+        by: ['sessionId'],
+        where: {
+          accountId,
+          sessionId: { not: null },
+          OR: [{ state: 'SETTLED' }, { state: 'HELD', holdExpiresAt: { gt: at } }],
+          ...(models?.paying
+            ? { paidFrom: 'BALANCE', sentAt: { gte: models.periodStartsAt, lt: models.periodEndsAt } }
+            : models
+              ? { sentAt: { gte: models.periodStartsAt, lt: models.periodEndsAt } }
+              : credit
+                ? { paidFrom: 'CREDIT' }
+                : { paidFrom: 'NONE' }),
+        },
+      }),
+    ]);
+    const creditUsedMicros = creditUse.reduce(
+      (sum, row) => sum + ((row.state === 'SETTLED' ? row._sum.chargedAmount : row._sum.heldAmount) ?? 0n),
+      0n,
+    );
+    return {
+      ...base,
+      sessions: sessionRows.length,
+      freeCredit: credit
+        ? {
+            currency: credit.currency as 'USD' | 'CNY',
+            amount: Number(credit.amount) / MICROS,
+            used: Number(creditUsedMicros) / MICROS,
+            endsAt: credit.endsAt.toISOString(),
+          }
+        : null,
+    };
   }
 
   /** Gives an account a free amount. */
@@ -396,7 +450,12 @@ const modelsView = (models: AvailableForModels | null): OrbitModelsBillingView =
   monthlyLimit: models && models.limitMicros !== null ? Number(models.limitMicros) / MICROS : null,
   continueOnQuota: models?.continues ?? false,
   used: Number(models?.usedMicros ?? 0n) / MICROS,
+  periodStartsAt: models?.periodStartsAt.toISOString() ?? null,
   periodEndsAt: models?.periodEndsAt.toISOString() ?? null,
+  keptForRenewal: models ? Number(models.keptMicros) / MICROS : 0,
+  spendable: models ? Number(models.spendableMicros) / MICROS : 0,
+  renewalPlan: models?.renewalPlan ?? null,
+  renewalEndsAt: models?.renewalEndsAt?.toISOString() ?? null,
 });
 
 const notFound = () => new NotFoundException('account not found');

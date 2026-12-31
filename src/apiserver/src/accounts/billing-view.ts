@@ -87,15 +87,36 @@ export async function billingEntries(db: PrismaClient, accountId: string, before
     where: { id: { in: [...new Set(page.flatMap(({ periodId }) => periodId ?? []))] } }, select: { id: true, coreHourPriceMicros: true },
   });
   const prices = new Map(periods.map(({ id, coreHourPriceMicros }) => [id, coreHourPriceMicros]));
+  const modelDays = page.filter((row) => row.kind === 'MODEL' && row.through !== null);
+  const modelSessions = new Map<string, number>();
+  if (modelDays.length > 0) {
+    const dayStarts = modelDays.map((row) => new Date(row.through!.getTime() - 1).toISOString().slice(0, 10));
+    const minDay = `${[...dayStarts].sort()[0]}T00:00:00.000Z`;
+    const maxDay = new Date(Date.parse(`${[...dayStarts].sort().at(-1)!}T00:00:00.000Z`) + 24 * 60 * 60 * 1000).toISOString();
+    const rows = await db.$queryRaw<Array<{ day: string; sessions: number }>>`
+      SELECT to_char(date_trunc('day', sent_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS day,
+             COUNT(DISTINCT session_id)::int AS sessions
+      FROM orbit_model_usage
+      WHERE account_id = ${accountId}::uuid
+        AND paid_from = 'BALANCE'
+        AND state = 'SETTLED'
+        AND session_id IS NOT NULL
+        AND sent_at >= ${new Date(minDay)}
+        AND sent_at < ${new Date(maxDay)}
+      GROUP BY 1`;
+    for (const row of rows) modelSessions.set(row.day, row.sessions);
+  }
   return {
     entries: page.map(({ id, kind, amountMicros, currency, periodId, through, reason, createdAt }) => {
       const price = periodId ? prices.get(periodId) : undefined;
+      const at = (through ? new Date(through.getTime() - 1) : createdAt).toISOString();
       return {
         id, kind, currency, reason,
         // A day is charged through its end, which is the first moment of the next.
-        at: (through ? new Date(through.getTime() - 1) : createdAt).toISOString(),
+        at,
         amount: amountOf(amountMicros),
         coreHours: price ? coreHoursOf((-amountMicros * BigInt(MILLICORE_MS_PER_CORE_HOUR)) / price) : null,
+        ...(kind === 'MODEL' ? { sessions: modelSessions.get(at.slice(0, 10)) ?? 0 } : {}),
       };
     }),
     nextBefore: rows.length > ENTRIES_PER_PAGE ? page.at(-1)!.id : null,
