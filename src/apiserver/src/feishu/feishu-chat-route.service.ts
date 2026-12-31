@@ -51,6 +51,8 @@ export function feishuGroupReplies(locale: UiLanguage = 'en') {
   return {
     /** `connect` from the owner: the card went to the owner's direct chat with the bot (§15.1). */
     connectSent: t('server.feishuGroupConnectSent'),
+    /** The same, in a group that follows a session (§8.5). */
+    followSent: t('server.feishuGroupFollowSent'),
     /** `connect` from anyone but the owner. */
     strangerConnect: t('server.feishuGroupStrangerConnect'),
     /** `connect` from a member of a team who is not an ADMIN of it, as in Settings. */
@@ -319,7 +321,7 @@ export class FeishuChatRouteService {
       return;
     }
     this.logger.log(`feishu app ${app.appId} of account ${app.ownerId}: the owner asked to connect a group; card sent to the owner`);
-    await this.replyText(app, message.messageId, replies.connectSent);
+    await this.replyText(app, message.messageId, route?.sessionId ? replies.followSent : replies.connectSent);
   }
 
   /**

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TRANSLATION_COPY } from '../lib/translation';
 import { cardHost, clientWithMe, OWNER_LANG, ownerMe, translationRefused } from '../test/ownerCardTranslation';
@@ -59,7 +60,7 @@ afterEach(() => {
 });
 
 const draw = (r: ProjectOpenItemRow, client = clientWithMe()) =>
-  h.draw(<CoordinatorQuestionCard projectId="p1" row={r} now={0} />, client);
+  h.draw(<MemoryRouter><CoordinatorQuestionCard projectId="p1" row={r} now={0} /></MemoryRouter>, client);
 
 describe('the coordinator question in the owner’s language', () => {
   it('draws the translation with Translated · Show original, and the toggle flips the whole card', async () => {

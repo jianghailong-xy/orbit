@@ -473,6 +473,28 @@ button.work-access[data-popup-open] {
   margin-left: 6px;
   vertical-align: middle;
 }
+/* A wiki's name keeps its room beside the chip: the chip goes under a name it does not fit beside, and the head's
+   buttons go under both. */
+.wk-title-row:has(.account-chip) {
+  flex-wrap: wrap;
+}
+.wk-title-row:has(.account-chip) > .wk-title-stack {
+  flex: 1 1 auto;
+}
+.wk-title-row:has(.account-chip) > .wk-actions {
+  margin-left: 0;
+}
+.wk-name-title:has(> .account-chip) {
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+.wk-name-title > .account-chip {
+  margin-left: 0;
+}
+.wk-rail-head:has(> .account-chip) {
+  height: auto;
+  min-height: 32px;
+}
 .sched-head-title > .account-chip {
   align-self: center;
 }

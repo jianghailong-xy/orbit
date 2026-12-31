@@ -20,12 +20,17 @@
  *       group, and in the owner's own chat only a quote reaches it, until the group is off;
  *   (13) `/group` in the owner's chat makes a group for one session, from the template when one is set; it is asked for once, and is on
  *       only when the bot is in it;
- *   (14) nothing reaches another account's group, and no log line has a ticket or a message's words.
+ *   (14) `/switch` with a link, from the owner alone, has a connected group follow that session, instructed by nobody else until allowed;
+ *   (15) nothing reaches another account's group, and no log line has a ticket or a message's words;
+ *   (16) a picture starts and continues a session as words do; one that cannot be fetched is refused without a word of Orbit.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/dingtalk/dingtalk-group.pg.spec.ts
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { DINGTALK_CHAT_BOT_REMOVED, DINGTALK_CHAT_TICKET_INVALID, uuidToBase62, type DingTalkChatConfirm, type DingTalkChatRoute } from '@orbit/shared';
@@ -37,8 +42,9 @@ import { DINGTALK_DIRECT_REPLIES as DIRECT, dingtalkSessionId } from './dingtalk
 import { DINGTALK_GROUP_REPLIES as SAYS, DINGTALK_MAKE_GROUP_REPLIES as MAKES, DingTalkGroupService } from './dingtalk-group.service';
 import { renderGroupMessage } from './dingtalk-outbox';
 import { CREATE_GROUP_PATH, CREATE_TEMPLATE_GROUP_PATH, SEND_TO_GROUP_PATH, SEND_TO_USERS_PATH } from './dingtalk-protocol';
+import { DINGTALK_IMAGE_REFUSALS } from './dingtalk-images';
 import { FAKE_BANS, type FakeAnswer } from './test-support/fake-dingtalk';
-import { directChat, until, type ChatAccount, type MessageOptions } from './test-support/direct-chat';
+import { PNG, directChat, picture, richText, until, type ChatAccount, type MessageOptions } from './test-support/direct-chat';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
@@ -55,7 +61,9 @@ test('DingTalk: a connected group starts and continues sessions, within what its
   const alice = await chat.account('alice');
   const other = await chat.account('other');
   const separate = await db.workspace.create({ data: { ownerId: alice.ownerId, runnerId: alice.runnerId, name: 'for the group', enabled: true } });
-  await chat.start({ PUBLIC_ORIGIN: 'https://orbit.example' });
+  const filesDir = await mkdtemp(path.join(tmpdir(), 'dingtalk-group-files-'));
+  t.after(() => rm(filesDir, { recursive: true, force: true }));
+  await chat.start({ PUBLIC_ORIGIN: 'https://orbit.example', ORBIT_DRIVE_DIR: filesDir });
 
   const mention = (a: ChatAccount, text: string, o: MessageOptions = {}) =>
     dm(a, text, { group: true, chat: GROUP, ...o, over: { conversationTitle: 'Release train', ...o.over } });
@@ -273,7 +281,7 @@ test('DingTalk: a connected group starts and continues sessions, within what its
     const app = await chat.app(alice);
     const request = (msgId: string) => ({
       id: randomUUID(), msgId, conversationId: GROUP, chatName: null, staffId: 'staff-bob', corpId: 'corp-1', nick: 'Bob', createAt: new Date(),
-      text: 'at once', quote: null, webhook: null, lastAttempt: false, credential: { kind: 'DINGTALK' as const, appId: app.id, staffId: 'staff-bob', messageId: msgId },
+      text: 'at once', images: [], quote: null, webhook: null, lastAttempt: false, credential: { kind: 'DINGTALK' as const, appId: app.id, staffId: 'staff-bob', messageId: msgId },
     });
     let release!: () => void;
     const held = new Promise<void>((resolve) => { release = resolve; });
@@ -366,7 +374,29 @@ test('DingTalk: a connected group starts and continues sessions, within what its
 
     await refused(SAYS.empty, () => mention(alice, ' ', BOB));
     await refused(SAYS.newUsage, () => mention(alice, '/new', BOB));
-    await refused(SAYS.unsupported, () => mention(alice, '', { ...BOB, over: { msgtype: 'picture', text: undefined } }));
+    await refused(SAYS.unsupported, () => mention(alice, '', { ...BOB, over: { msgtype: 'audio', text: undefined } }));
+    await allIdle();
+  });
+
+  await t.test('(16) a picture starts and continues a session, or is refused without a word of Orbit', async () => {
+    fake.files.set('shot', { status: 200, contentType: 'image/png', body: PNG });
+    const files = async (sessionId: string) => (await db.attachment.findMany({ where: { sessionId }, include: { turn: true }, orderBy: { createdAt: 'asc' } }))
+      .map((f) => [f.mimeType, f.turn?.content]);
+    const sessionId = await starts('', { over: picture('shot') });
+    const key = await answers(sessionId, 'A chart.');
+    const next = await mention(alice, '', { quote: key, over: richText({ text: 'And this?' }, { image: 'shot' }) });
+    assert.deepEqual([next.decision, next.sessionId], ['QUOTED', sessionId]);
+    assert.deepEqual(await files(sessionId), [['image/png', ''], ['image/png', 'And this?']]);
+    const fresh = await starts('', { over: richText({ text: '/new' }, { image: 'shot' }) });
+    assert.deepEqual(await files(fresh), [['image/png', '']]);
+
+    const kept = await db.attachment.count();
+    const before = await counts();
+    const refusal = await mention(alice, '', { over: richText({ image: 'shot' }, { image: 'expired' }) });
+    assert.equal(refusal.answer, DIRECT.notStarted(DINGTALK_IMAGE_REFUSALS.failed));
+    assert.equal(inGroup(), refusal.answer);
+    assert.doesNotMatch(refusal.answer!, /orbit/i);
+    assert.deepEqual([await db.attachment.count(), ...(await counts())], [kept, ...before]);
     await allIdle();
   });
 
@@ -696,7 +726,64 @@ test('DingTalk: a connected group starts and continues sessions, within what its
     await allIdle();
   });
 
-  await t.test('(14) nothing reaches another account’s group, and nothing secret is logged', async () => {
+  await t.test('(14) /switch has the group follow the linked session', async () => {
+    const W = `${GROUP}-switch`;
+    const here = (text: string, o: MessageOptions = {}) => mention(alice, text, { chat: W, ...o, over: { conversationTitle: 'Switching', ...o.over } });
+    const link = (id: string) => `https://orbit.example/sessions/${uuidToBase62(id)}`;
+    const elsewhere = async (a: ChatAccount, title: string, o: { ended?: boolean } = {}) => {
+      const id = await chat.session(a, title, o);
+      await db.dingTalkThread.deleteMany({ where: { sessionId: id } });
+      return id;
+    };
+    const one = await elsewhere(alice, 'First matter');
+    const two = await elsewhere(alice, 'Second matter', { ended: true });
+    await refused(SAYS.notConnected, () => here(`/switch ${link(one)}`));
+
+    // A group that starts sessions, where everyone may.
+    const ticket = await connect(alice, { chat: W, over: { conversationTitle: 'Switching' } });
+    assert.equal((await chats(alice, 'POST', { ...choice, ticket, allowedStaffIds: null }, '/confirm')).status, 201);
+    const row = () => db.dingTalkChatRoute.findUniqueOrThrow({ where: { appId_conversationId: { appId: alice.appId, conversationId: W } } });
+    const before = await row();
+    await refused(SAYS.switchOwner, () => here(`/switch ${link(one)}`, BOB));
+    await refused(SAYS.switchUsage, () => here('/switch'));
+    await refused(SAYS.switchUnknown, () => here(`/switch ${link(randomUUID())}`));
+    // [isolation:switch-group] a link to another account's session.
+    const foreign = await elsewhere(other, 'another account’s');
+    await refused(SAYS.switchUnknown, () => here(`/switch ${link(foreign)}`));
+    assert.deepEqual(await row(), before);
+
+    const switchTo = async (id: string, title: string) => {
+      const turns = await db.conversationTurn.count();
+      const said = chat.sentToGroup(W).length;
+      const done = await here(`/switch ${link(id)}`);
+      assert.deepEqual([done.decision, done.sessionId, done.answer], ['NONE', null, null]);
+      await until('the switch said', () => chat.sentToGroup(W).length > said);
+      assert.equal(chat.sentToGroup(W).at(-1), `**${title}**\n\n${SAYS.switched}`);
+      await again(alice, done.msgId);
+      assert.equal(await db.dingTalkOutbox.count({ where: { sessionId: id, text: SAYS.switched } }), 1, 'said once');
+      assert.equal(await db.conversationTurn.count(), turns, 'no session got a turn');
+      const now = await row();
+      assert.deepEqual([now.sessionId, now.workspaceId, now.permissionMode, now.allowedSenders, now.enabled], [id, alice.workspaceId, 'default', [], true]);
+    };
+    await switchTo(one, 'First matter');
+    assert.equal((await here('go on')).sessionId, one);
+    await refused(SAYS.notAllowed, () => here('me too', BOB));
+    await refused(SAYS.following, () => here(`/switch ${link(one)}`));
+
+    // From there to another, which had ended and runs again.
+    await switchTo(two, 'Second matter');
+    assert.equal((await here('and this')).sessionId, two);
+    assert.equal((await db.session.findUniqueOrThrow({ where: { id: two } })).finishedAt, null);
+
+    // One that another group follows stays there.
+    const taken = await elsewhere(alice, 'Taken');
+    const held = await db.dingTalkChatRoute.create({ data: { appId: alice.appId, conversationId: `${W}-2`, sessionId: taken, workspaceId: alice.workspaceId, permissionMode: 'default', confirmedAt: new Date(), enabled: true } });
+    await refused(SAYS.switchFollowed, () => here(`/switch ${link(taken)}`));
+    await db.dingTalkChatRoute.deleteMany({ where: { id: { in: [held.id, before.id] } } });
+    await allIdle();
+  });
+
+  await t.test('(15) nothing reaches another account’s group, and nothing secret is logged', async () => {
     // [isolation:connect-group] the same group connected through another account's bot: its link connects that account's alone.
     const theirs = await connect(other);
     assert.equal((await chats(alice, 'POST', { ...choice, ticket: theirs }, '/confirm')).status, 409);

@@ -1867,14 +1867,14 @@ button.toast--pill:focus-visible {
     right: 2px;
     box-shadow: 0 0 0 2px var(--bg-sunken);
   }
-  /* The rail keeps the footer narrow: the avatar over the guide's ✦, both centred. */
+  /* The rail keeps the footer narrow: the guide's ✦ over the avatar, which stays in the bottom corner. */
   .app-nav.collapsed .tp-user {
-    flex-direction: column;
+    flex-direction: column-reverse;
     align-items: center;
   }
-  /* Stacked, the account button is above it, 6px away. */
+  /* Stacked, the account button is below it, 6px away. */
   .app-nav.collapsed .tp-guide::after {
-    inset: -6px -8px -8px;
+    inset: -8px -8px -6px;
   }
 }
 
@@ -4220,6 +4220,7 @@ button.toast--pill:focus-visible {
   background: var(--bg-sunken);
 }
 .job-out-lines {
+  --sideways-thumb: transparent;
   max-height: calc(8 * 17.6px);
   margin: 0;
   padding: 0 10px;
@@ -4238,6 +4239,21 @@ button.toast--pill:focus-visible {
 .job-out.is-tall .job-out-lines {
   max-height: 480px;
 }
+/* The sideways scrollbar shows only under the pointer or keyboard focus; its gutter stays, so nothing shifts. */
+.job-out-lines:hover,
+.job-out-lines:focus-visible {
+  --sideways-thumb: var(--border);
+}
+.job-out-lines::-webkit-scrollbar-thumb:horizontal {
+  background-color: var(--sideways-thumb);
+}
+.job-out-lines::-webkit-scrollbar-thumb:horizontal:hover {
+  background-color: var(--scrollbar-hover);
+}
+.job-out-lines::-webkit-scrollbar-corner {
+  background: transparent;
+}
+/* A line stays whole, as a terminal prints it: the block scrolls sideways to a long one's end. */
 .job-out-line {
   --ansi-1: var(--error);
   --ansi-2: var(--success);
@@ -4246,8 +4262,7 @@ button.toast--pill:focus-visible {
   --ansi-5: #8a3ffc;
   --ansi-6: #0b7285;
   min-height: 17.6px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  white-space: pre;
 }
 .job-out-line:last-child {
   color: var(--text-1);
@@ -4284,15 +4299,18 @@ button.toast--pill:focus-visible {
 .job-out-note {
   white-space: normal;
 }
+/* Held at the window's right edge when the line runs past it. */
 .job-out-alike,
 .job-out-fold {
+  position: sticky;
+  right: -10px;
   margin-left: 10px;
+  padding: 0 10px 0 0;
+  background: var(--bg-sunken);
   user-select: none;
 }
 .job-out-fold {
-  padding: 0;
   border: 0;
-  background: none;
   font-size: 11px;
   line-height: inherit;
   cursor: pointer;
@@ -31706,7 +31724,8 @@ button.project-open-item-action:disabled {
 .wk-dir-row-ico svg { width: 15px; height: 15px; }
 .wk-dir-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .wk-dir-row-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.wk-dir-row-name { font-size: 14px; font-weight: 600; color: var(--text-1); white-space: nowrap; }
+.wk-dir-row-name { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+                   font-size: 14px; font-weight: 600; color: var(--text-1); white-space: nowrap; }
 .wk-dir-row-repo { font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wk-dir-row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-2); }
 .wk-dir-row-warn { color: var(--warning); font-weight: 500; }
@@ -31715,6 +31734,8 @@ button.project-open-item-action:disabled {
 .wk-dir-row-end { display: flex; align-items: center; gap: 10px; flex: none; }
 .wk-dir-row-when { font-size: 12px; color: var(--text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .wk-dir-row-badge { text-decoration: none; border: 1px solid var(--warning-border); }
+/* Its border needs the pill the dark theme takes from a needs-you count in a sidebar row. */
+:root[data-theme='dark'] .tp-count.wk-dir-row-badge { background: var(--warning-bg); padding: 1px 7px; }
 .wk-dir-row-badge:hover { filter: brightness(0.96); }
 .wk-dir-row-more { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px;
                    border: 0; border-radius: 6px; background: transparent; color: var(--text-3); cursor: pointer;

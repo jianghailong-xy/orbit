@@ -193,6 +193,8 @@ final class HorizontalScrollWheelRoutingTests: XCTestCase {
             "src/macos/OrbitApp/Sources/OrbitApp/Views/MacWikiReadingViews.swift",
             "src/macos/OrbitApp/Sources/OrbitApp/Views/WikiDocView.swift",
             "src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsMacPages.swift",
+            "src/macos/OrbitApp/Sources/OrbitApp/Views/Console/JobCardView.swift",
+            "src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ToolCards.swift",
         ] {
             let text = try source(path)
             XCTAssertTrue(text.contains("HorizontalScrollView"), "\(path) should route vertical wheels via HorizontalScrollView")

@@ -8267,6 +8267,7 @@ export function WorkspaceView({
     const { about } = chatReveal;
     const card = 'itemId' in about
       ? document.querySelector<HTMLElement>(`[data-open-item="${about.itemId}"]`)
+        ?? document.getElementById(`question-${about.itemId}`)
       : document.getElementById(`promotion-${about.promotionId}`);
     if (!card) {
       const aroundKey = `${selectedId} ${'itemId' in about ? `item:${about.itemId}` : `promotion:${about.promotionId}`}`;
@@ -8290,7 +8291,7 @@ export function WorkspaceView({
     }
     atBottomRef.current = false;
     setAtBottom(false);
-    if ('itemId' in about) revealOpenItemCard(about.itemId, document, 'auto');
+    if (card.dataset.openItem !== undefined) revealOpenItemCard(card.dataset.openItem, document, 'auto');
     else card.scrollIntoView?.({ block: 'center' });
     // Centred, as it was revealed, and held there while the rest of the conversation lands.
     holdLanding(card, (view, box, scroller) => box.top - view.top - (scroller.clientHeight - box.height) / 2);
@@ -15682,6 +15683,7 @@ export function WorkspaceView({
                 <CoordinatorQuestions
                   key={`coordinator-question:${selectedId}`}
                   projectId={coordinatedProjectId}
+                  onChat={chatAboutThis}
                 />
               )}
               {/* The same kind of card for the evidence this session may confirm or send back:

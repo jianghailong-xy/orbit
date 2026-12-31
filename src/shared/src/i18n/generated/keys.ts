@@ -6015,6 +6015,7 @@ export interface MessageParams {
   "sessions.composerReplyAboutException": { title: string };
   "sessions.composerReplyAboutPause": { title: string };
   "sessions.composerReplyAboutMerge": { title: string };
+  "sessions.composerReplyAboutQuestion": { title: string };
   "sessions.composerReplyGraphKept": { title: string };
   "sessions.composerReplyLeftOpen": { title: string };
   "sessions.composerReplyChecked": { title: string };
@@ -14548,6 +14549,7 @@ export interface MessageParams {
   "server.feishuOpenTotalDaily": { count: number };
   "server.feishuOpenSwitchedOff": undefined;
   "server.feishuGroupConnectSent": undefined;
+  "server.feishuGroupFollowSent": undefined;
   "server.feishuGroupStrangerConnect": undefined;
   "server.feishuGroupExternal": undefined;
   "server.feishuGroupUnreadable": undefined;

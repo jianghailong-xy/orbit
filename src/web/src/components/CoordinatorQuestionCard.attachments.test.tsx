@@ -3,6 +3,7 @@ import { act, type JSX } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CoordinatorQuestionCard,
@@ -87,7 +88,7 @@ function client() {
 }
 
 function markup(ui: JSX.Element): string {
-  return renderToStaticMarkup(<QueryClientProvider client={client()}>{ui}</QueryClientProvider>);
+  return renderToStaticMarkup(<QueryClientProvider client={client()}><MemoryRouter>{ui}</MemoryRouter></QueryClientProvider>);
 }
 
 describe('questionAttachments', () => {
@@ -244,9 +245,11 @@ describe('the pictures themselves', () => {
     await act(async () => {
       root.render(
         <QueryClientProvider client={client()}>
-          <AttachmentResolverContext.Provider value={resolve}>
-            <CoordinatorQuestionCard projectId={PROJECT_ID} row={row()} now={NOW} />
-          </AttachmentResolverContext.Provider>
+          <MemoryRouter>
+            <AttachmentResolverContext.Provider value={resolve}>
+              <CoordinatorQuestionCard projectId={PROJECT_ID} row={row()} now={NOW} />
+            </AttachmentResolverContext.Provider>
+          </MemoryRouter>
         </QueryClientProvider>,
       );
     });
@@ -344,12 +347,14 @@ describe('clicking attached files in a coordinator question', () => {
       await act(async () => {
         root.render(
           <QueryClientProvider client={client()}>
-            <Probe />
-            <CoordinatorQuestionCard
-              projectId={PROJECT_ID}
-              row={row(`Board: orbit-attachment:${A}`)}
-              now={NOW}
-            />
+            <MemoryRouter>
+              <Probe />
+              <CoordinatorQuestionCard
+                projectId={PROJECT_ID}
+                row={row(`Board: orbit-attachment:${A}`)}
+                now={NOW}
+              />
+            </MemoryRouter>
           </QueryClientProvider>,
         );
       });
@@ -395,12 +400,14 @@ describe('clicking attached files in a coordinator question', () => {
       await act(async () => {
         root.render(
           <QueryClientProvider client={client()}>
-            <Probe />
-            <CoordinatorQuestionCard
-              projectId={PROJECT_ID}
-              row={row(`See board ①: orbit-attachment:${B}`)}
-              now={NOW}
-            />
+            <MemoryRouter>
+              <Probe />
+              <CoordinatorQuestionCard
+                projectId={PROJECT_ID}
+                row={row(`See board ①: orbit-attachment:${B}`)}
+                now={NOW}
+              />
+            </MemoryRouter>
           </QueryClientProvider>,
         );
       });
@@ -433,12 +440,14 @@ describe('clicking attached files in a coordinator question', () => {
       await act(async () => {
         root.render(
           <QueryClientProvider client={client()}>
-            <Probe />
-            <CoordinatorQuestionCard
-              projectId={PROJECT_ID}
-              row={row(`Archive: orbit-attachment:${A}`)}
-              now={NOW}
-            />
+            <MemoryRouter>
+              <Probe />
+              <CoordinatorQuestionCard
+                projectId={PROJECT_ID}
+                row={row(`Archive: orbit-attachment:${A}`)}
+                now={NOW}
+              />
+            </MemoryRouter>
           </QueryClientProvider>,
         );
       });
