@@ -61,6 +61,12 @@ import { CliLoginPage } from './pages/CliLoginPage';
 import { GuidePanel } from './components/GuidePanel';
 import { HelpDrawer } from './components/HelpDrawer';
 import { TeamInvitePage } from './pages/TeamInvitePage';
+import { CreateTeamPage } from './pages/team/CreateTeamPage';
+import { GetStartedPage } from './pages/team/GetStartedPage';
+import { InvitePage } from './pages/team/InvitePage';
+import { WelcomePage } from './pages/team/WelcomePage';
+import { roleAtLeast, useTeam } from './lib/accounts';
+import { GET_STARTED_PATH, WELCOME_PATH } from './lib/teamSetup';
 import { EnrollPage } from './pages/EnrollPage';
 import { HomePage } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
@@ -284,6 +290,7 @@ function DefaultLanding({ guidePage = false }: { guidePage?: boolean }) {
   const runnerList = runners.data ?? [];
   const managed = useManagedRunner(listed && !first);
   const cloud = managed.managed;
+  const team = useTeam();
   const guideLanding = guideAvailable && !!cloud && cloud.display.kind !== 'notOffered'
     && workspaces.isSuccess && workspaces.data.length === 0 && !location.state?.skipSetup;
   if (first) return <Navigate to={`/workspaces/${encodeId(first.id)}`} replace />;
@@ -296,11 +303,15 @@ function DefaultLanding({ guidePage = false }: { guidePage?: boolean }) {
       </main>
     );
   }
+  // A team with no workspace opens on what it needs, or on what it shares for those who cannot make one. Its Set up
+  // comes back here, for the step that is next.
+  if (team && !roleAtLeast(team.role, 'ADMIN')) return <Navigate to={WELCOME_PATH} replace />;
+  if (team && !guidePage && !location.state?.setUp) return <Navigate to={GET_STARTED_PATH} replace />;
   if (guideLanding && cloud) {
     if (!guidePage) return <Navigate to="/guide" replace />;
     return <BareView><FirstRunGuide managed={cloud} runners={runnerList} /></BareView>;
   }
-  if (guidePage) return <Navigate to="/" replace />;
+  if (guidePage) return <Navigate to="/" state={location.state} replace />;
   if (runnerList.length === 0) {
     return managed.managed ? (
       <ManagedRunnerLanding managed={managed.managed} />
@@ -507,6 +518,12 @@ export function App() {
           <Route element={<AppShell />}>
             <Route index element={<DefaultLanding />} />
             <Route path="guide" element={<DefaultLanding guidePage />} />
+            {/* A team's beginnings (docs/team-onboarding-design.md): making one, what it still needs, inviting, and a
+                new member's first page. */}
+            <Route path="teams/new" element={<DocView><CreateTeamPage /></DocView>} />
+            <Route path="get-started" element={<DocView><GetStartedPage /></DocView>} />
+            <Route path="invite" element={<DocView><InvitePage /></DocView>} />
+            <Route path="welcome" element={<DocView><WelcomePage /></DocView>} />
             {/* One element for all three, so the list is one instance across them (TaskRoute). */}
             <Route path="tasks" element={<TaskRoute />} />
             <Route path="tasks/:id" element={<TaskRoute />} />

@@ -21,6 +21,8 @@ const own: Account = { id: 'own', kind: 'PERSONAL', name: 'Mei', slug: 'own', ro
 const acme: Account = { id: 'acme-id', kind: 'TEAM', name: 'Acme', slug: 'acme', role: 'MEMBER', memberCount: 6, waitingCount: 0 };
 let accounts: Account[];
 let accept: () => unknown;
+let view: () => unknown;
+let methods: Record<string, boolean>;
 let root: Root;
 
 const Address = () => { const { pathname, search } = useLocation(); return <p data-page>{pathname}{search}</p>; };
@@ -48,12 +50,16 @@ beforeEach(() => {
   token = 'signed-in';
   accounts = [own];
   accept = () => { accounts = [own, acme]; return acme; };
+  view = () => ({ teamName: 'Acme', invitedBy: 'Hailong', role: 'MEMBER', email: 'm•••@acme.test', expiresAt: '2027-01-07T00:00:00Z' });
+  methods = { password: true, google: true, googleSignup: true };
   localStorage.clear();
   sessionStorage.clear();
   vi.mocked(api).mockReset().mockImplementation((async (path: string) => {
     if (path === '/accounts') return accounts;
     if (path === '/users/me') return { id: 'own', name: 'Mei', email: 'mei@acme.test' };
     if (path === '/accounts/invites/accept') return accept();
+    if (path === '/accounts/invites/view') return view();
+    if (path === '/auth/methods') return methods;
     throw new Error('404');
   }) as never);
 });
@@ -68,25 +74,29 @@ describe('the page an invitation opens', () => {
   it('takes the token off the address, says who is joining, and opens the team', async () => {
     await open('/team-invite#s3cret');
     expect(window.location.href).not.toContain('s3cret');
-    expect(title()).toBe('Join a team on Orbit');
-    expect(document.body.textContent).toContain('You are signed in as mei@acme.test.');
+    expect(title()).toBe('Join Acme on Orbit');
+    for (const said of ['Hailong invited you.', 'You join as a member', 'The team sees your name, your email', 'You are signed in as mei@acme.test.']) {
+      expect(document.body.textContent).toContain(said);
+    }
     expect(accepted()).toEqual([]);
-    await press('Join the team');
+    await press('Join Acme');
     expect(accepted()).toEqual([['/accounts/invites/accept', { method: 'POST', body: { token: 's3cret' } }]]);
-    expect(window.location.pathname).toBe('/a/acme/');
+    expect(window.location.pathname).toBe('/a/acme/welcome');
     expect(sessionStorage).toHaveLength(0);
   });
 
   it('signed out, goes to sign in and has the invitation still when it comes back', async () => {
     token = null;
     await open('/team-invite#s3cret');
-    expect(title()).toBe('Sign in to join the team');
-    await press('Sign in');
+    expect(title()).toBe('Join Acme on Orbit');
+    expect(document.body.textContent).toContain('Sign in with the address it was sent to: m•••@acme.test.');
+    expect(document.body.textContent).toContain('New here? Google sign-in creates your account.');
+    await press('Sign in to join');
     expect(document.querySelector('[data-page]')?.textContent).toBe('/login?next=%2Fteam-invite');
     await act(async () => root.unmount());
     token = 'signed-in';
     await open('/team-invite');
-    await press('Join the team');
+    await press('Join Acme');
     expect(accepted()[0][1]).toEqual({ method: 'POST', body: { token: 's3cret' } });
   });
 
@@ -97,7 +107,7 @@ describe('the page an invitation opens', () => {
   ])('%i %s: says why and what to do', async (status, code, said, buttons, kept) => {
     accept = () => { throw new ApiError(code, status, code); };
     await open('/team-invite#s3cret');
-    await press('Join the team');
+    await press('Join Acme');
     expect(title()).toBe(said);
     expect([...document.querySelectorAll('button')].map((each) => each.textContent)).toEqual(buttons);
     // Only the right address can use it still, so only then is it worth keeping.
@@ -107,11 +117,36 @@ describe('the page an invitation opens', () => {
   it('can be tried again when the server did not answer', async () => {
     accept = () => { throw new Error('Failed to fetch'); };
     await open('/team-invite#s3cret');
-    await press('Join the team');
+    await press('Join Acme');
     expect(document.querySelector('[role="alert"]')?.textContent).toContain('Failed to fetch');
     accept = () => { accounts = [own, acme]; return acme; };
-    await press('Join the team');
-    expect(window.location.pathname).toBe('/a/acme/');
+    await press('Join Acme');
+    expect(window.location.pathname).toBe('/a/acme/welcome');
+  });
+
+  it('says a used up invitation before anybody signs in, and keeps nothing of it', async () => {
+    token = null;
+    view = () => { throw new ApiError('gone', 410, 'TEAM_INVITE_EXPIRED'); };
+    await open('/team-invite#s3cret');
+    expect(title()).toBe('This invitation has expired');
+    expect(sessionStorage).toHaveLength(0);
+  });
+
+  it('sends somebody with no account to the administrator where the server opens none', async () => {
+    token = null;
+    methods = { password: true, google: false, googleSignup: false };
+    await open('/team-invite#s3cret');
+    expect(document.body.textContent).toContain("Ask this server's administrator for one.");
+  });
+
+  it('can be opened again when the server did not answer', async () => {
+    const answer = view;
+    view = () => { throw new Error('Failed to fetch'); };
+    await open('/team-invite#s3cret');
+    expect(title()).toBe("Couldn't open the invitation");
+    view = answer;
+    await press('Retry');
+    expect(title()).toBe('Join Acme on Orbit');
   });
 
   it('asks for the link when there is no invitation in it', async () => {
