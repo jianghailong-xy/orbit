@@ -56,12 +56,12 @@ const plainTitle = (heading: string): string => heading.replace(/[\s*#`]+/g, ' '
 const cutTo = (words: string, bytes: number, note: string): string =>
   `${Buffer.from(words).subarray(0, bytes).toString('utf8').replace(/\uFFFD$/, '')}${note}`;
 
-/** A reply or an alert as DingTalk shows it: whose it is, since sessions share the chat; the words; and the way to it in Orbit. */
-export function renderMessage(heading: string, text: string, url: string): { msgKey: string; msgParam: Record<string, unknown> } {
+/** A reply or an alert as DingTalk shows it: whose it is, since sessions share the chat; the words; and the way to it in Orbit, unless `url` is null. */
+export function renderMessage(heading: string, text: string, url: string | null): { msgKey: string; msgParam: Record<string, unknown> } {
   const title = plainTitle(heading) || 'Orbit';
   let words = text.trim();
   if (Buffer.byteLength(words) > MAX_REPLY_BYTES) words = cutTo(words, MAX_REPLY_BYTES, '\n\n… (cut short: the rest is in Orbit)');
-  return { msgKey: 'sampleMarkdown', msgParam: { title, text: `**${title}**\n\n${words}\n\n[Open in Orbit](${url})` } };
+  return { msgKey: 'sampleMarkdown', msgParam: { title, text: `**${title}**\n\n${words}${url === null ? '' : `\n\n[Open in Orbit](${url})`}` } };
 }
 
 /** The most a group message takes, title and Markdown together (`development/the-robot-sends-a-group-message`). */
@@ -201,7 +201,7 @@ export class DingTalkOutboxService implements OnApplicationBootstrap, OnModuleDe
     let called = false;
     try {
       const app = await this.prisma.dingTalkApp.findUnique({
-        where: { id: row.appId }, select: { ownerId: true, clientId: true, clientSecretEnc: true, robotCode: true, ownerStaffId: true, enabled: true, alertsInDingTalk: true, approvalsInDingTalk: true },
+        where: { id: row.appId }, select: { ownerId: true, clientId: true, clientSecretEnc: true, robotCode: true, ownerStaffId: true, enabled: true, alertsInDingTalk: true, approvalsInDingTalk: true, showOrbit: true },
       });
       if (!app) return;
       const clientSecret = readableSecret(app.clientSecretEnc);
@@ -234,7 +234,7 @@ export class DingTalkOutboxService implements OnApplicationBootstrap, OnModuleDe
       }
       const sender = { clientId: app.clientId, clientSecret, robotCode: app.robotCode };
       const heading = row.title ?? (session ? session.title : null) ?? '';
-      const url = row.url ?? orbitUrl({ sessionId });
+      const url = app.showOrbit ? row.url ?? orbitUrl({ sessionId }) : null;
       const startedBy = approval && sessionId ? await this.startedBy(appId, app.ownerId, sessionId) : null;
       called = true;
       const result = row.isGroup

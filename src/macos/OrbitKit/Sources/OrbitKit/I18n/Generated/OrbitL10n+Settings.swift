@@ -2529,6 +2529,8 @@ extension OrbitL10n {
         public static let dingtalkAlertsHint = "settings.dingtalkAlertsHint"
         public static let dingtalkAnswerApprovals = "settings.dingtalkAnswerApprovals"
         public static let dingtalkApprovalsHint = "settings.dingtalkApprovalsHint"
+        public static let dingtalkShowOrbit = "settings.dingtalkShowOrbit"
+        public static let dingtalkShowOrbitHint = "settings.dingtalkShowOrbitHint"
         public static let dingtalkSetupStep4Title = "settings.dingtalkSetupStep4Title"
         public static let dingtalkSetupStep4Body = "settings.dingtalkSetupStep4Body"
         public static let dingtalkSetupStep5Title = "settings.dingtalkSetupStep5Title"
@@ -2701,7 +2703,7 @@ extension OrbitL10n {
     }
 
     static let settingsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2697)
+        var m = [String: [Node]](minimumCapacity: 2699)
         fillSettingsEn0(&m)
         fillSettingsEn1(&m)
         fillSettingsEn2(&m)
@@ -5336,6 +5338,8 @@ extension OrbitL10n {
         m["settings.dingtalkAlertsHint"] = [.text("Off by default. On, approvals, finished and failed sessions, owner items and other alerts are sent to you in your chat with the bot, tool inputs and the agent's words included, and all of it is stored on DingTalk's servers. Each alert may count toward your organization's monthly quota of API calls.")]
         m["settings.dingtalkAnswerApprovals"] = [.text("Answer approvals in DingTalk")]
         m["settings.dingtalkApprovalsHint"] = [.text("Off by default. On, a tool approval's card has Allow once and Deny, answered by you only. \"Always allow\", questions, and Orbit's own confirmation cards are answered in Orbit. Off, cards only open Orbit.")]
+        m["settings.dingtalkShowOrbit"] = [.text("Show Orbit in DingTalk")]
+        m["settings.dingtalkShowOrbitHint"] = [.text("Off, messages and cards have no Open in Orbit link, and groups get no link to a session that failed. Only the link you ask for with \"@bot connect\" is still sent, to you alone. Approval cards with buttons can still be answered in DingTalk; open Orbit yourself for anything else.")]
         m["settings.dingtalkSetupStep4Title"] = [.text("Enter its Client ID and Client Secret in Orbit")]
         m["settings.dingtalkSetupStep4Body"] = [.text("Copy them from the app's credentials page into the form on this page, and wait until Orbit shows the app as connected.")]
         m["settings.dingtalkSetupStep5Title"] = [.text("Publish the app")]
@@ -5406,11 +5410,11 @@ extension OrbitL10n {
         m["settings.teamUsageCloudMachines"] = [.text("Cloud Machines")]
         m["settings.teamUsageDrive"] = [.text("Orbit Drive")]
         m["settings.teamUsageNow"] = [.text("Now")]
-        m["settings.teamUsageStoredNow"] = [.text("Stored now")]
-        m["settings.teamUsageStoredNoLimit"] = [.text("Stored now, no limit")]
     }
 
     private static func fillSettingsEn26(_ m: inout [String: [Node]]) {
+        m["settings.teamUsageStoredNow"] = [.text("Stored now")]
+        m["settings.teamUsageStoredNoLimit"] = [.text("Stored now, no limit")]
         m["settings.teamUsageOf"] = [.arg("used"), .text(" of "), .arg("total")]
         m["settings.teamUsageByMember"] = [.text("By member")]
         m["settings.teamUsageMember"] = [.text("Member")]
@@ -5511,7 +5515,7 @@ extension OrbitL10n {
     }
 
     static let settingsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2697)
+        var m = [String: [Node]](minimumCapacity: 2699)
         fillSettingsZhHans0(&m)
         fillSettingsZhHans1(&m)
         fillSettingsZhHans2(&m)
@@ -8146,6 +8150,8 @@ extension OrbitL10n {
         m["settings.dingtalkAlertsHint"] = [.text("默认关闭。开启后，审批、已完成和失败的会话、待办事项及其他通知将发送到你与机器人的私聊，其中包含工具输入和代理的原话，这些内容都会保存在钉钉的服务器上。每条通知都可能计入组织每月的 API 调用额度。")]
         m["settings.dingtalkAnswerApprovals"] = [.text("在钉钉中处理审批")]
         m["settings.dingtalkApprovalsHint"] = [.text("默认关闭。开启后，工具审批卡片会提供“允许一次”和“拒绝”按钮，仅限你本人操作。“始终允许”、提问和 Orbit 确认卡片仍在 Orbit 中处理。关闭后，卡片仅提供打开 Orbit 的链接。")]
+        m["settings.dingtalkShowOrbit"] = [.text("在钉钉中显示 Orbit 入口")]
+        m["settings.dingtalkShowOrbitHint"] = [.text("关闭后，消息和卡片不再附带“在 Orbit 中打开”链接，群里也不会收到失败会话的链接。只有你用“@机器人 connect”索取的链接仍会发送，且仅发给你本人。带按钮的审批卡片仍可在钉钉内处理；其他操作请自行打开 Orbit。")]
         m["settings.dingtalkSetupStep4Title"] = [.text("在 Orbit 中填写 Client ID 和 Client Secret")]
         m["settings.dingtalkSetupStep4Body"] = [.text("从应用凭证页面复制并填入本页表单，等待 Orbit 显示应用已连接。")]
         m["settings.dingtalkSetupStep5Title"] = [.text("发布应用")]
@@ -8216,11 +8222,11 @@ extension OrbitL10n {
         m["settings.teamUsageCloudMachines"] = [.text("Cloud Machine")]
         m["settings.teamUsageDrive"] = [.text("Orbit Drive")]
         m["settings.teamUsageNow"] = [.text("当前")]
-        m["settings.teamUsageStoredNow"] = [.text("当前已存储")]
-        m["settings.teamUsageStoredNoLimit"] = [.text("当前已存储，无上限")]
     }
 
     private static func fillSettingsZhHans26(_ m: inout [String: [Node]]) {
+        m["settings.teamUsageStoredNow"] = [.text("当前已存储")]
+        m["settings.teamUsageStoredNoLimit"] = [.text("当前已存储，无上限")]
         m["settings.teamUsageOf"] = [.arg("used"), .text(" / "), .arg("total")]
         m["settings.teamUsageByMember"] = [.text("按成员")]
         m["settings.teamUsageMember"] = [.text("成员")]

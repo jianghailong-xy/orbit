@@ -11515,6 +11515,8 @@ model DingTalkApp {
   /// The account's switches (migration 2453): alerts to the owner in DingTalk, and with them Allow once / Deny on a card.
   alertsInDingTalk    Boolean @default(false) @map("alerts_in_dingtalk")
   approvalsInDingTalk Boolean @default(false) @map("approvals_in_dingtalk")
+  /// "Show Orbit in DingTalk" (migration 2493): off, nothing the bot sends links to Orbit but the link that connects a group.
+  showOrbit           Boolean @default(true) @map("show_orbit")
   /// Where a direct message starts a session; null is the account's only workspace, when it has one.
   defaultWorkspaceId String?    @map("default_workspace_id") @db.Uuid
   defaultWorkspace   Workspace? @relation(fields: [defaultWorkspaceId], references: [id], onDelete: SetNull, map: "dingtalk_app_default_workspace_id_fkey")

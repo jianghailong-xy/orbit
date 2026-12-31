@@ -30,7 +30,9 @@
  *   (18) /switch makes the linked session the current one, also one that ended or was never in the chat, and gives it no turn;
  *       without a link, or with one that is unknown, in Trash, followed by a group or another member's private one, nothing is switched;
  *   (19) a picture, alone or in a rich text, goes with the message that starts or continues a session, once however often it is
- *       handled; one that cannot be fetched refuses the message whole and nothing of it is kept.
+ *       handled; one that cannot be fetched refuses the message whole and nothing of it is kept;
+ *   (20) /help and help are answered with what can be sent, and the current session stays; with more words, or help under a
+ *       quote or with a picture, they are a message like any other.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/dingtalk/dingtalk-direct.pg.spec.ts
  */
@@ -129,7 +131,7 @@ test('DingTalk: the owner starts and continues sessions by direct message, and a
       return { app, counts };
     };
     const before = await state();
-    for (const [text, o] of [['Fix the export bug', {}], ['/new Fix it', {}], ['yes', { quote: 'sent-unknown' }], ['hello', { staffId: null }]] as const) {
+    for (const [text, o] of [['Fix the export bug', {}], ['/new Fix it', {}], ['/help', {}], ['yes', { quote: 'sent-unknown' }], ['hello', { staffId: null }]] as const) {
       const at = fake.answersIn('chat-stranger').length;
       const row = await dm(alice, text, { staffId: 'staff-stranger', chat: 'chat-stranger', ...o });
       assert.deepEqual([row.decision, row.answer], ['ANSWER', OWNER.stranger], text);
@@ -743,5 +745,28 @@ test('DingTalk: the owner starts and continues sessions by direct message, and a
     assert.deepEqual(await readdir(path.join(filesDir, 'tmp')), [], 'no temporary file is left');
     const logs = chat.logs();
     for (const words of ['signed-link', ...fake.credentials]) assert.ok(!logs.includes(words), 'the log has a link or a credential');
+  });
+
+  await t.test('(20) /help says what can be sent, and changes nothing', async () => {
+    const k = await chat.account('iris');
+    const before = await db.conversationTurn.count();
+    await nowhere(await dm(k, '/help'), SAYS.help, before);
+    assert.equal((await sessions(k)).length, 0, 'no session was started');
+
+    const current = (await dm(k, 'Something to do')).sessionId!;
+    const key = await post(k, current);
+    const turnsNow = await db.conversationTurn.count();
+    for (const [text, o] of [['/Help', {}], ['Help', {}], ['/help', { quote: key }], ['/help', { quote: 'sent-unknown' }]] as const) {
+      await nowhere(await dm(k, text, o), SAYS.help, turnsNow);
+    }
+    assert.equal(said(k), SAYS.help);
+
+    for (const [text, o] of [['help me fix it', {}], ['/help me fix it', {}], ['//help', {}], ['help', { quote: key }]] as const) {
+      assert.equal((await dm(k, text, o)).sessionId, current, text);
+    }
+    assert.deepEqual((await turns(current)).map((x) => x.content), ['help me fix it', '/help me fix it', '//help', 'help']);
+    fake.files.set('asked', { status: 200, contentType: 'image/png', body: PNG });
+    assert.equal((await dm(k, '', { over: richText({ text: 'help' }, { image: 'asked' }) })).sessionId, current, 'a picture asks for more than the list');
+    assert.equal((await sessions(k)).length, 1);
   });
 });

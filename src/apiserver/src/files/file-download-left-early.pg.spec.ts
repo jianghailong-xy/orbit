@@ -56,11 +56,11 @@ setInterval(() => {
 
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
-async function until(condition: () => boolean, what: string, within = 15_000): Promise<void> {
+async function until(condition: () => boolean, what: string, within = 15_000, left: () => string = () => ''): Promise<void> {
   for (const deadline = Date.now() + within; Date.now() < deadline; await sleep(20)) {
     if (condition()) return;
   }
-  assert.fail(`${what}: not within ${within} ms`);
+  assert.fail(`${what}: not within ${within} ms${left()}`);
 }
 
 // ── The clients ────────────────────────────────────────────────────────────────────────────────
@@ -164,6 +164,19 @@ function descriptorTargets(server: ScrubbedApiserver): string[] {
   });
 }
 
+const TCP_STATES = ['', 'ESTABLISHED', 'SYN_SENT', 'SYN_RECV', 'FIN_WAIT1', 'FIN_WAIT2', 'TIME_WAIT', 'CLOSE', 'CLOSE_WAIT', 'LAST_ACK', 'LISTEN', 'CLOSING'];
+
+/** The server's open ends of its clients' connections as the kernel has them, with the bytes each has still to send and to read. */
+function clientConnections(server: ScrubbedApiserver): string[] {
+  return ['tcp', 'tcp6'].flatMap((table) => readFileSync(`/proc/${server.child.pid}/net/${table}`, 'utf8').trim().split('\n').slice(1))
+    .map((line) => line.trim().split(/\s+/))
+    .filter(([, local, , state]) => parseInt(local.split(':')[1], 16) === server.port && !['LISTEN', 'TIME_WAIT'].includes(TCP_STATES[parseInt(state, 16)]))
+    .map(([, , remote, state, queues]) => {
+      const [toSend, toRead] = queues.split(':').map((bytes) => parseInt(bytes, 16));
+      return `${TCP_STATES[parseInt(state, 16)] ?? state} from port ${parseInt(remote.split(':')[1], 16)}, ${toSend} to send, ${toRead} to read`;
+    });
+}
+
 /** Stands between the server and the bucket, so that the connections it keeps can be counted from outside it. */
 async function bucketConnections(endpoint: string, after: (fn: () => void) => void) {
   const { hostname, port } = new globalThis.URL(endpoint);
@@ -235,6 +248,13 @@ function storeCases(leg: Leg, filesDir: string, scratch: string) {
     const collections = () => Number(readFileSync(collectionsLog, 'utf8') || 0);
     const openFiles = (server: ScrubbedApiserver) => descriptorTargets(server).filter((target) => target.startsWith(filesDir));
 
+    /**
+     * What a wait that ran out adds. A client that left shows as CLOSE_WAIT until the server closes its end: a file open with
+     * no such connection is a leak, one with it is a client the server has not let go. An ESTABLISHED connection with nothing
+     * to send is one of this spec's own calls, kept alive.
+     */
+    const stillHeld = (server: ScrubbedApiserver) => () => `\nopen files:\n${openFiles(server).join('\n')}\nclient connections:\n${clientConnections(server).join('\n') || 'none'}`;
+
     /** After a case's clients have left: collected, still serving, and holding nothing of theirs. */
     async function settled(server: ScrubbedApiserver, connectionsBefore: number): Promise<void> {
       const seen = collections();
@@ -245,7 +265,7 @@ function storeCases(leg: Leg, filesDir: string, scratch: string) {
       assert.ok(!stopped(server), `the server stopped (${server.child.exitCode ?? server.child.signalCode}):\n${server.output().slice(-1_500)}`);
       const answer = await call(server, 'GET', '/api/auth/setup-status');
       assert.equal(answer.status, 200, answer.text);
-      await until(() => openFiles(server).length === 0, `no stored file stays open (${openFiles(server).length} are)`);
+      await until(() => openFiles(server).length === 0, 'no stored file stays open', undefined, stillHeld(server));
       const { bucket } = leg;
       if (bucket) await until(() => bucket.open() <= connectionsBefore, `no connection to the bucket stays open (${bucket.open()} are, ${connectionsBefore} before)`);
     }
@@ -366,7 +386,7 @@ function storeCases(leg: Leg, filesDir: string, scratch: string) {
       try {
         await Promise.all(DOORS.flatMap((door) => Array.from({ length: CLIENTS }, () => leave(live.port, requestFor(door, ASKED[0]), MOMENTS[0]))));
         await sleep(500); // The server has reached the store for every one of them.
-        await until(() => openFiles(live).length === 0, `no stored file stays open (${openFiles(live).length} are)`, 3_000);
+        await until(() => openFiles(live).length === 0, 'no stored file stays open', 3_000, stillHeld(live));
         const { bucket } = leg;
         if (bucket) await until(() => bucket.open() === 0, `no connection to the bucket stays open (${bucket.open()} are)`, 7_000);
       } finally {

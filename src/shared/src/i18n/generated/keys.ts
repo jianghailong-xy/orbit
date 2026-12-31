@@ -2997,6 +2997,8 @@ export interface MessageParams {
   "settings.dingtalkAlertsHint": undefined;
   "settings.dingtalkAnswerApprovals": undefined;
   "settings.dingtalkApprovalsHint": undefined;
+  "settings.dingtalkShowOrbit": undefined;
+  "settings.dingtalkShowOrbitHint": undefined;
   "settings.dingtalkSetupStep4Title": undefined;
   "settings.dingtalkSetupStep4Body": undefined;
   "settings.dingtalkSetupStep5Title": undefined;

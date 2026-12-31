@@ -2996,6 +2996,8 @@ export const messages: Messages = {
   "settings.dingtalkAlertsHint": [["text","Off by default. On, approvals, finished and failed sessions, owner items and other alerts are sent to you in your chat with the bot, tool inputs and the agent's words included, and all of it is stored on DingTalk's servers. Each alert may count toward your organization's monthly quota of API calls."]],
   "settings.dingtalkAnswerApprovals": [["text","Answer approvals in DingTalk"]],
   "settings.dingtalkApprovalsHint": [["text","Off by default. On, a tool approval's card has Allow once and Deny, answered by you only. \"Always allow\", questions, and Orbit's own confirmation cards are answered in Orbit. Off, cards only open Orbit."]],
+  "settings.dingtalkShowOrbit": [["text","Show Orbit in DingTalk"]],
+  "settings.dingtalkShowOrbitHint": [["text","Off, messages and cards have no Open in Orbit link, and groups get no link to a session that failed. Only the link you ask for with \"@bot connect\" is still sent, to you alone. Approval cards with buttons can still be answered in DingTalk; open Orbit yourself for anything else."]],
   "settings.dingtalkSetupStep4Title": [["text","Enter its Client ID and Client Secret in Orbit"]],
   "settings.dingtalkSetupStep4Body": [["text","Copy them from the app's credentials page into the form on this page, and wait until Orbit shows the app as connected."]],
   "settings.dingtalkSetupStep5Title": [["text","Publish the app"]],

@@ -25,6 +25,16 @@ import { newSessionModelOf } from './dingtalk-session-model';
 export const DINGTALK_DIRECT_REPLIES = {
   unsupported: 'Orbit reads text and images only for now, so this one was not sent to any session.',
   newUsage: 'Write your message after /new, for example: /new Check why the build is slow.',
+  /** Said by webhook, as plain text: the angle brackets and the line breaks arrive as written. */
+  help: [
+    'What you can send here (text and pictures only for now):',
+    '- A message continues the current session, or starts a new one when there is none or it is unclear which one you mean.',
+    "- Quote one of this bot's replies to continue that session.",
+    '- /new <message> starts a new session.',
+    '- /switch <session link> makes that session the current one. Your next message continues it.',
+    '- /group [name] makes a DingTalk group for the current session, or for the one you quote.',
+    '- /help shows this message.',
+  ].join('\n'),
   switchUsage: 'Write the link of an Orbit session after /switch, for example: /switch https://orbit.example/sessions/… Copy it from the session in Orbit.',
   switchUnknown: "I can't find that session among yours, or it is in Trash or private to someone in your team, so nothing was switched.",
   switchFollowed: 'A DingTalk group follows that session, so nothing was switched. Mention the bot in that group to continue it.',
@@ -180,6 +190,10 @@ export class DingTalkDirectService {
     // For an owner bound before alerts were (migration 2453), or a chat DingTalk names differently since.
     if (conversationId !== app.ownerConversationId) await tx.dingTalkApp.updateMany({ where: { id: app.id }, data: { ownerConversationId: conversationId } });
     if (text === null || (text === '' && message.images.length === 0)) return answerWith(DINGTALK_DIRECT_REPLIES.unsupported);
+
+    // The whole message only. Under a quote or with a picture the bare word may be meant for the session; with its slash it is not.
+    const word = text.toLowerCase();
+    if (word === '/help' || (word === 'help' && !message.quote && message.images.length === 0)) return answerWith(DINGTALK_DIRECT_REPLIES.help);
 
     // Rule 3, before the quote's: /new says what it wants whatever it is written under.
     const fresh = NEW_SESSION.exec(text);

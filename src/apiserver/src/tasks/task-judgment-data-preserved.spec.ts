@@ -4370,6 +4370,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2492 adds five nullable columns with no default to managed_sandbox, and their enum: what a sandbox remembers of its
       // preview's files. No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
       '2492_sandbox_kept_mount',
+      // 2493 adds a default-true flag to dingtalk_app: whether what the bot sends links to Orbit. Catalog only: no row is
+      // written, and no task, preserved relation, trigger, function or DONE fence is named.
+      '2493_dingtalk_show_orbit',
       // 2500 creates `billing_account` and `billing_period`, both empty, and widens a CHECK on `managed_sandbox` by one hold.
       // No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
       '2500_billing_accounts_and_periods',

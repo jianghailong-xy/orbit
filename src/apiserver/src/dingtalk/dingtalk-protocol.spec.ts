@@ -78,6 +78,14 @@ test('the words and the pictures of a message, in the order they were sent; anyt
   for (const [type, content] of [['richText', { richText: [] }], ['richText', {}], ['audio', { downloadCode: 'x' }], ['file', { downloadCode: 'x', fileName: 'a.png' }]] as const) {
     assert.deepEqual(read(type, content), { text: null, images: [], quoted }, type);
   }
+  // As a group's was really delivered: the mention is an item of its own, and a text message comes without it.
+  const inGroup = (...richText: unknown[]) => readMessage({ msgtype: 'richText', conversationType: '2', content: { richText } }).text;
+  const shot = { type: 'picture', downloadCode: 'one' };
+  assert.equal(inGroup({ text: '@Orbitd' }, { text: '\n' }, shot, { text: '\n' }), '');
+  assert.equal(inGroup({ text: '@Orbitd' }, { text: '\n' }, shot, { text: '\n' }, { text: 'What is @this' }), 'What is @this');
+  assert.equal(inGroup({ text: '@Orbitd /new look' }, shot), '/new look');
+  assert.equal(inGroup({ text: 'Ask @Orbitd' }, shot), 'Ask @Orbitd');
+  assert.equal(readMessage({ msgtype: 'richText', conversationType: '1', content: { richText: [{ text: '@bob' }, shot] } }).text, '@bob', 'nobody is mentioned in a direct chat');
   assert.equal(read('picture', { downloadCode: 'one', isReplyMsg: true }).quoted, true);
   assert.equal(read('richText', { richText: [{ text: 'this' }], repliedMsg: { msgId: 'x' } }).quoted, true);
 });
