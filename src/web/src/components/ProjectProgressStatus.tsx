@@ -18,6 +18,7 @@ import type {
   ProjectSignInWait,
 } from '@orbit/shared';
 import { api } from '../api';
+import { useMayWork } from '../lib/accounts';
 import { stripAnsi } from '../lib/ansi';
 import { checkDuration } from '../lib/checkDuration';
 import {
@@ -539,6 +540,7 @@ export function FusePauseCard({
 }): JSX.Element {
   const { t } = useLocale();
   const qc = useQueryClient();
+  const mayWork = useMayWork();
   const resume = useMutation({
     mutationFn: () => resumeFuse(projectId, row.fuseEpisodeId!),
     // Resumed or refused, the items are re-read: the card goes when the episode closes, and a
@@ -557,7 +559,7 @@ export function FusePauseCard({
       id={`fuse-${row.itemId}`}
       onChat={onChat}
     >
-      <div className="project-open-item-door">
+      {mayWork && <div className="project-open-item-door">
         <Button
           variant="primary"
           size="small"
@@ -568,7 +570,7 @@ export function FusePauseCard({
           {t('projects.projectActionResume')}
         </Button>
         <span className="project-open-item-consequence">{t('projects.projectWhyResume')}</span>
-      </div>
+      </div>}
       {resume.isError ? (
         <Alert
           type="error"
