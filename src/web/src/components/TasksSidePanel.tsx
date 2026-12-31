@@ -1480,7 +1480,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
             <button
               type="button"
               className={`tp-user-trigger ${accountMenuOpen ? 'open' : ''}`}
-              aria-label={`${t('common.accountMenu', { name: team?.name || me.data?.name || me.data?.email || t('settings.groupProfile') })}${switcher.waitingElsewhere ? '. Something is waiting on you in another account' : ''}`}
+              aria-label={`${t('common.accountMenu', { name: team?.name || me.data?.name || me.data?.email || t('settings.groupProfile') })}${switcher.waitingElsewhere ? '. Something is waiting on you in another account' : switcher.waitingHere ? '. Something is waiting on you' : ''}`}
             >
               {/* Whose account this is: the person in their own, the team while in one (docs/mocks/team-accounts 1). */}
               {team ? (
@@ -1496,7 +1496,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
               {(team || me.data) && (
                 <span className="tp-user-name">{team?.name || me.data?.name || me.data?.email}</span>
               )}
-              {switcher.waitingElsewhere && <span className="account-dot" data-elsewhere="" aria-hidden />}
+              {(switcher.waitingElsewhere || switcher.waitingHere) && <span className="account-dot" data-elsewhere="" aria-hidden />}
             </button>
           }
         />

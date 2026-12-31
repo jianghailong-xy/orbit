@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Navigate } from 'react-router-dom';
 import { api, ApiError } from '../../api';
+import { JoinLink } from '../../components/accounts/JoinLink';
 import { Button } from '../../components/ui/Button';
 import { Field } from '../../components/ui/Field';
 import { MultiSelect } from '../../components/ui/MultiSelect';
@@ -98,6 +99,12 @@ export function InvitePage() {
   return (
     <form className="team-page team-page-narrow" onSubmit={(event) => { event.preventDefault(); submit(); }}>
       <h1>{t('settings.teamInviteTitle', { team: team.name })}</h1>
+      <section className="team-links" aria-labelledby="team-invite-link">
+        <h2 id="team-invite-link">{t('settings.teamInviteByLink')}</h2>
+        <p>{t('settings.teamLinkText')}</p>
+        <JoinLink />
+      </section>
+      <h2>{t('settings.teamInviteByEmail')}</h2>
       <p className="team-page-lead">{t('settings.teamInviteLead')}</p>
       <div role="status">
         {outcome.sent > 0 && !send.isPending && <p className="team-invite-sent">{t('settings.teamInviteSent', { count: outcome.sent })}</p>}

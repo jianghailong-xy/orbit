@@ -4375,7 +4375,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2492_sandbox_kept_mount',
       // 2493 adds a default-true flag to dingtalk_app: whether what the bot sends links to Orbit. Catalog only: no row is
       // written, and no task, preserved relation, trigger, function or DONE fence is named.
-      '2493_dingtalk_show_orbit'],
+      '2493_dingtalk_show_orbit',
+      // 2540 creates `account_join_link` and `account_join_request` and gives `email_outbox` a request and a fourth kind. No
+      // task, preserved relation, trigger, function or DONE fence is named.
+      '2540_account_join_link'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
