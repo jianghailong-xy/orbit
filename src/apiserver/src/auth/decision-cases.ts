@@ -116,6 +116,8 @@ export const ADMINS: readonly string[] = [
   'POST /account-secrets/grants/:id/revoke',
   'POST /account/move-requests/:id/approve',
   'POST /account/move-requests/:id/decline',
+  'POST /account/join-requests/:id/approve',
+  'POST /account/join-requests/:id/decline',
   'POST /runners/device/:userCode/approve',
   'POST /runners/device/:userCode/deny',
   'POST /integrations/feishu/chats/confirm',

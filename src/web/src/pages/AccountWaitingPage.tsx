@@ -4,6 +4,7 @@ import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { api, ApiError, decideWaitingApproval, type ApprovalInfo, type SessionListItem } from '../api';
 import { AccountChip, PageAccountChip } from '../components/accounts/AccountMark';
 import { WAITING_PATH } from '../components/accounts/AccountSwitcher';
+import { JoinRequestAnswer } from '../components/accounts/JoinRequests';
 import { PushAsMeCard } from '../components/accounts/PushAsMe';
 import { answersToMe } from '../components/accounts/WorkInCharge';
 import { ApprovalPanel } from '../components/ApprovalPanel';
@@ -12,11 +13,12 @@ import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Spinner } from '../components/ui/Spinner';
 import { refreshAccounts, useSwitchAccount } from '../lib/accountLinks';
-import { roleAtLeast, useAccounts, useCurrentAccount, useTeam, type Account } from '../lib/accounts';
+import { roleAtLeast, useAccounts, useCurrentAccount, useTeam, waitingIn, type Account } from '../lib/accounts';
 import { refusedUntranslated, type HeldDecision } from '../lib/approvalDecisions';
+import { useLocale } from '../lib/locale';
 import { ownerRequestsQuery, sessionsQuery } from '../lib/queries';
 import { sessionNeedsOwner } from '../lib/sessionGrouping';
-import { moveRequestsQuery, pushAsMeQuery, teamRefusal, useTeamPeople, waitingApprovalsQuery, waitingInQuery, type MoveRequest } from '../lib/teamAccount';
+import { joinRequestsQuery, moveRequestsQuery, pushAsMeQuery, teamRefusal, useTeamPeople, waitingApprovalsQuery, waitingInQuery, type MoveRequest } from '../lib/teamAccount';
 import { useToast } from '../lib/toast';
 
 /**
@@ -28,10 +30,11 @@ export function AccountWaitingPage(): JSX.Element {
   const accounts = useAccounts();
   const account = useCurrentAccount();
   if (accounts.length < 2 || !account) return <Navigate to="/" replace />;
-  return <Waiting account={account} others={accounts.filter((each) => each.id !== account.id && each.waitingCount > 0)} />;
+  return <Waiting account={account} others={accounts.filter((each) => each.id !== account.id && waitingIn(each) > 0)} />;
 }
 
 function Waiting({ account, others }: { account: Account; others: Account[] }) {
+  const { t } = useLocale();
   const team = useTeam();
   const worker = !team || roleAtLeast(team.role, 'MEMBER');
   const pushAsMe = useQuery({ ...pushAsMeQuery(), enabled: !!team && worker });
@@ -39,6 +42,7 @@ function Waiting({ account, others }: { account: Account; others: Account[] }) {
   const requests = useQuery(ownerRequestsQuery('open'));
   const sessions = useQuery(sessionsQuery());
   const moves = useQuery({ ...moveRequestsQuery(), enabled: !!team && roleAtLeast(team.role, 'ADMIN') });
+  const joins = useQuery({ ...joinRequestsQuery(), enabled: !!team && roleAtLeast(team.role, 'ADMIN') });
 
   const cards = approvals.data ?? [];
   const asked = (requests.data?.requests ?? []).filter((request) => request.state === 'PENDING' && answersToMe(request));
@@ -46,7 +50,8 @@ function Waiting({ account, others }: { account: Account; others: Account[] }) {
   const shown = new Set([...cards.map((card) => card.sessionId), ...asked.map((request) => request.askedBySessionId)]);
   const conversations = worker ? (sessions.data ?? []).filter((session) => sessionNeedsOwner(session) && !shown.has(session.id)) : [];
   const moving = moves.data ?? [];
-  const count = (pushAsMe.data?.ask ? 1 : 0) + cards.length + asked.length + conversations.length + moving.length;
+  const joining = joins.data ?? [];
+  const count = (pushAsMe.data?.ask ? 1 : 0) + cards.length + asked.length + conversations.length + moving.length + joining.length;
 
   const reads = [approvals, requests, sessions];
   const failed = reads.find((read) => read.isError && read.data === undefined);
@@ -73,6 +78,13 @@ function Waiting({ account, others }: { account: Account; others: Account[] }) {
       {asked.map((request) => <OwnerRequestCard key={request.id} request={request} />)}
       {cards.map((approval) => (
         <WaitingApproval key={approval.id} approval={approval} session={sessions.data?.find((session) => session.id === approval.sessionId)} />
+      ))}
+      {team && joining.map((request) => (
+        <section key={request.id} className="waiting-card" aria-labelledby={`join-${request.id}`}>
+          <h2 id={`join-${request.id}`}>{t('settings.teamAskCard', { email: request.email, team: team.name })}</h2>
+          <p>{t('settings.teamAskCardText', { name: request.name })}</p>
+          <div className="waiting-card-actions"><JoinRequestAnswer request={request} /></div>
+        </section>
       ))}
       {moving.map((request) => <MoveRequestCard key={request.id} request={request} />)}
       {conversations.length > 0 && (
@@ -158,7 +170,7 @@ function MoveRequestCard({ request }: { request: MoveRequest }) {
 const ROWS_SHOWN = 3;
 
 function Elsewhere({ others }: { others: Account[] }) {
-  const total = others.reduce((sum, account) => sum + account.waitingCount, 0);
+  const total = others.reduce((sum, account) => sum + waitingIn(account), 0);
   return (
     <section className="waiting-card" aria-labelledby="waiting-elsewhere">
       <h2 id="waiting-elsewhere">{total} waiting in other accounts:</h2>
@@ -171,7 +183,7 @@ function Elsewhere({ others }: { others: Account[] }) {
 function ElsewhereRows({ account }: { account: Account }) {
   const switchTo = useSwitchAccount();
   const titles = (useQuery(waitingInQuery(account)).data ?? []).slice(0, ROWS_SHOWN);
-  const more = account.waitingCount - titles.length;
+  const more = waitingIn(account) - titles.length;
   const row = (key: string, content: ReactNode) => <li key={key}><AccountChip account={account} />{content}</li>;
   return (
     <div className="waiting-elsewhere">

@@ -2632,7 +2632,6 @@ extension OrbitL10n {
         public static let teamStartDone = "settings.teamStartDone"
         public static let teamStartToDo = "settings.teamStartToDo"
         public static let teamStartInvite = "settings.teamStartInvite"
-        public static let teamStartInviteText = "settings.teamStartInviteText"
         public static let teamStartInviteWaiting = "settings.teamStartInviteWaiting"
         public static let teamStartWorkspace = "settings.teamStartWorkspace"
         public static let teamStartWorkspaceText = "settings.teamStartWorkspaceText"
@@ -2700,10 +2699,51 @@ extension OrbitL10n {
         public static let teamJoinNotNow = "settings.teamJoinNotNow"
         public static let teamJoinFailed = "settings.teamJoinFailed"
         public static let teamJoinLoadFailed = "settings.teamJoinLoadFailed"
+        public static let teamLink = "settings.teamLink"
+        public static let teamLinkText = "settings.teamLinkText"
+        public static let teamLinkFailed = "settings.teamLinkFailed"
+        public static let teamLinkReplace = "settings.teamLinkReplace"
+        public static let teamLinkEnd = "settings.teamLinkEnd"
+        public static let teamLinkReplaceTitle = "settings.teamLinkReplaceTitle"
+        public static let teamLinkReplaceText = "settings.teamLinkReplaceText"
+        public static let teamLinkEndTitle = "settings.teamLinkEndTitle"
+        public static let teamLinkEndText = "settings.teamLinkEndText"
+        public static let teamInviteByLink = "settings.teamInviteByLink"
+        public static let teamInviteByEmail = "settings.teamInviteByEmail"
+        public static let teamInvitedBy = "settings.teamInvitedBy"
+        public static let teamInvitedYou = "settings.teamInvitedYou"
+        public static let teamAskSection = "settings.teamAskSection"
+        public static let teamAskCard = "settings.teamAskCard"
+        public static let teamAskCardText = "settings.teamAskCardText"
+        public static let teamAskCount = "settings.teamAskCount"
+        public static let teamAskRole = "settings.teamAskRole"
+        public static let teamAskLetIn = "settings.teamAskLetIn"
+        public static let teamAskDecline = "settings.teamAskDecline"
+        public static let teamAskAnswerFailed = "settings.teamAskAnswerFailed"
+        public static let teamAskTitle = "settings.teamAskTitle"
+        public static let teamAskHow = "settings.teamAskHow"
+        public static let teamAskAction = "settings.teamAskAction"
+        public static let teamAskFailed = "settings.teamAskFailed"
+        public static let teamAskSignIn = "settings.teamAskSignIn"
+        public static let teamAskOpenAgain = "settings.teamAskOpenAgain"
+        public static let teamAskedTitle = "settings.teamAskedTitle"
+        public static let teamAskedText = "settings.teamAskedText"
+        public static let teamAskWithdraw = "settings.teamAskWithdraw"
+        public static let teamAskWithdrawFailed = "settings.teamAskWithdrawFailed"
+        public static let teamAskIn = "settings.teamAskIn"
+        public static let teamAskOpen = "settings.teamAskOpen"
+        public static let teamAskHome = "settings.teamAskHome"
+        public static let teamAskDeclinedTitle = "settings.teamAskDeclinedTitle"
+        public static let teamAskDeclinedText = "settings.teamAskDeclinedText"
+        public static let teamAskAgainTitle = "settings.teamAskAgainTitle"
+        public static let teamAskAgainText = "settings.teamAskAgainText"
+        public static let teamAskGoneTitle = "settings.teamAskGoneTitle"
+        public static let teamAskGoneText = "settings.teamAskGoneText"
+        public static let teamAskLoadFailed = "settings.teamAskLoadFailed"
     }
 
     static let settingsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2699)
+        var m = [String: [Node]](minimumCapacity: 2739)
         fillSettingsEn0(&m)
         fillSettingsEn1(&m)
         fillSettingsEn2(&m)
@@ -2731,6 +2771,7 @@ extension OrbitL10n {
         fillSettingsEn24(&m)
         fillSettingsEn25(&m)
         fillSettingsEn26(&m)
+        fillSettingsEn27(&m)
         return m
     }()
 
@@ -5444,7 +5485,6 @@ extension OrbitL10n {
         m["settings.teamStartDone"] = [.text("Done")]
         m["settings.teamStartToDo"] = [.text("To do")]
         m["settings.teamStartInvite"] = [.text("Invite people")]
-        m["settings.teamStartInviteText"] = [.text("Send each person an invitation by email.")]
         m["settings.teamStartInviteWaiting"] = [.plural("count", ["one": [.arg("count"), .text(" invitation is waiting to be accepted.")], "other": [.arg("count"), .text(" invitations are waiting to be accepted.")]])]
         m["settings.teamStartWorkspace"] = [.text("Set up a workspace")]
         m["settings.teamStartWorkspaceText"] = [.text("A machine and a folder or repository on it. Your own machines are not shared unless you add one.")]
@@ -5512,10 +5552,54 @@ extension OrbitL10n {
         m["settings.teamJoinNotNow"] = [.text("Not now")]
         m["settings.teamJoinFailed"] = [.text("Couldn't join the team")]
         m["settings.teamJoinLoadFailed"] = [.text("Couldn't open the invitation")]
+        m["settings.teamLink"] = [.text("The team's link")]
+        m["settings.teamLinkText"] = [.text("Send this link to your group. Whoever opens it can ask to join, and you let each person in.")]
+    }
+
+    private static func fillSettingsEn27(_ m: inout [String: [Node]]) {
+        m["settings.teamLinkFailed"] = [.text("Couldn't change the link")]
+        m["settings.teamLinkReplace"] = [.text("Replace…")]
+        m["settings.teamLinkEnd"] = [.text("Turn off…")]
+        m["settings.teamLinkReplaceTitle"] = [.text("Replace the link?")]
+        m["settings.teamLinkReplaceText"] = [.text("The link people have now stops working. Those who asked already still wait for your answer.")]
+        m["settings.teamLinkEndTitle"] = [.text("Turn off the link?")]
+        m["settings.teamLinkEndText"] = [.text("Nobody can ask to join by it any more. Those who asked already still wait for your answer.")]
+        m["settings.teamInviteByLink"] = [.text("By link")]
+        m["settings.teamInviteByEmail"] = [.text("Invite by email")]
+        m["settings.teamInvitedBy"] = [.arg("name"), .text(" invited you")]
+        m["settings.teamInvitedYou"] = [.text("You are invited")]
+        m["settings.teamAskSection"] = [.text("Asked to join")]
+        m["settings.teamAskCard"] = [.arg("email"), .text(" asks to join "), .arg("team")]
+        m["settings.teamAskCardText"] = [.arg("name"), .text(", by the team's link. A member can run agents on the team's machines.")]
+        m["settings.teamAskCount"] = [.plural("count", ["one": [.arg("count"), .text(" person asks to join")], "other": [.arg("count"), .text(" people ask to join")]])]
+        m["settings.teamAskRole"] = [.text("Role for "), .arg("email")]
+        m["settings.teamAskLetIn"] = [.text("Let in")]
+        m["settings.teamAskDecline"] = [.text("Decline")]
+        m["settings.teamAskAnswerFailed"] = [.text("Couldn't send your answer")]
+        m["settings.teamAskTitle"] = [.text("Ask to join "), .arg("team")]
+        m["settings.teamAskHow"] = [.text("An owner or admin lets each person in.")]
+        m["settings.teamAskAction"] = [.text("Ask to join")]
+        m["settings.teamAskFailed"] = [.text("Couldn't ask to join")]
+        m["settings.teamAskSignIn"] = [.text("Sign in to ask")]
+        m["settings.teamAskOpenAgain"] = [.text("If signing in takes you to another browser, open the link there again afterwards.")]
+        m["settings.teamAskedTitle"] = [.text("You asked to join "), .arg("team")]
+        m["settings.teamAskedText"] = [.text("The owners and admins have been told. We will notify you when they answer.")]
+        m["settings.teamAskWithdraw"] = [.text("Withdraw request")]
+        m["settings.teamAskWithdrawFailed"] = [.text("Couldn't withdraw your request")]
+        m["settings.teamAskIn"] = [.text("You are in "), .arg("team")]
+        m["settings.teamAskOpen"] = [.text("Open "), .arg("team")]
+        m["settings.teamAskHome"] = [.text("Go to Orbit")]
+        m["settings.teamAskDeclinedTitle"] = [.arg("team"), .text(" declined your request")]
+        m["settings.teamAskDeclinedText"] = [.text("Ask the person who sent you the link if you think this is a mistake. You can ask again with a new link.")]
+        m["settings.teamAskAgainTitle"] = [.text("Open the link again")]
+        m["settings.teamAskAgainText"] = [.text("This page needs the link somebody sent you. Open that link again.")]
+        m["settings.teamAskGoneTitle"] = [.text("This link no longer works")]
+        m["settings.teamAskGoneText"] = [.text("It was replaced or turned off. Ask an owner or admin of the team for a new one.")]
+        m["settings.teamAskLoadFailed"] = [.text("Couldn't open the link")]
     }
 
     static let settingsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2699)
+        var m = [String: [Node]](minimumCapacity: 2739)
         fillSettingsZhHans0(&m)
         fillSettingsZhHans1(&m)
         fillSettingsZhHans2(&m)
@@ -5543,6 +5627,7 @@ extension OrbitL10n {
         fillSettingsZhHans24(&m)
         fillSettingsZhHans25(&m)
         fillSettingsZhHans26(&m)
+        fillSettingsZhHans27(&m)
         return m
     }()
 
@@ -8256,7 +8341,6 @@ extension OrbitL10n {
         m["settings.teamStartDone"] = [.text("已完成")]
         m["settings.teamStartToDo"] = [.text("待完成")]
         m["settings.teamStartInvite"] = [.text("邀请成员")]
-        m["settings.teamStartInviteText"] = [.text("通过邮件向每个人发送邀请。")]
         m["settings.teamStartInviteWaiting"] = [.plural("count", ["one": [.arg("count"), .text(" 份邀请正在等待接受。")], "other": [.arg("count"), .text(" 份邀请正在等待接受。")]])]
         m["settings.teamStartWorkspace"] = [.text("设置工作区")]
         m["settings.teamStartWorkspaceText"] = [.text("一台机器，以及机器上的一个文件夹或仓库。除非你主动添加，否则你自己的机器不会共享。")]
@@ -8324,5 +8408,49 @@ extension OrbitL10n {
         m["settings.teamJoinNotNow"] = [.text("暂不加入")]
         m["settings.teamJoinFailed"] = [.text("无法加入团队")]
         m["settings.teamJoinLoadFailed"] = [.text("无法打开邀请")]
+        m["settings.teamLink"] = [.text("团队链接")]
+        m["settings.teamLinkText"] = [.text("把这个链接发到群里。打开它的人可以申请加入，由你逐个批准。")]
+    }
+
+    private static func fillSettingsZhHans27(_ m: inout [String: [Node]]) {
+        m["settings.teamLinkFailed"] = [.text("无法更改链接")]
+        m["settings.teamLinkReplace"] = [.text("更换…")]
+        m["settings.teamLinkEnd"] = [.text("关闭…")]
+        m["settings.teamLinkReplaceTitle"] = [.text("更换链接？")]
+        m["settings.teamLinkReplaceText"] = [.text("大家手上的旧链接会失效。已经申请的人仍在等你答复。")]
+        m["settings.teamLinkEndTitle"] = [.text("关闭链接？")]
+        m["settings.teamLinkEndText"] = [.text("不能再通过它申请加入。已经申请的人仍在等你答复。")]
+        m["settings.teamInviteByLink"] = [.text("通过链接")]
+        m["settings.teamInviteByEmail"] = [.text("通过邮件邀请")]
+        m["settings.teamInvitedBy"] = [.arg("name"), .text(" 邀请了你")]
+        m["settings.teamInvitedYou"] = [.text("你收到了邀请")]
+        m["settings.teamAskSection"] = [.text("申请加入")]
+        m["settings.teamAskCard"] = [.arg("email"), .text(" 申请加入 "), .arg("team")]
+        m["settings.teamAskCardText"] = [.arg("name"), .text("，通过团队链接申请。成员可以在团队的机器上运行智能体。")]
+        m["settings.teamAskCount"] = [.plural("count", ["one": [.arg("count"), .text(" 人申请加入")], "other": [.arg("count"), .text(" 人申请加入")]])]
+        m["settings.teamAskRole"] = [.arg("email"), .text(" 的角色")]
+        m["settings.teamAskLetIn"] = [.text("批准加入")]
+        m["settings.teamAskDecline"] = [.text("拒绝")]
+        m["settings.teamAskAnswerFailed"] = [.text("无法提交你的答复")]
+        m["settings.teamAskTitle"] = [.text("申请加入 "), .arg("team")]
+        m["settings.teamAskHow"] = [.text("每个人都由所有者或管理员批准后加入。")]
+        m["settings.teamAskAction"] = [.text("申请加入")]
+        m["settings.teamAskFailed"] = [.text("无法申请加入")]
+        m["settings.teamAskSignIn"] = [.text("登录后申请")]
+        m["settings.teamAskOpenAgain"] = [.text("如果登录时跳到了另一个浏览器，请登录后在那里重新打开这个链接。")]
+        m["settings.teamAskedTitle"] = [.text("你已申请加入 "), .arg("team")]
+        m["settings.teamAskedText"] = [.text("已通知所有者和管理员。他们答复后我们会通知你。")]
+        m["settings.teamAskWithdraw"] = [.text("撤回申请")]
+        m["settings.teamAskWithdrawFailed"] = [.text("无法撤回申请")]
+        m["settings.teamAskIn"] = [.text("你已加入 "), .arg("team")]
+        m["settings.teamAskOpen"] = [.text("打开 "), .arg("team")]
+        m["settings.teamAskHome"] = [.text("前往 Orbit")]
+        m["settings.teamAskDeclinedTitle"] = [.arg("team"), .text(" 拒绝了你的申请")]
+        m["settings.teamAskDeclinedText"] = [.text("如果你认为这是误会，请联系发给你链接的人。拿到新链接后可以再次申请。")]
+        m["settings.teamAskAgainTitle"] = [.text("请重新打开链接")]
+        m["settings.teamAskAgainText"] = [.text("这个页面需要别人发给你的链接。请重新打开那个链接。")]
+        m["settings.teamAskGoneTitle"] = [.text("这个链接已失效")]
+        m["settings.teamAskGoneText"] = [.text("它已被更换或关闭。请向团队的所有者或管理员索取新链接。")]
+        m["settings.teamAskLoadFailed"] = [.text("无法打开链接")]
     }
 }

@@ -26,12 +26,13 @@ let requests: object[];
 let sessions: object[];
 let elsewhere: object[];
 let moves: object[];
+let joins: object[];
 let refuse: Error | null;
 let accounts: Account[];
 
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} });
-  approvals = []; requests = []; sessions = []; elsewhere = []; moves = []; refuse = null;
+  approvals = []; requests = []; sessions = []; elsewhere = []; moves = []; joins = []; refuse = null;
   vi.mocked(api).mockReset().mockImplementation((async (path: string, options?: { method?: string; headers?: Record<string, string> }) => {
     if (options?.method === 'POST') {
       approvals = [];
@@ -44,6 +45,7 @@ beforeEach(() => {
     if (path.startsWith('/sessions?')) return options?.headers ? elsewhere : sessions;
     if (path === '/account/push-as-me') return { answer: null, answeredAt: null, ask: false };
     if (path === '/account/move-requests') return moves;
+    if (path === '/account/join-requests') return joins;
     if (path === '/account/members') return { members: PEOPLE, invites: [] };
     if (path === '/accounts') return accounts;
     if (path === '/users/me') return { id: ME, name: 'Hailong', email: 'hailong@acme.test' };
@@ -135,6 +137,14 @@ describe('Waiting on you, for a person in several accounts', () => {
     await press(button('Approve'));
     expect(decided().map(([path]) => path)).toEqual(['/account/move-requests/m1/approve']);
     expect(text()).not.toContain('asks to move');
+  });
+
+  it('asks an admin about somebody who wants to join, by their address first', async () => {
+    joins = [{ id: 'j1', userId: 'u9', name: 'Wang Min', email: 'wang@acme.test', createdAt: '' }];
+    await draw(acme('ADMIN'), acme('ADMIN'));
+    expect(text()).toContain('wang@acme.test asks to join Acme');
+    await press(button('Decline'));
+    expect(decided().map(([path]) => path)).toEqual(['/account/join-requests/j1/decline']);
   });
 
   it('is not a page for somebody in one account', async () => {

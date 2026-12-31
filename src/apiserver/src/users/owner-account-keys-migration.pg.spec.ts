@@ -48,6 +48,9 @@ const THE_TWELVE = readdirSync(MIGRATIONS).filter(isOne).sort();
 const PEOPLE: Record<string, string> = {
   'account_invite.accepted_by_id': 'who accepted the invitation',
   'account_invite.invited_by_id': 'who sent the invitation',
+  'account_join_link.created_by_id': "who made the team's link",
+  'account_join_request.decided_by_id': 'who let them in or declined',
+  'account_join_request.user_id': 'who asked to join',
   'account_member.added_by_id': 'who let the member in',
   'account_member.user_id': 'the member',
   'billing_entry.actor_id': 'the administrator who granted or adjusted the amount',

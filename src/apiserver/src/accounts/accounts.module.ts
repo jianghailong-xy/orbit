@@ -8,6 +8,7 @@ import { AccountController, AccountInviteViewController, AccountsController, Run
 import { AccountsService } from './accounts.service';
 import { BillingService } from './billing.service';
 import { ClosedTeamWork } from './closed-team-work';
+import { TeamJoinService } from './team-join.service';
 
 /** A person's accounts, and the teams among them: who is in one and as what (docs/team-design.md §3, §4). */
 @Module({
@@ -15,7 +16,7 @@ import { ClosedTeamWork } from './closed-team-work';
   // Sessions, schedules and watches: what a deleted team has running is stopped through their services.
   imports: [PushModule, DriveModule, SessionsModule, SchedulesModule, WatchesModule],
   controllers: [AccountInviteViewController, AccountsController, AccountController, RunnerBillingController],
-  providers: [AccountsService, BillingService, ClosedTeamWork],
+  providers: [AccountsService, BillingService, TeamJoinService, ClosedTeamWork],
   // The account purge stops again whatever the closing left. The admin area changes plans.
   exports: [BillingService, ClosedTeamWork],
 })

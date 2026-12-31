@@ -173,6 +173,11 @@
   border: 1px solid var(--border);
   border-radius: 12px;
 }
+.team-links > h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
 .team-links > p {
   margin: 0 0 4px;
   color: var(--text-2);

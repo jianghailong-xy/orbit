@@ -150,6 +150,7 @@ export interface Tenant {
   teamMemberId: string;
   /** An invitation to the account that nobody has answered. */
   teamInviteId: string;
+  joinRequestId: string;
   /** A team the person is a member of, which is not the account: one they can add a runner of their own to. */
   joinedTeamId: string;
   sharedPoolKeyId: string;
@@ -746,6 +747,8 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   },
 
   // ── a team's members and invitations ─────────────────────────────────────────────────────────
+  'POST /account/join-requests/:id/approve': { request: (of) => ({ params: { id: of.joinRequestId }, body: { role: 'VIEWER' } }) },
+  'POST /account/join-requests/:id/decline': { request: (of) => ({ params: { id: of.joinRequestId } }) },
   'DELETE /account/invites/:id': { request: (of) => ({ params: { id: of.teamInviteId } }) },
   'PATCH /account/members/:userId': { request: (of) => ({ params: { userId: of.teamMemberId }, body: { role: 'VIEWER' } }) },
   'PUT /account/members/:userId/cap': { request: (of) => ({ params: { userId: of.teamMemberId }, body: { sandboxCoreHoursCap: null } }) },
@@ -1171,6 +1174,9 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
   'POST /account/work/task/:id/move-out': 'Only the responsible member can request a move of a task in this team. (accounts/accounts.service.ts:367)',
   'POST /account/move-requests/:id/approve': 'An admin of the account approves a pending request scoped to that account. (accounts/accounts.service.ts:389)',
   'POST /account/move-requests/:id/decline': 'An admin of the account declines a pending request scoped to that account. (accounts/accounts.service.ts:389)',
+
+  'POST /accounts/invites/:id/accept': "Only the account with the invited address takes it up; anybody else's id is the 404 of none (accounts/accounts.service.ts:361); team-accounts.pg.spec.ts sends another person's.",
+  'DELETE /accounts/join/:id': "The request is found by (id, the person who asked) (accounts/team-join.service.ts:154); team-accounts.pg.spec.ts sends another person's.",
 
   'PATCH /account/members/:userId/visibility-default': 'Only the signed-in member may change their own default, under the current account membership lock. (accounts/accounts.service.ts:265)',
   'PATCH /account/work/:kind/:id/visibility': 'The work lookup is scoped to the account and the responsible person alone may change it. (accounts/accounts.service.ts:311)',

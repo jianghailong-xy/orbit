@@ -153,6 +153,7 @@ export class AccountClosure {
       await tx.keyGatewayToken.deleteMany({ where: { userId } });
       // Their address, on the invitations they accepted and the ones still waiting for them.
       await tx.accountInvite.deleteMany({ where: { OR: [{ acceptedById: userId }, { email: held[0].email.toLowerCase() }] } });
+      await tx.accountJoinRequest.deleteMany({ where: { userId } });
       await tx.activity.create({
         data: { actorId: userId, type: ACCOUNT_CLOSED_ACTIVITY, payload: { purgeDays: ACCOUNT_PURGE_DAYS }, credentialKind: 'LOGIN' },
       });

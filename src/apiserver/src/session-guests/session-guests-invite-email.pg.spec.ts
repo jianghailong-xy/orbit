@@ -137,8 +137,8 @@ test('session invitation email on PostgreSQL: 0618, one email per person and ses
     for (const name of ['email_outbox_kind_chk', 'email_outbox_session_id_chk', 'email_outbox_session_id_fkey']) {
       assert.ok(constraints.includes(name), name);
     }
-    // 2356 put the team invitation in 0618's key, null for this kind, so it is still one per person and session.
-    assert.ok(indexes.includes('email_outbox_kind_user_session_invite_key: btree (kind, user_id, session_id, invite_id) NULLS NOT DISTINCT'), indexes.join('\n'));
+    // 2356 put the team invitation in 0618's key and 2540 the request to join, null for this kind, so it is still one per person and session.
+    assert.ok(indexes.includes('email_outbox_kind_user_session_invite_join_key: btree (kind, user_id, session_id, invite_id, join_request_id) NULLS NOT DISTINCT'), indexes.join('\n'));
     assert.ok(!indexes.some((i) => /^email_outbox_kind_user_(id|session)_key/.test(i)), 'the keys before it are gone');
 
     const someone = await person('schema', 'Schema Person');
@@ -148,12 +148,12 @@ test('session invitation email on PostgreSQL: 0618, one email per person and ses
       [kind, someone.id, sessionOf],
     );
     await insert('WELCOME', null);
-    await assert.rejects(insert('WELCOME', null), { constraint: 'email_outbox_kind_user_session_invite_key' }, 'one WELCOME per account');
+    await assert.rejects(insert('WELCOME', null), { constraint: 'email_outbox_kind_user_session_invite_join_key' }, 'one WELCOME per account');
     await assert.rejects(insert('WELCOME', sessionId), { constraint: 'email_outbox_session_id_chk' });
     await assert.rejects(insert('SESSION_INVITE', null), { constraint: 'email_outbox_session_id_chk' });
     await assert.rejects(insert('OTHER', null), { constraint: 'email_outbox_kind_chk' });
     await insert('SESSION_INVITE', sessionId);
-    await assert.rejects(insert('SESSION_INVITE', sessionId), { constraint: 'email_outbox_kind_user_session_invite_key' });
+    await assert.rejects(insert('SESSION_INVITE', sessionId), { constraint: 'email_outbox_kind_user_session_invite_join_key' });
     await insert('SESSION_INVITE', await session('another session'));
     assert.equal((await rows(`SELECT count(*)::int AS n FROM email_outbox WHERE user_id = $1`, [someone.id]))[0].n, 3);
     // The row goes with its session.

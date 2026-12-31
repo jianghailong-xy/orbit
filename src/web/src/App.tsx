@@ -61,6 +61,7 @@ import { AccountWaitingPage } from './pages/AccountWaitingPage';
 import { CliLoginPage } from './pages/CliLoginPage';
 import { GuidePanel } from './components/GuidePanel';
 import { HelpDrawer } from './components/HelpDrawer';
+import { JoinTeamPage } from './pages/JoinTeamPage';
 import { TeamInvitePage } from './pages/TeamInvitePage';
 import { CreateTeamPage } from './pages/team/CreateTeamPage';
 import { GetStartedPage } from './pages/team/GetStartedPage';
@@ -420,6 +421,8 @@ export function App() {
       {/* The link in a team invitation, whose token is after the `#`: the page says itself when to sign in, and keeps the
           token through it. */}
       <Route path="/team-invite" element={<TeamInvitePage />} />
+      {/* A team's own link: the same, and it only asks. */}
+      <Route path="/join" element={<JoinTeamPage />} />
       {/* The browser half of `orbit login`, signed in like /enroll: approving issues the terminal a
           personal access token for this account. */}
       <Route
