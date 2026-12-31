@@ -285,7 +285,13 @@ they edit, it mounts the worktree read-only and runs the app's dev server on the
 
 ## The Go runner job in a sandbox
 
-`scripts/local-ci.sh go-runner` runs in a Linux sandbox as an ordinary user, as it does on GitHub's machines. Its
+The job runs in two steps, and both must pass:
+
+1. `scripts/local-ci.sh go-runner-sandbox` in a Linux sandbox: the whole suite but for ten tests gVisor cannot pass.
+2. `scripts/local-ci.sh go-runner-kernel` as root on a Linux machine with its own kernel and `/dev/fuse`, such as a
+   self-hosted runner's: those ten. It fails if one of them is skipped.
+
+The first runs as an ordinary user, as the job does on GitHub's machines. Its
 temporary directory must be on the sandbox's tmpfs (`/run`): the sandbox's own disk answers `statfs` as 9p, which a
 mount refuses to serve, so on it every test that starts the mount's file server fails. As root in the sandbox, with the
 checkout in `/work`:
@@ -295,7 +301,7 @@ useradd -m ci
 install -d -o ci -g ci /run/ci
 chown -R ci:ci /work
 setpriv --reuid ci --regid ci --clear-groups env HOME=/home/ci \
-  GO_TEST_TMPDIR=/run/ci bash scripts/local-ci.sh go-runner
+  GO_TEST_TMPDIR=/run/ci bash scripts/local-ci.sh go-runner-sandbox
 ```
 
 Give it 4 cores (it took 29 minutes). An image older than the one that links `go` and `gofmt` into `/usr/local/bin` also
@@ -316,7 +322,8 @@ The tests that make a real FUSE mount (`TestMountW3LinkCut`, `TestLandingStepMou
 need root and `mount(2)`, which the supervisor's filter refuses to every command. They skip for an ordinary user, on
 GitHub's machines too.
 
-All of these pass in a KVM guest with its own kernel. They need one, or a real Linux host.
+These ten are `kernel_tests` in `scripts/local-ci.sh`. A KVM guest with its own kernel passes them too (all but
+`TestAPongGoesAtOnceWhileTheUploadFillsTheSendBuffer` were tried in one).
 
 ## When a sandbox stops on its own
 

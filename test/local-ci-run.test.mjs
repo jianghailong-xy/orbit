@@ -9,7 +9,7 @@
 // the globals the script gives it, runs one fake job, prints the exit status the script would end with, and exits with it.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
@@ -125,7 +125,7 @@ test('a job that prints its own progress through fd 3 (go-runner) prints each li
 
 // The go-runner job of the script itself, with a `go` of the test's own: it notes each `go test`'s arguments and exits with
 // the status named for the half it is (`run` or `skip`).
-function goRunner(name, { runExits = 0, skipExits = 0, env = {} } = {}) {
+function goRunner(name, { runExits = 0, skipExits = 0, env = {}, job = 'go-runner' } = {}) {
   const dir = path.join(scratch, name);
   mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(dir, 'go'), `#!/usr/bin/env bash
@@ -138,7 +138,7 @@ esac
 `);
   chmodSync(path.join(dir, 'go'), 0o755);
   const { GO_TEST_SKIP: _s, GO_TEST_TIMEOUT: _t, ...inherited } = process.env;
-  const r = spawnSync('bash', [path.join(repo, 'scripts/local-ci.sh'), 'go-runner'], {
+  const r = spawnSync('bash', [path.join(repo, 'scripts/local-ci.sh'), job], {
     cwd: repo, encoding: 'utf8', timeout: 60_000,
     env: { ...inherited, ...env, PATH: `${dir}:${process.env.PATH}`, LOCAL_CI_LOGS: path.join(dir, 'logs') },
   });
@@ -174,6 +174,23 @@ test('(f) GO_TEST_TMPDIR is the tests\' TMPDIR, and the caller\'s own TMPDIR is 
   assert.deepEqual(tmpdirs('tmpdir'), ['/run/x', '/run/x']);
   assert.equal(goRunner('no-tmpdir', { env: { TMPDIR: scratch } }).status, 0);
   assert.deepEqual(tmpdirs('no-tmpdir'), ['', '']);
+});
+
+test('(f) go-runner-sandbox leaves out the tests that need a real kernel, from both halves', () => {
+  const r = goRunner('sandbox', { job: 'go-runner-sandbox', env: { GO_TEST_SKIP: 'TestSlow' } });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const kernel = r.flag(r.first, '-skip');
+  assert.match(kernel, /^\^\((Test\w+\|){9}Test\w+\)\$\|TestSlow$/);
+  assert.equal(r.flag(r.rest, '-skip'), `${r.flag(r.first, '-run')}|${kernel}`);
+  assert.match(r.stdout, /leaves 10 tests to go-runner-kernel: TestManagedToolKernelOOMNotice /);
+});
+
+test('(f) go-runner-kernel fails when a test it names did not pass', { skip: process.getuid() !== 0 || !existsSync('/dev/fuse') }, () => {
+  const r = goRunner('kernel', { job: 'go-runner-kernel' });
+  assert.equal(r.calls.length, 1);
+  assert.match(r.flag(r.first, '-run'), /^\^\((Test\w+\|){9}Test\w+\)\$$/);
+  assert.equal(r.status, 1, 'the stand-in go passed nothing');
+  assert.match(r.log ?? r.stdout, /TestMountSweep did not pass here/);
 });
 
 for (const [half, exits] of [['first', { runExits: 1 }], ['second', { skipExits: 1 }]]) {
