@@ -150,7 +150,7 @@ Details the rules leave open, as built in S2:
   can be switched to. In a group it is §5.2's.
 - `/help` answers with what can be sent, also under a quote (added 2026-12-31 at the owner's request). So does `help`, but under a quote
   or with a picture it goes to the session. Whole message only, in any case. It starts nothing and leaves the current session as it is. Only the
-  owner, only in the direct chat.
+  owner in the direct chat; in a group, §5.1's.
 - A quote revives a session that has ended, as a message from the App does. One in Trash is refused.
 - A new session starts in the default workspace chosen in Settings, or the account's only workspace. With several and none chosen, the bot
   asks for a choice and starts nothing.
@@ -183,6 +183,10 @@ its text. A group has no current session: an unquoted mention always starts one.
   mentioned the bot there in the last 7 days.
 - **Limits.** Sessions at a time (2 unless changed) and a day, from midnight UTC (20). The slot is taken in the transaction that decides
   what the message comes to, with the group's row locked, so two requests at once cannot both have the last one. A quote takes no slot.
+- **`@bot /help`** (added 2026-12-31 at the owner's request) answers whoever may send with what can be sent there, in the words for the kind
+  of group: one that starts sessions, or one that follows a session (§5.2). So does `help`, but under a quote or with a picture it goes to
+  the session. Whole message only, in any case. It starts nothing. Anyone else, and a group not connected or switched off, reads the line
+  they read for any other message.
 - **What the group reads.** That a session started, each finished turn's last words under the session's title, with no link, at most
   15,000 bytes, and one line when something is refused. Of a failed turn, only that it failed and a link to the session, which opens for
   those who may see it: not the reason, the key or the bill. None of the bot's own words names Orbit. Approvals and questions go to the owner alone, when their alerts

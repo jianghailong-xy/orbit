@@ -142,6 +142,8 @@ already turned down.
    `RealtimeService.streamForRun(sessionId)`, without `owner`. So a message handled twice makes one card. The turn it follows is
    `openingTurnId(sessionId)` for a new session, whose turn row is made only when a runner claims it, and the written turn's id otherwise. A message
    that joined a running turn (`kind: 'steer'`) starts no card.
+   A runner sends the words only of a session it knows is watched. A new session has no runner yet, so at the first event of its turn, seconds
+   before the first word, the watcher opens its stream again. In the first real test (2026-12-31) it did not, and one of two replies had no card.
 2. It adds up `text_delta` that name its turn. At an `assistant` event the text so far stays on the card until new words come. When the turn is
    started over, it begins again.
 3. At the first words it writes a `dingtalk_message` row with `posted_at` set, then creates the card, and puts the card's `carrierId` on the row. So quoting the

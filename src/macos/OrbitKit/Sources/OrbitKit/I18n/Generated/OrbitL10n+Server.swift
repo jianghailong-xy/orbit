@@ -445,6 +445,10 @@ extension OrbitL10n {
         public static let feishuGroupSwitchedOff = "server.feishuGroupSwitchedOff"
         public static let feishuGroupNotAllowed = "server.feishuGroupNotAllowed"
         public static let feishuGroupEmpty = "server.feishuGroupEmpty"
+        public static let feishuGroupHelpNew = "server.feishuGroupHelpNew"
+        public static let feishuGroupHelpFollowing = "server.feishuGroupHelpFollowing"
+        public static let feishuGroupHelpSwitch = "server.feishuGroupHelpSwitch"
+        public static let feishuGroupHelpEnd = "server.feishuGroupHelpEnd"
         public static let feishuGroupNotLinked = "server.feishuGroupNotLinked"
         public static let feishuGroupRequestWord = "server.feishuGroupRequestWord"
         public static let feishuGroupBusy = "server.feishuGroupBusy"
@@ -524,7 +528,7 @@ extension OrbitL10n {
     }
 
     static let serverEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 520)
+        var m = [String: [Node]](minimumCapacity: 524)
         fillServerEn0(&m)
         fillServerEn1(&m)
         fillServerEn2(&m)
@@ -991,6 +995,10 @@ extension OrbitL10n {
         m["server.feishuGroupSwitchedOff"] = [.text("The bot is switched off in this group, so nothing was started. Ask the bot's owner to switch it back on.")]
         m["server.feishuGroupNotAllowed"] = [.text("This group's connection doesn't take requests from you, so nothing was started. Ask the bot's owner to add you.")]
         m["server.feishuGroupEmpty"] = [.text("Say what you want done after @"), .arg("bot"), .text(", for example: @"), .arg("bot"), .text(" fix the failing test.")]
+        m["server.feishuGroupHelpNew"] = [.text("What you can send in this group:\n• @"), .arg("bot"), .text(" and a message starts a session, answered in a topic. Mention the bot in that topic to continue it.")]
+        m["server.feishuGroupHelpFollowing"] = [.text("What you can send in this group:\n• @"), .arg("bot"), .text(" and a message continues the work this group follows.")]
+        m["server.feishuGroupHelpSwitch"] = [.text("• @"), .arg("bot"), .text(" /switch and a session's link has this group follow that session. Only the bot's owner, or an admin of its team, can do this.")]
+        m["server.feishuGroupHelpEnd"] = [.text("• @"), .arg("bot"), .text(" connect lets the bot's owner choose who can give work here.\n• @"), .arg("bot"), .text(" /help shows this message.")]
         m["server.feishuGroupNotLinked"] = [.text("This topic isn't linked to a session. To start one, send \"@"), .arg("bot"), .text(" "), .arg("example"), .text("\" in the group, not in a topic.")]
         m["server.feishuGroupRequestWord"] = [.text("request")]
         m["server.feishuGroupBusy"] = [.plural("limit", ["one": [.text("Nothing was started: this group already has "), .arg("limit"), .text(" session running, the most its connection allows at a time. Try again when one finishes.")], "other": [.text("Nothing was started: this group already has "), .arg("limit"), .text(" sessions running, the most its connection allows at a time. Try again when one finishes.")]])]
@@ -1043,13 +1051,13 @@ extension OrbitL10n {
         m["server.errGuideOwnerChannel"] = [.text("Only the account owner, signed in, can do this; a request on a session's behalf cannot.")]
         m["server.errHelpAskStuckChoice"] = [.text("Choose retry.")]
         m["server.helpAskFailureQuestion"] = [.text("Why did this "), .arg("kind"), .text(" fail?")]
+    }
+
+    private static func fillServerEn5(_ m: inout [String: [Node]]) {
         m["server.helpAskChecksQuestion"] = [.text("Here are the checks "), .arg("machine"), .text(" collected. What do they show?")]
         m["server.helpAskFailureUnknown"] = [.text("Orbit could not classify this failure. You can ask a follow-up or choose Still stuck.")]
         m["server.helpAskFailureRetry"] = [.text("Orbit scheduled a retry for "), .arg("when"), .text(".")]
         m["server.helpAskNoModel"] = [.text("No model was used.")]
-    }
-
-    private static func fillServerEn5(_ m: inout [String: [Node]]) {
         m["server.helpAskFeedbackDraftFailed"] = [.text("The report could not be drafted. Ask again to retry.")]
         m["server.feedbackDid"] = [.text("What I did")]
         m["server.feedbackHappened"] = [.text("What happened")]
@@ -1073,7 +1081,7 @@ extension OrbitL10n {
     }
 
     static let serverZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 520)
+        var m = [String: [Node]](minimumCapacity: 524)
         fillServerZhHans0(&m)
         fillServerZhHans1(&m)
         fillServerZhHans2(&m)
@@ -1540,6 +1548,10 @@ extension OrbitL10n {
         m["server.feishuGroupSwitchedOff"] = [.text("机器人在此群聊中已关闭，未启动任何会话。请联系所有者重新开启。")]
         m["server.feishuGroupNotAllowed"] = [.text("此群聊的配置未向你开放使用权限，未启动任何会话。请联系机器人所有者将你加入允许名单。")]
         m["server.feishuGroupEmpty"] = [.text("请在 @"), .arg("bot"), .text(" 后说明你的需求，例如：@"), .arg("bot"), .text(" 修复失败的测试。")]
+        m["server.feishuGroupHelpNew"] = [.text("你可以在这个群里发送：\n• @"), .arg("bot"), .text(" 加需求：开启新会话，并在话题中回复。在该话题中 @ 机器人即可继续。")]
+        m["server.feishuGroupHelpFollowing"] = [.text("你可以在这个群里发送：\n• @"), .arg("bot"), .text(" 加消息：继续本群跟进的工作。")]
+        m["server.feishuGroupHelpSwitch"] = [.text("• @"), .arg("bot"), .text(" /switch 加会话链接：让本群改为跟进该会话，仅限机器人所有者或其团队管理员。")]
+        m["server.feishuGroupHelpEnd"] = [.text("• @"), .arg("bot"), .text(" connect：由机器人所有者选择谁可以在这里派活。\n• @"), .arg("bot"), .text(" /help：显示此帮助信息。")]
         m["server.feishuGroupNotLinked"] = [.text("此话题未关联到任何会话。如需开启新会话，请在群聊中直接发送“@"), .arg("bot"), .text(" "), .arg("example"), .text("”，而非在话题内发送。")]
         m["server.feishuGroupRequestWord"] = [.text("需求")]
         m["server.feishuGroupBusy"] = [.plural("limit", ["one": [.text("未能启动会话：此群聊已有 "), .arg("limit"), .text(" 个会话正在运行，已达并发上限，请等待其完成后再试。")], "other": [.text("未能启动会话：此群聊已有 "), .arg("limit"), .text(" 个会话正在运行，已达并发上限，请等待其中一个完成后再试。")]])]
@@ -1592,13 +1604,13 @@ extension OrbitL10n {
         m["server.errGuideOwnerChannel"] = [.text("只有已登录的账号所有者可以执行此操作，会话代表发出的请求无法执行。")]
         m["server.errHelpAskStuckChoice"] = [.text("请选择重试。")]
         m["server.helpAskFailureQuestion"] = [.text("为什么这个 "), .arg("kind"), .text(" 失败了？")]
+    }
+
+    private static func fillServerZhHans5(_ m: inout [String: [Node]]) {
         m["server.helpAskChecksQuestion"] = [.text("这是 "), .arg("machine"), .text(" 收集的检查结果。它们说明了什么？")]
         m["server.helpAskFailureUnknown"] = [.text("Orbit 无法识别这次失败的原因。你可以追问或选择“仍然无法解决”。")]
         m["server.helpAskFailureRetry"] = [.text("Orbit 已安排在 "), .arg("when"), .text(" 重试。")]
         m["server.helpAskNoModel"] = [.text("未使用任何模型。")]
-    }
-
-    private static func fillServerZhHans5(_ m: inout [String: [Node]]) {
         m["server.helpAskFeedbackDraftFailed"] = [.text("无法起草报告。请再问一次。")]
         m["server.feedbackDid"] = [.text("我做了什么")]
         m["server.feedbackHappened"] = [.text("发生了什么")]

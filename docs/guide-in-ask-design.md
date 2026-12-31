@@ -574,6 +574,9 @@ removes the only scrubbing Ask has. The sent card shows the text as it was sent.
   and its status, in the task start card's shape (owner, 2026-12-30, in place of a line under the title). Every admin
   sees that there is one and whose it is; its title and link are for its owner, who alone can open it.
 - **There is no Create task** (owner, 2026-12-30): the sessions are the work. A task made before that stays listed.
+- Starting a session from a New report moves it to Planned (owner, 2026-12-31), as an update with no note by the admin who
+  started it, so the sender hears of it. A report in any other status stays as it is, and so does one an admin moved back
+  to New until another session is started from it.
 - A session that is merged or completed does not change the report's status, which the sender reads.
 - Only an admin signed in: no access token, and no session acting for them may write, delete or record a session. Images are read
   through the report, so an admin reaches none of the sender's other files.
@@ -632,7 +635,7 @@ report to an admin, a GitHub copy, native clients (they have no Ask).
 
 **What proves it.** A pg spec (`help-ask-feedback.pg.spec.ts`): two presses at once keep one report and make no task;
 every admin reads and answers it, and a member, a token and an acting session are refused; an image from outside the
-Ask is refused, and one outside the report is not served; a session is recorded once and leads back to
+Ask is refused, and one outside the report is not served; a session is recorded once, moves a New report to Planned and leads back to
 its report; the report reaches the agent of an admin and nobody else's; both limits refuse; a report cannot leave its fence; a pasted key is removed. Unit tests: a broken or cut-off proposal. Web tests: the card's states. Test-set conversations (§4.1): a
 vague bug is asked about, a complete one gets its card at once, a report holds nothing the person or the account did
 not say, and a how-to question gets no card.
