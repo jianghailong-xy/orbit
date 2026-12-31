@@ -32,7 +32,7 @@ export const helpAskQuery = (id: string) =>
     meta: { entities: ['feedback'] },
   });
 
-/** How often the unread updates are read again without an event: one sent while the person is in a team account reaches no stream. */
+/** How often the unread updates are read again without an event, in case one was missed. */
 const FEEDBACK_UNREAD_POLL_MS = 5 * 60_000;
 
 /** GET /api/help/ask/updates: the person's reports with updates they have not read (guide-in-ask board 11). */
