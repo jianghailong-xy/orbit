@@ -2543,10 +2543,93 @@ extension OrbitL10n {
         public static let teamUsageWholeTeam = "settings.teamUsageWholeTeam"
         public static let teamUsageNothing = "settings.teamUsageNothing"
         public static let teamUsageNote = "settings.teamUsageNote"
+        public static let teamCreateTitle = "settings.teamCreateTitle"
+        public static let teamCreateLead = "settings.teamCreateLead"
+        public static let teamCreateName = "settings.teamCreateName"
+        public static let teamCreateOwnStays = "settings.teamCreateOwnStays"
+        public static let teamCreatePrivate = "settings.teamCreatePrivate"
+        public static let teamCreateFailed = "settings.teamCreateFailed"
+        public static let teamCreateAction = "settings.teamCreateAction"
+        public static let teamStartNav = "settings.teamStartNav"
+        public static let teamStartTitle = "settings.teamStartTitle"
+        public static let teamStartLead = "settings.teamStartLead"
+        public static let teamStartLeadReady = "settings.teamStartLeadReady"
+        public static let teamStartLeadDone = "settings.teamStartLeadDone"
+        public static let teamStartDone = "settings.teamStartDone"
+        public static let teamStartToDo = "settings.teamStartToDo"
+        public static let teamStartInvite = "settings.teamStartInvite"
+        public static let teamStartInviteText = "settings.teamStartInviteText"
+        public static let teamStartInviteWaiting = "settings.teamStartInviteWaiting"
+        public static let teamStartWorkspace = "settings.teamStartWorkspace"
+        public static let teamStartWorkspaceText = "settings.teamStartWorkspaceText"
+        public static let teamStartWorkspaceAction = "settings.teamStartWorkspaceAction"
+        public static let teamStartShare = "settings.teamStartShare"
+        public static let teamStartShareText = "settings.teamStartShareText"
+        public static let teamNewSession = "settings.teamNewSession"
+        public static let teamInviteAction = "settings.teamInviteAction"
+        public static let teamInviteTitle = "settings.teamInviteTitle"
+        public static let teamInviteLead = "settings.teamInviteLead"
+        public static let teamInviteEmails = "settings.teamInviteEmails"
+        public static let teamInviteEmailsHint = "settings.teamInviteEmailsHint"
+        public static let teamInviteNotAddress = "settings.teamInviteNotAddress"
+        public static let teamInviteNotSent = "settings.teamInviteNotSent"
+        public static let teamInviteAs = "settings.teamInviteAs"
+        public static let teamInviteMember = "settings.teamInviteMember"
+        public static let teamInviteMemberText = "settings.teamInviteMemberText"
+        public static let teamInviteViewer = "settings.teamInviteViewer"
+        public static let teamInviteViewerText = "settings.teamInviteViewerText"
+        public static let teamInviteSend = "settings.teamInviteSend"
+        public static let teamInviteSent = "settings.teamInviteSent"
+        public static let teamInviteLinks = "settings.teamInviteLinks"
+        public static let teamInviteLinksText = "settings.teamInviteLinksText"
+        public static let teamInviteCopy = "settings.teamInviteCopy"
+        public static let teamInviteCopyFor = "settings.teamInviteCopyFor"
+        public static let teamInviteCopyAll = "settings.teamInviteCopyAll"
+        public static let teamInviteCopied = "settings.teamInviteCopied"
+        public static let teamInviteCopyFailed = "settings.teamInviteCopyFailed"
+        public static let teamInviteAgain = "settings.teamInviteAgain"
+        public static let teamInviteSentAgain = "settings.teamInviteSentAgain"
+        public static let teamInviteAgainFailed = "settings.teamInviteAgainFailed"
+        public static let teamInviteExpired = "settings.teamInviteExpired"
+        public static let teamWelcomeTitle = "settings.teamWelcomeTitle"
+        public static let teamWelcomeMember = "settings.teamWelcomeMember"
+        public static let teamWelcomeViewer = "settings.teamWelcomeViewer"
+        public static let teamWelcomeNoWorkspace = "settings.teamWelcomeNoWorkspace"
+        public static let teamWelcomeManagers = "settings.teamWelcomeManagers"
+        public static let teamWelcomeShared = "settings.teamWelcomeShared"
+        public static let teamWelcomeProject = "settings.teamWelcomeProject"
+        public static let teamWelcomeSession = "settings.teamWelcomeSession"
+        public static let teamWelcomeTask = "settings.teamWelcomeTask"
+        public static let teamWelcomeUntitled = "settings.teamWelcomeUntitled"
+        public static let teamWelcomeNothing = "settings.teamWelcomeNothing"
+        public static let teamWelcomeLoadFailed = "settings.teamWelcomeLoadFailed"
+        public static let teamWelcomeSeeAll = "settings.teamWelcomeSeeAll"
+        public static let teamJoinTitle = "settings.teamJoinTitle"
+        public static let teamJoinInvited = "settings.teamJoinInvited"
+        public static let teamJoinRoleOwner = "settings.teamJoinRoleOwner"
+        public static let teamJoinRoleAdmin = "settings.teamJoinRoleAdmin"
+        public static let teamJoinRoleMember = "settings.teamJoinRoleMember"
+        public static let teamJoinRoleViewer = "settings.teamJoinRoleViewer"
+        public static let teamJoinWhat = "settings.teamJoinWhat"
+        public static let teamJoinAddress = "settings.teamJoinAddress"
+        public static let teamJoinSignupBoth = "settings.teamJoinSignupBoth"
+        public static let teamJoinSignupGoogle = "settings.teamJoinSignupGoogle"
+        public static let teamJoinSignupApple = "settings.teamJoinSignupApple"
+        public static let teamJoinNoSignup = "settings.teamJoinNoSignup"
+        public static let teamJoinOpenAgain = "settings.teamJoinOpenAgain"
+        public static let teamJoinSignIn = "settings.teamJoinSignIn"
+        public static let teamJoinSees = "settings.teamJoinSees"
+        public static let teamJoinDoesNotSee = "settings.teamJoinDoesNotSee"
+        public static let teamJoinAction = "settings.teamJoinAction"
+        public static let teamJoinAs = "settings.teamJoinAs"
+        public static let teamJoinOtherAccount = "settings.teamJoinOtherAccount"
+        public static let teamJoinNotNow = "settings.teamJoinNotNow"
+        public static let teamJoinFailed = "settings.teamJoinFailed"
+        public static let teamJoinLoadFailed = "settings.teamJoinLoadFailed"
     }
 
     static let settingsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2542)
+        var m = [String: [Node]](minimumCapacity: 2625)
         fillSettingsEn0(&m)
         fillSettingsEn1(&m)
         fillSettingsEn2(&m)
@@ -2573,6 +2656,7 @@ extension OrbitL10n {
         fillSettingsEn23(&m)
         fillSettingsEn24(&m)
         fillSettingsEn25(&m)
+        fillSettingsEn26(&m)
         return m
     }()
 
@@ -5194,10 +5278,96 @@ extension OrbitL10n {
         m["settings.teamUsageWholeTeam"] = [.text("Whole team")]
         m["settings.teamUsageNothing"] = [.text("Nobody used anything in "), .arg("month"), .text(".")]
         m["settings.teamUsageNote"] = [.text("Months are in UTC. AI cost is an estimate at the models' list prices, not an Orbit charge.")]
+        m["settings.teamCreateTitle"] = [.text("Create a team")]
+        m["settings.teamCreateLead"] = [.text("Work with other people on the same projects, workspaces and machines.")]
+        m["settings.teamCreateName"] = [.text("Team name")]
+        m["settings.teamCreateOwnStays"] = [.text("Your own account stays as it is, and nobody in the team can see it.")]
+        m["settings.teamCreatePrivate"] = [.text("What you make in the team is private to you until you share it.")]
+        m["settings.teamCreateFailed"] = [.text("Couldn't create the team")]
+        m["settings.teamCreateAction"] = [.text("Create team")]
+        m["settings.teamStartNav"] = [.text("Get started")]
+        m["settings.teamStartTitle"] = [.text("Get "), .arg("team"), .text(" started")]
+        m["settings.teamStartLead"] = [.text("Invite people now or later. Sessions can start once there is a workspace.")]
+        m["settings.teamStartLeadReady"] = [.text("What is left can wait. This page stays in the sidebar until it is done.")]
+        m["settings.teamStartLeadDone"] = [.text("All done. The team is ready to work.")]
+        m["settings.teamStartDone"] = [.text("Done")]
+        m["settings.teamStartToDo"] = [.text("To do")]
+        m["settings.teamStartInvite"] = [.text("Invite people")]
+        m["settings.teamStartInviteText"] = [.text("Send each person an invitation by email.")]
+        m["settings.teamStartInviteWaiting"] = [.plural("count", ["one": [.arg("count"), .text(" invitation is waiting to be accepted.")], "other": [.arg("count"), .text(" invitations are waiting to be accepted.")]])]
+        m["settings.teamStartWorkspace"] = [.text("Set up a workspace")]
+        m["settings.teamStartWorkspaceText"] = [.text("A machine and a folder or repository on it. Your own machines are not shared unless you add one.")]
+        m["settings.teamStartWorkspaceAction"] = [.text("Set up")]
+        m["settings.teamStartShare"] = [.text("Share the first work")]
+        m["settings.teamStartShareText"] = [.text("So that people who join have something to open. A shared task or project counts too.")]
+        m["settings.teamNewSession"] = [.text("New session")]
+        m["settings.teamInviteAction"] = [.text("Invite people")]
+        m["settings.teamInviteTitle"] = [.text("Invite people to "), .arg("team")]
+        m["settings.teamInviteLead"] = [.text("Each person joins with the address you invite, without asking you again. An invitation lasts 7 days.")]
+        m["settings.teamInviteEmails"] = [.text("Email addresses")]
+        m["settings.teamInviteEmailsHint"] = [.text("Separate several with a comma or a space, or paste a list.")]
+        m["settings.teamInviteNotAddress"] = [.arg("email"), .text(" is not a full email address.")]
+        m["settings.teamInviteNotSent"] = [.plural("count", ["one": [.arg("count"), .text(" invitation was not sent.")], "other": [.arg("count"), .text(" invitations were not sent.")]])]
+        m["settings.teamInviteAs"] = [.text("They join as")]
+        m["settings.teamInviteMember"] = [.text("Member")]
+        m["settings.teamInviteMemberText"] = [.text("Starts work and runs agents on the team's machines.")]
+        m["settings.teamInviteViewer"] = [.text("Viewer")]
+        m["settings.teamInviteViewerText"] = [.text("Reads what is shared, and comments.")]
+        m["settings.teamInviteSend"] = [.plural("count", ["one": [.text("Send invitation")], "other": [.text("Send "), .arg("count"), .text(" invitations")]])]
+        m["settings.teamInviteSent"] = [.plural("count", ["one": [.arg("count"), .text(" invitation sent.")], "other": [.arg("count"), .text(" invitations sent.")]])]
+        m["settings.teamInviteLinks"] = [.text("Links to send yourself")]
+        m["settings.teamInviteLinksText"] = [.text("Orbit couldn't email these people, so nobody has their links yet. Send each person their own. A link is shown only once and works only for that address.")]
+        m["settings.teamInviteCopy"] = [.text("Copy link")]
+        m["settings.teamInviteCopyFor"] = [.text("Copy the link for "), .arg("email")]
+        m["settings.teamInviteCopyAll"] = [.text("Copy all")]
+        m["settings.teamInviteCopied"] = [.text("Copied")]
+        m["settings.teamInviteCopyFailed"] = [.text("Couldn't copy")]
+        m["settings.teamInviteAgain"] = [.text("Send again")]
+        m["settings.teamInviteSentAgain"] = [.text("Invitation sent again")]
+        m["settings.teamInviteAgainFailed"] = [.text("Couldn't send the invitation again")]
+        m["settings.teamInviteExpired"] = [.plural("count", ["=0": [.text("expired today")], "one": [.text("expired yesterday")], "other": [.text("expired "), .arg("count"), .text(" days ago")]])]
+        m["settings.teamWelcomeTitle"] = [.text("Welcome to "), .arg("team")]
+        m["settings.teamWelcomeMember"] = [.text("You are in the team. What you start here is private to you until you share it.")]
+        m["settings.teamWelcomeViewer"] = [.text("You are a viewer: you can read what the team shares and comment on it.")]
+        m["settings.teamWelcomeNoWorkspace"] = [.arg("team"), .text(" has no workspace yet, so no session can start.")]
+        m["settings.teamWelcomeManagers"] = [.text("Owners and admins set one up: "), .arg("names"), .text(".")]
+        m["settings.teamWelcomeShared"] = [.text("Shared with the team")]
+        m["settings.teamWelcomeProject"] = [.text("Project")]
+        m["settings.teamWelcomeSession"] = [.text("Session")]
+        m["settings.teamWelcomeTask"] = [.text("Task")]
+        m["settings.teamWelcomeUntitled"] = [.text("Untitled")]
+    }
+
+    private static func fillSettingsEn26(_ m: inout [String: [Node]]) {
+        m["settings.teamWelcomeNothing"] = [.text("Nothing is shared here yet. Work is private until its owner shares it.")]
+        m["settings.teamWelcomeLoadFailed"] = [.text("Couldn't load the shared work.")]
+        m["settings.teamWelcomeSeeAll"] = [.text("See all shared work")]
+        m["settings.teamJoinTitle"] = [.text("Join "), .arg("team"), .text(" on Orbit")]
+        m["settings.teamJoinInvited"] = [.arg("name"), .text(" invited you.")]
+        m["settings.teamJoinRoleOwner"] = [.text("You join as an owner: everything an admin can do, and deleting the team.")]
+        m["settings.teamJoinRoleAdmin"] = [.text("You join as an admin: you can also manage its people, machines and workspaces.")]
+        m["settings.teamJoinRoleMember"] = [.text("You join as a member: you can start work and run agents on the team's machines.")]
+        m["settings.teamJoinRoleViewer"] = [.text("You join as a viewer: you can read what is shared, and comment.")]
+        m["settings.teamJoinWhat"] = [.text("Orbit is where the team works with coding agents.")]
+        m["settings.teamJoinAddress"] = [.text("Sign in with the address it was sent to: "), .arg("email"), .text(".")]
+        m["settings.teamJoinSignupBoth"] = [.text("New here? Google or Apple sign-in creates your account.")]
+        m["settings.teamJoinSignupGoogle"] = [.text("New here? Google sign-in creates your account.")]
+        m["settings.teamJoinSignupApple"] = [.text("New here? Apple sign-in creates your account.")]
+        m["settings.teamJoinNoSignup"] = [.text("No account here yet? Ask this server's administrator for one.")]
+        m["settings.teamJoinOpenAgain"] = [.text("If signing in takes you to another browser, open the invitation there again afterwards.")]
+        m["settings.teamJoinSignIn"] = [.text("Sign in to join")]
+        m["settings.teamJoinSees"] = [.text("The team sees your name, your email and the work you share there.")]
+        m["settings.teamJoinDoesNotSee"] = [.text("The team does not see your own account or anything in it.")]
+        m["settings.teamJoinAction"] = [.text("Join "), .arg("team")]
+        m["settings.teamJoinAs"] = [.text("You are signed in as "), .arg("email"), .text(".")]
+        m["settings.teamJoinOtherAccount"] = [.text("Use another account")]
+        m["settings.teamJoinNotNow"] = [.text("Not now")]
+        m["settings.teamJoinFailed"] = [.text("Couldn't join the team")]
+        m["settings.teamJoinLoadFailed"] = [.text("Couldn't open the invitation")]
     }
 
     static let settingsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2542)
+        var m = [String: [Node]](minimumCapacity: 2625)
         fillSettingsZhHans0(&m)
         fillSettingsZhHans1(&m)
         fillSettingsZhHans2(&m)
@@ -5224,6 +5394,7 @@ extension OrbitL10n {
         fillSettingsZhHans23(&m)
         fillSettingsZhHans24(&m)
         fillSettingsZhHans25(&m)
+        fillSettingsZhHans26(&m)
         return m
     }()
 
@@ -7845,5 +8016,91 @@ extension OrbitL10n {
         m["settings.teamUsageWholeTeam"] = [.text("整个团队")]
         m["settings.teamUsageNothing"] = [.arg("month"), .text("没有任何用量。")]
         m["settings.teamUsageNote"] = [.text("月份按 UTC 计算。AI 费用按模型标价估算，并非 Orbit 收费。")]
+        m["settings.teamCreateTitle"] = [.text("创建团队")]
+        m["settings.teamCreateLead"] = [.text("和其他人一起使用同样的项目、工作区和机器。")]
+        m["settings.teamCreateName"] = [.text("团队名称")]
+        m["settings.teamCreateOwnStays"] = [.text("你自己的账号保持不变，团队里没有人能看到它。")]
+        m["settings.teamCreatePrivate"] = [.text("你在团队里创建的内容，在你分享之前只有你能看到。")]
+        m["settings.teamCreateFailed"] = [.text("无法创建团队")]
+        m["settings.teamCreateAction"] = [.text("创建团队")]
+        m["settings.teamStartNav"] = [.text("开始使用")]
+        m["settings.teamStartTitle"] = [.text("开始使用 "), .arg("team")]
+        m["settings.teamStartLead"] = [.text("可以现在邀请成员，也可以稍后再邀请。有了工作区就能开始会话。")]
+        m["settings.teamStartLeadReady"] = [.text("剩下的可以稍后再做。完成之前，这个页面会一直留在侧边栏。")]
+        m["settings.teamStartLeadDone"] = [.text("全部完成，团队可以开始工作了。")]
+        m["settings.teamStartDone"] = [.text("已完成")]
+        m["settings.teamStartToDo"] = [.text("待完成")]
+        m["settings.teamStartInvite"] = [.text("邀请成员")]
+        m["settings.teamStartInviteText"] = [.text("通过邮件向每个人发送邀请。")]
+        m["settings.teamStartInviteWaiting"] = [.plural("count", ["one": [.arg("count"), .text(" 份邀请正在等待接受。")], "other": [.arg("count"), .text(" 份邀请正在等待接受。")]])]
+        m["settings.teamStartWorkspace"] = [.text("设置工作区")]
+        m["settings.teamStartWorkspaceText"] = [.text("一台机器，以及机器上的一个文件夹或仓库。除非你主动添加，否则你自己的机器不会共享。")]
+        m["settings.teamStartWorkspaceAction"] = [.text("去设置")]
+        m["settings.teamStartShare"] = [.text("分享第一项工作")]
+        m["settings.teamStartShareText"] = [.text("让加入的人有内容可看。分享任务或项目也算。")]
+        m["settings.teamNewSession"] = [.text("新建会话")]
+        m["settings.teamInviteAction"] = [.text("邀请成员")]
+        m["settings.teamInviteTitle"] = [.text("邀请成员加入 "), .arg("team")]
+        m["settings.teamInviteLead"] = [.text("对方用你邀请的邮箱地址直接加入，无需再经你同意。邀请 7 天内有效。")]
+        m["settings.teamInviteEmails"] = [.text("邮箱地址")]
+        m["settings.teamInviteEmailsHint"] = [.text("多个地址用逗号或空格分隔，也可以粘贴一份列表。")]
+        m["settings.teamInviteNotAddress"] = [.arg("email"), .text(" 不是完整的邮箱地址。")]
+        m["settings.teamInviteNotSent"] = [.plural("count", ["one": [.arg("count"), .text(" 份邀请未发送。")], "other": [.arg("count"), .text(" 份邀请未发送。")]])]
+        m["settings.teamInviteAs"] = [.text("加入后的角色")]
+        m["settings.teamInviteMember"] = [.text("成员")]
+        m["settings.teamInviteMemberText"] = [.text("可以发起工作，并在团队的机器上运行智能体。")]
+        m["settings.teamInviteViewer"] = [.text("查看者")]
+        m["settings.teamInviteViewerText"] = [.text("可以阅读已分享的内容并发表评论。")]
+        m["settings.teamInviteSend"] = [.plural("count", ["one": [.text("发送邀请")], "other": [.text("发送 "), .arg("count"), .text(" 份邀请")]])]
+        m["settings.teamInviteSent"] = [.plural("count", ["one": [.text("已发送 "), .arg("count"), .text(" 份邀请。")], "other": [.text("已发送 "), .arg("count"), .text(" 份邀请。")]])]
+        m["settings.teamInviteLinks"] = [.text("需要你自己发送的链接")]
+        m["settings.teamInviteLinksText"] = [.text("Orbit 无法给这些人发邮件，所以他们还没有收到链接。请把各自的链接发给每个人。链接只显示这一次，并且只对该地址有效。")]
+        m["settings.teamInviteCopy"] = [.text("复制链接")]
+        m["settings.teamInviteCopyFor"] = [.text("复制 "), .arg("email"), .text(" 的链接")]
+        m["settings.teamInviteCopyAll"] = [.text("全部复制")]
+        m["settings.teamInviteCopied"] = [.text("已复制")]
+        m["settings.teamInviteCopyFailed"] = [.text("无法复制")]
+        m["settings.teamInviteAgain"] = [.text("重新发送")]
+        m["settings.teamInviteSentAgain"] = [.text("已重新发送邀请")]
+        m["settings.teamInviteAgainFailed"] = [.text("无法重新发送邀请")]
+        m["settings.teamInviteExpired"] = [.plural("count", ["=0": [.text("今天已过期")], "one": [.text("昨天已过期")], "other": [.arg("count"), .text(" 天前已过期")]])]
+        m["settings.teamWelcomeTitle"] = [.text("欢迎加入 "), .arg("team")]
+        m["settings.teamWelcomeMember"] = [.text("你已加入团队。你在这里开始的工作，在你分享之前只有你能看到。")]
+        m["settings.teamWelcomeViewer"] = [.text("你是查看者：可以阅读团队分享的内容并发表评论。")]
+        m["settings.teamWelcomeNoWorkspace"] = [.arg("team"), .text(" 还没有工作区，所以暂时无法开始会话。")]
+        m["settings.teamWelcomeManagers"] = [.text("可以由所有者和管理员来设置："), .arg("names"), .text("。")]
+        m["settings.teamWelcomeShared"] = [.text("已分享给团队")]
+        m["settings.teamWelcomeProject"] = [.text("项目")]
+        m["settings.teamWelcomeSession"] = [.text("会话")]
+        m["settings.teamWelcomeTask"] = [.text("任务")]
+        m["settings.teamWelcomeUntitled"] = [.text("无标题")]
+    }
+
+    private static func fillSettingsZhHans26(_ m: inout [String: [Node]]) {
+        m["settings.teamWelcomeNothing"] = [.text("这里还没有分享的内容。工作在其所有者分享之前都是私有的。")]
+        m["settings.teamWelcomeLoadFailed"] = [.text("无法加载已分享的内容。")]
+        m["settings.teamWelcomeSeeAll"] = [.text("查看全部已分享的内容")]
+        m["settings.teamJoinTitle"] = [.text("在 Orbit 上加入 "), .arg("team")]
+        m["settings.teamJoinInvited"] = [.arg("name"), .text(" 邀请了你。")]
+        m["settings.teamJoinRoleOwner"] = [.text("你将以所有者身份加入：拥有管理员的全部权限，还可以删除团队。")]
+        m["settings.teamJoinRoleAdmin"] = [.text("你将以管理员身份加入：还可以管理团队的成员、机器和工作区。")]
+        m["settings.teamJoinRoleMember"] = [.text("你将以成员身份加入：可以发起工作，并在团队的机器上运行智能体。")]
+        m["settings.teamJoinRoleViewer"] = [.text("你将以查看者身份加入：可以阅读已分享的内容并发表评论。")]
+        m["settings.teamJoinWhat"] = [.text("团队在 Orbit 上与编程智能体一起工作。")]
+        m["settings.teamJoinAddress"] = [.text("请用收到邀请的地址登录："), .arg("email"), .text("。")]
+        m["settings.teamJoinSignupBoth"] = [.text("还没有账号？用 Google 或 Apple 登录即可创建。")]
+        m["settings.teamJoinSignupGoogle"] = [.text("还没有账号？用 Google 登录即可创建。")]
+        m["settings.teamJoinSignupApple"] = [.text("还没有账号？用 Apple 登录即可创建。")]
+        m["settings.teamJoinNoSignup"] = [.text("在这里还没有账号？请联系此服务器的管理员开通。")]
+        m["settings.teamJoinOpenAgain"] = [.text("如果登录时转到了另一个浏览器，登录后请在那里重新打开邀请链接。")]
+        m["settings.teamJoinSignIn"] = [.text("登录并加入")]
+        m["settings.teamJoinSees"] = [.text("团队能看到你的姓名、邮箱，以及你在团队里分享的工作。")]
+        m["settings.teamJoinDoesNotSee"] = [.text("团队看不到你自己的账号，也看不到其中的任何内容。")]
+        m["settings.teamJoinAction"] = [.text("加入 "), .arg("team")]
+        m["settings.teamJoinAs"] = [.text("你当前登录的账号是 "), .arg("email"), .text("。")]
+        m["settings.teamJoinOtherAccount"] = [.text("使用其他账号")]
+        m["settings.teamJoinNotNow"] = [.text("暂不加入")]
+        m["settings.teamJoinFailed"] = [.text("无法加入团队")]
+        m["settings.teamJoinLoadFailed"] = [.text("无法打开邀请")]
     }
 }

@@ -5668,7 +5668,9 @@ export function WorkspaceView({
     if (!composing) setPickedVisibility(null);
   }, [composing]);
   const draftVisibility =
-    composing && !machineDraft && !coordinatorIntentProjectId ? newWorkVisibility && (pickedVisibility ?? newWorkVisibility) : null;
+    composing && !machineDraft && !coordinatorIntentProjectId
+      ? newWorkVisibility && (pickedVisibility ?? (searchParams.get('visibility') === 'team' ? 'TEAM' : newWorkVisibility))
+      : null;
   const outgoingCoordinatorId = coordinatorIntentProjectId ? coordinatorIntentStatus.data?.coordination.sessionId ?? null : null;
   const outgoingCoordinator = useQuery({ ...sessionQuery(outgoingCoordinatorId), enabled: !!outgoingCoordinatorId });
   // What the outgoing one failed on (a quota, a sign-in): the draft does not open on it.

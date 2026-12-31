@@ -136,7 +136,7 @@ need() { # need <job> <command> — a missing tool is a refusal, not a pass
 
 javascript_steps=(prisma:generate build test:docs docs:check test:release-identity test:supply-chain
                   test:upgrade-source-sha test:upgrade-runner-link test:upgrade-two-stage
-                  test:compose-topology test:pg-backup-offhost test:registry-prune test:macos-runner-signing
+                  test:compose-topology test:pg-backup-offhost test:k3s-backup test:registry-prune test:macos-runner-signing
                   test:local-ci)
 js() {
   bash scripts/worktree-overlay.sh || return 1

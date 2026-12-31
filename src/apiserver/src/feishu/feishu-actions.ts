@@ -136,6 +136,10 @@ export const FEISHU_ACTIONS: readonly FeishuInboundAction[] = [
     scope: 'root_id / parent_id, read as direct-reply reads them; the group’s route row is the app’s own. In a team, only an ADMIN’s, for a session they see.',
   },
   {
+    key: 'direct-switch', route: 'DIRECT_MESSAGE', handler: 'feishu-direct.service.ts#handleMessage', calls: [],
+    scope: 'The link’s session id: a session of the app’s ownerId, not in Trash, and in a team one the sender sees; the chain made is the app’s own.',
+  },
+  {
     key: 'direct-start', route: 'DIRECT_MESSAGE', handler: 'feishu-direct.service.ts#handleMessage', calls: ['SessionsService.create'],
     scope: 'The app’s defaultWorkspaceId (in a team, the member’s own), read only as a workspace of the app’s ownerId (not deleted); otherwise no default.',
   },
@@ -160,6 +164,10 @@ export const FEISHU_ACTIONS: readonly FeishuInboundAction[] = [
   {
     key: 'group-connect', route: 'GROUP_MENTION', handler: 'feishu-chat-route.service.ts#handleGroupMessage', calls: [],
     scope: 'The chat: the route row keyed (appId, chatId), the app’s own; its ticket is confirmed only by the app’s ownerId, in a team by the ADMIN whose open_id asked for it.',
+  },
+  {
+    key: 'group-switch', route: 'GROUP_MENTION', handler: 'feishu-chat-route.service.ts#handleGroupMessage', calls: [],
+    scope: 'The link’s session id, read as direct-switch reads it, by the bot’s owner or in a team an ADMIN; the chat: a confirmed route of this appId.',
   },
   {
     key: 'group-start', route: 'GROUP_MENTION', handler: 'feishu-group.service.ts#handleMention', calls: ['SessionsService.create'],

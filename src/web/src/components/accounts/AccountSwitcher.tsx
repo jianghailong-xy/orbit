@@ -1,11 +1,10 @@
-import { useState, type ReactNode } from 'react';
 import { CheckOutlined, PlusOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { useSwitchAccount } from '../../lib/accountLinks';
 import { roleAtLeast, ROLE_LABEL, useAccounts, useCurrentAccount, type Account } from '../../lib/accounts';
+import { NEW_TEAM_PATH } from '../../lib/teamSetup';
 import type { MenuItem } from '../ui/Menu';
 import { AccountMark } from './AccountMark';
-import { CreateTeamDialog } from './CreateTeamDialog';
 
 export const TEAM_MEMBERS_PATH = '/settings/team/members';
 export const WAITING_PATH = '/account/waiting';
@@ -13,16 +12,15 @@ export const WAITING_PATH = '/account/waiting';
 export const membersText = (count: number) => `${count} member${count === 1 ? '' : 's'}`;
 
 /**
- * The way to a person's other accounts, for the account menu at the foot of the sidebar (board 1 ②③): its rows, whether
- * something waits in another account, and the dialog that Create a team opens. Somebody in no team finds only Create a
- * team, and a server that keeps no accounts adds no row at all.
+ * The way to a person's other accounts, for the account menu at the foot of the sidebar (board 1 ②③): its rows, and
+ * whether something waits in another account. Somebody in no team finds only Create a team, and a server that keeps no
+ * accounts adds no row at all.
  */
-export function useAccountSwitcher(onNavigate?: () => void): { items: MenuItem[]; waitingElsewhere: boolean; dialog: ReactNode } {
+export function useAccountSwitcher(onNavigate?: () => void): { items: MenuItem[]; waitingElsewhere: boolean } {
   const accounts = useAccounts();
   const current = useCurrentAccount();
   const navigate = useNavigate();
   const switchTo = useSwitchAccount();
-  const [creating, setCreating] = useState(false);
   const go = (account: Account, path?: string) => {
     onNavigate?.();
     if (account.id !== current?.id) switchTo(account, path);
@@ -54,13 +52,12 @@ export function useAccountSwitcher(onNavigate?: () => void): { items: MenuItem[]
     })),
     ...(accounts.length > 1 ? [{ type: 'separator' as const, key: 'accounts' }] : []),
     ...(accounts.length > 1 ? [{ key: 'waiting', label: 'Waiting on you', onSelect: () => { onNavigate?.(); navigate(WAITING_PATH); } }] : []),
-    { key: 'create', icon: <PlusOutlined />, label: 'Create a team', onSelect: () => setCreating(true) },
+    { key: 'create', icon: <PlusOutlined />, label: 'Create a team', onSelect: () => { onNavigate?.(); navigate(NEW_TEAM_PATH); } },
     ...managed.map((team) => ({ key: `manage-${team.id}`, label: `Manage ${team.name}…`, onSelect: () => go(team, TEAM_MEMBERS_PATH) })),
     ...(accounts.length > 1 ? [{ type: 'separator' as const, key: 'switcher' }] : []),
   ];
   return {
     items,
     waitingElsewhere: accounts.some((account) => account.id !== current?.id && account.waitingCount > 0),
-    dialog: creating && <CreateTeamDialog onClose={() => setCreating(false)} />,
   };
 }
