@@ -1,4 +1,5 @@
 import type { HelpArticleMeta, HelpMatch } from '@orbit/shared';
+import type { LocaleContextValue } from '../locale';
 
 /**
  * The help drawer's Articles list (board docs/mocks/help-center/01-web.png ①): which articles are "For this page",
@@ -67,13 +68,69 @@ export function forThisPage(
 /** The Get started articles, in the library's order. */
 export const getStartedArticles = (articles: readonly HelpArticleMeta[]) => articles.filter((a) => a.category === 'get-started');
 
-/** Where the reader is, for the chip beside FOR THIS PAGE: "/settings/machines/abc" reads "Settings → Machines". */
-export function routeLabel(pathname: string): string {
-  const words = segmentsOf(pathname)
+/**
+ * The words the navigation, Settings and Admin already use for an address, by its first segment or first two. An
+ * address left out, or a second segment left out, keeps the word made from the address.
+ */
+const PAGE_TITLE_KEYS = {
+  '': 'common.helpNavHome',
+  admin: 'common.navAdmin',
+  'admin/apps': 'admin.navServices',
+  'admin/email': 'admin.navEmail',
+  'admin/help-feedback': 'admin.navHelpFeedback',
+  'admin/integrations': 'admin.navGroupIntegrations',
+  'admin/model-tiers': 'admin.navModelTiers',
+  'admin/sandboxes': 'admin.navSandboxes',
+  'admin/sign-in': 'admin.navSignIn',
+  'admin/user-feedback': 'admin.navUserFeedback',
+  drive: 'common.navDrive',
+  'get-started': 'common.helpTopGetStarted',
+  guide: 'common.guideTitle',
+  help: 'common.helpTitle',
+  'help/questions': 'common.helpNavYourQuestions',
+  'help/whats-new': 'common.helpNavWhatsNew',
+  projects: 'common.navProjects',
+  runners: 'settings.accessTokensResourceRunners',
+  scheduled: 'common.navScheduled',
+  settings: 'settings.title',
+  'settings/access-tokens': 'settings.pageAccessTokens',
+  'settings/appearance': 'settings.appearance',
+  'settings/apps': 'settings.pageServices',
+  'settings/general': 'settings.pageGeneral',
+  'settings/integrations': 'settings.groupIntegrations',
+  'settings/machines': 'settings.groupMachines',
+  'settings/notifications': 'settings.pageNotifications',
+  'settings/profile': 'settings.groupProfile',
+  'settings/providers': 'settings.groupProviders',
+  'settings/sandboxes': 'settings.pageSandboxes',
+  'settings/secrets': 'settings.pageSecrets',
+  'settings/shared-links': 'settings.pageSharedLinks',
+  'settings/storage': 'settings.pageStorage',
+  'settings/wikis': 'settings.groupWikis',
+  'settings/workspaces': 'settings.groupWorkspaces',
+  skills: 'common.navSkills',
+  tasks: 'common.navTasks',
+  wiki: 'common.navWiki',
+  workspaces: 'common.navWorkspaces',
+} as const;
+
+/**
+ * Where the reader is, for the chip beside FOR THIS PAGE and the page a question is asked from:
+ * "/settings/machines/abc" reads "Settings → Machines". English is the address's own words; another language takes
+ * the titles above.
+ */
+export function routeLabel(pathname: string, { t, resolved }: Pick<LocaleContextValue, 't' | 'resolved'>): string {
+  const segments = segmentsOf(pathname)
     .slice(0, 2)
-    .filter((s) => /^[a-z][a-z-]*$/.test(s))
-    .map((s) => s.charAt(0).toUpperCase() + s.slice(1).replace(/-/g, ' '));
-  return words.length ? words.join(' → ') : 'Home';
+    .filter((s) => /^[a-z][a-z-]*$/.test(s));
+  const title = (path: string, word: string) =>
+    resolved !== 'en' && Object.hasOwn(PAGE_TITLE_KEYS, path)
+      ? t(PAGE_TITLE_KEYS[path as keyof typeof PAGE_TITLE_KEYS])
+      : word;
+  const words = segments.map((s, i) =>
+    title(segments.slice(0, i + 1).join('/'), s.charAt(0).toUpperCase() + s.slice(1).replace(/-/g, ' ')),
+  );
+  return words.length ? words.join(' → ') : title('', 'Home');
 }
 
 /** A text cut into plain and matched pieces, for drawing the matches as <mark>. */
