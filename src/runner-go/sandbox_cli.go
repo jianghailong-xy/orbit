@@ -127,9 +127,10 @@ yourself and verify it is listening with ` + "`orbit sandbox exec <id> -- curl l
 owner can open the URL, signed in to Orbit, unless the answer says its visibility is public.
 
 Flags:
-  --command TEXT Shell command that starts the app on the port, in the foreground, within 45 seconds. A sandbox
-                 supervises one preview command. It is stored as plain text and shown to the owner: keep secrets in a
-                 file inside the sandbox instead.
+  --command TEXT Shell command that starts the app on the port, in the foreground. One still starting after 60
+                 seconds answers STARTING and keeps starting, for up to 180 seconds: orbit sandbox list shows when it
+                 is LIVE, or FAILED and why. A sandbox supervises one preview command. It is stored as plain text and
+                 shown to the owner: keep secrets in a file inside the sandbox instead.
   --cwd DIR      Absolute directory in the sandbox to run the command in (default /work).
   --name TEXT    Optional short label for this preview.
   --public       Ask the owner to confirm a card for public access (reports pendingPublicApproval until confirmed).

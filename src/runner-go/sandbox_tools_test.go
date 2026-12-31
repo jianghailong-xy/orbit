@@ -930,6 +930,6 @@ func TestSandboxExposeAndUnexposeRequestsAndReceipts(t *testing.T) {
 		t.Errorf("old base image refusal = %s", sandboxResultText(oldRes))
 	}
 	if sandboxExposeTimeout <= taskOpTimeout || sandboxExposeTimeout < 90*time.Second {
-		t.Errorf("sandboxExposeTimeout = %s, must give clear headroom above server preview startup budget (45s) and taskOpTimeout (%s)", sandboxExposeTimeout, taskOpTimeout)
+		t.Errorf("sandboxExposeTimeout = %s, must give clear headroom above the server's answer to a slow start (60s) and taskOpTimeout (%s)", sandboxExposeTimeout, taskOpTimeout)
 	}
 }
