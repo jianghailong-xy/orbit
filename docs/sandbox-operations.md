@@ -1268,9 +1268,48 @@ On the same base image, a preview whose app listens on `[::1]` alone answered `2
 after a stop and a wake, its saved command starting it. A hosted service created at `13:27:21Z` was live and healthy at
 `13:28:09Z`; it has since been deleted.
 
-**A stopped app can still show from the browser's cache.** After Stop, opening the link normally showed the app again, twice,
+**A stopped app could still show from the browser's cache.** After Stop, opening the link normally showed the app again, twice,
 until the page was reloaded past the cache. `python3 -m http.server` sends `Last-Modified` and no `Cache-Control`, and the
-gateway adds none, so the browser may reuse the page without asking. To check a stop, reload past the cache or use `curl`.
+gateway of that day added none, so the browser could reuse the page without asking. The gateway now tells it to ask again
+([below](#updating-the-gateways-caching-headers)). An app that sets its own `max-age` can still show for that long: to check
+a stop, reload past the cache or use `curl`.
+
+### Updating the gateway's caching headers
+
+The rules, and what Cloudflare does with them, are in
+[gateway/preview-listener/README.md](../gateway/preview-listener/README.md#caching). They cover previews and hosted services.
+A deploy brings the new template, not the live file: `gateway/preview-listener/http/preview.conf` is rendered by hand.
+
+1. **Deploy the apiserver first.** It then sends `X-Orbit-Preview-Public: 1` for a public app. With the new listener and an
+   older apiserver, a public app is treated as owner-only: it works, but no shared cache may keep its files.
+2. **Render, compare, test and reload.** On the gateway's host, in the deployment's directory:
+
+   ```bash
+   live=gateway/preview-listener/http/preview.conf
+   cp -p "$live" "/root/backups/preview.conf.before-caching"   # outside the *.conf glob
+   sed -e 's/__PREVIEW_DOMAIN__/orbitd.app/g' \
+       -e 's/__PREVIEW_EDGE_UPSTREAM__/10.66.0.3:30742/g' \
+       gateway/preview-listener/http/preview.conf.example > /tmp/preview.conf
+   diff "$live" /tmp/preview.conf                              # only the caching lines; anything else is a local change to keep
+   cat /tmp/preview.conf > "$live"
+   docker exec orbit-gateway nginx -t && docker exec orbit-gateway nginx -s reload
+   ```
+
+   If `nginx -t` fails, put the backup back at once: a gateway recreated with a file nginx refuses does not start. The reload
+   does not interrupt requests, and open WebSockets stay on the old workers until they close.
+3. **Look at the answers.** Signed out, a made-up host must answer `404` with `no-store`:
+
+   ```bash
+   curl -sS -o /dev/null -D - "https://p-5173-$(printf '0%.0s' {1..32}).orbitd.app/check.js" | grep -iE '^HTTP|^cache-control|^cf-cache'
+   ```
+
+   Then, signed in, open an owner-only preview whose app sends no `Cache-Control`: its files must say `private, no-cache`,
+   and the same link signed out must answer `401`.
+4. **To undo it,** copy the backup over the live file, then test and reload. The apiserver's header does no harm.
+
+Cloudflare's own settings for the domain are separate. Since 2026-12-31 a cache rule bypasses its cache for `*.orbitd.app` and
+Browser Cache TTL respects the origin. The listener does not rely on the first. It does rely on the second: at a fixed time,
+browsers keep old files again. Files a browser kept before the change stay until their time is up, at most 4 hours.
 
 ## Hosted services
 
