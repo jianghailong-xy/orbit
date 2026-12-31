@@ -1322,10 +1322,10 @@ private fun LandedItemCard(row: JsonObject, now: Instant, enabled: Boolean, tag:
  * an observation of [main] — how long it has waited, and its first press across the row; the whole row opens the card it is answered
  * on, in the coordinator conversation. */
 @Composable
-private fun OpenItemRow(row: JsonObject, now: Instant, main: String, enabled: Boolean, perform: (String, JsonObject) -> Unit, openTask: (String) -> Unit,
+internal fun OpenItemRow(row: JsonObject, now: Instant, main: String, enabled: Boolean, perform: (String, JsonObject) -> Unit, openTask: (String) -> Unit,
     tagPrefix: String = "open-item", tap: () -> Unit) {
     val owner = row.text("assignee") != "COORDINATOR"
-    val action = ProjectPage.primaryAction(row)
+    val action = ProjectPage.primaryAction(row, LocalAccounts.current.mayWork)
     val l10n = LocalOrbitL10n.current
     val words = ExceptionCardWords(l10n)
     val tag = "$tagPrefix:${row.text("itemId")}"

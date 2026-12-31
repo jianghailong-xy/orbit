@@ -273,6 +273,11 @@ final class ProjectPageTests: XCTestCase {
                                                     actions: [.resume])))
         XCTAssertEqual(ProjectPage.primaryAction(item(.fusePaused, assignee: .owner, waited: 60,
                                                       actions: [.resume], fuse: "f1")), .resume)
+        // Lifting the pause needs a MEMBER of the team: a viewer's row leads with the next press, if there is one.
+        XCTAssertNil(ProjectPage.primaryAction(item(.fusePaused, assignee: .owner, waited: 60,
+                                                    actions: [.resume], fuse: "f1"), mayWork: false))
+        XCTAssertEqual(ProjectPage.primaryAction(item(.fusePaused, assignee: .owner, waited: 60,
+                                                      actions: [.resume, .openCoordinator], fuse: "f1"), mayWork: false), .openCoordinator)
         XCTAssertEqual(ProjectPage.actionLabel(.review), "Review")
         XCTAssertNil(ProjectPage.actionLabel(.cancelTask))
     }

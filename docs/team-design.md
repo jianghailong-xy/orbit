@@ -334,8 +334,11 @@ Letting member A's agent run on member B's laptop gives A's agent B's home direc
   own logins on it are signed out (§6.2). A member's personal Cloud Machine is a separate machine in their personal
   account and is not changed by joining a team. In detail (`managed-runners/team-machines.ts`):
   - **How many.** As many as the team has seats (§8.1): `Account.seats` or, while nobody has set it, the members who take
-    one. A member asks for theirs (`POST /managed-runner/ensure`), as a person does in their own account. None is made
-    because somebody joined, and a viewer has none. One whose member left still counts, so once every seat has its machine
+    one. The first is made without anybody asking (owner's decision, 2027-01-01): when the team is made, for the owner who
+    made it, and by the pass that gives signed-in people theirs (every 5 minutes) for a team that never had one, for the
+    owner longest in it. One that was deleted is not made again, and a team whose plan has not started gets its first
+    once it has. Every other member asks for theirs (`POST /managed-runner/ensure`). None is made because somebody
+    joined, and a viewer has none. One whose member left still counts, so once every seat has its machine
     the next member is refused (409 `MANAGED_RUNNER_SEATS_TAKEN`) and told that an ADMIN can assign one to them. Taking
     seats away removes no machine.
   - **Whose it is.** One member's or nobody's, and a member has at most one in a team. An ADMIN changes it at
