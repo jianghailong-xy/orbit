@@ -382,7 +382,9 @@ class OrbitNavigationTest {
                 val raw = (card["url"] ?: card["ref"])!!.jsonPrimitive.content
                 val result = OrbitLinks.parse(raw, if (host.contains("://")) host else "https://$host")
                 assertNotNull(raw, result)
-                assertEquals(raw, card.getValue("id").jsonPrimitive.content, result!!.id)
+                // Task lists are gone: a link to one opens Tasks, which names no object.
+                if (card.getValue("kind").jsonPrimitive.content == "list") assertEquals(raw, Destination.TASKS to null, result!!.let { it.destination to it.id })
+                else assertEquals(raw, card.getValue("id").jsonPrimitive.content, result!!.id)
                 checked++
             }
         }
