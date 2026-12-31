@@ -138,7 +138,7 @@ internal fun MachinesAndModelsPage(api: ManagementApi, revision: Long, open: (Or
     // The account's managed runner: nothing is read without the capability (no GET managed-runner), and no section or label without a
     // display for it (docs/managed-runner-existing-account-entry-design.md).
     val managed = rememberManagedRunner(api, ask = true)
-    FollowManagedRunner(managed, follow = resumed && managed.shown != null)
+    FollowManagedRunner(managed, follow = resumed && managed.follows)
     var confirmingSetup by remember { mutableStateOf(false) }
     val managedStatus = managed.shown?.status
     val managedRunnerId = managedStatus?.runnerId?.let { id -> machines.runners.firstOrNull { ObjectId.same(it.text("id"), id) }?.text("id") }

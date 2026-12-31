@@ -101,6 +101,11 @@ internal class ManagedRunnerReader(private val api: ManagementApi) {
         private set
     var loaded by mutableStateOf(false)
         private set
+    /** The last read got no answer: [shown] is then nothing, and it is asked again. */
+    var failed by mutableStateOf(false)
+        private set
+    /** Whether [FollowManagedRunner] has something to keep current: a managed runner, or a read to make again. */
+    val follows get() = shown != null || failed
     var busy by mutableStateOf(false)
         private set
     /** A refused Retry or Set up, in the server's words. */
@@ -122,7 +127,9 @@ internal class ManagedRunnerReader(private val api: ManagementApi) {
         }
 
     suspend fun read() {
-        val status = runCatching { ManagedRunner.status(api.get("managed-runner")) }.getOrNull()
+        val answer = runCatching { ManagedRunner.status(api.get("managed-runner")) }
+        val status = answer.getOrNull()
+        failed = answer.isFailure
         adopt(status)
         loaded = true
         if (status != null) ManagedRunnerIdentity.runnerId = shown?.status?.runnerId
@@ -214,12 +221,12 @@ internal fun rememberManagedRunner(api: ManagementApi, ask: Boolean): ManagedRun
     return reader
 }
 
-/** Reads the managed runner again every few seconds while it moves by itself and every half minute otherwise, while [follow]. */
+/** Reads the managed runner again every few seconds while it moves by itself or a read has failed, and every half minute otherwise, while [follow]. */
 @Composable
 internal fun FollowManagedRunner(reader: ManagedRunnerReader, follow: Boolean) {
     LaunchedEffect(reader, follow) {
         while (follow) {
-            delay(1_000L * if (reader.shown?.display?.moving == true || reader.shown?.status?.update?.phase == "updating") ManagedRunner.POLL_MOVING_SECONDS else ManagedRunner.POLL_SETTLED_SECONDS)
+            delay(1_000L * if (reader.failed || reader.shown?.display?.moving == true || reader.shown?.status?.update?.phase == "updating") ManagedRunner.POLL_MOVING_SECONDS else ManagedRunner.POLL_SETTLED_SECONDS)
             reader.read()
         }
     }

@@ -401,7 +401,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Inc
         fun land(key: String, root: OrbitRoute) { keyboard?.hide(); focus.clearFocus(); navigation = navigation.land(key, root) }
         val workspaces = orderedWorkspaces(data.workspaces)
         val managedForLanding = rememberManagedRunner(management, ask = data.ready)
-        FollowManagedRunner(managedForLanding, follow = data.ready && managedForLanding.shown != null)
+        FollowManagedRunner(managedForLanding, follow = data.ready && managedForLanding.follows)
         val managedStatus = managedForLanding.shown?.status
         val managedOfferedForLanding = rememberManagedOffered(management, data.ready)
         val managedLandingReady = managedOfferedForLanding == false || managedForLanding.loaded

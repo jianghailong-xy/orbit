@@ -380,7 +380,7 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
     val notice = remember { Notice() }
     // The Orbit Cloud setup card above the machines, under the Machines & models page's own condition.
     val managed = rememberManagedRunner(api, ask = true)
-    FollowManagedRunner(managed, follow = resumed && managed.shown != null)
+    FollowManagedRunner(managed, follow = resumed && managed.follows)
     var confirmingSetup by remember { mutableStateOf(false) }
     val managedStatus = managed.shown?.status
     val managedRunnerId = managedStatus?.runnerId?.let { id -> machines.runners.firstOrNull { ObjectId.same(it.text("id"), id) }?.text("id") }

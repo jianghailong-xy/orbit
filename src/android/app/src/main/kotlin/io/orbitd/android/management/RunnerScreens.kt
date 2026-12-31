@@ -526,7 +526,7 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
     LaunchedEffect(model, id, resumed) { if (resumed) model.loadTeams(id) }
     // The account's managed runner: its state's label in the head and the banner at the top; nothing is read without the capability.
     val managedReader = rememberManagedRunner(api, ask = true)
-    FollowManagedRunner(managedReader, follow = resumed && managedReader.shown != null)
+    FollowManagedRunner(managedReader, follow = resumed && managedReader.follows)
     val managed = managedReader.shown?.takeIf { ObjectId.same(it.status.runnerId, id) }
     val managedRow = ManagedRunner.row(id, managed?.status, l10n)
     val runner = model.runner(id)
