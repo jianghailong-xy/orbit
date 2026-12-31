@@ -29,6 +29,7 @@ final class TeamSetupTests: XCTestCase {
         XCTAssertTrue(progress(false, nil, nil).unfinished)
         XCTAssertEqual(progress(true, false, true).lead, OrbitL10n.Settings.teamStartLead)
         XCTAssertEqual(progress(true, true, false).lead, OrbitL10n.Settings.teamStartLeadReady)
+        XCTAssertEqual(progress(true, true, nil).lead, OrbitL10n.Settings.teamStartLeadReady, "not done before that is known")
         XCTAssertEqual(progress(true, true, true).lead, OrbitL10n.Settings.teamStartLeadDone)
     }
 

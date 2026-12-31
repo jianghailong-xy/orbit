@@ -62,7 +62,7 @@ public enum TeamSetup {
 
         public var lead: String {
             workspace != true ? OrbitL10n.Settings.teamStartLead
-                : unfinished ? OrbitL10n.Settings.teamStartLeadReady : OrbitL10n.Settings.teamStartLeadDone
+                : people && shared == true ? OrbitL10n.Settings.teamStartLeadDone : OrbitL10n.Settings.teamStartLeadReady
         }
     }
 

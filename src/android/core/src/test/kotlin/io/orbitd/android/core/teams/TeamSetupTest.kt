@@ -37,6 +37,7 @@ class TeamSetupTest {
         assertTrue(TeamSetup.Progress(false, null, null).unfinished)
         assertEquals(Settings.teamStartLead, TeamSetup.Progress(true, false, true).lead)
         assertEquals(Settings.teamStartLeadReady, TeamSetup.Progress(true, true, false).lead)
+        assertEquals("not done before that is known", Settings.teamStartLeadReady, TeamSetup.Progress(true, true, null).lead)
         assertEquals(Settings.teamStartLeadDone, TeamSetup.Progress(true, true, true).lead)
     }
 

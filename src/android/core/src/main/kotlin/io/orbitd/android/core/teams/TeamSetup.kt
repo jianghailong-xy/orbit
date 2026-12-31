@@ -44,7 +44,7 @@ object TeamSetup {
     data class Progress(val people: Boolean, val workspace: Boolean?, val shared: Boolean?) {
         /** Whether a line is known to be open. */
         val unfinished: Boolean get() = !people || workspace == false || shared == false
-        val lead: String get() = if (workspace != true) Settings.teamStartLead else if (unfinished) Settings.teamStartLeadReady else Settings.teamStartLeadDone
+        val lead: String get() = if (workspace != true) Settings.teamStartLead else if (people && shared == true) Settings.teamStartLeadDone else Settings.teamStartLeadReady
     }
 
     // Joining
