@@ -1,4 +1,4 @@
-// Writes board.html. Render it with ../guide-in-ask/capture/render.mjs.
+// Writes board.html (the three ways) and final.html (the one chosen: boxes, and the sender can reply). Render each with ../guide-in-ask/capture/render.mjs.
 import { writeFileSync } from 'node:fs';
 const ST = { new: '新反馈', planned: '已计划', resolved: '已解决', declined: '不处理' };
 const BOT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 8V4.5M9 13v1.5M15 13v1.5"/><circle cx="12" cy="3.6" r="1"/></svg>';
@@ -104,4 +104,65 @@ writeFileSync(new URL('board.html', import.meta.url), `<!doctype html><html lang
 <div class="notes">${note(1, '原帖有作者', '提交人的头像和名字放在标题下，反馈就是第一帖。')}${note(2, '每条是一帖', '头像、名字、时间在上，正文在下，帖子之间一条细线。人是圆头像，智能体是方图标。改状态的那条带状态标签。')}${note(3, '已读只说一次', '不再每条写“未读”。全没看时写在标题右边。')}${note(4, '删除平时不显示', '鼠标移上去或键盘选中时才出现；触屏上一直显示。')}${note(5, '看到哪里', '看过一部分时，在已读和未读之间画一条线。')}</div>
 <div class="row r3">${col('A · 较长的讨论', '多人、只改状态、看过一部分', mixed)}${col('A+ · 提交人也能回复', '可选，要改服务端', two_way, '现在提交人只能看，不能回。要做到这样，提交人的反馈卡片也要加回复框，管理员这边要有新回复提醒。')}${col('A · 窄窗口', '', phone)}</div>
 <div class="row r2">${col('方案 B · GitHub 评论框', '每条一个带标题栏的框，状态变化串在时间线上', B, '边界最清楚，适合很长的讨论；但框多，和这页不套卡片的样子不一致。')}${col('方案 C · 聊天气泡', '管理员在右，提交人在左', C, '像对话；但进展常是长段说明，气泡窄、读着累，而且现在只有一边在说话。')}</div>
+</div></body></html>`);
+
+// The chosen way: B, with the sender replying.
+const bx = ({ who, at, from, text, name, tag = '', trash = true, sender = who === 'mia', dot = '' }) => `<div class="bx${sender ? ' from' : ''}"><header>${WHO[who][1]}<b>${name ?? WHO[who][0]}</b>${tag}<time>${at}</time>${from ? `<span class="fr">来自 ${from}</span>` : ''}${dot}${trash ? TRASH : ''}</header><div class="tx">${text}</div></div>`;
+const ev = (who, at, st, name) => `<div class="eb"><i class="dot ${st}"></i><b>${name ?? WHO[who][0]}</b> 标记为 ${chip(st)}<time>${at}</time></div>`;
+const tag = '<span class="tag">提交人</span>';
+const gap = '<div class="g"></div>';
+const wrote = '“在钉钉上发图片”现在也可以用了。私聊里直接发图片；在群里 @机器人 并在同一条消息里带上图片。一条消息最多 9 张，每张不超过 25 MB。';
+const asks = '私聊发图片可以了，谢谢！群里还是没有反应：我先发图片，再 @ 机器人问它，它说没看到图。';
+const says = '群里要把图片和 @ 放在同一条消息里。分开发的情况我们记下了，会一起支持。';
+const RED = '<s class="red"></s>';
+const lrow = (sel, k, title, meta, dot) => `<div class="lr${sel ? ' on' : ''}"><div>${dot ? RED : ''}<span class="k${k === '问题' ? ' bug' : ''}">${k}</span>${title}</div><small>${meta}</small></div>`;
+const list = `<aside class="ls"><h4>用户反馈</h4><h6>新反馈</h6>${lrow(0, '问题', '会话列表滚动到底部后不再加载', 'Leo Wang · 5 小时前 · 2 张截图')}<h6>已计划</h6>${lrow(1, '功能需求', '钉钉助手支持换公司账号模型、流式回复和接收图片', 'Mia Chen · 昨天 · 1 个会话')}${lrow(0, '功能需求', '云盘文件支持批量下载', 'Omar Diaz · 2 天前')}<h6>已解决</h6><div class="rel">${mk(1, 'left:-32px;top:10px')}${lrow(0, '问题', '深色模式下代码块看不清', '<em>新回复</em> · Nora Lin · 3 天前', 1)}</div></aside>`;
+const nav = '<nav><h4>Admin</h4><h6>账号</h6><p>用户<small>42</small></p><p>登录</p><h6>支持</h6><p class="on">用户反馈<b>2</b></p><p>帮助反馈</p><h6>服务器</h6><p>邮件</p><p>沙箱</p><p>应用</p></nav>';
+const thread = `<div class="sec"><h3>讨论<small>4</small></h3><div class="rail">${bx({ who: 'bot', at: '12月31日 11:03', from: S1, text: '“换成公司账号的模型”已经上线，另外两项还没做。打开“设置 → 集成 → 钉钉”，在“新会话使用的模型”里选它。' })}${ev('bot', '12月31日 11:03', 'planned')}${bx({ who: 'bot', at: '12月31日 13:29', from: S1, text: wrote })}${gap}<div class="rel">${mk(2, 'left:-34px;top:7px')}${bx({ who: 'mia', at: '12月31日 14:02', text: asks, tag, trash: false, dot: '<span class="nw">新</span>' })}</div>${gap}<div class="rel">${mk(3, 'left:-34px;top:7px')}${bx({ who: 'me', at: '12月31日 14:20', text: says })}</div><p class="rd2">Mia Chen 还没看</p></div></div>`;
+const adminCmp = cmp('Mia Chen 会看到，也可以回复。', '回复 Mia Chen…').replace('发送进展', '回复');
+const full = `<div class="app">${nav}${list}<main><div class="scroll">${head(oldMeta)}${report}${sess}${thread}</div>${adminCmp}</main></div>`;
+
+const line = (mine, at, text, fresh = '') => `<div class="bx sm${mine ? ' from' : ''}"><header><b>${mine ? '你' : '管理员'}</b><time>${at}</time>${fresh ? '<span class="nw">新</span>' : ''}</header><div class="tx">${text}</div></div>`;
+const evs = (at, st) => `<div class="eb sm"><i class="dot ${st}"></i>标记为 ${chip(st)}<time>${at}</time></div>`;
+const card = (body, reply, st = 'planned') => `<div class="card"><div class="ct"><div><small>你提的功能需求</small><b>钉钉助手支持换公司账号模型、流式回复和接收图片</b></div>${chip(st)}</div><div class="cd">${body}</div>${reply}<div class="cf"><span>12月30日 11:41 发送</span><a>查看发送的内容</a></div></div>`;
+const panel = (inner) => `<div class="pn"><div class="pt"><i>✦</i><b>Orbit 助手</b><span>＋&ensp;◷&ensp;✕</span></div><div class="pi">${inner}</div><div class="ask">继续提问…</div></div>`;
+const small = '<div class="rp">回复…</div>';
+const typing = `<div class="rp open">${asks}<div><span>管理员会看到</span><span class="btn">回复</span></div></div>`;
+const more = '<a class="mo">查看更早的 2 条</a>';
+const p1 = panel(card(`<div class="rel">${mk(4, 'left:-46px;top:-2px')}${more}</div>${line(false, '13:29', wrote, 1)}`, `<div class="rel">${mk(5, 'left:-46px;top:6px')}${small}</div>`));
+const p2 = panel(card(more + line(false, '13:29', wrote), typing));
+const p3 = panel(card(`<a class="mo">查看更早的 3 条</a>${line(true, '14:02', asks)}${gap}${line(false, '14:20', says, 1)}${evs('14:21', 'resolved')}`, small, 'resolved'));
+const me = (t) => `<div class="q">${t}</div>`;
+const ai = (t) => `<div class="an">${t}</div>`;
+const title = '钉钉助手支持换公司账号模型、流式回复和接收图片';
+const said = '私聊发图片可以了。群里先发图片、再 @ 机器人提问时，机器人说没看到图片。';
+const draftCard = `<div class="card"><div class="ch"><b>回复管理员</b><span>由助手起草</span></div><small class="re">关于：${title}</small><p class="dt">${said}</p><div class="cf act"><span>不发送</span><span>编辑</span><span class="btn">确认并发送</span></div></div>`;
+const c1 = panel(me('跟他们说一下，私聊发图可以了，但群里先发图再 @ 它，它说没看到') + ai('我起草了一条回复，确认后才会发给管理员。') + `<div class="rel">${mk(6, 'left:-32px;top:9px')}${draftCard}</div>`);
+const c2 = panel(me('跟他们说一下，私聊发图可以了，但群里先发图再 @ 它，它说没看到') + ai('我起草了一条回复，确认后才会发给管理员。') + `<div class="rel">${mk(7, 'left:-32px;top:9px')}<div class="card"><div class="ch ok"><b>✓ 已回复管理员</b><span>14:02</span></div><small class="re">关于：${title}</small><p class="dt">${said}</p><div class="cf"><span></span><a>查看讨论</a></div></div></div>`);
+const c3 = panel(me('帮我回复管理员：还是不行') + `<div class="rel">${mk(8, 'left:-32px;top:0')}${ai('你有两条反馈，要回复哪一条？')}</div><div class="op2">${title}<small>已计划 · 13:29 有新进展</small></div><div class="op2">助手读不到我贴的图片<small>已解决 · 昨天</small></div>`);
+const css2 = `.q{width:fit-content;max-width:86%;margin:0 0 14px auto;padding:8px 12px;border-radius:12px 12px 3px;background:#eaf1ff}.an{margin-bottom:10px}.ch{display:flex;justify-content:space-between;margin:-12px -14px 10px;padding:8px 14px;border-bottom:1px solid #eceef1;border-radius:10px 10px 0 0;background:#f7f8f9}.ch span{color:#8f959e;font-size:12px}.ch.ok b{color:#1a7f37}.re{color:#8f959e;font-size:12px}.dt{margin:4px 0 0;line-height:1.55}.cf.act{justify-content:flex-end;align-items:center;gap:16px}.act .btn{padding:3px 12px;font-size:13px}.op2{margin-bottom:8px;padding:9px 13px;border:1px solid #dee0e3;border-radius:9px}.op2 small{display:block;color:#8f959e;font-size:12px}
+.app{display:flex;border-radius:12px;background:#fff;box-shadow:0 2px 12px #1f232918;overflow:hidden}.app nav{width:210px;padding:22px 12px;border-right:1px solid #eceef1}.app h4{margin:0 8px 10px;font-size:18px;font-weight:600}.app h6{margin:14px 8px 4px;color:#8f959e;font-size:12.5px;font-weight:400}.app nav p{display:flex;align-items:center;justify-content:space-between;margin:0;padding:6px 10px;border-radius:7px}.app nav p.on{background:#eaf1ff;color:#3370ff}.app nav p b{display:grid;place-items:center;min-width:19px;height:19px;border-radius:10px;background:#3370ff;color:#fff;font-size:11.5px}.app nav small{color:#8f959e}
+.ls{width:400px;padding:22px 14px 22px 36px;border-right:1px solid #eceef1}.lr{padding:9px 10px;border-bottom:1px solid #f5f6f7;border-radius:6px}.lr.on{background:#eaf1ff}.lr.on .k{background:#fff}.lr small{color:#8f959e;font-size:12.5px}.lr em{color:#cf3b35;font-style:normal}.k.bug{background:#fdeceb;color:#cf3b35}.lr .k{vertical-align:1px}.red{display:inline-block;width:8px;height:8px;margin-right:7px;border-radius:50%;background:#e5484d;vertical-align:1px}
+.app main{flex:1;display:flex;flex-direction:column;padding:24px 80px 22px}.g{height:14px}.bx.from{border-color:#bcd0ff}.bx.from header{border-color:#d6e2ff;background:#eaf1ff}.bx .av.mia,.bx .av.me{border-radius:50%;font-size:10px}.bx .tr{margin-left:auto}.nw{padding:0 6px;border-radius:5px;background:#e5484d;color:#fff;font-size:11px;line-height:17px}.rd2{position:relative;margin:0;padding:6px 0 0;background:#fff;color:#8f959e;font-size:12px;text-align:right}.dot.resolved{background:#2ea121}
+.pn{display:flex;flex-direction:column;flex:1;border-radius:12px;background:#fff;box-shadow:0 2px 12px #1f232918}.pt{display:flex;align-items:center;gap:8px;padding:13px 18px;border-bottom:1px solid #eceef1}.pt i{color:#3370ff;font-style:normal}.pt span{margin-left:auto;color:#646a73}.pi{flex:1;padding:18px 26px 18px 34px}.ask{margin:0 18px 16px;padding:10px 15px;border:1px solid #dee0e3;border-radius:14px;color:#a8acb3}
+.card{padding:12px 14px 0;border:1px solid #dee0e3;border-radius:10px;font-size:13px}.ct{display:flex;align-items:flex-start;gap:10px}.ct>div{flex:1}.ct small{display:block;color:#8f959e;font-size:12px}.ct b{font-size:14px;font-weight:600;line-height:1.4}.ct .st{flex:none}.cd{position:relative;margin-top:10px}.mo{display:block;margin-bottom:8px;font-size:12px}.bx.sm header{padding:4px 10px}.bx.sm .tx{padding:8px 10px;line-height:1.5}.eb.sm{padding:10px 0 0 22px;font-size:12px}.eb.sm .dot{left:2px}
+.rp{margin-top:10px;padding:7px 11px;border:1px solid #dee0e3;border-radius:8px;color:#a8acb3}.rp.open{border-color:#3370ff;color:#1f2329}.rp.open div{display:flex;align-items:center;justify-content:space-between;margin-top:10px;color:#8f959e;font-size:12px}.rp .btn{padding:2px 12px}.cf{display:flex;justify-content:space-between;margin:12px -14px 0;padding:8px 14px;border-top:1px solid #eceef1;color:#8f959e;font-size:12px}
+.notes{row-gap:22px}.p3{grid-template-columns:repeat(3,1fr)}.rules{width:100%;margin-top:36px;border-collapse:collapse;border-radius:12px;background:#fff;overflow:hidden}.rules td{padding:11px 20px;border-top:1px solid #eceef1;color:#646a73}.rules td:first-child{width:220px;color:#1f2329;font-weight:600}`;
+const rule = (a, b) => `<tr><td>${a}</td><td>${b}</td></tr>`;
+writeFileSync(new URL('final.html', import.meta.url), `<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>User feedback: a discussion</title><style>${css}${css2}</style></head><body><div class="board">
+<h1>用户反馈：评论框，提交人也能回复</h1><p class="lead">方案 B 的完整设计。Web，浅色主题。人名和邮箱是虚构的。</p>
+<div class="row">${col('管理员 · 用户反馈', '打开的这条已回答；下面 Nora Lin 的还没打开', full)}</div>
+<div class="row r3 p3">${col('提交人 · 收到新进展', '方式一：在卡片上回复', p1)}${col('提交人 · 正在回复', '点一下回复框就展开', p2)}${col('提交人 · 又收到回答', '两边的话按时间排', p3)}</div>
+<div class="row r3 p3">${col('提交人 · 在聊天里说', '方式二：让助手代写', c1)}${col('提交人 · 确认后', '', c2)}${col('提交人 · 有好几条反馈', '分不清时先问', c3)}</div>
+<div class="notes">${note(1, '新回复提醒', '列表里有红点和“新回复”。左侧导航的数字 = 新反馈 + 有新回复的反馈。')}${note(2, '提交人的框是蓝色', '名字后写“提交人”，和管理员、智能体的灰框分开。')}${note(3, '一条线串起来', '改状态是线上的一行。提交人看到哪里，就在那条下面写一次。')}${note(4, '从旧到新', '卡片原来是新的在上；有来有回后改成新的在下，早的收起。')}${note(5, '回复框常在', '已解决、不处理的反馈也能回复。')}${note(6, '确认后才发出', '助手按聊天内容起草，写明回复的是哪条反馈。可以改，也可以不发。')}${note(7, '进同一个讨论', '发出后和卡片上写的回复一样，管理员那边看不出区别。')}${note(8, '不猜', '有好几条反馈又没说清时，助手先问；在哪个对话里说都可以。')}</div>
+<table class="rules">${[
+  rule('新回复何时消失', '任一管理员打开这条反馈后，对所有管理员都消失'),
+  rule('回复会改状态吗', '不会。已解决的反馈收到回复后仍是已解决，靠红点提醒；要不要重新处理由管理员决定'),
+  rule('提交人看到谁', '只写“管理员”，不写名字，也不写是不是智能体，和现在一样'),
+  rule('什么时候起草', '提交人要求转告管理员，或明显在回应某条进展时。普通提问照常回答，不起草'),
+  rule('能写什么', '只有文字，每条最多 1000 字'),
+  rule('删除', '管理员能删管理员和智能体写的，不能删提交人的回复'),
+  rule('智能体', '从反馈新建会话时，把讨论一起带上；已经在运行的会话不会自动收到新回复'),
+  rule('这次不做', '回复里带图片、邮件和手机通知、Mac / iPhone / Android（它们还没有助手）'),
+].join('')}</table>
 </div></body></html>`);
