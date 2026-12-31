@@ -5166,5 +5166,8 @@
   "landingDetailsLive": "实时",
   "landingDetailsLastLine": "实时 · 最后一行在 {span}前",
   "landingDetailsFailureLines": "{count, plural, one {# 行失败信息} other {# 行失败信息}}",
-  "landingDetailsCopyOutput": "复制输出"
+  "landingDetailsCopyOutput": "复制输出",
+  "landingShotOf": "{check}：第 {index} 张截图，共 {count} 张",
+  "landingShotShowMoreOf": "展开“{check}”的结论",
+  "landingShotShowLessOf": "收起“{check}”的结论"
 }

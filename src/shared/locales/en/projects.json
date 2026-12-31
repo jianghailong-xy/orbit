@@ -5166,5 +5166,8 @@
   "landingDetailsLive": "Live",
   "landingDetailsLastLine": "Live · last line {span} ago",
   "landingDetailsFailureLines": "{count, plural, one {# failure line} other {# failure lines}}",
-  "landingDetailsCopyOutput": "Copy output"
+  "landingDetailsCopyOutput": "Copy output",
+  "landingShotOf": "{check}: screenshot {index} of {count}",
+  "landingShotShowMoreOf": "Show more of the conclusion of {check}",
+  "landingShotShowLessOf": "Show less of the conclusion of {check}"
 }

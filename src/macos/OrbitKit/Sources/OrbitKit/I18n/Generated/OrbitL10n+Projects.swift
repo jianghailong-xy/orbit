@@ -5169,10 +5169,13 @@ extension OrbitL10n {
         public static let landingDetailsLastLine = "projects.landingDetailsLastLine"
         public static let landingDetailsFailureLines = "projects.landingDetailsFailureLines"
         public static let landingDetailsCopyOutput = "projects.landingDetailsCopyOutput"
+        public static let landingShotOf = "projects.landingShotOf"
+        public static let landingShotShowMoreOf = "projects.landingShotShowMoreOf"
+        public static let landingShotShowLessOf = "projects.landingShotShowLessOf"
     }
 
     static let projectsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 5168)
+        var m = [String: [Node]](minimumCapacity: 5171)
         fillProjectsEn0(&m)
         fillProjectsEn1(&m)
         fillProjectsEn2(&m)
@@ -10550,10 +10553,13 @@ extension OrbitL10n {
         m["projects.landingDetailsLastLine"] = [.text("Live · last line "), .arg("span"), .text(" ago")]
         m["projects.landingDetailsFailureLines"] = [.plural("count", ["one": [.arg("count"), .text(" failure line")], "other": [.arg("count"), .text(" failure lines")]])]
         m["projects.landingDetailsCopyOutput"] = [.text("Copy output")]
+        m["projects.landingShotOf"] = [.arg("check"), .text(": screenshot "), .arg("index"), .text(" of "), .arg("count")]
+        m["projects.landingShotShowMoreOf"] = [.text("Show more of the conclusion of "), .arg("check")]
+        m["projects.landingShotShowLessOf"] = [.text("Show less of the conclusion of "), .arg("check")]
     }
 
     static let projectsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 5168)
+        var m = [String: [Node]](minimumCapacity: 5171)
         fillProjectsZhHans0(&m)
         fillProjectsZhHans1(&m)
         fillProjectsZhHans2(&m)
@@ -15931,5 +15937,8 @@ extension OrbitL10n {
         m["projects.landingDetailsLastLine"] = [.text("实时 · 最后一行在 "), .arg("span"), .text("前")]
         m["projects.landingDetailsFailureLines"] = [.plural("count", ["one": [.arg("count"), .text(" 行失败信息")], "other": [.arg("count"), .text(" 行失败信息")]])]
         m["projects.landingDetailsCopyOutput"] = [.text("复制输出")]
+        m["projects.landingShotOf"] = [.arg("check"), .text("：第 "), .arg("index"), .text(" 张截图，共 "), .arg("count"), .text(" 张")]
+        m["projects.landingShotShowMoreOf"] = [.text("展开“"), .arg("check"), .text("”的结论")]
+        m["projects.landingShotShowLessOf"] = [.text("收起“"), .arg("check"), .text("”的结论")]
     }
 }

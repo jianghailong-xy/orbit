@@ -11613,6 +11613,9 @@ export interface MessageParams {
   "projects.landingDetailsLastLine": { span: string };
   "projects.landingDetailsFailureLines": { count: number };
   "projects.landingDetailsCopyOutput": undefined;
+  "projects.landingShotOf": { check: string; index: string; count: string };
+  "projects.landingShotShowMoreOf": { check: string };
+  "projects.landingShotShowLessOf": { check: string };
   "wiki.aNewEntry": undefined;
   "wiki.acceptNote": undefined;
   "wiki.actionCopyLink": undefined;

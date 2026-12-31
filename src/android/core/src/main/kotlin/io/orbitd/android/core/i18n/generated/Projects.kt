@@ -5172,6 +5172,9 @@ object Projects {
     const val landingDetailsLastLine = "projects.landingDetailsLastLine"
     const val landingDetailsFailureLines = "projects.landingDetailsFailureLines"
     const val landingDetailsCopyOutput = "projects.landingDetailsCopyOutput"
+    const val landingShotOf = "projects.landingShotOf"
+    const val landingShotShowMoreOf = "projects.landingShotShowMoreOf"
+    const val landingShotShowLessOf = "projects.landingShotShowLessOf"
 }
 
 private fun putProjectsEn0(m: MutableMap<String, List<Node>>) {
@@ -10496,9 +10499,12 @@ private fun putProjectsEn51(m: MutableMap<String, List<Node>>) {
     m["projects.landingDetailsLastLine"] = listOf(Node.Text("Live · last line "), Node.Arg("span"), Node.Text(" ago"))
     m["projects.landingDetailsFailureLines"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" failure line")), "other" to listOf(Node.Arg("count"), Node.Text(" failure lines")))))
     m["projects.landingDetailsCopyOutput"] = listOf(Node.Text("Copy output"))
+    m["projects.landingShotOf"] = listOf(Node.Arg("check"), Node.Text(": screenshot "), Node.Arg("index"), Node.Text(" of "), Node.Arg("count"))
+    m["projects.landingShotShowMoreOf"] = listOf(Node.Text("Show more of the conclusion of "), Node.Arg("check"))
+    m["projects.landingShotShowLessOf"] = listOf(Node.Text("Show less of the conclusion of "), Node.Arg("check"))
 }
 
-internal val projectsEn: Map<String, List<Node>> = buildMap(5168) {
+internal val projectsEn: Map<String, List<Node>> = buildMap(5171) {
     putProjectsEn0(this)
     putProjectsEn1(this)
     putProjectsEn2(this)
@@ -15875,9 +15881,12 @@ private fun putProjectsZhHans51(m: MutableMap<String, List<Node>>) {
     m["projects.landingDetailsLastLine"] = listOf(Node.Text("实时 · 最后一行在 "), Node.Arg("span"), Node.Text("前"))
     m["projects.landingDetailsFailureLines"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 行失败信息")), "other" to listOf(Node.Arg("count"), Node.Text(" 行失败信息")))))
     m["projects.landingDetailsCopyOutput"] = listOf(Node.Text("复制输出"))
+    m["projects.landingShotOf"] = listOf(Node.Arg("check"), Node.Text("：第 "), Node.Arg("index"), Node.Text(" 张截图，共 "), Node.Arg("count"), Node.Text(" 张"))
+    m["projects.landingShotShowMoreOf"] = listOf(Node.Text("展开“"), Node.Arg("check"), Node.Text("”的结论"))
+    m["projects.landingShotShowLessOf"] = listOf(Node.Text("收起“"), Node.Arg("check"), Node.Text("”的结论"))
 }
 
-internal val projectsZhHans: Map<String, List<Node>> = buildMap(5168) {
+internal val projectsZhHans: Map<String, List<Node>> = buildMap(5171) {
     putProjectsZhHans0(this)
     putProjectsZhHans1(this)
     putProjectsZhHans2(this)
