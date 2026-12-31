@@ -111,7 +111,7 @@ test('only an owner sets how Orbit models are paid for', { skip: !URL_, concurre
       }
     });
 
-    await t.test(`(2) nobody else sets any of them, in ${currency}`, async () => {
+    await t.test(`(2) nobody else sets any of them, in ${currency}`, async (part) => {
       const [ada, max_, vera, eve] = [await account(name('ada'), 'MEMBER'), await account(name('max'), 'MEMBER'), await account(name('vera'), 'MEMBER'), await account(name('eve'), 'MEMBER')];
       await joins(owner, ada, 'ADMIN');
       await joins(owner, max_, 'MEMBER');
@@ -134,7 +134,7 @@ test('only an owner sets how Orbit models are paid for', { skip: !URL_, concurre
         ok(await api(owner, 'PUT', ROUTE, now), 'the owner');
         const before = await written();
         for (const [label, status, ask] of people) {
-          await t.test(`${label}, with paying ${now.paying ? 'on' : 'off'}`, async () => {
+          await part.test(`${label}, with paying ${now.paying ? 'on' : 'off'}`, async () => {
             for (const each of [{ paying: !now.paying, monthlyLimit: now.monthlyLimit ?? 5 }, { monthlyLimit: 9 }, { continueOnQuota: !now.continueOnQuota }]) {
               const reply = await ask('PUT', { ...now, ...each });
               assert.equal(reply.status, status, reply.text.slice(0, 300));
