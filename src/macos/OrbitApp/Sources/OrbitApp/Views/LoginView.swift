@@ -201,7 +201,7 @@ struct LoginView: View {
 
     /// An invitation waiting for the sign-in says what it is for (docs/mocks/team-accounts ㉔).
     private var signInLine: String {
-        model.teamInvite == nil ? "Sign in to continue to Orbit" : TeamAccounts.InviteCopy.signIn
+        model.teamInvite == nil ? l10n.t(OrbitL10n.Auth.signInSubtitle) : TeamAccounts.InviteCopy.signIn(l10n)
     }
 
     @ViewBuilder private var header: some View {

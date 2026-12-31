@@ -32,6 +32,8 @@ let container: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
+  // Only the clock's date is held: a date of another year is written with its year.
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-03T12:00:00.000Z') });
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   read.mockReset();
   saved.mockReset();
@@ -44,6 +46,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  vi.useRealTimers();
 });
 
 async function settle(): Promise<void> {

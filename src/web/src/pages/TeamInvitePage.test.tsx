@@ -1,9 +1,13 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Account } from '../lib/accounts';
+import { LocaleProvider, UI_LANGUAGE_STORAGE_KEY } from '../lib/locale';
+import { englishTranslator, setActiveTranslator } from '../lib/localeState';
 
 let token: string | null = 'signed-in';
 vi.mock('../api', async (importOriginal) => ({
@@ -17,6 +21,14 @@ const accountsLib = await import('../lib/accounts');
 const { AccountRoot } = await import('../components/accounts/AccountRoot');
 const { TeamInvitePage } = await import('./TeamInvitePage');
 
+type InviteCopyFixture = {
+  refusals: Record<string, { en: { title: string; text: string }; zhHans: { title: string; text: string }; buttonsEn: string[]; buttonsZhHans: string[] }>;
+  webMissingLink: { en: { title: string; text: string; button: string }; zhHans: { title: string; text: string; button: string } };
+};
+const copyFixture = JSON.parse(
+  readFileSync(resolve(process.cwd(), '../shared/src/team-invite-copy.fixture.json'), 'utf8'),
+) as InviteCopyFixture;
+
 const own: Account = { id: 'own', kind: 'PERSONAL', name: 'Mei', slug: 'own', role: 'OWNER', memberCount: 1, waitingCount: 0 };
 const acme: Account = { id: 'acme-id', kind: 'TEAM', name: 'Acme', slug: 'acme', role: 'MEMBER', memberCount: 6, waitingCount: 0 };
 let accounts: Account[];
@@ -24,17 +36,26 @@ let accept: () => unknown;
 let mine: object[];
 let view: () => unknown;
 let methods: Record<string, boolean>;
+let mePreferences: { uiLanguage?: 'en' | 'zh-Hans' } | undefined;
 let root: Root;
 
 const Address = () => { const { pathname, search } = useLocation(); return <p data-page>{pathname}{search}</p>; };
 const settle = async () => {
   for (let i = 0; i < 6; i += 1) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 };
-async function open(address: string) {
+async function open(address: string, ui: 'en' | 'zh-Hans' = 'en') {
   window.history.replaceState(null, '', address);
+  if (ui === 'zh-Hans') localStorage.setItem(UI_LANGUAGE_STORAGE_KEY, 'zh-Hans');
+  else localStorage.removeItem(UI_LANGUAGE_STORAGE_KEY);
+  mePreferences = ui === 'zh-Hans' ? { uiLanguage: 'zh-Hans' } : { uiLanguage: 'en' };
   root = createRoot(document.body.appendChild(document.createElement('div')));
+  const routes = (
+    <LocaleProvider>
+      <Routes><Route path="/team-invite" element={<TeamInvitePage />} /><Route path="*" element={<Address />} /></Routes>
+    </LocaleProvider>
+  );
   await act(async () => root.render(
-    <AccountRoot>{() => <Routes><Route path="/team-invite" element={<TeamInvitePage />} /><Route path="*" element={<Address />} /></Routes>}</AccountRoot>,
+    <AccountRoot>{() => routes}</AccountRoot>,
   ));
   await settle();
 }
@@ -48,6 +69,8 @@ const accepted = () => vi.mocked(api).mock.calls.filter(([path]) => path === '/a
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  mePreferences = { uiLanguage: 'en' };
+  localStorage.removeItem(UI_LANGUAGE_STORAGE_KEY);
   token = 'signed-in';
   accounts = [own];
   mine = [];
@@ -58,7 +81,7 @@ beforeEach(() => {
   sessionStorage.clear();
   vi.mocked(api).mockReset().mockImplementation((async (path: string) => {
     if (path === '/accounts') return accounts;
-    if (path === '/users/me') return { id: 'own', name: 'Mei', email: 'mei@acme.test' };
+    if (path === '/users/me') return { id: 'own', name: 'Mei', email: 'mei@acme.test', preferences: mePreferences };
     if (path === '/accounts/invites/accept' || path === '/accounts/invites/i1/accept') return accept();
     if (path === '/accounts/invites') return mine;
     if (path === '/accounts/invites/view') return view();
@@ -69,6 +92,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   document.body.innerHTML = '';
+  setActiveTranslator(englishTranslator, 'en');
   accountsLib.setAccounts(null);
   accountsLib.enterAccount(null);
 });
@@ -122,17 +146,27 @@ describe('the page an invitation opens', () => {
   });
 
   it.each([
-    [403, 'TEAM_INVITE_OTHER_EMAIL', 'This invitation is for another address', ['Not now', 'Use another account'], true],
-    [410, 'TEAM_INVITE_EXPIRED', 'This invitation has expired', ['Go to Orbit'], false],
-    [404, 'TEAM_INVITE_NOT_FOUND', 'This invitation is no longer valid', ['Go to Orbit'], false],
-  ])('%i %s: says why and what to do', async (status, code, said, buttons, kept) => {
+    [403, 'TEAM_INVITE_OTHER_EMAIL'],
+    [410, 'TEAM_INVITE_EXPIRED'],
+    [404, 'TEAM_INVITE_NOT_FOUND'],
+  ])('%s refusal card in English', async (status, code) => {
+    const row = copyFixture.refusals[code];
     accept = () => { throw new ApiError(code, status, code); };
     await open('/team-invite#s3cret');
     await press('Join Acme');
-    expect(title()).toBe(said);
-    expect([...document.querySelectorAll('button')].map((each) => each.textContent)).toEqual(buttons);
-    // Only the right address can use it still, so only then is it worth keeping.
+    expect(title()).toBe(row.en.title);
+    expect(document.body.textContent).toContain(row.en.text);
+    expect([...document.querySelectorAll('button')].map((each) => each.textContent)).toEqual(row.buttonsEn);
+    const kept = code === 'TEAM_INVITE_OTHER_EMAIL';
     expect(sessionStorage.length > 0).toBe(kept);
+  });
+
+  it('missing-link card in English', async () => {
+    const card = copyFixture.webMissingLink.en;
+    await open('/team-invite');
+    expect(title()).toBe(card.title);
+    expect(document.body.textContent).toContain(card.text);
+    expect([...document.querySelectorAll('button')].map((each) => each.textContent)).toEqual([card.button]);
   });
 
   it('can be tried again when the server did not answer', async () => {
@@ -170,8 +204,38 @@ describe('the page an invitation opens', () => {
     expect(title()).toBe('Join Acme on Orbit');
   });
 
-  it('asks for the link when there is no invitation in it', async () => {
-    await open('/team-invite');
-    expect(title()).toBe('Open your invitation again');
+});
+
+describe('the invitation page in Chinese', () => {
+  it.each([
+    [403, 'TEAM_INVITE_OTHER_EMAIL'],
+    [410, 'TEAM_INVITE_EXPIRED'],
+    [404, 'TEAM_INVITE_NOT_FOUND'],
+  ])('%s refusal card', async (status, code) => {
+    const row = copyFixture.refusals[code];
+    accept = () => { throw new ApiError(code, status, code); };
+    await open('/team-invite#s3cret', 'zh-Hans');
+    await vi.waitFor(async () => {
+      await settle();
+      expect(document.body.textContent).toContain('加入 Acme');
+    });
+    await press('加入 Acme');
+    await vi.waitFor(async () => {
+      await settle();
+      expect(title()).toBe(row.zhHans.title);
+    });
+    expect(document.body.textContent).toContain(row.zhHans.text);
+    expect([...document.querySelectorAll('button')].map((each) => each.textContent)).toEqual(row.buttonsZhHans);
+  });
+
+  it('missing-link card', async () => {
+    const card = copyFixture.webMissingLink.zhHans;
+    await open('/team-invite', 'zh-Hans');
+    await vi.waitFor(async () => {
+      await settle();
+      expect(title()).toBe(card.title);
+    });
+    expect(document.body.textContent).toContain(card.text);
+    expect([...document.querySelectorAll('button')].map((each) => each.textContent)).toEqual([card.button]);
   });
 });

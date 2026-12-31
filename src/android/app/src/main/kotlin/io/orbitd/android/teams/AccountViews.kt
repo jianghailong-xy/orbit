@@ -66,7 +66,9 @@ import io.orbitd.android.management.text
 import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.navigation.OrbitRoute
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.ui.LocalOrbitColors
+import io.orbitd.android.core.i18n.generated.Common
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
@@ -408,6 +410,7 @@ internal fun BusyLabel(busy: Boolean, label: String) {
 /** The invitation a link opened (boards ㉓ and ㉔): signed in it is accepted here, signed out it waits for the sign-in. */
 @Composable
 private fun TeamInviteSheet(store: AccountsStore, token: String, logout: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     var busy by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     var refusal by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -418,10 +421,10 @@ private fun TeamInviteSheet(store: AccountsStore, token: String, logout: () -> U
     fun join() {
         busy = true; failure = null
         scope.launch {
-            val error = store.acceptInvite(token)
+            val error = store.acceptInvite(token, l10n)
             if (error == null) close()
             else {
-                refusal = InviteCopy.refusal(error); isAnothers = (error as? ApiError)?.code == "TEAM_INVITE_OTHER_EMAIL"
+                refusal = InviteCopy.refusal(error, l10n); isAnothers = (error as? ApiError)?.code == "TEAM_INVITE_OTHER_EMAIL"
                 if (refusal == null) failure = teamSentence(error); busy = false
             }
         }
@@ -432,15 +435,15 @@ private fun TeamInviteSheet(store: AccountsStore, token: String, logout: () -> U
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Icon(painterResource(if (refusal == null) R.drawable.ic_people else R.drawable.ic_mail), null, Modifier.padding(top = 12.dp).size(48.dp),
                 tint = MaterialTheme.colorScheme.primary)
-            Text(refusal?.first ?: InviteCopy.TITLE, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
-            Text(refusal?.second ?: InviteCopy.body(LocalAccounts.current.user?.email), style = MaterialTheme.typography.bodyMedium,
+            Text(refusal?.first ?: InviteCopy.title(l10n), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+            Text(refusal?.second ?: InviteCopy.body(LocalAccounts.current.user?.email, l10n), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             failure?.let { FailureLine(it) }
-            if (refusal == null) Button(onClick = ::join, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !busy) { BusyLabel(busy, InviteCopy.JOIN) }
+            if (refusal == null) Button(onClick = ::join, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !busy) { BusyLabel(busy, InviteCopy.join(l10n)) }
             // Out to the sign-in with the invitation kept: it opens again once somebody is in.
-            if (isAnothers) Button(onClick = logout, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(InviteCopy.USE_ANOTHER_ACCOUNT) }
+            if (isAnothers) Button(onClick = logout, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(InviteCopy.useAnotherAccount(l10n)) }
             OutlinedButton(onClick = close, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !busy) {
-                Text(if (refusal == null || isAnothers) InviteCopy.NOT_NOW else "Close")
+                Text(if (refusal == null || isAnothers) InviteCopy.notNow(l10n) else l10n.t(Common.close))
             }
         }
     }

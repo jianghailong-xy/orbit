@@ -243,12 +243,12 @@ class AccountsStore(private val session: AuthSession, private val scope: Corouti
     suspend fun createTeam(name: String): TeamResult<AccountSummary> = attempt { api -> api.create(name).also { load() } }
 
     /** Joins the team and shows it. The error is the caller's to read: a refused invitation says why in its own words. */
-    suspend fun acceptInvite(token: String): Throwable? {
+    suspend fun acceptInvite(token: String, l10n: OrbitL10n): Throwable? {
         val handle = state.value.handle ?: return IllegalStateException(SIGNED_OUT)
         return try {
             val team = AccountsApi(session, handle).acceptInvite(token)
             load()
-            switchTo(state.value.all.firstOrNull { it.id == team.id } ?: team, TeamAccounts.InviteCopy.joined(team.name))
+            switchTo(state.value.all.firstOrNull { it.id == team.id } ?: team, TeamAccounts.InviteCopy.joined(team.name, l10n))
             null
         } catch (e: CancellationException) { throw e } catch (e: Exception) { e }
     }

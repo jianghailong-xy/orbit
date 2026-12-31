@@ -117,6 +117,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
   await unmountNow();
   rightSlot.closeAll();
   vi.unstubAllGlobals();
@@ -393,6 +394,8 @@ describe('the panel (board 04 ④)', () => {
   });
 
   it('◷ lists past conversations over the current one and continues the one picked; a hand-off closes the list', async () => {
+    // Only the clock's date is held: a date of another year is written with its year.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-02T12:00:00.000Z') });
     const row = { id: 's-ask', title: 'Why is build-box offline?', origin: 'Machines', outcome: 'answered' as const, createdAt: AT, sentTo: null };
     list = { questions: [row, { ...row, id: 's-two', title: 'Merge is broken', outcome: 'with-admin' }] };
     await mount();
