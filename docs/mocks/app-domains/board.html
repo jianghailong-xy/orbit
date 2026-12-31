@@ -30,8 +30,8 @@ h1{font-size:25px;line-height:33px;margin:0 0 4px}.lead{color:#5b6270;margin:0 0
 </style></head><body>
 
 <section class="board" id="b1">
-<h1>One record, then one decision</h1>
-<p class="lead">Settings → Apps → the app → Address &amp; access. The owner types a name, adds one DNS record, and is told when it is live. Then Orbit offers to move the app itself to the new address, which is the step people forget.</p>
+<h1>One record, and Orbit says when it works</h1>
+<p class="lead">Settings → Apps → the app → Address &amp; access. The owner types a name, adds one DNS record, and is told when it is live. No verification record, no certificate to manage.</p>
 <div class="grid">
 <div><span class="tag">1 Start</span><div class="panel"><div class="t">wikids <span class="bg ok">Healthy</span></div><div class="sec">ADDRESS &amp; ACCESS</div>
 <div class="r"><span class="g u">https://p-3000-99bb83f9922e4bc787aa11171b8bf594.orbitd.app ↗</span><span class="b">Copy</span></div>
@@ -41,39 +41,39 @@ h1{font-size:25px;line-height:33px;margin:0 0 4px}.lead{color:#5b6270;margin:0 0
 
 <div><span class="tag">2 The name</span><div class="panel"><div class="t">Add your domain</div><div class="inp">app.example.com</div>
 <div class="m">You need to be able to change the DNS of example.com.</div><div class="r" style="justify-content:flex-end"><span class="b">Cancel</span><span class="b p">Continue</span></div></div>
-<div class="panel" style="margin-top:16px"><div class="inp">example.com</div><div class="m">Orbit cannot use a name without a prefix yet. Use www.example.com, and forward example.com to it where you bought the domain.</div><div><span class="b">Use www.example.com</span></div></div>
+<div class="panel" style="margin-top:16px"><div class="inp">example.com</div><div class="m">Orbit needs a prefix, such as www.example.com. To send example.com there too, your domain provider must be able to forward it over HTTPS.</div><div><span class="b">Use www.example.com</span></div></div>
 <p class="cap">A pasted URL is cut down to its name. A bare domain gets a way forward, not an error.</p></div>
 
-<div><span class="tag">3 The record</span><div class="panel"><div class="t">Add this record at Cloudflare</div><div class="m">Cloudflare manages the DNS of example.com.</div>
+<div><span class="tag">3 The record</span><div class="panel"><div class="t">Add this record where you manage example.com</div>
 <div class="rec"><div><span>Type</span><code>CNAME</code></div><div><span>Name</span><code>app</code><span class="b">Copy</span></div><div><span>Value</span><code>p-3000-99bb83f9922e4bc787aa11171b8bf594.orbitd.app</code><span class="b">Copy</span></div><div><span>Proxy</span><code>DNS only (grey cloud)</code></div></div>
-<div class="r"><span class="b p">Open Cloudflare DNS ↗</span><span class="b">Ask an agent to do it</span></div>
+<div class="m">If app.example.com already opens a site, that site stops when you change the record, and this app can take some minutes to appear.</div>
 <div class="m">Orbit checks every minute. You can close this page: we will tell you when it is live.</div></div>
-<p class="cap">The value is the app’s own address, so it is also the proof of which app was meant. No TXT record.</p></div>
+<p class="cap">The value is the app’s own address, so it is also the proof of which app was meant. No TXT record. The Proxy line appears only when Cloudflare manages the DNS.</p></div>
 </div></section>
 
 <section class="board" id="b2">
 <h1>Every state says what Orbit sees and what to do</h1>
-<p class="lead">The Orbit address stays in the list throughout, and works throughout.</p>
+<p class="lead">The Orbit address stays in the list throughout, and works throughout. It never redirects.</p>
 <div class="grid">
 <div><span class="tag">4 Waiting, and something is wrong</span><div class="panel"><div class="sec">ADDRESS &amp; ACCESS</div>
 <div class="box w"><div class="r"><b>app.example.com</b><span class="bg w">Waiting for DNS</span></div><div>It points to <code>104.21.8.14</code>, a Cloudflare proxy address. Set the record to <b>DNS only</b> (grey cloud).</div><div class="r"><span class="m">Checked 20 seconds ago</span><span><span class="b">Show record</span> <span class="b">Check now</span></span></div></div>
-<div class="r"><span class="g u">p-3000-99bb…f594.orbitd.app ↗</span><span class="bg">Main</span></div></div>
-<p class="cap">Also: no record found, an A record in the way, the name entered twice, a CAA record that forbids the certificate.</p></div>
+<div class="r"><span class="g u">p-3000-99bb…f594.orbitd.app ↗</span><span class="b">Copy</span></div></div>
+<p class="cap">Each known mistake has its own fix: no record, an A record in the way, the name entered twice, a CAA record.</p></div>
 
-<div><span class="tag">5 Live: move the app to it</span><div class="panel"><div class="box ok"><b>app.example.com is live</b><div>Only you can open it. <span class="u">Make it public</span></div></div>
-<div class="t" style="font-size:15px">Make it the main address?</div>
-<div>Orbit shows and links this address, and sends people who open the old one in a browser to it.</div>
-<div class="ck"><i>✓</i><div><code>AUTH_URL</code> <span class="m">web</span><div class="m">https://p-3000-99bb…f594.orbitd.app → https://app.example.com</div></div></div>
-<div class="m">The app restarts and is offline for about a minute. If people sign in with Google or GitHub, add https://app.example.com there first. Orbit cannot see inside secrets.</div>
-<div class="r" style="justify-content:flex-end"><span class="b">Not now</span><span class="b p">Make main and restart</span></div></div>
-<p class="cap">wikids holds its own address in AUTH_URL today. Without this step, sign-in on the new name fails.</p></div>
+<div><span class="tag">5 Live, and the app still has the old address</span><div class="panel"><div class="sec">ADDRESS &amp; ACCESS</div>
+<div class="r"><span class="g u">https://app.example.com ↗</span><span class="bg ok">Live</span><span class="b">Copy</span></div>
+<div class="r"><span class="g u">p-3000-99bb…f594.orbitd.app ↗</span><span class="m">Still works</span></div>
+<div class="r"><span>Only you can open it</span><span class="b">Make it public</span></div>
+<div class="box w"><b>AUTH_URL still uses the old address</b><div class="m">web · https://p-3000-99bb…f594.orbitd.app<br>→ https://app.example.com</div>
+<div>Sign-in may fail at app.example.com until this changes. The app restarts and is offline for about a minute.</div>
+<div class="m">If people sign in with Google or GitHub, add the new address there first. Orbit cannot see inside secrets or addresses built into the app’s files.</div><div><span class="b p">Update and restart</span></div></div></div>
+<p class="cap">wikids holds its own address in AUTH_URL today. The notice follows the variables, so it also appears after going back to an earlier version.</p></div>
 
-<div><span class="tag">6 Done, and later</span><div class="panel"><div class="sec">ADDRESS &amp; ACCESS</div>
-<div class="r"><span class="g u">https://app.example.com ↗</span><span class="bg ok">Live</span><span class="bg">Main</span><span class="b">Copy</span></div>
-<div class="r"><span class="g u">p-3000-99bb…f594.orbitd.app ↗</span><span class="m">Opens the main address</span></div>
-<div class="r"><span>Public until you turn it off</span><span class="sw on"></span></div></div>
-<div class="panel" style="margin-top:16px"><div class="box w"><div class="r"><b>app.example.com</b><span class="bg w">DNS changed</span></div><div>It stopped pointing to this app on 4 Jan. The Orbit address is the main one until it is back.</div><div><span class="b">Show record</span> <span class="b">Check now</span> <span class="b d">Remove</span></div></div></div>
-<p class="cap">When the record breaks, the owner is told once and the app stays reachable.</p></div>
+<div><span class="tag">6 Later: the record broke</span><div class="panel"><div class="sec">ADDRESS &amp; ACCESS</div>
+<div class="r"><span class="g u">https://p-3000-99bb…f594.orbitd.app ↗</span><span class="b">Copy</span></div>
+<div class="r"><span>Public until you turn it off</span><span class="sw on"></span></div>
+<div class="box w"><div class="r"><b>app.example.com</b><span class="bg w">DNS changed</span></div><div>It stopped pointing to this app on 4 Jan. It no longer opens the app.</div><div><span class="b">Use it again</span> <span class="b d">Remove</span></div></div></div>
+<p class="cap">The owner is told once. The name does not come back by itself: the next owner of an expired domain must not get the app.</p></div>
 </div></section>
 
 <section class="board" id="b3">
@@ -83,6 +83,7 @@ h1{font-size:25px;line-height:33px;margin:0 0 4px}.lead{color:#5b6270;margin:0 0
 <div><span class="tag">The card in a conversation</span><div class="panel"><div class="t" style="font-size:15px">Add app.example.com to wikids?</div><div>The app also opens at this name once its DNS points here. Who can open the app does not change: only you.</div><div class="r" style="justify-content:flex-end"><span class="b">Decline</span><span class="b p">Add domain</span></div></div>
 <p class="cap">The agent gets the record back, and adds it itself if it can edit the owner’s DNS.</p></div>
 <div><span class="tag">Visitor: the app is stopped</span><div class="br"><div class="bar">https://app.example.com</div><div class="pg"><b>This site is not available right now</b><span class="m">Please try again later.</span></div></div><p class="cap">No Orbit words or links on somebody else’s domain.</p></div>
-<div><span class="tag">Visitor: the app is private</span><div class="br"><div class="bar">https://app.example.com → orbitd.io</div><div class="pg"><b>Sign in to Orbit</b><span class="m">app.example.com is private. Only its owner can open it.</span></div></div><p class="cap">Says why a website led to a sign-in page.</p></div>
+<div><span class="tag">The app is private</span><div class="br"><div class="bar">https://orbitd.io</div><div class="pg"><b>Sign in to Orbit</b><span class="m">app.example.com is private.</span></div></div>
+<div class="br" style="margin-top:14px"><div class="bar">https://orbitd.io</div><div class="pg"><b>Open app.example.com?</b><span class="m">Orbit signs you in to your app at this address.</span><span><span class="b p">Open</span></span></div></div><p class="cap">A visitor sees the first. The signed-in owner sees the second, once in 8 hours, on a custom name only.</p></div>
 </div></section>
 </body></html>

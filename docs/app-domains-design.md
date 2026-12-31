@@ -1,8 +1,9 @@
 # Your own domain on an app: design
 
-Status: revision 1 (2026-12-31), in review. Nothing is built.
-It replaces §3 of [cloud-services-capacity-deploys-domains-plan.md](cloud-services-capacity-deploys-domains-plan.md)
-where the two differ (§9), and builds on [cloud-services-design.md](cloud-services-design.md).
+Status: revision 2 (2026-12-31), after a review by Claude Fable 5.2 and Gemini 4 Carbon (§10). Nothing is built.
+Boards: `docs/mocks/app-domains/`. It replaces §3 of
+[cloud-services-capacity-deploys-domains-plan.md](cloud-services-capacity-deploys-domains-plan.md) where the two differ
+(§9), and builds on [cloud-services-design.md](cloud-services-design.md).
 
 ## 1. The problem
 
@@ -11,9 +12,9 @@ or trust it. The owner has `example.com` and wants `app.example.com` to open the
 
 The person doing this may never have edited a DNS record. The three places it goes wrong are:
 
-1. **The records.** Several of them, at a provider Orbit does not control, with feedback that takes minutes.
+1. **The record.** It is made at a provider Orbit does not control, with feedback that takes minutes.
 2. **The app itself.** An app often holds its own address. The one app hosted today has
-   `AUTH_URL=https://p-3000-….orbitd.app`: with a domain in front of it and nothing else changed, sign-in breaks.
+   `AUTH_URL=https://p-3000-….orbitd.app`: with a domain in front of it and nothing else changed, sign-in there breaks.
 3. **Later.** The record is changed or the domain expires, and nobody hears of it until a visitor complains.
 
 ## 2. Principles
@@ -22,192 +23,251 @@ The person doing this may never have edited a DNS record. The three places it go
 2. **Say what Orbit sees.** "Waiting for DNS" always comes with what was found and what was expected.
 3. **A domain is an address, not a permission.** Adding one never makes an app public.
 4. **The Orbit address never goes away.** It is the way back when a domain breaks.
-5. **DNS decides who owns a name.** A name typed into Orbit reserves nothing.
+5. **DNS decides who may add a name, and a name that left does not come back by itself.** The next owner of an expired
+   domain must not inherit the app.
 
 ## 3. Scope
 
 | In the first version | Not in it |
 | --- | --- |
-| Apps (hosted services) that have a URL | Sandbox previews: they stop after two hours. Their row says to ask an agent to make it an app |
-| Exact names: `app.example.com`, `www.example.com` | A bare `example.com` (§8), wildcards |
-| Up to 3 domains on an app, one of them the main address | Buying a domain; editing DNS from Orbit's side |
-| Web, the agent tools and the CLI | Native screens: Apps has none there today. Links in the native clients show the main address |
+| Apps (hosted services) that have a URL | Sandbox previews: they stop after two hours. Ask an agent to make it an app |
+| One name on each app: `app.example.com`, `www.example.com` | A bare `example.com` (§8), wildcards, several names on one app |
+| Web, the agent tools and the CLI | Native screens: Apps has none there today. Links in the native clients show the domain |
+| | Buying a domain; Orbit editing DNS; redirecting the Orbit address (§4.4) |
 
-A bare `example.com` is recognised as it is typed: "Use www.example.com, and forward example.com to it where you bought
-the domain." with a button that fills in `www.`.
+A bare `example.com` is recognised as it is typed: "Orbit needs a prefix, such as www.example.com." with a button that
+fills it in, and "To send example.com there too, your domain provider must be able to forward it over HTTPS."
 
 ## 4. The flow
 
-### 4.1 Where
+### 4.1 Add
 
-Settings → Apps → the app → **Address & access**. Under the Orbit address there is **Add your domain**. When the app has
-domains, the section is a list: the main address first, the Orbit address last.
+Settings → Apps → the app → **Address & access** → **Add your domain**. One field; a pasted URL is cut down to its host.
+**Continue** shows the record:
 
-### 4.2 Add
-
-One field, `app.example.com`. A pasted URL is cut down to its host. **Continue** checks the name and shows the record:
-
-> **Add this record where you manage example.com** (Cloudflare)
+> **Add this record where you manage example.com**
 >
 > | Type | Name | Value |
 > | --- | --- | --- |
 > | CNAME | `app` | `p-3000-99bb….orbitd.app` |
 >
-> Set it to **DNS only** (grey cloud). [Open Cloudflare DNS ↗]
+> If app.example.com already opens a site, that site stops when you change the record, and this app can take some minutes
+> to appear.
 >
 > Orbit checks every minute. You can close this page: we will tell you when it is live.
 
-- Each value has its own Copy button. The name is relative to the zone, as most providers want it; the full name is
-  below it for those that do not.
-- The provider's name comes from the zone's NS records. A provider Orbit does not know gets the same table and no link.
-- The value is **the app's own Orbit address**. There is nothing new to explain, and because it is different for every
-  app it also proves which app the owner of the DNS chose (§6.2). No TXT record is needed.
-- **Ask an agent to do it** opens a session with the record filled in, for owners whose agent can edit their DNS.
+- The value is **the app's own Orbit address**, always the `orbitd.app` form. It is different for every app, so it also
+  proves which app the owner of the DNS chose (§6.2). No TXT record is needed.
+- Name and value each have a Copy button. The full name stands below for providers that want it.
+- When the zone's name servers are Cloudflare's, a fourth line says **Proxy: DNS only (grey cloud)**.
 
-### 4.3 States
+### 4.2 States
 
 | State | What the row says | What Orbit does |
 | --- | --- | --- |
-| Waiting for DNS | "No record found for app.example.com yet" or "app.example.com points to 203.0.113.5. Change it to …" | Looks every minute for an hour, then every 10 minutes; **Check now** at any time |
-| Getting a certificate | "DNS is right. Getting the certificate, usually a few minutes" | Asks Cloudflare; names the reason when it is refused (a CAA record, a blocked name) |
-| Live | "Live" and, if the app is private, "Only you can open it" | Checks every hour |
-| DNS changed | "app.example.com stopped pointing to this app on 4 Jan" | Tells the owner once; the Orbit address takes over as main (§4.4) |
-| Not finished | After 7 days of waiting | Stops looking. **Try again** starts over |
+| Waiting for DNS | "No record found for app.example.com yet", or what is wrong and the fix | Looks every minute for an hour, then every 10 minutes; **Check now** at any time. Stops after 7 days, with **Try again** |
+| Getting a certificate | "DNS is right. Getting the certificate, usually a few minutes." The name is not a link yet: it would open an error | Asks Cloudflare, and names the reason when it is refused |
+| Live | "Live", as a link, and who can open it | Checks every hour |
+| DNS changed | "app.example.com stopped pointing to this app on 4 Jan. It no longer opens the app." | Stops serving the name at once, tells the owner once, shows the Orbit address again. **Use it again** starts from the record |
 
-Reasons with a known fix get that fix as the sentence: the proxy is on at Cloudflare; an A or AAAA record for the same
-name is in the way; the name was entered twice (`app.example.com.example.com`); a CAA record forbids the certificate.
+What is wrong, and its sentence:
 
-### 4.4 Live, and then the app's own settings
+| Found | The row says |
+| --- | --- |
+| An A or AAAA record | "app.example.com points to 203.0.113.5. Delete that A record, then add the CNAME" |
+| Cloudflare proxy addresses | "The Cloudflare proxy is on. Set the record to DNS only (grey cloud)" |
+| `app.example.com.example.com` has the record | "The name was entered twice. Enter only app" |
+| A CNAME to something else | "It points to other.host. Change it to …" |
+| A CAA record that forbids the certificate | "example.com allows certificates only from … Add …" |
 
-When a domain goes live Orbit sends a notification and the panel offers one step:
+### 4.3 Live
 
-> **app.example.com is live**
+Orbit sends a notification. The app's address in Settings, in the app list, in Shared links and in what agents are told is
+now the domain. The Orbit address stands below it and still works.
+
+### 4.4 The app's own settings
+
+Under the address, whenever a variable names an address of this app other than the one Orbit shows:
+
+> **AUTH_URL still uses the old address**
 >
-> Make it the main address? Orbit will:
-> - show and link this address everywhere
-> - send people who open the old address in a browser to it
-> - change `AUTH_URL` of web to the new address and restart the app (offline for about a minute)
+> web · `https://p-3000-99bb….orbitd.app` → `https://app.example.com`
 >
-> Orbit cannot see inside secrets. If the app signs people in with Google, GitHub or similar, add
-> `https://app.example.com` there first.
+> Sign-in may fail at app.example.com until this changes. The app restarts and is offline for about a minute. If people sign in with Google
+> or GitHub, add the new address there first. Orbit cannot see inside secrets or addresses built into the app's files.
 >
-> [Make it the main address] [Not now]
+> [Update and restart]
 
-- Variables are found by looking for the app's current main host in the values of its components. The dialog lists each
-  one, ticked. An app with none does not restart.
-- The main address changes only once the app is healthy with the new values. If it does not get healthy, the old values
-  come back and the dialog says so.
-- The redirect is a 302 and only for page loads (`GET`, `Accept: text/html`). Webhooks and API calls to the Orbit address
-  keep working. It stops while the domain is not Live, so a broken domain never makes the app unreachable.
-- The Orbit address of an app with a live main domain is `noindex`, so search engines list one address.
+- It is worked out from the current variables, not remembered from the day the domain went live. So it also appears after
+  going back to an earlier version (which brings that version's variables back), and in the other direction after the
+  domain is removed or its DNS changed.
+- It does two things Orbit can already do, one after the other: set the variables, restart. If the app does not come back
+  healthy, the panel offers **Put the old values back**.
+- The search covers the app's `orbitd.app`, `orbitd.cn` and own-domain addresses.
+- **The Orbit address does not redirect.** Webhooks, embeds and sign-ins under way there keep working, and there is
+  always a way in. It is marked `noindex` while a domain is live, so that search engines list one address.
 
 ### 4.5 Private and public
 
-A domain on a private app is private: a visitor is sent to sign in to Orbit, and only the owner gets in. That is what a
-personal tool wants and a surprise for a website, so the live message adds, for a private app, "Only you can open it.
-Make it public". The public switch, its 24 hours and "Public until I turn it off" apply to the app, on every address.
+The app's one setting applies to all its addresses. A domain on a private app is private: visitors are sent to sign in to
+Orbit. That suits a personal tool and is a surprise for a website, so a live row on a private app says "Only you can open
+it" ("Only the team's owners and admins" in a team) with **Make it public**.
 
-### 4.6 What visitors see when the app is down
+On an app with a domain, that button and the switch mean **Public until I turn it off**. Today's switch lasts 24 hours,
+after which the website would turn into an Orbit sign-in page. A server without backups still refuses it, and says so.
 
-The page for a stopped app says "This preview is stopped" and links to Orbit. On an owner's domain it says "This site is
-not available right now" and no more. A page load that finds no app on the name gives a plain 404.
+### 4.6 What visitors see
+
+| Case | On the owner's domain |
+| --- | --- |
+| Stopped or failed | "This site is not available right now. Please try again later." No Orbit words, no session link, in the JSON answer too |
+| Private | Orbit's sign-in page, which says "app.example.com is private" |
+| Signed-in owner, first time in 8 hours | "Open app.example.com?" with a button. On an Orbit address there is no such question (§6.3) |
+| Removed, or the app deleted, with the record left in DNS | Cloudflare's own error page. The remove and delete dialogs say to delete the record |
 
 ### 4.7 Remove
 
-**Remove** confirms: "app.example.com stops opening this app at once. Delete the CNAME record too." If it was the main
-address, the dialog offers the same change of variables back. Deleting the app removes its domains.
+"app.example.com stops opening this app at once. Delete its CNAME record too." Deleting the app says the same, and that
+an app made again has another address and needs a new record.
 
 ## 5. Agents
 
-"Put this app on app.example.com" is how most owners will ask.
+"Put this app on app.example.com" is how most owners will ask. The gates are the ones the other app tools have; Plan and
+Don't Ask refuse all writes.
 
 | Tool | Does | Approval |
 | --- | --- | --- |
-| `service_domain_add` | Records the name; answers with the record to add and what was found | A card, in every mode |
-| `service_domain_remove` | Removes it | A card, in every mode |
-| `service_domain_main` | §4.4, with the variables to change | A card, in every mode |
-| `service_get` | Also returns `domains`, each with its state, the record, and what was found | None |
+| `service_domain_add` | Records the name; answers with the record to add and what was found | As `service_deploy`: a card, or direct in Auto and Bypass. It has no effect until DNS agrees |
+| `service_domain_remove` | Removes it | As `service_delete`: always a card |
+| `service_get` | Also returns `domain`: its state, the record, what was found, and the variables that name another address | None |
 
-An agent with access to the owner's DNS (a `cf` CLI, say) can then add the record itself, under that tool's own
-permission. It never needs Orbit to hold a DNS credential. A watch on the domain wakes the session when it is live.
+An agent that can already edit the owner's DNS (a `cf` CLI, say) adds the record itself, under that tool's own permission.
+Orbit never holds a DNS credential. Variables are changed with `service_deploy`, as today. Asking for public still takes
+the owner.
 
 ## 6. How it works
 
 ### 6.1 The path
 
-Cloudflare for SaaS on the `orbitd.app` zone, as already planned: it issues and renews the certificate, 100 names are
-free and each more is $0.10 a month.
+Cloudflare for SaaS on the `orbitd.app` zone: it issues and renews the certificate. 100 names are free, each more is
+$0.10 a month.
 
 ```
 app.example.com ─CNAME→ p-3000-….orbitd.app ─→ Cloudflare (custom hostname) ─→ fallback origin
-  ─→ tunnel ─→ gateway :8082 (preview listener) ─→ /api/preview/authorize ─→ edge ─→ app
+  ─→ tunnel ─→ gateway 10.251.7.2:8082 ─→ /api/preview/authorize ─→ edge ─→ app
 ```
 
-- **A listener of its own.** The gateway's port 80 gives an unknown Host to the main server, which is Orbit's own web
-  client. A custom name that arrived there would show Orbit on somebody else's domain. The tunnel's catch-all therefore
-  goes to a separate port whose only server is the preview listener, as the `orbitd.cn` origin already does.
-- **HTTP.** `.app` names are HTTPS only in browsers; other names are not. Plain HTTP is redirected to HTTPS at Cloudflare
-  for custom names. Today `http://` on an app's address answers without a redirect.
+- **A listener of its own.** Port 80 gives an unknown Host to the main server, which is Orbit's own web client: a custom
+  name that arrived there would show Orbit on somebody else's domain. The tunnel's catch-all goes to a port that has only
+  the preview listener, bound to the private tunnel network's address so that no other container reaches it.
+- **HTTPS.** Browsers open `.app` names over HTTPS only; other names not. Cloudflare must redirect plain HTTP for custom
+  names (the zone's Always Use HTTPS, to be proved in the lab), because the gateway behind the tunnel sees HTTP either way.
+- **`X-Forwarded-Proto`.** For the same reason apps behind the tunnel are told `http` today. An app that builds its own
+  links or insists on HTTPS then goes wrong. The listener must pass on what the trusted tunnel says. This is worth fixing
+  now, without domains.
+- **Request limits.** The gateway counts by Host, the apiserver by route. The gateway's must count by route too, or a
+  second name doubles them. Its log must name the Host, and an abuse report must keep the reported one.
 
-### 6.2 Who owns a name
+### 6.2 Who may add a name
 
-1. Adding a name writes a row and nothing at Cloudflare. Several accounts can wait for the same name.
-2. Orbit asks the zone's own name servers for the CNAME. Only when it is **this app's address** is the custom hostname
-   made at Cloudflare and the row verified.
-3. At most one verified row exists for a name (a partial unique index). If DNS later names another app that is also
-   waiting, that app gets it and the first becomes "DNS changed".
+1. Adding a name writes a row and nothing at Cloudflare. Several accounts can wait for the same name; none reserves it.
+2. Orbit asks the zone's own name servers. The name's own CNAME must be this app's address, not reach it through another
+   name. Only then is the custom hostname made at Cloudflare.
+3. At most one row holds a name (a partial unique index). When DNS names another app that is waiting for it, the name and
+   its Cloudflare id move to that app in one transaction.
 
-A record left behind after an app is deleted points to an address that no other account can have, so it cannot be taken
-over. With one shared target, any account could claim it.
+The address is made from the app's id and is never used again, so a record left behind cannot be taken over. With one
+shared target, any account could claim it.
 
-After 7 days of "DNS changed" Orbit deletes the custom hostname and keeps the row, with **Try again**.
+### 6.3 When a domain changes hands
 
-### 6.3 Data
+A private app's owner is signed in to a custom name by a code sent there through the browser. Whoever controls the name's
+DNS could receive that code and use it, so an expired domain must lose the right quickly and for good:
 
-`managed_service_domain`: `id`, `service_id`, `host`, `state`, `verified_at`, `is_main`, `cloudflare_id`, `found` (what the
-last look saw), `checked_at`, `next_check_at`, `dns_changed_at`, `created_by_session_id`. Unique on `host` where verified;
-unique on `service_id` where main. The route keeps its one `host`; `storedPreviewHost` gains a lookup from a verified
-name to its route.
+- `authorize`, `grant` and `redeem` accept a custom name only while it is Live. Every other state is refused, whatever
+  cookie the browser has.
+- `grant` looks the CNAME up again and refuses if it is not this app's address, and `/preview/open` names the custom
+  address and waits for a press. Today it goes on by itself.
+- **DNS changed is final until the owner says so.** The Cloudflare hostname is deleted at once, and pointing the record
+  back does not restore it: only **Use it again** does.
+- A name server that fails to answer is not a change. Two looks in a row that get another answer, or no such name, are.
+- If the owner turns the Cloudflare proxy on later, the CNAME can no longer be seen. A public app stays up while Cloudflare
+  reports the name active. A private one asks for DNS only, or the Orbit address.
 
-### 6.4 What stays as it is
+What remains: someone who takes the domain and copies the old record between two hourly looks is not noticed. They
+still need the signed-in owner to press Open on that name.
 
-The owner sign-in, its cookies and the WebSocket origin check are already bound to the actual host. Request limits, the
-administrator's revoke and `/.orbit/report` are per route, so they cover every address of the app.
+### 6.4 Data
+
+`managed_service_domain`: `id`, `service_id` (unique), `host`, `state`, `cloudflare_id`, `found` (what the last look saw),
+`checked_at`, `next_check_at`, `live_at`, `changed_at`, `created_by_session_id`. Unique on `host` where verified.
+
+`storedPreviewHost` stays as it is: `publicOrigin` takes any host it changes for an orbitd.work one, and would send every
+custom name there to sign in. The name is resolved to its route beside it, and the sign-in site comes from the account.
 
 ## 7. Rules
 
 | Subject | Rule |
 | --- | --- |
-| Who | Team: owners and admins, as for the public switch |
-| Refused names | Orbit's own domains, IP addresses, public suffixes, names under another hosting platform |
-| Non-English names | Accepted, stored as punycode, shown in both forms |
-| Limits | 3 on an app. Free to the owner |
-| Administrators | Admin → Apps lists an app's domains and can remove one |
+| Who | Owners and admins of a team, as for the public switch |
+| Limit | One on an app, so 3 on an account at today's 3 apps. Free. An administrator is told at 80 names on the server |
+| Refused names | Orbit's own domains, IP addresses, public suffixes, names over 64 characters |
+| Administrators | Admin → Apps shows an app's domain and can remove it; the revoke of public access covers it |
 | A server without Cloudflare settings | **Add your domain** is not shown |
-| Accounts of orbitd.work | Can add a domain; it is served through Cloudflare, not through the `orbitd.cn` route, and the dialog says it may be slow in mainland China |
+| Accounts of orbitd.work | Can add one. It goes through Cloudflare, not the `orbitd.cn` route, and the dialog says it may be slow in mainland China |
 
 ## 8. Order
 
-1. **Lab.** One name on a test zone, end to end: certificate from the CNAME alone, the tunnel's catch-all keeps the Host,
-   WebSocket, HTTP redirect, removal, a proxied record at Cloudflare, and a flattened bare domain.
-2. **First version**: §3, web and agent tools together.
-3. **Bare domains**, with a TXT record as proof since a flattened CNAME cannot be seen, and `www` paired with it.
-4. **If asked for**: moving a live site with no gap (certificate before the switch), adding the record by one click at
-   providers that support Domain Connect.
+1. **Lab first**, on a test zone. The design rests on three things no document states:
+   - a CNAME to a name under the `*.orbitd.app` wildcard is enough for Cloudflare to validate the name and its certificate;
+   - the tunnel's catch-all passes the Host on unchanged and leaves its other routes alone;
+   - HTTP is redirected for custom names.
+
+   If the first fails, the target becomes `<the app's id>.<a target zone name>`, still one record and still one for each app.
+2. **First version**: §3, web and agent tools together, with a help article.
+3. **If asked for**: bare domains (needs a TXT record as proof, and Cloudflare supports them fully only on Enterprise),
+   `www` paired with one, several names on an app, moving a live site with no gap.
 
 ## 9. Changes to the earlier plan
 
 | Earlier plan | Now | Why |
 | --- | --- | --- |
-| `_cf-custom-hostname` TXT, CNAME and delegated DCV | One CNAME | Cloudflare can validate the name and the certificate from a CNAME that points to the zone |
-| One target, `apps.orbitd.app` | The app's own address | It proves the app, not only the platform, and leaves nothing to take over |
-| `default_server` on the preview listener | A port of its own | Port 80's default is Orbit's web client |
+| `_cf-custom-hostname` TXT, CNAME and delegated DCV | One CNAME | Cloudflare validates a name and its certificate once traffic points to it |
+| One target, `apps.orbitd.app` | The app's own address | It proves the app and leaves nothing to take over |
+| The preview listener's `server_name` takes any name | A port of its own | Port 80's default is Orbit's web client |
 | Skip the warning page | Nothing | The page was removed on 2026-12-29 |
 
-## 10. For the owner to decide
+## 10. The review
+
+Both said: build with changes.
+
+| Finding | Fable | Carbon | Now |
+| --- | --- | --- | --- |
+| A domain that changed hands could sign its new owner in to a private app | Blocker | | §6.3 |
+| The `storedPreviewHost` lookup would send sign-ins to orbitd.work | Should fix | Blocker | §6.4 |
+| An hourly CNAME check would take down a proxied site, or one whose name server did not answer | | Blocker | §6.3 |
+| "Make it the main address" promised a revert that does not exist | Should fix | Blocker | Replaced by the notice in §4.4 |
+| Apps are told `http` | Noted | Blocker | §6.1 |
+| The 24-hour switch does not suit a website | Should fix | Should fix | §4.5 |
+| Stopped pages name Orbit and link to the session | Should fix | Should fix | §4.6 |
+| Gateway limits count by Host | Should fix | Minor | §6.1 |
+| The port must be on the tunnel network only | Minor | Blocker | §6.1 |
+| Several domains, a provider link, "Ask an agent" button | Cut | Cut the button | Cut |
+
+Where they disagreed:
+
+- **Redirecting the Orbit address.** Fable: yes, for page loads. Carbon: no, it breaks sign-ins under way, embeds and the
+  way back. Taken: no.
+- **Changing variables.** Fable: keep it, on what exists. Carbon: only warn. Taken: keep it. The one app hosted today
+  needs it, and it is two existing operations behind one button.
+- **CNAME chains.** Fable: follow them. Carbon: refuse them. Taken: refuse; a name in the middle could be taken over.
+
+Not taken from Carbon: that production has backups off. They are on.
+
+## 11. For the owner to decide
 
 | | Question | Recommendation |
 | --- | --- | --- |
-| D1 | Leave bare `example.com` out of the first version? | Yes, with the `www` suggestion |
-| D2 | Redirect browsers from the Orbit address once a domain is main? | Yes; it follows from apps that know one address |
-| D3 | Free, 3 on an app? | Yes, until the 100 free names are nearly used |
+| D1 | Leave bare `example.com` out of the first version? | Yes, with the `www` suggestion. Both reviewers agree |
+| D2 | Leave the Orbit address without a redirect? | Yes. The reviewers differ (§10) |
+| D3 | One domain on an app, free? | Yes. Both agree it should be free |
