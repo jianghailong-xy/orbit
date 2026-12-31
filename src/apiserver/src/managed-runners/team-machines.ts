@@ -16,6 +16,8 @@ import type { PrismaService } from '../prisma/prisma.service';
  * member, whose sessions start on it. A member asks for theirs, an admin may assign it to another, and once its member has
  * left it is nobody's until an admin assigns it. A person's own account has one machine, and it is theirs.
  *
+ * A team's first is made without anybody asking, and is an owner's (`TeamFirstMachine`, `teamsWithoutMachine`).
+ *
  * So nothing looks for "the account's machine". It looks for one person's in that account (`theirMachine`).
  *
  * The browser on it keeps its member's sign-ins to web sites, and finishes their sign-ins to engines. So it is theirs
@@ -84,6 +86,33 @@ export async function noMachineReason(
     message: 'Every seat of this team has its Cloud Machine already. An admin can assign one of them to you.',
     retryable: false,
   };
+}
+
+/** What a team that was just made asks of managed runners. ManagedRunnerService provides it. */
+export interface TeamFirstMachine {
+  /** Records the team's first Cloud Machine, assigned to the owner who made the team, when the switch is on and the team
+   *  has a seat for it. Never throws and never waits for the machine to run. */
+  teamMade(accountId: string, ownerId: string): Promise<void>;
+}
+
+/** The DI token AccountsService injects it by. */
+export const TEAM_FIRST_MACHINE = Symbol('TEAM_FIRST_MACHINE');
+
+/**
+ * One page of the teams that never had a Cloud Machine, by id after `after`, each with the owner its first is for: the one
+ * who has been in it longest. A machine that was deleted keeps its row, so its team is not given another.
+ */
+export async function teamsWithoutMachine(
+  db: Pick<Tx, 'account'>, after: string | null, take: number,
+): Promise<Array<{ accountId: string; ownerId: string }>> {
+  const owner = { role: 'OWNER', removedAt: null, user: { disabledAt: null } } satisfies Prisma.AccountMemberWhereInput;
+  const teams = await db.account.findMany({
+    where: { kind: 'TEAM', closedAt: null, managedRunners: { none: {} }, members: { some: owner }, ...(after ? { id: { gt: after } } : {}) },
+    select: { id: true, members: { where: owner, orderBy: [{ addedAt: 'asc' }, { userId: 'asc' }], take: 1, select: { userId: true } } },
+    orderBy: { id: 'asc' },
+    take,
+  });
+  return teams.map(({ id, members }) => ({ accountId: id, ownerId: members[0].userId }));
 }
 
 /** The people a write names (rank 10, common/lock-order.ts), then the team (12), whose members and machines change under it. */
