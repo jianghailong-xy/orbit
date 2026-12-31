@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Your own domain on an app</title>
+<link rel="stylesheet" href="../../../src/web/src/index.css">
+<link rel="stylesheet" href="../../../src/web/src/components/ui/foundation.css">
+<link rel="stylesheet" href="../../../src/web/src/pages/settings/Apps.css">
+<style>
+body{margin:0;background:#eef0f3;font:14px/21px "Helvetica Neue",Arial,"Liberation Sans",sans-serif;color:#1f2329;height:auto;overflow:auto}
+.board{width:1500px;box-sizing:border-box;background:#fff;padding:34px 40px 38px;margin:0 0 24px}
+h1{font-size:25px;line-height:33px;margin:0 0 4px}.lead{color:#5b6270;margin:0 0 22px;max-width:1200px;font-size:15px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:28px 24px;align-items:start}
+.tag{display:inline-block;font-size:13px;font-weight:600;padding:1px 10px;border-radius:99px;background:#e7f0ff;color:#1f5fd1;margin-bottom:10px}
+.cap{font-size:13.5px;color:#5b6270;margin:10px 0 0}
+.panel{border:1px solid var(--border);border-radius:14px;background:var(--bg-raised);padding:18px 20px;color:var(--text-1);display:flex;flex-direction:column;gap:12px;box-shadow:0 8px 24px rgba(0,0,0,.05)}
+.panel .t{font-size:17px;font-weight:600;display:flex;gap:8px;align-items:center}
+.sec{font-size:12px;font-weight:600;letter-spacing:.05em;color:var(--text-2)}
+.r{display:flex;align-items:center;gap:10px;justify-content:space-between}.r>.g{flex:1;min-width:0}
+.u{color:var(--orbit-control-primary,#2e62dc);overflow-wrap:anywhere}.m{color:var(--text-2);font-size:12.5px;line-height:18px}
+.b{display:inline-block;box-sizing:border-box;font-size:13px;line-height:18px;padding:3px 10px;border:1px solid var(--border);border-radius:7px;background:var(--bg-raised);white-space:nowrap}
+.b.p{background:#2e62dc;border-color:#2e62dc;color:#fff}.b.d{color:var(--error)}.b.q{border-color:transparent;color:var(--text-2)}
+.bg{font-size:12px;line-height:18px;border-radius:99px;padding:0 8px;background:var(--fill-muted);color:var(--text-2);white-space:nowrap}
+.bg.ok{background:#dcfce7;color:#15803d}.bg.w{background:#fff3d6;color:#a15c00}.bg.i{background:#e7f0ff;color:#1f5fd1}
+.sw{width:34px;height:20px;border-radius:99px;background:#c9cdd3;position:relative;flex:none}.sw::after{content:"";position:absolute;width:16px;height:16px;border-radius:50%;background:#fff;top:2px;left:2px}.sw.on{background:#2e62dc}.sw.on::after{left:16px}
+.inp{border:1px solid #2e62dc;box-shadow:0 0 0 2px #e7f0ff;border-radius:8px;padding:6px 11px}
+.box{border:1px solid var(--border);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.box.w{background:#fffaf0;border-color:#f3d9a4}.box.ok{background:#f3fcf6;border-color:#b8e6c8}.box b{font-weight:600}
+.rec{border:1px solid var(--border);border-radius:10px}.rec>div{display:flex;gap:10px;align-items:center;padding:8px 12px}.rec>div+div{border-top:1px solid var(--border)}
+.rec span:first-child{width:46px;color:var(--text-2);font-size:12.5px}.rec code,.ck code{font-size:12.5px;flex:1;min-width:0;overflow-wrap:anywhere;color:var(--text-1);background:none}
+.ck{display:flex;gap:9px;align-items:flex-start}.ck i{width:16px;height:16px;flex:none;border-radius:4px;background:#2e62dc;color:#fff;font:700 11px/16px sans-serif;text-align:center;margin-top:2px}
+.br{border:1px solid var(--border);border-radius:12px;overflow:hidden;background:#fff}.br .bar{background:#f1f2f4;padding:8px 12px;font-size:12.5px;color:#4a5160}.br .pg{height:150px;display:grid;place-content:center;text-align:center;gap:6px;padding:0 24px}.br .pg b{font-size:17px}
+</style></head><body>
+
+<section class="board" id="b1">
+<h1>One record, then one decision</h1>
+<p class="lead">Settings → Apps → the app → Address &amp; access. The owner types a name, adds one DNS record, and is told when it is live. Then Orbit offers to move the app itself to the new address, which is the step people forget.</p>
+<div class="grid">
+<div><span class="tag">1 Start</span><div class="panel"><div class="t">wikids <span class="bg ok">Healthy</span></div><div class="sec">ADDRESS &amp; ACCESS</div>
+<div class="r"><span class="g u">https://p-3000-99bb83f9922e4bc787aa11171b8bf594.orbitd.app ↗</span><span class="b">Copy</span></div>
+<div class="r"><span>Only you, signed in to Orbit</span><span class="sw"></span></div>
+<div class="r"><span class="g m">Use a name you own, such as app.example.com.</span><span class="b">Add your domain</span></div></div>
+<p class="cap">One new line in a section that exists.</p></div>
+
+<div><span class="tag">2 The name</span><div class="panel"><div class="t">Add your domain</div><div class="inp">app.example.com</div>
+<div class="m">You need to be able to change the DNS of example.com.</div><div class="r" style="justify-content:flex-end"><span class="b">Cancel</span><span class="b p">Continue</span></div></div>
+<div class="panel" style="margin-top:16px"><div class="inp">example.com</div><div class="m">Orbit cannot use a name without a prefix yet. Use www.example.com, and forward example.com to it where you bought the domain.</div><div><span class="b">Use www.example.com</span></div></div>
+<p class="cap">A pasted URL is cut down to its name. A bare domain gets a way forward, not an error.</p></div>
+
+<div><span class="tag">3 The record</span><div class="panel"><div class="t">Add this record at Cloudflare</div><div class="m">Cloudflare manages the DNS of example.com.</div>
+<div class="rec"><div><span>Type</span><code>CNAME</code></div><div><span>Name</span><code>app</code><span class="b">Copy</span></div><div><span>Value</span><code>p-3000-99bb83f9922e4bc787aa11171b8bf594.orbitd.app</code><span class="b">Copy</span></div><div><span>Proxy</span><code>DNS only (grey cloud)</code></div></div>
+<div class="r"><span class="b p">Open Cloudflare DNS ↗</span><span class="b">Ask an agent to do it</span></div>
+<div class="m">Orbit checks every minute. You can close this page: we will tell you when it is live.</div></div>
+<p class="cap">The value is the app’s own address, so it is also the proof of which app was meant. No TXT record.</p></div>
+</div></section>
+
+<section class="board" id="b2">
+<h1>Every state says what Orbit sees and what to do</h1>
+<p class="lead">The Orbit address stays in the list throughout, and works throughout.</p>
+<div class="grid">
+<div><span class="tag">4 Waiting, and something is wrong</span><div class="panel"><div class="sec">ADDRESS &amp; ACCESS</div>
+<div class="box w"><div class="r"><b>app.example.com</b><span class="bg w">Waiting for DNS</span></div><div>It points to <code>104.21.8.14</code>, a Cloudflare proxy address. Set the record to <b>DNS only</b> (grey cloud).</div><div class="r"><span class="m">Checked 20 seconds ago</span><span><span class="b">Show record</span> <span class="b">Check now</span></span></div></div>
+<div class="r"><span class="g u">p-3000-99bb…f594.orbitd.app ↗</span><span class="bg">Main</span></div></div>
+<p class="cap">Also: no record found, an A record in the way, the name entered twice, a CAA record that forbids the certificate.</p></div>
+
+<div><span class="tag">5 Live: move the app to it</span><div class="panel"><div class="box ok"><b>app.example.com is live</b><div>Only you can open it. <span class="u">Make it public</span></div></div>
+<div class="t" style="font-size:15px">Make it the main address?</div>
+<div>Orbit shows and links this address, and sends people who open the old one in a browser to it.</div>
+<div class="ck"><i>✓</i><div><code>AUTH_URL</code> <span class="m">web</span><div class="m">https://p-3000-99bb…f594.orbitd.app → https://app.example.com</div></div></div>
+<div class="m">The app restarts and is offline for about a minute. If people sign in with Google or GitHub, add https://app.example.com there first. Orbit cannot see inside secrets.</div>
+<div class="r" style="justify-content:flex-end"><span class="b">Not now</span><span class="b p">Make main and restart</span></div></div>
+<p class="cap">wikids holds its own address in AUTH_URL today. Without this step, sign-in on the new name fails.</p></div>
+
+<div><span class="tag">6 Done, and later</span><div class="panel"><div class="sec">ADDRESS &amp; ACCESS</div>
+<div class="r"><span class="g u">https://app.example.com ↗</span><span class="bg ok">Live</span><span class="bg">Main</span><span class="b">Copy</span></div>
+<div class="r"><span class="g u">p-3000-99bb…f594.orbitd.app ↗</span><span class="m">Opens the main address</span></div>
+<div class="r"><span>Public until you turn it off</span><span class="sw on"></span></div></div>
+<div class="panel" style="margin-top:16px"><div class="box w"><div class="r"><b>app.example.com</b><span class="bg w">DNS changed</span></div><div>It stopped pointing to this app on 4 Jan. The Orbit address is the main one until it is back.</div><div><span class="b">Show record</span> <span class="b">Check now</span> <span class="b d">Remove</span></div></div></div>
+<p class="cap">When the record breaks, the owner is told once and the app stays reachable.</p></div>
+</div></section>
+
+<section class="board" id="b3">
+<h1>What an agent asks, and what a visitor sees</h1>
+<p class="lead">Most owners will say “put this app on app.example.com”.</p>
+<div class="grid">
+<div><span class="tag">The card in a conversation</span><div class="panel"><div class="t" style="font-size:15px">Add app.example.com to wikids?</div><div>The app also opens at this name once its DNS points here. Who can open the app does not change: only you.</div><div class="r" style="justify-content:flex-end"><span class="b">Decline</span><span class="b p">Add domain</span></div></div>
+<p class="cap">The agent gets the record back, and adds it itself if it can edit the owner’s DNS.</p></div>
+<div><span class="tag">Visitor: the app is stopped</span><div class="br"><div class="bar">https://app.example.com</div><div class="pg"><b>This site is not available right now</b><span class="m">Please try again later.</span></div></div><p class="cap">No Orbit words or links on somebody else’s domain.</p></div>
+<div><span class="tag">Visitor: the app is private</span><div class="br"><div class="bar">https://app.example.com → orbitd.io</div><div class="pg"><b>Sign in to Orbit</b><span class="m">app.example.com is private. Only its owner can open it.</span></div></div><p class="cap">Says why a website led to a sign-in page.</p></div>
+</div></section>
+</body></html>
