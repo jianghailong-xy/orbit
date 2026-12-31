@@ -229,6 +229,11 @@ struct NewSessionAudience: View {
                     .font(.orbitLabel).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
             .task { if accounts.visibilityDefault == nil { await accounts.loadVisibilityDefault() } }
+            .onChange(of: model.sharesNextDraft, initial: true) { _, shares in
+                guard shares else { return }
+                draft.draftVisibility = .team
+                model.sharesNextDraft = false
+            }
         }
     }
 }
