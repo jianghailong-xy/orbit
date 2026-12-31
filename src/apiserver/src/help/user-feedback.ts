@@ -146,17 +146,18 @@ export class UserFeedbacks {
     return { report: report && { ...report, status: report.status as UserFeedbackStatus } };
   }
 
-  /** Records a session the administrator started, in any of their accounts, as from the report. Recorded once, however often it is sent. */
-  async addSession(adminId: string, id: string, sessionId: string): Promise<void> {
+  /** Records a session the administrator started, in any of their accounts, as from the report. Recorded once, however often it is sent: whether this was the time. */
+  async addSession(adminId: string, id: string, sessionId: string): Promise<boolean> {
     const [report, session] = await Promise.all([
       this.prisma.helpAskFeedback.findUnique({ where: { id }, select: { id: true } }),
       this.prisma.session.findFirst({ where: { id: sessionId, requestedById: adminId }, select: { id: true } }),
     ]);
     if (!report || !session) throw noFeedback();
-    await this.prisma.helpAskFeedback.updateMany({
+    const { count } = await this.prisma.helpAskFeedback.updateMany({
       where: { id, NOT: { startedSessionIds: { has: sessionId } } },
       data: { startedSessionIds: { push: sessionId } },
     });
+    return count > 0;
   }
 
   /** One screenshot of a report: the sender's attachment, opened only as one the report carries. */
@@ -235,13 +236,15 @@ export class UserFeedbackController {
   @Put(':id/sessions/:sessionId')
   @HttpCode(HttpStatus.NO_CONTENT)
   @Reads('actorId')
-  addSession(
+  async addSession(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Param('sessionId', PublicIdPipe) sessionId: string,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ): Promise<void> {
     refuseActingSession(request.headers);
-    return this.feedback.addSession(user.actorId, id, sessionId);
+    const added = await this.feedback.addSession(user.actorId, id, sessionId);
+    // Work on it has started. A status an administrator chose stays.
+    if (added) await this.updates.add(user.actorId, id, null, { status: 'planned' }, 'new');
   }
 }
