@@ -685,10 +685,10 @@ object ProjectPage {
         "ABANDON" -> Projects.projectActionAbandon
         else -> null
     }?.let { l10n.t(it) }
-    /** The first action the server listed that this client can carry out. */
-    fun primaryAction(row: JsonObject): String? = row.strings("actions").firstOrNull { action -> when (action) {
+    /** The first action the server listed that this client can carry out; never Resume for a team's viewer ([mayWork] false). */
+    fun primaryAction(row: JsonObject, mayWork: Boolean = true): String? = row.strings("actions").firstOrNull { action -> when (action) {
         "REVIEW", "ANSWER", "OPEN_COORDINATOR" -> true
-        "RESUME" -> row.text("fuseEpisodeId") != null
+        "RESUME" -> mayWork && row.text("fuseEpisodeId") != null
         "OPEN_TASK_SESSION" -> row.text("sessionId") != null || row.text("taskId") != null
         "ABANDON" -> !row.text("integrationJobId").isNullOrEmpty()
         else -> false
