@@ -442,6 +442,10 @@ export const SHOWS_NO_WORK: ReadonlyArray<{ why: string; routes: readonly string
     routes: ['GET /account/audit-log'],
   },
   {
+    why: "a person's own invitations to teams and what they asked of one: a team's name and who invited them, no work (docs/team-onboarding-design.md §4)",
+    routes: ['GET /accounts/invites', 'POST /accounts/invites/:id/accept', 'DELETE /accounts/join/:id'],
+  },
+  {
     why: "the team's workspaces, runners, members and labels (§7.3), without what runs in them",
     routes: [
       'GET /account/members',
