@@ -334,8 +334,11 @@ Letting member A's agent run on member B's laptop gives A's agent B's home direc
   own logins on it are signed out (§6.2). A member's personal Cloud Machine is a separate machine in their personal
   account and is not changed by joining a team. In detail (`managed-runners/team-machines.ts`):
   - **How many.** As many as the team has seats (§8.1): `Account.seats` or, while nobody has set it, the members who take
-    one. A member asks for theirs (`POST /managed-runner/ensure`), as a person does in their own account. None is made
-    because somebody joined, and a viewer has none. One whose member left still counts, so once every seat has its machine
+    one. The first is made without anybody asking (owner's decision, 2027-01-01): when the team is made, for the owner who
+    made it, and by the pass that gives signed-in people theirs (every 5 minutes) for a team that never had one, for the
+    owner longest in it. One that was deleted is not made again, and a team whose plan has not started gets its first
+    once it has. Every other member asks for theirs (`POST /managed-runner/ensure`). None is made because somebody
+    joined, and a viewer has none. One whose member left still counts, so once every seat has its machine
     the next member is refused (409 `MANAGED_RUNNER_SEATS_TAKEN`) and told that an ADMIN can assign one to them. Taking
     seats away removes no machine.
   - **Whose it is.** One member's or nobody's, and a member has at most one in a team. An ADMIN changes it at
@@ -580,7 +583,9 @@ Standalone badge counts use Mine in a team. A personal account keeps its ordinar
   It is the team's `team.*` rows of `activity`, each written in the transaction of the change it records
   (`accounts/team-audit.ts`): also invitations, handovers of responsibility, and work moved into and out of the team.
   An OWNER or ADMIN reads it, newest first and a page at a time, at `GET /account/audit-log` and in Settings → Team →
-  Audit log on web; a MEMBER or VIEWER is refused. A change an agent made carries the person who allowed it. What a
+  Audit log on web; a MEMBER or VIEWER is refused. With `ORBIT_BILLING_ENABLED` on, only an OWNER reads an
+  amount of money in it: an ADMIN reads the same entry without one ("changed the spend cap").
+  A change an agent made carries the person who allowed it. What a
   runner does with its own token and nobody asked for (removing itself with `orbit unregister`, a call from no session)
   carries the member who registered it, or whose own runner it is, and says that the runner did it. A runner registered
   before the log is its team's first owner's to answer for. Signing an engine's account in or out on a runner is a change
@@ -614,11 +619,17 @@ Account.seats  Int                    TEAM only: the seats paid for
   can see who used what, and can set an optional cap per member, like `ProviderPoolPerson` caps today.
   On the web that is the page Usage in the team's part of Settings (board 13 of `docs/mocks/team-accounts`), read from
   `GET /account/usage?month=YYYY-MM` (a month in UTC). It shows the shared allowances and each member's amounts, and no
-  title of any work. Core-hours of an earlier month are shown against today's allowance, since none is stored.
-- **Past the limit** is the same rule as a personal account: new cloud runs wait, files stay readable. The spend
+  title of any work. Core-hours of an earlier month are shown against today's allowance, since none is stored. With
+  `ORBIT_BILLING_ENABLED` on, a month's core-hours are shown against no allowance: theirs is a billing period's, which the
+  page Billing shows.
+- **Past the limit** is the same rule as a personal account: new cloud runs wait, running sandboxes and hosted services
+  stop after a warning ([account-balance-design.md](account-balance-design.md) §5), Drive files stay readable. The spend
   cap that turns overage on is the account's, and only an OWNER sets it.
 - **A self-hosted server has no billing.** Its administrator sets a team's seats and quotas, as they set a
   person's Drive quota today.
+- **With `ORBIT_BILLING_ENABLED` on**, seats and the spend cap come from the period of a plan that an administrator
+  started, not from `Account.seats`, and an OWNER sets neither. A team without a current period has none of these
+  allowances ([account-balance-design.md](account-balance-design.md) §3 and §9, step 1).
 
 `user.driveQuotaBytes` and `driveQuotaUnlimited` move to `account` in phase 2. Their meaning does not change.
 

@@ -919,6 +919,10 @@ export const NEVER_PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // a request. Elsewhere `accountId` carries the provider pools' account ids, which payloads send as they are, so the
   // name is never translated, as it was not before.
   'accountId',
+  // `billing_period.billing_account_id` (2500): the billing record a period belongs to. No request and no answer carries it.
+  'billingAccountId',
+  // `billing_entry.period_id` (2501): the billing period a charge is for. The same.
+  'periodId',
   // An open-item handover records the coordinator session that made the decision.  It is
   // provenance for the audit trail, not a caller-addressable session reference.
   'handedOverBySessionId',

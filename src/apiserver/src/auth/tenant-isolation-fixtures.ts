@@ -105,6 +105,7 @@ export async function takeSingletonSweeps(sql: Client, db: PrismaClient): Promis
 /**
  * A census server's environment with Orbit Cloud's sandboxes, services and browsers on, which there is no cluster for: the guards
  * that answer 404 while a switch is off let every request through, and what would change a sandbox or service is refused 409.
+ * The guard of an account's plan lets its requests through too; nothing else reads billing as on.
  */
 export function switchedOn(dir: string): { NODE_OPTIONS: string } {
   const preload = path.join(dir, 'switches-on.cjs');
@@ -112,6 +113,7 @@ export function switchedOn(dir: string): { NODE_OPTIONS: string } {
 const built = ${JSON.stringify(path.resolve(__dirname, '..', 'managed-runners'))};
 const { ConflictException } = require(${JSON.stringify(require.resolve('@nestjs/common'))});
 require(built + '/browser-state.js').ManagedRunnerBrowserEnabledGuard.prototype.canActivate = () => true;
+require(${JSON.stringify(path.resolve(__dirname, '..', 'accounts', 'billing-switch.js'))}).BillingEnabledGuard.prototype.canActivate = () => true;
 const { SandboxControl } = require(built + '/sandbox-control.js');
 const { ServiceControl } = require(built + '/service-control.js');
 const refuse = async () => { throw new ConflictException('the census runs no sandbox'); };

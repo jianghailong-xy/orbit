@@ -27,6 +27,8 @@ import {
 import { heldBetaVersion } from './managed-runner-beta';
 import { compareRunnerReleaseVersions, isRunnerReleaseVersion } from '../runner-api/runner-release';
 import { generateToken, sha256 } from '../common/crypto.util';
+import { planEndedFor } from '../accounts/allowances';
+import { billingEnabled, billingLimitsEnforced } from '../accounts/billing-switch';
 import { heldFilter } from '../common/session-release';
 import { turnStateFilter } from '../sessions/session-turn-state';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
@@ -37,7 +39,9 @@ import {
   enabledAccountsOnly,
   managedRunnerAccountDisabledReason,
   managedRunnerNotEligibleReason,
+  managedRunnerPlanNotStartedReason,
   ownerAccountDisabled,
+  ownerPlanNotStarted,
   type ManagedRunnerEligibility,
 } from './managed-runner-eligibility';
 import { MANAGED_RUNNER_GATE, managedRunnerDisabledError, type ManagedRunnerGate } from './managed-runner-gate';
@@ -67,7 +71,7 @@ import type { ManagedRunnerVolumeSwitchDto } from './dto';
 import { RUNNER_BEATS, runnerLastBeatAt } from '../runners/runner-presence';
 import { recordForTeam } from '../accounts/team-audit';
 import { hiddenWork, viewerOf } from '../auth/work-visibility';
-import { noMachineReason, takeSeat, teamMachineName, theirMachine } from './team-machines';
+import { noMachineReason, takeSeat, type TeamFirstMachine, teamMachineName, teamsWithoutMachine, theirMachine } from './team-machines';
 
 export const MANAGED_RUNNER_NOT_FOUND = 'MANAGED_RUNNER_NOT_FOUND';
 
@@ -94,14 +98,14 @@ type AvailableRuntime = Extract<ManagedRunnerRuntime, { available: true }>;
  * runtime, client or timer exists.
  *
  * Whether an account is given a mapping at all is ManagedRunnerEligibility's decision, asked by every
- * way one is created: a sign-in, the signed-in pass and an explicit ensure.
+ * way one is created: a sign-in, a team being made, the signed-in pass and an explicit ensure.
  *
  * An account an administrator disabled (`User.disabledAt`) is refused every write here, 403
  * ACCOUNT_DISABLED, after the switch and before anything is read of its mapping or written: no
  * mapping is created, retried, woken or put to sleep for it. The manager puts what it has to sleep.
  */
 @Injectable()
-export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, ManagedRunnerSignIn {
+export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, ManagedRunnerSignIn, TeamFirstMachine {
   private readonly log = new Logger('ManagedRunners');
   /** The rule provided under the token, or EVERY_ACCOUNT, asked only about an account that is not disabled. */
   private readonly eligibility: ManagedRunnerEligibility;
@@ -120,7 +124,10 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
   onModuleInit(): void {
     if (!this.gate.enabled || !this.runtime?.available) return;
     this.runtime.worker.start();
-    this.signedInPass = new SignedInPassTimer(() => this.provisionSignedIn(), SIGNED_IN_PASS_SECONDS * 1000, this.log);
+    this.signedInPass = new SignedInPassTimer(async () => {
+      await this.provisionSignedIn();
+      await this.provisionTeams();
+    }, SIGNED_IN_PASS_SECONDS * 1000, this.log);
     this.signedInPass.start();
   }
 
@@ -141,6 +148,9 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
     const available = !!this.runtime?.available;
     // Off, management is frozen and nothing more is read than the mapping and its runner.
     const ownerDisabled = this.gate.enabled ? await ownerAccountDisabled(this.prisma, ownerId) : false;
+    const ownerUnstarted = mapping && this.gate.enabled && !ownerDisabled && billingEnabled() && billingLimitsEnforced()
+      ? await ownerPlanNotStarted(this.prisma, ownerId)
+      : false;
     const standardSize = mapping && this.runtime?.available ? this.managerOf(this.runtime, mapping).backend.standardSize?.() : undefined;
     // Counted only while a resize waits for them: the sentence names what holds its drain.
     const resizeHold = mapping && standardSize && this.runtime?.available && mapping.managementState === 'READY' && pendingResize(standardSize, mapping)
@@ -154,6 +164,8 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
       eligible: offered ? await this.eligibility.eligible(ownerId) : true,
       noMachineReason: offered ? await noMachineReason(this.prisma, ownerId, actorId) : null,
       ownerDisabled,
+      ownerPlanNotStarted: ownerUnstarted,
+      ownerPlanEnded: ownerUnstarted && await planEndedFor(this.prisma, ownerId, 'PLAN_NOT_STARTED'),
       mapping,
       runner,
       // What a first session would wait for the runner on, until READY records what it starts on: the
@@ -171,7 +183,7 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
       resizeHold,
     });
     // A previous image can have a target release label without the commit needed for an update offer.
-    const versionOnly = !ownerDisabled && mapping?.managementState === 'READY' && !mapping.currentImageSha
+    const versionOnly = !ownerDisabled && !ownerUnstarted && mapping?.managementState === 'READY' && !mapping.currentImageSha
       && mapping.currentImageVersion !== runner?.version ? mapping.currentImageVersion : undefined;
     const latest = await heldBetaVersion(this.prisma, ownerId, status.update?.current.version ?? versionOnly);
     if (latest) {
@@ -181,7 +193,7 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
     // Where a stable release is pinned (runner.stableImage), an account without Beta updates is measured against it, so
     // `update` above offers only the stable image. The newer beta it does not take is said when there is no such update
     // to offer, since a held card stands in place of Update Now.
-    const ahead = !latest && !status.update && !ownerDisabled && mapping?.managementState === 'READY' ? this.betaBesideStable(runner?.version) : undefined;
+    const ahead = !latest && !status.update && !ownerDisabled && !ownerUnstarted && mapping?.managementState === 'READY' ? this.betaBesideStable(runner?.version) : undefined;
     const held = ahead ? await heldBetaVersion(this.prisma, ownerId, ahead) : undefined;
     if (held) status.betaHeld = { latest: held };
     return status;
@@ -258,6 +270,52 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
     }
   }
 
+  /** A team was made (TeamFirstMachine). What could not be recorded here, the next pass over the teams records. */
+  async teamMade(accountId: string, ownerId: string): Promise<void> {
+    const runtime = this.runtime;
+    if (!this.gate.enabled || !runtime?.available) return;
+    try {
+      if (await this.giveFirstMachine(accountId, ownerId, `team-made:${randomUUID()}`, runtime)) runtime.worker.kick();
+    } catch (error) {
+      this.log.warn(`managed runner intent not recorded for new team ${accountId}; the next pass tries again: ${(error as Error).message}`);
+    }
+  }
+
+  /**
+   * The pass over the teams, after the signed-in one: every team that never had a Cloud Machine gets its first, assigned to
+   * an owner (team-machines.ts `teamsWithoutMachine`), those made before this was so included. A team with no seat for one,
+   * as while its plan has not started, is asked about again on the next pass. Answers how many it made.
+   */
+  async provisionTeams(): Promise<number> {
+    const runtime = this.runtime;
+    if (!this.gate.enabled || !runtime?.available) return 0;
+    let created = 0;
+    try {
+      for (let after: string | null = null; ;) {
+        const teams = await teamsWithoutMachine(this.prisma, after, SIGNED_IN_PAGE);
+        for (const { accountId, ownerId } of teams) {
+          try {
+            if (await this.giveFirstMachine(accountId, ownerId, `team:${randomUUID()}`, runtime)) created += 1;
+          } catch (error) {
+            if (error instanceof ServiceUnavailableException) return created;
+            this.log.warn(`managed runner intent not recorded for team ${accountId}; the next pass tries again: ${(error as Error).message}`);
+          }
+        }
+        if (teams.length < SIGNED_IN_PAGE) return created;
+        after = teams[teams.length - 1].accountId;
+      }
+    } finally {
+      if (created > 0) runtime.worker.kick();
+    }
+  }
+
+  /** Whether a team's first machine was recorded, or false when it is not to have one now. */
+  private async giveFirstMachine(accountId: string, ownerId: string, key: string, runtime: AvailableRuntime): Promise<boolean> {
+    if (!(await this.eligibility.eligible(accountId)) || await noMachineReason(this.prisma, accountId, ownerId)) return false;
+    await this.createMapping(accountId, key, runtime, ownerId);
+    return true;
+  }
+
   /**
    * Record RUNNING intent: the caller's one mapping, with its runner row,
    * created together if it does not exist yet. Idempotent per caller — a repeated or concurrent
@@ -267,8 +325,9 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
   async ensure(ownerId: string, idempotencyKey: string, actorId = ownerId): Promise<ManagedRunnerStatus> {
     const runtime = this.operable();
     await this.refuseDisabledOwner(ownerId);
-    const mapping = (await this.prisma.managedRunner.findFirst({ where: theirMachine(ownerId, actorId) }))
-      ?? (await this.createEligibleMapping(ownerId, idempotencyKey, runtime, actorId));
+    const existing = await this.prisma.managedRunner.findFirst({ where: theirMachine(ownerId, actorId) });
+    if (existing) await this.refuseUnstartedTeamPlan(ownerId);
+    const mapping = existing ?? (await this.createEligibleMapping(ownerId, idempotencyKey, runtime, actorId));
     if (mapping.desiredState === 'DELETED' || mapping.managementState === 'DELETING' || mapping.managementState === 'DELETED') {
       throw new ConflictException({
         code: MANAGED_RUNNER_TRANSITION_REFUSED,
@@ -287,6 +346,7 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
   async retry(ownerId: string, idempotencyKey: string, revision: number | undefined, actorId = ownerId): Promise<ManagedRunnerStatus> {
     const runtime = this.operable();
     await this.refuseDisabledOwner(ownerId);
+    await this.refuseUnstartedTeamPlan(ownerId);
     if (revision === undefined) {
       throw new BadRequestException({ code: 'MANAGED_RUNNER_REVISION_REQUIRED', message: 'A retry names the revision it was read at.' });
     }
@@ -331,6 +391,7 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
   async wake(ownerId: string, idempotencyKey: string, actorId = ownerId): Promise<ManagedRunnerStatus> {
     const runtime = this.operable();
     await this.refuseDisabledOwner(ownerId);
+    await this.refuseUnstartedTeamPlan(ownerId);
     const mapping = await this.owned(ownerId, actorId);
     if (mapping.lastRequestKey === idempotencyKey) return this.status(ownerId, actorId);
     if (!['REQUESTED', 'WAITING_CAPACITY', 'PROVISIONING', 'STARTING', 'READY', 'DRAINING', 'SLEEPING'].includes(mapping.managementState)) {
@@ -357,6 +418,7 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
   async sleep(ownerId: string, idempotencyKey: string, revision: number | undefined, actorId = ownerId): Promise<ManagedRunnerStatus> {
     const runtime = this.operable();
     await this.refuseDisabledOwner(ownerId);
+    await this.refuseUnstartedTeamPlan(ownerId);
     if (revision === undefined) {
       throw new BadRequestException({ code: 'MANAGED_RUNNER_REVISION_REQUIRED', message: 'A sleep names the revision it was read at.' });
     }
@@ -417,6 +479,7 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
   async updateNow(ownerId: string, interruptTurns = false, actorId = ownerId): Promise<ManagedRunnerStatus> {
     const runtime = this.operable();
     await this.refuseDisabledOwner(ownerId);
+    await this.refuseUnstartedTeamPlan(ownerId);
     const mapping = await this.owned(ownerId, actorId);
     if (ownerUpdatePending(mapping)) {
       const status = await this.status(ownerId, actorId);
@@ -584,6 +647,7 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
   async refuseUnsupported(ownerId: string, action: 'delete', actorId = ownerId): Promise<never> {
     this.operable();
     await this.refuseDisabledOwner(ownerId);
+    await this.refuseUnstartedTeamPlan(ownerId);
     await this.owned(ownerId, actorId);
     throw new ConflictException({
       code: MANAGED_RUNNER_TRANSITION_REFUSED,
@@ -610,6 +674,12 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
    */
   private async refuseDisabledOwner(ownerId: string): Promise<void> {
     if (await ownerAccountDisabled(this.prisma, ownerId)) throw new ForbiddenException(managedRunnerAccountDisabledReason());
+  }
+
+  private async refuseUnstartedTeamPlan(ownerId: string): Promise<void> {
+    if (billingEnabled() && billingLimitsEnforced() && await ownerPlanNotStarted(this.prisma, ownerId)) {
+      throw new ForbiddenException(managedRunnerPlanNotStartedReason(await planEndedFor(this.prisma, ownerId, 'PLAN_NOT_STARTED')));
+    }
   }
 
   /** The caller's own mapping; another account's, or another member's, is as absent as none. */

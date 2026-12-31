@@ -45,6 +45,7 @@ import {
 } from '../lib/projectStart';
 import { projectPromotionQuery } from '../lib/queries';
 import { cardAgo } from '../lib/cardAgo';
+import { useMayWork } from '../lib/accounts';
 import { useLocale } from '../lib/locale';
 import { MainBranchSelect } from './MainBranchSelect';
 import { START_MAX_CONCURRENT_TASKS } from './StartProjectCard';
@@ -339,6 +340,7 @@ export function ProjectRunSettings({
   });
 
   const paused = Boolean(project.pausedAt);
+  const mayWork = useMayWork();
   const head = (
     <header className="project-open-items-head">
       <span className="project-open-items-title">{t('projects.startHowItRuns')}</span>
@@ -784,14 +786,14 @@ export function ProjectRunSettings({
         >
           {t('common.save')}
         </Button>
-        <Button
+        {(!paused || mayWork) && <Button
           size="small"
           className="project-run-pause"
           loading={move.isPending}
           onClick={() => move.mutate(paused ? 'resume' : 'pause')}
         >
           {paused ? t('projects.startRunResume') : t('projects.startRunPause')}
-        </Button>
+        </Button>}
       </div>
       <div className="project-integration-setting-hint project-run-pause-hint">
         {paused && project.pausedAt

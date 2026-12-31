@@ -1,5 +1,7 @@
 package io.orbitd.android.core.teams
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.auth.AccountKey
 import io.orbitd.android.core.auth.OrbitApi
 import io.orbitd.android.core.auth.SessionHandle
@@ -258,8 +260,9 @@ class TeamAccountsTest {
         fun refused(code: String) = ApiError.parse(409, """{"code":"$code","message":"m"}""".encodeToByteArray())
         assertEquals("A team needs an owner. Make somebody else an owner first.", TeamAccounts.refusal(refused("TEAM_LAST_OWNER")))
         assertNull(TeamAccounts.refusal(refused("SOMETHING_ELSE")))
-        assertEquals("This invitation has expired", TeamAccounts.InviteCopy.refusal(refused("TEAM_INVITE_EXPIRED"))?.first)
-        assertNull(TeamAccounts.InviteCopy.refusal(IllegalStateException()))
+        val en = OrbitL10n(UiLanguage.EN)
+        assertEquals("This invitation has expired", TeamAccounts.InviteCopy.refusal(refused("TEAM_INVITE_EXPIRED"), en)?.first)
+        assertNull(TeamAccounts.InviteCopy.refusal(IllegalStateException(), en))
     }
 
     @Test fun theTeamRoutes() = runTest {

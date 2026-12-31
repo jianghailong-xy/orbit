@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import io.orbitd.android.composer.MachineSetup
 import io.orbitd.android.composer.ManagedRunner
 import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.core.protocol.User
@@ -19,6 +20,7 @@ import io.orbitd.android.teams.LocalAccounts
 import java.time.ZoneOffset
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.*
@@ -142,6 +144,60 @@ class TeamMachinesTest {
         assertEquals(0, tagged("managed-runner-notice"))
     }
 
+    /** The first read of its status fails, and the page asks again by itself. */
+    @Test fun aFailedReadOfItsStatusIsMadeAgainWhileThePageIsOpen() {
+        cloud(mine)
+        status("READY", runnerId = ManagementFixture.RUNNER)
+        fixture.managedFailures = 1
+        runner(AccountRole.MEMBER)
+        compose.waitUntil(60_000) { count("Ready", substring = true) > 0 }
+        assertTrue(fixture.calls.count { it == "GET managed-runner" } > 1)
+        assertEquals("the head says it is ready, and no box says it again", 0, tagged("managed-runner-notice"))
+    }
+
+    @Test fun everyCloudMachineInTheListHasTheCloudAndTheWholeOfItsMembersName() {
+        cloud("null")
+        fixture.secondRunner = true
+        fixture.runnerTwoExtra = ""","managed":true,"assignedTo":$meis"""
+        machines(AccountRole.MEMBER)
+        assertEquals(2, tagged("managed-runner-icon"))
+    }
+
+    @Test fun aCloudMachinesVersionHasItsNoteOnALineOfItsOwn() {
+        cloud(meis)
+        runner(AccountRole.MEMBER)
+        shown("Version", "0.1.200", "Orbit moves it to each new build.")
+    }
+
+    // Max Concurrent and the first workspace, an admin's.
+
+    private fun maxConcurrentEdits() = compose.onAllNodesWithContentDescription("Edit Max Concurrent").fetchSemanticsNodes().size
+
+    private fun admins(role: AccountRole?) {
+        runner(role)
+        compose.onNodeWithContentDescription("Edit Max Concurrent").performScrollTo().performClick()
+        await("Save")
+        compose.onNodeWithText("Save").assertIsEnabled()
+    }
+    @Test fun anOwnerEditsMaxConcurrent() = admins(AccountRole.OWNER)
+    @Test fun anAdminEditsMaxConcurrent() = admins(AccountRole.ADMIN)
+    @Test fun aPersonalAccountEditsMaxConcurrent() = admins(null)
+
+    /** A machine with no workspace of its own on it. */
+    private fun bare(role: AccountRole?) { fixture.workspaceExtra = ""","runnerId":"${ManagementFixture.RUNNER_TWO}""""; runner(role) }
+
+    @Test fun aMemberIsNotToldToStartASessionTheyHaveNoButtonFor() {
+        bare(AccountRole.MEMBER)
+        await("No workspaces yet")
+        assertEquals(0, count("Start a session", substring = true))
+    }
+
+    @Test fun anAdminIsToldToStartASessionAndHasTheButton() {
+        bare(AccountRole.ADMIN)
+        compose.waitUntil(60_000) { count("Start a session and pick the folder", substring = true) > 0 }
+        shown("Start a session")
+    }
+
     // Assigning it.
 
     @Test fun anAdminAssignsItToAMember() {
@@ -231,10 +287,8 @@ class TeamMachinesTest {
         shown("Your sign-ins here are used only for sessions you ask for.")
         absent("Assigned to", "Members' sign-ins", RunnerCopy.ROTATE_TOKEN, RunnerCopy.REMOVE, RunnerCopy.UPDATE_ENGINES_NOW)
         assertEquals("the page is not closed to a member", 0, tagged("team-admin-only"))
-        compose.onNodeWithContentDescription("Edit Max Concurrent").performScrollTo().performClick()
-        compose.waitForIdle()
-        assertEquals("capacity is an admin's", 0, compose.onAllNodesWithContentDescription("More concurrent sessions").fetchSemanticsNodes().size)
-        absent("Save")
+        shown("Max Concurrent")
+        assertEquals("capacity is an admin's", 0, maxConcurrentEdits())
         compose.onNodeWithTag("engine-row:claude").performScrollTo().performClick()
         assertEquals("engine:claude", opened.single().recordId)
     }
@@ -419,7 +473,7 @@ class TeamMachinesTest {
         assertEquals("Assigned to Mei", TeamMachines.listLine(machine("assignedTo" to person)))
         assertFalse(TeamMachines.isAnothers(machine("assignedTo" to null), null))
         assertTrue(TeamMachines.isAnothers(machine("assignedTo" to person), null))
-        assertFalse(TeamMachines.isAnothers(machine("assignedTo" to person), "r1"))
+        assertFalse(TeamMachines.isAnothers(machine("assignedTo" to person), "u2"))
     }
 
     @Test fun aTeamsMachineKeepsItsNameWhereAPersonsIsOrbitCloud() {
@@ -429,14 +483,25 @@ class TeamMachinesTest {
         assertEquals("Cloud Machine 3", settingsWorkspaceMachineLabel(workspace, listOf(JsonObject(named + ("assignedTo" to person))), null))
     }
 
+    private fun online(id: String, vararg fields: Pair<String, JsonObject?>) = JsonObject(machine(*fields) + mapOf("id" to JsonPrimitive(id),
+        "online" to JsonPrimitive(true), "lastHeartbeatAt" to JsonPrimitive(java.time.Instant.now().toString())))
+
     @Test fun nothingIsSetUpOrStartedOnAnotherMembersMachine() {
-        val online = JsonObject(machine("assignedTo" to person) + ("online" to kotlinx.serialization.json.JsonPrimitive(true)) +
-            ("lastHeartbeatAt" to kotlinx.serialization.json.JsonPrimitive(java.time.Instant.now().toString())))
-        assertEquals(emptyList<Any>(), io.orbitd.android.composer.MachineSetup.machinesToSetUp(listOf(online), emptyList()))
-        assertNull(io.orbitd.android.composer.MachineSetup.firstOnlineRunnerId(listOf(online)))
-        assertEquals("Assigned to Mei", io.orbitd.android.composer.MachineSetup.newWorkspaceMachines(listOf(online), emptyList()).single().whose)
-        val own = ManagedRunner.status(kotlinx.serialization.json.Json.parseToJsonElement(fixture.managed("READY", "r1", usable = true)))
-        assertEquals("r1", io.orbitd.android.composer.MachineSetup.firstOnlineRunnerId(listOf(online), managedStatus = own))
+        val meis = online("r1", "assignedTo" to person)
+        assertEquals(emptyList<Any>(), MachineSetup.machinesToSetUp(listOf(meis), emptyList(), readerId = "u1"))
+        assertNull(MachineSetup.firstOnlineRunnerId(listOf(meis), readerId = "u1"))
+        assertEquals("Assigned to Mei", MachineSetup.newWorkspaceMachines(listOf(meis), emptyList()).single().whose)
+        assertEquals("r1", MachineSetup.firstOnlineRunnerId(listOf(meis), readerId = "u2"))
+    }
+
+    /** No status is passed: the reader's own machine is known by the person it is assigned to, before its status has been read. */
+    @Test fun aNewSessionStartsOnTheReadersOwnMachineAndNotOnNobodys() {
+        val nobodys = online("r0", "assignedTo" to null)
+        val own = online("r1", "assignedTo" to person)
+        assertEquals("r1", MachineSetup.firstOnlineRunnerId(listOf(nobodys, own), readerId = "u2"))
+        assertEquals("nobody's, where there is no other", "r0", MachineSetup.firstOnlineRunnerId(listOf(nobodys), readerId = "u2"))
+        val build = JsonObject(online("r2") - "managed")
+        assertEquals("the list's order otherwise", "r2", MachineSetup.firstOnlineRunnerId(listOf(nobodys, build, own), readerId = "u2"))
     }
 
     @Test fun aSignInsDayIsTheReaders() = assertEquals("Codex · Since Dec 9, 2026", TeamMachines.signInLine(buildJsonObject {

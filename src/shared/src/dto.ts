@@ -6193,7 +6193,11 @@ export type SandboxStopReason =
   /** A wake the cluster had no room for (SANDBOX_NO_CAPACITY): stopped again, its storage kept. */
   | 'NO_CAPACITY'
   /** The account's owner turned sandboxes off in Settings (the preference `sandboxesEnabled`). */
-  | 'TURNED_OFF_IN_SETTINGS';
+  | 'TURNED_OFF_IN_SETTINGS'
+  /** The account ran out of core-hours (or overage balance / spend cap) while the sandbox was running. */
+  | 'PLAN_LIMIT'
+  /** The team's paid period ended, or billing was turned on before a plan started. */
+  | 'PLAN_NOT_STARTED';
 
 /** Why a sandbox's storage was deleted (§6). */
 export type SandboxPurgeReason =
@@ -6236,7 +6240,7 @@ export const SANDBOX_PREVIEW_FILES_STEPS = [
 ] as const;
 export type SandboxPreviewFilesStep = (typeof SANDBOX_PREVIEW_FILES_STEPS)[number];
 
-/** Why a running sandbox's preview does not have its session's files connected, shown before `failure` and accompanied
+/** Why a running sandbox's preview does not have its session's files connected, shown alone (`failure` is null then) and accompanied
  *  by Try again (also when `state === 'LIVE'`):
  *  - `RUNNER_NO_ANSWER`: three minutes passed in `WAITING` and the runner is not `WAITING_CAPACITY`
  *  - `RUNNER_NO_CAPACITY`: three minutes passed in `WAITING` while the runner is `WAITING_CAPACITY`
@@ -6271,14 +6275,15 @@ export interface SandboxPreviewView {
   command: string | null;
   /** The working directory in the sandbox for `command`; null uses `/work`. */
   cwd: string | null;
-  /** Why `command` failed to start on the sandbox's present run; null otherwise. */
+  /** Why `command` failed to start on the sandbox's present run; null otherwise, and while its files are not connected
+   *  (`filesStep`, `filesReason`), which is then all there is to say. */
   failure: string | null;
   /** Present on a stopped, wakeable preview that will reconnect its files and whose managed runner is asleep:
    *  Start again wakes that runner (`"Your managed runner is asleep. Start again wakes it."`). */
   runnerSleeping?: true;
   /** Present while the sandbox runs and the preview is in the first three minutes of waiting for its files. */
   filesStep?: SandboxPreviewFilesStep;
-  /** Present while the sandbox runs and the preview's files are not connected; shown before `failure`. */
+  /** Present while the sandbox runs and the preview's files are not connected; `failure` is null then. */
   filesReason?: SandboxPreviewFilesReason;
 }
 
@@ -6315,7 +6320,12 @@ export interface SandboxView {
   stoppedAt?: string | null;
   /** When it was asked for: the create call, or the latest wake call. Absent on apiservers from before it. */
   requestedAt?: string;
+  /** On a receipt that says QUEUED, and on every read of one with `hold`: why it waits. */
   message?: string;
+  /** While QUEUED and waiting for no room: which of its account's or member's allowances holds it. It has no position then. */
+  hold?: 'RUNNING' | 'CORE_HOURS' | 'BALANCE_EMPTY' | 'SPEND_CAP' | 'MEMBER_CAP' | 'PLAN_NOT_STARTED';
+  /** With `hold` or `stopReason` PLAN_NOT_STARTED, when the team had a plan before and it had ended. */
+  planEnded?: true;
   /** Exposed preview routes on this sandbox, present when previews are enabled on the server. */
   previews?: SandboxPreviewView[];
   /** Its session was deliberately ended, so its owner cannot start its preview again (409 SANDBOX_SESSION_ENDED) until
@@ -6371,6 +6381,8 @@ export interface SandboxEventView {
   detail: string | null;
   queueOutcome?: SandboxQueueOutcome | null;
   waitedMs?: number | null;
+  /** On a `STOPPED` line for PLAN_NOT_STARTED, when the team had a plan before and it had ended. */
+  planEnded?: true;
 }
 
 /** One sandbox's core-hours in a month, or over all its runs. */

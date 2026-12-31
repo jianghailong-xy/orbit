@@ -13,6 +13,7 @@ export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, re
   OWNER: [
     'DELETE /account',
     'GET /account/usage',
+    'GET /account/billing/entries',
     'PUT /account/seats',
     'PUT /account/spend-cap',
     'PUT /account/members/:userId/cap',
@@ -213,7 +214,6 @@ export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, re
     'POST /help/ask/:id/actions/:actionId/approve',
     'POST /help/ask/:id/actions/:actionId/dismiss',
     'POST /help/ask/:id/feedback/:feedbackId',
-    'POST /help/ask/:id/feedback/:feedbackId/updates/:updateId/read',
     'POST /help/ask/:id/feedback/:feedbackId/replies',
     'POST /help/ask/:id/replies/:replyId',
     'POST /integrations/feishu/connect-codes',
@@ -554,6 +554,12 @@ export const VIEWER_WRITES: ReadonlyArray<{ why: string; routes: readonly string
     ],
   },
   {
+    why: 'the updates on a report the person sent, read by them',
+    routes: [
+      'POST /help/ask/:id/feedback/:feedbackId/updates/:updateId/read',
+    ],
+  },
+  {
     why: 'a session guest is in one session as themselves, by its invitation, whichever account they act in',
     routes: [
       'POST /guest-sessions/:id/attachments',
@@ -596,6 +602,11 @@ export const VIEWER_WRITES: ReadonlyArray<{ why: string; routes: readonly string
       'PUT /admin/integrations/dingtalk',
       'DELETE /admin/users/:id/dingtalk',
       'PUT /admin/sign-in/google',
+      'POST /admin/accounts/:id/plan',
+      'DELETE /admin/accounts/:id/plan',
+      'PUT /admin/accounts/:id/spend-cap',
+      'POST /admin/accounts/:id/grants',
+      'POST /admin/accounts/:id/adjustments',
       'PATCH /admin/teams/:id/drive-quota',
       'PATCH /admin/teams/:id/seats',
       'POST /admin/users',

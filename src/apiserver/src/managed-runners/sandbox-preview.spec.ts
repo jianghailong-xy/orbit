@@ -5,7 +5,9 @@
  * the wake, the sweep and the webhook against a real database are sandbox-preview.pg.spec.ts.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
@@ -21,6 +23,7 @@ import {
   buildExposePolicy,
   previewHost,
   previewIsFailed,
+  previewStartArgv,
   previewView,
   type PreviewSandboxContext,
   sandboxOfExposePolicy,
@@ -310,10 +313,13 @@ test("previewView reports every step and failure reason in section 3's tables, i
   // 2. It got no free place in that time
   const noPlace = previewView(baseRoute, baseSandbox({ runsForSession: sessionOf('WAITING_CAPACITY', 'RUNNING') }), overdueAt);
   assert.equal(noPlace.filesReason, 'RUNNER_NO_CAPACITY');
-  // 3. The checkout is gone (shown ahead of app's own error)
+  // 3. The checkout is gone (the app's own error is only its files' absence, and is not shown)
   const failedAppRoute: ManagedSandboxRoute = { ...baseRoute, peerRunStartedAt: started, startFailure: 'Exited with code 1' };
   const checkoutGone = previewView(failedAppRoute, baseSandbox({ keptMountState: 'REFUSED', keptMountReason: 'CHECKOUT_GONE' }), started);
-  assert.deepEqual([checkoutGone.state, checkoutGone.filesReason, checkoutGone.failure], ['FAILED', 'CHECKOUT_GONE', 'Exited with code 1']);
+  assert.deepEqual([checkoutGone.state, checkoutGone.filesReason, checkoutGone.failure], ['FAILED', 'CHECKOUT_GONE', null]);
+  // Nor is it while the files are being connected again.
+  const reconnectingFailed = previewView(failedAppRoute, baseSandbox({ keptMountState: 'WAITING', keptMountSince: started }), started);
+  assert.deepEqual([reconnectingFailed.state, reconnectingFailed.filesStep !== undefined, reconnectingFailed.failure], ['FAILED', true, null]);
   // 4. Lost three times in ten minutes (also while live)
   const lostWhileLive = previewView(liveRoute, baseSandbox({ keptMountState: 'REFUSED', keptMountReason: 'LOST_TOO_OFTEN' }), started);
   assert.deepEqual([lostWhileLive.state, lostWhileLive.filesReason, lostWhileLive.failure], ['LIVE', 'LOST_TOO_OFTEN', null]);
@@ -329,4 +335,18 @@ test("previewView reports every step and failure reason in section 3's tables, i
   // 7. The app itself fails (files connected -> no filesReason, only failure)
   const appOnlyFail = previewView(failedAppRoute, baseSandbox({ keptMountState: 'CONNECTED', execs: [{ commandId: 'm1', sessionId: SESSION }] }), started);
   assert.deepEqual([appOnlyFail.state, appOnlyFail.filesReason, appOnlyFail.failure], ['FAILED', undefined, 'Exited with code 1']);
+});
+
+test('a start marks both of its streams before the app writes, and enters its directory after that', () => {
+  const cwd = realpathSync(mkdtempSync(path.join(tmpdir(), 'preview start ')));
+  const run = (command: string, dir: string) => {
+    const [exe, ...args] = previewStartArgv('preview-1-2-abc', command, dir);
+    const { status, stdout, stderr } = spawnSync(exe, args, { encoding: 'utf8', cwd: '/' });
+    return { status, out: stdout.split('\n').filter(Boolean), err: stderr.split('\n').filter(Boolean) };
+  };
+  const mark = 'orbit-preview-start preview-1-2-abc';
+  assert.deepEqual(run('pwd; echo "it\'s $((1 + 1))" >&2; exit 3', cwd), { status: 3, out: [mark, cwd], err: [mark, "it's 2"] });
+  const missing = run('echo never', `${cwd}/gone`);
+  assert.deepEqual([missing.status, missing.out, missing.err[0]], [126, [mark], mark]);
+  assert.match(missing.err[1], /gone/);
 });

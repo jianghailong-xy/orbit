@@ -246,6 +246,43 @@ docker network disconnect orbit_tunnel orbit-gateway
 docker network rm orbit_tunnel
 ```
 
+## Caching
+
+A cache in front of the gateway answers without asking it, and the gateway is where Orbit checks who may open a preview.
+So the listener itself says who may keep a copy, whatever Cloudflare is set to. It is the one place that sees every answer
+on a preview host: the edge never sees nginx's own refusals or Orbit's pages under `/.orbit/`.
+
+| Answer | `Cache-Control` a visitor gets |
+| --- | --- |
+| Owner-only, app sends none | `private, no-cache`: the browser asks again before it reuses the file. With an `Expires`, `private` and that `Expires`. |
+| Owner-only, app sends one | `private` and what it told the browser: `max-age`, `no-cache`, `must-revalidate`, `immutable`, `stale-while-revalidate`, `no-transform`. `public`, `s-maxage` and the rest are left out. With no lifetime left, `no-cache` is added. |
+| Owner-only, app sends `no-store` | `no-store` |
+| Public | The app's own headers, unchanged, or none |
+| The gateway's own refusals and errors, and everything under `/.orbit/` | `no-store` |
+
+Previews and hosted services share these rules. An owner-only answer also loses `CDN-Cache-Control`,
+`Cloudflare-CDN-Cache-Control` and `Surrogate-Control`: Cloudflare decides by them and ignores `Cache-Control` where one is
+present. The apiserver marks a public app with `X-Orbit-Preview-Public: 1`; without it the app is treated as owner-only.
+
+What Cloudflare documents (read on 2026-12-31):
+
+- It does not store an answer whose `Cache-Control` has `private`, `no-store`, `no-cache` or `max-age=0`; with none, it stores
+  200, 206 and 301 for 120 minutes, 302 and 303 for 20, and 404 and 410 for 3, by file extension
+  ([default cache behavior](https://developers.cloudflare.com/cache/concepts/default-cache-behavior/)).
+- `private` "must not be stored by a shared cache like Cloudflare"
+  ([Cache-Control](https://developers.cloudflare.com/cache/concepts/cache-control/)), and the three headers above come first
+  ([CDN-Cache-Control](https://developers.cloudflare.com/cache/concepts/cdn-cache-control/)).
+- **Browser Cache TTL** keeps `private`, but replaces a missing or shorter browser lifetime with its own
+  ([Browser Cache TTL](https://developers.cloudflare.com/cache/how-to/edge-browser-cache-ttl/)). At 4 hours, Vite's `no-cache`
+  files arrived as valid for 4 hours. No header from here is documented to prevent that: keep it at **Respect Existing
+  Headers**, or browsers show old files again.
+- A cache rule that ignores the origin's `Cache-Control` (Edge TTL, "Ignore cache-control header and use this TTL") would
+  store owner-only files whatever this listener says
+  ([cache rules](https://developers.cloudflare.com/cache/how-to/cache-rules/settings/#edge-ttl)). Never add one for the
+  preview domain.
+
+`scripts/runner-link/gateway-cache-check.py` reads all of this from real nginx, in a few seconds.
+
 ## Security & log hygiene
 
 - **`auth_request` + credential stripping:** Every non-`/.orbit/*` request calls `/api/preview/authorize` first. On `200`,

@@ -917,7 +917,7 @@ import {
   type PromptOptimizerTarget,
 } from './PromptOptimizer';
 import { useProjectIntegration } from '../lib/pollOwner';
-import { appUrl, inAccount, pagePath, roleAtLeast, useCurrentAccount, useSeveralAccounts } from '../lib/accounts';
+import { appUrl, inAccount, pagePath, roleAtLeast, useCurrentAccount, useMayWork, useSeveralAccounts } from '../lib/accounts';
 import { useListScope, type ListScope } from '../lib/listScope';
 import { waitsOnAnother, type Visibility } from '../lib/teamAccount';
 import { PageAccountChip } from './accounts/AccountMark';
@@ -2079,6 +2079,7 @@ function SessionProjectPausedRow({ line, pause, resuming, onResume }: {
   onResume: () => void;
 }) {
   const { t } = useLocale();
+  const mayWork = useMayWork();
   const copy = sessionProjectCopy(t);
   return (
     <div className="session-project-start is-paused">
@@ -2092,9 +2093,9 @@ function SessionProjectPausedRow({ line, pause, resuming, onResume }: {
           <div className="session-project-start-suggestion">{copy.pausedStill(0)}</div>
         ) : null}
       </div>
-      <button type="button" className="session-project-start-press is-primary" disabled={resuming} onClick={onResume}>
+      {mayWork && <button type="button" className="session-project-start-press is-primary" disabled={resuming} onClick={onResume}>
         {copy.resume}
-      </button>
+      </button>}
     </div>
   );
 }
@@ -2600,7 +2601,7 @@ const ProjectEntryRow = memo(function ProjectEntryRow({
   const { t } = useLocale();
   const copy = sessionProjectCopy(t);
   const coordinator = s.coordinator;
-  const stateAction = projectStateAction(s, view);
+  const stateAction = projectStateAction(s, view, useMayWork());
   const runStateAction = (): void => {
     if (stateAction) actions.current.projectState(s, stateAction);
   };

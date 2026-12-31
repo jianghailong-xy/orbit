@@ -85,6 +85,24 @@ class AccountSandboxesTest {
         assertEquals("10 GB disk", AccountSandboxes.accountDiskLine(cancelled))
         assertEquals("Failed: the unpack Pod ended (exit 1, Error). The sandbox's disk is 10 GiB", AccountSandboxes.failureLine(failed))
         assertEquals("Stopped: its time ran out", AccountSandboxes.stateLine(stopped))
+        assertEquals("Stopped: no core-hours left", AccountSandboxes.stateLine(stopped.copy(stopReason = "PLAN_LIMIT")))
+        assertEquals(
+            "Stopped: the plan has not started · Files deleted",
+            AccountSandboxes.stateLine(stopped.copy(kind = "WINDOWS", state = "PURGED", stopReason = "PLAN_NOT_STARTED")),
+        )
+        assertEquals(
+            "Stopped: no core-hours left · Device discarded",
+            AccountSandboxes.stateLine(stopped.copy(kind = "ANDROID", state = "PURGED", stopReason = "PLAN_LIMIT")),
+        )
+        assertEquals("Stopped: SOMETHING_NEW", AccountSandboxes.stateLine(stopped.copy(stopReason = "SOMETHING_NEW")))
+        assertEquals(
+            "Stopped: no core-hours left",
+            AccountSandboxes.historyLine(SandboxEvent(id = "e-pl", kind = "STOPPED", at = "2026-12-04T00:00:00Z", stopReason = "PLAN_LIMIT")),
+        )
+        assertEquals(
+            "Stopped: the plan has not started",
+            AccountSandboxes.historyLine(SandboxEvent(id = "e-pns", kind = "STOPPED", at = "2026-12-04T00:00:00Z", stopReason = "PLAN_NOT_STARTED")),
+        )
         assertEquals("10 GB disk", AccountSandboxes.accountDiskLine(purged))
         assertEquals(
             "Deleted on Nov 14, 2026: 30 days after its last stop",

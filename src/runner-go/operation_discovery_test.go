@@ -109,6 +109,9 @@ func TestGradedViewsAnswerForExactlyWhatTheFullDocumentOffers(t *testing.T) {
 				if strings.TrimSpace(group.Reason) == "" {
 					t.Errorf("withheld %v with no reason", group.IDs)
 				}
+				if strings.HasPrefix(group.Reason, "orbit ") {
+					t.Errorf("withheld %v for a reason about one command, so no other shares its group: %s", group.IDs, group.Reason)
+				}
 				for _, id := range group.IDs {
 					withheld[id] = group.Reason
 				}

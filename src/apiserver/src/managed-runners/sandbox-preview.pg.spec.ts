@@ -481,7 +481,7 @@ test('sandbox preview routes', { skip: !URL, concurrency: 1, timeout: 900_000 },
     const svc1 = w.forwarderOf(sandboxRunPodName(id)).service;
     assert.ok(svc1);
     assert.equal(svc1.port, 3000);
-    assert.equal(svc1.cwd, '/work/app');
+    assert.deepEqual([svc1.cwd, svc1.command.at(-2)], ['/', '/work/app'], 'the start script enters the directory');
     assert.deepEqual(svc1.env, POSTGRES.env);
     assert.equal(svc1.command.at(-1), CMD_A);
 
@@ -509,7 +509,7 @@ test('sandbox preview routes', { skip: !URL, concurrency: 1, timeout: 900_000 },
     assert.ok(svc2);
     assert.notEqual(svc2.release, svc1.release, 'reconfigured with a fresh release');
     assert.equal(svc2.cwd, '/');
-    assert.match(svc2.command[2], /^mkdir -p \/work && cd \/work \|\| exit;/);
+    assert.match(svc2.command[2], /; mkdir -p \/work && cd \/work \|\| exit;/);
     assert.equal(svc2.command.at(-1), CMD_B);
 
     // Stop then wake restarts the saved command on the new run Pod and serves the same URL.
@@ -1239,7 +1239,7 @@ test('sandbox preview routes', { skip: !URL, concurrency: 1, timeout: 900_000 },
     assert.equal(w.forwarderOf(pod).serviceStarts, 1, 'unstarted app tried starting as soon as runner refused');
     const [refusedView] = await viewOf(w, id);
     assert.deepEqual([refusedView.state, refusedView.filesReason], ['FAILED', 'CHECKOUT_GONE']);
-    assert.ok(refusedView.failure, 'both filesReason and app failure are reported');
+    assert.equal(refusedView.failure, null, 'only the files are named, not what the app said without them');
     w.supervisors.delete(pod);
 
     // 8. Try again: two presses when files are not connected answer at once, share one wait, and give one start.
@@ -1314,5 +1314,144 @@ test('sandbox preview routes', { skip: !URL, concurrency: 1, timeout: 900_000 },
     assert.equal((await w.row(id)).keptMountState, 'WAITING', 'wish stays on the row');
     assert.equal(w.forwarderOf(pod).serviceStarts, 1, 'without the capability, start runs immediately on wake');
     assert.deepEqual([(await viewOf(w, id))[0].state, (await viewOf(w, id))[0].filesReason], ['LIVE', 'ASK_AGENT']);
+  });
+
+  await t.test('(16) a slow start goes on while its app is up, for up to 180 s, with one claim and one process', async (t16) => {
+    // The start's limits are read from `Date.now()`; the claim's from the world's clock. Each is moved by hand.
+    const realNow = Date.now;
+    let ahead = 0;
+    Date.now = () => realNow() + ahead;
+    t16.after(() => {
+      Date.now = realNow;
+    });
+    /** `ahead` moves on by `steps[n]` seconds at status poll `n`; `then` runs at the poll after the last one. */
+    const slowly = (w: SandboxWorld, pod: string, steps: Record<number, number>, then: () => void) => {
+      const last = Math.max(...Object.keys(steps).map(Number));
+      w.supervisors.set(pod, {
+        ...w.supervisors.get(pod),
+        previewStartPolls: Infinity,
+        onServiceStatusPoll: (poll) => {
+          ahead += (steps[poll] ?? 0) * 1_000;
+          if (poll === last + 1) then();
+        },
+      });
+    };
+    const exits = (w: SandboxWorld, pod: string, code: number) => {
+      Object.assign(w.forwarderOf(pod).service!, { state: 'backoff', health: 'unhealthy', consecutiveFailures: 1, lastExit: { code } });
+    };
+    const w = await world();
+    const replica = await sandboxWorld(db, { previews: true, sameDeploymentAs: w });
+    for (const { lifecycle } of [w, replica]) lifecycle.previews.startPollMs = 10;
+    const accountId = await w.account();
+    const { id } = await w.running(accountId, null);
+    const pod = sandboxRunPodName(id);
+    const start = (command: string) => w.lifecycle.previews.expose({ accountId, sandboxId: id, sessionId: null, port: 5173, command });
+
+    await t16.test('an app that listens after 170 s becomes live', async () => {
+      slowly(w, pod, { 2: 50, 4: 60, 6: 60 }, () => letItListen(w, pod));
+      assert.equal((await start('node slow.js')).state, 'LIVE');
+      await openFor(w, id, [5173]);
+    });
+
+    await t16.test('an app that exits fails then, whether at once or after 100 s', async () => {
+      const from = ahead;
+      w.supervisors.set(pod, { previewStartFailure: { exitCode: 1, logs: 'no config' } });
+      const began = realNow();
+      await refused(start('node broken.js'), 409, 'PREVIEW_START_FAILED', /^The preview app on port 5173 exited with code 1 before listening: no config$/);
+      assert.ok(realNow() - began < 10_000, 'no wait for the limit');
+      w.supervisors.delete(pod);
+      slowly(w, pod, { 2: 100 }, () => exits(w, pod, 1));
+      await refused(start('node breaks-late.js'), 409, 'PREVIEW_START_FAILED', /exited with code 1 before listening/);
+      assert.equal(ahead - from, 100_000, 'not past the limit');
+      assert.equal((await viewOf(w, id))[0].state, 'FAILED');
+    });
+
+    await t16.test('an app that never listens fails at 180 s, with no line of an earlier start', async () => {
+      w.supervisors.set(pod, { previewLogs: 'ready in 900 ms\npage reload src/marker.js' });
+      assert.equal((await start('node app.js')).state, 'LIVE');
+      await stop(w, accountId, id);
+      w.later(MINUTE);
+      w.supervisors.set(pod, {});
+      let reached170 = false;
+      slowly(w, pod, { 2: 170, 4: 11 }, () => undefined);
+      const { onServiceStatusPoll } = w.supervisors.get(pod)!;
+      w.supervisors.get(pod)!.onServiceStatusPoll = (poll, release) => {
+        reached170 ||= poll === 4;
+        onServiceStatusPoll!(poll, release);
+      };
+      await wake(w, accountId, id);
+      assert.ok(reached170, 'still starting after 170 s');
+      const [silent] = await viewOf(w, id);
+      assert.deepEqual([silent.state, silent.failure], ['FAILED', 'The preview app did not listen on port 5173 within 180s.']);
+      // Its own lines are quoted.
+      w.supervisors.set(pod, { previewStartFailure: { neverListens: true, logs: 'resolving\nbundling' } });
+      w.lifecycle.previews.startTimeoutMs = 1_000;
+      await refused(start('node app.js'), 409, 'PREVIEW_START_FAILED', /did not listen on port 5173 within 1s: resolving — bundling$/);
+      w.lifecycle.previews.startTimeoutMs = replica.lifecycle.previews.startTimeoutMs;
+      w.supervisors.delete(pod);
+    });
+
+    await t16.test('a long start: its caller is answered Starting, and more presses, sweeps and another server start nothing', async () => {
+      for (const { lifecycle } of [w, replica]) Object.assign(lifecycle.previews, { exposeAnswerMs: 150, startRenewMs: 10 });
+      const startsBefore = w.forwarderOf(pod).serviceStarts;
+      slowly(w, pod, { 2: 50 }, () => undefined);
+      const asked = await start('node long.js');
+      assert.deepEqual([asked.state, asked.failure], ['STARTING', null], 'answered while its app still starts');
+      const route = async () => (await routes(id))[0];
+      const claim = (await route()).startClaimId;
+      for (let minute = 1; minute <= 3; minute += 1) {
+        w.later(MINUTE);
+        // The holder's next poll moves the claim's end on from the clock's new time.
+        while ((await route()).startClaimUntil!.getTime() < w.clock.now.getTime() + MINUTE) await new Promise((resolve) => setTimeout(resolve, 10));
+        await replica.lifecycle.previews.reconcile(id, [5173]);
+        await w.lifecycle.previews.reconcile(id, [5173]);
+        const presses = await Promise.all([w, replica].map(({ lifecycle }) => lifecycle.previews.expose({ accountId, sandboxId: id, sessionId: null, port: 5173 })));
+        assert.deepEqual(presses.map((p) => p.state), ['STARTING', 'STARTING'], `pressed again in minute ${minute}`);
+        assert.equal((await route()).startClaimId, claim, 'the same claim');
+      }
+      assert.equal(w.forwarderOf(pod).serviceStarts - startsBefore, 1, 'one app process');
+      letItListen(w, pod);
+      await w.lifecycle.previews.waitForBackgroundStarts();
+      await replica.lifecycle.previews.waitForBackgroundStarts();
+      assert.equal((await viewOf(w, id))[0].state, 'LIVE');
+      assert.equal(w.forwarderOf(pod).serviceStarts - startsBefore, 1);
+      await openFor(w, id, [5173]);
+    });
+
+    await t16.test('a wake does not wait for a long start either, and one that then fails says so on its row', async () => {
+      await stop(w, accountId, id);
+      w.later(MINUTE);
+      slowly(w, pod, { 2: 50 }, () => undefined);
+      await wake(w, accountId, id);
+      assert.equal((await viewOf(w, id))[0].state, 'STARTING');
+      exits(w, pod, 7);
+      await w.lifecycle.previews.waitForBackgroundStarts();
+      const [failed] = await viewOf(w, id);
+      assert.deepEqual([failed.state, failed.failure], ['FAILED', 'The preview app on port 5173 exited with code 7 before listening.']);
+      assert.equal(w.forwarderOf(pod).serviceStarts, 1);
+    });
+
+    await t16.test('files unmounted during the start: the failure names them and nothing else', async () => {
+      const sessionId = await w.session(accountId);
+      const { id: mounted } = await w.running(accountId, sessionId);
+      const mountedPod = sandboxRunPodName(mounted);
+      const { execId } = await takeMount(db, { accountId, sandboxId: mounted, sessionId, mountId: randomUUID().replace(/-/g, ''), mode: 'READ_ONLY' }, w.clock.now);
+      w.lifecycle.previews.exposeAnswerMs = MINUTE;
+      let unmounted: Promise<unknown> | null = null;
+      w.supervisors.set(mountedPod, {
+        previewStartPolls: Infinity,
+        previewLogs: "orbit-preview: 1: cd: can't cd to /mnt/worktree/app",
+        onServiceStatusPoll: (poll) => {
+          if (poll === 2) unmounted = endMount(db, execId, 'EXITED', null, w.clock.now).then(() => exits(w, mountedPod, 126));
+        },
+      });
+      await refused(
+        w.lifecycle.previews.expose({ accountId, sandboxId: mounted, sessionId, fromRunner: true, port: 5173, command: 'npx vite --port 5173', cwd: '/mnt/worktree/app' }),
+        409, 'PREVIEW_START_FAILED', /^The preview app on port 5173 did not start: its files at \/mnt\/worktree are not connected to this sandbox\.$/,
+      );
+      await unmounted;
+      const [view] = await viewOf(w, mounted);
+      assert.deepEqual([view.state, view.filesReason, view.failure], ['FAILED', 'ASK_AGENT', null]);
+    });
   });
 });

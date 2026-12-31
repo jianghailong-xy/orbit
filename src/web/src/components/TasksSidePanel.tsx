@@ -476,6 +476,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
     drive: drive.enabled,
     sandboxes: me.data?.sandboxesAvailable === true,
     services: me.data?.servicesAvailable === true,
+    billing: me.data?.billingAvailable === true,
   });
 
   // The open workspace comes from /workspaces/<id>; behind a /sessions/<id> link, resolve

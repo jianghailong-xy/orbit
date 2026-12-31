@@ -996,6 +996,8 @@ public enum AccountSandboxes {
         "NETWORK_UNCONFINED": OrbitL10n.Settings.sandboxesStopReasonNetwork,
         "NO_CAPACITY": OrbitL10n.Settings.sandboxesStopReasonNoCapacity,
         "TURNED_OFF_IN_SETTINGS": OrbitL10n.Settings.sandboxesStopReasonSettings,
+        "PLAN_LIMIT": OrbitL10n.Settings.sandboxesStopReasonPlanLimit,
+        "PLAN_NOT_STARTED": OrbitL10n.Settings.sandboxesStopReasonPlanNotStarted,
     ]
 
     private static let purgeKeys: [String: String] = [

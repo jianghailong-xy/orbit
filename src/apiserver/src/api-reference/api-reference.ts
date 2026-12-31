@@ -72,6 +72,8 @@ const GUARD_CALLERS: Record<string, Caller> = {
   SandboxesAvailableGuard: 'public',
   // The hosted services switch admits nobody by itself (404 while off): the credential guard beside it says who.
   ServicesAvailableGuard: 'public',
+  // The billing switch admits nobody by itself (404 while off): AdminRoleGuard beside it says who.
+  BillingEnabledGuard: 'public',
 };
 
 const REQUEST_METHODS: Record<number, string> = {

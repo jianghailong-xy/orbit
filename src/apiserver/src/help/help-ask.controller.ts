@@ -207,7 +207,6 @@ export class HelpAskController {
 
   /** The person has the report open: its updates up to this one are read, on every device of theirs. */
   @PatForbidden('OWNER_INTERACTIVE')
-  @TeamRole('MEMBER')
   @Post(':id/feedback/:feedbackId/updates/:updateId/read')
   @HttpCode(HttpStatus.NO_CONTENT)
   @Reads('actorId')
