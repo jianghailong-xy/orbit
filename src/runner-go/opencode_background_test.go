@@ -28,6 +28,10 @@ import (
 
 const openCodeLimitMessage = "Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models."
 
+// openCodeFreeLimitEvent is the error event `opencode run --format json` 2.7.0 prints for Zen's 429, recorded against a
+// loopback provider that answered with that body and `Retry-After: 3780`.
+const openCodeFreeLimitEvent = `{"type":"error","timestamp":1798673284741,"sessionID":"ses_fail","error":{"type":"provider.free-limit","message":"Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.","status":429,"response":{"body":"{\"type\":\"error\",\"error\":{\"type\":\"FreeUsageLimitError\",\"message\":\"Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go\"}}"},"retryAfterMs":3780000}}`
+
 // openCodeTurnEndsWithin is how soon a turn has to be reported, counted from OpenCode's own end of it.
 const openCodeTurnEndsWithin = 8 * time.Second
 
@@ -368,6 +372,9 @@ func TestOpenCodeTurnThatHitTheProviderLimitFailsWhileItsBackgroundShellRuns(t *
 		req := s.run("serve limit")
 		if req.Status != stFailed || req.Error != openCodeLimitMessage {
 			t.Fatalf("turn = %s error %q, want FAILED with the provider's reason", req.Status, req.Error)
+		}
+		if req.Failure == nil || req.Failure.Kind != failureUsageLimit {
+			t.Fatalf("failure = %+v, want %s", req.Failure, failureUsageLimit)
 		}
 		shown := s.events(func(ev openCodeBackgroundEvent) bool { return ev.kind == evError })
 		if len(shown) != 1 || shown[0].payload["message"] != openCodeLimitMessage {

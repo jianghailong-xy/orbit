@@ -102,3 +102,34 @@ func TestRunOpenCodeChildStopsWithTheSession(t *testing.T) {
 		t.Fatalf("cancelled child = %#v, %v", res, err)
 	}
 }
+
+// A child whose free allowance is spent reports the limit as every engine's child does, which is what moves the run to
+// another candidate; an ordinary error stays the run's result.
+func TestRunOpenCodeChildReportsAUsageLimit(t *testing.T) {
+	for _, tc := range []struct{ event, kind string }{
+		{openCodeFreeLimitEvent, failureUsageLimit},
+		{`{"type":"error","sessionID":"ses_fail","error":{"name":"APIError","data":{"message":"upstream 500"}}}`, ""},
+	} {
+		bin := t.TempDir()
+		writeFakeBin(t, bin, providerOpenCode, "cat <<'EOF'\n"+tc.event+"\nEOF\nexit 1\n")
+		t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+		c := subagentChild{parent: &ClaimedSession{SessionID: "p"}, exec: AgentExecConfig{Provider: providerOpenCode},
+			runID: "run3", cwd: t.TempDir(), scratch: t.TempDir(), prompt: "x", emit: func(string, map[string]interface{}) {}}
+		res, _, err := runOpenCodeChild(context.Background(), c)
+		if err != nil || res.Status != stFailed {
+			t.Fatalf("child = %#v, %v", res, err)
+		}
+		if tc.kind == "" {
+			if res.Failure != nil {
+				t.Fatalf("failure = %+v, want none", res.Failure)
+			}
+			continue
+		}
+		if res.Failure == nil || res.Failure.Kind != tc.kind {
+			t.Fatalf("failure = %+v, want %s", res.Failure, tc.kind)
+		}
+		if _, moves := subagentLimitFailure(res, err); !moves {
+			t.Fatal("the run stays on a model whose allowance is spent")
+		}
+	}
+}

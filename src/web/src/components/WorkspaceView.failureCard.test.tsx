@@ -262,6 +262,19 @@ describe('the failure card on the session page', { timeout: 60_000 }, () => {
     expect(page().querySelectorAll('.chat-quota')).toHaveLength(1);
   });
 
+  it('draws OpenCode’s free usage limit as the limit card, not as This run failed', async () => {
+    const error = 'Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.';
+    const model = 'opencode/deepseek-v4.1-flash-free';
+    await mount(
+      failed(error, { ...reason('PROVIDER_LIMIT', 'USAGE_LIMIT'), provider: 'opencode', engine: 'opencode', model }),
+      [asked, event(9, 'error', { message: error, code: 'FREE_MODEL_UNAVAILABLE', model })],
+    );
+    await waitFor(() => expect(cards()).toHaveLength(1));
+    expect(cards()[0].textContent).toContain('Usage limit reached');
+    expect(cards()[0].textContent).toContain('OpenCode');
+    expect(page().textContent).not.toContain('This run failed');
+  });
+
   describe('a refused sign-in', () => {
     const REFUSED =
       'Failed to authenticate: Claude Code is installed on this runner but not signed in — sign in from here, or run `claude auth login` on that machine.';
