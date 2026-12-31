@@ -68,8 +68,8 @@ final class ComposerImagePreviewWiringTests: XCTestCase {
                       "the close button sits in the top-right corner, as on the web")
         XCTAssertTrue(macSection.contains(".overlay(alignment: .bottom) {\n            footer"),
                       "the position and zoom controls sit in a bar under the image, as on the web")
-        XCTAssertTrue(macSection.contains("Color.black.opacity(0.45)"),
-                      "the window behind shows through dimmed at 45% black, as the web's mask")
+        XCTAssertTrue(macSection.contains("Color.black.opacity(current?.caption == nil ? 0.45 : 1)"),
+                      "the ordinary viewer dims the window behind it at 45% black, as the web's mask")
         XCTAssertTrue(macSection.contains("LightboxGeometry("), "the picture is sized by the web's rules: actual size, or the fit")
         XCTAssertTrue(macSection.contains("NSEvent.addLocalMonitorForEvents(matching: .scrollWheel)"),
                       "the wheel scrolls a picture larger than the window, and zooms with command")
