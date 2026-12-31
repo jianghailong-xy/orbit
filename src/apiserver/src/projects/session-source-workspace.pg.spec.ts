@@ -128,7 +128,7 @@ test("a project task's run starts from what its workspace holds", { skip: !URL, 
     const session = await run(old.id, folder.id);
     unbound(session, /belongs to no project code line/);
     const read = await detail(session.id);
-    assert.equal(read.mergeTarget, null, 'the line of a binding not in force is no merge target');
+    assert.equal(read.mergeTarget, 'main', 'not project/line: the line of a binding not in force is no merge target');
     assert.equal(read.sourceReason, session.sourceReason);
   });
 
