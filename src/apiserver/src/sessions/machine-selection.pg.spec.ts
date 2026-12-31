@@ -669,11 +669,13 @@ test('workspace selection at POST /sessions on PostgreSQL', { skip: !url, timeou
     assert.equal(started.session?.workspaceMachineId, machine.id);
     assert.equal(started.session?.sourceState, 'UNBOUND');
 
-    // A line that started did so from a real checkout: the binding counts, and this folder still cannot supply it.
+    // Even with integrationStartedAt set, a folder known not to be a git repository has no binding in force:
+    // the run stays in the folder (project-folder-not-git, LIVE_BINDING_WHERE / offProjectCodebase).
     await db.projectCodebase.update({ where: { id: codebase.id }, data: { integrationStartedAt: new Date() } });
-    const refused = await execute();
-    assert.equal(refused.reply.json.code, 'SOURCE_WORK_DIR_NOT_GIT', refused.reply.text);
-    assert.equal(refused.session, null);
+    const stillUnbound = await execute();
+    assert.ok(stillUnbound.reply.status === 200 || stillUnbound.reply.status === 201, stillUnbound.reply.text);
+    assert.equal(stillUnbound.session?.workspaceMachineId, machine.id);
+    assert.equal(stillUnbound.session?.sourceState, 'UNBOUND');
   });
 
 });
