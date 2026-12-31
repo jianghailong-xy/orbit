@@ -1,6 +1,7 @@
 # Creating a team and getting people into it: design
 
-Status: revision 2 (2026-12-31), reviewed by Claude Fable 5.2 and Gemini 4 Carbon (§9). Nothing here is built. Boards: `docs/mocks/team-create/`.
+Status: revision 2 (2026-12-31), reviewed by Claude Fable 5.2 and Gemini 4 Carbon (§9). Phase 1 of §7 is
+built on the web and the server; phase 2 and the apps are not. Boards: `docs/mocks/team-create/`.
 It builds on [team-design.md](team-design.md), whose decisions on roles, visibility and machines it does not change.
 
 ## 1. The problem
@@ -47,7 +48,8 @@ default is, since sharing is the point of it. A shared task or project counts to
 It takes the place of `DefaultLanding`'s pages for an account with no workspace, for a team's owners and admins. Once
 there is a workspace, `/` opens it as today, and Get started stays in the sidebar until its last line is done.
 
-Where billing is on and the plan has not started, the machine line says so and who can start it.
+Where billing is on and the plan has not started, the machine line will say so and who can start it. That waits for
+billing to land.
 
 ## 4. Inviting
 
@@ -86,8 +88,12 @@ Where billing is on and the plan has not started, the machine line says so and w
 
 ## 6. What changes on the server
 
-An idempotency key on `POST /accounts`; a public read of what a link or an invitation is for; the team link; join
-requests with their card, notification and limits; expired invitations in the members' list; a count of shared work;
+Built in phase 1: the key, the public read of an email invitation (`POST /accounts/invites/view`), and expired
+invitations in the members' list for 30 days. Whether work is shared is read from the existing lists (`scope=team`), so
+there is no count of its own.
+
+In all: an idempotency key on `POST /accounts`; a public read of what a link or an invitation is for; the team link; join
+requests with their card, notification and limits; expired invitations in the members' list;
 and invitations by address for a signed-in person. Send again is the invitation there is, sent anew: it counts towards
 the 50 a day.
 
