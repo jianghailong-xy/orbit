@@ -248,7 +248,8 @@ migration 2370); `feishu_app.owner_open_id` belongs to personal accounts only.
   and draws the card closed with nothing of the session on it (`renderFeishuWithheldCard`): the title "Approval", the line `No longer waiting in Orbit · hh:mm UTC`, and Open in Orbit to the app itself. It does not say why.
   The reconcile of §6.2 (`closeSettled`) draws the same card without a click, and a change of visibility or of the person in charge schedules one. It reaches the cards it closes anyway:
   approval cards still `SENT`, at most 14 days old, of somebody still in the team. A card closed with its outcome before the session was hidden, and the `finished`, `failed`, `agent-message`, `owner-item` and `other` cards, keep what they said.
-  A card that lists only Orbit's own cards this member answers keeps its content (docs/team-design.md §7.3).
+  A card that lists only Orbit's own cards this member answers keeps its content (docs/team-design.md §7.3). It stays open for as long as one of them waits on them, whichever way the session's visibility changes;
+  drawn again with fewer on it while the session is hidden, it keeps the title it was sent with and takes on nothing raised since.
 - **Connecting a group** takes ADMIN; who can assign work in a group is still whoever the route allows, and they must be a connected member.
 - A team does not offer the `AVAILABILITY_SCOPE` of §14 (400 `FEISHU_TEAM_MEMBERS_ONLY`): that lets people who are not members act on the team's things.
 - Binding, unbinding and test messages are each member's own (MEMBER and above); the settings of the app itself take ADMIN.

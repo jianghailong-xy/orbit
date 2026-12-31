@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.teams.AnswersToStrip
+import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.core.cards.*
 import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.projects.RunSettings
@@ -60,10 +61,12 @@ internal fun ExceptionCard(card: InteractionCard, fresh: Boolean, result: CardAc
     var marking by remember(card.key) { mutableStateOf(false) }
     LaunchedEffect(marking, result.settled) { if (marking && result.settled) { reason = ""; asking = false; marking = false } }
     // A door this client cannot make from here draws nothing, its line included: one the catalogue did not grant, or one the row
-    // carries no address for.
+    // carries no address for; nor Resume for a team's viewer, whom the server refuses it.
+    val mayWork = LocalAccounts.current.mayWork
     fun pressFor(action: String): (() -> Unit)? {
         val verb = ExceptionCards.verb(action)
         return when {
+            verb == CardVerb.RESUME && !mayWork -> null
             verb != null -> if (verb !in card.actions) null else ({ submit(verb, CardInput()) })
             action == "OPEN_TASK_SESSION" -> ExceptionCards.openTaskSessionLink(row)?.let { link -> { open(link) } }
             action == "OPEN_COORDINATOR" -> row.obj("delivery")?.text("sessionId")?.let { id -> { open("orbit-session:$id") } }
