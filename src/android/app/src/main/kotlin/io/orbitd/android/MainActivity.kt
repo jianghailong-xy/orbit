@@ -31,12 +31,15 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
+import io.orbitd.android.assistant.AssistantLayer
+import io.orbitd.android.assistant.AssistantStore
 import io.orbitd.android.cards.NeedsYouMenuIcon
 import io.orbitd.android.cards.NeedsYouToasts
 import io.orbitd.android.auth.AuthScreen
@@ -496,7 +499,11 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Inc
         val drawerGestures = !fullscreen && !navigation.canGoBack
         LaunchedEffect(drawerGestures) { if (!drawerGestures && (drawer.isOpen || drawer.offset > 0f)) drawer.close() }
         val l10n = LocalOrbitL10n.current
-        OrbitDrawerShell(drawer, gesturesEnabled = drawerGestures,
+        // The Orbit Assistant: its ✦ in the drawer only once this server says it has one, asked again each time the drawer opens until then.
+        val assistant = remember(signedIn.handle) { AssistantStore.of(app, signedIn.handle) }
+        LaunchedEffect(assistant, drawer.isOpen) { assistant.loadCapability() }
+        // Under its modal sheet nothing is read out or pressed.
+        Box(if (assistant.shown) Modifier.clearAndSetSemantics {} else Modifier) { OrbitDrawerShell(drawer, gesturesEnabled = drawerGestures,
             drawer = {
                 val projects = rememberDrawerProjects(app, signedIn.handle, api)
                 // A landing is no session: the workspace its project is listed in runs with it, as the project's folder does.
@@ -507,7 +514,8 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Inc
                     header = { DrawerHeader(accounts.current?.takeIf { accounts.several }) { scope.launch { drawer.close() }; open(OrbitRoute(Destination.SEARCH, origin = Origin.DRAWER)) } },
                     actions = {
                         DrawerActionBar(onNewSession = { scope.launch { drawer.close() }; openNewSession(Origin.DRAWER) },
-                            onSettings = { scope.launch { drawer.close() }; open(OrbitRoute(Destination.SETTINGS, origin = Origin.DRAWER)) })
+                            onSettings = { scope.launch { drawer.close() }; open(OrbitRoute(Destination.SETTINGS, origin = Origin.DRAWER)) },
+                            onAssistant = if (assistant.available) assistant::open else null)
                     }) {
                         // Scheduled (board 01 ①): account-wide, right under Tasks and nowhere in a workspace's list; away while the
                         // server predates scheduled tasks.
@@ -845,7 +853,9 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Inc
                         // Keyed: another account's first look takes stock of its own list, not of the last one's.
                         needsYou = { key(signedIn.handle) { NeedsYouToasts(app, signedIn.handle, ::open) } })
             }
-        }
+        } }
+        AssistantLayer(assistant, accounts.user?.name, admin = accounts.user?.role == "ADMIN", data.runners,
+            listOfNotNull(lastWorkspace.id) + workspaces.map { it.id }) { next -> scope.launch { drawer.close() }; open(next) }
     }
 }
 

@@ -2684,6 +2684,99 @@ public final class APIClient: @unchecked Sendable {
         try await post("workspaces/\(workspaceID)/clone/retry", body: [String: String]())
     }
 
+    // MARK: the Orbit Assistant (apiserver help/help-ask.controller.ts; web lib/help/helpAsk.ts)
+
+    /// Ask the first question of a new conversation; the server answers it by itself.
+    public func createHelpAsk(_ body: HelpAskCreateBody) async throws -> HelpAskCreated {
+        try await post("help/ask", body: body)
+    }
+
+    public func helpAskConversations() async throws -> HelpAskList { try await get("help/ask/conversations") }
+
+    public func helpAsk(_ id: String) async throws -> HelpAskConversation { try await get("help/ask/\(id)") }
+
+    /// A follow-up, with at most `HelpAskLogic.maxImages` images. Answers with the conversation, working.
+    public func followUpHelpAsk(_ id: String, content: String, attachmentIds: [String] = []) async throws -> HelpAskConversation {
+        try await post("help/ask/\(id)/messages",
+                       body: HelpAskFollowUpBody(content: content, attachmentIds: attachmentIds.isEmpty ? nil : attachmentIds))
+    }
+
+    /// Carry out a change the assistant proposed: only ever the person's own press.
+    public func approveGuideAction(askID: String, actionID: String) async throws -> HelpAskConversation {
+        try await postEmpty("help/ask/\(askID)/actions/\(actionID)/approve")
+    }
+
+    public func dismissGuideAction(askID: String, actionID: String) async throws -> HelpAskConversation {
+        try await postEmpty("help/ask/\(askID)/actions/\(actionID)/dismiss")
+    }
+
+    /// Ask a machine to run the named checks and hold the result for the person to read.
+    public func collectGuideChecks(askID: String, _ body: GuideCheckCollectBody) async throws -> GuideCheck {
+        try await post("help/ask/\(askID)/checks", body: body)
+    }
+
+    /// Give the assistant what a machine collected. Answers with the conversation, working.
+    public func sendGuideChecks(askID: String, checkID: String) async throws -> HelpAskConversation {
+        try await postEmpty("help/ask/\(askID)/checks/\(checkID)/send")
+    }
+
+    /// Delete what a machine collected, unsent.
+    public func discardGuideChecks(askID: String, checkID: String) async throws -> GuideCheck {
+        try await postEmpty("help/ask/\(askID)/checks/\(checkID)/discard")
+    }
+
+    public func helpAskStuck(_ id: String) async throws -> HelpAskStuck { try await get("help/ask/\(id)/stuck") }
+
+    /// Records that the person chose to say more from Still stuck.
+    public func recordHelpAskRetry(_ id: String) async throws {
+        try await postRaw("help/ask/\(id)/stuck", body: ["choice": "retry"])
+    }
+
+    /// Still stuck → Ask your admin: the conversation, as a task in an admin's own list.
+    public func askAdmin(helpAskID id: String) async throws -> HelpAskAdminResult {
+        try await postEmpty("help/ask/\(id)/admin")
+    }
+
+    /// Send the admins a report the assistant drafted, as the person edited it.
+    public func sendGuideFeedback(askID: String, feedbackID: String, _ body: GuideFeedbackSendBody) async throws -> HelpAskConversation {
+        try await post("help/ask/\(askID)/feedback/\(feedbackID)", body: body)
+    }
+
+    /// The person's reports with updates they have not read.
+    public func unreadFeedbackUpdates() async throws -> FeedbackUnreadList { try await get("help/ask/updates") }
+
+    /// The person has read a report's updates up to this one.
+    public func readFeedbackUpdates(askID: String, feedbackID: String, updateID: String) async throws {
+        try await postRaw("help/ask/\(askID)/feedback/\(feedbackID)/updates/\(updateID)/read", body: Optional<Empty>.none)
+    }
+
+    /// Did this answer it? `answerID` is `HelpAskLogic.answerID`.
+    public func voteHelpAnswer(_ answerID: String, helpful: Bool) async throws {
+        try await postRaw("help/feedback", body: HelpVoteBody(kind: "answer", id: answerID, helpful: helpful))
+    }
+
+    /// The help library's articles, in the language they are read in.
+    public func helpIndex(language: UiLanguage = .en) async throws -> HelpIndex {
+        try await get("help", query: language == .en ? [] : [URLQueryItem(name: "lang", value: language.rawValue)])
+    }
+
+    /// Upload an image for a question. A conversation is the person's own whichever account the app is in, and so are
+    /// its images: both calls leave out the account header.
+    public func uploadHelpAskImage(filename: String, mimeType: String, data: Data) async throws -> String {
+        try await personal.uploadAttachment(sessionID: nil, filename: filename, mimeType: mimeType, data: data)
+    }
+
+    /// The bytes of an image a question or a report carries.
+    public func helpAskImage(_ id: String) async throws -> Data { try await personal.downloadAttachment(id) }
+
+    /// This client in the person's own account.
+    private var personal: APIClient {
+        account == nil ? self : APIClient(baseURL: baseURL, tokenStore: tokenStore, account: nil, session: session)
+    }
+
+    private struct HelpAskFollowUpBody: Encodable { let content: String; let attachmentIds: [String]? }
+    private struct HelpVoteBody: Encodable { let kind: String; let id: String; let helpful: Bool }
+
     // MARK: managed runner (docs/managed-runner-design.md, "Server and three client interfaces")
 
     /// `GET /api/auth/capabilities`. A server from before the feature answers 404: nil, which is no

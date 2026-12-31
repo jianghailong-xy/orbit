@@ -316,7 +316,7 @@ struct ConsoleView: View {
     /// docs/mocks/session-settings-column ③) and looks the same hovered as at rest (docs/mocks/session-title-hover).
     @ViewBuilder private func macHeaderTitle(_ session: Session?) -> some View {
         // Brand blue while its settings are open beside it (③-c), as the Project sessions button is.
-        let open = session != nil && appModel.macSessionSettingsID == session?.id
+        let open = session != nil && !appModel.macAssistantOpen && appModel.macSessionSettingsID == session?.id
         let title = Text(SessionHeader.title(for: session, fallbackAgent: session.flatMap { sessionWorkspace($0) }?.name,
                                             l10n: l10n))
             .font(.orbitHeader)
