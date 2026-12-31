@@ -303,7 +303,7 @@ class AssistantShellTest {
         await { store().conversations["q1"]!!.feedback[0].updates.all { it.read } }
         assertSaid("marked Resolved", "Found the cause.")
         assertEquals(2, compose.onAllNodesWithContentDescription("New").fetchSemanticsNodes().size)
-        compose.onNodeWithTag("assistant-feedback-all").assertTextEquals("1 earlier update").performScrollTo().performClick()
+        compose.onNodeWithTag("assistant-feedback-all").assertTextEquals("Show 1 earlier message").performScrollTo().performClick()
         assertSaid("marked Resolved", "Found the cause.", "In the next update.")
         assertEquals(2, compose.onAllNodesWithContentDescription("New").fetchSemanticsNodes().size)
         assertFalse(exists("assistant-feedback-all"))
@@ -318,7 +318,7 @@ class AssistantShellTest {
         openConversation()
         await { exists("assistant-feedback:sent") }
         assertSaid("Update 3.")
-        compose.onNodeWithTag("assistant-feedback-all").assertTextEquals("2 earlier updates")
+        compose.onNodeWithTag("assistant-feedback-all").assertTextEquals("Show 2 earlier messages")
         assertEquals(0, compose.onAllNodesWithContentDescription("New").fetchSemanticsNodes().size)
         assertTrue(AssistantFake.writes.isEmpty())
     }
