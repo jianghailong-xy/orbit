@@ -15,6 +15,8 @@ const { TeamMembersPage, TeamPushPage, TeamVisibilityPage } = await import('./Te
 let role: AccountRole;
 let emailQueued: boolean;
 let refuse: Error | null;
+let joining: object[];
+let link: string | null;
 let expiresAt: number;
 const Address = () => <p data-address>{useLocation().pathname}</p>;
 const written = () => vi.mocked(api).mock.calls.filter(([, options]) => options?.method).map(([path, options]) => [options!.method, path, options!.body]);
@@ -24,6 +26,8 @@ beforeEach(() => {
   role = 'OWNER';
   emailQueued = true;
   refuse = null;
+  joining = [];
+  link = null;
   expiresAt = Date.now() + 3 * 86_400_000 - 1000;
   vi.mocked(api).mockReset().mockImplementation((async (path: string, options?: { method?: string }) => {
     if (options?.method) {
@@ -36,6 +40,8 @@ beforeEach(() => {
         invites: [{ id: 'i1', email: 'new@acme.test', role: 'MEMBER', createdAt: '', expiresAt: new Date(expiresAt).toISOString() }],
       };
     }
+    if (path === '/account/join-link') return { link };
+    if (path === '/account/join-requests') return joining;
     if (path === '/account/visibility-default') return { visibility: 'PRIVATE' };
     if (path === '/account/push-as-me') return { answer: null, answeredAt: null, ask: true };
     if (path === '/accounts') return [OWN, acme(role)];
@@ -47,6 +53,8 @@ afterEach(async () => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
+/** The team's own link has one, and an invitation Orbit could not email another. */
+const copies = () => [...document.querySelectorAll('button')].filter((each) => each.textContent === 'Copy link').length;
 const draw = (page: JSX.Element) => drawIn(acme(role), [OWN, acme(role)], page);
 
 describe('the members of a team', () => {
@@ -60,7 +68,7 @@ describe('the members of a team', () => {
       ['POST', '/account/invites', { email: 'new@acme.test', role: 'MEMBER' }],
       ['DELETE', '/account/invites/i1', undefined],
     ]);
-    expect(button('Copy link')).toBeUndefined();
+    expect(copies()).toBe(1);
   });
 
   it('gives the link to copy when no email was sent', async () => {
@@ -68,7 +76,31 @@ describe('the members of a team', () => {
     await draw(<TeamMembersPage />);
     await press(button('Send again'));
     expect(text()).toContain("Orbit couldn't email new@acme.test");
-    expect(button('Copy link')).toBeDefined();
+    expect(copies()).toBe(2);
+  });
+
+  it('lets somebody who asked in as what the admin chose, and replaces or turns off the link', async () => {
+    role = 'ADMIN';
+    link = 'https://orbit.test/join#s3cret';
+    joining = [{ id: 'j1', userId: 'u9', name: 'Wang Min', email: 'wang@acme.test', createdAt: '' }];
+    await draw(<TeamMembersPage />);
+    expect(text()).toContain('Asked to joinwang@acme.testWang Min');
+    await press(button('Let in'));
+    await press(button('Replace…'));
+    await press(button('Cancel'));
+    await press(button('Turn off…'));
+    await press([...document.querySelectorAll('[role="alertdialog"] button, [role="dialog"] button')].find((each) => each.textContent === 'Turn off…'));
+    expect(written()).toEqual([
+      ['POST', '/account/join-requests/j1/approve', { role: 'MEMBER' }],
+      ['DELETE', '/account/join-link', undefined],
+    ]);
+  });
+
+  it('shows a member no link and nobody who asks', async () => {
+    role = 'MEMBER';
+    await draw(<TeamMembersPage />);
+    expect(vi.mocked(api).mock.calls.filter(([path]) => path.startsWith('/account/join'))).toEqual([]);
+    expect(copies()).toBe(0);
   });
 
   it('keeps an expired invitation in the list, to send again and not to withdraw', async () => {

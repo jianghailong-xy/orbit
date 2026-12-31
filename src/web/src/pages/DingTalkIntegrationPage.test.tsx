@@ -33,7 +33,7 @@ const {
 const SECRET = 'dingtalk-secret-never-shown-again';
 const saved = (over: Partial<DingTalkAppSettings> = {}): DingTalkAppSettings => ({
   clientId: 'ding-x', hasSecret: true, secretUnreadable: false, enabled: true, ownerStaffId: null, ownerName: null, connection: 'CONNECTED',
-  defaultWorkspaceId: null, newSessionModel: null, groupTemplateId: null, alertsInDingTalk: false, approvalsInDingTalk: false, undelivered: [], nextAttemptAt: null, lastConnectedAt: '2026-12-23T08:00:00.000Z', lastMessageAt: null, lastError: null, quotaExceededAt: null,
+  defaultWorkspaceId: null, newSessionModel: null, groupTemplateId: null, alertsInDingTalk: false, approvalsInDingTalk: false, showOrbit: true, undelivered: [], nextAttemptAt: null, lastConnectedAt: '2026-12-23T08:00:00.000Z', lastMessageAt: null, lastError: null, quotaExceededAt: null,
   createdAt: '2026-12-23T07:00:00.000Z', updatedAt: '2026-12-23T07:00:00.000Z', ...over,
 });
 
@@ -346,6 +346,18 @@ describe('Settings → Integrations → DingTalk', () => {
     expect(toggle('Answer approvals in DingTalk')?.getAttribute('aria-checked')).toBe('false');
     await click(toggle('Answer approvals in DingTalk'), 'Answer approvals in DingTalk');
     expect(writes().map((r) => r.body)).toEqual([{ alertsInDingTalk: true }, { approvalsInDingTalk: true }]);
+  });
+
+  it('shows Orbit in DingTalk until it is switched off, with or without alerts', async () => {
+    server.app = saved();
+    await open();
+    const row = () => [...container!.querySelectorAll('.admin-signin-row')].find((r) => r.querySelector('.admin-signin-label')?.textContent === 'Show Orbit in DingTalk');
+    const toggle = () => row()?.querySelector('[role="switch"]');
+    expect(toggle()?.getAttribute('aria-checked')).toBe('true');
+    expect(row()?.textContent).toContain('no Open in Orbit link');
+    await click(toggle(), 'Show Orbit in DingTalk');
+    expect(toggle()?.getAttribute('aria-checked')).toBe('false');
+    expect(writes().map((r) => r.body)).toEqual([{ showOrbit: false }]);
   });
 
   it('switches the app off, replaces its credentials, and removes it after a question', async () => {

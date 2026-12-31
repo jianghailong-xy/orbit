@@ -384,10 +384,10 @@ test('DingTalk: a connected group starts and continues sessions, within what its
       .map((f) => [f.mimeType, f.turn?.content]);
     const sessionId = await starts('', { over: picture('shot') });
     const key = await answers(sessionId, 'A chart.');
-    const next = await mention(alice, '', { quote: key, over: richText({ text: 'And this?' }, { image: 'shot' }) });
+    const next = await mention(alice, '', { quote: key, over: richText({ text: '@Orbitd' }, { text: '\n' }, { image: 'shot' }, { text: '\n' }, { text: 'And this?' }) });
     assert.deepEqual([next.decision, next.sessionId], ['QUOTED', sessionId]);
     assert.deepEqual(await files(sessionId), [['image/png', ''], ['image/png', 'And this?']]);
-    const fresh = await starts('', { over: richText({ text: '/new' }, { image: 'shot' }) });
+    const fresh = await starts('', { over: richText({ text: '@Orbitd' }, { text: ' /new' }, { image: 'shot' }) });
     assert.deepEqual(await files(fresh), [['image/png', '']]);
 
     const kept = await db.attachment.count();

@@ -179,7 +179,7 @@ It is what closing a personal account is, by the same code: closed at once, and 
 
 - Every member is out: their next request in the team is a 404 and their open streams end. So is every guest of a
   session, and whoever had a share link open.
-- Open invitations are revoked. The team's access tokens, service and enrollment tokens, provider keys, secrets, GitHub
+- Open invitations and the team's link are revoked, and requests to join are dropped. The team's access tokens, service and enrollment tokens, provider keys, secrets, GitHub
   connection, Drive mount credentials and share links are deleted, and its previews are switched off.
 - Its schedules end, its projects are paused, its open tasks are held from starting by themselves, its watches are
   cancelled and its sessions are stopped.

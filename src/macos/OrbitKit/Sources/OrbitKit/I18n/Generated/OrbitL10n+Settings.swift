@@ -2457,6 +2457,8 @@ extension OrbitL10n {
         public static let dingtalkAlertsHint = "settings.dingtalkAlertsHint"
         public static let dingtalkAnswerApprovals = "settings.dingtalkAnswerApprovals"
         public static let dingtalkApprovalsHint = "settings.dingtalkApprovalsHint"
+        public static let dingtalkShowOrbit = "settings.dingtalkShowOrbit"
+        public static let dingtalkShowOrbitHint = "settings.dingtalkShowOrbitHint"
         public static let dingtalkSetupStep4Title = "settings.dingtalkSetupStep4Title"
         public static let dingtalkSetupStep4Body = "settings.dingtalkSetupStep4Body"
         public static let dingtalkSetupStep5Title = "settings.dingtalkSetupStep5Title"
@@ -2558,7 +2560,6 @@ extension OrbitL10n {
         public static let teamStartDone = "settings.teamStartDone"
         public static let teamStartToDo = "settings.teamStartToDo"
         public static let teamStartInvite = "settings.teamStartInvite"
-        public static let teamStartInviteText = "settings.teamStartInviteText"
         public static let teamStartInviteWaiting = "settings.teamStartInviteWaiting"
         public static let teamStartWorkspace = "settings.teamStartWorkspace"
         public static let teamStartWorkspaceText = "settings.teamStartWorkspaceText"
@@ -2626,10 +2627,51 @@ extension OrbitL10n {
         public static let teamJoinNotNow = "settings.teamJoinNotNow"
         public static let teamJoinFailed = "settings.teamJoinFailed"
         public static let teamJoinLoadFailed = "settings.teamJoinLoadFailed"
+        public static let teamLink = "settings.teamLink"
+        public static let teamLinkText = "settings.teamLinkText"
+        public static let teamLinkFailed = "settings.teamLinkFailed"
+        public static let teamLinkReplace = "settings.teamLinkReplace"
+        public static let teamLinkEnd = "settings.teamLinkEnd"
+        public static let teamLinkReplaceTitle = "settings.teamLinkReplaceTitle"
+        public static let teamLinkReplaceText = "settings.teamLinkReplaceText"
+        public static let teamLinkEndTitle = "settings.teamLinkEndTitle"
+        public static let teamLinkEndText = "settings.teamLinkEndText"
+        public static let teamInviteByLink = "settings.teamInviteByLink"
+        public static let teamInviteByEmail = "settings.teamInviteByEmail"
+        public static let teamInvitedBy = "settings.teamInvitedBy"
+        public static let teamInvitedYou = "settings.teamInvitedYou"
+        public static let teamAskSection = "settings.teamAskSection"
+        public static let teamAskCard = "settings.teamAskCard"
+        public static let teamAskCardText = "settings.teamAskCardText"
+        public static let teamAskCount = "settings.teamAskCount"
+        public static let teamAskRole = "settings.teamAskRole"
+        public static let teamAskLetIn = "settings.teamAskLetIn"
+        public static let teamAskDecline = "settings.teamAskDecline"
+        public static let teamAskAnswerFailed = "settings.teamAskAnswerFailed"
+        public static let teamAskTitle = "settings.teamAskTitle"
+        public static let teamAskHow = "settings.teamAskHow"
+        public static let teamAskAction = "settings.teamAskAction"
+        public static let teamAskFailed = "settings.teamAskFailed"
+        public static let teamAskSignIn = "settings.teamAskSignIn"
+        public static let teamAskOpenAgain = "settings.teamAskOpenAgain"
+        public static let teamAskedTitle = "settings.teamAskedTitle"
+        public static let teamAskedText = "settings.teamAskedText"
+        public static let teamAskWithdraw = "settings.teamAskWithdraw"
+        public static let teamAskWithdrawFailed = "settings.teamAskWithdrawFailed"
+        public static let teamAskIn = "settings.teamAskIn"
+        public static let teamAskOpen = "settings.teamAskOpen"
+        public static let teamAskHome = "settings.teamAskHome"
+        public static let teamAskDeclinedTitle = "settings.teamAskDeclinedTitle"
+        public static let teamAskDeclinedText = "settings.teamAskDeclinedText"
+        public static let teamAskAgainTitle = "settings.teamAskAgainTitle"
+        public static let teamAskAgainText = "settings.teamAskAgainText"
+        public static let teamAskGoneTitle = "settings.teamAskGoneTitle"
+        public static let teamAskGoneText = "settings.teamAskGoneText"
+        public static let teamAskLoadFailed = "settings.teamAskLoadFailed"
     }
 
     static let settingsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2625)
+        var m = [String: [Node]](minimumCapacity: 2667)
         fillSettingsEn0(&m)
         fillSettingsEn1(&m)
         fillSettingsEn2(&m)
@@ -5189,6 +5231,8 @@ extension OrbitL10n {
         m["settings.dingtalkAlertsHint"] = [.text("Off by default. On, approvals, finished and failed sessions, owner items and other alerts are sent to you in your chat with the bot, tool inputs and the agent's words included, and all of it is stored on DingTalk's servers. Each alert may count toward your organization's monthly quota of API calls.")]
         m["settings.dingtalkAnswerApprovals"] = [.text("Answer approvals in DingTalk")]
         m["settings.dingtalkApprovalsHint"] = [.text("Off by default. On, a tool approval's card has Allow once and Deny, answered by you only. \"Always allow\", questions, and Orbit's own confirmation cards are answered in Orbit. Off, cards only open Orbit.")]
+        m["settings.dingtalkShowOrbit"] = [.text("Show Orbit in DingTalk")]
+        m["settings.dingtalkShowOrbitHint"] = [.text("Off, messages and cards have no Open in Orbit link, and groups get no link to a session that failed. Only the link you ask for with \"@bot connect\" is still sent, to you alone. Approval cards with buttons can still be answered in DingTalk; open Orbit yourself for anything else.")]
         m["settings.dingtalkSetupStep4Title"] = [.text("Enter its Client ID and Client Secret in Orbit")]
         m["settings.dingtalkSetupStep4Body"] = [.text("Copy them from the app's credentials page into the form on this page, and wait until Orbit shows the app as connected.")]
         m["settings.dingtalkSetupStep5Title"] = [.text("Publish the app")]
@@ -5231,11 +5275,11 @@ extension OrbitL10n {
         m["settings.dingtalkReplaceAppWarningTitle"] = [.text("This will replace your current DingTalk app")]
         m["settings.dingtalkReplaceAppWarning"] = [.plural("count", ["=0": [.text("Replacing "), .arg("clientId"), .text(" removes its link to your DingTalk account and to the sessions started from its chats.")], "one": [.text("Replacing "), .arg("clientId"), .text(" removes its connected group, and its links to your DingTalk account and to the sessions started from its chats.")], "other": [.text("Replacing "), .arg("clientId"), .text(" removes its "), .arg("count"), .text(" connected groups, and its links to your DingTalk account and to the sessions started from its chats.")]]), .text(" You will need to connect your DingTalk account again.")]
         m["settings.dingtalkReplaceConfirmCheck"] = [.text("I understand this replaces my current DingTalk app and removes its connected groups.")]
-        m["settings.dingtalkApproveSecretPlaceholder"] = [.text("Paste the Client Secret from the DingTalk console")]
-        m["settings.dingtalkApproveSecretHint"] = [.text("Orbit verifies this Client Secret with DingTalk, stores it encrypted, and never shows it to the agent or again here.")]
     }
 
     private static func fillSettingsEn25(_ m: inout [String: [Node]]) {
+        m["settings.dingtalkApproveSecretPlaceholder"] = [.text("Paste the Client Secret from the DingTalk console")]
+        m["settings.dingtalkApproveSecretHint"] = [.text("Orbit verifies this Client Secret with DingTalk, stores it encrypted, and never shows it to the agent or again here.")]
         m["settings.dingtalkSetUpWithAgentHelp"] = [.text("Paste this into Claude Code, Codex, or Kimi. It configures the DingTalk developer console or walks you through it, stages your Client ID here, and pauses only when it needs you to sign in, or to approve and enter the Client Secret.")]
         m["settings.dingtalkConfigureWithAgentHelp"] = [.text("Paste this into Claude Code, Codex, or Kimi to fix permissions, troubleshoot the connection, or replace this app. It pauses whenever it needs your approval or Client Secret.")]
         m["settings.dingtalkSetupCodeAria"] = [.text("DingTalk setup code")]
@@ -5293,7 +5337,6 @@ extension OrbitL10n {
         m["settings.teamStartDone"] = [.text("Done")]
         m["settings.teamStartToDo"] = [.text("To do")]
         m["settings.teamStartInvite"] = [.text("Invite people")]
-        m["settings.teamStartInviteText"] = [.text("Send each person an invitation by email.")]
         m["settings.teamStartInviteWaiting"] = [.plural("count", ["one": [.arg("count"), .text(" invitation is waiting to be accepted.")], "other": [.arg("count"), .text(" invitations are waiting to be accepted.")]])]
         m["settings.teamStartWorkspace"] = [.text("Set up a workspace")]
         m["settings.teamStartWorkspaceText"] = [.text("A machine and a folder or repository on it. Your own machines are not shared unless you add one.")]
@@ -5335,10 +5378,10 @@ extension OrbitL10n {
         m["settings.teamWelcomeProject"] = [.text("Project")]
         m["settings.teamWelcomeSession"] = [.text("Session")]
         m["settings.teamWelcomeTask"] = [.text("Task")]
-        m["settings.teamWelcomeUntitled"] = [.text("Untitled")]
     }
 
     private static func fillSettingsEn26(_ m: inout [String: [Node]]) {
+        m["settings.teamWelcomeUntitled"] = [.text("Untitled")]
         m["settings.teamWelcomeNothing"] = [.text("Nothing is shared here yet. Work is private until its owner shares it.")]
         m["settings.teamWelcomeLoadFailed"] = [.text("Couldn't load the shared work.")]
         m["settings.teamWelcomeSeeAll"] = [.text("See all shared work")]
@@ -5364,10 +5407,51 @@ extension OrbitL10n {
         m["settings.teamJoinNotNow"] = [.text("Not now")]
         m["settings.teamJoinFailed"] = [.text("Couldn't join the team")]
         m["settings.teamJoinLoadFailed"] = [.text("Couldn't open the invitation")]
+        m["settings.teamLink"] = [.text("The team's link")]
+        m["settings.teamLinkText"] = [.text("Send this link to your group. Whoever opens it can ask to join, and you let each person in.")]
+        m["settings.teamLinkFailed"] = [.text("Couldn't change the link")]
+        m["settings.teamLinkReplace"] = [.text("Replace…")]
+        m["settings.teamLinkEnd"] = [.text("Turn off…")]
+        m["settings.teamLinkReplaceTitle"] = [.text("Replace the link?")]
+        m["settings.teamLinkReplaceText"] = [.text("The link people have now stops working. Those who asked already still wait for your answer.")]
+        m["settings.teamLinkEndTitle"] = [.text("Turn off the link?")]
+        m["settings.teamLinkEndText"] = [.text("Nobody can ask to join by it any more. Those who asked already still wait for your answer.")]
+        m["settings.teamInviteByLink"] = [.text("By link")]
+        m["settings.teamInviteByEmail"] = [.text("Invite by email")]
+        m["settings.teamInvitedBy"] = [.arg("name"), .text(" invited you")]
+        m["settings.teamInvitedYou"] = [.text("You are invited")]
+        m["settings.teamAskSection"] = [.text("Asked to join")]
+        m["settings.teamAskCard"] = [.arg("email"), .text(" asks to join "), .arg("team")]
+        m["settings.teamAskCardText"] = [.arg("name"), .text(", by the team's link. A member can run agents on the team's machines.")]
+        m["settings.teamAskCount"] = [.plural("count", ["one": [.arg("count"), .text(" person asks to join")], "other": [.arg("count"), .text(" people ask to join")]])]
+        m["settings.teamAskRole"] = [.text("Role for "), .arg("email")]
+        m["settings.teamAskLetIn"] = [.text("Let in")]
+        m["settings.teamAskDecline"] = [.text("Decline")]
+        m["settings.teamAskAnswerFailed"] = [.text("Couldn't send your answer")]
+        m["settings.teamAskTitle"] = [.text("Ask to join "), .arg("team")]
+        m["settings.teamAskHow"] = [.text("An owner or admin lets each person in.")]
+        m["settings.teamAskAction"] = [.text("Ask to join")]
+        m["settings.teamAskFailed"] = [.text("Couldn't ask to join")]
+        m["settings.teamAskSignIn"] = [.text("Sign in to ask")]
+        m["settings.teamAskOpenAgain"] = [.text("If signing in takes you to another browser, open the link there again afterwards.")]
+        m["settings.teamAskedTitle"] = [.text("You asked to join "), .arg("team")]
+        m["settings.teamAskedText"] = [.text("The owners and admins have been told. We will notify you when they answer.")]
+        m["settings.teamAskWithdraw"] = [.text("Withdraw request")]
+        m["settings.teamAskWithdrawFailed"] = [.text("Couldn't withdraw your request")]
+        m["settings.teamAskIn"] = [.text("You are in "), .arg("team")]
+        m["settings.teamAskOpen"] = [.text("Open "), .arg("team")]
+        m["settings.teamAskHome"] = [.text("Go to Orbit")]
+        m["settings.teamAskDeclinedTitle"] = [.arg("team"), .text(" declined your request")]
+        m["settings.teamAskDeclinedText"] = [.text("Ask the person who sent you the link if you think this is a mistake. You can ask again with a new link.")]
+        m["settings.teamAskAgainTitle"] = [.text("Open the link again")]
+        m["settings.teamAskAgainText"] = [.text("This page needs the link somebody sent you. Open that link again.")]
+        m["settings.teamAskGoneTitle"] = [.text("This link no longer works")]
+        m["settings.teamAskGoneText"] = [.text("It was replaced or turned off. Ask an owner or admin of the team for a new one.")]
+        m["settings.teamAskLoadFailed"] = [.text("Couldn't open the link")]
     }
 
     static let settingsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2625)
+        var m = [String: [Node]](minimumCapacity: 2667)
         fillSettingsZhHans0(&m)
         fillSettingsZhHans1(&m)
         fillSettingsZhHans2(&m)
@@ -7927,6 +8011,8 @@ extension OrbitL10n {
         m["settings.dingtalkAlertsHint"] = [.text("默认关闭。开启后，审批、已完成和失败的会话、待办事项及其他通知将发送到你与机器人的私聊，其中包含工具输入和代理的原话，这些内容都会保存在钉钉的服务器上。每条通知都可能计入组织每月的 API 调用额度。")]
         m["settings.dingtalkAnswerApprovals"] = [.text("在钉钉中处理审批")]
         m["settings.dingtalkApprovalsHint"] = [.text("默认关闭。开启后，工具审批卡片会提供“允许一次”和“拒绝”按钮，仅限你本人操作。“始终允许”、提问和 Orbit 确认卡片仍在 Orbit 中处理。关闭后，卡片仅提供打开 Orbit 的链接。")]
+        m["settings.dingtalkShowOrbit"] = [.text("在钉钉中显示 Orbit 入口")]
+        m["settings.dingtalkShowOrbitHint"] = [.text("关闭后，消息和卡片不再附带“在 Orbit 中打开”链接，群里也不会收到失败会话的链接。只有你用“@机器人 connect”索取的链接仍会发送，且仅发给你本人。带按钮的审批卡片仍可在钉钉内处理；其他操作请自行打开 Orbit。")]
         m["settings.dingtalkSetupStep4Title"] = [.text("在 Orbit 中填写 Client ID 和 Client Secret")]
         m["settings.dingtalkSetupStep4Body"] = [.text("从应用凭证页面复制并填入本页表单，等待 Orbit 显示应用已连接。")]
         m["settings.dingtalkSetupStep5Title"] = [.text("发布应用")]
@@ -7969,11 +8055,11 @@ extension OrbitL10n {
         m["settings.dingtalkReplaceAppWarningTitle"] = [.text("这将替换你当前的钉钉应用")]
         m["settings.dingtalkReplaceAppWarning"] = [.plural("count", ["=0": [.text("替换 "), .arg("clientId"), .text(" 将移除它与你的钉钉账号以及从其聊天中发起的会话之间的关联。")], "one": [.text("替换 "), .arg("clientId"), .text(" 将移除其已连接的群聊，以及它与你的钉钉账号和从其聊天中发起的会话之间的关联。")], "other": [.text("替换 "), .arg("clientId"), .text(" 将移除其 "), .arg("count"), .text(" 个已连接的群聊，以及它与你的钉钉账号和从其聊天中发起的会话之间的关联。")]]), .text("你需要重新连接钉钉账号。")]
         m["settings.dingtalkReplaceConfirmCheck"] = [.text("我了解这将替换我当前的钉钉应用并移除其已连接的群聊。")]
-        m["settings.dingtalkApproveSecretPlaceholder"] = [.text("从钉钉开发者后台粘贴 Client Secret")]
-        m["settings.dingtalkApproveSecretHint"] = [.text("Orbit 会向钉钉验证此 Client Secret 并加密保存，绝不会向代理或此处再次展示。")]
     }
 
     private static func fillSettingsZhHans25(_ m: inout [String: [Node]]) {
+        m["settings.dingtalkApproveSecretPlaceholder"] = [.text("从钉钉开发者后台粘贴 Client Secret")]
+        m["settings.dingtalkApproveSecretHint"] = [.text("Orbit 会向钉钉验证此 Client Secret 并加密保存，绝不会向代理或此处再次展示。")]
         m["settings.dingtalkSetUpWithAgentHelp"] = [.text("将以下内容粘贴到 Claude Code、Codex 或 Kimi 中。它会操作钉钉开发者后台或引导你完成配置、暂存你的 Client ID，并仅在需要你登录、批准或填写 Client Secret 时暂停。")]
         m["settings.dingtalkConfigureWithAgentHelp"] = [.text("将以下内容粘贴到 Claude Code、Codex 或 Kimi 中，以修复权限、排查连接问题或更换此应用。每当需要你的批准或 Client Secret 时，它都会暂停。")]
         m["settings.dingtalkSetupCodeAria"] = [.text("钉钉配置码")]
@@ -8031,7 +8117,6 @@ extension OrbitL10n {
         m["settings.teamStartDone"] = [.text("已完成")]
         m["settings.teamStartToDo"] = [.text("待完成")]
         m["settings.teamStartInvite"] = [.text("邀请成员")]
-        m["settings.teamStartInviteText"] = [.text("通过邮件向每个人发送邀请。")]
         m["settings.teamStartInviteWaiting"] = [.plural("count", ["one": [.arg("count"), .text(" 份邀请正在等待接受。")], "other": [.arg("count"), .text(" 份邀请正在等待接受。")]])]
         m["settings.teamStartWorkspace"] = [.text("设置工作区")]
         m["settings.teamStartWorkspaceText"] = [.text("一台机器，以及机器上的一个文件夹或仓库。除非你主动添加，否则你自己的机器不会共享。")]
@@ -8073,10 +8158,10 @@ extension OrbitL10n {
         m["settings.teamWelcomeProject"] = [.text("项目")]
         m["settings.teamWelcomeSession"] = [.text("会话")]
         m["settings.teamWelcomeTask"] = [.text("任务")]
-        m["settings.teamWelcomeUntitled"] = [.text("无标题")]
     }
 
     private static func fillSettingsZhHans26(_ m: inout [String: [Node]]) {
+        m["settings.teamWelcomeUntitled"] = [.text("无标题")]
         m["settings.teamWelcomeNothing"] = [.text("这里还没有分享的内容。工作在其所有者分享之前都是私有的。")]
         m["settings.teamWelcomeLoadFailed"] = [.text("无法加载已分享的内容。")]
         m["settings.teamWelcomeSeeAll"] = [.text("查看全部已分享的内容")]
@@ -8102,5 +8187,46 @@ extension OrbitL10n {
         m["settings.teamJoinNotNow"] = [.text("暂不加入")]
         m["settings.teamJoinFailed"] = [.text("无法加入团队")]
         m["settings.teamJoinLoadFailed"] = [.text("无法打开邀请")]
+        m["settings.teamLink"] = [.text("团队链接")]
+        m["settings.teamLinkText"] = [.text("把这个链接发到群里。打开它的人可以申请加入，由你逐个批准。")]
+        m["settings.teamLinkFailed"] = [.text("无法更改链接")]
+        m["settings.teamLinkReplace"] = [.text("更换…")]
+        m["settings.teamLinkEnd"] = [.text("关闭…")]
+        m["settings.teamLinkReplaceTitle"] = [.text("更换链接？")]
+        m["settings.teamLinkReplaceText"] = [.text("大家手上的旧链接会失效。已经申请的人仍在等你答复。")]
+        m["settings.teamLinkEndTitle"] = [.text("关闭链接？")]
+        m["settings.teamLinkEndText"] = [.text("不能再通过它申请加入。已经申请的人仍在等你答复。")]
+        m["settings.teamInviteByLink"] = [.text("通过链接")]
+        m["settings.teamInviteByEmail"] = [.text("通过邮件邀请")]
+        m["settings.teamInvitedBy"] = [.arg("name"), .text(" 邀请了你")]
+        m["settings.teamInvitedYou"] = [.text("你收到了邀请")]
+        m["settings.teamAskSection"] = [.text("申请加入")]
+        m["settings.teamAskCard"] = [.arg("email"), .text(" 申请加入 "), .arg("team")]
+        m["settings.teamAskCardText"] = [.arg("name"), .text("，通过团队链接申请。成员可以在团队的机器上运行智能体。")]
+        m["settings.teamAskCount"] = [.plural("count", ["one": [.arg("count"), .text(" 人申请加入")], "other": [.arg("count"), .text(" 人申请加入")]])]
+        m["settings.teamAskRole"] = [.arg("email"), .text(" 的角色")]
+        m["settings.teamAskLetIn"] = [.text("批准加入")]
+        m["settings.teamAskDecline"] = [.text("拒绝")]
+        m["settings.teamAskAnswerFailed"] = [.text("无法提交你的答复")]
+        m["settings.teamAskTitle"] = [.text("申请加入 "), .arg("team")]
+        m["settings.teamAskHow"] = [.text("每个人都由所有者或管理员批准后加入。")]
+        m["settings.teamAskAction"] = [.text("申请加入")]
+        m["settings.teamAskFailed"] = [.text("无法申请加入")]
+        m["settings.teamAskSignIn"] = [.text("登录后申请")]
+        m["settings.teamAskOpenAgain"] = [.text("如果登录时跳到了另一个浏览器，请登录后在那里重新打开这个链接。")]
+        m["settings.teamAskedTitle"] = [.text("你已申请加入 "), .arg("team")]
+        m["settings.teamAskedText"] = [.text("已通知所有者和管理员。他们答复后我们会通知你。")]
+        m["settings.teamAskWithdraw"] = [.text("撤回申请")]
+        m["settings.teamAskWithdrawFailed"] = [.text("无法撤回申请")]
+        m["settings.teamAskIn"] = [.text("你已加入 "), .arg("team")]
+        m["settings.teamAskOpen"] = [.text("打开 "), .arg("team")]
+        m["settings.teamAskHome"] = [.text("前往 Orbit")]
+        m["settings.teamAskDeclinedTitle"] = [.arg("team"), .text(" 拒绝了你的申请")]
+        m["settings.teamAskDeclinedText"] = [.text("如果你认为这是误会，请联系发给你链接的人。拿到新链接后可以再次申请。")]
+        m["settings.teamAskAgainTitle"] = [.text("请重新打开链接")]
+        m["settings.teamAskAgainText"] = [.text("这个页面需要别人发给你的链接。请重新打开那个链接。")]
+        m["settings.teamAskGoneTitle"] = [.text("这个链接已失效")]
+        m["settings.teamAskGoneText"] = [.text("它已被更换或关闭。请向团队的所有者或管理员索取新链接。")]
+        m["settings.teamAskLoadFailed"] = [.text("无法打开链接")]
     }
 }

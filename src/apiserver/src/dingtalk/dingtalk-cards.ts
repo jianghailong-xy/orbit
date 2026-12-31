@@ -20,14 +20,14 @@ const TOO_LONG = 'This is cut short here, so it can only be answered in Orbit.';
 
 /**
  * An approval as the owner sees it in DingTalk (docs/design/dingtalk-bot.md §4): whose it is, what it asks, and the way to
- * it in Orbit, which every card has. Allow once and Deny are drawn for a tool call alone, only while the account answers
+ * it in Orbit, unless `url` is null ("Show Orbit in DingTalk" is off). Allow once and Deny are drawn for a tool call alone, only while the account answers
  * approvals in DingTalk, and only when the call is shown whole: nobody should allow what they cannot see. The call is drawn as
  * plain text, since its words are the agent's and Markdown could hide or dress some of them.
  */
 export function approvalCard(
   approval: { sessionTitle: string; startedBy?: string | null; toolName: string; input: unknown },
   answerHere: boolean,
-  url: string,
+  url: string | null,
 ): { summary: string; messages: CardMessages } {
   const kind = approvalClass(approval.toolName);
   const title = approval.sessionTitle.trim() || 'Orbit';
@@ -48,7 +48,7 @@ export function approvalCard(
         updateComponents: {
           surfaceId: SURFACE,
           components: [
-            { id: 'root', component: 'Column', gap: 8, children: ['title', ...(approval.startedBy ? ['started-by'] : []), 'asks', ...(input === null ? [] : ['input']), 'answer', 'open'] },
+            { id: 'root', component: 'Column', gap: 8, children: ['title', ...(approval.startedBy ? ['started-by'] : []), 'asks', ...(input === null ? [] : ['input']), 'answer', ...(url === null ? [] : ['open'])] },
             { id: 'title', component: 'CardHeader', title },
             ...(approval.startedBy ? [{ id: 'started-by', component: 'Text', variant: 'caption', text: approval.startedBy }] : []),
             { id: 'asks', component: 'Text', text: asks },
@@ -66,7 +66,7 @@ export function approvalCard(
               ]
               : [{ id: 'note', component: 'Text', variant: 'caption', text: note }]),
             // Not a Link: DingTalk refuses a card on which any `action` is a function call (§7.1).
-            { id: 'open', component: 'Markdown', content: `[Open in Orbit](${url})` },
+            ...(url === null ? [] : [{ id: 'open', component: 'Markdown', content: `[Open in Orbit](${url})` }]),
           ],
         },
       }),

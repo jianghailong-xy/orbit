@@ -99,7 +99,10 @@ First release: `dingtalk_app` (with `robot_code`), `dingtalk_link`, `dingtalk_in
 - The approval is found by the callback's `outTrackId`. Two copies of a card share it (F10), and both then settle the same approval.
 - Only Allow once / Deny on tool approvals. Everything else opens Orbit. Approval is never taken from typed text.
 - Two switches, both off by default: "Send alerts to DingTalk", and "Answer approvals in DingTalk", without which a card has no buttons.
-- One card per approval, not one per stretch as in Feishu, so a click can mean no other approval. Every card has Open in Orbit,
+- A third, "Show Orbit in DingTalk", is on by default, as in Feishu (added 2026-12-31 at the owner's request). Off, no message or card
+  links to Orbit, a failed turn in a group included; the words may still name Orbit. Only the link of `@bot connect` is still sent: it
+  goes to the owner alone, who asked for it, and there is no other way to connect a group.
+- One card per approval, not one per stretch as in Feishu, so a click can mean no other approval. Every card has Open in Orbit while Orbit is shown,
   as a Markdown link, because DingTalk refuses the Link that opens a URL (§7.1).
 - A call too long to show whole (4,000 characters) has no buttons: nobody should allow what they cannot see. The call is plain text,
   because Markdown written by the agent could hide part of it.
@@ -143,6 +146,9 @@ Details the rules leave open, as built in S2:
   next message. One in Trash, one that is not the owner's and one that a group follows are refused.
   The bot does not know which member of a team its owner is, so in a team only a session the whole team sees, or one the chat has already,
   can be switched to. In a group it is §5.2's.
+- `/help` answers with what can be sent, also under a quote (added 2026-12-31 at the owner's request). So does `help`, but under a quote
+  or with a picture it goes to the session. Whole message only, in any case. It starts nothing and leaves the current session as it is. Only the
+  owner, only in the direct chat.
 - A quote revives a session that has ended, as a message from the App does. One in Trash is refused.
 - A new session starts in the default workspace chosen in Settings, or the account's only workspace. With several and none chosen, the bot
   asks for a choice and starts nothing.

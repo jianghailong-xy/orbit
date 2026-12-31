@@ -2,6 +2,8 @@ import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { api } from '../../api';
+import { JoinLink } from '../../components/accounts/JoinLink';
+import { JoinRequestAnswer } from '../../components/accounts/JoinRequests';
 import { PersonMark } from '../../components/accounts/AccountMark';
 import { membersText } from '../../components/accounts/AccountSwitcher';
 import { DeleteTeamDialog, TEAM_PURGE_DAYS } from '../../components/accounts/DeleteTeamDialog';
@@ -17,7 +19,7 @@ import { refreshAccounts, useSwitchAccount } from '../../lib/accountLinks';
 import { leavingTeam, roleAtLeast, ROLE_LABEL, useAccounts, useTeam, type Account, type AccountRole } from '../../lib/accounts';
 import { copyText } from '../../lib/clipboard';
 import { useLocale, type LocaleContextValue } from '../../lib/locale';
-import { isMe, pushAsMeQuery, teamMembersQuery, teamRefusal, visibilityDefaultQuery, type TeamInvite, type TeamMember, type Visibility } from '../../lib/teamAccount';
+import { isMe, joinRequestsQuery, pushAsMeQuery, teamMembersQuery, teamRefusal, visibilityDefaultQuery, type TeamInvite, type TeamMember, type Visibility } from '../../lib/teamAccount';
 import { INVITE_PATH } from '../../lib/teamSetup';
 import { useToast } from '../../lib/toast';
 
@@ -46,6 +48,7 @@ function Members({ team }: { team: Account }) {
   const own = useAccounts().find((account) => account.kind === 'PERSONAL');
   const switchTo = useSwitchAccount();
   const manages = roleAtLeast(team.role, 'ADMIN');
+  const joining = useQuery({ ...joinRequestsQuery(), enabled: manages }).data ?? [];
   const [asking, setAsking] = useState<ConfirmOptions | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [link, setLink] = useState<{ email: string; url: string } | null>(null);
@@ -94,7 +97,21 @@ function Members({ team }: { team: Account }) {
         description={`${team.name} · ${membersText(team.memberCount)}`}
         action={manages && <Button variant="primary" onClick={() => navigate(INVITE_PATH)}>{t('settings.teamInviteAction')}</Button>}
       />
-      {manages && <TeamName team={team} />}
+      {manages && (
+        <SettingsCard>
+          <TeamName team={team} />
+          <SettingsRow title={t('settings.teamLink')} description={<>{t('settings.teamLinkText')}<JoinLink manage /></>} />
+        </SettingsCard>
+      )}
+      {joining.length > 0 && (
+        <SettingsSection title={t('settings.teamAskSection')}>
+          <SettingsCard>
+            {joining.map((request) => (
+              <SettingsRow key={request.id} title={request.email} description={request.name} control={<JoinRequestAnswer request={request} />} />
+            ))}
+          </SettingsCard>
+        </SettingsSection>
+      )}
       {link && (
         <SettingsCard>
           <SettingsRow
@@ -205,18 +222,16 @@ function TeamName({ team }: { team: Account }) {
   });
   const ready = name.trim() !== '' && name.trim() !== team.name;
   return (
-    <SettingsCard>
-      <SettingsRow
-        title="Team name"
-        description="The team's colour comes from its name."
-        control={
-          <form className="team-form" onSubmit={(event) => { event.preventDefault(); if (ready) rename.mutate(); }}>
-            <Input aria-label="Team name" value={name} maxLength={80} onChange={(event) => setName(event.target.value)} />
-            <Button type="submit" disabled={!ready} loading={rename.isPending}>Rename</Button>
-          </form>
-        }
-      />
-    </SettingsCard>
+    <SettingsRow
+      title="Team name"
+      description="The team's colour comes from its name."
+      control={
+        <form className="team-form" onSubmit={(event) => { event.preventDefault(); if (ready) rename.mutate(); }}>
+          <Input aria-label="Team name" value={name} maxLength={80} onChange={(event) => setName(event.target.value)} />
+          <Button type="submit" disabled={!ready} loading={rename.isPending}>Rename</Button>
+        </form>
+      }
+    />
   );
 }
 
