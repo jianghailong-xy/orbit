@@ -88,7 +88,7 @@ export function GuideCheckOfferCard({ askId, offer }: { askId: string; offer: Gu
   );
 }
 
-const clock = (iso: string | null, locale: string) => (iso ? new Date(iso).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) : '');
+const clock = (iso: string | null, locale: string) => (iso ? new Date(iso).toLocaleTimeString(locale, { hour: locale === 'en' ? 'numeric' : '2-digit', minute: '2-digit' }) : '');
 
 /** One collected check: its name, the line that says most, and the whole of it under View. */
 function CollectedCheck({ result }: { result: GuideCheckResult }) {
