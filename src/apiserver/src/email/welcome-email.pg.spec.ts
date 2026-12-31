@@ -154,7 +154,7 @@ test('welcome email on PostgreSQL: 0516/0517, sign-up and admin-created accounts
       'status text NOT NULL', 'attempts int4 NOT NULL', 'generation int4 NOT NULL', 'key_attempt int4 NOT NULL',
       'next_attempt_at timestamptz NOT NULL', 'last_error text NULL', 'last_attempt_at timestamptz NULL',
       'provider_message_id text NULL', 'sent_at timestamptz NULL', 'created_at timestamptz NOT NULL', 'updated_at timestamptz NOT NULL',
-      'session_id uuid NULL', 'locale text NULL', 'invite_id uuid NULL',
+      'session_id uuid NULL', 'locale text NULL', 'invite_id uuid NULL', 'join_request_id uuid NULL',
     ];
     assert.deepEqual(await shape('email_settings'), settings);
     assert.deepEqual(await shape('email_outbox'), outbox);

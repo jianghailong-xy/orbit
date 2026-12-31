@@ -382,7 +382,8 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
     } });
 
     const asker = await account(`${name}-asker`, 'MEMBER');
-    const { id: joinLinkId } = await db.accountJoinLink.create({ data: {
+    // An account has one link at a time, and a second set of its own (privateSet) is asked for by the same one.
+    const { id: joinLinkId } = await db.accountJoinLink.findFirst({ where: { accountId: ownerId, revokedAt: null } }) ?? await db.accountJoinLink.create({ data: {
       accountId: ownerId, createdById: personId, tokenHash: createHash('sha256').update(`${name}-${RUN}-link`).digest('hex'), tokenEnc: encryptSecret(`${name}-${RUN}-link`),
     } });
     const { id: joinRequestId } = await db.accountJoinRequest.create({ data: { accountId: ownerId, linkId: joinLinkId, userId: asker.userId } });
