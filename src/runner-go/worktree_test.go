@@ -1999,7 +1999,9 @@ func TestWorktreeRefusesToFallBackWhenThePinCannotBeCheckedOut(t *testing.T) {
 	repo := initRepo(t)
 	head := mustGit(t, repo, "rev-parse", "HEAD")
 
-	t.Run("the pinned commit is not in this repository", func(t *testing.T) {
+	t.Run("the pinned commit is not in this repository or on its remote", func(t *testing.T) {
+		repo := initRepo(t)
+		addOriginBare(t, repo)
 		job := pinnedJob(repo, "s-missing-object", strings.Repeat("ab", 20))
 		assertRefusedWithoutCheckout(t, job, setupWorktree(job, repo), sourceRefusalShaUnavailable)
 	})
