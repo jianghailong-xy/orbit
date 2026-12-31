@@ -120,9 +120,9 @@ export function directMessageOf(payload: unknown): DirectMessage | null {
   return { messageId, chatId, rootId: str(message.root_id), parentId: str(message.parent_id), text: content?.text ?? null, files: content?.files ?? [] };
 }
 
-/** `help` or `status`, matched as the whole message (§7.3); null for anything else. Exported for its spec. */
+/** `help` or `status`, with or without a slash, matched as the whole message (§7.3); null for anything else. Exported for its spec. */
 export function directCommandOf(text: string): 'help' | 'status' | null {
-  const word = text.trim().toLowerCase();
+  const word = text.trim().toLowerCase().replace(/^\//, '');
   return word === 'help' || word === 'status' ? word : null;
 }
 
@@ -171,8 +171,8 @@ export function refusalWords(error: HttpException, locale: UiLanguage = 'en'): s
  *     made.
  *   - `/group [name]`, sent as such a reply, makes a group that follows S (§8.5, FeishuChatRouteService.makeGroup).
  *   - `/switch <link>`, as a new message, makes its chain the session's the link opens: a reply to it is a turn of that one.
- *   - `help` and `status` answer; a kind of message the bot cannot read (a sticker, a card)
- *     is answered `FEISHU_DIRECT_REPLIES.unsupported`.
+ *   - `help` and `status` answer, with or without a slash; as a reply only `/help` does. A kind of message the bot
+ *     cannot read (a sticker, a card) is answered `FEISHU_DIRECT_REPLIES.unsupported`.
  *   - The images, files, audio and video of a message go with its words as attachments (FeishuAttachments). One that
  *     cannot be downloaded refuses the message, and the bot answers why.
  *
@@ -215,13 +215,15 @@ export class FeishuDirectService {
       await this.switchTo(app, actor, message, target[1] ?? '', resolvedLocale);
       return;
     }
-    if (message.rootId || message.parentId) {
-      await this.reply(app, actor, eventId, message, message.text, resolvedLocale);
+    const command = directCommandOf(message.text);
+    const isReply = !!(message.rootId || message.parentId);
+    // In a reply the bare word may be meant for the session; with its slash it is not.
+    if (command === 'help' && (!isReply || message.text.trim().startsWith('/'))) {
+      await this.owner.replyTo(app, message.messageId, replies.help);
       return;
     }
-    const command = directCommandOf(message.text);
-    if (command === 'help') {
-      await this.owner.replyTo(app, message.messageId, replies.help);
+    if (isReply) {
+      await this.reply(app, actor, eventId, message, message.text, resolvedLocale);
       return;
     }
     if (command === 'status') {

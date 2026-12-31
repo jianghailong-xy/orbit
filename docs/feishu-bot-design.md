@@ -378,6 +378,7 @@ migration 2370); `feishu_app.owner_open_id` belongs to personal accounts only.
 2. **私聊里的新消息**（不是回复）：在默认 workspace 开新会话。机器人回复这条消息，发回执
    `Started · <title>`，下一行写用的 key 和模型（`Running on <key> · <model>`），不写 workspace 名，此后这条消息链就对应 S。没设默认 workspace 时回一张卡让主人选，选完记住。
 3. **命令**（英文、整句匹配；`/group` 见 §8.5，作为回复发送；`/switch` 见本节末）：`help`、`status`（等我处理的会话与 owner item，每条带 Open）、`disconnect`；
+   `/help`、`/status` 与不带斜杠的写法相同（2026-12-31，所有者要求）。作为回复发送时只有 `/help` 仍是命令，其余进会话。
    绑定码本身也算一条命令。
 4. **图片、文件、语音、视频和富文本**：文字作为消息，文件下载后作为这条消息的附件（`feishu/feishu-attachments.ts`），只发文件也算一条消息。
    群里 @机器人 的富文本同样处理。附件 id 由消息和文件 key 推出，同一事件处理两次不会存两份。单个文件上限 25 MB；

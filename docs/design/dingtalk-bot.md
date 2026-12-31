@@ -146,6 +146,9 @@ Details the rules leave open, as built in S2:
   next message. One in Trash, one that is not the owner's and one that a group follows are refused.
   The bot does not know which member of a team its owner is, so in a team only a session the whole team sees, or one the chat has already,
   can be switched to. In a group it is §5.2's.
+- `/help` answers with what can be sent, also under a quote (added 2026-12-31 at the owner's request). So does `help`, but under a quote
+  or with a picture it goes to the session. Whole message only, in any case. It starts nothing and leaves the current session as it is. Only the
+  owner, only in the direct chat.
 - A quote revives a session that has ended, as a message from the App does. One in Trash is refused.
 - A new session starts in the default workspace chosen in Settings, or the account's only workspace. With several and none chosen, the bot
   asks for a choice and starts nothing.
