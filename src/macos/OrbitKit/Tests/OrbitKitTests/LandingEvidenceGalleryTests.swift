@@ -68,7 +68,7 @@ final class LandingEvidenceGalleryTests: XCTestCase {
         let undecodable = Download(.success(FetchedAttachment(data: bytes, mime: "image/png")), decode: { _ in nil })
         XCTAssertTrue(text.isDiscarded)
         XCTAssertTrue(missing.isDiscarded)
-        XCTAssertTrue(undecodable.isDiscarded)
+        XCTAssertEqual(undecodable, .failed)
         let downloads = ["retry": retry, "text": text, "missing": missing]
         let discarded = Set(downloads.compactMap { $0.value.isDiscarded ? $0.key : nil })
         let resolved = LandingEvidenceGallery(checks: [check, empty], excluding: discarded)

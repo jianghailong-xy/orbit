@@ -19,7 +19,9 @@ final class LandingCandidateReceiptShotsTests: XCTestCase {
         XCTAssertTrue(Download(.failure(APIError.http(status: 404, body: nil)), decode: decode).isDiscarded)
         XCTAssertTrue(Download(.success(FetchedAttachment(data: png, mime: "text/plain")), decode: decode).isDiscarded)
         let invalid = FetchedAttachment(data: Data("not an image".utf8), mime: "image/png")
-        XCTAssertTrue(Download(.success(invalid), decode: decode).isDiscarded)
+        guard case .failed = Download(.success(invalid), decode: decode) else {
+            return XCTFail("A file declared as an image should remain available to retry")
+        }
     }
 
     func testBoardStates() throws {

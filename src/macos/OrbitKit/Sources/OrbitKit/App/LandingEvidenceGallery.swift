@@ -120,11 +120,11 @@ public enum LandingEvidenceDownload<Image> {
     public init(_ response: Result<FetchedAttachment, Error>, decode: (Data) -> Image?) {
         switch response {
         case .success(let file):
-            if file.mime?.lowercased().hasPrefix("image/") == true, let image = decode(file.data) {
-                self = .ready(image)
-            } else {
+            guard file.mime?.lowercased().hasPrefix("image/") == true else {
                 self = .discarded
+                return
             }
+            self = decode(file.data).map(Self.ready) ?? .failed
         case .failure(let error):
             if case .http(status: 404, body: _)? = error as? APIError {
                 self = .discarded
