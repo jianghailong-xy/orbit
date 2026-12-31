@@ -164,9 +164,8 @@ struct LandingCandidateReceiptView: View {
     private var isHighRisk: Bool {
         candidate.plan?.riskLevel == .high
     }
-    private var evidenceItems: [LandingEvidenceThumbnailGrid.Item] {
+    private var evidenceItems: [InlineLandingCopy.EvidenceItem] {
         InlineLandingCopy.evidenceItems(for: candidate, hasCoordinator: hasCoordinator, l10n: l10n)
-            .map(LandingEvidenceThumbnailGrid.Item.init)
     }
 
     var body: some View {
@@ -1528,9 +1527,8 @@ struct LandingCandidateAuditSheet: View {
     private var isHighRisk: Bool { candidate.plan?.riskLevel == .high }
     private var isBlocked: Bool { candidate.state == .failed || candidate.state == .conflict }
 
-    private var evidenceItems: [LandingEvidenceThumbnailGrid.Item] {
+    private var evidenceItems: [InlineLandingCopy.EvidenceItem] {
         InlineLandingCopy.evidenceItems(for: candidate, hasCoordinator: hasCoordinator, l10n: l10n)
-            .map(LandingEvidenceThumbnailGrid.Item.init)
     }
 
     /// "All 7 checks verified" from an older server, the design's seal once every check is done, else nothing.

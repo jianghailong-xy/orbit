@@ -18,6 +18,8 @@ enum PreviewImage: Identifiable {
     /// `id` names the page (spelled as `SessionPreviewImages` spells it); `attachmentID` is the store's.
     case attachment(id: String, attachmentID: String, title: String? = nil)
     case inline(id: String, image: PlatformImage, title: String? = nil)
+    case landingEvidence(LandingEvidenceGallery.Page,
+                         download: () -> LandingEvidenceDownload<PlatformImage>, retry: () -> Void)
 
     /// Doubles as the iOS-18 zoom-transition source id, so it has to match the `imageTap` of the
     /// thumbnail this page belongs to.
@@ -25,6 +27,7 @@ enum PreviewImage: Identifiable {
         switch self {
         case .attachment(let id, _, _): return id
         case .inline(let id, _, _): return id
+        case .landingEvidence(let page, _, _): return page.id
         }
     }
 
@@ -33,13 +36,25 @@ enum PreviewImage: Identifiable {
         switch self {
         case .attachment(_, _, let title): return title
         case .inline(_, _, let title): return title
+        case .landingEvidence: return nil
         }
+    }
+
+    var caption: LandingEvidenceGallery.Caption? {
+        guard case .landingEvidence(let page, _, _) = self else { return nil }
+        return page.caption
+    }
+
+    var isDiscarded: Bool {
+        guard case .landingEvidence(_, let download, _) = self else { return false }
+        return download().isDiscarded
     }
 
     /// The decoded bytes, for a page that already carries them. Nil for a store-backed attachment,
     /// whose image is whatever the store currently holds.
     var inlineImage: PlatformImage? {
         if case .inline(_, let image, _) = self { return image }
+        if case .landingEvidence(_, let download, _) = self, case .ready(let image) = download() { return image }
         return nil
     }
 
@@ -62,6 +77,75 @@ enum PreviewImage: Identifiable {
 struct ImagePreviewTarget: Identifiable {
     let index: Int
     let id: String
+}
+
+private struct LandingEvidencePosition: View {
+    let index: Int
+    let total: Int
+    @Environment(\.l10n) private var l10n
+
+    var body: some View {
+        Text("\(index + 1) / \(total)")
+            .monospacedDigit()
+            .foregroundStyle(.white.opacity(0.92))
+            .fixedSize()
+            .accessibilityLabel(l10n.t(OrbitL10n.Sessions.transcriptImageOf,
+                                       ["index": .number(index + 1), "count": .number(total)]))
+    }
+}
+
+private struct LandingEvidenceCaptionName: View {
+    let caption: LandingEvidenceGallery.Caption
+    static let fill = Color(red: 24 / 255, green: 24 / 255, blue: 27 / 255)
+
+    var body: some View {
+        if let name = caption.name {
+            HStack(spacing: 6) {
+                LandingEvidenceStatusMark(status: caption.status)
+                Text(name).font(.orbitSubtext.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+}
+
+private struct LandingEvidenceExpandedCaption: View {
+    let text: String
+    let height: CGFloat
+    @State private var contentHeight: CGFloat = 0
+
+    var body: some View {
+        ScrollView {
+            Text(text)
+                .font(.orbitSubtext)
+                .foregroundStyle(.white.opacity(0.86))
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+        }
+        .frame(height: min(max(contentHeight, 1), max(height, 1)))
+    }
+}
+
+private struct LandingEvidenceViewerRetry: View {
+    let retry: () -> Void
+    @Environment(\.l10n) private var l10n
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Text(l10n.t(OrbitL10n.Drive.viewerPictureFailed))
+                .font(.orbitProse).foregroundStyle(.white.opacity(0.72))
+            Button(action: retry) {
+                Text(l10n.t(OrbitL10n.Common.retry))
+                    .font(.orbitSubtext.weight(.semibold)).foregroundStyle(.white)
+                    .padding(.horizontal, 18).padding(.vertical, 8)
+                    .background(.white.opacity(0.1), in: Capsule())
+                    .overlay(Capsule().strokeBorder(.white.opacity(0.24), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+        }
+    }
 }
 
 /// The console's one full-screen viewer, handed down its transcript. A thumbnail there opens it over
@@ -131,12 +215,13 @@ extension View {
                       ns: Namespace.ID, store: AttachmentImageStore? = nil) -> some View {
         #if os(iOS)
         self.fullScreenCover(item: target) { t in
+            let startIndex = images.first?.caption == nil ? t.index : images.firstIndex { $0.id == t.id } ?? t.index
             Group {
                 if #available(iOS 18.0, *) {
-                    ImagePagerView(images: images, startIndex: t.index)
+                    ImagePagerView(images: images, startIndex: startIndex)
                         .navigationTransition(.zoom(sourceID: t.id, in: ns))
                 } else {
-                    ImagePagerView(images: images, startIndex: t.index)
+                    ImagePagerView(images: images, startIndex: startIndex)
                 }
             }
             .environment(store)
@@ -186,7 +271,7 @@ extension View {
 /// only a pull down from its top dismisses (`ImageViewerGeometry` has the arithmetic). Holding a finger
 /// on the image opens the image menu: Save to Photos, Copy, Share.
 struct ImagePagerView: View {
-    let images: [PreviewImage]
+    private let sourceImages: [PreviewImage]
     /// Set for a pager between a viewer's own bars rather than over the whole screen
     /// (`EvidenceFileViewer`): the counter and the status bar are then that viewer's to decide.
     struct Inset {
@@ -202,7 +287,10 @@ struct ImagePagerView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.l10n) private var l10n
 
-    @State private var index: Int
+    @State private var pageIndex: Int
+    @State private var evidencePageID: String?
+    @State private var captionHeight: CGFloat = 0
+    @State private var captionExpanded = false
     @State private var pageDX: CGFloat = 0      // live horizontal paging drag
     @State private var dismissDY: CGFloat = 0   // live downward dismiss drag (fit scale only)
     @GestureState private var pinch: CGFloat = 1
@@ -221,34 +309,51 @@ struct ImagePagerView: View {
     private static let gap: CGFloat = 24
 
     init(images: [PreviewImage], startIndex: Int, inset: Inset? = nil) {
-        self.images = images
+        sourceImages = images
         self.inset = inset
-        _index = State(initialValue: startIndex)
+        _pageIndex = State(initialValue: startIndex)
+        if images.indices.contains(startIndex), images[startIndex].caption != nil {
+            _evidencePageID = State(initialValue: images[startIndex].id)
+        }
     }
 
+    private var images: [PreviewImage] {
+        sourceImages.first?.caption == nil ? sourceImages : sourceImages.filter { !$0.isDiscarded }
+    }
+    private var index: Int {
+        if let evidencePageID, let selected = images.firstIndex(where: { $0.id == evidencePageID }) {
+            return selected
+        }
+        return min(pageIndex, max(0, images.count - 1))
+    }
+    private var currentItem: PreviewImage? { images.indices.contains(index) ? images[index] : nil }
     private var liveScale: CGFloat { max(1, scale * pinch) }
     private var zoomed: Bool { liveScale > 1.01 }
     private var dismissProgress: CGFloat { min(1, dismissDY / 260) }
 
     /// The current page's image, once its bytes have landed.
     private var currentImage: PlatformImage? {
-        switch images[index] {
-        case .attachment(_, let attachmentID, _): return store?.image(for: attachmentID)
-        case .inline(_, let image, _): return image
-        }
+        guard let currentItem else { return nil }
+        if case .attachment(_, let attachmentID, _) = currentItem { return store?.image(for: attachmentID) }
+        return currentItem.inlineImage
     }
 
     var body: some View {
         GeometryReader { geo in
             let w = geo.size.width
             let stride = w + Self.gap
-            let fit = geometry(currentImage, in: geo.size)
+            let caption = currentItem?.caption
+            let stageSize = CGSize(width: w, height: max(1, geo.size.height - (caption == nil ? 0 : captionHeight)))
+            let shortSide = min(w, geo.size.height)
+            let longerThan = caption != nil && shortSide > 0 ? Double(max(w, geo.size.height) / shortSide) : nil
+            let fit = geometry(currentImage, in: stageSize, longerThan: longerThan)
 
             let drag = DragGesture()
                 .onChanged { v in
                     // The finger that long-pressed the menu open can go on to drag; the image stays put.
                     guard menuImage == nil else { return }
                     if mode == .idle {
+                        captionExpanded = false
                         if zoomed { mode = .pan }
                         else if abs(v.translation.width) > abs(v.translation.height) { mode = .page }
                         // A long image scrolls — until it's back at its top, where pulling down dismisses.
@@ -281,7 +386,10 @@ struct ImagePagerView: View {
                         else if v.translation.width > w * 0.25, index > 0 { next -= 1 }
                         if next != index { scale = 1; pan = .zero; panLive = .zero }
                         withAnimation(.interactiveSpring(response: 0.34, dampingFraction: 0.86)) {
-                            index = next
+                            if images.indices.contains(next) {
+                                pageIndex = next
+                                if evidencePageID != nil { evidencePageID = images[next].id }
+                            }
                             pageDX = 0
                         }
                     case .dismiss:
@@ -322,30 +430,32 @@ struct ImagePagerView: View {
                     withAnimation(Self.menuAnimation) { menuImage = image }
                 }
 
-            ZStack {
-                // Fades out as the dismiss drag progresses; presentationBackground(.clear) lets the
-                // transcript show through so the swipe reads as peeling the image away.
-                Color.black.opacity(1 - dismissProgress).ignoresSafeArea()
-
-                HStack(spacing: Self.gap) {
-                    ForEach(Array(images.enumerated()), id: \.element.id) { i, item in
-                        Group {
-                            // Only the page on screen and the two a swipe can reveal are built: over a
-                            // whole session, every page would fetch and decode its image on opening.
-                            if abs(i - index) <= 1 {
-                                page(item, isCurrent: i == index, size: geo.size)
-                            } else {
-                                Color.clear
-                            }
+            let stage = HStack(spacing: Self.gap) {
+                ForEach(Array(images.enumerated()), id: \.element.id) { i, item in
+                    Group {
+                        // Only the page on screen and the two a swipe can reveal are built.
+                        if abs(i - index) <= 1 {
+                            page(item, isCurrent: i == index, size: stageSize, longerThan: longerThan)
+                        } else {
+                            Color.clear
                         }
-                        .frame(width: w, height: geo.size.height)
                     }
+                    .frame(width: w, height: stageSize.height)
                 }
-                .offset(x: -CGFloat(index) * stride + pageDX)   // slide content within the fixed window
-                .frame(width: w, height: geo.size.height, alignment: .leading)
-                .offset(y: dismissDY)                            // dismiss drag moves the window down
+            }
+            .offset(x: -CGFloat(index) * stride + pageDX)
+            .frame(width: w, height: stageSize.height, alignment: .leading)
+
+            ZStack {
+                // The clear presentation background lets the transcript show through as the image peels away.
+                Color.black.opacity(1 - dismissProgress).ignoresSafeArea()
+                Group {
+                    if caption != nil { stage.clipped() } else { stage }
+                }
+                .offset(y: dismissDY)
                 .scaleEffect(1 - dismissProgress * 0.12)
             }
+            .frame(height: caption == nil ? nil : stageSize.height)
             .contentShape(Rectangle())
             .gesture(drag)
             .simultaneousGesture(magnify)
@@ -359,9 +469,20 @@ struct ImagePagerView: View {
             .onTapGesture {
                 if swallowTap { swallowTap = false } else { dismiss() }
             }
+            .frame(maxHeight: .infinity, alignment: .top)
+            .overlay(alignment: .bottom) {
+                if let caption, let id = currentItem?.id,
+                   images.count > 1 || caption.name != nil || caption.conclusion != nil {
+                    evidenceFooter(caption, height: geo.size.height)
+                        .id(id)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { captionHeight = $0 }
+                        .opacity(zoomed ? 0 : 1 - dismissProgress)
+                        .allowsHitTesting(!zoomed && dismissDY == 0)
+                }
+            }
         }
         .ignoresSafeArea()
-        .overlay(alignment: .bottom) { if inset == nil { pageCounter } }
+        .overlay(alignment: .bottom) { if inset == nil && currentItem?.caption == nil { pageCounter } }
         .overlay { imageMenu }
         .overlay(alignment: .top) { noticeCard }
         .statusBarHidden(inset == nil)
@@ -373,6 +494,39 @@ struct ImagePagerView: View {
             if let new { AccessibilityNotification.Announcement(l10n.t(new.saved ? OrbitL10n.Sessions.transcriptPhotoSaved : OrbitL10n.Sessions.transcriptPhotoSaveFailed)).post() }
         }
         .onChange(of: index) { _, new in inset?.onPage(new) }
+        .onChange(of: currentItem?.id) { _, _ in captionExpanded = false }
+    }
+
+    private func evidenceFooter(_ caption: LandingEvidenceGallery.Caption, height: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            LandingEvidencePosition(index: index, total: images.count)
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 12).padding(.vertical, 4)
+                .background(.white.opacity(0.16), in: Capsule())
+                .frame(maxWidth: .infinity)
+                .padding(.bottom, 6)
+            LandingEvidenceCaptionName(caption: caption)
+            if let text = caption.conclusion, !text.isEmpty {
+                LandingEvidenceConclusion(text: text, name: caption.name, placement: .phoneViewer,
+                                          expanded: $captionExpanded)
+            }
+        }
+        .frame(maxWidth: 640, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+        .padding(.bottom, 30)
+        .frame(maxWidth: .infinity)
+        .background(LandingEvidenceCaptionName.fill.opacity(0.92))
+        .overlay(alignment: .top) {
+            if captionExpanded, let text = caption.conclusion {
+                LandingEvidenceExpandedCaption(text: text, height: height * 0.4)
+                    .frame(maxWidth: 640)
+                    .frame(maxWidth: .infinity)
+                    .background(LandingEvidenceCaptionName.fill.opacity(0.92))
+                    .alignmentGuide(.top) { $0[.bottom] }
+            }
+        }
+        .environment(\.colorScheme, .dark)
     }
 
     /// Commits a new zoom for the current page, keeping the point at the centre of the screen where
@@ -384,20 +538,29 @@ struct ImagePagerView: View {
         scale = next
     }
 
-    private func geometry(_ image: PlatformImage?, in size: CGSize) -> ImageViewerGeometry {
+    private func geometry(_ image: PlatformImage?, in size: CGSize, longerThan: Double? = nil) -> ImageViewerGeometry {
         ImageViewerGeometry(imageWidth: Double(image?.size.width ?? 0),
                             imageHeight: Double(image?.size.height ?? 0),
                             viewportWidth: Double(size.width),
                             viewportHeight: Double(size.height),
-                            longerThan: inset?.longerThan)
+                            longerThan: inset?.longerThan ?? longerThan)
     }
 
     @ViewBuilder
-    private func page(_ item: PreviewImage, isCurrent: Bool, size: CGSize) -> some View {
+    private func page(_ item: PreviewImage, isCurrent: Bool, size: CGSize, longerThan: Double?) -> some View {
         Group {
             switch item {
             case .attachment(_, let attachmentID, _): attachmentPage(attachmentID, isCurrent: isCurrent, size: size)
-            case .inline(_, let img, _): pageBody(img, isCurrent: isCurrent, size: size)
+            case .inline(_, let img, _): pageBody(img, isCurrent: isCurrent, size: size, longerThan: longerThan)
+            case .landingEvidence(_, let download, let retry):
+                switch download() {
+                case .ready(let img):
+                    pageBody(img, isCurrent: isCurrent, size: size, longerThan: longerThan)
+                case .failed:
+                    LandingEvidenceViewerRetry(retry: retry)
+                case .loading, .discarded:
+                    ProgressView().tint(.white)
+                }
             }
         }
         .frame(width: size.width, height: size.height)
@@ -427,8 +590,8 @@ struct ImagePagerView: View {
         }
     }
 
-    private func pageBody(_ img: PlatformImage, isCurrent: Bool, size: CGSize) -> some View {
-        let fit = geometry(img, in: size)
+    private func pageBody(_ img: PlatformImage, isCurrent: Bool, size: CGSize, longerThan: Double? = nil) -> some View {
+        let fit = geometry(img, in: size, longerThan: longerThan)
         return Image(platformImage: img)
             .resizable()
             .frame(width: CGFloat(fit.restWidth), height: CGFloat(fit.restHeight))
@@ -692,6 +855,8 @@ struct MacImagePreviewSheet: View {
     @Environment(\.l10n) private var l10n
 
     @State private var index: Int
+    @State private var evidencePageID: String?
+    @State private var captionExpanded = false
     /// The scale and offset the reader set; nil until they zoom or move it, when the picture rests where
     /// it opens.
     @State private var scale: CGFloat?
@@ -709,6 +874,9 @@ struct MacImagePreviewSheet: View {
         self.onDismiss = onDismiss
         let clamped = session.images.isEmpty ? 0 : min(max(0, startIndex), session.images.count - 1)
         _index = State(initialValue: clamped)
+        if session.images.indices.contains(clamped), session.images[clamped].caption != nil {
+            _evidencePageID = State(initialValue: session.images[clamped].id)
+        }
     }
 
     init(images: [PreviewImage], startIndex: Int, onDismiss: (() -> Void)? = nil, cornerRadius: CGFloat = 0) {
@@ -716,11 +884,17 @@ struct MacImagePreviewSheet: View {
                   startIndex: startIndex, onDismiss: onDismiss)
     }
 
-    private var images: [PreviewImage] { session.images }
+    private var images: [PreviewImage] {
+        let source = session.images
+        return source.first?.caption == nil ? source : source.filter { !$0.isDiscarded }
+    }
     private var store: AttachmentImageStore? { session.store ?? envStore }
 
     private var clampedIndex: Int {
         guard !images.isEmpty else { return 0 }
+        if let evidencePageID, let selected = images.firstIndex(where: { $0.id == evidencePageID }) {
+            return selected
+        }
         return min(max(0, index), images.count - 1)
     }
 
@@ -730,10 +904,8 @@ struct MacImagePreviewSheet: View {
 
     private var currentImage: PlatformImage? {
         guard let current else { return nil }
-        switch current {
-        case .inline(_, let image, _): return image
-        case .attachment(_, let attachmentID, _): return store?.image(for: attachmentID)
-        }
+        if case .attachment(_, let attachmentID, _) = current { return store?.image(for: attachmentID) }
+        return current.inlineImage
     }
 
     private var backingScale: Double {
@@ -777,7 +949,7 @@ struct MacImagePreviewSheet: View {
     var body: some View {
         ZStack {
             // The web's mask: the entire window behind, dimmed; a click on it closes the preview.
-            Color.black.opacity(0.45)
+            Color.black.opacity(current?.caption == nil ? 0.45 : 1)
                 .contentShape(Rectangle())
                 .onTapGesture { close() }
 
@@ -809,12 +981,27 @@ struct MacImagePreviewSheet: View {
                         .onAppear { footerHeight = geo.size.height }
                         .onChange(of: geo.size.height) { _, height in footerHeight = height }
                 })
+                .overlay(alignment: .top) {
+                    if captionExpanded, let text = current?.caption?.conclusion {
+                        LandingEvidenceExpandedCaption(text: text, height: area.height * 0.4)
+                            .frame(maxWidth: min(520, max(0, area.width - 128)))
+                            .background(LandingEvidenceCaptionName.fill, in: RoundedRectangle(cornerRadius: 14))
+                            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.12), lineWidth: 1))
+                            .alignmentGuide(.top) { $0[.bottom] + 8 }
+                    }
+                }
                 .padding(.bottom, Self.footerInset)
         }
         .clipShape(RoundedRectangle(cornerRadius: session.cornerRadius, style: .continuous))
         .background(OverlayWindowProbe(box: overlayWindow))
         .environment(\.colorScheme, .dark)
         .onChange(of: index) { _, _ in resetZoom() }
+        .onChange(of: current?.id) { _, _ in
+            if evidencePageID != nil {
+                resetZoom()
+                captionExpanded = false
+            }
+        }
         .onAppear {
             installWheelMonitor()
             installKeyMonitor()
@@ -844,7 +1031,12 @@ struct MacImagePreviewSheet: View {
     /// The web's footer: the position and the title above a pill of zoom controls.
     private var footer: some View {
         VStack(spacing: 8) {
-            if images.count > 1 || current?.title?.isEmpty == false {
+            if let caption = current?.caption {
+                if images.count > 1 || caption.name != nil || caption.conclusion != nil {
+                    evidenceCaption(caption)
+                        .id(current?.id)
+                }
+            } else if images.count > 1 || current?.title?.isEmpty == false {
                 HStack(spacing: 8) {
                     if images.count > 1 {
                         Text("\(clampedIndex + 1) / \(images.count)").monospacedDigit()
@@ -888,11 +1080,40 @@ struct MacImagePreviewSheet: View {
         .padding(.horizontal, 64)
     }
 
+    private func evidenceCaption(_ caption: LandingEvidenceGallery.Caption) -> some View {
+        HStack(spacing: 12) {
+            LandingEvidencePosition(index: clampedIndex, total: images.count)
+                .font(.orbitLabel)
+                .padding(.horizontal, 8).padding(.vertical, 2)
+                .background(.white.opacity(0.1), in: Capsule())
+            if caption.name != nil || caption.conclusion != nil {
+                VStack(alignment: .leading, spacing: 2) {
+                    LandingEvidenceCaptionName(caption: caption)
+                    if let text = caption.conclusion, !text.isEmpty {
+                        LandingEvidenceConclusion(text: text, name: caption.name, placement: .macViewer,
+                                                  expanded: $captionExpanded)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .frame(maxWidth: 520)
+        .background(LandingEvidenceCaptionName.fill.opacity(0.84), in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.12), lineWidth: 1))
+    }
+
     @ViewBuilder
     private func pageContent(_ item: PreviewImage) -> some View {
         switch item {
         case .inline(_, let image, _):
             imageStage(image)
+        case .landingEvidence(_, let download, let retry):
+            switch download() {
+            case .ready(let image): imageStage(image)
+            case .failed: LandingEvidenceViewerRetry(retry: retry)
+            case .loading, .discarded: ProgressView().tint(.white)
+            }
         case .attachment(_, let attachmentID, _):
             Group {
                 if let store {
@@ -1029,10 +1250,10 @@ struct MacImagePreviewSheet: View {
                     close()
                     return nil
                 case 123: // Left arrow
-                    if images.indices.contains(clampedIndex - 1) { index = clampedIndex - 1 }
+                    if images.indices.contains(clampedIndex - 1) { openPage(clampedIndex - 1) }
                     return nil
                 case 124: // Right arrow
-                    if images.indices.contains(clampedIndex + 1) { index = clampedIndex + 1 }
+                    if images.indices.contains(clampedIndex + 1) { openPage(clampedIndex + 1) }
                     return nil
                 default:
                     return event
@@ -1060,7 +1281,7 @@ struct MacImagePreviewSheet: View {
     }
 
     private func arrow(_ symbol: String, key: KeyEquivalent, to page: Int) -> some View {
-        Button { index = page } label: {
+        Button { openPage(page) } label: {
             Image(systemName: symbol)
                 .font(.orbitHeading(2)).foregroundStyle(.white)
                 .frame(width: 36, height: 36)
@@ -1071,6 +1292,12 @@ struct MacImagePreviewSheet: View {
         .keyboardShortcut(key, modifiers: [])
         .disabled(!images.indices.contains(page))
         .opacity(images.indices.contains(page) ? 1 : 0.3)
+    }
+
+    private func openPage(_ page: Int) {
+        guard images.indices.contains(page) else { return }
+        index = page
+        if evidencePageID != nil { evidencePageID = images[page].id }
     }
 
     private func zoomButton(_ symbol: String, label: String, key: KeyEquivalent,
@@ -1189,7 +1416,8 @@ final class MacImagePreviewOverlayController {
             onDismiss()
         }
 
-        let rootView = MacImagePreviewSheet(session: session, startIndex: startIndex, onDismiss: closeAction)
+        let selected = images.first?.caption == nil ? startIndex : images.firstIndex { $0.id == targetID } ?? startIndex
+        let rootView = MacImagePreviewSheet(session: session, startIndex: selected, onDismiss: closeAction)
             .environment(store)
             .environment(\.l10n, l10n)
         let host = NSHostingView(rootView: rootView)
