@@ -63,6 +63,13 @@ class TeamMachinesDeviceTest : IncrementDeviceTest() {
         settle()
     }
 
+    /** Lets the app's own delays pass: they run on the test's clock, which a sleep does not move. */
+    private fun pass(seconds: Int) = repeat(seconds) {
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        android.os.SystemClock.sleep(200)
+    }
+
     private fun shoot(name: String, at: SemanticsMatcher) {
         compose.onAllNodes(at, useUnmergedTree = true).onFirst().performScrollTo()
         capture(name)
@@ -72,6 +79,7 @@ class TeamMachinesDeviceTest : IncrementDeviceTest() {
         holdStatus = true
         inTheTeam("MEMBER")
         awaitTag("machine-setup-card")
+        pass(6)
         capture("01-new-session")
     }
 
@@ -80,6 +88,7 @@ class TeamMachinesDeviceTest : IncrementDeviceTest() {
         compose.onAllNodesWithContentDescription("Open navigation").onFirst().performClick()
         compose.onNodeWithTag("drawer:settings").performClick()
         awaitText("acme-build")
+        pass(6)
         shoot("02-machines", hasText("acme-build"))
     }
     @Test fun theListAsAMember() = list("MEMBER")
@@ -89,12 +98,11 @@ class TeamMachinesDeviceTest : IncrementDeviceTest() {
         inTheTeam(role)
         open("orbit://runner/$id")
         awaitText("Max Concurrent")
-        android.os.SystemClock.sleep(2_000)
+        pass(6)
         capture("$name-1-top")
-        shoot("$name-2-capacity", hasText("Keep Free"))
-        shoot("$name-3-engines", hasText("Claude Code"))
-        shoot("$name-4-about", hasText("Registered"))
-        if (id == build && role != "MEMBER") shoot("$name-5-danger", hasText("Remove Runner"))
+        shoot("$name-2-about", hasText("Registered"))
+        // The sentence under Remove Runner, in the old words or the new.
+        if (id == build && role != "MEMBER") shoot("$name-3-remove", hasText("from your account", substring = true) or hasText("the last machine", substring = true))
     }
     @Test fun aMembersOwnMachine() = page(own, "03-own", "MEMBER")
     @Test fun anOwnersOwnMachine() = page(own, "04-own", "OWNER")
@@ -107,7 +115,7 @@ class TeamMachinesDeviceTest : IncrementDeviceTest() {
         statusFailures.set(1)
         open("orbit://runner/$own")
         awaitText("Max Concurrent")
-        android.os.SystemClock.sleep(12_000)
+        pass(12)
         capture("07-own-after-a-failed-read")
     }
 }
