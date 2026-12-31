@@ -6,10 +6,10 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
  * off" removes from a transcript. docs/share-links-design.md §1, §3 and §4 are the contract.
  */
 
-export type ShareRootKind = 'SESSION' | 'TASK' | 'PROJECT' | 'WIKI' | 'DRIVE_FILE';
+export type ShareRootKind = 'SESSION' | 'TASK' | 'PROJECT' | 'WIKI' | 'DRIVE_FILE' | 'ASK';
 
 /** Every kind, in the order the contract lists them. */
-export const SHARE_ROOT_KINDS: readonly ShareRootKind[] = ['SESSION', 'TASK', 'PROJECT', 'WIKI', 'DRIVE_FILE'];
+export const SHARE_ROOT_KINDS: readonly ShareRootKind[] = ['SESSION', 'TASK', 'PROJECT', 'WIKI', 'DRIVE_FILE', 'ASK'];
 
 export type ShareLayer = 'taskPages' | 'commentsAndFiles' | 'conversations' | 'toolOutput' | 'footnotes';
 
@@ -29,6 +29,8 @@ export const LAYER_DEFAULTS: Readonly<Record<ShareRootKind, Readonly<ShareInclud
   WIKI: { footnotes: false },
   // One file has no layers: the link serves the version it was pinned to and nothing else.
   DRIVE_FILE: {},
+  // A conversation with the assistant has none either: its questions and answers, and nothing else (public-ask.ts).
+  ASK: {},
 };
 
 /** The kind's layers with what is stored laid over their defaults. A stored key the kind does not

@@ -22,6 +22,7 @@ import { documentsDisabledError, documentsEnabled } from '../drive/drive-switch'
 import { PutShareLinkDto, ShareDriveFileDto, TurnOffShareLinksDto } from './dto';
 import { ShareLinksService } from './share-links.service';
 import { Reads } from '../auth/owner-actor-reads.decorator';
+import { TeamRole } from '../auth/team-role';
 import { viewerOf } from '../auth/work-visibility';
 
 /**
@@ -120,6 +121,28 @@ export class ShareLinksController {
   @Reads('ownerId')
   turnOffWikiLink(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.links.turnOff(user.ownerId, 'WIKI', id);
+  }
+
+  /** A conversation with the assistant. It is the person's own whichever account they act in (help-ask.ts), so its link is
+   *  their personal account's too. */
+  @Get('help/ask/:id/share')
+  @Reads('actorId')
+  askLink(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
+    return this.links.current(user.actorId, 'ASK', id);
+  }
+
+  @TeamRole('MEMBER')
+  @Put('help/ask/:id/share')
+  @Reads('actorId')
+  putAskLink(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: PutShareLinkDto) {
+    return this.links.put(user.actorId, 'ASK', id, dto);
+  }
+
+  @TeamRole('MEMBER')
+  @Delete('help/ask/:id/share')
+  @Reads('actorId')
+  turnOffAskLink(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
+    return this.links.turnOff(user.actorId, 'ASK', id);
   }
 
   /**

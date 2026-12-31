@@ -23,7 +23,7 @@ const { AdminUserFeedbackPage } = await import('./AdminUserFeedbackPage');
 
 const ROW: UserFeedbackRow = {
   id: 'f1', feedback: 'bug', title: 'Pasting an image does nothing', status: 'new', sender: { name: 'Mia Chen', email: 'mia@example.com' },
-  page: 'Sessions', images: 2, sentAt: '2026-12-28T10:00:00.000Z', task: null, sessions: [],
+  page: 'Sessions', images: 2, sentAt: '2026-12-28T10:00:00.000Z', newReply: false, task: null, sessions: [],
 };
 let detail: UserFeedbackDetail;
 let listed: UserFeedbackRow[];
@@ -41,7 +41,7 @@ beforeEach(() => {
   listed = [ROW, { ...ROW, id: 'f3', title: 'Dark mode for charts', feedback: 'request', status: 'resolved' }];
   detail = {
     ...ROW, report: '**What happened**\nNothing was pasted.', description: '`Mia Chen` sent this report.', attachmentIds: ['i1', 'i2'], client: 'web/0.2.5',
-    updates: [{ id: 'u1', note: 'Found the cause.', status: null, by: 'Alex Li', agent: true, mine: true, session: { id: 's9', title: 'Image fix' }, at: '2026-12-29T09:00:00.000Z', read: true }],
+    updates: [{ id: 'u1', note: 'Found the cause.', status: null, sender: false, by: 'Alex Li', agent: true, mine: true, session: { id: 's9', title: 'Image fix' }, at: '2026-12-29T09:00:00.000Z', read: true }],
   };
   apiMock.mockImplementation((async (path: string, opts?: { method?: string; body?: unknown }) => {
     calls.push({ path, method: opts?.method, body: opts?.body });
@@ -52,18 +52,23 @@ beforeEach(() => {
     if (path === '/admin/user-feedback/f3') return { ...detail, ...listed[1], updates: [] };
     if (path === '/admin/user-feedback/f1/updates') {
       const { status = null, note = null } = opts!.body as { status?: 'planned'; note?: string };
-      detail = { ...detail, status: status ?? detail.status, updates: [...detail.updates, { id: 'u2', note, status, by: 'Alex Li', agent: false, mine: true, session: null, at: '2026-12-29T10:00:00.000Z', read: false }] };
+      detail = { ...detail, status: status ?? detail.status, updates: [...detail.updates, { id: 'u2', note, status, sender: false, by: 'Alex Li', agent: false, mine: true, session: null, at: '2026-12-29T10:00:00.000Z', read: false }] };
       return detail;
     }
     if (path === '/admin/user-feedback/f1/updates/u1') {
       detail = { ...detail, updates: detail.updates.filter((update) => update.id !== 'u1') };
       return detail;
     }
+    if (path.endsWith('/read')) {
+      detail = { ...detail, updates: detail.updates.map((update) => (update.sender ? { ...update, read: true } : update)) };
+      listed = listed.map((row) => ({ ...row, newReply: false }));
+      return undefined;
+    }
     if (path === '/workspaces') return [];
     const query = new URLSearchParams(path.split('?')[1]);
     const status = query.get('status') as UserFeedbackRow['status'];
     const rows = query.get('after') ? [{ ...ROW, id: 'f2', title: 'An older one' }] : listed.filter((row) => row.status === status);
-    return { rows, counts: { new: 2, planned: 1, resolved: 0, declined: 0 }, next: status === 'new' && !query.get('after') ? 'f1' : null };
+    return { waiting: 2, rows, counts: { new: 2, planned: 1, resolved: 0, declined: 0 }, next: status === 'new' && !query.get('after') ? 'f1' : null };
   }) as typeof api);
 });
 
@@ -142,14 +147,14 @@ describe('Admin → User feedback', () => {
 
   it('lists what the sender was told, and adds an update', async () => {
     await open('/admin/user-feedback/f1');
-    for (const words of ['Found the cause.', 'Your agent', 'Image fix', 'Read']) expect(container.textContent).toContain(words);
-    expect(button('Send update')!.disabled).toBe(true);
+    for (const words of ['Found the cause.', 'Discussion1', 'Your agent', 'Image fix', 'Mia Chen has read up to here']) expect(container.textContent).toContain(words);
+    expect(button('Reply')!.disabled).toBe(true);
     await type('In the next update.');
-    await press(button('Send update'));
+    await press(button('Reply'));
     expect(calls.find((call) => call.method === 'POST')).toEqual({ path: '/admin/user-feedback/f1/updates', method: 'POST', body: { note: 'In the next update.' } });
-    for (const words of ['In the next update.', 'Not read yet']) expect(container.textContent).toContain(words);
+    for (const words of ['In the next update.', 'Discussion2', 'Mia Chen has read up to here']) expect(container.textContent).toContain(words);
     expect(container.querySelector('textarea')!.value).toBe('');
-    expect(button('Send update')!.disabled).toBe(true);
+    expect(button('Reply')!.disabled).toBe(true);
   });
 
   it('changes the status by itself, and leaves what is being written alone', async () => {
@@ -159,7 +164,7 @@ describe('Admin → User feedback', () => {
     await press([...document.querySelectorAll('[role="option"]')].find((option) => option.textContent === 'Planned'));
     expect(calls.filter((call) => call.method === 'POST')).toEqual([{ path: '/admin/user-feedback/f1/updates', method: 'POST', body: { status: 'planned' } }]);
     expect(container.querySelector('[role="combobox"]')?.textContent).toBe('Planned');
-    expect(container.textContent).toContain('marked Planned');
+    expect(container.textContent).toContain('YouMarked asPlanned');
     expect(container.querySelector('textarea')!.value).toBe('Half a sentence');
   });
 
@@ -222,11 +227,28 @@ describe('Admin → User feedback', () => {
 
   it('takes an update back once that is confirmed', async () => {
     await open('/admin/user-feedback/f1');
-    await press(container.querySelector('[aria-label="Delete this update"]')!);
+    await press(container.querySelector('[aria-label="Delete this message"]')!);
     expect(calls.some((call) => call.method === 'DELETE')).toBe(false);
     await press([...document.querySelectorAll('button')].find((b) => b.textContent === 'Delete')!);
     expect(calls.find((call) => call.method === 'DELETE')?.path).toBe('/admin/user-feedback/f1/updates/u1');
     expect(container.textContent).not.toContain('Found the cause.');
+  });
+
+  it('shows the sender’s reply apart and as new, reads it once for every administrator, and offers no way to delete it', async () => {
+    listed = [{ ...ROW, newReply: true }, listed[1]];
+    const reply = { status: null, by: 'Mia Chen', agent: false, mine: false, session: null, at: '2026-12-29T11:00:00.000Z', read: false };
+    detail = { ...detail, newReply: true, updates: [...detail.updates, { ...reply, id: 'r1', note: 'Still fails.', sender: true }, { ...reply, id: 'u3', note: 'Try now.', sender: false, by: 'Bo Sun' }] };
+    window.innerWidth = WIDE;
+    await open('/admin/user-feedback/f3');
+    expect(container.querySelector('.user-feedback-row')?.textContent).toContain('New reply · Mia Chen');
+    await press(container.querySelector('.user-feedback-row'));
+    const said = container.querySelector('.feedback-said[data-sender]')!;
+    expect(said.textContent).toMatch(/^MMia ChenSender.*NewStill fails\.$/);
+    expect(said.querySelector('button')).toBeNull();
+    expect(calls.filter((call) => call.method).map((call) => call.path)).toEqual(['/admin/user-feedback/f1/updates/r1/read']);
+    expect(container.querySelector('.user-feedback-row')?.textContent).not.toContain('New reply');
+    // What was read before the reply needs no word: the sender answered it.
+    expect([...container.querySelectorAll('.user-feedback-seen')].map((el) => el.textContent)).toEqual(['Mia Chen hasn’t read it yet']);
   });
 
   it('opens New Session with the report and the screenshots that are still there, and starts nothing', async () => {

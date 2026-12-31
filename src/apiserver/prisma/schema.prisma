@@ -3502,6 +3502,10 @@ model ShareLink {
   driveVersionId String?       @map("drive_version_id") @db.Uuid
   driveVersion   DriveVersion? @relation("ShareLinkDriveVersion", fields: [driveVersionId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "share_link_drive_version_fkey")
 
+  /// One conversation with the Orbit Assistant (2543), reached through its (id, owner_id) key.
+  helpAskId String?              @map("help_ask_id") @db.Uuid
+  helpAsk   HelpAskConversation? @relation(fields: [helpAskId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "share_link_help_ask_fkey")
+
   /// The ticked layers: `taskPages`, `commentsAndFiles`, `conversations`, `toolOutput`, `footnotes`. A
   /// key that is absent reads as its default (contract §1), so this records choices, not the defaults.
   include       Json      @default("{}")
@@ -12753,7 +12757,10 @@ model HelpAskConversation {
   actions       OwnerRequest[]
   /// The Send feedback cards sent from this Ask (migration 2483).
   feedback      HelpAskFeedback[]
+  /// Its public links (migration 2543).
+  shareLinks    ShareLink[]
 
+  @@unique([id, ownerId])
   @@index([ownerId, createdAt(sort: Desc)])
   @@map("help_ask_conversation")
 }
@@ -12808,6 +12815,7 @@ model HelpAskFeedback {
 /// What an admin, or an agent they gave the report to, told its sender (migration 2490, help/feedback-updates.ts): a
 /// `note`, the `status` it moved the report to, or both. `sessionId` is the agent's session, null when the admin wrote
 /// it by hand; not a foreign key, because the update outlives it. `readAt` is null while the sender has not read it.
+/// With `fromSender` it is the sender's own reply (migration 2545): a `note`, and `readAt` is when an admin first read it.
 model HelpAskFeedbackUpdate {
   id         String          @id @default(uuid(7)) @db.Uuid
   feedbackId String          @map("feedback_id") @db.Uuid
@@ -12817,6 +12825,7 @@ model HelpAskFeedbackUpdate {
   sessionId  String?         @map("session_id") @db.Uuid
   status     String?
   note       String?
+  fromSender Boolean         @default(false) @map("from_sender")
   readAt     DateTime?       @map("read_at")
   createdAt  DateTime        @default(now()) @map("created_at")
 

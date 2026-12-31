@@ -37,7 +37,7 @@ function serve(role: 'ADMIN' | 'MEMBER', unanswered = 0) {
     if (path === '/users/me') return { id: 'me', name: 'Me', email: 'me@example.com', role, avatarUpdatedAt: null };
     if (path === '/wiki/spaces') return [];
     if (path === '/admin/user-feedback?status=new') {
-      return { rows: [], next: null, counts: { new: unanswered, planned: 0, resolved: 0, declined: 0 } };
+      return { rows: [], next: null, counts: { new: 0, planned: 0, resolved: 0, declined: 0 }, waiting: unanswered };
     }
     if (path === '/auth/capabilities') return { managedRunners: { enabled: false }, documents: { enabled: true } };
     throw new Error(`unstubbed ${path}`);
@@ -126,7 +126,7 @@ describe('Admin, for an admin', () => {
     expect(menuRows()).toEqual(['MachinesNone', 'Download apps', 'Help center', 'Settings', 'Admin', 'Log out']);
   });
 
-  it('counts the user feedback nobody has answered yet', async () => {
+  it('counts the user feedback that is new or has a new reply', async () => {
     serve('ADMIN', 2);
     await visit('/projects');
     await openAccountMenu();

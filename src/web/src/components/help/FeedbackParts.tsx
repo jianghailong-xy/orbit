@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { UserFeedbackStatus } from '@orbit/shared';
 import { englishTranslator, useLocale } from '../../lib/locale';
 import './FeedbackParts.css';
@@ -14,6 +15,54 @@ export const FEEDBACK_STATUS_KEY = {
 export function FeedbackStatus({ status }: { status: UserFeedbackStatus }) {
   const { t } = useLocale();
   return <span className="feedback-status" data-status={status}>{t(FEEDBACK_STATUS_KEY[status])}</span>;
+}
+
+/** One message of a report's discussion (docs/mocks/user-feedback-replies): who and when over the words, the sender's in blue. */
+export function FeedbackSaid({ sender, mark, name, tag, time, from, isNew, action, children }: {
+  sender: boolean;
+  mark?: ReactNode;
+  name: string | null;
+  tag?: string;
+  time: string;
+  from?: ReactNode;
+  isNew?: boolean;
+  action?: ReactNode;
+  children: string;
+}) {
+  return (
+    <div className="feedback-said" data-sender={sender || undefined} data-fresh={isNew || undefined}>
+      <div className="feedback-said-head">
+        {mark}
+        {name && <b>{name}</b>}
+        {tag && <span className="feedback-said-tag">{tag}</span>}
+        <span>{time}</span>
+        {from}
+        {isNew && <FeedbackNew />}
+        {action}
+      </div>
+      <div className="feedback-said-words">{children}</div>
+    </div>
+  );
+}
+
+/** A change of status in the discussion: one line of it. */
+export function FeedbackEvent({ status, name, time, isNew, action }: { status: UserFeedbackStatus; name?: string | null; time: string; isNew?: boolean; action?: ReactNode }) {
+  const { t } = useLocale();
+  return (
+    <div className="feedback-event" data-status={status} data-fresh={isNew || undefined}>
+      {name && <b>{name}</b>}
+      <span>{t('common.feedbackMarkedAs')}</span>
+      <FeedbackStatus status={status} />
+      <span>{time}</span>
+      {isNew && <FeedbackNew />}
+      {action}
+    </div>
+  );
+}
+
+function FeedbackNew() {
+  const { t } = useLocale();
+  return <span className="feedback-new">{t('common.feedbackNew')}</span>;
 }
 
 /** The headings the server writes in a report (help-ask-feedback.ts `draftReport`), drawn bold where they stand. */

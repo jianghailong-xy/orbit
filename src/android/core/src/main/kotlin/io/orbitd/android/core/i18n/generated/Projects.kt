@@ -9574,7 +9574,7 @@ private fun putProjectsEn41(m: MutableMap<String, List<Node>>) {
     m["projects.promoteStateBlocked"] = listOf(Node.Text("blocked"))
     m["projects.promoteStateMerged"] = listOf(Node.Text("merged"))
     m["projects.reopenHeading"] = listOf(Node.Text("↺ Reopen project “"), Node.Arg("title"), Node.Text("”?"))
-    m["projects.reopenDoneSince"] = listOf(Node.Text("DONE since "), Node.Arg("date"))
+    m["projects.reopenDoneSince"] = listOf(Node.Text("Done since "), Node.Arg("date"))
     m["projects.reopenCancelledSince"] = listOf(Node.Text("Cancelled since "), Node.Arg("date"))
     m["projects.reopenPlannedWork"] = listOf(Node.Text("Planned work"))
     m["projects.reopenFoot"] = listOf(Node.Text("Reopening keeps what was accepted. The project closes again when its criteria are met."))

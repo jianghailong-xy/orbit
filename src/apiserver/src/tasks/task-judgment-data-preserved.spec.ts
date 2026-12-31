@@ -4400,7 +4400,14 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2540_account_join_link',
       // 2541 adds a default-false flag to dingtalk_app: whether a reply is shown while it is written. Catalog only: no row
       // is written, and no task, preserved relation, trigger, function or DONE fence is named.
-      '2541_dingtalk_live_replies'],
+      '2541_dingtalk_live_replies',
+      // 2543 adds a nullable help_ask_id to share_link, replaces its one-root CHECK and adds a foreign key, a partial index and
+      // the unique (id, owner_id) on help_ask_conversation that key references. No row is written, and no task, preserved
+      // relation, trigger, function or DONE fence is named.
+      '2543_share_link_help_ask',
+      // 2545 adds a default-false flag to help_ask_feedback_update: the sender of a report wrote it. Catalog only: no row is
+      // written, and no task, preserved relation, trigger, function or DONE fence is named.
+      '2545_feedback_replies'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

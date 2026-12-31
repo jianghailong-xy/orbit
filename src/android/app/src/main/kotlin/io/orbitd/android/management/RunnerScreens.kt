@@ -461,7 +461,7 @@ private fun RunnerRow(runner: JsonObject, workspaces: List<JsonObject>, latest: 
                         attention.more?.let { append(" $it") }
                     }, style = MaterialTheme.typography.bodySmall, color = Ink.muted, maxLines = 2)
                 } else {
-                    Text(MachinesAndModels.machineLine(runner, now, l10n = l10n), style = MaterialTheme.typography.bodySmall, color = Ink.muted, maxLines = 1)
+                    Text(MachinesAndModels.machineLine(runner, now, l10n = l10n), style = MaterialTheme.typography.bodySmall, color = Ink.muted, maxLines = 2)
                 }
             }
         }

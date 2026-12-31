@@ -1890,10 +1890,10 @@ export const armAutoRetry = (sessionId: string, retryAt: Date) =>
 // §4–§5, §10). The public address is `/s/<token>`. The open link's token also rides on
 // SessionDetail.shareToken.
 
-export type ShareRootKind = 'SESSION' | 'TASK' | 'PROJECT' | 'WIKI';
+export type ShareRootKind = 'SESSION' | 'TASK' | 'PROJECT' | 'WIKI' | 'ASK';
 export type ShareLinkKind = ShareRootKind | 'PREVIEW' | 'SERVICE';
 /** Every kind of root this client draws — what it asks Settings → Shared links for by name. */
-export const SHARE_ROOT_KINDS: readonly ShareRootKind[] = ['SESSION', 'TASK', 'PROJECT', 'WIKI'];
+export const SHARE_ROOT_KINDS: readonly ShareRootKind[] = ['SESSION', 'TASK', 'PROJECT', 'WIKI', 'ASK'];
 /** Every kind Settings → Shared links queries, including public sandbox previews and hosted services. */
 export const SHARE_LIST_KINDS: readonly ShareLinkKind[] = [...SHARE_ROOT_KINDS, 'PREVIEW', 'SERVICE'];
 /** The layers a link can turn on or off; which of them a link has depends on its root. Overview is
@@ -1969,6 +1969,7 @@ const SHARE_ROOT_PATH: Record<ShareRootKind, string> = {
   TASK: 'tasks',
   PROJECT: 'projects',
   WIKI: 'wiki/spaces',
+  ASK: 'help/ask',
 };
 
 /** A root's link that has not ended (null when it has none), with its layers' counts. */
@@ -2368,7 +2369,16 @@ export type SharedRoot =
   | { kind: 'TASK'; include: ShareInclude; sharedAt: string; root: SharedTask }
   | { kind: 'PROJECT'; include: ShareInclude; sharedAt: string; root: SharedProject; scope: SharedScope }
   | { kind: 'WIKI'; include: ShareInclude; sharedAt: string; root: SharedWiki }
-  | { kind: 'DRIVE_FILE'; include: ShareInclude; sharedAt: string; root: SharedDriveFile };
+  | { kind: 'DRIVE_FILE'; include: ShareInclude; sharedAt: string; root: SharedDriveFile }
+  | { kind: 'ASK'; include: ShareInclude; sharedAt: string; root: SharedAsk };
+
+/** A conversation with the Orbit Assistant as a link shares it: `failed` marks an answer that never came. */
+export interface SharedAsk {
+  title: string;
+  /** The last question is still being answered. */
+  working: boolean;
+  messages: { role: 'user' | 'assistant'; text: string; at: string; failed?: true; attachmentIds?: string[] }[];
+}
 
 /** A Drive file a link shares, pinned to the version shared: its bytes are at `sharedDriveFileUrl`.
  *  `preview` says the browser can show it as it is (a PDF or a picture); `video`, that it is a video the page plays.
@@ -2398,7 +2408,7 @@ const sharedGet = async <T>(token: string, path: string): Promise<T> => {
   const res = await fetch(`/api/shared/${encodeURIComponent(token)}${path}`);
   if (!res.ok) {
     const msg = (await res.json().catch(() => ({ message: res.statusText }))) as { message?: string };
-    throw new Error(msg.message || res.statusText);
+    throw new ApiError(msg.message || res.statusText, res.status);
   }
   return (await res.json()) as T;
 };
