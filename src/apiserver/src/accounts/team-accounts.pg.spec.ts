@@ -35,7 +35,9 @@ import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '.
 import { SchedulesService } from '../schedules/schedules.service';
 import {
   ACCOUNT_IS_PERSONAL,
+  EXPIRED_INVITE_SHOWN_DAYS,
   INVITES_PER_DAY,
+  TEAM_ALREADY_MADE,
   TEAM_ALREADY_MEMBER,
   TEAM_INVITE_EXPIRED,
   TEAM_INVITE_LIMIT,
@@ -139,6 +141,54 @@ test('a team: made, its people invited by email, and each role held to what it m
     ok(await api(inTeam(alex, toUuid(again.id)), 'PATCH', '/api/account', { name: 'Second' }), 'a new name');
     assert.equal((await db.account.findUniqueOrThrow({ where: { id: toUuid(again.id) } })).name, 'Second');
     for (const name of ['', '   ', 'two\nlines', 'x'.repeat(81), 7]) assert.equal((await api(alex, 'POST', '/api/accounts', { name })).status, 400, JSON.stringify(name));
+  });
+
+  await t.test('a press of Create team sent twice makes one team, and it is its maker\'s alone', async () => {
+    const key = randomUUID();
+    const make = (who: CensusAccount, name = 'Twice') => api(who, 'POST', '/api/accounts', { name, key });
+    const [first, second] = (await Promise.all([make(alex), make(alex)])).map((reply) => ok(reply, 'a team').json);
+    assert.deepEqual(second, first);
+    assert.deepEqual(ok(await make(alex, 'Another name'), 'later').json, first);
+    assert.equal(await db.account.count({ where: { name: 'Twice', members: { some: { userId: alex.userId } } } }), 1);
+    const blairs = ok(await make(blair), 'the same key of somebody else').json;
+    const another = ok(await api(alex, 'POST', '/api/accounts', { name: 'Twice', key: randomUUID() }), 'another press').json;
+    assert.equal(new Set([first.id, blairs.id, another.id]).size, 3);
+    for (const [who, team] of [[alex, first], [alex, another], [blair, blairs]] as const) {
+      ok(await api(inTeam(who, toUuid(team.id)), 'DELETE', '/api/account', { name: 'Twice' }), 'deleted');
+    }
+    refusedAs(await make(alex), 409, TEAM_ALREADY_MADE);
+    assert.equal((await api(alex, 'POST', '/api/accounts', { name: 'Twice', key: 'not a uuid' })).status, 400);
+  });
+
+  await t.test('an invitation says what it is for to whoever holds the link, and hides the address', async () => {
+    const boss = inTeam(alex, await newTeam(alex, `View ${RUN}`));
+    const view = (token: string) => call(server!, 'POST', '/api/accounts/invites/view', '', { token });
+    const address = `mei.${RUN}@example.test`;
+    const invited = ok(await invite(boss, address, 'VIEWER'), 'an invitation');
+    const said = ok(await view(tokenOf(invited)), 'the view');
+    assert.deepEqual(said.json, {
+      teamName: `View ${RUN}`, invitedBy: 'Tenant alex', role: 'VIEWER', email: 'm•••@example.test', expiresAt: invited.json.expiresAt,
+    });
+    refusedAs(await view('made-up'), 404, TEAM_INVITE_NOT_FOUND);
+
+    // Expired, it is still listed, to be sent again; long expired, it is not.
+    const id = toUuid(invited.json.id);
+    const listed = async () => (ok(await api(boss, 'GET', '/api/account/members'), 'the members').json.invites as Array<{ email: string }>).map(({ email }) => email);
+    const expire = (days: number) => db.accountInvite.update({ where: { id }, data: { expiresAt: new Date(Date.now() - days * 86_400_000) } });
+    await expire(1);
+    refusedAs(await view(tokenOf(invited)), 410, TEAM_INVITE_EXPIRED);
+    assert.deepEqual(await listed(), [address]);
+    await expire(EXPIRED_INVITE_SHOWN_DAYS + 1);
+    assert.deepEqual(await listed(), []);
+
+    // Sent again, the new link takes the old one's place.
+    const again = ok(await invite(boss, address, 'VIEWER'), 'sent again');
+    refusedAs(await view(tokenOf(invited)), 404, TEAM_INVITE_NOT_FOUND);
+    assert.deepEqual(await listed(), [address]);
+    ok(await view(tokenOf(again)), 'the new link');
+    ok(await api(boss, 'DELETE', `/api/account/invites/${again.json.id}`), 'withdrawn');
+    refusedAs(await view(tokenOf(again)), 404, TEAM_INVITE_NOT_FOUND);
+    ok(await api(boss, 'DELETE', '/api/account', { name: `View ${RUN}` }), 'deleted');
   });
 
   await t.test('an invitation is emailed, and the invited person accepts it from the link', async () => {

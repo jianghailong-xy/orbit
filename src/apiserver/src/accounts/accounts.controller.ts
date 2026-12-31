@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import type { Request } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { Reads } from '../auth/owner-actor-reads.decorator';
 import { PatForbidden } from '../auth/pat-scope.decorator';
@@ -6,8 +7,28 @@ import { TeamRole } from '../auth/team-role';
 import { type AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import type { WorkKind } from '../auth/work-visibility';
+import { SharedRateLimiter, visitorAddress } from '../shared/public-surface.guard';
 import { AccountsService } from './accounts.service';
-import { AcceptInviteDto, ChangeRoleDto, ConfirmPoolMoveDto, DeleteTeamDto, HandOverDto, InviteMemberDto, PushAsMeAnswerDto, SetMemberCapDto, SetSpendCapDto, SetTeamSeatsDto, TeamNameDto, WorkVisibilityDto } from './dto';
+import { AcceptInviteDto, ChangeRoleDto, ConfirmPoolMoveDto, CreateTeamDto, DeleteTeamDto, HandOverDto, InviteMemberDto, PushAsMeAnswerDto, SetMemberCapDto, SetSpendCapDto, SetTeamSeatsDto, TeamNameDto, WorkVisibilityDto } from './dto';
+
+/** How often one address may ask what an invitation is for: a person asks once or twice. */
+const INVITE_VIEW_RATE_LIMIT = { max: 60, windowMs: 60_000 };
+
+/** What an invitation is for, read by whoever holds its link: the page says it before asking anybody to sign in. */
+@Controller('accounts/invites')
+export class AccountInviteViewController {
+  private readonly limiter = new SharedRateLimiter(INVITE_VIEW_RATE_LIMIT, 'too many invitations opened from this address, slow down');
+
+  constructor(private readonly accounts: AccountsService) {}
+
+  /** A POST, so that the token is in no address and no access log. */
+  @Post('view')
+  @HttpCode(HttpStatus.OK)
+  view(@Req() req: Request, @Body() dto: AcceptInviteDto) {
+    this.limiter.take(visitorAddress(req));
+    return this.accounts.inviteView(dto.token);
+  }
+}
 
 /** The person's own side: which accounts they are in, a team of their making, and an invitation they were sent. */
 @PatForbidden('ACCOUNT')
@@ -26,8 +47,8 @@ export class AccountsController {
   /** A new team, with the caller as its OWNER. */
   @Post()
   @Reads('actorId')
-  create(@CurrentUser() user: AuthUser, @Body() dto: TeamNameDto) {
-    return this.accounts.create(user.actorId, dto.name);
+  create(@CurrentUser() user: AuthUser, @Body() dto: CreateTeamDto) {
+    return this.accounts.create(user.actorId, dto.name, dto.key);
   }
 
   /** Joins the team an emailed invitation is for. Only the account with the invited address can. */
