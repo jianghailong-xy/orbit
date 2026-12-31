@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
+import { ORBIT_MODELS_PROVIDER_SLUG } from './orbit-models';
 
 /**
  * Whether an ended session's gateway token still serves a SubAgent its coordinator left running when it handed over
@@ -28,4 +29,13 @@ export async function servesKeptSubagent(
     select: { id: true },
   });
   return running !== null;
+}
+
+/** Whether one of the session's SubAgents is running on Orbit's own models now, by its last attempt. */
+export async function runsSubagentOnOrbitModels(
+  prisma: Pick<PrismaClient | Prisma.TransactionClient, 'subagentRun'>, sessionId: string,
+): Promise<boolean> {
+  const running = await prisma.subagentRun.findMany({ where: { sessionId, status: 'RUNNING' }, select: { attempts: true } });
+  return running.some(({ attempts }) => Array.isArray(attempts)
+    && (attempts.at(-1) as { provider?: unknown } | undefined)?.provider === ORBIT_MODELS_PROVIDER_SLUG);
 }

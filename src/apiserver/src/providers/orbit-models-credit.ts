@@ -15,6 +15,7 @@ import {
 import { availableForModels, type AvailableForModels } from '../accounts/billing-ledger';
 import { billingEnabled } from '../accounts/billing-switch';
 import type { PrismaService } from '../prisma/prisma.service';
+import { orbitModelsEnabled } from './orbit-models';
 import {
   availableForOrbitModels,
   ORBIT_MODELS_MIN_MAX_TOKENS,
@@ -111,6 +112,15 @@ export async function paysForOrbitModels(db: Pick<Prisma.TransactionClient, 'bil
 export const hasOrbitModels = async (
   db: Pick<Prisma.TransactionClient, 'orbitModelCredit' | 'billingAccount'>, accountId: string,
 ): Promise<boolean> => (await hasOrbitModelsCredit(db, accountId)) || paysForOrbitModels(db, accountId);
+
+/**
+ * Whether an owner lets work go on on Orbit models once the account's own quota has run out (docs/orbit-models-design.md §7).
+ * What pays is asked apart from it: the free credit, or the balance.
+ */
+export async function continuesOnOrbitModels(db: Pick<Prisma.TransactionClient, 'billingAccount'>, accountId: string): Promise<boolean> {
+  return orbitModelsEnabled() && billingEnabled()
+    && (await db.billingAccount.findUnique({ where: { accountId }, select: { modelsContinue: true } }))?.modelsContinue === true;
+}
 
 /** What the balance has for Orbit models, or null while it does not pay for them. */
 export async function balanceFunds(tx: Prisma.TransactionClient, accountId: string, now: Date): Promise<OrbitModelsFunds | null> {

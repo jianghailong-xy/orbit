@@ -72,6 +72,7 @@ import {
   countedMoves,
   fallbackCandidates,
   firstAttempt,
+  mayContinueOnOrbitModels,
   movableFailure,
   moveReason,
   accountMoveReason,
@@ -79,6 +80,7 @@ import {
   appliedDecision,
   SUBAGENT_ATTEMPT_ERROR_MAX,
   SUBAGENT_MAX_MOVES,
+  SUBAGENT_RESUME_POLICY_VERSION,
   SubagentFallbackDto,
   SubagentRunCreateDto,
   SubagentRunStopDto,
@@ -88,11 +90,14 @@ import {
   type TrialAttempt,
   trialSubject,
   truncateResultSummary,
+  withOrbitModelsLast,
 } from './subagent-run';
 import { AccountHealthService, claimTrialByKey } from '../providers/account-health.service';
 import { uuidv7 } from '../drive/drive.service';
 import type { SubagentAttempt } from '@orbit/shared';
-import { planSubagentRoute, subagentRouteInput } from './subagent-route';
+import {
+  CONTINUED_ON_ORBIT_MODELS, continuedOnOrbitModels, planSubagentRoute, subagentRouteInput, type SubagentRouteArgs,
+} from './subagent-route';
 import { nextSubagentAccounts, routeSubagent } from '../tasks/model-routing';
 import {
   chooseSubagentWorkspace,
@@ -163,8 +168,6 @@ function subagentSubstitutionLine(
   });
 }
 
-/** What a resumed run on this machine was opened under: its last attempt's target, never routed (resumeInPlace). */
-export const SUBAGENT_RESUME_POLICY_VERSION = 'subagent-resume-v1';
 
 /** A refusal's own words. */
 function refusalText(error: HttpException): string {
@@ -586,7 +589,7 @@ export class RunnerSubagentsController {
       const { chosen, decision } = dto.resumeOf
         ? await this.resumeInPlace(tx, sessionId, dto.resumeOf, build)
         : await (async () => {
-          const route = await planSubagentRoute(tx, {
+          const routeArgs: SubagentRouteArgs = {
             ownerId: session.ownerId,
             requestedById: session.requestedById,
             responsibleId: session.responsibleId,
@@ -596,7 +599,8 @@ export class RunnerSubagentsController {
             planUsage: this.planUsage,
             parent,
             parentClaudeAccount: { account: session.claudeAccount, pinned: session.claudeAccountPinned },
-          });
+          };
+          const route = await planSubagentRoute(tx, routeArgs);
           // The pick, else the first of the tier's next candidates this runner can start. One whose account is due
           // its trial (§6.5) claims it, the SubAgent run's id standing in for a session's; one another run claimed
           // first is passed over, as a task dispatch routes past it.
@@ -621,6 +625,21 @@ export class RunnerSubagentsController {
             }
             chosen = { target, built, ...(claim === 'CLAIMED' && trial ? { trialOf: trial } : {}) };
             break;
+          }
+          // Nothing of the account's own can run it: Orbit models, where an owner allows it and a quota is why (§7 of
+          // docs/orbit-models-design.md). Never in place of a model the call or the definition named.
+          if (!chosen && mayContinueOnOrbitModels(route)) {
+            const target = await continuedOnOrbitModels(tx, routeArgs);
+            try {
+              if (target) {
+                const built = await build(target);
+                const decision = appliedDecision({ ...route, fallbacks: [] }, target, passedOver);
+                return { chosen: { target, built }, decision: { ...decision, reasons: [...decision.reasons, CONTINUED_ON_ORBIT_MODELS] } };
+              }
+            } catch (error) {
+              if (!(error instanceof HttpException)) throw error;
+              passedOver.push({ target: target!, reason: refusalText(error) });
+            }
           }
           if (!chosen) {
             throw new ConflictException({
@@ -1278,22 +1297,22 @@ export class RunnerSubagentsController {
       const spent: Spot[] = attempts.map(({ provider, account }) => ({ provider, account }));
       const isSpent = (c: Spot) => spent.some((s) => s.provider === c.provider && (!s.account || !c.account || s.account === c.account));
       let candidates = fallbackCandidates(decision);
+      const routeArgs: SubagentRouteArgs = {
+        ownerId: row.ownerId, ...await parentPeople(), workspaceId: row.workspaceId, runnerId: row.targetRunnerId,
+        dto: { toolUseId: row.toolUseId, type: row.type, definitionSource: row.definitionSource },
+        planUsage: this.planUsage,
+        parent: { engine: failed?.engine ?? decision.engine ?? 'claude', provider: failed?.provider ?? decision.provider ?? 'claude', model: '', effort: null },
+        onOrbitModels: await sessionOnOrbitModels(tx, row.sessionId),
+        runnerLabel: `${decision.workspace?.name ?? 'target'}'s runner`,
+        strictNamedModel: true,
+      };
       // A run opened on the target workspace's own default carries no precomputed fallbacks: route on the target now.
       if (decision.tierSource === 'not-routed' && !decision.fallbacks?.length) {
-        const input = await subagentRouteInput(tx, {
-          ownerId: row.ownerId, ...await parentPeople(), workspaceId: row.workspaceId, runnerId: row.targetRunnerId,
-          dto: { toolUseId: row.toolUseId, type: row.type, definitionSource: row.definitionSource },
-          planUsage: this.planUsage,
-          parent: { engine: failed?.engine ?? decision.engine ?? 'claude', provider: failed?.provider ?? decision.provider ?? 'claude', model: '', effort: null },
-          onOrbitModels: await sessionOnOrbitModels(tx, row.sessionId),
-          runnerLabel: `${decision.workspace?.name ?? 'target'}'s runner`,
-          strictNamedModel: true,
-        });
-        const routed = routeSubagent(input);
+        const routed = routeSubagent(await subagentRouteInput(tx, routeArgs));
         if (routed.tierSource !== 'not-routed') candidates = fallbackCandidates(routed);
       }
       const skipped: string[] = [];
-      for (const next of candidates) {
+      for await (const next of withOrbitModelsLast(candidates, decision, failure, () => continuedOnOrbitModels(tx, routeArgs, true))) {
         if (isSpent(next)) continue;
         const built = await remoteSubagentExec(tx, {
           workspaceId: row.workspaceId, runnerId: runner.id, machineId: row.targetWorkspaceMachineId, parentSessionId: row.sessionId, facts: execFacts, target: next,
@@ -1577,7 +1596,13 @@ export class RunnerSubagentsController {
       const spent: Spot[] = attempts.map(({ provider, account }) => ({ provider, account }));
       const isSpent = (c: Spot) => spent.some((s) => s.provider === c.provider && (!s.account || !c.account || s.account === c.account));
       const skipped: string[] = [];
-      for (const next of fallbackCandidates(decision)) {
+      const onOrbitModels = () => continuedOnOrbitModels(tx, {
+        ownerId: row.ownerId, requestedById: session.requestedById, responsibleId: session.responsibleId,
+        workspaceId: session.workspaceId, runnerId: session.assignedRunnerId,
+        dto: { toolUseId: row.toolUseId, type: row.type, definitionSource: 'builtin' }, planUsage: this.planUsage,
+        parent: { engine: failed?.engine ?? '', provider: failed?.provider ?? '', model: failed?.model ?? '', effort: null },
+      }, true);
+      for await (const next of withOrbitModelsLast(fallbackCandidates(decision), decision, failure, onOrbitModels)) {
         if (isSpent(next)) continue;
         let built: ChildExec;
         try {

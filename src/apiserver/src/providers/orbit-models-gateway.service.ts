@@ -26,7 +26,7 @@ import {
   type FirstWord,
   type GatewayFailure,
 } from './anthropic-gateway.service';
-import { servesKeptSubagent } from './kept-subagent-gateway';
+import { runsSubagentOnOrbitModels, servesKeptSubagent } from './kept-subagent-gateway';
 import {
   ORBIT_MODEL_TOKEN_PREFIX,
   ORBIT_MODELS_GATEWAY_PATH,
@@ -34,7 +34,9 @@ import {
   ORBIT_MODELS_PROVIDER_SLUG,
   orbitModelsKey,
 } from './orbit-models';
-import { balanceFunds, freeCreditFunds, freeUseOnDay, lockFreeUse, orbitModelsFreeDailyLimit, paysForOrbitModels } from './orbit-models-credit';
+import {
+  balanceFunds, continuesOnOrbitModels, freeCreditFunds, freeUseOnDay, lockFreeUse, orbitModelsFreeDailyLimit, paysForOrbitModels,
+} from './orbit-models-credit';
 import { estimateOrbitModelsInput, ORBIT_MODELS_MAX_TOKENS, orbitModelsRequest } from './orbit-models-request';
 import {
   availabilityOf,
@@ -150,7 +152,10 @@ export class OrbitModelsGatewayService {
     if (!row || row.expiresAt.getTime() <= Date.now()) return null;
     if (namedSession !== undefined && namedSession !== row.sessionId) return null;
     const { session } = row;
-    if (session.deletedAt || session.ownerId !== row.accountId || session.provider !== ORBIT_MODELS_PROVIDER_SLUG) return null;
+    if (session.deletedAt || session.ownerId !== row.accountId) return null;
+    // A session on another model holds such a token for a SubAgent that went on here once the account's own quota ran out (§7).
+    if (session.provider !== ORBIT_MODELS_PROVIDER_SLUG
+      && !(await continuesOnOrbitModels(this.prisma, row.accountId) && await runsSubagentOnOrbitModels(this.prisma, row.sessionId))) return null;
     // As the other gateways: an ended session serves on only while its handover left a SubAgent running on its tokens.
     if (!servesTurns(session) && !(await servesKeptSubagent(this.prisma, row.sessionId))) return null;
     if (accountOff(row.account) || row.user.disabledAt) return ACCOUNT_DISABLED;

@@ -379,6 +379,29 @@ export function fallbackCandidates(
   return [...pick, ...(decision.fallbacks ?? [])];
 }
 
+/** What a resumed run on this machine was opened under: its last attempt's target, never routed (resumeInPlace). */
+export const SUBAGENT_RESUME_POLICY_VERSION = 'subagent-resume-v1';
+
+/**
+ * Whether a SubAgent may go on on Orbit models once nothing of the account's own can run it (continuedOnOrbitModels): never one
+ * whose call or definition named its model, nor one that continues a conversation, which is another engine's.
+ */
+export const mayContinueOnOrbitModels = (decision: Pick<SubagentDecision, 'tierSource' | 'policyVersion'>): boolean =>
+  decision.tierSource !== 'named-model' && decision.tierSource !== 'definition-model' && decision.policyVersion !== SUBAGENT_RESUME_POLICY_VERSION;
+
+/** A failed run's candidates, and after them Orbit models where `orbitModels` finds them: only after a quota or capacity error. */
+export async function* withOrbitModelsLast(
+  candidates: readonly SubagentCandidateTarget[],
+  decision: Pick<SubagentDecision, 'tierSource' | 'policyVersion'>,
+  failure: MovableOutcome,
+  orbitModels: () => Promise<SubagentCandidateTarget | null>,
+): AsyncGenerator<SubagentCandidateTarget> {
+  yield* candidates;
+  if ((failure !== 'USAGE_LIMIT' && failure !== 'AT_CAPACITY') || !mayContinueOnOrbitModels(decision)) return;
+  const last = await orbitModels();
+  if (last) yield last;
+}
+
 /**
  * NO_SUBAGENT_PROVIDER's message: no candidate left to move to, with each provider's reason — the ones an attempt
  * failed on and moved off (a limit, capacity, a failed login, an account that needed action or denied the use, a

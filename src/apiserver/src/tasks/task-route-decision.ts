@@ -2,6 +2,7 @@ import { Prisma, TaskEvidenceDecisionValue, TaskVerdict } from '@prisma/client';
 import { RELEASE_FAILURE_SELECT, releaseWasFailure } from '../common/session-release';
 import {
   AgentProvider,
+  ORBIT_MODELS,
   PermissionMode,
   accountCapWindows,
   cursorUsageRead,
@@ -30,7 +31,7 @@ import { personOf } from '../auth/work-people';
 import { firstRuntimeCatalogModel, sanitizeRuntimeDefaultModels } from '../common/runtime-model';
 import { normalizeEffortForProvider } from '../common/runtime-provider';
 import type { PrismaService } from '../prisma/prisma.service';
-import { subagentRouteInput } from '../runner-api/subagent-route';
+import { CONTINUED_ON_ORBIT_MODELS, subagentRouteInput } from '../runner-api/subagent-route';
 import {
   defaultDeepSeekKey,
   resolvedCredentialEngines,
@@ -40,6 +41,7 @@ import {
 import { sessionEngine, sessionEnginesOf } from '../providers/session-engine';
 import { ACCOUNT_CHOICE, DEFAULT_ACCOUNT } from '../providers/account';
 import { ORBIT_MODELS_PROVIDER_SLUG, orbitModelsEnabled } from '../providers/orbit-models';
+import { continuesOnOrbitModels } from '../providers/orbit-models-credit';
 import { loginsFor, RUNNER_LOGINS } from '../providers/runner-logins';
 import { automaticAccount, runAccount, workspaceLeavesAccountToOrbit, type WorkspaceAccountChoices } from '../providers/plan-usage-accounts';
 import { followsRuntimeCatalog } from '../providers/preset-overlay';
@@ -55,11 +57,14 @@ import { orbitModelsTaskHold } from './orbit-models-hold';
 import { readExecutableAcceptanceOutcome } from './executable-acceptance-round';
 import {
   MODEL_ROUTING_LEVELS,
+  MODEL_ROUTING_POLICY_VERSION,
   baselineHealth,
   exploreCellKey,
   priorLevel,
   routedTierSource,
   routeTaskRun,
+  quotaRanOut,
+  subagentCandidateRefusal,
   type TierTrialRuns,
   type ModelRoutingEngineState,
   type ModelRoutingHold,
@@ -763,12 +768,15 @@ export function routeOfPlan(planned: PlannedTaskRunRoute | null): TaskRunRoute |
 
 /**
  * A task run's route, and the hold a run on Orbit's own models meets when they answer nothing now (orbit-models-hold.ts),
- * whichever way that run came to them: routed, pinned or by default.
+ * whichever way that run came to them: routed, pinned or by default. A run that nothing of the account's own can take for want of
+ * quota starts on them instead of waiting, where an owner allows it (continuedRun).
  */
 export async function planTaskRunRoute(...args: Parameters<typeof planRoute>): Promise<PlannedTaskRunRoute | null> {
   const planned = await planRoute(...args);
   const [reads, task, { id, runnerId, machine }] = args;
-  if (!orbitModelsEnabled() || planned?.hold) return planned;
+  if (!orbitModelsEnabled()) return planned;
+  const continued = await continuedRun(planned, ...args);
+  if (continued || planned?.hold) return continued ?? planned;
   const provider = planned && !planned.notRouted
     ? (planned.applied && planned.provider) || planned.baseline.provider
     : (await routeEnvironment(reads, task, id, runnerId, machine)).provider;
@@ -776,6 +784,69 @@ export async function planTaskRunRoute(...args: Parameters<typeof planRoute>): P
   const hold = await orbitModelsTaskHold(reads.prisma as unknown as Prisma.TransactionClient, reads.ownerId, task.id, reads.now);
   if (!hold) return planned;
   return planned ? { ...planned, hold } : { notRouted: true, hold };
+}
+
+/**
+ * The run on Orbit's own models that a task's run becomes when a quota or a model's capacity keeps the account it would spend
+ * from taking it (docs/orbit-models-design.md §7), or null: not where no owner has turned "continue on Orbit models" on, not for a
+ * task that pins its engine, provider or model, not while another account of the owner's takes the run, and not while Orbit models
+ * would answer nothing, when the task waits for its own account as before.
+ */
+async function continuedRun(
+  planned: PlannedTaskRunRoute | null, ...[reads, task, workspace, , health]: Parameters<typeof planRoute>
+): Promise<PlannedTaskRunRoute | null> {
+  if (task.engine || task.provider || task.model) return null;
+  const routed = planned && !planned.notRouted ? planned : null;
+  // Kept on an account of the owner's that can take it, or waiting for a model of its tier.
+  if (planned?.hold ? planned.hold.kind !== 'ACCOUNT_NEEDS_ACTION' : routed?.applied) return null;
+  const db = reads.prisma as unknown as Prisma.TransactionClient;
+  if (!await continuesOnOrbitModels(db, reads.ownerId)) return null;
+  const env = await routeEnvironment(reads, task, workspace.id, workspace.runnerId, workspace.machine);
+  if (env.provider === ORBIT_MODELS_PROVIDER_SLUG) return null;
+  const baseline = routed?.baseline ?? recordedBaseline(env, env.seedModel ?? null, null);
+  const model = env.seedModel ?? (baseline.runtimeDefaultModel as string | null);
+  const pool = await subagentRouteInput(db, {
+    ownerId: reads.ownerId,
+    requestedById: runRequester(task),
+    responsibleId: task.responsibleId,
+    workspaceId: workspace.id,
+    runnerId: workspace.runnerId,
+    workspaceEnv: workspace.machine?.env,
+    dto: { toolUseId: '', type: 'task', definitionSource: 'builtin' },
+    parent: { engine: env.engine, provider: env.provider, model: model ?? '', effort: null },
+    now: reads.now,
+    health: health ?? await reads.health(),
+    onOrbitModels: true,
+  });
+  const ranOut = planned?.hold
+    ? quotaRanOut({ ...pool, providers: pool.providers.filter((entry) => entry.slug === env.provider) })
+    : quotaRanOut(pool, { provider: env.provider, model });
+  if (!ranOut || subagentCandidateRefusal(pool, ORBIT_MODELS_PROVIDER_SLUG, AgentProvider.OPENCODE)) return null;
+  if (await orbitModelsTaskHold(db, reads.ownerId, task.id, reads.now)) return null;
+  return {
+    policyVersion: MODEL_ROUTING_POLICY_VERSION, applied: true, level: null, pickLevel: null,
+    engine: AgentProvider.OPENCODE, provider: ORBIT_MODELS_PROVIDER_SLUG, model: ORBIT_MODELS[0].value, effort: null,
+    baseline, features: routed?.features ?? {}, reasons: [...(routed?.reasons ?? []), `[quota] ${CONTINUED_ON_ORBIT_MODELS}`],
+  };
+}
+
+/** What a run would start on without a route, as its Route Decision records it. */
+function recordedBaseline(env: Awaited<ReturnType<typeof routeEnvironment>>, model: string | null, effort: string | null): Record<string, unknown> {
+  return {
+    engine: env.engine,
+    engineSource: env.engineSource,
+    provider: env.provider,
+    providerSource: env.providerSource,
+    // Null is the runtime default, which the first claim resolves.
+    model,
+    runtimeDefaultModel: env.hasOwnModelSpace
+      ? null
+      : env.runtimeDefaultModels[env.runtime as AgentProvider]
+        ?? firstRuntimeCatalogModel(env.modelCatalog, env.runtime as AgentProvider)
+        ?? null,
+    effort,
+    permissionMode: env.permissionMode,
+  };
 }
 
 async function planRoute(
@@ -913,21 +984,7 @@ async function planRoute(
     // an exploration run. Every other run records none.
     ...(decision.explore ? { trialArm: 'explore' as const, trialRowId: decision.explore.rowId } : {}),
     ...(decision.tierTrial ? { trialArm: decision.tierTrial.arm, trialRowId: decision.tierTrial.rowId } : {}),
-    baseline: {
-      engine: env.engine,
-      engineSource: env.engineSource,
-      provider: env.provider,
-      providerSource: env.providerSource,
-      // Null is the runtime default, which the first claim resolves.
-      model: baselineModel,
-      runtimeDefaultModel: env.hasOwnModelSpace
-        ? null
-        : env.runtimeDefaultModels[env.runtime as AgentProvider]
-          ?? firstRuntimeCatalogModel(env.modelCatalog, env.runtime as AgentProvider)
-          ?? null,
-      effort,
-      permissionMode: env.permissionMode,
-    },
+    baseline: recordedBaseline(env, baselineModel, effort),
     // No ids: earlier runs are named by ordinal, as the clients name them.
     features: {
       modelHint,

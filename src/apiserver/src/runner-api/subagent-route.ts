@@ -16,6 +16,7 @@ import {
   type ProviderPreset,
   type ProviderPresetModel,
   type RunnerModelCatalog,
+  type SubagentCandidateTarget,
   type SubagentRunCreateRequest,
 } from '@orbit/shared';
 import { Prisma } from '@prisma/client';
@@ -31,6 +32,7 @@ import { isPoolCandidate } from '../providers/pool-admission';
 import { accountModels, keyCanRun, poolOfferedModels } from '../providers/codex-pool-models';
 import { followsRuntimeCatalog, withPreset } from '../providers/preset-overlay';
 import { ORBIT_MODELS_PROVIDER_SLUG, orbitModelsEnabled } from '../providers/orbit-models';
+import { continuesOnOrbitModels, orbitModelsStanding } from '../providers/orbit-models-credit';
 import { COMPATIBILITY_GUARD_SLUGS } from '../providers/providers.service';
 import {
   benchedReason,
@@ -42,7 +44,9 @@ import {
   type CatalogueMatch,
   type BuiltinModelTiers,
   type ModelRoutingLevel,
+  quotaRanOut,
   routeSubagent,
+  subagentCandidateRefusal,
   subagentEngineRows,
   type ModelRoutingEngineState,
   type ModelRoutingOptimizeFor,
@@ -406,6 +410,26 @@ function orbitModelsProvider(onThem: boolean, modelTiers: readonly ModelTierRow[
       defaultModel: ORBIT_MODELS[0].value,
     }],
   }];
+}
+
+/** Why such work is on Orbit models, as its reasons say it. */
+export const CONTINUED_ON_ORBIT_MODELS = "Continues on Orbit models: the account's own quota ran out";
+
+/**
+ * Orbit's own models for a SubAgent that nothing of the account's own can run (docs/orbit-models-design.md §7), or null. Only
+ * where an owner has turned "continue on Orbit models" on, only after a quota or capacity error (`failed`: the SubAgent just had
+ * one; else one is what keeps the account's providers out), and only while they answer a request. Whatever tier it asked: this
+ * is the last there is.
+ */
+export async function continuedOnOrbitModels(
+  db: Prisma.TransactionClient, args: SubagentRouteArgs, failed = false,
+): Promise<SubagentCandidateTarget | null> {
+  if (!await continuesOnOrbitModels(db, args.ownerId)) return null;
+  const input = await subagentRouteInput(db, { ...args, onOrbitModels: true });
+  if (!failed && !quotaRanOut(input)) return null;
+  if (subagentCandidateRefusal(input, ORBIT_MODELS_PROVIDER_SLUG, AgentProvider.OPENCODE)) return null;
+  if (await orbitModelsStanding(db, args.ownerId, args.now ?? new Date())) return null;
+  return { engine: AgentProvider.OPENCODE, provider: ORBIT_MODELS_PROVIDER_SLUG, model: ORBIT_MODELS[0].value, effort: null };
 }
 
 /** A configured provider (a key or an account pool) as routing reads it, with what the Tier column shows of it. */

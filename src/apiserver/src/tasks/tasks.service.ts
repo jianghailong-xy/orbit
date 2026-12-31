@@ -361,8 +361,8 @@ import {
   type TaskRouteSubject,
 } from './task-route-decision';
 import { claimTrialByKey } from '../providers/account-health.service';
-import { orbitModelsEnabled } from '../providers/orbit-models';
-import { hasOrbitModels } from '../providers/orbit-models-credit';
+import { ORBIT_MODELS_PROVIDER_SLUG, orbitModelsEnabled } from '../providers/orbit-models';
+import { continuesOnOrbitModels, hasOrbitModels } from '../providers/orbit-models-credit';
 import { newestStop } from './orbit-models-hold';
 import { MODEL_ROUTING_LEVELS, startingTier, type ModelRoutingHold } from './model-routing';
 import {
@@ -739,6 +739,13 @@ function dispatchCredentialOf(
 }
 
 type TaskMachineStart = Awaited<ReturnType<typeof resolveWorkspaceMachineStart>>;
+
+/** What routing reads of a task (TaskRouteSubject). */
+const TASK_ROUTE_SUBJECT_SELECT = {
+  ...WORK_PEOPLE,
+  id: true, engine: true, provider: true, model: true, modelHint: true, modelHintReason: true,
+  completionCriterion: true, acceptanceCommand: true, verifiesTaskId: true, isForeman: true,
+} as const;
 
 /** What task-run-auto.ts reads of the runner a task run would be claimed by. */
 const AUTO_RUNNER_SELECT = { name: true, displayName: true, modelCatalog: true, runtimeDefaultModels: true } as const;
@@ -13435,11 +13442,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     for (let offset = 0; offset < taskIds.length; offset += TASK_ID_QUERY_CHUNK) {
       const chunk = await this.prisma.task.findMany({
         where: { id: { in: taskIds.slice(offset, offset + TASK_ID_QUERY_CHUNK) } },
-        select: {
-          ...WORK_PEOPLE,
-          id: true, engine: true, provider: true, model: true, modelHint: true, modelHintReason: true,
-          completionCriterion: true, acceptanceCommand: true, verifiesTaskId: true, isForeman: true,
-        },
+        select: TASK_ROUTE_SUBJECT_SELECT,
       });
       for (const task of chunk) tasks.set(task.id, task);
     }
@@ -13612,7 +13615,29 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       const until = planUsageBlockedUntil(usage, assignee.provider, now, account, model);
       if (until) blocked.set(t.id, until);
     }
+    if (orbitModelsEnabled() && blocked.size > 0) await this.releaseContinued(tasks.filter((t) => blocked.has(t.id)), blocked);
     return { blocked, blind };
+  }
+
+  /**
+   * Of the tasks a spent quota holds, those that start on Orbit models instead (task-route-decision.ts continuedRun), taken out
+   * of `blocked`: asked of the route each dispatch would plan, and only for an account whose owner allows it.
+   */
+  private async releaseContinued(held: Parameters<TasksService['quotaGate']>[0], blocked: Map<string, Date>): Promise<void> {
+    for (const ownerId of new Set(held.map((t) => t.ownerId))) {
+      if (!await continuesOnOrbitModels(this.prisma, ownerId)) continue;
+      const mine = held.filter((t) => t.ownerId === ownerId && t.assignee?.runnerId);
+      const subjects = new Map((await this.prisma.task.findMany({
+        where: { id: { in: mine.map((t) => t.id) } }, select: TASK_ROUTE_SUBJECT_SELECT,
+      })).map((task) => [task.id, task]));
+      const reads = taskRouteReads(this.prisma, ownerId, this.now());
+      for (const { id, assignee } of mine) {
+        const route = await this.routeFreshRun(
+          reads, subjects.get(id)!, { id: assignee!.workspaceId, runnerId: assignee!.runnerId!, machine: assignee!.machine }, '', undefined, true,
+        );
+        if (route && !route.hold && !route.notRouted && route.applied && route.provider === ORBIT_MODELS_PROVIDER_SLUG) blocked.delete(id);
+      }
+    }
   }
 
   /**
