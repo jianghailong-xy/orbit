@@ -576,7 +576,6 @@ extension OrbitL10n {
         public static let usersNoDingTalkApp = "admin.usersNoDingTalkApp"
         public static let usersRemoveDingTalkTitle = "admin.usersRemoveDingTalkTitle"
         public static let usersRemoveDingTalkDesc = "admin.usersRemoveDingTalkDesc"
-        public static let userFeedbackUpdates = "admin.userFeedbackUpdates"
         public static let userFeedbackUpdatesNone = "admin.userFeedbackUpdatesNone"
         public static let userFeedbackUpdateStatusAria = "admin.userFeedbackUpdateStatusAria"
         public static let userFeedbackUpdateAria = "admin.userFeedbackUpdateAria"
@@ -587,15 +586,19 @@ extension OrbitL10n {
         public static let userFeedbackUpdateSent = "admin.userFeedbackUpdateSent"
         public static let userFeedbackUpdateError = "admin.userFeedbackUpdateError"
         public static let userFeedbackYourAgent = "admin.userFeedbackYourAgent"
-        public static let userFeedbackRead = "admin.userFeedbackRead"
-        public static let userFeedbackUnread = "admin.userFeedbackUnread"
         public static let userFeedbackDeleteUpdate = "admin.userFeedbackDeleteUpdate"
         public static let userFeedbackDeleteUpdateBody = "admin.userFeedbackDeleteUpdateBody"
         public static let userFeedbackDeleteUpdateError = "admin.userFeedbackDeleteUpdateError"
+        public static let userFeedbackDiscussion = "admin.userFeedbackDiscussion"
+        public static let userFeedbackSender = "admin.userFeedbackSender"
+        public static let userFeedbackFrom = "admin.userFeedbackFrom"
+        public static let userFeedbackNewReply = "admin.userFeedbackNewReply"
+        public static let userFeedbackSeen = "admin.userFeedbackSeen"
+        public static let userFeedbackNotSeen = "admin.userFeedbackNotSeen"
     }
 
     static let adminEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 591)
+        var m = [String: [Node]](minimumCapacity: 594)
         fillAdminEn0(&m)
         fillAdminEn1(&m)
         fillAdminEn2(&m)
@@ -1196,26 +1199,29 @@ extension OrbitL10n {
         m["admin.usersNoDingTalkApp"] = [.text("This account has no DingTalk app.")]
         m["admin.usersRemoveDingTalkTitle"] = [.text("Remove the DingTalk app of "), .arg("email"), .text("?")]
         m["admin.usersRemoveDingTalkDesc"] = [.text("Orbit disconnects the DingTalk app this account connected and forgets its Client ID, Client Secret and owner. The app itself stays in DingTalk's developer console, and they can connect it again.")]
-        m["admin.userFeedbackUpdates"] = [.text("Updates to "), .arg("name")]
         m["admin.userFeedbackUpdatesNone"] = [.text("None yet.")]
         m["admin.userFeedbackUpdateStatusAria"] = [.text("Status")]
-        m["admin.userFeedbackUpdateAria"] = [.text("Update to the sender")]
-        m["admin.userFeedbackUpdatePlaceholder"] = [.text("Write an update…")]
-        m["admin.userFeedbackUpdateHint"] = [.arg("name"), .text(" sees every update.")]
+        m["admin.userFeedbackUpdateAria"] = [.text("Reply to the sender")]
+        m["admin.userFeedbackUpdatePlaceholder"] = [.text("Reply to "), .arg("name"), .text("…")]
+        m["admin.userFeedbackUpdateHint"] = [.arg("name"), .text(" sees it and can reply.")]
         m["admin.userFeedbackStatusError"] = [.text("Couldn’t change the status")]
-        m["admin.userFeedbackSendUpdate"] = [.text("Send update")]
-        m["admin.userFeedbackUpdateSent"] = [.text("Update sent")]
+        m["admin.userFeedbackSendUpdate"] = [.text("Reply")]
+        m["admin.userFeedbackUpdateSent"] = [.text("Reply sent")]
         m["admin.userFeedbackUpdateError"] = [.text("Couldn’t send it")]
         m["admin.userFeedbackYourAgent"] = [.text("Your agent")]
-        m["admin.userFeedbackRead"] = [.text("Read")]
-        m["admin.userFeedbackUnread"] = [.text("Not read yet")]
-        m["admin.userFeedbackDeleteUpdate"] = [.text("Delete this update")]
+        m["admin.userFeedbackDeleteUpdate"] = [.text("Delete this message")]
         m["admin.userFeedbackDeleteUpdateBody"] = [.arg("name"), .text(" no longer sees it. The status stays as it is.")]
         m["admin.userFeedbackDeleteUpdateError"] = [.text("Couldn’t delete it")]
+        m["admin.userFeedbackDiscussion"] = [.text("Discussion")]
+        m["admin.userFeedbackSender"] = [.text("Sender")]
+        m["admin.userFeedbackFrom"] = [.text("from")]
+        m["admin.userFeedbackNewReply"] = [.text("New reply")]
+        m["admin.userFeedbackSeen"] = [.arg("name"), .text(" has read up to here")]
+        m["admin.userFeedbackNotSeen"] = [.arg("name"), .text(" hasn’t read it yet")]
     }
 
     static let adminZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 591)
+        var m = [String: [Node]](minimumCapacity: 594)
         fillAdminZhHans0(&m)
         fillAdminZhHans1(&m)
         fillAdminZhHans2(&m)
@@ -1816,21 +1822,24 @@ extension OrbitL10n {
         m["admin.usersNoDingTalkApp"] = [.text("此账号未连接钉钉应用。")]
         m["admin.usersRemoveDingTalkTitle"] = [.text("要移除 "), .arg("email"), .text(" 的钉钉应用吗？")]
         m["admin.usersRemoveDingTalkDesc"] = [.text("Orbit 将断开此账号连接的钉钉应用，并清除其 Client ID、Client Secret 及所有者信息。该应用本身仍保留在钉钉开发者后台，之后仍可重新连接。")]
-        m["admin.userFeedbackUpdates"] = [.text("发给 "), .arg("name"), .text(" 的进展")]
         m["admin.userFeedbackUpdatesNone"] = [.text("还没有。")]
         m["admin.userFeedbackUpdateStatusAria"] = [.text("状态")]
-        m["admin.userFeedbackUpdateAria"] = [.text("发给提交人的进展")]
-        m["admin.userFeedbackUpdatePlaceholder"] = [.text("写一条进展…")]
-        m["admin.userFeedbackUpdateHint"] = [.arg("name"), .text(" 会看到每条进展。")]
+        m["admin.userFeedbackUpdateAria"] = [.text("回复提交人")]
+        m["admin.userFeedbackUpdatePlaceholder"] = [.text("回复 "), .arg("name"), .text("…")]
+        m["admin.userFeedbackUpdateHint"] = [.arg("name"), .text(" 会看到，也可以回复。")]
         m["admin.userFeedbackStatusError"] = [.text("状态修改失败")]
-        m["admin.userFeedbackSendUpdate"] = [.text("发送进展")]
-        m["admin.userFeedbackUpdateSent"] = [.text("进展已发送")]
+        m["admin.userFeedbackSendUpdate"] = [.text("回复")]
+        m["admin.userFeedbackUpdateSent"] = [.text("回复已发送")]
         m["admin.userFeedbackUpdateError"] = [.text("发送失败")]
         m["admin.userFeedbackYourAgent"] = [.text("你的智能体")]
-        m["admin.userFeedbackRead"] = [.text("已读")]
-        m["admin.userFeedbackUnread"] = [.text("未读")]
-        m["admin.userFeedbackDeleteUpdate"] = [.text("删除这条进展")]
+        m["admin.userFeedbackDeleteUpdate"] = [.text("删除这条消息")]
         m["admin.userFeedbackDeleteUpdateBody"] = [.arg("name"), .text(" 将不再看到它。状态保持不变。")]
         m["admin.userFeedbackDeleteUpdateError"] = [.text("删除失败")]
+        m["admin.userFeedbackDiscussion"] = [.text("讨论")]
+        m["admin.userFeedbackSender"] = [.text("提交人")]
+        m["admin.userFeedbackFrom"] = [.text("来自")]
+        m["admin.userFeedbackNewReply"] = [.text("新回复")]
+        m["admin.userFeedbackSeen"] = [.arg("name"), .text(" 看到这里")]
+        m["admin.userFeedbackNotSeen"] = [.arg("name"), .text(" 还没看")]
     }
 }

@@ -485,6 +485,8 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // The version of that file the link is pinned to (`share_link.drive_version_id`): an address read back out of the
   // link's own row, never a fence.
   'driveVersionId',
+  // The assistant conversation a public link is rooted at (`share_link.help_ask_id`, 2543): an address, never a fence.
+  'helpAskId',
   // Owner Ratification's durable decision, reusable authority and two-phase action ledgers. These
   // all name rows a caller can inspect or hand back; whether the named authority is still valid is
   // decided by the database from its immutable scope, not by preserving UUID spelling.
@@ -523,6 +525,8 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'actionId',
   // A Send feedback card of an Ask (`help_ask_feedback`, migration 2483), as an answer's card names it.
   'feedbackId',
+  // A reply to a report that the assistant drafted (`help_ask_feedback_update`, migration 2545), as an answer's card names it.
+  'replyId',
   'sourceSessionIdSnapshot',
   'taskIdSnapshot',
   'taskProjectIdSnapshot',

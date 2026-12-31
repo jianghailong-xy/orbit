@@ -15,6 +15,8 @@ export const userFeedbackListQuery = (status: UserFeedbackStatus) =>
       const query = new URLSearchParams({ status, ...(pageParam ? { after: pageParam } : {}) }).toString();
       return api<UserFeedbackList>(`/admin/user-feedback?${query}`);
     },
+    // A reply of a sender's, or an administrator reading one.
+    meta: { entities: ['feedback'] },
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.next,
   });
@@ -31,6 +33,10 @@ export const userFeedbackQuery = (id: string) =>
 /** POST /api/admin/user-feedback/:id/updates: a note, a change of status, or both, for the sender. */
 export const addUserFeedbackUpdate = (id: string, body: UserFeedbackUpdateBody) =>
   api<UserFeedbackDetail>(`/admin/user-feedback/${encodeURIComponent(id)}/updates`, { method: 'POST', body });
+
+/** POST /api/admin/user-feedback/:id/updates/:updateId/read: the sender's replies up to this one are new to no administrator. */
+export const readFeedbackReplies = (id: string, updateId: string) =>
+  api<void>(`/admin/user-feedback/${encodeURIComponent(id)}/updates/${encodeURIComponent(updateId)}/read`, { method: 'POST' });
 
 /** DELETE /api/admin/user-feedback/:id/updates/:updateId: takes it off the sender's card. */
 export const deleteUserFeedbackUpdate = (id: string, updateId: string) =>

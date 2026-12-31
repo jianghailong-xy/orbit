@@ -528,6 +528,8 @@ object Server {
     const val errUserFeedbackStatus = "server.errUserFeedbackStatus"
     const val errUserFeedbackUpdate = "server.errUserFeedbackUpdate"
     const val errFeedbackUpdateLimit = "server.errFeedbackUpdateLimit"
+    const val helpAskReplyDraftFailed = "server.helpAskReplyDraftFailed"
+    const val errFeedbackReplyLimit = "server.errFeedbackReplyLimit"
 }
 
 private fun putServerEn0(m: MutableMap<String, List<Node>>) {
@@ -1070,9 +1072,11 @@ private fun putServerEn5(m: MutableMap<String, List<Node>>) {
     m["server.errUserFeedbackStatus"] = listOf(Node.Text("status must be new, planned, resolved or declined"))
     m["server.errUserFeedbackUpdate"] = listOf(Node.Text("An update needs a note of at most "), Node.Arg("max"), Node.Text(" characters, a changed status, or both."))
     m["server.errFeedbackUpdateLimit"] = listOf(Node.Text("Agents can add "), Node.Arg("count"), Node.Text(" updates a day to one report. Try again tomorrow."))
+    m["server.helpAskReplyDraftFailed"] = listOf(Node.Text("The reply could not be drafted. Ask again to retry."))
+    m["server.errFeedbackReplyLimit"] = listOf(Node.Text("You can add "), Node.Arg("count"), Node.Text(" replies a day to one report. Try again tomorrow."))
 }
 
-internal val serverEn: Map<String, List<Node>> = buildMap(524) {
+internal val serverEn: Map<String, List<Node>> = buildMap(526) {
     putServerEn0(this)
     putServerEn1(this)
     putServerEn2(this)
@@ -1621,9 +1625,11 @@ private fun putServerZhHans5(m: MutableMap<String, List<Node>>) {
     m["server.errUserFeedbackStatus"] = listOf(Node.Text("status 必须是 new、planned、resolved 或 declined"))
     m["server.errUserFeedbackUpdate"] = listOf(Node.Text("一条进展需要不超过 "), Node.Arg("max"), Node.Text(" 个字的说明、状态变更，或两者都有。"))
     m["server.errFeedbackUpdateLimit"] = listOf(Node.Text("智能体每天最多可以给一条反馈添加 "), Node.Arg("count"), Node.Text(" 条进展。请明天再试。"))
+    m["server.helpAskReplyDraftFailed"] = listOf(Node.Text("无法起草回复。请再试一次。"))
+    m["server.errFeedbackReplyLimit"] = listOf(Node.Text("你每天最多可以在一条反馈里回复 "), Node.Arg("count"), Node.Text(" 次。请明天再试。"))
 }
 
-internal val serverZhHans: Map<String, List<Node>> = buildMap(524) {
+internal val serverZhHans: Map<String, List<Node>> = buildMap(526) {
     putServerZhHans0(this)
     putServerZhHans1(this)
     putServerZhHans2(this)

@@ -522,5 +522,7 @@
   "errUserFeedbackImageGone": "this image was deleted by the person who sent it",
   "errUserFeedbackStatus": "status must be new, planned, resolved or declined",
   "errUserFeedbackUpdate": "An update needs a note of at most {max} characters, a changed status, or both.",
-  "errFeedbackUpdateLimit": "Agents can add {count} updates a day to one report. Try again tomorrow."
+  "errFeedbackUpdateLimit": "Agents can add {count} updates a day to one report. Try again tomorrow.",
+  "helpAskReplyDraftFailed": "The reply could not be drafted. Ask again to retry.",
+  "errFeedbackReplyLimit": "You can add {count} replies a day to one report. Try again tomorrow."
 }

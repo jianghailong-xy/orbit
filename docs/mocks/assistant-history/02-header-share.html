@@ -1,0 +1,47 @@
+<!doctype html><meta charset="utf-8"><title>Assistant past conversations</title>
+<style>
+.l{--bg:#fff;--hover:#f1f1f4;--line:#eceef1;--border:#dee0e3;--t1:#1f2329;--t2:#646a73;--t3:#8f959e;--brand:#3370ff;--err:#cf3b35;--card:#fff;--edge:rgba(0,0,0,.09);--sh:0 8px 28px rgba(0,0,0,.12),0 2px 6px rgba(0,0,0,.05)}
+.d{--bg:#202023;--hover:#343437;--line:#343437;--border:#424246;--t1:#c9ced5;--t2:#a7adb6;--t3:#9a9fa8;--brand:#5b8cff;--err:#f0837b;--card:#2b2b2e;--edge:rgba(255,255,255,.1);--sh:0 8px 28px rgba(0,0,0,.5)}
+*{box-sizing:border-box}body{margin:0;background:#f1f1f4;font:14px/1.55 -apple-system,Inter,"Noto Sans","Noto Sans CJK SC","Noto Sans SC",sans-serif;color:#1f2329}
+.board{width:1260px;padding:32px 36px 36px}h1{font-size:21px;margin:0 0 4px}.lead{margin:0 0 22px;color:#646a73}
+.grid{display:grid;grid-template-columns:repeat(3,380px);gap:28px 24px}h2{font-size:15px;margin:0}.cap{margin:2px 0 10px;color:#646a73;font-size:13px;line-height:1.5;min-height:40px}
+.panel{position:relative;width:380px;height:500px;display:flex;flex-direction:column;background:var(--bg);color:var(--t1);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.head{flex:none;display:flex;align-items:center;gap:6px;height:52px;padding:0 12px 0 16px;border-bottom:1px solid var(--line)}
+.head b{flex:1;display:flex;align-items:center;gap:7px;font-weight:600}.mark{display:grid;place-items:center;width:22px;height:22px;border-radius:7px;background:linear-gradient(135deg,#7b61ff,#3370ff);color:#fff;font-size:12px;font-weight:400}
+.ib{position:relative;display:grid;place-items:center;width:30px;height:30px;border-radius:50%;font-size:18px}.ib.on{background:var(--hover)}svg{display:block}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--err)}.ib .dot{position:absolute;top:2px;right:1px;box-shadow:0 0 0 2px var(--bg)}
+.chat{flex:1;padding:14px 16px;overflow:hidden}.q{width:fit-content;max-width:85%;margin:0 0 10px auto;padding:6px 10px;border-radius:10px;background:var(--hover)}.chat p{margin:0 0 10px}
+.comp{flex:none;height:84px;margin:8px 16px 16px;padding:11px 14px;border:1px solid var(--border);border-radius:14px;color:var(--t3)}
+.card{position:absolute;top:50px;right:12px;width:320px;padding:8px;border-radius:16px;background:var(--card);box-shadow:0 0 0 1px var(--edge),var(--sh)}
+.ct{display:flex;align-items:center;height:32px;padding:0 4px 0 10px;color:var(--t2)}.ct span{flex:1}.ct i{display:grid;place-items:center;width:28px;height:28px;font-size:16px;color:var(--t3)}
+.list{max-height:288px;overflow:hidden}.row{display:flex;align-items:center;gap:10px;height:36px;padding:0 10px;border-radius:9px}.row.cur{background:var(--hover)}
+.row svg{flex:none;font-size:16px;color:var(--t2)}.row span{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.row em{flex:none;font-style:normal;font-size:12px;color:var(--t3)}.row .dot{flex:none;width:7px;height:7px}
+.empty{padding:4px 10px 10px;color:var(--t3);font-size:13px}.bar{position:absolute;right:3px;top:44px;width:5px;height:130px;border-radius:3px;background:var(--border)}
+.old{margin:14px 16px;border:1px solid var(--line);border-radius:10px;font-size:13px}.old div{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line)}.old div:last-child{border:0}.old p{flex:1;margin:0}.old small{display:block;font-size:12px;color:var(--t3)}.old u{text-decoration:none;font-size:12px;color:var(--t2);white-space:nowrap}.old u:before{content:"";display:inline-block;width:7px;height:7px;margin-right:6px;border-radius:50%;background:#52c41a}
+.wide{grid-column:span 3;display:grid;grid-template-columns:520px 1fr;gap:24px}
+.dlg,.pub{background:#fff;border:1px solid #eceef1;border-radius:12px;height:392px;overflow:hidden}.dlg{padding:20px 24px;font-size:13.5px}.dlg h3{margin:0 0 14px;font-size:16px}
+.f{display:flex;align-items:center;gap:10px;margin-bottom:14px}.f p{margin:0;flex:1}.f small,.mut{color:#8f959e;font-size:12.5px;display:block}.inp{flex:1;padding:5px 10px;border:1px solid #dee0e3;border-radius:7px;color:#646a73}.bt{padding:5px 14px;border-radius:7px;background:#3370ff;color:#fff}.sel{padding:4px 10px;border:1px solid #dee0e3;border-radius:7px}
+.key{width:64px;color:#646a73}.box{padding:10px 12px;border:1px solid #eceef1;border-radius:9px;margin-bottom:14px}
+.pub header{display:flex;align-items:center;gap:8px;height:48px;padding:0 20px;border-bottom:1px solid #eceef1;font-weight:600}.pub main{max-width:480px;margin:18px auto;--hover:#f1f1f4}.pub h3{margin:0 0 2px;font-size:17px}.pub p{margin:0 0 10px}
+</style>
+<div class="board"><h1>Orbit Assistant 页头：分享 + 历史</h1><p class="lead">选定 B：＋ 在历史卡片里；去掉 ✕，加上分享。</p><div class="grid" id="g"></div></div>
+<script>
+const S=(p,w=1.35)=>`<svg width="1em" height="1em" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+const plus=S('<path d="M8 2.2v11.6M2.2 8h11.6"/>'),hist=S('<path d="M2 8a6 6 0 1 0 6-6 6.5 6.5 0 0 0-4.5 1.83L2 5.33"/><path d="M2 2v3.33h3.33"/><path d="M8 4.7V8l2.4 1.35"/>'),x=S('<path d="m3.2 3.2 9.6 9.6M12.8 3.2l-9.6 9.6"/>'),bub=S('<path d="M4.4 2.4h7.2a2.4 2.4 0 0 1 2.4 2.4v4.4a2.4 2.4 0 0 1-2.4 2.4H7.6L4.6 14v-2.4h-.2A2.4 2.4 0 0 1 2 9.2V4.8a2.4 2.4 0 0 1 2.4-2.4Z"/>',1.25);
+const rows=[["How do I add a second machine?","14:20"],["Why is my session waiting to resume?","11:05"],["Move a session to another workspace","Dec 30"],["Set a default model for one workspace","Dec 29"]];
+const more=[["How do I add a second machine?","Working"],["The drawer closes when I rotate my phone","With your admin",1],["Why is my session waiting to resume?","11:05"],["Import my Drive folder","Did not finish"],...rows.slice(2),["Share a session with a teammate","Dec 27"],["What does a task's acceptance check do?","Dec 24"],["Connect a GitHub repository","Dec 22"]];
+const card=(r,add,bar)=>`<div class="card"><div class="ct"><span>Past conversations</span>${add?`<i>${plus}</i>`:''}</div>${r.length?`<div class="list">${r.map((a,i)=>`<div class="row${i==0?' cur':''}">${bub}<span>${a[0]}</span>${a[2]?'<i class="dot"></i>':''}<em>${a[1]}</em></div>`).join('')}</div>`:'<div class="empty">No conversations yet.</div>'}${bar?'<i class="bar"></i>':''}</div>`;
+const share=S('<path d="M2 8.5v2.7a2.6 2.6 0 0 0 2.6 2.6h6.8a2.6 2.6 0 0 0 2.6-2.6V8.5"/><path d="M8 1.8v8"/><path d="M4.45 5.35 8 1.8l3.55 3.55"/>'),back=S('<path d="M10 3 5 8l5 5"/>');
+const panel=(t,{sh=1,on=0,bk=0,body,c=''})=>`<div class="panel ${t}"><div class="head">${bk?`<span class="ib" style="margin-left:-8px">${back}</span>`:''}<b><span class="mark">✦</span>Orbit Assistant</b>${sh?`<span class="ib">${share}</span>`:''}<span class="ib${on?' on':''}">${hist}</span></div>${body}${c}</div>`;
+const talk='<div class="chat"><div class="q">How do I add a second machine?</div><p>Open Settings → Machines and press Add machine. Orbit shows one command to run on the new machine.</p><p>Once it connects, it appears in the list and you can attach it to a workspace.</p><p>A workspace can use more than one machine. Orbit starts each session on the first one that is online, in the order you set.</p><p>To change that order, open the workspace and drag the machines in its list.</p></div><div class="comp">Ask the assistant</div>';
+const fresh='<div class="chat"></div><div class="comp">Ask the assistant</div>';
+const dlg=`<div class="dlg"><h3>Share conversation</h3><div class="f"><p>Anyone with the link<small>Can read it without signing in. Can’t reply.</small></p><span class="sel">Change ▾</span></div><div class="f"><span class="inp">https://orbit.example/s/7fK2…</span><span class="bt">Copy</span></div><div class="box">Questions, answers and attached images<small class="mut">Not shared: the page you asked from, machine checks, action cards and feedback.</small></div><div class="f"><span class="key">Updates</span>Live: viewers see new messages</div><div class="f"><span class="key">Expires</span><span class="sel">Never ▾</span></div><div class="f" style="margin:0"><p class="mut">Not opened yet</p><span style="color:#3370ff">Preview ↗</span><span class="bt">Done</span></div></div>`;
+const pub=`<div class="pub"><header><span class="mark">✦</span>Orbit Assistant</header><main><h3>How do I add a second machine?</h3><p class="mut">Shared conversation · read only</p><div class="q">How do I add a second machine?</div><p>Open Settings → Machines and press Add machine. Orbit shows one command to run on the new machine.</p><p>Once it connects, it appears in the list and you can attach it to a workspace.</p><p>A workspace can use more than one machine. Orbit starts each session on the first one that is online, in the order you set.</p></main></div>`;
+const sec=(h,c,b)=>`<section><h2>${h}</h2><p class="cap">${c}</p>${b}</section>`;
+g.innerHTML=[
+sec('① 桌面','页头只有分享和 ◷；再点一次 ✦ 或按 Esc 收起面板',panel('l',{on:1,body:talk,c:card(rows,1)})),
+sec('② 新对话','还没有内容，不显示分享',panel('l',{sh:0,body:fresh})),
+sec('③ 手机、Settings、Admin、Help center','这些地方看不到 ✦，左侧放返回箭头来收起面板',panel('l',{bk:1,body:talk})),
+`<div class="wide">${sec('④ 点分享','沿用会话的分享对话框；默认不公开，这里是打开链接之后',dlg)}${sec('⑤ 对方打开链接','只读，不用登录',pub)}</div>`
+].join('');
+</script>

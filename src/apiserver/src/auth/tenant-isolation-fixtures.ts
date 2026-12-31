@@ -894,6 +894,7 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
     const userFeedbackId = randomUUID();
     const userFeedbackImageId = randomUUID();
     const userFeedbackUpdateId = randomUUID();
+    const userFeedbackReplyId = randomUUID();
     await db.attachment.create({ data: { id: userFeedbackImageId, ownerId: adminSubject.userId, mimeType: 'image/png', sizeBytes: 6, data: Buffer.from('census') } });
     await db.helpAskConversation.create({
       data: {
@@ -901,7 +902,7 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
         feedback: {
           create: {
             id: userFeedbackId, ownerId: adminSubject.userId, kind: 'bug', title: 'census', report: 'census', description: 'census',
-            attachmentIds: [userFeedbackImageId], sentAt: new Date(), updates: { create: { id: userFeedbackUpdateId, note: 'census' } },
+            attachmentIds: [userFeedbackImageId], sentAt: new Date(), updates: { create: [{ id: userFeedbackUpdateId, note: 'census' }, { id: userFeedbackReplyId, note: 'census', fromSender: true }] },
           },
         },
       },
@@ -1110,6 +1111,7 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
       adminSubjectTokenId,
       userFeedbackId,
       userFeedbackUpdateId,
+      userFeedbackReplyId,
       userFeedbackImageId,
       adminProviderId: await adminProvider(`${name}-admin-provider`),
       driveFolderId: driveFolder.id,
