@@ -99,6 +99,21 @@ class AssistantShellTest {
         await { AssistantFake.writes.last() == """POST help/feedback {"kind":"answer","id":"q1:0","helpful":true}""" }
     }
 
+    @Test fun aLinkToTheQuestionsIsAButtonThatOpensThatPageInTheBrowser() {
+        AssistantFake.said("How is my report?", "It is planned: [Merge spins](orbit:/help/questions/35Lab). See [Your questions](orbit:/help/questions).")
+        openAssistant()
+        compose.onAllNodesWithTag("assistant-suggestion")[0].performClick()
+        await { exists("assistant-answer") }
+        assertFalse("neither is a source", exists("assistant-source"))
+        for ((button, path) in listOf("Merge spins ›" to "/help/questions/35Lab", "Your questions ›" to "/help/questions")) {
+            compose.onNodeWithText(button).performScrollTo().performClick()
+            compose.waitForIdle()
+            val sent = shadowOf(compose.activity).nextStartedActivity
+            assertEquals(Intent.ACTION_VIEW, sent.action)
+            assertEquals("https://a05c.test$path", sent.dataString)
+        }
+    }
+
     @Test fun anAnswerIsReadAsItIsWrittenAndThenAFollowUpGoesToTheSameConversation() {
         AssistantFake.messages = AssistantFake.question("Why?")
         AssistantFake.status = "working"

@@ -3,10 +3,12 @@ import { resolve } from 'node:path';
 import type { HelpArticleMeta, HelpAskMessage } from '@orbit/shared';
 import { describe, expect, it } from 'vitest';
 import { askExchanges, parseAnswer, parseDraft, questionFor, suggestedQuestions, type AskExchange, type ParsedAnswer } from './helpAsk';
+import { resolveOrbitLink } from './helpContent';
 
 /** The cases every client's parser is held to; OrbitKit's HelpAskLogicTests reads the same file. */
 interface Cases {
   answers: Array<{ name: string; text: string } & ParsedAnswer>;
+  links: Array<{ href: string; path: string }>;
   drafts: Array<{ name: string; text: string; body: string }>;
   streamed: { text: string; body: string };
   exchanges: { messages: HelpAskMessage[]; exchanges: AskExchange[] };
@@ -22,12 +24,9 @@ describe('parseAnswer', () => {
   });
 });
 
-describe('a link to one of the person\'s questions', () => {
-  it('is a button like any page of the app, and an article\'s link in the text is not', () => {
-    const { body, sources, buttons } = parseAnswer('It is planned: [Merge spins](orbit:/help/questions/35Lab). See [Your questions](orbit:/help/questions) or [A](orbit:/help/x/a).');
-    expect(buttons).toEqual([{ label: 'Merge spins', href: 'orbit:/help/questions/35Lab' }, { label: 'Your questions', href: 'orbit:/help/questions' }]);
-    expect(body).toBe('It is planned: Merge spins. See Your questions or [A](orbit:/help/x/a).');
-    expect(sources).toEqual([]);
+describe('a link of the app', () => {
+  it.each(cases.links)('$href opens $path', ({ href, path: to }) => {
+    expect(resolveOrbitLink(href, { admin: false, machines: [], workspaces: [] })).toBe(to);
   });
 });
 

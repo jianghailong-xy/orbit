@@ -4,6 +4,7 @@
     "lib/help/helpAsk.test.ts, OrbitKit's HelpAskLogicTests and Android's AssistantLogicTest read this file.",
     "`answers`: a whole answer, as parseAnswer reads it. `drafts`: an answer still being written, as parseDraft shows",
     "it. `streamed`: an answer whose every prefix must show nothing half-written and only ever add words.",
+    "`links`: where a link of the app opens, as a path of the server, for a member with no machine and no workspace.",
     "`exchanges`: messages, and the exchanges they make. `suggestions`: the questions a new conversation offers."
   ],
   "answers": [
@@ -117,6 +118,50 @@
         }
       ],
       "buttons": []
+    },
+    {
+      "name": "a link to the person's questions is a button like any page of the app, and an article's link in the text is not",
+      "text": "It is planned: [Merge spins](orbit:/help/questions/35Lab). See [Your questions](orbit:/help/questions) or [A](orbit:/help/x/a).",
+      "body": "It is planned: Merge spins. See Your questions or [A](orbit:/help/x/a).",
+      "sources": [],
+      "buttons": [
+        {
+          "label": "Merge spins",
+          "href": "orbit:/help/questions/35Lab"
+        },
+        {
+          "label": "Your questions",
+          "href": "orbit:/help/questions"
+        }
+      ]
+    },
+    {
+      "name": "the person's questions are no source, and an article is",
+      "text": "Yes [1].\n\nSources:\n[1] [A](orbit:/help/x/a)\n[2] [Your questions](orbit:/help/questions)\n[3] [Merge spins](orbit:/help/questions/35Lab)",
+      "body": "Yes [1](cite:1).",
+      "sources": [
+        {
+          "n": 1,
+          "title": "A",
+          "path": "/help/x/a",
+          "slug": "a"
+        }
+      ],
+      "buttons": []
+    }
+  ],
+  "links": [
+    {
+      "href": "orbit:/help/questions",
+      "path": "/help/questions"
+    },
+    {
+      "href": "orbit:/help/questions/35Lab",
+      "path": "/help/questions/35Lab"
+    },
+    {
+      "href": "orbit:/help/x/a",
+      "path": "/help/x/a"
     }
   ],
   "drafts": [

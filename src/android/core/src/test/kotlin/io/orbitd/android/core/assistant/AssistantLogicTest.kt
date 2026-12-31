@@ -63,6 +63,10 @@ class AssistantLogicTest {
 
     private val account = AssistantAccount(machines = listOf("m-online" to false, "m-offline" to true), workspaces = listOf("w-recent", "w-old"))
 
+    @Test fun eachSharedLinkOpensItsPage() = each("links") { case ->
+        assertEquals(case.text("path"), AssistantLogic.resolveLink(case.text("href")!!, AssistantAccount()))
+    }
+
     @Test fun anInAppLinkResolvesForTheReader() {
         fun to(href: String, account: AssistantAccount = this.account) = AssistantLogic.resolveLink(href, account)
         assertEquals("/settings/providers/new", to("orbit:/settings/providers/new"))
