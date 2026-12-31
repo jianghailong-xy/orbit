@@ -8,6 +8,7 @@ set -euo pipefail
 shopt -s inherit_errexit
 umask 077
 CONF=${K3SBK_CONF:-/etc/k3s-backup}
+AGE=${K3SBK_AGE:-/usr/local/lib/age-1.4.0} # not Debian's age, which cannot open these backups
 
 s3() { curl -sS --fail-with-body --connect-timeout 10 --max-time 300 -K "$CONF/s3.curlrc" "$@"; }
 
@@ -23,7 +24,7 @@ for key in sorted(c.find(ns + "Key").text for c in root.findall(ns + "Contents")
 
 open_backup() {
   mkdir "$3"
-  age -d -i "$2" "$1" | tar -xzpf - -C "$3"
+  "$AGE/age" -d -i "$2" "$1" | tar -xzpf - -C "$3"
   (cd "$3" && sha256sum -c --quiet SHA256SUMS)
   python3 - "$3/files/var/lib/rancher/k3s/server/db/state.db" <<'P'
 import sqlite3, sys

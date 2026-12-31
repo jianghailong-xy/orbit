@@ -2,12 +2,13 @@
 # Daily backup of the k3s server on HPC to Ceph's S3 gateway. Runbook: docs/k3s-backup-restore.md.
 #   k3s-ceph-backup            copy, encrypt, upload and check one backup
 #   k3s-ceph-backup --upload   only send and check what still waits in the spool
-# Needs age, curl, openssl, python3, tar and gzip. It uses no kubectl, containerd or Pod.
+# Needs age 1.4.0 in the folder AGE below, curl, openssl, python3, tar and gzip. It uses no kubectl, containerd or Pod.
 set -euo pipefail
 shopt -s inherit_errexit # without it, a failure inside $(...) goes unnoticed
 umask 077
 CONF=${K3SBK_CONF:-/etc/k3s-backup}
 ROOT=${K3SBK_ROOT:-} # only for tests on generated data
+AGE=${K3SBK_AGE:-/usr/local/lib/age-1.4.0} # not Debian's age, which knows no post-quantum keys
 . "$CONF/env"
 : "${ENDPOINT:?}" "${BUCKET:?}" "${LOCK_DAYS:?}" "${SPOOL:?}" "${PROM:?}"
 
@@ -44,15 +45,18 @@ finish() {
 }
 
 # Exactly two keys: HPC's check key and the owner's recovery key. With HPC's alone, losing its system disk loses every backup.
+# Both are post-quantum: age encrypts to no mix with an old key, and would say so only once the data was read.
 two_keys() {
   local keys key own
   mapfile -t keys < <(grep -vE '^[[:space:]]*(#|$)' "$CONF/recipients")
   [ "${#keys[@]}" = 2 ] || { echo "refusing: $CONF/recipients holds ${#keys[@]} key(s), not 2" >&2; return 1; }
   [ "${keys[0]}" != "${keys[1]}" ] || { echo "refusing: $CONF/recipients holds the same key twice" >&2; return 1; }
   for key in "${keys[@]}"; do
-    [[ $key =~ ^age1[02-9ac-hj-np-z]{58}$ ]] || { echo "refusing: a line in $CONF/recipients is not an age public key" >&2; return 1; }
+    [[ ! $key =~ ^age1[02-9ac-hj-np-z]{58}$ ]] || { echo "refusing: $CONF/recipients holds an old key (age1..., 62 characters); both must be post-quantum (age1pq1...)" >&2; return 1; }
+    [[ $key =~ ^age1pq1[02-9ac-hj-np-z]{1952}$ ]] || { echo "refusing: a line in $CONF/recipients is not a post-quantum age public key (age1pq1...)" >&2; return 1; }
   done
-  own=$(age-keygen -y "$CONF/check.key")
+  "$AGE/age" -R "$CONF/recipients" -o /dev/null </dev/null || { echo "refusing: age cannot encrypt to the keys in $CONF/recipients" >&2; return 1; } # a mistyped character
+  own=$("$AGE/age-keygen" -y "$CONF/check.key")
   [ "${keys[0]}" = "$own" ] || [ "${keys[1]}" = "$own" ] || { echo "refusing: neither key in $CONF/recipients is check.key's" >&2; return 1; }
 }
 
@@ -93,8 +97,8 @@ P
   (cd "$bundle" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum >SHA256SUMS)
 
   stage="encrypt"
-  tar -C "$bundle" -cpf - . | gzip -6 | age -R "$CONF/recipients" -o "$part"
-  [ "$(head -c 2000 "$part" | grep -ac '^-> X25519 ')" = 2 ] || { echo "not encrypted to exactly two keys" >&2; return 1; }
+  tar -C "$bundle" -cpf - . | gzip -6 | "$AGE/age" -R "$CONF/recipients" -o "$part"
+  [ "$(head -c 4000 "$part" | grep -ac '^-> mlkem768x25519 ')" = 2 ] || { echo "not encrypted to exactly two keys" >&2; return 1; }
   sync "$part" # this one file
   mv "$part" "$SPOOL/$(date -u +%Y%m%dT%H%M%SZ).tar.gz.age"
 }
@@ -107,7 +111,7 @@ check() {
   s3 -o "$v/stored" "$ENDPOINT/$BUCKET/daily/$1"
   cmp "$v/stored" "$SPOOL/$1"
   mkdir "$v/x"
-  age -d -i "$CONF/check.key" "$v/stored" | tar -xzpf - -C "$v/x"
+  "$AGE/age" -d -i "$CONF/check.key" "$v/stored" | tar -xzpf - -C "$v/x"
   (cd "$v/x" && sha256sum -c --quiet SHA256SUMS)
   rev=$(python3 - "$v/x" <<'P'
 import json, sqlite3, sys

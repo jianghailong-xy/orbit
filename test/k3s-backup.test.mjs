@@ -11,13 +11,16 @@ import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const kit = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'deploy/k3s-backup');
-const publicKey = (letter) => `age1${letter.repeat(58)}`;
-const [CHECK, RECOVERY, OTHER] = ['q', 'p', 'z'].map(publicKey);
+const publicKey = (letter) => `age1pq1${letter.repeat(1952)}`;
+const [CHECK, RECOVERY, OTHER, MISTYPED] = ['q', 'p', 'z', 'x'].map(publicKey);
+const OLD = `age1${'q'.repeat(58)}`;
 
 // `age -R FILE -o OUT` writes one header line for each key and then the plain bytes; `age -d -i KEY IN` drops the header.
+// Like the real one it refuses a key whose checksum is wrong, here MISTYPED.
 const AGE = `#!/bin/bash
 if [ "$1" = -d ]; then sed '1,/^---$/d' "$4"; exit; fi
-{ grep -v '^#' "$2" | sed 's/.*/-> X25519 key/'; echo ---; cat; } > "$4"
+! grep -q '^age1pq1xxx' "$2" || { echo 'age: error: malformed recipient' >&2; exit 1; }
+{ grep -v '^#' "$2" | sed 's/.*/-> mlkem768x25519 key/'; echo ---; cat; } > "$4"
 `;
 // The bucket is $BUCKET_DIR; a PUT is -T. DOWN refuses the connection, DAMAGE changes what is read back.
 const CURL = `#!/bin/bash
@@ -37,14 +40,15 @@ const uploads = () => (existsSync(at('bucket.puts')) ? readFileSync(at('bucket.p
 const metric = (name) => Number(readFileSync(at('metrics/k3s-backup.prom'), 'utf8').match(new RegExp(`^orbit_k3s_backup_${name} (\\d+)$`, 'm'))[1]);
 const run = (args = [], env = {}) => spawnSync('bash', [path.join(kit, 'k3s-ceph-backup'), ...args], {
   encoding: 'utf8',
-  env: { PATH: `${at('bin')}:${process.env.PATH}`, K3SBK_CONF: at('conf'), K3SBK_ROOT: at('root'), K3SBK_TMP: at('tmp'), BUCKET_DIR: at('bucket'), ...env },
+  env: { PATH: `${at('bin')}:${process.env.PATH}`, K3SBK_CONF: at('conf'), K3SBK_ROOT: at('root'), K3SBK_AGE: at('age'), K3SBK_TMP: at('tmp'), BUCKET_DIR: at('bucket'), ...env },
 });
 
 beforeEach(() => {
   dir = mkdtempSync(path.join(tmpdir(), 'k3s-backup-'));
   for (const name of ['spool', 'metrics', 'bucket', 'tmp']) mkdirSync(at(name));
-  put('bin/age', AGE, 0o755);
-  put('bin/age-keygen', `#!/bin/bash\necho ${CHECK}\n`, 0o755);
+  put('age/age', AGE, 0o755);
+  put('age/age-keygen', `#!/bin/bash\necho ${CHECK}\n`, 0o755);
+  for (const name of ['age', 'age-keygen']) put(`bin/${name}`, '#!/bin/bash\necho "the age in PATH was used" >&2; exit 1\n', 0o755);
   put('bin/curl', CURL, 0o755);
   put('conf/env', readFileSync(path.join(kit, 'env'), 'utf8').replace(/^SPOOL=.*$/m, `SPOOL=${at('spool')}`).replace(/^PROM=.*$/m, `PROM=${at('metrics/k3s-backup.prom')}`));
   cpSync(path.join(kit, 'files'), at('conf/files'));
@@ -58,15 +62,19 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-test('it refuses to run without exactly two keys, one of them its own check key', () => {
-  for (const [what, lines] of [
+test('it refuses to run without exactly two post-quantum keys, one of them its own check key, and reads no data before', () => {
+  rmSync(at('root'), { recursive: true });
+  for (const [what, lines, why = ''] of [
     ['none', []], ['its own only', [CHECK]], ["the owner's only", [RECOVERY]], ['the same twice', [CHECK, CHECK]],
     ['three', [CHECK, RECOVERY, OTHER]], ['two, neither its own', [RECOVERY, OTHER]], ['a line that is no key', [CHECK, 'ssh-ed25519 AAAA']],
+    ['an old recovery key', [CHECK, OLD], 'holds an old key'], ['an old check key', [OLD, RECOVERY], 'holds an old key'], ['two old keys', [OLD, OLD.replace(/q$/, 'p')], 'holds an old key'],
+    ['a key cut short', [CHECK, RECOVERY.slice(0, -1)]], ['a mistyped key', [CHECK, MISTYPED], 'age cannot encrypt'],
   ]) {
     put('conf/recipients', `# keys\n${lines.join('\n')}\n`);
     const result = run();
     assert.equal(result.status, 1, what);
-    assert.match(result.stderr, /^refusing: /, what);
+    assert.match(result.stderr, new RegExp(`^refusing: .*${why}`, 'm'), what);
+    assert.match(result.stderr, /^FAILED at: check the keys$/m, what);
     assert.deepEqual(spool(), [], what);
     assert.equal(uploads(), 0, what);
     assert.equal(metric('last_attempt_success'), 0, what);
@@ -89,7 +97,7 @@ test('the folders above the files keep their modes, so putting them back cannot 
   chmodSync(at('root/var/lib/rancher'), 0o711);
   assert.equal(run().status, 0);
   mkdirSync(at('out'));
-  assert.equal(spawnSync('bash', ['-c', '"$0" -d -i key "$1" | tar -xzpf - -C "$2"', at('bin/age'), at('spool', spool()[0]), at('out')]).status, 0);
+  assert.equal(spawnSync('bash', ['-c', '"$0" -d -i key "$1" | tar -xzpf - -C "$2"', at('age/age'), at('spool', spool()[0]), at('out')]).status, 0);
   const mode = (file) => (statSync(at('out/files', file)).mode & 0o777).toString(8);
   assert.deepEqual([mode('etc'), mode('var/lib/rancher')], ['755', '711']);
 });
@@ -119,4 +127,11 @@ test('a missing file stops the backup, and only the newest three stay in the spo
   const result = run();
   assert.equal(result.status, 1);
   assert.match(result.stderr, /missing: \/etc\/wireguard\/wg1\.key/);
+});
+
+test('the scripts and the runbook name the same age, in a folder of its own', () => {
+  const folder = (file) => readFileSync(path.join(kit, file), 'utf8').match(/^AGE=\$\{K3SBK_AGE:-(\S+)\}/m)[1];
+  assert.equal(folder('k3s-ceph-backup'), '/usr/local/lib/age-1.4.0');
+  assert.equal(folder('k3s-ceph-restore'), folder('k3s-ceph-backup'));
+  assert.ok(readFileSync(path.join(kit, '../../docs/k3s-backup-restore.md'), 'utf8').includes(folder('k3s-ceph-backup')));
 });
