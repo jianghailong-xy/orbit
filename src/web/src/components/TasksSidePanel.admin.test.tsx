@@ -135,6 +135,22 @@ describe('Admin, for an admin', () => {
     expect(count?.closest('[role="menuitem"]')?.textContent).toBe('Admin2');
   });
 
+  it('marks the avatar while user feedback waits, before the menu is opened', async () => {
+    serve('ADMIN', 2);
+    await visit('/projects');
+    expect(container!.querySelector('.tp-user-trigger .tp-user-feedback-dot')).not.toBeNull();
+    expect(container!.querySelector('.tp-user-trigger')?.getAttribute('aria-label')).toContain('User feedback: 2');
+  });
+
+  it('leaves the avatar unmarked when none waits, and reads again as the menu opens', async () => {
+    serve('ADMIN');
+    await visit('/projects');
+    expect(container!.querySelector('.tp-user-feedback-dot')).toBeNull();
+    serve('ADMIN', 1);
+    await openAccountMenu();
+    expect(container!.querySelector('.tp-user-feedback-dot')).not.toBeNull();
+  });
+
   it('opens the Users page', async () => {
     serve('ADMIN');
     await visit('/projects');

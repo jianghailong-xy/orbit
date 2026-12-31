@@ -1162,12 +1162,12 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
 export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
   'POST /owner-requests/:id/apply-account-settings': 'Checks the id under the current account and account-settings scope before applying, then checks the admin role (owner-requests/owner-requests.service.ts:1312).',
 
-  'POST /account/work/task/:id/move-in': 'The source must be the person’s personal account and the destination must be a team they belong to. (accounts/accounts.service.ts:513)',
+  'POST /account/work/task/:id/move-in': 'The source must be the person’s personal account and the destination must be a team they belong to. (accounts/accounts.service.ts:515)',
   'GET /account/pools/:id/move-in': "The pool must be the person's own and the account a team they are an admin of; anything else is 404 or 409 (accounts/pool-move.ts:30); team-pools.pg.spec.ts sends them.",
   'POST /account/pools/:id/move-in': "The pool is locked as the GET reads it, by (id, the person), under the lock of a team they are an admin of (accounts/pool-move.ts:30); team-pools.pg.spec.ts sends another person's.",
-  'POST /account/work/task/:id/move-out': 'Only the responsible member can request a move of a task in this team. (accounts/accounts.service.ts:593)',
-  'POST /account/move-requests/:id/approve': 'An admin of the account approves a pending request scoped to that account. (accounts/accounts.service.ts:565)',
-  'POST /account/move-requests/:id/decline': 'An admin of the account declines a pending request scoped to that account. (accounts/accounts.service.ts:565)',
+  'POST /account/work/task/:id/move-out': 'Only the responsible member can request a move of a task in this team. (accounts/accounts.service.ts:595)',
+  'POST /account/move-requests/:id/approve': 'An admin of the account approves a pending request scoped to that account. (accounts/accounts.service.ts:567)',
+  'POST /account/move-requests/:id/decline': 'An admin of the account declines a pending request scoped to that account. (accounts/accounts.service.ts:567)',
 
   'POST /accounts/invites/:id/accept': "Only the account with the invited address takes it up; anybody else's id is the 404 of none (accounts/accounts.service.ts:361); team-accounts.pg.spec.ts sends another person's.",
   'DELETE /accounts/join/:id': "The request is found by (id, the person who asked) (accounts/team-join.service.ts:154); team-accounts.pg.spec.ts sends another person's.",

@@ -661,6 +661,12 @@ After a failover, read the next generation's start in its log:
 - any cross-node move on the production deployment. It has two nodes and one server, `hpc`, whose failure also takes the
   API away (see [the deployment record](managed-runner-k3s-xfs-deployment.md#cluster-topology-since-2026-12-23)).
 
+## Grow a volume, or recover a node whose volumes all disconnected
+
+With the `rbd-nbd` mounter, one CSI call that runs for 10 minutes can disconnect every volume on its node, as a large
+ext4 grow did on `.3` on 2026-12-31. Read [Ceph volumes on k3s](ceph-volume-operations.md) before raising a claim's size,
+restarting a Ceph-CSI plugin Pod, or when Pods on a node report I/O errors.
+
 ## Session checkouts and the volume
 
 Each session works in a checkout of its own on its runner's volume. Inside the Pod, `statfs` reports the claim's own

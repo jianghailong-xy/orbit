@@ -317,6 +317,7 @@ extension OrbitL10n {
         public static let feishuReplyHint = "server.feishuReplyHint"
         public static let feishuAnswerInOrbit = "server.feishuAnswerInOrbit"
         public static let feishuUntitledSession = "server.feishuUntitledSession"
+        public static let feishuWithheldCardTitle = "server.feishuWithheldCardTitle"
         public static let feishuStartedBySomeone = "server.feishuStartedBySomeone"
         public static let feishuStartedBySomeGroup = "server.feishuStartedBySomeGroup"
         public static let feishuStartedByDirect = "server.feishuStartedByDirect"
@@ -523,7 +524,7 @@ extension OrbitL10n {
     }
 
     static let serverEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 519)
+        var m = [String: [Node]](minimumCapacity: 520)
         fillServerEn0(&m)
         fillServerEn1(&m)
         fillServerEn2(&m)
@@ -859,6 +860,7 @@ extension OrbitL10n {
         m["server.feishuReplyHint"] = [.text("Reply to this message to reply to the session.")]
         m["server.feishuAnswerInOrbit"] = [.text("Answer this in Orbit.")]
         m["server.feishuUntitledSession"] = [.text("Untitled session")]
+        m["server.feishuWithheldCardTitle"] = [.text("Approval")]
         m["server.feishuStartedBySomeone"] = [.text("a Feishu user")]
         m["server.feishuStartedBySomeGroup"] = [.text("a group")]
         m["server.feishuStartedByDirect"] = [.text("Started by "), .arg("who"), .text(" in a direct message")]
@@ -942,10 +944,10 @@ extension OrbitL10n {
         m["server.feishuCardIncomplete"] = [.text("Answer every question, then submit.")]
         m["server.feishuCardQuestionHidden"] = [.text("This question is answered in Orbit. Open it in Orbit to answer.")]
         m["server.feishuCardStale"] = [.text("Already answered in Orbit.")]
-        m["server.feishuCardOff"] = [.text("Answering approvals in Feishu is turned off. Open it in Orbit to answer.")]
     }
 
     private static func fillServerEn4(_ m: inout [String: [Node]]) {
+        m["server.feishuCardOff"] = [.text("Answering approvals in Feishu is turned off. Open it in Orbit to answer.")]
         m["server.feishuCardRemember"] = [.text("\"Always allow\" is not available in Feishu. Open it in Orbit to choose it.")]
         m["server.feishuCardOpenInOrbit"] = [.text("Answer this in Orbit.")]
         m["server.feishuOwnerConnected"] = [.text("You're connected as the owner of this Orbit bot.")]
@@ -1045,10 +1047,10 @@ extension OrbitL10n {
         m["server.helpAskFailureUnknown"] = [.text("Orbit could not classify this failure. You can ask a follow-up or choose Still stuck.")]
         m["server.helpAskFailureRetry"] = [.text("Orbit scheduled a retry for "), .arg("when"), .text(".")]
         m["server.helpAskNoModel"] = [.text("No model was used.")]
-        m["server.helpAskFeedbackDraftFailed"] = [.text("The report could not be drafted. Ask again to retry.")]
     }
 
     private static func fillServerEn5(_ m: inout [String: [Node]]) {
+        m["server.helpAskFeedbackDraftFailed"] = [.text("The report could not be drafted. Ask again to retry.")]
         m["server.feedbackDid"] = [.text("What I did")]
         m["server.feedbackHappened"] = [.text("What happened")]
         m["server.feedbackExpected"] = [.text("What I expected")]
@@ -1071,7 +1073,7 @@ extension OrbitL10n {
     }
 
     static let serverZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 519)
+        var m = [String: [Node]](minimumCapacity: 520)
         fillServerZhHans0(&m)
         fillServerZhHans1(&m)
         fillServerZhHans2(&m)
@@ -1407,6 +1409,7 @@ extension OrbitL10n {
         m["server.feishuReplyHint"] = [.text("直接回复此消息即可向会话发送回复。")]
         m["server.feishuAnswerInOrbit"] = [.text("请在 Orbit 中处理。")]
         m["server.feishuUntitledSession"] = [.text("未命名会话")]
+        m["server.feishuWithheldCardTitle"] = [.text("审批")]
         m["server.feishuStartedBySomeone"] = [.text("一位飞书用户")]
         m["server.feishuStartedBySomeGroup"] = [.text("某个群聊")]
         m["server.feishuStartedByDirect"] = [.text("由 "), .arg("who"), .text(" 在私聊中发起")]
@@ -1490,10 +1493,10 @@ extension OrbitL10n {
         m["server.feishuCardIncomplete"] = [.text("请回答所有问题后再提交。")]
         m["server.feishuCardQuestionHidden"] = [.text("此问题需要在 Orbit 中回答，请在 Orbit 中打开处理。")]
         m["server.feishuCardStale"] = [.text("已在 Orbit 中处理。")]
-        m["server.feishuCardOff"] = [.text("已在设置中关闭飞书内审批，请在 Orbit 中打开处理。")]
     }
 
     private static func fillServerZhHans4(_ m: inout [String: [Node]]) {
+        m["server.feishuCardOff"] = [.text("已在设置中关闭飞书内审批，请在 Orbit 中打开处理。")]
         m["server.feishuCardRemember"] = [.text("飞书中不支持“始终允许”，请在 Orbit 中打开选择。")]
         m["server.feishuCardOpenInOrbit"] = [.text("请在 Orbit 中处理。")]
         m["server.feishuOwnerConnected"] = [.text("你已绑定为此 Orbit 机器人的所有者。")]
@@ -1593,10 +1596,10 @@ extension OrbitL10n {
         m["server.helpAskFailureUnknown"] = [.text("Orbit 无法识别这次失败的原因。你可以追问或选择“仍然无法解决”。")]
         m["server.helpAskFailureRetry"] = [.text("Orbit 已安排在 "), .arg("when"), .text(" 重试。")]
         m["server.helpAskNoModel"] = [.text("未使用任何模型。")]
-        m["server.helpAskFeedbackDraftFailed"] = [.text("无法起草报告。请再问一次。")]
     }
 
     private static func fillServerZhHans5(_ m: inout [String: [Node]]) {
+        m["server.helpAskFeedbackDraftFailed"] = [.text("无法起草报告。请再问一次。")]
         m["server.feedbackDid"] = [.text("我做了什么")]
         m["server.feedbackHappened"] = [.text("发生了什么")]
         m["server.feedbackExpected"] = [.text("我期望的结果")]

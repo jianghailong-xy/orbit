@@ -320,6 +320,7 @@ object Server {
     const val feishuReplyHint = "server.feishuReplyHint"
     const val feishuAnswerInOrbit = "server.feishuAnswerInOrbit"
     const val feishuUntitledSession = "server.feishuUntitledSession"
+    const val feishuWithheldCardTitle = "server.feishuWithheldCardTitle"
     const val feishuStartedBySomeone = "server.feishuStartedBySomeone"
     const val feishuStartedBySomeGroup = "server.feishuStartedBySomeGroup"
     const val feishuStartedByDirect = "server.feishuStartedByDirect"
@@ -851,6 +852,7 @@ private fun putServerEn3(m: MutableMap<String, List<Node>>) {
     m["server.feishuReplyHint"] = listOf(Node.Text("Reply to this message to reply to the session."))
     m["server.feishuAnswerInOrbit"] = listOf(Node.Text("Answer this in Orbit."))
     m["server.feishuUntitledSession"] = listOf(Node.Text("Untitled session"))
+    m["server.feishuWithheldCardTitle"] = listOf(Node.Text("Approval"))
     m["server.feishuStartedBySomeone"] = listOf(Node.Text("a Feishu user"))
     m["server.feishuStartedBySomeGroup"] = listOf(Node.Text("a group"))
     m["server.feishuStartedByDirect"] = listOf(Node.Text("Started by "), Node.Arg("who"), Node.Text(" in a direct message"))
@@ -934,10 +936,10 @@ private fun putServerEn3(m: MutableMap<String, List<Node>>) {
     m["server.feishuCardIncomplete"] = listOf(Node.Text("Answer every question, then submit."))
     m["server.feishuCardQuestionHidden"] = listOf(Node.Text("This question is answered in Orbit. Open it in Orbit to answer."))
     m["server.feishuCardStale"] = listOf(Node.Text("Already answered in Orbit."))
-    m["server.feishuCardOff"] = listOf(Node.Text("Answering approvals in Feishu is turned off. Open it in Orbit to answer."))
 }
 
 private fun putServerEn4(m: MutableMap<String, List<Node>>) {
+    m["server.feishuCardOff"] = listOf(Node.Text("Answering approvals in Feishu is turned off. Open it in Orbit to answer."))
     m["server.feishuCardRemember"] = listOf(Node.Text("\"Always allow\" is not available in Feishu. Open it in Orbit to choose it."))
     m["server.feishuCardOpenInOrbit"] = listOf(Node.Text("Answer this in Orbit."))
     m["server.feishuOwnerConnected"] = listOf(Node.Text("You're connected as the owner of this Orbit bot."))
@@ -1037,10 +1039,10 @@ private fun putServerEn4(m: MutableMap<String, List<Node>>) {
     m["server.helpAskFailureUnknown"] = listOf(Node.Text("Orbit could not classify this failure. You can ask a follow-up or choose Still stuck."))
     m["server.helpAskFailureRetry"] = listOf(Node.Text("Orbit scheduled a retry for "), Node.Arg("when"), Node.Text("."))
     m["server.helpAskNoModel"] = listOf(Node.Text("No model was used."))
-    m["server.helpAskFeedbackDraftFailed"] = listOf(Node.Text("The report could not be drafted. Ask again to retry."))
 }
 
 private fun putServerEn5(m: MutableMap<String, List<Node>>) {
+    m["server.helpAskFeedbackDraftFailed"] = listOf(Node.Text("The report could not be drafted. Ask again to retry."))
     m["server.feedbackDid"] = listOf(Node.Text("What I did"))
     m["server.feedbackHappened"] = listOf(Node.Text("What happened"))
     m["server.feedbackExpected"] = listOf(Node.Text("What I expected"))
@@ -1062,7 +1064,7 @@ private fun putServerEn5(m: MutableMap<String, List<Node>>) {
     m["server.errFeedbackUpdateLimit"] = listOf(Node.Text("Agents can add "), Node.Arg("count"), Node.Text(" updates a day to one report. Try again tomorrow."))
 }
 
-internal val serverEn: Map<String, List<Node>> = buildMap(519) {
+internal val serverEn: Map<String, List<Node>> = buildMap(520) {
     putServerEn0(this)
     putServerEn1(this)
     putServerEn2(this)
@@ -1397,6 +1399,7 @@ private fun putServerZhHans3(m: MutableMap<String, List<Node>>) {
     m["server.feishuReplyHint"] = listOf(Node.Text("直接回复此消息即可向会话发送回复。"))
     m["server.feishuAnswerInOrbit"] = listOf(Node.Text("请在 Orbit 中处理。"))
     m["server.feishuUntitledSession"] = listOf(Node.Text("未命名会话"))
+    m["server.feishuWithheldCardTitle"] = listOf(Node.Text("审批"))
     m["server.feishuStartedBySomeone"] = listOf(Node.Text("一位飞书用户"))
     m["server.feishuStartedBySomeGroup"] = listOf(Node.Text("某个群聊"))
     m["server.feishuStartedByDirect"] = listOf(Node.Text("由 "), Node.Arg("who"), Node.Text(" 在私聊中发起"))
@@ -1480,10 +1483,10 @@ private fun putServerZhHans3(m: MutableMap<String, List<Node>>) {
     m["server.feishuCardIncomplete"] = listOf(Node.Text("请回答所有问题后再提交。"))
     m["server.feishuCardQuestionHidden"] = listOf(Node.Text("此问题需要在 Orbit 中回答，请在 Orbit 中打开处理。"))
     m["server.feishuCardStale"] = listOf(Node.Text("已在 Orbit 中处理。"))
-    m["server.feishuCardOff"] = listOf(Node.Text("已在设置中关闭飞书内审批，请在 Orbit 中打开处理。"))
 }
 
 private fun putServerZhHans4(m: MutableMap<String, List<Node>>) {
+    m["server.feishuCardOff"] = listOf(Node.Text("已在设置中关闭飞书内审批，请在 Orbit 中打开处理。"))
     m["server.feishuCardRemember"] = listOf(Node.Text("飞书中不支持“始终允许”，请在 Orbit 中打开选择。"))
     m["server.feishuCardOpenInOrbit"] = listOf(Node.Text("请在 Orbit 中处理。"))
     m["server.feishuOwnerConnected"] = listOf(Node.Text("你已绑定为此 Orbit 机器人的所有者。"))
@@ -1583,10 +1586,10 @@ private fun putServerZhHans4(m: MutableMap<String, List<Node>>) {
     m["server.helpAskFailureUnknown"] = listOf(Node.Text("Orbit 无法识别这次失败的原因。你可以追问或选择“仍然无法解决”。"))
     m["server.helpAskFailureRetry"] = listOf(Node.Text("Orbit 已安排在 "), Node.Arg("when"), Node.Text(" 重试。"))
     m["server.helpAskNoModel"] = listOf(Node.Text("未使用任何模型。"))
-    m["server.helpAskFeedbackDraftFailed"] = listOf(Node.Text("无法起草报告。请再问一次。"))
 }
 
 private fun putServerZhHans5(m: MutableMap<String, List<Node>>) {
+    m["server.helpAskFeedbackDraftFailed"] = listOf(Node.Text("无法起草报告。请再问一次。"))
     m["server.feedbackDid"] = listOf(Node.Text("我做了什么"))
     m["server.feedbackHappened"] = listOf(Node.Text("发生了什么"))
     m["server.feedbackExpected"] = listOf(Node.Text("我期望的结果"))
@@ -1608,7 +1611,7 @@ private fun putServerZhHans5(m: MutableMap<String, List<Node>>) {
     m["server.errFeedbackUpdateLimit"] = listOf(Node.Text("智能体每天最多可以给一条反馈添加 "), Node.Arg("count"), Node.Text(" 条进展。请明天再试。"))
 }
 
-internal val serverZhHans: Map<String, List<Node>> = buildMap(519) {
+internal val serverZhHans: Map<String, List<Node>> = buildMap(520) {
     putServerZhHans0(this)
     putServerZhHans1(this)
     putServerZhHans2(this)

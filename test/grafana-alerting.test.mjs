@@ -18,7 +18,8 @@ test('the rules cover every alert the monitoring criterion names, and the Watchd
   const uids = [...read(`${dir}/rules.yml`).matchAll(/^ {6}- uid: (\S+)/gm)].map((m) => m[1]);
   assert.deepEqual(uids.sort(), [
     'orbit-apiserver-down', 'orbit-base-backup-old',
-    'orbit-ceph-health-err', 'orbit-ceph-health-warn', 'orbit-ceph-osd-down', 'orbit-ceph-pool-80', 'orbit-ceph-raw-80', 'orbit-ceph-target-down',
+    'orbit-ceph-csi-check-stopped', 'orbit-ceph-csi-plugin-down', 'orbit-ceph-csi-slow-call',
+    'orbit-ceph-health-err', 'orbit-ceph-health-warn', 'orbit-ceph-nbd-lost', 'orbit-ceph-osd-down', 'orbit-ceph-pool-80', 'orbit-ceph-raw-80', 'orbit-ceph-target-down',
     'orbit-db-proxy-backend-down', 'orbit-disk-85', 'orbit-disk-k3s-datastore', 'orbit-drive-accounts-full', 'orbit-drive-store-80', 'orbit-drive-store-95',
     'orbit-edge-target-down', 'orbit-gateway-5xx', 'orbit-gateway-internal-tls-expiring', 'orbit-http-5xx', 'orbit-http-p95', 'orbit-k3s-backup-old', 'orbit-k8s-node-condition', 'orbit-k8s-pod-failed',
     'orbit-k8s-pod-pending', 'orbit-k8s-pod-restarting', 'orbit-k8s-pvc-85', 'orbit-k8s-quota-90', 'orbit-k8s-target-down', 'orbit-machine-down',
@@ -223,6 +224,45 @@ test('the Ceph rules wait as long as they say, and stay quiet on a deployment wi
   }
   // The WARN alert's summary names the health check. .Labels, not $labels: provisioning would read a $ as a variable.
   assert.match(block('orbit-ceph-health-warn'), /summary: 'Ceph is in HEALTH_WARN\{\{ if \.Labels\.name \}\}: \{\{ \.Labels\.name \}\}\{\{ end \}\}'/);
+});
+
+// Ceph-CSI's node plugin (deploy/monitoring/ceph-csi), on k3s nodes alone: no data must never alert. On 2026-12-31 a node lost
+// all 13 of its volumes and nobody was told within the 300 seconds the kernel holds their I/O.
+test('the Ceph-CSI rules name the node and the first step, and a lost volume is told of well inside 300 seconds', () => {
+  const rules = read(`${dir}/rules.yml`);
+  const block = (uid) => {
+    const start = rules.indexOf(`- uid: ${uid}\n`);
+    assert.ok(start >= 0, uid);
+    return rules.slice(start, rules.indexOf('\n  - orgId:', start));
+  };
+  const interval = (uid) => rules.match(new RegExp(`name: ${uid}\n    folder: Orbit\n    interval: (\\S+)\n`))[1];
+  const collector = read('deploy/monitoring/ceph-csi/ceph-csi-metrics');
+  for (const [uid, every, wait, severity, expr, op, value] of [
+    ['orbit-ceph-nbd-lost', '30s', '30s', 'critical', 'max by (instance, node) (last_over_time(orbit_rbd_nbd_devices_lost[1m]))', 'gt', '0'],
+    ['orbit-ceph-csi-plugin-down', '1m', '2m', 'critical', 'min by (instance, node) (last_over_time(orbit_ceph_csi_plugin_up[2m]))', 'lt', '1'],
+    // The plugin repeats its line every 30 seconds; the 2 minutes bridge a log file rotated between two of them.
+    ['orbit-ceph-csi-slow-call', '30s', '0s', 'critical', 'max by (instance, node) (max_over_time(orbit_ceph_csi_slow_call_seconds[2m]))', 'gt', '180'],
+    ['orbit-ceph-csi-check-stopped', '1m', '2m', 'warning', 'time() - max by (instance, node) (last_over_time(orbit_ceph_csi_check_timestamp_seconds[5m]))', 'gt', '120'],
+  ]) {
+    const rule = block(uid);
+    assert.equal(interval(uid), every, uid);
+    assert.match(rule, new RegExp(`^ {8}for: ${wait}\n {8}noDataState: OK$`, 'm'), uid);
+    assert.match(rule, new RegExp(`^ {10}severity: ${severity}$`, 'm'), uid);
+    assert.ok(rule.includes(`expr: '${expr}', instant: true`), `${uid} does not query ${expr}`);
+    assert.ok(rule.includes(`evaluator: {type: ${op}, params: [${value}]}`), `${uid} does not compare ${op} ${value}`);
+    assert.ok(collector.includes(`"${expr.match(/orbit_\w+/)[0]}"`), `${uid} reads a metric ceph-csi-metrics does not write`);
+    // A phone shows the summary alone, so it has both.
+    assert.match(rule, /summary: 'Node \{\{ \.Labels\.node \}\}: .*First: /, uid);
+    // An `address` label would put it in the group that waits 3m30s.
+    assert.doesNotMatch(rule, /watchdog|"address"/, uid);
+  }
+  // From the loss to the notification leaving, at worst: written, scraped, evaluated, waited for, grouped.
+  const seconds = (text) => Number(text.match(/^(\d+)s$/)[1]);
+  const worst = Number(collector.match(/^EVERY = (\d+)$/m)[1])
+    + seconds(read('deploy/monitoring/prometheus.yml').match(/^ {2}scrape_interval: (\S+)$/m)[1])
+    + 2 * seconds(interval('orbit-ceph-nbd-lost'))
+    + seconds(read(`${dir}/policies.yml`).match(/^ {4}group_wait: (\S+)$/m)[1]);
+  assert.ok(worst <= 150, `${worst} s`);
 });
 
 // A hot standby of the database, scraped as job postgres-standby. Every rule selects that job, so a deployment with no

@@ -315,6 +315,7 @@
   "feishuReplyHint": "直接回复此消息即可向会话发送回复。",
   "feishuAnswerInOrbit": "请在 Orbit 中处理。",
   "feishuUntitledSession": "未命名会话",
+  "feishuWithheldCardTitle": "审批",
   "feishuStartedBySomeone": "一位飞书用户",
   "feishuStartedBySomeGroup": "某个群聊",
   "feishuStartedByDirect": "由 {who} 在私聊中发起",
